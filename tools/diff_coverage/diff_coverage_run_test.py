@@ -19,6 +19,7 @@ import tempfile
 import unittest
 
 import diff_coverage_check
+import diff_coverage_run
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILTER_LCOV = ROOT / ".github" / "ci" / "filter_lcov.sh"
@@ -67,15 +68,6 @@ NO_EXEMPTIONS = """# Coverage
 | File | Text of the line | Reason |
 |---|---|---|
 """
-
-
-def module():
-    """The entry point, or None while it does not exist."""
-    try:
-        import diff_coverage_run
-    except ImportError:
-        return None
-    return diff_coverage_run
 
 
 def snapshot(top):
@@ -156,11 +148,8 @@ class RangeCase(unittest.TestCase):
                 **extra}
 
     def tool(self, argv, **extra):
-        run = module()
-        self.assertIsNotNone(
-            run, "tools/diff_coverage/diff_coverage_run.py does not exist")
         out = io.StringIO()
-        status = run.main(argv, self.environ(**extra), out)
+        status = diff_coverage_run.main(argv, self.environ(**extra), out)
         return status, out.getvalue()
 
     def two_inputs(self, report):
@@ -230,7 +219,7 @@ class VerdictTest(RangeCase):
 class ReportTest(RangeCase):
 
     def test_a_relative_lcov_is_relative_to_where_bazel_run_was_run(self):
-        self.change(["tools/a.cc"])
+        self.change(["tools/a.cc"], NO_EXEMPTIONS)
         self.report(UNCOVERED)
         status, out = self.tool(
             ["--base", self.base, "--lcov", "report.dat"],
@@ -239,7 +228,7 @@ class ReportTest(RangeCase):
         self.assertEqual(status, 1, out)
 
     def test_without_lcov_the_report_of_the_last_coverage_run_is_read(self):
-        self.change(["tools/a.cc"])
+        self.change(["tools/a.cc"], NO_EXEMPTIONS)
         # bazel-out is a symlink to the output path, which holds _coverage/
         # (bazel info output_path); it is not in git, so no commit has it.
         output = self.root / "output_path"
@@ -263,19 +252,18 @@ class ReportTest(RangeCase):
         self.assertIn("--lcov", out)
 
     def test_no_workspace_is_no_verdict(self):
-        run = module()
-        self.assertIsNotNone(run)
         out = io.StringIO()
 
-        self.assertEqual(run.main(["--base", "HEAD"], {"PATH": "/bin"}, out),
-                         2)
+        self.assertEqual(
+            diff_coverage_run.main(["--base", "HEAD"], {"PATH": "/bin"}, out),
+            2)
         self.assertIn("BUILD_WORKSPACE_DIRECTORY", out.getvalue())
 
 
 class SourceTreeTest(RangeCase):
 
     def test_the_tree_is_byte_identical_ignored_files_included(self):
-        self.change(["tools/a.cc"])
+        self.change(["tools/a.cc"], NO_EXEMPTIONS)
         self.write(".gitignore", "/scratch/\n/bazel-*\n")
         self.commit("ignore")
         self.write("scratch/ignored.txt", "kept\n")

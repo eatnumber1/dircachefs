@@ -42,7 +42,7 @@ under `bazel coverage`).
 
 The coverage gate compares only the total with the baseline, so a new
 uncovered branch can pass while the total stays above it. The diff-coverage
-check (`//tools/diff_coverage:diff_coverage_check`, step 25.39a) holds the
+check (`bazel run //tools/diff_coverage:check`, step 25.39a) holds the
 rule of `AGENTS.md`, "new code arrives fully covered", line by line: every
 added or touched line and every branch of one has a hit in the combined lcov
 report, or is listed below with its reason. It fails naming each line

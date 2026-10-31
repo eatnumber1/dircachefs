@@ -4,6 +4,9 @@
   diff_coverage_check.py --lcov L --diff D --exemptions docs/coverage.md
       [--prefix P]...
 
+This is the two-input form (a report and a diff, as files); the command
+people run is diff_coverage_run.py, which finds both itself (F313).
+
 AGENTS.md: new code arrives fully covered. The coverage gate compares only
 the total with the baseline, so a new uncovered branch passes while the total
 stays above it. This check reads Bazel's combined lcov (`bazel coverage`:
@@ -225,6 +228,14 @@ def read(path):
         return f.read()
 
 
+def parsed_text(text, parse, name):
+    """Returns parse(text); raises ValueError naming what the text is."""
+    try:
+        return parse(text)
+    except ValueError as e:
+        raise ValueError("%s: %s" % (name, e)) from None
+
+
 def parsed(path, parse):
     """Returns parse(the text of path); raises ValueError naming the path."""
     try:
@@ -255,6 +266,12 @@ def main(argv, out=sys.stdout):
         print("diff_coverage: %s" % e, file=out)
         return 2
 
+    return verdict(coverage, changed, exemptions, prefixes, out)
+
+
+def verdict(coverage, changed, exemptions, prefixes, out):
+    """Prints the findings and the summary; returns 0 when nothing is
+    uncovered and 1 when something is."""
     found, checked_lines = findings(changed, coverage, prefixes)
     unlisted, listed = split_listed(found, exemptions)
     for (name, number), reason in sorted(

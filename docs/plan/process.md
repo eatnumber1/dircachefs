@@ -236,8 +236,8 @@ are 25.117 and the meters.
    4a2. **Diff coverage is checked in CI** (step 25.39a; AGENTS.md: new code
       arrives fully covered). The coverage gate compares only the total with
       the baseline, so a new uncovered branch passes it. The CI job
-      `coverage` runs the Bazel test
-      `//tools/diff_coverage:diff_coverage_check` over the diff of each push
+      `coverage` runs `bazel run //tools/diff_coverage:check`
+      over the diff of each push
       (`tools/agents/README.md`, "diff_coverage_check"): every line and
       branch the push adds or touches has a hit in that job's report, or is
       listed in `docs/coverage.md` under "Exempt changed lines" with its

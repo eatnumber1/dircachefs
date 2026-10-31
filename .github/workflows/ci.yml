@@ -451,16 +451,10 @@ jobs:
             echo "::notice::no base commit (a manual run or a new branch): nothing to check"
             exit 0
           fi
-          mkdir -p tools/diff_coverage/input
-          # User diff.algorithm must not change which lines coverage checks.
-          # git-diff(1), --diff-algorithm: myers is the basic greedy default.
-          # https://git-scm.com/docs/git-diff#Documentation/git-diff.txt---diff-algorithmpatienceminimalhistogrammyers
-          git -c core.quotepath=off diff --diff-algorithm=myers -U0 --no-color --no-ext-diff "$BASE" HEAD >tools/diff_coverage/input/changes.diff
-          cp ci-coverage/coverage.lcov tools/diff_coverage/input/coverage.lcov
-          bazel test //tools/diff_coverage:diff_coverage_check \
-            --//tools/diff_coverage:lcov=//tools/diff_coverage:input_lcov \
-            --//tools/diff_coverage:diff=//tools/diff_coverage:input_diff \
-            --test_output=errors
+          # One command (F313): it computes the diff itself, with Git's myers
+          # algorithm whatever the user's diff.algorithm says, reads the report
+          # the coverage step published and writes nothing into the checkout.
+          bazel run //tools/diff_coverage:check -- --base="$BASE" --lcov="$PWD/ci-coverage/coverage.lcov"
       - name: Badge (coverage, step 26.28)
         continue-on-error: true  # a badge never fails CI (step 26.28)
         if: ${{ !cancelled() && hashFiles('ci-coverage/gate.txt') != '' }}

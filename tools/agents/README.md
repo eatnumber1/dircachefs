@@ -753,10 +753,13 @@ reaching what it starts. The tree must be clean again at the end.
    cache on; the report of any earlier run is removed first (a run that finds no
    test leaves the old one); `.github/ci/filter_lcov.sh` cuts the report as
    `coverage.sh` does (one script, both call it); and
-   `bazel test //tools/diff_coverage:diff_coverage_check` runs with CI's inputs
-   and the `git diff --diff-algorithm=myers -U0` of merge base and HEAD
-   (`premerge_test` compares both commands with `ci.yml`). The inputs are
-   written to the gitignored `tools/diff_coverage/input/` and removed.
+   `bazel run //tools/diff_coverage:check -- --base=MERGE_BASE --lcov=REPORT`
+   runs the check as CI does (`premerge_test` compares the call with
+   `ci.yml`). It reads the combined report where `bazel coverage` wrote it
+   and makes the `git diff --diff-algorithm=myers -U0` of merge base and HEAD
+   itself, in memory: the step writes no file, so the tree is byte-identical
+   before and after it, ignored files included (`premerge_test` snapshots it).
+   Its exit status is the verdict: 0 ok, 1 uncovered, 2 no verdict.
 3. **The base** is `git merge-base HEAD origin/main`, taken after a fetch of
    main into that ref (`premerge.fetch_main`, refspec `BASE_REFSPEC`, forced):
    main's tip as `origin` (the main checkout) has it now, not the ref as the
@@ -3236,40 +3239,49 @@ usage is wrong, and 1 for a flag Abseil does not know.
 Checks that every line and branch a range of commits adds or touches is covered
 by a test, or listed in `docs/coverage.md` with its reason (plan step 25.39a;
 AGENTS.md: new code arrives fully covered). The coverage gate checks only that
-the total does not fall below the baseline. It is a Bazel test in
+the total does not fall below the baseline. It is one command in
 `//tools/diff_coverage` (Python, reusing the lcov parser of
 `tools/coverage_diff.py`) and is listed here because the orchestrator runs it
 at merge, beside `test_first_tool`:
 
 ```bash
 cd ~/Sources/dircachefs/lanes/lane-N
-git -c core.quotepath=off diff -U0 FIRST^ LAST >| tools/diff_coverage/input/changes.diff
-cp ci-coverage/coverage.lcov tools/diff_coverage/input/coverage.lcov
-bazel test //tools/diff_coverage:diff_coverage_check \
-    --//tools/diff_coverage:lcov=//tools/diff_coverage:input_lcov \
-    --//tools/diff_coverage:diff=//tools/diff_coverage:input_diff \
-    --test_output=errors
+bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
 ```
 
-- `FIRST` and `LAST` are the slice's (or the step branch's) first and last
-  commits; `FIRST^` is the base, so the first commit's tests are in the diff.
-  `tools/diff_coverage/input/` is gitignored; create it with `mkdir -p`.
-- The lcov is Bazel's combined report as `.github/ci/coverage.sh` publishes it
+- **It writes nothing into the source tree** (F313). It used to take a report
+  and a diff from a gitignored directory inside the tree, through two label
+  flags, and a session that may not write there could not run it; a check that
+  writes into the tree it produces evidence for also leaves that tree
+  different. Now it makes the diff itself (the `git diff` that
+  `DIFF_COMMAND` in `diff_coverage_run.py` holds, with Git's myers algorithm
+  whatever the user's `diff.algorithm` says, read from a pipe), reads the
+  report where it is, and cuts the report with `.github/ci/filter_lcov.sh`
+  through a pipe (a report that is already cut is unchanged). The tree can be
+  read-only. `ci-coverage/` in CI is written by `.github/ci/coverage.sh`, the
+  coverage step, not by this command, which only reads it.
+- `FIRST` is the slice's (or the step branch's) first commit; `FIRST^` is the
+  base, so the first commit's tests are in the diff. `--head=REV` (default
+  `HEAD`) ends the range. The workspace is `BUILD_WORKSPACE_DIRECTORY`, which
+  `bazel run` sets; a relative `--lcov` is relative to where `bazel run` was
+  run.
+- The lcov is Bazel's combined report. Without `--lcov` it is
+  `bazel-out/_coverage/_coverage_report.dat`: the report of the last
+  `bazel coverage` run, read through the `bazel-out` symlink (the output path
+  holds `_coverage/`). With it, any report, the raw one or the one CI publishes
   (`ci-coverage/coverage.lcov`: `SF`, `DA` and `BRDA` records of `dcfs/`,
-  `bench/` and `tools/`), made at `LAST`: the line numbers of the diff are the
-  line numbers of the report. Take it from the CI run of the pushed commit
-  (artifact `coverage-lcov`) or make it by running
+  `bench/` and `tools/`); it must have been made at `HEAD`: the line numbers of
+  the diff are the line numbers of the report. Take it from the CI run of the
+  pushed commit (artifact `coverage-lcov`) or make it by running
   `.github/ci/coverage.sh --config=presubmit`: 40:50 with the test cache off
   and the build cache warm, 12 s when nothing changed (F277c cost note). A
   lane does not make it: the pre-merge record runs the check on the affected
   tests ("The diff-coverage part").
-- Why it stays hermetic: the test reads no git state and no clock. Its inputs
-  are two label flags, each a declared file (`lcov`, `diff`; by default an empty
-  file, so `bazel test //tools/...` passes on an empty diff) and
-  `docs/coverage.md`; the commits appear only as the diff file's content, so
-  Bazel's cache key is the hash of the report, the diff and the exemptions.
-  The `input_lcov` and `input_diff` filegroups are empty when the files are
-  missing, and the build then fails instead of passing on nothing.
+- Why it is not a Bazel test any more: a test's inputs are declared files, and
+  the only way to hand it a report and a diff the commands made was a
+  directory in the tree. The verdict is a function of the report, the range and
+  `docs/coverage.md` all the same; what the cache gave (a rerun on the same
+  three comes from it) costs seconds here.
 - What it names: `dcfs/a.cc:12: branch 0.1 was never taken: <line text>` for a
   branch of a changed line, `dcfs/a.cc:11: line has no hit: <text>` for a
   changed line, and `dcfs/b.cc: no coverage record` for a changed non-test
@@ -3278,16 +3290,23 @@ bazel test //tools/diff_coverage:diff_coverage_check \
   no DA record is not executable and is not checked; a line the change did not
   touch is not named however uncovered. Checked: `.cc` and `.h` files under
   `dcfs/`, `bench/` and `tools/`. Exit 0 when nothing is uncovered, 1 when
-  something is, 2 when an input cannot be read (a table row without a reason, a
-  missing section, a file name git quoted).
+  something is, 2 when there is no verdict (no workspace, no report, git
+  failed, a table row without a reason, a missing section, a file name git
+  quoted).
 - Exemptions are the table under `## Exempt changed lines` in
   `docs/coverage.md`: file, a substring of the line's text, a reason.
-- Self-check: `//tools/diff_coverage:diff_coverage_test` (an lcov file and
+- Self-checks: `//tools/diff_coverage:diff_coverage_test` (an lcov file and
   diffs: an uncovered new branch, line and block refused; a covered change, a
-  listed line, a deletion and an untouched uncovered line accepted).
+  listed line, a deletion and an untouched uncovered line accepted),
+  `//tools/diff_coverage:diff_coverage_run_test` (the command over repositories
+  made in a temporary directory: the same verdict as the two-input form on the
+  same range, the empty range, the tree byte-identical, a read-only
+  checkout) and `//tools/diff_coverage:no_input_dir_test` (nothing names the
+  old directory). `bazel test //tools/...` runs them; the empty range is the
+  check on an empty diff.
 - CI: the `coverage` job runs it on the report it just made, over
   `github.event.before..HEAD` (pushes) or the pull request's base and the
-  merge commit.
+  merge commit (`//tools:ci_diff_coverage_test` pins the call).
 
 ## gated_files_tool
 

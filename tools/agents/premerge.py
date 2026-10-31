@@ -103,10 +103,6 @@ BASE_REFSPEC = "+refs/heads/main:refs/remotes/" + BASE_REF
 # The awk of .github/ci/coverage.sh, in a script of its own so that both apply
 # the same filter.
 FILTER_SCRIPT = ".github/ci/filter_lcov.sh"
-# CI's diff of the check (.github/workflows/ci.yml, "Diff coverage"); a test
-# compares the two.
-DIFF_COMMAND = ("git", "-c", "core.quotepath=off", "diff",
-                "--diff-algorithm=myers", "-U0", "--no-color", "--no-ext-diff")
 # `bazel coverage` on the affected tests: the tier (`test:presubmit`), the
 # CI's `--keep_going`, and --skip_incompatible_explicit_targets, which drops
 # the host-only tests that the coverage build makes incompatible: `bazel help
@@ -117,24 +113,19 @@ DIFF_COMMAND = ("git", "-c", "core.quotepath=off", "diff",
 COVERAGE_ARGS = ["coverage", "--config=presubmit", "--keep_going",
                  "--skip_incompatible_explicit_targets",
                  "--test_output=errors"]
-# CI's check, its target and its two inputs (ci.yml), then what the step adds
-# to read the verdict: the tool's output, whole, and no cached result, whose
-# output Bazel would not print. A user.bazelrc may filter the output away
-# (`common --ui_event_filters=-info,...`, the agent setup, which prints no test
-# output under --test_output=all): the later flag brings it back.
-CHECK_ARGS = ["//tools/diff_coverage:diff_coverage_check",
-              "--//tools/diff_coverage:lcov=//tools/diff_coverage:input_lcov",
-              "--//tools/diff_coverage:diff=//tools/diff_coverage:input_diff"]
-CHECK_FLAGS = ["--test_output=all", "--nocache_test_results",
-               "--ui_event_filters=+info,+stdout,+stderr,+fail"]
-CHECK_INPUT_DIR = os.path.join("tools", "diff_coverage", "input")
+# CI's check (ci.yml): one binary that computes the diff itself and reads the
+# report where `bazel coverage` left it, so the step writes nothing into the
+# tree it checks (F313). `bazel run` returns the program's exit status.
+CHECK_ARGS = ["run", "//tools/diff_coverage:check", "--"]
 # https://bazel.build/run/scripts ("What exit code will I get?", for build and
 # test): "3 - Build OK, but some tests failed or timed out." and "4 - Build
 # successful but no tests were found even though testing was requested." A
 # coverage run with every named test skipped as incompatible is the second: no
 # report, and the check decides on an empty one.
 NO_TESTS_STATUS = 4
-FAILED_TESTS_STATUS = 3
+# tools/diff_coverage/diff_coverage_run.py: "Exits 0 when nothing is
+# uncovered, 1 when something is, 2 when no verdict can be made."
+UNCOVERED_STATUS = 1
 VERDICTS = ("none", "ok", "uncovered", "error", "deferred")
 
 
@@ -589,20 +580,6 @@ def changed_code(cwd, base):
     return sorted(f for f in out.split("\0") if f and is_code(f))
 
 
-def git_diff(cwd, base):
-    """The `git diff -U0` of base..HEAD as CI makes it, as bytes."""
-    try:
-        done = subprocess.run(
-            list(DIFF_COMMAND) + [base, "HEAD"], cwd=cwd,
-            capture_output=True, check=False)
-    except OSError as error:
-        raise CoverageError("git diff: %s" % error)
-    if done.returncode != 0:
-        raise CoverageError("git diff failed: %s" % done.stderr.decode(
-            "utf-8", "replace").strip())
-    return done.stdout
-
-
 def lcov_summary(lcov, files):
     """{file: {"LF", "LH", "BRF", "BRH"}} for the `files` that have a record
     in the lcov text (bytes): the lines and branches found and hit, as the
@@ -812,15 +789,14 @@ class Run:
                 raise CoverageError(
                     "bazel coverage exited with status %d" % status)
         lcov = self.filtered_report(report)
-        status, text = self.run_check(
-            bazel, lcov, git_diff(root, base))
+        status, text = self.run_check(bazel, report, lcov, base)
         lines = text.splitlines()
         tool = [line for line in lines if line.startswith("diff_coverage:")]
         last = tool[-1] if tool else None
         part["tool_last_line"] = last
         if status == 0 and last and last.startswith("diff_coverage: ok:"):
             part["tool_exit"], part["verdict"] = 0, "ok"
-        elif status == FAILED_TESTS_STATUS and last and last.startswith(
+        elif status == UNCOVERED_STATUS and last and last.startswith(
                 "diff_coverage: FAIL:"):
             part["tool_exit"], part["verdict"] = 1, "uncovered"
         else:
@@ -881,24 +857,13 @@ class Run:
                 FILTER_SCRIPT, done.stderr.decode("utf-8", "replace")))
         return done.stdout
 
-    def run_check(self, bazel, lcov, diff):
-        """Writes the two inputs of the check where CI does, runs it and
-        removes them: the directory is gitignored but the files are stale
-        the moment the run is over."""
-        directory = os.path.join(self.root, CHECK_INPUT_DIR)
-        names = {"coverage.lcov": lcov, "changes.diff": diff}
-        os.makedirs(directory, exist_ok=True)
-        try:
-            for name, content in names.items():
-                with open(os.path.join(directory, name), "wb") as f:
-                    f.write(content)
-            return bazel(["test"] + CHECK_ARGS + CHECK_FLAGS, True)
-        finally:
-            for name in names:
-                try:
-                    os.unlink(os.path.join(directory, name))
-                except FileNotFoundError:
-                    pass
+    def run_check(self, bazel, report, lcov, base):
+        """Runs the check on the report where `bazel coverage` wrote it and
+        the commits from `base` to HEAD; it makes the diff itself and writes
+        no file. `lcov` is the filtered report: empty means no test ran, and
+        the check then decides on an empty report."""
+        where = report if lcov else os.devnull
+        return bazel(CHECK_ARGS + ["--base=" + base, "--lcov=" + where], True)
 
     @staticmethod
     def cover_message(part, findings):

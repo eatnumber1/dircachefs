@@ -738,6 +738,7 @@ py_test(
     args = ["workflow=$(rootpath //:.github/workflows/ci.yml)"],
     data = ["//:.github/workflows/ci.yml"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = ["//tools/diff_coverage:diff_coverage_lib"],
 )
 
 # Self-check of .github/ci/pmu.sh (step 26.36), which reports into the CI log

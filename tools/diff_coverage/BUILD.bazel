@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
@@ -8,76 +9,32 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 # report, or is listed in docs/coverage.md with its reason.
 py_library(
     name = "diff_coverage_lib",
-    srcs = ["diff_coverage_check.py"],
+    srcs = [
+        "diff_coverage_check.py",
+        "diff_coverage_run.py",
+    ],
     imports = ["."],
     # The pre-merge record's tests run the check as CI does
-    # (tools/agents/premerge_test.py).
-    visibility = ["//tools/agents:__pkg__"],
+    # (tools/agents/premerge_test.py), and //tools:ci_diff_coverage_test pins
+    # CI's call and the diff's flags.
+    visibility = [
+        "//tools:__pkg__",
+        "//tools/agents:__pkg__",
+    ],
     deps = ["//tools:coverage_diff_lib"],
 )
 
-# The check is a test whose two inputs are label flags, defaulting to an
-# empty file (an empty diff changes nothing, so `bazel test //tools/...`
-# passes); CI points them at the report and diff it made
-# (tools/agents/README.md, "diff_coverage_check", has the command). Both are
-# declared inputs, so the verdict is a function of the report, the diff and
-# docs/coverage.md, and a rerun on the same three comes from the cache.
-py_test(
-    name = "diff_coverage_check",
-    size = "small",
-    timeout = "short",
-    srcs = ["diff_coverage_check_main.py"],
-    args = [
-        "--lcov=$(rootpath :lcov)",
-        "--diff=$(rootpath :diff)",
-        "--exemptions=$(rootpath //:docs/coverage.md)",
-    ],
-    data = [
-        ":diff",
-        ":lcov",
-        "//:docs/coverage.md",
-    ],
-    main = "diff_coverage_check_main.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+# The check, as one command: `bazel run //tools/diff_coverage:check --
+# --base=REV [--lcov=PATH]` (tools/agents/README.md, "diff_coverage_check").
+# It finds the report and computes the diff itself and writes nothing into
+# the tree it checks, which can be read-only (F313). Its tests are
+# :diff_coverage_run_test, and the empty range among them is what
+# `bazel test //tools/...` runs.
+py_binary(
+    name = "check",
+    srcs = ["check_main.py"],
+    main = "check_main.py",
     deps = [":diff_coverage_lib"],
-)
-
-label_flag(
-    name = "lcov",
-    build_setting_default = ":no_lcov",
-)
-
-label_flag(
-    name = "diff",
-    build_setting_default = ":no_diff",
-)
-
-filegroup(
-    name = "no_lcov",
-    srcs = ["testdata/empty.diff"],
-)
-
-filegroup(
-    name = "no_diff",
-    srcs = ["testdata/empty.diff"],
-)
-
-# The files a merge or a CI job writes (gitignored); a missing one makes the
-# check fail to build instead of passing on nothing.
-filegroup(
-    name = "input_lcov",
-    srcs = glob(
-        ["input/coverage.lcov"],
-        allow_empty = True,
-    ),
-)
-
-filegroup(
-    name = "input_diff",
-    srcs = glob(
-        ["input/changes.diff"],
-        allow_empty = True,
-    ),
 )
 
 # The self-check of the diff-coverage check. The fixtures are an

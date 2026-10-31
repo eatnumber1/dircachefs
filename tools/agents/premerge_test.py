@@ -26,6 +26,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bazel_gate  # noqa: E402
 import dashboard_lanes  # noqa: E402
 import diff_coverage_check  # noqa: E402
+import diff_coverage_run  # noqa: E402
 import merge_lane  # noqa: E402
 import premerge  # noqa: E402
 
@@ -715,7 +716,7 @@ class FakeBazel:
     """The Bazel the coverage step talks to, as the callable
     `bazel(args, capture) -> (status, output)` of Run.cover: it answers
     `info`, writes the combined report for `coverage`, and for the
-    diff-coverage check runs the real tool over the files the step wrote."""
+    diff-coverage check runs the real tool over the lane."""
 
     def __init__(self, case):
         self.case = case
@@ -724,7 +725,7 @@ class FakeBazel:
         self.report = COVERED
         self.coverage_status = 0
         self.during_coverage = None
-        self.lcov_seen = None
+        self.check_args = None
         self.check_output = None
         self.info_status = 0
 
@@ -742,27 +743,23 @@ class FakeBazel:
                 write(self.output_path / "_coverage" /
                       "_coverage_report.dat", self.report)
             return self.coverage_status, ""
-        if verb == "test":
-            return self.check()
+        if verb == "run":
+            return self.check(args)
         raise AssertionError("unexpected bazel command: %r" % (args,))
 
-    def check(self):
+    def check(self, args):
+        """`bazel run //tools/diff_coverage:check -- ARGS`: the real tool in
+        the lane, as `bazel run` starts it (BUILD_WORKSPACE_DIRECTORY), whose
+        exit status is the program's."""
+        self.check_args = args[args.index("--") + 1:]
         if self.check_output is not None:
             return self.check_output
-        inputs = self.case.repo / "tools" / "diff_coverage" / "input"
-        self.lcov_seen = (inputs / "coverage.lcov").read_text(
-            encoding="utf-8")
         out = io.StringIO()
-        status = diff_coverage_check.main(
-            ["--lcov", str(inputs / "coverage.lcov"),
-             "--diff", str(inputs / "changes.diff"),
-             "--exemptions", str(self.case.repo / "docs" / "coverage.md")],
+        status = diff_coverage_run.main(
+            self.check_args,
+            {**os.environ, "BUILD_WORKSPACE_DIRECTORY": str(self.case.repo)},
             out)
-        text = ("INFO: Analyzed target\n==================== Test output for "
-                "//tools/diff_coverage:diff_coverage_check:\n%s"
-                "=====================================\nINFO: Build "
-                "completed\n" % out.getvalue())
-        return (0 if status == 0 else 3), text
+        return status, out.getvalue()
 
     def verbs(self):
         return [args[0] for args, _ in self.calls]
@@ -899,7 +896,7 @@ class CoverageRunTest(CoverageCase):
 
         self.assertEqual(self.affected_calls, [["tools/a.cc"]])
         self.assertEqual(self.bazel.verbs(),
-                         ["info", "coverage", "test"])
+                         ["info", "coverage", "run"])
         coverage = self.bazel.calls[1][0]
         self.assertEqual(
             coverage, premerge.COVERAGE_ARGS + ["--", A_TEST])
@@ -922,38 +919,45 @@ class CoverageRunTest(CoverageCase):
         self.assertIs(part["marker"], True)
         self.assertIn("ok: 2 changed lines", message)
 
-    def test_the_tool_gets_the_filtered_report_and_the_ci_diff(self):
+    def test_the_tool_gets_the_report_where_bazel_wrote_it_and_the_base(self):
         self.commit_cc()
 
         self.cover()
+
+        base = git(self.repo, "rev-parse", "origin/main")
+        self.assertEqual(self.bazel.check_args, [
+            "--base=" + base, "--lcov=" + str(
+                self.bazel.output_path / "_coverage" /
+                "_coverage_report.dat")])
+
+    def test_the_part_counts_the_report_cut_as_coverage_sh_cuts_it(self):
+        self.commit_cc()
+
+        part, _ = self.cover()
 
         # The awk of coverage.sh: third_party and the LF:0 record are gone.
-        self.assertIn("SF:tools/a.cc", self.bazel.lcov_seen)
-        self.assertNotIn("third_party", self.bazel.lcov_seen)
-        self.assertNotIn("script.sh", self.bazel.lcov_seen)
+        self.assertEqual(part["lcov"], LCOV_OF_A)
+        self.assertEqual(list(part["lcov"]), ["tools/a.cc"])
 
-    def test_the_check_is_the_ci_target_with_ci_inputs(self):
+    def test_no_report_is_an_empty_one_for_the_check(self):
+        self.commit_cc()
+        self.bazel.report = None
+
+        self.cover()
+
+        self.assertEqual(self.bazel.check_args[1], "--lcov=" + os.devnull)
+
+    def test_the_check_is_the_ci_binary_with_the_ci_arguments(self):
         self.commit_cc()
         self.cover()
 
         check = self.bazel.calls[2][0]
-        self.assertEqual(check[0], "test")
-        self.assertEqual(check[1:4], premerge.CHECK_ARGS[:3])
+        self.assertEqual(check[:3], premerge.CHECK_ARGS)
         ci = CI_YML.read_text(encoding="utf-8")
-        for arg in premerge.CHECK_ARGS[:3]:
+        for arg in premerge.CHECK_ARGS:
             self.assertIn(arg, ci)
-        self.assertIn(" ".join(premerge.DIFF_COMMAND[1:]), ci)
-
-    def test_the_check_prints_the_tools_output_whatever_an_rc_file_says(self):
-        # A user.bazelrc has `common --ui_event_filters=-info`, under which
-        # `--test_output=all` prints nothing, and the step found no verdict
-        # line (the first run of the step against a real Bazel).
-        self.commit_cc()
-        self.cover()
-
-        check = self.bazel.calls[2][0]
-        self.assertIn("--test_output=all", check)
-        self.assertIn("--ui_event_filters=+info,+stdout,+stderr,+fail", check)
+        self.assertIn("--base=", ci)
+        self.assertIn("--lcov=", ci)
 
     def test_the_step_leaves_the_source_tree_byte_identical(self):
         # The check's inputs used to go to the gitignored
@@ -971,14 +975,6 @@ class CoverageRunTest(CoverageCase):
 
         self.assertEqual(part["verdict"], "ok")
         self.assertEqual(tree_snapshot(self.repo), before)
-
-    def test_the_inputs_of_the_check_are_removed_afterwards(self):
-        self.commit_cc()
-        self.cover()
-
-        self.assertEqual(
-            os.listdir(self.repo / "tools" / "diff_coverage" / "input"), [])
-        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
 
     def test_an_uncovered_changed_line_is_refused_with_the_tools_last_line(
             self):
@@ -1029,7 +1025,7 @@ class CoverageRunTest(CoverageCase):
 
         part, _ = self.cover()
 
-        self.assertEqual(self.bazel.verbs(), ["info", "test"])
+        self.assertEqual(self.bazel.verbs(), ["info", "run"])
         self.assertEqual(part["tests"], [])
         self.assertEqual(part["verdict"], "uncovered")
         self.assertEqual(part["no_record"], ["tools/a.cc"])
@@ -1107,7 +1103,8 @@ class CoverageRunTest(CoverageCase):
         for command in (("git", "diff", "--no-such-flag"),
                         ("/nonexistent/git",)):
             with self.subTest(command=command):
-                with mock.patch.object(premerge, "DIFF_COMMAND", command):
+                with mock.patch.object(diff_coverage_run, "DIFF_COMMAND",
+                                       command):
                     part, _ = self.cover()
                 self.assertEqual(part["verdict"], "error")
                 self.assertIn("git diff", part["reason"])
@@ -1309,7 +1306,7 @@ class CoveragePolicyTest(CoverageCase):
         part, _ = self.cover()
 
         self.assertEqual(part["policy"], "run")
-        self.assertEqual(self.bazel.verbs(), ["info", "coverage", "test"])
+        self.assertEqual(self.bazel.verbs(), ["info", "coverage", "run"])
         self.assertEqual(premerge.DEFAULT_POLICY, "run")
 
     def test_defer_records_deferred_for_a_core_change_and_runs_nothing(self):
@@ -1792,14 +1789,11 @@ if verb == "test" and "--config=presubmit" in rest:
         if a.startswith("--build_event_json_file="):
             shutil.copy(os.environ["FAKE_BEP"], a.split("=", 1)[1])
     sys.exit(int(os.environ.get("FAKE_STATUS", "0")))
-if verb == "test":
+if verb == "run":
     sys.path[:0] = json.loads(os.environ["FAKE_PATH"])
-    import diff_coverage_check
-    inputs = "tools/diff_coverage/input/"
-    status = diff_coverage_check.main(
-        ["--lcov", inputs + "coverage.lcov", "--diff", inputs + "changes.diff",
-         "--exemptions", "docs/coverage.md"])
-    sys.exit(0 if status == 0 else 3)
+    import diff_coverage_run
+    os.environ["BUILD_WORKSPACE_DIRECTORY"] = os.getcwd()
+    sys.exit(diff_coverage_run.main(rest[rest.index("--") + 1:]))
 sys.exit(9)
 """
 
@@ -1946,7 +1940,7 @@ class GateCoverageTest(RepoCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual(
                     self.verbs(),
-                    ["test", "build", "info", "info", "coverage", "test"])
+                    ["test", "build", "info", "info", "coverage", "run"])
                 for call in self.calls():
                     # The startup option of the command reaches every call.
                     self.assertEqual(
