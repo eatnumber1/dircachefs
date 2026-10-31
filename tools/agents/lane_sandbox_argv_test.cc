@@ -147,7 +147,7 @@ TEST(BuildBwrapArgvTest, LaneAndSharedCacheAreBoundWritableAtTheirOwnPaths) {
 
 // --- The host's root filesystem, read-only (no --rootfs): the trimmed
 // lane-containment model, docs/plan/notes/lane-containment-model-2026-10-30.md
-// sections 3 and 13, S2-l ---
+// sections 3 and 13 ---
 
 // One `--ro-bind / /` shows the host's /usr, /bin, /lib, /etc and the rest;
 // the launcher no longer binds a directory or a link of it.
@@ -355,7 +355,7 @@ TEST(BuildBwrapArgvTest, WithARootfsTheHostsSoftwareFilesOfEtcAreNotBound) {
   }
 }
 
-// The rootfs mode stays as it was until the extractor goes (S3): the host's
+// The rootfs mode stays as it was until the extractor goes: the host's
 // root is not bound under an image.
 TEST(BuildBwrapArgvTest, WithARootfsTheHostRootIsNotBound) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());

@@ -300,7 +300,12 @@ absl::Status AppendEnvironment(std::vector<std::string> &argv,
 
 // The host's root filesystem, read-only: /usr, /bin, /etc and the rest are the
 // host's own. Everything the lane may write is bound over it afterwards, and
-// /tmp and HOME are hidden by a tmpfs mounted over them.
+// /tmp and HOME are hidden by a tmpfs mounted over them. bubblewrap 0.12.0:
+// `--help` says "--ro-bind SRC DEST  Bind mount the host path SRC readonly on
+// DEST"; bubblewrap.c says "We always bind directories recursively, otherwise
+// this would let us access files that are otherwise covered on the host", and
+// bind-mount.c remounts each submount read-only, so the host's other
+// filesystems come along (docs/plan/notes/lane-sandbox-2026-10-27.md, §10).
 void AppendHostRoot(std::vector<std::string> &argv) {
   Append(argv, {"--ro-bind", "/", "/"});
 }

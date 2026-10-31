@@ -74,8 +74,8 @@ struct Config {
   // sections 3 and 6): its /usr, its other root-level directories and its
   // /etc are what the sandbox shows, and the host's root is not. Empty: the
   // host's root filesystem, read-only. A directory that is HOME or above it is
-  // refused like the lane and the cache. Removed in step S3, with the
-  // extractor.
+  // refused like the lane and the cache. Removed with the extractor
+  // (docs/plan/notes/lane-sandbox-2026-10-27.md, section 9).
   std::string rootfs;
   // An inherited descriptor (3 or more) that bubblewrap writes its JSON status
   // to (`--json-status-fd`, bwrap.xml of bubblewrap 0.12.0): a `child-pid`

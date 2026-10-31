@@ -199,8 +199,11 @@ was changed for it.
 
 Design: `lane-containment-model-2026-10-30.md` (sections 3, 9 and 13) and
 `formal/lane_containment.tla`; the model's declared binds are `BBazelisk`,
-`BDisk`, `BBazel`, `BSlots`, `BLane` and `BCred`, and the launcher makes exactly
-these. Tests: `lane_sandbox_argv_test` (order), `lane_sandbox_launcher_test`
+`BDisk`, `BBazel`, `BSlots`, `BLane` and `BCred`, and the launcher makes those
+binds plus the host-side mounts and cgroup files that the model does not
+declare: `/proc`, `/dev` and `/tmp`, the `--devices` list and the read-only
+`/sys/fs/cgroup` (the model's `h_cgroup`, `formal/lane_containment.tla:69`).
+Tests: `lane_sandbox_argv_test` (order), `lane_sandbox_launcher_test`
 (defaults and the refusal), `lane_sandbox_guest_test` (a real lane).
 
 The argv of a lane without `--rootfs`, in order:
@@ -261,9 +264,16 @@ Limits, as in section 7: nothing here is a security boundary. The lane shares
 the host's network (no `--unshare-net`; P2 is not network containment) and may
 run any host executable. `PATH` is as before, `/usr/bin:/bin`, so a tool
 that the host keeps in `/usr/local/bin` or below HOME is not found by name;
-that is the next step's to widen if it is needed. The pinned bubblewrap's own
-documentation (`bwrap.xml`) was not readable from the trees this step could
-read; what it relies on of `--ro-bind / /` (a recursive bind of the root;
-`--proc` and `--dev` mounted over its submounts; `--tmpfs` over a mount point
-that is in it) is shown by `lane_sandbox_guest_test`, which runs the real
-bubblewrap, rather than quoted.
+that is the next step's to widen if it is needed.
+
+What was read of bubblewrap 0.12.0: the pinned binary's `--help` ("--ro-bind
+SRC DEST  Bind mount the host path SRC readonly on DEST"; "--remount-ro DEST
+Remount DEST as readonly; does not recursively remount"), `bwrap.xml` of the
+v0.12.0 tag (the same `--ro-bind` sentence; it says nothing of submounts), and
+`bubblewrap.c` and `bind-mount.c` of that tag: "We always bind directories
+recursively, otherwise this would let us access files that are otherwise
+covered on the host", with `MS_REC` and a read-only remount of each submount.
+So `--ro-bind / /` takes the host's other filesystems along, read-only. That
+`--proc`, `--dev` and `--tmpfs` can be mounted over its submounts and mount
+points is not stated there; `lane_sandbox_guest_test` shows it with the real
+bubblewrap.
