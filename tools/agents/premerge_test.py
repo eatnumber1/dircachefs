@@ -61,7 +61,7 @@ def tree_snapshot(top):
     except the .git directory: a directory, a symlink and its target, or a
     file and the hash of its content and its mode. Ignored files are in it:
     a check that writes into the tree it produces evidence for changes it,
-    whether or not git would list the write (F313)."""
+    whether or not git would list the write."""
     top = pathlib.Path(top)
     snapshot = {}
     for directory, names, files in os.walk(top):
@@ -962,7 +962,7 @@ class CoverageRunTest(CoverageCase):
     def test_the_step_leaves_the_source_tree_byte_identical(self):
         # The check's inputs used to go to the gitignored
         # tools/diff_coverage/input/ of the tree they are evidence for; a
-        # session that may not write there could not run the step (F313).
+        # session that may not write there could not run the step.
         self.commit_cc()
         write(self.repo / ".gitignore",
               "bazel-*\n/tools/diff_coverage/input/\n/scratch/\n")

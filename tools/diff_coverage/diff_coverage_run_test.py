@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Tests of diff_coverage_run.py, the one entry point of the diff-coverage
-check (F313): `bazel run //tools/diff_coverage:check -- --base=REV`.
+check: `bazel run //tools/diff_coverage:check -- --base=REV`.
 
 The entry point finds the coverage report and computes the diff itself, in
 memory, and writes nothing into the tree it checks. Its verdict is the one
@@ -341,8 +341,6 @@ class SourceTreeTest(RangeCase):
         modes.append(self.repo)
         saved = {p: stat.S_IMODE(p.lstat().st_mode) for p in modes
                  if not p.is_symlink()}
-        # Root writes through a missing permission bit; the snapshot then
-        # still proves that nothing was written.
         for p in sorted(saved, key=lambda p: -len(p.parts)):
             p.chmod(saved[p] & ~0o222)
 
@@ -351,6 +349,11 @@ class SourceTreeTest(RangeCase):
                 p.chmod(saved[p])
 
         self.addCleanup(restore)
+        # The premise: a write into the checkout is refused. Root writes
+        # through a missing permission bit (chmod(2)), so as root this
+        # fails here instead of passing without proving anything.
+        with self.assertRaises(PermissionError):
+            (self.repo / "probe").write_text("x", encoding="utf-8")
 
         status, out = self.tool(["--base", self.base, "--lcov", path])
 

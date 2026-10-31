@@ -3249,7 +3249,7 @@ cd ~/Sources/dircachefs/lanes/lane-N
 bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
 ```
 
-- **It writes nothing into the source tree** (F313). It used to take a report
+- **It writes nothing into the source tree**. It used to take a report
   and a diff from a gitignored directory inside the tree, through two label
   flags, and a session that may not write there could not run it; a check that
   writes into the tree it produces evidence for also leaves that tree

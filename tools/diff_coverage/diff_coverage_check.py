@@ -5,7 +5,7 @@
       [--prefix P]...
 
 This is the two-input form (a report and a diff, as files); the command
-people run is diff_coverage_run.py, which finds both itself (F313).
+people run is diff_coverage_run.py, which finds both itself.
 
 AGENTS.md: new code arrives fully covered. The coverage gate compares only
 the total with the baseline, so a new uncovered branch passes while the total
@@ -239,10 +239,10 @@ def parsed_text(text, parse, name):
 def parsed(path, parse):
     """Returns parse(the text of path); raises ValueError naming the path."""
     try:
-        return parse(read(path))
-    except (OSError, ValueError) as e:
-        reason = getattr(e, "strerror", None) or e
-        raise ValueError("%s: %s" % (path, reason)) from None
+        text = read(path)
+    except OSError as e:
+        raise ValueError("%s: %s" % (path, e.strerror or e)) from None
+    return parsed_text(text, parse, path)
 
 
 def main(argv, out=sys.stdout):

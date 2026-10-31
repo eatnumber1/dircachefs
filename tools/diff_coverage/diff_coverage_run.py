@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The diff-coverage check as one command (F313):
+"""The diff-coverage check as one command:
 
   bazel run //tools/diff_coverage:check -- --base=REV [--head=REV]
       [--lcov=PATH] [--exemptions=PATH] [--prefix=P]...

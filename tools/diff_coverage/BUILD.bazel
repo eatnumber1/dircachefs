@@ -27,7 +27,7 @@ py_library(
 # The check, as one command: `bazel run //tools/diff_coverage:check --
 # --base=REV [--lcov=PATH]` (tools/agents/README.md, "diff_coverage_check").
 # It finds the report and computes the diff itself and writes nothing into
-# the tree it checks, which can be read-only (F313). Its tests are
+# the tree it checks, which can be read-only. Its tests are
 # :diff_coverage_run_test, and the empty range among them is what
 # `bazel test //tools/...` runs.
 py_binary(
@@ -52,7 +52,7 @@ py_test(
 
 # The one entry point, over repositories made in a temporary directory: the
 # same verdict as the two-input check on the same range, and no write into
-# the tree it checks (F313).
+# the tree it checks.
 py_test(
     name = "diff_coverage_run_test",
     size = "small",
@@ -63,7 +63,7 @@ py_test(
     deps = [":diff_coverage_lib"],
 )
 
-# Nothing names the in-tree inputs of the old two-input check (F313). The
+# Nothing names the in-tree inputs of the old two-input check. The
 # tree is found through MODULE.bazel's real path (as tools/repo_shape_test),
 # so the target is `external`: never served from the test cache.
 py_test(

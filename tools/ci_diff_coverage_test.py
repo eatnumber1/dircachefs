@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Regression for user diff.algorithm changing the coverage check's input
-(25.39a), and the pin of CI's one call of the check (F313)."""
+(25.39a), and the pin of CI's one call of the check."""
 
 import os
 import pathlib

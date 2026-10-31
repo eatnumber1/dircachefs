@@ -115,7 +115,7 @@ COVERAGE_ARGS = ["coverage", "--config=presubmit", "--keep_going",
                  "--test_output=errors"]
 # CI's check (ci.yml): one binary that computes the diff itself and reads the
 # report where `bazel coverage` left it, so the step writes nothing into the
-# tree it checks (F313). `bazel run` returns the program's exit status.
+# tree it checks. `bazel run` returns the program's exit status.
 CHECK_ARGS = ["run", "//tools/diff_coverage:check", "--"]
 # https://bazel.build/run/scripts ("What exit code will I get?", for build and
 # test): "3 - Build OK, but some tests failed or timed out." and "4 - Build

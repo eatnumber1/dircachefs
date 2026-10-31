@@ -854,7 +854,7 @@ an uncovered branch, so the check reads the same combined lcov and the diff
 of the pushed range, and fails naming each added or touched line and branch
 with no hit that `docs/coverage.md` does not list with a reason ("Exempt
 changed lines"). It is one `bazel run` that finds the report and makes the
-diff itself and writes nothing into the checkout (F313); the report costs a
+diff itself and writes nothing into the checkout; the report costs a
 `bazel coverage` run (about 37 minutes warm), the check seconds. The commands
 and the merge procedure are in `tools/agents/README.md`
 ("diff_coverage_check") and `docs/plan/process.md` (4a2). It is self-checked

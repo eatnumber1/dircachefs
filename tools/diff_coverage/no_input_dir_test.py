@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """No tool or workflow writes into the source tree for the diff-coverage
-check (F313).
+check.
 
 The check used to take its report and its diff from the gitignored directory
 tools/diff_coverage/input/ of the tree it checked, through two label flags
