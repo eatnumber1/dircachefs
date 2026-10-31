@@ -5665,3 +5665,22 @@ Started 2026-09-27 in a session scratchpad; moved into the repository on
   test.sh comment fix was split out of D1 (branch step-D1b-test-sh-comments)
   because a change to .github/ci/test.sh is a global build input and tied D1 to
   the red target //test/qemu:fault_power_kill_test_xfs.
+- 2026-10-31, F317 (foreman-5, taken over from foreman-6): the red mark on
+  //test/qemu:fault_power_kill_test_xfs is cleared under russ's rule for a
+  non-reproducible failure ("after investigation and material attempts to
+  reproduce it, can be cleared as green only after meaningful changes have been
+  made to make the issue more debuggable or observable next time"). The
+  investigation is lane-14/.review/powerkill-xfs (reports; one failure in a
+  large-tier run at 56302e77, boot 1 never reached the cut, then no
+  reproduction). The changes that make it observable merged as F317 (main
+  d84e51a1, 17 commits): boot progress as C++ markers (PROGRESS lines in the
+  boot logs), the verdict of a timed-out boot naming the watchdog, host CPU and
+  IO pressure through a C++ pressure_probe. One guest run of the test on the
+  merged tree passed (129.5 s) with the PROGRESS lines in each boot log. Two
+  defects of the branch were found and fixed before the merge: pressure_probe
+  was HOST_ONLY_COMPATIBLE, so every qemu test became incompatible and was
+  skipped under coverage (0 of 103 tests ran), and it was built with coverage,
+  so it wrote a raw profile that made Bazel's lcov merger drop the records of
+  every qemu test. The mark was cleared with `merge_lane --clear-red` before
+  the merge, in this order: F317, F313 (5f3f1584, with F311's signal fix), the
+  F237 stack (b1afd93a).
