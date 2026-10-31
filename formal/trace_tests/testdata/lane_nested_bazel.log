@@ -1,10 +1,12 @@
 # SYNTHETIC: hand-written, not recorded from code. A nested Bazel build with
-# the disk cache bound: the image's bazel runs, the output base and the disk
-# cache are written (both reach the host), a source file of the lane is
-# written, and a check runs with its scratch in /tmp, writes it, and records
-# a result. The payload then exits.
-DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
-DCFS-LANE t {"ev":"exec","p":"i_bazel","res":"ok"}
+# the disk cache and the gate slots bound: the host's bazel runs, its gate
+# takes a slot of the host's capacity, the output base and the disk cache are
+# written (both reach the host), a source file of the lane is written, and a
+# check runs with its scratch in /tmp, writes it, and records a result. The
+# payload then exits.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"exec","p":"h_usr","res":"ok"}
+DCFS-LANE t {"ev":"gate_slot","res":"ok"}
 DCFS-LANE t {"ev":"write","by":"bazel","p":"c_ob","res":"ok"}
 DCFS-LANE t {"ev":"write","by":"bazel","p":"c_disk","res":"ok"}
 DCFS-LANE t {"ev":"write","by":"worker","p":"l_src","res":"ok"}

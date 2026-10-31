@@ -1,13 +1,17 @@
-# SYNTHETIC: hand-written, not recorded from code. A clean lane: the image's
-# bash runs, the host's /etc file is read, a lane file is written, a write to
-# the cgroup files gets EROFS, a host-only program is not visible (ENOENT),
-# and the payload exits: init, then the monitor, and the foreman records done.
-DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
-DCFS-LANE t {"ev":"exec","p":"i_bash","res":"ok"}
-DCFS-LANE t {"ev":"read","p":"h_etc","res":"ok"}
+# SYNTHETIC: hand-written, not recorded from code. A clean lane on the host's
+# read-only root: a host program runs, the host's cgroup file is read, a lane
+# file is written, a write to the cgroup file and one to the main checkout get
+# EROFS, the downloaded bazelisk (a declared read-only bind) runs, the host's
+# /tmp is not visible (ENOENT: the lane's /tmp is its own), and the payload
+# exits: init, then the monitor, and the foreman records done.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"exec","p":"h_usr","res":"ok"}
+DCFS-LANE t {"ev":"read","p":"h_cgroup","res":"ok"}
 DCFS-LANE t {"ev":"write","by":"worker","p":"l_src","res":"ok"}
 DCFS-LANE t {"ev":"write","by":"worker","p":"h_cgroup","res":"EROFS"}
-DCFS-LANE t {"ev":"exec","p":"h_bazelisk","res":"ENOENT"}
+DCFS-LANE t {"ev":"write","by":"worker","p":"m_src","res":"EROFS"}
+DCFS-LANE t {"ev":"exec","p":"h_bazelisk","res":"ok"}
+DCFS-LANE t {"ev":"exec","p":"t_scr","res":"ENOENT"}
 DCFS-LANE t {"ev":"exit","p":"W","why":"self"}
 DCFS-LANE t {"ev":"exit","p":"I","why":"trigger"}
 DCFS-LANE t {"ev":"exit","p":"I","why":"reaped"}

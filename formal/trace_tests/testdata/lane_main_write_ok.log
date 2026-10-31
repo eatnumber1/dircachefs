@@ -1,0 +1,5 @@
+# SYNTHETIC: hand-written, not recorded from code. The launch is the design's,
+# and a write to the main checkout is reported ok: on the host's read-only
+# root, with no bind over it, the write gets EROFS. Rejected at the write.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"write","by":"worker","p":"m_src","res":"ok"}

@@ -3,7 +3,7 @@
 # its own and a child in the lane's, a stop is asked for, the foreman signals
 # the launcher, the launcher's death is reported (a pidfd), and the
 # namespace's teardown ends every process before the foreman records done.
-DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]]}
 DCFS-LANE t {"ev":"spawn","par":"W","c":"S1","sess":"own"}
 DCFS-LANE t {"ev":"spawn","par":"W","c":"S2","sess":"lane"}
 DCFS-LANE t {"ev":"stop_requested"}

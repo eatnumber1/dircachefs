@@ -1657,6 +1657,47 @@ LANE_CONTAINMENT_KNOWN_BUGS = {
     "watch_launcher_only": "Invariant KillEndsAll is violated",
 }
 
+# The known bug of the gate slots (F309) and its control, as calls of their own.
+tlc_test(
+    name = "known_bug_lane_containment_private_gate_slots_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/lane_containment_private_gate_slots.cfg",
+    expect_violation = "Invariant GateCapacityShared is violated",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "lane_containment_private_gate_slots_control_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_private_gate_slots_control.cfg",
+    spec = "lane_containment.tla",
+)
+
+# The two new witnesses, as calls of their own.
+tlc_test(
+    name = "lane_containment_reach_gate_at_capacity_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_reach_gate_at_capacity.cfg",
+    expect_violation = "Invariant ReachGateAtCapacity is violated",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "lane_containment_reach_main_write_refused_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_reach_main_write_refused.cfg",
+    expect_violation = "Invariant ReachMainWriteRefused is violated",
+    spec = "lane_containment.tla",
+)
+
 [
     tlc_test(
         name = "known_bug_lane_containment_%s_test" % bug,
@@ -2495,8 +2536,9 @@ tla_trace_log_test(
 # No code emits these events yet. Each test says the event the first rejection
 # must be at, or is valid.
 
-# A clean lane: the image's bash, a host /etc file, a lane write, a cgroup
-# write that gets EROFS, a host-only program that is not visible, the exit.
+# A clean lane on the host's read-only root: a host program, a cgroup read, a
+# lane write, writes to the cgroup file and the main checkout that get EROFS,
+# the bazelisk bind, a /tmp name that is not the host's, the exit.
 tla_trace_log_test(
     name = "trace_lane_clean_test",
     size = "small",
@@ -2504,8 +2546,8 @@ tla_trace_log_test(
     log = "trace_tests/testdata/lane_clean.log",
 )
 
-# A nested Bazel build with the disk cache bound, and a check with its scratch
-# in /tmp.
+# A nested Bazel build with the disk cache bound, its gate taking a slot, and a
+# check with its scratch in /tmp.
 tla_trace_log_test(
     name = "trace_lane_nested_bazel_test",
     size = "small",
@@ -2656,6 +2698,38 @@ tla_trace_log_test(
     log = "trace_tests/testdata/lane_malformed.log",
 )
 
+# The lane's gate shares the host's capacity through the declared slots bind:
+# the host holds one of two slots, the lane gets the other, the next is busy.
+tla_trace_log_test(
+    name = "trace_lane_gate_slots_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/lane_gate_slots.log",
+)
+
+# A gate that grants a second slot while the host holds one of the two. The
+# grants carry the gate's pid, which the model ignores; the expectation names
+# the second's.
+tla_trace_log_test(
+    name = "trace_lane_gate_double_ok_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"gate_slot\",\"res\":\"ok\",\"pid\":2\\}",
+    log = "trace_tests/testdata/lane_gate_double_ok.log",
+)
+
+# The design's launch and a write to the main checkout reported ok: the host's
+# read-only root gives EROFS.
+tla_trace_log_test(
+    name = "trace_lane_main_write_ok_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"write\",\"by\":\"worker\",\"p\":\"m_src\",\"res\":\"ok\"\\}",
+    log = "trace_tests/testdata/lane_main_write_ok.log",
+)
+
 # Each known bug's SYNTHETIC trace against the model of that bug (the
 # configuration trace_tests/testdata/lane_<bug>.cfg): the trace is a behavior
 # of it (the launch and every line is explained), and TLC names the invariant
@@ -2680,6 +2754,15 @@ tla_trace_log_test(
         ("watch_launcher_only", "watch_launcher_only", "KillEndsAll"),
     ]
 ]
+
+tla_trace_log_test(
+    name = "trace_lane_private_gate_slots_flagged_test",
+    size = "small",
+    timeout = "short",
+    expect_validator_failure = "Invariant GateCapacityShared is violated",
+    lane_cfg = "trace_tests/testdata/lane_private_gate_slots.cfg",
+    log = "trace_tests/testdata/lane_private_gate_slots.log",
+)
 
 # Trace.tla against a known-bug variant of dcfs.tla (step 12.6): the root's
 # trace of CrashDuringRecoveryRecoversAgain as recorded by

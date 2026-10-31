@@ -1,0 +1,12 @@
+# SYNTHETIC: hand-written, not recorded from code. The host's gate slots
+# directory is a declared read-write bind (d_slots), so the lane's nested gate
+# shares the host's capacity: the host holds one of the two slots, the lane's
+# gate takes the other, and a second request is told the slots are all taken.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"gate_slot","res":"ok"}
+DCFS-LANE t {"ev":"gate_slot","res":"busy"}
+DCFS-LANE t {"ev":"exit","p":"W","why":"self"}
+DCFS-LANE t {"ev":"exit","p":"I","why":"trigger"}
+DCFS-LANE t {"ev":"exit","p":"I","why":"reaped"}
+DCFS-LANE t {"ev":"exit","p":"L","why":"monitor"}
+DCFS-LANE t {"ev":"done"}

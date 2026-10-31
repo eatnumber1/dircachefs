@@ -1,0 +1,10 @@
+# SYNTHETIC: hand-written, not recorded from code. The slots directory is bound
+# as declared, the host holds one of the two slots, and the lane's gate reports
+# a slot granted twice. Rejected at the second: the model's gate sees the
+# host's holder and the capacity is two, so the second request is `busy`.
+# The grants carry the pid of the gate (the model ignores it), so that the
+# test's expect_reject_event names the second line: rejected at the first
+# would fail the test.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"gate_slot","res":"ok","pid":1}
+DCFS-LANE t {"ev":"gate_slot","res":"ok","pid":2}

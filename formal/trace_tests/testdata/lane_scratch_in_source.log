@@ -2,7 +2,7 @@
 # check takes its scratch directory in tools/diff_coverage/input, the tree its
 # evidence reads (sd_cov), and its report lands there. Rejected at check_begin.
 # Against the scratch_in_source model the write breaks ScratchOutsideEvidence.
-DCFS-LANE t {"ev":"launch","declared":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]],"made":[["d_etc","ro"],["d_cgroup","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"]]}
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_lane","rw"],["d_cred","ro"]]}
 DCFS-LANE t {"ev":"check_begin","scratch":"sd_cov"}
 DCFS-LANE t {"ev":"write","by":"check","p":"l_cov","res":"ok"}
 DCFS-LANE t {"ev":"check_result","res":"pass"}

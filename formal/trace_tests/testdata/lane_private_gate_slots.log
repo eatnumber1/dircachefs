@@ -1,0 +1,9 @@
+# SYNTHETIC: hand-written, not recorded from code. F309, a launcher that starts
+# a lane without the slots bind: the lane's /tmp is its own tmpfs, and the
+# lane's gate counts its slots apart from the host's: it grants two while the
+# host already holds one of the two. The model with no bug rejects it at the
+# launch (the declared mounts lack d_slots); against the private_gate_slots
+# model the second grant breaks GateCapacityShared.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_lane","rw"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"gate_slot","res":"ok"}
+DCFS-LANE t {"ev":"gate_slot","res":"ok"}
