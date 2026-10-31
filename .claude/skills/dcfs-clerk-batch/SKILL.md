@@ -42,10 +42,11 @@ The clerk is `dcfs-mechanical` at effort low
    dashboard directory and review findings are committed on the step's
    branch. A `docs/plan/review-findings.tsv` change in `git status` is a
    stray; report it, do not commit it.
-5. Run `python3 -I tools/repo_shape.py`; it fails on a rule with no index
+5. Run `bazel test //tools:repo_shape_test`; it fails on a rule with no index
    entry, an index entry whose marker is gone, and a dead link in a skill.
-6. Commit on `main`: subject `plan: clerk batch: <short summary>` within
-   72 columns ([`rule-commit-subject`](/docs/rules/style/commit-subject.md)),
+6. Commit on your clerk branch (not `main`) and merge it through `merge_lane`.
+   Subject `plan: clerk batch: <short summary>` within 72 columns
+   ([`rule-commit-subject`](/docs/rules/style/commit-subject.md)),
    body ending with the Co-Authored-By trailer naming your model
    ([`rule-commit-body`](/docs/rules/style/commit-body.md)). Run
    `bash .github/ci/commit_subjects.sh origin/main..main`.
