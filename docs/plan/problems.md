@@ -79,10 +79,10 @@ Fired triggers (2026-10-30), candidates to activate: none
 
 **P6. dcfs behaves exactly like its backing, through errors, crashes and full
 disks.**
-The product. It starts when P1, P2 and P3 hold (the moratorium exit, russ,
-2026-10-30). Its first step is dcfs's own rename tests, then F226.
+The product. Active: the trial (russ, 2026-10-31), run by foreman-7: dcfs's
+own rename tests first, then F226; russ decides on widening.
 Rows: F317 F226 F39 F70 F134 F147 F148 F150 F151 F152 F160 F169 F176 F189
-F279; F297 closes when the three conditions above hold.
+F279; F297 closes when russ widens or ends the trial.
 
 Fired triggers (2026-10-30), candidates to activate: F148 F160 F226 F297
 
