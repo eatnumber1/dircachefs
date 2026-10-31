@@ -37,7 +37,6 @@
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
-#include "third_party/debian/lane_rootfs_extract.h"
 #include "tools/agents/lane_acceptance.h"
 
 namespace dcfs::lane_acceptance {
@@ -53,8 +52,9 @@ constexpr int kExecFailed = 127;
 constexpr size_t kReadBytes = 256;
 // The payload of the kill path: a daemon in a session of its own, then the
 // line the runner waits for, then a process that waits for input forever. It
-// is python3, not setsid(1): the lane set has python3 and not util-linux's
-// setsid (the first real run: "setsid: command not found").
+// is python3, not setsid(1): it was written for the lane image, which had no
+// util-linux setsid (the first real run: "setsid: command not found"); the
+// host's root has python3 too, so the payload is as it was.
 constexpr std::string_view kKillPayload =
     "import os, sys\n"
     "if os.fork() == 0:\n"
@@ -160,15 +160,11 @@ std::optional<ProcessInfo> ReadProcess(pid_t pid) {
 // Every process /proc shows now.
 std::vector<ProcessInfo> AllProcesses() {
   std::vector<ProcessInfo> all;
-  absl::StatusOr<FileDescriptor> dir =
-      syscalls::open("/proc", O_RDONLY | O_DIRECTORY);
-  if (!dir.ok()) return all;
-  absl::StatusOr<std::vector<lane_rootfs::DirectoryEntry>> entries =
-      lane_rootfs::ListDirectory(*dir);
-  if (!entries.ok()) return all;
-  for (const lane_rootfs::DirectoryEntry &entry : *entries) {
+  absl::StatusOr<std::vector<std::string>> names = ListDirectory("/proc");
+  if (!names.ok()) return all;
+  for (const std::string &name : *names) {
     pid_t pid = 0;
-    if (!absl::SimpleAtoi(entry.name, &pid)) continue;
+    if (!absl::SimpleAtoi(name, &pid)) continue;
     // A process that exited since the listing is not in the table.
     if (std::optional<ProcessInfo> info = ReadProcess(pid)) {
       all.push_back(*info);

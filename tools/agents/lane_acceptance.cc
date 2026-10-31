@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/lane_acceptance.h"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -33,9 +34,7 @@
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
-#include "third_party/debian/lane_rootfs_extract.h"
 #include "third_party/debian/sha256.h"
-#include "tools/agents/lane_sandbox.h"
 
 namespace dcfs::lane_acceptance {
 namespace {
@@ -77,7 +76,6 @@ constexpr mode_t kPermissionBits = 07777;
 // launcher's own 0, 1, 2 or 125 tells that it is the payload's).
 constexpr int kPayloadExit = 7;
 constexpr std::string_view kExitCodeKey = "\"exit-code\"";
-constexpr std::string_view kDivider = "---\n";
 // Lines of the identity check's output, counting from 0: `id`, the uid, the
 // gid, the owner of the file touched in the lane, the owner of bash.
 constexpr size_t kOwnedLine = 3;
@@ -86,6 +84,11 @@ constexpr size_t kUidMapLine = 5;
 // /proc/PID/uid_map: ID-inside, ID-outside, length.
 constexpr size_t kUidMapFields = 3;
 constexpr int64_t kNanosPerSecond = 1000000000;
+// The size of the getdents64 buffer is a performance choice only: the loop
+// reads to the end, so any size lists the same names.
+constexpr size_t kDirentBytes = 32768;
+// The mode a directory is given before it is emptied.
+constexpr mode_t kWorkDirMode = 0700;
 
 int ErrnoOf(const absl::Status &status) {
   return GetErrnoFromStatus(status).value_or(0);
@@ -125,24 +128,68 @@ absl::StatusOr<std::string> ReadWholeFile(std::string_view path) {
   return ReadAll(fd);
 }
 
-// The names in the directory at `path`, sorted.
-absl::StatusOr<std::vector<std::string>> Names(std::string_view path) {
-  absl::StatusOr<FileDescriptor> dir =
-      syscalls::open(path, O_RDONLY | O_DIRECTORY);
-  if (!dir.ok()) return Classify(dir.status());
-  ASSIGN_OR_RETURN(std::vector<lane_rootfs::DirectoryEntry> entries,
-                   lane_rootfs::ListDirectory(*dir));
-  std::vector<std::string> names;
-  names.reserve(entries.size());
-  for (const lane_rootfs::DirectoryEntry &entry : entries) {
-    names.push_back(entry.name);
-  }
-  return names;
-}
-
 std::string_view LineWith(std::string_view output, size_t index) {
   std::vector<std::string_view> lines = absl::StrSplit(output, '\n');
   return index < lines.size() ? lines[index] : std::string_view();
+}
+
+// A name in a directory and whether the filesystem says it is a directory.
+struct DirectoryEntry {
+  std::string name;
+  bool directory;
+};
+
+// The entries of the open directory `dir` except "." and "..", sorted by name.
+absl::StatusOr<std::vector<DirectoryEntry>> Entries(const FileDescriptor &dir) {
+  std::vector<DirectoryEntry> entries;
+  std::vector<char> buf(kDirentBytes);
+  while (true) {
+    // getdents(2) ERRORS: EBADF, EFAULT, EINVAL (buffer too small) and ENOTDIR
+    // cannot happen (an open directory, a 32 KiB buffer); ENOENT is a
+    // directory removed while open, which only another process can do. All
+    // are returned as they are.
+    ASSIGN_OR_RETURN(ssize_t n,
+                     syscalls::getdents64(dir, buf.data(), buf.size()));
+    if (n == 0) break;
+    for (ssize_t pos = 0; pos < n;) {
+      const auto *entry =
+          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
+      pos += entry->d_reclen;
+      const std::string_view name(entry->d_name);
+      if (name == "." || name == "..") continue;
+      entries.push_back({std::string(name), entry->d_type == DT_DIR});
+    }
+  }
+  absl::c_sort(entries, [](const DirectoryEntry &a, const DirectoryEntry &b) {
+    return a.name < b.name;
+  });
+  return entries;
+}
+
+absl::Status RemoveContents(const FileDescriptor &dir);
+
+// Removes the entry `entry` of the open directory `dir`, a directory with
+// everything below it, without following a link.
+absl::Status RemoveEntry(const FileDescriptor &dir,
+                         const DirectoryEntry &entry) {
+  if (!entry.directory) return syscalls::unlinkat(dir, entry.name, 0);
+  ASSIGN_OR_RETURN(
+      FileDescriptor child,
+      syscalls::openat(dir, entry.name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
+  RETURN_IF_ERROR(RemoveContents(child));
+  return syscalls::unlinkat(dir, entry.name, AT_REMOVEDIR);
+}
+
+// Removes what is below `dir`, making each directory writable first: the
+// sandbox ran as the user, and a tree a tool made read-only (a git object
+// directory, say) would otherwise stay.
+absl::Status RemoveContents(const FileDescriptor &dir) {
+  RETURN_IF_ERROR(syscalls::fchmod(dir, kWorkDirMode));
+  ASSIGN_OR_RETURN(std::vector<DirectoryEntry> entries, Entries(dir));
+  for (const DirectoryEntry &entry : entries) {
+    RETURN_IF_ERROR(RemoveEntry(dir, entry));
+  }
+  return absl::OkStatus();
 }
 
 std::string Describe(const Response &response) {
@@ -199,82 +246,6 @@ CheckResult RunsAndSays(Asker &asker, std::string_view name,
   return Verdict(name, ok, Describe(response));
 }
 
-std::string DeviceAndInode(const struct stat &st) {
-  return absl::StrCat(st.st_dev, ":", st.st_ino);
-}
-
-CheckResult LoaderCheck(Asker &asker, const Facts &facts) {
-  // $$ is the shell; its /proc/PID/exe and the loader in its maps are what the
-  // kernel resolved, so neither path holds a link.
-  Request request =
-      Bash("loader",
-           "exe=$(readlink /proc/$$/exe); "
-           "ld=$(grep -o '/[^ ]*ld-linux[^ ]*' /proc/$$/maps | head -n 1); "
-           "echo \"$exe\"; echo \"$ld\"; "
-           "stat -c %d:%i \"$exe\"; stat -c %d:%i \"$ld\"");
-  Response response;
-  if (auto failed = asker.Ask(request, &response)) return *failed;
-  if (response.exit_status != 0) {
-    return Verdict("loader", false, Describe(response));
-  }
-  std::string detail;
-  bool ok = true;
-  for (size_t i : {0, 1}) {
-    std::string_view path = LineWith(response.output, i);
-    std::string_view inside = LineWith(response.output, i + 2);
-    std::string image = absl::StrCat(facts.rootfs, path);
-    absl::StatusOr<struct stat> st =
-        path.empty() ? absl::NotFoundError("no path") : syscalls::stat(image);
-    bool same = st.ok() && DeviceAndInode(*st) == inside;
-    absl::StrAppend(&detail, same ? "" : "NOT the image's: ", path, " is ",
-                    inside, "; ", image, " is ",
-                    st.ok() ? DeviceAndInode(*st) : "missing", "\n");
-    ok = ok && same;
-  }
-  return Verdict("loader", ok, detail);
-}
-
-CheckResult UsrCheck(Asker &asker, const Facts &facts) {
-  Request request{.name = "usr", .command = {"ls", "-A", "/usr"}};
-  Response response;
-  if (auto failed = asker.Ask(request, &response)) return *failed;
-  std::vector<std::string> seen =
-      absl::StrSplit(response.output, '\n', absl::SkipEmpty());
-  absl::c_sort(seen);
-  std::vector<std::string> expected = facts.usr;
-  absl::c_sort(expected);
-  return Verdict("usr", response.exit_status == 0 && seen == expected,
-                 absl::StrCat("/usr shows: ", absl::StrJoin(seen, " "),
-                              "; the image's: ", absl::StrJoin(expected, " ")));
-}
-
-CheckResult HostHiddenCheck(Asker &asker, const Facts &facts) {
-  // Only a program the host has and the image lacks can show a leak: a file
-  // made for the purpose would be somewhere the launcher never maps.
-  if (facts.host_only_program.empty()) {
-    return CheckResult{.name = "host-hidden",
-                       .outcome = Outcome::kSkipped,
-                       .detail =
-                           "the host has no /usr/bin program the image "
-                           "lacks"};
-  }
-  std::vector<std::string> paths = {
-      absl::StrCat("/usr/bin/", facts.host_only_program)};
-  Request request =
-      Bash("host-hidden",
-           "for p in \"$@\"; do if [ -e \"$p\" ] || [ -L \"$p\" ]; then "
-           "echo \"VISIBLE $p\"; fi; done; echo done",
-           paths);
-  Response response;
-  if (auto failed = asker.Ask(request, &response)) return *failed;
-  return Verdict("host-hidden",
-                 response.exit_status == 0 &&
-                     !absl::StrContains(response.output, "VISIBLE") &&
-                     absl::EndsWith(response.output, "done\n"),
-                 absl::StrCat("looked for ", absl::StrJoin(paths, " "), ". ",
-                              Describe(response)));
-}
-
 CheckResult IdentityCheck(Asker &asker, const Facts &facts) {
   std::string owned = absl::StrCat(facts.lane, "/dcfs_acceptance_owned");
   Request request =
@@ -312,29 +283,6 @@ CheckResult IdentityCheck(Asker &asker, const Facts &facts) {
   return Verdict("identity", ok && host_owner,
                  absl::StrCat(Describe(response), "; on the host ", owned,
                               host_owner ? " is the user's" : " is not"));
-}
-
-CheckResult EtcCheck(Asker &asker, const Facts &facts) {
-  Request request = Bash(
-      "etc",
-      "for n in \"$@\"; do [ -e \"/etc/$n\" ] || [ -L \"/etc/$n\" ] || "
-      "echo \"MISSING:$n\"; done; echo ---; cat /etc/resolv.conf 2>/dev/null",
-      facts.etc);
-  Response response;
-  if (auto failed = asker.Ask(request, &response)) return *failed;
-  size_t divider = response.output.find(kDivider);
-  if (response.exit_status != 0 || divider == std::string::npos) {
-    return Verdict("etc", false, Describe(response));
-  }
-  std::string_view missing =
-      std::string_view(response.output).substr(0, divider);
-  std::string_view resolv =
-      std::string_view(response.output).substr(divider + kDivider.size());
-  bool resolv_ok = !facts.resolv.has_value() || resolv == *facts.resolv;
-  return Verdict(
-      "etc", missing.empty() && resolv_ok,
-      absl::StrCat("missing from /etc: ", absl::StripAsciiWhitespace(missing),
-                   "; resolv.conf is the host's: ", resolv_ok ? "yes" : "no"));
 }
 
 CheckResult CgroupCheck(Asker &asker, const Facts &facts) {
@@ -412,6 +360,44 @@ CheckResult KillCheck(Runner &runner) {
                    report->unwatched, " could not be watched"));
 }
 
+// `bazel --version`, from the host's /usr/bin (bazelisk), in the lane. The
+// throwaway lane has no version file of its own, and bazelisk without one asks
+// for the latest release, which is a download the read-only bazelisk cache
+// cannot take: the script writes the workspace's version into the lane first
+// (the lane is the one writable place and the working directory), so bazelisk
+// runs the release the host has already fetched. The output must be exactly
+// `bazel VERSION`.
+CheckResult BazelCheck(Asker &asker, const Facts &facts) {
+  if (!facts.host_has_bazel) {
+    // Not a failure and not a verdict: no sandbox was asked, so nothing was
+    // observed in one (as for the host without /dev/kvm).
+    return CheckResult{.name = "bazel",
+                       .outcome = Outcome::kRecorded,
+                       .detail =
+                           "the host has no bazel; the sandbox was not "
+                           "started",
+                       .answer = "not_present"};
+  }
+  if (!facts.bazel_version.has_value()) {
+    // A check that cannot say what to expect gives no answer
+    // (docs/rules/process/fail-no-answer.md).
+    return Verdict("bazel", false,
+                   "the workspace has no Bazel version file to compare the "
+                   "sandbox's bazel with");
+  }
+  Request request = Bash(
+      "bazel", "printf '%s\\n' \"$1\" > .bazelversion && exec bazel --version",
+      {*facts.bazel_version});
+  Response response;
+  if (auto failed = asker.Ask(request, &response)) return *failed;
+  return Verdict(
+      "bazel",
+      response.exit_status == 0 &&
+          response.output == absl::StrCat("bazel ", *facts.bazel_version, "\n"),
+      absl::StrCat("expected bazel ", *facts.bazel_version, "; ",
+                   Describe(response)));
+}
+
 CheckResult KvmCheck(Asker &asker, const Facts &facts) {
   CheckResult result{.name = "kvm", .outcome = Outcome::kRecorded};
   if (!facts.host_has_kvm) {
@@ -450,6 +436,25 @@ absl::Status CheckInvokingUser(uid_t uid) {
         "user gets (the user namespace, the ids, /dev/kvm)");
   }
   return absl::OkStatus();
+}
+
+absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view dir) {
+  absl::StatusOr<FileDescriptor> fd =
+      syscalls::open(dir, O_RDONLY | O_DIRECTORY);
+  if (!fd.ok()) return Classify(fd.status());
+  ASSIGN_OR_RETURN(std::vector<DirectoryEntry> entries, Entries(*fd));
+  std::vector<std::string> names;
+  names.reserve(entries.size());
+  for (DirectoryEntry &entry : entries) names.push_back(std::move(entry.name));
+  return names;
+}
+
+void RemoveTree(std::string_view path) {
+  absl::StatusOr<FileDescriptor> dir =
+      syscalls::open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  if (!dir.ok()) return;
+  RemoveContents(*dir).IgnoreError();
+  syscalls::rmdir(path).IgnoreError();
 }
 
 absl::StatusOr<std::string> MakeScratch(
@@ -491,7 +496,7 @@ absl::StatusOr<std::string> MakeScratch(
                                             parent, "/", kScratchPattern)));
   ASSIGN_OR_RETURN(struct stat made, syscalls::stat(scratch));
   if ((made.st_mode & kPermissionBits) != kScratchMode) {
-    lane_rootfs::RemoveTree(scratch);
+    RemoveTree(scratch);
     return absl::InternalError(
         absl::StrCat(scratch, " is not mode 0700 as mkdtemp(3) promises"));
   }
@@ -499,16 +504,14 @@ absl::StatusOr<std::string> MakeScratch(
 }
 
 absl::StatusOr<DirectorySnapshot> SnapshotDirectory(std::string_view dir) {
-  absl::StatusOr<FileDescriptor> fd =
-      syscalls::open(dir, O_RDONLY | O_DIRECTORY);
-  if (!fd.ok()) return Classify(fd.status());
-  ASSIGN_OR_RETURN(std::vector<lane_rootfs::DirectoryEntry> entries,
-                   lane_rootfs::ListDirectory(*fd));
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(dir));
   DirectorySnapshot snapshot;
-  for (const lane_rootfs::DirectoryEntry &entry : entries) {
-    ASSIGN_OR_RETURN(struct stat st,
-                     backing::Fstatat(*fd, entry.name, AT_SYMLINK_NOFOLLOW));
-    snapshot[entry.name] =
+  for (const std::string &name : names) {
+    ASSIGN_OR_RETURN(
+        struct stat st,
+        backing::Fstatat(DirFd::Cwd(), absl::StrCat(dir, "/", name),
+                         AT_SYMLINK_NOFOLLOW));
+    snapshot[name] =
         (int64_t{st.st_mtim.tv_sec} * kNanosPerSecond) + st.st_mtim.tv_nsec;
   }
   return snapshot;
@@ -752,7 +755,6 @@ std::vector<std::string> LauncherArgv(const LauncherSpec &spec,
       spec.launcher,
       absl::StrCat("--bwrap=", spec.bwrap),
       absl::StrCat("--lane=", spec.lane),
-      absl::StrCat("--rootfs=", spec.rootfs),
       absl::StrCat("--home=", spec.home),
       // The launcher's default is the user's own ~/.cache/bazel, read-write.
       absl::StrCat("--bazel_cache=", spec.bazel_cache),
@@ -784,37 +786,23 @@ std::vector<pid_t> Descendants(
   return found;
 }
 
-absl::StatusOr<Facts> GatherFacts(std::string_view rootfs,
-                                  std::string_view lane, uid_t uid, gid_t gid,
-                                  const HostPaths &host) {
+Facts GatherFacts(std::string_view lane, uid_t uid, gid_t gid,
+                  const HostPaths &host) {
   Facts facts;
   facts.uid = uid;
   facts.gid = gid;
-  facts.rootfs = std::string(rootfs);
   facts.lane = std::string(lane);
-  ASSIGN_OR_RETURN(facts.usr, Names(absl::StrCat(rootfs, "/usr")));
-  ASSIGN_OR_RETURN(std::vector<std::string> etc,
-                   Names(absl::StrCat(rootfs, "/etc")));
-  for (std::string &name : etc) {
-    bool host_supplies =
-        absl::c_any_of(lane_sandbox::kEtcHostFiles, [&](std::string_view file) {
-          return file == absl::StrCat("/etc/", name);
-        });
-    if (!host_supplies) facts.etc.push_back(std::move(name));
-  }
-  ASSIGN_OR_RETURN(std::vector<std::string> host_programs, Names(host.usr_bin));
-  absl::StatusOr<std::vector<std::string>> image_programs =
-      Names(absl::StrCat(rootfs, "/usr/bin"));
-  for (const std::string &name : host_programs) {
-    if (!image_programs.ok() || !absl::c_binary_search(*image_programs, name)) {
-      facts.host_only_program = name;
-      break;
-    }
-  }
-  absl::StatusOr<std::string> resolv = ReadWholeFile(host.resolv);
-  if (resolv.ok()) facts.resolv = *std::move(resolv);
   facts.host_has_cgroup = syscalls::stat(host.cgroup).ok();
   facts.host_has_kvm = syscalls::stat(host.kvm).ok();
+  facts.host_has_bazel = syscalls::stat(host.bazel).ok();
+  // No file, or one that holds no version, leaves it unset: BazelCheck says
+  // why that is a failure.
+  if (!host.bazel_version_file.empty()) {
+    absl::StatusOr<std::string> text = ReadWholeFile(host.bazel_version_file);
+    if (text.ok() && !absl::StripAsciiWhitespace(*text).empty()) {
+      facts.bazel_version = std::string(absl::StripAsciiWhitespace(*text));
+    }
+  }
   return facts;
 }
 
@@ -844,15 +832,12 @@ std::vector<CheckResult> RunChecks(Runner &runner, const Facts &facts,
       RunsAndSays(asker, "python", {"python3", "-c", "print(1)"}, "1\n"));
   results.push_back(
       RunsAndSays(asker, "tar", {"tar", "--version"}, "tar (GNU tar)"));
-  results.push_back(LoaderCheck(asker, facts));
-  results.push_back(UsrCheck(asker, facts));
-  results.push_back(HostHiddenCheck(asker, facts));
   results.push_back(IdentityCheck(asker, facts));
-  results.push_back(EtcCheck(asker, facts));
   results.push_back(CgroupCheck(asker, facts));
   results.push_back(ExitCheck(asker));
   results.push_back(StatusCheck(asker));
   results.push_back(KillCheck(runner));
+  results.push_back(BazelCheck(asker, facts));
   if (kvm) results.push_back(KvmCheck(asker, facts));
   return results;
 }

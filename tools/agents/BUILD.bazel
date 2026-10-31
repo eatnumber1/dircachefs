@@ -1998,12 +1998,10 @@ cc_library(
     srcs = ["lane_acceptance.cc"],
     hdrs = ["lane_acceptance.h"],
     deps = [
-        ":lane_sandbox",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
-        "//third_party/debian:lane_rootfs_extract",
         "//third_party/debian:sha256",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
@@ -2025,7 +2023,6 @@ cc_library(
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
-        "//third_party/debian:lane_rootfs_extract",
         "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -2045,13 +2042,8 @@ cc_library(
 cc_binary(
     name = "lane_acceptance",
     srcs = ["lane_acceptance_main.cc"],
-    data = [
-        ":lane_sandbox_launcher",
-        "@debian_lane//:flat",
-    ],
+    data = [":lane_sandbox_launcher"],
     local_defines = [
-        "LANE_ACCEPTANCE_TAR_RLOCATION=\\\"" +
-        "$(rlocationpath @debian_lane//:flat)" + "\\\"",
         "LANE_ACCEPTANCE_LAUNCHER_RLOCATION=\\\"" +
         "$(rlocationpath :lane_sandbox_launcher)" + "\\\"",
     ],
@@ -2063,7 +2055,6 @@ cc_binary(
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
-        "//third_party/debian:lane_rootfs_extract",
         "//third_party/debian:sha256",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/flags:flag",

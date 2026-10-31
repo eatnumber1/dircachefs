@@ -36,6 +36,7 @@ namespace dcfs::lane_acceptance {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::ElementsAre;
@@ -52,6 +53,10 @@ constexpr mode_t kDirectoryMode = 0755;
 constexpr mode_t kDataMode = 0644;
 constexpr mode_t kStickyWorldWritable = 01777;
 constexpr mode_t kWorldWritable = 0777;
+constexpr mode_t kReadOnlyDirectory = 0555;
+// More names than the 32 KiB buffer of one getdents64 call holds (a dirent
+// with a short name is 24 to 32 bytes).
+constexpr int kManyNames = 2000;
 constexpr size_t kHexDigits = 64;  // a sha256
 // What the exit check's payloads give: exit 7, SIGKILL (128 + 9), and an exit
 // status that is neither.
@@ -179,6 +184,49 @@ TEST_F(AcceptanceTest, SnapshotsSeeWhatChangedInADirectory) {
               ElementsAre("changed change", "removed gone", "added new"));
   EXPECT_THAT(SnapshotDirectory(dir_ + "/missing"),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(AcceptanceTest, ListDirectoryGivesTheSortedNamesWithoutDots) {
+  std::string listed = Make("listed");
+  Make("listed/b_dir");
+  ASSERT_THAT(WriteFile(listed + "/c_file", "1"), IsOk());
+  ASSERT_THAT(WriteFile(listed + "/a_file", "1"), IsOk());
+  EXPECT_THAT(ListDirectory(listed),
+              IsOkAndHolds(ElementsAre("a_file", "b_dir", "c_file")));
+  EXPECT_THAT(ListDirectory(Make("empty")), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(ListDirectory(dir_ + "/missing"),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(ListDirectory(listed + "/a_file"), Not(IsOk()));
+}
+
+// What a lane leaves behind: directories a tool made read-only, a link to a
+// directory elsewhere, and enough names that one getdents64 call is not all.
+TEST_F(AcceptanceTest, RemoveTreeRemovesAReadOnlyTreeAndFollowsNoLink) {
+  std::string outside = Make("outside");
+  ASSERT_THAT(WriteFile(outside + "/kept", "1"), IsOk());
+  std::string tree = Make("tree");
+  std::string below = Make("tree/below");
+  Make("tree/below/deep");
+  ASSERT_THAT(WriteFile(below + "/deep/file", "1"), IsOk());
+  for (int i = 0; i < kManyNames; ++i) {
+    ASSERT_THAT(WriteFile(absl::StrCat(tree, "/name_", i), "1"), IsOk());
+  }
+  ASSERT_THAT(syscalls::symlink(outside, tree + "/link"), IsOk());
+  ASSERT_THAT(syscalls::chmod(below + "/deep", kReadOnlyDirectory), IsOk());
+  ASSERT_THAT(syscalls::chmod(below, kReadOnlyDirectory), IsOk());
+  RemoveTree(tree);
+  EXPECT_THAT(syscalls::stat(tree), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(ListDirectory(outside), IsOkAndHolds(ElementsAre("kept")));
+}
+
+TEST_F(AcceptanceTest, RemoveTreeOfAMissingPathOrALinkRemovesNothing) {
+  std::string outside = Make("outside");
+  ASSERT_THAT(WriteFile(outside + "/kept", "1"), IsOk());
+  std::string link = absl::StrCat(dir_, "/link");
+  ASSERT_THAT(syscalls::symlink(outside, link), IsOk());
+  RemoveTree(dir_ + "/missing");
+  RemoveTree(link);
+  EXPECT_THAT(ListDirectory(outside), IsOkAndHolds(ElementsAre("kept")));
 }
 
 // --- Inputs, digest and staleness
@@ -591,30 +639,11 @@ TEST(Processes, DescendantsAreEveryProcessBelowTheRoot) {
 // --- The facts and the checks, over a fake runner
 // ------------------------------------
 
-// The rootfs of the fake image: bash and the loader, a usr, an etc with a file
-// of its own and files the host supplies.
+// The host's files the facts are read from, in a directory of the test.
 class ChecksTest : public AcceptanceTest {
  protected:
   void SetUp() override {
     AcceptanceTest::SetUp();
-    rootfs_ = Make("rootfs");
-    for (std::string_view d : {"usr", "usr/bin", "usr/share", "lib",
-                               "lib/x86_64-linux-gnu", "etc"}) {
-      Make(absl::StrCat("rootfs/", d));
-    }
-    ASSERT_THAT(WriteFile(rootfs_ + "/usr/bin/bash", "elf"), IsOk());
-    ASSERT_THAT(
-        WriteFile(rootfs_ + "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2", "ld"),
-        IsOk());
-    ASSERT_THAT(WriteFile(rootfs_ + "/etc/os-release", "image"), IsOk());
-    ASSERT_THAT(WriteFile(rootfs_ + "/etc/hosts", "image-hosts"), IsOk());
-    ASSERT_THAT(WriteFile(rootfs_ + "/etc/resolv.conf", "image"), IsOk());
-    host_usr_bin_ = Make("host_usr_bin");
-    for (std::string_view p : {"bash", "only_on_the_host"}) {
-      ASSERT_THAT(WriteFile(absl::StrCat(host_usr_bin_, "/", p), "h"), IsOk());
-    }
-    resolv_ = dir_ + "/host_resolv.conf";
-    ASSERT_THAT(WriteFile(resolv_, "nameserver 192.0.2.1\n"), IsOk());
     cgroup_ = dir_ + "/cgroup.controllers";
     ASSERT_THAT(WriteFile(cgroup_, "cpu\n"), IsOk());
     lane_ = Make("lane");
@@ -624,55 +653,44 @@ class ChecksTest : public AcceptanceTest {
     ASSERT_THAT(WriteFile(bazel_, "bazelisk"), IsOk());
     bazel_version_file_ = dir_ + "/bazelversion";
     ASSERT_THAT(WriteFile(bazel_version_file_, "9.2.0\n"), IsOk());
-    host_ = {.usr_bin = host_usr_bin_,
-             .resolv = resolv_,
-             .cgroup = cgroup_,
+    host_ = {.cgroup = cgroup_,
              .kvm = dir_ + "/kvm",
              .bazel = bazel_,
              .bazel_version_file = bazel_version_file_};
   }
 
-  absl::StatusOr<Facts> Gather() {
-    return GatherFacts(rootfs_, lane_, syscalls::getuid(), syscalls::getgid(),
-                       host_);
+  Facts Gather() {
+    return GatherFacts(lane_, syscalls::getuid(), syscalls::getgid(), host_);
   }
 
-  std::string rootfs_, host_usr_bin_, resolv_, cgroup_, lane_, bazel_,
-      bazel_version_file_;
+  std::string cgroup_, lane_, bazel_, bazel_version_file_;
   HostPaths host_;
 };
 
-TEST_F(ChecksTest, FactsReadTheImageAndTheHost) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
-  EXPECT_EQ(facts.rootfs, rootfs_);
-  EXPECT_THAT(facts.usr, ElementsAre("bin", "share"));
-  // The names the host supplies (kEtcHostFiles) are not expected from the
-  // image: the host's file is the one shown.
-  EXPECT_THAT(facts.etc, ElementsAre("os-release"));
-  EXPECT_EQ(facts.host_only_program, "only_on_the_host");
-  if (!facts.resolv.has_value()) FAIL() << "the host's resolv.conf is unread";
-  EXPECT_EQ(*facts.resolv, "nameserver 192.0.2.1\n");
+TEST_F(ChecksTest, FactsReadTheHost) {
+  Facts facts = Gather();
+  EXPECT_EQ(facts.uid, syscalls::getuid());
+  EXPECT_EQ(facts.gid, syscalls::getgid());
+  EXPECT_EQ(facts.lane, lane_);
   EXPECT_TRUE(facts.host_has_cgroup);
   EXPECT_FALSE(facts.host_has_kvm);
+  EXPECT_TRUE(facts.host_has_bazel);
 }
 
 TEST_F(ChecksTest, FactsForAHostThatLacksThings) {
-  host_.resolv = dir_ + "/none";
-  host_.cgroup = dir_ + "/none2";
-  ASSERT_THAT(WriteFile(host_usr_bin_ + "/bash", "h"), IsOk());
-  ASSERT_THAT(syscalls::unlink(host_usr_bin_ + "/only_on_the_host"), IsOk());
+  host_.cgroup = dir_ + "/none";
   ASSERT_THAT(WriteFile(dir_ + "/kvm", ""), IsOk());
   host_.kvm = dir_ + "/kvm";
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
-  EXPECT_FALSE(facts.resolv.has_value());
+  host_.bazel = dir_ + "/none";
+  Facts facts = Gather();
   EXPECT_FALSE(facts.host_has_cgroup);
   EXPECT_TRUE(facts.host_has_kvm);
-  EXPECT_EQ(facts.host_only_program, "");
+  EXPECT_FALSE(facts.host_has_bazel);
 }
 
-TEST_F(ChecksTest, FactsRefuseARootfsWithoutUsr) {
-  testonly::RemoveAll(rootfs_ + "/usr");
-  EXPECT_THAT(Gather(), StatusIs(absl::StatusCode::kNotFound));
+TEST_F(ChecksTest, ABazelVersionFileThatHoldsNothingGivesNoVersion) {
+  ASSERT_THAT(WriteFile(bazel_version_file_, " \n"), IsOk());
+  EXPECT_FALSE(Gather().bazel_version.has_value());
 }
 
 // A runner that answers a request by its name, and records what was asked.
@@ -709,11 +727,6 @@ Response Ok(std::string output) {
   return Response{.exit_status = 0, .output = std::move(output)};
 }
 
-std::string InodeOf(const std::string &path) {
-  absl::StatusOr<struct stat> st = syscalls::stat(path);
-  return st.ok() ? absl::StrCat(st->st_dev, ":", st->st_ino) : "none";
-}
-
 // What a sandbox that works says to each request of the checks.
 FakeRunner PassingRunner(const Facts &facts) {
   FakeRunner runner;
@@ -722,19 +735,11 @@ FakeRunner PassingRunner(const Facts &facts) {
   r["git"] = Ok("git version 2.39.5\n");
   r["python"] = Ok("1\n");
   r["tar"] = Ok("tar (GNU tar) 1.34\n");
-  r["loader"] = Ok(absl::StrCat(
-      "/usr/bin/bash\n/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\n",
-      InodeOf(facts.rootfs + "/usr/bin/bash"), "\n",
-      InodeOf(facts.rootfs + "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"),
-      "\n"));
-  r["usr"] = Ok(absl::StrCat(absl::StrJoin(facts.usr, "\n"), "\n"));
-  r["host-hidden"] = Ok("done\n");
   std::string ids = absl::StrCat(facts.uid, ":", facts.gid, "\n");
   r["identity"] = Ok(absl::StrCat(
       "uid=", facts.uid, "(u) gid=", facts.gid, "(g) groups=", facts.gid,
       "(g)\n", facts.uid, "\n", facts.gid, "\n", ids, ids, "         ",
       facts.uid, "         ", facts.uid, "          1\n"));
-  r["etc"] = Ok(absl::StrCat("---\n", facts.resolv.value_or("")));
   r["cgroup"] =
       Ok("bash: /sys/fs/cgroup/dcfs_acc_probe: Read-only file system\nrc=1\n"
          "controllers\n");
@@ -759,7 +764,7 @@ const CheckResult *Find(const std::vector<CheckResult> &results,
 }
 
 TEST_F(ChecksTest, EveryCheckRunsAndPassesAgainstASandboxThatWorks) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   FakeRunner runner = PassingRunner(facts);
   std::vector<CheckResult> results = RunChecks(runner, facts, /*kvm=*/false);
   std::vector<std::string> names;
@@ -779,7 +784,7 @@ TEST_F(ChecksTest, EveryCheckRunsAndPassesAgainstASandboxThatWorks) {
 }
 
 TEST_F(ChecksTest, AskTheSandboxTheRightCommands) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   FakeRunner runner = PassingRunner(facts);
   RunChecks(runner, facts, false);
   EXPECT_EQ(runner.Asked("shell")->command,
@@ -793,16 +798,10 @@ TEST_F(ChecksTest, AskTheSandboxTheRightCommands) {
   EXPECT_TRUE(runner.Asked("status")->status_stream);
   EXPECT_FALSE(runner.Asked("shell")->status_stream);
   EXPECT_FALSE(runner.Asked("shell")->kvm);
-  // The host-hidden script names the program only the host has.
-  const auto &script = runner.Asked("host-hidden")->command;
-  EXPECT_THAT(absl::StrJoin(script, " "), HasSubstr("only_on_the_host"));
-  // The etc check passes the image's names as arguments, not in the script.
-  EXPECT_THAT(runner.Asked("etc")->command, Contains("os-release"));
-  EXPECT_THAT(runner.Asked("etc")->command, Not(Contains("hosts")));
 }
 
 TEST_F(ChecksTest, AFailingCheckMakesTheResultFail) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   FakeRunner runner = PassingRunner(facts);
   runner.responses["git"] =
       Response{.exit_status = kCommandNotFound, .output = "git: not found\n"};
@@ -814,7 +813,7 @@ TEST_F(ChecksTest, AFailingCheckMakesTheResultFail) {
 }
 
 TEST_F(ChecksTest, ARunnerErrorFailsOnlyTheCheckThatAsked) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   FakeRunner runner = PassingRunner(facts);
   runner.errors["tar"] = absl::InternalError("fork failed");
   std::vector<CheckResult> results = RunChecks(runner, facts, false);
@@ -825,19 +824,14 @@ TEST_F(ChecksTest, ARunnerErrorFailsOnlyTheCheckThatAsked) {
 }
 
 TEST_F(ChecksTest, EachCheckFailsOnItsOwnWrongAnswer) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   std::map<std::string, Response> wrong = {
       {"shell", Ok("nope\n")},
       {"python", Ok("2\n")},
       {"tar", Ok("bsdtar 3\n")},
-      // The host's inode of the loader: the host's file, not the image's.
-      {"loader", Ok("/usr/bin/bash\n/lib/ld.so\n1\n2\n")},
-      {"usr", Ok("bin\nshare\nlocal\n")},
-      {"host-hidden", Ok("VISIBLE /usr/bin/only_on_the_host\ndone\n")},
       // The sandbox maps the user to another id (the test is root, 0).
       {"identity",
        Ok("uid=4711(u) gid=4711(u)\n4711\n4711\n4711:4711\n4711:4711\n")},
-      {"etc", Ok("MISSING:os-release\n---\nnameserver 192.0.2.1\n")},
       {"cgroup", Ok("rc=0\ncontrollers\n")},
       {"exit", Response{.exit_status = 1}},
       {"exit-signal", Response{.exit_status = 0}},
@@ -857,7 +851,7 @@ TEST_F(ChecksTest, EachCheckFailsOnItsOwnWrongAnswer) {
 }
 
 TEST_F(ChecksTest, TheStatusStreamNeedsChildPidBeforeExitCodeZero) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   for (std::string_view stream :
        {"{ \"exit-code\": 0 }\n{ \"child-pid\": 5 }\n",
         "{ \"child-pid\": 5 }\n{ \"exit-code\": 1 }\n", ""}) {
@@ -870,20 +864,8 @@ TEST_F(ChecksTest, TheStatusStreamNeedsChildPidBeforeExitCodeZero) {
   }
 }
 
-TEST_F(ChecksTest, ALoaderFileThatIsTheHostsFails) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
-  // The image's inode is reported for bash, but the path is the host's.
-  FakeRunner runner = PassingRunner(facts);
-  runner.responses["loader"] = Ok(absl::StrCat(
-      "/usr/bin/bash\n/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\n",
-      InodeOf(facts.rootfs + "/usr/bin/bash"), "\n",
-      InodeOf(host_usr_bin_ + "/bash"), "\n"));
-  EXPECT_EQ(Find(RunChecks(runner, facts, false), "loader")->outcome,
-            Outcome::kFail);
-}
-
 TEST_F(ChecksTest, TheKillPathFailsWhenAProcessSurvives) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   for (const KillReport &report :
        {KillReport{.watched = 4, .survivors = 1, .launcher_killed = true},
         KillReport{.watched = 4, .survivors = 0, .launcher_killed = false},
@@ -900,25 +882,14 @@ TEST_F(ChecksTest, TheKillPathFailsWhenAProcessSurvives) {
   }
 }
 
-TEST_F(ChecksTest, HostHiddenIsSkippedWhenThereIsNoHostOnlyProgram) {
-  ASSERT_THAT(syscalls::unlink(host_usr_bin_ + "/only_on_the_host"), IsOk());
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
-  FakeRunner runner = PassingRunner(facts);
-  std::vector<CheckResult> results = RunChecks(runner, facts, false);
-  EXPECT_EQ(Find(results, "host-hidden")->outcome, Outcome::kSkipped);
-  EXPECT_EQ(runner.Asked("host-hidden"), nullptr);
-}
-
-TEST_F(ChecksTest, CgroupAndEtcFollowWhatTheHostHas) {
+TEST_F(ChecksTest, CgroupFollowsWhatTheHostHas) {
   host_.cgroup = dir_ + "/none";
-  host_.resolv = dir_ + "/none";
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   FakeRunner runner = PassingRunner(facts);
   runner.responses.erase("cgroup");
   std::vector<CheckResult> results = RunChecks(runner, facts, false);
   EXPECT_EQ(Find(results, "cgroup")->outcome, Outcome::kSkipped);
   EXPECT_EQ(runner.Asked("cgroup"), nullptr);
-  EXPECT_EQ(Find(results, "etc")->outcome, Outcome::kPass);
   EXPECT_TRUE(AllPassed(results));
 }
 
@@ -928,7 +899,7 @@ TEST_F(ChecksTest, KvmRecordsTheAnswerAndNeverDecides) {
     int exit_status;
     std::string answer;
   };
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   facts.host_has_kvm = true;
   for (const Case &c : std::vector<Case>{
            {.output = "opened\n", .exit_status = 0, .answer = "opened"},
@@ -954,7 +925,7 @@ TEST_F(ChecksTest, KvmRecordsTheAnswerAndNeverDecides) {
 }
 
 TEST_F(ChecksTest, AKvmRunnerErrorFailsTheResult) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   facts.host_has_kvm = true;
   FakeRunner runner = PassingRunner(facts);
   runner.errors["kvm"] = absl::InternalError("launcher did not start");
@@ -965,7 +936,7 @@ TEST_F(ChecksTest, AKvmRunnerErrorFailsTheResult) {
 }
 
 TEST_F(ChecksTest, IdentityNeedsTheUserIdInsideAndOneIdInTheMap) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   std::string ids = absl::StrCat(facts.uid, ":", facts.gid, "\n");
   std::string head = absl::StrCat("uid=", facts.uid, "(u)\n", facts.uid, "\n",
                                   facts.gid, "\n", ids, ids);
@@ -989,7 +960,7 @@ TEST_F(ChecksTest, IdentityNeedsTheUserIdInsideAndOneIdInTheMap) {
 }
 
 TEST_F(ChecksTest, KvmOnAHostWithoutItIsNotPresentWithoutLaunching) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   ASSERT_FALSE(facts.host_has_kvm);
   FakeRunner runner = PassingRunner(facts);
   std::vector<CheckResult> results = RunChecks(runner, facts, true);
@@ -999,14 +970,14 @@ TEST_F(ChecksTest, KvmOnAHostWithoutItIsNotPresentWithoutLaunching) {
 }
 
 TEST(CheckNames, AreTheHostRootChecksWithKvmLast) {
-  EXPECT_THAT(std::vector<std::string>(std::begin(kCheckNames),
-                                       std::end(kCheckNames)),
-              ElementsAre("shell", "git", "python", "tar", "identity",
-                          "cgroup", "exit", "status", "kill", "bazel", "kvm"));
+  EXPECT_THAT(
+      std::vector<std::string>(std::begin(kCheckNames), std::end(kCheckNames)),
+      ElementsAre("shell", "git", "python", "tar", "identity", "cgroup", "exit",
+                  "status", "kill", "bazel", "kvm"));
 }
 
 TEST_F(ChecksTest, NothingIsComparedWithAnImage) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   FakeRunner runner = PassingRunner(facts);
   std::vector<CheckResult> results = RunChecks(runner, facts, false);
   // The checks of the lane rootfs: its loader, its /usr, the host's programs
@@ -1018,19 +989,19 @@ TEST_F(ChecksTest, NothingIsComparedWithAnImage) {
 }
 
 TEST_F(ChecksTest, FactsReadTheHostsBazelAndTheVersionOfTheWorkspace) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   EXPECT_TRUE(facts.host_has_bazel);
   // The line end of the version file is not part of the version.
   EXPECT_THAT(facts.bazel_version, Optional(std::string("9.2.0")));
   host_.bazel = dir_ + "/none";
   host_.bazel_version_file = dir_ + "/none2";
-  ASSERT_OK_AND_ASSIGN(Facts bare, Gather());
+  Facts bare = Gather();
   EXPECT_FALSE(bare.host_has_bazel);
   EXPECT_FALSE(bare.bazel_version.has_value());
 }
 
 TEST_F(ChecksTest, BazelRunsInTheLaneAndMustPrintTheWorkspacesVersion) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   FakeRunner runner = PassingRunner(facts);
   std::vector<CheckResult> results = RunChecks(runner, facts, false);
   ASSERT_NE(Find(results, "bazel"), nullptr);
@@ -1047,7 +1018,7 @@ TEST_F(ChecksTest, BazelRunsInTheLaneAndMustPrintTheWorkspacesVersion) {
 }
 
 TEST_F(ChecksTest, BazelFailsOnAnotherVersionOrARunThatFailed) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   for (const Response &response :
        {Ok("bazel 9.1.0\n"), Ok("bazel 9.2.0rc1\n"), Ok(""),
         Ok("bazelisk: downloading\nbazel 9.2.0\n"),
@@ -1065,7 +1036,7 @@ TEST_F(ChecksTest, BazelFailsOnAnotherVersionOrARunThatFailed) {
 }
 
 TEST_F(ChecksTest, ARunnerErrorFailsTheBazelCheckOnly) {
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   FakeRunner runner = PassingRunner(facts);
   runner.errors["bazel"] = absl::InternalError("launcher did not start");
   std::vector<CheckResult> results = RunChecks(runner, facts, false);
@@ -1077,7 +1048,7 @@ TEST_F(ChecksTest, ARunnerErrorFailsTheBazelCheckOnly) {
 
 TEST_F(ChecksTest, BazelOnAHostWithoutItIsNotPresentWithoutLaunching) {
   host_.bazel = dir_ + "/none";
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   FakeRunner runner = PassingRunner(facts);
   std::vector<CheckResult> results = RunChecks(runner, facts, false);
   // Not a failure and not a verdict: no sandbox was asked, so nothing was
@@ -1091,7 +1062,7 @@ TEST_F(ChecksTest, BazelOnAHostWithoutItIsNotPresentWithoutLaunching) {
 
 TEST_F(ChecksTest, BazelWithoutAVersionToCompareFailsWithoutLaunching) {
   host_.bazel_version_file = dir_ + "/none";
-  ASSERT_OK_AND_ASSIGN(Facts facts, Gather());
+  Facts facts = Gather();
   ASSERT_TRUE(facts.host_has_bazel);
   FakeRunner runner = PassingRunner(facts);
   std::vector<CheckResult> results = RunChecks(runner, facts, false);

@@ -49,6 +49,15 @@ absl::StatusOr<std::string> MakeScratch(
     std::string_view parent, uid_t uid,
     std::span<const std::string> forbidden_roots);
 
+// The names in the directory `dir` except "." and "..", sorted. A missing
+// directory is kNotFound.
+absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view dir);
+
+// Removes the tree at `path` if there is one, making each directory writable
+// first and not following a link. Best effort: a failure here never hides the
+// error that led to it.
+void RemoveTree(std::string_view path);
+
 // The names in `dir`, each with its mtime in nanoseconds (not recursive: the
 // workspace holds .git and the bazel-* trees, which a walk would pay for).
 using DirectorySnapshot = std::map<std::string, int64_t>;
@@ -61,8 +70,8 @@ std::vector<std::string> Changes(const DirectorySnapshot &before,
 // --- Inputs, staleness and the record ---------------------------------------
 
 // The digest of the inputs, each a name and the hex hash of its contents (the
-// lane tar's sha256, the launcher, the pinned bubblewrap, this binary): 64 hex
-// digits that change when a name, a hash or the set changes.
+// launcher, the pinned bubblewrap, this binary): 64 hex digits that change
+// when a name, a hash or the set changes.
 std::string InputDigest(
     std::span<const std::pair<std::string, std::string>> inputs);
 
@@ -183,7 +192,6 @@ struct LauncherSpec {
   std::string bwrap;
   std::string home;
   std::string lane;
-  std::string rootfs;
   std::string bazel_cache;
   // A directory of the scratch: the launcher refuses a lane without a gate
   // slots directory, and its default is the host's own, which the check does
@@ -200,38 +208,33 @@ std::vector<pid_t> Descendants(
 // --- The checks
 // ---------------------------------------------------------------
 
-// What the checks compare the sandbox with: the host's files and the image,
-// read once before the first command runs.
+// What the checks compare the sandbox with: the user's ids and what the host
+// has, read once before the first command runs. The sandbox shows the host's
+// own root, so the host's files are what the commands run from and there is no
+// image to compare it with.
 struct Facts {
   uid_t uid = 0;
   gid_t gid = 0;
-  std::string rootfs;
-  std::string lane;                   // the throwaway lane, host path
-  std::vector<std::string> usr;       // names in rootfs/usr, sorted
-  std::vector<std::string> etc;       // names in rootfs/etc the host does not
-                                      // supply, sorted
-  std::string host_only_program;      // a /usr/bin name the image lacks, or ""
-  std::optional<std::string> resolv;  // the host's /etc/resolv.conf
+  std::string lane;  // the throwaway lane, host path
   bool host_has_cgroup = false;
   bool host_has_kvm = false;
   bool host_has_bazel = false;
-  // The workspace's Bazel version, as its version file says it; empty when
-  // there is none to read.
+  // The workspace's Bazel version, as its version file says it (trimmed);
+  // empty when there is none to read.
   std::optional<std::string> bazel_version;
 };
 
-// Where GatherFacts looks on the host; the defaults are the real host's.
+// Where GatherFacts looks on the host; the defaults are the real host's, and
+// /usr/bin/bazel is bazelisk (the lane sees it from the host's root). The
+// workspace's version file is not a default: the caller names it.
 struct HostPaths {
-  std::string usr_bin = "/usr/bin";
-  std::string resolv = "/etc/resolv.conf";
   std::string cgroup = "/sys/fs/cgroup/cgroup.controllers";
   std::string kvm = "/dev/kvm";
   std::string bazel = "/usr/bin/bazel";
   std::string bazel_version_file;
 };
-absl::StatusOr<Facts> GatherFacts(std::string_view rootfs,
-                                  std::string_view lane, uid_t uid, gid_t gid,
-                                  const HostPaths &host = {});
+Facts GatherFacts(std::string_view lane, uid_t uid, gid_t gid,
+                  const HostPaths &host = {});
 
 enum class Outcome {
   kPass,
@@ -272,8 +275,8 @@ Record MakeRecord(const WorkspaceState &state, bool allow_dirty,
 
 // The names of the checks, in order (the opt-in "kvm" last).
 inline constexpr std::string_view kCheckNames[] = {
-    "shell",    "git", "python", "tar",  "loader", "usr",  "host-hidden",
-    "identity", "etc", "cgroup", "exit", "status", "kill", "kvm",
+    "shell", "git",    "python", "tar",   "identity", "cgroup",
+    "exit",  "status", "kill",   "bazel", "kvm",
 };
 
 }  // namespace dcfs::lane_acceptance

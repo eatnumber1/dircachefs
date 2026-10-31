@@ -38,7 +38,6 @@
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "rules_cc/cc/runfiles/runfiles.h"
-#include "third_party/debian/lane_rootfs_extract.h"
 #include "third_party/debian/sha256.h"
 #include "tools/agents/lane_acceptance.h"
 #include "tools/agents/lane_acceptance_runner.h"
@@ -86,7 +85,7 @@ constexpr mode_t kFileMode = 0644;
 constexpr mode_t kDirectoryMode = 0755;
 constexpr std::string_view kGit = "/usr/bin/git";
 constexpr std::string_view kNotChecked =
-    "Not checked here (later slices): nested Bazel, agent CLIs.";
+    "Not checked here (later slices): a nested Bazel build, agent CLIs.";
 
 // This process's own environment, read from /proc/self/environ rather than
 // getenv, which the style checks refuse (char_pointer_string and
@@ -120,7 +119,6 @@ absl::StatusOr<std::string> HashFile(std::string_view path) {
 
 // The paths of the inputs, from the runfiles of this binary.
 struct Inputs {
-  std::string tar;
   std::string launcher;
   std::string bwrap;
 };
@@ -135,37 +133,26 @@ absl::StatusOr<Inputs> FindInputs(std::string_view argv0) {
         absl::StrCat("no runfiles (run it with bazel run): ", error));
   }
   Inputs inputs{
-      .tar = runfiles->Rlocation(LANE_ACCEPTANCE_TAR_RLOCATION),
       .launcher = runfiles->Rlocation(LANE_ACCEPTANCE_LAUNCHER_RLOCATION),
       .bwrap = dcfs::lane_sandbox::PinnedBwrap(std::string(argv0))};
-  if (inputs.tar.empty() || inputs.launcher.empty() || inputs.bwrap.empty()) {
+  if (inputs.launcher.empty() || inputs.bwrap.empty()) {
     return absl::FailedPreconditionError("an input is not in the runfiles");
   }
   return inputs;
 }
 
-// The digest of the inputs; the tar's own hash is returned too, since the
-// extractor wants it in a file. The wiring note (section 1) has the image's
-// Bazel rule write lane_rootfs.tar.sha256; that rule does not exist yet, so
-// the hash is computed here from the tar.
 struct Digest {
   std::string digest;
-  std::string tar_sha256;
 };
 
 absl::StatusOr<Digest> ComputeDigest(const Inputs &inputs) {
-  Digest result;
-  ASSIGN_OR_RETURN(result.tar_sha256, HashFile(inputs.tar));
   ASSIGN_OR_RETURN(std::string launcher, HashFile(inputs.launcher));
   ASSIGN_OR_RETURN(std::string bwrap, HashFile(inputs.bwrap));
   ASSIGN_OR_RETURN(std::string self, HashFile("/proc/self/exe"));
-  result.digest = dcfs::lane_acceptance::InputDigest(
-      std::vector<std::pair<std::string, std::string>>{
-          {"lane_tar", result.tar_sha256},
-          {"launcher", launcher},
-          {"bwrap", bwrap},
-          {"self", self}});
-  return result;
+  return Digest{
+      .digest = dcfs::lane_acceptance::InputDigest(
+          std::vector<std::pair<std::string, std::string>>{
+              {"launcher", launcher}, {"bwrap", bwrap}, {"self", self}})};
 }
 
 // A relative path is relative to where `bazel run` was started: the binary
@@ -221,8 +208,8 @@ Watch Watching(std::string path) {
 }
 
 // "Never writes elsewhere", as far as is cheap to see: the top level of the
-// workspace (a walk would pay for .git and the bazel-* trees) and the shared
-// lane-rootfs cache, listed before and after.
+// workspace (a walk would pay for .git and the bazel-* trees), listed before
+// and after.
 CheckResult WritesConfined(const std::vector<Watch> &watches) {
   std::vector<std::string> changes;
   std::string watched;
@@ -280,58 +267,42 @@ int Refused(const absl::Status &status) {
 
 // Where everything the check writes goes: all of it below the scratch.
 struct Layout {
-  std::string cache;        // the lane rootfs is extracted into it
   std::string lane;         // the throwaway lane
   std::string bazel_cache;  // the launcher's default is the user's own
   std::string gate_slots;   // the launcher's default is the host gates' own
-  std::string sha_file;     // the tar's hash, for the extractor
 };
 
-absl::StatusOr<Layout> MakeLayout(const std::string &scratch,
-                                  const std::string &tar_sha256) {
-  Layout layout{.cache = absl::StrCat(scratch, "/cache"),
-                .lane = absl::StrCat(scratch, "/lane"),
+absl::StatusOr<Layout> MakeLayout(const std::string &scratch) {
+  Layout layout{.lane = absl::StrCat(scratch, "/lane"),
                 .bazel_cache = absl::StrCat(scratch, "/bazel-cache"),
-                .gate_slots = absl::StrCat(scratch, "/gate-slots"),
-                .sha_file = absl::StrCat(scratch, "/lane_rootfs.tar.sha256")};
+                .gate_slots = absl::StrCat(scratch, "/gate-slots")};
   for (const std::string &dir :
-       {layout.cache, layout.lane, layout.bazel_cache, layout.gate_slots}) {
+       {layout.lane, layout.bazel_cache, layout.gate_slots}) {
     RETURN_IF_ERROR(dcfs::syscalls::mkdir(dir, kDirectoryMode));
   }
-  ASSIGN_OR_RETURN(
-      dcfs::FileDescriptor sha,
-      dcfs::syscalls::open(layout.sha_file, O_WRONLY | O_CREAT, kFileMode));
-  RETURN_IF_ERROR(WriteWhole(sha, absl::StrCat(tar_sha256, "  lane.tar\n")));
   return layout;
 }
 
 struct Run {
   std::string home;
   std::string scratch;
+  // The workspace's own Bazel version file, which the bazel check compares the
+  // sandbox's bazel with; empty when there is no workspace.
+  std::string bazel_version_file;
   const Inputs &inputs;
-  const Digest &digest;
 };
 
-// Extracts the tar through the production path and runs the checks into
-// `results`.
-absl::Status ExtractAndCheck(const Run &run,
-                             std::vector<CheckResult> &results) {
-  ASSIGN_OR_RETURN(Layout layout,
-                   MakeLayout(run.scratch, run.digest.tar_sha256));
-  ASSIGN_OR_RETURN(std::string rootfs,
-                   dcfs::lane_rootfs::Ensure({.tar_path = run.inputs.tar,
-                                              .sha256_path = layout.sha_file,
-                                              .cache_root = layout.cache}));
-  ASSIGN_OR_RETURN(dcfs::lane_acceptance::Facts facts,
-                   dcfs::lane_acceptance::GatherFacts(
-                       rootfs, layout.lane, dcfs::syscalls::geteuid(),
-                       dcfs::syscalls::getegid()));
+// Runs the checks into `results`.
+absl::Status RunInSandbox(const Run &run, std::vector<CheckResult> &results) {
+  ASSIGN_OR_RETURN(Layout layout, MakeLayout(run.scratch));
+  dcfs::lane_acceptance::Facts facts = dcfs::lane_acceptance::GatherFacts(
+      layout.lane, dcfs::syscalls::geteuid(), dcfs::syscalls::getegid(),
+      {.bazel_version_file = run.bazel_version_file});
   dcfs::lane_acceptance::LauncherRunner runner(
       {.launcher = run.inputs.launcher,
        .bwrap = run.inputs.bwrap,
        .home = run.home,
        .lane = layout.lane,
-       .rootfs = rootfs,
        .bazel_cache = layout.bazel_cache,
        .gate_slots = layout.gate_slots});
   results =
@@ -410,16 +381,19 @@ int Check(const Environment &environment, const Inputs &inputs,
 
   std::string home = Lookup(environment, "HOME").value_or("");
   std::vector<Watch> watches;
+  std::string bazel_version_file;
   if (std::optional<std::string> workspace =
           Lookup(environment, "BUILD_WORKSPACE_DIRECTORY")) {
     watches.push_back(Watching(*workspace));
+    bazel_version_file = absl::StrCat(*workspace, "/.bazelversion");
   }
-  watches.push_back(Watching(absl::StrCat(home, "/.cache/dcfs/lane-rootfs")));
 
   std::vector<CheckResult> results;
-  absl::Status setup = ExtractAndCheck(
-      {.home = home, .scratch = *scratch, .inputs = inputs, .digest = digest},
-      results);
+  absl::Status setup = RunInSandbox({.home = home,
+                                     .scratch = *scratch,
+                                     .bazel_version_file = bazel_version_file,
+                                     .inputs = inputs},
+                                    results);
   if (!setup.ok()) {
     results.push_back(CheckResult{.name = "setup",
                                   .outcome = Outcome::kFail,
@@ -430,7 +404,7 @@ int Check(const Environment &environment, const Inputs &inputs,
   if (absl::GetFlag(FLAGS_keep)) {
     absl::PrintF("scratch kept: %s\n", *scratch);
   } else {
-    dcfs::lane_rootfs::RemoveTree(*scratch);
+    dcfs::lane_acceptance::RemoveTree(*scratch);
   }
 
   dcfs::lane_acceptance::Record record = MakeRecord(*state, digest, results);
