@@ -2,6 +2,7 @@
 #include "tools/agents/foreman_finish.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -191,18 +192,12 @@ std::string TokensTable(const std::vector<Session> &sessions) {
   return absl::StrJoin(lines, "\n");
 }
 
-std::string_view ModeName(RunMode mode) {
-  switch (mode) {
-    case RUN_MODE_ORCHESTRATOR:
-      return "orchestrator";
-    case RUN_MODE_SINGLE:
-      return "single";
-    case RUN_MODE_READ_ONLY:
-      return "read-only";
-    default:
-      return "turns";
-  }
-}
+// The modes by name, as foreman.py's ledger notes have them (`mode=single`),
+// indexed by RunMode.
+constexpr std::array<std::string_view, 4> kModeNames = {"turns", "orchestrator",
+                                                        "single", "read-only"};
+
+std::string_view ModeName(RunMode mode) { return kModeNames.at(mode); }
 
 std::string_view StripTrailingNewlines(std::string_view text) {
   while (text.ends_with('\n')) text.remove_suffix(1);
@@ -212,7 +207,8 @@ std::string_view StripTrailingNewlines(std::string_view text) {
 // The last `kLastReviewLines` lines of `text`.
 std::string LastLines(std::string_view text) {
   std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
-  if (!lines.empty() && lines.back().empty()) lines.pop_back();
+  // absl::StrSplit gives at least one element, empty for empty text.
+  if (lines.back().empty()) lines.pop_back();
   size_t keep = std::min(lines.size(), kLastReviewLines);
   auto first = lines.end() - static_cast<std::ptrdiff_t>(keep);
   return std::string(

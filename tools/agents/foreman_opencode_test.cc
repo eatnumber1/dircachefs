@@ -377,6 +377,42 @@ TEST(OpencodeReadTest, ACostMissingFromAStepLeavesOnlyTheCostUnknown) {
   EXPECT_FALSE(usage.has_cost_usd());
 }
 
+// Each of the five token counts of a finished step may be missing.
+TEST(OpencodeReadTest, AStepFinishMissingAnyCountLeavesTheFiguresUnknown) {
+  std::vector<std::string> tokens = {
+      R"({"output":4,"reasoning":0,"cache":{"read":5,"write":6}})",
+      R"({"input":3,"reasoning":0,"cache":{"read":5,"write":6}})",
+      R"({"input":3,"output":4,"cache":{"read":5,"write":6}})",
+      R"({"input":3,"output":4,"reasoning":0,"cache":{"write":6}})",
+      R"({"input":3,"output":4,"reasoning":0,"cache":{"read":5}})"};
+  for (const std::string &missing : tokens) {
+    std::string stream = absl::StrCat(
+        R"({"type":"step_start","sessionID":"ses_1"})", "\n",
+        R"({"type":"step_finish","sessionID":"ses_1","part":{"cost":1,)",
+        R"("tokens":)", missing, "}}", "\n");
+    EXPECT_FALSE(Read(stream).usage().has_input_tokens()) << missing;
+  }
+}
+
+// An event that does not fit OpencodeEvent and names no type, or a type that
+// is not a string, says nothing about the turn.
+TEST(OpencodeReadTest, AnEventOfAnotherShapeWithoutATypeIsSkipped) {
+  TurnResult result = Read(absl::StrCat(R"({"sessionID":5})", "\n",
+                                        R"({"type":5,"sessionID":5})", "\n"));
+  EXPECT_TRUE(result.ended_cleanly());
+  EXPECT_TRUE(result.session_id().empty());
+}
+
+// An error event whose `error` is a string does not fit the message; the
+// first of them is the turn's error.
+TEST(OpencodeReadTest, TheFirstOfTwoErrorsOfAnotherShapeIsTheOneReported) {
+  TurnResult result =
+      Read(absl::StrCat(R"({"type":"error","error":"first"})", "\n",
+                        R"({"type":"error","error":"second"})", "\n"));
+  EXPECT_FALSE(result.ended_cleanly());
+  EXPECT_EQ(result.error().message(), "first");
+}
+
 TEST(OpencodeReadTest, TheTextOfTheTurnIsKeptForTheReport) {
   EXPECT_EQ(Read(Recorded("opencode_run_ok.jsonl")).text(),
             "The file contains: alpha\n\nJOB-COMPLETE\n");

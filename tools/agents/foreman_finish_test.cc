@@ -4,6 +4,7 @@
 #include "tools/agents/foreman_finish.h"
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -142,6 +143,13 @@ TEST(TokensJsonTest, TheCallsTheCliRefusedAreListed) {
             "bash {\"command\": \"cat x\"}");
 }
 
+// A figure that JSON cannot carry is an error, not a document with a hole.
+TEST(TokensJsonTest, AFigureThatIsNotFiniteIsAnError) {
+  Session session = Worker();
+  session.usage.set_duration_s(std::numeric_limits<double>::infinity());
+  EXPECT_THAT(TokensJson({session}), Not(IsOk()));
+}
+
 SummaryInput Single() {
   SummaryInput input;
   input.step = "F1";
@@ -231,11 +239,39 @@ TEST(SummaryTest, TheCallsTheCliRefusedAreListed) {
                         "- bash {\"command\": \"cat x\"}\n"));
 }
 
+// git's output ends with a newline; the summary shows it once.
+TEST(SummaryTest, TheNewlinesAtTheEndOfGitsOutputAreTrimmed) {
+  SummaryInput input = Single();
+  input.commits = "abc1234 1.1: work\n";
+  input.uncommitted = " M x.cc\n\n";
+  EXPECT_THAT(SummaryMarkdown(input),
+              HasSubstr("\n## commits\nabc1234 1.1: work\n\n## uncommitted\n"
+                        " M x.cc\n\n## tokens\n"));
+}
+
+// foreman.py generate_summary keeps the last 40 lines of the last review.
+constexpr int kReviewLinesKept = 40;
+
+TEST(SummaryTest, TheReviewKeepsOnlyItsLastLines) {
+  SummaryInput input = Single();
+  input.mode = RUN_MODE_ORCHESTRATOR;
+  for (int line = 1; line <= kReviewLinesKept + 1; ++line) {
+    absl::StrAppend(&input.last_review, "finding ", line, "\n");
+  }
+  std::string summary = SummaryMarkdown(input);
+  EXPECT_THAT(summary, Not(HasSubstr("finding 1\n")));
+  EXPECT_THAT(summary, HasSubstr("\n## last review\nfinding 2\n"));
+  EXPECT_THAT(summary, HasSubstr("finding 41\n\n## tokens"));
+}
+
 TEST(ReportTest, IsTheWorkersTextLessItsJobCompleteLine) {
   EXPECT_EQ(ReportMarkdown("The file contains: alpha\n\nJOB-COMPLETE\n"),
             "The file contains: alpha\n\n");
   EXPECT_EQ(ReportMarkdown("a\n  JOB-COMPLETE  \nb\n"), "a\nb\n");
   EXPECT_EQ(ReportMarkdown("not JOB-COMPLETE yet\n"), "not JOB-COMPLETE yet\n");
+  // A last line with no newline is kept, or dropped, as the others are.
+  EXPECT_EQ(ReportMarkdown("a\nb"), "a\nb");
+  EXPECT_EQ(ReportMarkdown("a\nJOB-COMPLETE"), "a\n");
 }
 
 LedgerInput Ledger() {
@@ -284,6 +320,22 @@ TEST(LedgerTest, AFailedRunAndItsParentAreInTheNotes) {
                   "notes=foreman mode=read-only; parent=F9; worker=147; "
                   "cost_usd=0.0002; requested=",
                   kModel, "; failed")));
+}
+
+TEST(LedgerTest, SessionsOfOneModelShareARow) {
+  LedgerInput input = Ledger();
+  input.mode = RUN_MODE_ORCHESTRATOR;
+  input.rounds = 1;
+  Session review = Worker("review");
+  review.name = "review1";
+  input.sessions = {Worker("worker"), review};
+  std::vector<std::vector<std::string>> rows = LedgerCommands(input);
+  ASSERT_EQ(rows.size(), 1);
+  EXPECT_THAT(rows[0], testing::Contains(absl::StrCat(
+                           "notes=foreman mode=orchestrator; worker=147; "
+                           "review1=147; cost_usd=0.0005; requested=",
+                           kModel)));
+  EXPECT_THAT(rows[0], testing::Contains("input_tokens=12"));
 }
 
 // Review spend is not charged to the worker's model, and the rounds go on the
