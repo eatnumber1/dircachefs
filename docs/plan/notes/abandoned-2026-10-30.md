@@ -47,3 +47,34 @@ Each line gives the ref, its commit, and what it is.
 - keep-wip-powerkill-diagnostics 7a0cb8b6: the five guest PROGRESS lines in
   test/qemu/guest/fault_power.sh used to reproduce fault_power_kill_test_xfs
   at 56302e77; not for merge.
+## One-time sweep, 2026-10-30
+
+Done by foreman-6 as a one-time shell loop, not a tool. Every lane clone's
+branch whose tip is not an ancestor of main was fetched into the main
+repository as keep/<clone>/<branch>. Stash entries became
+keep/<clone>/stash-<i>; detached worktree HEADs not on main became
+keep/<clone>/detached-<worktree>. The temporary branches the loop made in the
+clones (keep-stash-*, keep-detached-*) stay there. No existing name was
+overwritten: no clash was found, and no name already held a commit. Verified:
+all 620 unreachable branch tips have a keep/ ref at the same sha.
+
+Refs kept per clone (branches, stashes and detached HEADs together): lane-1
+104, lane-2 37, lane-3 25, lane-4 27, lane-5 38, lane-6 25, lane-7 23, lane-8
+20, lane-9 190, lane-10 2, lane-11 2, lane-12 1, lane-13 22, lane-14 100,
+lane-15 0.
+
+Dirty work, committed once on keep-wip-<lane>-<worktree> and kept as
+keep/<lane>/keep-wip-<lane>-<worktree>. Not read or judged; ignored files are
+not in the commits: - lane-14/.review/clerk-d7, step-clerk-d7 (2,255 changed
+lines): 1adfd7e6 - lane-14/.review/rrp, step-rules-quotes (2,257 changed
+lines): c65f095b - lane-14.agy, a worktree of the main repository, branch
+step-agy-final (2,425 changed lines): 22b5f976, kept in main as
+keep-wip-lane-14-agy and as keep/lane-14/keep-wip-lane-14-agy - lane-13 (its
+checkout, one changed file): 81adc0be
+
+Repairs: a commit whose subject failed the commit-msg hook was redone with a
+valid subject; one detached worktree's ref (lane-5, 94369d8c) needed a
+temporary branch in lane-5 before its fetch.
+
+Not deleted by this sweep. draft-rules-1030 was already kept as
+keep-step-draft-rules-1030 (65fd35f9).
