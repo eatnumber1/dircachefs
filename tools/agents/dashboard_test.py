@@ -10,6 +10,7 @@ checkouts or calls a model.
 
 import dataclasses
 import datetime
+import errno
 import io
 import json
 import os
@@ -2578,13 +2579,33 @@ class LedgerTest(Fixture):
         self.assertIn("ledger: no ledger at %s" % self.env.ledger_path(),
                       state["errors"])
 
-    def test_an_unreadable_ledger_is_an_error_not_a_crash(self):
-        # A directory where the file belongs: open() fails with an OSError,
-        # as a permission error would.
-        os.makedirs(self.env.ledger_path())
+    def test_a_ledger_that_is_not_a_file_says_it_cannot_be_read(self):
+        # A directory where the file belongs: open() fails with
+        # IsADirectoryError, which is no FileNotFoundError.
+        path = self.env.ledger_path()
+        os.makedirs(path)
         state = dashboard.refresh(self.env)
-        self.assertTrue(any(e.startswith("ledger:") for e in state["errors"]),
-                        state["errors"])
+        self.assertIn("ledger: cannot read the ledger at %s: Is a directory"
+                      % path, state["errors"])
+        self.assertIn("ledger", state["stale"])
+
+    def test_a_ledger_without_permission_says_it_cannot_be_read(self):
+        # The tests run as root, so a mode of 000 would not refuse the read:
+        # the read of this one file raises what a user's would.
+        self.ledger_file(ledger_text())
+        path = self.env.ledger_path()
+        read_text = dashboard.lanes.read_text
+
+        def refuse_the_ledger(name):
+            if name == path:
+                raise PermissionError(errno.EACCES, "Permission denied", name)
+            return read_text(name)
+
+        with mock.patch.object(dashboard.lanes, "read_text",
+                               refuse_the_ledger):
+            state = dashboard.refresh(self.env)
+        self.assertIn("ledger: cannot read the ledger at %s: Permission "
+                      "denied" % path, state["errors"])
         self.assertIn("ledger", state["stale"])
 
     def test_a_header_that_changed_is_refused(self):

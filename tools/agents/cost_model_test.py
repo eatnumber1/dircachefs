@@ -476,13 +476,16 @@ class CommandTest(unittest.TestCase):
         self.assertIn("dispatch_ledger.tsv", err)
         self.assertIn("no ledger at", err)
 
-    def test_a_ledger_that_is_not_a_file_is_said(self):
+    def test_a_ledger_that_is_not_a_file_says_it_cannot_be_read(self):
+        # A directory where the file belongs: IsADirectoryError, no
+        # FileNotFoundError.
         path = os.path.join(self.dash, "dispatch_ledger.tsv")
         os.remove(path)
         os.makedirs(path)
         code, out, err = self.run_main()
         self.assertEqual(code, 2)
-        self.assertIn("dispatch_ledger.tsv", err)
+        self.assertIn("cannot read the ledger at %s: Is a directory" % path,
+                      err)
 
     def test_an_unreadable_run_is_a_note_not_a_missing_figure(self):
         path = os.path.join(self.home, ".cache", "dcfs", "foreman-runs",
