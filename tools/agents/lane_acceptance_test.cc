@@ -24,7 +24,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -1024,12 +1023,17 @@ TEST_F(ChecksTest, BazelRunsInTheLaneAndMustPrintTheWorkspacesVersion) {
       << Find(results, "bazel")->detail;
   ASSERT_NE(runner.Asked("bazel"), nullptr);
   const std::vector<std::string> &command = runner.Asked("bazel")->command;
-  // The environment is cleared and the throwaway lane has no version file, so
-  // bazelisk would run the latest release (the first host run: 9.3.1 for a
-  // .bazelversion of 9.2.0 written in the lane): the script sets
-  // USE_BAZEL_VERSION. The version is an argument, not part of the script.
-  EXPECT_THAT(absl::StrJoin(command, " "),
-              HasSubstr("USE_BAZEL_VERSION=\"$1\" exec bazel --version"));
+  // The lane must honor its .bazelversion, so nothing else names the version:
+  // the script writes the lane's MODULE.bazel (bazelisk reads .bazelversion
+  // only in a workspace; the first host run wrote the file alone and got the
+  // latest release, 9.3.1 for 9.2.0) and the .bazelversion, and runs bazel
+  // there. The version is an argument, not part of the script.
+  std::string script = command.size() > 2 ? command[2] : "";
+  EXPECT_THAT(script, HasSubstr("MODULE.bazel"));
+  EXPECT_THAT(script, HasSubstr("\"$1\" > .bazelversion"));
+  EXPECT_THAT(script, HasSubstr("exec bazel --version"));
+  EXPECT_THAT(script, Not(HasSubstr("USE_BAZEL_VERSION")));
+  EXPECT_THAT(script, Not(HasSubstr("BAZELISK")));
   EXPECT_EQ(command.back(), "9.2.0");
   EXPECT_FALSE(runner.Asked("bazel")->kvm);
 }
