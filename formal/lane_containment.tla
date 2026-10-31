@@ -528,6 +528,23 @@ RunnerAnswer ==
     /\ last' = <<"runner_answer", rv.v>>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
+(***************************************************************************)
+(* A stated simplification: RunnerCrash needs a request in flight          *)
+(* (incoming, taken or worked). A crash with none (st "none") or with the    *)
+(* request answered (st "answered") is equivalent to stuttering, because    *)
+(* the runner holds no state of its own but the spool: with no request there *)
+(* is no file for the crash to leave half written (a requester writes       *)
+(* incoming/ by temp file and rename, and the runner ignores a temp file), *)
+(* and an answered request's answer is already renamed into answers/, so    *)
+(* RunnerRestart changes nothing for it (it keeps st and v). What this      *)
+(* leaves out is a crash during the runner's cleanup of an answered request *)
+(* (moving work/ aside) or while it brings its own checkout to main's tip;  *)
+(* both are claims about the code, not about this model: the restart must   *)
+(* look at answers/ID.json before acting on a work/ entry, and the checkout *)
+(* is reset to main's tip at the start of every request. The code step has   *)
+(* a red test for each. Without the guard `all_ops` multiplies its state   *)
+(* space by the runner's up/down cycle for no behavior.                     *)
+(***************************************************************************)
 RunnerCrash ==
     /\ RunnerUp /\ rv.nc < RunnerCrashMax
     /\ rv.st \in {"incoming", "taken", "worked"}

@@ -200,6 +200,15 @@ Properties:
   `RunnerAnswer` and `RunnerRestart`): every submitted request is eventually
   answered.
 
+Simplification (stated, Main's review): `RunnerCrash` needs a request in
+flight. A crash with none, or after the answer is renamed into `answers/`, is
+equivalent to stuttering, because the runner's only durable state is the spool
+and its restart changes nothing for an answered request. Not covered by the
+model, so claims on the code with red tests in slice 3: a restart looks at
+`answers/ID.json` before acting on a `work/` entry (a crash during cleanup of an
+answered request), and the runner's checkout is reset to main's tip at the
+start of every request (a crash while updating it).
+
 Environment from incident history: the worker writing main (the 2026-10-05
 fakeroot tree, F293's incidents); the requester dying between submit and read; the
 runner crashing mid-merge; a forged answer (the sandbox cannot write `answers/`);
