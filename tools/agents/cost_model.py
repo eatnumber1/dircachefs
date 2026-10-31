@@ -120,9 +120,8 @@ def read_inputs(env, root, findings=True):
     # The ledger is local state in the dashboard directory, not a plan file.
     try:
         ledger = read_tsv(env.ledger_path(), base.parse_ledger, notes)
-    except FileNotFoundError:
-        raise FileNotFoundError(
-            "no ledger at %s" % env.ledger_path()) from None
+    except OSError as e:
+        raise base.ledger_error(e, env.ledger_path()) from None
     found = read_plan(root, "review-findings.tsv",
                       base.parse_findings, notes) if findings else []
     runs = cost_data.load_runs(env.foreman_runs, notes)

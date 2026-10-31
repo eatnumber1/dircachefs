@@ -98,6 +98,19 @@ def parse_ledger(text, on_bad_row=None):
         on_bad_row=on_bad_row)
 
 
+def ledger_error(error, path):
+    """The OSError that says what is wrong with the ledger file at `path`.
+
+    The ledger is local state in the dashboard directory, so a fresh machine
+    has none until the first dispatch: say where it should be. Any other
+    failure (a directory, no permission) says it cannot be read, and why.
+    """
+    if isinstance(error, FileNotFoundError):
+        return FileNotFoundError("no ledger at %s" % path)
+    return OSError("cannot read the ledger at %s: %s"
+                   % (path, error.strerror))
+
+
 def outcome_kind(outcome):
     """open, fixed, rejected or decided: what became of a finding.
 
