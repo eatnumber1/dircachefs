@@ -214,4 +214,15 @@ worker turn to the ledger row. Where it is not the Python:
   `bash_guard`'s on the claude backend.
 - A failed run records no `complete` and no `release` (`foreman.py`'s), and
   `RunOwner` returns the reason; the notice to the launcher is slice 3.
+- **The gate checkout is released when the run ends**, as `foreman.py` does
+  (branch `step-gate-cleanup`): `Wrapup::ReleaseGate` runs in `Owner::End`
+  before the summary, so the note of a release that failed is in it, and
+  again in `Owner::Run` after `StopAll`, for a stop and a step that failed,
+  which never reach `End`. It is `bazel shutdown`, `bazel clean --expunge`
+  (both in the gate), `git worktree remove --force`, `git worktree prune`; a
+  gate that a process outside the run works in is left alone.
+- **The opencode `bash` permission map (F274) is unverified against a live
+  binary**: the docs site was unreachable in the only probe
+  (`tools/agents/README.md`, the paragraph on `opencode run --help`), so the
+  test checks the generated string only.
 
