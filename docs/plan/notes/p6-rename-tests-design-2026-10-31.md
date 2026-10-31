@@ -527,7 +527,22 @@ still uncovered with why.
 
 ## 5. Environment and incident history
 
-(to fill)
+From `git log` and `docs/plan/log.md` (Grep for "rename"). Each has a
+test of this design or the reason it needs none.
+
+| Incident | What happened | This design |
+|---|---|---|
+| R4, `rename_stale_source` (`4f0a8fef`, 2026-10-05; `log.md:333`) | phase 3 linked a source resolved before phase 1, which another rename had moved | the known bug stays, and runs under `MC_rename_nolock` too (3.3); the code side is the `no-phase-1-refusal` checker |
+| The rename gap and the waiting retry (`log.md:407-418`) | `RemoveChild` had the rename gap; rename's bounded retry could not wait | russ's ruling, "unbounded optimistic retries with a model liveness property" (`log.md:2637-2646`): M1's retry and `RenameReplies` |
+| 24.11 (`90811fa1`, `febcfb1a`, 2026-10-25) | the code's retry removed (the kernel's lock); the model's phase 1 kept EAGAIN without the lock | `RenameNeverRefused` fails on it: T5's red-first case |
+| `rename_test_xfs` flake (`log.md:240-255`, `ded46420`) | xfs's deferred inode inactivation read sectors during `check_cold` | T1 reuses `check_cold` and its inodegc quiesce, not a copy |
+| Traced rename flake (`log.md:458-463`) | `rename.sh`'s zero-read windows were fragile under tracing load | T1 and T2 use counts and quiesced checks, never a time window; T2 is not traced |
+| Trace cuts (`log.md:496`, `formal/README.md:1331-1335`) | the rename traces end at the first flag, failure, link or cross-directory rename | M1 removes `rename-flags` and `failed`; M2 is for the rest |
+| audit-races F7 (`dir_cache_fs.cc:1451-1452`) | a failed phase 3 must still reply 0 | `rename.sh:529` keeps it; M1's optional `Phase3CanFail` makes it a model case (Q4) |
+| A row gone mid-Rename logged ERROR (`log.md:1880`) | `LogPhase3Failure`'s NotFound exclusion | T2 fails on any ERROR line in dcfs's log (the concurrent case is where it would recur) |
+| `generic/078` notrun (`xfstests.*.notrun:53`) | xfstests reads dcfs's WHITEOUT EINVAL as a kernel without renameat2 | T1's WHITEOUT case; Q2 |
+| Per-rename fsync and invalidation cost (`log.md:1535`, `:3116-3117`; `xfstests.slow:42`) | rename is slow (`generic/736` 38x native) | performance, not this trial; T2's counts are sized from a measured run so its size band holds |
+| pjdfstest sharding (`log.md:505-506`) | the `rename/` shard alone is 90-150 s | unchanged; T1 repeats some of its errno cases on purpose, against the backing instead of fixed values, at a cost of seconds |
 
 ## 6. Slices, order and open questions
 
