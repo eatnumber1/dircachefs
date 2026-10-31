@@ -3068,6 +3068,19 @@ BAZEL_COMMANDS = frozenset((
     "aquery", "build", "canonicalize-flags", "clean", "coverage", "cquery",
     "dump", "fetch", "help", "info", "license", "mobile-install", "mod",
     "print_action", "query", "run", "shutdown", "test", "vendor", "version"))
+# The startup options that take a value, as `bazel help startup_options` of
+# Bazel 9.2.0 lists them (the options typed as a string, integer, path or hash
+# function, not the booleans). That text says an option and its value "must not
+# contain any space", yet the client also reads `--output_base /o` with the
+# value as the next word, which the gate refuses (bazel_gate.startup_end): so
+# the scan skips the value, to see the call and tell the author to route it.
+BAZEL_STARTUP_OPTIONS_WITH_VALUE = frozenset((
+    "--bazelrc", "--connect_timeout_secs", "--digest_function",
+    "--experimental_cgroup_parent", "--extra_classpath",
+    "--failure_detail_out", "--host_jvm_args", "--io_nice_level",
+    "--local_startup_timeout_secs", "--macos_qos_class", "--max_idle_secs",
+    "--output_base", "--output_user_root", "--server_javabase",
+    "--server_jvm_out"))
 # Words that come before the program of a command and are not another one.
 SHELL_PREFIX_WORDS = frozenset((
     "if", "then", "do", "else", "elif", "while", "until", "!", "{", "exec",
@@ -3157,8 +3170,13 @@ def shell_bazel_command(words):
         start += 1
     if start >= len(words) or words[start] not in BAZEL_PROGRAMS:
         return None
+    value_next = False
     for word in words[start + 1:]:
-        if not word.startswith("-"):
+        if value_next:
+            value_next = False
+        elif word.startswith("-"):
+            value_next = word in BAZEL_STARTUP_OPTIONS_WITH_VALUE
+        else:
             return word if word in BAZEL_COMMANDS else None
     return None
 
