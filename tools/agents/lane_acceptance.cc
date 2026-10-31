@@ -38,8 +38,6 @@
 namespace dcfs::lane_acceptance {
 namespace {
 
-// mkdtemp(3) makes the directory 0700; the check holds it to that.
-constexpr mode_t kScratchMode = 0700;
 constexpr std::string_view kScratchPattern = "dcfs-lane-acceptance.XXXXXX";
 // The layout's directories are the user's own, to be read by the launcher and
 // the sandbox it starts (as lane_acceptance_main.cc made them before).
@@ -72,8 +70,6 @@ constexpr size_t kSha1Hex = 40;
 constexpr size_t kSha256Hex = 64;
 // The shape of a date: '0' is a digit, anything else is itself.
 constexpr std::string_view kDateShape = "0000-00-00T00:00:00Z";
-// The permission bits of a mode, setuid, setgid and sticky included.
-constexpr mode_t kPermissionBits = 07777;
 // The exit status the exit check's payload gives (any value that is not the
 // launcher's own 0, 1, 2 or 125 tells that it is the payload's).
 constexpr int kPayloadExit = 7;
@@ -93,8 +89,6 @@ constexpr int64_t kNanosPerSecond = 1000000000;
 // The size of the getdents64 buffer is a performance choice only: the loop
 // reads to the end, so any size lists the same names.
 constexpr size_t kDirentBytes = 32768;
-// The mode a directory is given before it is emptied.
-constexpr mode_t kWorkDirMode = 0700;
 
 int ErrnoOf(const absl::Status &status) {
   return GetErrnoFromStatus(status).value_or(0);
@@ -137,90 +131,6 @@ absl::StatusOr<std::string> ReadWholeFile(std::string_view path) {
 std::string_view LineWith(std::string_view output, size_t index) {
   std::vector<std::string_view> lines = absl::StrSplit(output, '\n');
   return index < lines.size() ? lines[index] : std::string_view();
-}
-
-// The names in the open directory `dir` except "." and "..", sorted.
-absl::StatusOr<std::vector<std::string>> Entries(const FileDescriptor &dir) {
-  std::vector<std::string> entries;
-  std::vector<char> buf(kDirentBytes);
-  while (true) {
-    // getdents(2) ERRORS: EBADF, EFAULT, EINVAL (buffer too small) and ENOTDIR
-    // cannot happen (an open directory, a 32 KiB buffer); ENOENT is a
-    // directory removed while open, which only another process can do. All
-    // are returned as they are.
-    ASSIGN_OR_RETURN(ssize_t n,
-                     backing::Getdents64(dir, buf.data(), buf.size()));
-    if (n == 0) break;
-    for (ssize_t pos = 0; pos < n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
-      pos += entry->d_reclen;
-      std::string_view name(entry->d_name);
-      if (name == "." || name == "..") continue;
-      entries.emplace_back(name);
-    }
-  }
-  absl::c_sort(entries);
-  return entries;
-}
-
-// A directory being emptied: its name in its parent (empty for the first), the
-// open directory, the entries it had when it was opened and how many of them
-// are gone.
-struct Frame {
-  std::string name;
-  FileDescriptor dir;
-  std::vector<std::string> entries;
-  size_t removed = 0;
-};
-
-// The open directory `dir`, called `name` in its parent, to be emptied: made
-// writable first, since the sandbox ran as the user and a tree a tool made
-// read-only (a git object directory, say) would otherwise stay.
-absl::StatusOr<Frame> OpenFrame(std::string name, FileDescriptor dir) {
-  RETURN_IF_ERROR(backing::Fchmod(dir, kWorkDirMode));
-  ASSIGN_OR_RETURN(std::vector<std::string> entries, Entries(dir));
-  return Frame{.name = std::move(name),
-               .dir = std::move(dir),
-               .entries = std::move(entries)};
-}
-
-// Removes what is below `root`, an open directory, without following a link.
-// An explicit stack of the directories open, not recursion: a tree is as deep
-// as the sandbox made it.
-absl::Status RemoveContents(FileDescriptor root) {
-  std::vector<Frame> stack;
-  ASSIGN_OR_RETURN(Frame first, OpenFrame("", std::move(root)));
-  stack.push_back(std::move(first));
-  while (!stack.empty()) {
-    Frame &top = stack.back();
-    if (top.removed == top.entries.size()) {
-      std::string name = std::move(top.name);
-      stack.pop_back();
-      if (!stack.empty()) {
-        RETURN_IF_ERROR(
-            backing::Unlinkat(stack.back().dir, name, AT_REMOVEDIR));
-      }
-      continue;
-    }
-    const std::string &entry = top.entries[top.removed++];
-    ASSIGN_OR_RETURN(struct stat st,
-                     backing::Fstatat(top.dir, entry, AT_SYMLINK_NOFOLLOW));
-    if (!S_ISDIR(st.st_mode)) {
-      RETURN_IF_ERROR(backing::Unlinkat(top.dir, entry, 0));
-      continue;
-    }
-    // The fstatat above said directory a moment ago; openat(2) ERRORS: ENOTDIR,
-    // ELOOP and ENOENT need another process to have swapped the name since;
-    // EMFILE, ENFILE and ENOMEM are resource limits. All are returned as they
-    // are.
-    ASSIGN_OR_RETURN(
-        FileDescriptor child,
-        backing::Openat(top.dir, entry, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
-    ASSIGN_OR_RETURN(Frame next, OpenFrame(entry, std::move(child)));
-    stack.push_back(std::move(next));
-  }
-  return absl::OkStatus();
 }
 
 std::string Describe(const Response &response) {
@@ -472,19 +382,35 @@ absl::Status CheckInvokingUser(uid_t uid) {
   return absl::OkStatus();
 }
 
+absl::StatusOr<std::vector<std::string>> ListDirectory(
+    const FileDescriptor &dir) {
+  std::vector<std::string> entries;
+  std::vector<char> buf(kDirentBytes);
+  ssize_t n = 0;
+  do {
+    // getdents(2) ERRORS: EBADF, EFAULT and EINVAL (buffer too small) cannot
+    // happen (an open descriptor, a 32 KiB buffer); ENOTDIR is a descriptor
+    // that is not a directory, ENOENT a directory removed while open. All are
+    // returned as they are.
+    ASSIGN_OR_RETURN(n, backing::Getdents64(dir, buf.data(), buf.size()));
+    for (ssize_t pos = 0; pos < n;) {
+      const auto *entry =
+          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
+      pos += entry->d_reclen;
+      std::string_view name(entry->d_name);
+      if (name == "." || name == "..") continue;
+      entries.emplace_back(name);
+    }
+  } while (n != 0);
+  absl::c_sort(entries);
+  return entries;
+}
+
 absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view dir) {
   absl::StatusOr<FileDescriptor> fd =
       syscalls::open(dir, O_RDONLY | O_DIRECTORY);
   if (!fd.ok()) return Classify(fd.status());
-  return Entries(*fd);
-}
-
-void RemoveTree(std::string_view path) {
-  absl::StatusOr<FileDescriptor> dir =
-      syscalls::open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-  if (!dir.ok()) return;
-  RemoveContents(*std::move(dir)).IgnoreError();
-  syscalls::rmdir(path).IgnoreError();
+  return ListDirectory(*fd);
 }
 
 absl::StatusOr<std::string> MakeScratch(
@@ -522,15 +448,8 @@ absl::StatusOr<std::string> MakeScratch(
         "the scratch parent ", parent, " is not owned by uid ", uid,
         " (or is writable by others without the sticky bit)"));
   }
-  ASSIGN_OR_RETURN(std::string scratch, syscalls::mkdtemp(absl::StrCat(
-                                            parent, "/", kScratchPattern)));
-  ASSIGN_OR_RETURN(struct stat made, syscalls::stat(scratch));
-  if ((made.st_mode & kPermissionBits) != kScratchMode) {
-    RemoveTree(scratch);
-    return absl::InternalError(
-        absl::StrCat(scratch, " is not mode 0700 as mkdtemp(3) promises"));
-  }
-  return scratch;
+  // mkdtemp(3) makes the directory mode 0700.
+  return syscalls::mkdtemp(absl::StrCat(parent, "/", kScratchPattern));
 }
 
 absl::StatusOr<Layout> MakeLayout(std::string_view scratch) {

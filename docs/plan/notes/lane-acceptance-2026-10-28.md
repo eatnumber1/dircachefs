@@ -68,7 +68,7 @@ Not in this check: see "Not covered yet" (section 5). Its output says so.
 | Part of the rule | How |
 |---|---|
 | Unprivileged | refuses to run when the effective or the real uid is 0 (`CheckInvokingUser`); the sandbox is made as that user |
-| Its own scratch only | `MakeScratch`: `mkdtemp(3)` mode 0700 in `--scratch`, else `$TMPDIR`, else `/tmp`; the parent is absolute, a directory, owned by the user and not writable by others, or sticky and world-writable (`/tmp`); refused when `realpath` leads into the workspace, `~/.cache/dcfs` or `~/.cache/bazel`. The launcher is given `--lane`, `--bazel_cache` and `--gate_slots` inside the scratch (the default `--bazel_cache` is the user's own, read-write) and the real `HOME`, which it hides. Removed at the end unless `--keep` (`RemoveTree`, which makes each directory writable first and follows no link) |
+| Its own scratch only | `MakeScratch`: `mkdtemp(3)` mode 0700 in `--scratch`, else `$TMPDIR`, else `/tmp`; the parent is absolute, a directory, owned by the user and not writable by others, or sticky and world-writable (`/tmp`); refused when `realpath` leads into the workspace, `~/.cache/dcfs` or `~/.cache/bazel`. The launcher is given `--lane`, `--bazel_cache` and `--gate_slots` inside the scratch (the default `--bazel_cache` is the user's own, read-write) and the real `HOME`, which it hides. Removed at the end unless `--keep` (`RemoveTree`, which runs `rm -rf` on it and follows no link: the scratch holds only what the check made, with no read-only directory, since the bazel check runs `bazel --version`; `std::filesystem` and `nftw` are banned, and `dcfs/testonly/files.h` is `testonly`) |
 | Never writes elsewhere | the argv test (`LauncherFlags`) pins what is named writable; the `writes` check lists the workspace's top level before and after. Not a deep walk of the workspace: `.git` and the `bazel-*` trees would make it costly, and a write below the top level that changes no top-level mtime is not seen. The record file is the one write the caller names |
 | Opt-in | a `manual`-tagged `cc_binary`, not a test: it is not built by `//...` and not run by CI. It does nothing unless `bazel run` |
 | Triggered by its inputs | the digest is the sha256 of the launcher, the pinned bubblewrap and the check's own binary, each named and length-prefixed (the lane tar was one input before S3, so the first digest after it differs from every earlier one). `--stale --record=PATH` exits 0 when the last parseable line's digest differs (or there is none), 1 when it is current, 2 on an error |
@@ -117,9 +117,11 @@ is the same interface the production `LauncherRunner` implements: the refusal as
 root, the scratch rules, the digest and the staleness decision, the record line
 parsed back, the aggregation (a failing check or a runner error fails the
 result; a recorded answer or a skipped check does not decide), the argv, the
-facts read from the host's files, `ListDirectory` and `RemoveTree`.
+facts read from the host's files and `ListDirectory`.
 `lane_acceptance_runner_test` runs `LauncherRunner` over fake launchers (shell
-scripts) in a guest, kill path included, and `GitWorkspace` over a fake `git`
+scripts) in a guest, kill path included, `RunInSandbox` (the scratch removed
+after a run, with a populated tree and a link out of it) and `GitWorkspace` over
+a fake `git`
 (clean, dirty, the failures). The real launcher on the host's root is only on
 the host, by hand: the first run of the S3 version found two things the fake
 runner had agreed with (section 6).

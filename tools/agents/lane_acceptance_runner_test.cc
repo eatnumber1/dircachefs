@@ -27,7 +27,9 @@ namespace dcfs::lane_acceptance {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Ge;
 using ::testing::HasSubstr;
@@ -283,9 +285,24 @@ TEST_F(SandboxRunTest, NoVersionFileOrNoWorkspaceLeavesTheBazelCheckNoAnswer) {
 }
 
 TEST_F(SandboxRunTest, TheScratchIsRemovedAfterTheRunUnlessKept) {
+  // What the sandbox leaves in the scratch besides the layout: a directory
+  // below a directory, and a file in each.
+  ASSERT_THAT(syscalls::mkdir(scratch_ + "/made", kDirectoryMode), IsOk());
+  ASSERT_THAT(syscalls::mkdir(scratch_ + "/made/below", kDirectoryMode),
+              IsOk());
+  ASSERT_THAT(testonly::WriteFile(scratch_ + "/made/file", "1", kDataMode),
+              IsOk());
+  ASSERT_THAT(
+      testonly::WriteFile(scratch_ + "/made/below/file", "1", kDataMode),
+      IsOk());
+  // A link out of the scratch is removed and not followed.
+  ASSERT_THAT(syscalls::symlink(workspace_, scratch_ + "/made/link"), IsOk());
+  ASSERT_THAT(testonly::WriteFile(workspace_ + "/kept", "1", kDataMode),
+              IsOk());
   std::vector<CheckResult> results;
   ASSERT_THAT(RunInSandbox(run_, results), IsOk());
   EXPECT_THAT(syscalls::stat(scratch_), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(ListDirectory(workspace_), IsOkAndHolds(Contains("kept")));
 
   ASSERT_THAT(syscalls::mkdir(scratch_, kDirectoryMode), IsOk());
   run_.keep_scratch = true;

@@ -160,9 +160,10 @@ std::optional<ProcessInfo> ReadProcess(pid_t pid) {
 // Every process /proc shows now.
 std::vector<ProcessInfo> AllProcesses() {
   std::vector<ProcessInfo> all;
-  absl::StatusOr<std::vector<std::string>> names = ListDirectory("/proc");
-  if (!names.ok()) return all;
-  for (const std::string &name : *names) {
+  // A /proc that cannot be listed shows no process: the kill check then
+  // watched too few of them and fails, which says as much as the error would.
+  for (const std::string &name :
+       ListDirectory("/proc").value_or(std::vector<std::string>())) {
     pid_t pid = 0;
     if (!absl::SimpleAtoi(name, &pid)) continue;
     // A process that exited since the listing is not in the table.
@@ -292,6 +293,9 @@ namespace dcfs::lane_acceptance {
 
 namespace {
 
+// rm(1), at the path every host with /bin as /usr/bin has it.
+constexpr std::string_view kRm = "/bin/rm";
+
 // What `git -C directory ARGS...` printed on standard output; a git that
 // cannot start, or does not exit 0, is an error.
 absl::StatusOr<std::string> AskGit(std::string_view git,
@@ -305,6 +309,18 @@ absl::StatusOr<std::string> AskGit(std::string_view git,
         absl::StrCat("git ", args.front(), " failed in ", directory));
   }
   return run.output;
+}
+
+// Removes the tree at `path` if there is one, not following a link. Best
+// effort: a failure here never hides the error that led to it. The scratch
+// holds only what the check made, which its user can remove (nothing in it is
+// read-only: the bazel check runs `bazel --version`).
+void RemoveTree(std::string_view path) {
+  RunProgram(kRm,
+             std::vector<std::string>{"rm", "-rf", "--", std::string(path)},
+             Capture::kNothing)
+      .status()
+      .IgnoreError();
 }
 
 }  // namespace

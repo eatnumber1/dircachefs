@@ -2035,6 +2035,7 @@ qemu_cc_test(
     deps = [
         ":lane_acceptance_checks",
         ":lane_sandbox_guest",
+        "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",

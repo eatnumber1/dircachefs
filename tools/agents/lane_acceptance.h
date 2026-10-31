@@ -25,6 +25,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 
 namespace dcfs::lane_acceptance {
 
@@ -64,11 +65,9 @@ absl::StatusOr<Layout> MakeLayout(std::string_view scratch);
 // The names in the directory `dir` except "." and "..", sorted. A missing
 // directory is kNotFound.
 absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view dir);
-
-// Removes the tree at `path` if there is one, making each directory writable
-// first and not following a link. Best effort: a failure here never hides the
-// error that led to it.
-void RemoveTree(std::string_view path);
+// The same for an open directory; a descriptor that is not one is an error.
+absl::StatusOr<std::vector<std::string>> ListDirectory(
+    const FileDescriptor &dir);
 
 // The names in `dir`, each with its mtime in nanoseconds (not recursive: the
 // workspace holds .git and the bazel-* trees, which a walk would pay for).

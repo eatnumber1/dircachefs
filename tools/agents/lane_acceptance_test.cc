@@ -8,6 +8,7 @@
 
 #include "tools/agents/lane_acceptance.h"
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -24,6 +25,8 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -43,6 +46,7 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::Optional;
+using ::testing::SizeIs;
 using ::testing::StartsWith;
 using ::testing::UnorderedElementsAre;
 
@@ -52,7 +56,12 @@ constexpr mode_t kDirectoryMode = 0755;
 constexpr mode_t kDataMode = 0644;
 constexpr mode_t kStickyWorldWritable = 01777;
 constexpr mode_t kWorldWritable = 0777;
-constexpr mode_t kReadOnlyDirectory = 0555;
+// A path of about this many bytes fits in PATH_MAX (4096, with its NUL) and
+// leaves no room for a name of kNameMax bytes below it; it is made of
+// directories of kSegmentSize bytes.
+constexpr size_t kLongPath = 3900;
+constexpr size_t kSegmentSize = 100;
+constexpr size_t kNameMax = 255;
 // More names than the 32 KiB buffer of one getdents64 call holds: a dirent for
 // a name of 6 to 9 characters is 32 bytes (linux_dirent64, getdents(2): 19
 // bytes of header, the name and its NUL, rounded up to 8), so 1024 fill it.
@@ -213,6 +222,27 @@ TEST_F(AcceptanceTest, SnapshotsSeeWhatChangedInADirectory) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
+// An entry that is listed but cannot be examined: the directory's path fits in
+// PATH_MAX and its entry's name makes the path to the entry longer than that
+// (fstatat(2) ERRORS: ENAMETOOLONG). The entry is made through the open
+// directory, whose path alone is short enough.
+TEST_F(AcceptanceTest, SnapshotOfAnEntryThatCannotBeExaminedIsAnError) {
+  std::string deep = dir_;
+  while (deep.size() < kLongPath) {
+    absl::StrAppend(&deep, "/", std::string(kSegmentSize, 'd'));
+    ASSERT_THAT(syscalls::mkdir(deep, kDirectoryMode), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       syscalls::open(deep, O_RDONLY | O_DIRECTORY));
+  std::string name(kNameMax, 'n');
+  ASSERT_THAT(backing::Openat(fd, name, O_WRONLY | O_CREAT, kDataMode), IsOk());
+  EXPECT_THAT(ListDirectory(deep), IsOkAndHolds(ElementsAre(name)));
+  EXPECT_THAT(SnapshotDirectory(deep), Not(IsOk()));
+  // The path to the entry is too long for the teardown's removal, which would
+  // then leave the directory behind for the next test.
+  EXPECT_THAT(backing::Unlinkat(fd, name, 0), IsOk());
+}
+
 TEST_F(AcceptanceTest, ListDirectoryGivesTheSortedNamesWithoutDots) {
   std::string listed = Make("listed");
   Make("listed/b_dir");
@@ -226,34 +256,26 @@ TEST_F(AcceptanceTest, ListDirectoryGivesTheSortedNamesWithoutDots) {
   EXPECT_THAT(ListDirectory(listed + "/a_file"), Not(IsOk()));
 }
 
-// What a lane leaves behind: directories a tool made read-only, a link to a
-// directory elsewhere, and enough names that one getdents64 call is not all.
-TEST_F(AcceptanceTest, RemoveTreeRemovesAReadOnlyTreeAndFollowsNoLink) {
-  std::string outside = Make("outside");
-  ASSERT_THAT(WriteFile(outside + "/kept", "1"), IsOk());
-  std::string tree = Make("tree");
-  std::string below = Make("tree/below");
-  Make("tree/below/deep");
-  ASSERT_THAT(WriteFile(below + "/deep/file", "1"), IsOk());
+TEST_F(AcceptanceTest, ListDirectoryReadsUntilTheEndOfALongListing) {
+  std::string many = Make("many");
   for (int i = 0; i < kManyNames; ++i) {
-    ASSERT_THAT(WriteFile(absl::StrCat(tree, "/name_", i), "1"), IsOk());
+    ASSERT_THAT(WriteFile(absl::StrCat(many, "/name_", i), "1"), IsOk());
   }
-  ASSERT_THAT(syscalls::symlink(outside, tree + "/link"), IsOk());
-  ASSERT_THAT(syscalls::chmod(below + "/deep", kReadOnlyDirectory), IsOk());
-  ASSERT_THAT(syscalls::chmod(below, kReadOnlyDirectory), IsOk());
-  RemoveTree(tree);
-  EXPECT_THAT(syscalls::stat(tree), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(ListDirectory(outside), IsOkAndHolds(ElementsAre("kept")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, ListDirectory(many));
+  EXPECT_THAT(names, SizeIs(kManyNames));
+  EXPECT_THAT(names, ::testing::WhenSorted(::testing::ElementsAreArray(names)));
 }
 
-TEST_F(AcceptanceTest, RemoveTreeOfAMissingPathOrALinkRemovesNothing) {
-  std::string outside = Make("outside");
-  ASSERT_THAT(WriteFile(outside + "/kept", "1"), IsOk());
-  std::string link = absl::StrCat(dir_, "/link");
-  ASSERT_THAT(syscalls::symlink(outside, link), IsOk());
-  RemoveTree(dir_ + "/missing");
-  RemoveTree(link);
-  EXPECT_THAT(ListDirectory(outside), IsOkAndHolds(ElementsAre("kept")));
+// A listing that fails after the directory was opened: getdents64 on a
+// descriptor that is not a directory (ENOTDIR; getdents(2) ERRORS).
+TEST_F(AcceptanceTest, ListDirectoryOfAnOpenFileIsAnError) {
+  ASSERT_THAT(WriteFile(dir_ + "/file", "1"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       syscalls::open(dir_ + "/file", O_RDONLY));
+  EXPECT_THAT(ListDirectory(file), Not(IsOk()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor directory,
+                       syscalls::open(dir_, O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(ListDirectory(directory), IsOkAndHolds(ElementsAre("file")));
 }
 
 // --- Inputs, digest and staleness
