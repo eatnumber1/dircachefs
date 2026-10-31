@@ -96,6 +96,18 @@ esac
 [ ! -e "$ROOT/bazel_fail" ]
 )sh";
 
+// Main's Bazel gate (tools/agents/bazel_gate.py), which the history checks and
+// the release of the gate checkout run Bazel through: it logs its arguments to
+// $ROOT/gate.log and execs the Bazel it names, as the gate does with the gate
+// off. Not the real gate, which has its own tests.
+constexpr char kFakeGate[] = R"py(import os
+import sys
+
+with open("@ROOT@/gate.log", "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\n")
+os.execvp(sys.argv[1], sys.argv[1:])
+)py";
+
 // A git that cannot remove a worktree and is git for anything else.
 constexpr char kGitThatCannotRemove[] = R"sh(#!/bin/sh
 case "$*" in
@@ -193,6 +205,10 @@ class OwnerRunTest : public ::testing::Test {
     ASSERT_THAT(syscalls::mkdir(dir + "/.github", 0755), IsOk());
     ASSERT_THAT(syscalls::mkdir(dir + "/.github/ci", 0755), IsOk());
     WriteExecutable(dir + "/.github/ci/commit_subjects.sh", kSubjectsScript);
+    ASSERT_THAT(syscalls::mkdir(dir + "/tools", 0755), IsOk());
+    ASSERT_THAT(syscalls::mkdir(dir + "/tools/agents", 0755), IsOk());
+    Write(dir + "/tools/agents/bazel_gate.py",
+          Replace(kFakeGate, "@ROOT@", root_));
     Write(dir + "/a.txt", "a\n");
     Git(dir, {"add", "."});
     Git(dir, {"commit", "-q", "-m", "1.0: base"});
@@ -289,6 +305,13 @@ class OwnerRunTest : public ::testing::Test {
     return log.ok() ? *log : "";
   }
 
+  // The Bazel arguments the gate was given, one call per line.
+  std::string GateCalls() {
+    absl::StatusOr<std::string> log =
+        testonly::ReadFileToString(root_ + "/gate.log");
+    return log.ok() ? *log : "";
+  }
+
   // The gate checkout is gone as a directory and as a worktree of the lane,
   // after a shutdown and then an expunge of bazel, both run in the gate.
   void ExpectGateReleased() {
@@ -298,6 +321,10 @@ class OwnerRunTest : public ::testing::Test {
     EXPECT_EQ(ReleaseCalls(),
               absl::StrCat("shutdown cwd=", Gate(),
                            "\nclean --expunge cwd=", Gate(), "\n"));
+    // Through main's gate, which the checkout holds.
+    EXPECT_THAT(GateCalls(),
+                HasSubstr(absl::StrCat(root_, "/bin/bazel shutdown\n", root_,
+                                       "/bin/bazel clean --expunge\n")));
     EXPECT_THAT(Read(run_dir_ + "/summary.md"),
                 Not(HasSubstr("gate checkout not released")));
   }
