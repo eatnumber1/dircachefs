@@ -1343,8 +1343,8 @@ class CoverageProblemTest(unittest.TestCase):
 
     def test_the_new_shapes_are_shapes(self):
         for shape in ("uncovered", "no_lcov_record", "coverage_stale",
-                      "coverage_stale_base", "coverage_missing", "coverage_deferred",
-                      "coverage_error"):
+                      "coverage_stale_base", "coverage_missing",
+                      "coverage_deferred", "coverage_error"):
             self.assertIn(shape, premerge.SHAPES)
 
     def test_no_part_is_missing(self):

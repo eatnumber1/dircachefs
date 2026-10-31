@@ -47,16 +47,16 @@ For a merge that changes C++ it also refuses the diff-coverage part of the
 record (`premerge.coverage_problem`): a missing, unfinished or unreadable part
 (`coverage_missing`), one taken on another tree (`coverage_stale`), one whose
 range does not start at the merge base of main and the tip
-(`coverage_stale_base`), a changed non-test `.cc` that the report has no record of (`no_lcov_record`),
-uncovered changed lines (`uncovered`), a tool or run error (`coverage_error`)
-and deferred coverage, which has no verifier yet (`coverage_deferred`). Its
-refusal message names this file and the shape. One more exists. test.sh
-(`.github/ci/test.sh`) exits 1 when the listing of a shard fails or is empty,
-and never runs `bazel test` on it (`tools/agents/test_sh_listing_test.py`). And
-`merge_lane --check` and a merge refuse when they cannot compare their own
-`merge_lane.py` and `premerge.py` with main's (no `main` ref, no file there, a
-file they cannot read), each with its own test in `merge_lane_test`
-(`check_gate_source`, [merge through
-merge_lane](/docs/rules/process/merge-through-merge-lane.md)). The
-planned check is F230 (test_first: zero selected targets is no answer). Each
-check's failure message names this file.
+(`coverage_stale_base`), a changed non-test `.cc` that the report has no record
+of (`no_lcov_record`), uncovered changed lines (`uncovered`), a tool or run
+error (`coverage_error`) and deferred coverage, which has no verifier yet
+(`coverage_deferred`). Its refusal message names this file and the shape. One
+more exists. test.sh (`.github/ci/test.sh`) exits 1 when the listing of a shard
+fails or is empty, and never runs `bazel test` on it
+(`tools/agents/test_sh_listing_test.py`). And `merge_lane --check` and a merge
+refuse when they cannot compare their own `merge_lane.py` and `premerge.py` with
+main's (no `main` ref, no file there, a file they cannot read), each with its
+own test in `merge_lane_test` (`check_gate_source`, [merge through
+merge_lane](/docs/rules/process/merge-through-merge-lane.md)). The planned check
+is F230 (test_first: zero selected targets is no answer). Each check's failure
+message names this file.
