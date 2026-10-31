@@ -72,9 +72,9 @@ F312, F314 to F316); only a comment names F218 (`foreman.py:3359`). D2 is done:
   handlers (`:2178-2276`), the `--detach` re-exec (`:4500-4514`), the branch
   reset (`:1399-1420`). Dead: `DEFAULT_FOREMAN_BASE` (`:115-118`), the
   scratchpad default (`main-handoff-2026-10-30.md:72`).
-- OpenRouter: meter, price cap, `--allow-expensive` (`:3847-3884`,
-  `:4073-4096`, `:4636`). No 2026-10-30 note uses it; that nobody does is
-  unverified (decision 1).
+- OpenRouter: kept (decision 1): the meter, price cap and `--allow-expensive`
+  (`:3847-3884`, `:4073-4096`, `:4636`) port in slice 5, because the model
+  chains still list it.
 - The `/context` and `/compact` pauses (`:4318-4362`, `:2279-2479`) if claude
   runs a process per turn (decision 3); `--autocompact` stays (`:1896`).
 - `foreman_session.py` and the per-route lock of `wake_orchestrator.py`
@@ -93,7 +93,7 @@ to the launcher, release. Each slice names its step
 | 2 | worker turn, claude | `ClaudeBackend`: flags (F130), stream-json to `TurnResult`, denial kills the child (`:2364-2373`), one process per turn (F86), F272 text from a data file | fake claude over `testdata/claude_session_excerpt.jsonl`, `claude_denial_then_alternate.jsonl`, an extra turn |
 | 3 | notice to the launcher | the session and inbox of section 4; the owner's end enqueues | model first; a fake CLI blocked mid-turn while a second sender returns |
 | 4 | reviews and fixes | model first (`Reserve` allows each role once, `formal/foreman.tla:90`); roles per round; F205 caps; diff to a file (F166); history into the fix prompt; F181 pause | scripted verdicts; a 30-file diff stays under the bound |
-| 5 | dispatch refusals | meters via the `--*-cmd` seams, Go cap, reserve, deciding entry, paid refusal | fake meter commands; a refusal leaves no directory |
+| 5 | dispatch refusals | meters via the `--*-cmd` seams, Go cap, reserve, deciding entry, paid refusal, OpenRouter meter and price cap | fake meter commands; a refusal leaves no directory |
 | 6 | agy | `AgyBackend`, F27 | `testdata/gemini_worker_excerpt.jsonl` plus a `RESOURCE_EXHAUSTED` line |
 | 7 | delete | `foreman.py`, `foreman_session.py`, the freeze rule | `repo_shape` |
 
@@ -167,17 +167,24 @@ journals (`README-foreman.md:41-46`, `:249-272`). To change:
 The model and its trace spec come first
 ([model everything](/docs/rules/process/formal-model-everything.md)); not here.
 
-## 5. Open decisions for russ
+## 5. Decisions
 
-1. **Backends.** Claude and opencode first, agy last; drop OpenRouter unless
-   you still use it. Recommend yes: 63 fewer lines (`foreman.py` `:3847-3884`,
-   `:4073-4096`, `:4636`, counted from section 2).
-2. **The Python meters stay Python**, run through the `--*-cmd` seams
-   (`claude_usage.py`, `codex_meter.py`, `opencode_go.py`, `model_chain.py`,
-   `cost_model.py`, `dashboard.py`). Recommend yes: porting them is a step.
+Made by Main, under russ's 2026-10-30 principles, after reviewing this note;
+decision 1 rests on the chains evidence.
+
+1. **Backends.** Claude and opencode first, agy last. OpenRouter is **kept**:
+   `~/.config/dcfs/model_chains.toml` still lists
+   `openrouter/deepseek/deepseek-v4-pro` as a fallback, including in the
+   deciding-review chain (lines 97, 118, 182), and its meter and price cap guard
+   paid credit. Its meter, price cap and `--allow-expensive` port in slice 5.
+   Drop them only if the chains stop using OpenRouter.
+2. **Meters** (`claude_usage.py`, `codex_meter.py`, `opencode_go.py`,
+   `model_chain.py`, `cost_model.py`, `dashboard.py`) stay Python behind the
+   `--*-cmd` seams for F108, and a follow-up row ports them after slice 7: the
+   intent is to move off Python, so this is not for good.
 3. **Claude: one process per turn** (`--resume`) over a held-open session:
-   reply matching is structural and the `/context` pauses go; each turn
-   rereads its context. Recommend per turn.
-4. **Message delivery.** Inbox, read-as-ack, turn-boundary delivery and
-   `--interrupt` now; hook and held-open stdin behind probes. Recommend yes,
-   with the model before slice 3.
+   yes. Reply matching is structural and the `/context` pauses go; each turn
+   rereads its context.
+4. **Message delivery.** The inbox, read as the acknowledgement, delivery at
+   turn boundaries and `--interrupt`: yes. The hook and held-open stdin wait
+   behind probes. The delivery model comes before slice 3.
