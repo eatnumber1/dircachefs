@@ -69,7 +69,9 @@ def git_diff(workspace, base, head, environ):
     if base.startswith("-") or head.startswith("-"):
         raise NoVerdict("a revision cannot start with -: %r" %
                         (base if base.startswith("-") else head))
-    # Reading a diff must not take the index lock of a tree that is in use.
+    # Reading a diff must not take the index lock of a tree that is in use
+    # (git(1), ENVIRONMENT VARIABLES: GIT_OPTIONAL_LOCKS false "will prevent
+    # `git status` from refreshing the index as a side effect").
     return run(list(DIFF_COMMAND) + [base, head, "--"], workspace,
                {**environ, "GIT_OPTIONAL_LOCKS": "0"}, "git diff")
 

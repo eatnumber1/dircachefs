@@ -216,6 +216,59 @@ class VerdictTest(RangeCase):
         self.assertIn("git diff", out)
 
 
+class UsageTest(RangeCase):
+
+    def test_no_base_is_no_verdict(self):
+        status, _ = self.tool([])
+
+        self.assertEqual(status, 2)
+
+    def test_a_revision_that_is_an_option_is_no_verdict(self):
+        self.change(["tools/a.cc"])
+        for argv in (["--base=--output=x"], ["--base", "HEAD", "--head=-p"]):
+            with self.subTest(argv=argv):
+                status, out = self.tool(
+                    argv + ["--lcov", self.report(COVERED)])
+
+                self.assertEqual(status, 2)
+                self.assertIn("cannot start with -", out)
+
+    def test_a_file_name_git_quotes_is_no_verdict(self):
+        self.change(['tools/a"b.cc'])
+        status, out = self.tool(
+            ["--base", self.base, "--lcov", self.report(COVERED)])
+
+        self.assertEqual(status, 2)
+        self.assertIn("git diff: quoted file name", out)
+
+    def test_a_missing_exemption_table_is_no_verdict(self):
+        self.change(["tools/a.cc"])
+        status, out = self.tool(
+            ["--base", self.base, "--lcov", self.report(COVERED),
+             "--exemptions", str(self.root / "no-such.md")])
+
+        self.assertEqual(status, 2)
+        self.assertIn("no-such.md", out)
+
+    def test_a_report_the_parser_refuses_is_no_verdict(self):
+        self.change(["tools/a.cc"])
+        status, out = self.tool(
+            ["--base", self.base, "--lcov", self.report(
+                "SF:tools/a.cc\nDA:one,two\nend_of_record\n")])
+
+        self.assertEqual(status, 2)
+        self.assertIn("diff_coverage:", out)
+
+    def test_the_prefix_narrows_the_files_checked(self):
+        self.change(["tools/a.cc"], NO_EXEMPTIONS)
+        status, out = self.tool(
+            ["--base", self.base, "--lcov", self.report(UNCOVERED),
+             "--prefix", "dcfs/"])
+
+        self.assertEqual(status, 0, out)
+        self.assertIn("0 changed lines checked", out)
+
+
 class ReportTest(RangeCase):
 
     def test_a_relative_lcov_is_relative_to_where_bazel_run_was_run(self):
