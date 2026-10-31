@@ -445,7 +445,26 @@ refuses, naming why on stderr and exiting 1, when:
 
 - a red target on `main` is one the merge can change (the broken-main rule,
   [`docs/rules/process/broken-main-blocks-merges.md`](../../docs/rules/process/broken-main-blocks-merges.md);
-  below).
+  below);
+- `merge_lane.py` or `premerge.py`, as the process loaded them (`__file__`, the
+  runfiles copy under `bazel run`), has other content than
+  `refs/heads/main:tools/agents/` of the main checkout (F218,
+  [`docs/rules/process/merge-through-merge-lane.md`](../../docs/rules/process/merge-through-merge-lane.md)):
+  the gate that passes a branch is main's, never the branch's own, so a branch
+  cannot delete or loosen it (the D1 step's first `--check` ran its own
+  `merge_lane.py`, whose bound it had deleted, and did not show the bound).
+  `check_gate_source` compares git blobs, not paths, and runs first, for
+  `--check` and for a merge; `--mark-red`, `--clear-red` and `--list-red` are
+  exempt. A source it cannot compare (no `main` ref, no file at that path in
+  `main`, a file it cannot read) is no answer and refuses
+  ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)). Run it from a
+  lane checked out at main's tip (`bazel run //tools/agents:merge_lane`; the
+  main checkout is not used for Bazel). Not covered: `dashboard_lanes.py` (the
+  lock, the lane state and the paths, no verdict), the files the gates run
+  (`commit_subjects.sh` runs from `main`'s tree, `repo_shape.py` from the
+  branch's tree in a check and after the fast-forward in a merge), and a caller
+  that imports `merge_lane()` or `check_lane()` as a library instead of
+  `main()`.
 
 On success it prints the old and new tip and the commit count, and clears the
 lane's state in the dashboard (`lane-state lane-N clear`, under the dashboard

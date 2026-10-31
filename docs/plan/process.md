@@ -380,11 +380,20 @@ from the changed files, run on the lane tip. A conflict with `main` (a
 branch that is not a fast-forward of it) is not resolved by the
 orchestrator; the step goes back to a foreman run that rebases its commits
 onto a fresh branch, and a fix the orchestrator wants on a branch goes
-back to the lane the same way. The `union.py` conflict helper is retired
-from the orchestrator's practice (russ, 2026-10-24: "Those tests should be
-getting run before the merge, and if there's merge conflicts it goes back
-to the lane and you don't handle it."; "let's make the act of merging and
-the act of testing be the same thing -- like a wrapper script or
+back to the lane the same way. The gate is main's, never the branch's own
+(F218, russ, 2026-10-26: "OK", to Main's proposal that gating checks run from
+main): `merge_lane --check` and a merge refuse unless `merge_lane.py` and
+`premerge.py`, as the process loaded them, have the content of main's
+`tools/agents/` files, and a source they cannot compare is no answer
+([fail-no-answer](/docs/rules/process/fail-no-answer.md)); run it with
+`bazel run //tools/agents:merge_lane` from a lane checked out at main's tip,
+since the first `--check` of a step that deleted a bound ran the branch's own
+gate and did not show the bound. The check covers those two files only
+(`tools/agents/README.md`, "merge_lane"). The `union.py` conflict helper is
+retired from the orchestrator's practice (russ, 2026-10-24: "Those tests
+should be getting run before the merge, and if there's merge conflicts it
+goes back to the lane and you don't handle it."; "let's make the act of
+merging and the act of testing be the same thing -- like a wrapper script or
 something").
 
 A code merge is blocked while any test it can affect is red on `main`,

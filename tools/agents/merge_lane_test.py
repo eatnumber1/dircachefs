@@ -36,13 +36,15 @@ def trace_for(test_id):
 
 class MergeFixture(lane_fixture.LaneFixture):
     """A lane whose merges need no pre-merge record, so that the tests of the
-    other gates need not write one (PremergeTest is the one that does)."""
+    other gates need not write one (PremergeTest is the one that does), and
+    that runs from any source (GateSourceTest is the one that checks it)."""
 
     def setUp(self):
         super().setUp()
-        patch = mock.patch.object(merge_lane, "check_premerge")
-        patch.start()
-        self.addCleanup(patch.stop)
+        for gate in ("check_premerge", "check_gate_source"):
+            patch = mock.patch.object(merge_lane, gate)
+            patch.start()
+            self.addCleanup(patch.stop)
 
 
 class MergeLaneTest(MergeFixture):

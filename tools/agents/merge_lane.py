@@ -46,6 +46,12 @@ them: one that the branch adds a file at is a reason, and repo_shape runs over
 a copy of the branch's tree with main's untracked files copied in. A file the
 copy cannot read is a reason too: the check errs towards refusing.
 
+`--check` and a merge run main's gate, never a branch's own (F218,
+docs/rules/process/merge-through-merge-lane.md): they refuse unless
+merge_lane.py and premerge.py, as this process loaded them, have the content
+of `refs/heads/main:tools/agents/` (check_gate_source; --mark-red, --clear-red
+and --list-red are exempt). Run it from a lane checked out at main's tip.
+
 The main checkout is the orchestrator's (DCFS_MAIN_REPO, default
 ~/Sources/dircachefs); a dirty one is refused. Exit status 1 names the
 refusal on stderr and leaves main where it was.
@@ -94,6 +100,14 @@ GLOBAL_DIRS = (".github/", "third_party/llvm/", "toolchains/")
 # A change below these is docs only and always lands (the rule: plan and
 # docs-only changes).
 DOCS_DIR = "docs/"
+
+
+# F218: the gate that passes a branch is main's code, never the branch's
+# (docs/rules/process/merge-through-merge-lane.md). The directory of main's
+# tree that has the gate's sources.
+GATE_SOURCE_DIR = "tools/agents"
+MERGE_RULE = "docs/rules/process/merge-through-merge-lane.md"
+FAIL_NO_ANSWER = "docs/rules/process/fail-no-answer.md"
 
 
 class Refusal(Exception):
@@ -634,6 +648,52 @@ def refuse(message):
     raise Refusal(message)
 
 
+def gate_sources():
+    """The files of the gate itself, by name in GATE_SOURCE_DIR: merge_lane.py
+    and premerge.py, the code of its verdicts, each as the file this process
+    loaded it from, not a path it was told to read. Under `bazel run` that is
+    the runfiles copy, whose content is the source's."""
+    return {"merge_lane.py": __file__, "premerge.py": premerge.__file__}
+
+
+def check_gate_source(env):
+    """Refuses to go on when a gate source (gate_sources) is not main's (F218).
+
+    Compares each file's git blob with the one at `refs/heads/main` of the
+    main checkout, content and not paths. A source it cannot compare (no
+    `main` ref, no such file there, a file it cannot read) is no answer, and
+    refuses, never passes (docs/rules/process/fail-no-answer.md).
+    """
+    main = env.main_repo
+    differing = []
+    for name, path in gate_sources().items():
+        in_main = "%s/%s" % (GATE_SOURCE_DIR, name)
+        theirs = run(main, "git", "rev-parse", "--verify", "--quiet",
+                     "refs/heads/main:" + in_main)
+        mine = run(main, "git", "hash-object", "--no-filters", "--",
+                   os.path.abspath(path))
+        if theirs.returncode != 0 or mine.returncode != 0:
+            raise Refusal(
+                "cannot tell whether %s is main's (F218, %s), which is no "
+                "answer (%s): main has no refs/heads/main:%s, or %s cannot "
+                "be read%s" % (name, MERGE_RULE, FAIL_NO_ANSWER, in_main,
+                               path, how_to_run()))
+        if theirs.stdout.strip() != mine.stdout.strip():
+            differing.append("%s (running %s from %s, main's is %s)" % (
+                name, mine.stdout.strip()[:12], path,
+                theirs.stdout.strip()[:12]))
+    if differing:
+        raise Refusal(
+            "%s is not main's: a gating check runs from main's code, never "
+            "from the branch's (F218, %s)%s" % (
+                "; ".join(differing), MERGE_RULE, how_to_run()))
+
+
+def how_to_run():
+    return (". Run `bazel run //tools/agents:merge_lane` from a lane checked "
+            "out at main's tip (the main checkout is not used for Bazel)")
+
+
 def check_repo_shape(directory):
     check(directory, "repo_shape.py", "python3", "-I", REPO_SHAPE)
 
@@ -848,6 +908,7 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
         elif args.list_red:
             stdout.write(list_red(env))
         elif args.lane and args.branch:
+            check_gate_source(env)
             files = None
             if args.test_graph and args.test_list:
                 files = (runfile(args.test_graph, env.environ),
