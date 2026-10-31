@@ -2741,6 +2741,37 @@ test_suite(
     ],
 )
 
+# F317: reads the "some" total of a PSI file for run-qemu.sh's verdicts.
+cc_binary(
+    name = "pressure_probe",
+    srcs = ["pressure_probe.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "pressure_probe_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pressure_probe_test.cc"],
+    data = [":pressure_probe"],
+    env = {"PRESSURE_PROBE": "$(rootpath :pressure_probe)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs:subprocess",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # F317: the verdict of a power cut's first boot names the watchdog that killed
 # it and carries the host's CPU and IO pressure (fake qemu printing a canned
 # serial log; no guest). The rest of run-qemu.sh's verdicts are in
