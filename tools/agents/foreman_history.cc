@@ -218,15 +218,13 @@ absl::StatusOr<std::vector<std::string>> ProcessIds(
 }
 
 // The target of the symbolic link `path` (readlinkat(2) through the door, as
-// the other calls on /proc): a buffer of PATH_MAX, which is the most procfs
-// returns for a link (dcfs/backing.cc, ReadLinkAt).
+// the other calls on /proc): a buffer of PATH_MAX, which procfs never fills,
+// as it returns at most PATH_MAX-1 bytes (do_proc_readlink, fs/proc/base.c:
+// 1824-1828; dcfs/backing.cc, ReadLinkAt), so a result is never truncated.
 absl::StatusOr<std::string> ReadLink(const std::string &path) {
   std::array<char, PATH_MAX> buf{};
   ASSIGN_OR_RETURN(size_t length, backing::Readlinkat(DirFd::Cwd(), path,
                                                       buf.data(), buf.size()));
-  if (length == buf.size()) {
-    return InternalErrorBuilder() << "the target of " << path << " is too long";
-  }
   return std::string(buf.data(), length);
 }
 
