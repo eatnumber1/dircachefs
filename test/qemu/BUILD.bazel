@@ -378,6 +378,18 @@ qemu_cc_test(
     ],
 )
 
+# F317: testutil progress, the boot scripts' step markers.
+qemu_cc_test(
+    name = "progress_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["progress_test.cc"],
+    deps = [
+        "//tools:progress",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 26.17: the check that a test's disks are in the guest's RAM when it asks
 # for it (guest/ram_disks.sh): loop devices over tmpfs, formatted in the guest,
 # no virtio disk, and dm-flakey dropping writes over them.

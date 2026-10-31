@@ -200,6 +200,8 @@
  *       and the mount table is still not what was asked for (a daemon that
  *       refused to start). Exits 0 when the table is as asked; the caller
  *       cancels it. busybox has no such wait (guest/lib.sh start_daemon).
+ *   testutil progress <tag> <step>...
+ *       prints "PROGRESS <tag> <step> <epoch.nanoseconds>", one line per step
  *   testutil waitline <file> <text> [pid]
  *       Waits, with no timeout and no polling interval, until <file> contains
  *       <text> (a substring of what is written to it, e.g. a holder's
@@ -360,6 +362,7 @@
 #include <unistd.h>
 
 #include "tools/nfs_stock_trace.h"
+#include "tools/progress.h"
 #include "tools/stress_phase.h"
 
 /* BTRFS_IOC_SUBVOL_CREATE, copied from the kernel's <linux/btrfs.h> UAPI
@@ -2893,6 +2896,7 @@ int main(int argc, char *argv[]) {
     return cmd_tmpfile_link(argv[2], argv[3]);
   if ((argc == 4 || argc == 5) && strcmp(argv[1], "waitmount") == 0)
     return cmd_waitmount(argv[2], argv[3], argc == 5 ? argv[4] : NULL);
+  if (argc >= 4 && strcmp(argv[1], "progress") == 0) return TestutilProgress();
   if ((argc == 4 || argc == 5) && strcmp(argv[1], "waitline") == 0)
     return cmd_waitline(argv[2], argv[3], argc == 5 ? argv[4] : NULL);
   if ((argc == 3 || argc == 4) && strcmp(argv[1], "waitpath") == 0)
@@ -2993,6 +2997,7 @@ int main(int argc, char *argv[]) {
       "       testutil getxattrhex <path> <name>\n"
       "       testutil mmapwrite <path> <delay-seconds|usr1>\n"
       "       testutil waitmount <mountpoint> <present|absent> [pid]\n"
+      "       testutil progress <tag> <step>...\n"
       "       testutil waitline <file> <text> [pid]\n"
       "       testutil waitpath <path> [pid]\n"
       "       testutil waitexit <pid>...\n"

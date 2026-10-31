@@ -52,6 +52,7 @@ cc_binary(
     visibility = ["//test/qemu:__pkg__"],
     deps = [
         ":nfs_stock_trace",
+        ":progress",
         ":stress_phase",
         ":waitexit",
         "@sqlite//:sqlite3",
@@ -154,6 +155,20 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "progress",
+    srcs = ["progress.cc"],
+    hdrs = ["progress.h"],
+    deps = [
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools:__pkg__",
     ],
 )
 
