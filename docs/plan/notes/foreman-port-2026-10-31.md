@@ -22,18 +22,16 @@ deletions (`docs/plan/problems.md:54-57`).
 On main: `foreman launch`, `stop`, `wait` (`foreman_main.cc:94-138`); claim and
 preflight (`foreman_launch.cc:93-104`); an owner running a worker then a
 reviewer (`foreman_owner.h:5-26`); the opencode backend alone; an unwired
-outbox (`formal/README-foreman.md:274`). Missing: claude and agy backends, fix
-rounds, history check, summary, ledger, meters, notice, session.
+outbox (`formal/README-foreman.md:274`). Missing: the rest of this note.
 
 ## 1. What survives
 
-`problems.md:59-60` names 12 rows, and `docs/plan/followups.tsv` marks the same
-12 "the C++ foreman must keep this behavior". I add **F194** (a run is
-detached, its end resumes the launcher) and **F218 part 1** (gating checks run
-from main in `<lane>.gate`). I read "the F218 self-check" of the deletions as
-part 2, the checker-changes-alone rule; unverified. F248 is in section 4, F260
-in the second table. "Python today" says whether a C++ test ports a behavior or
-adds one.
+`problems.md:59-60` and `docs/plan/followups.tsv` name the same 12 rows. I add
+**F194** (a run is detached, its end resumes the launcher) and **F218 part 1**
+(gating checks run from main in `<lane>.gate`). I read "the F218 self-check" of
+the deletions as part 2, the checker-changes-alone rule; unverified. F248 is in
+section 4, F260 in the second table. "Python today" says whether a C++ test
+ports a behavior or adds one.
 
 | Behavior | Python today | Row | Why |
 |---|---|---|---|
@@ -64,12 +62,11 @@ Other behavior the process depends on, also kept (`foreman.py`):
 
 ## 2. What is dead
 
-The foreman files hold no `MAX_UNVERIFIED`, `MAIN_LEDGER`, large tier, review
-findings, model coverage, regime, F307, F308, F312 or F314 to F316 (grepped);
-a comment names F218 (`foreman.py:3359`). D2 is done: `record_ledger_row`
-calls `dashboard_lanes.py ledger add` (`:1198-1220`), which writes
-`~/.cache/dcfs-dashboard/dispatch_ledger.tsv` (`dashboard_base.py:49`);
-`foreman_test.py:2170` pins the repo ledger untouched. Dropped otherwise:
+The foreman files hold none of the deleted items (grepped for `MAX_UNVERIFIED`,
+`MAIN_LEDGER`, large tier, review findings, model coverage, regime, F307, F308,
+F312, F314 to F316); only a comment names F218 (`foreman.py:3359`). D2 is done:
+`record_ledger_row` (`:1198-1220`) writes the dashboard ledger
+(`dashboard_base.py:49`). Dropped otherwise:
 
 - Replaced in C++: `RunJournal` (`:2023-2176`), `start_child` and the stop
   handlers (`:2178-2276`), the `--detach` re-exec (`:4500-4514`), the branch
@@ -79,16 +76,15 @@ calls `dashboard_lanes.py ledger add` (`:1198-1220`), which writes
   `:4073-4096`, `:4636`). No 2026-10-30 note uses it; that nobody does is
   unverified (decision 1).
 - The `/context` and `/compact` pauses (`:4318-4362`, `:2279-2479`) if claude
-  runs one process per turn (decision 3); `--autocompact` stays (`:1896`).
+  runs a process per turn (decision 3); `--autocompact` stays (`:1896`).
 - `foreman_session.py` and the per-route lock of `wake_orchestrator.py`
   (`:208-217`); its `claude-code` route (`:116-125`) stays as a transport.
-  Kept: claude, opencode and agy (`main-handoff-2026-10-30.md:46-95`).
 
 ## 3. Port order
 
-The production path: refusals -> claim and preflight -> run directory -> owner
--> worker turn -> history check -> reviews and fixes -> summary, tokens, ledger
-row -> notice to the launcher -> release. Each slice names its step
+The production path: refusals, claim and preflight, run directory, owner,
+worker turn, history check, reviews and fixes, summary and ledger row, notice
+to the launcher, release. Each slice names its step
 ([design note path](/docs/rules/process/design-note-path.md)).
 
 | Slice | Step | Behavior | Tests (failing first) |
@@ -96,23 +92,25 @@ row -> notice to the launcher -> release. Each slice names its step
 | 1 | worker turn to ledger row, opencode | `--single` and `--read-only`: `summary.md`, `tokens.json`, `report.md`, ledger row (shell out to `dashboard_lanes.py`), refresh; history check (gate checkout, `commit_subjects.sh`, `test_first_tool` via `ProcessRunner`); no commit = failed (F203); F243; F260; F142, F274, F66 | fake opencode as `foreman_owner_backend_test.cc`; real git repos as `foreman_preflight_test.cc`; a branch that edits `test_first.cc` |
 | 2 | worker turn, claude | `ClaudeBackend`: flags (F130), stream-json to `TurnResult`, denial kills the child (`:2364-2373`), one process per turn (F86), F272 text from a data file | fake claude over `testdata/claude_session_excerpt.jsonl`, `claude_denial_then_alternate.jsonl`, an extra turn |
 | 3 | notice to the launcher | the session and inbox of section 4; the owner's end enqueues | model first; a fake CLI blocked mid-turn while a second sender returns |
-| 4 | reviews and fixes | roles per round; F205 caps; diff to a file (F166); history into the fix prompt; F181 pause | scripted verdicts; a 30-file diff stays under the bound |
+| 4 | reviews and fixes | model first (`Reserve` allows each role once, `formal/foreman.tla:90`); roles per round; F205 caps; diff to a file (F166); history into the fix prompt; F181 pause | scripted verdicts; a 30-file diff stays under the bound |
 | 5 | dispatch refusals | meters via the `--*-cmd` seams, Go cap, reserve, deciding entry, paid refusal | fake meter commands; a refusal leaves no directory |
 | 6 | agy | `AgyBackend`, F27 | `testdata/gemini_worker_excerpt.jsonl` plus a `RESOURCE_EXHAUSTED` line |
 | 7 | delete | `foreman.py`, `foreman_session.py`, the freeze rule | `repo_shape` |
 
-Tests are host-only `cc_test`s (`BUILD.bazel:1160`): fake CLIs need neither
-root nor the kernel (`docs/rules/style/tests-in-qemu.md:16-19`). Slice 4 needs
-the model changed first: `Reserve` allows each role once (`foreman.tla:90`).
+Every test is a `qemu_cc_test`
+([tests in QEMU](/docs/rules/style/tests-in-qemu.md)); one that needs neither
+root nor the kernel says so and cites
+[cheapest environment](/docs/rules/process/cheapest-environment.md). The
+foreman tests on main are host `cc_test`s with `HOST_ONLY_COMPATIBLE`
+(`tools/agents/BUILD.bazel:1160-1166`), against `test/qemu/host_only.bzl:13-14`;
+moving them is not part of this port.
 
-**Risks.**
-
-- The owner reads a turn's output only after the child exits
-  (`foreman_owner.cc:343`); the denial stop needs events as they arrive, so
-  the poll loop needs a line reader.
-- A stop signals the group (`foreman_owner.cc:435-444`); descendants that
-  leave it survive (`README-foreman.md:313-314`). The Go job cap counts
-  foremen in `/proc` (`:1597`); C++ owners must be countable too.
+**Risks.** The owner reads a turn's output after the child exits
+(`foreman_owner.cc:343`); the denial stop needs a line reader in the loop. A
+stop signals the group (`foreman_owner.cc:435-444`); descendants that leave it
+survive (`README-foreman.md:313-314`). The opencode-go job cap counts foremen
+in `/proc` (`running_go_jobs`, `foreman.py:1597-1624`); C++ owners must be
+countable too.
 
 ## 4. A message must not wait behind a running turn
 
@@ -123,7 +121,8 @@ timeout: Main relaying russ's message, and each run's end wake
 (`foreman.py:1727-1730`), whose run then keeps its lane claim. A message
 reaches the pending file only after the lock is held (`:90-106`), so a blocked
 one is in no durable place (`main-handoff-2026-10-30.md:91-93`). Pending is
-cleared when the CLI exits 0 (`:188`), not when the model has read it.
+cleared (`:177-188`) when the turn has no error, exit status 0 and no failure
+event in the stream; that is not the model having read the message.
 
 **The design.** One `foreman session STATE` process per foreman, the receiver.
 Its turn is the backend's resume form on every provider (F248):
@@ -136,17 +135,19 @@ Its turn is the backend's resume form on every provider (F248):
 - **Read is the ack.** The session sleeps in `poll` on the inbox and its turn's
   pidfd. Idle, it takes the inbox in name order, journals `read` per id and
   runs one turn; the CLI's exit is not an ack. A taken message whose turn died
-  is redelivered at restart: at-least-once with ids, as `README.md:1774-1776`
-  accepts.
+  is redelivered at restart: at-least-once with ids, which
+  `tools/agents/README.md:1773-1776` accepts.
 - **During a turn** a message waits for the turn boundary. Faster paths, none
-  relied on until probed with the real CLI, which this note did not run (quotes
-  from code.claude.com/docs/en/headless and `/cli-reference`, read 2026-10-31):
-  `foreman send --interrupt` sends SIGINT ("To end the turn instead, send
-  SIGINT"; its effect on a running tool: unverified); a PostToolUse hook prints
-  the inbox as `additionalContext`, as the repo does for the orchestrator
-  (`README.md:120-123`; under `claude -p`: unverified); a held-open stdin (the
-  reference says only that a message queued when `--max-turns` ends a turn
-  "stays queued"; unverified).
+  relied on until probed with the real CLI, which this note did not run:
+  `foreman send --interrupt` sends SIGINT (code.claude.com/docs/en/headless,
+  section "Stop a run with SIGTERM": "To end the turn instead, send SIGINT";
+  its effect on a running tool: unverified); a PostToolUse hook prints the
+  inbox as `additionalContext`, as a repo hook does for the orchestrator
+  (`tools/agents/README.md:118-123`; under `claude -p`: unverified); a
+  held-open stdin (a subagent's reading of code.claude.com/docs/en/cli-reference
+  said a message queued when `--max-turns` ends a turn "stays queued"; that
+  quote is not on the headless page and I did not check the reference
+  myself: unverified).
 
 **The model.** Still true: the run lifecycle, `Admit` to `Release`,
 `LaneExclusive`, `NoOrphans`, `StopExact`, `RefusalUnchanged`, replayed on C++
@@ -160,13 +161,11 @@ journals (`README-foreman.md:41-46`, `:249-272`). To change:
   with redelivery, `Interrupt`.
 - Properties: `EnqueueNeverBlocks` (safety); `EveryMessageAcknowledged` for an
   idle receiver; under "a turn ends or is interrupted", an ack within one turn.
-- Stale anyway: one `Reserve` per role, no failed `Final`
-  (`README-foreman.md:232-236`), `turn_failed`, `no_job_complete` (`:295-305`),
-  the F181 pause, the F203 empty outcome.
+- Stale anyway: one `Reserve` per role, no failed `Final`, `turn_failed`,
+  `no_job_complete` (`README-foreman.md:232-236`, `:295-305`), F181, F203.
 
 The model and its trace spec come first
-([model everything](/docs/rules/process/formal-model-everything.md)); neither
-is written here.
+([model everything](/docs/rules/process/formal-model-everything.md)); not here.
 
 ## 5. Open decisions for russ
 
@@ -182,7 +181,3 @@ is written here.
 4. **Message delivery.** Inbox, read-as-ack, turn-boundary delivery and
    `--interrupt` now; hook and held-open stdin behind probes. Recommend yes,
    with the model before slice 3.
-5. **Test builds.** `HOST_ONLY_COMPATIBLE` drops the foreman C++ tests from
-   the sanitizer and coverage builds (`test/qemu/host_only.bzl:17-22`). Drop
-   it from them. Unchecked: how the diff-coverage tool (F313) treats `tools/`.
-   Recommend yes.
