@@ -45,7 +45,9 @@ struct HistoryOptions {
   // The repository whose `main` the checks run from.
   std::string main_repo;
   // The programs the checks run (foreman.py bash_bin, bazel_bin): looked up
-  // in PATH unless they have a '/'.
+  // in PATH unless they have a '/'. The Bazel is the one main's gate
+  // (tools/agents/bazel_gate.py in the gate checkout) runs: its name must be
+  // `bazel` or `bazelisk`, as the gate requires.
   std::string bash = "bash";
   std::string bazel = "bazel";
   // Where the processes of the machine are listed (proc(5)); a test points it
@@ -88,13 +90,13 @@ absl::StatusOr<std::vector<pid_t>> GateUsers(std::string_view gate,
 // Gives back the gate checkout that the history checks made, whatever their
 // result: `bazel shutdown`, then `bazel clean --expunge` to free the output
 // base (hundreds of thousands of inodes; three inode emergencies on
-// 2026-10-31), both run in the gate, then `git worktree remove --force` and
-// `git worktree prune` from the lane (https://git-scm.com/docs/git-worktree).
-// Returns why the checkout was not released, "" when it was. A step that fails
-// stops the release, and a checkout that a process other than the run's own
-// works in (GateUsers) is left alone: two runs on one lane share it.
-// `<lane>.gate` is the only directory removed; `git worktree prune` also drops
-// the registrations of the lane's other worktrees whose directories are gone.
+// 2026-10-31), both in the gate and through its Bazel gate, then
+// `git worktree remove --force` and `git worktree prune` from the lane
+// (https://git-scm.com/docs/git-worktree). Returns why the checkout was not
+// released, "" when it was. A failing step stops the release, and a checkout
+// that a process other than the run's own works in (GateUsers) is left alone:
+// two runs on one lane share it. `<lane>.gate` is the only directory removed;
+// `git worktree prune` also drops other dead registrations of the lane.
 std::string ReleaseGate(test_first::CommandRunner &runner,
                         const HistoryOptions &options);
 

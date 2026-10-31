@@ -195,6 +195,11 @@ APPROVED_READ_TREES = (
 # what summary.md and the fix prompt call them.
 SUBJECTS_SCRIPT = ".github/ci/commit_subjects.sh"
 TEST_FIRST_TARGET = "//tools:test_first_tool"
+# The Bazel of the history checks and of the release of the gate checkout goes
+# through the gate (docs/rules/process/parallelism-and-budget.md: every Bazel
+# client does), main's copy in that checkout like the other checkers, which
+# the runs there start from.
+BAZEL_GATE = "tools/agents/bazel_gate.py"
 # The one directory whose files alone make a slice plan-only: a plan
 # revision changes no code, so it has no test to run first, and
 # test_first_tool would reject the slice's first commit as "not a test
@@ -3464,6 +3469,14 @@ def gate_users(gate, proc_root="/proc"):
     return users
 
 
+def gated_bazel(bazel_bin):
+    """The command that runs Bazel (bazel_bin) through the gate, for a
+    process whose directory is the gate checkout (the gate is a relative
+    path: `python3 -I` puts neither the directory nor the user site on
+    sys.path)."""
+    return ["python3", "-I", BAZEL_GATE, bazel_bin]
+
+
 def release_gate_checkout(lane, gate, bazel_bin, git_bin="git",
                           environ=os.environ, proc_root="/proc"):
     """Releases the gate checkout a run made; returns a note or None.
@@ -3502,8 +3515,8 @@ def release_gate_checkout(lane, gate, bazel_bin, git_bin="git",
                 return ("gate checkout not released: pid "
                         f"{users[0]} works in it")
             if os.path.exists(os.path.join(gate, ".git")):
-                for cmd in ([bazel_bin, "shutdown"],
-                            [bazel_bin, "clean", "--expunge"]):
+                for cmd in (gated_bazel(bazel_bin) + ["shutdown"],
+                            gated_bazel(bazel_bin) + ["clean", "--expunge"]):
                     note = run(cmd, gate)
                     if note:
                         return note
@@ -3566,8 +3579,8 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
          [bash_bin, os.path.join(gate, SUBJECTS_SCRIPT), f"{base}..HEAD"]),
     ]
     if not plan_only:
-        checks.append(("test first", gate, [
-            bazel_bin, "run", TEST_FIRST_TARGET, "--",
+        checks.append(("test first", gate, gated_bazel(bazel_bin) + [
+            "run", TEST_FIRST_TARGET, "--",
             f"--workspace={lane}", f"--first={commits[0]}", "--last=HEAD"]))
     results = []
     for name, cwd, cmd in checks:

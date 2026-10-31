@@ -42,6 +42,13 @@ namespace {
 // file" (tools/test_first.cc, AddChange).
 constexpr std::string_view kSubjectsScript = ".github/ci/commit_subjects.sh";
 constexpr std::string_view kTestFirstTarget = "//tools:test_first_tool";
+// Every Bazel the checks and the release run goes through the gate
+// (docs/rules/process/parallelism-and-budget.md): main's copy, which the gate
+// checkout holds, so that a branch that changes the gate is not judged by it,
+// as with the other checkers. `python3 -I` puts neither the script's directory
+// nor the user site on sys.path; the path is relative to the directory the
+// command runs in (InDirectory).
+constexpr std::string_view kBazelGate = "tools/agents/bazel_gate.py";
 constexpr std::string_view kPlanDir = "docs/plan/";
 
 // What a shell says for a program it cannot find (127) or cannot execute
@@ -67,6 +74,12 @@ absl::StatusOr<CommandResult> Git(CommandRunner &runner, std::string_view dir,
   std::vector<std::string> argv = {"git", "-C", std::string(dir)};
   argv.insert(argv.end(), args.begin(), args.end());
   return runner.Run(argv);
+}
+
+// The command that runs `options.bazel` through the gate, to be run in the gate
+// checkout.
+std::vector<std::string> GatedBazel(const HistoryOptions &options) {
+  return {"python3", "-I", std::string(kBazelGate), options.bazel};
 }
 
 // `argv` run in `dir`: a CommandRunner has no working directory of its own,
@@ -323,13 +336,14 @@ absl::StatusOr<HistoryOutcome> RunHistoryChecks(
         {.name = "test first", .output = "not applicable, plan-only slice"});
     return outcome;
   }
-  ASSIGN_OR_RETURN(
-      HistoryCheck test_first,
-      RunCheck(
-          runner, "test first", gate,
-          {options.bazel, "run", std::string(kTestFirstTarget), "--",
-           absl::StrCat("--workspace=", options.lane),
-           absl::StrCat("--first=", outcome.commits.front()), "--last=HEAD"}));
+  std::vector<std::string> test_first_argv = GatedBazel(options);
+  test_first_argv.insert(
+      test_first_argv.end(),
+      {"run", std::string(kTestFirstTarget), "--",
+       absl::StrCat("--workspace=", options.lane),
+       absl::StrCat("--first=", outcome.commits.front()), "--last=HEAD"});
+  ASSIGN_OR_RETURN(HistoryCheck test_first,
+                   RunCheck(runner, "test first", gate, test_first_argv));
   outcome.checks.push_back(std::move(test_first));
   return outcome;
 }
@@ -372,9 +386,11 @@ std::string ReleaseGate(CommandRunner &runner, const HistoryOptions &options) {
     if (!users->empty()) {
       return absl::StrCat("pid ", users->front(), " works in it");
     }
-    for (const std::vector<std::string> &argv :
-         {std::vector<std::string>{options.bazel, "shutdown"},
-          std::vector<std::string>{options.bazel, "clean", "--expunge"}}) {
+    for (const std::vector<std::string> &bazel_args :
+         {std::vector<std::string>{"shutdown"},
+          std::vector<std::string>{"clean", "--expunge"}}) {
+      std::vector<std::string> argv = GatedBazel(options);
+      argv.insert(argv.end(), bazel_args.begin(), bazel_args.end());
       std::string failure = Failure(absl::StrJoin(argv, " "),
                                     runner.Run(InDirectory(gate, argv)));
       if (!failure.empty()) return failure;
