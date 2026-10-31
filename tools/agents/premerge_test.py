@@ -1978,10 +1978,11 @@ class GateCoverageTest(RepoCase):
         self.assertIsNone(self.record())
 
     # The tests below are about the signals of a run with two or more Bazel
-    # clients under one claim (README, bazel_gate, "Signals"). The model is
-    # formal/gate.tla of the gate model, cell
-    # NoSignalDroppedBeforeNextClient: a signal that comes between two clients
-    # must not be dropped, the next client not starting as if it had not come.
+    # clients under one claim (README, bazel_gate, "Signals"). The property
+    # is NoSignalDroppedBeforeNextClient of the gate model, which is not in
+    # formal/gate.tla yet (the gate-model branch has it): a signal that comes
+    # between two clients must not be dropped, the next client not starting
+    # as if it had not come.
 
     def fake_git(self, signum):
         """The environment of a gate whose `git merge-base` signals it."""
