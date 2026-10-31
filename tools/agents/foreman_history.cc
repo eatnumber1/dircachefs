@@ -2,10 +2,12 @@
 #include "tools/agents/foreman_history.h"
 
 #include <fcntl.h>
+#include <linux/limits.h>
 #include <sys/types.h>
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,6 +15,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -46,10 +49,11 @@ constexpr std::string_view kPlanDir = "docs/plan/";
 constexpr int kNotFound = 127;
 constexpr int kNotExecutable = 126;
 
-// The size of the buffer a directory is listed with: chosen, room for many
-// entries per getdents64(2) call; the listing reads to the end, so any size
-// lists the same names.
-constexpr size_t kDirentBytes = 32768;
+// The size of the buffer a directory is listed with: 64 KiB, as ReadDirNames
+// in dcfs/backing.cc (kDirentBufferBytes) reads a directory, so a typical one
+// takes one or two getdents64(2) calls; the listing reads to the end, so any
+// size lists the same names.
+constexpr size_t kDirentBytes = size_t{64} * 1024;
 
 // The fields of /proc/PID/stat after the command name start with the state
 // (field 3, proc_pid_stat(5)), so the parent's pid, field 4, is the second.
@@ -125,7 +129,8 @@ absl::StatusOr<bool> PlanOnly(CommandRunner &runner, std::string_view lane,
 // which the lane's own work uses
 // (https://git-scm.com/docs/git-fetch#Documentation/git-fetch.txt---no-write-fetch-head).
 absl::StatusOr<std::string> PrepareGate(CommandRunner &runner,
-                                        const HistoryOptions &options) {
+                                        const HistoryOptions &options,
+                                        bool &gate_placed) {
   ASSIGN_OR_RETURN(CommandResult tip,
                    Git(runner, options.main_repo,
                        {"rev-parse", "--verify", "main^{commit}"}));
@@ -143,10 +148,13 @@ absl::StatusOr<std::string> PrepareGate(CommandRunner &runner,
   }
   std::string tip_commit(absl::StripAsciiWhitespace(tip.output));
   std::string gate = GatePath(options.lane);
+  // Git has read main: from here on the checkout is this run's to place.
+  gate_placed = true;
   // A gate directory deleted by hand leaves a registration that makes
   // `worktree add` refuse the path (git-worktree, "prune").
   RETURN_IF_ERROR(Git(runner, options.lane, {"worktree", "prune"}).status());
-  absl::StatusOr<struct stat> present = syscalls::stat(gate + "/.git");
+  absl::StatusOr<struct stat> present =
+      backing::Fstatat(DirFd::Cwd(), gate + "/.git");
   if (!present.ok() && !absl::IsNotFound(present.status())) {
     return present.status();
   }
@@ -191,20 +199,35 @@ absl::StatusOr<std::vector<std::string>> ProcessIds(
   ASSIGN_OR_RETURN(FileDescriptor dir, backing::Openat(DirFd::Cwd(), proc_root,
                                                        O_RDONLY | O_DIRECTORY));
   std::vector<std::string> ids;
-  std::array<char, kDirentBytes> buf{};
+  // uint64_t elements keep the buffer 8-byte aligned, which the kernel's
+  // linux_dirent64 records (and so the cast below) rely on, as in backing.cc.
+  std::array<uint64_t, kDirentBytes / sizeof(uint64_t)> buf{};
   while (true) {
     ASSIGN_OR_RETURN(ssize_t n,
                      backing::Getdents64(dir, buf.data(), buf.size()));
     if (n == 0) break;
     for (ssize_t pos = 0; pos < n;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
+      const auto *entry = reinterpret_cast<const syscalls::linux_dirent64 *>(
+          reinterpret_cast<const char *>(buf.data()) + pos);
       pos += entry->d_reclen;
       std::string_view name(entry->d_name);
       if (absl::c_all_of(name, absl::ascii_isdigit)) ids.emplace_back(name);
     }
   }
   return ids;
+}
+
+// The target of the symbolic link `path` (readlinkat(2) through the door, as
+// the other calls on /proc): a buffer of PATH_MAX, which is the most procfs
+// returns for a link (dcfs/backing.cc, ReadLinkAt).
+absl::StatusOr<std::string> ReadLink(const std::string &path) {
+  std::array<char, PATH_MAX> buf{};
+  ASSIGN_OR_RETURN(size_t length, backing::Readlinkat(DirFd::Cwd(), path,
+                                                      buf.data(), buf.size()));
+  if (length == buf.size()) {
+    return InternalErrorBuilder() << "the target of " << path << " is too long";
+  }
+  return std::string(buf.data(), length);
 }
 
 struct ProcessFacts {
@@ -218,11 +241,11 @@ struct ProcessFacts {
 std::optional<ProcessFacts> Inspect(std::string_view proc_root,
                                     const std::string &id) {
   std::string dir = absl::StrCat(proc_root, "/", id);
-  absl::StatusOr<std::string> cwd = syscalls::readlink(dir + "/cwd");
+  absl::StatusOr<std::string> cwd = ReadLink(dir + "/cwd");
   absl::StatusOr<FileDescriptor> stat_file =
-      syscalls::open(dir + "/stat", O_RDONLY);
+      backing::Openat(DirFd::Cwd(), dir + "/stat", O_RDONLY);
   absl::StatusOr<FileDescriptor> cmdline_file =
-      syscalls::open(dir + "/cmdline", O_RDONLY);
+      backing::Openat(DirFd::Cwd(), dir + "/cmdline", O_RDONLY);
   if (!cwd.ok() || !stat_file.ok() || !cmdline_file.ok()) return std::nullopt;
   absl::StatusOr<std::string> stat = ReadAll(*stat_file);
   absl::StatusOr<std::string> cmdline = ReadAll(*cmdline_file);
@@ -267,7 +290,11 @@ std::string Verdict(const HistoryCheck &check) {
 }  // namespace
 
 absl::StatusOr<HistoryOutcome> RunHistoryChecks(
-    test_first::CommandRunner &runner, const HistoryOptions &options) {
+    test_first::CommandRunner &runner, const HistoryOptions &options,
+    bool *absl_nullable gate_placed) {
+  bool unused = false;
+  bool &placed = gate_placed != nullptr ? *gate_placed : unused;
+  placed = false;
   HistoryOutcome outcome;
   ASSIGN_OR_RETURN(
       CommandResult listed,
@@ -285,7 +312,7 @@ absl::StatusOr<HistoryOutcome> RunHistoryChecks(
 
   ASSIGN_OR_RETURN(bool plan_only,
                    PlanOnly(runner, options.lane, outcome.commits));
-  ASSIGN_OR_RETURN(std::string gate, PrepareGate(runner, options));
+  ASSIGN_OR_RETURN(std::string gate, PrepareGate(runner, options, placed));
   ASSIGN_OR_RETURN(
       HistoryCheck subjects,
       RunCheck(runner, "commit subjects", options.lane,
@@ -339,7 +366,7 @@ absl::StatusOr<std::vector<pid_t>> GateUsers(std::string_view gate,
 
 std::string ReleaseGate(CommandRunner &runner, const HistoryOptions &options) {
   std::string gate = GatePath(options.lane);
-  if (syscalls::stat(gate).ok()) {
+  if (backing::Fstatat(DirFd::Cwd(), gate).ok()) {
     absl::StatusOr<std::vector<pid_t>> users =
         GateUsers(gate, options.proc_root, syscalls::getpid());
     if (!users.ok()) return users.status().ToString();

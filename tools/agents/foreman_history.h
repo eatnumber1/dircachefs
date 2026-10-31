@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "tools/test_first.h"
 
@@ -58,8 +59,13 @@ struct HistoryOptions {
 // Runs the checks. A check that exits non-zero is a finding in the outcome;
 // the error is for a command that could not be run, or git failing to read
 // main or to check it out at `<lane>.gate` (the worker cannot fix those).
+// `*gate_placed`, when given, says whether the run got as far as placing the
+// gate checkout (it read main, and went on to create or move `<lane>.gate`),
+// whatever the result: the checkout is the caller's to release only then, and
+// a run that failed before that has touched none that another run made.
 absl::StatusOr<HistoryOutcome> RunHistoryChecks(
-    test_first::CommandRunner &runner, const HistoryOptions &options);
+    test_first::CommandRunner &runner, const HistoryOptions &options,
+    bool *absl_nullable gate_placed = nullptr);
 
 // The gate checkout of a lane (RunHistoryChecks makes it, ReleaseGate gives it
 // back).
@@ -79,15 +85,15 @@ absl::StatusOr<std::vector<pid_t>> GateUsers(std::string_view gate,
                                              pid_t self);
 
 // Gives back the gate checkout that the history checks made, whatever their
-// result: `bazel shutdown` so that no server holds its output base, `bazel
-// clean --expunge` to free the base (hundreds of thousands of inodes; three
-// inode emergencies on 2026-10-31), both run in the gate, then `git worktree
-// remove --force` and `git worktree prune` from the lane
-// (https://git-scm.com/docs/git-worktree). Returns why the checkout was not
-// released, "" when it was. A step that fails stops the release and leaves the
-// checkout whole for the next run to use, and a checkout that a process other
-// than the run's own works in (GateUsers) is left alone: two runs on one lane
-// share it. Only `<lane>.gate` is ever touched.
+// result: `bazel shutdown`, then `bazel clean --expunge` to free the output
+// base (hundreds of thousands of inodes; three inode emergencies on
+// 2026-10-31), both run in the gate, then `git worktree remove --force` and
+// `git worktree prune` from the lane (https://git-scm.com/docs/git-worktree).
+// Returns why the checkout was not released, "" when it was. A step that fails
+// stops the release, and a checkout that a process other than the run's own
+// works in (GateUsers) is left alone: two runs on one lane share it.
+// `<lane>.gate` is the only directory removed; `git worktree prune` also drops
+// the registrations of the lane's other worktrees whose directories are gone.
 std::string ReleaseGate(test_first::CommandRunner &runner,
                         const HistoryOptions &options);
 

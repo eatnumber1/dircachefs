@@ -14,6 +14,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -220,16 +221,21 @@ std::string Column(std::optional<int64_t> count) {
   return count.has_value() ? absl::StrCat(*count) : "";
 }
 
-// foreman.py rounds the cost to four places for the notes
-// (round(cost, 4)): the cost times 10^4, rounded, over 10^4. A tie goes to the
-// even digit, as Python's round does and std::round (away from zero) does not;
-// nearbyint(3) rounds in the current mode, to nearest even by default
-// (fenv(3)).
-constexpr double kCostScale = 10000;
-
+// foreman.py rounds the cost to four places for the notes (round(cost, 4)).
+// Python rounds the exact binary value of the double, a tie going to the even
+// digit; the scaled product cost * 10^4 is itself rounded to a double, so
+// rounding it (std::round, or nearbyint(3)) can land on a tie that the cost
+// is not on (0.00035 is below 3.5e-4 and rounds down in Python, but 0.00035 *
+// 10^4 is exactly 3.5). printf's %.4f converts the exact value to decimal and
+// rounds it in the current mode, to nearest even by default (absl::StrFormat
+// follows printf(3) here, as the ties tests check; fenv(3)); the digits are
+// read back as the double nearest to them, which is what round returns.
 std::string RoundedCost(std::optional<double> cost) {
   if (!cost.has_value()) return "unknown";
-  return absl::StrCat(std::nearbyint(*cost * kCostScale) / kCostScale);
+  std::string fixed = absl::StrFormat("%.4f", *cost);
+  double rounded = 0;
+  // The digits parse back; should they not, they are the answer as they are.
+  return absl::SimpleAtod(fixed, &rounded) ? absl::StrCat(rounded) : fixed;
 }
 
 std::vector<std::string> LedgerRow(const LedgerInput &input,

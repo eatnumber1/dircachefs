@@ -1457,6 +1457,7 @@ cc_library(
         "//dcfs:syscalls",
         "//tools:test_first",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

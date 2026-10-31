@@ -101,12 +101,13 @@ absl::StatusOr<bool> Wrapup::TurnEnded(std::string_view role,
 
 absl::Status Wrapup::CheckHistory() {
   HistoryOptions options = HistoryOptionsOfRun();
-  bool made_before = gate_made_;
-  gate_made_ = gate_made_ || !options.list_only;
-  absl::StatusOr<HistoryOutcome> outcome = RunHistoryChecks(runner_, options);
-  // Nothing above the base: no checkout was made, and one that is there is
-  // another run's.
-  if (outcome.ok() && outcome->commits.empty()) gate_made_ = made_before;
+  // The run's to release only once the check placed the checkout: a check that
+  // failed before that, or found nothing above the base, leaves the one that
+  // is there to the run that made it.
+  bool gate_placed = false;
+  absl::StatusOr<HistoryOutcome> outcome =
+      RunHistoryChecks(runner_, options, &gate_placed);
+  gate_made_ = gate_made_ || gate_placed;
   if (!outcome.ok()) {
     // Git or a check's program failed: the worker cannot fix it, and the run
     // says so.
