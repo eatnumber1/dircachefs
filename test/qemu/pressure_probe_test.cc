@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Host-side test of pressure_probe, the program run-qemu.sh asks for the "some"
-// total of a PSI file: the total and status 0, or no answer, a reason on
-// standard error and status 2; and for a run's pressure notes (--begin, --end,
-// --verdict).
+// Host-side test of pressure_probe, the program run-qemu.sh asks for a run's
+// pressure notes (--begin, --end, --verdict), and of how it reads the "some"
+// total of a PSI file through them.
 #include <stdlib.h>
 #include <sys/wait.h>
 
@@ -77,46 +76,6 @@ class PressureProbeTest : public testing::Test {
   std::string probe_;
 };
 
-constexpr std::string_view kGood =
-    "some avg10=0.00 avg60=0.10 avg300=0.20 total=123456\n"
-    "full avg10=0.00 avg60=0.00 avg300=0.00 total=789\n";
-
-TEST_F(PressureProbeTest, PrintsTheSomeTotal) {
-  const Outcome outcome = Probe({Write(kGood)});
-  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
-  EXPECT_EQ(outcome.out, "123456\n");
-}
-
-TEST_F(PressureProbeTest, TakesTheFileFromTheEnvironmentWithoutAnArgument) {
-  setenv("DCFS_PRESSURE_FILE", Write(kGood).c_str(), 1);
-  const Outcome outcome = Probe({});
-  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
-  EXPECT_EQ(outcome.out, "123456\n");
-}
-
-TEST_F(PressureProbeTest, AFileWithoutASomeLineHasNoAnswer) {
-  const Outcome outcome =
-      Probe({Write("full avg10=0.00 avg60=0.00 avg300=0.00 total=789\n")});
-  EXPECT_EQ(outcome.exit_code, 2);
-  EXPECT_EQ(outcome.out, "");
-  EXPECT_THAT(outcome.err, testing::Not(testing::IsEmpty()));
-}
-
-TEST_F(PressureProbeTest, AMissingFileHasNoAnswer) {
-  const Outcome outcome = Probe({work_ / "no-such-file"});
-  EXPECT_EQ(outcome.exit_code, 2);
-  EXPECT_EQ(outcome.out, "");
-  EXPECT_THAT(outcome.err, testing::Not(testing::IsEmpty()));
-}
-
-TEST_F(PressureProbeTest, ATotalThatIsNotANumberHasNoAnswer) {
-  const Outcome outcome =
-      Probe({Write("some avg10=0.00 avg60=0.00 avg300=0.00 total=12x\n")});
-  EXPECT_EQ(outcome.exit_code, 2);
-  EXPECT_EQ(outcome.out, "");
-  EXPECT_THAT(outcome.err, testing::Not(testing::IsEmpty()));
-}
-
 std::string Psi(std::string_view total) {
   return absl::StrCat("some avg10=0.00 avg60=0.00 avg300=0.00 total=", total,
                       "\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=9\n");
@@ -143,6 +102,52 @@ class PressureRunTest : public PressureProbeTest {
 
   std::string state_;
 };
+
+// The total at --begin is the "some" one, not the "full" one after it.
+TEST_F(PressureRunTest, ReadsTheSomeTotalNotTheFullOne) {
+  Write(
+      "some avg10=0.00 avg60=0.10 avg300=0.20 total=100\n"
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=789\n",
+      "cpu");
+  EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+  EXPECT_THAT(End("1000100", "2000050").out,
+              testing::HasSubstr("host CPU pressure 1.0 s (10% of the wall)"));
+}
+
+// A file that gives no total at --begin gives no note at --end.
+TEST_F(PressureRunTest, AFileWithNoUsableTotalIsNotAvailable) {
+  const std::string cpu = Write("", "cpu");
+  for (std::string_view bad :
+       {"full avg10=0.00 avg60=0.00 avg300=0.00 total=789\n",
+        "some avg10=0.00 avg60=0.00 avg300=0.00\n",
+        "some avg10=0.00 avg60=0.00 avg300=0.00 total=12x\n",
+        "some avg10=0.00 avg60=0.00 avg300=0.00 total=\n",
+        "some avg10=0.00 avg60=0.00 avg300=0.00 total=99999999999999999999\n"}) {
+    Write(bad, "cpu");
+    EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+    const Outcome outcome = End("1000100", "2000050");
+    EXPECT_THAT(outcome.out,
+                testing::HasSubstr(
+                    absl::StrCat("host CPU pressure not available (", cpu, ")")))
+        << bad;
+  }
+}
+
+// What run-qemu.sh no longer calls: a bare file is not a mode.
+TEST_F(PressureRunTest, ABareFileIsNotAMode) {
+  const Outcome outcome = Probe({Write(Psi("5"))});
+  EXPECT_EQ(outcome.exit_code, 2);
+  EXPECT_EQ(outcome.out, "");
+  EXPECT_THAT(outcome.err, testing::Not(testing::IsEmpty()));
+}
+
+// A new run does not inherit the notes of the one before it in the same STATE.
+TEST_F(PressureRunTest, BeginForgetsTheNotesOfAnEarlierRun) {
+  EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+  EXPECT_EQ(End("4000100", "2000050").exit_code, 0);
+  EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+  EXPECT_EQ(Probe({"--verdict", state_, "FAIL (x)"}).out, "FAIL (x)\n");
+}
 
 TEST_F(PressureRunTest, EndAssignsTheNotesForTheShell) {
   EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);

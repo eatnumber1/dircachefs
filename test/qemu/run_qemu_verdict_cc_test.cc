@@ -111,7 +111,19 @@ class RunQemuVerdictTest : public testing::Test {
     std::string output;
   };
 
-  Outcome KillRun(std::string_view lines, bool marker, bool stay) {
+  // The two pressure variables name files that do not move, so a test does not
+  // read the host's /proc/pressure.
+  void PointPressureAtCannedFiles() {
+    Write("psi", absl::StrCat(kNoPressure, "100\n"), false);
+    Write("psi-io", absl::StrCat(kNoPressure, "50\n"), false);
+    setenv("DCFS_PRESSURE_FILE", (work_ / "psi").c_str(), 1);
+    setenv("DCFS_IO_PRESSURE_FILE", (work_ / "psi-io").c_str(), 1);
+  }
+
+  // With `power_cut`, runs `--power-cut crash` (the driver that runs this
+  // script for each boot) instead of one `--kill-on` boot.
+  Outcome KillRun(std::string_view lines, bool marker, bool stay,
+                  bool power_cut = false) {
     Write("canned",
           absl::StrCat(lines, "\n", marker ? kMarker : "", marker ? "\n" : ""),
           false);
@@ -122,8 +134,10 @@ class RunQemuVerdictTest : public testing::Test {
     fs::remove(work_ / "out" / "serial.log");
     const std::vector<std::string> argv = {"sh",
                                            run_qemu_,
-                                           "--kill-on",
-                                           std::string(kMarker),
+                                           power_cut ? "--power-cut"
+                                                     : "--kill-on",
+                                           power_cut ? "crash"
+                                                     : std::string(kMarker),
                                            "--qemu",
                                            work_ / "bin/qemu",
                                            "--qboot",
@@ -200,6 +214,7 @@ TEST_F(RunQemuVerdictTest, AFailedBootHasTheCpuAndIoPressure) {
 // A boot 1 that never printed the marker because the watchdog killed it says
 // so in its verdict: the time limit and the boot, not only "no marker".
 TEST_F(RunQemuVerdictTest, ATimedOutBootNamesTheWatchdog) {
+  PointPressureAtCannedFiles();
   setenv("TIMEOUT", "2", 1);
   const Outcome outcome = KillRun("TEST scenario PASS", false, true);
   EXPECT_NE(outcome.exit_code, 0) << outcome.output;
@@ -209,6 +224,21 @@ TEST_F(RunQemuVerdictTest, ATimedOutBootNamesTheWatchdog) {
       "== RESULT: FAIL (timed out after 2 s (watchdog), boot 1 of 2; "
       "see "))
       << verdict;
+}
+
+// The power-cut driver, over a guest that stays up and never prints the marker,
+// says the watchdog in its line for the scenario, not "never reached the cut".
+TEST_F(RunQemuVerdictTest, ThePowerCutDriverNamesTheWatchdog) {
+  PointPressureAtCannedFiles();
+  setenv("TIMEOUT", "2", 1);
+  const Outcome outcome = KillRun("TEST scenario PASS", false, true, true);
+  EXPECT_NE(outcome.exit_code, 0) << outcome.output;
+  EXPECT_THAT(outcome.output,
+              testing::HasSubstr("power cut 'crash': FAIL (timed out after "
+                                 "2 s (watchdog), boot 1 of 2)"))
+      << outcome.output;
+  EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("never reached")))
+      << outcome.output;
 }
 
 }  // namespace
