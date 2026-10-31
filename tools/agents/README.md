@@ -886,9 +886,9 @@ Tests: `premerge_test.py` (the classifier table, the build event counts, the
 record against real git repositories, `problem` and `coverage_problem` shape by
 shape, the coverage step against a fake Bazel with the real check and filter,
 `bazel_gate.py` as a process with a fake `bazel` and a lock directory of the
-test's own, and its trace), `merge_lane_test.py` (`PremergeTest`: one refusal per shape, with its
-message and its trace event) and `premerge_set_test.py` (the set, and the
-affected tests over the real graph).
+test's own, and its trace), `merge_lane_test.py` (`PremergeTest`: one refusal
+per shape, with its message and its trace event) and `premerge_set_test.py`
+(the set, and the affected tests over the real graph).
 
 ## sweeps
 

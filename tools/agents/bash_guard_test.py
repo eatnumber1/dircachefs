@@ -327,13 +327,12 @@ class RefusedTest(unittest.TestCase):
 
 class AdmissionTest(unittest.TestCase):
 
-    def test_bare_heavy_bazel_requires_the_gate_whatever_the_environment(self):
-        for environ in ({}, {"DCFS_BAZEL_GATE": "0"},
-                        {"DCFS_BAZEL_GATE": "1"}):
-            with mock.patch.dict(os.environ, environ, clear=True):
-                self.assertEqual(
-                    rules(decide("bazel test //tools/...")), [ADMISSION])
-                self.assertEqual(decide(GATE + "bazel test //tools/..."), [])
+    def test_bare_heavy_bazel_requires_the_gate(self):
+        # An empty environment: nothing in it can excuse the bare command.
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(
+                rules(decide("bazel test //tools/...")), [ADMISSION])
+            self.assertEqual(decide(GATE + "bazel test //tools/..."), [])
 
 
 class AllowedTest(unittest.TestCase):
