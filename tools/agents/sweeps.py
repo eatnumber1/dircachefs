@@ -40,6 +40,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, HERE)
+# Bazel runs through the gate like every other client
+# (docs/rules/process/parallelism-and-budget.md). The sweeps only ask `info`
+# and `shutdown`, which take no units (bazel_gate.UNMETERED); the gate is this
+# checkout's, whatever workspace the server they ask serves, as the claims are
+# host-wide.
+BAZEL = ["python3", "-I", os.path.join(HERE, "bazel_gate.py"), "bazel"]
 import dashboard_lanes  # noqa: E402
 import setup_lane  # noqa: E402
 
@@ -417,7 +423,7 @@ def clone_verdict(config, host, path, main_sha, now, fetch):
 
 def output_base_of(host, server):
     """A Bazel server's output base, or "unknown" (to say so, not to guess)."""
-    rc, out, _ = host.run(["bazel", "info", "output_base"], cwd=server.cwd)
+    rc, out, _ = host.run(BAZEL + ["info", "output_base"], cwd=server.cwd)
     if rc == 0 and out.strip():
         return out.strip()
     for arg in server.argv:
@@ -436,7 +442,7 @@ def remove_clone(config, host, plan, path, main_sha):
                if is_bazel_server(p) and inside(p.cwd, path)]
     bases = [output_base_of(host, server) for server in servers]
     for server in servers:
-        error = failure(host.run(["bazel", "shutdown"], cwd=server.cwd)[0],
+        error = failure(host.run(BAZEL + ["shutdown"], cwd=server.cwd)[0],
                         "bazel shutdown")
         if error:
             return error
@@ -529,7 +535,7 @@ def shutdown_server(config, host, server):
     clients, others, recorded = workspace_holders(config, host, server)
     if clients or others or recorded:
         return "Bazel server %d: workspace in use now" % server.pid
-    return failure(host.run(["bazel", "shutdown"], cwd=server.cwd)[0],
+    return failure(host.run(BAZEL + ["shutdown"], cwd=server.cwd)[0],
                    "bazel shutdown")
 
 
