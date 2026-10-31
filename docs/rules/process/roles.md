@@ -15,6 +15,6 @@ index_with: orchestrator-delegates
 
 **Orchestrator**: the strongest available model, in a long-running
 session with russ. It does not write step code. It prepares each step,
-dispatches it to a subagent, reviews every diff, runs the tests, merges,
+dispatches it to a subagent, reviews every diff, runs the tests,
 keeps `README.md`'s status table and `log.md` current, and talks to
 russ.

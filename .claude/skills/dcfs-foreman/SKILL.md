@@ -160,8 +160,8 @@ delegate and say so in your report.
    the token `parent=PARENT_STEP`, a stable contract that
    `dashboard_lanes.py ledger by-parent [STEP]` reads to total a step's own
    tokens against its delegated ones. Add a second row by hand only to record
-   something foreman cannot know, such as the quota delta (`ledger add` from
-   the main checkout, `notes=QUOTA_DELTA`).
+   something foreman cannot know, such as the quota delta (`ledger add`,
+   `notes=QUOTA_DELTA`).
 9. **Report it.** Your step report gets a line
    `Delegated: WHAT, to Gemini (or Claude), job output DIR, verified by HOW` (or
    `Delegated: none`).

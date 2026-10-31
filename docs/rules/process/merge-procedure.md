@@ -19,14 +19,13 @@ index_with: dispatch-prompt
    `N4:` and a `12.5 review:` subject before this line existed). Run the
    russ-gated files check over the branch
    ([4c](/docs/rules/process/russ-gated-files.md)); a refusal blocks the merge
-   until russ has answered. Then, in
-   `~/Sources/dircachefs`: `git fetch
-   ~/Sources/dircachefs/lanes/lane-K step-N.M` and `git merge --ff-only
-   FETCH_HEAD`; or `merge_lane` (`tools/agents/README.md`), which also runs
-   the subject gate and `tools/repo_shape.py`, clears the lane's dashboard
-   state and refuses a branch that is not a fast-forward. Update the status
-   table and `log.md` and commit them. A foreman's merge commit names
-   the follow-up rows it satisfies, and the foreman closes them in
+   until russ has answered. Then the
+   foreman that owns the branch runs `merge_lane` (`tools/agents/README.md`),
+   which also runs the subject gate and `tools/repo_shape.py`, clears the
+   lane's dashboard state and refuses a branch that is not a fast-forward.
+   Update the status table and `log.md` and commit them. A foreman's merge
+   commit names the follow-up rows it satisfies, and the foreman closes
+   them in
    `docs/plan/followups.tsv` in the same change, so a `closed:ID` trigger
    fires and no row stays open after its step landed.
    Then a Haiku subagent refreshes russ's private dashboard, "dcfs Mission

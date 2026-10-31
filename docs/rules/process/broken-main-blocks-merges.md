@@ -60,4 +60,5 @@ the lane's change, run on the tests that read it), which `merge_lane` requires.
 The tier is small and medium tests only. It leaves the merge-time run of a
 step's directly affected tests, described above in the sentence that starts
 "At merge", unchanged: those still run at merge, large ones too. The large and
-enormous tiers are verified after the merge by the verifier and CI, as before.
+enormous tiers run on every push in CI and locally when idle; a failure gets
+an owner on the red list and is fixed first.

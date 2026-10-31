@@ -13,10 +13,11 @@ index_order: 95
 index_with: dispatch-prompt
 ---
 
-The merge goes through `tools/agents/merge_lane.py`
-(`tools/agents/README.md`): it fast-forwards `main` to the lane's branch,
-runs the commit subject gate and `tools/repo_shape.py` over the new
-commits, and clears the lane's dashboard state. It never runs the tests --
+Each foreman merges its own branch through `tools/agents/merge_lane.py`
+(`tools/agents/README.md`); a refusal belongs to whoever owns the branch,
+not to Main. It fast-forwards `main` to the lane's branch, runs the
+commit subject gate and `tools/repo_shape.py` over the new commits, and
+clears the lane's dashboard state. It never runs the tests --
 `test_first` stays with the orchestrator, in the lane -- but a code merge
 needs the pre-merge record of the tip's tree, the full presubmit
 (`bazel test --config=presubmit //...`) run in the lane through
@@ -25,11 +26,10 @@ main](/docs/rules/process/broken-main-blocks-merges.md)). F139 in
 `docs/plan/followups.tsv` is the step that makes it the only way to merge
 and the single act that merges and tests: the affected targets, computed
 from the changed files, run on the lane tip. A conflict with `main` (a
-branch that is not a fast-forward of it) is not resolved by the
-orchestrator; the step goes back to a foreman run that rebases its commits
-onto a fresh branch, and a fix the orchestrator wants on a branch goes
-back to the lane the same way. The gate is main's, never the branch's own
-(F218, russ, 2026-10-26: "OK", to Main's proposal that gating checks run from
+branch that is not a fast-forward of it) goes back to
+its owner, who rebases its commits onto a fresh branch. The gate is main's,
+never the branch's own (F218, russ, 2026-10-26: "OK", to Main's proposal
+that gating checks run from
 main): `merge_lane --check` and a merge refuse unless `merge_lane.py` and
 `premerge.py`, as the process loaded them, have the content of main's
 `tools/agents/` files, and a source they cannot compare is no answer

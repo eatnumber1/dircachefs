@@ -848,8 +848,8 @@ backstop. `docs/coverage.md` exemptions apply as in CI.
 **What it does not change.** The broken-main rule's merge-time run of a step's
 directly affected tests, large ones too
 (`docs/rules/process/broken-main-blocks-merges.md`), still applies. The large
-and enormous tiers are not in this tier: the verifier and CI check them after
-the merge, as before.
+and enormous tiers are not in this tier: they run on every push in CI and
+locally when idle.
 
 **Which command lines are the pre-merge run.** Flags are read in their
 `--name=value` spelling only (a value in a separate word is not guessed), and
@@ -1534,9 +1534,9 @@ model is fit for what, cost per merged step.
   of `main`, dirty, and the workers on it: `foreman.py` processes by their
   command lines in `/proc`, `agy` processes by their working directory, and
   OpenCode subagent sessions whose directory is the lane. A lane ahead of
-  main with no worker is `awaiting merge (orchestrator)`: the orchestrator
-  merges it, russ reviews nothing (2026-10-23), so it shows here and not under
-  waiting on russ. A lane whose clone lacks main's latest commit is counted
+  main with no worker is `awaiting merge (orchestrator)`: its owner merges it,
+  russ reviews nothing (2026-10-23), so it shows here and not under waiting
+  on russ. A lane whose clone lacks main's latest commit is counted
   anyway: its HEAD is fetched into `refs/dashboard/lanes/<lane>` of the main
   repository. A lane whose step was squash-merged is not awaiting merge: the
   merge procedure (process 4a) lands each slice as one commit whose subject
@@ -1899,10 +1899,9 @@ and the reason is in `run.log` (the child's stderr) as well.
   resumes that session; `DCFS_DISPATCHER` alone (`claude-code NAME` or
   `opencode ID`) runs `wake_orchestrator.py`, which delivers to that route
   and, when the route is malformed, fails without falling back to the switch
-  file. The orchestrator receives escalations and ready-for-merge messages
-  only (F105: each notice re-reads its whole context). With neither variable
-  set, no launcher is recorded and the script wakes the orchestrator as
-  before.
+  file. The orchestrator receives escalations only (F105: each notice
+  re-reads its whole context). With neither variable set, no launcher is
+  recorded and the script wakes the orchestrator as before.
 - The target stays in the script (F38): `--wake-cmd` replaces it, and the
   tests give a fake, so no test wakes anyone.
 - A missing or failing script is reported on stderr, in a line that starts
