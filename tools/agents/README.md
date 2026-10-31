@@ -1190,19 +1190,18 @@ exited with status 0 and its record is written, the gate cannot know which
 client is the last, so from the exit of the first until the coverage step
 returns a signal that comes while no client runs cancels the gate as one
 before the first client does: it returns `128 + signal`, and no further
-client starts (F311; the gate model of F309,
-branch `step-F309-gate-model`, found the signal dropped there,
-`NoSignalDroppedBeforeNextClient`; `GateCoverageTest` in `premerge_test.py`
-pins it). Each write of the record is whole or not at all
-(`premerge.write_record`); a cancel between the two writes of the presubmit
-record, or after a coverage part was begun, leaves one without its marker,
-which `merge_lane` refuses, as for a killed run. A signal while one of
-those clients starts waits in `pending` and goes to it, as for the first.
+client starts (the model's `NoSignalDroppedBeforeNextClient`,
+`formal/gate.tla`; `GateCoverageTest` in `premerge_test.py` pins it). Each
+write of the record is whole or not at all (`premerge.write_record`); a
+cancel between the two writes of the presubmit record, or after a coverage
+part was begun, leaves one without its marker, which `merge_lane` refuses, as
+for a killed run. A signal while one of those clients starts waits in
+`pending` and goes to it, as for the first.
 The trace spec of the committed model (`GateTrace.tla`) does not explain a
 signal in this part of a run (`cancel`, `queued` or `forwarded` after the
 presubmit client's `reaped` line, whose coverage clients write no lines of
-their own): `//formal:trace_gate_test` does not run the path, and the model
-of F309 has to take it.
+their own): `//formal:trace_gate_test` does not run the path. The model has
+the property (`formal/README.md`, "The gate model").
 The paragraph above is the case of every other run: a run that is not
 pre-merge, one whose first client failed or wrote no record, and the signal
 after the coverage step returned.

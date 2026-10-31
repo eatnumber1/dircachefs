@@ -19,7 +19,7 @@ Bind           T_Spawn
 LaunchFails    T_LaunchFails
 ReturnClaim    T_Released  (the same line as Released: reserve's body ends)
 Reaped         T_Reaped
-NextClient     -  a supervisor's second client under one claim: the F277 pre-merge command's coverage step, which writes no line of its own; no test of main's gate runs a second client
+NextClient     -  a supervisor's second client under one claim: the pre-merge command's coverage step, which writes no line of its own; no test of main's gate runs a second client
 ReleaseForProgram T_Released  (the same line as Released: a run's units are let go; the next line, program_exited, says the program ran)
 ProgramExits   T_ProgramExits
 Released       T_Released
