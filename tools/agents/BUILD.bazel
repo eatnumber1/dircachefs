@@ -2070,4 +2070,40 @@ qemu_cc_test(
     ],
 )
 
+# The acceptance check as a program, in a guest, as an ordinary user, over a
+# fake launcher and git (lane_acceptance_main_test.cc). cov_objects: the
+# binary's lines are in the coverage report only if it is named here
+# (test/qemu/coverage.bzl). It is static, as the launcher is, so a sanitizer
+# build (dynamic) has no guest to run it in.
+qemu_cc_test(
+    name = "lane_acceptance_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lane_acceptance_main_test.cc"],
+    cov_objects = [":lane_acceptance"],
+    data = [":lane_acceptance"],
+    target_compatible_with = select({
+        "//test/qemu:asan_build": ["@platforms//:incompatible"],
+        "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":lane_acceptance_checks",
+        ":lane_sandbox_guest",
+        ":lane_sandbox_pinned",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//third_party/debian:sha256",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 style_findings_here()
