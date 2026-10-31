@@ -307,6 +307,48 @@ the slope at zero.
   get exactly that fsync: dcfs passes it through and adds no barrier
   (step 25.28b; [Sync points](#sync-points)).
 
+## Where dcfs is going
+
+Designs and models assume this target, not today's code. Each fact below is
+stated in this document or in the plan, and its source says where. A fact
+that holds only today is marked as such where this document states it, and a
+model that relies on it lists it as temporary
+([design from the intent](/docs/rules/process/design-from-intent.md)).
+
+- **dcfs becomes multi-threaded, with a worker pool.** The memory bound
+  counts the requests in flight, which the thread pool bounds
+  ([Bounded memory](#bounded-memory)). A worker thread will need its own
+  umask, through `unshare(CLONE_FS)` ([Caller credentials](#caller-credentials)).
+  Each worker thread has one io_uring ring and one SQLite connection
+  ([Future work](#future-work)). Plan step: none numbered yet.
+- **dcfs requests `FUSE_CAP_PARALLEL_DIROPS` once it is multi-threaded**
+  (russ, 2026-10-31: "Dcfs will request parallel directory operations when
+  it's multi-threaded."). Today it does not request it, so the kernel
+  serializes lookups and readdirs per directory
+  ([Today](#concurrency-today-and-with-coroutines)). Plan step: none numbered yet.
+- **Requests run as C++ coroutines over io_uring**, with FUSE over io_uring
+  for requests and io_uring for backing I/O. io_uring is required, with no
+  fallback (russ, 2026-10-17, `docs/plan/README.md`, "Coroutines over
+  io_uring"). Plan step: none numbered yet; see [Future work](#future-work).
+- **Cancellation is a per-request token, checked at every await, and in-flight
+  backing I/O is cancelled with `IORING_OP_ASYNC_CANCEL`.** Source:
+  `docs/plan/phases/22-cancellation.md`, "Coroutines + io_uring". Plan step:
+  phase 22 wrote the plan; no numbered implementation step yet.
+- **The readdir attribute argument is checked again under coroutines.** The
+  population policy says it holds "today dcfs is single-threaded"
+  ([Population policy](#population-policy)), and phase 22 says "the coroutine
+  design should re-check it" (`docs/plan/phases/22-cancellation.md`). Plan
+  step: none numbered yet.
+- **Single-request work counts stay possible under io_uring through a
+  deterministic test executor.** Source: `docs/plan/phases/26-bumpers.md`
+  ("the io_uring phase keeps that possible with a deterministic test
+  executor"), and `docs/plan/README.md`, "Coroutines over io_uring". Plan
+  step: none numbered yet.
+- **Kernel io_uring operations are planned for what io_uring lacks today**:
+  `getdents64`, `open_by_handle_at`, `name_to_handle_at`, and `ioctl` (for
+  `FS_IOC_GETVERSION`) ([Future work](#future-work)). Plan step: none
+  numbered yet.
+
 ## Architecture and layering
 
 ```

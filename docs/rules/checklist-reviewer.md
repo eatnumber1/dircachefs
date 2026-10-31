@@ -58,6 +58,10 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 13. Does each test exercise a production path, in the cheapest environment that
     shows its property: host-static, a guest, or host acceptance?
     [cheapest environment](/docs/rules/process/cheapest-environment.md)
+14. Does this design or model rely on anything the target architecture
+    removes?
+    [where dcfs is going](/docs/design.md#where-dcfs-is-going),
+    [design from the intent](/docs/rules/process/design-from-intent.md)
 
 Guidance, not questions: before you rule a binary choice, check whether either
 option is needed for the property at all

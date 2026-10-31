@@ -52,7 +52,11 @@ proxy for the goal.
 
 For a stateful or concurrent mechanism, the model is the first draft of the
 design, and a design is not ready for russ to ratify until its model checks
-its intent properties.
+its intent properties. A model's environment is the target architecture's,
+not today's code: every assumption that holds only today (serialized
+directory operations, for one) is listed in that model's README as
+temporary, with the plan step that removes it
+([where dcfs is going](/docs/design.md#where-dcfs-is-going)).
 
 Every model's properties include the intent's liveness, not only the
 mechanism's safety, and its environment includes every failure from incident
