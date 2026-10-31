@@ -43,7 +43,10 @@ py_test(
 ]
 
 # bazel build //third_party/google_styleguide:guides leaves the four guides and
-# the licence in bazel-bin/third_party/google_styleguide/ (README.md).
+# the licence in bazel-bin/third_party/google_styleguide/ (README.md). As data
+# it also gives a tool the archive's own cppguide.html, pyguide.md and
+# shellguide.md, which tools/pinned_guides.py reads, in the runfiles directory
+# of the archive.
 filegroup(
     name = "guides",
     srcs = [
@@ -52,7 +55,11 @@ filegroup(
         ":python.md",
         ":shell.md",
         "@google_styleguide//:LICENSE",
+        "@google_styleguide//:cppguide.html",
+        "@google_styleguide//:pyguide.md",
+        "@google_styleguide//:shellguide.md",
     ],
+    visibility = ["//tools/agents:__pkg__"],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).

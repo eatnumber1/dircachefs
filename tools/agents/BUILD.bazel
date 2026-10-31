@@ -794,6 +794,9 @@ py_binary(
     data = [
         "//tools:test_graph",
         "//tools:test_list",
+        "//third_party/google_styleguide:guides",
+        # The file the argument names must be declared itself; a file in a
+        # filegroup is not (Bazel: "not a declared prerequisite").
         "@google_styleguide//:cppguide.html",
     ],
     main = "merge_lane.py",
@@ -831,6 +834,7 @@ py_test(
     srcs = ["merge_lane_data_test.py"],
     args = ["--pinned-file=$(rlocationpath @google_styleguide//:cppguide.html)"],
     data = [
+        "//third_party/google_styleguide:guides",
         "@google_styleguide//:cppguide.html",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,

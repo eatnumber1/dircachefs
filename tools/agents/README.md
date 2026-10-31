@@ -460,7 +460,9 @@ refuses, naming why on stderr and exiting 1, when:
   `pyguide.md` or `shellguide.md`, is no answer and refuses
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)), naming the
   path, before main moves; `--check` reports it as a reason and skips the
-  repo_shape run.
+  repo_shape run. The data is `//third_party/google_styleguide:guides`,
+  which besides the Markdown renderings lists the archive's own three raw
+  files.
 
 - a red target on `main` is one the merge can change (the broken-main rule,
   [`docs/rules/process/broken-main-blocks-merges.md`](../../docs/rules/process/broken-main-blocks-merges.md);
