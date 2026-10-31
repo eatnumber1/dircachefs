@@ -24,6 +24,10 @@ struct ToolArgs {
   // like `buildozer`.
   std::string test_graph;
   std::string test_list;
+  // The gate, tools/agents/bazel_gate.py (and premerge.py beside it), which
+  // runs the tool's `bazel test`; relative to the directory the command was
+  // started in, like `buildozer`. A tool with none has no verdict.
+  std::string bazel_gate;
 };
 
 // What the command writes and returns.
@@ -35,8 +39,8 @@ struct ToolResult {
 
 inline constexpr char kUsage[] =
     "usage: test_first_tool --first=REV --last=REV "
-    "--test_graph=FILE --test_list=FILE [--bazel_flag=FLAG[,FLAG...]] "
-    "[--workspace=DIR] [--buildozer=PROGRAM]\n";
+    "--test_graph=FILE --test_list=FILE --bazel_gate=FILE "
+    "[--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]\n";
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner);
 

@@ -1549,7 +1549,10 @@ cc_binary(
     srcs = ["test_first_main.cc"],
     # The pinned buildozer reads the BUILD files of the first commit (a
     # relative path: the tool makes it absolute before it changes directory).
+    # The gate runs the tool's `bazel test` (tools/agents/README.md,
+    # "bazel_gate"); it imports premerge.py from its own directory.
     args = [
+        "--bazel_gate=$(rootpath //tools/agents:bazel_gate.py)",
         "--buildozer=$(rootpath //third_party/buildozer)",
         "--test_graph=$(rootpath :test_graph)",
         "--test_list=$(rootpath :test_list)",
@@ -1558,6 +1561,8 @@ cc_binary(
         ":test_graph",
         ":test_list",
         "//third_party/buildozer",
+        "//tools/agents:bazel_gate.py",
+        "//tools/agents:premerge.py",
     ],
     deps = [
         ":process_runner",

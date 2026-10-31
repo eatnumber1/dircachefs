@@ -204,8 +204,10 @@ class ScriptedRunner : public CommandRunner {
 
 // The options of a check of FIRST..LAST over the runner's test graph.
 Options OptionsOf(const ScriptedRunner &runner) {
+  // The scripted runner answers `bazel test` lines: it stands in for the gate.
   return {.first = "FIRST",
           .last = "LAST",
+          .bazel = {"bazel"},
           .test_graph = GraphXml(runner.graph),
           .test_list = TestList(runner.graph)};
 }

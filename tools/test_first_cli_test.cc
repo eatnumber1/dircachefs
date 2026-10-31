@@ -99,9 +99,13 @@ class SliceRunner : public CommandRunner {
     return std::nullopt;
   }
 
+  // `python3 -I GATE bazel test ...`: the tool never runs `bazel` itself.
   std::optional<CommandResult> Bazel(std::span<const std::string> argv) const {
-    if (argv[0] != "bazel") return std::nullopt;
-    if (argv[1] != "test") return std::nullopt;
+    constexpr size_t kCommandArg = 4;
+    if (argv.size() <= kCommandArg || argv[0] != "python3" || argv[1] != "-I" ||
+        argv[3] != "bazel" || argv[kCommandArg] != "test") {
+      return std::nullopt;
+    }
     if (head != "aaaa") return CommandResult{};
     return CommandResult{.exit_code = kBazelTestsFailed,
                          .output = "//dcfs:x_test FAILED in 1s\n"};
@@ -121,7 +125,8 @@ ToolArgs Slice() {
   return {.first = "A",
           .last = "B",
           .test_graph = Touch("graph.xml", *directory),
-          .test_list = Touch("list.txt", *directory)};
+          .test_list = Touch("list.txt", *directory),
+          .bazel_gate = Touch("bazel_gate.py", *directory)};
 }
 
 TEST(RunToolTest, AnAcceptedSliceExitsZeroAndPrintsTheReport) {
@@ -167,9 +172,8 @@ TEST(RunToolTest, TheTestGraphIsReadFromTheFilesNotFromBazel) {
   ToolResult result = RunTool(Slice(), runner);
   EXPECT_EQ(result.exit_code, 0);
   EXPECT_THAT(runner.calls, testing::Contains(testing::StartsWith("cat ")));
-  EXPECT_THAT(
-      runner.calls,
-      testing::Not(testing::Contains(testing::StartsWith("bazel query"))));
+  EXPECT_THAT(runner.calls,
+              testing::Not(testing::Contains(HasSubstr(" bazel query"))));
 }
 
 TEST(RunToolTest, ATestGraphFileThatDoesNotExistExitsTwoWithoutRunning) {
@@ -215,8 +219,14 @@ TEST(RunToolTest, MissingGraphFilesAreAUsageErrorBeforeAnyCommandRuns) {
 
 TEST(RunToolTest, EachRequiredArgumentIsCheckedBeforeAnyCommandRuns) {
   for (const ToolArgs &args :
-       {ToolArgs{.last = "B", .test_graph = "g", .test_list = "l"},
-        ToolArgs{.first = "A", .last = "B", .test_graph = "g"}}) {
+       {ToolArgs{.last = "B",
+                 .test_graph = "g",
+                 .test_list = "l",
+                 .bazel_gate = "b"},
+        ToolArgs{
+            .first = "A", .last = "B", .test_graph = "g", .bazel_gate = "b"},
+        ToolArgs{
+            .first = "A", .last = "B", .test_graph = "g", .test_list = "l"}}) {
     SliceRunner runner;
     ToolResult result = RunTool(args, runner);
     EXPECT_EQ(result.exit_code, 2);

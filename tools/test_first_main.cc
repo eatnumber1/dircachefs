@@ -2,8 +2,8 @@
 // Checks a slice of a step branch for test-first evidence (tools/test_first.h):
 //
 //   bazel run //tools:test_first_tool -- --first=REV --last=REV
-//       --test_graph=FILE --test_list=FILE [--bazel_flag=FLAG[,FLAG...]]
-//       [--workspace=DIR] [--buildozer=PROGRAM]
+//       --test_graph=FILE --test_list=FILE --bazel_gate=FILE
+//       [--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]
 //
 // Run it from the lane that holds the branch (the work tree must be clean).
 // It prints the report the merge record quotes; the exit code is 0 for an
@@ -37,6 +37,9 @@ ABSL_FLAG(std::string, test_graph, "",
 ABSL_FLAG(std::string, test_list, "",
           "The genquery output //tools:test_list (the test targets); `bazel "
           "run` passes it.");
+ABSL_FLAG(std::string, bazel_gate, "",
+          "The gate, tools/agents/bazel_gate.py, which runs the tool's `bazel "
+          "test` (with premerge.py beside it); `bazel run` passes it.");
 ABSL_FLAG(std::string, workspace, "",
           "The checkout to work in (default: $BUILD_WORKSPACE_DIRECTORY, "
           "which `bazel run` sets, else the current directory).");
@@ -78,7 +81,8 @@ int main(int argc, char **argv, char **envp) {
       .workspace = absl::GetFlag(FLAGS_workspace),
       .buildozer = absl::GetFlag(FLAGS_buildozer),
       .test_graph = absl::GetFlag(FLAGS_test_graph),
-      .test_list = absl::GetFlag(FLAGS_test_list)};
+      .test_list = absl::GetFlag(FLAGS_test_list),
+      .bazel_gate = absl::GetFlag(FLAGS_bazel_gate)};
   if (args.workspace.empty()) {
     args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");
   }

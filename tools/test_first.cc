@@ -210,7 +210,22 @@ absl::StatusOr<std::string> LabelOf(CommandRunner &runner,
          << path << " is in no Bazel package at " << commit;
 }
 
+// Whether the gate (tools/agents/bazel_gate.py) failed to run Bazel: it prints
+// a line that starts `bazel_gate: ` before any output of Bazel and exits 1,
+// which is also the code of a failed build. Judged as a build failure, its
+// refusal would be an accepted red at the first commit.
+bool GateFailed(const CommandResult &result) {
+  constexpr std::string_view kGatePrefix = "bazel_gate: ";
+  return result.exit_code == 1 &&
+         absl::StripLeadingAsciiWhitespace(result.output)
+             .starts_with(kGatePrefix);
+}
+
 absl::StatusOr<Outcome> OutcomeOf(const CommandResult &result) {
+  if (GateFailed(result)) {
+    return InternalErrorBuilder()
+           << "the gate could not run `bazel test`: " << result.output;
+  }
   switch (result.exit_code) {
     case 0:
       return Outcome::kPassed;
@@ -326,9 +341,9 @@ absl::Status Detach(CommandRunner &runner, const std::string &commit) {
 absl::StatusOr<Stage> Test(CommandRunner &runner, const std::string &commit,
                            const Options &options,
                            const std::vector<std::string> &targets) {
-  std::vector<std::string> argv = {"bazel",        "test",
-                                   "--keep_going", "--test_output=errors",
-                                   "--color=no",   "--curses=no"};
+  std::vector<std::string> argv = options.bazel;
+  argv.insert(argv.end(), {"test", "--keep_going", "--test_output=errors",
+                           "--color=no", "--curses=no"});
   argv.insert(argv.end(), options.bazel_flags.begin(),
               options.bazel_flags.end());
   argv.insert(argv.end(), targets.begin(), targets.end());

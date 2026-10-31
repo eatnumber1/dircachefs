@@ -116,6 +116,11 @@ struct Options {
   std::string first;  // the slice's first commit (any revision git resolves)
   std::string last;   // the slice's last commit
   std::vector<std::string> bazel_flags;  // added to `bazel test`
+  // The command that runs Bazel: the program and the arguments before `test`.
+  // The tool's is the gate (`python3 -I bazel_gate.py bazel`), so that the
+  // host-wide admission covers its `bazel test` (tools/agents/README.md,
+  // "bazel_gate"). Not empty.
+  std::vector<std::string> bazel;
   // The buildozer program (a name searched on PATH, or a path) that reads the
   // BUILD files of the packages the first commit changes.
   std::string buildozer = "buildozer";

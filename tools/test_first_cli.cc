@@ -22,6 +22,14 @@ namespace {
 // tools/test_first_cli.h states (0 accepted, 3 rejected, 2 no verdict).
 constexpr int kExitRejected = 3;
 
+// The gate is run as tools/agents/README.md, "bazel_gate", gives it:
+// `python3 -I tools/agents/bazel_gate.py bazel ARGS`; the gate's own file says
+// why `-I` (https://docs.python.org/3/using/cmdline.html#cmdoption-I: isolated
+// mode puts neither the script's directory nor the user site on sys.path).
+constexpr std::string_view kPython = "python3";
+constexpr std::string_view kIsolated = "-I";
+constexpr std::string_view kBazel = "bazel";
+
 ToolResult NoVerdict(std::string_view why) {
   return {.exit_code = 2, .err = absl::StrCat("test_first_tool: ", why, "\n")};
 }
@@ -62,7 +70,7 @@ absl::StatusOr<std::vector<std::string>> ReadAll(
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   if (args.first.empty() || args.last.empty() || args.test_graph.empty() ||
-      args.test_list.empty()) {
+      args.test_list.empty() || args.bazel_gate.empty()) {
     return {.exit_code = 2, .err = kUsage};
   }
   // Made absolute before the change of directory below, which would leave a
@@ -77,7 +85,7 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
     buildozer = *std::move(resolved);
   }
   absl::StatusOr<std::vector<std::string>> paths =
-      Resolved({args.test_graph, args.test_list});
+      Resolved({args.test_graph, args.test_list, args.bazel_gate});
   if (!paths.ok()) return NoVerdict(paths.status().ToString());
   if (!args.workspace.empty()) {
     if (absl::Status moved = syscalls::chdir(args.workspace); !moved.ok()) {
@@ -86,12 +94,15 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   }
   absl::StatusOr<std::vector<std::string>> texts = ReadAll(runner, *paths);
   if (!texts.ok()) return NoVerdict(texts.status().ToString());
-  const Options options = {.first = args.first,
-                           .last = args.last,
-                           .bazel_flags = args.bazel_flags,
-                           .buildozer = std::move(buildozer),
-                           .test_graph = std::move((*texts)[0]),
-                           .test_list = std::move((*texts)[1])};
+  const Options options = {
+      .first = args.first,
+      .last = args.last,
+      .bazel_flags = args.bazel_flags,
+      .bazel = {std::string(kPython), std::string(kIsolated), (*paths)[2],
+                std::string(kBazel)},
+      .buildozer = std::move(buildozer),
+      .test_graph = std::move((*texts)[0]),
+      .test_list = std::move((*texts)[1])};
   absl::StatusOr<Report> report = Check(runner, options);
   if (!report.ok()) return NoVerdict(report.status().ToString());
   return {.exit_code = report->Accepted() ? 0 : kExitRejected,

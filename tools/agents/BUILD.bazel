@@ -16,6 +16,17 @@ exports_files(
     visibility = ["//test/qemu:__pkg__"],
 )
 
+# The gate and the module it imports, run as `python3 -I bazel_gate.py bazel
+# ...` by //tools:test_first_tool, which has them as data: the gate it runs is
+# the one of the checkout it was built in.
+exports_files(
+    [
+        "bazel_gate.py",
+        "premerge.py",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
 # Harness tool for the Gemini (Antigravity) orchestrator, not part of dcfs.
 # See README.md in this directory.
 py_library(
