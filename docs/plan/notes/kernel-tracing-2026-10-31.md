@@ -80,50 +80,41 @@ Because the pin floats, the next patch bump can move lines again: a guest
 test must check that each tracepoint it needs exists by name in tracefs
 (`events/<system>/<event>`), never by line.
 
-### The pin floats without a lockfile change (a reproducibility gap)
+### The kernel floats by design, so every run records what it ran
 
-Main asked whether the apk is pinned by version and hash. It is not.
-`third_party/alpine/alpine.bzl` (module docstring) and
-`third_party/alpine/README.md` ("The pin is the branch") say so: the pin is
-`branch = "v3.24"`; "No package version appears in our tree", "Nothing is
-recorded in MODULE.bazel.lock", and `alpine_package` "takes the branch's
-current version of each named package". What is checked is authenticity (the
-index's and each apk's RSA signature, the index's `C:` checksum, the data
-hash), not identity: any build Alpine signs into the branch is accepted. What
-a run took is in `resolved.json` inside Bazel's output base only.
+The pin is the branch, not a version and a hash: `third_party/alpine/alpine.bzl`
+(module docstring) and `third_party/alpine/README.md` ("The pin is the
+branch") say "No package version appears in our tree", "Nothing is recorded in
+MODULE.bazel.lock", and `alpine_package` "takes the branch's current version
+of each named package". What is checked is authenticity (the index's and each
+apk's RSA signature, the index's `C:` checksum, the data hash), not identity.
 
-So the kernel, QEMU and the filesystem tools can change between two runs of
-the same commit with no change in the tree. Consequences, for this effort and
-beyond:
+That is the ruling of the rule
+[kernel-pin-major-minor](/docs/rules/design/kernel-pin-major-minor.md) (russ,
+2026-10-18: "if the Alpine precompiled kernels float with their patch version,
+and a pinned one won't be available long-term, I don't want to switch to
+compiling the kernel ourselves ... we'll pin to a major+minor, and let the patch
+version float"): Alpine does not keep old patch builds, so an exact pin would
+not stay available, and a from-source build is ruled out. The patch version
+floats by design, and this note does not propose to change that. A lockfile of
+versions and hashes was considered and withdrawn (Main, 2026-10-31) for that
+reason.
 
-- A trace or a failure cannot be tied to a kernel version after the fact,
-  unless something records it: the tracepoints and lines cited above can move
-  at any patch release (they did between v6.18 and v6.18.59).
-- The old apk may be gone: Alpine's mirror carries the branch's current
-  builds, so an earlier commit can usually not be rebuilt as it ran
-  (not verified against the mirror's retention; check before relying on it).
-- A flaky test and a changed kernel look alike.
+What follows from the float, for this effort: a trace or a failure can only be
+tied to a kernel if the run records which one it used, and the tracepoints and
+lines cited in this note can move at any patch release (they did between
+v6.18 and v6.18.59), which is why a guest test checks tracepoints by name in
+tracefs, never by line.
 
-This is russ's decision (2026-10-18: "pin to a major+minor, and let the patch
-version float", quoted in `third_party/linux/README.md`), so the note proposes
-and does not change it. Two proposals, the second smaller:
-
-1. **Record, don't pin.** `run-qemu.sh:584-589` already logs the sha256 of
-   the kernel and initramfs into the serial log, and `:946` the QEMU version,
-   so a failure can be tied to a kernel *by hash* today; what is missing is
-   the version name. The host (not the guest: `resolved.json` is in the
-   host's output base, and `uname -r` omits the apk's `-rN`) writes the
-   resolved package names and versions next to those lines. It changes no
-   verdict and needs no ruling change.
-2. **Lock by version and hash.** A checked-in `third_party/alpine/lock.json`
-   (package, version, the index's `C:` checksum and the data hash), written by
-   a tool and read by `alpine_package`: the fetch fails when the index offers
-   another version unless the lock is updated in a reviewed commit, and the
-   fetched apks are kept in the remote or disk cache by hash so a rebuild does
-   not depend on the mirror. It keeps russ's rule (major.minor, floating
-   patch) by making each float *a commit* that a test run proves: the bump
-   commit runs the large tier. That is a change to the 24.x step and a
-   ruling, not part of this effort.
+**Every guest log and dump records what ran** (in scope for S1). The host
+writes, next to the sha256 lines `test/qemu/scripts/run-qemu.sh:584-589`
+already log for the kernel and initramfs (and `:946` for QEMU's version), the
+resolved package names and versions of the guest's kernel, QEMU and tools. The
+host writes it, not the guest: `resolved.json` is in the host's Bazel output
+base, and the guest's `uname -r` omits the apk's `-rN` revision. The guest also
+records `uname -r` at the head of `flight.raw`'s stream, so a dump read later
+names its kernel by itself. It changes no verdict: it adds lines to the serial
+log that the verdict regexes do not match (S1's verdict-inputs test covers it).
 
 ### What the config offers
 
