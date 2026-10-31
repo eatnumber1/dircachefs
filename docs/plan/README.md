@@ -5,7 +5,7 @@ The plan for dircachefs (dcfs) after the original plan was completed on
 under `phases/`. Every phase writes its tests first and shows them failing
 before the fix (see `process.md` and `/AGENTS.md`).
 
-- `execution.md`: the schedule: waves of at most two parallel lanes,
+- `execution.md`: the schedule: waves of parallel lanes,
   the model for each lane, and the sync points between waves.
 - `process.md`: how phases are executed (conventions, subagent waves,
   models, review, budget).

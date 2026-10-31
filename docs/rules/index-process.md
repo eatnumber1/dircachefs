@@ -123,8 +123,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/principle-settles-question.md)
 - The order of work is README.md's Queue section (russ, 2026-10-11).
   [process](/docs/rules/process/order-of-work.md)
-- Parallelism and budget: at most two building agents plus two non-building
-  ones; pause if a step needs more than about three runs; push points.
+- Parallelism and budget: no limit on the number of lanes or foremen running
+  (the Bazel gate holds the load); quota pacing, per-lane command caps and the
+  inode budget stay (russ, 2026-10-31).
   [process](/docs/rules/process/parallelism-and-budget.md),
   [process](/docs/rules/process/resource-ready-work.md),
   [process](/docs/rules/process/pause-after-three-runs.md),

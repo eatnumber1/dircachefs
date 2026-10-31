@@ -24,7 +24,7 @@ docs/plan/audits/review-2026-10-07-phase23.md 50
 docs/plan/audits/review-2026-10-07-trace-validation-2.md 36
 docs/plan/audits/test-coverage.md 71
 docs/plan/audits/tristate.md 171
-docs/plan/execution.md 3
+docs/plan/execution.md 2
 docs/plan/history.md 2
 docs/plan/log.md 2719
 docs/plan/notes/agy-long-sessions.md 1
@@ -80,7 +80,7 @@ docs/plan/phases/24-alpine-series-pins.md 2
 docs/plan/phases/25-style-convergence.md 51
 docs/plan/phases/26-bumpers.md 26
 docs/plan/phases/27-in-memory-cache.md 1
-docs/plan/process.md 11
+docs/plan/process.md 9
 docs/plan/README.md 4
 docs/plan/review-fixes.md 1
 docs/style.md 7

@@ -7,24 +7,17 @@ merge); this file orders the steps.
 
 ## Ground rules
 
-- **Lanes.** The dev machine has 8 cores and 62 GB since the reboot of
-  2026-10-10 (4 CPUs, 11 GB before). Tokens are the limit now
-  (`process.md`, budget paragraph: about three lanes), not the machine:
-  every lane's `user.bazelrc` caps it at `--jobs=4`, `--local_test_jobs=2`
-  and 20 GB of build memory, and the build at `--local_resources=cpu=4`
-  (2026-10-18), which three lanes share comfortably; raise
-  the caps before the lane count. The binding budget is guests, not
-  lanes (2026-10-17: load 120 on 8 cores with three lanes running guest
-  tests at `--local_test_jobs=4` each): the lanes' `--local_test_jobs`
-  together stay at or under the core count, so each lane runs `2`, at
-  most three lanes run guest tests at once, and the orchestrator's own
-  pre-merge checks count as a lane. Non-building lanes (reviews, docs) cost
-  nothing here. A model-checking run (the TLA+ model) counts its TLC
-  workers against the shared core budget, like guest test slots. Watch for guest-test timeouts caused by contention; if they
-  appear, pause the newest lane rather than raise timeouts. Phases may
-  start out of the listed order when they depend on nothing in flight.
-  Where a third building lane would help, it is marked "(lane 3 if the
-  machine allows)".
+- **Lanes.** There is no limit on how many lanes run at once (russ,
+  2026-10-31): the Bazel gate holds the machine's load
+  ([rule](/docs/rules/process/parallelism-and-budget.md)). Every lane's
+  `user.bazelrc` still caps one command at `--jobs=4`, `--local_test_jobs=2`
+  and 20 GB of build memory, and the build at `--local_resources=cpu=4`; the
+  quota pace limits how many Sonnet or Opus agents run, and the inode budget
+  limits warm checkouts (three per foreman). A model-checking run counts its
+  TLC workers against the gate like guest test slots. Watch for guest-test
+  timeouts caused by contention; if they appear, the gate's capacity is wrong,
+  not the lane count. Phases may start out of the listed order when they
+  depend on nothing in flight.
 - **Lanes own files.** Two lanes in a wave never edit the same file. The
   "Owns" column lists what a lane may touch; anything else needed from
   another lane's files is a small separate commit the orchestrator lands
@@ -149,8 +142,8 @@ checkpoint:** review the coverage report together (which gaps matter).
 | 1 | Phase 8: the cache checker (run after every test) | Sonnet, Opus review | `testonly/` checker, teardown hook in `guest/lib.sh` |
 | 2 | Phase 8: the syscall failure-sweep harness (link-time fakes) | Sonnet, Opus review | `testonly/` sweep library, its BUILD rules |
 
-Then (lane 3 if the machine allows: the SQLite failure VFS shim, otherwise it
-follows lane 2):
+Then (lane 3: the SQLite failure VFS shim; with no lane limit it runs beside
+lane 2):
 
 | Lane | Work | Model | Owns |
 |---|---|---|---|
