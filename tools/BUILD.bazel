@@ -529,6 +529,7 @@ py_library(
     name = "pinned_guides_lib",
     srcs = ["pinned_guides.py"],
     imports = ["."],
+    visibility = ["//tools/agents:__pkg__"],
 )
 
 # A stand-in for the pinned archive, for the tests of the reader and the

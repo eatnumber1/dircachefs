@@ -822,6 +822,24 @@ py_test(
     ],
 )
 
+# The pinned guides merge_lane gets as data are in the runfiles at the path
+# its `--pinned-file` argument has (the same data and argument as the binary).
+py_test(
+    name = "merge_lane_data_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["merge_lane_data_test.py"],
+    args = ["--pinned-file=$(rlocationpath @google_styleguide//:cppguide.html)"],
+    data = [
+        "@google_styleguide//:cppguide.html",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":merge_lane_lib",
+        "//tools:pinned_guides_lib",
+    ],
+)
+
 py_test(
     name = "merge_lane_unbounded_test",
     size = "small",
