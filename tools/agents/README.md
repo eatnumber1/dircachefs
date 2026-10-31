@@ -451,13 +451,12 @@ refuses, naming why on stderr and exiting 1, when:
   rather than lose a change, and the tree was clean;
 - the pinned Google guides are missing: repo_shape's `stub_source_anchor`
   reads them, and the main checkout has no `bazel-*` symlink to find them by
-  (a walk of those symlinks hid this). `bazel run` gives merge_lane the
-  archive's files as data (`--pinned-file`, the runfiles path of
-  `cppguide.html`) and merge_lane hands their directory to repo_shape as
-  `--pinned-guides=DIR`; that option wins over repo_shape's walk of the
-  symlinks, which stays for one merge. A path that is not given (the
-  `python3` form of merge_lane has none), or holds no `cppguide.html`,
-  `pyguide.md` or `shellguide.md`, is no answer and refuses
+  (a walk of those symlinks hid this, and is gone). `bazel run` gives
+  merge_lane the archive's files as data (`--pinned-file`, the runfiles path
+  of `cppguide.html`) and merge_lane hands their directory to repo_shape as
+  `--pinned-guides=DIR`, the one way repo_shape gets them. A path that is
+  not given (the `python3` form of merge_lane has none), or holds no
+  `cppguide.html`, `pyguide.md` or `shellguide.md`, is no answer and refuses
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)), naming the
   path, before main moves; `--check` reports it as a reason and skips the
   repo_shape run. The data is `//third_party/google_styleguide:guides`,

@@ -14,10 +14,12 @@ the one the live guide links to:
 
 Nothing of a guide is copied: `sections` lists anchors and titles, and
 `section_text` returns the text of one section from the pinned copy.
+
+Where the copy is, is the caller's to say: Bazel gives its directory as data
+(`--pinned-file`, `--pinned-guides`). Nothing here looks for it.
 """
 
 import collections
-import glob
 import html
 import os
 import re
@@ -43,23 +45,6 @@ MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 MD_ESCAPE = re.compile(r"\\(.)")
 PART_TITLES = frozenset({"Definition", "Pros", "Cons", "Decision"})
 HTML_LEVELS = (2, 3)
-
-
-def find_pinned(root):
-    """The directory Bazel fetched the archive to, or None if it is not
-    fetched: the external directory of the output base that the
-    bazel-<workspace> symlink of `root` points into (the execroot's own
-    external directory holds only what the last build used)."""
-    for link in sorted(glob.glob(os.path.join(root, "bazel-*"))):
-        execroot = os.path.realpath(link)
-        base = os.path.dirname(os.path.dirname(execroot))
-        if os.path.basename(os.path.dirname(execroot)) != "execroot":
-            continue
-        found = sorted(glob.glob(os.path.join(base, "external",
-                                              "*google_styleguide")))
-        if found:
-            return found[0]
-    return None
 
 
 def read_guide(pinned, guide):

@@ -6,8 +6,9 @@ workspace). Bazel cannot declare "every directory of third_party" as inputs,
 so the target is tagged `external` (never served from the test cache).
 
 argv: anchor=<MODULE.bazel> and pinned=<cppguide.html of the pinned archive>,
-the way tools/google_stubs_current_test.py gets the archive (CI has no
-bazel-* symlink to find it by while the first `bazel test` runs).
+the way tools/google_stubs_current_test.py gets the archive: as Bazel data,
+whose runfiles path is the one explicit way a tool gets the pinned guides
+(repo_shape looks for them nowhere).
 """
 
 import os

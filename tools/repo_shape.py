@@ -158,11 +158,8 @@ Each function takes the root of a source tree and returns a list of problems
 problems of every check in `CHECKS` (the list //tools:repo_shape_test runs)
 and exits 1 if there are any. DIR is the directory of the pinned
 Google guides (the google_styleguide archive), which Bazel gives as data:
-//tools:repo_shape_test and merge_lane pass it. stub_source_anchor needs it;
-a DIR that is no directory or holds no readable guide is a problem. Without
-the option it still finds the archive through the bazel-* symlinks of the
-root (pinned_guides.find_pinned), a fallback kept only until the merge_lane
-that passes the option has landed.
+//tools:repo_shape_test and merge_lane pass it. stub_source_anchor needs it
+and nothing looks for it; a tree with stubs and no usable DIR is a problem.
 Commit subjects are checked by .github/ci/commit_subjects.sh, not here.
 """
 
@@ -1428,20 +1425,16 @@ def stub_source_anchor(root, pinned=None):
     """Every stub's source is a section of the pinned copy of its guide.
     `pinned` is the directory of the archive, which the caller has as
     declared data (--pinned-guides; //tools:repo_shape_test passes the
-    runfiles path of the archive), and it wins over any other. Without it
-    the bazel-* symlinks of the root are followed (a fallback kept for one
-    merge). A path that is no directory and a guide that cannot be read are
-    no answer, and a problem."""
+    runfiles path of the archive). Nothing looks for it: none given, a path
+    that is no directory and a guide that cannot be read are no answer, and
+    a problem."""
     found = stubs(root)
     if not found:
         return []
-    if pinned is None:
-        pinned = pinned_guides.find_pinned(root)
-    if pinned is None:
+    if not pinned:
         return [problem(
-            "docs/rules/google", "the pinned Google guides are not fetched",
-            "run `bazel build //third_party/google_styleguide:guides`",
-            GOOGLE_LAW_ANCHOR)]
+            "docs/rules/google", "no pinned Google guides were given",
+            PINNED_GUIDES_FIX, GOOGLE_LAW_ANCHOR)]
     if not os.path.isdir(pinned):
         return [problem(
             "docs/rules/google",

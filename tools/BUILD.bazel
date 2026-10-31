@@ -523,8 +523,9 @@ py_test(
 )
 
 # The pinned Google style guides (third_party/google_styleguide) read by
-# section: the sections of each guide, the text of one, and where Bazel
-# fetched the archive.
+# section: the sections of each guide and the text of one. Where the archive
+# is, is the caller's: Bazel gives it as data. merge_lane_data_test checks the
+# file names merge_lane has against GUIDES.
 py_library(
     name = "pinned_guides_lib",
     srcs = ["pinned_guides.py"],
