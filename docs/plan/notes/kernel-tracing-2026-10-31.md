@@ -24,21 +24,29 @@ enough to leave on in every guest; nothing new in shell (C++ over shell);
 nothing the repo has to build from the kernel source (step 3.2 is retired).
 
 **Requirements.** R1: the recorder runs for the whole test, and (a) its own code
-and its dump never change a test's verdict, (b) a test whose verdict flips
+and its capture never change a test's verdict (the harness's verdict, which
+reads the serial log as well as the exit status), (b) a test whose verdict flips
 because tracing shifted its schedule is a nondeterministic test found, and is
-reported, not hidden ("It changes no verdict", below). R2: a failing or
-timed-out test leaves the buffer in its outputs without the test's cooperation.
-R3: kernel events and dcfs events are one stream with a defined total order. R4:
-every kernel event a check relies on exists in the kernel that runs (6.18.59,
-below), cited by file and line. R5: a missing or empty trace is "no answer",
-never a pass (`fail-no-answer.md`).
+reported, not hidden ("It changes no verdict", below). R2: a failing, timed-out
+or power-cut test leaves the trace in its outputs without the test's or the
+guest's cooperation (the guest may be killed by the host). R3: kernel events and
+dcfs events are one stream with a defined total order. R4: every kernel event a
+check relies on exists in the kernel that runs (6.18.59, below), cited by file
+and line. R5: a missing, empty or incomplete trace (lost events: `overrun` or
+`dropped` nonzero, a refused marker write, a stream with a ragged head) is "no
+answer", never a pass (`fail-no-answer.md`).
 
-**Property.** Modelled before the code that enforces it: see "Trace.tla over
-one stream". The new model properties are listed there.
+**Property.** Modelled before the code that enforces it: the kernel-side
+properties in "Trace.tla over one stream", and the recorder's capture channel
+(the host may kill the guest at any point; a kept stream is a prefix of what
+the guest wrote; a lost event is visible) as its own small model, S0b below.
 
-**Check.** Against the intent, not a count: a seeded stall (a test that hangs
-on purpose) must produce a dump from which a person can say which side was
-waiting for which.
+**Check.** Against the intent, not a count: a seeded stall (a test that hangs on
+purpose) must produce, even when the host kills the guest, a stream in which the
+hung request's `fuse_request_send` has no `fuse_request_end` and the waiting
+task's last `sched_switch` is visible; and the validation use (intent 2) is
+checked by feeding a real run's stream to the extended `Trace.tla` and by the
+known-bug cells below.
 
 ## The kernel that runs (exact pin)
 
@@ -100,10 +108,13 @@ This is russ's decision (2026-10-18: "pin to a major+minor, and let the patch
 version float", quoted in `third_party/linux/README.md`), so the note proposes
 and does not change it. Two proposals, the second smaller:
 
-1. **Record, don't pin.** Every guest's dump (the flight recorder's outputs)
-   and every test log begins with the kernel release (`uname -r`) and the
-   `resolved.json` digest of the packages the guest used, so a failure names
-   the kernel it ran on. It changes no verdict and needs no ruling change.
+1. **Record, don't pin.** `run-qemu.sh:584-589` already logs the sha256 of
+   the kernel and initramfs into the serial log, and `:946` the QEMU version,
+   so a failure can be tied to a kernel *by hash* today; what is missing is
+   the version name. The host (not the guest: `resolved.json` is in the
+   host's output base, and `uname -r` omits the apk's `-rN`) writes the
+   resolved package names and versions next to those lines. It changes no
+   verdict and needs no ruling change.
 2. **Lock by version and hash.** A checked-in `third_party/alpine/lock.json`
    (package, version, the index's `C:` checksum and the data hash), written by
    a tool and read by `alpine_package`: the fetch fails when the index offers
@@ -175,8 +186,10 @@ From `boot/config-6.18.59-0-virt`:
 - **Scheduler**: `include/trace/events/sched.h` (switch, wakeup, wait).
 - **`trace_marker`**: `kernel/trace/trace.c:7164` defines
   `TRACE_MARKER_MAX_SIZE` as 4096; `:7409` is
-  `tracing_mark_write`. One `write(2)` becomes one `print` event, its text cut
-  at 4096 bytes.
+  `tracing_mark_write`. One `write(2)` becomes one `print` event, cut at 4096
+  bytes and again at `ring_buffer_max_event_size - meta_size` (`:7189-7190`),
+  so a write can return fewer bytes than asked, and returns `-EBADF` when the
+  buffer is off (`:7196`).
 
 Read from `Documentation/trace/ftrace.rst` and `kprobetrace.rst` at
 v6.18.59 before relying on them: `trace_marker` ("synchronizing user space
@@ -246,23 +259,22 @@ checks `required_options.txt` against the apk's config, and the from-source
 build (phase 3, about 690 s cold, host flex/bison/libelf/bc) is retired.
 
 What a build would buy: `TRACER_SNAPSHOT` (a snapshot of the buffer at the
-instant a trigger fires, e.g. when the watchdog trips, without stopping the
-recorder), `BLK_DEV_IO_TRACE`, `FUNCTION_TRACER` and function_graph (the path
-inside `lock_rename`'s callers), `HIST_TRIGGERS` (per-request aggregation in
-the kernel), `USER_EVENTS`, `LOCKDEP` (lock_acquire events).
+instant a trigger fires without stopping the recorder), `BLK_DEV_IO_TRACE`,
+`FUNCTION_TRACER` and function_graph (the path inside `lock_rename`'s callers),
+`HIST_TRIGGERS` (per-request aggregation in the kernel), `USER_EVENTS`,
+`LOCKDEP` (lock_acquire events).
 
-What it would cost: the cold build every cache miss; a patch-version
-chase by hand (Alpine's patches and fixes stop arriving); a kernel that is
-no longer the one dcfs users run (Alpine's config is close to a distribution
-default: what the closure covers is "the software dcfs's behavior depends
-on"; a custom kernel is a different kernel); `kernel_config_test` becomes a
-config we own. Value check: every capability above is a convenience for the
-recorder or reads inside the kernel; none is needed for R1 to R5. The dump
-without a snapshot is `tracing_on=0` then a read, which is what the watchdog
-can do (it fires when the test is already stalled). A built kernel stays an
-option if a check needs `FUNCTION_TRACER` (a step that would trace
-`lock_rename`'s callers) or `LOCKDEP`: that is the trigger to revisit, with
-a separate design note. Recommendation: use what Alpine ships.
+What it would cost: the cold build every cache miss; a patch-version chase by
+hand (Alpine's patches and fixes stop arriving); a kernel that is no longer the
+one dcfs users run (Alpine's config is close to a distribution default: what the
+closure covers is "the software dcfs's behavior depends on"; a custom kernel is
+a different kernel); `kernel_config_test` becomes a config we own. Value check:
+every capability above is a convenience for the recorder or reads inside the
+kernel; none is needed for R1 to R5. The capture streams out of the guest
+(below), so no snapshot is needed. A built kernel stays an option if a check
+needs `FUNCTION_TRACER` (a step that would trace `lock_rename`'s callers) or
+`LOCKDEP`: that is the trigger to revisit, with a separate design note.
+Recommendation: use what Alpine ships.
 
 ## The join: dcfs's events carry `unique`, nodeid and names
 
@@ -282,16 +294,18 @@ code and the library, both read:
 
 Design: the loop reads `unique` from the header and puts it in
 `events::Request`; the recorder's request frame (`TraceRecorder::RequestBegin`)
-carries it; and a new sink writes each protocol event to
-`trace_marker` as `DCFS <unique> <dir> <json>`, the same record
+carries it; and a new sink writes each protocol event to `trace_marker` as a
+`DCFS` line (the `unique`, the directory, the JSON), the same record
 `TraceRecorder::WriteLine` writes today (`DCFS-TRACE <trace> <dir> <json>`)
-under the 4096-byte cut (the longest events, listings, are chunked or
-cut with an explicit marker; a cut is a loud "no answer", not a silent
-truncation). Joining on `unique` and `connection` gives one record per
-request: queued (kernel `fuse_request_send`), read (dcfs's first event),
-each protocol step with its nodeid and names, each backing syscall
-(`syscalls:*`), the reply (dcfs), completed (`fuse_request_end`, with
-`error`). It needs no kernel change.
+under the limits in "The sink's errors are not fatal" (the longest events,
+listings, are chunked by the sink with a continuation tag; a lost chunk is "no
+answer", never a silent truncation). Joining on `unique` and `connection` gives
+one record per request: queued (kernel `fuse_request_send`), read (the receive
+point: `SessionLoop::Drain` reads ahead into `queued_`,
+`session_loop.cc:98-131`, so the sink marks the real `fuse_session_receive_buf`
+return, not the first protocol event), each protocol step with its nodeid and
+names, each backing syscall (`syscalls:*`), the reply (dcfs), completed
+(`fuse_request_end`, with `error`). It needs no kernel change.
 
 Caveats, so the join is an equality and not a hope (read at v6.18.59,
 `fs/fuse/dev.c`):
@@ -309,8 +323,13 @@ Caveats, so the join is an equality and not a hope (read at v6.18.59,
 - `unique` is not reused within a connection: `fuse_get_unique_locked`
   (`dev.c:308-312`) adds `FUSE_REQ_ID_STEP` to a per-queue counter, so
   (`connection`, `unique`) is a key (the 6.18.59 file, read directly).
-- `connection` is the `dev_t` of the `/dev/fuse` mount, so with one mount per
-  test the pair is a key.
+- `connection` is the FUSE superblock's anonymous `s_dev` (`fc->dev`; read at
+  the v7.3 tree `inode.c`/`super.c` only, **unverified at v6.18.59**), not
+  the `/dev/fuse` node, and anonymous device numbers can be reused. Fault
+  tests kill and restart dcfs (`fault_dcfs_lib.sh:86`, `:90`), each restart a
+  new connection whose counter starts again, so "one mount per test" is false.
+  The key is (`connection`, `epoch`, `unique`), the epoch starting at each
+  `FUSE_INIT` send.
 
 ## Where kernel events check the model's environment
 
@@ -321,11 +340,11 @@ can't, per `philosophy.md`).
 
 | # | Model assumption | Checked by | Not visible |
 |---|---|---|---|
-| A1 | The VFS sends dcfs requests of the kinds and in the order the model's environment allows (a `LOOKUP` before an operation on the child; `RELEASE` after `OPEN`). `FORGET` has no kernel event, so it is **not checkable** with these events | `fuse_request_send`/`_end` (opcode, `unique`), joined with dcfs's frames | a request the kernel answers from its own dentry/attr cache never reaches FUSE (visible only as the absence of a send; the absence is checkable against the model's cache-timeout rule) |
-| A2 | The kernel serializes operations in one directory (`KernelDirLock`, `formal/Trace.tla`'s `DCFS_TRACE_LOCK`) | `fuse_request_send` order per directory, and the *consequence*: two requests on one directory are never both between "read by dcfs" and "reply". `lock_rename` (kprobe) sees renames only, not lookups or readdirs | `KernelDirLock` (`formal/README.md`) is the parent's `i_rwsem` **plus** FUSE's per-directory mutex (`fs/fuse/fuse_i.h:197`, taken by `fuse_lock_inode`, used in `dir.c`), and neither the inline `inode_lock` nor that mutex has a tracepoint (`lock:contention_begin` shows only a *contended* rwsem). With one daemon thread the consequence holds trivially, so the check has force only once dcfs is multi-threaded; and with `FUSE_PARALLEL_DIROPS` requested the FUSE mutex is not taken at all, so `KernelDirLock` itself stops holding and the model's switch must be turned off for that configuration |
-| A3 | A rename holds both parents and the victim across the request | `lock_rename` entry/return (kprobe, kretprobe) vs the request's frame span | the child's lock |
+| A1 | The VFS sends dcfs requests of the kinds and in the order the model's environment allows (`RELEASE` after `OPEN`; nodeid lifetime as `formal/lifetime.tla` defines it: a nodeid reaches the kernel by a LOOKUP *or* a READDIRPLUS entry or the reply of CREATE, MKDIR, MKNOD, SYMLINK or LINK, so "a LOOKUP before an operation on the child" is false for real traffic). `FORGET` has no kernel event, so it is **not checkable** with these events | `fuse_request_send`/`_end` (opcode, `unique`), joined with dcfs's frames | a request the kernel answers from its own dentry/attr cache never reaches FUSE; the absence is checkable only against the cache timeout, which needs time, and the counter clock has none beyond the occasional `CLOCK_MONOTONIC` marker |
+| A2 | The kernel serializes operations in one directory (`KernelDirLock`, `formal/Trace.tla`'s `DCFS_TRACE_LOCK`) | `fuse_request_send` order per directory, and the *consequence*: two requests on one directory are never both between "read by dcfs" and "reply". kprobes on `fuse_lock_inode`/`fuse_unlock_inode` (ordinary functions, `fuse_i.h:1409-1410`, not inlined; used by `dir.c` and also `readdir.c`) see the FUSE mutex, and `lock_rename` sees renames only | `KernelDirLock` (`formal/README.md`) is the parent's `i_rwsem` **plus** FUSE's per-directory mutex (`fs/fuse/fuse_i.h:197`); the mutex has no tracepoint but has the kprobes above, and the inline `inode_lock` has neither (`lock:contention_begin` shows only a *contended* rwsem). Revalidation LOOKUPs (`fuse_dentry_revalidate`, on timeout or `LOOKUP_REVAL`) may be sent without the mutex and without the parent's `i_rwsem` (v7.3 `dir.c:391-433`, unverified at v6.18.59), contradicting the model's "every lookup": the consequence check is limited to the locked request kinds, and the model's assumption is the thing to correct if a trace shows otherwise. With one daemon thread the consequence holds trivially, so the check has force only once dcfs is multi-threaded; and with `FUSE_PARALLEL_DIROPS` requested the FUSE mutex is not taken at all, so `KernelDirLock` itself stops holding and the model's switch must be turned off for that configuration |
+| A3 | A rename holds both parents and the victim across the request | `lock_rename` entry and return plus `unlock_rename` entry (kprobes; the span ends there) vs the request's frame span | the child's lock |
 | A4 | Writeback: dirty data reaches the backing in an order the durability model allows; `FSYNC` completes only after the data is durable | `writeback_*`, `block_rq_issue`/`complete` with the `rwbs` FUA/flush flags, filesystem sync events (`jbd2_*`, `xfs_log_force`, `btrfs_sync_file`), against dcfs's `FSYNC` frame | the device's volatile cache (QEMU's virtio-blk cache mode decides what the flush means) |
-| A5 | Crash consistency: after a power cut the backing shows, per operation, the old or the new state (the model's old-or-new assumption, `formal/README.md` "The backing filesystem's crash consistency") | ext4: `jbd2_end_commit` tid and `jbd2_commit_logging` give the last *committed* transaction at the cut, and `jbd2_handle_start` ties operations to a transaction; XFS: `xfs_log_force` and the log-item/AIL events; btrfs: `btrfs_transaction_commit`, `btrfs_sync_fs` | what the *device* held when power was cut (the guest cannot see the host's cut; the host can: QEMU's own trace backend, or the test harness's cut marker in the stream); recovery's replay (mount-time, a second boot's trace) |
+| A5 | Crash consistency: after a power cut the backing shows, per operation, the old or the new state (the model's old-or-new assumption, `formal/README.md` "The backing filesystem's crash consistency") | ext4: `jbd2_end_commit` tid and `jbd2_commit_logging` give the last *committed* transaction at the cut, and `jbd2_handle_start` ties operations to a transaction; XFS: `xfs_log_force` and the log-item/AIL events; btrfs: `btrfs_transaction_commit`, `btrfs_sync_fs` | the trace itself at a cut: the guest buffer dies with QEMU, so A5 needs the streamed channel ("Flight recorder design"); what the *device* held when power was cut (the guest cannot see the host's cut; the host can: QEMU's own trace backend, or the test harness's cut marker in the stream); recovery's replay (mount-time, a second boot's trace) |
 | A6 | `FUSE_PARALLEL_DIROPS` off means lookup/readdir are serialized per directory; with it on, only the model's concurrent-request states occur | A2's events and `fuse_request_send` interleaving per directory | the kernel's dentry-state machine (`d_alloc_parallel`) has no event |
 | A7 | Replies and interrupts: a request interrupted is answered `EINTR` or completes, never both | `fuse_request_end.error` against dcfs's reply; the interrupt itself has no kernel event (its `unique` is the target's with `FUSE_INT_REQ_BIT`, seen only in dcfs's header read) | the interrupt's arrival, the userspace thread's signal timing: **checkable only from the dcfs side** |
 
@@ -353,16 +372,26 @@ directory's projection), one step per dcfs event. Extension:
    `KRename(p1, p2)`. How it composes with `dcfs.tla` (a product whose kernel
    actions touch no dcfs variable, or a refinement) is the first step of the
    model work and is open here.
-3. New trace-level properties: *Matched* (every `fuse_request_send` of a
-   request kind has a dcfs frame with the same `unique` and a matching
-   `fuse_request_end`; *Matched* is scoped by an explicit opcode set, the
-   ones the model has frames for, since `INIT`, `DESTROY`, `STATFS`, `ACCESS`,
+3. New trace-level properties: *Matched* (every `fuse_request_send` of a request
+   kind has a dcfs frame with the same `unique` and a matching
+   `fuse_request_end`; *Matched* is scoped by an explicit opcode set, the ones
+   the model has frames for, since `INIT`, `DESTROY`, `STATFS`, `ACCESS`,
    `FLUSH`, `READ`, `WRITE`, `RELEASE`, `RELEASEDIR` and the xattr reads send a
    `fuse_request_send` with no dcfs frame, and `FORGET`, `BATCH_FORGET` and
-   `INTERRUPT` send none); *OrderedByLock* (A2: frames of one
-   directory do not overlap, when the lock is claimed); *CommitBeforeAck*
-   (A4/A5: an `FSYNC` reply follows the journal's commit of its transaction).
-   Each is checked by TLC against the trace as the others are.
+   `INTERRUPT` send none; and normal kernel paths give a send with no end (a
+   caller killed while its request is pending, `dev.c:539-555`) or an end with
+   no send (a request queued on a connection already gone, `dev.c:407-411`; an
+   abort after a daemon kill ends every in-flight request with no dcfs reply),
+   so each of those is a modelled exception, not a violation); *OrderedByLock*
+   (A2: frames of one directory do not overlap, when the lock is claimed);
+   *CommitBeforeAck* (A4/A5: an `FSYNC` reply follows the journal's commit of
+   its transaction, where "its transaction" is the jbd2 handle tid of dcfs's
+   backing fsync, tied by pid; an fsync that starts no handle finds no
+   transaction, and that is "no answer", never a pass). A4 and A5 overlap
+   `formal/durability.tla`, which has no trace spec
+   (`tools/repo_shape_models.txt:85-86`); the model step says whether
+   `KernelTrace.tla` is durability's trace spec. Each is checked by TLC against
+   the trace as the others are.
 4. Known-bug cells: a trace with a dcfs frame no kernel send explains
    ("phantom request"), a send with no frame (a lost request), an `FSYNC`
    reply before `jbd2_end_commit` (the property must fail on it), as the
@@ -375,7 +404,11 @@ directory's projection), one step per dcfs event. Extension:
    `KernelTrace.tla` cannot simply extend `Trace`: it reuses its trace-reading
    operators (`Log`, `Events`, `ObsVal`) by the same definitions or by a shared
    module, a choice for the model step.
-6. The projection is open. `Trace.tla` projects one directory. Kernel events
+6. The projection: the Opus review's recommendation is adopted for now,
+   `KernelTrace.tla` checks the whole run's joined stream (its start state
+   allows a stream that begins mid-run, or validation runs capture with no
+   loss), and `Trace.tla`'s directory projection stays as it is. It is still
+   open to foreman-8. `Trace.tla` projects one directory. Kernel events
    that name a directory (`lock_rename` by `%pd`, a FUSE request by the node
    of its dcfs frame) attach to it; `sched_switch`, `block_*`, `jbd2_*` and
    `writeback_*` name no directory and carry no `unique`, so A4 and A5 are
@@ -388,121 +421,205 @@ The extension is a model change first, tested by a trace file written by hand
 
 ## Flight recorder design
 
-**Always on, in every guest.** `test/qemu/guest/init` will mount tracefs (today
-it mounts proc, sysfs, devtmpfs and tmpfs, `guest/init:29-32`); a small C++
-program (`guest/trace_recorder`, a Bazel `cc_binary`, in the guest's initramfs)
-sets, after init's `insmod`s (a module's events exist only once it is loaded;
-`fuse`, `jbd2`, `ext4`, `xfs` and `btrfs` are `=m`, and a test's `modules` list,
-`test/qemu/qemu_test.bzl`, is loaded by init before the test body: read in the
-README, not checked per test) and before the test body runs: `trace_clock` to
-`counter`, `buffer_size_kb`, `overwrite=1` (the default), the events below,
-`tracing_on=1`.
+What the harness does today decides the design (read at this commit, after
+the Opus deciding review of 2026-10-31):
+
+- The host ends a guest itself: `timeout` around QEMU
+  (`test/qemu/scripts/run-qemu.sh:1008`, the verdicts near `:1100`), and for a
+  power cut `kill -KILL` of QEMU (`:1040`, `:1059`). No guest-side watchdog
+  exists anywhere under `test/qemu/guest/`.
+- The guest's `TEST_UNDECLARED_OUTPUTS_DIR` is `/tmp/test_undeclared_outputs`
+  (`guest/init:451`), a tmpfs that dies with the guest. The host copies only
+  profraw out; the serial log is the only artifact path
+  (`test/qemu/README.md`, "The serial console log").
+- The verdict is not only the test's exit status: the host also greps the
+  whole serial log (`KERNEL_FAIL_RE`, `OOM_RE`, `run-qemu.sh:956-957`).
+- QEMU passes no `-icount` or record/replay option, so TCG is not
+  deterministic here (`run-qemu.sh:931`, `:1008`: `-accel "$ACCEL"` only).
+- A buffer inside the guest therefore dies with the guest on a timeout or a
+  cut, which are exactly F317's cases ("boot 1 never reached the cut",
+  `docs/plan/log.md`). A dump taken by a guest process after the test fails
+  cannot work.
+
+**So the recorder streams out of the guest, and the host keeps the stream.**
+
+1. *Where.* A tracefs instance of its own (`instances/dcfs-flight`; the global
+   buffer is used by cost attribution, `test/qemu/README.md` "tracing", and
+   `tools/nfs_stock_trace.cc:32-119` already shows the instance pattern).
+   `trace_clock=counter`, the events below, `tracing_on=1`, set after init's
+   `insmod`s (a module's events exist only once loaded; `fuse`, `jbd2`,
+   `ext4`, `xfs` and `btrfs` are `=m`; a test's `modules` list is loaded by
+   init before the test body, from the README, not checked per test) and
+   before the test body.
+2. *How out.* A small C++ reader (`guest/trace_recorder`, a Bazel `cc_binary`
+   in the initramfs; no shell) reads the instance's binary `trace_pipe_raw`
+   and writes it to a virtio-console port (`CONFIG_VIRTIO_CONSOLE=y` in the
+   pinned kernel, required by `third_party/linux/required_options.txt:72`).
+   The host side of the port is a `-chardev file` in `run-qemu.sh` writing to
+   `flight.raw` in `TEST_UNDECLARED_OUTPUTS_DIR`. QEMU writes the file as
+   data arrives, so it survives `timeout` and `kill -KILL` (the host page
+   cache outlives QEMU; unverified, and the S1 test checks it by killing a
+   guest). There is no supervisor, deadline or in-guest dump.
+3. *When kept.* The host decides after the verdict: a failing, timed-out or
+   cut test keeps `flight.raw`; a passing one deletes it (a flag keeps it).
+   The host also appends `per_cpu/*/stats`' numbers (overrun, dropped) that
+   the reader sends last, or marks them missing.
+4. *Reading it back.* A host-side C++ tool turns `flight.raw` into text or
+   into the JSON of the Trace.tla extension. It reads the binary format from
+   `Documentation/trace/ftrace.rst` (`trace_pipe_raw`) and
+   `include/linux/ring_buffer.h`'s page layout, which S1 must read before
+   writing it (not read yet).
+
+Streaming changes two things the first draft got wrong: `trace_pipe_raw`
+*consumes* events, so the in-guest buffer is only a few pages deep and a slow
+console loses events instead of overwriting them: lost events show in
+`per_cpu/cpuN/stats` (`overrun`, `dropped`) and a stream with either nonzero in
+the validated window is **no answer** (R5 below), never a trace with a hole.
+And the reader's own CPU time and the console's throughput are the overhead to
+measure, not the buffer's size.
 
 **Events** (the minimum that answers "what was stuck on what"): `fuse:*`,
 `sched:sched_switch`, `sched:sched_wakeup`, `sched:sched_process_exit`,
 `block:block_rq_issue`, `block:block_rq_complete`, `jbd2:jbd2_start_commit`,
 `jbd2:jbd2_end_commit`, `jbd2:jbd2_commit_logging`, `xfs:xfs_log_force`
-(when xfs is loaded), `btrfs:btrfs_transaction_commit`,
-`btrfs:btrfs_sync_fs`, `writeback:writeback_write_inode`,
-`lock:contention_begin`, `lock:contention_end`, and dcfs's `trace_marker`
-stream. `sched_switch` is the loud one (every context switch): its rate
-decides the buffer size and is the one measured first.
+(when xfs is loaded), `btrfs:btrfs_transaction_commit`, `btrfs:btrfs_sync_fs`,
+`writeback:writeback_write_inode`, `lock:contention_begin`,
+`lock:contention_end`, kprobes on `fuse_lock_inode`/`fuse_unlock_inode` and
+`lock_rename`/`unlock_rename` (A2, A3), and dcfs's `trace_marker` stream.
+`sched_switch` is the loud one; its rate decides whether the console keeps up
+and is the first thing measured.
 
-**Buffer.** Per CPU, `buffer_size_kb` large enough for the longest test's
-last seconds: a number to set from the measurement (events per second per
-CPU under the heaviest guest test, times the seconds the watchdog needs),
-not guessed here. Overwrite mode keeps the newest: a failing test's
-tail is what is wanted.
+**dcfs's markers only exist in the traced binary.** `TraceRecorder` lives in
+`//dcfs:main_static_traced` (`dcfs/BUILD.bazel:2303-2305`: "Only
+//test/qemu's traced initramfs uses it"), so a plain guest has the kernel's
+events but no dcfs markers. Whether every guest should run the traced binary
+is a cost question for S1 (the recorder's work per event is a `write(2)`); the
+default is: kernel events in every guest, dcfs markers in the guests that
+already run the traced binary.
 
-**Overhead, to measure** (not yet measured): the same test with the
-recorder off and on, in a guest under KVM and under TCG: wall time, the
-events per second, bytes lost to overwrite (`per_cpu/cpuN/stats`). Tracepoints
-are static keys, so a disabled event costs a nop, an enabled one costs a
-buffer reservation and a store; `counter` adds a shared atomic. The first
-measurement picks the event set and the size; the number goes in this
-note.
+**The sink's errors are not fatal.** Today `TraceRecorder::WriteLine` ends in
+`CHECK_OK` and retries a short write (`trace_recorder.cc:458-468`). At
+v6.18.59 `tracing_mark_write` (`kernel/trace/trace.c:7409`) caps a write at
+`TRACE_MARKER_MAX_SIZE` (4096, `:7164`) and `write_marker_to_buffer` cuts it
+again to `ring_buffer_max_event_size(buffer) - meta_size` (`:7189-7190`), so a
+write returns *fewer bytes than asked*, and returns `-EBADF` when the buffer is
+off (`:7191-7196`; also `-EINVAL` when `markers` is off, `:7417-7421`). The
+existing retry loop would send the cut record's tail as a second `print`
+event, the silent split the note forbids, and the `CHECK_OK` would abort dcfs
+when the buffer is stopped. The marker sink therefore (a) never retries a
+short write: it chunks each record itself below the limit, with a continuation
+tag and index, (b) counts a refused write and keeps going, and (c) reports the
+count in the last marker, so a lost marker is no answer, not a hole.
 
-**The dump.** The guest's init holds the trace reader as a supervisor of
-the test: on a nonzero exit, a signal, or the watchdog's timeout, it sets
-`tracing_on=0`, copies `/sys/kernel/tracing/trace` (and `per_cpu/*/stats`)
-to the guest's outputs directory, which the host side already collects into
-`test.outputs` (`TEST_UNDECLARED_OUTPUTS_DIR`: the outputs path is the one
-`test/qemu/scripts/run-qemu.sh` uses for the guest's other artifacts). A
-passing test discards the buffer unless a flag says to keep it.
-It reads *after* the verdict is fixed and writes only to the outputs: the
-verdict is the test's exit status, taken before the dump runs, and a dump
-that fails to write is reported next to the verdict, never in place of it
-(R1; `fail-no-answer.md`: a missing dump is not "no problem found").
+**What the recorder can do to a verdict** (the first draft missed these):
 
-**Setup failure.** If the recorder cannot mount tracefs, set `trace_clock`
-or enable an event, the test still runs and its verdict is unchanged; the
-outputs carry a `recorder-setup-failed` file naming the step, and a failing
-test's outputs then say "no trace", which is no answer, never "nothing found"
-(R5). The recorder's own guest test (S1) fails on any setup failure, so the
-failure is caught where it is tested, not in every test.
+- *The harness's verdict reads the serial log*, so the reader must write
+  nothing to the console that matches `KERNEL_FAIL_RE` or `OOM_RE`; a kernel
+  `WARN` caused by tracing (a full buffer, a refused write) would fail a
+  test that would otherwise pass.
+- *Strace goldens and syscall budgets*: dcfs's marker writes appear as
+  syscalls (`strace_lib.sh:8-41` classifies unknown ones as "other",
+  `syscall_budgets.txt:6`), so a test that compares dcfs's syscalls sees them.
+  The sink is enabled only where the test's strace comparison excludes
+  `trace_marker`, or the comparison is taught to; S2 lists the tests.
+- *Cost attribution*: the reader's CPU time must not land in the test's cost
+  cgroup (`guest/init:405-428`, `cost_lib.sh:25`); it runs outside it.
+- *Memory*: guests have 192 or 256 MiB (`run-qemu.sh:896-899`), and the
+  per-CPU ring pages count against `require_no_reclaim` and the OOM regex; the
+  instance's `buffer_size_kb` is set small and measured.
+- *Timing*: tracing shifts a nondeterministic test's schedule (below).
 
-**It changes no verdict**: (a) the recorder only reads and writes outside
-the test's filesystems; (b) tracing perturbs timing, so a test that was
-passing by luck may fail with it on: that is a nondeterministic test being
-found (R1 asks for no verdict change from the *recorder's code*, not from
-the schedule it perturbs); the first proof is the large tier's result with
-the recorder on equals the result with it off, and a test that flips is
-reported, not hidden; (c) under TCG, QEMU's deterministic mode has virtual
-time: instruction count, not wall clock, decides the order; the recorder's
-instructions shift the schedule once, deterministically, the same on each
-run.
+R1(a) is restated against the harness's real verdict: the recorder and its
+reader never write to the serial log text the verdict reads, never touch a
+test's filesystems, and never run in its cost cgroup; the S1 test shows this by
+running a passing test with the recorder on and comparing its whole verdict
+inputs (exit status, serial log, cost, syscall counts) with the recorder off.
+
+**Setup failure.** If the recorder cannot mount tracefs, make the instance,
+set `trace_clock` or enable an event, the test still runs and its verdict is
+unchanged; the host writes `recorder-setup-failed` naming the step, and a
+failing test's outputs then say "no trace", which is no answer, never
+"nothing found" (R5). The recorder's own guest test (S1) fails on any setup
+failure, so the failure is caught where it is tested, not in every test.
+
+**Overhead, to measure** (not yet measured): the same test with the recorder
+off and on, under KVM and under TCG: wall time, events per second, bytes lost
+(`per_cpu/cpuN/stats`), console throughput, the reader's CPU. Tracepoints
+are static keys (unverified until read), so a disabled event costs a nop;
+`counter` adds a shared atomic. The first measurement picks the event set and
+the instance's buffer size; the numbers go in this note.
 
 ## Timing perturbation
 
-KVM runs real threads at wall speed, so tracing shifts interleavings; TCG
-is deterministic. For the nondeterministic tests that matters in KVM, not in
-TCG (the repo's closure aim removes the nondeterministic tests; foreman-8).
-The plan is to measure both, report both, and never use the traced run's
-timing as evidence of the untraced run's.
+KVM runs real threads at wall speed, so tracing shifts interleavings. TCG is
+*not* deterministic in this harness: `run-qemu.sh` passes no `-icount` or
+record/replay option, so guest time follows the host clock. A deterministic
+TCG mode would be a stated change to the harness (QEMU's `-icount`; read its
+docs first), not something the repo has. The plan is to measure both modes,
+report both, and never use the traced run's timing as evidence of the
+untraced run's. A test that flips with the recorder on is a nondeterministic
+test found, and is reported (R1(b)).
 
 ## Foreman-8's closure work
 
 foreman-8 removes nondeterministic tests by mapping runs onto model states;
 richer traces give richer states, so this effort is its *input*, not its
-twin. The seam: foreman-8 owns the mapping from a run to model states and
-the choice of tests; this effort owns the stream (what it contains, its
-order, its dump). The coordination: foreman-8 states the model variables it
-cannot yet observe (the kernel's queue of requests, the committed journal
-transaction at a cut), and this note's table A1 to A7 says which tracepoint
-supplies each. Open question to foreman-8: is the unit one *request* (so a
-`unique`-joined record is its row) or one *directory* (`Trace.tla`'s
-projection)? I propose to keep the directory projection and add the kernel
-events as above.
+twin. The seam: foreman-8 owns the mapping from a run to model states and the
+choice of tests; this effort owns the stream (what it contains, its order, its
+capture). Coordination: foreman-8 states the model variables it cannot yet
+observe (the kernel's request queue, the committed journal transaction at a
+cut), and the A1 to A7 table says which tracepoint supplies each. Open
+question to foreman-8 (sent 2026-10-31): is the unit one request, one
+directory (`Trace.tla`'s projection) or one run? The Opus review's answer, which
+this note adopts for now: `KernelTrace.tla` checks the whole run's joined
+stream, and `Trace.tla`'s directory projection stays as it is.
 
 ## Production path and slices
 
 The path, first input to last output: the guest boots; init mounts tracefs
-and starts the recorder (S1); the test runs; dcfs writes its events to
-`trace_marker` (S3, with `unique`: S2); the kernel's events join them; the
-test ends or the watchdog fires; the supervisor stops the buffer and copies
-it to outputs (S1); the host collects `test.outputs`; on a validation run,
-the reader turns the stream into `$DCFS_TRACE` (S4) and TLC checks it (S5).
+and starts the reader after the `insmod`s (S1); the test runs; dcfs writes
+markers (S3, with `unique`: S2); the kernel's events join them; the reader
+streams the instance over the virtio-console to `flight.raw` on the host; the
+test ends, times out or is cut; the host keeps or deletes `flight.raw` by the
+verdict (S1); on a validation run the host tool turns it into the
+`KernelTrace.tla` input (S4) and TLC checks it (S5).
 
-- **S0** (this note, no code): reviewed and accepted by Main.
-- **S1 flight recorder**: the guest recorder and dump; step on the path: boot
-  to outputs. Test first: a guest test whose child hangs, whose failing
-  watchdog must leave a nonempty trace with a `fuse_request_send` in it; and a
-  test that checks the recorder does not change a passing verdict.
-- **S2 `unique` in `events::Request`**: from `SessionLoop::ServeNext`'s
-  header read, through the recorder's frame; unit test with hand-built
-  buffers (`dcfs/dir_cache_fs_test.cc` already builds `fuse_in_header`s).
-- **S3 `trace_marker` sink**: `TraceRecorder::WriteLine` to tracefs; guest
-  test: the markers appear in the buffer in `counter` order next to
-  `fuse_request_send`.
-- **S4 reader and kernel-event JSON**; **S5 `Trace.tla` extension**, with
-  its model and known-bug cells first, then A2/A5's checks one row at a time.
-- **S6 overhead**: the measurement, which settles S1's event set and size
-  (so S6's number lands before S1's defaults do; S1 starts with a
-  conservative set).
+- **S0** (this note, no code): reviewed; its Opus review asked for this rework.
+- **S0b recorder model**: `formal/flight_recorder.tla` and a
+  `tools/repo_shape_models.txt` row: the guest writes events, the console
+  carries them, the host may kill QEMU at any point, and the properties are
+  that a kept stream is a prefix of what the guest wrote, a lost event is
+  visible, and a verdict never depends on it. F317's cut is in its
+  environment. Model first (`design-from-intent.md`).
+- **S1 flight recorder**: guest reader, instance, virtio-console and host
+  keep/delete; step on the path: boot to `test.outputs`. Test first: a guest
+  test whose child hangs, killed by the host `timeout` (and one cut by
+  `kill -KILL`), must leave `flight.raw` holding the hung request's
+  `fuse_request_send` with no `fuse_request_end` after it, and the waiting
+  task's last `sched_switch`; and a test that runs a passing guest with the
+  recorder on and off and compares all verdict inputs.
+- **S2 `unique` in `events::Request`**: from `SessionLoop::ServeNext`'s header
+  read, through the recorder's frame, and the real receive point marked
+  (below); unit test with hand-built buffers (`dcfs/dir_cache_fs_test.cc`
+  already builds `fuse_in_header`s).
+- **S3 `trace_marker` sink**: with the non-fatal, chunked write above; guest
+  test: the markers appear in `counter` order next to `fuse_request_send`.
+- **S4 reader and kernel-event JSON**; **S5 `KernelTrace.tla`**, with its
+  model and known-bug cells first, then A2/A5's checks one row at a time.
+- **S6 overhead**: the measurement settles S1's event set and size; S1 starts
+  with a conservative set.
 
 ## Unverified, and open
 
-- Overhead and buffer size: unmeasured.
+- Overhead, console throughput and the instance's buffer size: unmeasured.
+- The capture channel is a design, not tried: QEMU's `virtio-serial` with a
+  `virtconsole` on a `-chardev file` (QEMU's docs, to be read before S1), that
+  the host file keeps what QEMU wrote before `kill -KILL`, and the binary
+  `trace_pipe_raw` format (`ftrace.rst`, `include/linux/ring_buffer.h`).
+- v6.18.59 was read for `trace.c:7164-7196`, `:7409-7440` and the files under
+  "The kernel that runs"; `fuse_lock_inode`, `readdir.c`, `inode.c`'s
+  `fc->dev` and the revalidation path were read only in the v7.3 tree.
+- TCG determinism: not available in this harness; `-icount` would be a change.
 - tracefs mount point and permissions in the guest's init; that
   `trace_marker` accepts writes from dcfs's unprivileged-looking mount
   namespace (dcfs runs as root: `root-required.md`) were not tried.
