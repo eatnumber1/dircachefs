@@ -1,0 +1,33 @@
+# TLC's coverage of MC_lane_containment_runner.cfg: each action of
+# lane_containment.tla's Next and the states it generated (the second number
+# of TLC's `distinct:generated`), from //formal:lane_containment_runner_test's
+# run (2026-10-31: 22,515 states generated, 7,137 distinct). That test fails
+# if an action listed here above 0 is no longer taken.
+# Regenerate: copy the test log's "tlc_test: coverage" block here.
+#
+# Taken by no step here, and why: Access, GateSlot, Spawn, CheckBegin,
+# CheckEnd, WorkerExits, Crash, MonitorExits, FmCrash and FmRestart: WorkerOps
+# is {"submit", "write"} and MaxFmCrashes is 0 (the other configurations take
+# them; coverage/MC_lane_containment_all_ops.txt).
+Init 1
+Launch 1
+Write 8415
+InitExits 892
+NsZap 892
+InitReaped 892
+FmAsk 892
+FmKillBegin 892
+FmKillSend 892
+FmDone 892
+Submit 150
+RunnerTake 864
+RunnerRefuse 432
+RunnerCheck 576
+RunnerFetch 144
+RunnerGate 288
+RunnerPublish 144
+RunnerMerge 144
+RunnerKeepRef 144
+RunnerAnswer 1800
+RunnerCrash 1584
+RunnerRestart 1584

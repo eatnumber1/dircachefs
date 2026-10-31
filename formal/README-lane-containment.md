@@ -116,8 +116,10 @@ comment's.
 
 | Test | Constants | Result | Distinct states |
 |---|---|---|---|
-| `lane_containment_test` | file operations (two), the gate and exit, crash; one foreman crash | no error | 30,713 (199,569 generated; depth 15; 15 s) |
-| `lane_containment_all_ops_test` | every operation, spawn too, one file operation | no error | 90,521 (520,785 generated; depth 18; 25 s) |
+| `lane_containment_test` | file operations (two), the gate and exit, crash; one foreman crash | no error | 37,137 (251,000 generated) |
+| `lane_containment_all_ops_test` | every operation, spawn too, one file operation | no error | 99,201 (584,178 generated; 31 s) |
+| `lane_containment_runner_test` | submit, write; one runner crash; every invariant | no error | 7,137 (22,515 generated) |
+| `lane_containment_runner_liveness_test` | submit; `LiveSpec`, `EveryRequestAnswered` | no error | see the test log |
 | `lane_containment_liveness_test` | spawn, exit, crash; `LiveSpec` | no error | 1,241 (4,997 generated) |
 | `lane_containment_<bug>_control_test` | the bug's constants, `Bug = "none"` | no error | 25 to 492 |
 | `lane_containment_reach_*_test` | `Bug = "none"` | the expected `Reach*` violation | 3 to 96 |

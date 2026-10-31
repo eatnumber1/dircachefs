@@ -1393,10 +1393,10 @@ tlc_test(
 # docs/plan/notes/lane-containment-model-2026-10-30.md): what a lane can write,
 # share and leave running, on the host's read-only root; one known bug per
 # incident or gap, each with a control of the same constants and Bug = "none".
-# TLC's "Finished in" alone (2026-10-31, 8 cores, --jobs=1): the model 15 s
-# (30,713 distinct states), all_ops 25 s (90,521); in one parallel run of the 45
-# lane targets: liveness 3 s, kill_lost_on_crash 4 s, the rest 1 to 2 s. All are
-# small (under 60 s).
+# TLC's "Finished in" alone (2026-10-31, after the runner was added): all_ops
+# 31 s (99,201 distinct states); the model has 37,137 distinct states and the
+# runner configuration 7,137; the others are 1 to 5 s. All are small (under
+# 60 s); all_ops is the closest to the limit, so its timeout is watched.
 tlc_test(
     name = "lane_containment_test",
     resources = "small",
@@ -1447,7 +1447,9 @@ tlc_test(
     size = "small",
     timeout = "short",
     config = "MC_lane_containment_runner.cfg",
+    coverage = "coverage/MC_lane_containment_runner.txt",
     spec = "lane_containment.tla",
+    tlc_args = ["-coverage", "1"],
 )
 
 # The runner's intent liveness, and its control of the next test.
