@@ -566,7 +566,7 @@ which the tool looks up in the runfiles tree.
 The affected set is **data, not a query** (F200). `bazel run` holds no
 output-base lock once the build ends (Bazel 9.2.0: a nested
 `bazel --noblock_for_lock info` on the same output base ran while a
-`bazel run` program ran, F237 step 2, 2026-10-27); the data is a cached,
+`bazel run` program ran, tried on 2026-10-27); the data is a cached,
 declared input, not a lock workaround. `merge_lane` is a
 `py_binary` with `//tools:test_graph` and `//tools:test_list` (the genquery
 outputs `test_first_tool` reads, `tools/test_graph.h`) as `data`, and its

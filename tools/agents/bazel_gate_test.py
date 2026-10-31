@@ -736,7 +736,7 @@ sys.exit(bazel_gate.main([sys.argv[3], "run", "//x", "--"] + sys.argv[4:],
         return child
 
     def test_run_program_holds_no_units(self):
-        # F237d, formal/gate.tla (ProgramHoldsNothing): the run's units are
+        # formal/gate.tla (ProgramHoldsNothing): the run's units are
         # let go before its program runs, so a gate the program starts is not
         # counted against them.
         child = self.start_run(self.fake_run(
@@ -817,7 +817,7 @@ sys.exit(bazel_gate.main([sys.argv[3], "run", "//x", "--"] + sys.argv[4:],
         self.assertEqual(child.wait(), 0)
         self.finish(holder)
 
-    # F311's rule (a signal between two clients is not dropped) with a `run`
+    # The rule that a signal between two clients is not dropped, with a `run`
     # as the first client, whose program follows its build as the next
     # client: a signal that comes once `child` names no client reaches the
     # program, and one that comes after a wait returned is lost
