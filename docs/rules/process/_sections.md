@@ -176,6 +176,10 @@ What every agent that works a step does, wherever its brief is silent:
 
 <!-- rules: fail-no-answer -->
 
+## Guards for every agent CLI (russ, 2026-11-01)
+
+<!-- rules: guards-for-every-cli -->
+
 ## How the orchestrator works with russ
 
 Standing preferences russ gave in conversation, collected here from the

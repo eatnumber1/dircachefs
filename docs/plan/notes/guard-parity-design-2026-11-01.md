@@ -1,0 +1,151 @@
+# Guards and gates for every agent CLI: the environment first
+
+Author: foreman-9, 2026-11-01. Status: DESIGN for Main, no code. The inventory
+and the CLIs' own documentation are in
+[guard-parity-research-2026-11-01.md](guard-parity-research-2026-11-01.md)
+(facts below cite it; a fact check corrected its citations).
+
+## 1. Intent, and the costs russ named
+
+russ, 2026-11-01: "We need feature parity across model providers. So if we have
+guards and gates, they need to work across everything. (opencode, claude code,
+agy)". The goal is that an agent breaks a rule in none of the three CLIs, and
+that adding a fourth CLI does not mean writing every guard again. Costs named
+earlier: a foreman's stray command dirtied the main checkout (F293); 90 orphaned
+loops (2026-10-07); a `pgrep -f` that killed the agent's own shell; Bazel runs
+outside the gate. And russ, 2026-11-01: the shell ban "is there to force
+rewrites into C++, not change design decisions to avoid existing shell".
+
+## 2. Requirements
+
+R1. A guard holds in Claude Code, OpenCode and agy, or the note says why it
+cannot and what replaces it.
+R2. A guard that the environment can enforce is enforced there, once, so that it
+holds for every CLI by construction and for a CLI not yet written.
+R3. A guard that needs the command string (the environment sees only the
+syscalls) has one rule engine, `bash_guard`; each CLI calls it through a thin
+adapter. No second copy of a rule.
+R4. A guard that does not run is no answer
+([fail-no-answer](/docs/rules/process/fail-no-answer.md)): an adapter that
+cannot decide refuses the command.
+R5. Each guard has a red test for each CLI, shown failing before the change.
+R6. Nothing weakens a guard that holds today (F293's detection stays).
+
+## 3. What holds today (from the research, section 1.5)
+
+All of `bash_guard`'s seven rules and the orchestrator checklists are Claude
+Code `PreToolUse` hooks only (`.claude/settings.json:24-37`; on a refusal it
+prints the rule to stderr and exits 2, `bash_guard.py:755-765`). OpenCode runs
+carry F293's `edit` deny rules and `external_directory`, and stop on a denial,
+but `bash` is `allow` on a write run (`foreman.py:765-790`). agy write runs and
+orchestrator sessions pass `--dangerously-skip-permissions`
+(`foreman.py:1938-1963`, `foreman_session.py`): nothing guards them but
+`foreman.py`'s run-level checks, which all three share.
+
+## 4. The CLIs' mechanisms (research section 2, cited there)
+
+* OpenCode: `permission.bash` takes command-pattern rules (static wildcards); a
+  plugin's `tool.execute.before(input, output)` can refuse a `bash` call by
+  throwing, with `output.args.command` in hand. UNKNOWN: whether a plugin loads
+  when foreman sets `OPENCODE_DISABLE_PROJECT_CONFIG=1`, and whether
+  `OPENCODE_CONFIG_CONTENT` can name one.
+* agy: `PreToolUse` command hooks in `<workspace>/.agents/hooks.json` or
+  `~/.gemini/config/hooks.json`, matcher `run_command`, JSON on stdin
+  (`toolCall.args.CommandLine`, `Cwd`), a `decision` of `deny` on stdout. A
+  permission list `command(prefix)` / `command(regex:...)` in `--settings`. A
+  terminal sandbox (`--sandbox`). UNKNOWN: whether hooks and `permissions.deny`
+  still apply under `--dangerously-skip-permissions` in headless `-p` mode.
+* Claude Code: hooks and permissions as today.
+
+## 5. The design: three layers, the environment first
+
+**Layer 1: the environment (the lane sandbox).** One implementation, every CLI
+by construction. It exists in part (slices 1 to 2 of containment); it holds only
+once the CLIs run inside it (slice 4).
+
+| Guard | Environment mechanism |
+|---|---|
+| Edit/Bash writes confined to the lane; main, other lanes, reference trees read-only | the mounts (`--ro_dirs` main and the trees, `--bind` the lane), already built |
+| Reads confined to the lane and the approved trees | HOME is a tmpfs; only the bound paths exist |
+| `rule-cd-into-lane` | main is read-only and the working directory is the lane, so a Bazel run from main fails with `EROFS` at its first write |
+| `rule-parallelism-and-budget` (Bazel through the gate) | the sandbox's `PATH` starts with a `bazel` and `bazelisk` launcher (a small C++ program) that runs `bazel_gate.py` with the real binary's path; the real binary is not on `PATH` |
+| `rule-no-bazel-run-fast` | the launcher refuses `run` with `--config=fast` before `--` (argv is all it needs) |
+| `rule-no-pkill-self` | a `pgrep` and `pkill` launcher refuses `-f` with a pattern that matches its parent's command line (`/proc/PPID/cmdline`); the PID namespace already confines what a pattern can reach |
+| `rule-no-reset-hard-dirty` | a `git` launcher that, for `reset --hard`, checks the tracked tree is clean; the launcher calls the real git by path |
+| orphaned loops | `--unshare-pid --die-with-parent` (built) |
+
+Needed changes: `bazel_gate.py` accepts a parent claim passed through
+(`DCFS_GATE_CLAIM`) and does not refuse its own launcher as `looping_wrapper`
+(the research, 3.2 item 4); the launchers are C++ (new process code is not
+written in Python, russ 2026-10-30), each with its own tests. A path to the
+real binary by absolute name bypasses a launcher: the sandbox does not bind the
+real `bazel` into the places a shell finds it, and the launcher is bound over
+the host's own path where the host has one. This is not a security boundary
+(P2 is not one); it removes the accident, which is what the rules guard.
+
+**Layer 2: per-CLI hooks calling one rule engine**, only for rules the
+environment cannot express because they read the shell command string:
+`rule-no-bash-bazel-cache` (a `cat` of the cache is a process the sandbox must
+allow, since Bazel reads it), `rule-no-pipe-bazel` (the pipeline is parsed by
+the shell), and the orchestrator checklists (context injection). The engine
+stays `bash_guard.py`; it learns the input and output shapes of each CLI in
+one function (`normalize(stdin_json) -> command, cwd, agent` and
+`answer(refusal)`): Claude's (as today), OpenCode's (a one-line plugin that
+runs `bash_guard.py` with `{"tool_input": {"command": ...}}` and throws on
+exit 2) and agy's (a `hooks.json` command hook; `toolCall.args.CommandLine`
+in, `{"decision": "deny","reason":...}` out). The two new configuration files
+are generated for the run and live in the run's directory, never in the
+repository's `.claude`.
+
+**Layer 3: run-level checks in `foreman.py`** that already hold for all three
+(F293: main clean before and after, brief refusal, OpenCode edit rules) stay as
+the second line. Added: stop on a permission denial for agy, once the probes
+below say where agy reports a denial.
+
+**Probes first.** Three facts decide the wiring and are UNKNOWN from the docs:
+(1) agy: does a `PreToolUse` `deny` hook, or a `permissions.deny` rule, still
+refuse under `--dangerously-skip-permissions` in `-p` mode? If not, foreman
+passes `--mode accept-edits` (or `auto`) with a `--settings` permission list
+inside the sandbox instead. (2) OpenCode: does a plugin load under
+`OPENCODE_DISABLE_PROJECT_CONFIG=1`, from `OPENCODE_CONFIG_DIR` or a `plugin`
+entry of `OPENCODE_CONFIG_CONTENT`? (3) How each CLI reports a refused tool
+call in its stream (for stop-on-denial). Each probe is a test with a recorded
+result in `testdata`, run once by a worker with the real CLI.
+
+## 6. Tests: one red test per guard per CLI
+
+| Guard | Claude | OpenCode | agy |
+|---|---|---|---|
+| Layer 1 guards | one sandbox test per guard, CLI-agnostic (the command run inside the launcher in a guest); plus per CLI a test that its run is launched inside the sandbox (slice 4) | same | same |
+| Layer 2 guards (3) | the golden stdin of a real Claude `PreToolUse` call -> exit 2 | the golden `tool.execute.before` input from a real OpenCode run -> the plugin throws | the golden `PreToolUse` input from a real agy run -> `deny` |
+| agy denial stop | n/a | n/a | a recorded refused call -> `foreman` stops |
+
+Goldens are recorded once from the real CLI, as `claude_usage`'s captures are,
+and checked in. A guard without a test for a CLI is listed in the rule file's
+table as a known gap with a row, never silently.
+
+## 7. Slices and order
+
+1. Probes (3 tests with recorded results). No dependency.
+2. Layer 1 launchers: `bazel`/`bazelisk`, `pgrep`/`pkill`, `git` in C++ with
+   tests, and the `bazel_gate.py` changes. Needs the sandbox only for the guest
+   tests.
+3. Slice 4 of containment (the wrap): the CLIs run inside the sandbox with the
+   launchers first on `PATH`.
+4. Layer 2: `bash_guard`'s normalizer, the OpenCode plugin and the agy hook,
+   with goldens.
+5. agy: leave `--dangerously-skip-permissions` if the probe allows it, and the
+   denial stop.
+6. The rule file's table (below) and a `repo_shape` check that each
+   `bash_guard` rule has a test per CLI or a row.
+
+Order against containment slice 3 (the runner): this design and the probes now,
+in parallel; slices 2 to 5 after containment slice 4.
+
+## 8. Questions for Main
+
+1. May a `PATH` launcher stand in for `bash_guard`'s Bazel rules inside the
+   sandbox while `bash_guard` keeps the rest (Layer 2)? Both then check the
+   Bazel rules for Claude; the launcher is the one that holds for the others.
+2. The rule file, `docs/rules/process/guards-for-every-cli.md`, homes russ's
+   words and the layering; it says the table of section 6 is the evidence.

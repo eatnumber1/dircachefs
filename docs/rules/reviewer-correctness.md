@@ -233,6 +233,11 @@ the guide. A rule a check enforces is in
 
 - [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md)
 
+## Guards for every agent CLI (russ, 2026-11-01)
+
+- [Guards and gates hold for every agent
+  CLI](/docs/rules/process/guards-for-every-cli.md)
+
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under

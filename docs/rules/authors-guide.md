@@ -489,6 +489,11 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md)
 
+## Guards for every agent CLI (russ, 2026-11-01)
+
+- [Guards and gates hold for every agent
+  CLI](/docs/rules/process/guards-for-every-cli.md)
+
 ## How the orchestrator works with russ
 
 - [Non-reproducible failures

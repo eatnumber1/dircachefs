@@ -285,6 +285,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   me to run the host acceptance check on the machine. Can we frame this as a
   general rule and not a one-off exception?").
   [process](/docs/rules/process/host-acceptance-check.md)
+- A guard or a gate holds for every agent CLI (Claude Code, OpenCode, agy),
+  enforced in the environment where it can be, else by a per-CLI hook calling
+  the one rule engine, with a red test per guard per CLI (russ, 2026-11-01).
+  [process](/docs/rules/process/guards-for-every-cli.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.
