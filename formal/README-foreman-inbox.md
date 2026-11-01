@@ -162,11 +162,22 @@ while its drainer holds the lock). The orphan turns that held the session lock
 in the earlier design are gone. A turn can still outlive its drainer, so the
 turn lock below keeps it from running beside the next one.
 
-**The turn lock, and the kill as a step of its own.** A dying drainer's files
-are closed, which frees the session lock (`exit_files`, `kernel/exit.c` line
-981 at v7.3-rc7), before its children are signalled (`exit_notify`, line 998,
-through `forget_original_parent`, which sends `pdeath_signal`, lines 729-731).
-So until the `SIGKILL` lands, the old CLI runs while a sweep or a send may take
+**The turn lock, and the kill as a step of its own.** The inbox runs on
+the host, so the kernel that matters is the host's (6.8.0-146-generic, the
+Ubuntu 6.8 line). Ubuntu's source is not kept here; the symbols below are
+those of upstream v6.8 (`~/Sources/linux`, tag v6.8). In `do_exit`
+(`kernel/exit.c`, line 811) `exit_files` is at 866, `exit_task_work` at 871 and
+`exit_notify` at 891. `exit_files` (`fs/file.c`, 456) reaches `close_files`
+(412) and `filp_close` (`fs/open.c`, 1523; `locks_remove_posix` at 1518 drops
+the record locks of the closing owner); `fput` queues `____fput` as task work
+(`fs/file_table.c`), whose `__fput` calls `locks_remove_file` (line 368) and
+so drops the flock. That task work runs in `exit_task_work`, before
+`exit_notify` (via `forget_original_parent`, line 690, which sends
+`pdeath_signal`, lines 710-711). A flock belongs to the open file description,
+so a child that inherited the descriptor keeps the lock until it closes it
+too. The model assumes this ordering on the host kernel. A dying drainer's
+session lock is therefore freed before its children are signalled, so until
+the `SIGKILL` lands, the old CLI runs while a sweep or a send may take
 the session lock and start a new drainer. The model plays the kill as its own
 step, `OrphanEnd`, after `CrashDrainer`. Without a guard, a second turn starts
 on the same session: the known bug `noTurnLock`, where `OneTurnAtATime` fails.
