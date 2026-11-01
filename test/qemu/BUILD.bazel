@@ -432,6 +432,35 @@ qemu_cc_test(
     ],
 )
 
+# The decoder of trace_pipe_raw pages (S1.1 test 3), and its host test on pages
+# built by hand from the format of the pinned kernel.
+cc_library(
+    name = "flight_decoder",
+    testonly = 1,
+    srcs = ["flight_decoder.cc"],
+    hdrs = ["flight_decoder.h"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "flight_decoder_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flight_decoder_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":flight_decoder",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 26.44: the same signature under the default accelerator is KVM's
 # (guest/kvm_boot_test.cc), so the TCG test's check tells them apart; skipped
 # where run-qemu.sh fell back to TCG.
