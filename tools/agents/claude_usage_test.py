@@ -400,6 +400,78 @@ class FakeReaderOperations(claude_usage.ReaderOperations):
         self.events.append(("close", fd))
 
 
+class ScriptedOperations(FakeReaderOperations):
+    """A claude that draws what the script says, one chunk per read."""
+
+    def __init__(self, *chunks):
+        super().__init__()
+        self.chunks = list(chunks)
+
+    def read_for(self, fd, secs, buf):
+        self.elapsed += secs
+        if self.elapsed > claude_usage.DEADLINE + 1.0:
+            raise AssertionError("reader ignored the injected clock")
+        return buf + (self.chunks.pop(0) if self.chunks else b"")
+
+
+# The changed panel (testdata/claude_usage_2_1_309_b.txt), as plain text.
+CHANGED = (b"Session\r\nTotal cost: $0.0000\r\n"
+           b"Current week (all models)\r\n 38% used\r\n"
+           b"Resets Nov 6, 12am (America/Los_Angeles)\r\n"
+           b"What's contributing to your limits usage?\r\n")
+
+
+class SlowPanelTest(unittest.TestCase):
+    """A panel drawn late, in either layout, is waited for; one that never
+    completes is named, with what was drawn, not reported as missing."""
+
+    def run_main(self, operations):
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as home:
+            with contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                code = claude_usage.main(
+                    ["--claude", sys.executable], environ={"HOME": home},
+                    operations=operations)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_old_panel_drawn_late_is_found(self):
+        code, out, _ = self.run_main(ScriptedOperations(
+            b"Try", b"", b"", b"", b"", FIXTURE))
+        self.assertEqual(code, 0)
+        self.assertIn("Current session 12%", out)
+
+    def test_a_changed_panel_drawn_late_is_found(self):
+        code, out, _ = self.run_main(ScriptedOperations(
+            b"Try", b"", b"", b"", b"", CHANGED))
+        self.assertEqual(code, 0)
+        self.assertIn("38% used", out)
+
+    def test_a_footer_before_the_header_does_not_end_the_wait(self):
+        # The footer's words on the screen before the panel (an earlier
+        # draw, the chat) must not end the wait at once.
+        code, out, _ = self.run_main(ScriptedOperations(
+            b"Try", b"What's contributing to your limits usage?\r\n", b"",
+            b"", CHANGED))
+        self.assertEqual(code, 0)
+        self.assertIn("38% used", out)
+
+    def test_a_panel_that_never_completes_is_named_incomplete(self):
+        code, out, err = self.run_main(ScriptedOperations(
+            b"Try", b"", b"Current week (all models)\r\n 38%"))
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("usage panel incomplete after 60 s", err)
+        self.assertIn("38%", err)
+
+    def test_a_panel_never_drawn_says_so_and_what_was_on_the_screen(self):
+        code, _, err = self.run_main(ScriptedOperations(
+            b"Try", b"", b"Loading...\r\n"))
+        self.assertEqual(code, 1)
+        self.assertIn("usage panel not found after 60 s", err)
+        self.assertIn("Loading...", err)
+
+
 def reader_worker():
     """Exercises real exclusion across processes, with a fake PTY lifetime."""
     lock = os.path.join(os.environ["HOME"], ".cache", "dcfs",
