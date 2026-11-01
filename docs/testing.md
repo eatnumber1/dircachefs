@@ -752,7 +752,7 @@ must not have aborted.
 | `sqlite_durability_test` | The cache database on dm-log-writes: replays of every FLUSH prefix, write subsets that keep every FUA write, torn multi-block writes and forged WAL files; recovery must match the model's abstraction (a normal commit may be lost, a synced one may not, survivors are a prefix) on ext4, xfs and btrfs | 3 (+1 short) |
 | Fault sweep by call site (26.6) | `//dcfs:dir_cache_fs_fault_sites_test`: one short workload per operation type is run once recording the backing call sites it reaches, then again for each site with its first call failed (`EIO` always, and each errno the code branches on there), followed by the invariant checks, an unclean `Startup` and the checks again | 2 tests |
 | Crash during recovery | `dir_cache_fs_crash_during_recovery_test` plus its trace-validated variant | 2 |
-| Stress | `fsstress` and `fsx` from a pinned xfstests, tree digested right after, after `drop_caches`, after a restart, each compared with the backing; the checking daemon aborts on a broken invariant. `stress_short_test` (medium), `stress_long_test` (medium, fixed seeds), `stress_random_test` (`manual`) | 3 + 3 + 3 |
+| Stress | `fsstress` and `fsx` from a pinned xfstests, tree digested right after, after `drop_caches`, after a restart, each compared with the backing; the checking daemon aborts on a broken invariant. `stress_short_test` (medium), `stress_long_test` (large, fixed seeds), `stress_random_test` (`manual`) | 3 + 3 + 3 |
 | `fsck.dcfs` | Cache database checks, tested through the unit harness (with `--wrap` fakes of `fork`, `flock` and others) and the guests | `//dcfs:fsck_test` |
 
 Honest bounds. A guest's page cache survives anything short of a reboot, so

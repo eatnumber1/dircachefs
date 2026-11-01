@@ -919,7 +919,7 @@ qemu_test_matrix(
 # power loss ahead, power loss behind, a failed phase 3, lookup, listing, sync,
 # handle taken, writes dropped from here on}, judged by the path oracle and the
 # identity oracle (fault_lib.sh). It runs an explicit list of 22 sequences, 44
-# to 59 s on each filesystem four tests at a time (measured 2026-10-31,
+# to 74 s on each filesystem four tests at a time (measured 2026-10-31,
 # docs/plan/notes/f304-sizing-2026-10-31.md); the first two are 23.11's: a
 # create whose phase 3 never completed,
 # a lookup that records its row, a power loss that loses the create while the
@@ -943,8 +943,9 @@ qemu_test_matrix(
     mem = 448,  # RAM disks (step 26.17): peak 194-252 MiB (xfs the most)
     modules = ["dm_flakey"],
     ram_disks = True,
-    size = "small",  # 44 to 59 s in two runs, four tests at a time
-    other_size = "small",
+    # 44 to 74 s in five runs, four tests at a time (ext4 reached 74 s once)
+    size = "medium",
+    other_size = "medium",
     timeout = "moderate",
 )
 
@@ -1570,12 +1571,13 @@ qemu_test_matrix(
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/stress_long.sh",
     asan_mem = ASAN_STRESS_LONG_MEM,
-    # 112 to 278 s in two runs, four tests at a time
-    # (docs/plan/notes/f304-sizing-2026-10-31.md). The asan and ubsan jobs of CI
-    # run it too, at about three times the plain time: 3 x 278 s is within 8 %
-    # of `long`, so `eternal`.
-    size = "medium",
-    other_size = "medium",
+    # 112 to 278 s in two runs, then 170 to 386 s in three more
+    # (docs/plan/notes/f304-sizing-2026-10-31.md): over medium's 300 s on xfs
+    # and btrfs, so it stays large. The asan and ubsan jobs of CI run it too,
+    # at about three times the plain time: 3 x 386 s is over `long`, so
+    # `eternal`.
+    size = "large",
+    other_size = "large",
     timeout = "eternal",
 )
 
