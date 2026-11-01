@@ -4105,6 +4105,18 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertNotIn("--dangerously-skip-permissions", cmd)
         self.assertNotIn("--effort", cmd)
 
+    def test_monitor_is_a_write_tool_and_not_a_read_only_one(self):
+        # Monitor runs shell commands, so a read-only session (a review or a
+        # survey) must not have it, and every write-capable session must.
+        write = foreman.CLAUDE_WRITE_TOOLS.split(",")
+        read_only = foreman.CLAUDE_READ_ONLY_TOOLS.split(",")
+        self.assertIn("Monitor", write)
+        self.assertNotIn("Monitor", read_only)
+        cmd = foreman.claude_command("claude", "sonnet", None, read_only=False)
+        self.assertIn("Monitor", cmd[cmd.index("--allowedTools") + 1].split(","))
+        cmd = foreman.claude_command("claude", "opus", None, read_only=True)
+        self.assertNotIn("Monitor", " ".join(cmd))
+
     def test_read_only_command(self):
         cmd = foreman.claude_command("claude", "opus", "high", read_only=True)
         self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "dontAsk")
