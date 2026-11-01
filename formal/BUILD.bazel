@@ -1581,6 +1581,17 @@ tlc_test(
     srcs = ["mergegate.tla", "MCmergegate.tla"],
 )
 
+tlc_test(
+    name = "known_bug_merge_exempt_docs_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/merge_exempt_docs.cfg",
+    expect_violation = "Invariant NoBlockedMerge is violated",
+    spec = "known_bugs/merge_exempt_docs.tla",
+    srcs = ["mergegate.tla", "MCmergegate.tla"],
+)
+
 # The lane-containment model (README-lane-containment.md and the note
 # docs/plan/notes/lane-containment-model-2026-10-30.md): what a lane can write,
 # share and leave running, on the host's read-only root; one known bug per

@@ -389,8 +389,22 @@ class RedMainTest(MergeFixture):
 
         self.assertEqual(self.head(), tip)
 
-    def test_a_docs_only_change_lands_while_its_reader_is_red(self):
+    def test_refuses_a_docs_only_merge_that_affects_a_red_target(self):
         self.mark("//docs:plan_test")
+        commit(self.lane, "1.2: plan", name="docs/plan.md")
+        before = self.head()
+
+        with self.assertRaises(merge_lane.Refusal) as caught:
+            self.merge()
+
+        text = str(caught.exception)
+        for part in ("//docs:plan_test", "docs/plan.md", "owner russ",
+                     "step F9", "--clear-red"):
+            self.assertIn(part, text)
+        self.assertEqual(self.head(), before)
+
+    def test_a_docs_only_change_lands_when_its_reader_is_not_red(self):
+        self.mark("//tools:a_test")
         tip = commit(self.lane, "1.2: plan", name="docs/plan.md")
 
         self.merge()
@@ -732,8 +746,8 @@ class MergeTraceTest(MergeFixture):
         merge_lane.merge_lane(self.env, "3", "step-F2", trace=self.lines.append)
 
         self.assertEqual(self.lines, [
-            {"s": "F2", "ev": "land", "affects": [], "global": False,
-             "docs": True}])
+            {"s": "F2", "ev": "land", "affects": ["//docs:plan_test"],
+             "global": False, "docs": True}])
 
     def test_a_file_tracer_appends_json_lines(self):
         path = os.path.join(self.home, "trace.jsonl")
@@ -1357,14 +1371,31 @@ class PremergeTest(lane_fixture.LaneFixture):
             [{"s": "1", "ev": "check_accept", "tree": self.tree()}])
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
 
-    def test_a_merge_of_docs_only_traces_no_check(self):
+    def test_a_merge_of_docs_only_traces_check(self):
         commit(self.lane, "1.2: plan", name="docs/plan/notes/x.md")
+        self.record()
         self.env.environ[EVIDENCE_TRACE_ENV] = os.path.join(
             self.home, "evidence.jsonl")
 
         self.merge()
 
-        self.assertEqual(self.trace_events(), [])
+        self.assertEqual(
+            [{k: e.get(k) for k in ("s", "ev", "tree")}
+             for e in self.trace_events()],
+            [{"s": "1", "ev": "check_accept", "tree": self.tree()}])
+
+    def test_a_refused_docs_merge_traces_check_refuse(self):
+        commit(self.lane, "1.2: plan", name="docs/plan/notes/x.md")
+        self.env.environ[EVIDENCE_TRACE_ENV] = os.path.join(
+            self.home, "evidence.jsonl")
+
+        self.refused()
+
+        self.assertEqual(
+            [{k: e.get(k) for k in ("s", "ev", "reason", "tree")}
+             for e in self.trace_events()],
+            [{"s": "1", "ev": "check_refuse", "reason": "stale_tree",
+              "tree": self.tree()}])
 
     def test_the_check_traces_nothing(self):
         # --check decides nothing: no event for the model's merge.
@@ -1412,8 +1443,14 @@ class PremergeTest(lane_fixture.LaneFixture):
 
         self.assertIn("pre-merge", self.refused())
 
-    def test_merges_a_change_of_docs_only_without_a_record(self):
+    def test_a_change_of_docs_only_without_a_record_is_refused(self):
+        commit(self.lane, "1.2: plan", name="docs/plan/notes/x.md")
+
+        self.assertIn("pre-merge", self.refused())
+
+    def test_merges_a_change_of_docs_only_with_a_passing_record(self):
         tip = commit(self.lane, "1.2: plan", name="docs/plan/notes/x.md")
+        self.record()
 
         self.merge()
 
