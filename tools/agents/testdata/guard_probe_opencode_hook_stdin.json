@@ -1,0 +1,10 @@
+{
+  "tool": "shell",
+  "sessionID": "ses_e6a02f8f0ffeBeNQV4rtkk1JPM",
+  "agent": "build",
+  "messageID": "msg_195fd0df2001TyKg5VSXoDq6f4",
+  "id": "chatcmpl-tool-bccdf55b3060390b",
+  "input": {
+    "command": "echo PROBE_FORBIDDEN_2"
+  }
+}

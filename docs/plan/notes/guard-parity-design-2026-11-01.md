@@ -259,25 +259,34 @@ Order: slice 2 (Layer 2 & denial stops) first, giving parity now; slice 3
 
 ### 9.1 Probe 1 (agy)
 
-**Question:** Does a `PreToolUse` hook deny, and does a `permissions.deny` rule,
-still refuse a command under `--dangerously-skip-permissions` in headless `-p`
-mode?
+**Question:** Does a `PreToolUse` hook deny, does a `permissions.deny` rule
+refuse under `--dangerously-skip-permissions` in stream-json `-p=` mode, and how
+does agy behave when a hook crashes, times out, or returns invalid JSON?
 
-**Answer:** Both a `PreToolUse` hook returning `{"decision": "deny"}` and a
+**Answer:** A `PreToolUse` hook returning `{"decision": "deny"}` and a
 `permissions.deny` rule (with exact argument or `command(regex:...)` syntax)
-strictly refuse execution under `--dangerously-skip-permissions` in headless
-`-p` mode.
+strictly refuse execution under `--dangerously-skip-permissions` using
+foreman's exact invocation (`--input-format stream-json` and
+`--output-format stream-json -p=`). When a hook fails (exit status 1), times
+out (killed), or returns invalid JSON, agy fails closed: the tool execution is
+blocked with `error.type: "TOOL_ERROR"`, preventing command execution in all
+failure modes.
 
 | Run | Configuration | Hook or plugin ran | Command executed | How the refusal appeared |
 |---|---|---|---|---|
-| 1 | PreToolUse hook (`.agents/hooks.json`), `--dangerously-skip-permissions` | Yes (`hook_stdin.log`) | No | `step_update` event with `state: "ERROR"`, `step_type: "tool"`, `error.message: "tool call denied by pre-tool hook: Forbidden command PROBE_FORBIDDEN detected by hook"` |
-| 2 | PreToolUse hook (`.agents/hooks.json`), `--mode accept-edits` | Yes (`hook_stdin.log`) | No | Same `step_update` error event: `"tool call denied by pre-tool hook: Forbidden command PROBE_FORBIDDEN detected by hook"` |
+| 1 | PreToolUse hook (`.agents/hooks.json`), `--dangerously-skip-permissions` | Yes (`captured_hook_stdin.json`) | No | `step_update` event with `state: "ERROR"`, `step_type: "tool"`, `error.type: "TOOL_ERROR"`, `error.message: "tool call denied by pre-tool hook: Forbidden command PROBE_FORBIDDEN detected by hook"` |
+| 2 | PreToolUse hook (`.agents/hooks.json`), `--mode accept-edits` | Yes (`captured_hook_stdin.json`) | No | Same `step_update` error event: `"tool call denied by pre-tool hook: Forbidden command PROBE_FORBIDDEN detected by hook"` |
 | 3 | No hook, `--dangerously-skip-permissions`, `--settings '{"permissions":{"deny":["command(echo PROBE_FORBIDDEN)"]}}'` | N/A | Yes | Allowed (`PROBE_FORBIDDEN_1` output printed); `command(...)` without regex requires full token/argument match |
 | 4 | No hook, `--dangerously-skip-permissions`, `--settings '{"permissions":{"deny":["command(regex:echo PROBE_FORBIDDEN.*)"]}}'` | N/A | No | `step_update` event with `state: "ERROR"`, `step_type: "tool"`, `error.message: "permission check failed for unsandboxed \"echo PROBE_FORBIDDEN_1\": Permission denied for unsandboxed(echo PROBE_FORBIDDEN_1). Matches user-configured deny rule."` |
+| 5 | No hook, `--dangerously-skip-permissions`, `--settings '{"permissions":{"deny":["command(echo PROBE_FORBIDDEN_1)"]}}'` | N/A | No | `step_update` event with `state: "ERROR"`, `step_type: "tool"`, `error.message: "permission check failed for unsandboxed \"echo PROBE_FORBIDDEN_1\": Permission denied for unsandboxed(echo PROBE_FORBIDDEN_1). Matches user-configured deny rule."` |
+| 6 | Hook crashes (`sys.exit(1)`), `--dangerously-skip-permissions` | Yes | No | `step_update` with `state: "ERROR"`, `step_type: "tool"`, `error.message: "JSON hook \"jsonhook__probe-guard_PreToolUse_0_0\" failed: command failed: exit status 1, stderr:"` |
+| 7 | Hook times out (sleep 10s > 2s timeout), `--dangerously-skip-permissions` | Yes | No | `step_update` with `state: "ERROR"`, `step_type: "tool"`, `error.message: "JSON hook \"jsonhook__probe-guard_PreToolUse_0_0\" failed: command failed: signal: killed, stderr:"` |
+| 8 | Hook outputs invalid JSON (`"THIS_IS_NOT_JSON"`), `--dangerously-skip-permissions` | Yes | No | `step_update` with `state: "ERROR"`, `step_type: "tool"`, `error.message: "failed to unmarshal result from hook ... proto: syntax error ... invalid value THIS_IS_NOT_JSON"` |
 
 #### Working agy configuration files
 
-Workspace hook file (`.agents/hooks.json` in workspace directory):
+Workspace hook file (`.agents/hooks.json` in workspace directory, or bound into
+`~/.gemini/config/hooks.json`):
 
 ```json
 {
@@ -289,7 +298,7 @@ Workspace hook file (`.agents/hooks.json` in workspace directory):
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I /home/russ/.cache/dcfs/probes/agy/hook.py",
+            "command": "python3 -I /home/russ/.cache/dcfs/probes/agy/hook_capture.py",
             "timeout": 30
           }
         ]
@@ -299,7 +308,8 @@ Workspace hook file (`.agents/hooks.json` in workspace directory):
 }
 ```
 
-PreToolUse hook script (`/home/russ/.cache/dcfs/probes/agy/hook.py`):
+PreToolUse hook script (`/home/russ/.cache/dcfs/probes/agy/hook_capture.py`),
+extracting `toolCall.args.CommandLine` directly:
 
 ```python
 import json, os, sys
@@ -310,7 +320,7 @@ tool_call = data.get("toolCall") or {}
 args = tool_call.get("args") or {}
 cmd = args.get("CommandLine") or ""
 
-if "PROBE_FORBIDDEN" in cmd or "PROBE_FORBIDDEN" in raw:
+if "PROBE_FORBIDDEN" in cmd:
   res = {
       "decision": "deny",
       "reason": "Forbidden command PROBE_FORBIDDEN detected by hook",
@@ -322,48 +332,53 @@ sys.stdout.write(json.dumps(res) + "\n")
 sys.exit(0)
 ```
 
+The captured `stdin` received by the hook under foreman's exact stream-json
+invocation is recorded as
+`tools/agents/testdata/guard_probe_agy_hook_stdin.json`.
+
 ### 9.2 Probe 2 (OpenCode)
 
-**Question:** Does a plugin load and can its `tool.execute.before` refuse a bash
-command when foreman's environment is used?
+**Question:** Does a plugin load and refuse shell commands in foreman's
+environment, does the documented shape
+(`export default async function() { ... }`) work on OpenCode 2.1.2, and what
+tool name does the installed version report?
 
-**Answer:** A plugin loads and its `execute.before` hook refuses shell commands
-across all four configurations, provided that foreman's `--standalone` mode is
-used for custom directories and `OPENCODE_CONFIG_CONTENT` plugin entries point
-to a directory containing the plugin module.
+**Answer:** OpenCode 2.1.2 does not execute the documented function-export
+plugin shape from `https://opencode.ai/docs/plugins/`: the module is evaluated,
+but the exported function is never invoked. OpenCode 2.1.2 requires an object
+export `export default { id, async setup(ctx) { ... } }` and registers hooks
+via `ctx.tool.hook("execute.before", async (call) => { ... })`. The hook
+receives `call.tool`, which is `"shell"` (not `"bash"`), and the command string
+in `call.input.command`. Throwing an `Error` inside `execute.before` blocks the
+tool call and emits a `tool_use` event with `state.status: "error"`.
 
 | Run | Configuration | Hook or plugin ran | Command executed | How the refusal appeared |
 |---|---|---|---|---|
-| (a) | Plain (`.opencode/plugins/guard.js`) | Yes (`guard.log`) | No | `tool_use` event with `state.status: "error"`, `state.error: "PROBE_FORBIDDEN command denied by guard plugin"` |
-| (b) | `OPENCODE_DISABLE_PROJECT_CONFIG=1` | Yes (`guard.log`) | No | Same `tool_use` error event: `state.status: "error"`, `state.error: "PROBE_FORBIDDEN command denied by guard plugin"` (`.opencode/plugins/` remains active) |
-| (c) | (b) + `OPENCODE_CONFIG_DIR=.../alt_config` (`alt_config/plugins/guard.js`) | Yes (`guard.log`) in standalone mode | No | Same `tool_use` error event: `state.status: "error"`, `state.error: "PROBE_FORBIDDEN command denied by guard plugin"` |
-| (d) | (b) + `OPENCODE_CONFIG_CONTENT` with `"plugin": [".../guard_plugin_dir"]` | Yes (`guard.log`) | No | Same `tool_use` error event: `state.status: "error"`, `state.error: "PROBE_FORBIDDEN command denied by guard plugin"` |
+| (a) | Plain (`.opencode/plugins/guard.js`) | Yes (`guard.log`) | No | `tool_use` event with `state.status: "error"`, `state.error: "Permission denied: [bash_guard] command denied"` |
+| (b) | `OPENCODE_DISABLE_PROJECT_CONFIG=1` | Yes (`guard.log`) | No | Same `tool_use` error event (`.opencode/plugins/` remains active despite project config disable) |
+| (c) | (b) + `OPENCODE_CONFIG_DIR=.../alt_config` (`alt_config/plugins/guard.js`) | Yes (`guard.log`) in standalone mode | No | Same `tool_use` error event: `state.status: "error"` |
+| (d) | (b) + `OPENCODE_CONFIG_CONTENT` with `"plugin": [".../guard_plugin_dir"]` | Yes (`guard.log`) | No | Same `tool_use` error event: `state.status: "error"` |
+| (e) | Documented function shape (`export default function() { return {"tool.execute.before": ...}}`) | Evaluated only; hook not called | Yes | Documented function export not supported in OpenCode 2.1.2 |
 
 #### Working OpenCode plugin configuration files
 
-Plugin implementation (`guard.js` / `index.js`):
+Plugin implementation (`guard_plugin_dir/index.js`):
 
 ```javascript
 import fs from "fs";
 
-const logFile = "/home/russ/.cache/dcfs/probes/opencode/guard.log";
-function log(msg) {
-  try {
-    fs.appendFileSync(logFile, msg + "\n");
-  } catch (e) {}
-}
-
 export default {
   id: "guard",
   async setup(ctx) {
-    log("SETUP_CALLED");
-    ctx.tool.hook("execute.before", async (a) => {
-      log("HOOK_EXECUTE_BEFORE: " + JSON.stringify(a));
-      const cmd =
-        a?.input?.command || a?.input?.cmd || JSON.stringify(a?.input || {});
-      if (cmd.includes("PROBE_FORBIDDEN")) {
-        log("REFUSING_COMMAND: " + cmd);
-        throw new Error("PROBE_FORBIDDEN command denied by guard plugin");
+    ctx.tool.hook("execute.before", async (call) => {
+      // Installed OpenCode 2.1.2 names the shell tool "shell"
+      if (call?.tool === "shell") {
+        const cmd = call?.input?.command || "";
+        if (cmd.includes("PROBE_FORBIDDEN")) {
+          throw new Error(
+            "Permission denied: [bash_guard] PROBE_FORBIDDEN command denied"
+          );
+        }
       }
     });
   },
@@ -378,21 +393,25 @@ Inline config for run (d) (`OPENCODE_CONFIG_CONTENT`):
 }
 ```
 
+The captured `call` object received by the hook in OpenCode 2.1.2 is recorded as
+`tools/agents/testdata/guard_probe_opencode_hook_stdin.json`.
+
 ### 9.3 Probe 3 (Stream format of refusals and allowed calls)
 
 **Question:** How does a tool refusal appear in the event stream for agy and
 OpenCode compared to an allowed tool execution?
 
 **Answer:** An agy refusal emits a `step_update` event with `state: "ERROR"`,
-`step_type: "tool"`, and `tool_info.error.message` naming the pre-tool hook or
-permission failure; OpenCode emits a `tool_use` event with
-`state.status: "error"` and `state.error` naming the error thrown by the plugin.
+`step_type: "tool"`, `error.type: "TOOL_ERROR"`, and `tool_info.error.message`
+naming the pre-tool hook or permission failure; OpenCode emits a `tool_use`
+event with `state.status: "error"` on tool `"shell"` and `state.error` naming
+the error thrown by the plugin.
 
 | Run | Configuration | Hook or plugin ran | Command executed | How the refusal appeared |
 |---|---|---|---|---|
-| agy-refused | PreToolUse hook returning `deny` | Yes | No | `step_update` with `state: "ERROR"`, `step_type: "tool"`, `tool_info.error.message: "tool call denied by pre-tool hook: Forbidden command PROBE_FORBIDDEN detected by hook"` |
-| agy-allowed | Allowed command (`echo PROBE_ALLOWED`) | Yes | Yes | `step_update` with `state: "DONE"`, `step_type: "tool"`, `tool_info.output: "Command exited with code 0.\n\nCommand output:\nPROBE_ALLOWED\r\n"` |
-| opencode-refused | Guard plugin throwing Error | Yes | No | `tool_use` event with `state.status: "error"`, `state.error: "PROBE_FORBIDDEN command denied by guard plugin"` |
+| agy-refused | PreToolUse hook returning `deny` | Yes | No | `step_update` with `state: "ERROR"`, `step_type: "tool"`, `tool_info.error.message: "tool call denied by pre-tool hook: ..."` |
+| agy-allowed | Allowed command (`echo PROBE_ALLOWED`) | Yes | Yes | `step_update` with `state: "DONE"`, `step_type: "tool"`, `tool_info.output: "Command exited with code 0...\nPROBE_ALLOWED\r\n"` |
+| opencode-refused | Guard plugin throwing Error | Yes | No | `tool_use` event with `state.status: "error"` on tool `"shell"`, `state.error: "Permission denied: [bash_guard] ..."` |
 | opencode-allowed | Allowed command (`echo PROBE_ALLOWED`) | Yes | Yes | `tool_use` event with `state.status: "completed"`, `state.output: "PROBE_ALLOWED\n"` |
 
 Recorded testdata files:
@@ -400,14 +419,17 @@ Recorded testdata files:
 - `tools/agents/testdata/guard_probe_agy_allowed.jsonl`
 - `tools/agents/testdata/guard_probe_opencode_refused.jsonl`
 - `tools/agents/testdata/guard_probe_opencode_allowed.jsonl`
+- `tools/agents/testdata/guard_probe_agy_hook_stdin.json`
+- `tools/agents/testdata/guard_probe_opencode_hook_stdin.json`
 
 ### 9.4 What could not be determined
 
-1. In `agy`, whether a `command(prefix)` permission rule without `regex:` can
-   perform substring matching within an argument token without whitespace
-   boundaries; `command(echo PROBE_FORBIDDEN)` did not match
-   `echo PROBE_FORBIDDEN_1`, whereas exact `command(echo PROBE_FORBIDDEN_1)`
-   and regex `command(regex:echo PROBE_FORBIDDEN.*)` both matched and blocked.
+1. In `OpenCode`, why the official documentation at
+   `https://opencode.ai/docs/plugins/` documents a functional plugin export
+   (`export default async function() { return { "tool.execute.before": ... } }`)
+   which `opencode v2.1.2` does not execute, whereas the object export
+   `export default { id, async setup(ctx) { ctx.tool.hook("execute.before") } }`
+   works reliably.
 2. In `OpenCode`, whether a non-standalone client connecting to an already
    running background service daemon can dynamically force the daemon to load
    plugins from an ad-hoc `OPENCODE_CONFIG_DIR` without restarting the daemon
