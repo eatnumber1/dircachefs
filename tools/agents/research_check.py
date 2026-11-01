@@ -28,7 +28,9 @@ check, before a fact-checker of another model family reads the note
   - each repository `path:LINE` or `path:FIRST-LAST` names a tracked file
     with that line. The citation parsing is citation_screen's;
   - each repository `path:SYMBOL` (a function, class, test name or rule id; or
-    for Markdown the heading's anchor, `docs/x.md:the-pre-merge-record`)
+    for Markdown the heading's anchor, `docs/x.md:the-pre-merge-record`; an
+    anchor that starts with digits reads as a line number, so cite such a
+    section by another symbol)
     names a tracked file that holds the symbol as a whole word (a Markdown
     anchor: as the GitHub anchor of one of its headings). A line number names
     a place that moves with every edit and rebase, so a note cites our own
@@ -197,8 +199,8 @@ def mask(text, patterns):
 
 def quoted_numbers(text):
     """[(number as digits, offset)] the item quotes: see the module doc."""
-    masked = mask(text, (URL_RE, citation_screen.PATH_LINE, ARXIV_TEXT_RE,
-                         citation_screen.VERSION, DATE_RE))
+    masked = mask(text, (URL_RE, citation_screen.PATH_LINE, SYMBOL_CITE,
+                         ARXIV_TEXT_RE, citation_screen.VERSION, DATE_RE))
     found = []
     for match in NUMBER_RE.finditer(masked):
         written = match.group(0)
@@ -299,7 +301,7 @@ def repo_citation_problem(cite, root, tracked):
 # `.`, `-`, `~` and `#`.
 SYMBOL_CITE = re.compile(
     r"(?<![\w/.+-])((?:[A-Za-z0-9_.+-]+/)+[A-Za-z0-9_.+-]+"
-    r"\.[A-Za-z][A-Za-z0-9]*):([A-Za-z_][\w:.~#-]*)")
+    r"\.[A-Za-z][A-Za-z0-9]*):(~?[A-Za-z_][\w:.~#-]*)")
 
 
 def repo_symbol_citations(text):
@@ -317,13 +319,22 @@ def repo_symbol_citations(text):
 
 def heading_anchors(text):
     """The GitHub anchors of the headings of a Markdown text: lowercase, the
-    punctuation dropped, spaces as hyphens."""
+    punctuation dropped, spaces as hyphens, a repeated heading's later
+    anchors suffixed -1, -2, ...; a heading inside a code fence is none, and
+    closing # marks are not part of the title."""
     anchors = set()
+    seen = {}
+    fenced = False
     for line in text.split("\n"):
-        if HEADING_RE.match(line):
-            title = line.lstrip("#").strip().lower()
-            title = re.sub(r"[^\w\- ]", "", title).replace(" ", "-")
-            anchors.add(title)
+        if FENCE_RE.match(line):
+            fenced = not fenced
+        elif not fenced and HEADING_RE.match(line):
+            title = re.sub(r"\s+#+\s*$", "", line.strip()).lstrip("#")
+            title = title.strip().lower()
+            slug = re.sub(r"[^\w\- ]", "", title).replace(" ", "-")
+            count = seen.get(slug, 0)
+            seen[slug] = count + 1
+            anchors.add(slug if count == 0 else "%s-%d" % (slug, count))
     return anchors
 
 
@@ -336,9 +347,14 @@ def repo_symbol_problem(source, symbol, root, tracked):
     with open(os.path.join(root, source), encoding="utf-8",
               errors="replace") as f:
         text = f.read()
-    if re.search(r"(?<![\w])%s(?![\w])" % re.escape(symbol), text):
+    if source.endswith(".md") and "-" in symbol:
+        # A hyphenated name in Markdown is a heading's anchor; the hyphenated
+        # words of the body are no citation target.
+        if symbol in heading_anchors(text):
+            return None
+    elif re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(symbol), text):
         return None
-    if source.endswith(".md") and symbol in heading_anchors(text):
+    elif source.endswith(".md") and symbol in heading_anchors(text):
         return None
     return "%s: %s is not in %s" % (where, symbol, source)
 

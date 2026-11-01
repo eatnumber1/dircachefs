@@ -29,8 +29,9 @@ claim with no citation is `not supported`. It lands only after
 1. `tools/agents/research_check.py NOTE` passes on it: each URL answers with a
    2xx status, an arXiv id's title on arxiv.org matches the title the note
    gives, each number the note quotes is on a page it cites, and each
-   repository `path:symbol` names a tracked file that holds the symbol (a
-   `path:line` of a pinned external source, a file with that line); and
+   repository `path:symbol` names a tracked file that holds the symbol, and
+   each repository `path:line` (a legacy note's) names a tracked file with
+   that line (the lines of an external source are the fact-checker's); and
 2. a `dcfs-fact-checker` of another model family than the researcher has
    fetched each citation and reported, per claim, `supported`, `not supported`
    or `cannot tell`, changing nothing.

@@ -354,6 +354,86 @@ class CheckNoteTest(unittest.TestCase):
             "tools/agents/research_check.py:check_note.\n")
         self.assertEqual([], problems)
 
+    def heading_file(self, text):
+        os.makedirs(os.path.join(self.root, "docs"), exist_ok=True)
+        with open(os.path.join(self.root, "docs/guide.md"), "w",
+                  encoding="utf-8") as f:
+            f.write(text)
+        self.tracked.add("docs/guide.md")
+
+    def test_heading_anchors_drop_punctuation(self):
+        self.heading_file("# Guide\n\n## Why: the (pre-merge) record!\n")
+        problems, _ = self.check(
+            self.symbol_note("docs/guide.md:why-the-pre-merge-record"))
+        self.assertEqual([], problems)
+
+    def test_a_repeated_heading_gets_githubs_numeric_suffix(self):
+        self.heading_file("# Guide\n\n## Notes\n\ntext\n\n## Notes\n")
+        for anchor, ok in (("notes", True), ("notes-1", True),
+                           ("notes-2", False)):
+            with self.subTest(anchor=anchor):
+                problems, _ = self.check(
+                    self.symbol_note("docs/guide.md:" + anchor))
+                self.assertEqual([] if ok else problems, problems)
+                self.assertEqual(ok, not problems)
+
+    def test_a_heading_inside_a_code_fence_is_no_anchor(self):
+        self.heading_file("# Guide\n\n```\n## Fenced heading\n```\n")
+        problems, _ = self.check(
+            self.symbol_note("docs/guide.md:fenced-heading"))
+        self.assertEqual(1, len(problems), problems)
+
+    def test_closing_hashes_of_a_heading_are_not_part_of_its_anchor(self):
+        self.heading_file("# Guide ##\n\n## Tail ##\n")
+        problems, _ = self.check(self.symbol_note("docs/guide.md:tail"))
+        self.assertEqual([], problems)
+
+    def test_a_hyphenated_symbol_in_markdown_must_be_a_heading_anchor(self):
+        self.heading_file("# Guide\n\n## The pre-merge record\n\n"
+                          "A body line with a long-hyphenated-word.\n")
+        for sym in ("long-hyphenated-word", "pre-merge"):
+            with self.subTest(sym=sym):
+                problems, _ = self.check(
+                    self.symbol_note("docs/guide.md:" + sym))
+                self.assertEqual(1, len(problems), problems)
+
+    def test_a_partial_hyphenated_symbol_is_not_found_in_a_longer_one(self):
+        self.write_source("# rule-cite-by-symbol is the id\n")
+        problems, _ = self.check(
+            self.symbol_note("tools/agents/research_check.py:rule-cite"))
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_dot_in_a_symbol_is_literal_not_a_wildcard(self):
+        self.write_source("def Pages_get(self): pass\n")
+        problems, _ = self.check(
+            self.symbol_note("tools/agents/research_check.py:Pages.get"))
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_destructor_name_is_a_symbol(self):
+        self.write_source("class Foo { ~Foo(); };\n")
+        problems, _ = self.check(
+            self.symbol_note("tools/agents/research_check.py:~Foo"))
+        self.assertEqual([], problems)
+        problems, _ = self.check(
+            self.symbol_note("tools/agents/research_check.py:~Bar"))
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_url_with_a_symbol_shaped_tail_is_not_a_citation(self):
+        problems, _ = self.check(
+            "Fetched https://example.org/tools/a.py:gone and "
+            "tools/agents/research_check.py: the function.\n",
+            table={"https://example.org/tools/a.py:gone": (200, "x")})
+        self.assertEqual([], problems)
+
+    def test_trailing_colon_and_hyphen_are_the_sentences_not_the_symbols(self):
+        self.write_source("def check_note(text):\n    pass\n")
+        for tail in (":", "-", ".", ".:"):
+            with self.subTest(tail=tail):
+                problems, _ = self.check(
+                    "See tools/agents/research_check.py:check_note%s\n" %
+                    tail)
+                self.assertEqual([], problems)
+
     def test_problems_come_in_line_order(self):
         note = ("tools/agents/research_check.py:9\n\n- 1.5 ([p](%s))\n\n"
                 "tools/agents/research_check.py:8\n" % BLOG)
@@ -498,6 +578,10 @@ class QuotedNumbersTest(unittest.TestCase):
                      "(2019)", "Vaswani et al., 2017", "until 2030"):
             with self.subTest(text=text):
                 self.assertEqual([], self.numbers(text))
+
+    def test_numbers_inside_a_symbol_citation_are_not_quotes(self):
+        self.assertEqual([], self.numbers(
+            "See docs/foo-100.md:bar and docs/x.md:step-25-106 here."))
 
     def test_a_four_digit_number_outside_1900_to_2099_is_a_quote(self):
         self.assertEqual(["1899", "2100"],
