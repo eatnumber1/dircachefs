@@ -22,23 +22,21 @@ using cache::Mutation;
 
 // The wrapped functions (external linkage: the linker resolves these names).
 
-absl::StatusOr<Mutation> RealBeginRename(
-    Context &ctx, InodeId parent, std::string_view name, InodeId newparent,
-    std::string_view newname, InodeId src,
-    std::optional<InodeId> dst) asm("__real__ZN4dcfs5cache11BeginRenameERNS_"
-                                    "7ContextElNSt3__117basic_string_"
-                                    "viewIcNS3_11char_traitsIcEEEElS7_lNS3_"
-                                    "8optionalIlEE");
+absl::StatusOr<Mutation>
+RealBeginRename(Context &ctx, InodeId parent, std::string_view name, InodeId newparent, std::string_view newname, InodeId src, std::optional<InodeId> dst) asm(
+    "__real__ZN4dcfs5cache11BeginRenameERNS_"
+    "7ContextElNSt3__117basic_string_"
+    "viewIcNS3_11char_traitsIcEEEElS7_lNS3_"
+    "8optionalIlEE");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
-absl::StatusOr<Mutation> WrapBeginRename(
-    Context &ctx, InodeId parent, std::string_view name, InodeId newparent,
-    std::string_view newname, InodeId src,
-    std::optional<InodeId> dst) asm("__wrap__ZN4dcfs5cache11BeginRenameERNS_"
-                                    "7ContextElNSt3__117basic_string_"
-                                    "viewIcNS3_11char_traitsIcEEEElS7_lNS3_"
-                                    "8optionalIlEE");
+absl::StatusOr<Mutation>
+WrapBeginRename(Context &ctx, InodeId parent, std::string_view name, InodeId newparent, std::string_view newname, InodeId src, std::optional<InodeId> dst) asm(
+    "__wrap__ZN4dcfs5cache11BeginRenameERNS_"
+    "7ContextElNSt3__117basic_string_"
+    "viewIcNS3_11char_traitsIcEEEElS7_lNS3_"
+    "8optionalIlEE");
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<Mutation> WrapBeginRename(Context &ctx, InodeId parent,
                                          std::string_view name,
