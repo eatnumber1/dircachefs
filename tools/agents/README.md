@@ -2393,7 +2393,9 @@ CLI is how it is spent.
   meter does not show agy's per-user "Individual quota" (it read 49% and 100%
   left when agy answered 429 on 2026-10-28 and 2026-11-01); agy prints that
   as plain lines, and foreman ends the run at the first one with
-  `agy quota spent: LINE` in the error and stops agy's process group. A claude
+  `agy quota spent: LINE` in the error, stops agy's process group and has
+  `model_chain.py from-error` mark `agy/MODEL` unavailable until the "Resets
+  in 4h45m45s" of the line. A claude
   worker with Claude reviews never reads the Gemini meter. The panels are
   saved to `usage.before` and `usage.after`, Claude's first. The meter is
   the account's figure as the local `claude` reports it; the

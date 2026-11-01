@@ -728,6 +728,33 @@ def codex_window_reset(read, now):
             or status.windows[plus_meter.WINDOWS[-1]].resets)
 
 
+# agy's spent-quota line: "error: Individual quota reached. ... Resets in
+# 4h45m45s." The wait is the reset_time of the exhausted bucket of
+# `agy -p /usage` (MS-rev2, 2026-11-01), so the mark runs to it, not to a
+# guess; a week is the longest wait taken.
+AGY_QUOTA_LINE = re.compile(r"Individual quota reached", re.I)
+AGY_RESET_IN = re.compile(
+    r"Resets in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", re.I)
+MAX_AGY_WAIT = datetime.timedelta(days=7)
+
+
+def agy_quota_class(text, now):
+    """Returns the ErrorClass of agy's spent-quota line, else None."""
+    if not AGY_QUOTA_LINE.search(text):
+        return None
+    wait = datetime.timedelta()
+    found = AGY_RESET_IN.search(text)
+    if found:
+        hours, minutes, seconds = (int(g or 0) for g in found.groups())
+        wait = datetime.timedelta(
+            hours=hours, minutes=minutes, seconds=seconds)
+    reason = "agy quota reached"
+    if wait <= datetime.timedelta():
+        return ErrorClass("model", now + HOUR, reason)
+    return ErrorClass("model", now + min(wait, MAX_AGY_WAIT),
+                      f"{reason}, resets in {found.group(0)[10:]}")
+
+
 def classify_error(text, now, retry_after_ms=None, go_meter=None,
                    codex_meter_read=None):
     """Returns an ErrorClass for an availability error message, else None.
@@ -739,6 +766,9 @@ def classify_error(text, now, retry_after_ms=None, go_meter=None,
     window the refusal used up (go_window_reset); `codex_meter_read` is the
     Plus reader, which the "codex-reset" row reads the same way.
     """
+    agy = agy_quota_class(text, now)
+    if agy:
+        return agy
     for pattern in ERROR_PATTERNS:
         if pattern.regex.search(text):
             if pattern.until == "midnight":

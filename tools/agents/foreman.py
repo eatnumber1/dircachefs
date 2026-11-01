@@ -2782,6 +2782,9 @@ def compact_metadata(events):
     return None
 
 
+AGY_QUOTA_PREFIX = "agy quota spent: "
+
+
 def is_agy_quota_line(line):
     """Returns True if line is agy's own report of a spent quota.
 
@@ -2925,7 +2928,7 @@ def run_stream_session(
         proc.stdin.close()
 
     if quota_error is not None:
-        return False, f"agy quota spent: {quota_error}"
+        return False, AGY_QUOTA_PREFIX + quota_error
     if error_result:
         return False, f"agy result ERROR: {error_result}"
     if turn_ended:
@@ -4443,6 +4446,12 @@ def run_foreman(
             sessions, role, name, model,
             parse_stream_usage(os.path.join(out_dir, f"{name}.jsonl")),
         )
+        if err and err.startswith(AGY_QUOTA_PREFIX):
+            # The run is over with no retry; the mark runs to the reset
+            # time agy names in its own words.
+            report_availability(
+                chain_cmd, "agy/" + model, err[len(AGY_QUOTA_PREFIX):], None,
+                environ)
         return ok, err
 
     def run_opencode_session(role, name, prompt):
