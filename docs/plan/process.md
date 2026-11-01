@@ -1166,6 +1166,24 @@ its observability merged.
   unless you have to."). Load balancing the perishable quotas is left to
   the orchestrator; non-perishable (e.g. purchased) credits are spent
   only when they have to be.
+- **Spend every perishable quota before it expires** (russ, 2026-11-01: "set
+  us up to spend every kind of perishable quota before it expires"; "Please
+  make sure that the foreman who manages routing is aware that it needs to
+  keep track of this, and prompt all the other foreman, and you the
+  orchestrator, when we're getting off track."). The foreman that owns model
+  selection and chains:
+
+  1. tracks every perishable pool (Claude Max week and session, Gemini week and
+     five-hour, agy Claude/GPT week and five-hour, Gemini 4 Argon week, the
+     ChatGPT Plus and OpenCode Go windows, the free daily caps) as used
+     percent, elapsed percent of its window and projected percent at reset,
+     against spending it by its reset without running out early (the Claude
+     Max week targets 95%);
+  2. when a pool drifts off plan in either direction (running out early, or
+     heading to expire unspent), messages every foreman with the routing change
+     that fixes it and the orchestrator with one line per pool;
+  3. does not wait to be asked: it checks at least as often as the
+     orchestrator's heartbeats.
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
   judgement calls on a case-by-case basis."): prefer a fresh agent with a full
