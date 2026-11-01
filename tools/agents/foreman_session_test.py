@@ -318,7 +318,8 @@ class InboxTest(unittest.TestCase):
                 # and then the first message turn.
                 self.assertEqual(self.send(state, fake, "m1").returncode, 0)
                 fixture.wait_drained(state)
-                # A later send triggers a subsequent turn with the saved session.
+                # A later send triggers a subsequent turn with the saved
+                # session.
                 self.assertEqual(self.send(state, fake, "m2").returncode, 0)
                 fixture.wait_drained(state)
                 calls = fixture.calls(fake)

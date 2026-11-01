@@ -28,7 +28,7 @@ Three CLIs run a coordinator, one process per turn, each resumed by the ID
 its first turn reported:
   opencode: `opencode run --help`, --format json and --session.
   claude: `claude --help` (-p, -r/--resume SESSION_ID, --output-format
-    stream-json, --replay-user-messages) and
+    stream-json, --replay-user-messages, --autocompact) and
     https://code.claude.com/docs/en/cli-reference; the session_id is on the
     system/init event.
   agy: `agy --help` (--conversation resumes a conversation,
@@ -68,6 +68,15 @@ BOOTSTRAP = "Do not call tools. Reply READY only."
 # What a turn is told of a message whose name the old mark held (answer 6).
 MAY_REPEAT = ("may repeat one you already read; if you acted on it, do not "
               "act again")
+# foreman-6..11 coordinator turns (~/.cache/dcfs/foreman-N.session.json.turns.
+# jsonl `result` events: (cache_read+cache_creation)/num_turns per turn) have a
+# median context of 425k-663k tokens per API call and a p90 of 780k-900k
+# (foreman-10 median 173k), so each wake re-reads that much; a 300k window cuts
+# the median coordinator's re-read about in half and the p90 about threefold;
+# compaction cost is one summary call; coordinators keep their state in their
+# handoff files and the repo (docs/plan/notes/
+# foreman-session-design-2026-11-01.md, 'Evidence').
+COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS = 300_000
 # include/uapi/linux/prctl.h (~/Sources/linux, v6.8).
 PR_SET_PDEATHSIG = 1
 # man 3 dlopen: a NULL filename's handle searches "the main program, followed
@@ -510,6 +519,7 @@ class Turn:
             # The permission setup of a foreman write job.
             return (foreman.claude_command(
                 self.bins["claude"], self.state["model"], None, False,
+                auto_compact_tokens=COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS,
                 resume=session) + ["--replay-user-messages"],
                 foreman.claude_user_line(prompt))
         if self.backend == "agy":
