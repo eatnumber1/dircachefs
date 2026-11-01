@@ -10,7 +10,7 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
    new known-bug cell fail for its stated reason?
    [test first](/docs/rules/style/test-first.md),
    [tests in QEMU](/docs/rules/style/tests-in-qemu.md),
-   [model everything](/docs/rules/process/formal-model-everything.md)
+   [TLA conventions](/docs/rules/style/tla-conventions.md)
 2. Did you read the docs of every tool, flag, API or library new to this
    repository before using it, and cite what you read where you use it?
    [read the docs](/docs/rules/agents/read-the-docs.md)
@@ -21,21 +21,23 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 4. Is there no timer, sleep or retry loop in what you added?
    [no timers](/docs/rules/style/no-timers.md),
    [no retry loops](/docs/rules/style/no-retry-loops.md)
-5. Does each comment, README or doc you added say the non-obvious why and
-   claim only what the code, tests or model show, and does a kernel or tool
-   claim cite the pinned source you read?
+5. Does each comment, README or doc you added say the non-obvious why, does
+   code added for a reason name its source, do they claim only what the code,
+   tests or model show, and does a kernel or tool claim cite the pinned source
+   you read?
    [comments name their source](/docs/rules/style/comments-name-source.md),
-   [comments are facts](/docs/rules/style/comments-are-facts.md),
+   [check before
+   claiming](/docs/rules/orchestrator/check-before-claiming.md),
    [kernel citation form](/docs/rules/style/kernel-citation-form.md),
    [self-explanatory code
    first](/docs/rules/style/comments-self-explanatory.md)
 6. Does every bound, limit or size constant say where its value comes from,
-   and after any change of a value, claim or design was the old one grepped
-   out of the docs, comments, sums and tables, and every file:line citation
-   re-read after the final rebase?
+   and after any change of one, was the old value grepped out of the docs and
+   every citation re-read after the final rebase?
    [numbers cite their
    source](/docs/rules/style/numbers-cite-their-source.md),
-   [comments are facts](/docs/rules/style/comments-are-facts.md)
+   [check before
+   claiming](/docs/rules/orchestrator/check-before-claiming.md)
 7. Did you ask what the backing does for each operation you touched, and can
    you name the input that reaches each branch you added and the test that
    fails if it flips?
@@ -66,5 +68,6 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
     `Delegated:` line?
     [report only what you
     observed](/docs/rules/process/report-only-observed.md),
+    [agent report](/docs/rules/process/agent-report.md),
     [design decisions](/docs/rules/process/report-design-decisions.md),
     [delegate down](/docs/rules/process/delegate-down.md)

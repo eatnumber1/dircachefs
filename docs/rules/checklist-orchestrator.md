@@ -86,7 +86,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    [ready work, F154](/docs/rules/process/resource-ready-work.md)
 4. Does each item of the brief appear in the worker's diff, with the worker's
    claims re-read at file:line after the final rebase?
-   [dispatch prompt](/docs/rules/process/dispatch-prompt.md),
+   [step review](/docs/rules/process/step-review.md),
    [check before
    claiming](/docs/rules/orchestrator/check-before-claiming.md)
 
