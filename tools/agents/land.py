@@ -4,7 +4,7 @@
 
     python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:land \\
         -- --lane N --branch BRANCH
-    python3 -I tools/agents/land.py --lane N --branch BRANCH   # no Bazel
+    python3 -I tools/agents/land.py --lane N --branch BRANCH   # direct Python
 
 Run from the foreman's lane checkout with the branch checked out. The steps
 run in `lanes/lane-N`, the checkout `--lane` names, one attempt each, no
@@ -133,18 +133,30 @@ def run_step_command(lane_dir, log_path, mode, command):
                               stderr=subprocess.STDOUT, check=False)
 
 
-def run_ancestor(number, name, lane_dir, log_path):
-    """Step 1: origin fetched, then origin/main an ancestor of HEAD and the
-    tree clean (`git status --porcelain` empty). A refusal names the rebase
-    and changes nothing: land never rebases."""
+def run_ancestor(number, name, lane_dir, log_path, branch):
+    """Step 1: branch checked out, origin fetched, then origin/main an ancestor
+    of HEAD and the tree clean (`git status --porcelain` empty). A refusal
+    names the rebase and changes nothing: land never rebases."""
     if not os.path.isdir(lane_dir):
         raise StepFailed(number, name, "no %s at %s"
                          % (os.path.basename(lane_dir), lane_dir))
     os.makedirs(os.path.join(lane_dir, LOG_DIR), exist_ok=True)
-    result = run_git(lane_dir, log_path, "w", "fetch", "-q", "origin")
+    result = run_git(lane_dir, log_path, "w", "symbolic-ref", "--short",
+                     "HEAD")
     if result.returncode != 0:
+        raise StepFailed(number, name,
+                         "HEAD is detached: check out %s in the lane" % branch,
+                         log_path)
+    head_branch = result.stdout.strip()
+    if head_branch != branch:
+        raise StepFailed(number, name,
+                         "%s is checked out, not %s: check out %s in the lane"
+                         % (head_branch, branch, branch), log_path)
+    result = run_git(lane_dir, log_path, "a", "fetch", "-q", "origin")
+    if result.returncode != 0:
+        why = result.stderr.strip() or status_why(result.returncode)
         raise StepFailed(number, name, "git fetch origin failed: %s"
-                         % result.stderr.strip(), log_path)
+                         % why, log_path)
     # git-merge-base(1), --is-ancestor: exit status 1 says "no", and any
     # other non-zero status is an error of the call, not a "no".
     result = run_git(lane_dir, log_path, "a", "merge-base", "--is-ancestor",
@@ -182,10 +194,11 @@ def run_merge(number, name, lane_dir, log_path, lane, branch):
     result = run_git(lane_dir, log_path, "w", "merge-base", "--is-ancestor",
                      "origin/main", "HEAD")
     if result.returncode == 1:
-        raise StepFailed(number, name, MAIN_MOVED)
+        raise StepFailed(number, name, MAIN_MOVED, log_path)
     if result.returncode != 0:
+        why = result.stderr.strip() or status_why(result.returncode)
         raise StepFailed(number, name, "git merge-base failed: %s"
-                         % result.stderr.strip())
+                         % why, log_path)
     command = merge_lane_command(lane, branch, check=False)
     result = run_step_command(lane_dir, log_path, "a", command)
     if result.returncode != 0:
@@ -223,15 +236,16 @@ def log_tail(path):
 
 
 def log_text(path):
-    """What a step's commands printed, without the `$ command` headers land
-    wrote: the merged line the spec says to print on success."""
+    """The `merged ...` line the spec says to print on success, isolated
+    from Bazel build noise and the `$ command` headers land wrote."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            lines = [line for line in f.read().splitlines()
-                     if not line.startswith("$ ")]
+            for line in f.read().splitlines():
+                if line.startswith("merged "):
+                    return line
     except OSError:
         return ""
-    return "\n".join(lines).strip()
+    return ""
 
 
 def land(env, lane, branch, stdout, stderr):
@@ -242,7 +256,8 @@ def land(env, lane, branch, stdout, stderr):
     check_log = os.path.join(lane_dir, STEP_LOG % CHECK)
     merge_log = os.path.join(lane_dir, STEP_LOG % MERGE)
     try:
-        step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log)
+        step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
+             branch)
         step(2, PRESUBMIT, run_command, stdout, lane_dir, presubmit_log,
              presubmit_command())
         step(3, CHECK, run_command, stdout, lane_dir, check_log,

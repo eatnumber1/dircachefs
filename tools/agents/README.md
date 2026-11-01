@@ -1004,7 +1004,7 @@ each kept for this):
 
 ```
 python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:land -- --lane N --branch BRANCH
-python3 -I tools/agents/land.py --lane N --branch BRANCH   # no Bazel
+python3 -I tools/agents/land.py --lane N --branch BRANCH   # direct Python
 ```
 
 Run from the foreman's lane checkout with the branch checked out: the

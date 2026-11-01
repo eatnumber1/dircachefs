@@ -52,7 +52,7 @@ class DirectInvocationTest(unittest.TestCase):
         scripts = readme_scripts()
         self.assertGreater(len(scripts), 0, "README.md names no script")
         for script in ("merge_lane.py", "setup_lane.py", "quota_reading.py",
-                       "wake_orchestrator.py", "foreman.py"):
+                       "wake_orchestrator.py", "foreman.py", "land.py"):
             self.assertIn(script, scripts)
         for script in NO_OP:
             self.assertIn(script, scripts, "stale NO_OP entry")
