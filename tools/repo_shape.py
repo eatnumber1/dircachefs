@@ -436,7 +436,8 @@ CPP_OVER_SHELL_RULE = "docs/rules/style/cpp-over-shell.md"
 # options such as `-S`), or busybox's sh. A python or tcl interpreter is not
 # shell, and neither is a word that only starts with sh (shellcheck).
 SHEBANG_LITERAL_RE = re.compile(
-    r"#![ \t]*(?:/usr/bin/env[ \t]+(?:-[A-Za-z]+[ \t]+)*"
+    r"#![ \t]*(?:(?:/[A-Za-z0-9_.-]+)*/env[ \t]+"
+    r"(?:--?[A-Za-z][A-Za-z=-]*(?:=\S*)?[ \t]+)*(?:(?:/[A-Za-z0-9_.-]+)*/)?"
     r"|(?:/[A-Za-z0-9_.-]+)*/)?"
     r"(?:busybox[ \t]+sh|zsh|ksh|dash|ash|bash|sh)\b(?![-\w])")
 # Markdown shows shebangs as documentation; it is not a source file.
@@ -482,6 +483,8 @@ def shell_in_the_tree(root, tracked=None):
         text = read_text_or_none(root, path)
         if text is None:
             continue
+        if path.endswith(SHEBANG_SKIPPED_SUFFIXES):
+            continue
         lines = text.splitlines()
         own_shebang = bool(
             lines and lines[0].startswith("#!")
@@ -489,8 +492,6 @@ def shell_in_the_tree(root, tracked=None):
         if (path.endswith(".sh") or own_shebang) and not path.startswith(
                 "test/qemu/"):
             shell_files.add(path)
-        if path.endswith(SHEBANG_SKIPPED_SUFFIXES):
-            continue
         count = sum(
             len(SHEBANG_LITERAL_RE.findall(line))
             for number, line in enumerate(lines)
