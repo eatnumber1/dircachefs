@@ -51,7 +51,13 @@ PROMPT_GLYPH = b"\xe2\x9d\xaf"
 # The placeholder text of the empty input line.
 PROMPT_PLACEHOLDER = b"Try"
 PANEL_FOOTER = re.compile(r"What'?s\s*contributing")
+# The panel's first reading. Claude Code 2.1.309 drew "Current session" first;
+# after its panel changed (testdata/claude_usage_2_1_309_b.txt) it opens with a
+# "Session" block of costs and has no such line, so the all-models week is the
+# first reading. Both are the all-models panel's start; the session line wins
+# when it is there, so that the old panel is kept whole.
 PANEL_HEADER = re.compile(r"Current\s*session")
+PANEL_WEEK_HEADER = re.compile(r"Current\s*week\s*\(all\s*models\)")
 
 
 def read_for(fd, secs, buf):
@@ -92,11 +98,15 @@ def clean(buf):
 def extract_panel(text):
     """The panel's lines, whitespace collapsed; None if it is not in text."""
     footers = list(PANEL_FOOTER.finditer(text))
-    headers = [
-        m
-        for m in PANEL_HEADER.finditer(text)
-        if footers and m.start() < footers[-1].start()
-    ]
+    headers = []
+    for pattern in (PANEL_HEADER, PANEL_WEEK_HEADER):
+        headers = [
+            m
+            for m in pattern.finditer(text)
+            if footers and m.start() < footers[-1].start()
+        ]
+        if headers:
+            break
     if not footers or not headers:
         return None
     panel = text[headers[-1].start() : footers[-1].start()]
