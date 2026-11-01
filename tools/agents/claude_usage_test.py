@@ -500,7 +500,7 @@ class SlowPanelTest(unittest.TestCase):
         self.assertIn("no footer was drawn after its header", err)
 
     def test_an_empty_screen_says_nothing_was_drawn(self):
-        code, _, err = self.run_main(ScriptedOperations(b"Try"))
+        code, _, err = self.run_main(ScriptedOperations())
         self.assertEqual(code, 1)
         self.assertIn("nothing was drawn", err)
         self.assertNotIn("ended: )", err)

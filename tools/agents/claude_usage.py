@@ -14,8 +14,9 @@ on PATH (or named by `--claude`):
     python3 -I tools/agents/claude_usage.py
 
 Readers serialize on ~/.cache/dcfs/claude-usage.lock. The panel deadline
-starts after acquiring the lock; the script exits 1 if the panel never
-appears, and normal cleanup kills and reaps claude before releasing the lock.
+starts when /usage is sent, after the lock and the prompt; the script exits 1
+if the panel never completes, and normal cleanup kills and reaps claude before
+releasing the lock.
 An external SIGKILL skips that cleanup and releases the lock; child termination
 on PTY hangup is unverified, including after a dashboard outer timeout (F120).
 """
@@ -33,7 +34,8 @@ import time
 
 # The first line of claude's question about an untrusted directory.
 TRUST_DIALOG = "Quick safety check"
-# The panel deadline, excluding time waiting for another reader's lock.
+# The panel deadline, from the /usage command: it excludes the wait for
+# another reader's lock and for claude's prompt.
 DEADLINE = 60.0
 # Cursor-forward moves, which become spaces.
 CSI = re.compile(rb"\x1b\[(\d*)C")
@@ -55,9 +57,8 @@ PANEL_FOOTER = re.compile(r"What'?s\s*contributing")
 # after its panel changed (testdata/claude_usage_2_1_309_b.txt) it opens with a
 # "Session" block of costs and has no such line, so the all-models week is the
 # first reading. Both are the all-models panel's start; the session line wins
-# when it is there, so that the old panel is kept whole (even if an older draw
-# of the old layout precedes a newer one of the new; a single /usage run draws
-# one layout).
+# when it is there, so that the old panel is kept whole. A single /usage run
+# draws one layout.
 PANEL_HEADER = re.compile(r"Current\s*session")
 PANEL_WEEK_HEADER = re.compile(r"Current\s*week\s*\(all\s*models\)")
 
@@ -86,11 +87,12 @@ def prompt_seen(buf):
 
 
 def panel_done(buf):
-    # The footer is the last thing the panel draws, and it ends the wait only
-    # after a header: the footer's words can be on the screen before the panel
-    # (an earlier draw), and ending the wait there loses a panel drawn a moment
-    # later. Spacing in the raw bytes is cursor moves, so match on the cleaned
-    # text.
+    # The footer ends the readings (the week's percentage and reset time come
+    # before it in both layouts; what follows is the refresh notice and the
+    # per-model weeks), and it ends the wait only after a header: the footer's
+    # words can be on the screen before the panel (an earlier draw), and
+    # ending the wait there loses a panel drawn a moment later. Spacing in the
+    # raw bytes is cursor moves, so match on the cleaned text.
     return extract_panel(clean(buf)) is not None
 
 
@@ -197,7 +199,10 @@ def read_panel(args, operations):
         # signals that it does; 1.0 s bounds that gap.
         buf = operations.read_for(fd, 1.0, buf)
         operations.write(fd, b"/usage\r")
-        while operations.now() - start < DEADLINE and not panel_done(buf):
+        # The panel's own deadline counts from the command: a slow prompt
+        # must not use up the time the panel needs.
+        sent = operations.now()
+        while operations.now() - sent < DEADLINE and not panel_done(buf):
             buf = operations.read_for(fd, 0.5, buf)
     finally:
         try:
@@ -219,19 +224,20 @@ def read_panel(args, operations):
     if panel is None:
         # Say how long it waited and what the screen ended with: a panel drawn
         # slowly, or in a layout this tool does not know, is not "missing".
-        waited = operations.now() - start
+        waited = operations.now() - sent
         tail = " ".join(text[-300:].split())
+        screen = f"the screen ended: {tail}" if tail else "nothing was drawn"
         if PANEL_HEADER.search(text) or PANEL_WEEK_HEADER.search(text):
             sys.stderr.write(
                 f"claude_usage: usage panel incomplete after {waited:.0f} s: "
-                "its header was drawn but not its footer, so claude drew it "
-                f"slowly or in a layout this tool does not know (the screen "
-                f"ended: {tail})\n"
+                "its header was drawn but no footer was drawn after its "
+                "header, so claude drew it slowly or in a layout this tool "
+                f"does not know ({screen})\n"
             )
         else:
             sys.stderr.write(
                 f"claude_usage: usage panel not found after {waited:.0f} s: "
-                f"no panel header was drawn (the screen ended: {tail})\n"
+                f"no panel header was drawn ({screen})\n"
             )
         return 1
     print(panel)
