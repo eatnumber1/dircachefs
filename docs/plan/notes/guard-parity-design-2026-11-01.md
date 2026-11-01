@@ -273,4 +273,40 @@ Inline config for run (d) (`OPENCODE_CONFIG_CONTENT`):
 }
 ```
 
+### 9.3 Probe 3 (Stream format of refusals and allowed calls)
+
+**Question:** How does a tool refusal appear in the event stream for agy and
+OpenCode compared to an allowed tool execution?
+
+**Answer:** An agy refusal emits a `step_update` event with `state: "ERROR"`,
+`step_type: "tool"`, and `tool_info.error.message` naming the pre-tool hook or
+permission failure; OpenCode emits a `tool_use` event with
+`state.status: "error"` and `state.error` naming the error thrown by the plugin.
+
+| Run | Configuration | Hook or plugin ran | Command executed | How the refusal appeared |
+|---|---|---|---|---|
+| agy-refused | PreToolUse hook returning `deny` | Yes | No | `step_update` with `state: "ERROR"`, `step_type: "tool"`, `tool_info.error.message: "tool call denied by pre-tool hook: Forbidden command PROBE_FORBIDDEN detected by hook"` |
+| agy-allowed | Allowed command (`echo PROBE_ALLOWED`) | Yes | Yes | `step_update` with `state: "DONE"`, `step_type: "tool"`, `tool_info.output: "Command exited with code 0.\n\nCommand output:\nPROBE_ALLOWED\r\n"` |
+| opencode-refused | Guard plugin throwing Error | Yes | No | `tool_use` event with `state.status: "error"`, `state.error: "PROBE_FORBIDDEN command denied by guard plugin"` |
+| opencode-allowed | Allowed command (`echo PROBE_ALLOWED`) | Yes | Yes | `tool_use` event with `state.status: "completed"`, `state.output: "PROBE_ALLOWED\n"` |
+
+Recorded testdata files:
+- `tools/agents/testdata/guard_probe_agy_refused.jsonl`
+- `tools/agents/testdata/guard_probe_agy_allowed.jsonl`
+- `tools/agents/testdata/guard_probe_opencode_refused.jsonl`
+- `tools/agents/testdata/guard_probe_opencode_allowed.jsonl`
+
+### 9.4 What could not be determined
+
+1. In `agy`, whether a `command(prefix)` permission rule without `regex:` can
+   perform substring matching within an argument token without whitespace
+   boundaries; `command(echo PROBE_FORBIDDEN)` did not match
+   `echo PROBE_FORBIDDEN_1`, whereas exact `command(echo PROBE_FORBIDDEN_1)`
+   and regex `command(regex:echo PROBE_FORBIDDEN.*)` both matched and blocked.
+2. In `OpenCode`, whether a non-standalone client connecting to an already
+   running background service daemon can dynamically force the daemon to load
+   plugins from an ad-hoc `OPENCODE_CONFIG_DIR` without restarting the daemon
+   process (`foreman` circumvents this by passing `--standalone`).
+
+
 
