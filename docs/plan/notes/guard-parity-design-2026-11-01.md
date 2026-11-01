@@ -217,3 +217,60 @@ sys.stdout.write(json.dumps(res) + "\n")
 sys.exit(0)
 ```
 
+### 9.2 Probe 2 (OpenCode)
+
+**Question:** Does a plugin load and can its `tool.execute.before` refuse a bash
+command when foreman's environment is used?
+
+**Answer:** A plugin loads and its `execute.before` hook refuses shell commands
+across all four configurations, provided that foreman's `--standalone` mode is
+used for custom directories and `OPENCODE_CONFIG_CONTENT` plugin entries point
+to a directory containing the plugin module.
+
+| Run | Configuration | Hook or plugin ran | Command executed | How the refusal appeared |
+|---|---|---|---|---|
+| (a) | Plain (`.opencode/plugins/guard.js`) | Yes (`guard.log`) | No | `tool_use` event with `state.status: "error"`, `state.error: "PROBE_FORBIDDEN command denied by guard plugin"` |
+| (b) | `OPENCODE_DISABLE_PROJECT_CONFIG=1` | Yes (`guard.log`) | No | Same `tool_use` error event: `state.status: "error"`, `state.error: "PROBE_FORBIDDEN command denied by guard plugin"` (`.opencode/plugins/` remains active) |
+| (c) | (b) + `OPENCODE_CONFIG_DIR=.../alt_config` (`alt_config/plugins/guard.js`) | Yes (`guard.log`) in standalone mode | No | Same `tool_use` error event: `state.status: "error"`, `state.error: "PROBE_FORBIDDEN command denied by guard plugin"` |
+| (d) | (b) + `OPENCODE_CONFIG_CONTENT` with `"plugin": [".../guard_plugin_dir"]` | Yes (`guard.log`) | No | Same `tool_use` error event: `state.status: "error"`, `state.error: "PROBE_FORBIDDEN command denied by guard plugin"` |
+
+#### Working OpenCode plugin configuration files
+
+Plugin implementation (`guard.js` / `index.js`):
+
+```javascript
+import fs from "fs";
+
+const logFile = "/home/russ/.cache/dcfs/probes/opencode/guard.log";
+function log(msg) {
+  try {
+    fs.appendFileSync(logFile, msg + "\n");
+  } catch (e) {}
+}
+
+export default {
+  id: "guard",
+  async setup(ctx) {
+    log("SETUP_CALLED");
+    ctx.tool.hook("execute.before", async (a) => {
+      log("HOOK_EXECUTE_BEFORE: " + JSON.stringify(a));
+      const cmd =
+        a?.input?.command || a?.input?.cmd || JSON.stringify(a?.input || {});
+      if (cmd.includes("PROBE_FORBIDDEN")) {
+        log("REFUSING_COMMAND: " + cmd);
+        throw new Error("PROBE_FORBIDDEN command denied by guard plugin");
+      }
+    });
+  },
+};
+```
+
+Inline config for run (d) (`OPENCODE_CONFIG_CONTENT`):
+
+```json
+{
+  "plugin": ["/home/russ/.cache/dcfs/probes/opencode/guard_plugin_dir"]
+}
+```
+
+
