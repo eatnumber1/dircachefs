@@ -584,6 +584,30 @@ class ModelChainTest(unittest.TestCase):
                     model_chain.format_time(found.until), "2026-10-21T12:15:00Z"
                 )
 
+    def test_from_error_agy_quota_marks_until_its_own_reset(self):
+        # agy's spent-quota line names when the window refreshes (MS-rev2,
+        # 2026-11-01: "Resets in 4h45m45s", the reset_time of the Claude
+        # and GPT five-hour bucket of `agy -p /usage`); the fixed hour or
+        # OpenCode's 15 minutes would send the next job into the same wall.
+        line = ("error: Individual quota reached. Please upgrade your "
+                "subscription to increase your limits. Resets in {}. "
+                "(response may be truncated)")
+        for wait, seconds in (("4h45m45s", 4 * 3600 + 45 * 60 + 45),
+                              ("33m", 33 * 60), ("2h", 2 * 3600),
+                              ("50s", 50)):
+            with self.subTest(wait=wait):
+                found = model_chain.classify_error(line.format(wait), NOW)
+                self.assertEqual(found.scope, "model")
+                self.assertEqual(
+                    found.until,
+                    NOW + datetime.timedelta(seconds=seconds))
+
+    def test_from_error_agy_quota_without_a_reset_keeps_the_hour(self):
+        found = model_chain.classify_error(
+            "error: Individual quota reached.", NOW)
+        self.assertEqual(
+            model_chain.format_time(found.until), "2026-10-21T13:00:00Z")
+
     def test_from_error_429_insane_reset_time_keeps_the_hour(self):
         for ms in (0, -1, -900000):
             with self.subTest(ms=ms):

@@ -1930,6 +1930,45 @@ else:
             self.assertIn("agy quota spent: error: Individual quota reached",
                           f.read())
 
+    def test_a_spent_agy_quota_marks_the_model_from_its_error(self):
+        # The run is over either way, with no retry: model_chain.py
+        # from-error is told the model and agy's own words, so that its
+        # "Resets in 4h45m45s" sets the mark and the next pick skips the
+        # model.
+        chain_log = os.path.join(self.root, "chain.log")
+        fake_chain = os.path.join(self.root, "fake_chain.py")
+        with open(fake_chain, "w", encoding="utf-8") as f:
+            f.write("#!/usr/bin/env python3\n"
+                    "import json, os, sys\n"
+                    "with open(os.environ['FAKE_CHAIN_LOG'], 'a') as f:\n"
+                    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n")
+        os.chmod(fake_chain, 0o755)
+        ret = run_foreman_with_model(
+            step="quota-mark-step",
+            lane=self.lane,
+            branch="step-quota-mark",
+            prompt_file=self.prompt_file,
+            out_dir=self.out_dir,
+            agy_bin=self.fake_agy_path,
+            backend="agy",
+            model="claude-opus-5-5-high",
+            single=True,
+            model_chain_cmd=[fake_chain],
+            environ={
+                "DCFS_MAIN_REPO": self.main_repo,
+                "DCFS_DASHBOARD_DIR": self.dashboard,
+                "FAKE_AGY_STREAM_MODE": "quota_error_waits",
+                "FAKE_CHAIN_LOG": chain_log,
+            },
+        )
+        self.assertNotEqual(ret, 0)
+        with open(chain_log, encoding="utf-8") as f:
+            calls = [json.loads(line) for line in f]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][:3],
+                         ["from-error", "--model", "agy/claude-opus-5-5-high"])
+        self.assertIn("Resets in 4h45m45s", calls[0][-1])
+
     def test_error_result_stops_job(self):
         env = {
             "DCFS_MAIN_REPO": self.main_repo,
