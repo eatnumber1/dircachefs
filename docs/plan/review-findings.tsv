@@ -1427,3 +1427,19 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-01	F10.6	1	dcfs-reviewer/claude-opus-5-5/high	nit	comment-accuracy	-	test/qemu/flight_decoder.cc:106	padding with no delta never reaches a trace_pipe_raw commit; say so	no	fixed 02d20397
 2026-11-01	F10.6	1	dcfs-reviewer/claude-opus-5-5/high	nit	commit-hygiene	docs/rules/style/test-first.md	.review/dec1.log:1	the red evidence was only the FAIL summary and a stub leaves refusal tests green	no	declined (noted)
 2026-11-01	F10.6	1	dcfs-reviewer/claude-opus-5-5/high	nit	test-gap	-	test/qemu/flight_decoder_test.cc:1	every page is hand-built from the same reading as the decoder (circular)	no	deferred to the guest test on real pages
+2026-11-01	MS	1	dcfs-style-reviewer/agy-gemini-4-argon/high	none				clean review	no	open
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	should	docs		docs/rules/process/spend-perishable-quota.md:27	The Claude Max 95% threshold is restated instead of linked to pace-claude-quota (a rule is homed once)	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	should	docs		docs/rules/process/spend-perishable-quota.md:20	The rule does not say how it fits non-perishable-credits (the orchestrator decides the balance)	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	should	docs		docs/plan/notes/model-selection-2026-11-01.md:31	The note cites a scratch script /tmp/ms3/tally.py that is not in the repository	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	should	docs		docs/plan/notes/model-selection-2026-11-01.md:14	The note's numbers name no source or reading time	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/plan/notes/model-selection-2026-11-01.md:23	A timeout count cites the 10-28 re-screen instead of the 10-24 baseline lines	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/plan/notes/model-selection-2026-11-01.md:13	Line 216 cited for t5-d is the procedure; the table is at 218-220	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/plan/notes/model-selection-2026-11-01.md:35	followups.tsv:192 is F209 (the escape row), not F194 itself	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/rules/process/spend-perishable-quota.md:21	The three duties are the routing foreman's reading of russ's words but are not marked as one	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/rules/process/spend-perishable-quota.md:32	The orchestrator's heartbeat is not defined as a trigger	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/rules/process/spend-perishable-quota.md:23	A hard-coded pool list will drift from the pools configuration	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/rules/checklist-orchestrator.md:19	The before-dispatch quota question does not link the new rule	no	fixed 8cf57b28
+2026-11-01	MS	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/rules/process/spend-perishable-quota.md:13	The ruling is dated 2026-11-01 while the lane's local date is 2026-10-31	no	declined
+2026-11-01	MS	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/plan/notes/model-selection-2026-11-01.md:11	Short paths do not resolve from the note's directory	no	fixed aad3c9be
+2026-11-01	MS	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/plan/notes/model-selection-2026-11-01.md:30	The note does not say what each per-step rate divides by	no	fixed aad3c9be
+2026-11-01	MS	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/rules/process/spend-perishable-quota.md:26	The pools configuration is not named	no	fixed aad3c9be
