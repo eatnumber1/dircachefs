@@ -2084,6 +2084,13 @@ text (repo_shape, sbom, the style checks' comparison), where C++ would
 add more than it checks; russ's preference between Python and C++ there
 is still C++ where a tool grows past a page.
 
+**The ban is never a reason to design around it** (russ, 2026-11-01: "The
+ban on more shell is never reason to design around it. The ban is there to
+force rewrites into C++, not change design decisions to avoid existing
+shell."). When this ratchet blocks a change, the change rewrites the shell
+it touches into C++, as much as it needs, and the design is chosen on its
+merits: "needs less shell" counts neither for a design nor against it.
+
 Google's shell guide applies: bash, 2-space indent (no tabs), `[[ ]]`,
 `local`, `lower_snake` functions, `UPPER_SNAKE` constants, a file header
 comment, `$(...)`, quoted expansions, and a `main` function in a script that
@@ -2147,6 +2154,13 @@ spaces."). A tab-indented file is converted, in one commit, by
   there, the guest's `init` included, holds no more code lines than
   `tools/repo_shape_guest_shell_lines.txt` counts, a list that only shrinks,
   so the new logic of a test goes into the C++ that serves it.
+
+  **The ban is never a reason to design around it** (russ, 2026-11-01: "The
+  ban on more shell is never reason to design around it. The ban is there to
+  force rewrites into C++, not change design decisions to avoid existing
+  shell."). When this ratchet blocks a change, the change rewrites the shell
+  it touches into C++, as much as it needs, and the design is chosen on its
+  merits: "needs less shell" counts neither for a design nor against it.
 - **Every guest script is used** (step 26.13, commit 218891b8): each
   `test/qemu/guest/*.sh` is the `guest_script` of a test in
   `test/qemu/BUILD.bazel` (a `%s` template counts), is sourced by another
