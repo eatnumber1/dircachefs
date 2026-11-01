@@ -151,11 +151,19 @@ From `boot/config-6.18.59-0-virt`:
   the kernel's per-directory serialization).
 - **VFS**: no tracepoint in `fs/namei.c` or `fs/dcache.c`. `lock_rename`
   (`fs/namei.c:3386`), `lock_rename_child` (`:3401`) and `unlock_rename`
-  (`:3440`) are real functions: reachable by kprobe with `%pd` of their
-  dentry arguments. The directory's inode lock is taken inline
-  (`inode_lock` is a header function), so it has no probe; what is visible
-  is `lock:contention_begin` (`kernel/locking/rwsem.c:1066` read, `:1153`
-  write), which fires only when the lock was *contended*.
+  (`:3440`) are exported functions, but `do_renameat2` calls `lock_rename` in
+  the same file (`:5343`), so the compiler inlines it and a kprobe on the symbol
+  does not see an ordinary rename (tried in a guest:
+  `//test/qemu:flight_probe_test`,
+  `KprobeOnLockRenameDoesNotSeeTheInKernelRename`). `vfs_rename`, which
+  `do_renameat2` calls with both parents locked, is probed instead: a kprobe
+  with BTF argument names and the `%pd` type prints both dentries' names (the
+  exact probe is in the same guest test; the `%pd` syntax is from the kernel's
+  selftest `kprobe_args_vfs.tc` at v6.18.59). The
+  directory's inode lock is taken inline (`inode_lock` is a header function), so
+  it has no probe; what is visible is `lock:contention_begin`
+  (`kernel/locking/rwsem.c:1066` read, `:1153` write), which fires only when the
+  lock was *contended*.
 - **Block**: `include/trace/events/block.h`: `block_rq_issue` (`:252`),
   `block_rq_complete` (`:167`), `block_bio_complete` (`:307`), plus insert,
   merge, plug, split, remap. Sector, length, device, and the
@@ -334,7 +342,7 @@ can't, per `philosophy.md`).
 |---|---|---|---|
 | A1 | The VFS sends dcfs requests of the kinds and in the order the model's environment allows (`RELEASE` after `OPEN`; nodeid lifetime as `formal/lifetime.tla` defines it: a nodeid reaches the kernel by a LOOKUP *or* a READDIRPLUS entry or the reply of CREATE, MKDIR, MKNOD, SYMLINK or LINK, so "a LOOKUP before an operation on the child" is false for real traffic). `FORGET` has no kernel event, so it is **not checkable** with these events | `fuse_request_send`/`_end` (opcode, `unique`), joined with dcfs's frames | a request the kernel answers from its own dentry/attr cache never reaches FUSE; the absence is checkable only against the cache timeout, which needs time, and the counter clock has none beyond the occasional `CLOCK_MONOTONIC` marker |
 | A2 | The kernel serializes operations in one directory (`KernelDirLock`, `formal/Trace.tla`'s `DCFS_TRACE_LOCK`) | `fuse_request_send` order per directory, and the *consequence*: two requests on one directory are never both between "read by dcfs" and "reply". kprobes on `fuse_lock_inode`/`fuse_unlock_inode` (ordinary functions, `fuse_i.h:1409-1410`, not inlined; used by `dir.c` and also `readdir.c`) see the FUSE mutex, and `lock_rename` sees renames only | `KernelDirLock` (`formal/README.md`) is the parent's `i_rwsem` **plus** FUSE's per-directory mutex (`fs/fuse/fuse_i.h:197`); the mutex has no tracepoint but has the kprobes above, and the inline `inode_lock` has neither (`lock:contention_begin` shows only a *contended* rwsem). Revalidation LOOKUPs (`fuse_dentry_revalidate`, on timeout or `LOOKUP_REVAL`) may be sent without the mutex and without the parent's `i_rwsem` (v7.3 `dir.c:391-433`, unverified at v6.18.59), contradicting the model's "every lookup": the consequence check is limited to the locked request kinds, and the model's assumption is the thing to correct if a trace shows otherwise. With one daemon thread the consequence holds trivially, so the check has force only once dcfs is multi-threaded; and with `FUSE_PARALLEL_DIROPS` requested the FUSE mutex is not taken at all, so `KernelDirLock` itself stops holding and the model's switch must be turned off for that configuration |
-| A3 | A rename holds both parents and the victim across the request | `lock_rename` entry and return plus `unlock_rename` entry (kprobes; the span ends there) vs the request's frame span | the child's lock |
+| A3 | A rename holds both parents and the victim across the request | `vfs_rename` entry and return (kprobes, both dentries' names by BTF and `%pd`) vs the request's frame span; the span lies inside the lock, so it shows the lock held at least that long, not its start (`lock_rename` is inlined into `do_renameat2`) | the child's lock |
 | A4 | Writeback: dirty data reaches the backing in an order the durability model allows; `FSYNC` completes only after the data is durable | `writeback_*`, `block_rq_issue`/`complete` with the `rwbs` FUA/flush flags, filesystem sync events (`jbd2_*`, `xfs_log_force`, `btrfs_sync_file`), against dcfs's `FSYNC` frame | the device's volatile cache (QEMU's virtio-blk cache mode decides what the flush means) |
 | A5 | Crash consistency: after a power cut the backing shows, per operation, the old or the new state (the model's old-or-new assumption, `formal/README.md` "The backing filesystem's crash consistency") | ext4: `jbd2_end_commit` tid and `jbd2_commit_logging` give the last *committed* transaction at the cut, and `jbd2_handle_start` ties operations to a transaction; XFS: `xfs_log_force` and the log-item/AIL events; btrfs: `btrfs_transaction_commit`, `btrfs_sync_fs` | the trace itself at a cut: the guest buffer dies with QEMU, so A5 needs the streamed channel ("Flight recorder design"); what the *device* held when power was cut (the guest cannot see the host's cut; the host can: QEMU's own trace backend, or the test harness's cut marker in the stream); recovery's replay (mount-time, a second boot's trace) |
 | A6 | `FUSE_PARALLEL_DIROPS` off means lookup/readdir are serialized per directory; with it on, only the model's concurrent-request states occur | A2's events and `fuse_request_send` interleaving per directory | the kernel's dentry-state machine (`d_alloc_parallel`) has no event |
@@ -401,7 +409,7 @@ directory's projection), one step per dcfs event. Extension:
    allows a stream that begins mid-run, or validation runs capture with no
    loss), and `Trace.tla`'s directory projection stays as it is. It is still
    open to foreman-8. `Trace.tla` projects one directory. Kernel events
-   that name a directory (`lock_rename` by `%pd`, a FUSE request by the node
+   that name a directory (`vfs_rename` by `%pd`, a FUSE request by the node
    of its dcfs frame) attach to it; `sched_switch`, `block_*`, `jbd2_*` and
    `writeback_*` name no directory and carry no `unique`, so A4 and A5 are
    per-run properties of the whole stream, A2, A3 and A6 per-directory. Whether
@@ -498,11 +506,14 @@ throughput are the overhead to measure, not the buffer's size.
 **Events** (the minimum that answers "what was stuck on what"): `fuse:*`,
 `sched:sched_switch`, `sched:sched_wakeup`, `sched:sched_process_exit`,
 `block:block_rq_issue`, `block:block_rq_complete`, `jbd2:jbd2_start_commit`,
-`jbd2:jbd2_end_commit`, `jbd2:jbd2_commit_logging`, `xfs:xfs_log_force`
-(when xfs is loaded), `btrfs:btrfs_transaction_commit`, `btrfs:btrfs_sync_fs`,
+`jbd2:jbd2_end_commit`, `jbd2:jbd2_commit_logging`, `xfs:xfs_log_force` (when
+xfs is loaded), `btrfs:btrfs_transaction_commit`, `btrfs:btrfs_sync_fs`,
 `writeback:writeback_write_inode`, `lock:contention_begin`,
 `lock:contention_end`, kprobes on `fuse_lock_inode`/`fuse_unlock_inode` and
-`lock_rename`/`unlock_rename` (A2, A3), and dcfs's `trace_marker` stream.
+`vfs_rename` (A2, A3), and dcfs's `trace_marker` stream. The reader writes a
+start marker as the first record after `tracing_on=1`: the counter clock's first
+value in a fresh instance is not 1 (the guest printed 2), so a stream is
+complete from its start marker, and the host tool counts ids from there.
 `sched_switch` is the loud one; its rate decides whether the console keeps up
 and is the first thing measured.
 
@@ -640,12 +651,16 @@ verdict (S1); on a validation run the host tool turns it into the
   "The kernel that runs"; `fuse_lock_inode`, `readdir.c`, `inode.c`'s
   `fc->dev` and the revalidation path were read only in the v7.3 tree.
 - TCG determinism: not available in this harness; `-icount` would be a change.
-- tracefs mount point and permissions in the guest's init; that
-  `trace_marker` accepts writes from dcfs's unprivileged-looking mount
-  namespace (dcfs runs as root: `root-required.md`) were not tried.
-- Whether `%pd` on a kprobe argument works for `lock_rename`'s arguments at
-  this exact build (`PROBE_EVENTS_BTF_ARGS` is on; the BTF of the apk's kernel
-  must contain the function): try it in a guest first.
+- Verified in a guest on 6.18.59 (`//test/qemu:flight_probe_test`, five tests,
+  2026-10-31): tracefs mounts from the test, an instance takes
+  `trace_clock=counter` and `overwrite=0`, `trace_marker` writes come out in
+  write order with strictly increasing counts on one CPU, `per_cpu/cpu0/stats`
+  names `overrun`, `dropped events` and `commit overrun`, the `fuse` events
+  exist in an instance, and the `vfs_rename` kprobe prints both names. Not
+  verified: counts across several CPUs, `trace_marker` writes from dcfs's own
+  process and mount namespace, and the xfs, jbd2 and btrfs events (their
+  modules).
+
 - Whether the xfs tracepoints appear under their own `events/xfs/` directory
   after `insmod`: the module's tracepoints register at load; read after loading.
 - QEMU's virtio-blk cache mode and what A5 can say about the device cut.
