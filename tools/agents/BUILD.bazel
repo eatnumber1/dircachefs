@@ -1360,6 +1360,22 @@ cc_library(
 
 # Atomic writes of a whole file and whole reads of one: the write pattern of
 # the durable outbox and of the merge spool, as one library.
+cc_library(
+    name = "atomic_file",
+    srcs = ["atomic_file.cc"],
+    hdrs = ["atomic_file.h"],
+    deps = [
+        ":foreman_io",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 cc_test(
     name = "atomic_file_test",
     size = "small",
