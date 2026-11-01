@@ -32,11 +32,13 @@ constexpr uint64_t kMissedEvents = 1ULL << 31;
 constexpr uint64_t kMissedStored = 1ULL << 30;
 
 void PutU32(std::string &s, uint32_t v) {
-  for (int i = 0; i < 4; ++i) s.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
+  for (int i = 0; i < 4; ++i)
+    s.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
 }
 
 void PutU64(std::string &s, uint64_t v) {
-  for (int i = 0; i < 8; ++i) s.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
+  for (int i = 0; i < 8; ++i)
+    s.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
 }
 
 // A record header: type_len in the low 5 bits, time_delta in the high 27.
@@ -50,10 +52,10 @@ std::string PrintEvent(uint32_t time_delta, std::string_view text8) {
   std::string e;
   PutU32(e, Header(6, time_delta));
   e.push_back(5);
-  e.push_back(0);  // type 5, as a u16
-  e.push_back(0);  // flags
-  e.push_back(0);  // preempt count
-  PutU32(e, 1234);  // pid
+  e.push_back(0);                    // type 5, as a u16
+  e.push_back(0);                    // flags
+  e.push_back(0);                    // preempt count
+  PutU32(e, 1234);                   // pid
   PutU64(e, 0xffffffff81302010ULL);  // ip
   e += std::string(text8);
   return e;
@@ -97,11 +99,10 @@ TEST(FlightDecoderTest, AddsEachEventsDeltaToTheRunningStamp) {
   absl::StatusOr<FlightPage> page = DecodeFlightPage(Page(50, records));
   ASSERT_THAT(page, IsOk());
   ASSERT_EQ(page->events.size(), 4u);
-  EXPECT_THAT(page->events,
-              ElementsAre(Field(&FlightEvent::timestamp, 50u),
-                          Field(&FlightEvent::timestamp, 51u),
-                          Field(&FlightEvent::timestamp, 54u),
-                          Field(&FlightEvent::timestamp, 55u)));
+  EXPECT_THAT(page->events, ElementsAre(Field(&FlightEvent::timestamp, 50u),
+                                        Field(&FlightEvent::timestamp, 51u),
+                                        Field(&FlightEvent::timestamp, 54u),
+                                        Field(&FlightEvent::timestamp, 55u)));
 }
 
 TEST(FlightDecoderTest, ALongEventCarriesItsLengthInTheFirstWord) {
@@ -121,7 +122,9 @@ TEST(FlightDecoderTest, ALongEventCarriesItsLengthInTheFirstWord) {
 TEST(FlightDecoderTest, PaddingWithADeltaIsSkippedAndKeepsTheStamp) {
   std::string records = PrintEvent(0, std::string_view("first\n\0\0", 8));
   PutU32(records, Header(29, 5));  // a discarded event: PADDING, delta != 0
-  PutU32(records, 8);              // its array[0]: 8 more bytes
+  // array[0] is everything after the 4-byte header, itself included
+  // (ring_buffer.c:3645-3650): its own 4 bytes and 8 more.
+  PutU32(records, 12);
   records += std::string(8, '\0');
   records += PrintEvent(2, std::string_view("second\n\0", 8));
   absl::StatusOr<FlightPage> page = DecodeFlightPage(Page(100, records));
@@ -157,7 +160,7 @@ TEST(FlightDecoderTest, ReadsTheStoredCountOfMissedEvents) {
   // The kernel stores the count right after the committed bytes.
   for (int i = 0; i < 8; ++i) {
     page_bytes[kHeaderBytes + records.size() + i] =
-        static_cast<char>((42u >> (8 * i)) & 0xff);
+        static_cast<char>((uint64_t{42} >> (8 * i)) & 0xff);
   }
   absl::StatusOr<FlightPage> page = DecodeFlightPage(page_bytes);
   ASSERT_THAT(page, IsOk());
@@ -167,9 +170,8 @@ TEST(FlightDecoderTest, ReadsTheStoredCountOfMissedEvents) {
 }
 
 TEST(FlightDecoderTest, MissedEventsWithoutAStoredCountHaveNone) {
-  absl::StatusOr<FlightPage> page = DecodeFlightPage(
-      Page(1, PrintEvent(0, std::string_view("a\n\0\0\0\0\0\0", 8)),
-           kMissedEvents));
+  absl::StatusOr<FlightPage> page = DecodeFlightPage(Page(
+      1, PrintEvent(0, std::string_view("a\n\0\0\0\0\0\0", 8)), kMissedEvents));
   ASSERT_THAT(page, IsOk());
   EXPECT_TRUE(page->missed_events);
   EXPECT_EQ(page->missed_count, 0u);
