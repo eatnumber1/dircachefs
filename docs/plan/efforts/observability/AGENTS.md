@@ -1,0 +1,46 @@
+# Effort: observability (foreman-11)
+
+An index of links, not copies: each rule is homed in its rule file.
+
+## Scope (russ, 2026-11-01)
+
+- Owns model selection and chain construction: the chains, the pools, the
+  evidence (trials, escape rates, provenance), and keeping free and
+  perishable capacity used. russ: "I think I want a permanent foreman who
+  owns this category of work."
+- Widened: knowing how the project is doing (liveness, pacing, scheduled
+  checks, Mission Control). russ: "I really just want to know two things: how
+  are we doing now ... and what work remains."
+
+## Rules that bear on it
+
+- [Spend perishable quota](/docs/rules/process/spend-perishable-quota.md)
+- [Pace Claude quota](/docs/rules/process/pace-claude-quota.md)
+- [Live quota readings](/docs/rules/process/live-quota-readings.md)
+- [Delegate down](/docs/rules/process/delegate-down.md)
+- [Merge through merge_lane](/docs/rules/process/merge-through-merge-lane.md)
+- [Warm lanes only](/docs/rules/process/warm-lanes-only.md)
+
+Rulings: free first (free > Yubaba > agy > Max); the DeepSeek credit pool is
+last in every chain; no `anthropic/*` through OpenCode; Max is for foreman
+sessions, Main, then deciding reviews on protocol work.
+
+## Design notes
+
+- [Model selection](/docs/plan/notes/model-selection-2026-11-01.md)
+- [agy quota](/docs/plan/notes/agy-quota-2026-11-01.md)
+- [Mission Control: two views](/docs/plan/notes/dashboard-two-views-2026-11-01.md)
+
+## Open rows (docs/plan/followups.tsv)
+
+F351, F352, F355, F371, F376, F383-F387, F344, F346.
+
+## Branches and keep-refs
+
+Branch `liveness` (F386). Keep-refs for freed lanes are named
+`keep-wip-*` and `keep/lane-N/*` in the main repository.
+
+## Waiting on
+
+The F386 liveness panel; the Claude Max reset (2026-11-06) for the dated
+duties of F376.
