@@ -49,8 +49,9 @@ CONSTANTS
                  \* free again once the drainer releases the lock or dies
     MaxCrashes,  \* crashes of senders and drainers, in all
     Redrive,     \* TRUE: a sweep tries the lock and drains while messages wait
-    Bug          \* "none", "noRecheck", "blockingSend", "ackFirst",
-                 \* "lockNotInherited", "noMark", "renameOverwrites"
+    Bug          \* "none", "noRecheck", "blockingSend", "noStart",
+                 \* "inlineTurn", "ackFirst", "lockNotInherited", "noMark",
+                 \* "renameOverwrites"
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
@@ -62,8 +63,8 @@ VARIABLES
     mark,       \* the mark file: the names of the batch being read
     got,        \* what the coordinator read, in order: <<message, tagged>>
                 \* (tagged: the turn was told it may repeat)
-    spc,        \* a sender's step: "idle", "pick", "link", "try", "spawn"
-                \* or "dead"
+    spc,        \* a sender's step: "idle", "pick", "link", "try", "spawn",
+                \* "turn" (inlineTurn: it waits for the drain) or "dead"
     sidx,       \* the index of a sender's current message
     spick,      \* the name a sender picked
     dpc,        \* a drainer's step: "off" (none), "list", "read", "ack",
@@ -158,11 +159,12 @@ Link(s) ==
                    drainerVars, lockVars, returned, prior>>
 
 \* flock(LOCK_EX|LOCK_NB). blockingSend: flock(LOCK_EX), which waits, as
-\* today's foreman_session.py does.
+\* today's foreman_session.py does. noStart: the send returns even when the
+\* lock is free, so nothing starts a turn for an idle recipient.
 Try(s) ==
     /\ spc[s] = "try"
     /\ Bug = "blockingSend" => LockFree
-    /\ IF LockFree
+    /\ IF LockFree /\ Bug # "noStart"
        THEN /\ sendHold' = sendHold \cup {s}
             /\ spc' = [spc EXCEPT ![s] = "spawn"]
             /\ UNCHANGED <<sidx, returned>>
@@ -172,14 +174,26 @@ Try(s) ==
                    drainerVars, drainHold, published, prior>>
 
 \* Start the detached drainer, which inherits the lock, and return.
+\* inlineTurn: the send runs the drain itself, as today's
+\* foreman_session.py runs the turn, and returns only after it (Finish).
 Spawn(s) ==
     /\ spc[s] = "spawn" /\ FreeSlots # {}
     /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
     /\ sendHold' = sendHold \ {s}
     /\ drainHold' = drainHold \cup {NewSlot}
-    /\ Return(s)
+    /\ IF Bug = "inlineTurn"
+       THEN /\ spc' = [spc EXCEPT ![s] = "turn"]
+            /\ UNCHANGED <<sidx, returned>>
+       ELSE Return(s)
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes, spick,
                    batch, tags, ai, live, published, prior>>
+
+\* inlineTurn: the drain the send runs has released the lock.
+Finish(s) ==
+    /\ spc[s] = "turn" /\ drainHold = {}
+    /\ Return(s)
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes, spick,
+                   drainerVars, lockVars, published, prior>>
 
 CrashSender(s) ==
     /\ spc[s] \in {"pick", "link", "try", "spawn"} /\ crashes < MaxCrashes
@@ -323,7 +337,7 @@ RedriveStep ==
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes,
                    senderVars, batch, tags, ai, live, sendHold, ghostVars>>
 
-InSend(s) == Pick(s) \/ Link(s) \/ Try(s) \/ Spawn(s)
+InSend(s) == Pick(s) \/ Link(s) \/ Try(s) \/ Spawn(s) \/ Finish(s)
 SenderStep(s) == Begin(s) \/ InSend(s)
 DrainerStep(d) ==
     List(d) \/ Read(d) \/ Ack(d) \/ Clear(d) \/ Wait(d) \/ Release(d)
@@ -349,7 +363,8 @@ FairSpec ==
 TypeOK ==
     /\ inbox \subseteq Names \X Msgs /\ mark \subseteq Names
     /\ got \in Seq(Msgs \X BOOLEAN)
-    /\ spc \in [Senders -> {"idle", "pick", "link", "try", "spawn", "dead"}]
+    /\ spc \in [Senders -> {"idle", "pick", "link", "try", "spawn", "turn",
+                            "dead"}]
     /\ \A s \in Senders : sidx[s] \in 1..Count[s] + 1
     /\ spick \in [Senders -> 0..Cardinality(Msgs)]
     /\ dpc \in [Slots -> {"off", "list", "read", "ack", "clear", "wait",
@@ -364,8 +379,12 @@ TypeOK ==
     /\ published \subseteq Msgs /\ returned \subseteq published
     /\ prior \in [Msgs -> SUBSET Msgs]
 OneMessagePerName == \A e, f \in inbox : e[1] = f[1] => e = f
-\* No loss: a linked message is in the inbox or has been read.
-NoLoss == published \subseteq MsgsIn(inbox) \cup ReadMsgs
+\* The messages of the batches of drainers that have not died: ackFirst's
+\* deleted batch is still the drainer's until it dies.
+Held == UNION {{batch[d][i][2] : i \in DOMAIN batch[d]} :
+                  d \in {e \in Slots : dpc[e] # "off"}}
+\* No loss: a linked message is in the inbox, read, or in a live batch.
+NoLoss == published \subseteq MsgsIn(inbox) \cup ReadMsgs \cup Held
 NoDuplicate == \A i, j \in DOMAIN got : i < j => got[i][1] # got[j][1]
 \* With crashes: a message read again is read as one that may repeat.
 DuplicatesMarked == \A i, j \in DOMAIN got :
@@ -378,7 +397,7 @@ RealTimeOrder == \A y \in ReadMsgs : \A x \in prior[y] :
 OneTurnAtATime == Cardinality({d \in Slots : live[d]}) + orphans <= 1
 \* No step of a send waits: whatever step a send is at can be taken now.
 SendNeverBlocks == \A s \in Senders :
-                       spc[s] \in {"pick", "link", "try", "spawn"} =>
+                       spc[s] \in {"pick", "link", "try", "spawn", "turn"} =>
                            ENABLED InSend(s)
 \* Without a crash, no message waits once no send and no drainer runs.
 Quiet == /\ \A s \in Senders : spc[s] \in {"idle", "dead"}

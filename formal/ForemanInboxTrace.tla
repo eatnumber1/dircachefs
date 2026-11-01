@@ -7,9 +7,10 @@
 (* on the inbox emits them (formal/README-foreman-inbox.md, "Trace         *)
 (* validation"). No hidden Next steps are allowed between events.          *)
 (* Events: <<action, process, argument>>; the process is a sender (a       *)
-(* string) or a drainer's slot (a number), 0 for none or for a drainer     *)
-(* that released the lock (they are not named); the argument is a name,    *)
-(* a count, "got" or "busy", or 0 when unused.                             *)
+(* string) or a drainer's slot (a number). A retry or a sweep is named by  *)
+(* the slot it takes, 0 if it takes none; a released drainer is 0 (they    *)
+(* are not named). The argument is a name, a count, a slot (spawn), "got"  *)
+(* or "busy", or 0 when unused.                                            *)
 (***************************************************************************)
 EXTENDS foreman_inbox
 CONSTANT Events
@@ -36,7 +37,10 @@ Action ==
       [] E[1] = "wait" -> Wait(E[2])
       [] E[1] = "release" -> Release(E[2])
       [] E[1] = "recheck" -> Recheck /\ Cardinality(inbox) = E[3]
-      [] E[1] = "retry" -> Retry /\ (E[3] = "got") = (drainHold' # {})
+      [] E[1] = "retry" ->
+             /\ Retry
+             /\ (E[3] = "got") = (drainHold = {} /\ drainHold' # {})
+             /\ E[2] = IF E[3] = "got" THEN NewSlot ELSE 0
       [] E[1] = "crash_released" -> CrashReleased
       [] E[1] = "crash_drainer" -> CrashDrainer(E[2])
       [] E[1] = "orphan_end" -> OrphanEnd

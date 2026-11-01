@@ -12,7 +12,8 @@ behind the recipient's running turn. Messages land late and out of order and
 time out at 30 minutes, and a withdrawal of a design reached a foreman after it
 had acted on the design. The goal: a send returns at once; messages are durable
 and read in order at the recipient's next turn; a busy recipient never blocks
-the sender. Today's blocking send is the known bug `blockingSend`.
+the sender. Today's send is two known bugs: `blockingSend`, the wait on the
+lock, and `inlineTurn`, the turn run by the sender.
 
 Contents:
 
@@ -126,7 +127,7 @@ fails.
 
 | Property | Says | Checked by |
 |---|---|---|
-| `NoLoss` | a linked message is in the inbox or has been read | all |
+| `NoLoss` | a linked message is in the inbox, read, or a live drainer's | all |
 | `NoDuplicate` | no message is read twice | the crash-free ones |
 | `DuplicatesMarked` | a message read again is told it may repeat | all |
 | `PerSenderFifo` | a sender's messages are read in its order | all |
@@ -154,10 +155,17 @@ Each known bug has the configuration of the same constants as its control:
 
 - `blockingSend`: the send waits on `flock(LOCK_EX)`, as today.
   `SendNeverBlocks` fails.
+- `inlineTurn`: the send that gets the lock runs the drain itself and returns
+  after it, as today's sender runs the turn. `SendNeverBlocks` fails.
+- `noStart`: a send that gets the lock of an idle recipient returns without
+  starting a drainer. `NothingStranded` fails.
 - `noRecheck`: the drainer exits at its release. `NothingStranded` fails.
 - `renameOverwrites`: the name is claimed by `rename(2)`. `NoLoss` fails.
-- `ackFirst` (one crash): the batch is deleted before the turn reads it.
-  `NoLoss` fails.
+- `ackFirst` (one crash): the batch is deleted before the turn reads it, and
+  the drainer dies between the two. `NoLoss` fails, with `crashes = 1`:
+  `MC_foreman_inbox_ackfirst_nocrash.cfg` runs `ackFirst` with no crash and
+  every invariant holds, since the deleted batch is the drainer's until it
+  dies.
 - `lockNotInherited` (one crash): the CLI does not hold the lock.
   `OneTurnAtATime` fails.
 - `noMark` (one crash): no mark file. `DuplicatesMarked` fails.
@@ -166,8 +174,9 @@ Each known bug has the configuration of the same constants as its control:
 `EveryMessageRead` fails. The witness `MC_foreman_inbox_reach_redelivered.cfg`
 says a message is never read again as one that may repeat, and TLC finds that
 it is. The synthetic trace `Drain` walks a send that returns busy and a
-re-check that drains a message, so the controls do not pass for want of those
-paths.
+re-check that drains a message, and `BusyRetry` a retry that finds the lock
+held by the drainer a send started, so the controls do not pass for want of
+those paths.
 
 ## What it does not cover
 
@@ -194,13 +203,14 @@ paths.
 ## Trace validation
 
 `ForemanInboxTrace.tla` replays events `<<action, process, argument>>`, one per
-step, with no hidden step between them. The process is a sender (a string), or
-a drainer's slot (a number), or 0 for none and for a drainer that released the
-lock (those are not named). No code emits the events yet.
-`MCforemanInboxTrace.tla` holds synthetic traces written by hand: `Drain` and
-`CrashRedelivery` replay, and `AckAfterTurn`, today's delete after the turn's
-end, is rejected. The Python step emits the events, and its traces replace
-these.
+step, with no hidden step between them. The process is a sender (a string) or
+a drainer's slot (a number). A retry or a sweep is named by the slot it takes,
+0 if it takes none; a released drainer is 0 (they are not named). No code
+emits the events yet.
+`MCforemanInboxTrace.tla` holds synthetic traces written by hand: `Drain`,
+`BusyRetry` and `CrashRedelivery` replay, and `AckAfterTurn`, today's delete
+after the turn's end, is rejected. The Python step emits the events, and its
+traces replace these.
 
 | Event | Step | Argument |
 |---|---|---|
@@ -215,10 +225,10 @@ these.
 | `ack` | `Ack` | the name deleted |
 | `clear`, `wait`, `turn_end`, `release` | `Clear`, `Wait`, `TurnEnd`, `Release` | |
 | `recheck` | `Recheck` | the number listed |
-| `retry` | `Retry` | `got` or `busy` |
+| `retry` | `Retry`, named by the slot it takes | `got` (it took the lock) or `busy` |
 | `crash_drainer`, `crash_released` | `CrashDrainer`, `CrashReleased` | |
 | `orphan_end` | `OrphanEnd` | |
-| `redrive` | `RedriveStep` | the drainer's slot |
+| `redrive` | `RedriveStep`, named by the slot it takes | |
 
 ## Open questions for the Python step
 
