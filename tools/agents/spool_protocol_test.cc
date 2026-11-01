@@ -150,15 +150,15 @@ TEST(SpoolProtocolTest, ParseRequestRefusals) {
        .message = "kind must be check, merge or keep_ref"},
       {.json = RequestJson(kId, "CHECK", "1", "b"),
        .message = "kind must be check, merge or keep_ref"},
-      // lane: 1 to 3 digits.
+      // lane: 1 to 3 digits, no leading zero unless it is exactly "0".
       {.json = RequestJson(kId, "check", "1000", "b"),
-       .message = "lane must be 1 to 3 digits"},
+       .message = "lane must be 1 to 3 digits with no leading zero"},
       {.json = RequestJson(kId, "check", "", "b"),
-       .message = "lane must be 1 to 3 digits"},
+       .message = "lane must be 1 to 3 digits with no leading zero"},
       {.json = RequestJson(kId, "check", "1a", "b"),
-       .message = "lane must be 1 to 3 digits"},
+       .message = "lane must be 1 to 3 digits with no leading zero"},
       {.json = RequestJson(kId, "check", "-1", "b"),
-       .message = "lane must be 1 to 3 digits"},
+       .message = "lane must be 1 to 3 digits with no leading zero"},
       // lane: no leading zero unless it is exactly "0" (the lane directory
       // is lanes/lane-N: a request spelled 007 is checked as lane-7 while
       // the request still says 007).
@@ -420,7 +420,9 @@ TEST(SpoolProtocolTest, CheckAgainstReposRefusesABadLane) {
     SpoolRequest request = MakeRequest(kId, "check", lane, "feature/x", "");
     EXPECT_THAT(CheckAgainstRepos(request, view),
                 StatusIs(absl::StatusCode::kInvalidArgument,
-                         ::testing::StrEq("lane must be 1 to 3 digits")))
+                         ::testing::StrEq(
+                             "lane must be 1 to 3 digits with no leading "
+                             "zero")))
         << lane;
   }
 }

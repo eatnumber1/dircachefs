@@ -63,10 +63,15 @@ size_t FirstNonSpace(std::string_view text) {
   return i;
 }
 
-// Whether `lane` is 1 to 3 digits (section 8a).
+// Whether `lane` is 1 to 3 digits with no leading zero unless it is exactly
+// "0" (section 8a: the lane directory is lanes/lane-N, so the request's
+// spelling is the lane's own).
 bool IsLaneNumber(std::string_view lane) {
   if (lane.empty() || lane.size() > kMaxLaneDigits) return false;
-  return absl::c_all_of(lane, [](char c) { return c >= '0' && c <= '9'; });
+  if (!absl::c_all_of(lane, [](char c) { return c >= '0' && c <= '9'; })) {
+    return false;
+  }
+  return lane == "0" || lane[0] != '0';
 }
 
 // The known field of `object` whose value is not a JSON string, in the
@@ -203,7 +208,8 @@ absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json) {
            << "kind must be check, merge or keep_ref";
   }
   if (!IsLaneNumber(request.lane())) {
-    return InvalidArgumentErrorBuilder() << "lane must be 1 to 3 digits";
+    return InvalidArgumentErrorBuilder()
+           << "lane must be 1 to 3 digits with no leading zero";
   }
   RETURN_IF_ERROR(CheckBranch(request.branch()));
   RETURN_IF_ERROR(CheckName(request.name(), request.kind() == "keep_ref"));
@@ -229,7 +235,8 @@ absl::Status CheckAgainstRepos(const SpoolRequest &request, RepoView &view) {
   int lane = 0;
   if (!absl::SimpleAtoi(request.lane(), &lane) ||
       !IsLaneNumber(request.lane())) {
-    return InvalidArgumentErrorBuilder() << "lane must be 1 to 3 digits";
+    return InvalidArgumentErrorBuilder()
+           << "lane must be 1 to 3 digits with no leading zero";
   }
   if (!view.LaneIsClone(lane)) {
     return FailedPreconditionErrorBuilder()
