@@ -344,6 +344,33 @@ qemu_cc_test(
     ],
 )
 
+# The flight recorder's channel (docs/plan/notes/kernel-tracing-2026-10-31.md,
+# S1.1): the guest sends a pattern of every byte value through the virtio
+# console's hvc port and the host checks the file QEMU's chardev wrote.
+cc_library(
+    name = "flight_channel_pattern",
+    testonly = 1,
+    hdrs = ["flight_channel_pattern.h"],
+)
+
+cc_binary(
+    name = "flight_channel_check",
+    testonly = 1,
+    srcs = ["flight_channel_check.cc"],
+    deps = [":flight_channel_pattern"],
+)
+
+qemu_cc_test(
+    name = "flight_channel_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flight_channel_test.cc"],
+    deps = [
+        ":flight_channel_pattern",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 26.44: the same signature under the default accelerator is KVM's
 # (guest/kvm_boot_test.cc), so the TCG test's check tells them apart; skipped
 # where run-qemu.sh fell back to TCG.
