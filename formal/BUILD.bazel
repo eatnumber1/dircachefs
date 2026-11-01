@@ -1171,6 +1171,18 @@ tlc_test(
     srcs = ["gate.tla", "MCgate.tla"],
 )
 
+# A light claim that waits while one unit is held long and another is let go
+# takes the unit let go (gate_wait_any_test, NoUnitIdleWhileClaimWaits).
+tlc_test(
+    name = "gate_wait_any_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_gate_wait_any.cfg",
+    spec = "testonly/gate_wait_any.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
 tlc_test(
     name = "known_bug_gate_full_starved_test",
     resources = "small",
