@@ -545,6 +545,31 @@ tlc_test(
     srcs = MODEL,
 )
 
+# P6-S1's mutation run (docs/plan/notes/p6-s1-evidence-2026-11-01.md): two
+# conjuncts no other cell fails alone. Phase 3 linking a source another
+# rename moved changes the rename's names at a step that is no syscall
+# (RenameObservedAtomic's second conjunct); a failed rename replying
+# success breaks RenameErrorAtomic's second.
+tlc_test(
+    name = "known_bug_rename_stale_source_observed_test",
+    resources = "small",
+    size = "small",
+    config = "known_bugs/rename_stale_source_observed.cfg",
+    expect_violation = "Action property RenameObservedAtomic is violated",
+    spec = "known_bugs/rename_stale_source.tla",
+    srcs = MODEL,
+)
+
+tlc_test(
+    name = "known_bug_rename_reply_ok_after_failure_test",
+    resources = "small",
+    size = "small",
+    config = "known_bugs/rename_reply_ok_after_failure.cfg",
+    expect_violation = "Action property RenameErrorAtomic is violated",
+    spec = "known_bugs/reply_after_failed_syscall.tla",
+    srcs = MODEL,
+)
+
 # rename_stale_source explores 993,559 distinct states before its
 # counterexample (about 80 s on the runner at 80 us per state, 5.5 min at
 # load 13): "long"; the others take seconds.
