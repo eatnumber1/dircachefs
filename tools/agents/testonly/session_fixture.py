@@ -27,6 +27,13 @@ HANG_GUARD_SECONDS = 60
 # O_CLOEXEC.
 IN_CLOSE_WRITE = 0x00000008
 IN_CLOEXEC = os.O_CLOEXEC
+# man 7 inotify: struct inotify_event is int wd, then uint32_t mask, cookie
+# and len, then the name.
+INOTIFY_EVENT = "iIII"
+# man 7 inotify: "a buffer of size sizeof(struct inotify_event) + NAME_MAX + 1
+# will be sufficient to read at least one event"; NAME_MAX is 255
+# (include/uapi/linux/limits.h).
+INOTIFY_READ_SIZE = struct.calcsize(INOTIFY_EVENT) + 255 + 1
 # man 3 dlopen: a NULL filename's handle finds the C library's functions.
 LIBC = ctypes.CDLL(None, use_errno=True)
 
@@ -255,11 +262,12 @@ def wait_closed(test, watch, name):
     while True:
         ready, _, _ = select.select([watch], [], [], HANG_GUARD_SECONDS)
         test.assertTrue(ready, f"{name} was never closed")
-        events = os.read(watch, 4096)
+        events = os.read(watch, INOTIFY_READ_SIZE)
         offset = 0
         while offset < len(events):
-            _, _, _, length = struct.unpack_from("iIII", events, offset)
-            offset += struct.calcsize("iIII")
+            _, _, _, length = struct.unpack_from(INOTIFY_EVENT, events,
+                                                 offset)
+            offset += struct.calcsize(INOTIFY_EVENT)
             closed = events[offset:offset + length].rstrip(b"\0")
             offset += length
             if closed == os.fsencode(name):
