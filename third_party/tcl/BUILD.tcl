@@ -56,6 +56,12 @@ cc_library(
     ],
     copts = TCL_DEFS + [
         "-DBUILD_tcl",
+        # unix/Makefile.in's TCL_LOCATIONS: the default script library and
+        # package path compiled into tclUnixInit.c. The tests and the guest set
+        # TCL_LIBRARY, which wins at run time; escaped quotes survive Bazel's
+        # shell-style splitting of a copt.
+        "-DTCL_LIBRARY=\\\"/usr/lib/tcl8.6\\\"",
+        "-DTCL_PACKAGE_PATH=\\\"/usr/lib\\\"",
         "-DSTATIC_BUILD=1",
         "-DHAVE_ZLIB=1",
         "-DNDEBUG=1",
