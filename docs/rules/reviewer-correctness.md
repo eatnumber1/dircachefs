@@ -257,7 +257,7 @@ the guide. A rule a check enforces is in
 
 ## 1.9 Comments and documentation standards
 
-- [Cite our repository by symbol, not by
+- [Cite this repository by symbol, not by
   line](/docs/rules/style/cite-by-symbol.md)
 
 ## 1.10a Every branch names its reachable cause; no code for the impossible

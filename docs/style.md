@@ -1556,7 +1556,7 @@ line number.** russ, 2026-11-01: "Is the file:line citation requirement
 carrying its weight? It seems to add a lot of reviewer burden. Maybe
 file:function instead? Up to you." Main decided:
 
-1. A design note, a doc, a README or a code comment that cites our own
+1. A design note, a doc, a README or a code comment that cites this
    repository gives the path and a symbol: a function, a class, a test name,
    a rule id, or for Markdown the heading's anchor. For example
    `dcfs/backing.cc:RecordNewChild`, or `docs/x.md:the-pre-merge-record` for a
