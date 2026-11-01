@@ -412,7 +412,7 @@ hide the state a handle is there to find), at the end with contents. The
 `handle-save` and `handle-stat` subcommands of `testutil` are the primitives
 (23.11's names for its `born` scenario).
 
-`fault_ace_mixed_test` (small) runs the oracles' fixtures first
+`fault_ace_mixed_test` (medium) runs the oracles' fixtures first
 (`mixedfixtures`: a sequence that passes untouched and is rejected when its
 handle record is tampered with, and a file removed behind the running daemon,
 the ghost, rejected by the backing handle) and then an explicit list of 22
@@ -1733,7 +1733,7 @@ the measured tests, against the guest's allowance with their current timeouts:
 | `//test/qemu:fault_backing_test_ext4` | 53 s | moderate (240 s) |
 | `//test/qemu:fault_cache_test_ext4` | 14 s | moderate (240 s) |
 | `//test/qemu:readdir_boundary_test` | 84 s | moderate (240 s) |
-| `//test/qemu:fault_ace_mixed_test_ext4` | 172 s | moderate (240 s) |
+| `//test/qemu:fault_ace_mixed_test_ext4` | 172 s | long (840 s) |
 | `//test/qemu:fault_ace_b_test` | 388 s | long (840 s) |
 | `//test/qemu:fault_ace_a_test` | 768 s | long (840 s) |
 | `//test/qemu:xfstests_1_test_ext4` | 138 s | eternal (3540 s) |

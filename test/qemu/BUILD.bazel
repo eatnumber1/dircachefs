@@ -943,10 +943,12 @@ qemu_test_matrix(
     mem = 448,  # RAM disks (step 26.17): peak 194-252 MiB (xfs the most)
     modules = ["dm_flakey"],
     ram_disks = True,
-    # 44 to 74 s in five runs, four tests at a time (ext4 reached 74 s once)
+    # 44 to 74 s in five runs, four tests at a time (ext4 reached 74 s once).
+    # CI's per-push sanitizer jobs run it, so 4.5 x 74 s = 334 s: over
+    # `moderate`, hence `long` (the budgets' wall allowance, 172 s, fits).
     size = "medium",
     other_size = "medium",
-    timeout = "moderate",
+    timeout = "long",
 )
 
 qemu_test_matrix(
