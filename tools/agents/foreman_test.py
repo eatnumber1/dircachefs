@@ -272,6 +272,13 @@ if "--mode" in args and "plan" in args and "--input-format" not in args:
         content = ""
         status = "ERROR"
         error = "quota gone"
+    elif review_mode == "quota_error":
+        content = ""
+        status = "ERROR"
+        error = (
+            "Individual quota reached. Please upgrade your subscription to "
+            "increase your limits. Resets in 135h52m3s."
+        )
     sys.stdout.write(
         json.dumps({
             "conversation_id": "review-conv",
@@ -2353,6 +2360,38 @@ else:
             os.path.join(self.out_dir, "summary.md"), "r", encoding="utf-8"
         ) as f:
             self.assertIn("review ERROR: quota gone", f.read())
+
+    def test_a_spent_agy_quota_result_review_marks_the_model(self):
+        # A quota error in an agy review must reach model_chain.py from-error
+        # to mark the model (docs/plan/notes/agy-quota-2026-11-01.md:
+        # "Not yet handled"; follow-up F345).
+        chain_log = os.path.join(self.root, "chain.log")
+        fake_chain = os.path.join(self.root, "fake_chain.py")
+        with open(fake_chain, "w", encoding="utf-8") as f:
+            f.write("#!/usr/bin/env python3\n"
+                    "import json, os, sys\n"
+                    "with open(os.environ['FAKE_CHAIN_LOG'], 'a') as f:\n"
+                    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n")
+        os.chmod(fake_chain, 0o755)
+        ret = self._run(
+            env={
+                "FAKE_AGY_REVIEW_MODE": "quota_error",
+                "FAKE_CHAIN_LOG": chain_log,
+            },
+            model_chain_cmd=[fake_chain],
+        )
+        self.assertNotEqual(ret, 0)
+        if os.path.exists(chain_log):
+            with open(chain_log, encoding="utf-8") as f:
+                calls = [json.loads(line) for line in f]
+        else:
+            calls = []
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(
+            calls[0][:3],
+            ["from-error", "--model", "agy/" + TEST_MODEL],
+        )
+        self.assertIn("Resets in 135h52m3s", calls[0][-1])
 
     def test_review_that_prints_no_json_fails_the_run(self):
         self.assertEqual(self._run(env={"FAKE_AGY_REVIEW_MODE": "garbage"}), 1)
