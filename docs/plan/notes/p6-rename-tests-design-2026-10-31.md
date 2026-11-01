@@ -374,8 +374,8 @@ implies it (as `CrashRefines` is stated though `CrashSafe` implies it,
 - **`RenameCrashAtomic`** (invariant): stated as `CrashRefines` is
   (`:2456-2459`), restricted to the names rename changes: for every
   database state a power loss may leave (`s \in dbOpts`) and every backing
-  state (`t \in MetaCrash`), `Observed(RecoverDirty(s), t).names =
-  t.names`. `MetaCrash` is the backing regime's own old-or-new; dcfs
+  state (`t \in MetaCrash`),
+  `Observed(RecoverDirty(s), t).names = t.names`. `MetaCrash` is the backing regime's own old-or-new; dcfs
   serves exactly what the backing was left with, never a mix. (Equality,
   not membership in `MetaCrash`'s names: membership would accept the old
   pair served after the backing kept the rename.)
