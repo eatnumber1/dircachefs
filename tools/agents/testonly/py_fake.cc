@@ -24,6 +24,7 @@
 #include <elf.h>
 #include <sys/auxv.h>
 
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,7 +59,11 @@ absl::Status Launch(std::string_view invoked,
   // fake says which file is missing.
   RETURN_IF_ERROR(syscalls::stat(script).status());
   std::vector<std::string> argv = {interpreter, script};
-  argv.insert(argv.end(), args.begin() + 1, args.end());
+  // The first of `args` is the launcher's own name, if there is one: execve(2)
+  // takes an empty argv, which Linux before 5.18 passes on as argc 0 (since
+  // 5.18 it makes it {""}), and begin() + 1 would pass end().
+  argv.insert(argv.end(), std::next(args.begin(), args.empty() ? 0 : 1),
+              args.end());
   return syscalls::execv(interpreter, argv);
 }
 

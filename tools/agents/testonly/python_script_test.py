@@ -63,6 +63,18 @@ class LauncherTest(unittest.TestCase):
                          ["a b", "", "$HOME", "--flag=x"])
         self.assertEqual(json.loads(done.stdout)["script"], self.fake + ".py")
 
+    def test_it_runs_the_script_when_started_with_an_empty_argv(self):
+        # Linux before 5.18 passes an empty argv on as argc 0, which the
+        # launcher must not index; since 5.18 the kernel makes it {""}, so on
+        # such a host this is the same run as one with no arguments.
+        self.beside(self.python + "\n", SHOW_CODE)
+
+        done = subprocess.run([], executable=self.fake, capture_output=True,
+                              text=True, check=False)
+
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(json.loads(done.stdout)["argv"], [])
+
     def test_it_ends_with_the_status_of_the_script(self):
         self.beside(self.python + "\n", CODE)
 
