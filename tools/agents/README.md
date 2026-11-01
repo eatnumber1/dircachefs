@@ -1275,8 +1275,8 @@ Until then the cost is bounded by the longest holder of the unit it blocks on.
 **A gate under a held claim.** While a gate holds units, the clients it runs
 (the Bazel client, and the coverage step's clients of a pre-merge command) have
 `DCFS_GATE_CLAIM=<pid>:<starttime>` in their environment: the gate's pid and
-field 22 of `/proc/PID/stat` (proc(5): the start time in clock ticks since
-boot, read from the last `)` of the line because the name of the process may
+field 22 of `/proc/PID/stat` (the kernel's `Documentation/filesystems/proc.rst`, `start_time`: the start
+in clock ticks since boot, read from the last `)` of the line because the name of the process may
 hold spaces and parentheses). A gate that starts with it set refuses at once:
 "bazel_gate: refusing to start: a gate started under a held claim would wait
 for units its own parent holds", naming the pid, `fail-no-answer.md` and

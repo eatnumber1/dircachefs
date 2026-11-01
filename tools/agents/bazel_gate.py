@@ -228,12 +228,15 @@ MARKER = re.compile(r"([0-9]+):([0-9]+)")
 
 def process_start_time(pid):
     """The start time of process `pid`, in clock ticks since boot, as a
-    string of digits: field 22 of /proc/PID/stat (proc(5), "starttime"), or
+    string of digits: field 22 of /proc/PID/stat (the kernel's
+    Documentation/filesystems/proc.rst, Table 1-4: `start_time`, the 22nd of
+    the fields it lists, "time the process started after system boot"), or
     None when there is no such process or the file cannot be read.
 
     The second field of the line is the name of the program in parentheses,
-    and it may itself hold spaces and parentheses, so the fields are counted
-    from the last ')' of the line, as proc(5) advises for a parser.
+    and a program may set it to any bytes (prctl(2), PR_SET_NAME), spaces and
+    parentheses included, so the fields are counted from the last ')' of the
+    line.
     """
     try:
         with open("/proc/%d/stat" % pid, "rb") as stat:

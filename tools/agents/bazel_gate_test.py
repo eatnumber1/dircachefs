@@ -945,9 +945,10 @@ sys.exit(bazel_gate.main([sys.argv[3], "run", "//x", "--"] + sys.argv[4:],
     CLAIM_ENV = "DCFS_GATE_CLAIM"
 
     def start_time_of(self, pid):
-        """Field 22 of /proc/PID/stat (proc(5): starttime, in clock ticks
-        since boot), read after the last ')' because the name of the process
-        may hold spaces and parentheses."""
+        """Field 22 of /proc/PID/stat (the kernel's
+        Documentation/filesystems/proc.rst, Table 1-4: start_time), read after
+        the last ')' because the name of the process may hold spaces and
+        parentheses."""
         text = pathlib.Path("/proc/%d/stat" % pid).read_text(encoding="utf-8")
         return text[text.rindex(")") + 2:].split()[19]
 
@@ -1121,8 +1122,8 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "build", "//x"],
             ["stale"])
 
     def test_the_name_of_a_process_cannot_move_the_start_time(self):
-        # proc(5): the second field of stat is the name in parentheses, and
-        # it may hold spaces and ')'. Splitting the line on spaces would take
+        # The second field of stat is the name in parentheses, and
+        # prctl(2) PR_SET_NAME lets it hold spaces and ')'. Splitting the line on spaces would take
         # a field of the name for the start time.
         child = subprocess.Popen(
             [sys.executable, "-I", "-c",
