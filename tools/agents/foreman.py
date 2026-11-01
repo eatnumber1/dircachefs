@@ -3918,7 +3918,8 @@ def run_foreman(
     and after the run, and a refusal marks the openai pool until the reset of
     the window that is spent. model_chain_cmd runs
     model_chain.py (default: beside this file) on a failed opencode run's
-    error, to mark the model unavailable.
+    error and on agy's spent-quota line (it marks agy/MODEL), to mark the
+    model unavailable.
     outcome, when given, is a dict that gets "verdict" (one line: "done",
     "failed: ERROR" or "refused: REASON"; main adds "crashed: TYPE:
     MESSAGE" for an uncaught exception) and "summary" (the path summary.md

@@ -2390,9 +2390,11 @@ CLI is how it is spent.
   and `gpt-*` models on the Claude and GPT week, `*argon*` models on the
   Gemini 4 Argon week, and a spent five-hour window of the pool (Gemini, or
   Claude and GPT) refuses the run too. Either meter can refuse the run. The
-  meter does not show agy's per-user "Individual quota" (it read 49% and 100%
-  left when agy answered 429 on 2026-10-28 and 2026-11-01); agy prints that
-  as plain lines, and foreman ends the run at the first one with
+  meter is read before a job and one job can then use a window up (the
+  Claude and GPT week went from 51% to 100% used in the 2026-10-28 job, the
+  five-hour window from 0% to 100% in about 15 minutes on 2026-11-01); agy
+  prints the spent window as plain lines, and foreman ends the run at the
+  first one with
   `agy quota spent: LINE` in the error, stops agy's process group and has
   `model_chain.py from-error` mark `agy/MODEL` unavailable until the "Resets
   in 4h45m45s" of the line. A claude

@@ -732,8 +732,8 @@ def codex_window_reset(read, now):
 # 4h45m45s." The wait is the reset_time of the pool's five-hour bucket in
 # `agy -p /usage` (docs/plan/notes/agy-quota-2026-11-01.md), so the mark
 # runs to it, not to a guess; a week is the longest wait taken, and a
-# number of more than nine digits counts as the week, so that no wait
-# overflows a timedelta or int().
+# number of more than nine significant digits counts as the week, so that
+# no wait overflows a timedelta or int().
 AGY_QUOTA_LINE = re.compile(r"Individual quota reached", re.I)
 AGY_RESET_IN = re.compile(
     r"Resets in (?P<wait>(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?)",
@@ -745,7 +745,7 @@ def _agy_seconds(digits, unit_s):
     """Returns digits (a string or None) as seconds, at most a week."""
     if not digits:
         return 0
-    if len(digits) > 9:
+    if len(digits.lstrip("0")) > 9:
         return MAX_AGY_WAIT_S
     return min(int(digits) * unit_s, MAX_AGY_WAIT_S)
 
