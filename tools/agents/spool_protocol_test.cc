@@ -163,6 +163,34 @@ TEST(SpoolProtocolTest, ParseRequestRefusals) {
       // refusal names the field, not the text.
       {.json = R"({"id":"1-1-1","kind":"check","lane":4,"branch":"b"})",
        .message = "lane must be a JSON string"},
+      // A present key that is not a JSON string, null included: protobuf
+      // consumes a null without setting the field, so the message's parse
+      // alone cannot see it. A key set twice with the later value null is
+      // refused too, as the JSON it is not.
+      {.json =
+           R"({"id":"1-1-1","kind":"check","lane":"1","branch":"b","name":null})",
+       .message = "name must be a JSON string"},
+      {.json =
+           R"({"id":"1-1-1","kind":"merge","lane":"1","branch":"b","name":null})",
+       .message = "name must be a JSON string"},
+      {.json =
+           R"({"id":"1-1-1","kind":"keep_ref","lane":"1","branch":"b","name":null})",
+       .message = "name must be a JSON string"},
+      {.json = R"({"id":"1-1-1","kind":"check","lane":"1","branch":null})",
+       .message = "branch must be a JSON string"},
+      {.json = R"({"id":"1-1-1","kind":"check","lane":null,"branch":"b"})",
+       .message = "lane must be a JSON string"},
+      {.json =
+           R"({"id":"1-1-1","kind":"check","lane":"1","branch":"b","branch":null})",
+       .message = "the request is not valid JSON"},
+      // The name is present only for the keep_ref kind, "" included: proto3
+      // cannot tell an empty string from an absent field.
+      {.json =
+           R"({"id":"1-1-1","kind":"check","lane":"1","branch":"b","name":""})",
+       .message = "name is only for the keep_ref kind"},
+      {.json =
+           R"({"id":"1-1-1","kind":"merge","lane":"1","branch":"b","name":""})",
+       .message = "name is only for the keep_ref kind"},
       // branch: [A-Za-z0-9._/-]{1,100}, no leading '-', no "..", not "main".
       {.json = RequestJson(kId, "check", "1",
                            std::string(kMaxBranchChars + 1, 'a')),
