@@ -69,22 +69,15 @@ bool IsLaneNumber(std::string_view lane) {
   return absl::c_all_of(lane, [](char c) { return c >= '0' && c <= '9'; });
 }
 
-// The known field of `json` that is not a JSON string, in the request's
-// field order, or the empty view when `json` is not a valid object or no
-// known field is wrong: a parse into a Struct, which takes any object, tells
-// a known field of the wrong kind from a syntax error (section 8a: every
-// field is a string).
-std::string_view WrongTypedField(std::string_view json) {
-  google::protobuf::Struct object;
-  if (google::protobuf::json::JsonStringToMessage(json, &object,
-                                                  JsonParseOptions())
-          .ok()) {
-    for (std::string_view field : {"id", "kind", "lane", "branch", "name"}) {
-      auto it = object.fields().find(std::string(field));
-      if (it != object.fields().end() &&
-          it->second.kind_case() != google::protobuf::Value::kStringValue) {
-        return field;
-      }
+// The known field of `object` whose value is not a JSON string, in the
+// request's field order, or the empty view when there is none: a null
+// counts, since a null is not a string.
+std::string_view WrongTypedField(const google::protobuf::Struct &object) {
+  for (std::string_view field : {"id", "kind", "lane", "branch", "name"}) {
+    auto it = object.fields().find(std::string(field));
+    if (it != object.fields().end() &&
+        it->second.kind_case() != google::protobuf::Value::kStringValue) {
+      return field;
     }
   }
   return {};
@@ -164,30 +157,42 @@ absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json) {
   if (first == json.size() || json[first] != '{') {
     return InvalidArgumentErrorBuilder() << "the request must be a JSON object";
   }
+  // The keys' rules over the text, through a Struct, which takes any valid
+  // object (section 8a: every field is a JSON string): every present known
+  // key holds a string, a null included, and a key set twice with the later
+  // value null is refused — the message's parse tolerates that one, since it
+  // skips a null before its duplicate check (parser.cc 1257-1264) while the
+  // Struct's map refuses every duplicate (parser.cc 776-786). A refusal of
+  // the parse is a refusal of the text's JSON; the message names the rule,
+  // never protobuf's error, which quotes the key.
+  google::protobuf::Struct object;
+  absl::Status keys = google::protobuf::json::JsonStringToMessage(
+      json, &object, JsonParseOptions());
+  if (!keys.ok()) {
+    return InvalidArgumentErrorBuilder() << "the request is not valid JSON";
+  }
+  std::string_view field = WrongTypedField(object);
+  if (!field.empty()) {
+    return InvalidArgumentErrorBuilder() << field << " must be a JSON string";
+  }
   SpoolRequest request;
   absl::Status parse = google::protobuf::json::JsonStringToMessage(
       json, &request, JsonParseOptions());
   if (!parse.ok()) {
-    // The strict parse refused it: re-parse, ignoring unknown fields, on a
-    // fresh message. The lenient parse succeeds only when the refusal was an
-    // unknown key (a wording-robust test, no matching of the error text).
-    google::protobuf::json::ParseOptions lenient = JsonParseOptions();
-    lenient.ignore_unknown_fields = true;
-    SpoolRequest probe;
-    if (google::protobuf::json::JsonStringToMessage(json, &probe, lenient)
-            .ok()) {
-      return InvalidArgumentErrorBuilder()
-             << "the request has an unknown key; its fields are id, kind, "
-                "lane, branch and name";
-    }
-    // The strict and the lenient parses both refused it: the text is a valid
-    // object with a known field of the wrong kind, or it is not valid JSON.
-    // WrongTypedField tells the two apart and names the field.
-    std::string_view field = WrongTypedField(json);
-    if (!field.empty()) {
-      return InvalidArgumentErrorBuilder() << field << " must be a JSON string";
-    }
-    return InvalidArgumentErrorBuilder() << "the request is not valid JSON";
+    // The keys' pass above parses the same text into a Struct, which takes
+    // any key and any value: it refused the malformed texts, the duplicates
+    // and the known fields of the wrong kind, and left the unknown key as
+    // the only refusal the parse can add.
+    return InvalidArgumentErrorBuilder()
+           << "the request has an unknown key; its fields are id, kind, "
+              "lane, branch and name";
+  }
+  // The name is present only for the keep_ref kind (section 8a), "" and null
+  // included: proto3 cannot tell an empty string from an absent field, so
+  // the presence comes from the Struct pass, not from the message.
+  if (request.kind() != "keep_ref" && object.fields().contains("name")) {
+    return InvalidArgumentErrorBuilder()
+           << "name is only for the keep_ref kind";
   }
   if (!IsValidId(request.id())) {
     return InvalidArgumentErrorBuilder() << "id must be digits and '-'";
