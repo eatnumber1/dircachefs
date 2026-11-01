@@ -113,6 +113,18 @@ tlc_test(
     srcs = ["dcfs.tla"],
 )
 
+# rename_fail_liveness_test: RenameReplies with creates, so that a rename's
+# renameat2 can fail with EEXIST (the mutation run, P6-S1): 121,215
+# distinct states, 44 s alone (2026-11-01).
+tlc_test(
+    name = "rename_fail_liveness_test",
+    resources = "default",
+    size = "medium",
+    config = "MC_rename_fail_liveness.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
 tlc_test(
     name = "recovery_test",
     resources = "small",

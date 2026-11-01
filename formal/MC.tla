@@ -37,6 +37,12 @@ Phase1Requests == {"unlink", "rename", "fopen", "frelease", "fset"}
 RenameNolockRequests == {"lookup", "readdir", "rename"}
 RenameRequests == RenameNolockRequests \cup {"sync"}
 RenameLivenessRequests == {"lookup", "rename"}
+\* With creates, so that two names can exist and RENAME_NOREPLACE fails with
+\* EEXIST: RenameReplies where RSys's `fails` is reachable (the mutation run,
+\* P6-S1). ENOENT is not: a phase 1 that verifies excludes every other change
+\* of D's names, so no request can take the source away after it.
+RenameFailLivenessRequests == {"lookup", "create", "rename"}
+NoReplaceOnly == {"noreplace"}
 \* Every flag of a rename within D the model has (RenameFlags); not
 \* RENAME_WHITEOUT, which dcfs refuses with EINVAL (an open question).
 AllRenameFlags == {"none", "noreplace", "exchange"}
