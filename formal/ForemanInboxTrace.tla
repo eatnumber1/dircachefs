@@ -44,6 +44,7 @@ Action ==
              /\ E[2] = IF E[3] = "got" THEN NewSlot ELSE 0
       [] E[1] = "crash_released" -> CrashReleased
       [] E[1] = "crash_drainer" -> CrashDrainer(E[2])
+      [] E[1] = "orphan_end" -> OrphanEnd
       [] E[1] = "redrive" -> RedriveStep /\ NewSlot = E[2]
       [] OTHER -> FALSE
 TraceNext == l <= Len(Events) /\ Action /\ l' = l + 1

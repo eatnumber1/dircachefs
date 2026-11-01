@@ -12,10 +12,11 @@ EXTENDS ForemanInboxTrace
 (* BusyRetry: after the release, "b" gets the lock and starts a drainer    *)
 (* before the released drainer's second listing, which finds b's message;  *)
 (* its retry finds the lock held and returns, and b's drainer reads it.    *)
-(* CrashRedelivery: the drainer dies between the read and the ack, and its *)
-(* turn is killed with it; the lock is free at once, and a sweep takes it  *)
-(* and reads a's message again, told that it may repeat; "b" lands while   *)
-(* the sweep's drainer holds the lock, returns busy, and is read next.     *)
+(* CrashRedelivery: the drainer dies between the read and the ack; the     *)
+(* session lock is free at once, and a sweep takes it and lists, but its   *)
+(* turn waits on the turn lock until the old turn's kill lands; then it    *)
+(* reads a's message again, told that it may repeat; "b" lands while the   *)
+(* sweep's drainer holds the lock, returns busy, and is read next.         *)
 (* AckAfterTurn (rejected): today's order, the delete after the turn       *)
 (* ended.                                                                  *)
 (***************************************************************************)
@@ -66,7 +67,8 @@ CrashRedelivery == <<
     <<"link", "a", 1>>, <<"trylock", "a", "got">>, <<"spawn", "a", 1>>,
     <<"list", 1, 1>>, <<"read", 1, 1>>,
     <<"crash_drainer", 1, 0>>,
-    <<"redrive", 1, 0>>, <<"list", 1, 1>>, <<"read", 1, 1>>,
+    <<"redrive", 1, 0>>, <<"list", 1, 1>>, <<"orphan_end", 0, 0>>,
+    <<"read", 1, 1>>,
     <<"begin", "b", 0>>, <<"seq_lock", "b", 0>>, <<"count", "b", 2>>,
     <<"link", "b", 2>>, <<"trylock", "b", "busy">>,
     <<"ack", 1, 1>>, <<"clear", 1, 0>>, <<"turn_end", 1, 0>>,

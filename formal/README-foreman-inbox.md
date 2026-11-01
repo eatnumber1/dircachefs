@@ -55,7 +55,9 @@ The drainer, while it holds the lock:
 1. `List`: list the inbox in name order. If it holds messages, write their
    names to the mark file, keeping the names the old mark held.
 2. `Read`: start one turn of the coordinator's CLI with every listed message.
-   This is the read. A message whose name the old mark held is told that it
+   The drainer's child first takes the turn lock, which waits while an older
+   CLI still runs ([Decisions](#decisions), the turn lock). The CLI taking its
+   prompt is the read. A message whose name the old mark held is told that it
    may repeat.
 3. `Ack`, one message at a time: delete the messages. Read is ack (russ's
    ruling), so the ack follows the read at once, while the turn runs.
@@ -65,8 +67,10 @@ The drainer, while it holds the lock:
    If a message is there, `Retry`: try the lock again and drain. If the try
    fails, the new holder drains it.
 
-The CLI does not get the session lock, and it is killed when its drainer dies,
-so no turn outlives its drainer.
+The CLI does not get the session lock. It holds the turn lock for as long as
+it runs, and it is killed when its drainer dies. The kill comes after the
+death: a turn whose drainer died runs on as an orphan until the kill lands
+(`OrphanEnd`), and the next turn waits for it on the turn lock.
 
 A sender or a drainer may die at any step (`CrashSender`, `CrashDrainer`,
 `CrashReleased`; `MaxCrashes` in all), and the kernel releases the locks it
@@ -143,11 +147,65 @@ the background, which keeps it after the turn; then every send and re-check
 finds it busy and nobody drains: the known bug `lockPassed`. So the model
 assumes that a held lock means a drain is under way: only a send between its
 try and its spawn, and a drainer, hold it (`TurnHoldsLock`: a turn runs only
-while its drainer holds the lock). The CLI is killed when its drainer dies
-(`PR_SET_PDEATHSIG`, `man 2 prctl`). A CLI that outlived its drainer would run
-beside the next drainer's turn on the same session: the known bug `noKill`,
-where `OneTurnAtATime` fails. The orphan turns that held the lock in the
-earlier design are gone; what remains is under [Open points](#open-points).
+while its drainer holds the lock). The orphan turns that held the session lock
+in the earlier design are gone. A turn can still outlive its drainer, so the
+turn lock below keeps it from running beside the next one.
+
+**The turn lock, and the kill as a step of its own.** A dying drainer's files
+are closed, which frees the session lock (`exit_files`, `kernel/exit.c` line
+981 at v7.3-rc7), before its children are signalled (`exit_notify`, line 998,
+through `forget_original_parent`, which sends `pdeath_signal`, lines 729-731).
+So until the `SIGKILL` lands, the old CLI runs while a sweep or a send may take
+the session lock and start a new drainer. The model plays the kill as its own
+step, `OrphanEnd`, after `CrashDrainer`. Without a guard, a second turn starts
+on the same session: the known bug `noTurnLock`, where `OneTurnAtATime` fails.
+Its counterexample (`CrashDrainer`, `RedriveStep`, `List`, `Read`, with the
+orphan still running) is the window, and it is the counterexample the earlier
+`noKill` cell had.
+
+The guard is a per-recipient turn file and a POSIX record lock on it:
+
+- The drainer's child, after `fork(2)` and before it `execve(2)`s the CLI,
+  takes a write lock on the turn file with `fcntl(F_SETLKW)`, which waits
+  while a conflicting lock is held (`man 2 fcntl`, "Advisory record
+  locking"). The CLI keeps the lock: record locks "are not inherited by a
+  child created via fork(2), but are preserved across an execve(2)". So the
+  CLI's own children never hold it.
+- The lock is "automatically released when the process terminates", so the
+  next drainer's child gets it only when the old CLI, an orphan or not, has
+  exited.
+- The child takes the lock itself rather than the drainer. A lock the drainer
+  took would be the drainer's, which its child does not inherit and which
+  would conflict with the child's own. Releasing it before the `fork` would
+  open a gap between the release and the child's lock.
+- The child does not set `FD_CLOEXEC` on the turn file's descriptor, so the
+  CLI inherits it: a process that closes any descriptor of the file loses all
+  its locks on it (`man 2 fcntl`, the first of the "unfortunate
+  consequences"), and the exec's close of a close-on-exec descriptor counts.
+- Only drainers take the turn lock, never sends, so `SendNeverBlocks` holds:
+  the wait is the drainer's, and the session lock it holds meanwhile makes a
+  send return at once.
+
+The kill is still needed, because it bounds the wait. The drainer's child sets
+`PR_SET_PDEATHSIG` to `SIGKILL` and then checks `getppid()` against the
+drainer's pid, saved before the `fork`; if they differ, the drainer died before
+the `prctl` and no signal will come, so the child exits instead of starting the
+CLI (the `prctl` race: the signal is armed only from the `prctl` on, `man 2
+prctl`, `PR_SET_PDEATHSIG`). The check comes before the `F_SETLKW`, so a child
+whose drainer died while it waited for the lock is killed in the wait. A CLI
+that is never killed keeps the next turn waiting for as long as it runs. The
+model does not assume that a CLI ends a turn whose drainer is gone, so that
+wait can be for ever: the known bug `noKill`, where `EveryMessageRead` fails
+and every invariant holds.
+
+The model's grain: `Read` takes the turn lock, starts the CLI and reads in one
+step, so a drainer that dies before `Read` leaves no turn. In the system its
+child may already hold the turn lock, and its CLI may even take the prompt
+before the kill lands. That CLI holds the turn lock, so the next turn waits for
+it as for any orphan. Its batch was not acked and its names are in the mark, so
+the next turn reads it again, marked, just as after the model's crash at
+`Read`. Leaving it out changes no property; `got` only misses a read whose
+repeat is marked anyway.
 
 **The second listing after the release.** Between the drainer's last listing
 and its release, a send can link a message and find the lock still held. That
@@ -177,7 +235,7 @@ second listing are enough.
 | `NameOrder` | messages are first read in name order, the order of their links | all |
 | `NoClash` | no link meets `EEXIST` | all |
 | `OneSeqHolder` | one send at a time holds the sequence lock | all |
-| `OneTurnAtATime` | at most one turn runs (so `got` is one total order) | all |
+| `OneTurnAtATime` | at most one turn runs, an orphan's included (so `got` is one total order) | all |
 | `TurnHoldsLock` | a turn runs only while its drainer holds the lock | all |
 | `SendNeverBlocks` | a send's step can be taken now, or it waits for the sequence lock another send holds | all |
 | `NothingStranded` | with no crash, no message waits once no send and no drainer runs | all |
@@ -194,7 +252,7 @@ From TLC, 2026-11-01:
 - `MC_foreman_inbox.cfg`: no crash. 6,680 distinct states (16,478 generated,
   depth 41), 15 s on one worker.
 - `MC_foreman_inbox_crash.cfg`: one crash at any step, with the sweep.
-  144,986 distinct states (471,349 generated, depth 60), 2 minutes on one
+  161,432 distinct states (528,980 generated, depth 61), 2 minutes on one
   worker.
 
 Each known bug has the configuration of the same constants as its control.
@@ -219,8 +277,12 @@ With `MC_foreman_inbox_crash.cfg` (one crash):
   `MC_foreman_inbox_ackfirst_nocrash.cfg` runs `ackFirst` with no crash and
   every invariant holds, since the deleted batch is the drainer's until it
   dies.
-- `noKill`: the CLI is not killed when its drainer dies. `OneTurnAtATime`
-  fails.
+- `noTurnLock`: the next drainer's child does not wait for the turn lock, and
+  its turn starts while the dead drainer's CLI waits for its kill.
+  `OneTurnAtATime` fails.
+- `noKill`: the CLI is not killed when its drainer dies, and the next turn
+  waits for it on the turn lock for ever. `EveryMessageRead` fails; every
+  invariant holds.
 - `noMark`: no mark file. `DuplicatesMarked` fails.
 - `renameOverwrites`: the stale counter. The counter is written after the
   message is put in place by `rename(2)`; a send dies between the two, and the
@@ -255,8 +317,11 @@ controls do not pass for want of those paths.
 - **`readdir(3)`.** A listing is atomic here. A real one may miss a name linked
   during it; a drainer that misses one lists again before it releases the
   lock. A send no longer lists.
-- **The moment of the kill.** `CrashDrainer` kills the CLI in the same step;
-  the kernel does not (see [Open points](#open-points)).
+- **A CLI that releases the turn lock early.** The model's turn holds the
+  turn lock until it ends. A CLI that closes any descriptor of the turn file,
+  or execs with it close-on-exec, frees the lock while its turn still runs
+  (`man 2 fcntl`), and the next turn could start beside it. One test of the
+  Python step must show that each CLI keeps the lock through its turn.
 - **More than one recipient.** Each recipient has its own inbox and locks, so
   recipients do not interact.
 - **The bootstrap.** A new coordinator's first turn learns its session id
@@ -292,6 +357,7 @@ sequence lock is no step and has no event.
 | `recheck` | `Recheck` | the number listed |
 | `retry` | `Retry`, named by the slot it takes | `got` (it took the lock) or `busy` |
 | `crash_drainer`, `crash_released` | `CrashDrainer`, `CrashReleased` | |
+| `orphan_end` | `OrphanEnd`: a dead drainer's CLI exits, killed or not | |
 | `redrive` | `RedriveStep`, named by the slot it takes | |
 
 ## Answers for the Python step
@@ -321,10 +387,15 @@ whose documentation names none ([Open points](#open-points)):
    descriptor that is not inheritable (`os.get_inheritable` returns False);
    the sender passes it to the detached drainer alone (`subprocess.Popen`
    `pass_fds`, `start_new_session`) and closes its own copy, and the drainer
-   starts the CLI without it, with `PR_SET_PDEATHSIG` set to `SIGKILL` in the
-   child before `exec`. The signal follows the thread that created the child
-   (`man 2 prctl`), so the drainer starts the CLI from the thread that lives
-   as long as it does.
+   starts the CLI without it. In the child, before `exec`, it sets
+   `PR_SET_PDEATHSIG` to `SIGKILL`, checks `getppid()` against its own pid
+   saved before the `fork` (and exits if they differ), then takes the turn
+   lock with `fcntl(F_SETLKW)` on a descriptor without `FD_CLOEXEC`
+   ([Decisions](#decisions), the turn lock). The signal follows the thread
+   that created the child (`man 2 prctl`), so the drainer starts the CLI from
+   the thread that lives as long as it does. Where these steps between the
+   `fork` and the `exec` are written, in Python or in C++, is the next step's
+   to decide.
 5. **Temporary files**: `open(O_TMPFILE)` on the inbox directory, then
    `linkat(2)` through `/proc/self/fd/N` with `AT_SYMLINK_FOLLOW`
    (`man 2 open`, `O_TMPFILE`). A send that dies before its link leaves no
@@ -364,14 +435,10 @@ whose documentation names none ([Open points](#open-points)):
   when the turn ends, so a CLI that dies mid-turn gets the message again,
   marked.
 
-- **The moment of the kill.** `do_exit` closes the dying drainer's files,
-  which releases the session lock (`exit_files`, `kernel/exit.c` line 981 at
-  v7.3-rc7), before it signals its children (`exit_notify`, line 998, through
-  `forget_original_parent`, which sends `pdeath_signal`, lines 729-731). Until
-  the `SIGKILL` lands, the old CLI runs while a new drainer may take the lock
-  and start a turn on the same session. The window is the signal's delivery
-  against a new drainer's start; the model takes the kill as one step with
-  the death and does not show it.
+- **The kill's window** is closed by the turn lock ([Decisions](#decisions)):
+  the `noTurnLock` counterexample is that window. What remains is the early
+  release of the turn lock by a CLI that closes the turn file (above, under
+  what the model does not cover), for a test to rule out.
 - **What the CLI starts.** `PR_SET_PDEATHSIG` reaches the CLI, not its own
   children. They no longer hold the lock, so they cannot strand a message,
   but they can outlive the turn; killing the CLI's process group as well is

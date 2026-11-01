@@ -3448,7 +3448,7 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
 # known bug has its control (same constants, Bug = "none"); the reach witness
 # and the synthetic traces show that the good paths are reachable.
 # foreman_inbox_test: 6,680 distinct states, 15 s on one worker; the crash
-# test: 144,986, 2 min on one worker (2026-11-01), hence "default" (two
+# test: 161,432, 2 min on one worker (2026-11-01), hence "default" (two
 # workers) and a long timeout.
 
 tlc_test(
@@ -3515,11 +3515,15 @@ tlc_test(
     srcs = ["foreman_inbox.tla"],
 )
 
+# noKill fails a temporal property, which TLC checks only now and then over
+# the states found so far; the first check to find it came after a minute (68
+# s, 2026-11-01), past the short timeout: hence the crash test's resources and
+# timeout.
 tlc_test(
     name = "known_bug_foreman_inbox_noKill_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
     config = "known_bugs/foreman_inbox_noKill.cfg",
     expect_violation = "Temporal properties were violated",
     spec = "MCforemanInbox.tla",

@@ -32,9 +32,15 @@
 (* The session lock is held only by a send between its try and its spawn,  *)
 (* and by a drainer, so a held lock means a drain is under way. The CLI    *)
 (* does not get the lock (a process its turn starts could keep it after    *)
-(* the turn: the known bug lockPassed), and it is killed when its drainer  *)
-(* dies, so no turn outlives its drainer (noKill: a second turn starts     *)
-(* beside it).                                                             *)
+(* the turn: the known bug lockPassed). The turn lock keeps one turn at a  *)
+(* time: the drainer's child takes it, fcntl(F_SETLKW), a record lock that *)
+(* survives the execve(2) of the CLI and is released when the CLI exits    *)
+(* (man 2 fcntl), so the next drainer's turn waits for the old CLI (the    *)
+(* known bug noTurnLock: a second turn starts beside it). The CLI is       *)
+(* killed when its drainer dies (PR_SET_PDEATHSIG), but the kernel frees   *)
+(* the session lock before it sends the kill, so the kill is a step of its *)
+(* own, after the death (OrphanEnd); it bounds the wait (noKill: the next  *)
+(* turn may wait for ever). Only drainers take the turn lock.              *)
 (*                                                                         *)
 (* A sender or a drainer may die at any step (MaxCrashes in all); the      *)
 (* kernel releases the locks it held. A message read by a turn whose       *)
@@ -61,8 +67,9 @@ CONSTANTS
     MaxCrashes,  \* crashes of senders and drainers, in all
     Redrive,     \* TRUE: a sweep tries the lock and drains while messages wait
     Bug          \* "none", "noRecheck", "blockingSend", "noStart",
-                 \* "inlineTurn", "ackFirst", "noKill", "lockPassed",
-                 \* "lockNotInherited", "noMark", "renameOverwrites"
+                 \* "inlineTurn", "ackFirst", "noKill", "noTurnLock",
+                 \* "lockPassed", "lockNotInherited", "noMark",
+                 \* "renameOverwrites"
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
@@ -87,8 +94,9 @@ VARIABLES
     batch,      \* a drainer's listing, in name order
     tags,       \* the names of its listing the old mark held
     ai,         \* how many of its batch it has deleted
-    live,       \* its CLI turn runs
-    orphans,    \* noKill: turns still running whose drainer died
+    live,       \* its CLI turn runs, holding the turn lock
+    orphans,    \* turns still running whose drainer died, each holding the
+                \* turn lock until its kill lands (OrphanEnd)
     stray,      \* lockPassed: a process a turn started holds the lock
     rechecks,   \* drainers that released the lock and list once more
     retries,    \* drainers that found a message then and try the lock
@@ -120,6 +128,8 @@ First(m) == CHOOSE i \in DOMAIN got :
 Cur(s) == <<s, sidx[s]>>
 \* flock(2): free when no open file of the lock is left (man 2 flock).
 LockFree == sendHold = {} /\ drainHold = {} /\ ~stray
+\* The turn lock: each running CLI holds it, a live drainer's or an orphan.
+TurnLockFree == orphans = 0 /\ \A d \in Slots : ~live[d]
 FreeSlots == {d \in Slots : dpc[d] = "off" /\ ~live[d]}
 NewSlot == CHOOSE d \in FreeSlots : \A e \in FreeSlots : d <= e
 
@@ -278,11 +288,20 @@ List(d) ==
     /\ UNCHANGED <<releasedVars, inbox, got, orphans, stray, crashes,
                    senderVars, ai, live, lockVars, ghostVars>>
 
-\* The turn starts and reads the batch; a name the old mark held is told
-\* that it may repeat (noMark: never). lockPassed: the CLI gets the lock,
-\* and a process the turn starts keeps it for ever.
+\* The drainer's child takes the turn lock, fcntl(F_SETLKW), which waits
+\* while an older CLI holds it, and execs the CLI, which keeps it: record
+\* locks are not inherited by fork(2) but are preserved across execve(2)
+\* (man 2 fcntl), so the child takes it itself. The turn starts and reads
+\* the batch; a name the old mark held is told that it may repeat (noMark:
+\* never). noTurnLock: the child does not wait. lockPassed: the CLI gets
+\* the session lock, and a process the turn starts keeps it for ever.
+\* A drainer that dies before this step leaves no turn here; the child it
+\* may leave is killed by PR_SET_PDEATHSIG or stopped by its getppid()
+\* check (formal/README-foreman-inbox.md, "Decisions", the turn lock, says
+\* why leaving it out changes no property).
 Read(d) ==
     /\ dpc[d] = "read"
+    /\ Bug = "noTurnLock" \/ TurnLockFree
     /\ stray' = (stray \/ Bug = "lockPassed")
     /\ got' = got \o [i \in DOMAIN batch[d] |->
                          <<batch[d][i][2],
@@ -357,13 +376,15 @@ Retry ==
     /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars, batch,
                    tags, ai, live, rechecks, sendHold, ghostVars>>
 
-\* The drainer dies, and its CLI is killed with it (PR_SET_PDEATHSIG); the
-\* mark and the inbox stay. noKill: its turn runs on.
+\* The drainer dies; the kernel closes its files, which frees the session
+\* lock (exit_files), before it sends its CLI the SIGKILL (exit_notify), so
+\* a running turn goes on as an orphan, holding the turn lock, until the
+\* kill lands (OrphanEnd). The mark and the inbox stay.
 CrashDrainer(d) ==
     /\ dpc[d] # "off" /\ crashes < MaxCrashes
     /\ dpc' = [dpc EXCEPT ![d] = "off"]
     /\ drainHold' = drainHold \ {d}
-    /\ orphans' = orphans + (IF live[d] /\ Bug = "noKill" THEN 1 ELSE 0)
+    /\ orphans' = orphans + (IF live[d] THEN 1 ELSE 0)
     /\ live' = [live EXCEPT ![d] = FALSE]
     /\ batch' = [batch EXCEPT ![d] = <<>>]
     /\ tags' = [tags EXCEPT ![d] = {}]
@@ -381,6 +402,10 @@ CrashReleased ==
     /\ UNCHANGED <<inbox, mark, got, orphans, stray, senderVars, drainerVars,
                    lockVars, ghostVars>>
 
+\* An orphan turn ends: its SIGKILL lands, or the CLI ends it first; the
+\* kernel frees the turn lock. Weakly fair, for the kill, except under
+\* noKill, where no kill is sent and nothing assumes the CLI ends a turn
+\* whose drainer is gone.
 OrphanEnd ==
     /\ orphans > 0
     /\ orphans' = orphans - 1
@@ -416,7 +441,8 @@ FairSpec ==
     /\ \A s \in Senders : WF_vars(SenderStep(s))
     /\ \A d \in Slots : WF_vars(DrainerStep(d)) /\ WF_vars(TurnEnd(d))
     /\ WF_vars(Recheck) /\ WF_vars(Retry)
-    /\ WF_vars(OrphanEnd) /\ WF_vars(RedriveStep)
+    /\ Bug # "noKill" => WF_vars(OrphanEnd)
+    /\ WF_vars(RedriveStep)
 
 (***************************************************************************)
 (* Properties. got is the one order the coordinator reads in, a total      *)
