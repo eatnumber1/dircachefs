@@ -514,9 +514,9 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
     def test_a_release_without_a_close_wakes_the_waiter(self):
         # The wake is the lock going, not a descriptor closing: a holder that
         # unlocks and keeps its descriptor open (no close event, as with the
-        # unlock before the close) wakes a waiter that was blocked, and a
-        # release that comes before the waiter blocks is not missed, since
-        # the call takes the lock when it is free.
+        # unlock before the close) wakes a waiter that was blocked. The gate
+        # waits in a blocking flock, not on an event, so no wake can come
+        # before the release it waits for.
         # The holder is this test's own flock, which the model of the gate
         # has no action for: the gate's trace is off for this test.
         self.enterContext(mock.patch.dict(os.environ))
@@ -531,6 +531,23 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
         self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
         fcntl.flock(holders[0], fcntl.LOCK_UN)
+        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
+        self.finish(waiter)
+
+    def test_a_release_before_the_scan_is_taken_without_a_wait(self):
+        # The holder unlocks (descriptor still open) before the claim starts:
+        # the scan finds the unit free and the claim never waits on it.
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(self.gate.TRACE_ENV, None)
+        self.directory.mkdir(parents=True)
+        holders = [open(self.directory / ("unit-%d" % index), "a",
+                        encoding="utf-8") for index in range(self.gate.UNITS)]
+        for holder in holders:
+            self.addCleanup(holder.close)
+            fcntl.flock(holder, fcntl.LOCK_EX)
+        fcntl.flock(holders[0], fcntl.LOCK_UN)
+        waiter = self.start(1)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
         self.assertEqual(waiter.stdout.readline().strip(), "acquired")
         self.finish(waiter)
 
