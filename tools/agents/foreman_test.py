@@ -4099,7 +4099,7 @@ class ClaudeBackendTest(unittest.TestCase):
                 "--permission-prompts", "none",
                 "--allowedTools",
                 "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,"
-                "WebSearch",
+                "WebSearch,Monitor",
             ],
         )
         self.assertNotIn("--dangerously-skip-permissions", cmd)

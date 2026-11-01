@@ -130,8 +130,10 @@ CLAUDE_MODEL_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
 # WebFetch and WebSearch are in it too (russ, 2026-10-24, via the
 # orchestrator): with Bash unconfined, refusing them bought no safety, and
 # it failed two workers on 2026-10-24.
+# Monitor too (russ, 2026-11-01): a write-capable session may watch a command
+# it started. It runs shell commands, so it is not in the read-only list.
 CLAUDE_WRITE_TOOLS = (
-    "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,WebSearch")
+    "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,WebSearch,Monitor")
 # Read-only tools pre-approved for surveys and reviews. Reviews and surveys
 # also expose only these built-ins with --tools, independent of the
 # permission mode.

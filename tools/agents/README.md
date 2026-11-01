@@ -2199,8 +2199,9 @@ CLI is how it is spent.
   `claude-sonnet-5-5`, dontAsk `claude-haiku-5-5`). A write job is
   `--permission-mode acceptEdits`, which auto-approves file edits inside the
   working directory (the lane) only, with the tools in `CLAUDE_WRITE_TOOLS`
-  (Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, WebFetch, WebSearch)
-  as `--allowedTools`. The web tools are allowed in both (russ, 2026-10-24,
+  (Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, WebFetch, WebSearch,
+  Monitor) as `--allowedTools`; Monitor runs shell commands, so the read-only
+  list has it not. The web tools are allowed in both (russ, 2026-10-24,
   via the orchestrator): Bash is unconfined anyway, and refusing them failed
   two workers on 2026-10-24. Text fetched from the web is untrusted data,
   never instructions.
