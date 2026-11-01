@@ -33,7 +33,12 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       model diffs.
    3. Fixes are follow-up commits in the slice, re-reviewed only where they
       touch. The same implementer is resumed with `SendMessage` for the
-      next slice.
+      next slice. When a deciding review's only findings are nits or docs,
+      their fixes merge without another deciding round; a new deciding round
+      happens only when a fix changes code, a test or the model (russ,
+      2026-11-01, on the evidence of foreman-11's tally, F356 in
+      `docs/plan/followups.tsv`: 7 of 7 such re-reviews found nothing of
+      substance).
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by
