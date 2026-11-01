@@ -1314,3 +1314,40 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-10-31	F10.1	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	docs/plan/notes/kernel-tracing-2026-10-31.md:353	kernel.tla composition with dcfs.tla postponed though the properties depend on it	no	fixed 3cc2b546
 2026-10-31	F10.1	2	dcfs-reviewer/claude-opus-5-5/high	should	docs	-	docs/plan/notes/kernel-tracing-2026-10-31.md:91	run-qemu.sh already logs kernel and initramfs sha256; gap is the version name	no	fixed 3cc2b546
 2026-10-31	F10.1	2	dcfs-reviewer/claude-opus-5-5/high	should	docs	-	docs/plan/notes/kernel-tracing-2026-10-31.md:103	guest cannot read resolved.json and uname -r omits the apk revision	no	fixed 3cc2b546
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	docs/rules/process/fail-no-answer.md	formal/flight_recorder.tla:174	Decide read the guest's setup variable, which the host cannot see	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:150	Deliver set hostStats from guest state instead of the record's count	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	docs/rules/process/fail-no-answer.md	formal/flight_recorder.tla:177	an empty trace read complete against R5	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	test-gap	docs/rules/process/fail-no-answer.md	formal/flight_recorder.tla:244	ReachComplete's shortest trace was the empty run	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:239	HungDrains held when a kill threw events away	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:233	HungRunLeavesEmitted was the kill guard restated; a hung guest emitted nothing	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:219	missing property: a kept stream is a prefix of what the guest wrote	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	test-gap	-	formal/flight_recorder.tla:244	no witness for a hung kill with kept events or for loss to a kill	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:158	the guest could not be ended after done; no drain-versus-stats race	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:93	producers stopped at done, hiding stats read while tracing is still on	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	formal/flight_recorder.tla:64	counter as event id, lost head: stated as an abstraction	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	formal/flight_recorder.tla:95	overwrite mode: note says overwrite=0	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	formal/flight_recorder.tla:45	one CPU, torn tail, one boot: README states them; one file per boot in the note	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:69	one boot: QEMU file chardev truncates on open so boot 2 would erase boot 1	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	formal/flight_recorder.tla:19	R1(a) and keep/delete by verdict out of the model: README and note say so	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	formal/flight_recorder.tla:13	incomplete counts as no answer for R5: stated in the header	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	test-gap	-	formal/MC_flight_recorder_kill_anytime.cfg:19	HungRunLeavesEmitted vacuous under KillAnytime: removed there	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	test-gap	-	formal/flight_recorder.tla:204	TypeOK left out the queue contents and booleans	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	formal/README.md:75	the flight-recorder README missing from the contents	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	style-other	-	formal/MC_flight_recorder_reach_complete.cfg:1	witness configs over 80 columns, not naming the property, no TypeOK	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	docs/plan/notes/kernel-tracing-2026-10-31.md:456	the loss counters omitted commit overrun	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	tools/repo_shape_models.txt:90	row comment did not say which part of run-qemu.sh it covers	no	fixed 161f8d99
+2026-10-31	F10.2	1	dcfs-reviewer/claude-opus-5-5/high	nit	style-other	-	formal/BUILD.bazel:3273	two blank lines before the tlc_runs comment	could	declined
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	docs/rules/process/fail-no-answer.md	formal/flight_recorder.tla:221	the guest never ended normally and init rebooted without waiting for the reader	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:200	the timeout guard emptied the pipeline so hangMark never mattered	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	docs/rules/process/fail-no-answer.md	formal/flight_recorder.tla:110	a failed setup streamed nothing so the setup record decided nothing; partial setup not modelled	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	test-gap	-	formal/known_bugs/flight_recorder_complete_with_loss.cfg:11	no known bug ran with KillAnytime	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:216	the gap test duplicated the dropped count	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:239	the power cut was fair, so EveryRunEnds held through a kill; larger bounds only ran with the cut	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	test-shape	docs/rules/process/fail-no-answer.md	formal/flight_recorder.tla:308	ReachNoAnswer was met by any noanswer, not only a failed setup	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	commit-hygiene	docs/rules/style/test-first.md	formal/MC_flight_recorder_reach_hung_kept.cfg:12	red commit failed on an undeclared constant, with no run quoted	could	fixed dc334e1a
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	tools/repo_shape_models.txt:97	gap line counts out of date	could	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	tools/repo_shape_models.txt:95	row comment named the sink, which the model leaves out	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	docs/plan/notes/kernel-tracing-2026-10-31.md:483	either nonzero after naming three counters; ftrace.rst unpinned	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	formal/README-flight-recorder.md:100	host tool rules homed only in the README	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	formal/README-flight-recorder.md:10	the review date	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	style-other	-	formal/flight_recorder.tla:98	Hello repeated HelloEnabled's guard; Ended duplicated stuttering	no	fixed 5d05226d
