@@ -334,6 +334,71 @@ TEST_F(LaneSandboxGuestTest, TheLaneIsWritableAndSeenFromOutside) {
               IsOk());
 }
 
+// A checkout below HOME is deliberately shown read-only, with its lane bound
+// over it. Git must reach its write and fail on the mount, not on a missing
+// program, identity, repository or transport.
+TEST_F(LaneSandboxGuestTest,
+       ReadOnlyCheckoutContainsAWritableLaneAndGitRefuses) {
+  ASSERT_OK_AND_ASSIGN(
+      std::string archive,
+      testonly::ReadFileToString("/test/data/lane_sandbox_git.tar"));
+  ASSERT_THAT(WriteFile(Outside("/tmp/git.tar"), archive, kDataMode), IsOk());
+  ASSERT_OK_AND_ASSIGN(Started extracting,
+                       Start(host_, {"/usr/bin/busybox", "tar", "-xf",
+                                     "/tmp/git.tar", "-C", "/"}));
+  ASSERT_OK_AND_ASSIGN(Outcome unpacked, Finish(std::move(extracting)));
+  ASSERT_EQ(unpacked.exit_status, 0) << unpacked.output;
+  std::string checkout = "/home/checkout";
+  std::string lane = checkout + "/lanes/lane-1";
+  std::string output = "/home/output";
+  ASSERT_THAT(MakeDirectories(Outside(lane)), IsOk());
+  ASSERT_THAT(MakeDirectories(Outside(output)), IsOk());
+  ASSERT_THAT(WriteFile(Outside(checkout + "/file"), "main", kDataMode),
+              IsOk());
+  ASSERT_THAT(WriteFile(Outside(output + "/file"), "output", kDataMode),
+              IsOk());
+  std::vector<std::string> git = {"/usr/bin/git",
+                                  "-c",
+                                  "user.name=Sandbox Test",
+                                  "-c",
+                                  "user.email=sandbox@example.invalid",
+                                  "-C",
+                                  checkout};
+  for (const std::vector<std::string> &args :
+       {std::vector<std::string>{"init"},
+        std::vector<std::string>{"add", "file"},
+        std::vector<std::string>{"commit", "-m", "initial"}}) {
+    std::vector<std::string> command = git;
+    command.insert(command.end(), args.begin(), args.end());
+    ASSERT_OK_AND_ASSIGN(Started started, Start(host_, command));
+    ASSERT_OK_AND_ASSIGN(Outcome setup, Finish(std::move(started)));
+    ASSERT_EQ(setup.exit_status, 0) << setup.output;
+  }
+  std::vector<std::string> flags = {"--ro_dirs=" + checkout,
+                                    "--rw_dirs=" + output, "--lane=" + lane};
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> read,
+                       Probe({"read", checkout + "/file"}, flags));
+  EXPECT_THAT(read, ElementsAre("main"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> refused,
+                       Probe({"write", checkout + "/file"}, flags));
+  EXPECT_THAT(refused, ElementsAre(absl::StrCat("write ", EROFS)));
+  for (const std::string &path : {lane + "/made_inside", output + "/file"}) {
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> written,
+                         Probe({"write", path}, flags));
+    EXPECT_THAT(written, ElementsAre("write ok"));
+    EXPECT_THAT(syscalls::stat(Outside(path)), IsOk());
+  }
+  for (const std::vector<std::string> &args :
+       {std::vector<std::string>{"commit", "--allow-empty", "-m", "refused"},
+        std::vector<std::string>{"fetch", ".", "HEAD"}}) {
+    std::vector<std::string> command = git;
+    command.insert(command.end(), args.begin(), args.end());
+    ASSERT_OK_AND_ASSIGN(Outcome outcome, Run(command, flags));
+    EXPECT_NE(outcome.exit_status, 0) << outcome.output;
+    EXPECT_THAT(outcome.output, HasSubstr("Read-only file system"));
+  }
+}
+
 TEST_F(LaneSandboxGuestTest, TheSharedCacheIsTheHostsOwnNotACopy) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> seen,
                        Probe({"read", absl::StrCat(kCache, "/from_host")}));

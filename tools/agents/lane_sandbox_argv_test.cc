@@ -733,5 +733,124 @@ TEST(BuildBwrapArgvTest, AnExtraDirectoryThatIsALinkIsBoundByWhereItLeads) {
   }
 }
 
+struct DirectoryList {
+  std::string_view name;
+  std::vector<std::string> Config::*field;
+  std::string_view bind;
+};
+
+const DirectoryList kDirectoryLists[] = {
+    {.name = "ro_dirs", .field = &Config::ro_dirs, .bind = "--ro-bind"},
+    {.name = "rw_dirs", .field = &Config::rw_dirs, .bind = "--bind"},
+};
+
+TEST(BuildBwrapArgvTest, DirectoryListsDefaultToEmptyAndLeaveArgvUnchanged) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  EXPECT_THAT(fixture.config.ro_dirs, IsEmpty());
+  EXPECT_THAT(fixture.config.rw_dirs, IsEmpty());
+  std::vector<std::string> before = Options(fixture);
+  fixture.config.ro_dirs = {};
+  fixture.config.rw_dirs = {};
+  EXPECT_EQ(Options(fixture), before);
+  EXPECT_EQ(absl::c_count(before, "--bind"), 2);
+  EXPECT_EQ(absl::c_count(before, "--ro-bind"), 1);
+}
+
+TEST(BuildBwrapArgvTest, DirectoryListsOverlayHomeBeforeLaneAndBeforeSlots) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  Config &config = fixture.config;
+  std::string parent = absl::StrCat(fixture.root, "/lanes");
+  std::string credential = absl::StrCat(config.home, "/token");
+  ASSERT_THAT(MakeFile(credential), IsOk());
+  config.credential_files = {credential};
+  config.ro_dirs = {parent, config.home + "/.cache"};
+  config.rw_dirs = {absl::StrCat(fixture.root, "/sessions"),
+                    absl::StrCat(fixture.root, "/output")};
+  for (const std::string &dir : config.rw_dirs) {
+    ASSERT_THAT(syscalls::mkdir(dir, 0755), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::string slots, SetExtra(fixture, kExtras[2]));
+  std::vector<std::string> options = Options(fixture);
+  int previous = IndexOfPair(options, "--tmpfs", config.home);
+  ASSERT_GE(previous, 0);
+  for (const std::string &dir : config.ro_dirs) {
+    int bound = IndexOf(options, "--ro-bind", dir, dir);
+    EXPECT_GT(bound, previous);
+    previous = bound;
+  }
+  int cache =
+      IndexOf(options, "--bind", config.bazel_cache, config.bazel_cache);
+  int lane = IndexOf(options, "--bind", config.lane, config.lane);
+  int token = IndexOf(options, "--ro-bind", credential, credential);
+  EXPECT_GT(cache, previous);
+  EXPECT_GT(lane, previous);
+  EXPECT_GT(token, lane);
+  previous = token;
+  for (const std::string &dir : config.rw_dirs) {
+    int bound = IndexOf(options, "--bind", dir, dir);
+    EXPECT_GT(bound, previous);
+    previous = bound;
+  }
+  EXPECT_GT(IndexOf(options, "--bind", slots, slots), previous);
+}
+
+TEST(BuildBwrapArgvTest, DirectoryListSourcesAreResolvedAndDestinationsGiven) {
+  for (const DirectoryList &list : kDirectoryLists) {
+    ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+    std::string link = absl::StrCat(fixture.root, "/alias");
+    ASSERT_THAT(syscalls::symlink(fixture.config.lane, link), IsOk());
+    fixture.config.*list.field = {link};
+    EXPECT_GE(IndexOf(Options(fixture), list.bind, fixture.config.lane, link),
+              0);
+  }
+}
+
+TEST(BuildBwrapArgvTest, DirectoryListsRefuseEveryInvalidBoundDirectory) {
+  for (const DirectoryList &list : kDirectoryLists) {
+    ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+    std::string file = absl::StrCat(fixture.root, "/file");
+    ASSERT_THAT(MakeFile(file), IsOk());
+    std::string link = absl::StrCat(fixture.root, "/home-alias");
+    ASSERT_THAT(syscalls::symlink(fixture.config.home, link), IsOk());
+    for (const std::string &bad :
+         {std::string(), std::string("relative"), std::string("/"),
+          std::string("/a//b"), std::string("/a/./b"), std::string("/a/../b"),
+          fixture.config.lane + "/", file, fixture.config.home, fixture.root,
+          link}) {
+      fixture.config.*list.field = {bad};
+      EXPECT_THAT(
+          BuildBwrapArgv(fixture.config, fixture.command),
+          StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr(list.name)))
+          << bad;
+    }
+    fixture.config.*list.field = {fixture.root + "/missing"};
+    EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+                StatusIs(absl::StatusCode::kNotFound, HasSubstr(list.name)));
+  }
+}
+
+TEST(BuildBwrapArgvTest, DuplicateDirectoriesAndResolvedAliasesAreRefused) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  std::string dir = fixture.config.lane;
+  std::string alias = absl::StrCat(fixture.root, "/alias");
+  ASSERT_THAT(syscalls::symlink(dir, alias), IsOk());
+  for (const std::string &other : {dir, alias}) {
+    for (const DirectoryList &list : kDirectoryLists) {
+      Config config = fixture.config;
+      config.*list.field = {dir, other};
+      EXPECT_THAT(
+          BuildBwrapArgv(config, fixture.command),
+          StatusIs(absl::StatusCode::kInvalidArgument,
+                   AllOf(HasSubstr(list.name), HasSubstr("duplicate"))));
+    }
+    Config config = fixture.config;
+    config.ro_dirs = {dir};
+    config.rw_dirs = {other};
+    EXPECT_THAT(BuildBwrapArgv(config, fixture.command),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         AllOf(HasSubstr("rw_dirs"), HasSubstr("duplicate"))));
+  }
+}
+
 }  // namespace
 }  // namespace dcfs::lane_sandbox

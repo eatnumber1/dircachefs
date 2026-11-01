@@ -747,5 +747,78 @@ TEST(LaneSandboxLauncherTest, ExecKeepsTheStatusOfAStatThatFailed) {
               StatusIs(stat_status.code(), HasSubstr(config.bwrap)));
 }
 
+TEST(LaneSandboxLauncherTest, DirectoryListsReachBubblewrapInOverlayOrder) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string parent = world.root + "/lanes";
+  std::string output = world.home + "/output";
+  std::string sessions = world.home + "/sessions";
+  std::string token = world.home + "/token";
+  ASSERT_THAT(MakeDirectories(output), IsOk());
+  ASSERT_THAT(MakeDirectories(sessions), IsOk());
+  ASSERT_THAT(WriteFile(token, "", kDataMode), IsOk());
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.push_back("--ro_dirs=" + parent);
+  flags.push_back("--rw_dirs=" + output + "," + sessions);
+  flags.push_back("--credential_files=" + token);
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  EXPECT_THAT(ExitCode(launched.run.wait_status), Optional(0))
+      << launched.run.output;
+  // Independent of BuildBwrapArgv: the relevant mounts occur in this order.
+  std::vector<std::string> mounts;
+  for (size_t i = 0; i + 2 < launched.args.size(); ++i) {
+    if (launched.args[i] == "--bind" || launched.args[i] == "--ro-bind") {
+      mounts.push_back(absl::StrCat(launched.args[i], " ", launched.args[i + 1],
+                                    " ", launched.args[i + 2]));
+    }
+  }
+  EXPECT_THAT(mounts,
+              ElementsAre("--ro-bind / /", "--ro-bind " + parent + " " + parent,
+                          "--bind " + world.home + "/.cache/bazel " +
+                              world.home + "/.cache/bazel",
+                          "--bind " + world.lane + " " + world.lane,
+                          "--ro-bind " + token + " " + token,
+                          "--bind " + output + " " + output,
+                          "--bind " + sessions + " " + sessions,
+                          "--bind " + world.slots + " " + world.slots));
+}
+
+TEST(LaneSandboxLauncherTest,
+     InvalidDirectoryListsRefuseWithoutRunningCommand) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  for (std::string_view flag : {"--ro_dirs=", "--rw_dirs="}) {
+    for (const std::string &bad :
+         {std::string("relative"), world.home, world.root + "/missing",
+          world.bwrap, world.lane + ",", "," + world.lane,
+          world.lane + ",," + world.slots, world.lane + "," + world.lane}) {
+      std::vector<std::string> flags = BaseFlags(world);
+      flags.push_back(absl::StrCat(flag, bad));
+      ASSERT_OK_AND_ASSIGN(
+          Launched launched,
+          Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+      EXPECT_THAT(ExitCode(launched.run.wait_status), Optional(125))
+          << launched.run.output;
+      EXPECT_THAT(launched.run.output,
+                  HasSubstr(flag.substr(0, flag.size() - 1)));
+      EXPECT_THAT(launched.parent, IsEmpty());
+    }
+  }
+}
+
+TEST(LaneSandboxLauncherTest, OverlappingDirectoryListsRefuse) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.push_back("--ro_dirs=" + world.lane);
+  flags.push_back("--rw_dirs=" + world.lane);
+  ASSERT_OK_AND_ASSIGN(
+      Launched overlap,
+      Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
+  EXPECT_THAT(ExitCode(overlap.run.wait_status), Optional(125))
+      << overlap.run.output;
+  EXPECT_THAT(overlap.run.output, HasSubstr("duplicate"));
+  EXPECT_THAT(overlap.parent, IsEmpty());
+}
+
 }  // namespace
 }  // namespace dcfs::lane_sandbox
