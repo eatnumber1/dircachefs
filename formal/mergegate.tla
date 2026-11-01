@@ -9,7 +9,7 @@
 (* affected set, the tests Bazel's rdeps reach from the changed files      *)
 (* (Affects[s]), or when it changes a global build input that Bazel's      *)
 (* graph does not show (Global[s]: .bazelrc, MODULE.bazel, toolchains,     *)
-(* .github/); Docs[s] records whether it changes docs only. The fix of a *)
+(* .github/); Docs[s] records whether it changes docs only. The fix of a   *)
 (* red test is exempt from that test: the record names, with each red      *)
 (* test, the step that fixes it, and merge_lane lets that step land.       *)
 (*                                                                         *)
@@ -26,8 +26,8 @@
 (* red then and not its own fix is in its affected set (or, for a global   *)
 (* change, anywhere). The model computes that from the truth (Blocking),   *)
 (* the tool's decision from what the tool consults (Decided); the bugs     *)
-(* make the tool consult less. GateTrace.tla's counterpart, MergeTrace.tla,*)
-(* validates recorded runs.                                                *)
+(* make the tool consult less. GateTrace.tla's counterpart,                *)
+(* MergeTrace.tla, validates recorded runs.                                *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 

@@ -1131,7 +1131,7 @@ class CheckTest(MergeFixture):
 
 
 class PremergeTest(lane_fixture.LaneFixture):
-    """A code merge needs a passing pre-merge record for the tree it lands
+    """A merge needs a passing pre-merge record for the tree it lands
     (tools/agents/README.md, "The pre-merge record")."""
 
     TESTS = {"small": {"executed": 3, "cached": 2},
@@ -1460,9 +1460,10 @@ class PremergeTest(lane_fixture.LaneFixture):
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
 
     def test_a_docs_build_file_or_a_markdown_file_outside_docs_is_code(self):
-        # The broken-main rule's classification (is_docs): a BUILD file or
-        # .bzl file is a build input wherever it is, and tests read the
-        # README files outside docs/.
+        # is_docs is the broken-main rule's classification (the trace's
+        # "docs" field): a BUILD file or .bzl file is a build input
+        # wherever it is, and tests read the README files outside docs/.
+        # The record check does not classify: every merge needs a record.
         for name in ("docs/BUILD.bazel", "docs/rules.bzl",
                      "tools/agents/README.md"):
             with self.subTest(name=name):

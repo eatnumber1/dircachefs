@@ -6,7 +6,7 @@ The lane's pre-merge tier is `bazel test --config=presubmit //...` with no
 hand-picked targets, run on the exact tree that main fast-forwards to.
 bazel_gate.py recognises that command (is_premerge_command), and when it exits
 0 on a clean tree it writes a record keyed by the git tree (Run); merge_lane.py
-refuses a code merge without a passing record for the tree it lands (problem).
+refuses a merge without a passing record for the tree it lands (problem).
 The record is evidence, and a check of evidence that ran on nothing is no
 answer (docs/rules/process/fail-no-answer.md): it holds the listing, the
 results and a completion marker, and problem() refuses each shape of no answer

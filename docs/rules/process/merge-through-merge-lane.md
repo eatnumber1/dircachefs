@@ -18,7 +18,7 @@ Each foreman merges its own branch through `tools/agents/merge_lane.py`
 not to Main. It fast-forwards `main` to the lane's branch, runs the
 commit subject gate and `tools/repo_shape.py` over the new commits, and
 clears the lane's dashboard state. It never runs the tests --
-`test_first` stays with the orchestrator, in the lane -- but a code merge
+`test_first` stays with the orchestrator, in the lane -- but a merge
 needs the pre-merge record of the tip's tree, the full presubmit
 (`bazel test --config=presubmit //...`) run in the lane through
 `tools/agents/bazel_gate.py`, no hand-picked targets (F277, [broken

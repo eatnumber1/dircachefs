@@ -7,13 +7,13 @@ strength: rule
 section: broken-main-blocks-merges
 order: 30
 layout: block
-title: Broken main blocks code merges
+title: Broken main blocks merges
 index: process
 index_order: 96
 index_text: A red test on main blocks every merge that can change that test's outcome — its affected tests by Bazel rdeps, or a change to a global build input (.bazelrc, MODULE.bazel, toolchains, .github/ CI config) — while other merges proceed (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main branch is broken, merges block on it getting fixed."; amended 2026-10-27).
 ---
 
-A code merge is blocked while any test it can affect is red on `main`,
+A merge is blocked while any test it can affect is red on `main`,
 except the fix itself. A test is affected by a change when
 `bazel query rdeps` from the change's files reaches it. At merge, a
 step's directly affected tests run even when they are size large (the
@@ -23,13 +23,13 @@ tiers stay excluded and are checked after merge by CI (russ, 2026-10-26:
 tools/agents:foreman_test is a host-only unit test sized large, so a
 foreman.py change could merge without it running (found by foreman-4 on
 25.193, 2026-10-26). A docs merge is blocked only when the change reaches a
-red target through the test graph (russ, 2026-10-24: "No, only code changes.";
-russ, 2026-11-01: "docs are code"); every merge needs a passing pre-merge
-record for its exact tree. While `main` is broken the fix is the top priority:
-a step whose `test_first` was rejected because `main` was red is replayed on
-the fixed `main` and re-checked, never judged unrelated by eye (russ,
-2026-10-24: "Don't eyeball the test failures. Rule: If the main branch is
-broken, merges block on it getting fixed."). The first case is F133 (25.170).
+red target through the test graph (russ, 2026-10-24: "No, only code changes.",
+superseded by his 2026-11-01 "docs are code"); every merge needs a passing
+pre-merge record for its exact tree. While `main` is broken the fix is the
+top priority: a step whose `test_first` was rejected because `main` was red
+is replayed on the fixed `main` and re-checked, never judged unrelated by eye
+(russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main branch
+is broken, merges block on it getting fixed."). The first case is F133 (25.170).
 Amended 2026-10-27 (russ: "Yes. Amendment approved."): A red test on
 `main` blocks every merge that can change that test's outcome. A merge
 can change it when the test is among the merge's affected tests,

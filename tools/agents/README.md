@@ -697,7 +697,7 @@ fully cached run with 19 listed and 19 cached results is an answer; a
 parser that took "Executed 0" for the count of results would see 0 of 19, and
 `premerge_test` has the case.
 
-**What `merge_lane` does.** A code merge is refused unless
+**What `merge_lane` does.** A merge is refused unless
 `premerge/<tree>.json` exists for the tree of the branch tip and
 `premerge.problem` has nothing against it (the table above). The tree of the
 tip is the tree main fast-forwards to, so a record of an earlier tree is

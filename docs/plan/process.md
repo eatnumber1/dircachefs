@@ -374,7 +374,7 @@ Each foreman merges its own branch through `tools/agents/merge_lane.py`
 not to Main. It fast-forwards `main` to the lane's branch, runs the
 commit subject gate and `tools/repo_shape.py` over the new commits, and
 clears the lane's dashboard state. It never runs the tests --
-`test_first` stays with the orchestrator, in the lane -- but a code merge
+`test_first` stays with the orchestrator, in the lane -- but a merge
 needs the pre-merge record of the tip's tree, the full presubmit
 (`bazel test --config=presubmit //...`) run in the lane through
 `tools/agents/bazel_gate.py`, no hand-picked targets (F277, [broken
@@ -404,7 +404,7 @@ goes back to the lane and you don't handle it."; "let's make the act of
 merging and the act of testing be the same thing -- like a wrapper script or
 something").
 
-A code merge is blocked while any test it can affect is red on `main`,
+A merge is blocked while any test it can affect is red on `main`,
 except the fix itself. A test is affected by a change when
 `bazel query rdeps` from the change's files reaches it. At merge, a
 step's directly affected tests run even when they are size large (the
@@ -414,13 +414,13 @@ tiers stay excluded and are checked after merge by CI (russ, 2026-10-26:
 tools/agents:foreman_test is a host-only unit test sized large, so a
 foreman.py change could merge without it running (found by foreman-4 on
 25.193, 2026-10-26). A docs merge is blocked only when the change reaches a
-red target through the test graph (russ, 2026-10-24: "No, only code changes.";
-russ, 2026-11-01: "docs are code"); every merge needs a passing pre-merge
-record for its exact tree. While `main` is broken the fix is the top priority:
-a step whose `test_first` was rejected because `main` was red is replayed on
-the fixed `main` and re-checked, never judged unrelated by eye (russ,
-2026-10-24: "Don't eyeball the test failures. Rule: If the main branch is
-broken, merges block on it getting fixed."). The first case is F133 (25.170).
+red target through the test graph (russ, 2026-10-24: "No, only code changes.",
+superseded by his 2026-11-01 "docs are code"); every merge needs a passing
+pre-merge record for its exact tree. While `main` is broken the fix is the
+top priority: a step whose `test_first` was rejected because `main` was red
+is replayed on the fixed `main` and re-checked, never judged unrelated by eye
+(russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main branch
+is broken, merges block on it getting fixed."). The first case is F133 (25.170).
 Amended 2026-10-27 (russ: "Yes. Amendment approved."): A red test on
 `main` blocks every merge that can change that test's outcome. A merge
 can change it when the test is among the merge's affected tests,
@@ -790,7 +790,7 @@ the hook refuses the command before it runs, with the fix in the message.
     the loop and the report, not the pre-merge tier: before the merge, the lane
     runs `bazel test --config=presubmit //...` whole, with no hand-picked
     targets, through `tools/agents/bazel_gate.py`, and `merge_lane` refuses a
-    code merge without its record
+    merge without its record
     ([broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
     test-tier rows describe the tiers, not this loop
     ([`test/qemu/README.md`](/test/qemu/README.md#test-tiers)).

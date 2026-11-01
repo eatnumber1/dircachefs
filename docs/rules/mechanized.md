@@ -8,7 +8,7 @@
 | [Rule index](/docs/rules/agents/rule-index.md) | `repo_shape:rule_index`, `repo_shape:rule_indexes_stale` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
 | [Followups file](/docs/rules/orchestrator/followups-file.md) | `repo_shape:followups_shape` |
-| [Broken main blocks code merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools/agents:merge_lane_test`, `//tools/agents:premerge_test`, `//tools/agents:premerge_set_test` |
+| [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools/agents:merge_lane_test`, `//tools/agents:premerge_test`, `//tools/agents:premerge_set_test` |
 | [Every Bazel client goes through the gate](/docs/rules/process/every-bazel-client-through-the-gate.md) | `repo_shape:bazel_through_the_gate` |
 | [Model everything stateful or concurrent](/docs/rules/process/formal-model-everything.md) | `repo_shape:formal_model_registry` |
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
