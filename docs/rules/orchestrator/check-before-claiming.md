@@ -10,12 +10,14 @@ layout: block
 title: Check before claiming
 index: process
 index_order: 741
-index_text: A claim about the code cites a file and line read that turn; before proposing or withdrawing a step, search for the evidence against it; no plan change on an unchecked claim (russ, 2026-10-23).
+index_text: A claim about the code cites a file and symbol read that turn (a report or finding, file:line); before proposing or withdrawing a step, search for the evidence against it; no plan change on an unchecked claim (russ, 2026-10-23).
 ---
 
-A claim about what the code, the tests or the plan do cites a file and line
-read in that turn; one not read is said to be unchecked. Notes, handoffs and
-audits are leads, not sources: they go stale. Before proposing or
+A claim about what the code, the tests or the plan do cites a file and symbol
+read in that turn (a finding or report that describes one commit cites
+file:line; see [cite by symbol](/docs/rules/style/cite-by-symbol.md)); one not
+read is said to be unchecked. Notes, handoffs and audits are leads, not
+sources: they go stale. Before proposing or
 withdrawing a step, a test or a rule, search the code, the tests and the
 plan for the evidence against it (the existing test, the step that already
 did it) and cite what was found or that nothing was. A plan change waits

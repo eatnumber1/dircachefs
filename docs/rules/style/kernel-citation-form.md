@@ -14,7 +14,10 @@ index_with: comments-explain-why
 index_note: (russ, 2026-10-17)
 ---
 
-**A kernel citation gives the path in the kernel tree, the line, and the
-kernel version it was read at (once per comment), e.g.
-`fs/ext4/namei.c:1768` (Linux v7.3-rc4); never a path on a developer's
-machine.** russ, 2026-10-17: "Yes."
+**A kernel citation gives the path in the kernel tree, the line, the symbol,
+and the kernel version it was read at (once per comment), e.g.
+`fs/ext4/namei.c:1768` (Linux v6.18.59, `ext4_rename`); never a path on a
+developer's machine.** russ, 2026-10-17: "Yes." The version is the exact
+release read, not a series, and the symbol is there because the patch release
+floats and the line moves with it (russ, 2026-11-01, on
+[cite by symbol](/docs/rules/style/cite-by-symbol.md)).

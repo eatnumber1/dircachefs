@@ -272,6 +272,88 @@ class CheckNoteTest(unittest.TestCase):
         problems, _ = self.check("Kernel fs/fuse/file.c:99999 at v7.3.\n")
         self.assertEqual([], problems)
 
+    def symbol_note(self, cite):
+        return "The function is cited as `%s` here.\n" % cite
+
+    def write_source(self, text):
+        with open(os.path.join(self.root, "tools/agents/research_check.py"),
+                  "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_a_repository_symbol_that_is_in_the_file_passes(self):
+        self.write_source("def check_note(text):\n    pass\n")
+        problems, _ = self.check(
+            self.symbol_note("tools/agents/research_check.py:check_note"))
+        self.assertEqual([], problems)
+
+    def test_a_repository_symbol_that_is_not_in_the_file_fails(self):
+        self.write_source("def check_note(text):\n    pass\n")
+        problems, _ = self.check(
+            self.symbol_note("tools/agents/research_check.py:gone_symbol"))
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("NOTE.md:1: "), problems)
+        self.assertIn("gone_symbol", problems[0])
+        self.assertIn("not in tools/agents/research_check.py", problems[0])
+
+    def test_a_symbol_is_a_whole_word_not_part_of_a_longer_one(self):
+        self.write_source("def check_note_all(text):\n    pass\n")
+        problems, _ = self.check(
+            self.symbol_note("tools/agents/research_check.py:check_note"))
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_scoped_symbol_is_found_whole(self):
+        self.write_source("class Pages:\n    def get(self):\n        pass\n"
+                          "// Pages::get is the entry\n")
+        problems, _ = self.check(
+            self.symbol_note("tools/agents/research_check.py:Pages::get"))
+        self.assertEqual([], problems)
+        problems, _ = self.check(
+            self.symbol_note("tools/agents/research_check.py:Pages::put"))
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_symbol_of_an_untracked_or_missing_file_fails(self):
+        self.tracked = set()
+        problems, _ = self.check(
+            self.symbol_note("tools/agents/research_check.py:check_note"))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("not a tracked file", problems[0])
+
+    def test_a_heading_anchor_of_a_markdown_file_is_a_symbol(self):
+        os.makedirs(os.path.join(self.root, "docs"))
+        with open(os.path.join(self.root, "docs/guide.md"), "w",
+                  encoding="utf-8") as f:
+            f.write("# Guide\n\n## The pre-merge record\n\ntext\n")
+        self.tracked.add("docs/guide.md")
+        problems, _ = self.check(
+            self.symbol_note("docs/guide.md:the-pre-merge-record"))
+        self.assertEqual([], problems)
+        problems, _ = self.check(
+            self.symbol_note("docs/guide.md:no-such-heading"))
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_trailing_period_is_not_part_of_the_symbol(self):
+        self.write_source("def check_note(text):\n    pass\n")
+        problems, _ = self.check(
+            "See tools/agents/research_check.py:check_note.\n")
+        self.assertEqual([], problems)
+
+    def test_a_symbol_outside_the_repository_directories_is_not_checked(self):
+        problems, _ = self.check("Kernel fs/fuse/file.c:fuse_lookup at v7.3.\n")
+        self.assertEqual([], problems)
+
+    def test_a_fenced_block_cites_no_symbols(self):
+        self.write_source("def check_note(text):\n    pass\n")
+        note = "```\ntools/agents/research_check.py:gone_symbol\n```\n"
+        problems, _ = self.check(note)
+        self.assertEqual([], problems)
+
+    def test_a_line_citation_still_works_beside_a_symbol_citation(self):
+        self.write_source("def check_note(text):\n    pass\n# three\n")
+        problems, _ = self.check(
+            "At tools/agents/research_check.py:2 and "
+            "tools/agents/research_check.py:check_note.\n")
+        self.assertEqual([], problems)
+
     def test_problems_come_in_line_order(self):
         note = ("tools/agents/research_check.py:9\n\n- 1.5 ([p](%s))\n\n"
                 "tools/agents/research_check.py:8\n" % BLOG)

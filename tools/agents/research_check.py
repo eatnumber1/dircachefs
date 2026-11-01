@@ -2,7 +2,8 @@
 """Checks the citations of a research note.
 
 A research note (docs/plan/notes/) cites a fetched URL or a repository
-`path:line` for every claim. This tool checks the citations a program can
+`path:symbol` (or, for an external source at an immutable pin, `path:line`)
+for every claim. This tool checks the citations a program can
 check, before a fact-checker of another model family reads the note
 (docs/rules/process/research-notes-fact-checked.md):
 
@@ -25,7 +26,13 @@ check, before a fact-checker of another model family reads the note
     item with the word UNVERIFIED (the researcher's mark for a claim it
     could not verify) is not checked;
   - each repository `path:LINE` or `path:FIRST-LAST` names a tracked file
-    with that line. The citation parsing is citation_screen's.
+    with that line. The citation parsing is citation_screen's;
+  - each repository `path:SYMBOL` (a function, class, test name or rule id; or
+    for Markdown the heading's anchor, `docs/x.md:the-pre-merge-record`)
+    names a tracked file that holds the symbol as a whole word (a Markdown
+    anchor: as the GitHub anchor of one of its headings). A line number names
+    a place that moves with every edit and rebase, so a note cites our own
+    repository by symbol (docs/rules/process/research-notes-fact-checked.md).
 
 It prints one line per failed citation, `NOTE:LINE: what`, and exits 1 when
 any fails, 2 on a usage error.
@@ -286,6 +293,56 @@ def repo_citation_problem(cite, root, tracked):
     return None
 
 
+# A repository citation by symbol: a path under a top-level directory of this
+# repository, a colon, then a name that starts with a letter or an underscore
+# (a number would be a line, which citation_screen parses) and may hold `::`,
+# `.`, `-`, `~` and `#`.
+SYMBOL_CITE = re.compile(
+    r"(?<![\w/.+-])((?:[A-Za-z0-9_.+-]+/)+[A-Za-z0-9_.+-]+"
+    r"\.[A-Za-z][A-Za-z0-9]*):([A-Za-z_][\w:.~#-]*)")
+
+
+def repo_symbol_citations(text):
+    """[(source, symbol, offset)] of the `path:symbol` citations of a repository
+    path in text. A trailing period, colon or hyphen after the name is the
+    sentence's, not the symbol's."""
+    found = []
+    for match in SYMBOL_CITE.finditer(text):
+        if not citation_screen.is_repo_source(match.group(1)):
+            continue
+        found.append((match.group(1), match.group(2).rstrip(".:-"),
+                      match.start()))
+    return found
+
+
+def heading_anchors(text):
+    """The GitHub anchors of the headings of a Markdown text: lowercase, the
+    punctuation dropped, spaces as hyphens."""
+    anchors = set()
+    for line in text.split("\n"):
+        if HEADING_RE.match(line):
+            title = line.lstrip("#").strip().lower()
+            title = re.sub(r"[^\w\- ]", "", title).replace(" ", "-")
+            anchors.add(title)
+    return anchors
+
+
+def repo_symbol_problem(source, symbol, root, tracked):
+    """Why a repository symbol citation fails, or None."""
+    where = "%s:%s" % (source, symbol)
+    if source not in tracked or not os.path.isfile(
+            os.path.join(root, source)):
+        return "%s: not a tracked file of the repository" % where
+    with open(os.path.join(root, source), encoding="utf-8",
+              errors="replace") as f:
+        text = f.read()
+    if re.search(r"(?<![\w])%s(?![\w])" % re.escape(symbol), text):
+        return None
+    if source.endswith(".md") and symbol in heading_anchors(text):
+        return None
+    return "%s: %s is not in %s" % (where, symbol, source)
+
+
 def line_of(first, item, offset):
     """The line number of an offset in an item that starts at line first."""
     return first + item.count("\n", 0, offset)
@@ -358,6 +415,10 @@ def check_note(text, fetch, root, tracked, name):
             why = repo_citation_problem(cite, root, tracked)
             if why is not None:
                 add(line_of(first, item, cite[3]), why)
+        for source, symbol, offset in repo_symbol_citations(masked):
+            why = repo_symbol_problem(source, symbol, root, tracked)
+            if why is not None:
+                add(line_of(first, item, offset), why)
     return [line for _, line in sorted(problems, key=lambda p: p[0])]
 
 
