@@ -5,14 +5,21 @@ hardens the answer. Written by foreman-5.
 
 ## Conclusion
 
-Keep one `claude -p --resume` process per turn for slice 2. The measured
+Keep one `claude -p --resume` process per turn for slice 2. (Corrected the
+same day: the first version of this note said a stream-json process was not
+documented to hold timers and treated that as a reason; it was a guess, and
+the test in "Timer tests" below shows a long-lived stream-json process DOES
+hold `CronCreate` and `ScheduleWakeup` timers, while a process whose stdin
+is closed after its message does not. Timers are therefore a real reason to
+build the long-lived form later, not a reason to rule it out.) The measured
 cost is the length of the context each turn re-reads, not the process model,
 and a long-lived stdin process would not change it: the prompt cache is
 keyed by the prompt prefix on the server, not by a process. Add a context
 policy instead (restart a coordinator from its handoff when its context
 passes a threshold, batch messages). A long-lived process is worth building
-only for what a per-turn process cannot do (its own timers); that is a
-separate slice with its own model.
+for what a per-turn process cannot do (its own timers, shown to work below);
+that is a separate slice with its own model of the turn end and of a stuck
+process.
 
 This note first answers for claude, then for agy and opencode (section
 "The three CLIs"); the uniform answer is at the end of that section.
@@ -74,9 +81,9 @@ session):
   commands, subagents and workflows, Monitor watches, and pending `/loop`
   wakeups", with a ceiling (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, default
   10 minutes); `/loop` wakeups are documented as not applying to
-  `--input-format stream-json`. So a per-turn process cannot hold a timer
-  for hours (russ's crontab stays), and a stream-json process is not
-  documented to either.
+  `--input-format stream-json`. A per-turn process cannot hold a timer for
+  hours (russ's crontab stays); whether a stream-json process can was not
+  documented and is tested below (it can, with stdin held open).
   <https://code.claude.com/docs/en/headless>
 - Compaction: `--autocompact`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and
   `DISABLE_COMPACT` exist; headless behaviour is not stated.
@@ -95,8 +102,10 @@ session):
 - Hung turn: unchanged by the design; the inbox blocks behind it. A
   long-lived process makes it worse (one stuck turn, one stuck process, no
   restart boundary). Detection is F374.
-- Timers and Monitor: only a long-lived process could hold them, and the
-  docs do not promise it for stream-json. Not a reason to change slice 2.
+- Timers and Monitor: only a long-lived process holds them (tested, "Timer
+  tests"). The docs left it open; the test settles it for claude 2.1.316.
+  Not a reason to change slice 2, which keeps the crontab for timers, but a
+  reason to plan the long-lived slice.
 - Cost lever that works under either design: context length. A coordinator
   that re-reads 2 to 4 million tokens per wake (sum over the turn's calls)
   should restart from its handoff when its context passes a threshold, and
@@ -117,7 +126,7 @@ measurements; what follows is what each CLI offers.
 
 | | process per turn (today) | one long-lived process |
 |---|---|---|
-| claude | `claude -p --resume ID`, transcript on disk; measured above | `--input-format stream-json`; queued messages start new turns; what ends the process is not stated; timers not documented for it |
+| claude | `claude -p --resume ID`, transcript on disk; measured above | `--input-format stream-json`; queued messages start new turns; what ends the process is not stated; holds `CronCreate` and `ScheduleWakeup` timers with stdin open (tested below) |
 | agy | `agy -p= --conversation ID` with one stdin line, then EOF (`foreman_session.py` docstring) | works: stream-json, "one process serves several turns" (two prompts 75 s apart in one process), background completion wakes the agent in-session, one 31m40s task survived with stdin open (docs/plan/notes/agy-long-sessions.md, agy 1.4.2); but no turn-end event (`result` only at EOF or the next input), tool steps appear only when finished, the 30-minute cap applies at least to text-mode `-p` |
 | opencode | `opencode run --session ID` (a client of the background service, or `--standalone` for a private server; `opencode run --help`, v2.1.2) | `opencode serve` is "the v2 API and web server" and `run --server URL` connects to it: the sessions already live in a long-lived server; the foreman is a thin client per turn |
 
@@ -145,3 +154,60 @@ HTTP server) and would each need their own model. Keep the door open for
 opencode's server (it costs nothing: `run` already talks to it) and for a
 claude stream-json process if a timer need arises (a separate slice with its
 own model); revisit agy when its CLI emits a turn-end event.
+
+## Timer tests (2026-11-01, russ's question: guessed or known?)
+
+The earlier statement that stream-json sessions "cannot hold timers" was a
+guess (the docs say nothing against it). Tested with a scratch driver in
+`/tmp/dcfs-timer-test` (not in the repo; it spawns one process, writes one
+user line, keeps stdin open, timestamps every stdout line, closes stdin at a
+deadline and waits for the exact PID). Host clock America/Los_Angeles.
+
+claude 2.1.316 (Claude Code), model claude-haiku-5-5, cwd a scratch
+directory, command:
+
+```
+claude -p --model claude-haiku-5-5 --input-format stream-json \
+  --output-format stream-json --verbose --permission-mode bypassPermissions \
+  --no-session-persistence
+```
+
+| test | stdin | tool the model called | result |
+|---|---|---|---|
+| t1 | held open, nothing sent after the first message | `CronCreate` one-shot "26 8 1 11 *", `recurring: false` ("Session-only ... dies when Claude exits") | turn ended at 8 s with SCHEDULED; at 91 s a new `init` and a new turn printed the marker `TIMER-FIRED-A`, with no input |
+| t2 | held open | `ScheduleWakeup` delaySeconds 60 | wakeup "scheduled for 08:32:00 (in 100s)"; at 103 s a new turn printed `TIMER-FIRED-B` |
+| t3 | closed right after the first message | `CronCreate` one-shot 2 minutes out | turn ended at 7 s, stdout EOF and exit at 8 s, rc 0: the timer was lost, no marker |
+
+So a long-lived stream-json claude process holds both timer tools and wakes
+itself on them; a per-turn process (stdin closed) exits at the end of the
+turn and drops them. (The headless page's sentence that a `-p` run waits
+for "pending `/loop` wakeups" did not hold for `CronCreate` with stdin
+closed on stream-json input; not tested for text-prompt `-p`.) Not tested:
+how long such a process lives, its behaviour across compaction, a
+`ScheduleWakeup` with stdin closed, and survival of the timers across
+`--resume` (the tool text says they die with the process).
+
+agy 1.4.12, model gemini-3.8-flash-low, command:
+
+```
+agy --model gemini-3.8-flash-low --dangerously-skip-permissions \
+  --input-format stream-json --output-format stream-json -p=
+```
+
+The `init` event lists a
+`schedule` tool (and `wait`, `wait_5_seconds`, `manage_task`). Asked to
+schedule a one-shot 60 s out with stdin held open (a1), the `schedule` step
+ran 60 s and finished at 64.8 s, then a `system_message` and the marker
+`TIMER-FIRED-D` arrived in the same turn; the process stayed alive with
+stdin open until the driver closed it. With stdin closed (a2, 45 s) the
+`schedule` step ran 45.1 s and the marker `TIMER-FIRED-E` arrived, `result`
+SUCCESS after 49.6 s. So agy's `schedule` blocks its turn for the delay and
+then runs the task; it is an in-turn wait, not a detached timer, and works
+the same with stdin closed. Whether it survives longer delays than the
+30-minute wait cap of agy-long-sessions.md is not tested.
+
+opencode: no scheduling tool was looked for; `opencode serve` keeps sessions
+alive, but a timer there would be the foreman's own (not tested).
+
+All test processes were stopped by their exact PIDs (1774939, 1782070,
+1782071, 1800694; the agy a2 run ended by itself); none is left running.
