@@ -3292,7 +3292,8 @@ combined_tests(
 # host file through a console, and the host may end the guest at any step.
 # Each known bug is a design or a verdict the reviews of that note and of this
 # model refused or found unsafe, with the main configuration as its control
-# (same constants, Bug = "none"); the reach witnesses show that the good path is reachable.
+# (same constants, Bug = "none"); the reach witnesses show that the good path
+# is reachable.
 tlc_test(
     name = "flight_recorder_test",
     resources = "small",

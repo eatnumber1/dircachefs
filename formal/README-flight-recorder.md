@@ -6,10 +6,10 @@ the production path are in
 "Flight recorder design". The model was written for that note's review: the
 Opus deciding review found that the first design, a guest process dumping a
 buffer after the test, leaves nothing when the host kills the guest, which is
-what F317 needed the recorder for. A second Opus review of the model itself
-(2026-11-01) made the host decide only from what it received, made an empty
-trace no answer, let a hung guest keep emitting, and let the guest end after
-the test.
+what F317 needed the recorder for. Two later Opus reviews of the model itself
+(2026-10-31) shaped it: the host decides only from what it received, an empty
+trace and a partial setup are no answer, a hung guest keeps emitting, the guest
+can end at any step, and a normal end needs init to wait for the reader.
 
 Contents:
 
@@ -24,21 +24,31 @@ Contents:
 A guest emits trace events numbered by the counter clock, a ring stores them
 (a full ring drops the newest and the number stays missing), a reader moves
 them into a console, and the host appends what arrives to a file. The reader's
-first record says whether its setup worked; at a normal end it stops tracing,
-drains the ring and sends a last record with the count of dropped events. The
-host may end the guest: a timeout ends a hung one, and with `KillAnytime` a
-power cut ends it at any step (in setup, running, hung or after the test); what
-the ring and the console held is lost. The host then decides from what it
-received: `complete` (the setup record, a non-empty gapless stream and a zero
-count), `incomplete`, or `noanswer` (no setup record, a failed setup, an empty
-stream). For R5 only `complete` is an answer: `incomplete` and `noanswer` both
-say the trace cannot be relied on.
+first record says whether its setup worked (`ok`, `partial`: the recorder runs
+but its clock or an event is not set, or `failed`: it does not run). At a normal
+end the reader stops tracing, drains the ring and sends a last record with the
+count of dropped events, and init waits until that record has been written out
+before it powers the guest off. Today's init (`sync; sleep 0.2; reboot -f`) does
+not wait. The host may also end the guest: a timeout ends a hung one, and with
+`KillAnytime` a timeout or a power cut ends it at any step (in setup, running,
+hung or after the test); what the ring and the console held is lost.
 
-The host timeout is not time. Without `KillAnytime` it fires only when nothing
-in the pipeline can move, which states that the timeout is long against the
-pipeline's latency, for the events emitted before the hang (a hung guest keeps
-emitting, so the property covers the events up to the hang). `ReaderMayStall`
-is the hang that stalls the reader too: the timeout then loses events, visibly.
+The host decides only after the guest is off or dead, and only from what it
+received: `complete` needs a clean setup record, a non-empty stream and a final
+count of zero. Anything else is `incomplete` (a missing or nonzero count) or
+`noanswer` (no setup record, a failed or partial setup, an empty stream). For
+R5 only `complete` is an answer. The count decides, not the gaps: the count
+being zero already implies no event was dropped, and a gap in the ids with a
+zero count is something only a real counter produces, which the host tool
+treats as `incomplete` (below).
+
+The host timeout is not time. It fires only when the pipeline can move no event
+emitted before the hang and no setup record is in flight (a timeout long against
+the pipeline's latency); events emitted after the hang, which the hung guest
+keeps producing, may still be in flight, and are lost. `ReaderMayStall` is the
+hang that stalls the reader too: the timeout then loses events emitted before
+the hang as well, visibly. The power cut is not fair, so a run that is never cut
+ends on its own.
 
 ## Properties
 
@@ -50,21 +60,26 @@ is the hang that stalls the reader too: the timeout then loses events, visibly.
   second one names the assumption that what QEMU wrote before the guest was
   ended stays on the host (unverified; S1's test kills a guest to check it).
 - `CompleteMeansNoLoss`, `NoEmptyComplete` and `NoTraceIsNoAnswer` (R5): a
-  `complete` trace has every emitted event and at least one; a recorder the
-  host did not hear start is `noanswer`.
+  `complete` trace has every emitted event and at least one; a recorder the host
+  did not hear start cleanly is `noanswer`, also when events flow after a
+  partial setup.
+- `NormalEndComplete` (R2): a normal end with no overrun and a clean setup is
+  `complete`: init's wait keeps the last records.
 - `HungRunLeavesEmitted` (R2): a hung guest ended by a timeout that waited for
-  the pipeline loses none of the events it emitted before the hang.
+  the pipeline loses none of the events it emitted before the hang (it may lose
+  later ones; `ReachHungLost` shows it does).
 - `EveryRunEnds` and `HungDrains`: the intent liveness, under weak fairness of
-  the reader, the delivery, the end of the guest and the host's verdict.
+  the reader, the delivery, the end of the guest, the timeout and the host's
+  verdict.
 
 ## Configurations and known bugs
 
-`MC_flight_recorder.cfg` is the main one and the control of the known bugs.
-`MC_flight_recorder_kill_anytime.cfg` lets the guest end at any step,
-`MC_flight_recorder_reader_stall.cfg` lets a hang stall the reader, and
-`MC_flight_recorder_larger.cfg` checks larger bounds with the power cut. The
-state counts, from TLC: 300 distinct states (main), 576 (kill anytime), 256
-(reader stall), 1134 (larger).
+`MC_flight_recorder.cfg` is the main one and the control of the known bugs
+(673 distinct states, from TLC). `MC_flight_recorder_kill_anytime.cfg` lets the
+guest end at any step (1135), `MC_flight_recorder_reader_stall.cfg` lets a hang
+stall the reader (513), and `MC_flight_recorder_larger.cfg` (1419) and
+`MC_flight_recorder_larger_kill_anytime.cfg` (2253) check larger bounds (4
+events, ring 2, console 2), without and with the cut.
 
 - `in_guest_dump`: the reader copies only when the guest is done.
   `HungRunLeavesEmitted` fails.
@@ -72,12 +87,19 @@ state counts, from TLC: 300 distinct states (main), 576 (kill anytime), 256
   reader's count of dropped events. `CompleteMeansNoLoss` fails.
 - `empty_is_complete`: the host calls an empty stream complete.
   `NoEmptyComplete` fails.
+- `reboot_without_wait`: init reboots as soon as the test ends, today's init.
+  `NormalEndComplete` fails: the tail and the count are lost.
+- `ignore_setup`: the host does not look at the setup record, so a partial
+  setup that still streams events reads complete. `NoTraceIsNoAnswer` fails.
+- `missing_count_is_zero`: the host reads a missing count as zero, run with
+  `KillAnytime`. `CompleteMeansNoLoss` fails.
 
-Six reach witnesses (`MC_flight_recorder_reach_*.cfg`) say a good outcome never
-happens and TLC finds that it does (a complete trace with every event, a
-no-answer setup, events kept after a kill, a visible loss, events kept by a
-hung kill, an incomplete non-empty stream after a power cut), so the controls
-do not pass for want of a good path.
+Seven reach witnesses (`MC_flight_recorder_reach_*.cfg`) say a good outcome
+never happens and TLC finds that it does (a complete trace with every event, a
+failed setup ending in no answer, events kept after a kill, a visible loss,
+events kept by a hung kill, events lost by a hung kill after the hang, an
+incomplete non-empty stream after a power cut), so the controls do not pass for
+want of a good path.
 
 ## What it does not cover
 
@@ -93,12 +115,18 @@ Each abstraction with what it costs in closure and the slice that closes it:
   per-CPU pages, so the host file is interleaved and the strict order holds
   only after a merge. The cost: a bug in the merge is not caught. S4's host
   tool owns the merge.
-- The counter as the event id. The counter is global and its slow path reads it
-  twice, so numbers can be missing with no event lost. The cost: a real run can
-  read `incomplete` where the model says `complete`; the model only shows that
-  a `complete` verdict is safe. S1 measures how often gaps appear. A lost head
-  (the stream does not start at the first event) is not modelled either; the
-  host tool treats a first id the host cannot tie to the start as `incomplete`.
+- The counter as the event id, and the count as the decider. The counter is
+  global and its slow path reads it twice, so numbers can be missing with no
+  event lost. The cost: a real run can read `incomplete` (the host tool treats
+  any gap as `incomplete`) where the model says `complete`; the model shows
+  that a `complete` verdict is safe, not that real runs reach it. S1 measures
+  how often gaps appear. A lost head (the stream does not start at the first
+  event) is not modelled either; the host tool treats a first id it cannot tie
+  to the start of the run as `incomplete`.
+- A console that never loses data. The model cannot show a reader's own count
+  of records sent disagreeing with the records kept; the cost is a host that
+  loses data on its side (a full outputs disk) while the count reads zero. S1's
+  host step checks the write.
 - Drop-newest only: the instance runs with `overwrite=0`, so the ring never
   loses its oldest page (the note says so).
 - Atomic records. `trace_pipe_raw` moves whole pages, and a kill can leave a
@@ -108,8 +136,11 @@ Each abstraction with what it costs in closure and the slice that closes it:
   The cost: a harness that shared one path would lose boot 1's trace, and this
   model would not show it.
 - The host's keep or delete by the test's verdict: not modelled. A host that
-  deleted a timed-out run's file would go uncaught. S1's test covers it
-  (a timed-out test keeps its file).
+  deleted a timed-out run's file would go uncaught. S1's test covers it (a
+  timed-out test keeps its file).
+- A hang during setup itself, and the host decision racing a file still being
+  written (the host decides only after the guest is off or dead, which the
+  model takes as the file being final).
 
 ## Trace validation
 
