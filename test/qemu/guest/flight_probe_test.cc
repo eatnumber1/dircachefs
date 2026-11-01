@@ -8,12 +8,8 @@
 // claim of the note that is wrong.
 
 #include <fcntl.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
 
-#include <cerrno>
-#include <cstdlib>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,6 +17,7 @@
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
@@ -28,7 +25,6 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -44,12 +40,14 @@ using ::testing::Lt;
 using ::testing::Not;
 
 constexpr std::string_view kTracing = "/sys/kernel/tracing";
+constexpr mode_t kDirMode = 0755;
+constexpr mode_t kFileMode = 0600;
 constexpr std::string_view kInstance =
     "/sys/kernel/tracing/instances/dcfs_flight_probe";
 
 absl::Status Write(std::string_view path, std::string_view text) {
-  ASSIGN_OR_RETURN(
-      auto fd, backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_TRUNC, 0600));
+  ASSIGN_OR_RETURN(auto fd, backing::Openat(DirFd::Cwd(), path,
+                                            O_WRONLY | O_TRUNC, kFileMode));
   RETURN_IF_ERROR(backing::Write(fd, text.data(), text.size()).status())
       << " to " << path << ": " << text;
   return absl::OkStatus();
@@ -78,7 +76,7 @@ void RemoveInstance() {
 absl::Status NewInstance() {
   RETURN_IF_ERROR(EnsureTracefs());
   RemoveInstance();
-  return backing::Mkdirat(DirFd::Cwd(), kInstance, 0755);
+  return backing::Mkdirat(DirFd::Cwd(), kInstance, kDirMode);
 }
 
 // The text of a "trace" file as (timestamp, line) pairs; the counter clock
@@ -122,7 +120,8 @@ TEST(FlightProbeTest, InstanceWithCounterClockRecordsMarkersInOrder) {
   ASSERT_THAT(events.size(), Gt(1u)) << trace;
   // The first count of a fresh instance is not 1 (the guest printed 2): the
   // note's host tool cannot take the first id as the start of the run, so the
-  // reader writes a start marker (docs/plan/notes/kernel-tracing-2026-10-31.md).
+  // reader writes a start marker
+  // (docs/plan/notes/kernel-tracing-2026-10-31.md).
   EXPECT_THAT(events.front().first, Gt(0.0));
   size_t a = trace.find("flight-probe-a");
   size_t b = trace.find("flight-probe-b");
@@ -131,7 +130,8 @@ TEST(FlightProbeTest, InstanceWithCounterClockRecordsMarkersInOrder) {
   EXPECT_THAT(a, Lt(b)) << "markers come out in write order";
   for (size_t i = 1; i < events.size(); ++i) {
     EXPECT_THAT(events[i].first, Gt(events[i - 1].first))
-        << events[i - 1].second << "\n" << events[i].second;
+        << events[i - 1].second << "\n"
+        << events[i].second;
   }
 }
 
@@ -139,9 +139,8 @@ TEST(FlightProbeTest, InstanceWithCounterClockRecordsMarkersInOrder) {
 TEST(FlightProbeTest, StatsNamesTheLossCounters) {
   ASSERT_THAT(NewInstance(), IsOk());
   absl::Cleanup cleanup = [] { RemoveInstance(); };
-  ASSERT_OK_AND_ASSIGN(
-      std::string stats,
-      testonly::ReadFileToString(Path("per_cpu/cpu0/stats")));
+  ASSERT_OK_AND_ASSIGN(std::string stats,
+                       testonly::ReadFileToString(Path("per_cpu/cpu0/stats")));
   EXPECT_THAT(stats, HasSubstr("overrun:"));
   EXPECT_THAT(stats, HasSubstr("dropped events:"));
   EXPECT_THAT(stats, HasSubstr("commit overrun:"));
@@ -152,14 +151,12 @@ TEST(FlightProbeTest, StatsNamesTheLossCounters) {
 TEST(FlightProbeTest, FuseEventsExistInTheInstance) {
   ASSERT_THAT(NewInstance(), IsOk());
   absl::Cleanup cleanup = [] { RemoveInstance(); };
-  EXPECT_THAT(Write(Path("events/fuse/fuse_request_send/enable"), "1"),
-              IsOk());
+  EXPECT_THAT(Write(Path("events/fuse/fuse_request_send/enable"), "1"), IsOk());
   EXPECT_THAT(Write(Path("events/fuse/fuse_request_end/enable"), "1"), IsOk());
 }
 
 std::string ErrorLog() {
-  auto log =
-      testonly::ReadFileToString(absl::StrCat(kTracing, "/error_log"));
+  auto log = testonly::ReadFileToString(absl::StrCat(kTracing, "/error_log"));
   return log.ok() ? *log : std::string("(no error_log)");
 }
 
@@ -171,17 +168,17 @@ absl::StatusOr<std::string> TraceOneRename(std::string_view probe,
   RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"), probe))
       << " error_log: " << ErrorLog();
   RETURN_IF_ERROR(Write(Path("trace_clock"), "counter"));
-  RETURN_IF_ERROR(Write(Path(absl::StrCat("events/kprobes/", event, "/enable")),
-                        "1"));
+  RETURN_IF_ERROR(
+      Write(Path(absl::StrCat("events/kprobes/", event, "/enable")), "1"));
   RETURN_IF_ERROR(Write(Path("tracing_on"), "1"));
-  const std::string root = "/tmp/flight_probe_rename";
+  std::string root = "/tmp/flight_probe_rename";
   testonly::RemoveAll(root);
-  RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root, 0755));
-  RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root + "/from_dir", 0755));
-  RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root + "/to_dir", 0755));
-  ASSIGN_OR_RETURN(
-      auto file, backing::Openat(DirFd::Cwd(), root + "/from_dir/f",
-                                 O_CREAT | O_WRONLY, 0600));
+  RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root, kDirMode));
+  RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root + "/from_dir", kDirMode));
+  RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root + "/to_dir", kDirMode));
+  ASSIGN_OR_RETURN(auto file,
+                   backing::Openat(DirFd::Cwd(), root + "/from_dir/f",
+                                   O_CREAT | O_WRONLY, kFileMode));
   (void)file;
   RETURN_IF_ERROR(backing::Renameat2(DirFd::Cwd(), root + "/from_dir/f",
                                      DirFd::Cwd(), root + "/to_dir/f", 0));
