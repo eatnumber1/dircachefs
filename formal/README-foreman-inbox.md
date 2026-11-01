@@ -348,10 +348,11 @@ controls do not pass for want of those paths.
   cannot start the turn must leave the messages for the next listing (no ack),
   and a CLI that never starts one keeps them for ever. Neither is modelled.
 - **A hung CLI turn.** `TurnEnd` is weakly fair: the model assumes every turn
-  ends. An orphan that `SIGKILL` cannot end (uninterruptible sleep) blocks the
-  inbox the same way, with the new drainer holding the session lock. A turn that never ends keeps its drainer, and so the lock, for ever;
-  every later message is linked and waits, and nothing drains it. The design
-  has no timer to notice; who sees a hung turn is the Python step's question.
+  ends. A turn that never ends keeps its drainer, and so the lock, for ever;
+  every later message is linked and waits, and nothing drains it. An orphan
+  that `SIGKILL` cannot end (uninterruptible sleep) blocks the inbox the same
+  way, with the new drainer holding the session lock. The design has no timer
+  to notice; who sees a hung turn is the Python step's question.
 - **What the turn does.** Its success, its output and its failure after the
   read are outside the model. Under read is ack, a failed turn's messages are
   not read again.
@@ -438,8 +439,8 @@ whose documentation names none ([Open points](#open-points)):
    `pass_fds`, `start_new_session`) and closes its own copy, and the drainer
    starts the CLI without it. In the child, before `exec`, it sets
    `PR_SET_PDEATHSIG` to `SIGKILL`, checks `getppid()` against the
-   drainer's pid saved before the `fork` (and exits if they differ), then takes the turn
-   lock with `fcntl(F_SETLKW)` on a descriptor without `FD_CLOEXEC` (the
+   drainer's pid saved before the `fork` (and exits if they differ), then
+   takes the turn lock with `fcntl(F_SETLKW)` on a descriptor without `FD_CLOEXEC` (the
    Python step must read the `subprocess` docs: `close_fds` closes descriptors
    after `preexec_fn`, so a lock taken there on a descriptor outside
    `pass_fds`, or with a second descriptor of the turn file open, may be
