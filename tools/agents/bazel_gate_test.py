@@ -1123,8 +1123,8 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "build", "//x"],
 
     def test_the_name_of_a_process_cannot_move_the_start_time(self):
         # The second field of stat is the name in parentheses, and
-        # prctl(2) PR_SET_NAME lets it hold spaces and ')'. Splitting the line on spaces would take
-        # a field of the name for the start time.
+        # prctl(2) PR_SET_NAME lets it hold spaces and ')'. Splitting the
+        # line on spaces would take a field of the name for the start time.
         child = subprocess.Popen(
             [sys.executable, "-I", "-c",
              "import ctypes, os, sys\n"
