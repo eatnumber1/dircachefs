@@ -7,9 +7,12 @@ are the ones foreman_session.py's docstring lists (STATE.inbox, STATE.lock,
 STATE.turn, STATE.mark, STATE.drain.log).
 """
 
+import ctypes
 import fcntl
 import json
 import os
+import select
+import struct
 import subprocess
 import sys
 import threading
@@ -19,6 +22,13 @@ import python_script
 # A hang guard, not a measurement: a wait that passes it says the thing waited
 # for never came. A send and a turn of the fake take milliseconds.
 HANG_GUARD_SECONDS = 60
+
+# include/uapi/linux/inotify.h (~/Sources/linux, v6.8): IN_CLOEXEC is
+# O_CLOEXEC.
+IN_CLOSE_WRITE = 0x00000008
+IN_CLOEXEC = os.O_CLOEXEC
+# man 3 dlopen: a NULL filename's handle finds the C library's functions.
+LIBC = ctypes.CDLL(None, use_errno=True)
 
 # The fake coordinator of make_fake; KIND is claude, agy or opencode.
 FAKE_CLI = r'''import json, os, signal, sys
@@ -73,8 +83,16 @@ deny = mode == "deny"
 if kind == "claude":
     if mode != "noid":
         emit({"type": "system", "subtype": "init", "session_id": "sess-1"})
+    if mode == "unmark":
+        os.unlink(state + ".mark")
     if "--replay-user-messages" in sys.argv:
         emit({"type": "user", "message": {"role": "user", "content": text}})
+    if mode == "lateerr":
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, 1)
+        hold()
+        sys.stderr.write("late error\n")
+        sys.exit(1)
     hold()
     emit({"type": "result", "subtype": "success", "is_error": quota,
           "result": "quota exceeded" if quota else "waiting",
@@ -124,7 +142,11 @@ def make_fake(path, kind):
       badexit: every event of ok, then exit 1;
       noid: ok without the event that names the session;
       kill: waits for the release (below), kills its parent (the drainer)
-        and waits on NAME.never, which only a failed test's cleanup opens.
+        and waits on NAME.never, which only a failed test's cleanup opens;
+      unmark (claude): deletes STATE.mark before its read event, so the
+        drainer's ack fails;
+      lateerr (claude): after its read event closes its stdout, waits for
+        the release, then writes "late error" on stderr and exits 1.
     With the fifos NAME.ready and NAME.release (hold_next_turn), a turn
     writes its pid to the first and waits for the second, after its read
     event, then removes both.
@@ -211,6 +233,37 @@ def inbox_texts(state):
                   encoding="utf-8") as f:
             texts.append(f.read())
     return texts
+
+
+def watch_closes(test, directory):
+    """An inotify descriptor (man 7 inotify) that reports each close of a
+    file of `directory` that was open for writing (IN_CLOSE_WRITE)."""
+    watch = LIBC.inotify_init1(IN_CLOEXEC)
+    if watch < 0:
+        raise OSError(ctypes.get_errno(), "inotify_init1")
+    test.addCleanup(os.close, watch)
+    if LIBC.inotify_add_watch(watch, os.fsencode(directory),
+                              IN_CLOSE_WRITE) < 0:
+        raise OSError(ctypes.get_errno(), "inotify_add_watch", directory)
+    return watch
+
+
+def wait_closed(test, watch, name):
+    """Waits until the watch reports a close of `name`, a file of its
+    directory. A read(2) returns whole events: a struct inotify_event, then
+    the `len` bytes of the name, null-padded (man 7 inotify)."""
+    while True:
+        ready, _, _ = select.select([watch], [], [], HANG_GUARD_SECONDS)
+        test.assertTrue(ready, f"{name} was never closed")
+        events = os.read(watch, 4096)
+        offset = 0
+        while offset < len(events):
+            _, _, _, length = struct.unpack_from("iIII", events, offset)
+            offset += struct.calcsize("iIII")
+            closed = events[offset:offset + length].rstrip(b"\0")
+            offset += length
+            if closed == os.fsencode(name):
+                return
 
 
 def drain_log(state):

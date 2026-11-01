@@ -242,6 +242,56 @@ class InboxTest(unittest.TestCase):
         self.assertLess(text.index("kept"), text.index("next"))
         self.assertEqual(fixture.inbox_names(state), [])
 
+    def test_an_unreadable_pending_file_is_no_message_to_drain(self):
+        state, fake = self.coordinator()
+        with open(state + ".pending.jsonl", "w", encoding="utf-8") as f:
+            f.write('"A finished"\ncorrupt middle\n"B finished"\n')
+        # A sweep finds no message it can read: it starts no drainer.
+        self.assertEqual(self.send(state, fake).returncode, 0)
+        fixture.wait_drained(state)
+        self.assertEqual(fixture.drain_log(state), "")
+        # A message's drainer reports the file once, and its turn runs.
+        self.assertEqual(self.send(state, fake, "m1").returncode, 0)
+        fixture.wait_drained(state)
+        log = fixture.drain_log(state)
+        self.assertEqual(log.count("cannot read pending"), 1, log)
+        self.assertIn("m1", fixture.calls(fake)[-1]["text"])
+        self.assertEqual(self.send(state, fake).returncode, 0)
+        fixture.wait_drained(state)
+        self.assertEqual(fixture.drain_log(state), log)
+        self.assertEqual(len(fixture.calls(fake)), 1)
+
+    def test_an_ack_that_fails_is_reported_and_the_turn_runs_on(self):
+        state, fake = self.coordinator()
+        fixture.set_mode(fake, "unmark")
+        self.assertEqual(self.send(state, fake, "m1").returncode, 0)
+        fixture.wait_drained(state)
+        log = fixture.drain_log(state)
+        # The fake deleted the mark: the ack's unlink of it fails. The
+        # drainer reports it with the message's id and does not die of it.
+        self.assertIn("message(s) 1: the ack failed:", log)
+        self.assertIn(state + ".mark", log)
+        self.assertNotIn("Traceback", log)
+        self.assertEqual(len(fixture.calls(fake)), 1)
+        self.assertEqual(fixture.inbox_names(state), [])
+
+    def test_stderr_written_after_stdout_closes_is_in_the_report(self):
+        state, fake = self.coordinator()
+        fixture.set_mode(fake, "lateerr")
+        fixture.hold_next_turn(fake)
+        watch = fixture.watch_closes(self, self.root)
+        send = self.start_send(state, fake, "m1")
+        fixture.wait_held(self, fake)
+        # The fake has closed its stdout; the drainer closes the turn's
+        # record once it has read that stdout to its end. Only then does
+        # the fake write its error.
+        fixture.wait_closed(self, watch, os.path.basename(state) +
+                            ".turns.jsonl")
+        fixture.release_turn(fake)
+        self.assertEqual(send.wait(), 0)
+        fixture.wait_drained(state)
+        self.assertIn("late error", fixture.drain_log(state))
+
     def test_a_name_given_twice_is_a_reported_bug(self):
         state, fake = self.coordinator()
         inbox = state + ".inbox"
