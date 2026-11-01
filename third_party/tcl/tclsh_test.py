@@ -42,6 +42,30 @@ class TclshTest(unittest.TestCase):
         self.assertEqual(tcl("puts [lindex [lsort [info commands parray]] 0]"),
                          "parray")
 
+    # What SQLite's generator scripts (tool/mksqlite3h.tcl and the others) do
+    # with Tcl: one test each, so a crash names the operation.
+    def test_exec_of_a_program_and_its_output(self):
+        self.assertEqual(tcl("puts [exec /bin/echo hi]"), "hi")
+
+    def test_exec_with_output_to_a_file(self):
+        self.assertEqual(tcl(
+            "set f [file join [pwd] t-[clock millisec]]; "
+            "exec /bin/echo hi > $f; set c [open $f rb]; puts [read $c]; "
+            "close $c; file delete -force $f"), "hi")
+
+    def test_clock_and_rand(self):
+        self.assertEqual(tcl(
+            "puts [expr {[clock millisec] > 0}]; "
+            "puts [expr {int(rand()*100000000000) >= 0}]"), "1\n1")
+
+    def test_file_normalize_cd_and_read(self):
+        self.assertEqual(tcl(
+            "set d [file normalize /tmp/../tmp]; cd $d; puts [pwd]"), "/tmp")
+
+    def test_format_of_a_version(self):
+        self.assertEqual(tcl(
+            'puts [eval format "%d%03d%03d" [split 3.53.4 .]]'), "3053004")
+
     def test_static_executable_has_no_dynamic_loader_dependency(self):
         out = subprocess.run(["file", "-L", TCLSH], capture_output=True,
                              text=True).stdout
