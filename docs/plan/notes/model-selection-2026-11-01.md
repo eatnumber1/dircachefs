@@ -11,9 +11,10 @@ Gemini 3.8 flash (data); the claims below were spot-checked against the files.
   decomposed screens t1 21/1/1, t2 9/4/1, T4b 7 of 7, "It passes all three
   screens" (`decomposed-screens-2026-10-24.md:188-192`); t5-d 6 of 6
   (`:218-220`).
-- It was not idle: the live ledger (`~/.cache/dcfs-dashboard/dispatch_ledger.tsv`, read 2026-11-01) has 53 Yubaba rows through 2026-10-31
-  (surveys, clerk batches, doc fixes), 5 failures in the 27 rows of
-  10-29..10-31, and a 9013 s failed job. Its limits are throughput and
+- It was not idle: the live ledger
+  (`~/.cache/dcfs-dashboard/dispatch_ledger.tsv`, read 2026-11-01) has 53
+  Yubaba rows through 2026-10-31 (surveys, clerk batches, doc fixes), 5
+  failures in the 27 rows of 10-29..10-31, and a 9013 s failed job. Its limits are throughput and
   long-job reliability.
 - Gap closed 2026-11-01: it passed the mechanical screen but sat in no
   mechanical chain since 2026-10-23. Added to `dcfs-mechanical` tier 0 behind
