@@ -175,9 +175,11 @@ so drops the flock. That task work runs in `exit_task_work`, before
 `exit_notify` (via `forget_original_parent`, line 690, which sends
 `pdeath_signal`, lines 710-711). A flock belongs to the open file description,
 so a child that inherited the descriptor keeps the lock until it closes it
-too. The model assumes this ordering on the host kernel. A dying drainer's
-session lock is therefore freed before its children are signalled, so until
-the `SIGKILL` lands, the old CLI runs while a sweep or a send may take
+too. The model plays the worse order and so holds under either: a kill that
+lands before the lock is freed is `OrphanEnd` straight after `CrashDrainer`.
+The real kernel frees the lock first (this ordering, on the host kernel): a
+dying drainer's session lock is freed before its children are signalled, so
+until the `SIGKILL` lands, the old CLI runs while a sweep or a send may take
 the session lock and start a new drainer. The model plays the kill as its own
 step, `OrphanEnd`, after `CrashDrainer`. Without a guard, a second turn starts
 on the same session: the known bug `noTurnLock`, where `OneTurnAtATime` fails.
@@ -346,15 +348,21 @@ controls do not pass for want of those paths.
   cannot start the turn must leave the messages for the next listing (no ack),
   and a CLI that never starts one keeps them for ever. Neither is modelled.
 - **A hung CLI turn.** `TurnEnd` is weakly fair: the model assumes every turn
-  ends. A turn that never ends keeps its drainer, and so the lock, for ever;
+  ends. An orphan that `SIGKILL` cannot end (uninterruptible sleep) blocks the
+  inbox the same way, with the new drainer holding the session lock. A turn that never ends keeps its drainer, and so the lock, for ever;
   every later message is linked and waits, and nothing drains it. The design
   has no timer to notice; who sees a hung turn is the Python step's question.
 - **What the turn does.** Its success, its output and its failure after the
   read are outside the model. Under read is ack, a failed turn's messages are
   not read again.
-- **`readdir(3)`.** A listing is atomic here. A real one may miss a name linked
-  during it; a drainer that misses one lists again before it releases the
-  lock. A send no longer lists.
+- **`readdir(3)`.** A listing is atomic here. One `getdents64` call takes the
+  directory lock shared (`fs/readdir.c`) and `linkat` takes it exclusive
+  (`fs/namei.c`), so a listing done in one call is atomic. A listing that
+  spans several calls (a backlog after a hung turn) can return a later name
+  linked during it and miss an earlier one, which would break `NameOrder` and
+  `RealTimeOrder` in the system: the Python step must list in one call or
+  re-list until stable. A drainer that misses a name lists again before it
+  releases the lock. A send no longer lists.
 - **A CLI that releases the turn lock early.** The model's turn holds the
   turn lock until it ends. A CLI that closes any descriptor of the turn file,
   or execs with it close-on-exec, frees the lock while its turn still runs
@@ -429,9 +437,13 @@ whose documentation names none ([Open points](#open-points)):
    the sender passes it to the detached drainer alone (`subprocess.Popen`
    `pass_fds`, `start_new_session`) and closes its own copy, and the drainer
    starts the CLI without it. In the child, before `exec`, it sets
-   `PR_SET_PDEATHSIG` to `SIGKILL`, checks `getppid()` against its own pid
-   saved before the `fork` (and exits if they differ), then takes the turn
-   lock with `fcntl(F_SETLKW)` on a descriptor without `FD_CLOEXEC`
+   `PR_SET_PDEATHSIG` to `SIGKILL`, checks `getppid()` against the
+   drainer's pid saved before the `fork` (and exits if they differ), then takes the turn
+   lock with `fcntl(F_SETLKW)` on a descriptor without `FD_CLOEXEC` (the
+   Python step must read the `subprocess` docs: `close_fds` closes descriptors
+   after `preexec_fn`, so a lock taken there on a descriptor outside
+   `pass_fds`, or with a second descriptor of the turn file open, may be
+   released before the exec)
    ([Decisions](#decisions), the turn lock). The signal follows the thread
    that created the child (`man 2 prctl`), so the drainer starts the CLI from
    the thread that lives as long as it does. Where these steps between the
@@ -480,6 +492,12 @@ whose documentation names none ([Open points](#open-points)):
   the `noTurnLock` counterexample is that window. What remains is the early
   release of the turn lock by a CLI that closes the turn file (above, under
   what the model does not cover), for a test to rule out.
+- **A launcher CLI.** The turn lock and the kill cover only the process the
+  child execs. If a backend's CLI is a launcher that forks the real agent, the
+  launcher holds the lock and gets the `SIGKILL`, and the agent outlives it and
+  runs beside the next turn, so `OneTurnAtATime` would fail in the system. The
+  Python step's test, per backend, must check that the process running the turn
+  holds the lock, or the next turn must wait for the whole process group.
 - **What the CLI starts.** `PR_SET_PDEATHSIG` reaches the CLI, not its own
   children. They no longer hold the lock, so they cannot strand a message,
   but they can outlive the turn; killing the CLI's process group as well is
