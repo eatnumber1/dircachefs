@@ -3167,10 +3167,11 @@ at an assume/guarantee boundary; its trace fixtures are not production traces.
 ## The foreman inbox model
 
 The [foreman inbox model](README-foreman-inbox.md) is the design of a
-persistent coordinator's message path, written before its code: a send links
-its message into the recipient's inbox and tries the lock without waiting, and
-a drainer that holds the lock reads the messages in turns, acks them at the
-read and lists again after its release.
+persistent coordinator's message path, written before its code: a send names
+its message from a counter under a sequence lock only senders take, links it
+into the recipient's inbox and tries the session lock without waiting, and a
+drainer that holds the lock reads the messages in turns, acks them at the read
+and lists again after its release.
 
 ## The gate model
 

@@ -5,14 +5,19 @@
 (* (tools/agents/foreman_session.py), as a design written before its code: *)
 (* formal/README-foreman-inbox.md says what it replaces and why.           *)
 (*                                                                         *)
-(* Each recipient has an inbox directory and a lock file. A send writes    *)
-(* its message to a temporary file and claims the next name by link(2),    *)
-(* which fails with EEXIST if the name is taken (then it lists again). The *)
-(* name is one more than the highest name it listed, so names order the    *)
-(* messages. Then the send tries the lock, flock(LOCK_EX|LOCK_NB): if it   *)
-(* gets it, it starts a detached drainer that inherits the lock and        *)
-(* returns; if not, it returns at once, since whoever holds the lock will  *)
-(* see the file. No step of a send waits on the lock.                      *)
+(* Each recipient has an inbox directory, a session lock and a sequence    *)
+(* lock, which only senders take. A send writes its message to an unnamed  *)
+(* file (open(2) O_TMPFILE, fsync). Then it takes the sequence lock,       *)
+(* flock(LOCK_EX), which waits only while another send holds it for the    *)
+(* few system calls of its claim: it reads the persistent counter, writes  *)
+(* it back one higher, and links its file into the inbox under that        *)
+(* number, linkat(2), and the lock is released. A name is never given      *)
+(* twice, so the link cannot meet EEXIST (a reported bug, NoClash, not a   *)
+(* retry), and names order the messages in the order of their links. Then  *)
+(* the send tries the session lock, flock(LOCK_EX|LOCK_NB): if it gets it, *)
+(* it starts a detached drainer that inherits the lock and returns; if     *)
+(* not, it returns at once, since whoever holds the lock will see the      *)
+(* file. No step of a send waits on the session lock or on a drainer.      *)
 (*                                                                         *)
 (* The drainer loops: it lists the inbox in name order and writes the      *)
 (* names to the mark file, starts one turn of the coordinator's CLI with   *)
@@ -24,27 +29,28 @@
 (* tries the lock again and drains, and if the try fails the new holder    *)
 (* drains it.                                                              *)
 (*                                                                         *)
-(* The lock is held only by a send between its try and its spawn, and by   *)
-(* a drainer, so a held lock means a drain is under way. The CLI does not  *)
-(* get the lock (a process its turn starts could keep it after the turn:   *)
-(* the known bug lockPassed), and it is killed when its drainer dies, so   *)
-(* no turn outlives its drainer (noKill: a second turn starts beside it).  *)
+(* The session lock is held only by a send between its try and its spawn,  *)
+(* and by a drainer, so a held lock means a drain is under way. The CLI    *)
+(* does not get the lock (a process its turn starts could keep it after    *)
+(* the turn: the known bug lockPassed), and it is killed when its drainer  *)
+(* dies, so no turn outlives its drainer (noKill: a second turn starts     *)
+(* beside it).                                                             *)
 (*                                                                         *)
-(* A sender or a drainer may die at any step (MaxCrashes in all). A        *)
-(* message read by a turn whose drainer died before the ack is read again; *)
-(* its name is in the mark, so the second read says it may repeat. A       *)
-(* message whose send died after the link, or whose drainer died, waits    *)
-(* for the next lock holder: the next send, or Redrive, a sweep that tries *)
-(* the lock while messages wait. Without it a crash can strand a message   *)
+(* A sender or a drainer may die at any step (MaxCrashes in all); the      *)
+(* kernel releases the locks it held. A message read by a turn whose       *)
+(* drainer died before the ack is read again; its name is in the mark, so  *)
+(* the second read says it may repeat. A message whose send died after the *)
+(* link, or whose drainer died, waits for the next lock holder: the next   *)
+(* send, or Redrive, a sweep that tries the lock while messages wait.      *)
+(* Without it a crash can strand a message                                 *)
 (* (limitations/foreman_inbox_noRedrive.cfg).                              *)
 (*                                                                         *)
-(* A listing is atomic here; readdir(3) is not, but the names a send picks *)
-(* are claimed by link(2), and the drainer lists again before it releases. *)
-(* The listing and the mark are one step: the listing changes nothing, so  *)
-(* a crash between them is a crash before the listing. The turn is one     *)
-(* step that reads the messages and one that ends; what the coordinator    *)
-(* does in its turn is outside the model, and so are the fsyncs: a host    *)
-(* power loss is out of scope.                                             *)
+(* A listing is atomic here; readdir(3) is not, but the drainer lists      *)
+(* again before it releases. The listing and the mark are one step: the    *)
+(* listing changes nothing, so a crash between them is a crash before the  *)
+(* listing. The turn is one step that reads the messages and one that      *)
+(* ends; what the coordinator does in its turn is outside the model, and   *)
+(* so are the fsyncs: a host power loss is out of scope.                   *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -60,7 +66,7 @@ CONSTANTS
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
-\* A name is at most the number of links made so far, so at most |Msgs|.
+\* The counter grows once per Claim step, at most once per message.
 Names == 1..Cardinality(Msgs)
 
 VARIABLES
@@ -68,10 +74,14 @@ VARIABLES
     mark,       \* the mark file: the names of the batch being read
     got,        \* what the coordinator read, in order: <<message, tagged>>
                 \* (tagged: the turn was told it may repeat)
-    spc,        \* a sender's step: "idle", "pick", "link", "try", "spawn",
-                \* "turn" (inlineTurn: it waits for the drain) or "dead"
+    counter,    \* the counter file: the last name given
+    seqHold,    \* the senders holding the sequence lock
+    spc,        \* a sender's step: "idle", "seq", "count", "link", "bump"
+                \* (renameOverwrites), "try", "spawn", "turn" (inlineTurn:
+                \* it waits for the drain), "clash" (EEXIST, reported) or
+                \* "dead"
     sidx,       \* the index of a sender's current message
-    spick,      \* the name a sender picked
+    spick,      \* the name a sender took from the counter
     dpc,        \* a drainer's step: "off" (none), "list", "read", "ack",
                 \* "clear", "wait" or "release"
     batch,      \* a drainer's listing, in name order
@@ -82,25 +92,24 @@ VARIABLES
     stray,      \* lockPassed: a process a turn started holds the lock
     rechecks,   \* drainers that released the lock and list once more
     retries,    \* drainers that found a message then and try the lock
-    sendHold,   \* the senders holding the lock
-    drainHold,  \* the drainers holding the lock
+    sendHold,   \* the senders holding the session lock
+    drainHold,  \* the drainers holding the session lock
     crashes,    \* crashes so far
     published,  \* ghost: the messages linked into the inbox
     returned,   \* ghost: the messages whose send returned
-    prior       \* ghost: the messages returned when a message's send began
+    prior,      \* ghost: the messages returned when a message's send began
+    named       \* ghost: the name each message was linked under (0: none)
 
-senderVars == <<spc, sidx, spick>>
+senderVars == <<spc, sidx, spick, counter, seqHold>>
 drainerVars == <<dpc, batch, tags, ai, live>>
 releasedVars == <<rechecks, retries>>
 lockVars == <<sendHold, drainHold>>
-ghostVars == <<published, returned, prior>>
+ghostVars == <<published, returned, prior, named>>
 vars == <<inbox, mark, got, orphans, stray, crashes, senderVars, drainerVars,
           releasedVars, lockVars, ghostVars>>
 
 NamesIn(box) == {e[1] : e \in box}
 MsgsIn(box) == {e[2] : e \in box}
-MaxName(box) == IF box = {} THEN 0
-                ELSE CHOOSE n \in NamesIn(box) : \A k \in NamesIn(box) : k <= n
 \* The entries of `box` in name order (names are unique: OneMessagePerName).
 Sorted(box) == [i \in 1..Cardinality(box) |->
                    CHOOSE e \in box :
@@ -116,6 +125,7 @@ NewSlot == CHOOSE d \in FreeSlots : \A e \in FreeSlots : d <= e
 
 Init ==
     /\ inbox = {} /\ mark = {} /\ got = <<>>
+    /\ counter = 0 /\ seqHold = {}
     /\ spc = [s \in Senders |-> "idle"] /\ sidx = [s \in Senders |-> 1]
     /\ spick = [s \in Senders |-> 0]
     /\ dpc = [d \in Slots |-> "off"] /\ batch = [d \in Slots |-> <<>>]
@@ -124,47 +134,80 @@ Init ==
     /\ rechecks = 0 /\ retries = 0
     /\ sendHold = {} /\ drainHold = {} /\ crashes = 0
     /\ published = {} /\ returned = {} /\ prior = [m \in Msgs |-> {}]
+    /\ named = [m \in Msgs |-> 0]
 
 (***************************************************************************)
-(* A send. Return ends it: the next message may begin.                     *)
+(* A send. Return ends it: the next message may begin. Only a send takes   *)
+(* the sequence lock, and it holds it for its Claim and its Link alone.    *)
 (***************************************************************************)
 Return(s) ==
     /\ returned' = returned \cup {Cur(s)}
     /\ sidx' = [sidx EXCEPT ![s] = @ + 1]
     /\ spc' = [spc EXCEPT ![s] = "idle"]
 
+\* The message is written to an unnamed file (O_TMPFILE) and fsynced; a send
+\* that dies now leaves no file.
 Begin(s) ==
     /\ spc[s] = "idle" /\ sidx[s] <= Count[s]
-    /\ spc' = [spc EXCEPT ![s] = "pick"]
+    /\ spc' = [spc EXCEPT ![s] = "seq"]
     /\ prior' = [prior EXCEPT ![Cur(s)] = returned]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   sidx, spick, drainerVars, lockVars, published, returned>>
+                   sidx, spick, counter, seqHold, drainerVars, lockVars,
+                   published, returned, named>>
 
-\* List the inbox; the temporary file is already written and fsynced.
-Pick(s) ==
-    /\ spc[s] = "pick"
-    /\ spick' = [spick EXCEPT ![s] = MaxName(inbox) + 1]
+\* flock(LOCK_EX) on the sequence lock: it waits while another send holds it.
+SeqLock(s) ==
+    /\ spc[s] = "seq" /\ seqHold = {}
+    /\ seqHold' = {s}
+    /\ spc' = [spc EXCEPT ![s] = "count"]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   sidx, spick, counter, drainerVars, lockVars, ghostVars>>
+
+\* Read the counter and write it back one higher (a temporary file renamed
+\* over it), before the link: a send that dies after it leaves a gap, never
+\* a name given twice. renameOverwrites: the counter is written after the
+\* message is in place (Bump).
+Claim(s) ==
+    /\ spc[s] = "count"
+    /\ spick' = [spick EXCEPT ![s] = counter + 1]
+    /\ counter' = IF Bug = "renameOverwrites" THEN counter ELSE counter + 1
     /\ spc' = [spc EXCEPT ![s] = "link"]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   sidx, drainerVars, lockVars, ghostVars>>
+                   sidx, seqHold, drainerVars, lockVars, ghostVars>>
 
-\* link(2) the temporary file to the name, then fsync the directory. On
-\* EEXIST, list again. renameOverwrites: rename(2) instead, which replaces.
+\* linkat(2) the unnamed file to the name (through /proc/self/fd/N, man 2
+\* open), fsync the directory, and release the sequence lock. EEXIST is a
+\* bug the send reports (the counter gave a name twice), not a retry.
+\* renameOverwrites: rename(2), which replaces a file of the same name.
 Link(s) ==
     /\ spc[s] = "link"
     /\ IF spick[s] \notin NamesIn(inbox) \/ Bug = "renameOverwrites"
        THEN /\ inbox' = {e \in inbox : e[1] # spick[s]}
                         \cup {<<spick[s], Cur(s)>>}
             /\ published' = published \cup {Cur(s)}
-            /\ spc' = [spc EXCEPT ![s] = "try"]
-       ELSE /\ spc' = [spc EXCEPT ![s] = "pick"]
-            /\ UNCHANGED <<inbox, published>>
+            /\ named' = [named EXCEPT ![Cur(s)] = spick[s]]
+            /\ spc' = [spc EXCEPT ![s] = IF Bug = "renameOverwrites"
+                                         THEN "bump" ELSE "try"]
+       ELSE /\ spc' = [spc EXCEPT ![s] = "clash"]
+            /\ UNCHANGED <<inbox, published, named>>
+    /\ seqHold' = IF Bug = "renameOverwrites" THEN seqHold
+                  ELSE seqHold \ {s}
     /\ UNCHANGED <<releasedVars, mark, got, orphans, stray, crashes, sidx,
-                   spick, drainerVars, lockVars, returned, prior>>
+                   spick, counter, drainerVars, lockVars, returned, prior>>
 
-\* flock(LOCK_EX|LOCK_NB). blockingSend: flock(LOCK_EX), which waits, as
-\* today's foreman_session.py does. noStart: the send returns even when the
-\* lock is free, so nothing starts a turn for an idle recipient.
+\* renameOverwrites: write the counter, then release the sequence lock.
+Bump(s) ==
+    /\ spc[s] = "bump"
+    /\ counter' = spick[s]
+    /\ seqHold' = seqHold \ {s}
+    /\ spc' = [spc EXCEPT ![s] = "try"]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   sidx, spick, drainerVars, lockVars, ghostVars>>
+
+\* flock(LOCK_EX|LOCK_NB) on the session lock. blockingSend: flock(LOCK_EX),
+\* which waits, as today's foreman_session.py does. noStart: the send
+\* returns even when the lock is free, so nothing starts a turn for an idle
+\* recipient.
 Try(s) ==
     /\ spc[s] = "try"
     /\ Bug = "blockingSend" => LockFree
@@ -175,7 +218,8 @@ Try(s) ==
        ELSE /\ Return(s)
             /\ UNCHANGED sendHold
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   spick, drainerVars, drainHold, published, prior>>
+                   spick, counter, seqHold, drainerVars, drainHold,
+                   published, prior, named>>
 
 \* Start the detached drainer, which inherits the lock, and return.
 \* inlineTurn: the send runs the drain itself, as today's
@@ -190,22 +234,27 @@ Spawn(s) ==
             /\ UNCHANGED <<sidx, returned>>
        ELSE Return(s)
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   spick, batch, tags, ai, live, published, prior>>
+                   spick, counter, seqHold, batch, tags, ai, live, published,
+                   prior, named>>
 
 \* inlineTurn: the drain the send runs has released the lock.
 Finish(s) ==
     /\ spc[s] = "turn" /\ drainHold = {}
     /\ Return(s)
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   spick, drainerVars, lockVars, published, prior>>
+                   spick, counter, seqHold, drainerVars, lockVars, published,
+                   prior, named>>
 
+\* The kernel releases the locks the send held.
 CrashSender(s) ==
-    /\ spc[s] \in {"pick", "link", "try", "spawn"} /\ crashes < MaxCrashes
+    /\ spc[s] \in {"seq", "count", "link", "bump", "try", "spawn"}
+    /\ crashes < MaxCrashes
     /\ spc' = [spc EXCEPT ![s] = "dead"]
     /\ sendHold' = sendHold \ {s}
+    /\ seqHold' = seqHold \ {s}
     /\ crashes' = crashes + 1
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, sidx, spick,
-                   drainerVars, drainHold, ghostVars>>
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, sidx,
+                   spick, counter, drainerVars, drainHold, ghostVars>>
 
 (***************************************************************************)
 (* The drainer. Read is ack: the ack follows the read at once, while the   *)
@@ -344,7 +393,10 @@ RedriveStep ==
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, batch, tags, ai, live, sendHold, ghostVars>>
 
-InSend(s) == Pick(s) \/ Link(s) \/ Try(s) \/ Spawn(s) \/ Finish(s)
+
+InSend(s) ==
+    \/ SeqLock(s) \/ Claim(s) \/ Link(s) \/ Bump(s) \/ Try(s) \/ Spawn(s)
+    \/ Finish(s)
 SenderStep(s) == Begin(s) \/ InSend(s)
 DrainerStep(d) ==
     List(d) \/ Read(d) \/ Ack(d) \/ Clear(d) \/ Wait(d) \/ Release(d)
@@ -354,6 +406,9 @@ Next ==
     \/ Recheck \/ Retry \/ CrashReleased \/ OrphanEnd \/ RedriveStep
 Spec == Init /\ [][Next]_vars
 \* Every process that can take a step takes it; crashes need not happen.
+\* RedriveStep stands for the calls that try the lock while messages wait
+\* (formal/README-foreman-inbox.md, "The sweep"): its fairness assumes that
+\* such a call comes.
 FairSpec ==
     /\ Spec
     /\ \A s \in Senders : WF_vars(SenderStep(s))
@@ -363,15 +418,17 @@ FairSpec ==
 
 (***************************************************************************)
 (* Properties. got is the one order the coordinator reads in, a total      *)
-(* order while OneTurnAtATime holds; RealTimeOrder says it agrees with     *)
-(* the order of sends that did not overlap, PerSenderFifo with each        *)
-(* sender's own order.                                                     *)
+(* order while OneTurnAtATime holds. NameOrder says it is the order of the *)
+(* names, which is the order of the links; RealTimeOrder that it agrees    *)
+(* with the order of sends that did not overlap, whoever sent them;        *)
+(* PerSenderFifo with each sender's own order.                             *)
 (***************************************************************************)
+SendSteps == {"seq", "count", "link", "bump", "try", "spawn", "turn"}
 TypeOK ==
     /\ inbox \subseteq Names \X Msgs /\ mark \subseteq Names
     /\ got \in Seq(Msgs \X BOOLEAN)
-    /\ spc \in [Senders -> {"idle", "pick", "link", "try", "spawn", "turn",
-                            "dead"}]
+    /\ counter \in 0..Cardinality(Msgs) /\ seqHold \subseteq Senders
+    /\ spc \in [Senders -> {"idle", "clash", "dead"} \cup SendSteps]
     /\ \A s \in Senders : sidx[s] \in 1..Count[s] + 1
     /\ spick \in [Senders -> 0..Cardinality(Msgs)]
     /\ dpc \in [Slots -> {"off", "list", "read", "ack", "clear", "wait",
@@ -386,7 +443,12 @@ TypeOK ==
     /\ crashes \in 0..MaxCrashes
     /\ published \subseteq Msgs /\ returned \subseteq published
     /\ prior \in [Msgs -> SUBSET Msgs]
+    /\ named \in [Msgs -> 0..Cardinality(Msgs)]
 OneMessagePerName == \A e, f \in inbox : e[1] = f[1] => e = f
+\* flock(LOCK_EX) on the sequence lock: one holder at a time.
+OneSeqHolder == Cardinality(seqHold) <= 1
+\* A link never meets EEXIST: the counter never gives a name twice.
+NoClash == \A s \in Senders : spc[s] # "clash"
 \* The messages of the batches of drainers that have not died: ackFirst's
 \* deleted batch is still the drainer's until it dies.
 Held == UNION {{batch[d][i][2] : i \in DOMAIN batch[d]} :
@@ -402,15 +464,20 @@ PerSenderFifo == \A s \in Senders : \A i, j \in 1..Count[s] :
         <<s, i>> \in ReadMsgs /\ First(<<s, i>>) < First(<<s, j>>)
 RealTimeOrder == \A y \in ReadMsgs : \A x \in prior[y] :
                      x \in ReadMsgs /\ First(x) < First(y)
+NameOrder == \A x, y \in ReadMsgs : named[x] < named[y] => First(x) < First(y)
 OneTurnAtATime == Cardinality({d \in Slots : live[d]}) + orphans <= 1
 \* A turn runs only while its drainer holds the lock.
 TurnHoldsLock == \A d \in Slots : live[d] => d \in drainHold
-\* No step of a send waits: whatever step a send is at can be taken now.
+\* A send waits on nothing but the sequence lock while another send holds
+\* it; the holder's own steps (Claim, Link, Bump) never wait, so that wait
+\* is a few system calls long. No step waits on the session lock or on a
+\* drainer.
 SendNeverBlocks == \A s \in Senders :
-                       spc[s] \in {"pick", "link", "try", "spawn", "turn"} =>
-                           ENABLED InSend(s)
+                       spc[s] \in SendSteps =>
+                           \/ ENABLED InSend(s)
+                           \/ spc[s] = "seq" /\ seqHold # {}
 \* Without a crash, no message waits once no send and no drainer runs.
-Quiet == /\ \A s \in Senders : spc[s] \in {"idle", "dead"}
+Quiet == /\ \A s \in Senders : spc[s] \in {"idle", "clash", "dead"}
          /\ \A d \in Slots : dpc[d] = "off"
          /\ rechecks = 0 /\ retries = 0
 NothingStranded == crashes = 0 /\ Quiet => inbox = {}

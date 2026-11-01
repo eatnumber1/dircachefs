@@ -23,20 +23,29 @@ Contents:
 4. [Configurations and known bugs](#configurations-and-known-bugs)
 5. [What it does not cover](#what-it-does-not-cover)
 6. [Trace validation](#trace-validation)
-7. [Open questions for the Python step](#open-questions-for-the-python-step)
+7. [Answers for the Python step](#answers-for-the-python-step)
+8. [Open points](#open-points)
 
 ## What it models
 
-One recipient, with an inbox directory and a lock file. Senders (`Count`: "a"
-sends two messages, "b" one) send one message at a time:
+One recipient, with an inbox directory, a session lock and a sequence lock.
+Senders (`Count`: "a" sends two messages, "b" one) send one message at a time:
 
-1. `Begin`, `Pick`: write the message to a temporary file (fsynced), list the
-   inbox and pick one more than the highest name listed.
-2. `Link`: `link(2)` the temporary file to that name and fsync the directory.
-   If the name is taken (`EEXIST`), list again.
-3. `Try`: `flock(LOCK_EX|LOCK_NB)` on the lock file. If the lock is held, the
-   send returns: the holder will see the file.
-4. `Spawn`: if it got the lock, start a detached drainer, which inherits the
+1. `Begin`: write the message to an unnamed file in the inbox directory
+   (`open(2)` with `O_TMPFILE`) and fsync it. A send that dies now leaves no
+   file.
+2. `SeqLock`: `flock(LOCK_EX)` on the sequence lock. Only senders take it, so
+   this waits only while another send holds it for its claim and its link.
+3. `Claim`: read the persistent counter and write it back one higher (a
+   temporary file renamed over the counter file). The new value is the
+   message's name.
+4. `Link`: `linkat(2)` the unnamed file to the name, fsync the directory and
+   release the sequence lock. The name was never given before, so the link
+   cannot meet `EEXIST`; if it does, the send reports the bug (`clash`) and
+   does not try again.
+5. `Try`: `flock(LOCK_EX|LOCK_NB)` on the session lock. If the lock is held,
+   the send returns: the holder will see the file.
+6. `Spawn`: if it got the lock, start a detached drainer, which inherits the
    lock, and return.
 
 The drainer, while it holds the lock:
@@ -54,12 +63,13 @@ The drainer, while it holds the lock:
    If a message is there, `Retry`: try the lock again and drain. If the try
    fails, the new holder drains it.
 
-The CLI does not get the lock, and it is killed when its drainer dies, so no
-turn outlives its drainer.
+The CLI does not get the session lock, and it is killed when its drainer dies,
+so no turn outlives its drainer.
 
 A sender or a drainer may die at any step (`CrashSender`, `CrashDrainer`,
-`CrashReleased`; `MaxCrashes` in all). `RedriveStep` is a sweep: a process that
-tries the lock while messages wait, and drains if it gets it.
+`CrashReleased`; `MaxCrashes` in all), and the kernel releases the locks it
+held. `RedriveStep` is the sweep: a call that tries the session lock while
+messages wait, and drains if it gets it.
 
 Drainers are processes; a slot (`Slots`) names the one that holds the lock.
 Only a lock holder has one: a drainer that released the lock keeps nothing but
@@ -71,27 +81,40 @@ re-checks.)
 
 ## Decisions
 
-**The order of names: a claim by `link(2)`, one more than the highest name
-listed.** `link(2)` fails with `EEXIST` if the new path exists (`man 2 link`).
-`rename(2)` atomically replaces it (`man 2 rename`), so two sends that pick the
-same name would lose one message: the known bug `renameOverwrites`. The claim
-is lock-free: an `EEXIST` means another send's link succeeded. Names need no
-clock. A name stays taken until the drainer deletes its message after reading
-it, so a name used again after an ack cannot be confused with the old one. A
-send that begins after another returned lists that message, or it has already
-been read, so it picks a higher name: `RealTimeOrder`. The other candidate, a
-nanosecond timestamp and a pid, needs a clock that never goes back.
-`CLOCK_REALTIME` can be stepped back. `CLOCK_MONOTONIC` restarts at boot, so a
-message kept over a reboot would sort after newer ones.
+**Names: a counter under a sequence lock that only senders take** (russ,
+2026-11-01, on the deciding review's recommendation). Under a short blocking
+`flock` on a separate lock file, a send reads a persistent counter, writes it
+back one higher and links its message to that number; then it releases the
+lock and tries the session lock as before.
 
-The re-pick after `EEXIST` is a retry loop under
-[no retry loops](/docs/rules/style/no-retry-loops.md), and the Python step
-needs russ's approval for it. What bounds it: each `EEXIST` is another send's
-link that succeeded at the name picked, so a send re-picks at most once for
-each link another send makes while it runs. A first attempt that cannot fail
-this way needs either a lock held while the name is picked, which
-`SendNeverBlocks` forbids, or the timestamp names above, at the cost of their
-clock.
+- A send waits only behind another send's claim: no drainer, turn or sweep
+  takes the sequence lock, and the holder's `Claim` and `Link` never wait. So
+  a send never waits on the session lock or on a drainer (`SendNeverBlocks`).
+  The kernel releases the lock of a send that dies.
+- The first attempt cannot fail: a name is never given twice, so the link
+  never meets `EEXIST`, and the design needs no retry loop
+  ([no retry loops](/docs/rules/style/no-retry-loops.md): "a design in which
+  the first attempt cannot fail that way"). An `EEXIST` is a bug the send
+  reports (`NoClash`).
+- Names need no clock, and they give one order across senders: the links
+  happen in the order of the names, so the coordinator reads in name order
+  (`NameOrder`), and a send that began after another returned has a higher
+  name (`RealTimeOrder`). A hold sent before another sender's go is read
+  first.
+- The counter is written before the link. A send that dies between the two
+  leaves a gap in the names, which nothing needs filled. A counter written
+  after the link could go stale when a send dies between the two, and give the
+  next send the same name. With `rename(2)`, which replaces the new path
+  (`man 2 rename`), that send would replace the message: the known bug
+  `renameOverwrites`, where `NoLoss` fails. Without the crash it holds
+  (`MC_foreman_inbox_rename_nocrash.cfg`).
+
+The two alternatives the model had before: a name one more than the highest
+listed, claimed by `link(2)`, needs a re-pick after each `EEXIST`. That is a
+retry loop, which needs russ's approval, in the code, the model and the trace.
+A nanosecond timestamp and a pid needs a clock that never goes back:
+`CLOCK_REALTIME` can be stepped back, and `CLOCK_MONOTONIC` restarts at boot,
+so a message kept over a reboot would sort after newer ones.
 
 **Read is ack, at the read, not at the turn's end.** A turn takes minutes, and
 an ack at its end would read the whole batch again after a crash or a failed
@@ -103,8 +126,12 @@ known bug `ackFirst`). A message is therefore read at least once, and twice
 only after a drainer died between its read and its ack. The mark file makes
 that repeat visible: the turn that reads a message again is told that it may
 repeat (`DuplicatesMarked`; the known bug `noMark`). So the receiver's text
-must be idempotent. A false mark (the drainer died after the mark but before
-the read) only says "may".
+must be idempotent. One false mark remains: a drainer that died after its mark
+but before the read leaves names that were never read, and the next read of
+those messages says "may repeat". The other false mark the review found, a
+drainer that died after all its acks but before it cleared the mark while a
+new send took one of the acked names, cannot happen: names are never given
+twice, so an old mark names only the messages it was written for.
 
 **The CLI does not get the lock, and it dies with its drainer.** A `flock`
 belongs to the open file description: descriptors duplicated by `fork(2)` or
@@ -112,22 +139,29 @@ belongs to the open file description: descriptors duplicated by `fork(2)` or
 (`man 2 flock`). A lock passed to the CLI reaches whatever its turn starts in
 the background, which keeps it after the turn; then every send and re-check
 finds it busy and nobody drains: the known bug `lockPassed`. So the model
-assumes that a held lock means a drain is under way (`TurnHoldsLock`: a turn
-runs only while its drainer holds the lock). The CLI is killed when its
-drainer dies (`PR_SET_PDEATHSIG`, `man 2 prctl`); a CLI that outlived its
-drainer would run beside the next drainer's turn on the same session: the
-known bug `noKill`, where `OneTurnAtATime` fails.
+assumes that a held lock means a drain is under way: only a send between its
+try and its spawn, and a drainer, hold it (`TurnHoldsLock`: a turn runs only
+while its drainer holds the lock). The CLI is killed when its drainer dies
+(`PR_SET_PDEATHSIG`, `man 2 prctl`). A CLI that outlived its drainer would run
+beside the next drainer's turn on the same session: the known bug `noKill`,
+where `OneTurnAtATime` fails. The orphan turns that held the lock in the
+earlier design are gone; what remains is under [Open points](#open-points).
 
 **The second listing after the release.** Between the drainer's last listing
 and its release, a send can link a message and find the lock still held. That
 send returns, and without a second listing nobody comes for the message (the
 lost wake): the known bug `noRecheck`, where `NothingStranded` fails.
 
-**The sweep.** A send that dies between its link and its lock attempt, a
-drainer that dies, or a turn whose drainer died leaves a message that only a
-later lock holder reads: the next send or a sweep. Without one the message can
-wait for ever. That is the limitation `noRedrive`, where `EveryMessageRead`
-fails.
+**The sweep: a try of the session lock on every `foreman_session.py` call, and
+at a foreman job's start and end, with no timer**
+([no timers](/docs/rules/style/no-timers.md)). A send that dies between its
+link and its lock attempt, or a drainer that dies, leaves a message that only
+a later lock holder reads: the next send or the sweep. Without one the message
+can wait for ever: the limitation `noRedrive`, where `EveryMessageRead` fails.
+`RedriveStep` stands for those calls, and its weak fairness assumes that one
+comes while messages wait. So after a crash a message is read only once some
+later call tries the lock; with no crash, the send's own try and the drainer's
+second listing are enough.
 
 ## Properties
 
@@ -138,12 +172,15 @@ fails.
 | `DuplicatesMarked` | a message read again is told it may repeat | all |
 | `PerSenderFifo` | a sender's messages are read in its order | all |
 | `RealTimeOrder` | a message whose send returned before another's began is read first | all |
+| `NameOrder` | messages are first read in name order, the order of their links | all |
+| `NoClash` | no link meets `EEXIST` | all |
+| `OneSeqHolder` | one send at a time holds the sequence lock | all |
 | `OneTurnAtATime` | at most one turn runs (so `got` is one total order) | all |
 | `TurnHoldsLock` | a turn runs only while its drainer holds the lock | all |
-| `SendNeverBlocks` | whatever step a send is at can be taken now | all |
+| `SendNeverBlocks` | a send's step can be taken now, or it waits for the sequence lock another send holds | all |
 | `NothingStranded` | with no crash, no message waits once no send and no drainer runs | all |
 | `OneMessagePerName`, `TypeOK` | the shapes | all |
-| `EveryMessageRead` | every linked message is read, under weak fairness of every process | `MC_foreman_inbox{,_crash}.cfg` |
+| `EveryMessageRead` | every linked message is read, if every process runs and, after a crash, a later call tries the lock | `MC_foreman_inbox{,_crash}.cfg` |
 
 `got`, the sequence of what the coordinator read, is the total order per
 recipient; `OneTurnAtATime` keeps it one sequence.
@@ -152,62 +189,76 @@ recipient; `OneTurnAtATime` keeps it one sequence.
 
 From TLC, 2026-11-01:
 
-- `MC_foreman_inbox.cfg`: no crash. 16,683 distinct states (41,105 generated,
-  depth 43), 18 s on one worker.
+- `MC_foreman_inbox.cfg`: no crash. 6,680 distinct states (16,478 generated,
+  depth 41), 15 s on one worker.
 - `MC_foreman_inbox_crash.cfg`: one crash at any step, with the sweep.
-  345,955 distinct states (1,120,056 generated, depth 57), 3.5 minutes on one
+  144,986 distinct states (471,349 generated, depth 60), 2 minutes on one
   worker.
 
-Each known bug has the configuration of the same constants as its control:
+Each known bug has the configuration of the same constants as its control.
+With `MC_foreman_inbox.cfg`:
 
-- `blockingSend`: the send waits on `flock(LOCK_EX)`, as today.
-  `SendNeverBlocks` fails.
+- `blockingSend`: the send waits on `flock(LOCK_EX)` of the session lock, as
+  today. `SendNeverBlocks` fails.
 - `inlineTurn`: the send that gets the lock runs the drain itself and returns
   after it, as today's sender runs the turn. `SendNeverBlocks` fails.
 - `noStart`: a send that gets the lock of an idle recipient returns without
   starting a drainer. `NothingStranded` fails.
 - `noRecheck`: the drainer exits at its release. `NothingStranded` fails.
-- `renameOverwrites`: the name is claimed by `rename(2)`. `NoLoss` fails.
-- `ackFirst` (one crash): the batch is deleted before the turn reads it, and
-  the drainer dies between the two. `NoLoss` fails, with `crashes = 1`:
+- `lockPassed`: the CLI gets the lock, and a process its turn starts keeps it.
+  `NothingStranded` fails.
+
+With `MC_foreman_inbox_crash.cfg` (one crash):
+
+- `ackFirst`: the batch is deleted before the turn reads it, and the drainer
+  dies between the two. `NoLoss` fails, with `crashes = 1`:
   `MC_foreman_inbox_ackfirst_nocrash.cfg` runs `ackFirst` with no crash and
   every invariant holds, since the deleted batch is the drainer's until it
   dies.
-- `noKill` (one crash): the CLI is not killed when its drainer dies.
-  `OneTurnAtATime` fails.
-- `lockPassed`: the CLI gets the lock, and a process its turn starts keeps it.
-  `NothingStranded` fails.
-- `noMark` (one crash): no mark file. `DuplicatesMarked` fails.
+- `noKill`: the CLI is not killed when its drainer dies. `OneTurnAtATime`
+  fails.
+- `noMark`: no mark file. `DuplicatesMarked` fails.
+- `renameOverwrites`: the stale counter. The counter is written after the
+  message is put in place by `rename(2)`; a send dies between the two, and the
+  next send replaces its message. `NoLoss` fails;
+  `MC_foreman_inbox_rename_nocrash.cfg` holds.
 
 `limitations/foreman_inbox_noRedrive.cfg` is one crash with no sweep:
 `EveryMessageRead` fails. The witness `MC_foreman_inbox_reach_redelivered.cfg`
 says a message is never read again as one that may repeat, and TLC finds that
-it is. The synthetic trace `Drain` walks a send that returns busy and a
-re-check that drains a message, and `BusyRetry` a retry that finds the lock
-held by the drainer a send started, so the controls do not pass for want of
-those paths.
+it is. The synthetic traces (below) walk a send that returns busy, a re-check
+that drains a message, a retry that finds the lock held by the drainer a send
+started, two sends whose claims take turns, and a sweep after a crash, so the
+controls do not pass for want of those paths.
 
 ## What it does not cover
 
 - **Power loss.** The model's crashes are process deaths. A host power loss
-  needs the fsyncs: the temporary file's before the link, the directory's
-  after the link (a send returns only after it), after the mark and after the
-  unlinks. An ack lost to a power loss reads its message again, marked only if
-  the mark survived too.
+  needs the fsyncs: the message file's before the link, the counter's before
+  the link, the directory's after the link (a send returns only after it),
+  after the mark and after the unlinks. An ack lost to a power loss reads its
+  message again, marked only if the mark survived too.
 - **A CLI that fails before it reads.** `Read` always succeeds. A CLI that
   cannot start the turn must leave the messages for the next listing (no ack),
   and a CLI that never starts one keeps them for ever. Neither is modelled.
+- **A hung CLI turn.** `TurnEnd` is weakly fair: the model assumes every turn
+  ends. A turn that never ends keeps its drainer, and so the lock, for ever;
+  every later message is linked and waits, and nothing drains it. The design
+  has no timer to notice; who sees a hung turn is the Python step's question.
 - **What the turn does.** Its success, its output and its failure after the
   read are outside the model. Under read is ack, a failed turn's messages are
   not read again.
 - **`readdir(3)`.** A listing is atomic here. A real one may miss a name linked
-  during it; a send that misses a name is caught by `EEXIST`, and a drainer that
-  misses one lists again before it releases the lock.
-- **More than one recipient.** Each recipient has its own inbox and lock, so
+  during it; a drainer that misses one lists again before it releases the
+  lock. A send no longer lists.
+- **The moment of the kill.** `CrashDrainer` kills the CLI in the same step;
+  the kernel does not (see [Open points](#open-points)).
+- **More than one recipient.** Each recipient has its own inbox and locks, so
   recipients do not interact.
 - **The bootstrap.** A new coordinator's first turn learns its session id
   (`foreman_session.py`, the `READY` turn). In the inbox that turn is the first
   drainer's.
+- **Migration** of today's `<state>.pending.jsonl` (answer 9 below).
 
 ## Trace validation
 
@@ -215,16 +266,17 @@ those paths.
 step, with no hidden step between them. The process is a sender (a string) or
 a drainer's slot (a number). A retry or a sweep is named by the slot it takes,
 0 if it takes none; a released drainer is 0 (they are not named). No code
-emits the events yet.
-`MCforemanInboxTrace.tla` holds synthetic traces written by hand: `Drain`,
-`BusyRetry` and `CrashRedelivery` replay, and `AckAfterTurn`, today's delete
-after the turn's end, is rejected. The Python step emits the events, and its
-traces replace these.
+emits the events yet. `MCforemanInboxTrace.tla` holds synthetic traces written
+by hand: `Drain`, `Overlap`, `BusyRetry` and `CrashRedelivery` replay, and
+`AckAfterTurn`, today's delete after the turn's end, is rejected. The Python
+step emits the events, and its traces replace these. A send's wait for the
+sequence lock is no step and has no event.
 
 | Event | Step | Argument |
 |---|---|---|
 | `begin` | `Begin` | |
-| `pick` | `Pick` | the name picked |
+| `seq_lock` | `SeqLock` | |
+| `count` | `Claim` | the name, the counter's new value |
 | `link`, `exists` | `Link`, success or `EEXIST` | the name |
 | `trylock` | `Try` | `got` or `busy` |
 | `spawn` | `Spawn` | the drainer's slot |
@@ -238,29 +290,79 @@ traces replace these.
 | `crash_drainer`, `crash_released` | `CrashDrainer`, `CrashReleased` | |
 | `redrive` | `RedriveStep`, named by the slot it takes | |
 
-## Open questions for the Python step
+## Answers for the Python step
 
-1. **The retry loop.** Does russ approve the re-pick after `EEXIST`
-   ([Decisions](#decisions)), or choose the timestamp names?
-2. **The read.** Which event of each CLI (claude, agy, opencode) says that the
-   turn has its prompt, so that the ack follows it and a CLI that failed
-   before it leaves the messages?
-3. **The sweep.** Who tries the lock when no send comes: every
-   `foreman_session.py` call (a send already does), the foreman at a job's
-   start and end, or `wake_orchestrator.py`? How often?
-4. **The lock fd.** The descriptor reaches the detached drainer and then the
-   CLI through `subprocess.Popen(pass_fds=...)` (`os.open` makes a descriptor
-   that is not inheritable: `os.get_inheritable` returns False). The drainer
-   detaches with `start_new_session`, and the sender closes its copy.
-5. **Temporary files.** A send that dies before its link leaves its temporary
-   file. Where do they live (outside the inbox's names), and who removes them?
-6. **The mark and the text.** What are the mark file's format and the words
-   that tell the coordinator a message may repeat? Message ids in the text
-   would let it recognize the repeat.
-7. **Names.** Zero-padded decimal, so that a sorted listing is numeric order,
-   or parsed integers.
-8. **The caller.** A send now returns before the message is read. Does any
-   caller rely on today's exit status of the turn (`wake_orchestrator.py`, the
-   foreman's notices)? How does a failed turn get reported?
-9. **Migration.** What happens to the messages in an existing
-   `<state>.pending.jsonl` when the inbox replaces it?
+The deciding review answered the nine open questions the model had, and russ
+decided them on 2026-11-01:
+
+1. **Names and order**: the counter under the sequence lock
+   ([Decisions](#decisions)).
+2. **The read**: for each CLI, the earliest event it emits after it has taken
+   the prompt; the ack follows it, and a CLI that exits before it leaves its
+   messages unacked. One test per backend pins it.
+   - claude: `--replay-user-messages`, "Re-emit user messages from stdin back
+     on stdout for acknowledgment (only works with --input-format=stream-json
+     and --output-format=stream-json)" (`claude --help`); the read is the
+     replayed user message.
+   - agy: the first `step_update` whose `step_type` is `user_input`
+     (`docs/plan/notes/agy-long-sessions.md`, section 2, which lists the
+     output events; `agy --help` names only the formats).
+   - opencode: `opencode run --help` says only `--format json`, and no event.
+     The first event of a run in `tools/agents/testdata/opencode_run_ok.jsonl`
+     is `step_start`, with the session and the message ids; the Python step
+     checks it against opencode's documentation before it relies on it.
+3. **The sweep**: a try of the session lock on every `foreman_session.py`
+   call, and at a foreman job's start and end; no timer
+   ([Decisions](#decisions)).
+4. **The lock descriptor**: not passed to the CLI. `os.open` makes a
+   descriptor that is not inheritable (`os.get_inheritable` returns False);
+   the sender passes it to the detached drainer alone (`subprocess.Popen`
+   `pass_fds`, `start_new_session`) and closes its own copy, and the drainer
+   starts the CLI without it, with `PR_SET_PDEATHSIG` set to `SIGKILL` in the
+   child before `exec`. The signal follows the thread that created the child
+   (`man 2 prctl`), so the drainer starts the CLI from the thread that lives
+   as long as it does.
+5. **Temporary files**: `open(O_TMPFILE)` on the inbox directory, then
+   `linkat(2)` through `/proc/self/fd/N` with `AT_SYMLINK_FOLLOW`
+   (`man 2 open`, `O_TMPFILE`). A send that dies before its link leaves no
+   file, so nothing needs cleaning. The filesystem must support `O_TMPFILE`;
+   `man 2 open` lists ext2, ext3, ext4, UDF, Minix, tmpfs, XFS, Btrfs and
+   F2FS among others.
+6. **The mark and the text**: the mark holds one name per line, written to a
+   temporary file and renamed into place. The prompt gives each message its
+   id (its name), and says of a marked one: "message N may repeat one you
+   already read; if you acted on it, do not act again."
+7. **Names**: fixed-width zero-padded decimal, so that sorting by name is
+   numeric order: 20 digits, the length of 2^64 - 1. The drainer parses each
+   name and rejects one that does not match.
+8. **The caller**: a send's exit status means only "durably queued". A failed
+   turn is reported through a per-recipient outcome log or a notice. The
+   Python step audits `wake_orchestrator.py` and the foreman's notices for
+   callers that relied on today's status, the turn's.
+9. **Migration**: the first drainer, holding the session lock, imports
+   `<state>.pending.jsonl` in its order, before the messages of the inbox, and
+   idempotently: it fsyncs the imported messages, then deletes the file.
+
+## Open points
+
+- **The moment of the kill.** `do_exit` closes the dying drainer's files,
+  which releases the session lock (`exit_files`, `kernel/exit.c` line 981 at
+  v7.3-rc7), before it signals its children (`exit_notify`, line 998, through
+  `forget_original_parent`, which sends `pdeath_signal`, lines 729-731). Until
+  the `SIGKILL` lands, the old CLI runs while a new drainer may take the lock
+  and start a turn on the same session. The window is the signal's delivery
+  against a new drainer's start; the model takes the kill as one step with
+  the death and does not show it.
+- **What the CLI starts.** `PR_SET_PDEATHSIG` reaches the CLI, not its own
+  children. They no longer hold the lock, so they cannot strand a message,
+  but they can outlive the turn; killing the CLI's process group as well is
+  the Python step's to decide.
+- **The order of a migrated message.** Answer 9 reads the old messages first.
+  How their names sort below the counter's, if they are linked into the inbox
+  rather than read from the file, is the Python step's to settle; the model
+  does not include the migration.
+- **`NoClash`** holds in every configuration, and no cell reaches its
+  `EEXIST` branch: only a counter that gave a name twice could, and the one
+  known bug that does so (`renameOverwrites`) replaces by `rename(2)` instead
+  of failing.
+- **A hung turn** (above) has no detection in the design.

@@ -20,11 +20,12 @@ TraceInit == Init /\ l = 1
 E == Events[l]
 Action ==
     CASE E[1] = "begin" -> Begin(E[2])
-      [] E[1] = "pick" -> Pick(E[2]) /\ spick'[E[2]] = E[3]
+      [] E[1] = "seq_lock" -> SeqLock(E[2])
+      [] E[1] = "count" -> Claim(E[2]) /\ spick'[E[2]] = E[3]
       [] E[1] = "link" -> Link(E[2]) /\ spick[E[2]] = E[3]
                           /\ spc'[E[2]] = "try"
       [] E[1] = "exists" -> Link(E[2]) /\ spick[E[2]] = E[3]
-                            /\ spc'[E[2]] = "pick"
+                            /\ spc'[E[2]] = "clash"
       [] E[1] = "trylock" -> Try(E[2])
                              /\ (E[3] = "got") = (spc'[E[2]] = "spawn")
       [] E[1] = "spawn" -> Spawn(E[2]) /\ NewSlot = E[3]

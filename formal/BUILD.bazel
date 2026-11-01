@@ -3440,14 +3440,15 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
 ]
 
 # The inbox of a persistent foreman coordinator (formal/README-foreman-
-# inbox.md): a send links its message into the recipient's inbox and tries the
-# lock without waiting; a drainer holding the lock reads the messages in turns,
-# deletes them after the read and lists again after its release. The main
-# configuration has no crash; the crash one has one crash at any step and the
-# sweep. Each known bug has its control (same constants, Bug = "none"); the
-# reach witness and the trace Drain show that the good paths are reachable.
-# foreman_inbox_test: 16,683 distinct states, 18 s on one worker; the crash
-# test: 345,955, 3.5 min on one worker (2026-11-01), hence "default" (two
+# inbox.md): a send names its message from a counter under a sequence lock,
+# links it into the recipient's inbox and tries the session lock without
+# waiting; a drainer holding the lock reads the messages in turns, deletes them
+# after the read and lists again after its release. The main configuration
+# has no crash; the crash one has one crash at any step and the sweep. Each
+# known bug has its control (same constants, Bug = "none"); the reach witness
+# and the synthetic traces show that the good paths are reachable.
+# foreman_inbox_test: 6,680 distinct states, 15 s on one worker; the crash
+# test: 144,986, 2 min on one worker (2026-11-01), hence "default" (two
 # workers) and a long timeout.
 
 tlc_test(
