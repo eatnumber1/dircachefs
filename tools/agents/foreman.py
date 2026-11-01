@@ -2798,19 +2798,24 @@ def is_agy_quota_line(line):
             or "RESOURCE_EXHAUSTED" in line)
 
 
+AGY_ERROR_PREFIXES = ("agy result ERROR: ", "review ERROR: ")
+
+
 def agy_quota_text(error):
     """Returns the text of a spent-quota error of agy, else None.
 
-    The run's error is either the plain quota line behind AGY_QUOTA_PREFIX
-    or an error that carries the same wording: a JSON result of status
-    ERROR ("agy result ERROR: ...") or an agy review ("review ERROR: ...").
-    The text goes to model_chain.py from-error, which reads its "Resets in".
+    Only agy's own error texts count: the plain line behind
+    AGY_QUOTA_PREFIX, a JSON result of status ERROR ("agy result ERROR: ...")
+    and an agy review ("review ERROR: ..."). An error that quotes what the
+    model wrote (a turn that ended without JOB-COMPLETE) does not, since the
+    model may use the same words. The text goes to model_chain.py from-error,
+    which reads its "Resets in".
     """
     if not error:
         return None
     if error.startswith(AGY_QUOTA_PREFIX):
         return error[len(AGY_QUOTA_PREFIX):]
-    if is_agy_quota_line(error):
+    if error.startswith(AGY_ERROR_PREFIXES) and is_agy_quota_line(error):
         return error
     return None
 
