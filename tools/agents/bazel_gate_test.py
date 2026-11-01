@@ -1568,7 +1568,7 @@ sys.exit(0 if result.wasSuccessful() else 1)
             self.NAMES[1:2])
 
     def test_a_waiter_that_lets_go_of_admission_fails(self):
-        # The gate before gate-fair: the claim gives admission up while it
+        # The gate before 2026-10-31: the claim gives admission up while it
         # waits, and the claims that come after it overtake it.
         self.assert_fails(
             (self.TRACED_WAIT,

@@ -3543,11 +3543,6 @@ tla_gate_trace_test(
     )
     for bug, test, event in [
         (
-            "admit_while_waiting",
-            "test_third_full_invocation_waits_and_exit_releases",
-            "\"ev\":\"wait\"",
-        ),
-        (
             "partial_across_wait",
             "test_sigkill_of_a_blocked_waiter_frees_its_claims",
             "\"ev\":\"wait\"",
@@ -3649,14 +3644,24 @@ tla_gate_trace_test(
         size = "small",
         timeout = "short",
         actions = "trace_tests/gate_actions.txt",
-        cfg = "trace_tests/gate_%s.cfg" % bug,
+        cfg = "trace_tests/gate_%s.cfg" % cfg,
         expect_reject = "real_" + trace,
         expect_reject_event = event,
         test = ":gate_recorded_real_%s" % trace,
     )
-    for bug, trace, event in [
-        ("admit_while_waiting", "flock_wait", "\"ev\":\"wait\""),
-        ("hold_through_program", "nested_f237d", "\"ev\":\"reaped\""),
+    for bug, cfg, trace, event in [
+        (
+            "admit_while_waiting",
+            "hold_across_wait",
+            "flock_wait",
+            "\"ev\":\"wait\"",
+        ),
+        (
+            "hold_through_program",
+            "hold_through_program",
+            "nested_f237d",
+            "\"ev\":\"reaped\"",
+        ),
     ]
 ]
 

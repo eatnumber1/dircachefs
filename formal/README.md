@@ -3600,7 +3600,7 @@ run (`TraceIsRun` overrides `IsRun`).
 
 ```sh
 bazel test //formal:trace_gate_test       # every unit test of the gate, traced
-bazel test //formal:trace_gate_admit_while_waiting_test \
+bazel test //formal:trace_gate_hold_across_wait_test \
            //formal:trace_gate_partial_across_wait_test \
            //formal:trace_gate_inherit_fds_test \
            //formal:trace_gate_drop_signal_while_launching_test \
@@ -3673,7 +3673,7 @@ a bug must be rejected, at the line or invariant named (`--cfg`,
 
 | Test | Trace, model | Rejected at |
 |---|---|---|
-| `trace_gate_admit_while_waiting_test` | `test_third_full_invocation_waits_and_exit_releases`, `BugAdmitWhileWaiting` | the `wait` line of the gate that cannot claim (the model's gate lets go of admission to wait: it has no wait that keeps it) |
+| `trace_gate_hold_across_wait_test` | `test_third_full_invocation_waits_and_exit_releases`, `BugAdmitWhileWaiting` | the `wait` line of the gate that cannot claim and waits holding admission and the units it took (the model's gate lets go of admission and holds nothing to wait: the hold across the wait is the code's, and the trace test sees it) |
 | `trace_gate_partial_across_wait_test` | `test_sigkill_of_a_blocked_waiter_frees_its_claims`, `BugPartialAcrossWait` | the `wait` line (the model's gate lets go of admission before it waits, keeping the units) |
 | `trace_gate_inherit_fds_test` | `test_daemon_outliving_client_does_not_retain_units`, `BugInheritFds` | `NoLeakedUnit`, after the gate released: the server holds the unit |
 | `trace_gate_recorded_hold_through_program_test` | the recorded nested run (`gate_recorded_nested_run.jsonl`), `BugHoldThroughProgram` | the parent's `reaped` line: its client exits before the nested gate ended (the model's client is the program) |
