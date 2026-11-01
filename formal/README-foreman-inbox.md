@@ -440,12 +440,12 @@ whose documentation names none ([Open points](#open-points)):
    starts the CLI without it. In the child, before `exec`, it sets
    `PR_SET_PDEATHSIG` to `SIGKILL`, checks `getppid()` against the
    drainer's pid saved before the `fork` (and exits if they differ), then
-   takes the turn lock with `fcntl(F_SETLKW)` on a descriptor without `FD_CLOEXEC` (the
-   Python step must read the `subprocess` docs: `close_fds` closes descriptors
-   after `preexec_fn`, so a lock taken there on a descriptor outside
-   `pass_fds`, or with a second descriptor of the turn file open, may be
-   released before the exec)
-   ([Decisions](#decisions), the turn lock). The signal follows the thread
+   takes the turn lock with `fcntl(F_SETLKW)` on a descriptor without
+   `FD_CLOEXEC` (the Python step must read the `subprocess` docs:
+   `close_fds` closes descriptors after `preexec_fn`, so a lock taken there on
+   a descriptor outside `pass_fds`, or with a second descriptor of the turn
+   file open, may be released before the exec) ([Decisions](#decisions), the
+   turn lock). The signal follows the thread
    that created the child (`man 2 prctl`), so the drainer starts the CLI from
    the thread that lives as long as it does. Where these steps between the
    `fork` and the `exec` are written, in Python or in C++, is the next step's
