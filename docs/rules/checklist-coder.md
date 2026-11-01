@@ -6,11 +6,15 @@ before you report, or the report says why not. The rules live where the
 links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 
 1. Did a test that fails on the unchanged code come first, with the failure
-   shown and no test weakened, do the tests run in QEMU guests, and does every
-   new known-bug cell fail for its stated reason?
+   shown and no test weakened, do the tests run in QEMU guests, does each
+   test fail for a plausible wrong implementation and assert the exact error
+   the spec names, and does every new known-bug cell fail for its stated
+   reason, with a model state for every crash window of the code step?
    [test first](/docs/rules/style/test-first.md),
    [tests in QEMU](/docs/rules/style/tests-in-qemu.md),
-   [TLA conventions](/docs/rules/style/tla-conventions.md)
+   [matchers over booleans](/docs/rules/style/matchers-over-booleans.md),
+   [TLA conventions](/docs/rules/style/tla-conventions.md),
+   [the protocol model](/docs/rules/design/design-protocol-model.md)
 2. Did you read the docs of every tool, flag, API or library new to this
    repository before using it, and cite what you read where you use it?
    [read the docs](/docs/rules/agents/read-the-docs.md)
@@ -23,19 +27,24 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
    [no retry loops](/docs/rules/style/no-retry-loops.md)
 5. Does each comment, README or doc you added say the non-obvious why, does
    code added for a reason name its source, do they claim only what the code,
-   tests or model show, and does a kernel or tool claim cite the pinned source
-   you read?
+   tests or model show, does a kernel or tool claim cite the pinned source
+   you read, and does a doc or comment that states a guarantee cite the test
+   or model property that shows it, as path:symbol?
    [comments name their source](/docs/rules/style/comments-name-source.md),
    [check before
    claiming](/docs/rules/orchestrator/check-before-claiming.md),
    [kernel citation form](/docs/rules/style/kernel-citation-form.md),
+   [cite by symbol](/docs/rules/style/cite-by-symbol.md),
    [self-explanatory code
    first](/docs/rules/style/comments-self-explanatory.md)
 6. Does every bound, limit or size constant say where its value comes from,
-   and after any change of one, was the old value grepped out of the docs and
-   every citation re-read after the final rebase?
+   and after any change of one, was the old value grepped out of the docs,
+   every number in a doc derived from code or BUILD data generated or
+   recomputed and checked, and every cited symbol found again after the final
+   rebase?
    [numbers cite their
    source](/docs/rules/style/numbers-cite-their-source.md),
+   [cite by symbol](/docs/rules/style/cite-by-symbol.md),
    [check before
    claiming](/docs/rules/orchestrator/check-before-claiming.md)
 7. Did you ask what the backing does for each operation you touched, and can
@@ -48,9 +57,11 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
    [reuse existing paths](/docs/rules/design/reuse-existing-paths.md)
 9. Did you read `docs/abseil-utilities.md` before writing code it covers?
    [reach for Abseil](/docs/rules/style/reach-for-abseil.md)
-10. Is the new code covered, error paths included, and the coverage baseline
+10. Is the new code covered, error paths included, by a test that runs where
+    coverage collects it (a guest, not host-only), and the coverage baseline
     untouched or higher?
-    [never lower coverage](/docs/rules/style/never-lower-coverage.md)
+    [never lower coverage](/docs/rules/style/never-lower-coverage.md),
+    [coverage baseline](/docs/rules/process/coverage-baseline.md)
 11. Did `bazel test --config=fast //tools/...` pass on your diff, with
     warnings as errors?
     [run the style
