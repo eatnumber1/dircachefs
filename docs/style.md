@@ -1543,10 +1543,37 @@ the obvious what or how." Apply the core principles:
   `backing.cc:1185`), the model step (`// Model: UnlinkPhase1's ENOENT
   branch`, `dir_cache_fs.cc:836`) or the commit (`fuse_request_channel_
   test.cc:1`: "Regression test for 0795d12").
-- **A kernel citation gives the path in the kernel tree, the line, and the
-  kernel version it was read at (once per comment), e.g.
-  `fs/ext4/namei.c:1768` (Linux v7.3-rc4); never a path on a developer's
-  machine.** russ, 2026-10-17: "Yes."
+- **A kernel citation gives the path in the kernel tree, the line, the symbol,
+  and the kernel version it was read at (once per comment), e.g.
+  `fs/ext4/namei.c:1768` (Linux v6.18.59, `ext4_rename`); never a path on a
+  developer's machine.** russ, 2026-10-17: "Yes." The version is the exact
+  release read, not a series, and the symbol is there because the patch release
+  floats and the line moves with it (russ, 2026-11-01, on
+  [cite by symbol](/docs/rules/style/cite-by-symbol.md)).
+
+**Durable text that cites this repository cites a path and a symbol, never a
+line number.** russ, 2026-11-01: "Is the file:line citation requirement
+carrying its weight? It seems to add a lot of reviewer burden. Maybe
+file:function instead? Up to you." Main decided:
+
+1. A design note, a doc, a README or a code comment that cites our own
+   repository gives the path and a symbol: a function, a class, a test name,
+   a rule id, or for Markdown the heading's anchor. For example
+   `dcfs/backing.cc:RecordNewChild`, or `docs/x.md:the-pre-merge-record` for a
+   heading. Lines in this repository move with every edit and rebase, so a
+   cited line goes stale at the next merge.
+2. An external source at an exact immutable pin (libfuse fuse-3.18.2, QEMU at
+   a tag) keeps `path:line` and the version. A kernel citation names the
+   version read (Linux v6.18.59, not a series) and adds the symbol, since the
+   patch release floats: `fs/ext4/namei.c:1768` (Linux v6.18.59,
+   `ext4_rename`).
+3. A review finding and a report describe one commit, so they keep `file:line`.
+
+`tools/agents/research_check.py` checks a research note's `path:symbol`: the
+file is tracked and holds the symbol as a whole word (a Markdown anchor: as the
+anchor of one of its headings). Existing line citations are converted as the
+files that hold them are touched, not in a sweep.
+
 - **Length**: one to three lines for a block, up to about ten for a non-local
   invariant; longer reasoning goes in `docs/design.md` and the comment points
   to it. No restating the code, no changelog ("fixed in step N" is the
@@ -1940,9 +1967,11 @@ necessary, but if you think one is necessary, come to me."
   invariants like this, add a test. I think we have a CI stage for
   kernel-invariant properties like this? (it's where O_DIRECT and inotify are
   tested)"). A cited kernel invariant that lets dcfs skip work or decide a
-  result is pinned by a native `kernel_facts_test` case citing `path:line`
-  (Linux v7.3-rc7). The weekly job (`rule-kernel-facts-weekly`) runs these, so
-  a kernel change surfaces there. Step 25.46 audits the existing reliances.
+  result is pinned by a native `kernel_facts_test` case citing the kernel
+  `path:line` and the symbol at the version read (Linux v7.3-rc7; see
+  [cite by symbol](/docs/rules/style/cite-by-symbol.md)). The weekly job
+  (`rule-kernel-facts-weekly`) runs these, so a kernel change surfaces there.
+  Step 25.46 audits the existing reliances.
 - **A test's verdict does not depend on host load or speed** (russ,
   2026-10-17: "in general for all our tests I'm interested in them being
   load-agnostic"). It counts events (syscalls, requests, I/O operations,

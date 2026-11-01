@@ -255,6 +255,11 @@ the guide. A rule a check enforces is in
 - [Names are bytes](/docs/rules/style/names-are-bytes.md)
 - [Requests are cancellable](/docs/rules/style/requests-cancellable.md)
 
+## 1.9 Comments and documentation standards
+
+- [Cite our repository by symbol, not by
+  line](/docs/rules/style/cite-by-symbol.md)
+
 ## 1.10a Every branch names its reachable cause; no code for the impossible
 
 - [Every branch names its reachable cause](/docs/rules/style/reachable-cause.md)

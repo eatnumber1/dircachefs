@@ -686,6 +686,8 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Code added for a reason names its
   source](/docs/rules/style/comments-name-source.md)
 - [How to cite the kernel](/docs/rules/style/kernel-citation-form.md)
+- [Cite our repository by symbol, not by
+  line](/docs/rules/style/cite-by-symbol.md)
 - [Comment length](/docs/rules/style/comments-length.md)
 - [No plan-step number in a
   comment](/docs/rules/style/no-step-numbers-in-comments.md)

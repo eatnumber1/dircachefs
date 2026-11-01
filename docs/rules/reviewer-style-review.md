@@ -455,6 +455,8 @@ the guide. A rule a check enforces is in
 - [Code added for a reason names its
   source](/docs/rules/style/comments-name-source.md)
 - [How to cite the kernel](/docs/rules/style/kernel-citation-form.md)
+- [Cite our repository by symbol, not by
+  line](/docs/rules/style/cite-by-symbol.md)
 - [Comment length](/docs/rules/style/comments-length.md)
 - [/* */ only for argument
   names](/docs/rules/style/block-comments-argument-names.md)

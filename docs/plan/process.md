@@ -1247,8 +1247,11 @@ russ; do not work around a refusal (`rule-stop-on-denial`).
 adopt this chain and the researcher-plus-fact-checker-split"; the same day he
 agreed that a deterministic citation checker runs first). A research note, in
 `docs/plan/notes/`, is written by a `dcfs-researcher` to answer one question:
-every claim cites a fetched URL or a repository `path:line` (a range is
-`path:FIRST-LAST`, with the directory, as `docs/a.md:3-9`), and every claim the
+every claim cites a fetched URL or a repository `path:symbol` (a function,
+class, test name or rule id, or a Markdown heading's anchor, as
+`docs/a.md:the-heading`; a line, `path:LINE` or `path:FIRST-LAST`, only for an
+external source at an exact pin; see
+[cite by symbol](/docs/rules/style/cite-by-symbol.md)), and every claim the
 researcher could not verify is marked `UNVERIFIED`. A paper's title is given in
 double quotes just before its arXiv id or URL, so the check can compare it. A
 claim with no citation is `not supported`. It lands only after
@@ -1256,7 +1259,8 @@ claim with no citation is `not supported`. It lands only after
 1. `tools/agents/research_check.py NOTE` passes on it: each URL answers with a
    2xx status, an arXiv id's title on arxiv.org matches the title the note
    gives, each number the note quotes is on a page it cites, and each
-   repository `path:line` names a tracked file with that line; and
+   repository `path:symbol` names a tracked file that holds the symbol (a
+   `path:line` of a pinned external source, a file with that line); and
 2. a `dcfs-fact-checker` of another model family than the researcher has
    fetched each citation and reported, per claim, `supported`, `not supported`
    or `cannot tell`, changing nothing.
