@@ -42,6 +42,7 @@
 //test/qemu:removed_test_lib
 //test/qemu:scsi_disks_test_bin
 //test/qemu:stacked_backing_test_bin
+//test/qemu:tracefs
 
 # the benchmark binary and the testonly checking daemon, found since step 26.46 through the guest tests that carry them
 //bench:dcfs_bench

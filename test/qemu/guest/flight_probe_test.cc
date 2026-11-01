@@ -30,55 +30,23 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/tracefs.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::dcfs::testonly::kDirMode;
+using ::dcfs::testonly::kFileMode;
+using ::dcfs::testonly::kTracing;
+using ::dcfs::testonly::NewInstance;
+using ::dcfs::testonly::Path;
+using ::dcfs::testonly::RemoveInstance;
+using ::dcfs::testonly::Write;
 using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::Lt;
 using ::testing::Not;
-
-constexpr std::string_view kTracing = "/sys/kernel/tracing";
-constexpr mode_t kDirMode = 0755;
-constexpr mode_t kFileMode = 0600;
-constexpr std::string_view kInstance =
-    "/sys/kernel/tracing/instances/dcfs_flight_probe";
-
-absl::Status Write(std::string_view path, std::string_view text) {
-  ASSIGN_OR_RETURN(auto fd, backing::Openat(DirFd::Cwd(), path,
-                                            O_WRONLY | O_TRUNC, kFileMode));
-  RETURN_IF_ERROR(backing::Write(fd, text.data(), text.size()).status())
-      << " to " << path << ": " << text;
-  return absl::OkStatus();
-}
-
-std::string Path(std::string_view name) {
-  return absl::StrCat(kInstance, "/", name);
-}
-
-// The guest's init mounts sysfs, not tracefs (tools/nfs_stock_trace.cc has the
-// same step).
-absl::Status EnsureTracefs() {
-  auto st =
-      backing::Fstatat(DirFd::Cwd(), absl::StrCat(kTracing, "/instances"));
-  if (st.ok()) return absl::OkStatus();
-  if (!absl::IsNotFound(st.status())) return st.status();
-  return backing::Mount("tracefs", kTracing, "tracefs", 0, nullptr);
-}
-
-void RemoveInstance() {
-  // rmdir removes an instance and disables its events (ftrace.rst,
-  // "Instances"); none is there on the first run.
-  (void)backing::Unlinkat(DirFd::Cwd(), kInstance, AT_REMOVEDIR);
-}
-
-absl::Status NewInstance() {
-  RETURN_IF_ERROR(EnsureTracefs());
-  RemoveInstance();
-  return backing::Mkdirat(DirFd::Cwd(), kInstance, kDirMode);
-}
 
 // The text of a "trace" file as (timestamp, line) pairs; the counter clock
 // prints its count where a time would be (ftrace.rst, "trace_clock").

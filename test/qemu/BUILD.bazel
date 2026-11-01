@@ -321,6 +321,23 @@ qemu_cc_test(
     ],
 )
 
+# Tracefs helpers for guest tests (docs/plan/notes/kernel-tracing-2026-10-31.md,
+# S1.1): ensure tracefs is mounted, write control files, and create/remove
+# tracefs instances.
+cc_library(
+    name = "tracefs",
+    testonly = 1,
+    srcs = ["guest/tracefs.cc"],
+    hdrs = ["guest/tracefs.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
+)
+
 # What the flight recorder relies on, tried on the pinned kernel
 # (docs/plan/notes/kernel-tracing-2026-10-31.md): a tracefs instance, the
 # counter clock, trace_marker, the loss counters, the fuse events and a
@@ -331,6 +348,7 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["guest/flight_probe_test.cc"],
     deps = [
+        ":tracefs",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
