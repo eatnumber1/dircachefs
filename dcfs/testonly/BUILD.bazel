@@ -366,6 +366,18 @@ cc_library(
 )
 
 cc_library(
+    name = "rename_phase3_before_syscall",
+    srcs = ["fault_rename_phase3_before_syscall.cc"],
+    alwayslink = True,
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
     name = "snapshot_after_syncfs",
     srcs = ["snapshot_after_syncfs.cc"],
     alwayslink = True,

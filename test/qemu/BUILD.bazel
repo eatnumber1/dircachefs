@@ -2079,7 +2079,7 @@ TRACED_GUEST_SCRIPTS = {
     ),
     "rename": dict(
         disks = ["vdb:ext4:320M", "vdc:ext4:64M"],
-        cuts = ["cross-directory-rename", "rename-flags", "link", "dir-itself", "boundary", "failed"],
+        cuts = ["cross-directory-rename", "link", "dir-itself", "boundary"],
         root_cuts = ["link"],
         size = "medium",
         timeout = "long",

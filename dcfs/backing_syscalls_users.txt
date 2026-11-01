@@ -65,6 +65,7 @@
 //dcfs:dir_cache_fs_poisoned_test_bin
 //dcfs:dir_cache_fs_slope_test_bin
 //dcfs:dir_cache_fs_fault_phase3_before_syscall_test_bin
+//dcfs:dir_cache_fs_fault_rename_phase3_before_syscall_test_bin
 //dcfs:dir_cache_fs_fault_skip_mark_unknown_test_bin
 //dcfs:startup_channel_fault_test_bin
 //dcfs:dir_cache_fs_fault_snapshot_after_syncfs_test_bin

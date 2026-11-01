@@ -70,6 +70,12 @@ TraceBound == Len(Log)
 
 TraceLock == IOEnv.DCFS_TRACE_LOCK = "true"
 
+\* The code's renames: flags 0, RENAME_NOREPLACE and RENAME_EXCHANGE (the
+\* recorder cuts RENAME_WHITEOUT), and a renameat2 that may fail with an
+\* errno the model does not tell apart.
+TraceRenameFlags == {"none", "noreplace", "exchange"}
+TraceRenameCanRefuse == TRUE
+
 \* An order of the names, for the model's InitObj (overriding NameOrder, a
 \* CHOOSE over all functions, which TLC cannot evaluate for many names).
 RECURSIVE OrderOf(_)
@@ -253,10 +259,11 @@ TraceInit ==
 (* to one of its cases. Each is a sequence of model steps with nothing in   *)
 (* between, which the model allows (it allows every interleaving).        *)
 
-\* A request of kind k (names n, m) arrives: the matching case of Arrive.
-\* (Arrive itself is a disjunction over kinds and names; an event says
-\* which.) The last conjunct checks the step is one of Arrive's.
-ArriveAs(p, k, n, m) ==
+\* A request of kind k (names n, m; a rename's flag fl) arrives: the
+\* matching case of Arrive. (Arrive itself is a disjunction over kinds,
+\* names and flags; an event says which.) The last conjunct checks the step
+\* is one of Arrive's.
+ArriveAs(p, k, n, m, fl) ==
     /\ ps[p].pc = "idle" /\ mode = "up" /\ running = None
     /\ k \in Requests
     /\ CASE k = "lookup" ->
@@ -295,7 +302,7 @@ ArriveAs(p, k, n, m) ==
               /\ n # m
               /\ LKFrom(p, [NewReq("rename", n, m, "LK", n, "R0",
                                    KernelDirLock)
-                               EXCEPT !.rsnap = ResolveSnapshot])
+                               EXCEPT !.rsnap = ResolveSnapshot, !.fl = fl])
          [] k = "attrchange" ->
               /\ LockFree(KernelDirLock)
               /\ muts < MaxMutations /\ muts' = muts + 1
@@ -333,7 +340,9 @@ E == Events[l]
 P == E.p
 \* The next event is of kind `name` (and there is one).
 Ev(name) == l <= NumEvents /\ E.ev = name
-Req(e) == [k |-> e.req.k, n |-> NameOrNone(e.req.n), m |-> NameOrNone(e.req.m)]
+\* (The recorder leaves a rename's flag out when it is 0: "none".)
+Req(e) == [k |-> e.req.k, n |-> NameOrNone(e.req.n), m |-> NameOrNone(e.req.m),
+           fl |-> IF "fl" \in DOMAIN e.req THEN e.req.fl ELSE "none"]
 
 \* LookupOrPopulate's cache read: what the event says it decided.
 LookupOutcome(e, p) ==
@@ -349,7 +358,7 @@ T_ArriveLookup ==
     /\ Ev("lookup") /\ ps[P].pc = "idle"
     /\ E.req.k \in {"lookup", "unlink", "rename"}
     /\ E.n = E.req.n
-    /\ ArriveAs(P, Req(E).k, Req(E).n, Req(E).m)
+    /\ ArriveAs(P, Req(E).k, Req(E).n, Req(E).m, Req(E).fl)
     /\ LookupOutcome(E, P)
     /\ Matches(E, LookupPairs(E))
 
@@ -390,7 +399,7 @@ T_ArriveReaddir ==
     /\ Ev("list_check") /\ ps[P].pc = "idle"
     /\ E.req.k \in {"readdir", "readdirplus"}
     /\ E.complete = DirListable(dbCur)
-    /\ ArriveAs(P, E.req.k, None, None)
+    /\ ArriveAs(P, E.req.k, None, None, "none")
     /\ Matches(E, {})
 
 T_ReaddirStep ==
@@ -410,7 +419,7 @@ T_ReaddirplusAttrCheck ==
 T_ArriveGetattr ==
     /\ Ev("attr_check") /\ ps[P].pc = "idle"
     /\ E.valid = dbCur.attrValid
-    /\ ArriveAs(P, "getattr", None, None)
+    /\ ArriveAs(P, "getattr", None, None, "none")
     /\ Matches(E, {})
 
 T_ReaddirplusStat == Ev("stat") /\ ReaddirplusStat(P) /\ Matches(E, {})
@@ -449,7 +458,7 @@ T_ArriveCreate ==
     /\ Ev("phase1") /\ E.outcome = "begun" /\ ps[P].pc = "idle"
     /\ E.req.k \in {"create", "linkcreate"}
     /\ SyncedOK
-    /\ ArriveAs(P, E.req.k, Req(E).n, None)
+    /\ ArriveAs(P, E.req.k, Req(E).n, None, "none")
     /\ Matches(E, {})
 
 \* An attribute change of D (step 12.11): its phase 1 is its Arrive.
@@ -457,7 +466,7 @@ T_ArriveAttrChange ==
     /\ Ev("phase1") /\ E.outcome = "begun" /\ ps[P].pc = "idle"
     /\ E.req.k = "attrchange"
     /\ SyncedOK
-    /\ ArriveAs(P, "attrchange", None, None)
+    /\ ArriveAs(P, "attrchange", None, None, "none")
     /\ Matches(E, {})
 
 T_UnlinkPhase1 ==
@@ -504,8 +513,16 @@ T_CreateSyscall ==
 T_UnlinkSyscall ==
     /\ Ev("syscall") /\ UnlinkSyscall(P) /\ SyscallOK("U3")
     /\ Matches(E, {})
+\* renameat2's errno as the model's outcome (RSys): ENOENT, EEXIST for a
+\* RENAME_NOREPLACE (without it, EEXIST is rename(2)'s "a non-empty
+\* directory"), and any other errno the refusal "EREFUSED".
+RenameEff(n, fl) ==
+    CASE n = 0 -> "ok" [] n = 2 -> "ENOENT"
+      [] n = 17 /\ fl = "noreplace" -> "EEXIST"
+      [] OTHER -> "EREFUSED"
 T_RenameSyscall ==
     /\ Ev("syscall") /\ RenameSyscall(P) /\ SyscallOK("R3")
+    /\ ps'[P].eff = RenameEff(E.errno, ps[P].fl)
     /\ Matches(E, {})
 
 \* (The model's attribute change never fails: its syscall line's errno is
@@ -548,7 +565,7 @@ T_Reresolve ==
 
 T_ArriveSync ==
     /\ Ev("sync_begin") /\ ps[P].pc = "idle"
-    /\ ArriveAs(P, "sync", None, None)
+    /\ ArriveAs(P, "sync", None, None, "none")
     /\ Matches(E, {})
 \* syncfs returned: no model step (the model's syncfs took effect at S1).
 T_Syncfs ==
@@ -582,14 +599,18 @@ T_InterruptArrives ==
 \* numbers): the one the FUSE request sent (ProtocolEvents::Replied), 0 for
 \* a reply that is not an error; for a frame inside a request (a getattr
 \* or lookup of its own), the errno of the status it returned. Any errno
-\* not listed here is one the model never replies: the recorder cuts the
-\* trace there instead of writing a reply line.
+\* not listed here is one the model never replies (the recorder cuts the
+\* trace there instead of writing a reply line), but for a rename's
+\* refusal ("EREFUSED", ReplyErrnoOK).
 ErrnoClass(n) ==
     CASE n = 0 -> "ok" [] n = 2 -> "ENOENT" [] n = 4 -> "EINTR"
       [] n = 11 -> "EAGAIN" [] n = 17 -> "EEXIST" [] OTHER -> "other"
 \* The code's reply has the errno class of the model's reply (`rep`, step
-\* 12.7b) ...
-ReplyErrnoOK(n, v) == v.e = ErrnoClass(n)
+\* 12.7b), a rename's refusal any errno but 0 and ENOENT (the recorder
+\* checks it is its syscall's) ...
+ReplyErrnoOK(n, v) ==
+    \/ v.e = ErrnoClass(n)
+    \/ v.e = "EREFUSED" /\ n \notin {0, 2}
 \* ... and a lookup's reply the same answer: its line carries what
 \* LookupOrPopulate answered ("ans": "neg", or the key of the object it
 \* found), which must be the model's reply's entry (the object's key is
@@ -610,6 +631,16 @@ T_Reply ==
     /\ ReplyErrnoOK(E.errno, ps[P].rep)
     /\ ReplyAnswerOK(E, ps[P].rep)
     /\ Stutter /\ Matches(E, ReplyPairs(E, ps[P].rep))
+
+\* A RENAME_EXCHANGE whose destination's resolve found nothing: its
+\* phase-1 step replies ENOENT, with no phase-1 line; the reply's line is
+\* that step.
+T_RenamePhase1Absent ==
+    /\ Ev("reply") /\ ps[P].pc = "R1"
+    /\ ps[P].fl = "exchange" /\ ps[P].res.k = "neg"
+    /\ RenamePhase1(P)
+    /\ ReplyErrnoOK(E.errno, ps'[P].rep)
+    /\ Matches(E, {})
 
 T_BeginShutdown == Ev("shutdown") /\ BeginShutdown /\ Matches(E, {})
 T_StopSync == Ev("stop_sync") /\ StopSync /\ Matches(E, {})
@@ -654,6 +685,7 @@ TraceNext ==
     \/ T_GetattrWhole
     \/ T_ArriveCreate \/ T_UnlinkPhase1 \/ T_RenamePhase1 \/ T_ArriveAttrChange
     \/ T_UnlinkPhase1Absent \/ T_UnlinkResolved \/ T_RenameResolveDst
+    \/ T_RenamePhase1Absent
     \/ T_CreateSyscall \/ T_UnlinkSyscall \/ T_RenameSyscall
     \/ T_AttrChangeSyscall
     \/ T_CreateProbe

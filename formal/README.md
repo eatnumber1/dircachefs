@@ -480,11 +480,12 @@ reply: the one at its call and each one a syscall made since (the backing
 filesystem changes at nothing else: `BackingAtSyscall`). Rather than keep
 those states, each request keeps only the answers its own queries had at
 them (`BAns`: a lookup's name, an unlink's or a rename's source name until
-its phase 1, and a `RENAME_EXCHANGE`'s destination too, D's attributes for a getattr, the listing for a readdir, both
-for a readdirplus): when a syscall changes D, every other request in
-flight adds to `win` the answers it had before and no longer has
-(`Remember`), so `Window(r) = r.win ∪ BAns(r, bCur)` is every answer the
-backing filesystem gave that request's queries since its call. With the
+its phase 1, and a `RENAME_EXCHANGE`'s destination too, D's attributes for
+a getattr, the listing for a readdir, both for a readdirplus): when a
+syscall changes D, every other request in flight adds to `win` the answers
+it had before and no longer has (`Remember`), so
+`Window(r) = r.win ∪ BAns(r, bCur)` is every answer the backing filesystem
+gave that request's queries since its call. With the
 kernel's lock no syscall comes during a lookup or a listing, so their `win`
 stays empty; a getattr, which does not take the lock, is the one request
 whose window can hold more than one instant there.
@@ -1316,8 +1317,9 @@ whose reads never report), the trace ends there and the request's end
 decides: a `failed` cut if it failed, `unexplained` if it replied OK. A
 frame (request, getattr, lookup, refresh, sync point) that returns an error
 ends the trace with a `failed` cut, unless the error is one the model's
-request replies (create's `EEXIST`, unlink's and rename's `ENOENT` from
-their syscall, `EAGAIN`, `EINTR`); otherwise it replies, and `T_Reply`
+request replies (create's `EEXIST`, unlink's `ENOENT` from its syscall, a
+rename's errno from its syscall and its `ENOENT` before phase 1, `EAGAIN`,
+`EINTR`); otherwise it replies, and `T_Reply`
 requires its model request to have replied, so a frame that skipped a step
 is rejected there. The reply line carries the errno the request sent
 (`errno`: `FuseRequest::ReplyErrno` keeps it and `fuse_ops.cc`'s `Serve`
@@ -1329,7 +1331,8 @@ there, step 12.7c), and a lookup's also LookupOrPopulate's
 answer (`ans`: `"neg"`, or the found object's key; `LookupAnswered`).
 `T_Reply` requires the model's reply (`rep`, see
 [Replies](#replies-what-replyobservable-quantifies-over)) to have that
-errno's class (`ReplyErrnoOK`, Linux's numbers: 0, 2, 4, 11, 17) and a
+errno's class (`ReplyErrnoOK`, Linux's numbers: 0, 2, 4, 11, 17, and for
+a rename's `EREFUSED` any but 0 and 2) and a
 lookup's to carry that answer (`ReplyAnswerOK`, the key checked against
 the object map). So an unlink whose resolve found nothing must send
 `ENOENT` (`RemoveChild` replies it itself, returning OK), and a lookup
@@ -1359,20 +1362,21 @@ categories:
 
 | Category | Why the model cannot follow | Allowed in |
 |---|---|---|
-| `cross-directory-rename`, `rename-flags` | the model's rename is within D, flags 0 | crash, rename |
+| `cross-directory-rename` | the model's rename is within D | crash, rename |
+| `rename-flags` | the model's rename has flags 0, `RENAME_NOREPLACE` and `RENAME_EXCHANGE` (`RenameFlags`, P6-S1), not `RENAME_WHITEOUT` (an open question), and never renames a name onto itself | none |
 | `link` | the model's objects never get a second name (an unnamed `O_TMPFILE` file's first one is a linkcreate, not a cut) | crash, rename, create |
 | `dir-itself` | D named as an object (removed, moved) by a request that resolved one of its names to D (else `unexplained`). (`dir-attrs`, a change of D's own attributes, was a category until step 12.11 made it the model's attrchange) | crash, rename, create |
 | `boundary` | a refused mount or subvolume boundary is not modelled | rename, create |
 | `out-of-band` | not modelled (`ReconcileAttrs`); also a create whose new name was gone before its probe (it replies `ENOENT` after its syscall succeeded, which the model's guards make unreachable and `ReplyObservable` rejects; only an out-of-band change can do it) | create |
 | `invalidated` | a forgotten inode's dentries became unknown (`InvalidateInode` after `ESTALE`) | none |
-| `failed` | a syscall error other than create's `EEXIST` and unlink's/rename's `ENOENT`, or a frame that returned an error: the model's syscalls fail only that way, and its requests always finish | the guest tests |
+| `failed` | a syscall error other than create's `EEXIST`, unlink's `ENOENT` and any of a rename's (`EREFUSED`, P6-S1), or a frame that returned an error: the model's syscalls fail only that way, and its requests always finish | crash, power, create |
 | `overlapping-listings` | a listing of D during another listing's reads (the reordering of `populate_read` cannot place both) | none |
 
 The root traces: `power.sh`'s reaches the end of the run; `crash.sh`'s ends
 at its first cross-directory rename, `rename.sh`'s and `create.sh`'s at
 their first link. Following them further needs the model (or the
-projection) to have links and cross-directory renames, and for `rename.sh`
-renames with flags and syscall failures.
+projection) to have links and cross-directory renames (renames with flags
+and syscall failures it has since P6-S1).
 
 ### The traces
 
@@ -1385,7 +1389,9 @@ renames with flags and syscall failures.
   written for trace validation: a readdir whose one population a mkdir
   keeps from being recorded
   (`ReaddirGivesUpWhenItsListingCannotBeRecorded`: its EAGAIN), the common
-  requests in a row (`CommonRequestsMatchTheModel`), refreshes of unknown
+  requests in a row (`CommonRequestsMatchTheModel`), renames with
+  `RENAME_NOREPLACE` and `RENAME_EXCHANGE` and one refused by renameat2
+  (`RenameFlagsAndRefusalsMatchTheModel`, P6-S1), refreshes of unknown
   attributes (`UnknownAttributesAreRefreshed`), an `O_TMPFILE` file linked
   into a name, after a link onto an existing one failed
   (`TmpfileLinkedIntoANameIsACreate`: linkcreate's begin, `EEXIST` and
@@ -1394,7 +1400,8 @@ renames with flags and syscall failures.
   outside any request, which no directory's trace may show), and the
   scenarios the
   fault builds break (`CreateMarksItsNameUnknown`, `TraceScenarioUnlink`,
-  `TraceScenarioMkdirDuringSync`, `TraceScenarioInterruptedUnlink`), whose
+  `TraceScenarioRename`, `TraceScenarioMkdirDuringSync`,
+  `TraceScenarioInterruptedUnlink`), whose
   traces must validate here.
   `CreateThatCannotBeRecordedEndsItsTraceFailed` checks, on a recorder
   of its own (the shards allow no cut), that a create whose syscall
@@ -1418,7 +1425,7 @@ renames with flags and syscall failures.
   |---|---|---|
   | `skip_mark_unknown`: phase 1 does not mark names unknown | `CreateMarksItsNameUnknown` | the create's `phase1`, whose state has no row for `new` (the model's has it unknown) |
   | `syscall_before_phase1`: an unlink's unlinkat before its phase 1 | `TraceScenarioUnlink` | `unexplained` at `MutationSyscallStarting`, with nothing in flight and `a` still present (without that event: the `syscall` line, which the model rejects at `U1`) |
-  | `phase3_before_syscall`: an unlink's phase 3 and End before its unlinkat | `TraceScenarioUnlink` | `unexplained` at the request's reply: the mutation ended before its syscall and the request replied OK (`a` absent) |
+  | `phase3_before_syscall`: an unlink's phase 3 and End before its unlinkat; `rename_phase3_before_syscall` (P6-S1): a rename's before its renameat2 | `TraceScenarioUnlink`; `TraceScenarioRename` | `unexplained` at the request's reply: the mutation ended before its syscall and the request replied OK (`a` absent; for the rename, `b` the source) |
   | `snapshot_after_syncfs`: a sync point's snapshot taken after its syncfs calls | `TraceScenarioMkdirDuringSync` | `unexplained` at `SyncfsStarting`: no snapshot right before |
   | `swallow_syscall_error`: an unlink's syscall reports EBUSY, which the request ignores, replying OK | `TraceScenarioUnlink` | `unexplained` at the request's reply: a syscall error the model does not have, and its request replied OK |
   | `create_syscall_before_phase1`: a create's syscall started before its phase 1, inside a readdir's population of the same directory | `TraceScenarioMkdirDuringListing` | `unexplained` at `MutationSyscallStarting`, written although the directory's lines were held for the listing |

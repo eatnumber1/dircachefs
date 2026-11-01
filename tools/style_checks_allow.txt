@@ -610,7 +610,6 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::PopulateRead|capturing_mutating_l
 dcfs/testonly/trace_recorder.cc|TraceRecorder::PopulateRead|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::RefreshBegin|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::RequestEnd|const_local_value|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::RequestEnd|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::ResolveCommitted|misc-unused-parameters|2
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Resolved|misc-unused-parameters|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::RunStarting|const_local_value|1

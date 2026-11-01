@@ -216,12 +216,14 @@ class TraceRecorder final : public ProtocolEvents {
     int slot = 0;
     std::string kind;              // a request kind of the model (AllKinds)
     std::string n, m;              // its names (escaped), if any
+    std::string fl;                // a rename's flag (RenameFlags), if any
     bool arrived = false;          // its first line (the model's Arrive) is out
     bool terminal = false;         // the model's request has replied
     bool expects_refresh = false;  // a refresh of the directory is its own
     bool begun = false;            // a mutation's phase 1 committed
     bool syscall_seen = false;     // ... its phase-2 syscall returned
     bool syscall_ok = false;
+    int syscall_errno = 0;      // ... and its errno
     bool probe_absent = false;  // a create's probe found nothing
     bool owned = false;         // Mutation::Owns at its End
     bool interrupted = false;   // an interruption point found it interrupted
@@ -270,7 +272,7 @@ class TraceRecorder final : public ProtocolEvents {
   struct Mapping {
     enum class Kind { kNone, kRequest, kUnmodelled };
     Kind kind = Kind::kNone;
-    std::string req_kind, n, m;
+    std::string req_kind, n, m, fl;
     std::string why;  // kUnmodelled
   };
 
@@ -334,7 +336,7 @@ class TraceRecorder final : public ProtocolEvents {
   Frame *SyncPastSnapshot();
   // Opens a request of `dir`'s trace owned by `frame`.
   Req &Open(Frame &frame, Ino dir, std::string kind, std::string n = "",
-            std::string m = "");
+            std::string m = "", std::string fl = "");
   // Closes `frame`: frees its slots and ends each of its requests with a
   // "reply" line (with the errno the request sent, or else the one
   // `status` carries, 0 if OK, and a lookup's answer), or with a cut if
@@ -364,6 +366,8 @@ class TraceRecorder final : public ProtocolEvents {
   // How a frame that ends with `status` ends its requests (see Close).
   static std::string FrameEnd(std::string_view what,
                               const absl::Status &status);
+  // Whether the model's `req` may reply `err` (not 0), for RequestEnd.
+  static bool ModelReplies(const Req &req, int err);
   void Write(Ino dir, const std::string &json);
   // After every callback outside a transaction: begins the traces of new
   // directories, ends those of deleted ones, and gives every other

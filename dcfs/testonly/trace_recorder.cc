@@ -190,12 +190,18 @@ TraceRecorder::Mapping TraceRecorder::Map(const Frame &r, Ino dir) {
       if (r.ino != dir && r.newparent != dir) break;
       if (r.ino != r.newparent) {
         unmodelled("cross-directory-rename: a rename across directories");
-      } else if (r.flags != 0) {
-        unmodelled("rename-flags: a rename with flags");
+      } else if (r.flags != 0 && r.flags != RENAME_NOREPLACE &&
+                 r.flags != RENAME_EXCHANGE) {
+        // RENAME_WHITEOUT, an open question (Q2 of
+        // docs/plan/notes/p6-rename-tests-design-2026-10-31.md).
+        unmodelled("rename-flags: a rename with a flag the model lacks");
       } else if (r.name == r.newname) {
         unmodelled("rename-flags: a rename of a name onto itself");
       } else {
         request("rename", EscapeBytes(r.name), EscapeBytes(r.newname));
+        // The model's `fl` (RenameFlags); flags 0 is its "none", left out.
+        if (r.flags == RENAME_NOREPLACE) m.fl = "noreplace";
+        if (r.flags == RENAME_EXCHANGE) m.fl = "exchange";
       }
       break;
     case Op::kLink:
@@ -262,7 +268,8 @@ TraceRecorder::Req *TraceRecorder::RequestReq(Ino dir) {
 }
 
 TraceRecorder::Req &TraceRecorder::Open(Frame &frame, Ino dir, std::string kind,
-                                        std::string n, std::string m) {
+                                        std::string n, std::string m,
+                                        std::string fl) {
   std::set<int> &slots = dirs_[dir].slots;
   int slot = 1;
   while (slots.contains(slot)) ++slot;
@@ -271,7 +278,8 @@ TraceRecorder::Req &TraceRecorder::Open(Frame &frame, Ino dir, std::string kind,
   req = Req{.slot = slot,
             .kind = std::move(kind),
             .n = std::move(n),
-            .m = std::move(m)};
+            .m = std::move(m),
+            .fl = std::move(fl)};
   return req;
 }
 
@@ -476,9 +484,11 @@ void TraceRecorder::Emit(Context &ctx, Ino dir, Req *req, std::string_view ev,
     absl::StrAppend(&json, R"(,"p":"p)", req->slot, "\"");
     if (!req->arrived) {
       // The request's first line: its Arrive, if its slot is idle.
-      absl::StrAppend(&json, R"(,"req":{"k":)", JsonStr(req->kind),
-                      ",\"n\":", JsonStr(req->n), ",\"m\":", JsonStr(req->m),
-                      "}");
+      absl::StrAppend(
+          &json, R"(,"req":{"k":)", JsonStr(req->kind),
+          ",\"n\":", JsonStr(req->n), ",\"m\":", JsonStr(req->m),
+          req->fl.empty() ? "" : absl::StrCat(",\"fl\":", JsonStr(req->fl)),
+          "}");
       req->arrived = true;
     }
   }
@@ -677,14 +687,11 @@ void TraceRecorder::RequestEnd(Context &ctx, const absl::Status &status) {
   FileRequestEnd(frame, err);
   Close(ctx, frame, status, [&](const Req &req) -> std::string {
     if (err == 0) return "";
-    // The errors the model has: a create's EEXIST from its syscall, an
-    // unlink's or rename's ENOENT from its syscall, and the EAGAIN of a
-    // readdir, unlink or rename that kept finding changes. A create whose
-    // syscall succeeded and whose object could not be recorded replies
-    // EEXIST too (CreatedButNotCompleted, step 11.4), but a failed cache
-    // write is not modelled: that ends the trace. A create whose new name
-    // was gone before its probe replies ENOENT after its syscall
-    // succeeded, which the model's guards make unreachable
+    // A create whose syscall succeeded and whose object could not be
+    // recorded replies EEXIST too (CreatedButNotCompleted, step 11.4), but
+    // a failed cache write is not modelled: that ends the trace. A create
+    // whose new name was gone before its probe replies ENOENT after its
+    // syscall succeeded, which the model's guards make unreachable
     // (ReplyObservable rejects it): only an out-of-band change can.
     if (IsCreate(req.kind) && err == EEXIST && req.syscall_ok) {
       return "failed: a create whose object could not be recorded (a "
@@ -693,18 +700,30 @@ void TraceRecorder::RequestEnd(Context &ctx, const absl::Status &status) {
     if (IsCreate(req.kind) && err == ENOENT && req.probe_absent) {
       return "out-of-band: the new name vanished before its probe";
     }
-    if (IsCreate(req.kind) && err == EEXIST) return "";
-    if ((req.kind == "unlink" || req.kind == "rename") &&
-        ((err == ENOENT && req.syscall_seen && !req.syscall_ok) ||
-         err == EAGAIN)) {
-      return "";
-    }
-    if ((req.kind == "readdir" || req.kind == "readdirplus") && err == EAGAIN) {
-      return "";
-    }
+    if (ModelReplies(req, err)) return "";
     return absl::StrCat("failed: the request failed: ", status.ToString());
   });
   After(ctx);
+}
+
+// The errors the model has: a create's EEXIST from its syscall, an
+// unlink's ENOENT from its syscall, a rename's errno from its syscall (the
+// reply has the syscall's) or its ENOENT before phase 1 (no source, or no
+// destination for an exchange), and the EAGAIN of a readdir that kept
+// finding changes. An unlink's or rename's EAGAIN goes to the model, which
+// has none since P6-S1 (its phase 1 waits and resolves again) and rejects
+// the reply.
+bool TraceRecorder::ModelReplies(const Req &req, int err) {
+  if (IsCreate(req.kind)) return err == EEXIST;
+  if (req.kind == "unlink") {
+    return (err == ENOENT && req.syscall_seen && !req.syscall_ok) ||
+           err == EAGAIN;
+  }
+  if (req.kind == "rename") {
+    return (req.syscall_seen && !req.syscall_ok && err == req.syscall_errno) ||
+           (err == ENOENT && !req.begun) || err == EAGAIN;
+  }
+  return (req.kind == "readdir" || req.kind == "readdirplus") && err == EAGAIN;
 }
 
 void TraceRecorder::Replied(Context & /*ctx*/, int errnum) {
@@ -890,10 +909,10 @@ void TraceRecorder::LookupDecided(Context &ctx, Ino parent,
       } else if (m.kind == Mapping::Kind::kRequest) {
         if (m.req_kind == "lookup" || m.req_kind == "unlink" ||
             m.req_kind == "rename") {
-          req = &Open(*rf, parent, m.req_kind, m.n, m.m);
+          req = &Open(*rf, parent, m.req_kind, m.n, m.m, m.fl);
         } else {
           // Not a step of this kind of request: the model rejects it.
-          req = &Open(*rf, parent, m.req_kind, m.n, m.m);
+          req = &Open(*rf, parent, m.req_kind, m.n, m.m, m.fl);
         }
       } else {
         // A lookup of its own (LookupOrPopulate outside any request of
@@ -1269,8 +1288,9 @@ void TraceRecorder::MutationBegun(Context &ctx, events::IdsFn ids,
     // Any other phase 1 is the request's line, for the model to judge: a
     // second phase 1 in one create, one in a request that is no mutation,
     // or an unlink's or rename's before its resolve all are rejected.
-    Req *req = rf->reqs.contains(dir) ? &rf->reqs[dir]
-                                      : &Open(*rf, dir, m.req_kind, m.n, m.m);
+    Req *req = rf->reqs.contains(dir)
+                   ? &rf->reqs[dir]
+                   : &Open(*rf, dir, m.req_kind, m.n, m.m, m.fl);
     req->begun = true;
     Emit(ctx, dir, req, "phase1",
          absl::StrCat(R"(,"outcome":"begun","synced":)", Bool(synced)));
@@ -1318,11 +1338,15 @@ void TraceRecorder::MutationSyscall(Context &ctx, const absl::Status &status) {
     // it rejects the line.
     for (Ino dir : MutatedDirs(*rf)) {
       const Mapping m = Map(*rf, dir);
-      Req &req = rf->reqs.contains(dir) ? rf->reqs[dir]
-                                        : Open(*rf, dir, m.req_kind, m.n, m.m);
-      const bool modelled =
-          err == 0 || (IsCreate(req.kind) && err == EEXIST) ||
-          ((req.kind == "unlink" || req.kind == "rename") && err == ENOENT);
+      Req &req = rf->reqs.contains(dir)
+                     ? rf->reqs[dir]
+                     : Open(*rf, dir, m.req_kind, m.n, m.m, m.fl);
+      // A rename's every errno is the model's: ENOENT, a NOREPLACE's
+      // EEXIST, and any other its refusal ("EREFUSED", which Trace.tla's
+      // T_RenameSyscall tells apart).
+      const bool modelled = err == 0 || (IsCreate(req.kind) && err == EEXIST) ||
+                            (req.kind == "unlink" && err == ENOENT) ||
+                            req.kind == "rename";
       if (!modelled) {
         // Whether the request then failed (the model's requests always
         // finish: a cut) or replied OK regardless (unexplained), its
@@ -1335,6 +1359,7 @@ void TraceRecorder::MutationSyscall(Context &ctx, const absl::Status &status) {
       }
       req.syscall_seen = true;
       req.syscall_ok = err == 0;
+      req.syscall_errno = err;
       // The names whose backing state the syscall may have changed (none
       // for an attribute change).
       std::string names = req.n.empty() ? "" : JsonStr(req.n);

@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -485,6 +486,115 @@ TEST_F(TraceRecorderTest, DirectoryNamedByTheRequestsResolveIsCut) {
     request.Finish(absl::InternalError("stop here")).IgnoreError();
   }
   EXPECT_THAT(Lines(d), Contains(HasSubstr("dir-itself: ")));
+}
+
+// --- A rename's flags and failures (P6-S1) --------------------------------
+
+// A rename of "a" over "b" in the root with `flags`, whose renameat2
+// returns `syscall`: phase 1, the syscall, its End, and the request's end
+// with the syscall's status.
+void RenameInRoot(Context &ctx, InodeId src, unsigned int flags,
+                  const absl::Status &syscall) {
+  events::RequestScope request(*ctx.events, ctx,
+                               {.op = events::Op::kRename,
+                                .ino = cache::kRootInode,
+                                .name = "a",
+                                .newparent = cache::kRootInode,
+                                .newname = "b",
+                                .flags = flags});
+  absl::StatusOr<cache::Mutation> mutation = cache::BeginRename(
+      ctx, cache::kRootInode, "a", cache::kRootInode, "b", src, std::nullopt);
+  ASSERT_THAT(mutation, IsOk());
+  ctx.events->MutationSyscallStarting(ctx);
+  ctx.events->MutationSyscall(ctx, syscall);
+  mutation->End();
+  request.Finish(syscall).IgnoreError();
+}
+
+// RENAME_NOREPLACE and RENAME_EXCHANGE are the model's (RenameFlags): the
+// request's first line carries its flag, and a NOREPLACE's EEXIST from its
+// syscall is the model's too, replied, not cut.
+TEST_F(TraceRecorderTest, RenameWithAFlagTheModelHasIsItsRequest) {
+  ASSERT_OK_AND_ASSIGN(InodeId a, Make(20, S_IFREG | 0644));
+  ASSERT_THAT(cache::LinkDentry(ctx_, cache::kRootInode, "a", a), IsOk());
+  StartTrace();
+
+  RenameInRoot(ctx_, a, RENAME_NOREPLACE,
+               ErrnoToStatus(EEXIST, "renameat2 a onto b"));
+  RenameInRoot(ctx_, a, RENAME_EXCHANGE, absl::OkStatus());
+  std::vector<std::string> lines = Lines(cache::kRootInode);
+  EXPECT_THAT(lines,
+              Contains(HasSubstr(
+                  R"({"k":"rename","n":"a","m":"b","fl":"noreplace"})")));
+  EXPECT_THAT(
+      lines,
+      Contains(HasSubstr(R"({"k":"rename","n":"a","m":"b","fl":"exchange"})")));
+  EXPECT_THAT(lines, Contains(AllOf(HasSubstr(R"("ev":"syscall")"),
+                                    HasSubstr(R"("errno":17,)"))));
+  EXPECT_THAT(lines, Contains(AllOf(HasSubstr(R"("ev":"reply")"),
+                                    HasSubstr(R"("errno":17)"))));
+  EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"cut\""))));
+  EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"unexplained\""))));
+}
+
+// RENAME_WHITEOUT is not (an open question, Q2 of
+// docs/plan/notes/p6-rename-tests-design-2026-10-31.md): it still ends the
+// trace.
+TEST_F(TraceRecorderTest, RenameWithWhiteoutIsCut) {
+  ASSERT_OK_AND_ASSIGN(InodeId a, Make(20, S_IFREG | 0644));
+  ASSERT_THAT(cache::LinkDentry(ctx_, cache::kRootInode, "a", a), IsOk());
+  StartTrace();
+
+  RenameInRoot(ctx_, a, RENAME_WHITEOUT, absl::OkStatus());
+  EXPECT_THAT(Lines(cache::kRootInode),
+              Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
+                             HasSubstr("rename-flags: "))));
+}
+
+// Any other errno of renameat2 (ENOTEMPTY, EXDEV, EACCES, ...) is the
+// model's refusal ("EREFUSED", RenameCanRefuse): the syscall's line and
+// the reply carry it, for Trace.tla to match. A reply with another errno
+// than its syscall's is no longer the model's: a cut.
+TEST_F(TraceRecorderTest, RenameRefusedByItsSyscallIsReplied) {
+  ASSERT_OK_AND_ASSIGN(InodeId a, Make(20, S_IFREG | 0644));
+  ASSERT_THAT(cache::LinkDentry(ctx_, cache::kRootInode, "a", a), IsOk());
+  StartTrace();
+
+  RenameInRoot(ctx_, a, 0, ErrnoToStatus(ENOTEMPTY, "renameat2 a onto b"));
+  std::vector<std::string> lines = Lines(cache::kRootInode);
+  EXPECT_THAT(lines, Contains(AllOf(HasSubstr(R"("ev":"syscall")"),
+                                    HasSubstr(R"("errno":39,)"))));
+  EXPECT_THAT(lines, Contains(AllOf(HasSubstr(R"("ev":"reply")"),
+                                    HasSubstr(R"("errno":39)"))));
+  EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"cut\""))));
+  EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"unexplained\""))));
+}
+
+TEST_F(TraceRecorderTest, RenameReplyingAnotherErrnoThanItsSyscallIsCut) {
+  ASSERT_OK_AND_ASSIGN(InodeId a, Make(20, S_IFREG | 0644));
+  ASSERT_THAT(cache::LinkDentry(ctx_, cache::kRootInode, "a", a), IsOk());
+  StartTrace();
+  {
+    events::RequestScope request(*ctx_.events, ctx_,
+                                 {.op = events::Op::kRename,
+                                  .ino = cache::kRootInode,
+                                  .name = "a",
+                                  .newparent = cache::kRootInode,
+                                  .newname = "b"});
+    ASSERT_OK_AND_ASSIGN(
+        cache::Mutation mutation,
+        cache::BeginRename(ctx_, cache::kRootInode, "a", cache::kRootInode, "b",
+                           a, std::nullopt));
+    ctx_.events->MutationSyscallStarting(ctx_);
+    ctx_.events->MutationSyscall(
+        ctx_, ErrnoToStatus(ENOTEMPTY, "renameat2 a onto b"));
+    mutation.End();
+    // The re-resolve after the failure failed (ReresolveAfterFailure).
+    request.Finish(ErrnoToStatus(EIO, "re-resolving a")).IgnoreError();
+  }
+  EXPECT_THAT(Lines(cache::kRootInode),
+              Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
+                             HasSubstr("failed: the request failed: "))));
 }
 
 // --- IOCTL of a directory (review of Phase 23, tests) --------------------

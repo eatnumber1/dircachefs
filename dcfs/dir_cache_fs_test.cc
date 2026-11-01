@@ -1005,6 +1005,22 @@ class DirCacheFSTest : public ::testing::Test {
     return Send(FUSE_RENAME, static_cast<uint64_t>(parent), body);
   }
 
+  // Rename with renameat2's `flags` (FUSE_RENAME2), from `uid` and `gid`.
+  Reply Rename2(InodeId parent, std::string_view name, InodeId newparent,
+                std::string_view newname, unsigned int flags, uid_t uid = 0,
+                gid_t gid = 0) {
+    struct fuse_rename2_in in = {};
+    in.newdir = static_cast<uint64_t>(newparent);
+    in.flags = flags;
+    std::string body;
+    AppendBytes(body, in);
+    body.append(name);
+    body.push_back('\0');
+    body.append(newname);
+    body.push_back('\0');
+    return Send(FUSE_RENAME2, static_cast<uint64_t>(parent), body, uid, gid);
+  }
+
   // Opens `id` (the file at `rel`) read-only while its backing file is
   // immutable (set and cleared behind dcfs's back), so that the shared
   // backing descriptor is read-only. Returns the handle (0 on failure).
@@ -2197,6 +2213,30 @@ TEST_F(DirCacheFSTest, CommonRequestsMatchTheModel) {
   EXPECT_THAT(Dirty(), Not(Contains(d)));
 }
 
+// Renames with the flags the model has (RenameFlags) and a refusal by
+// renameat2 (RenameCanRefuse, P6-S1): a RENAME_NOREPLACE onto a name
+// (EEXIST) and onto none, a RENAME_EXCHANGE of two names and one with a
+// name that is not there (ENOENT, before phase 1), and a rename from a
+// caller who may not write the directory (EACCES).
+TEST_F(DirCacheFSTest, RenameFlagsAndRefusalsMatchTheModel) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/a"));
+  WriteFile(Path("d/b"));
+  WriteFile(Path("d/c"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+
+  StartTrace();
+  EXPECT_EQ(Rename2(d, "a", d, "b", RENAME_NOREPLACE).error, -EEXIST);
+  EXPECT_EQ(Rename2(d, "a", d, "e", RENAME_NOREPLACE).error, 0);
+  EXPECT_EQ(Rename2(d, "e", d, "b", RENAME_EXCHANGE).error, 0);
+  EXPECT_EQ(Rename2(d, "b", d, "x", RENAME_EXCHANGE).error, -ENOENT);
+  EXPECT_EQ(Rename2(d, "c", d, "b", 0, 1000, 1000).error, -EACCES);
+  EXPECT_THAT(List(d, true),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "b", "c", "e")));
+}
+
 // A getattr and a readdirplus of directories whose attributes are unknown
 // (left so by the setup): each refreshes them (its statx, then a fill).
 TEST_F(DirCacheFSTest, UnknownAttributesAreRefreshed) {
@@ -2239,6 +2279,17 @@ TEST_F(DirCacheFSTest, TraceScenarioUnlink) {
 
   StartTrace();
   Unlink(kRootInode, "a");
+}
+
+// A rename of a cached name over another in the root.
+TEST_F(DirCacheFSTest, TraceScenarioRename) {
+  WriteFile(Path("a"));
+  WriteFile(Path("b"));
+  Start();
+  ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
+
+  StartTrace();
+  Rename(kRootInode, "a", kRootInode, "b");
 }
 
 // A mkdir in the root during a sync point's syncfs (as
