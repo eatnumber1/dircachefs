@@ -333,12 +333,12 @@ Settled here so that the parts of slice 3 can be built apart.
   runner only: one record per request in flight). Mode 0700 for the three; the
   sandbox runs as the same user.
 - **Request**, `incoming/ID.json`, at most 4 KiB, no unknown key:
-  `{"id", "kind": "check"|"merge"|"keep_ref", "lane": "N", "branch": "B",
-  "name": "NAME"}` (`name` for `keep_ref` only). `ID` is the client's
+  `id`, `kind` (`check`, `merge` or `keep_ref`), `lane` (the number),
+  `branch`, and `name` (for `keep_ref` only). `ID` is the client's
   `<unix ns>-<pid>-<counter>`, the file's stem. Requests are taken in the order
   of their names; one at a time.
-- **Answer**, `answers/ID.json`: `{"id", "verdict": "granted"|"refused",
-  "reason", "output_tail"}`. The client waits for it by inotify on `answers/`
+- **Answer**, `answers/ID.json`: `id`, `verdict` (`granted` or `refused`),
+  `reason` and `output_tail`. The client waits for it by inotify on `answers/`
   (an event; no polling loop, and the same for the runner on `incoming/`).
 - **Validation** (a refusal is answered with its reason and runs nothing):
   kind in the closed set; `lane` is 1 to 3 digits and `lanes/lane-N` is a git
@@ -362,11 +362,11 @@ Settled here so that the parts of slice 3 can be built apart.
   the dashboard directory, so they are the lane's own.
 - **Publish into main** (the runner's own git, after `merge_lane` succeeded in
   its checkout, recording `published` in `work/ID.json` before and `merged`
-  after): read-only checks that main is on `main`, has no uncommitted change and
-  that no untracked file of main is at a path the commits add; then `git -C main
-  fetch RUNNER_CHECKOUT main` (objects), then `git -C main merge --ff-only
-  SHA`. A restart that finds `published` and main not at SHA runs the
-  fast-forward again.
+  after): read-only checks that main is on `main`, has no uncommitted change
+  and that no untracked file of main is at a path the commits add; then a
+  `git fetch` of the runner's checkout into main (objects), then
+  `git merge --ff-only` of the checked commit in main. A restart that finds
+  `published` and main not at the commit runs the fast-forward again.
 - **A tip that is not a fast-forward of main** is refused when the request is
   taken, in seconds, naming main's tip: the lane rebases and asks again. The
   runner never rewrites a hash. The runner runs no presubmit and no test (russ,
