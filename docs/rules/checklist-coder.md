@@ -6,9 +6,11 @@ before you report, or the report says why not. The rules live where the
 links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 
 1. Did a test that fails on the unchanged code come first, with the failure
-   shown and no test weakened, and do the tests run in QEMU guests?
+   shown and no test weakened, do the tests run in QEMU guests, and does every
+   new known-bug cell fail for its stated reason?
    [test first](/docs/rules/style/test-first.md),
-   [tests in QEMU](/docs/rules/style/tests-in-qemu.md)
+   [tests in QEMU](/docs/rules/style/tests-in-qemu.md),
+   [model everything](/docs/rules/process/formal-model-everything.md)
 2. Did you read the docs of every tool, flag, API or library new to this
    repository before using it, and cite what you read where you use it?
    [read the docs](/docs/rules/agents/read-the-docs.md)
@@ -19,16 +21,24 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 4. Is there no timer, sleep or retry loop in what you added?
    [no timers](/docs/rules/style/no-timers.md),
    [no retry loops](/docs/rules/style/no-retry-loops.md)
-5. Does each comment you added say the non-obvious why, and does code added
-   for a reason name its source?
+5. Does each comment, README or doc you added say the non-obvious why and
+   claim only what the code, tests or model show, and does a kernel or tool
+   claim cite the pinned source you read?
    [comments name their source](/docs/rules/style/comments-name-source.md),
+   [comments are facts](/docs/rules/style/comments-are-facts.md),
+   [kernel citation form](/docs/rules/style/kernel-citation-form.md),
    [self-explanatory code
    first](/docs/rules/style/comments-self-explanatory.md)
-6. Does every bound, limit or size constant say where its value comes from?
+6. Does every bound, limit or size constant say where its value comes from,
+   and after any change of a value, claim or design was the old one grepped
+   out of the docs, comments, sums and tables, and every file:line citation
+   re-read after the final rebase?
    [numbers cite their
-   source](/docs/rules/style/numbers-cite-their-source.md)
+   source](/docs/rules/style/numbers-cite-their-source.md),
+   [comments are facts](/docs/rules/style/comments-are-facts.md)
 7. Did you ask what the backing does for each operation you touched, and can
-   you name the input that reaches each branch you added?
+   you name the input that reaches each branch you added and the test that
+   fails if it flips?
    [behave like the backing](/docs/rules/design/behave-like-backing.md),
    [reachable cause](/docs/rules/style/reachable-cause.md)
 8. Does the change copy a limit another component owns, or add a branch
@@ -50,8 +60,10 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
     [commit subject](/docs/rules/style/commit-subject.md),
     [commit body](/docs/rules/style/commit-body.md),
     [trailer](/docs/rules/process/coauthor-trailer.md)
-13. Does your report say only what you observed, give each design decision
-    with its real alternative, and carry the `Delegated:` line?
+13. Does your report say only what you observed, with the red run's output
+    and any required mutation or coverage numbers saved where it quotes them,
+    give each design decision with its real alternative, and carry the
+    `Delegated:` line?
     [report only what you
     observed](/docs/rules/process/report-only-observed.md),
     [design decisions](/docs/rules/process/report-design-decisions.md),

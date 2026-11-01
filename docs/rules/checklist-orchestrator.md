@@ -84,6 +84,11 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    [dirty lanes, F111](/docs/plan/followups.tsv#L100)
 3. Is the freed resource assigned its next ready work?
    [ready work, F154](/docs/rules/process/resource-ready-work.md)
+4. Does each item of the brief appear in the worker's diff, with the worker's
+   claims re-read at file:line after the final rebase?
+   [dispatch prompt](/docs/rules/process/dispatch-prompt.md),
+   [check before
+   claiming](/docs/rules/orchestrator/check-before-claiming.md)
 
 ## before-stop
 
