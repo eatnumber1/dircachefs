@@ -1198,8 +1198,11 @@ class ForemanTest(unittest.TestCase):
         self.assertNotIn("--resume", bootstrap["argv"])
         # The permission setup of a foreman write job, not a copy, and the
         # replay of the prompt, whose event is the read.
-        base = foreman.claude_command("x", "sonnet", None, False,
-                                      resume="sess-1")[1:]
+        import foreman_session
+        base = foreman.claude_command(
+            "x", "sonnet", None, False, resume="sess-1",
+            auto_compact_tokens=foreman_session.
+            COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS)[1:]
         for call, text in ((brief, "dispatch work"),
                            (finished, "worker finished")):
             argv = call["argv"]
