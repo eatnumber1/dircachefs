@@ -180,6 +180,7 @@ py_test(
         ":dashboard_lanes_lib",
         ":foreman_lib",
         ":opencode_go_lib",
+        ":python_script",
         ":wake_orchestrator_lib",
     ],
 )
@@ -600,6 +601,7 @@ py_test(
         ":dashboard_lanes_lib",
         ":merge_lane_lib",
         ":premerge_lib",
+        ":python_script",
         "//tools/diff_coverage:diff_coverage_lib",
     ],
 )
@@ -647,6 +649,7 @@ py_test(
         "//:.github/ci/test.sh",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":python_script"],
 )
 
 # PreToolUse hook on Bash and Monitor that refuses the commands our process
@@ -682,6 +685,39 @@ py_library(
     imports = ["testonly"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":dashboard_lanes_lib"],
+)
+
+# What a fake program written in Python is run through (testonly/py_fake.cc):
+# no `#!` line, which holds 256 bytes, names the interpreter.
+cc_binary(
+    name = "py_fake",
+    testonly = True,
+    srcs = ["testonly/py_fake.cc"],
+)
+
+# The helper that installs a fake program written in Python, and the launcher
+# it runs through, which testonly/python_script.py finds beside the helper in
+# the runfiles tree (../py_fake).
+py_library(
+    name = "python_script",
+    testonly = True,
+    srcs = ["testonly/python_script.py"],
+    data = [":py_fake"],
+    imports = ["testonly"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "python_script_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["testonly/python_script_test.py"],
+    main = "testonly/python_script_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":bazel_gate_lib",
+        ":python_script",
+    ],
 )
 
 # Merges a lane's branch into the main checkout, fast-forward only. See

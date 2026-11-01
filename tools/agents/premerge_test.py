@@ -29,6 +29,7 @@ import diff_coverage_check  # noqa: E402
 import diff_coverage_run  # noqa: E402
 import merge_lane  # noqa: E402
 import premerge  # noqa: E402
+import python_script  # noqa: E402
 
 GATE = pathlib.Path(__file__).resolve().parent / "bazel_gate.py"
 GIT_IDENTITY = {
@@ -1721,8 +1722,7 @@ class GateTest(RepoCase):
                 self.assertNotIn("premerge", done.stderr)
 
 
-FAKE_BAZEL_PY = """#!%(python)s
-import json, os, shutil, sys
+FAKE_BAZEL_PY = """import json, os, shutil, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps(args) + "\\n")
@@ -1842,8 +1842,11 @@ class GateCoverageTest(RepoCase):
     def setUp(self):
         super().setUp()
         self.fake = self.root / "bin" / "bazel"
-        write(self.fake, FAKE_BAZEL_PY % {"python": sys.executable})
-        self.fake.chmod(self.fake.stat().st_mode | stat.S_IXUSR)
+        # The interpreter of the fake: a path no `#!` line holds, as the path
+        # of sys.executable is under Bazel on CI (python_script.py).
+        self.python = python_script.long_interpreter(self.root / "python")
+        python_script.write_python_script(
+            self.fake, FAKE_BAZEL_PY, python=self.python)
         self.log = self.root / "log"
         self.report = self.root / "report.dat"
         write(self.report, COVERED)

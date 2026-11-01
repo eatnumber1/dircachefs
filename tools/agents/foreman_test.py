@@ -1151,8 +1151,7 @@ class ForemanTest(unittest.TestCase):
     # with the init event that names the session (claude: system/init
     # session_id, testdata/claude_session_excerpt.jsonl; agy: init
     # conversation_id, testdata/gemini_worker_excerpt.jsonl).
-    FAKE_SESSION_CLI = """#!%(python)s
-import json, os, sys
+    FAKE_SESSION_CLI = """import json, os, sys
 me = os.path.abspath(__file__)
 stdin = sys.stdin.read()
 mode = "ok"
@@ -1189,16 +1188,28 @@ else:
                     "permission denied: Bash" if mode == "deny" else "ok"}})
 """
 
+    def _install_python_fake(self, path, code):
+        """Installs the fake program `path` that runs the Python `code`, with
+        an interpreter whose path no `#!` line holds, as the path of
+        sys.executable is under Bazel on CI (python_script.py). Imported here,
+        not at the top: :foreman_journal_tests runs this file as a program that
+        is not testonly, so it cannot depend on the testonly helper, and the
+        two tests it runs install no fake.
+        """
+        import python_script
+        interpreter_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(interpreter_dir.cleanup)
+        return python_script.write_python_script(
+            path, code,
+            python=python_script.long_interpreter(interpreter_dir.name))
+
     def _fake_session_cli(self, kind, on_path=False):
         # On a PATH directory the fake is named as the real binary.
         path = (os.path.join(self.root, "path", kind) if on_path else
                 os.path.join(self.root, "bin", "fake_" + kind))
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(self.FAKE_SESSION_CLI
-                    % {"python": sys.executable, "kind": kind})
-        os.chmod(path, 0o755)
-        return path
+        return self._install_python_fake(
+            path, self.FAKE_SESSION_CLI % {"kind": kind})
 
     def _fake_calls(self, path):
         try:
@@ -1433,8 +1444,7 @@ else:
     # logs each turn, answers with the init event that names its session and
     # runs every `RUN: COMMAND` line of the prompt in its own environment,
     # as the tool call of a real coordinator does.
-    FAKE_COORDINATOR_CLI = """#!%(python)s
-import json, os, subprocess, sys
+    FAKE_COORDINATOR_CLI = """import json, os, subprocess, sys
 me = os.path.abspath(__file__)
 kind = "%(kind)s"
 stdin = sys.stdin.read()
@@ -1487,10 +1497,8 @@ else:
         bin_dir = os.path.join(base, "bin")
         os.makedirs(bin_dir)
         fake = os.path.join(bin_dir, kind)
-        with open(fake, "w", encoding="utf-8") as f:
-            f.write(self.FAKE_COORDINATOR_CLI
-                    % {"python": sys.executable, "kind": kind})
-        os.chmod(fake, 0o755)
+        self._install_python_fake(
+            fake, self.FAKE_COORDINATOR_CLI % {"kind": kind})
         home = os.path.join(base, "home")
         script = os.path.join(home, ".config", "dcfs", "wake-orchestrator.sh")
         os.makedirs(os.path.dirname(script))

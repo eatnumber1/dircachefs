@@ -24,11 +24,12 @@ runs the stand-in: it is the `bazel` first on PATH, which the gate execs.
 
 import json
 import os
-import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+
+import python_script
 
 TEST_SH = ""  # set from the command line: test=<//:.github/ci/test.sh>
 SHARD_SH = ""  # set from the command line: shard=<//:.github/ci/shard.sh>
@@ -48,8 +49,7 @@ WEEKLY = ["//test/qemu:idle_long_test",
 
 # The stand-in. Its table is the JSON in $STUB_TABLE; it appends every call
 # to $STUB_CALLS, one JSON array per line.
-STUB = r'''#!%(python)s
-import json, os, re, sys
+STUB = r'''import json, os, re, sys
 
 args = sys.argv[1:]
 with open(os.environ["STUB_CALLS"], "a") as f:
@@ -120,10 +120,24 @@ class TestShListingTest(unittest.TestCase):
                        os.path.join(agents, os.path.basename(path)))
         self.bin = os.path.join(root, "bin")
         os.makedirs(self.bin)
-        stub = os.path.join(self.bin, "bazel")
-        with open(stub, "w", encoding="utf-8") as f:
-            f.write(STUB % {"python": sys.executable, "fixture": FIXTURE})
-        os.chmod(stub, os.stat(stub).st_mode | stat.S_IXUSR)
+        # The interpreter of the stand-in: a path no `#!` line holds, as the
+        # path of sys.executable is under Bazel on CI (python_script.py).
+        self.python = python_script.long_interpreter(
+            os.path.join(root, "python"))
+        python_script.write_python_script(
+            os.path.join(self.bin, "bazel"), STUB % {"fixture": FIXTURE},
+            python=self.python)
+        # What a stand-in that is not run lets through: execvp goes on to the
+        # next directory of PATH, where the real bazelisk would start a Bazel
+        # server and hang the test instead of failing it.
+        self.later = os.path.join(root, "later")
+        os.makedirs(self.later)
+        short = os.path.join(root, "py")
+        os.symlink(sys.executable, short)
+        python_script.write_python_script(
+            os.path.join(self.later, "bazel"),
+            "import sys\nsys.stderr.write('the later bazel ran\\n')\n"
+            "sys.exit(99)\n", python=short)
         # The fixture is a `manual` test of the size large: `bazel query` has
         # it, test.sh must drop it before it analyses anything.
         self.table = {"sizes": dict(SIZES), "incompatible": [],
@@ -135,7 +149,8 @@ class TestShListingTest(unittest.TestCase):
         with open(table, "w", encoding="utf-8") as f:
             json.dump(self.table, f)
         environ = dict(os.environ, STUB_TABLE=table, STUB_CALLS=self.calls,
-                       PATH=self.bin + os.pathsep + os.environ["PATH"])
+                       PATH=os.pathsep.join(
+                           [self.bin, self.later, os.environ["PATH"]]))
         environ.pop("DCFS_CI_KVM", None)
         # The host's trace is not the test's.
         environ.pop("DCFS_BAZEL_GATE_TRACE", None)
