@@ -37,10 +37,10 @@ All of `bash_guard`'s seven rules and the orchestrator checklists are Claude
 Code `PreToolUse` hooks only (`.claude/settings.json:24-37`; on a refusal it
 prints the rule to stderr and exits 2, `bash_guard.py:755-765`). OpenCode runs
 carry F293's `edit` deny rules and `external_directory`, and stop on a denial,
-but `bash` is `allow` on a write run (`foreman.py:765-790`). agy write runs and
+but `bash` is `allow` on a write run (`foreman.py:765-791`). agy write runs and
 orchestrator sessions pass `--dangerously-skip-permissions`
-(`foreman.py:1938-1963`, `foreman_session.py`): nothing guards them but
-`foreman.py`'s run-level checks, which all three share.
+(`foreman.py:1973-1998`, `foreman_session.py:125-128`): nothing guards them
+but `foreman.py`'s run-level checks, which all three share.
 
 ## 4. The CLIs' mechanisms (research section 2, cited there)
 
