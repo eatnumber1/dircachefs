@@ -3513,6 +3513,22 @@ tla_gate_trace_test(
     test = ":gate_unit_and_real_traces",
 )
 
+# trace_gate_hold_across_wait_test: a claim that waits keeps admission and the
+# units it took. The model of the gate before 2026-10-31, which held nothing
+# while it waited (BugAdmitWhileWaiting), rejects the trace of the waiting
+# claim at its `wait` line.
+tla_gate_trace_test(
+    name = "trace_gate_hold_across_wait_test",
+    size = "small",
+    timeout = "short",
+    actions = "trace_tests/gate_actions.txt",
+    cfg = "trace_tests/gate_hold_across_wait.cfg",
+    expect_reject = "__main__.SlotsTest.test_third_full_invocation_waits_and_exit_releases",
+    expect_reject_event = "\"ev\":\"wait\"",
+    filters = ["test_third_full_invocation_waits_and_exit_releases"],
+    test = "//tools/agents:bazel_gate_test",
+)
+
 [
     tla_gate_trace_test(
         name = "trace_gate_%s_test" % bug,
