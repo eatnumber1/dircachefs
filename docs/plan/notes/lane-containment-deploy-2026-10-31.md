@@ -324,6 +324,62 @@ read-only HOME and reading the failing path, after reading each CLI's docs;
 (3) a Bazel server per sandboxed run (the server dies with the PID namespace;
 the output base stays warm, startup is slower).
 
+## 8a. Slice 3: decisions before the code (foreman-9, 2026-11-01)
+
+Settled here so that the parts of slice 3 can be built apart.
+
+- **Layout.** `~/.cache/dcfs/merge-spool/` holds `incoming/` (the sandbox
+  writes), `answers/` (the sandbox reads, the runner writes) and `work/` (the
+  runner only: one record per request in flight). Mode 0700 for the three; the
+  sandbox runs as the same user.
+- **Request**, `incoming/ID.json`, at most 4 KiB, no unknown key:
+  `{"id", "kind": "check"|"merge"|"keep_ref", "lane": "N", "branch": "B",
+  "name": "NAME"}` (`name` for `keep_ref` only). `ID` is the client's
+  `<unix ns>-<pid>-<counter>`, the file's stem. Requests are taken in the order
+  of their names; one at a time.
+- **Answer**, `answers/ID.json`: `{"id", "verdict": "granted"|"refused",
+  "reason", "output_tail"}`. The client waits for it by inotify on `answers/`
+  (an event; no polling loop, and the same for the runner on `incoming/`).
+- **Validation** (a refusal is answered with its reason and runs nothing):
+  kind in the closed set; `lane` is 1 to 3 digits and `lanes/lane-N` is a git
+  clone; `branch` matches `[A-Za-z0-9._/-]{1,100}`, does not start with `-`,
+  has no `..`, is not `main`, and `refs/heads/B` exists in the lane; `name`
+  matches `[A-Za-z0-9._-]{1,60}` and does not start with `.` or `-`; for
+  `keep_ref`, `refs/heads/keep-NAME` does not exist in main (a read). The
+  request never names a path.
+- **Who may ask for what.** The spool is not an authentication boundary: any
+  sandbox of the user can write `incoming/`. The property is that nothing but
+  the closed, validated, gated operations writes main (a foreman can merge
+  another lane's branch only if every gate of `merge_lane` passes for it, as it
+  can today).
+- **The runner's checkout.** `~/Sources/dircachefs/lanes/runner`, a separate
+  clone of main (not a worktree). At the start of every request: `git fetch`
+  main, `checkout -B main FETCH_HEAD`, `clean -fd` (not `-x`: Bazel's symlinks
+  stay). `merge_lane` runs from it as `bazel run //tools/agents:merge_lane`
+  with `DCFS_MAIN_REPO` set to it: `merge_lane` finds the lanes under
+  `~/Sources/dircachefs/lanes` by itself (`Env.lanes_root` comes from HOME, not
+  from the main repository), and its premerge record and dashboard state are in
+  the dashboard directory, so they are the lane's own.
+- **Publish into main** (the runner's own git, after `merge_lane` succeeded in
+  its checkout, recording `published` in `work/ID.json` before and `merged`
+  after): read-only checks that main is on `main`, has no uncommitted change and
+  that no untracked file of main is at a path the commits add; then `git -C main
+  fetch RUNNER_CHECKOUT main` (objects), then `git -C main merge --ff-only
+  SHA`. A restart that finds `published` and main not at SHA runs the
+  fast-forward again.
+- **A tip that is not a fast-forward of main** is refused when the request is
+  taken, in seconds, naming main's tip: the lane rebases and asks again. The
+  runner never rewrites a hash. The runner runs no presubmit and no test (russ,
+  2026-11-01): the lane's presubmit on the exact tree is the record, and
+  `merge_lane --check` verifies it.
+- **Commands** go through an interface (`argv`, `cwd`, `env` -> exit code and
+  the tail of the output) that tests fake; the real one is `fork`/`exec`.
+- **Parts and tests.** 3a, 3b and 3c are host tests; 3d is host tests with real
+  git repositories in a temporary directory and a fake `merge_lane`; 3e adds a
+  guest acceptance with the real `merge_lane --check`. The runner's trace
+  events of section 6 are written to a file named by `DCFS_LANE_TRACE` and a
+  host test replays them against `LaneContainmentTrace.tla`.
+
 ## 9. Inventory of the writers of main, and what each becomes
 
 Found by reading, 2026-10-31; the code step re-greps and the red test of slice 2
