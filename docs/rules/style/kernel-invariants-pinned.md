@@ -21,4 +21,5 @@ tested)"). A cited kernel invariant that lets dcfs skip work or decide a
 result is pinned by a native `kernel_facts_test` case citing the kernel
 `path:line` and the symbol at the version read (Linux v7.3-rc7; see
 [cite by symbol](/docs/rules/style/cite-by-symbol.md)). The weekly job
-(`rule-kernel-facts-weekly`) runs these, so a kernel change surfaces there. Step 25.46 audits the existing reliances.
+(`rule-kernel-facts-weekly`) runs these, so a kernel change surfaces there.
+Step 25.46 audits the existing reliances.
