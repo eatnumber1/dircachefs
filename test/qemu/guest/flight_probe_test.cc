@@ -3,8 +3,9 @@
 // (docs/plan/notes/kernel-tracing-2026-10-31.md, "Flight recorder design" and
 // "Unverified, and open"): a tracefs instance of its own, trace_clock
 // "counter", trace_marker, the stats file's loss counters, the fuse events
-// once the module is loaded, and a kprobe on lock_rename that prints both
-// parents' names. Each test names the claim it checks; a failure here is a
+// once the module is loaded, and a kprobe on vfs_rename that prints both
+// dentries' names (a kprobe on lock_rename does not see an ordinary rename:
+// it is inlined). Each test names the claim it checks; a failure here is a
 // claim of the note that is wrong.
 
 #include <fcntl.h>
@@ -195,8 +196,10 @@ absl::StatusOr<std::string> TraceOneRename(std::string_view probe,
 // kprobe_events is global; the probe is removed afterwards.
 TEST(FlightProbeTest, KprobeOnVfsRenameNamesBothEntries) {
   absl::Cleanup cleanup = [] {
-    (void)Write(absl::StrCat(kTracing, "/kprobe_events"), "");
+    // The instance goes first: an O_TRUNC open of kprobe_events fails with
+    // EBUSY while a probe's event is enabled (trace_kprobe.c:1341-1344).
     RemoveInstance();
+    (void)Write(absl::StrCat(kTracing, "/kprobe_events"), "");
   };
   ASSERT_OK_AND_ASSIGN(
       std::string trace,
@@ -214,8 +217,10 @@ TEST(FlightProbeTest, KprobeOnVfsRenameNamesBothEntries) {
 // recorder uses vfs_rename (above), not lock_rename, for the rename span.
 TEST(FlightProbeTest, KprobeOnLockRenameDoesNotSeeTheInKernelRename) {
   absl::Cleanup cleanup = [] {
-    (void)Write(absl::StrCat(kTracing, "/kprobe_events"), "");
+    // The instance goes first: an O_TRUNC open of kprobe_events fails with
+    // EBUSY while a probe's event is enabled (trace_kprobe.c:1341-1344).
     RemoveInstance();
+    (void)Write(absl::StrCat(kTracing, "/kprobe_events"), "");
   };
   ASSERT_OK_AND_ASSIGN(
       std::string trace,
