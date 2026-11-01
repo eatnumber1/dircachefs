@@ -3580,6 +3580,17 @@ tlc_test(
     srcs = ["foreman_inbox.tla"],
 )
 
+# renameOverwrites with no crash holds: its known bug's loss is the crash's.
+tlc_test(
+    name = "foreman_inbox_rename_nocrash_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_foreman_inbox_rename_nocrash.cfg",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
 tlc_test(
     name = "limitation_foreman_inbox_noRedrive_test",
     resources = "small",
@@ -3623,6 +3634,19 @@ tlc_test(
     size = "small",
     timeout = "short",
     config = "MC_foreman_inbox_trace_crash.cfg",
+    spec = "MCforemanInboxTrace.tla",
+    srcs = [
+        "ForemanInboxTrace.tla",
+        "foreman_inbox.tla",
+    ],
+)
+
+tlc_test(
+    name = "trace_foreman_inbox_overlap_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_foreman_inbox_trace_overlap.cfg",
     spec = "MCforemanInboxTrace.tla",
     srcs = [
         "ForemanInboxTrace.tla",
