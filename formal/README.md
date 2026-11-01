@@ -3744,7 +3744,7 @@ command at a time, so the claims overlap.
 | `real_overlap_f237d` | the same | step-F237d | no wait: both runs let go of their units after the build, both nested gates scan with a free unit |
 
 Six are valid (`trace_gate_test`, 2026-11-01: 45 valid with the unit tests'
-40, 0 invalid, 0 TLC errors); the two with a waiter of the gate before
+39, 0 invalid, 0 TLC errors); the two with a waiter of the gate before
 2026-10-31 are not, and are rejected on purpose. `real_flock_wait` is the
 real-Bazel trace of the wait. Two tests show the valid ones bite
 (`trace_gate_real_admit_while_waiting_test`: the waiter of `real_flock_wait` is
