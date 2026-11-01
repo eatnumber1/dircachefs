@@ -1443,3 +1443,24 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-01	MS	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/plan/notes/model-selection-2026-11-01.md:11	Short paths do not resolve from the note's directory	no	fixed aad3c9be
 2026-11-01	MS	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/plan/notes/model-selection-2026-11-01.md:30	The note does not say what each per-step rate divides by	no	fixed aad3c9be
 2026-11-01	MS	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		docs/rules/process/spend-perishable-quota.md:26	The pools configuration is not named	no	fixed aad3c9be
+2026-11-01	MS-guard	1	dcfs-style-reviewer/agy-gemini-4-argon/high	should	correctness		tools/agents/model_chain.py:748	A huge 'Resets in' wait overflows timedelta or int() before the cap	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-style-reviewer/agy-gemini-4-argon/high	should	test-gap		tools/agents/foreman_test.py:1906	The RESOURCE_EXHAUSTED half of the quota line, the unreachable ProcessLookupError handler and a stopwatch assertion	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-style-reviewer/agy-gemini-4-argon/high	nit	comment-accuracy		tools/agents/foreman.py:1480	Comments cite the ephemeral run name MS-rev2, which is not in the repository	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	should	test-gap	docs/style.md 2	tools/agents/foreman_test.py:1927	A duration assertion makes the verdict depend on host load	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	should	correctness		tools/agents/model_chain.py:748	timedelta/int overflow on a huge wait before the cap	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	should	test-gap		tools/agents/model_chain.py:754	The 7-day cap has no test	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	should	test-gap		tools/agents/foreman.py:2796	The RESOURCE_EXHAUSTED half of is_agy_quota_line has no test	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	should	dead-code		tools/agents/foreman.py:2922	except ProcessLookupError around killpg cannot run	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	should	correctness		tools/agents/foreman.py:4452	Only agy/MODEL is marked, not the other models of the pool	no	declined
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	should	comment-accuracy		tools/agents/foreman.py:2873	Comments cite MS-rev2, which is nowhere in the repository	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	should	docs		tools/agents/README.md:3841	The from-error reference omits the new agy row	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	docs		tools/agents/README.md:2938	The Known issue paragraph says foreman hangs on a non-JSON AGY_ERROR line	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	comment-accuracy		tools/agents/foreman.py:3945	The run_foreman docstring says agy's Gemini meter is read	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	dead-code		tools/agents/foreman.py:2875	if quota_error is None is always true	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	naming		tools/agents/model_chain.py:755	found.group(0)[10:] hides len('Resets in ')	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	comment-accuracy		tools/agents/model_chain.py:731	The comment says the exhausted bucket, not the pool's five-hour bucket	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-reviewer/max-claude-opus-5-5/high	nit	correctness		tools/agents/foreman.py:2896	Quota errors as a JSON result or in an agy review do not reach from-error	no	declined
+2026-11-01	MS-guard	2	dcfs-reviewer/max-claude-opus-5-5/high	should	test-gap	docs/rules/style/no-timers.md	tools/agents/foreman_test.py:405	The fake agy gives up after a 20 s select, a timer where foreman can signal	no	fixed bc30546b
+2026-11-01	MS-guard	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	comment-accuracy		tools/agents/README.md:2392	The README says the meter does not show the quota, against the note	no	fixed 4f9163f5
+2026-11-01	MS-guard	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	comment-accuracy		tools/agents/foreman.py:3919	The run_foreman docstring omits the agy quota mark	no	fixed 4f9163f5
+2026-11-01	MS-guard	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	correctness		tools/agents/model_chain.py:748	A zero-padded wait counts as a week	no	fixed bc30546b
