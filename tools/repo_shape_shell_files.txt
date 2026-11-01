@@ -1,5 +1,5 @@
-# Shell files outside test/qemu/ (a *.sh file, or a file whose first line is a
-# shell shebang), one path per line: tools/repo_shape.py shell_in_the_tree.
+# Shell files outside test/qemu/ (a *.sh, *.sh.tpl or *.bash file, or a file
+# whose first line is a shell shebang), one path per line: tools/repo_shape.py shell_in_the_tree.
 # A list that only shrinks (docs/rules/style/cpp-over-shell.md; russ,
 # 2026-10-31): a new shell file is refused, write it in C++. test/qemu/ is
 # counted by no_new_guest_shell and guest_shell_lines.

@@ -32,8 +32,8 @@ Each function takes the root of a source tree and returns a list of problems
   (docs/plan/followups.tsv, the 2026-10-25 no-new-shell row: a worker grew
   cost_lib.sh by 127 lines, guest/init and scripts/mkinitramfs.sh with it);
 - shell_in_the_tree: the C++-over-shell rule over the whole tree
-  (docs/rules/style/cpp-over-shell.md): a `.sh` file (or a file whose first
-  line is a shell shebang) outside test/qemu/ is listed in
+  (docs/rules/style/cpp-over-shell.md): a `.sh`, `.sh.tpl` or `.bash` file (or
+  a file whose first line is a shell shebang) outside test/qemu/ is listed in
   tools/repo_shape_shell_files.txt, and a shell shebang literal written into
   any file (a script generated as a string in a Python or C++ test) is
   counted per file in tools/repo_shape_shell_shebangs.txt; both lists only
@@ -440,7 +440,8 @@ SHEBANG_LITERAL_RE = re.compile(
     r"(?:[^ \t\"'\\\n]+[ \t]+)*?(?:(?:/[\w.+-]+)*/)?"
     r"|(?:/[\w.+-]*)*/)?"
     r"(?:busybox[ \t]+a?sh|zsh|ksh|dash|ash|bash|sh)\b(?![-\w])")
-# Markdown shows shebangs as documentation; it is not a source file.
+# Markdown shows shebangs as documentation, and the data notes (.jsonl, .tsv)
+# quote them; none of these is a source file.
 SHEBANG_SKIPPED_SUFFIXES = (".md", ".jsonl", ".tsv")
 # A file that is shell by its name, whatever its first line says.
 SHELL_NAME_SUFFIXES = (".sh", ".sh.tpl", ".bash")
@@ -460,12 +461,14 @@ def shell_in_the_tree(root, tracked=None):
     written as a string into a Python or C++ test, or a new `.sh` elsewhere,
     got past them (russ, 2026-10-31). So:
 
-    - a shell file outside test/qemu/ (a `.sh` file, or a file whose first
-      line is a shell shebang) is listed in tools/repo_shape_shell_files.txt,
+    - a shell file outside test/qemu/ (a `.sh`, `.sh.tpl` or `.bash` file, or
+      a file whose first line is a shell shebang) is listed in
+      tools/repo_shape_shell_files.txt,
       a list that only shrinks; test/qemu/ stays with no_new_guest_shell and
       guest_shell_lines;
     - a shell shebang literal anywhere else in a file's text (not its own
-      first line when that is its shebang; not Markdown) is counted per file
+      first line when that is its shebang; not Markdown or the .jsonl and
+      .tsv data) is counted per file
       in tools/repo_shape_shell_shebangs.txt, a list that only shrinks.
 
     A list that is missing is a problem, never a pass: the check did not

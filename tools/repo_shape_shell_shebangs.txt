@@ -2,7 +2,8 @@
 # a file other than as its own first line, `path count` per line:
 # tools/repo_shape.py shell_in_the_tree. A script held in a string is shell
 # all the same. A list that only shrinks (docs/rules/style/cpp-over-shell.md;
-# russ, 2026-10-31); Markdown is not scanned.
+# russ, 2026-10-31); Markdown and the .jsonl and
+# .tsv data are not scanned.
 dcfs/fsck_test.cc 1
 formal/trace.bzl 2
 test/qemu/guest/init 4
