@@ -53,7 +53,7 @@ cc_library(
         "generic/regc_locale.c",
         "generic/regc_nfa.c",
         "generic/tclUniData.c",
-    ],
+    ] + glob(["generic/*.decls"]),  # included by the *StubInit.c files
     copts = TCL_DEFS + [
         "-DBUILD_tcl",
         # unix/Makefile.in's TCL_LOCATIONS: the default script library and
