@@ -1173,13 +1173,28 @@ tlc_test(
 
 # A light claim that waits while one unit is held long and another is let go
 # takes the unit let go (gate_wait_any_test, NoUnitIdleWhileClaimWaits).
+# 176,000 states, 104 s with 2 workers (2026-11-01).
 tlc_test(
     name = "gate_wait_any_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_gate_wait_any.cfg",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+# The gate from 2026-10-31 to 2026-11-01 in the same cell: the claim blocked
+# on the first unit it found occupied, and a unit let go of meanwhile stood
+# idle.
+tlc_test(
+    name = "known_bug_gate_wait_on_first_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "MC_gate_wait_any.cfg",
-    spec = "testonly/gate_wait_any.tla",
+    config = "known_bugs/gate_wait_on_first.cfg",
+    expect_violation = "Invariant NoUnitIdleWhileClaimWaits is violated",
+    spec = "known_bugs/gate_wait_on_first.tla",
     srcs = ["gate.tla", "MCgate.tla"],
 )
 
@@ -1271,10 +1286,14 @@ tlc_test(
     srcs = ["gate.tla"],
 )
 
-# 184 s four tests at a time (docs/plan/notes/f304-sizing-2026-10-31.md).
+# 184 s four tests at a time (docs/plan/notes/f304-sizing-2026-10-31.md)
+# with the wait on one unit. The wait on every occupied unit took it from
+# 352,112 states to 775,712: 392 s with 4 workers, and 845 s with 2 (at
+# 1,469,152 states, before the scan's dead fields were reset), over the 70 %
+# of "long" that puts a cell in tlc.bzl's "largest" (2026-11-01).
 tlc_test(
     name = "gate_test",
-    resources = "default",
+    resources = "largest",
     size = "medium",
     timeout = "long",
     config = "MC_gate.cfg",
@@ -1282,9 +1301,10 @@ tlc_test(
     srcs = ["gate.tla"],
 )
 
+# 200,556 states, 80 s with 2 workers (2026-11-01; "default" from 100 k).
 tlc_test(
     name = "gate_env_test",
-    resources = "small",
+    resources = "default",
     size = "medium",
     timeout = "moderate",
     config = "MC_gate_env.cfg",
@@ -3801,14 +3821,14 @@ load(":trace.bzl", "tla_gate_trace_test")
 # actions are all taken (README.md, "Real traces of the gate"). Not
 # real_concurrent and real_deadlock_main: they were recorded from the gate
 # before 2026-10-31, whose waiter let go of admission, which the model now
-# rejects (below).
+# rejects (below); nor real_flock_wait, recorded from the gate before
+# 2026-11-01, whose waiter blocked on one unit (below).
 py_test(
     name = "gate_unit_and_real_traces",
     size = "small",
     srcs = ["testdata/gate_run_with_recorded_traces.py"],
     data = [
         "//tools/agents:bazel_gate_test",
-        "testdata/gate_recorded_real_flock_wait.jsonl",
         "testdata/gate_recorded_real_info.jsonl",
         "testdata/gate_recorded_real_nested_f237d.jsonl",
         "testdata/gate_recorded_real_nested_failed.jsonl",
@@ -3997,6 +4017,20 @@ tla_gate_trace_test(
     )
     for trace in ["concurrent", "deadlock_main"]
 ]
+
+# The waiter of the flock_wait run was recorded from the gate before
+# 2026-11-01: it blocked in flock on the first unit it found occupied, and its
+# `wait` line names that one unit. The model waits on every unit found
+# occupied, so the trace is rejected at that line.
+tla_gate_trace_test(
+    name = "trace_gate_real_flock_wait_before_the_wait_on_any_test",
+    size = "small",
+    timeout = "short",
+    actions = "trace_tests/gate_actions.txt",
+    expect_reject = "real_flock_wait",
+    expect_reject_event = "\"ev\":\"wait\"",
+    test = ":gate_recorded_real_flock_wait",
+)
 
 # Trace validation of merge_lane (README.md, "The merge gate model"): the
 # red-main tests of tools/agents/merge_lane_test.py run with the tool's trace

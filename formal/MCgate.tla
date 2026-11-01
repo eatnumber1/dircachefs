@@ -17,6 +17,7 @@ W11 == <<1, 1>>
 W022 == <<0, 2, 2>>
 W122 == <<1, 2, 2>>
 W102 == <<1, 0, 2>>
+W111 == <<1, 1, 1>>
 
 \* No gate starts another, and gates 3 and 4 are started by 1 and 2.
 Z1 == <<0>>
@@ -37,8 +38,9 @@ C122 == <<1, 2, 2>>
 \* The model keeps no timeouts (Timeouts <- Never).
 Never == FALSE
 
-\* The gate before 2026-10-31 (BugAdmitWhileWaiting <- Yes), and the gate as it
-\* is: a gate started under a held claim is refused (RefuseUnderClaim <- Yes).
+\* The gate before 2026-10-31 (BugAdmitWhileWaiting <- Yes), the gate before
+\* 2026-11-01 (BugWaitOnFirst <- Yes), and the gate as it is: a gate started
+\* under a held claim is refused (RefuseUnderClaim <- Yes).
 Yes == TRUE
 
 \* How many Bazel clients each gate's supervisor runs under one claim (Steps).

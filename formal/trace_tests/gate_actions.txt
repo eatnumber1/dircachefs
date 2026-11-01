@@ -10,8 +10,11 @@ LockAdmission  T_LockAdmission
 TryUnit        T_TryUnit
 ReleasePartial -  the gate before 2026-10-31 (BugAdmitWhileWaiting), which unlocked a partial claim before it waited; the code keeps it
 Unadmit        T_Unadmit
-GoWait         T_GoWait  (the `wait` line names the unit it blocks on, written before the blocking flock)
-BlockAcquire   T_BlockAcquire  (the `flock` `ex` line of a unit, written after the blocking flock returned)
+GoWait         T_GoWait  (the `wait` line names the units it found occupied, written before the threads that block on them start)
+BlockAcquire   -  the gate from 2026-10-31 to 2026-11-01 (BugWaitOnFirst), which blocked in flock on the first unit it found occupied; the code waits on each
+ThreadLock     T_ThreadLock  (the `flock` `ex` line of a unit, written by the thread after its blocking flock returned)
+ThreadTake     T_ThreadTake  (the `take` line: the gate took the unit a thread locked)
+ThreadDrop     T_ThreadDrop  (the `flock` `un` line of a unit: a thread that locked after the gate stopped waiting lets go)
 WakeLock       -  the gate before 2026-10-31 (BugAdmitWhileWaiting), which let go of admission to wait on one unit; the code has no such step
 WakeUnlock     -  the same
 Launch         T_Launch

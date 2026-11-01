@@ -101,18 +101,30 @@ T_TryUnit ==
 T_Unadmit ==
     Ev("flock") /\ E.op = "un" /\ E.f = "admission"
     /\ Unadmit(S) /\ Next1
-\* The scan did not reach the weight: `wait` names the first unit it found
-\* occupied, and is written before the blocking flock on it (the gate keeps
-\* what it took and admission). The line of that flock, once it returned, is
-\* the unit taken: `flock` `ex` on a unit. The scan follows.
+\* The scan did not reach the weight: `wait` names the units it found
+\* occupied (`fs`), and is written before the threads that block in flock on
+\* them start (the gate keeps what it took and admission). The gate before
+\* 2026-11-01 wrote one unit (`f`), which this rejects.
 T_GoWait ==
-    Ev("wait") /\ GoWait(S)
-    /\ E.f = UnitName(sc'[S].tgt)
+    Ev("wait") /\ "fs" \in DOMAIN E /\ GoWait(S)
+    /\ {E.fs[i] : i \in DOMAIN E.fs} = {UnitName(u) : u \in sc[S].occ}
     /\ Next1
-T_BlockAcquire ==
+\* A thread's blocking flock returned: `flock` `ex` on a unit, written by the
+\* thread right after it; the thread may be one that lost.
+T_ThreadLock ==
     Ev("flock") /\ E.op = "ex" /\ E.f # "admission"
-    /\ BlockAcquire(S)
-    /\ E.f = UnitName(sc[S].tgt)
+    /\ \E u \in Units : E.f = UnitName(u) /\ ThreadLock(S, u)
+    /\ Next1
+\* The gate took the unit a thread locked: `take`.
+T_ThreadTake ==
+    Ev("take") /\ \E u \in Units : E.f = UnitName(u) /\ ThreadTake(S, u)
+    /\ Next1
+\* A thread's lock let go of because the gate waits no more: `flock` `un` on
+\* a unit (no other unlock of a unit is written: the claim's units go with
+\* the close of their files).
+T_ThreadDrop ==
+    Ev("flock") /\ E.op = "un" /\ E.f # "admission"
+    /\ \E u \in Units : E.f = UnitName(u) /\ ThreadDrop(S, u)
     /\ Next1
 T_FlockFail == Ev("flock_failed") /\ FlockFail(S) /\ Next1
 
@@ -211,7 +223,7 @@ T_ServerExit == Ev("server_exited") /\ ServerExit(S) /\ Next1
 
 TraceNext ==
     \/ T_Refused \/ T_Install \/ T_Begin \/ T_LockAdmission \/ T_TryUnit
-    \/ T_Unadmit \/ T_GoWait \/ T_BlockAcquire
+    \/ T_Unadmit \/ T_GoWait \/ T_ThreadLock \/ T_ThreadTake \/ T_ThreadDrop
     \/ T_FlockFail \/ T_Launch \/ T_Spawn \/ T_LaunchFails \/ T_Reaped
     \/ T_Released \/ T_ProgramExits \/ T_Exit \/ T_SigCancel \/ T_SigQueue
     \/ T_SigForwarded

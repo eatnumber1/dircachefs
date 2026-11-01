@@ -3190,21 +3190,29 @@ SIGTERM, SIGHUP and SIGQUIT, claims its weight in units under admission, and
 starts the Bazel client as a child that has none of the lock descriptors
 (`open`'s close-on-exec, `Popen(close_fds=True)`). It waits for the client
 and closes the claim. A claim that does not fit keeps the units it took and
-admission, and blocks in `flock(LOCK_EX)` on the first unit it found occupied;
-the kernel wakes the call when the unit is released (the holder's exit, or its
-death: the locks of a process go with its last descriptor), and the unit is
-then the claim's own. It scans again for the units it has not got, still under
-admission, and so on until it has its weight (2026-10-31). So the claims are
-served in the order of admission, and a full-budget claim is not overtaken by
-the lights that come after it. The gate before waited on the lowest occupied
-unit with admission let go, and starved (`BugAdmitWhileWaiting`, below). A
-version of this change waited on an inotify watch for the release of any unit;
-the kernel sends the close event before it removes the lock, so the waiter
-could miss the release it waited for, and holding admission it stalled the
-host (the review of 2026-10-31). The blocking call has no event to miss, which
-the model states by making the wake the unit's being free (`BlockAcquire`). The
-client may start a Bazel server that outlives it; it has the descriptors the
-client has, which are none.
+admission (2026-10-31), and waits on every unit it found occupied at once
+(2026-11-01): a thread per unit blocks in `flock(LOCK_EX)` on an open file
+description of its own; the kernel wakes a call when its unit is released
+(the holder's exit, or its death: the locks of a process go with its last
+descriptor), and the claim takes that thread's file, until it has its weight.
+A thread whose call returns once the claim waits no more lets go of the lock
+at once and touches nothing of the claim; the threads that lost stay blocked
+until their unit is released or the gate's process ends (a blocked flock
+cannot be stopped from Python: tools/agents/README.md, "The wait"). So the
+claims are served in the order of admission, a full-budget claim is not
+overtaken by the lights that come after it, and no unit stands idle while a
+claim waits. The gate before 2026-10-31 waited on the lowest occupied unit
+with admission let go, and starved (`BugAdmitWhileWaiting`, below); the gate
+until 2026-11-01 kept admission but blocked on the first unit it found
+occupied alone, and a unit let go of meanwhile stood idle until that call
+returned (`BugWaitOnFirst`, below). A version of the 2026-10-31 change waited
+on an inotify watch for the release of any unit; the kernel sends the close
+event before it removes the lock, so the waiter could miss the release it
+waited for, and holding admission it stalled the host (the review of
+2026-10-31). The blocking call has no event to miss, which the model states by
+making the wake the unit's being free (`ThreadLock`). The client may start a
+Bazel server that outlives it; it has the descriptors the client has, which
+are none.
 
 No other claim holds a partial claim beside a waiter, since admission is held;
 and the holder of a unit needs no admission to release it, since an admitted
@@ -3246,17 +3254,17 @@ a known bug or a limit below, with the counterexample.
 bazel test //formal:gate_test //formal:gate_env_test //formal:gate_unmetered_test \
            //formal:gate_nested_test //formal:gate_sequential_test \
            //formal:gate_wrapper_test //formal:gate_nested_gated_test \
-           //formal:gate_sandbox_bound_test
+           //formal:gate_sandbox_bound_test //formal:gate_wait_any_test
 ```
 
 ### What is in it
 
 | Variable | Meaning | In the gate |
 |---|---|---|
-| `pc` | each gate's step: `"new"`, `"admit"`, `"scan"`, `"waiting"` (the claim did not fit: the units it took kept, admission kept, blocked in flock on the first unit it found occupied), `"woken"` (`BugAdmitWhileWaiting` only), `"claimed"`, `"launching"`, `"spawned"`, `"running"`, `"reaped"`, `"program"` (a run's build has ended, its units are let go, and its program runs), `"unwinding"`, `"released"`, and the ends `"done"`, `"aborted"`, `"dead"` | `main`, `reserve` |
+| `pc` | each gate's step: `"new"`, `"admit"`, `"scan"`, `"waiting"` (the claim did not fit: the units it took kept, admission kept, its threads blocked in flock on the units it found occupied; `BugWaitOnFirst`: the gate blocked on the first of them), `"woken"` (`BugAdmitWhileWaiting` only), `"claimed"`, `"launching"`, `"spawned"`, `"running"`, `"reaped"`, `"program"` (a run's build has ended, its units are let go, and its program runs), `"unwinding"`, `"released"`, and the ends `"done"`, `"aborted"`, `"dead"` | `main`, `reserve` |
 | `refs[s][u]` | the processes (`"sup"`, `"cli"`, `"srv"`) of gate `s` that hold the open file description of its `unit-u` file that has the flock on it | the flock on `locks[u]`; closing, `Popen`'s `close_fds` |
 | `adm[d]` | the gate holding `admission` of slots directory `d` (`Domains`: 1 is the host's) | `admission`'s flock |
-| `sc[s]` | the scan: `idx` (the next unit), `got` (units locked, and kept across a wait), `occ` (units found locked by another), `tgt` (the unit it waits on); `Todo` is the units from `idx` it does not hold | `claim`'s `held`, `occupied` |
+| `sc[s]` | the scan: `idx` (the next unit), `got` (units locked, and kept across a wait), `occ` (units found locked by another), `tgt` (the unit it waits on, `BugWaitOnFirst` and `BugAdmitWhileWaiting`); `Todo` is the units from `idx` it does not hold. The fields the gate reads no more are reset: `idx` and `occ` when it waits, all four when its claim is whole. And the threads of its wait: `blk` (the units a thread is blocked in flock on) and `lkd` (the units a thread has locked, neither taken by the claim nor let go of yet) | `claim`'s `held`, `occupied`; `_Waits` |
 | `cl[s]` | the client (`"none"`, `"running"`, `"exited"`) and the server it started (`"none"`, `"up"`, `"gone"`); `more` (clients started after the first, under the same claim), `skip` (a signal was lost when the latest of them started), `timedOut` (the client ran while `Load` exceeded the units) | `child`, a Bazel server |
 | `sg[s]` | `inst` (handlers installed), `pend` (a signal queued for the client), `lost` (a signal was not acted on), `n` (signals so far) | `forward`, `pending` |
 
@@ -3282,8 +3290,11 @@ default of the gate as designed:
 | `TryUnit(s)` | one `flock(unit, LOCK_EX \| LOCK_NB)` of the scan, of the next unit it does not hold: locked, or occupied | `claim`'s loop |
 | `ReleasePartial(s)` | `BugAdmitWhileWaiting` only: a scan that did not reach the weight unlocks what it took, one flock each; the gate as it is keeps it | the old `claim`'s `flock(fd, LOCK_UN)` |
 | `Unadmit(s)` | `flock(admission, LOCK_UN)` of a whole claim (`BugAdmitWhileWaiting` and `BugPartialAcrossWait`: also of a claim that does not fit, which goes on to wait with admission let go) | `claim` |
-| `GoWait(s)` | the scan did not reach the weight: the gate keeps what it took and admission, and blocks on the first unit it found occupied (`tgt`) | `claim`'s `wait` line and blocking `flock(LOCK_EX)` |
-| `BlockAcquire(s)` | the blocked flock returns, nobody holding the unit: the unit is the gate's own (kept), and the scan starts again for the units it does not hold, still under admission | the same call returning |
+| `GoWait(s)` | the scan did not reach the weight: the gate keeps what it took and admission, and starts a thread on each unit it found occupied (`blk`); `BugWaitOnFirst`: it blocks on the first of them (`tgt`) | `claim`'s `wait` line, `_Waits.start` |
+| `ThreadLock(s, u)` | a thread's blocked flock returns, nobody holding `u`: the thread has the lock, on its own file description (`lkd`); the gate may wait no more (a thread that lost) | `_Waits._wait` |
+| `ThreadTake(s, u)` | the waiting gate takes the unit a thread locked: its claim's, closed with the others; with its weight the claim is whole and `Unadmit` follows | `_Waits.take`, `claim`'s `take` line |
+| `ThreadDrop(s, u)` | a thread locked `u` once the gate waited no more (its claim whole, cancelled or failed): the lock is let go of at once; nothing of the claim is | `_Waits._drop` |
+| `BlockAcquire(s)` | `BugWaitOnFirst` only: the blocked flock returns, nobody holding the unit: the unit is the gate's own (kept), and the scan starts again for the units it does not hold, still under admission | the gate until 2026-11-01 |
 | `WakeLock(s)`, `WakeUnlock(s)` | `BugAdmitWhileWaiting` only: the blocking `flock` on the lowest occupied unit returns once no gate has it; the gate unlocks it at once and claims again | the old `wait_for_unit` |
 | `Launch(s)` | `launching = True` | `main` |
 | `Spawn(s)`, `Bind(s)` | `Popen` returns (a client exists); `child` is bound and the queued signals are sent | `main` |
@@ -3307,12 +3318,14 @@ default of the gate as designed:
 
 | Property | Kind | Says |
 |---|---|---|
-| `UnitsExclusive` | invariant | no unit of a slots directory is held by two claimants (a sandbox's files are not the host's: its gates are another directory's claimants) |
+| `UnitsExclusive` | invariant | no unit of a slots directory is held by two claimants, a thread of a gate's wait included (a sandbox's files are not the host's: its gates are another directory's claimants) |
 | `NoLeakedUnit` | invariant | a unit is locked only by a gate that is running and holds its own descriptor of it: a gate that returned or was cancelled leaves none, so no unit is kept by a client or a server it started |
 | `ClaimReleasedOnDeath` | invariant | a gate that was killed holds nothing |
 | `WaiterHoldsAdmission` | invariant | a gate that waits for a unit holds admission, so the claims are served in the order of admission; the gate before let go of it (`BugAdmitWhileWaiting`) |
 | `PartialClaimHoldsAdmission` | invariant | a gate that holds units and has not got its weight holds admission: no other gate is admitted beside a partial claim, so two partial claims never cross (`BugPartialAcrossWait` lets go of admission and deadlocks) |
 | `WaiterHoldsItsPartialClaim` | invariant | while a gate waits it holds exactly the units it took and kept: not the one it waits on, and none it let go of (`BugAdmitWhileWaiting`: nothing, and the one it waits on for a step) |
+| `NoUnitIdleWhileClaimWaits` | invariant | a unit that is free while a claim waits is one a blocked flock of that claim waits on, which the kernel wakes (`ThreadLock`): no unit stands idle while a claim waits (`BugWaitOnFirst` blocked on the first unit it found occupied, and a unit let go of meanwhile was free with nobody waiting on it) |
+| `WaitsApartFromClaim` | invariant | a gate's threads never wait on, nor hold, a unit its claim holds: a thread that lost lets go only of what it locked itself |
 | `ClaimIsWhole` | invariant | a gate past admission holds exactly its weight |
 | `ClientRunsUnderClaim` | invariant | a client runs only under its gate's claim, unless the gate was killed |
 | `NoSignalLostWhileClientRuns` | invariant | a signal is lost (not forwarded) only once there is no client to forward it to: the window after `child.wait()` returned |
@@ -3336,10 +3349,12 @@ begin once. A stream of gates that never ends is `StreamSpec`
 The fairness P2 (`EveryGateEnds`: a waiting invocation is eventually admitted)
 assumes is real. A holder's client finishes, or is killed, and the kernel then
 releases the flocks of a process that dies (`flock(2)`), so no claim is held
-for ever: `WF` of each gate's own steps and of each client's exit. A gate that
-waits is blocked in flock on a unit, and the call returns when the unit is
-released (`BlockAcquire`, enabled while the unit is free); holding admission,
-nobody takes that unit before it does. That is a property of the kernel's call,
+for ever: `WF` of each gate's own steps (its threads' included) and of each
+client's exit. A gate that waits has a thread blocked in flock on each unit it
+does not hold, and a call returns when its unit is released (`ThreadLock`,
+enabled while the unit is free); holding admission, no other claim takes that
+unit before it does (a thread of another gate's wait that lost may take it
+for the two calls of `ThreadDrop`). That is a property of the kernel's call,
 not of an event that could come early: the model's wake is the unit's being
 free, and the code's is the return of the call. (The version of this change
 that waited on an inotify watch had a wake that could come before the unit was
@@ -3354,23 +3369,33 @@ code: on 2026-10-31 one full presubmit and two lights held the four units, eight
 gates waited (a `bazel clean --expunge` for 39 minutes) and the host
 was at a load of 6.4 on 8 cores. `gate_stream.tla` says it: gate 1 weighs the
 whole budget, and gate 2 is a stream of lights, each beginning again when it
-has ended (`Again`). `StreamSpec` makes every step weakly fair, and
-admission and the unit a gate waits on strongly fair: a lock that can be
+has ended (`Again`: a new process, with no thread of the last one's wait
+left). `StreamSpec` makes every step weakly fair, and admission and each unit
+a gate waits on strongly fair: a lock that can be
 taken again and again is taken, as a kernel that wakes its waiters does, so
 that bad luck at a lock alone is not what starves the gate. Beside the stream
 the gate before 2026-10-31 (`BugAdmitWhileWaiting`: it let go of admission and
 waited on the lowest occupied unit) never ends: it scans, finds one unit, waits
 for the other, and the light that begins again takes the one it found, or the
 one it waited on, first
-(`known_bug_gate_full_starved_test`: `EveryGateEnds` violated, 2,492 distinct
+(`known_bug_gate_full_starved_test`: `EveryGateEnds` violated, 2,072 distinct
 states). The gate as it is ends
-(`gate_full_not_starved_test`, 3,084 distinct states; 1,524 with the inotify
-wait): it holds admission and the unit it took, so the light queues behind it,
-and the unit it blocks on is not taken before it is.
+(`gate_full_not_starved_test`, 2,640 distinct states; 3,084 with the wait on
+the first unit, 1,524 with the inotify wait): it holds admission and the unit
+it took, so the light queues behind it, and a unit it waits on is not taken
+before it is.
 
-What the order costs, and what the blocking call gives up against a wait on
-any release, is in `tools/agents/README.md`, "bazel_gate" ("What the order
-costs").
+**The wait on any release.** From 2026-10-31 to 2026-11-01 the waiting claim
+blocked on the first unit it found occupied, and a unit released meanwhile
+stood idle until that call returned (`BugWaitOnFirst`).
+`MC_gate_wait_any.cfg` has three light gates on two units: two hold one unit
+each, the third waits, and one of the two lets go while the other holds on.
+With the wait on every occupied unit no unit stands idle
+(`gate_wait_any_test`, `NoUnitIdleWhileClaimWaits`, `EveryGateEnds`; 176,000
+distinct states), and with the wait on the first it does
+(`known_bug_gate_wait_on_first_test`). What the order costs, and the
+simulation and the samples of the host that measured the idle units, are in
+`tools/agents/README.md`, "bazel_gate" ("What the order costs").
 
 Times are one run each, in a Bazel test sandbox on the lane's host (8 cores,
 KVM, other lanes running: the load average reached 41 on 2026-10-30, not
@@ -3378,16 +3403,17 @@ recorded per run), so they only show the order of size.
 
 | Configuration | Test (tier) | Bounds | States | Time |
 |---|---|---|---|---|
-| `MC_gate.cfg` | `gate_test` (large) | 4 units, gates of weight 2, 2 and 1; no signal, kill, server or failed flock; every property | 352,112 (313,840 with the inotify wait; 320,080 before) | 4 min 22 s (2026-11-01) |
-| `MC_gate_env.cfg` | `gate_env_test` (medium) | 3 units, two gates of weight 2; up to 2 signals each, SIGKILL, a server, a failed flock; every property but the load ones (`Timeouts <- Never`: SIGKILL breaks them, `limitation_gate_sigkill_overload_test`) | 118,116 (83,492; 84,292) | 62 s (2026-11-01; timeout `moderate`; over the minute of the `small` tier, `docs/rules/style/test-tiers.md`) |
+| `MC_gate.cfg` | `gate_test` (largest) | 4 units, gates of weight 2, 2 and 1; no signal, kill, server or failed flock; every property | 775,712 (352,112 with the wait on the first unit; 313,840 with the inotify wait; 320,080 before) | 6 min 31 s with 4 workers (2026-11-01) |
+| `MC_gate_env.cfg` | `gate_env_test` (medium) | 3 units, two gates of weight 2; up to 2 signals each, SIGKILL, a server, a failed flock; every property but the load ones (`Timeouts <- Never`: SIGKILL breaks them, `limitation_gate_sigkill_overload_test`) | 200,556 (118,116; 83,492; 84,292) | 80 s with 2 workers (2026-11-01; timeout `moderate`; over the minute of the `small` tier, `docs/rules/style/test-tiers.md`) |
 | `MC_gate_unmetered.cfg` | `gate_unmetered_test` (small) | 3 units, gates of weight 2 and 0; the same environment, 1 signal | 18,688 (unchanged) | 19 s (2026-11-01) |
-| `MC_gate_nested.cfg` | `gate_nested_test` (small) | 2 units, a run of weight 2 that holds both, a nested gate of weight 1 under it, a gate of weight 1 (`P010`); no signal, kill, server or failed flock; every property, P1 included. Two runs of weight 2 on four units, a nested gate under each, were 168,236 states and 2 min (2026-10-30, load as above): too big for a cell in the gate set | 13,632 (8,892; 10,076) | 17 s (2026-11-01) |
-| `MC_gate_sequential.cfg` | `gate_sequential_test` (small) | shape 1a: 3 units, two gates of weight 2, each running two clients under its claim (`Steps`) | 4,180 (3,260; 3,372) | 19 s (2026-11-01) |
-| `MC_gate_wrapper.cfg` | `gate_wrapper_test` (small) | shape 1d: 4 units, a query (weight 0) and then a `bazel test` (weight 2) in turn (`Afters`), beside a gate of weight 2 | 20,256 (unchanged) | 30 s (2026-11-01) |
-| `MC_gate_nested_gated.cfg` | `gate_nested_gated_test` (small) | shape 1c: 4 units, a run of weight 1 whose program starts a gate of weight 2, beside a gate of weight 2 | 21,800 (unchanged) | 26 s (2026-11-01) |
-| `MC_gate_sandbox_bound.cfg` | `gate_sandbox_bound_test` (small) | shape 1e with the fix: 3 units, two gates of weight 2 that see the same slots | 2,452 (1,996; 2,076) | 8 s (2026-11-01) |
-| `MC_gate_stream.cfg` | `gate_full_not_starved_test` (small) | 2 units, a gate of weight 2 beside a stream of gates of weight 1 (gate 2 begins again each time it ends, `StreamSpec` of `gate_stream.tla`); no signal, kill, server or failed flock; every property, `EveryGateEnds` for the full gate included | 3,084 (1,524) | 10 s (2026-11-01) |
-| `MC_gate_nested_refused.cfg` | `gate_nested_refused_test` (small) | 2 units, a run of weight 1 whose client starts a gate (gate 2, `BugHoldThroughProgram`: the client holds its unit while it runs), beside a gate of weight 2 at the head of the line; `RefuseUnderClaim`: the nested gate is refused at once; every property, `EveryGateEnds` included, and the deadlock check | 2,168 (new) | 7 s (2026-11-01) |
+| `MC_gate_nested.cfg` | `gate_nested_test` (small) | 2 units, a run of weight 2 that holds both, a nested gate of weight 1 under it, a gate of weight 1 (`P010`); no signal, kill, server or failed flock; every property, P1 included. Two runs of weight 2 on four units, a nested gate under each, were 168,236 states and 2 min (2026-10-30, load as above): too big for a cell in the gate set | 25,752 (13,632; 8,892; 10,076) | 26 s (2026-11-01) |
+| `MC_gate_sequential.cfg` | `gate_sequential_test` (small) | shape 1a: 3 units, two gates of weight 2, each running two clients under its claim (`Steps`) | 7,876 (4,180; 3,260; 3,372) | 8 s (2026-11-01) |
+| `MC_gate_wrapper.cfg` | `gate_wrapper_test` (small) | shape 1d: 4 units, a query (weight 0) and then a `bazel test` (weight 2) in turn (`Afters`), beside a gate of weight 2 | 15,936 (20,256) | 23 s (2026-11-01) |
+| `MC_gate_nested_gated.cfg` | `gate_nested_gated_test` (small) | shape 1c: 4 units, a run of weight 1 whose program starts a gate of weight 2, beside a gate of weight 2 | 10,948 (21,800) | 21 s (2026-11-01) |
+| `MC_gate_sandbox_bound.cfg` | `gate_sandbox_bound_test` (small) | shape 1e with the fix: 3 units, two gates of weight 2 that see the same slots | 4,452 (2,452; 1,996; 2,076) | 6 s (2026-11-01) |
+| `MC_gate_stream.cfg` | `gate_full_not_starved_test` (small) | 2 units, a gate of weight 2 beside a stream of gates of weight 1 (gate 2 begins again each time it ends, `StreamSpec` of `gate_stream.tla`); no signal, kill, server or failed flock; every property, `EveryGateEnds` for the full gate included | 2,640 (3,084; 1,524) | 8 s (2026-11-01) |
+| `MC_gate_nested_refused.cfg` | `gate_nested_refused_test` (small) | 2 units, a run of weight 1 whose client starts a gate (gate 2, `BugHoldThroughProgram`: the client holds its unit while it runs), beside a gate of weight 2 at the head of the line; `RefuseUnderClaim`: the nested gate is refused at once; every property, `EveryGateEnds` included, and the deadlock check | 2,888 (2,168) | 5 s (2026-11-01) |
+| `MC_gate_wait_any.cfg` | `gate_wait_any_test` (medium) | 2 units, three gates of weight 1: two hold a unit each, the third waits, and one of the two lets go while the other holds on; no signal, kill, server or failed flock; every property, `NoUnitIdleWhileClaimWaits` and `EveryGateEnds` included | 176,000 (new) | 104 s with 2 workers (2026-11-01; timeout `moderate`) |
 
 Three gates with the environment were too many for one run (weights 2, 1
 and 1, 3 units, one signal each: 2,100,274 distinct states found and 538,639
@@ -3413,12 +3439,33 @@ waits are unchanged (`gate_unmetered_test` 18,688, `gate_wrapper_test` 20,256,
 `gate_nested_gated_test` 21,800). The old gate's cells keep their meaning:
 `known_bug_gate_full_starved_test` 2,492 states as before.
 
-Coverage (`-coverage 1`): every action fires in the configurations
-together except `ReleasePartial`, `WakeLock` and `WakeUnlock`, which belong to
-the gate before 2026-10-31 (`BugAdmitWhileWaiting`: only the known-bug cells
-take them). `NextClient` and `Timeout` (F309) are taken by the cells that show
-them: `gate_sequential_test` and the limit of the signal between two clients,
-and the overload bugs below. `Refuse` is taken by `gate_nested_refused_test`.
+The wait on every occupied unit (2026-11-01) moved them again. A waiting gate
+has a thread per unit it does not hold, and the threads lock in any order and
+apart from the gate's take, so the cells where a gate waits on several units
+grew (`gate_test` 352,112 to 1,469,152 states, `gate_env_test` 118,116 to
+270,620, `MC_gate_wait_any.cfg` 188,840 with the wait on the first unit to
+307,160). What the scan noted and no step reads again (`idx` and `occ` once
+the gate waits, all of `idx`, `got`, `occ` and `tgt` once its claim is whole)
+is now reset, so that two states that differ only there are one: that took
+them to the counts above (775,712, 200,556 and 176,000), and the cells where
+no gate waits on two units below their counts before
+(`gate_wrapper_test` 15,936, `gate_nested_gated_test` 10,948,
+`known_bug_gate_full_starved_test` 2,072). The threads that lost are not
+what costs: with `ThreadLock` taken only while the gate waits (no thread that
+lost ever locking), the counts were the same (270,620 for `gate_env_test`,
+307,160 for the new cell, before the reset).
+
+Coverage (`-coverage 1`, measured before 2026-11-01): every action fires in
+the configurations together except `ReleasePartial`, `WakeLock` and
+`WakeUnlock`, which belong to the gate before 2026-10-31
+(`BugAdmitWhileWaiting`: only the known-bug cells take them). Since
+2026-11-01 `BlockAcquire` belongs to the gate before that day
+(`BugWaitOnFirst`, `known_bug_gate_wait_on_first_test`), and the unit tests'
+traces take `ThreadLock`, `ThreadTake` and `ThreadDrop` (`trace_gate_test`,
+which checks that every trace action is taken). `NextClient` and `Timeout`
+(F309) are taken by the cells that show them: `gate_sequential_test` and the
+limit of the signal between two clients, and the overload bugs below.
+`Refuse` is taken by `gate_nested_refused_test`.
 
 ### Today's invocations (F309)
 
@@ -3504,6 +3551,7 @@ violation (small tier, seconds each).
 | `gate_nested_under_claim` | not the code (it refuses, `RefuseUnderClaim`): a gate started by a client that holds a claim (`BugHoldThroughProgram`: the client keeps its units) while another claim is at the head of the line; the waiter keeps admission | deadlock | on two units gate 1 (a run of weight 1) holds one, gate 3 (weight 2) takes the other and blocks on gate 1's unit with admission held, gate 2 (started by gate 1's client) waits for admission, and gate 1's client waits for gate 2; a unit is free all the time (1,000 states) |
 | `gate_admit_while_waiting` | the gate before 2026-10-31 (`BugAdmitWhileWaiting`): a claim that did not fit let go of admission and blocked on the lowest occupied unit | `WaiterHoldsAdmission` | the waiting gate holds no admission, so a gate that comes later is admitted, and takes the free unit, before it |
 | `gate_full_starved` | the same, beside a stream of lights (`gate_stream.tla`) | `EveryGateEnds` (under `StreamSpec`) | the full gate scans, finds one unit, waits for the other; the light that begins again takes the one it found, or the one it waited on, first, for ever (2,492 distinct states). The incident of 2026-10-31 |
+| `gate_wait_on_first` | the gate from 2026-10-31 to 2026-11-01 (`BugWaitOnFirst`): a claim that did not fit kept admission and what it took, and blocked in flock on the first unit it found occupied | `NoUnitIdleWhileClaimWaits` | in the cell of `MC_gate_wait_any.cfg`, gate 3 waits on unit 0, which gate 1 holds; gate 2 lets go of unit 1, which is free with nobody waiting on it until gate 1 ends |
 | `gate_partial_across_wait` | not the code: a claim that does not fit lets go of admission but keeps the units it took while it waits (the gate as it is keeps admission too) | deadlock; `PartialClaimHoldsAdmission` (premise) | two gates of weight 2 on 2 units take one each and wait for the other's (1,358 states) |
 | `gate_inherit_fds` | not the code: the gate's first design; the client has the lock descriptors (exec, or `Popen` without `close_fds`) and the server it starts keeps them (`ExecuteDaemon` does not close what it inherited) | `NoLeakedUnit` | the gate returns, the server holds the unit, and the next gate never gets it |
 | `gate_no_admission` | not the code: no admission lock | `EveryGateEnds` | on 2 units two gates of weight 2 take one each and block in flock on the unit the other holds, each keeping its own: stuck (the cell has the deadlock check off, so the property is what fails; 566 states). It is why a partial claim crosses a wait only under admission |
@@ -3636,8 +3684,10 @@ does that.
 | `flock` `op`:`ex`, `f`:`admission` | after the blocking flock returned | `T_LockAdmission` |
 | `flock` `op`:`nb`, `f`:`unit-N`, `ok` | after each scan flock | `T_TryUnit` (the unit tried is the scan's next that the gate does not hold; `ok` is whether it was locked) |
 | `flock` `op`:`un`, `f`:`admission` | before the unlock | `T_Unadmit` |
-| `wait` (`f`) | `claim`, after a scan that did not reach the weight, before the blocking flock on the first unit it found occupied (`f`) | `T_GoWait` (`GoWait`: the gate keeps what it took and admission; `f` is the unit it blocks on) |
-| `flock` `op`:`ex`, `f`:`unit-N` | after the blocking flock returned | `T_BlockAcquire` (`BlockAcquire`: the unit it blocked on is free and is the gate's; the scan follows) |
+| `wait` (`fs`) | `claim`, after a scan that did not reach the weight, before the threads that wait on the units it found occupied (`fs`) start | `T_GoWait` (`GoWait`: the gate keeps what it took and admission; `fs` is the units it found occupied; the gate before 2026-11-01 wrote one unit, `f`, which this rejects) |
+| `flock` `op`:`ex`, `f`:`unit-N` | a thread of the wait, after its blocking flock returned | `T_ThreadLock` (`ThreadLock`: the unit is free and the thread's; its gate may wait no more) |
+| `take` (`f`) | `claim`, once it took the file of a thread that got its unit | `T_ThreadTake` (`ThreadTake`: the unit is the claim's) |
+| `flock` `op`:`un`, `f`:`unit-N` | a thread of the wait, or the claim for a thread's lock it did not take, before the unlock | `T_ThreadDrop` (`ThreadDrop`: the gate waits no more; no other unlock of a unit is written, the claim's units going with the close of their files) |
 | `flock_failed` | a flock raised `OSError` | `T_FlockFail` |
 | `launching` | `main`, after `launching = True` | `T_Launch` |
 | `spawned` | `main`, first in the `with` of `Popen` | `T_Spawn` (`Spawn` and `Bind`) |
@@ -3667,6 +3717,8 @@ their own:
   between `Popen`'s return and the binding of `child`.
 - `ReleasePartial`, `WakeLock` and `WakeUnlock`: the gate before 2026-10-31
   (`BugAdmitWhileWaiting`); the code has no such step.
+- `BlockAcquire`: the gate from 2026-10-31 to 2026-11-01 (`BugWaitOnFirst`);
+  the code waits on each unit it found occupied.
 
 What stays model-only: the `Bug*` variants, what a server does with
 descriptors (the client has none, so the lines `server_started` and
@@ -3714,7 +3766,8 @@ checked them against the model. Not all came from the code of this branch
 admission: the gate before 2026-10-31); `real_nested_f237d`, `real_nested_failed`
 and `real_overlap_f237d` from the gate of branch `step-F237d` (the Gate
 column below), which this branch does not contain; `real_flock_wait` from the
-gate of this change. So `trace_gate_test` on
+gate of 2026-10-31 to 2026-11-01, which waited on the first unit it found
+occupied. So `trace_gate_test` on
 `main` validates static files, three of them written by code `main` does not
 have yet; it does not run that code. It copies the
 `testdata/gate_recorded_real_*.jsonl` files into the directory of the unit
@@ -3749,17 +3802,19 @@ command at a time, so the claims overlap.
 |---|---|---|---|
 | `real_info` | `bazel info workspace` | main | one unmetered gate (weight 0), no claim |
 | `real_concurrent` | four at once: three `bazel canonicalize-flags` (then an unknown command, so weight 2; it is free now) and a `bazel info` | main, before 2026-10-31 | two admitted, the third finds every unit occupied, lets go of admission and blocks on `unit-0` until a holder ends, then claims (the waiter's flock, the wake). Rejected by the model, at that unlock of admission (`trace_gate_real_concurrent_before_the_fair_wait_test`) |
-| `real_flock_wait` | four at once through the gate over a directory of its own: three `bazel print_action` (weight 2) and a `bazel info` (2026-11-01) | this change | the first takes `unit-0` and `unit-1`, the second `unit-2` and `unit-3`; the third finds every unit occupied, writes `wait` on `unit-0`, keeps admission and blocks in flock; the first ends, the third's flock returns (`flock` `ex` on `unit-0`), it scans, takes `unit-1`, lets go of admission and claims. Valid (`T_GoWait`, `T_BlockAcquire`); rejected by the gate that lets go of admission to wait (`trace_gate_real_admit_while_waiting_test`, at the `wait` line) |
+| `real_flock_wait` | four at once through the gate over a directory of its own: three `bazel print_action` (weight 2) and a `bazel info` (2026-11-01) | 2026-10-31 to 2026-11-01 (rejected since: `trace_gate_real_flock_wait_before_the_wait_on_any_test`, at its `wait` line, which names one unit) | the first takes `unit-0` and `unit-1`, the second `unit-2` and `unit-3`; the third finds every unit occupied, writes `wait` on `unit-0`, keeps admission and blocks in flock; the first ends, the third's flock returns (`flock` `ex` on `unit-0`), it scans, takes `unit-1`, lets go of admission and claims. Valid then (the model's `GoWait` and `BlockAcquire`, now `BugWaitOnFirst`); rejected by the gate that lets go of admission to wait (`trace_gate_real_admit_while_waiting_test`, at the `wait` line) |
 | `real_nested_main` | `bazel run //scratch:n`, whose program runs a nested gate for a build | main | the run (weight 2) holds its units through the program (its `reaped` line is after the nested gate's `exit`), the nested build claims one more; main writes no `parent`, so the model sees two gates |
 | `real_nested_f237d` | the same | step-F237d | the run's `released` line comes before the nested gate's `begin` (with `parent`), and `program_exited` after the nested `exit` |
 | `real_nested_failed` | the same, the program starting the nested gate in the runfiles directory | step-F237d | the nested `bazel build` fails in 0 s with status 2 ("bazel should not be called from a bazel output directory": a program that calls Bazel must `cd` to `BUILD_WORKSPACE_DIRECTORY`, as `test_first_tool`'s `--workspace` does) |
 | `real_deadlock_main` | two overlapping `bazel run //scratch:n` (weight 2 each), each program waiting 6 s before its nested gate; `timeout 40` | main, before 2026-10-31 (rejected since, like `real_concurrent`: `trace_gate_real_deadlock_main_before_the_fair_wait_test`) | the deadlock of the table above for real: both nested gates blocked on `unit-0` for 34 s, until the `timeout`'s SIGTERM reached the first run (`signal` `forwarded`, `cancel`, status 143) |
 | `real_overlap_f237d` | the same | step-F237d | no wait: both runs let go of their units after the build, both nested gates scan with a free unit |
 
-Six are valid (`trace_gate_test`, 2026-11-01: 45 valid with the unit tests'
-39, 0 invalid, 0 TLC errors); the two with a waiter of the gate before
-2026-10-31 are not, and are rejected on purpose. `real_flock_wait` is the
-real-Bazel trace of the wait. Two tests show the valid ones bite
+Five are valid (`trace_gate_test`, 2026-11-01: 46 valid with the unit tests'
+41, 0 invalid, 0 TLC errors); the two with a waiter of the gate before
+2026-10-31 are not, and are rejected on purpose, nor is `real_flock_wait`, the
+real-Bazel trace of the wait on the first unit, whose `wait` line names one
+unit. No real-Bazel trace of the wait on every unit was recorded: the unit
+tests' traces take its steps. Two tests show the traces bite
 (`trace_gate_real_admit_while_waiting_test`: the waiter of `real_flock_wait` is
 rejected by the gate that lets go of admission to wait, at its `wait` line;
 `trace_gate_real_hold_through_program_test`: `real_nested_f237d` is rejected by
