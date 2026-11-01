@@ -534,6 +534,36 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         self.assertEqual(waiter.stdout.readline().strip(), "acquired")
         self.finish(waiter)
 
+    def test_a_close_before_the_unlock_does_not_wake_the_waiter(self):
+        # The kernel sends a file's close event before it removes the file's
+        # lock (fs/file_table.c, __fput: fsnotify_close, then
+        # locks_remove_file), so a waiter woken by the event can find the unit
+        # still held. Here a close event comes with no release at all: a
+        # second descriptor of the held unit is opened and closed. The gate
+        # waits in the flock, not on an event, so it stays blocked, and the
+        # unlock that follows, which has no close event, admits it with no
+        # second wait (a waiter woken by the close would block again first).
+        # The holder is this test's own flock: the gate's trace is off.
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(self.gate.TRACE_ENV, None)
+        self.directory.mkdir(parents=True)
+        holders = [open(self.directory / ("unit-%d" % index), "a",
+                        encoding="utf-8") for index in range(self.gate.UNITS)]
+        for holder in holders:
+            self.addCleanup(holder.close)
+            fcntl.flock(holder, fcntl.LOCK_EX)
+        waiter = self.start(1)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
+        with open(self.directory / "unit-0", "a", encoding="utf-8"):
+            pass
+        with open(self.directory / "unit-0", encoding="utf-8") as probe:
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(holders[0], fcntl.LOCK_UN)
+        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
+        self.finish(waiter)
+
     def test_a_release_before_the_scan_is_taken_without_a_wait(self):
         # The holder unlocks (descriptor still open) before the claim starts:
         # the scan finds the unit free and the claim never waits on it.
@@ -1583,6 +1613,7 @@ sys.exit(0 if result.wasSuccessful() else 1)
         "test_third_full_invocation_waits_and_exit_releases",
         "test_waiter_takes_free_units_and_blocks_on_the_first_occupied",
         "test_a_release_without_a_close_wakes_the_waiter",
+        "test_a_close_before_the_unlock_does_not_wake_the_waiter",
     )
 
     def test_the_gate_as_it_is_passes_the_tests_the_mutants_fail(self):
