@@ -380,6 +380,20 @@ if "--input-format" in args and "stream-json" in args:
         sys.stdin.read()
         sys.exit(0)
 
+    if mode == "quota_words_in_text":
+        # The model's own answer uses agy's quota wording while the turn
+        # ends without JOB-COMPLETE: foreman's error then quotes the tail
+        # of that text, which is not agy's report of a spent quota.
+        emit_text("The phrase Individual quota reached is what agy prints "
+                  "with Resets in 4h when a window is spent.\\n")
+        sys.stdout.write(json.dumps({
+            "event": "result",
+            "result": {"status": "SUCCESS", "response": ""},
+        }) + "\\n")
+        sys.stdout.flush()
+        sys.stdin.read()
+        sys.exit(0)
+
     if mode == "exit_early":
         event = {
             "event": "step_update",
@@ -2060,6 +2074,42 @@ else:
             calls[0][:3],
             ["from-error", "--model", "agy/claude-opus-5-5-high"])
         self.assertIn("Resets in 2h", calls[0][-1])
+
+    def test_a_model_quoting_the_quota_wording_does_not_mark_itself(self):
+        # Found by the Argon deciding review of F345: only agy's own error
+        # texts (the plain line, a JSON result ERROR, a review ERROR) mark a
+        # model; the text of an error that quotes the model's answer does not.
+        chain_log = os.path.join(self.root, "chain.log")
+        fake_chain = os.path.join(self.root, "fake_chain.py")
+        with open(fake_chain, "w", encoding="utf-8") as f:
+            f.write("#!/usr/bin/env python3\n"
+                    "import json, os, sys\n"
+                    "with open(os.environ['FAKE_CHAIN_LOG'], 'a') as f:\n"
+                    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n")
+        os.chmod(fake_chain, 0o755)
+        ret = run_foreman_with_model(
+            step="quota-words-step",
+            lane=self.lane,
+            branch="step-quota-words",
+            prompt_file=self.prompt_file,
+            out_dir=self.out_dir,
+            agy_bin=self.fake_agy_path,
+            backend="agy",
+            model="claude-opus-5-5-high",
+            single=True,
+            model_chain_cmd=[fake_chain],
+            environ={
+                "DCFS_MAIN_REPO": self.main_repo,
+                "DCFS_DASHBOARD_DIR": self.dashboard,
+                "FAKE_AGY_STREAM_MODE": "quota_words_in_text",
+                "FAKE_CHAIN_LOG": chain_log,
+            },
+        )
+        self.assertNotEqual(ret, 0)
+        with open(os.path.join(self.out_dir, "summary.md"), "r",
+                  encoding="utf-8") as f:
+            self.assertIn("ended its turn without JOB-COMPLETE", f.read())
+        self.assertFalse(os.path.exists(chain_log))
 
     def test_error_result_stops_job(self):
         env = {
