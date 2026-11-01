@@ -1449,7 +1449,8 @@ def has_job_complete_line(text):
 
 
 def read_usage(agy_bin, lane, timeout=120, environ=os.environ):
-    """Reads usage via agy -p /usage and filters for Gemini Models."""
+    """Reads usage via agy -p /usage and keeps the rows of the pools foreman
+    guards: Gemini Models, Claude and GPT, and Gemini 4 Argon."""
     cmd = [agy_bin, "-p", "/usage"]
     try:
         res = subprocess.run(
@@ -1469,37 +1470,70 @@ def read_usage(agy_bin, lane, timeout=120, environ=os.environ):
     except (subprocess.SubprocessError, OSError) as e:
         return f"usage meter failed: {e}\n"
     lines = [
-        line for line in res.stdout.splitlines() if "Gemini Models" in line
+        line for line in res.stdout.splitlines()
+        if any(g in line for g in AGY_POOL_GROUPS)
     ]
     return "\n".join(lines) + ("\n" if lines else "")
 
 
-def weekly_remaining_pct(usage_text):
-    """Returns the Gemini weekly pool's remaining percent, or None."""
+# The first column of `agy -p /usage` names the pool: Gemini models, the
+# Claude and GPT models, and Gemini 4 Argon each have their own windows.
+AGY_POOL_GROUPS = ("Gemini Models", "Claude and GPT", "Gemini 4 Argon")
+
+
+def agy_pool_group(model):
+    """Returns the `agy -p /usage` pool group a model of agy draws on."""
+    name = (model or "").lower()
+    if "argon" in name:
+        return "Gemini 4 Argon"
+    if "claude" in name or "gpt" in name:
+        return "Claude and GPT"
+    return "Gemini Models"
+
+
+def _agy_window(usage_text, group, kind):
+    """Returns (remaining percent or None, reset text) of the first row of
+    the group whose limit name has kind ("Weekly" or "Five Hour")."""
     for line in usage_text.splitlines():
         parts = [p.strip() for p in line.split("\t")]
-        if len(parts) >= 3 and "Weekly" in parts[1]:
+        if (len(parts) >= 3 and group in parts[0] and kind in parts[1]):
             m = re.fullmatch(r"(\d+)%", parts[2])
             if m:
-                return int(m.group(1))
-    return None
+                return int(m.group(1)), (parts[3] if len(parts) > 3 else "")
+    return None, ""
 
 
-def quota_refusal(usage_text, min_weekly_pct):
-    """Returns why a run must not start on this meter reading, or None."""
+def weekly_remaining_pct(usage_text, group="Gemini Models"):
+    """Returns a pool's weekly remaining percent, or None."""
+    return _agy_window(usage_text, group, "Weekly")[0]
+
+
+def quota_refusal(usage_text, min_weekly_pct, group="Gemini Models"):
+    """Returns why a run must not start on this meter reading, or None.
+
+    The week must have min_weekly_pct left and the five-hour window, where
+    the pool has one, must not be spent.
+    """
     if min_weekly_pct <= 0:
         return None
-    pct = weekly_remaining_pct(usage_text)
+    label = "Gemini" if group == "Gemini Models" else group
+    pct = weekly_remaining_pct(usage_text, group)
     if pct is None:
         return (
-            "cannot read the Gemini weekly pool from the usage meter "
+            f"cannot read the {label} weekly pool from the usage meter "
             f"({usage_text.strip() or 'no output'}); the pool is taken to "
             "be too low for this job; not starting."
         )
     if pct < min_weekly_pct:
         return (
-            f"Gemini weekly pool has {pct}% left, under --min-weekly-pct "
+            f"{label} weekly pool has {pct}% left, under --min-weekly-pct "
             f"{min_weekly_pct}: the pool is too low for this job; not starting."
+        )
+    five, resets = _agy_window(usage_text, group, "Five Hour")
+    if five == 0:
+        return (
+            f"{label} five-hour window is spent (resets {resets or '?'}); "
+            "not starting."
         )
     return None
 
@@ -2748,6 +2782,18 @@ def compact_metadata(events):
     return None
 
 
+def is_agy_quota_line(line):
+    """Returns True if line is agy's own report of a spent quota.
+
+    agy writes these as plain lines, not JSON events: "error: Individual
+    quota reached. ... Resets in 4h45m45s." and an "AGY_ERROR:" line with
+    status RESOURCE_EXHAUSTED (code 429), seen on 2026-10-28, 10-29 and
+    2026-11-01 with the Claude/GPT meter at 49% and 100% left.
+    """
+    return ("Individual quota reached" in line
+            or "RESOURCE_EXHAUSTED" in line)
+
+
 def run_stream_session(
     agy_bin,
     model,
@@ -2799,6 +2845,7 @@ def run_stream_session(
     saw_job_complete = False
     turn_ended = False
     error_result = None
+    quota_error = None
     accumulated_response = ""
 
     try:
@@ -2818,6 +2865,13 @@ def run_stream_session(
                 except json.JSONDecodeError:
                     print(f"foreman: undecodable agy event: {line_str}",
                           file=sys.stderr)
+                    if is_agy_quota_line(line_str):
+                        # agy prints a spent quota as plain lines and then
+                        # waits on the stdin foreman holds open (MS-rev2,
+                        # 2026-11-01): end the run here, with the reason.
+                        if quota_error is None:
+                            quota_error = line_str
+                        break
                     continue
 
                 event = data.get("event")
@@ -2859,10 +2913,19 @@ def run_stream_session(
         if proc.stdout:
             proc.stdout.close()
 
+    if quota_error is not None:
+        # The child is in a group of its own (start_child), so one killpg
+        # reaches agy and what it started.
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
     proc.wait()
     if not proc.stdin.closed:
         proc.stdin.close()
 
+    if quota_error is not None:
+        return False, f"agy quota spent: {quota_error}"
     if error_result:
         return False, f"agy result ERROR: {error_result}"
     if turn_ended:
@@ -4154,7 +4217,11 @@ def run_foreman(
     if uses_claude:
         refusals.append(claude_quota_refusal(claude_text, min_weekly_pct))
     if uses_agy:
-        refusals.append(quota_refusal(agy_text, min_weekly_pct))
+        agy_models = ([model] if backend == "agy" else []) + (
+            [review_model] if agy_reviews else [])
+        for group in dict.fromkeys(
+                agy_pool_group(m) for m in agy_models):
+            refusals.append(quota_refusal(agy_text, min_weekly_pct, group))
     refusals.append(go_refusal)
     refusals.append(plus_refusal)
     refusal = next((r for r in refusals if r), None)

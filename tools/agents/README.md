@@ -2384,9 +2384,16 @@ CLI is how it is spent.
   nothing changed) when 100 minus the percent used is under
   `--min-weekly-pct` (default 1) or the panel cannot be read; the message
   names `$DCFS_MAIN_REPO`. 0 skips the meter. When any session is agy's (an
-  agy worker, or the agy reviews of a claude worker), the Gemini
-  meter (`agy -p /usage`) is read and checked against the same
-  `--min-weekly-pct` too, and either meter can refuse the run; a claude
+  agy worker, or the agy reviews of a claude worker), `agy -p /usage` is
+  read and the pool of each agy model is checked against the same
+  `--min-weekly-pct` too: Gemini models draw on the Gemini week, `claude-*`
+  and `gpt-*` models on the Claude and GPT week, `*argon*` models on the
+  Gemini 4 Argon week, and a spent five-hour window of the pool (Gemini, or
+  Claude and GPT) refuses the run too. Either meter can refuse the run. The
+  meter does not show agy's per-user "Individual quota" (it read 49% and 100%
+  left when agy answered 429 on 2026-10-28 and 2026-11-01); agy prints that
+  as plain lines, and foreman ends the run at the first one with
+  `agy quota spent: LINE` in the error and stops agy's process group. A claude
   worker with Claude reviews never reads the Gemini meter. The panels are
   saved to `usage.before` and `usage.after`, Claude's first. The meter is
   the account's figure as the local `claude` reports it; the
