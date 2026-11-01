@@ -1630,6 +1630,26 @@ sys.exit(0 if result.wasSuccessful() else 1)
              "                    held.append(lock.fileno())\n"),
             self.NAMES[:1] + self.NAMES[4:])
 
+    def test_a_waiter_woken_by_a_close_event_fails(self):
+        # The wait the review of 2026-10-31 read: an inotify watch of the
+        # slots directory for IN_CLOSE_WRITE (inotify(7); 0x8 in
+        # <linux/inotify.h>), a scan again on each event, no unit kept and no
+        # unlock before a holder's close. The close event comes before the
+        # kernel removes the lock (fs/file_table.c, __fput), so the scan can
+        # find the unit held and the next event may never come. A wait that
+        # never ends is caught only by a timer, which these tests do not use:
+        # it fails on the rule of the harness that a claim waits in flock and
+        # reads no descriptor (SlotsTest.start), the first time it waits.
+        self.assert_fails(
+            (self.WAIT,
+             "                    libc = __import__(\"ctypes\").CDLL(None)\n"
+             "                    watch = libc.inotify_init1(0)\n"
+             "                    libc.inotify_add_watch(\n"
+             "                        watch, bytes(directory), 0x8)\n"
+             "                    os.read(watch, 4096)\n"
+             "                    os.close(watch)\n"),
+            self.NAMES)
+
     def test_a_waiter_on_the_wrong_occupied_unit_fails(self):
         # It blocks on the last unit found occupied, not the first: with
         # unit-1 and unit-2 held it waits on unit-2 while unit-1 is released,
