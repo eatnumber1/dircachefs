@@ -1179,10 +1179,10 @@ its observability merged.
   1. it tracks every perishable pool in `~/.config/dcfs/pools.toml` (the
      Claude Max week and session, the Gemini, agy Claude/GPT and Gemini 4
      Argon windows, the ChatGPT Plus and OpenCode Go windows and the free
-     daily caps are the pools of 2026-11-01) as used percent, elapsed percent of its window and
-     projected percent at reset, against spending it by its reset without
-     running out early (the Claude Max week's target is in
-     [pace Claude quota](/docs/rules/process/pace-claude-quota.md));
+     daily caps are the pools of 2026-11-01) as used percent, elapsed
+     percent of its window and projected percent at reset, against spending
+     it by its reset without running out early (the Claude Max week's target
+     is in [pace Claude quota](/docs/rules/process/pace-claude-quota.md));
   2. when a pool drifts off plan in either direction (running out early, or
      heading to expire unspent), it messages every foreman with the routing
      change that fixes it and the orchestrator with one line per pool;
