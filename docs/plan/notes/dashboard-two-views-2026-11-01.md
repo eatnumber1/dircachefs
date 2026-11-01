@@ -6,7 +6,8 @@ quota, etc. a zoomed in view) and what work remains (a zoomed out view)."
 
 Rule for every panel: it answers one of the two questions from live data, or
 it is deleted. A number older than its refresh budget shows STALE or is not
-shown. Proposed by foreman-11; nothing is built before russ approves this.
+shown. Proposed by foreman-11; approved by russ, 2026-11-01, with the answers
+under "Decisions" below.
 
 ## Today
 
@@ -31,6 +32,8 @@ One header line: last liveness check and its age (STALE after 3 h), then:
 - **Quota**: per pool, percent used, percent elapsed, on or off plan and the
   projection at reset (recent rate and whole week), from quota_reading.py,
   which reports percent used and UTC resets throughout.
+- **Burn-rate graphs** (kept from the old page, russ likes them): per pool,
+  percent used over time against the on-plan line to the reset.
 - **Health**: Yubaba, NVIDIA and OpenCode up or down, and CPU load, from the
   scheduled check.
 
@@ -81,6 +84,11 @@ can come back as a link to its own page if russ misses it, not on the front.
 4. Delete the unused collectors and their tests; the page stays one file, no
    network, no timer.
 Free-route workers, test first (host Python tests, then the gate).
-Questions for russ: (a) Is 10 merges right, or 24 h? (b) Should REMAINS show
-closed rows from the last week as progress? (c) Is a second page for the
-deleted panels wanted at all?
+## Decisions (russ, 2026-11-01)
+
+- Merged: the last 24 hours, and never fewer than the 5 most recent, so a
+  quiet stretch still shows something.
+- REMAINS shows the past week's closed rows as a count per effort, e.g.
+  "-6 this week".
+- No second page: the deleted panels are deleted; git keeps the code.
+- Quota burn-rate graphs stay in NOW, moved from the old page.
