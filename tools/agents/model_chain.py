@@ -208,6 +208,16 @@ ERROR_PATTERNS = (
         "https://github.com/anomalyco/opencode/issues/20993",
     ),
     ErrorPattern(
+        re.compile(r"timed out waiting for response headers", re.I),
+        "model",
+        datetime.timedelta(minutes=30),
+        "transport timeout waiting for response headers",
+        # Thirty minutes because a transport timeout is transient; a repeat
+        # re-marks the model (follow-up F354).
+        "opencode error provider.transport observed 2026-11-01 "
+        "(foreman-9, foreman-10, followups F354)",
+    ),
+    ErrorPattern(
         re.compile(
             r"\b(?:HTTP(?:/[\d.]+)?|status(?: code)?)[\s:=]*429\b"
             r"|\b429 Too Many Requests\b"

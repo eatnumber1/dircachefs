@@ -3854,12 +3854,14 @@ Commands:
   source (each row says where its text comes from): the free usage cap
   (provider, to the next UTC midnight), "Credit balance is too low"
   (provider, until cleared), "Invalid API Key" (provider, one hour: OpenCode
-  prints it for client faults too), OpenCode Go's "Go usage limit exceeded"
-  (the provider, until the reset of the window the console's meter shows
-  used up -- the five-hour window, else the week; five hours when the meter
-  cannot be read; the meter, `opencode_go` below, is read once, and only
-  for this row's text) and HTTP 429 or `RESOURCE_EXHAUSTED` (the model,
-  one hour, a guess unless the error has a reset time). `N` is the
+  prints it for client faults too), OpenCode's transport timeout "Timed out
+  waiting for response headers" (the model, 30 minutes: a transport
+  timeout is transient), OpenCode Go's "Go usage limit exceeded" (the
+  provider, until the reset of the window the console's meter shows used up --
+  the five-hour window, else the week; five hours when the meter cannot be
+  read; the meter, `opencode_go` below, is read once, and only for this row's
+  text) and HTTP 429 or `RESOURCE_EXHAUSTED` (the model, one hour, a guess
+  unless the error has a reset time). `N` is the
   `retryAfterMs` of OpenCode's structured error, present when the provider
   sent `Retry-After` or `retry-after-ms`; only the 429 row reads it: a
   positive `N` marks the model for `N` milliseconds, at most 15 minutes, and
