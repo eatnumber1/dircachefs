@@ -3127,12 +3127,12 @@ class ShellInTheTreeTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.root = self.dir.name
         self.put("tools/repo_shape_shell_files.txt",
-              "# known\ntools/old.sh\n")
+                 "# known\ntools/old.sh\n")
         self.put("tools/repo_shape_shell_shebangs.txt",
-              "# known\ntools/old_test.py 2\n")
+                 "# known\ntools/old_test.py 2\n")
         self.put("tools/old.sh", "@!/bin/bash\necho hi\n")
         self.put("tools/old_test.py",
-              'A = "@!/bin/sh\\necho a"\nB = "@!/usr/bin/env bash\\n"\n')
+                 'A = "@!/bin/sh\\necho a"\nB = "@!/usr/bin/env bash\\n"\n')
 
     def tearDown(self):
         self.dir.cleanup()
@@ -3163,7 +3163,7 @@ class ShellInTheTreeTest(unittest.TestCase):
         for path in ("a.sh", "docs/x.sh", "third_party/y/z.sh",
                      "dcfs/testonly/q.sh", ".github/ci/w.sh"):
             with self.subTest(path=path):
-                self.put( path, "echo hi\n")
+                self.put(path, "echo hi\n")
                 self.assertEqual(1, len(self.check()), path)
                 os.remove(os.path.join(self.root, path))
 
@@ -3188,7 +3188,7 @@ class ShellInTheTreeTest(unittest.TestCase):
 
     def test_a_shebang_written_into_a_python_string_is_refused(self):
         self.put("tools/gen_test.py",
-              'SCRIPT = "@!/bin/sh\\necho hi\\n"\n')
+                 'SCRIPT = "@!/bin/sh\\necho hi\\n"\n')
         problems = self.check()
         self.assertEqual(1, len(problems))
         self.assertIn("tools/gen_test.py: has 1 shell shebang literal(s), 0 "
@@ -3205,7 +3205,7 @@ class ShellInTheTreeTest(unittest.TestCase):
         }
         for path, text in texts.items():
             with self.subTest(path=path):
-                self.put( path, text)
+                self.put(path, text)
                 problems = self.check()
                 self.assertEqual(1, len(problems), (path, problems))
                 self.assertIn(path, problems[0])
@@ -3218,6 +3218,10 @@ class ShellInTheTreeTest(unittest.TestCase):
                         "@!/bin/env bash",
                         "@!/usr/bin/env --split-string=S bash",
                         "@!/usr/bin/env /bin/bash", "@!/usr/bin/env -i sh",
+                        "@!/usr/bin/env -u NAME bash",
+                        "@!/usr/bin/env FOO=1 sh",
+                        "@!/usr/bin/env -C dir sh", "@!/bin/busybox ash",
+                        "@!/bin//sh", "@!/usr/local/c++/bin/bash",
                         "@!/usr/local/bin/bash", "@!/bin/zsh"):
             with self.subTest(literal=literal):
                 self.put("tools/g_test.py", 'X = "%s\\n"\n' % literal)
@@ -3226,13 +3230,14 @@ class ShellInTheTreeTest(unittest.TestCase):
 
     def test_other_interpreters_and_words_are_not_literals(self):
         self.put("tools/g_test.py",
-              'X = "@!/usr/bin/env python3"\nY = "@!/usr/bin/tclsh"\n'
-              'Z = "@!/bin/shellcheck"\nW = "@!/bin/bashful"\n')
+                 'X = "@!/usr/bin/env python3"\nY = "@!/usr/bin/tclsh"\n'
+                 'Z = "@!/bin/shellcheck"\nW = "@!/bin/bashful"\n')
         self.assertEqual([], self.check())
 
     def test_a_literal_beyond_the_listed_count_is_refused(self):
         self.put("tools/old_test.py",
-              'A = "@!/bin/sh\\n"\nB = "@!/bin/bash\\n"\nC = "@!/bin/sh\\n"\n')
+                 'A = "@!/bin/sh\\n"\nB = "@!/bin/bash\\n"\n'
+                 'C = "@!/bin/sh\\n"\n')
         problems = self.check()
         self.assertEqual(1, len(problems))
         self.assertIn("has 3 shell shebang literal(s), 2 known", problems[0])
@@ -3255,7 +3260,7 @@ class ShellInTheTreeTest(unittest.TestCase):
         # shebang in the same file (a heredoc that writes a script) is one.
         self.assertEqual([], self.check())
         self.put("tools/old.sh",
-              "@!/bin/bash\ncat > x <<'E'\n@!/bin/sh\necho\nE\n")
+                 "@!/bin/bash\ncat > x <<'E'\n@!/bin/sh\necho\nE\n")
         problems = self.check()
         self.assertEqual(1, len(problems))
         self.assertIn("tools/old.sh: has 1 shell shebang literal(s)",
@@ -3270,6 +3275,20 @@ class ShellInTheTreeTest(unittest.TestCase):
         problems = self.check()
         self.assertTrue(problems)
         self.assertIn("repo_shape_shell_files.txt", problems[0])
+
+    def test_shell_by_name_without_a_shebang_is_a_new_shell_file(self):
+        for path in ("tools/t.sh.tpl", "tools/u.bash", "docs/v.sh"):
+            with self.subTest(path=path):
+                self.put(path, "echo hi\n")
+                problems = self.check()
+                self.assertEqual(1, len(problems), (path, problems))
+                self.assertIn(path + ": is a new shell file", problems[0])
+                os.remove(os.path.join(self.root, path))
+
+    def test_a_data_file_may_quote_a_shebang(self):
+        for path in ("docs/plan/notes/q.jsonl", "docs/plan/notes/q.tsv"):
+            self.put(path, 'x\t"@!/bin/sh"\n')
+        self.assertEqual([], self.check())
 
     def test_a_markdown_file_is_never_shell_even_with_a_shebang_first_line(
             self):

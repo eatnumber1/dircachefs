@@ -436,12 +436,14 @@ CPP_OVER_SHELL_RULE = "docs/rules/style/cpp-over-shell.md"
 # options such as `-S`), or busybox's sh. A python or tcl interpreter is not
 # shell, and neither is a word that only starts with sh (shellcheck).
 SHEBANG_LITERAL_RE = re.compile(
-    r"#![ \t]*(?:(?:/[A-Za-z0-9_.-]+)*/env[ \t]+"
-    r"(?:--?[A-Za-z][A-Za-z=-]*(?:=\S*)?[ \t]+)*(?:(?:/[A-Za-z0-9_.-]+)*/)?"
-    r"|(?:/[A-Za-z0-9_.-]+)*/)?"
-    r"(?:busybox[ \t]+sh|zsh|ksh|dash|ash|bash|sh)\b(?![-\w])")
+    r"#![ \t]*(?:(?:/[\w.+-]+)*/env[ \t]+"
+    r"(?:[^ \t\"'\\\n]+[ \t]+)*?(?:(?:/[\w.+-]+)*/)?"
+    r"|(?:/[\w.+-]*)*/)?"
+    r"(?:busybox[ \t]+a?sh|zsh|ksh|dash|ash|bash|sh)\b(?![-\w])")
 # Markdown shows shebangs as documentation; it is not a source file.
-SHEBANG_SKIPPED_SUFFIXES = (".md",)
+SHEBANG_SKIPPED_SUFFIXES = (".md", ".jsonl", ".tsv")
+# A file that is shell by its name, whatever its first line says.
+SHELL_NAME_SUFFIXES = (".sh", ".sh.tpl", ".bash")
 
 
 def read_text_or_none(root, path):
@@ -467,7 +469,10 @@ def shell_in_the_tree(root, tracked=None):
       in tools/repo_shape_shell_shebangs.txt, a list that only shrinks.
 
     A list that is missing is a problem, never a pass: the check did not
-    run."""
+    run. A regexp cannot see a shebang built from pieces (`"#" + "!"`, adjacent
+    string literals, a formatted interpreter) or shell that has no shebang
+    (`sh -c`, `system()`, which cpp-over-shell-allowances.md permits to a C++
+    test helper): the reviewer catches those."""
     problems = []
     for parts in (SHELL_FILES_LIST, SHELL_SHEBANGS_LIST):
         if not os.path.isfile(os.path.join(root, *parts)):
@@ -489,8 +494,8 @@ def shell_in_the_tree(root, tracked=None):
         own_shebang = bool(
             lines and lines[0].startswith("#!")
             and SHELL_SHEBANG_RE.search(lines[0]))
-        if (path.endswith(".sh") or own_shebang) and not path.startswith(
-                "test/qemu/"):
+        is_shell = path.endswith(SHELL_NAME_SUFFIXES) or own_shebang
+        if is_shell and not path.startswith("test/qemu/"):
             shell_files.add(path)
         count = sum(
             len(SHEBANG_LITERAL_RE.findall(line))

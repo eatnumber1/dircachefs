@@ -4,7 +4,6 @@
 # all the same. A list that only shrinks (docs/rules/style/cpp-over-shell.md;
 # russ, 2026-10-31); Markdown is not scanned.
 dcfs/fsck_test.cc 1
-docs/plan/notes/embeddings-benchmark-2026-10-24/data/use_a_queries.jsonl 5
 formal/trace.bzl 2
 test/qemu/guest/init 4
 test/qemu/guest/mount_dcfs.sh 1
