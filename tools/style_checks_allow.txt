@@ -518,7 +518,6 @@ dcfs/syscalls_process.cc|execv|const_local_value|1
 dcfs/syscalls_process_test.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/syscalls_process_test.cc|TEST|const_local_value|2
 dcfs/syscalls_process_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/syscalls_process_test.cc|TEST|misc-include-cleaner|1
 dcfs/syscalls_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/syscalls_test.cc|TEST|const_local_value|2
 dcfs/syscalls_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|11

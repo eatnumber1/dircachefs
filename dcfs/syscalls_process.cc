@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/syscalls_process.h"
 
+#include <sched.h>
 #include <signal.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -78,6 +79,13 @@ absl::Status dup2(const FileDescriptor &oldfd, int newfd) {
 absl::Status pause() {
   ::pause();
   return ErrnoToStatus(errno, "pause");
+}
+
+absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask) {
+  if (::sched_setaffinity(pid, sizeof(mask), &mask) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("sched_setaffinity(", pid, ")"));
+  }
+  return absl::OkStatus();
 }
 
 void _exit(int status) { ::_exit(status); }

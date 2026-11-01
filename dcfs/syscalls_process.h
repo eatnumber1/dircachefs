@@ -2,6 +2,7 @@
 #ifndef DCFS_SYSCALLS_PROCESS_H_
 #define DCFS_SYSCALLS_PROCESS_H_
 
+#include <sched.h>
 #include <sys/types.h>
 
 #include <span>
@@ -39,6 +40,9 @@ absl::Status kill(pid_t pid, int sig);
 // `newfd` is the number the copy gets (STDOUT_FILENO), not a descriptor held.
 absl::Status dup2(const FileDescriptor &oldfd, int newfd);
 absl::Status pause();  // returns (EINTR) once a signal handler ran
+// sched_setaffinity(2): sets the CPU affinity mask of thread or process `pid`
+// (0 for the calling thread).
+absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask);
 [[noreturn]] void _exit(int status);
 
 }  // namespace dcfs::syscalls

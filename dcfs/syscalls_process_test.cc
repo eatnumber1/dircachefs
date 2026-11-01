@@ -2,6 +2,7 @@
 #include "dcfs/syscalls_process.h"
 
 #include <fcntl.h>
+#include <sched.h>
 #include <signal.h>
 // include-cleaner looks for the W* macros in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
@@ -144,6 +145,13 @@ TEST(SyscallsProcessTest, WaitpidOfNoChildIsEchild) {
   auto rc = syscalls::waitpid(-1, &status, WNOHANG);
   ASSERT_FALSE(rc.ok());
   EXPECT_EQ(StatusToErrno(rc.status()), ECHILD);
+}
+
+TEST(SyscallsProcessTest, SchedSetaffinityPinsCallingThread) {
+  cpu_set_t mask;
+  CPU_ZERO(&mask);
+  CPU_SET(0, &mask);
+  EXPECT_THAT(syscalls::sched_setaffinity(0, mask), IsOk());
 }
 
 }  // namespace

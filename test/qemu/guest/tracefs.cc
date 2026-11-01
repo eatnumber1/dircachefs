@@ -32,9 +32,7 @@ absl::Status Write(std::string_view path, std::string_view text) {
   return absl::OkStatus();
 }
 
-std::string Path(std::string_view name) {
-  return Path(kDefaultInstance, name);
-}
+std::string Path(std::string_view name) { return Path(kDefaultInstance, name); }
 
 std::string Path(std::string_view instance, std::string_view name) {
   return absl::StrCat(InstanceDir(instance), "/", name);

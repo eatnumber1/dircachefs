@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Tracefs helpers for guest tests (docs/plan/notes/kernel-tracing-2026-10-31.md,
-// S1.1): ensure tracefs is mounted, write control files, and create/remove
-// tracefs instances.
+// Tracefs helpers for guest tests
+// (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1): ensure tracefs is
+// mounted, write control files, and create/remove tracefs instances.
 #ifndef TEST_QEMU_GUEST_TRACEFS_H_
 #define TEST_QEMU_GUEST_TRACEFS_H_
 
