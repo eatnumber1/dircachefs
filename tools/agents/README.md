@@ -1208,25 +1208,32 @@ seen.
 **Crash safety:** `/tmp/opencode/dcfs-bazel-slots/` is a fixed local shared
 directory, independent of lane, HOME or TMPDIR. `admission` serializes
 weighted acquisition, preventing partial-acquisition deadlock. A bounded
-nonblocking scan takes free `unit-0` through `unit-3` files; if insufficient,
-the caller releases every partial claim but **keeps admission**, and blocks
-until any unit it found occupied is released (below). It then scans again,
-still under admission. No waiter holds a unit while it waits, and every
-scan is bounded by four files; there is no timer, sleep or poll/retry of
-work. Already-admitted clients never need admission to exit, so the waiter
-cannot deadlock them; a `bazel run`'s program holds no unit (below), so a
-nested gate does not wait for its parent.
+nonblocking scan takes the free `unit-0` through `unit-3` files; if that is
+not enough, the caller **keeps what it took and keeps admission**, and blocks
+in `flock(LOCK_EX)` on the first unit it found occupied (below). When the call
+returns the unit is its own: it keeps it and scans again for the units it has
+not got, still under admission, and so on until it has its weight. Every scan
+is bounded by four files; there is no timer, sleep or poll/retry of work. A
+partial claim held across the wait is safe because nobody else can hold one:
+admission is held, so no other claim has started, and the holder of a unit
+needs no admission to release it, since an admitted client only runs and
+exits. The one holder that would need it is a gate that started a gate (below,
+"A gate under a held claim"), which the gate refuses. A `bazel run`'s program
+holds no unit (below), so a nested gate does not wait for its parent. A
+signal during the wait raises `AdmissionCancelled` in the blocked call; the
+descriptors close, and the units and admission go with them. SIGKILL or a
+crash of the waiter is the same, the kernel removing the locks.
 
-**Order (gate-fair).** The claims are served in the order of admission: a
-claim that does not fit stays at the head of the line, and a claim that comes
-later (a light one included) queues for admission behind it. Until
-2026-10-31 a waiter let go of admission and blocked on the lowest occupied
-unit; flock has no FIFO, so a full-budget claim, which needs two units free
-at once, was overtaken for ever by the one-unit claims that kept arriving
-and leaving. The incident: one full presubmit and two lights held the four
-units, eight gates waited (two presubmits, a TLC run, `//formal/...` and a
-`bazel clean --expunge` that waited 39 minutes), and the host was at a load of
-6.4 on 8 cores. `formal/gate_stream.tla` models the stream: the gate before
+**Order.** The claims are served in the order of admission: a claim that does
+not fit stays at the head of the line, and a claim that comes later (a light
+one included) queues for admission behind it. Until 2026-10-31 a waiter let go
+of admission and blocked on the lowest occupied unit; flock has no FIFO, so a
+full-budget claim, which needs two units free at once, was overtaken for ever
+by the one-unit claims that kept arriving and leaving. The incident: one full
+presubmit and two lights held the four units, eight gates waited (two
+presubmits, a TLC run, `//formal/...` and a `bazel clean --expunge` that
+waited 39 minutes), and the host was at a load of 6.4 on 8 cores.
+`formal/gate_stream.tla` models the stream: the gate before
 (`BugAdmitWhileWaiting`) starves a full claim beside lights that begin again
 (`known_bug_gate_full_starved_test`), and the gate now ends it
 (`gate_full_not_starved_test`). Neither the model nor the code orders the
@@ -1234,37 +1241,80 @@ callers that wait for admission among themselves (flock(2) promises no order
 to the callers blocked on one lock); the model assumes strong fairness for
 admission: a gate that can take it again and again takes it.
 
-**The wake.** flock can wait for one lock, and waiting on the lowest
-occupied unit only made the head, and with it every claim behind it, wait for
-the longest holder when a later unit was released first. The wait is for a
-release of any unit: an inotify watch on the slots directory (`inotify(7)`,
-`IN_CLOSE_WRITE`) is readable when a file in it that was open for writing is
-closed. A claim holds its unit files open until it ends and the kernel
-closes them when a process dies, SIGKILL included, so the close of a unit
-file is the release of the unit. The watch is made after the first failed
-scan and the gate scans again at once, because a release before the watch
-exists sends no event; later, the gate reads the watch, then scans, so a
-release after the scan is still unread when it reads. Every gate opens all
-four unit files, so the close of a file by one that held nothing wakes the
-waiter too: it scans, finds the claim still does not fit and waits again, which
-costs four non-blocking flocks (`SpuriousWake` in the model). The watch is made
-only by the gate at the head of the line, which holds admission, and is closed
-when the claim is whole or the gate leaves.
+**The wait.** The call that waits is the kernel's own: a blocked
+`flock(LOCK_EX)` is woken when the lock is released, by the holder's exit or
+by its death (the kernel removes the locks of a process when its last
+descriptor closes, SIGKILL included, `flock(2)`), and returns with the lock
+taken. No event is waited for, so no wake can be missed. An earlier version
+of this change waited on an inotify watch of the slots directory
+(`IN_CLOSE_WRITE`) so as to wake on the release of any unit; the kernel sends
+the close event before it removes the lock (`__fput` calls `fsnotify_close`,
+then `locks_remove_file`), so a waiter could read the event, find the unit
+still held, and wait again for an event that did not come, while it held
+admission and the host waited behind it (the review of 2026-10-31). The
+blocking flock has no such gap. Its price is that the waiter sees one unit's
+release at a time (the next section).
 
 **What the order costs.** While the head waits, nothing behind it is
-admitted, so the units that are free stand idle: at most `FULL - 1` = one, for
-a full-budget head (it waits only if it finds fewer than two free), and none
-for a light head (it waits only if every unit is held, and takes the first one
-released). The idle unit stays idle until the head can run: the moment enough
-of the units it found occupied are released. That is why the wait is for any
-release and not for the lowest unit: with the order and a wait on the lowest
-unit alone, a head that found `unit-0` held by a long presubmit and the others
-by short builds would keep the lights behind it waiting for the presubmit,
-which made the order worse than no order in a scratch simulation (four units,
-mean waits of 233 minutes against 29 for one claim per 6 minutes); with the
-wake on any release the same simulation gave 27, and a full claim's longest
-wait fell from 588 to 111 minutes. The simulation is not kept in the
-repository; the argument stands without it.
+admitted, so the units that are free stand idle: those it did not take, which
+were free when it scanned or freed since. The head blocks on the first unit
+it found occupied, and a unit released meanwhile is not seen until that call
+returns: a head that found `unit-0` held by a long presubmit and the others
+by short builds keeps the lights behind it waiting for the presubmit. In a
+scratch simulation (not kept in the repository; four units, one claim per six
+minutes) the order with a wait on the lowest unit alone gave mean waits of 233
+minutes against 29 for no order, which is what a wait for any release
+(inotify, above) brought to 27, with a full claim's longest wait down from 588
+to 111 minutes. The blocking flock is the first of those, with the partial
+claim kept, so it has that cost; the measure that decides whether to pay for
+the other (a wait on several locks at once, which flock does not offer) is the
+wait of the gates behind a head, taken from the trace
+(`DCFS_BAZEL_GATE_TRACE`, begin to claim) once every lane runs this gate.
+Until then the cost is bounded by the longest holder of the unit it blocks on.
+
+**A gate under a held claim.** While a gate holds units, the clients it runs
+(the Bazel client, and the coverage step's clients of a pre-merge command) have
+`DCFS_GATE_CLAIM=<pid>:<starttime>` in their environment: the gate's pid and
+field 22 of `/proc/PID/stat` (proc(5): the start time in clock ticks since
+boot, read from the last `)` of the line because the name of the process may
+hold spaces and parentheses). A gate that starts with it set refuses at once:
+"bazel_gate: refusing to start: a gate started under a held claim would wait
+for units its own parent holds", naming the pid, `fail-no-answer.md` and
+`parallelism-and-budget.md`, exit 1, no weight read, no handler, no claim, a
+`refused` trace line. Such a gate would wait for admission behind the claim at
+the head of the line, which waits for the units its own parent holds, and its
+parent's client waits for it: no one of them ends (formal/README.md,
+`known_bug_gate_nested_under_claim_test`; with the refusal,
+`gate_nested_refused_test`). Before this change it deadlocked only when units
+ran short; since the head keeps admission it does so as soon as any other
+claim is at the head, so it is refused. It refuses only a marker that names a
+process that exists with that pid **and** that start time: a dead holder, or a
+live process that has the number now (pid reuse), is no holder, so a marker
+left in the environment of a long-lived Bazel server never refuses a later
+gate. A marker that is not `<digits>:<digits>` is no holder either. A stale or
+malformed marker is written on the `begin` line (`marker`). A run's program
+runs after the claim is let go (F237d) and has no marker, so a gate it starts
+claims as any other (`test_run_program_has_no_marker_and_its_nested_gate_claims`).
+No gate is started under a claim today: the tools that run Bazel through the
+gate (`test_first_tool`, `merge_lane --check`, `sweeps`, the CI scripts) do
+it from a `bazel run` program or from the shell; the coverage step's check
+(`//tools/diff_coverage:check`) runs only git. The refusal makes any that
+does so loud instead of silent. Even a gate that would claim nothing (a
+`query`) is refused: the marker does not read its weight. It does not see a
+holder in a pid namespace of its own (a sandbox that hides the host's
+processes): there the gate goes on, as it did before.
+
+**Lanes still on an older gate.** Each lane runs the `bazel_gate.py` of its own
+checkout, and the units and `admission` are shared by all of them. A lane on
+the gate of before 2026-10-31 lets go of admission to wait, so it is no head of
+the line: it can overtake a waiter of this gate, and while it waits for a unit
+it takes the unit with a blocking flock and lets it go again (`LOCK_UN`), so
+the unit it held is free at once and the line is as unfair as it was. A holder
+of an older gate sets no marker, so a gate its client starts is not refused
+either. The order and the refusal hold between gates of this version only: a
+measurement of the wait before and after needs every lane rebased onto the
+change (or its gate restarted), and one taken before is not a measurement of
+it.
 
 The gate remains the client's parent and owns the locks until the client
 exits, except for the program of `bazel run` (below). Python's non-inheritable

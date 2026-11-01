@@ -12,7 +12,6 @@ pre-merge record").
 
 import argparse
 import contextlib
-import ctypes
 import fcntl
 import itertools
 import json
@@ -216,11 +215,88 @@ def diff_coverage(run, executable, startup, units, spawn):
     return 0 if part["verdict"] in ("none", "ok") else 1
 
 
-def child_env(actor):
-    """The environment of a run's program."""
-    if not os.environ.get(TRACE_ENV):
+# The marker of a held claim: while a gate holds units, the clients it runs
+# have DCFS_GATE_CLAIM=<the gate's pid>:<its start time> in their environment.
+# A gate started with it set, naming a live process of that start time, would
+# wait for units its own parent holds: if another claim is at the head of the
+# line it waits for admission behind that claim, which waits for those very
+# units, and neither ever ends (formal/gate.tla, RefuseUnderClaim;
+# README, "bazel_gate"). So it refuses at once.
+CLAIM_ENV = "DCFS_GATE_CLAIM"
+MARKER = re.compile(r"([0-9]+):([0-9]+)")
+
+
+def process_start_time(pid):
+    """The start time of process `pid`, in clock ticks since boot, as a
+    string of digits: field 22 of /proc/PID/stat (proc(5), "starttime"), or
+    None when there is no such process or the file cannot be read.
+
+    The second field of the line is the name of the program in parentheses,
+    and it may itself hold spaces and parentheses, so the fields are counted
+    from the last ')' of the line, as proc(5) advises for a parser.
+    """
+    try:
+        with open("/proc/%d/stat" % pid, "rb") as stat:
+            line = stat.read().decode("utf-8", "replace")
+    except OSError:
         return None
-    return dict(os.environ, **{TRACE_PARENT_ENV: actor})
+    end = line.rfind(")")
+    # After the ')' comes field 3, the state; field 22 is the 20th of those.
+    fields = line[end + 1:].split() if end >= 0 else []
+    if len(fields) < 20 or not fields[19].isdigit():
+        return None
+    return fields[19]
+
+
+def claim_marker():
+    """The marker of this process's claim, or None if its start time cannot
+    be read (no /proc): the clients then run without one."""
+    started = process_start_time(os.getpid())
+    return None if started is None else "%d:%s" % (os.getpid(), started)
+
+
+def claim_holder(environ):
+    """(pid, state) for the marker of a held claim in `environ`: the pid of
+    the gate that holds it and "holder" if a process with that pid and that
+    start time exists now; else (None, state) with state "unset" (no
+    marker), "malformed" (not <digits>:<digits>) or "stale" (no such
+    process). A live process with the pid but another start time is stale:
+    the number was reused, and it is no holder."""
+    marker = environ.get(CLAIM_ENV)
+    if not marker:
+        return None, "unset"
+    parts = MARKER.fullmatch(marker)
+    if parts is None:
+        return None, "malformed"
+    pid, started = int(parts[1]), int(parts[2])
+    now = process_start_time(pid)
+    if now is None or int(now) != started:
+        return None, "stale"
+    return pid, "holder"
+
+
+def client_env(actor, units):
+    """The environment of a client that runs under the claim: the gate's own,
+    with the marker of the claim if the gate holds units, and, when tracing,
+    the gate's name for the gates the client starts."""
+    env = dict(os.environ)
+    marker = claim_marker() if units else None
+    if marker is not None:
+        env[CLAIM_ENV] = marker
+    if os.environ.get(TRACE_ENV):
+        env[TRACE_PARENT_ENV] = actor
+    return env
+
+
+def child_env(actor):
+    """The environment of a run's program: the claim is let go before it
+    runs, so it has no marker (a marker in the gate's own environment, one it
+    ignored as stale, goes too)."""
+    env = dict(os.environ)
+    env.pop(CLAIM_ENV, None)
+    if os.environ.get(TRACE_ENV):
+        env[TRACE_PARENT_ENV] = actor
+    return env
 
 
 def startup_end(argv):
@@ -409,66 +485,34 @@ def client_args(argv, units, script=None):
     return argv
 
 
-# <sys/inotify.h>: IN_CLOSE_WRITE, "Writable file was closed" (inotify(7)); the
-# gate opens every slots file for appending, so the close of one is that event.
-IN_CLOSE_WRITE = 0x00000008
-# inotify_init1(2): "IN_CLOEXEC: set the close-on-exec flag", the value of
-# O_CLOEXEC; the descriptor is therefore out of every child.
-IN_CLOEXEC = os.O_CLOEXEC
-# inotify(7): a read buffer of sizeof(struct inotify_event) + NAME_MAX + 1 bytes
-# "will be sufficient to read at least one event"; its example reads 4096.
-EVENT_BUFFER = 4096
-
-
-def release_watch(directory):
-    """An inotify descriptor on the slots directory, readable once a file in
-    it that was open for writing is closed.
-
-    A claim holds its unit files open until it ends, and the kernel closes
-    them when a process dies, SIGKILL included, so the close of a unit file is
-    the release of the unit, for any of the units at once. flock can wait for
-    one lock only. inotify has no Python binding in the standard library;
-    ctypes calls inotify_init1(2) and inotify_add_watch(2) of the C library
-    (https://docs.python.org/3/library/ctypes.html#ctypes.CDLL).
-    """
-    libc = ctypes.CDLL(None, use_errno=True)
-    fd = libc.inotify_init1(IN_CLOEXEC)
-    if fd < 0:
-        number = ctypes.get_errno()
-        raise OSError(number, os.strerror(number), "inotify_init1")
-    if libc.inotify_add_watch(fd, os.fsencode(directory), IN_CLOSE_WRITE) < 0:
-        number = ctypes.get_errno()
-        os.close(fd)
-        raise OSError(number, os.strerror(number), str(directory))
-    return fd
-
-
-def wait_for_release(watch):
-    """Blocks until the watch reports a close. Reading removes the events it
-    returns, so that the next wait is for one that comes after."""
-    os.read(watch, EVENT_BUFFER)
-
-
 @contextlib.contextmanager
-def reserve(directory, units, flock=fcntl.flock, actor=None, wait=None):
+def reserve(directory, units, flock=fcntl.flock, actor=None, marker=None):
     """Claims atomically under admission and holds admission while it waits.
 
-    A claim that does not fit lets go of the units it took, keeps admission
-    and blocks until a unit it found occupied is released (`wait`, a call
-    with the watch, which tests replace to see the block). Each wake drives one
-    bounded scan, not a timed poll or failed-work retry. The claims are served
-    in the order of admission, so a full-budget one is not overtaken by the
-    lighter ones that come after it (flock does not order the callers that
-    wait for admission among themselves: flock(2)). See README, "bazel_gate",
-    for what the head-of-line blocking costs.
+    A claim that does not fit keeps the units it took and admission, and
+    blocks in flock on the first unit it found occupied; the kernel wakes the
+    call when that unit is released, whether its holder ended or was killed
+    (flock(2): the lock goes with the last close), so no wake can be missed
+    and nothing polls. It keeps that unit and scans again for the units it
+    has not got. The claims are served in the order of admission, so a
+    full-budget one is not overtaken by the lighter ones that come after it
+    (flock does not order the callers that wait for admission among
+    themselves: flock(2)). Nobody else holds a partial claim, since admission
+    is held, and a unit's holder needs no admission to release it, unless it
+    is itself waiting for a gate its client started (main refuses such a
+    gate: claim_holder). See README, "bazel_gate", for what the head-of-line
+    blocking costs.
+
+    `marker`: what main made of DCFS_GATE_CLAIM when it was set and named no
+    holder ("stale" or "malformed"); it goes on the begin line.
     """
     if not 0 <= units <= UNITS:
         raise ValueError("invalid Bazel slot weight: %s" % units)
     actor = actor or new_actor()
     parent = os.environ.get(TRACE_PARENT_ENV)
-    trace(actor, "begin", w=units, **({"parent": parent} if parent else {}))
-    with _claim(directory, units, flock, actor,
-                wait or wait_for_release) as held:
+    trace(actor, "begin", w=units, **({"parent": parent} if parent else {}),
+          **({"marker": marker} if marker else {}))
+    with _claim(directory, units, flock, actor) as held:
         try:
             yield held
         finally:
@@ -478,7 +522,7 @@ def reserve(directory, units, flock=fcntl.flock, actor=None, wait=None):
 
 
 @contextlib.contextmanager
-def _claim(directory, units, flock, actor, wait):
+def _claim(directory, units, flock, actor):
     """The claim of reserve, held until its caller leaves the with block."""
     if units == 0:
         yield []
@@ -499,51 +543,47 @@ def _claim(directory, units, flock, actor, wait):
                     lock.fileno(): pathlib.Path(lock.name).name
                     for lock in locks + [admission]})
 
+            held = []
+
             def scan():
-                held = []
+                """Tries each unit not held, without blocking, until the
+                claim has its units; returns the locks found occupied."""
+                occupied = []
                 for lock in locks:
+                    if len(held) == units:
+                        break
+                    if lock.fileno() in held:
+                        continue
                     try:
                         flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                     except BlockingIOError:
-                        pass
+                        occupied.append(lock)
                     else:
                         held.append(lock.fileno())
-                        if len(held) == units:
-                            break
-                return held
+                return occupied
 
             def claim():
                 flock(admission.fileno(), fcntl.LOCK_EX)
-                watch = None
-                try:
-                    held = scan()
-                    while len(held) != units:
-                        # No partial claim crosses the wait. Only a failed
-                        # scan unlocks here, because its files stay open
-                        # across the wait. An exception, such as a signal's
-                        # AdmissionCancelled, skips it: closing the
-                        # descriptors in the ExitStack below is what releases
-                        # the claims, and admission, then (flock(2) above).
-                        for fd in held:
-                            flock(fd, fcntl.LOCK_UN)
-                        trace(actor, "wait")
-                        if watch is None:
-                            # A release before the watch exists sends no
-                            # event, so the first wait is the scan that
-                            # follows the making of the watch.
-                            watch = release_watch(directory)
-                        else:
-                            wait(watch)
-                        trace(actor, "wake")
-                        held = scan()
-                finally:
-                    if watch is not None:
-                        os.close(watch)
+                occupied = scan()
+                while len(held) != units:
+                    # Admission is held, so no other claim holds a partial
+                    # one beside this: the units held stay held across the
+                    # wait. The call blocks until the lock is free and
+                    # returns with it taken, so the unit is this claim's
+                    # (kept) and no release can fall between a wake and a
+                    # scan. An exception, such as a signal's
+                    # AdmissionCancelled, leaves the claim to the closing of
+                    # the descriptors in the ExitStack below, which releases
+                    # the units and admission (flock(2) above).
+                    lock = occupied[0]
+                    trace(actor, "wait", f=pathlib.Path(lock.name).name)
+                    flock(lock.fileno(), fcntl.LOCK_EX)
+                    held.append(lock.fileno())
+                    occupied = scan()
                 flock(admission.fileno(), fcntl.LOCK_UN)
-                return held
 
-            held = claim()
-        yield held
+            claim()
+        yield list(held)
 
 
 def main(argv, directory=LOCK_DIRECTORY):
@@ -562,11 +602,29 @@ def main(argv, directory=LOCK_DIRECTORY):
     if not args:
         parser.error("a Bazel command is required")
     executable, bazel_args = args[0], args[1:]
+    actor = new_actor()
+    holder, marker = claim_holder(os.environ)
+    if holder is not None:
+        # At once: no weight is read (that may run a query), no handler is
+        # installed and no unit or admission is touched.
+        parent = os.environ.get(TRACE_PARENT_ENV)
+        trace(actor, "refused", holder=holder,
+              **({"parent": parent} if parent else {}))
+        print("bazel_gate: refusing to start: a gate started under a held "
+              "claim would wait for units its own parent holds (pid %d holds "
+              "the claim: %s=%s). It would wait for admission behind the "
+              "claim at the head of the line, which waits for those units, "
+              "and give no answer (docs/rules/process/fail-no-answer.md). "
+              "The claim of a `bazel run` is let go before its program "
+              "starts, and the gate holds the machine's load "
+              "(docs/rules/process/parallelism-and-budget.md): start Bazel "
+              "from the program of a run, not from a client of the gate."
+              % (holder, CLAIM_ENV, os.environ[CLAIM_ENV]), file=sys.stderr)
+        return 1
     loop = exec_loop(executable, os.environ)
     if loop is not None:
         print("bazel_gate: " + loop, file=sys.stderr)
         return 1
-    actor = new_actor()
 
     class AdmissionCancelled(Exception):
         """Unwinds a blocking admission wait before any client exists."""
@@ -626,7 +684,7 @@ def main(argv, directory=LOCK_DIRECTORY):
             # already exited.
             child = None
             process = subprocess.Popen(
-                command, close_fds=True,
+                command, close_fds=True, env=client_env(actor, units),
                 stdout=subprocess.PIPE if capture else None,
                 stderr=subprocess.STDOUT if capture == "all" else None,
                 text=True)
@@ -661,7 +719,8 @@ def main(argv, directory=LOCK_DIRECTORY):
                 script = pathlib.Path(handlers.enter_context(
                     tempfile.TemporaryDirectory(prefix="bazel_gate_"))
                                       ) / "run.sh"
-            with reserve(directory, units, actor=actor):
+            with reserve(directory, units, actor=actor,
+                         **({"marker": marker} if marker != "unset" else {})):
                 # Python open's CLOEXEC default and Popen's close_fds keep
                 # server lifetimes out of flock ownership (flock(2), README).
                 # Unlike exec plus forced batch, this permits run tools'
@@ -687,7 +746,8 @@ def main(argv, directory=LOCK_DIRECTORY):
                         client.append("%s=%s" % (premerge.BUILD_EVENT_FLAG,
                                                  bep_path))
                     process = subprocess.Popen(
-                        [executable] + client, close_fds=True)
+                        [executable] + client, close_fds=True,
+                        env=client_env(actor, units))
                 except (OSError, ValueError):
                     trace(actor, "launch_failed")
                     raise

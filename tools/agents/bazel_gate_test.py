@@ -1051,7 +1051,13 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "build", "//x"],
         marker = "%d:%s" % (os.getpid(), self.start_time_of(os.getpid()))
         ran = self.directory.parent / "ran"
         client = self.fake_client("open(%r, 'w').close()\n" % str(ran))
-        status, err = self.main_with_marker(marker, client, "test", "//...")
+        # This process is no gate of the trace, so the gate it refuses has no
+        # parent there; the refusal of a gate a client started is traced and
+        # checked by the test of the nested gate.
+        with mock.patch.dict(os.environ):
+            os.environ.pop(self.gate.TRACE_ENV, None)
+            status, err = self.main_with_marker(
+                marker, client, "test", "//...")
         self.assertEqual(status, 1)
         self.assertIn("pid %d" % os.getpid(), err)
         self.assertIn("docs/rules/process/fail-no-answer.md", err)

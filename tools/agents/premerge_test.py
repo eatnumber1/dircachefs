@@ -1726,6 +1726,9 @@ FAKE_BAZEL_PY = """import json, os, shutil, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps(args) + "\\n")
+# The marker of the gate's claim, as each client sees it.
+with open(os.environ["FAKE_LOG"] + ".claim", "a") as f:
+    f.write(os.environ.get("DCFS_GATE_CLAIM", "unset") + "\\n")
 i = 0
 while i < len(args) and args[i].startswith("--"):
     i += 1
@@ -1937,6 +1940,20 @@ class GateCoverageTest(RepoCase):
                 self.written(), self.tree(), ["tools/a.cc"],
                 git(self.repo, "rev-parse", "origin/main")))
         self.assertIn("diff coverage: ok", done.stderr)
+
+    def test_every_client_of_the_run_carries_the_marker_of_the_claim(self):
+        # The presubmit client and the coverage step's clients all run under
+        # the claim, so a gate any of them started would be refused
+        # (bazel_gate_test: the marker and the refusal).
+        self.commit("tools/a.cc")
+        done = self.run_gate()
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        claims = pathlib.Path(str(self.log) + ".claim").read_text(
+            encoding="utf-8").split()
+        self.assertEqual(len(claims), len(self.calls()))
+        self.assertEqual(len(set(claims)), 1)
+        self.assertRegex(claims[0], r"^[0-9]+:[0-9]+$")
 
     def test_the_gate_leaves_the_source_tree_byte_identical(self):
         self.commit("tools/a.cc")

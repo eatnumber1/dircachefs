@@ -1271,7 +1271,7 @@ tlc_test(
 tlc_test(
     name = "gate_env_test",
     resources = "small",
-    size = "small",
+    size = "medium",
     timeout = "moderate",
     config = "MC_gate_env.cfg",
     spec = "MCgate.tla",
@@ -3492,6 +3492,7 @@ py_test(
     srcs = ["testdata/gate_run_with_recorded_traces.py"],
     data = [
         "//tools/agents:bazel_gate_test",
+        "testdata/gate_recorded_real_flock_wait.jsonl",
         "testdata/gate_recorded_real_info.jsonl",
         "testdata/gate_recorded_real_nested_f237d.jsonl",
         "testdata/gate_recorded_real_nested_failed.jsonl",
@@ -3533,7 +3534,7 @@ tla_gate_trace_test(
         (
             "partial_across_wait",
             "test_sigkill_of_a_blocked_waiter_frees_its_claims",
-            "\"op\":\"un\",\"f\":\"unit-2\"",
+            "\"ev\":\"wait\"",
         ),
         (
             "inherit_fds",
@@ -3609,8 +3610,8 @@ tla_gate_trace_test(
 
 # Traces of real runs (README.md, "Real traces of the gate") must bite: checked
 # against the model with a known bug, each is rejected, at the line named. The
-# waiter of the concurrent run, which let go of admission with nothing to wait
-# under, is not the gate before its supervisor; the run whose program started
+# waiter of the flock_wait run, which keeps admission and blocks in flock, is
+# not the gate that let go of admission to wait; the run whose program started
 # a gate after its units were let go is not the gate that kept them.
 [
     py_test(
@@ -3623,7 +3624,7 @@ tla_gate_trace_test(
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         visibility = ["//visibility:private"],
     )
-    for name in ["concurrent", "deadlock_main", "nested_f237d"]
+    for name in ["concurrent", "deadlock_main", "flock_wait", "nested_f237d"]
 ]
 
 [
@@ -3638,6 +3639,7 @@ tla_gate_trace_test(
         test = ":gate_recorded_real_%s" % trace,
     )
     for bug, trace, event in [
+        ("admit_while_waiting", "flock_wait", "\"ev\":\"wait\""),
         ("hold_through_program", "nested_f237d", "\"ev\":\"reaped\""),
     ]
 ]
