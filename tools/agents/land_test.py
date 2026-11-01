@@ -35,6 +35,10 @@ else:
     step = "check" if "--check" in argv else "merge"
 for i in range(1, int(os.environ.get("LAND_FAKE_LINES", "0")) + 1):
     print("%s line %d" % (step, i))
+if os.environ.get("LAND_FAKE_GATE") and step == "check":
+    print("merge_lane.py is not main's: a gating check runs from main's "
+          "code, never from the branch's (F218, "
+          "docs/rules/process/merge-through-merge-lane.md)")
 if os.environ.get("LAND_FAKE_MOVE") and step == "presubmit":
     identity = dict(os.environ, GIT_AUTHOR_NAME="t",
                     GIT_AUTHOR_EMAIL="t@example.com",
@@ -81,7 +85,7 @@ class LandTest(LandFixture):
         self.calls = os.path.join(self.home, "calls.jsonl")
         write(self.calls, "")
 
-    def land(self, fail=None, move=False, lines=0, lane="3"):
+    def land(self, fail=None, move=False, lines=0, lane="3", gate=False):
         wanted = {"LAND_FAKE_CALLS": self.calls}
         if fail:
             wanted["LAND_FAKE_FAIL"] = fail
@@ -89,6 +93,8 @@ class LandTest(LandFixture):
             wanted["LAND_FAKE_MOVE"] = "1"
         if lines:
             wanted["LAND_FAKE_LINES"] = str(lines)
+        if gate:
+            wanted["LAND_FAKE_GATE"] = "1"
         patch = mock.patch.dict(os.environ, wanted)
         patch.start()
         self.addCleanup(patch.stop)
@@ -241,6 +247,36 @@ class LandTest(LandFixture):
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK])
         self.assertNotIn("land: step 4", out)
+
+    def test_a_check_refused_as_not_mains_names_the_way_past(self):
+        code, out, err = self.land(fail="check", gate=True)
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 3 (check) failed: exited with status 1",
+                      err)
+        self.assertIn("is not main's", err)
+        self.assertIn(
+            "presubmit already passed through land (the record exists); "
+            "now, from a checkout at main's tip (e.g. a spare lane: `cd "
+            "LANE && git switch --detach origin/main`):", err)
+        self.assertIn(
+            "python3 -I tools/agents/bazel_gate.py bazel run "
+            "//tools/agents:merge_lane -- --check --lane 3 --branch "
+            "step-1 >| .review/merge-check.log 2>&1", err)
+        self.assertIn("then the same without --check for the merge.", err)
+        # The refusal stops at step 3: the merge never runs.
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK])
+        self.assertNotIn("land: step 4", out)
+
+    def test_another_check_failure_does_not_name_the_way_past(self):
+        code, out, err = self.land(fail="check")
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 3 (check) failed: exited with status 1",
+                      err)
+        self.assertNotIn("presubmit already passed through land", err)
+        self.assertNotIn("then the same without --check for the merge.", err)
 
     def test_a_failing_merge_stops_at_step_4(self):
         code, out, err = self.land(fail="merge")
