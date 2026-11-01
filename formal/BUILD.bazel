@@ -3311,9 +3311,28 @@ tlc_test(
     spec = "flight_recorder.tla",
 )
 
+tlc_test(
+    name = "flight_recorder_reader_stall_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_flight_recorder_reader_stall.cfg",
+    spec = "flight_recorder.tla",
+)
+
+tlc_test(
+    name = "flight_recorder_larger_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_flight_recorder_larger.cfg",
+    spec = "flight_recorder.tla",
+)
+
 FLIGHT_RECORDER_KNOWN_BUGS = {
     "in_guest_dump": "Invariant HungRunLeavesEmitted is violated",
     "complete_with_loss": "Invariant CompleteMeansNoLoss is violated",
+    "empty_is_complete": "Invariant NoEmptyComplete is violated",
 }
 
 [
@@ -3344,6 +3363,8 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
         ("noanswer", "ReachNoAnswer"),
         ("kept_after_kill", "ReachKeptAfterKill"),
         ("loss_visible", "ReachLossVisible"),
+        ("hung_kept", "ReachHungKept"),
+        ("lost_to_kill", "ReachLostToKill"),
     ]
 ]
 
