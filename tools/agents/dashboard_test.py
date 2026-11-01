@@ -2418,7 +2418,6 @@ class ServersTest(Fixture):
 
 def liveness_doc(checked_at=NOW_ISO, foremen=None, pools=None,
                  escalations=None):
-    """A liveness.json document, as a scheduled check writes it."""
     if foremen is None:
         foremen = [
             {"name": "foreman-11", "state": "alive", "note": "lane-14"},
@@ -2439,9 +2438,9 @@ def liveness_doc(checked_at=NOW_ISO, foremen=None, pools=None,
 
 class LivenessTest(Fixture):
 
-    def write_liveness(self, doc, age=0):
+    def write_liveness(self, doc):
         return self.write(os.path.join(self.dash, "liveness.json"),
-                          json.dumps(doc), age=age)
+                          json.dumps(doc))
 
     def render(self, doc):
         state = sample_state()
@@ -2504,15 +2503,30 @@ class LivenessTest(Fixture):
         self.assertIn("foreman-11", panel)
         self.assertIn("Claude week", panel)
         self.assertIn("foreman-7 has been quiet for 6 h", panel)
+        for cell in ("alive", "quiet", "40%", "90%", "on", "off",
+                     "paused for the day", "lane-14"):
+            self.assertIn(cell, panel)
+
+    def test_a_non_object_document_is_an_error(self):
+        self.write(os.path.join(self.dash, "liveness.json"), "[]")
+        with self.assertRaises(dashboard.CollectorError) as ctx:
+            dashboard.collect_liveness(self.env, {})
+        self.assertIn("not an object", str(ctx.exception))
+
+    def test_an_unparsable_checked_at_is_an_error(self):
+        self.write_liveness(liveness_doc(checked_at="yesterday"))
+        with self.assertRaises(dashboard.CollectorError) as ctx:
+            dashboard.collect_liveness(self.env, {})
+        self.assertIn("checked_at", str(ctx.exception))
 
     def test_a_check_older_than_three_hours_is_stale(self):
         panel = self.liveness_panel(
             self.render(liveness_doc(checked_at=iso(4 * HOUR))))
         self.assertIn("STALE", panel)
 
-    def test_a_check_one_hour_old_is_not_stale(self):
+    def test_a_check_exactly_three_hours_old_is_not_stale(self):
         panel = self.liveness_panel(
-            self.render(liveness_doc(checked_at=iso(HOUR))))
+            self.render(liveness_doc(checked_at=iso(3 * HOUR))))
         self.assertNotIn("STALE", panel)
 
     def test_a_note_on_the_page_is_escaped(self):
@@ -4951,7 +4965,7 @@ class RenderHtmlTest(unittest.TestCase):
                       "Which model is fit for what", "Cost per merged step",
                       "Cost model: reserve and free to spend",
                       "Cost model: which pool each role draws",
-                      "Being worked on", "Next", "Landed in the last 7 days",
+                      "Liveness", "Being worked on", "Next", "Landed in the last 7 days",
                       "Milestones"):
             self.assertIn(panel, page)
 

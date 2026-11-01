@@ -49,9 +49,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   border: 1px solid var(--border); border-radius: 0.7rem; font-size: 0.85em; }
 .chip::before { margin-right: 0.3rem; color: var(--muted); }
 .status-on-track::before, .status-ok::before, .status-available::before,
-  .status-unused::before, .status-open::before {
+  .status-unused::before, .status-open::before, .status-alive::before,
+  .status-moving::before, .status-on::before {
   content: "\2713"; color: var(--good); }
-.status-under::before, .status-reviews-only::before,
+.status-under::before, .status-reviews-only::before, .status-quiet::before,
   .status-fired::before {
   content: "\25BC"; color: var(--warning); }
 .status-fired-not-dispatched::before { content: "!"; color: var(--critical); }
@@ -59,7 +60,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   color: var(--serious); }
 .status-cannot-finish::before, .status-exhausted::before,
   .status-closed::before { content: "\2715"; color: var(--critical); }
-.status-paused::before, .status-spent::before { content: "\2016"; }
+.status-paused::before, .status-spent::before, .status-retired::before,
+  .status-off::before { content: "\2016"; }
 .status-unmetered::before, .status-no-reading::before,
   .status-reset-passed::before, .status-no-window::before { content: "?"; }
 .bar { position: relative; width: 12rem; height: 0.7rem; margin-top: 0.3rem;

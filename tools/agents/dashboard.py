@@ -1591,8 +1591,12 @@ def collect_liveness(env, state):
         doc = json.loads(lanes.read_text(path))
     except ValueError as e:
         raise CollectorError("liveness.json is not valid JSON: %s" % e)
-    if not isinstance(doc, dict) or "checked_at" not in doc:
-        raise CollectorError("liveness.json has no checked_at")
+    if not isinstance(doc, dict):
+        raise CollectorError("liveness.json is not an object")
+    try:
+        base.parse_time(doc["checked_at"])
+    except (KeyError, TypeError, ValueError):
+        raise CollectorError("liveness.json has no valid checked_at")
     for foreman in doc.get("foremen", []):
         if foreman.get("state") not in FOREMAN_STATES:
             raise CollectorError("foreman %s has unknown state %r"
@@ -3036,9 +3040,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   border: 1px solid var(--border); border-radius: 0.7rem; font-size: 0.85em; }
 .chip::before { margin-right: 0.3rem; color: var(--muted); }
 .status-on-track::before, .status-ok::before, .status-available::before,
-  .status-unused::before, .status-open::before {
+  .status-unused::before, .status-open::before, .status-alive::before,
+  .status-moving::before, .status-on::before {
   content: "\2713"; color: var(--good); }
-.status-under::before, .status-reviews-only::before,
+.status-under::before, .status-reviews-only::before, .status-quiet::before,
   .status-fired::before {
   content: "\25BC"; color: var(--warning); }
 .status-fired-not-dispatched::before { content: "!"; color: var(--critical); }
@@ -3046,7 +3051,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   color: var(--serious); }
 .status-cannot-finish::before, .status-exhausted::before,
   .status-closed::before { content: "\2715"; color: var(--critical); }
-.status-paused::before, .status-spent::before { content: "\2016"; }
+.status-paused::before, .status-spent::before, .status-retired::before,
+  .status-off::before { content: "\2016"; }
 .status-unmetered::before, .status-no-reading::before,
   .status-reset-passed::before, .status-no-window::before { content: "?"; }
 .bar { position: relative; width: 12rem; height: 0.7rem; margin-top: 0.3rem;
@@ -3353,19 +3359,16 @@ def h_liveness(state, now):
     checked_at = liveness.get("checked_at")
     stale = ""
     if checked_at and now - base.parse_time(checked_at) > LIVENESS_STALE:
-        stale = '<span class="stale">STALE</span>'
-    body = '<p>last check %s%s</p>' % (
-        h_age(checked_at, now), " " + stale if stale else "")
-    rows = [[esc(f["name"]), h_chip(f.get("state", "")), esc(f.get("note", ""))]
+        stale = ' <span class="stale">STALE</span>'
+    body = '<p>last check %s%s</p>' % (h_age(checked_at, now), stale)
+    rows = [[esc(f["name"]), h_chip(f["state"]), esc(f.get("note", ""))]
             for f in liveness.get("foremen", [])]
     body += (h_table(["foreman", "state", "note"], rows)
              if rows else h_empty("no foremen"))
     rows = []
     for p in liveness.get("pools", []):
-        used = p.get("used_pct")
-        rows.append([esc(p["name"]),
-                     pct_text(used) + "%" if used is not None else "",
-                     h_chip(p.get("plan", "")), esc(p.get("note", ""))])
+        rows.append([esc(p["name"]), pct_text(p["used_pct"]) + "%",
+                     h_chip(p["plan"]), esc(p.get("note", ""))])
     body += (h_table(["pool", "used", "plan", "note"], rows)
              if rows else h_empty("no pools"))
     escalations = liveness.get("escalations", [])

@@ -1713,8 +1713,8 @@ so an old page does not claim to be fresh. The panels added by 25.94b name
 their source files under their titles.
 
 **Ops**: open follow-ups, pools on track, waiting on russ, lanes, foremen,
-servers, paid credit, merged and CI, findings, ledger anomalies, chains, which
-model is fit for what, cost per merged step.
+liveness, servers, paid credit, merged and CI, findings, ledger anomalies,
+chains, which model is fit for what, cost per merged step.
 
 - **Open follow-ups** is the first Ops panel: the open rows of
   `docs/plan/followups.tsv` (`followups.is_open`: the status word is empty
