@@ -1596,6 +1596,7 @@ qemu_cc_test(
         ":spool_cc_proto",
         ":spool_protocol",
         ":spool_runner",
+        "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
