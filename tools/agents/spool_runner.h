@@ -16,6 +16,7 @@ namespace dcfs::spool {
 struct Outcome {
   bool ok = false;
   std::string tail;
+  std::string commit;
 };
 
 // The commands the merge runner runs against the repositories (section 8a,
@@ -37,31 +38,39 @@ class Operations : public RepoView {
   virtual Outcome MergeLaneCheck(const SpoolRequest &request) = 0;
 
   // merge_lane in the runner's checkout (fetch, gates, fast-forward there;
-  // writes nothing in main).
+  // writes nothing in main). Returns the passed commit SHA in Outcome::commit.
   virtual Outcome MergeLaneMerge(const SpoolRequest &request) = 0;
 
   // Fetch the checked commits from the runner's checkout into main (objects
   // only).
-  virtual absl::Status PublishObjects(const SpoolRequest &request) = 0;
+  virtual absl::Status PublishObjects(const SpoolRequest &request,
+                                      std::string_view commit) = 0;
 
-  // Fast-forward main's ref and tree.
-  virtual absl::Status FastForwardMain(const SpoolRequest &request) = 0;
+  // Fast-forward main's ref and tree to commit.
+  virtual absl::Status FastForwardMain(const SpoolRequest &request,
+                                       std::string_view commit) = 0;
 
-  // Fetch the lane's branch into main (objects).
-  virtual absl::Status KeepFetch(const SpoolRequest &request) = 0;
+  // Fetch the lane's branch into main (objects). Returns the fetched commit
+  // SHA.
+  virtual absl::StatusOr<std::string> KeepFetch(
+      const SpoolRequest &request) = 0;
 
-  // Create refs/heads/keep-NAME in main (create-only).
-  virtual absl::Status KeepRef(const SpoolRequest &request) = 0;
+  // Create refs/heads/keep-NAME in main (create-only) pointing to commit.
+  virtual absl::Status KeepRef(const SpoolRequest &request,
+                               std::string_view commit) = 0;
 
   // Restart recovery checks:
   // Whether the checked commits are in main already.
-  virtual bool MainHasObjects(const SpoolRequest &request) = 0;
+  virtual bool MainHasObjects(const SpoolRequest &request,
+                              std::string_view commit) = 0;
 
-  // Whether the fast-forward of main has happened.
-  virtual bool MainAtCommit(const SpoolRequest &request) = 0;
+  // Whether the fast-forward of main has happened to commit.
+  virtual bool MainAtCommit(const SpoolRequest &request,
+                            std::string_view commit) = 0;
 
-  // Whether main already has the keep ref.
-  virtual bool MainHasKeepRef(const SpoolRequest &request) = 0;
+  // Whether main already has the keep ref at commit.
+  virtual bool MainHasKeepRef(const SpoolRequest &request,
+                              std::string_view commit) = 0;
 };
 
 // Configuration options for the merge runner.
@@ -96,7 +105,8 @@ class Runner {
   absl::Status RecoverAndRun();
 
  private:
-  absl::Status RecordStage(const SpoolRequest &request, std::string_view stage);
+  absl::Status RecordStage(const SpoolRequest &request, std::string_view stage,
+                           std::string_view commit = "");
   absl::Status WriteAnswerAndCleanup(std::string_view id,
                                      std::string_view verdict,
                                      std::string_view reason,
@@ -112,10 +122,10 @@ class Runner {
 
   absl::Status RecoverWorkFile(std::string_view filename);
   absl::Status RecoverCheck(const SpoolRequest &request);
-  absl::Status RecoverMerge(const SpoolRequest &request,
-                            std::string_view stage);
+  absl::Status RecoverMerge(const SpoolRequest &request, std::string_view stage,
+                            std::string_view commit);
   absl::Status RecoverKeepRef(const SpoolRequest &request,
-                              std::string_view stage);
+                              std::string_view stage, std::string_view commit);
 
   std::string spool_dir_;
   std::string incoming_dir_;

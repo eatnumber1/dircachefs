@@ -2,6 +2,7 @@
 #include "tools/agents/spool_runner.h"
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cstddef>
@@ -12,6 +13,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
+#include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -38,6 +40,13 @@ constexpr mode_t kDirMode = 0700;
 // The length of the ".json" extension.
 constexpr size_t kJsonExtensionLength = 5;
 
+// The maximum length of an entry's stem preserved in work/bad-<stem> so that
+// the destination name never exceeds NAME_MAX (255 bytes).
+constexpr size_t kMaxBadStemBytes = 64;
+
+// The maximum bytes preserved in output_tail for an answer (section 8a).
+constexpr size_t kMaxOutputTailBytes = 4096;
+
 // Chosen: 32 KiB, room for many directory entries per getdents64 call; the
 // loop reads until EOF, so any buffer size yields the same entries.
 constexpr size_t kDirentBytes = 32768;
@@ -46,6 +55,51 @@ constexpr size_t kDirentBytes = 32768;
 // docs/style.md 1.6/1.7 for domain answers that the client reads.
 std::string_view StatusToString(const absl::Status &status) {
   return status.message();
+}
+
+std::string BadEntryName(std::string_view name) {
+  if (name.size() > kMaxBadStemBytes) {
+    name = name.substr(0, kMaxBadStemBytes);
+  }
+  return absl::StrCat("bad-", name);
+}
+
+void MoveAsideToBad(std::string_view source_path, std::string_view name,
+                    std::string_view work_dir) {
+  std::string bad_name = BadEntryName(name);
+  std::string bad_path = absl::StrCat(work_dir, "/", bad_name);
+  absl::Status s = syscalls::rename(source_path, bad_path);
+  if (!s.ok()) {
+    if (syscalls::unlink(source_path).ok()) {
+      return;
+    }
+    syscalls::rmdir(source_path).IgnoreError();
+  }
+}
+
+absl::StatusOr<std::string> ReadIncomingFile(std::string_view path) {
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      syscalls::open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(fd));
+  if (!S_ISREG(st.st_mode)) {
+    return InvalidArgumentErrorBuilder() << "not a regular file";
+  }
+  char buf[kMaxRequestBytes + 1];
+  size_t total_read = 0;
+  while (total_read < sizeof(buf)) {
+    ASSIGN_OR_RETURN(size_t n, backing::Read(fd, buf + total_read,
+                                             sizeof(buf) - total_read));
+    if (n == 0) {
+      break;
+    }
+    total_read += n;
+  }
+  if (total_read > kMaxRequestBytes) {
+    return InvalidArgumentErrorBuilder()
+           << "request exceeds maximum allowed size";
+  }
+  return std::string(buf, total_read);
 }
 
 absl::Status EnsureSpoolDirectories(std::string_view spool_dir,
@@ -87,7 +141,8 @@ absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view path) {
   return entries;
 }
 
-std::string WorkJson(const SpoolRequest &request, std::string_view stage) {
+std::string WorkJson(const SpoolRequest &request, std::string_view stage,
+                     std::string_view commit = "") {
   std::string json =
       absl::StrCat(R"({"id":")", request.id(), R"(","stage":")", stage,
                    R"(","kind":")", request.kind(), R"(","lane":")",
@@ -95,12 +150,16 @@ std::string WorkJson(const SpoolRequest &request, std::string_view stage) {
   if (!request.name().empty()) {
     absl::StrAppend(&json, R"(,"name":")", request.name(), "\"");
   }
+  if (!commit.empty()) {
+    absl::StrAppend(&json, R"(,"commit":")", commit, "\"");
+  }
   absl::StrAppend(&json, "}");
   return json;
 }
 
 struct ParsedWorkRecord {
   std::string stage;
+  std::string commit;
   SpoolRequest request;
   bool has_request = false;
 };
@@ -119,6 +178,12 @@ absl::StatusOr<ParsedWorkRecord> ParseWorkRecord(std::string_view json,
   if (it_stage != object.fields().end() &&
       it_stage->second.kind_case() == google::protobuf::Value::kStringValue) {
     record.stage = it_stage->second.string_value();
+  }
+
+  auto it_commit = object.fields().find("commit");
+  if (it_commit != object.fields().end() &&
+      it_commit->second.kind_case() == google::protobuf::Value::kStringValue) {
+    record.commit = it_commit->second.string_value();
   }
 
   auto it_kind = object.fields().find("kind");
@@ -145,34 +210,16 @@ absl::StatusOr<ParsedWorkRecord> ParseWorkRecord(std::string_view json,
 }
 
 absl::StatusOr<ParsedWorkRecord> LoadWorkRecord(std::string_view work_path,
-                                                std::string_view incoming_path,
                                                 std::string_view id) {
   ASSIGN_OR_RETURN(std::string work_contents,
                    agents::ReadFileContents(work_path));
-  absl::StatusOr<ParsedWorkRecord> record = ParseWorkRecord(work_contents, id);
-  if (record.ok() && !record->stage.empty() && record->has_request) {
-    return record;
+  ASSIGN_OR_RETURN(ParsedWorkRecord record, ParseWorkRecord(work_contents, id));
+  if (record.stage.empty() || !record.has_request) {
+    return absl::StatusBuilder(absl::StatusCode::kDataLoss)
+           << "incomplete work record";
   }
-
-  std::string stage;
-  if (record.ok()) {
-    stage = record->stage;
-  }
-
-  absl::StatusOr<std::string> in_contents =
-      agents::ReadFileContents(incoming_path);
-  if (in_contents.ok()) {
-    absl::StatusOr<SpoolRequest> parsed_in = ParseRequest(*in_contents);
-    if (parsed_in.ok() && !stage.empty()) {
-      ParsedWorkRecord loaded;
-      loaded.stage = std::move(stage);
-      loaded.request = *std::move(parsed_in);
-      loaded.has_request = true;
-      return loaded;
-    }
-  }
-
-  return absl::DataLossError("unreadable work record");
+  RETURN_IF_ERROR(CheckFields(record.request));
+  return record;
 }
 
 }  // namespace
@@ -187,8 +234,9 @@ Runner::Runner(std::string_view spool_dir, Operations &operations,
       options_(std::move(options)) {}
 
 absl::Status Runner::RecordStage(const SpoolRequest &request,
-                                 std::string_view stage) {
-  std::string json = WorkJson(request, stage);
+                                 std::string_view stage,
+                                 std::string_view commit) {
+  std::string json = WorkJson(request, stage, commit);
   RETURN_IF_ERROR(agents::WriteFileAtomically(
       work_dir_, absl::StrCat(request.id(), ".json"), json, kFileMode));
   return absl::OkStatus();
@@ -206,7 +254,12 @@ absl::Status Runner::WriteAnswerAndCleanup(std::string_view id,
     answer.set_reason(std::string(reason));
   }
   if (!output_tail.empty()) {
-    answer.set_output_tail(std::string(output_tail));
+    if (output_tail.size() > kMaxOutputTailBytes) {
+      answer.set_output_tail(std::string(
+          output_tail.substr(output_tail.size() - kMaxOutputTailBytes)));
+    } else {
+      answer.set_output_tail(std::string(output_tail));
+    }
   }
   ASSIGN_OR_RETURN(std::string answer_json, AnswerJson(answer));
   RETURN_IF_ERROR(agents::WriteFileAtomically(
@@ -228,10 +281,9 @@ absl::Status Runner::HandleCheck(const SpoolRequest &request,
   }
   Outcome outcome = operations_.MergeLaneCheck(request);
   if (!outcome.ok) {
-    return WriteAnswerAndCleanup(
-        request.id(), "refused",
-        outcome.tail.empty() ? "merge_lane --check failed" : outcome.tail,
-        outcome.tail, filename);
+    return WriteAnswerAndCleanup(request.id(), "refused",
+                                 "merge_lane --check failed", outcome.tail,
+                                 filename);
   }
   RETURN_IF_ERROR(RecordStage(request, "checked"));
   if (options_.stop_after_stage == "checked") {
@@ -251,9 +303,7 @@ absl::Status Runner::HandleMerge(const SpoolRequest &request,
   Outcome check_outcome = operations_.MergeLaneCheck(request);
   if (!check_outcome.ok) {
     return WriteAnswerAndCleanup(request.id(), "refused",
-                                 check_outcome.tail.empty()
-                                     ? "merge_lane --check failed"
-                                     : check_outcome.tail,
+                                 "merge_lane --check failed",
                                  check_outcome.tail, filename);
   }
   RETURN_IF_ERROR(RecordStage(request, "checked"));
@@ -264,45 +314,29 @@ absl::Status Runner::HandleMerge(const SpoolRequest &request,
   Outcome merge_outcome = operations_.MergeLaneMerge(request);
   if (!merge_outcome.ok) {
     return WriteAnswerAndCleanup(request.id(), "refused",
-                                 merge_outcome.tail.empty()
-                                     ? "merge_lane failed; main is untouched"
-                                     : merge_outcome.tail,
+                                 "merge_lane failed; main is untouched",
                                  merge_outcome.tail, filename);
   }
-  RETURN_IF_ERROR(RecordStage(request, "fetched"));
+  RETURN_IF_ERROR(RecordStage(request, "fetched", merge_outcome.commit));
   if (options_.stop_after_stage == "fetched") {
     return absl::AbortedError("stopped after stage fetched");
   }
 
-  RETURN_IF_ERROR(RecordStage(request, "published"));
+  RETURN_IF_ERROR(RecordStage(request, "published", merge_outcome.commit));
   if (options_.stop_after_stage == "published") {
     return absl::AbortedError("stopped after stage published");
   }
 
-  absl::Status pub_status = operations_.PublishObjects(request);
-  if (!pub_status.ok()) {
-    return WriteAnswerAndCleanup(
-        request.id(), "refused",
-        absl::StrCat("PublishObjects failed: ", StatusToString(pub_status),
-                     "; main is untouched"),
-        /*output_tail=*/"", filename);
-  }
+  RETURN_IF_ERROR(operations_.PublishObjects(request, merge_outcome.commit));
 
-  absl::Status ff_status = operations_.FastForwardMain(request);
-  if (!ff_status.ok()) {
-    return WriteAnswerAndCleanup(
-        request.id(), "refused",
-        absl::StrCat("FastForwardMain failed: ", StatusToString(ff_status),
-                     "; objects in main, ref not moved"),
-        /*output_tail=*/"", filename);
-  }
+  RETURN_IF_ERROR(operations_.FastForwardMain(request, merge_outcome.commit));
 
-  RETURN_IF_ERROR(RecordStage(request, "merged"));
+  RETURN_IF_ERROR(RecordStage(request, "merged", merge_outcome.commit));
   if (options_.stop_after_stage == "merged") {
     return absl::AbortedError("stopped after stage merged");
   }
 
-  RETURN_IF_ERROR(RecordStage(request, "answered"));
+  RETURN_IF_ERROR(RecordStage(request, "answered", merge_outcome.commit));
   if (options_.stop_after_stage == "answered") {
     return absl::AbortedError("stopped after stage answered");
   }
@@ -313,29 +347,23 @@ absl::Status Runner::HandleMerge(const SpoolRequest &request,
 
 absl::Status Runner::HandleKeepRef(const SpoolRequest &request,
                                    std::string_view filename) {
-  absl::Status fetch_status = operations_.KeepFetch(request);
-  if (!fetch_status.ok()) {
+  absl::StatusOr<std::string> fetch_outcome = operations_.KeepFetch(request);
+  if (!fetch_outcome.ok()) {
     return WriteAnswerAndCleanup(
         request.id(), "refused",
-        absl::StrCat("KeepFetch failed: ", StatusToString(fetch_status),
-                     "; main is untouched"),
+        absl::StrCat("KeepFetch failed: ",
+                     StatusToString(fetch_outcome.status())),
         /*output_tail=*/"", filename);
   }
-  RETURN_IF_ERROR(RecordStage(request, "keep_fetched"));
+  std::string commit = *std::move(fetch_outcome);
+  RETURN_IF_ERROR(RecordStage(request, "keep_fetched", commit));
   if (options_.stop_after_stage == "keep_fetched") {
     return absl::AbortedError("stopped after stage keep_fetched");
   }
 
-  absl::Status ref_status = operations_.KeepRef(request);
-  if (!ref_status.ok()) {
-    return WriteAnswerAndCleanup(
-        request.id(), "refused",
-        absl::StrCat("KeepRef failed: ", StatusToString(ref_status),
-                     "; objects in main, ref not created"),
-        /*output_tail=*/"", filename);
-  }
+  RETURN_IF_ERROR(operations_.KeepRef(request, commit));
 
-  RETURN_IF_ERROR(RecordStage(request, "answered"));
+  RETURN_IF_ERROR(RecordStage(request, "answered", commit));
   if (options_.stop_after_stage == "answered") {
     return absl::AbortedError("stopped after stage answered");
   }
@@ -345,36 +373,42 @@ absl::Status Runner::HandleKeepRef(const SpoolRequest &request,
 }
 
 absl::Status Runner::HandleIncomingRequest(std::string_view filename) {
+  std::string incoming_path = absl::StrCat(incoming_dir_, "/", filename);
   std::string_view stem = filename;
   if (stem.ends_with(".json")) {
     stem.remove_suffix(kJsonExtensionLength);
   }
-  std::string incoming_path = absl::StrCat(incoming_dir_, "/", filename);
-  ASSIGN_OR_RETURN(std::string contents,
-                   agents::ReadFileContents(incoming_path));
-
-  absl::StatusOr<SpoolRequest> parsed = ParseRequest(contents);
-  if (!parsed.ok()) {
-    if (IsValidId(stem)) {
-      return WriteAnswerAndCleanup(stem, "refused",
-                                   StatusToString(parsed.status()),
-                                   /*output_tail=*/"", filename);
-    }
-    std::string bad_path = absl::StrCat(work_dir_, "/bad-", stem);
-    RETURN_IF_ERROR(syscalls::rename(incoming_path, bad_path));
+  if (!filename.ends_with(".json") || !IsValidId(stem)) {
+    MoveAsideToBad(incoming_path, stem, work_dir_);
     return absl::OkStatus();
+  }
+
+  std::string answer_path = absl::StrCat(answers_dir_, "/", stem, ".json");
+  if (syscalls::stat(answer_path).ok()) {
+    syscalls::unlink(incoming_path).IgnoreError();
+    std::string work_path = absl::StrCat(work_dir_, "/", stem, ".json");
+    syscalls::unlink(work_path).IgnoreError();
+    return absl::OkStatus();
+  }
+
+  absl::StatusOr<std::string> contents = ReadIncomingFile(incoming_path);
+  if (!contents.ok()) {
+    MoveAsideToBad(incoming_path, stem, work_dir_);
+    return absl::OkStatus();
+  }
+
+  absl::StatusOr<SpoolRequest> parsed = ParseRequest(*contents);
+  if (!parsed.ok()) {
+    return WriteAnswerAndCleanup(stem, "refused",
+                                 StatusToString(parsed.status()),
+                                 /*output_tail=*/"", filename);
   }
 
   const SpoolRequest &request = *parsed;
   absl::Status id_status = CheckIdMatchesStem(request, stem);
   if (!id_status.ok()) {
-    if (IsValidId(stem)) {
-      return WriteAnswerAndCleanup(stem, "refused", StatusToString(id_status),
-                                   /*output_tail=*/"", filename);
-    }
-    std::string bad_path = absl::StrCat(work_dir_, "/bad-", stem);
-    RETURN_IF_ERROR(syscalls::rename(incoming_path, bad_path));
-    return absl::OkStatus();
+    return WriteAnswerAndCleanup(stem, "refused", StatusToString(id_status),
+                                 /*output_tail=*/"", filename);
   }
 
   absl::Status repo_status = CheckAgainstRepos(request, operations_);
@@ -405,19 +439,15 @@ absl::Status Runner::RecoverCheck(const SpoolRequest &request) {
 }
 
 absl::Status Runner::RecoverKeepRef(const SpoolRequest &request,
-                                    std::string_view stage) {
-  if (operations_.MainHasKeepRef(request)) {
+                                    std::string_view stage,
+                                    std::string_view commit) {
+  if (operations_.MainHasKeepRef(request, commit)) {
     return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
                                  /*output_tail=*/"",
                                  absl::StrCat(request.id(), ".json"));
   }
-  if (stage == "keep_fetched" || operations_.MainHasObjects(request)) {
-    absl::Status s = operations_.KeepRef(request);
-    if (!s.ok()) {
-      return WriteAnswerAndCleanup(request.id(), "refused", StatusToString(s),
-                                   /*output_tail=*/"",
-                                   absl::StrCat(request.id(), ".json"));
-    }
+  if (stage == "keep_fetched" || operations_.MainHasObjects(request, commit)) {
+    RETURN_IF_ERROR(operations_.KeepRef(request, commit));
     return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
                                  /*output_tail=*/"",
                                  absl::StrCat(request.id(), ".json"));
@@ -429,26 +459,22 @@ absl::Status Runner::RecoverKeepRef(const SpoolRequest &request,
 }
 
 absl::Status Runner::RecoverMerge(const SpoolRequest &request,
-                                  std::string_view stage) {
-  if (operations_.MainAtCommit(request)) {
-    RETURN_IF_ERROR(RecordStage(request, "merged"));
+                                  std::string_view stage,
+                                  std::string_view commit) {
+  if (operations_.MainAtCommit(request, commit)) {
+    RETURN_IF_ERROR(RecordStage(request, "merged", commit));
     return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
                                  /*output_tail=*/"",
                                  absl::StrCat(request.id(), ".json"));
   }
-  bool completes = (stage == "published") ||
-                   (stage == "fetched" && operations_.MainHasObjects(request));
-  if (completes) {
-    absl::Status s = operations_.FastForwardMain(request);
-    if (!s.ok()) {
-      return WriteAnswerAndCleanup(request.id(), "refused", StatusToString(s),
+  if (stage == "published") {
+    if (operations_.MainHasObjects(request, commit)) {
+      RETURN_IF_ERROR(operations_.FastForwardMain(request, commit));
+      RETURN_IF_ERROR(RecordStage(request, "merged", commit));
+      return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
                                    /*output_tail=*/"",
                                    absl::StrCat(request.id(), ".json"));
     }
-    RETURN_IF_ERROR(RecordStage(request, "merged"));
-    return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
-                                 /*output_tail=*/"",
-                                 absl::StrCat(request.id(), ".json"));
   }
   return WriteAnswerAndCleanup(
       request.id(), "refused",
@@ -476,11 +502,9 @@ absl::Status Runner::RecoverWorkFile(std::string_view filename) {
     return absl::OkStatus();
   }
 
-  absl::StatusOr<ParsedWorkRecord> record =
-      LoadWorkRecord(work_path, incoming_path, id);
+  absl::StatusOr<ParsedWorkRecord> record = LoadWorkRecord(work_path, id);
   if (!record.ok()) {
-    std::string bad_path = absl::StrCat(work_dir_, "/bad-", stem);
-    syscalls::rename(work_path, bad_path).IgnoreError();
+    MoveAsideToBad(work_path, stem, work_dir_);
     return absl::DataLossError(
         absl::StrCat("unreadable work record: ", filename));
   }
@@ -489,10 +513,10 @@ absl::Status Runner::RecoverWorkFile(std::string_view filename) {
     return RecoverCheck(record->request);
   }
   if (record->request.kind() == "keep_ref") {
-    return RecoverKeepRef(record->request, record->stage);
+    return RecoverKeepRef(record->request, record->stage, record->commit);
   }
   if (record->request.kind() == "merge") {
-    return RecoverMerge(record->request, record->stage);
+    return RecoverMerge(record->request, record->stage, record->commit);
   }
 
   return InvalidArgumentErrorBuilder()

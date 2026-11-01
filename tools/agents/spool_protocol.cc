@@ -20,8 +20,6 @@
 namespace dcfs::spool {
 namespace {
 
-// The size limit of the request's text, in bytes (section 8a: at most 4 KiB).
-constexpr size_t kMaxRequestBytes = 4096;
 // The length limits of the branch and the name, in characters (section 8a).
 constexpr size_t kMaxBranchChars = 100;
 constexpr size_t kMaxNameChars = 60;
@@ -136,13 +134,17 @@ absl::Status CheckName(std::string_view name, bool keep_ref) {
   return absl::OkStatus();
 }
 
-// The fields' rules of a request (section 8a, "Validation"): the id is
-// digits and '-' (IsValidId), the kind is the closed set, the lane is 1 to 3
-// digits with no leading zero, the branch passes CheckBranch, and the name
-// passes CheckName for the kind. ParseRequest runs it on every parsed
-// request, and CheckAgainstRepos at its top: the function takes any
-// SpoolRequest, and no unchecked field reaches a RepoView or an error
-// message.
+// The most bytes of a field an error message echoes (the s3b review's
+// bound): a refusal of a field names the field and the rule, so the echo of
+// the sandbox's input stays short whatever the field carries.
+constexpr size_t kMaxEchoBytes = 40;
+
+std::string_view ShortField(std::string_view field) {
+  return field.substr(0, kMaxEchoBytes);
+}
+
+}  // namespace
+
 absl::Status CheckFields(const SpoolRequest &request) {
   if (!IsValidId(request.id())) {
     return InvalidArgumentErrorBuilder()
@@ -162,17 +164,6 @@ absl::Status CheckFields(const SpoolRequest &request) {
   RETURN_IF_ERROR(CheckName(request.name(), request.kind() == "keep_ref"));
   return absl::OkStatus();
 }
-
-// The most bytes of a field an error message echoes (the s3b review's
-// bound): a refusal of a field names the field and the rule, so the echo of
-// the sandbox's input stays short whatever the field carries.
-constexpr size_t kMaxEchoBytes = 40;
-
-std::string_view ShortField(std::string_view field) {
-  return field.substr(0, kMaxEchoBytes);
-}
-
-}  // namespace
 
 bool IsValidId(std::string_view id) {
   if (id.empty() || id.size() > kMaxIdBytes) return false;

@@ -304,7 +304,8 @@ miss R3.
        checkout; fast-forward), after read-only checks that main is clean and
        no untracked file is in the way: it is not a `merge_lane --publish`,
        so `merge_lane.py` (Python) is not changed.
-   3e. The runner's main and its service unit; the trace events
+   3e. The runner's main and its service unit; exclusive non-blocking
+       flock on the spool directory (`spool.lock`); the trace events
        (`DCFS_LANE_TRACE`); the registry row; an acceptance run in a guest
        over the real `merge_lane --check` on a scratch repository.
 4. Wrap `start_child` and `foreman_session.send` (path steps 1-2), the

@@ -2,6 +2,7 @@
 #ifndef DCFS_TOOLS_AGENTS_SPOOL_PROTOCOL_H_
 #define DCFS_TOOLS_AGENTS_SPOOL_PROTOCOL_H_
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -15,12 +16,19 @@ namespace dcfs::spool {
 // docs/plan/notes/lane-containment-deploy-2026-10-31.md, section 8a): the
 // sandbox writes incoming/ID.json and waits for answers/ID.json.
 
+// The largest allowed request text, 4096 bytes (design note section 8a).
+constexpr size_t kMaxRequestBytes = 4096;
+
 // The request of incoming/ID.json: the text must be a JSON object of at most
 // 4096 bytes with no unknown key, and every field must pass its rule. A
 // refusal is InvalidArgument and echoes none of the input; a refusal of a
 // field names the field and the rule, and a refusal of the text (its size,
 // its object shape, an unknown key, its JSON) names the rule alone.
 absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json);
+
+// Validates that request's id, kind, lane, branch and name pass their rules
+// (design note section 8a).
+absl::Status CheckFields(const SpoolRequest &request);
 
 // The JSON of the answer answers/ID.json for `answer`: the fields in the
 // proto's order, compact, the empty ones omitted.
