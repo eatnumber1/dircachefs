@@ -517,6 +517,10 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         # unlock before the close) wakes a waiter that was blocked, and a
         # release that comes before the waiter blocks is not missed, since
         # the call takes the lock when it is free.
+        # The holder is this test's own flock, which the model of the gate
+        # has no action for: the gate's trace is off for this test.
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(self.gate.TRACE_ENV, None)
         self.directory.mkdir(parents=True)
         holders = [open(self.directory / ("unit-%d" % index), "a",
                         encoding="utf-8") for index in range(self.gate.UNITS)]
