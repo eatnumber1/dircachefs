@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+#include "tools/agents/atomic_file.h"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#include <atomic>
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <thread>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/agents/foreman_io.h"
+
+namespace dcfs::agents {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::AnyOf;
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+using ::testing::Not;
+
+class AtomicFileTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(root_, syscalls::mkdtemp("/tmp/atomic_file.XXXXXX"));
+  }
+
+  void TearDown() override { testonly::RemoveAll(root_); }
+
+  // A path under the temporary root.
+  std::string Path(std::string_view name) const {
+    return absl::StrCat(root_, "/", name);
+  }
+
+  std::string root_;
+};
+
+// open(2) masks the mode of a created file with the process's umask (umask(2)),
+// so the test fixes the umask and puts the old one back: the mode read back is
+// the mode asked for, whatever the machine's default is.
+TEST_F(AtomicFileTest, WritesTheContentAndTheModeAskedFor) {
+  const mode_t old_umask = syscalls::umask(0022);
+  absl::Cleanup restore = [old_umask] { syscalls::umask(old_umask); };
+
+  ASSERT_THAT(WriteFileAtomically(root_, "note", "hello", 0640), IsOk());
+  EXPECT_THAT(ReadFileContents(Path("note")),
+              IsOkAndHolds(std::string("hello")));
+  ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::stat(Path("note")));
+  EXPECT_EQ(st.st_mode & 07777, 0640);
+}
+
+TEST_F(AtomicFileTest, LeavesNoTempFileBehind) {
+  ASSERT_THAT(WriteFileAtomically(root_, "report.json", "{}", 0644), IsOk());
+  EXPECT_THAT(testonly::ListDirectory(root_), ElementsAre("report.json"));
+}
+
+TEST_F(AtomicFileTest, ReplacesAnExistingFileWhole) {
+  ASSERT_THAT(WriteFileAtomically(root_, "data", "old contents", 0644),
+              IsOk());
+  ASSERT_THAT(WriteFileAtomically(root_, "data", "new", 0644), IsOk());
+  EXPECT_THAT(ReadFileContents(Path("data")), IsOkAndHolds(std::string("new")));
+  EXPECT_THAT(testonly::ListDirectory(root_), ElementsAre("data"));
+}
+
+TEST_F(AtomicFileTest, OverwritesAStaleTempFile) {
+  // A crashed write leaves its temp file behind; the next write starts from
+  // that name (O_TRUNC), so the stale bytes never reach the final file.
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor stale,
+      syscalls::open(Path(".data.tmp"), O_WRONLY | O_CREAT | O_TRUNC, 0644));
+  ASSERT_THAT(foreman::WriteAll(stale, "bytes of a crashed write"), IsOk());
+  ASSERT_THAT(stale.Close(), IsOk());
+
+  ASSERT_THAT(WriteFileAtomically(root_, "data", "fresh", 0644), IsOk());
+  EXPECT_THAT(ReadFileContents(Path("data")), IsOkAndHolds(std::string("fresh")));
+  EXPECT_THAT(testonly::ListDirectory(root_), ElementsAre("data"));
+}
+
+// A name is one component of `directory`: "a/b" would write outside the
+// directory given, "." and ".." name directories, and a leading '.' is
+// reserved for the temp files (`.NAME.tmp`) and the hidden files readers
+// skip. Refused before anything is created.
+TEST_F(AtomicFileTest, ARefusedNameCreatesNothing) {
+  for (const std::string_view name : {"", "a/b", ".hidden", ".", ".."}) {
+    EXPECT_THAT(WriteFileAtomically(root_, name, "data", 0644),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << "name: \"" << name << "\"";
+  }
+  EXPECT_THAT(testonly::ListDirectory(root_), IsEmpty());
+}
+
+TEST_F(AtomicFileTest, AMissingDirectoryIsNotFoundAndCreatesNothing) {
+  EXPECT_THAT(WriteFileAtomically(Path("missing"), "data", "x", 0644),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(testonly::ListDirectory(root_), IsEmpty());
+}
+
+TEST_F(AtomicFileTest, OneMebibyteOfDataRoundTrips) {
+  // Bytes that vary along the file, so a truncated or partial write cannot
+  // round-trip.
+  std::string data(1 << 20, '\0');
+  for (size_t i = 0; i < data.size(); ++i) {
+    data[i] = static_cast<char>(i & 0xff);
+  }
+
+  ASSERT_THAT(WriteFileAtomically(root_, "blob", data, 0644), IsOk());
+  EXPECT_THAT(ReadFileContents(Path("blob")), IsOkAndHolds(data));
+}
+
+TEST_F(AtomicFileTest, AReadOfAMissingFileIsNotFound) {
+  EXPECT_THAT(ReadFileContents(Path("absent")),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(AtomicFileTest, AFailedRenameRemovesTheTempFile) {
+  // rename(2) refuses a file renamed onto a non-empty directory, which is the
+  // one failure after the temp file exists that a caller can arrange without
+  // fault injection: the destination name is taken by a directory.
+  ASSERT_THAT(syscalls::mkdir(Path("taken"), 0755), IsOk());
+  ASSERT_THAT(WriteFileAtomically(Path("taken"), "inside", "occupied", 0644),
+              IsOk());
+
+  EXPECT_THAT(WriteFileAtomically(root_, "taken", "data", 0644), Not(IsOk()));
+
+  // The temp file is gone and the occupying directory is untouched.
+  EXPECT_THAT(testonly::ListDirectory(root_), ElementsAre("taken"));
+  EXPECT_THAT(testonly::ListDirectory(Path("taken")), ElementsAre("inside"));
+}
+
+// The size the two contents of the alternation test are: 64 KiB, as asked of
+// the test, which two whole read chunks cross.
+constexpr size_t kAlternatedBytes = 64 << 10;
+
+// The writer's writes: chosen, enough alternations that a reader reading
+// while the writer works (microseconds per read, against a write that fsyncs
+// twice) crosses several of them.
+constexpr int kWriterWrites = 64;
+
+// The reader's own bound: the loop also ends on the writer's completion, so
+// the bound exists only so that a writer thread that never ends cannot hang
+// the test past Bazel's `small` timeout (60 s,
+// https://bazel.build/reference/test-encyclopedia, "Test timeout").
+constexpr int kMaxReads = 100000;
+
+// rename(2) replaces the destination "so that there is no point at which
+// another process attempting to access newpath will find it missing": a
+// reader of the final name sees the old file or the whole new one, never
+// part. The reader is bounded and sleeps never; the writer alternates two
+// different 64 KiB contents under it.
+TEST_F(AtomicFileTest, AConcurrentReaderSeesOnlyWholeContents) {
+  const std::string first(kAlternatedBytes, 'a');
+  const std::string second(kAlternatedBytes, 'b');
+  // The file exists before the reader starts, so the reader's every open
+  // finds the file (the writer's first rename has nothing to replace).
+  ASSERT_THAT(WriteFileAtomically(root_, "alternating", first, 0644), IsOk());
+
+  std::atomic<bool> writer_done{false};
+  std::atomic<int> failed_writes{0};
+  std::thread writer([&] {
+    for (int i = 0; i < kWriterWrites; ++i) {
+      const std::string &content = i % 2 == 0 ? second : first;
+      if (!WriteFileAtomically(root_, "alternating", content, 0644).ok()) {
+        failed_writes.fetch_add(1);
+      }
+    }
+    writer_done.store(true);
+  });
+  // The thread is joined on every path out of the scope: a joinable thread at
+  // scope exit would terminate the test binary.
+  auto join = absl::Cleanup([&] {
+    if (writer.joinable()) writer.join();
+  });
+
+  // An open of the final name answers with the old or the new file, and the
+  // descriptor keeps that one file, so the bytes read must be exactly one of
+  // the two contents.
+  int reads = 0;
+  while (!writer_done.load() && reads < kMaxReads) {
+    absl::StatusOr<std::string> seen = ReadFileContents(Path("alternating"));
+    ASSERT_THAT(seen, IsOk());
+    EXPECT_THAT(*seen, AnyOf(first, second)) << "read #" << reads;
+    ++reads;
+  }
+
+  // One whole read after the writer is done: the last content, whole.
+  ASSERT_OK_AND_ASSIGN(std::string last, ReadFileContents(Path("alternating")));
+  EXPECT_THAT(last, AnyOf(first, second));
+
+  EXPECT_EQ(failed_writes.load(), 0);
+}
+
+}  // namespace
+}  // namespace dcfs::agents

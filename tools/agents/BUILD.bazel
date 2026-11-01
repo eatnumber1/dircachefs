@@ -1358,6 +1358,29 @@ cc_library(
     ],
 )
 
+# Atomic writes of a whole file and whole reads of one: the write pattern of
+# the durable outbox and of the merge spool, as one library.
+cc_test(
+    name = "atomic_file_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["atomic_file_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":atomic_file",
+        ":foreman_io",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The child table of a run and the start-time handle of a child.
 cc_library(
     name = "foreman_children",
