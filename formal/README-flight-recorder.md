@@ -118,11 +118,14 @@ Each abstraction with what it costs in closure and the slice that closes it:
 - The counter as the event id, and the count as the decider. The counter is
   global and its slow path reads it twice, so numbers can be missing with no
   event lost. The cost: a real run can read `incomplete` (the host tool treats
-  any gap as `incomplete`) where the model says `complete`; the model shows
-  that a `complete` verdict is safe, not that real runs reach it. S1 measures
-  how often gaps appear. A lost head (the stream does not start at the first
-  event) is not modelled either; the host tool treats a first id it cannot tie
-  to the start of the run as `incomplete`.
+  any gap as `incomplete`) where the model says `complete`; the model shows that
+  a `complete` verdict is safe, not that real runs reach it. S1 measures how
+  often gaps appear. The first counter value of a real instance is not 1 (a
+  guest probe printed 2), so the reader writes a start marker as its first
+  record and the host tool counts ids from there (the model's ids 1, 2, ... are
+  counted from the start marker). A lost head (the first record the host kept is
+  not the start marker) is not modelled; the host tool treats it as
+  `incomplete`.
 - A console that never loses data. The model cannot show a reader's own count
   of records sent disagreeing with the records kept; the cost is a host that
   loses data on its side (a full outputs disk) while the count reads zero. S1's
