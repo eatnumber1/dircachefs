@@ -51,8 +51,8 @@ the date where there is one and a link to the section that holds its reasoning.
 - The kernel-facts pins test the kernel, not dcfs, so they run only weekly
   (russ, 2026-10-18). [style 2](/docs/rules/style/kernel-facts-weekly.md)
 - Every kernel invariant dcfs relies on is pinned by a native
-  `kernel_facts_test` case citing the kernel path, the symbol and the version
-  read (russ, 2026-10-18: "add a test").
+  `kernel_facts_test` case citing the kernel path:line, the symbol and the
+  version read (russ, 2026-10-18: "add a test").
   [style 2](/docs/rules/style/kernel-invariants-pinned.md)
 - Test conventions: googletest fixtures, extend an existing test or write a new
   one by cost, matchers over booleans.
