@@ -1466,3 +1466,4 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-01	MS-guard	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	correctness		tools/agents/model_chain.py:748	A zero-padded wait counts as a week	no	fixed bc30546b
 2026-11-01	F345	1	dcfs-reviewer/agy-gemini-4-argon/high	should	correctness		tools/agents/foreman.py:2813	agy_quota_text ran is_agy_quota_line on any error string, so a turn-end error quoting the model answer could mark agy/MODEL falsely	no	fixed 3ef70906
 2026-11-01	F345	2	dcfs-reviewer/agy-gemini-4-argon/high	none				clean re-verify	no	open
+2026-11-01	F354	1	dcfs-reviewer/agy-gemini-3.8-flash/high	none				clean review	no	open
