@@ -107,14 +107,15 @@ v6.18 and v6.18.59), which is why a guest test checks tracepoints by name in
 tracefs, never by line.
 
 **Every guest log and dump records what ran** (in scope for S1). The host
-writes, next to the sha256 lines `test/qemu/scripts/run-qemu.sh:584-589`
-already log for the kernel and initramfs (and `:946` for QEMU's version), the
-resolved package names and versions of the guest's kernel, QEMU and tools. The
-host writes it, not the guest: `resolved.json` is in the host's Bazel output
-base, and the guest's `uname -r` omits the apk's `-rN` revision. The guest also
-records `uname -r` at the head of `flight.raw`'s stream, so a dump read later
-names its kernel by itself. It changes no verdict: it adds lines to the serial
-log that the verdict regexes do not match (S1's verdict-inputs test covers it).
+writes, next to the sha256 lines `test/qemu/scripts/run-qemu.sh:584-589` already
+log for the kernel and initramfs (and `:946` for QEMU's version), the resolved
+package names and versions of the guest's kernel, QEMU and tools. The host
+writes it, not the guest: `resolved.json` is in the host's Bazel output base,
+and the guest's `uname -r` omits the apk's `-rN` revision. The guest also
+records `uname -r` at the head of `flight-bootN.raw`'s stream, so a dump read
+later names its kernel by itself. It changes no verdict: it adds lines to the
+serial log that the verdict regexes do not match (S1's verdict-inputs test
+covers it).
 
 ### What the config offers
 
@@ -447,15 +448,29 @@ the Opus deciding review of 2026-10-31):
    and writes it to a virtio-console port (`CONFIG_VIRTIO_CONSOLE=y` in the
    pinned kernel, required by `third_party/linux/required_options.txt:72`).
    The host side of the port is a `-chardev file` in `run-qemu.sh` writing to
-   `flight.raw` in `TEST_UNDECLARED_OUTPUTS_DIR`. QEMU writes the file as
+   `flight-bootN.raw` in `TEST_UNDECLARED_OUTPUTS_DIR`, one file per boot: a
+   power-cut test is two QEMU runs (`run-qemu.sh:89-95`) and QEMU's file
+   chardev truncates its file on open unless `append=on`
+   (`chardev/char-file.c:71-76` in the QEMU tree; unverified at the pinned
+   QEMU), so one shared path would let boot 2 erase boot 1's trace, F317's own
+   case. QEMU writes the file as
    data arrives, so it survives `timeout` and `kill -KILL` (the host page
    cache outlives QEMU; unverified, and the S1 test checks it by killing a
    guest). There is no supervisor, deadline or in-guest dump.
-3. *When kept.* The host decides after the verdict: a failing, timed-out or
-   cut test keeps `flight.raw`; a passing one deletes it (a flag keeps it).
-   The host also appends `per_cpu/*/stats`' numbers (overrun, dropped) that
-   the reader sends last, or marks them missing.
-4. *Reading it back.* A host-side C++ tool turns `flight.raw` into text or
+3. *When kept.* The host decides after the verdict: a failing, timed-out or cut
+   test keeps `flight-bootN.raw`; a passing one deletes it (a flag keeps it).
+   The reader's first record says whether its setup worked, and at a normal end
+   it sets `tracing_on=0` before its last drain and sends a last record with
+   `per_cpu/*/stats`' loss counters (`dropped`, `overrun` and `commit overrun`,
+   `ftrace.rst`: "Events lost due to overwrite option being off" for `dropped`),
+   so no event arrives after the count is taken. The host decides from what it
+   received only: no setup record, an empty stream, a hole or a missing or
+   nonzero count is no answer, and only a gapless, non-empty stream with a zero
+   count is a trace to rely on. The instance runs with `overwrite=0`: the reader
+   consumes the ring, and a full ring drops the newest event, which the counters
+   show. Overwrite mode would lose the oldest page instead, a different model,
+   and is not used.
+4. *Reading it back.* A host-side C++ tool turns `flight-bootN.raw` into text or
    into the JSON of the Trace.tla extension. It reads the binary format from
    `Documentation/trace/ftrace.rst` (`trace_pipe_raw`) and
    `include/linux/ring_buffer.h`'s page layout, which S1 must read before
@@ -464,10 +479,10 @@ the Opus deciding review of 2026-10-31):
 Streaming changes two things the first draft got wrong: `trace_pipe_raw`
 *consumes* events, so the in-guest buffer is only a few pages deep and a slow
 console loses events instead of overwriting them: lost events show in
-`per_cpu/cpuN/stats` (`overrun`, `dropped`) and a stream with either nonzero in
-the validated window is **no answer** (R5 below), never a trace with a hole.
-And the reader's own CPU time and the console's throughput are the overhead to
-measure, not the buffer's size.
+`per_cpu/cpuN/stats` (`dropped`, `overrun`, `commit overrun`) and a stream with
+either nonzero in the validated window is **no answer** (R5 below), never a
+trace with a hole. And the reader's own CPU time and the console's throughput
+are the overhead to measure, not the buffer's size.
 
 **Events** (the minimum that answers "what was stuck on what"): `fuse:*`,
 `sched:sched_switch`, `sched:sched_wakeup`, `sched:sched_process_exit`,
@@ -567,11 +582,11 @@ stream, and `Trace.tla`'s directory projection stays as it is.
 
 ## Production path and slices
 
-The path, first input to last output: the guest boots; init mounts tracefs
-and starts the reader after the `insmod`s (S1); the test runs; dcfs writes
-markers (S3, with `unique`: S2); the kernel's events join them; the reader
-streams the instance over the virtio-console to `flight.raw` on the host; the
-test ends, times out or is cut; the host keeps or deletes `flight.raw` by the
+The path, first input to last output: the guest boots; init mounts tracefs and
+starts the reader after the `insmod`s (S1); the test runs; dcfs writes markers
+(S3, with `unique`: S2); the kernel's events join them; the reader streams the
+instance over the virtio-console to `flight-bootN.raw` on the host; the test
+ends, times out or is cut; the host keeps or deletes `flight-bootN.raw` by the
 verdict (S1); on a validation run the host tool turns it into the
 `KernelTrace.tla` input (S4) and TLC checks it (S5).
 
@@ -580,12 +595,15 @@ verdict (S1); on a validation run the host tool turns it into the
   `tools/repo_shape_models.txt` row: the guest writes events, the console
   carries them, the host may kill QEMU at any point, and the properties are
   that a kept stream is a prefix of what the guest wrote, a lost event is
-  visible, and a verdict never depends on it. F317's cut is in its
+  visible, an empty or unannounced trace is no answer, and the host decides
+  from what it received only. The test's verdict never depending on the
+  recorder is not in it: S1's on/off test checks that, and the sink's
+  refused writes (S3) are out of it. F317's cut is in its
   environment. Model first (`design-from-intent.md`).
 - **S1 flight recorder**: guest reader, instance, virtio-console and host
   keep/delete; step on the path: boot to `test.outputs`. Test first: a guest
   test whose child hangs, killed by the host `timeout` (and one cut by
-  `kill -KILL`), must leave `flight.raw` holding the hung request's
+  `kill -KILL`), must leave `flight-bootN.raw` holding the hung request's
   `fuse_request_send` with no `fuse_request_end` after it, and the waiting
   task's last `sched_switch`; and a test that runs a passing guest with the
   recorder on and off and compares all verdict inputs.

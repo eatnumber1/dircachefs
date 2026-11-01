@@ -73,6 +73,7 @@ Contents:
     ([the combined merge gate model](#the-combined-merge-gate-model))
 24. [The allocator model](README-allocator.md)
 25. [The lane-containment model](README-lane-containment.md)
+26. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 

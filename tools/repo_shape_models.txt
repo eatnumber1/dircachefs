@@ -90,6 +90,8 @@ gap: dcfs_instance | formal/instance.tla models daemon shutdown, start and the u
 # The flight recorder's capture channel (the guest reader, the console, the host
 # file and the host's end of the guest). formal/flight_recorder.tla is the first
 # draft of the design (docs/plan/notes/kernel-tracing-2026-10-31.md); no code
-# emits its events yet, so the row names a gap until S1.
+# emits its events yet, so the row names a gap until S1. run-qemu.sh is the host
+# side: its timeout (the QEMU run) and the kill -KILL of a power cut. At S1 the
+# sources become the guest reader, the host's keep step and the sink.
 flight_recorder | docs/plan/notes/kernel-tracing-2026-10-31.md, test/qemu/scripts/run-qemu.sh | formal/flight_recorder.tla | -
 gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1 of the kernel tracing note builds the guest reader and the host keep step); checked by TLC against two known bugs and four reach witnesses until the code emits a trace
