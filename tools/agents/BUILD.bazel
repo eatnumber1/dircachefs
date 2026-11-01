@@ -1563,6 +1563,31 @@ qemu_cc_test(
     ],
 )
 
+# The core state machine of the merge runner over the spool directory
+# (plan note docs/plan/notes/lane-containment-deploy-2026-10-31.md, sections 5,
+# 6, 8a).
+qemu_cc_test(
+    name = "spool_runner_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["spool_runner_test.cc"],
+    deps = [
+        ":spool_cc_proto",
+        ":spool_protocol",
+        ":spool_runner",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The child table of a run and the start-time handle of a child.
 cc_library(
     name = "foreman_children",
