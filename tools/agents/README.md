@@ -1287,7 +1287,15 @@ unit is released, or the gate's process ends, which ends them (daemon
 threads); with them blocked, the gate runs its client as before. A gate's
 threads never wait on a unit its claim holds (`WaitsApartFromClaim`).
 `test_waiters_that_lost_let_go_of_the_units_they_get` shows each wait that
-lost letting go of the unit it got.
+lost letting go of the unit it got. A wait that lost may wake while the gate
+exits, where Python ends a thread that takes the GIL back once the
+interpreter finalizes, so it touches nothing the exit needs: its file is
+unbuffered, the trace's lines are `os.write`s, and nothing it raises leaves
+the thread (an exception would be printed on `sys.stderr`, and a thread inside
+a standard stream's buffer at the exit aborts the interpreter).
+`test_a_lost_wait_that_wakes_while_the_gate_exits_changes_nothing` has such a
+wait get its unit during the exit, with its unlock raising: the gate exits 0
+and writes nothing on stderr.
 
 **What the order costs.** While the head waits, nothing behind it is
 admitted, and the units it has taken stand idle until it has its weight: a

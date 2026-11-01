@@ -618,6 +618,16 @@ class _Waits:
     has its weight, or it ended by an exception), lets go of the lock it got
     at once and ends. Those threads hold nothing of the claim; they end when
     their unit is released, or with the process.
+
+    A wait that lost may wake while the process exits, and a thread that
+    takes the GIL back once the interpreter finalizes is ended where it
+    stands ("will terminate the thread", https://docs.python.org/3.12/c-api/
+    init.html#c.PyEval_RestoreThread): what it leaves undone, the exit does
+    (the lock goes with the last close: flock(2)). So a wait touches no
+    object the exit needs: its file is unbuffered (a buffered one takes a
+    lock: https://docs.python.org/3.12/library/io.html#multi-threading),
+    the trace's lines are os.write's of a descriptor of the line's own
+    (trace), and nothing it raises leaves the thread (_wait).
     """
 
     def __init__(self, flock, names):
@@ -630,7 +640,10 @@ class _Waits:
 
     def start(self, path):
         """Starts the wait on `path`, in a thread that owns the new file."""
-        file = open(path, "a", encoding="utf-8")
+        # Unbuffered: a FileIO, the descriptor and no lock of its own; its
+        # close is idempotent, so the claim's stack and stop may both close
+        # it (take). https://docs.python.org/3.12/library/functions.html#open
+        file = open(path, "ab", buffering=0)
         self._names[file.fileno()] = path.name
         started = False
         try:
@@ -656,16 +669,33 @@ class _Waits:
                 file.close()
 
     def _wait(self, file):
+        """The thread of a wait. What it raises once the claim waits no more
+        has nobody to go to, and the close that lets go of the lock is done
+        (_drop's finally); out of the thread it would go to
+        threading.excepthook, which prints on sys.stderr ("the exception is
+        printed out on sys.stderr", https://docs.python.org/3.12/library/
+        threading.html#threading.excepthook), a buffered stream that the
+        exit flushes (https://docs.python.org/3.12/library/sys.html#sys.exit,
+        "an error flushing buffered data in the standard streams"): a thread
+        inside it then aborts the interpreter (-6: bazel_gate_test.py,
+        SlotsTest.start)."""
+        try:
+            self._lock(file)
+        except BaseException:
+            pass
+
+    def _lock(self, file):
         try:
             self._flock(file.fileno(), fcntl.LOCK_EX)
         except BaseException as error:
             # Anything a wait raises ends the claim's wait with it: a claim
-            # that waited on a thread that is gone could wait for ever.
-            file.close()
+            # that waited on a thread that is gone could wait for ever. The
+            # claim hears of it before the close, which may raise too.
             with self._ready:
                 if self._waiting:
                     self._error = error
                     self._ready.notify()
+            file.close()
             return
         with self._ready:
             if self._waiting:
