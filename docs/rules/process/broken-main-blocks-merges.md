@@ -22,14 +22,14 @@ tiers stay excluded and are checked after merge by CI (russ, 2026-10-26:
 "Yes I agree", to Main's proposal). Cause:
 tools/agents:foreman_test is a host-only unit test sized large, so a
 foreman.py change could merge without it running (found by foreman-4 on
-25.193, 2026-10-26). Plan and
-docs-only changes still land (russ, 2026-10-24: "No, only code changes.";
-the scoping was agreed 2026-10-24 and is enforced by 25.173). While
-`main` is broken the fix is the top priority: a step whose `test_first`
-was rejected because `main` was red is replayed on the fixed `main` and
-re-checked, never judged unrelated by eye (russ, 2026-10-24: "Don't
-eyeball the test failures. Rule: If the main branch is broken, merges
-block on it getting fixed."). The first case is F133 (25.170).
+25.193, 2026-10-26). A docs merge is blocked only when the change reaches a
+red target through the test graph (russ, 2026-10-24: "No, only code changes.";
+russ, 2026-11-01: "docs are code"); every merge needs a passing pre-merge
+record for its exact tree. While `main` is broken the fix is the top priority:
+a step whose `test_first` was rejected because `main` was red is replayed on
+the fixed `main` and re-checked, never judged unrelated by eye (russ,
+2026-10-24: "Don't eyeball the test failures. Rule: If the main branch is
+broken, merges block on it getting fixed."). The first case is F133 (25.170).
 Amended 2026-10-27 (russ: "Yes. Amendment approved."): A red test on
 `main` blocks every merge that can change that test's outcome. A merge
 can change it when the test is among the merge's affected tests,
@@ -51,14 +51,15 @@ with no hand-picked targets: `bazel test --config=presubmit //...` in the lane
 through `tools/agents/bazel_gate.py`, on the exact tree that main
 fast-forwards to, so that nothing runs again after the merge. `bazel_gate.py`
 writes a record for the tree when Bazel exits 0 on a clean tree, and
-`merge_lane` refuses a code merge without a passing record for the tip's tree
-(a merge of docs only needs none). A hand-picked set once missed
-`//test/qemu:cov_objects_test`, which reads `//tools/agents:BUILD.bazel`
-(found at F207-w2); `premerge_set_test` keeps that case. For a merge that
-changes C++ the record also holds the diff-coverage part (F277c: CI's check on
-the lane's change, run on the tests that read it), which `merge_lane` requires.
-The tier is small and medium tests only. It leaves the merge-time run of a
-step's directly affected tests, described above in the sentence that starts
-"At merge", unchanged: those still run at merge, large ones too. The large and
-enormous tiers run on every push in CI and locally when idle; a failure gets
-an owner on the red list and is fixed first.
+`merge_lane` refuses a merge without a passing record for the tip's tree
+(every merge, docs included: russ, 2026-11-01: "docs are code"). A hand-picked
+set once missed `//test/qemu:cov_objects_test`, which reads
+`//tools/agents:BUILD.bazel` (found at F207-w2); `premerge_set_test` keeps
+that case. For a merge that changes C++ the record also holds the
+diff-coverage part (F277c: CI's check on the lane's change, run on the tests
+that read it), which `merge_lane` requires. The tier is small and medium tests
+only. It leaves the merge-time run of a step's directly affected tests,
+described above in the sentence that starts "At merge", unchanged: those
+still run at merge, large ones too. The large and enormous tiers run on every
+push in CI and locally when idle; a failure gets an owner on the red list and
+is fixed first.

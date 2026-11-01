@@ -3902,9 +3902,9 @@ The tool decides by the record alone (`Decided`); `Blocking` is the truth the
 property is stated in, which a bug can make differ.
 
 **Properties.** `NoBlockedMerge`: no step landed while a red target that is
-not its own fix was in its affected set (or anywhere, for a global change),
-unless it is docs-only. `RedHasFixer`: every red target names the step that
-fixes it. `TypeOK`. TLC's deadlock check passes (`Terminating`).
+not its own fix was in its affected set (or anywhere, for a global change).
+`RedHasFixer`: every red target names the step that fixes it. `TypeOK`. TLC's
+deadlock check passes (`Terminating`).
 
 **Left out.** That the merge's own affected tests pass, which the
 orchestrator checks; whether the record is true (it is taken to be); how the
@@ -3916,14 +3916,16 @@ global change and a docs-only merge.
 ```sh
 bazel test //formal:mergegate_test
 bazel test //formal:known_bug_merge_ignore_red_test \
-           //formal:known_bug_merge_ignore_global_test
+           //formal:known_bug_merge_ignore_global_test \
+           //formal:known_bug_merge_exempt_docs_test
 ```
 
 **Known bugs.** `BugIgnoreRed`: the tool checks the merge's own tests, which
 pass, and never consults the record; `aff` lands while `t1` is red.
 `BugIgnoreGlobal`: the tool consults the record for the affected set only;
-`glob` changes a global input and lands while `t1` is red. Both violate
-`NoBlockedMerge`.
+`glob` changes a global input and lands while `t1` is red. `BugExemptDocs`:
+the tool treats a docs merge as exempt even when an affected target is red
+on main. All three violate `NoBlockedMerge`.
 
 ### Owned-red progress
 
@@ -4028,14 +4030,15 @@ and `refuse` (`s`: the step of the branch `step-NAME`; `affects`, `global`,
 ```sh
 bazel test //formal:trace_merge_test       # merge_lane's red-main tests, traced
 bazel test //formal:trace_merge_ignore_red_test \
-           //formal:trace_merge_ignore_global_test
+           //formal:trace_merge_ignore_global_test \
+           //formal:trace_merge_exempt_docs_test
 ```
 
 `trace_merge_test` runs `//tools/agents:merge_lane_test` with
 `DCFS_MERGE_TRACE_DIR` set (each `RedMainTest` test traces to its own file)
 and runs TLC on each file with `MergeTrace.cfg`, every invariant included; the
 map `trace_tests/merge_actions.txt` must name every action of the model and of
-the trace spec, and some test must take each. The two others check a recorded
+the trace spec, and some test must take each. The others check a recorded
 refusal against the model with a bug (`trace_tests/merge_<bug>.cfg`) and must
 reject it at the `refuse` line: the model that ignores the record has no
 refusal to explain. The trace tests exercise the tool's decision, not the

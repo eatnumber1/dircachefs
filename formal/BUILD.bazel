@@ -4194,6 +4194,10 @@ tla_gate_trace_test(
             "ignore_global",
             "test_refuses_a_change_of_a_global_input_while_anything_is_red",
         ),
+        (
+            "exempt_docs",
+            "test_refuses_a_docs_only_merge_that_affects_a_red_target",
+        ),
     ]
 ]
 

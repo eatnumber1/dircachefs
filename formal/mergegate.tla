@@ -9,10 +9,9 @@
 (* affected set, the tests Bazel's rdeps reach from the changed files      *)
 (* (Affects[s]), or when it changes a global build input that Bazel's      *)
 (* graph does not show (Global[s]: .bazelrc, MODULE.bazel, toolchains,     *)
-(* .github/); it is docs-only (Docs[s]) when it changes nothing else, and *)
-(* then it always lands. The fix of a red test is exempt from that test:   *)
-(* the record names, with each red test, the step that fixes it, and       *)
-(* merge_lane lets that step land.                                         *)
+(* .github/); Docs[s] records whether it changes docs only. The fix of a *)
+(* red test is exempt from that test: the record names, with each red      *)
+(* test, the step that fixes it, and merge_lane lets that step land.       *)
 (*                                                                         *)
 (* The record is merge_lane's file of known-red targets on main. The model *)
 (* takes it to be the truth: an operator or CI marks a target red, with    *)
@@ -25,10 +24,10 @@
 (*                                                                         *)
 (* NoBlockedMerge is the property: a step lands only if no target that is  *)
 (* red then and not its own fix is in its affected set (or, for a global   *)
-(* change, anywhere), unless it is docs-only. The model computes that from *)
-(* the truth (Blocking), the tool's decision from what the tool consults   *)
-(* (Decided); the two bugs make the tool consult less.                     *)
-(* GateTrace.tla's counterpart, MergeTrace.tla, validates recorded runs.   *)
+(* change, anywhere). The model computes that from the truth (Blocking),   *)
+(* the tool's decision from what the tool consults (Decided); the bugs     *)
+(* make the tool consult less. GateTrace.tla's counterpart, MergeTrace.tla,*)
+(* validates recorded runs.                                                *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -44,7 +43,9 @@ CONSTANTS
     BugIgnoreRed,
     \* Not the code: the tool consults the record for the affected set only,
     \* and lets a global-input change through.
-    BugIgnoreGlobal
+    BugIgnoreGlobal,
+    \* Not the code: the tool exempts docs-only merges from blocking targets.
+    BugExemptDocs
 
 None == "none"
 
@@ -64,12 +65,11 @@ TypeOK ==
 
 \* The red targets that block s: the truth.
 Blocking(s) ==
-    IF Docs[s] THEN {}
-    ELSE {t \in red : (t \in Affects[s] \/ Global[s]) /\ fixer[t] # s}
+    {t \in red : (t \in Affects[s] \/ Global[s]) /\ fixer[t] # s}
 
 \* What the tool finds in the record.
 Decided(s) ==
-    IF Docs[s] THEN {}
+    IF BugExemptDocs /\ Docs[s] THEN {}
     ELSE IF BugIgnoreRed THEN {}
     ELSE {t \in red : (t \in Affects[s] \/ (Global[s] /\ ~BugIgnoreGlobal))
                       /\ fixer[t] # s}

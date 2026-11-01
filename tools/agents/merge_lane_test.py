@@ -711,8 +711,9 @@ class MergeTraceTest(MergeFixture):
 
     def setUp(self):
         super().setUp()
-        write(os.path.join(self.main, "tools/BUILD.bazel"), "# build\n")
-        git(self.main, "add", "tools")
+        for path in ("tools/BUILD.bazel", "docs/BUILD.bazel"):
+            write(os.path.join(self.main, path), "# build\n")
+        git(self.main, "add", "tools", "docs")
         git(self.main, "commit", "-q", "-m", "1.1: build")
         git(self.lane, "fetch", "-q", "origin", "main")
         git(self.lane, "checkout", "-q", "-b", "step-F2", "origin/main")
@@ -741,9 +742,11 @@ class MergeTraceTest(MergeFixture):
         ])
 
     def test_a_docs_only_merge_says_so(self):
+        graph = merge_lane.TestGraph.parse(GRAPH, TESTS)
         commit(self.lane, "1.2: plan", name="docs/plan.md")
 
-        merge_lane.merge_lane(self.env, "3", "step-F2", trace=self.lines.append)
+        merge_lane.merge_lane(self.env, "3", "step-F2", graph=graph,
+                              trace=self.lines.append)
 
         self.assertEqual(self.lines, [
             {"s": "F2", "ev": "land", "affects": ["//docs:plan_test"],

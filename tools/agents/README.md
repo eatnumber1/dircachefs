@@ -558,10 +558,11 @@ the branch, a removed file as `main` has it):
   (the `BUILD` files that load it are not in the graph either).
 
 The step that is the target's fix is exempt from that target (the branch
-`step-F9` is step `F9`), and from that target only. A merge that changes only
-files under `docs/` always lands. Any other merge proceeds, provided the target
-has an owner and a step, which the record requires. That the merge's tests pass
-is the pre-merge record's (next section); `merge_lane` never runs tests.
+`step-F9` is step `F9`), and from that target only. A red main blocks a docs
+merge only when the change reaches the red target through the test graph (russ,
+2026-11-01: "docs are code"). Any other merge proceeds, provided the target has
+an owner and a step, which the record requires. That the merge's tests pass is
+the pre-merge record's (next section); `merge_lane` never runs tests.
 
 With a target red and no test graph (the tool was not started by `bazel run`),
 the merge is refused, never guessed; with nothing red the graph is not read
@@ -705,11 +706,10 @@ refused as `stale_tree`. The message names
 above and the lane's directory. A merge that changes C++ (`premerge.is_code`
 over its own changed files) is also judged by `premerge.coverage_problem`, on
 the `coverage` part (the shapes below the first five). The record belongs to
-the tree: a reworded or rebased commit with the same tree needs no new run. A
-merge whose every changed file is under `docs/` and is not a `BUILD`,
-`BUILD.bazel` or `.bzl` file (`is_docs`, as in the broken-main rule above; a
-`.md` outside `docs/` is code, the tests read it) needs none. `--check`
-reports a missing record as a reason and changes nothing.
+the tree: a reworded or rebased commit with the same tree needs no new run.
+Every merge needs a passing pre-merge record for its exact tree (every merge,
+docs included: russ, 2026-11-01: "docs are code"). `--check` reports a missing
+record as a reason and changes nothing.
 
 **The trace of the evidence.** With `DCFS_EVIDENCE_TRACE` set to a file, both
 tools append one JSON line per event (one `O_APPEND` write each; `s` is the
@@ -725,8 +725,6 @@ spec of the next model slice does):
 | `record` | `bazel_gate.py`, once per write of the record | `tree`, `listed`, `executed` (null when the summary was unreadable), `marker`, `coverage` (the verdict of the part that write carried, else null) and `coverage_marker` | the lane's run: `Fresh`, or `RunBad(m, "empty")` and `RunBad(m, "nomarker")`; the model has no coverage part, so these two fields are outside it |
 | `check_accept` | `merge_lane` (a merge, not `--check`) | `tree` | `EvValid(m)` where `Land(m)` follows |
 | `check_refuse` | `merge_lane` (a merge) | `tree`, `reason`: `empty`, `count_mismatch`, `no_marker`, `stale_tree`, `unparseable`, `coverage_missing`, `coverage_stale`, `coverage_stale_base`, `no_lcov_record`, `uncovered`, `coverage_error` or `coverage_deferred` | `~EvValid(m)`, then the lane's `Redo(m)` |
-
-A merge of docs only checks nothing and traces nothing.
 
 ### The diff-coverage part
 

@@ -22,20 +22,20 @@ the step that fixes it:
     bazel run //tools/agents:merge_lane -- --clear-red //pkg:test
     bazel run //tools/agents:merge_lane -- --list-red
 
-A code merge is refused unless the tree of the branch's tip has a passing
+A merge is refused unless the tree of the branch's tip has a passing
 pre-merge record (`bazel test --config=presubmit //...` run in the lane
 through tools/agents/bazel_gate.py, which writes it; tools/agents/premerge.py,
-tools/agents/README.md, "The pre-merge record"). A merge of docs only needs
-none. A code merge that changes C++ also needs the diff-coverage part of that
-record, taken on this tree, which says the check found every changed line and
-branch covered. merge_lane never runs the tests.
+tools/agents/README.md, "The pre-merge record"). A code merge that changes
+C++ also needs the diff-coverage part of that record, taken on this tree,
+which says the check found every changed line and branch covered. merge_lane
+never runs the tests.
 
 A merge is refused, naming the target, why and what clears it, when a red
 target is among the tests the changed files reach (the data-dependency graph
 of //tools:test_graph, Bazel's rdeps) or when the merge changes a global
-build input (GLOBAL_INPUTS); the step that is the target's fix, and a merge
-of docs only, are exempt. DCFS_MERGE_TRACE names a file to which it appends
-the events formal/MergeTrace.tla validates.
+build input (GLOBAL_INPUTS); the step that is the target's fix is exempt.
+DCFS_MERGE_TRACE names a file to which it appends the events
+formal/MergeTrace.tla validates.
 
     bazel run //tools/agents:merge_lane -- --check --lane N --branch BRANCH
 
@@ -96,8 +96,7 @@ GLOBAL_FILES = frozenset([
 ])
 GLOBAL_DIRS = (".github/", "third_party/llvm/", "toolchains/")
 
-# A change below these is docs only and always lands (the rule: plan and
-# docs-only changes).
+# Files below this directory (except BUILD and .bzl files) are docs.
 DOCS_DIR = "docs/"
 
 
@@ -150,11 +149,10 @@ def check(repo, name, *command):
 
 
 def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
-    """Refuses a code merge whose tip's tree has no usable pre-merge record
-    (premerge.problem names the shapes of no answer). A merge of docs only,
-    which the broken-main rule also leaves alone (is_docs), needs none.
-    Nothing is run here: the record is what bazel_gate.py wrote when the
-    lane's run passed.
+    """Refuses a merge whose tip's tree has no usable pre-merge record
+    (premerge.problem names the shapes of no answer). Every merge needs one
+    (russ, 2026-11-01: "docs are code"). Nothing is run here: the record is
+    what bazel_gate.py wrote when the lane's run passed.
 
     `traced`: a merge, not a check, so the decision is a trace event
     (premerge.TRACE_ENV): check_accept stands for EvValid(m) holding where
@@ -163,8 +161,6 @@ def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
     combined merge-gate model (formal/mergegate_combined.tla on
     commit 3308282b).
     """
-    if all(is_docs(path) for path, _ in changed_files(main, old, tip)):
-        return
     tree = git(main, "rev-parse", tip + "^{tree}")
     record = None
     try:
@@ -205,8 +201,7 @@ def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
         "  cd %s && %s >| .review/presubmit.log 2>&1\n"
         "bazel_gate.py writes the record when Bazel exits 0 on that tree, "
         "HEAD unmoved. Any other target pattern or test filter is not the "
-        "pre-merge run and writes none. Docs-only merges need none "
-        "(tools/agents/README.md, \"The pre-merge record\")." % (
+        "pre-merge run and writes none." % (
             branch, tree[:12], premerge.record_path(env.dashboard_dir, tree),
             why, lane_dir, premerge.COMMAND))
 
@@ -435,8 +430,6 @@ def check_red_main(env, main, branch, old, tip, graph, graph_files, trace):
     """
     files = changed_files(main, old, tip)
     step = step_of(branch)
-    if all(is_docs(path) for path, _ in files):
-        return {"s": step, "affects": [], "global": False, "docs": True}
     packages = {}
     labels = {path: label_of(main, path, rev, packages) for path, rev in files}
     globals_changed = sorted(p for p, _ in files if is_global(p))
@@ -451,7 +444,7 @@ def check_red_main(env, main, branch, old, tip, graph, graph_files, trace):
     affected = (graph.tests_reading(list(labels.values()))
                 if graph is not None else [])
     event = {"s": step, "affects": affected, "global": bool(globals_changed),
-             "docs": False}
+             "docs": bool(all(is_docs(p) for p, _ in files))}
     if not red:
         return event
     if not globals_changed and graph is None:

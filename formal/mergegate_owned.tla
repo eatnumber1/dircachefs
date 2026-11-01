@@ -12,12 +12,11 @@ GroupGlobal(g) == \E s \in g : Global[s]
 GroupAffects(g) == UNION {Affects[s] : s \in g}
 
 GroupBlocking(g) ==
-    IF GroupDocs(g) THEN {}
-    ELSE {t \in red : (t \in GroupAffects(g) \/ GroupGlobal(g))
+    {t \in red : (t \in GroupAffects(g) \/ GroupGlobal(g))
                       /\ fixer[t] \notin g}
 
 GroupDecided(g) ==
-    IF GroupDocs(g) \/ BugIgnoreRed THEN {}
+    IF (BugExemptDocs /\ GroupDocs(g)) \/ BugIgnoreRed THEN {}
     ELSE {t \in red : (t \in GroupAffects(g)
                       \/ (GroupGlobal(g) /\ ~BugIgnoreGlobal))
                       /\ fixer[t] \notin g}
@@ -38,8 +37,7 @@ GreenAt(t, tip) == \E s \in tip : t \in Fixes[s]
 (* sets in those configurations too. All tested results remain same-tip.  *)
 (***************************************************************************)
 ValidationTargets(g) ==
-    IF GroupDocs(g) THEN {}
-    ELSE GroupAffects(g) \cup UNION {Fixes[s] : s \in g}
+    GroupAffects(g) \cup UNION {Fixes[s] : s \in g}
          \cup {t \in red : fixer[t] \in g}
          \cup (IF GroupGlobal(g) THEN Targets ELSE {})
 
