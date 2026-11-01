@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+syntax = "proto3";
+
+package dcfs.spool;
+
+// A request the sandbox writes to the merge spool's incoming/ (plan note
+// docs/plan/notes/lane-containment-deploy-2026-10-31.md, section 8a): the
+// file incoming/ID.json, at most 4 KiB, no unknown key. The request never
+// names a path: the operations are the closed set of the kind.
+message SpoolRequest {
+  // The client's <unix ns>-<pid>-<counter>, the file's stem.
+  string id = 1;
+  // "check", "merge" or "keep_ref".
+  string kind = 2;
+  // The number of the lane, 1 to 3 digits.
+  string lane = 3;
+  // The branch the request is about, as the lane names it.
+  string branch = 4;
+  // The ref the keep_ref request keeps, for keep_ref only.
+  string name = 5;
+}
+
+// The answer the runner writes to the spool's answers/ (section 8a): the
+// file answers/ID.json, for the request of the same id. The client waits for
+// it by an event on answers/, so the file appears whole.
+message SpoolAnswer {
+  // The request's id.
+  string id = 1;
+  // "granted" or "refused".
+  string verdict = 2;
+  // What the refusal says, "" when granted.
+  string reason = 3;
+  // The tail of the operation's output, "" when there was none.
+  string output_tail = 4 [json_name = "output_tail"];
+}

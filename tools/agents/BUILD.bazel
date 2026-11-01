@@ -1430,6 +1430,36 @@ qemu_cc_test(
     ],
 )
 
+# The request/answer protocol of the merge spool (plan note
+# docs/plan/notes/lane-containment-deploy-2026-10-31.md, section 8a): the
+# sandbox writes incoming/ID.json, the runner answers answers/ID.json.
+proto_library(
+    name = "spool_proto",
+    srcs = ["spool.proto"],
+)
+
+cc_proto_library(
+    name = "spool_cc_proto",
+    deps = [":spool_proto"],
+)
+
+cc_library(
+    name = "spool_protocol",
+    srcs = ["spool_protocol.cc"],
+    hdrs = ["spool_protocol.h"],
+    deps = [
+        ":spool_cc_proto",
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@protobuf//:json",
+        "@protobuf//:protobuf",
+    ],
+)
+
 # In a guest, like the other tests of this directory that need no host
 # program: the coverage run collects its lines (a host-only test has no
 # coverage record).

@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT
+#ifndef DCFS_TOOLS_AGENTS_SPOOL_PROTOCOL_H_
+#define DCFS_TOOLS_AGENTS_SPOOL_PROTOCOL_H_
+
+#include <string>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "tools/agents/spool.pb.h"
+
+namespace dcfs::spool {
+
+// The request/answer protocol of the merge spool (plan note
+// docs/plan/notes/lane-containment-deploy-2026-10-31.md, section 8a): the
+// sandbox writes incoming/ID.json and waits for answers/ID.json.
+
+// The request of incoming/ID.json: the text must be a JSON object of at most
+// 4096 bytes with no unknown key, and every field must pass its rule. A
+// refusal is InvalidArgument and echoes none of the input; a refusal of a
+// field names the field and the rule, and a refusal of the text (its size,
+// its object shape, an unknown key, its JSON) names the rule alone.
+absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json);
+
+// The JSON of the answer answers/ID.json for `answer`: the fields in the
+// proto's order, compact, the empty ones omitted.
+std::string AnswerJson(const SpoolAnswer &answer);
+
+// Whether `id` is a client id, digits and '-', as in
+// 1730412345123456789-4242-3 (the client's <unix ns>-<pid>-<counter>).
+bool IsValidId(std::string_view id);
+
+// The facts of the repositories the spool's checks read (section 8a,
+// "Validation"): the tests fake it.
+class RepoView {
+ public:
+  RepoView() = default;
+  RepoView(const RepoView &) = delete;
+  RepoView &operator=(const RepoView &) = delete;
+  RepoView(RepoView &&) = delete;
+  RepoView &operator=(RepoView &&) = delete;
+  virtual ~RepoView() = default;
+  // Whether lanes/lane-N is a git clone.
+  virtual bool LaneIsClone(int lane) = 0;
+  // Whether refs/heads/branch exists in lanes/lane-N.
+  virtual bool LaneHasBranch(int lane, std::string_view branch) = 0;
+  // Whether refs/heads/branch exists in main.
+  virtual bool MainHasBranch(std::string_view branch) = 0;
+};
+
+// The spool's checks of the repositories for a request (section 8a,
+// "Validation"): the lane is 1 to 3 digits, the lane is a clone, the branch
+// exists in it, and for keep_ref, main has no keep-NAME yet. A refusal of the
+// lane is InvalidArgument; a refusal of a repository is FailedPrecondition,
+// naming the missing fact; the request names no path, and neither does a
+// refusal.
+absl::Status CheckAgainstRepos(const SpoolRequest &request, RepoView &view);
+
+}  // namespace dcfs::spool
+
+#endif  // DCFS_TOOLS_AGENTS_SPOOL_PROTOCOL_H_
