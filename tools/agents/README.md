@@ -1256,8 +1256,9 @@ blocking flock has no such gap. So a holder does not unlock its units before
 it closes them, which that review asked for while the wait read close events:
 no gate waits on a close event now (nor did any gate on main), and an unlock
 would add a step to the trace and to `formal/gate.tla` that changes nothing a
-waiter sees. `test_a_close_before_the_unlock_does_not_wake_the_waiter` shows a close
-event with the lock still held leaving the waiter blocked, and
+waiter sees.
+`test_a_close_before_the_unlock_does_not_wake_the_waiter` shows a close event
+with the lock still held leaving the waiter blocked, and
 `test_a_waiter_woken_by_a_close_event_fails` shows the tests reject that wait.
 Its price is that the waiter sees one unit's release at a time (the next
 section).
