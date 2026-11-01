@@ -322,6 +322,28 @@ qemu_cc_test(
     ],
 )
 
+# What the flight recorder relies on, tried on the pinned kernel
+# (docs/plan/notes/kernel-tracing-2026-10-31.md): a tracefs instance, the
+# counter clock, trace_marker, the loss counters, the fuse events and a
+# kprobe on lock_rename.
+qemu_cc_test(
+    name = "flight_probe_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flight_probe_test.cc"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 26.44: the same signature under the default accelerator is KVM's
 # (guest/kvm_boot_test.cc), so the TCG test's check tells them apart; skipped
 # where run-qemu.sh fell back to TCG.
