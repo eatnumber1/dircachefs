@@ -222,6 +222,18 @@ class QuotaReadingTest(MeterFixture):
         self.assertIn("OpenCode Go five-hour: 0% used, not started", text)
         self.assertNotIn("resets None", text)
 
+    def test_disabled_agy_window_prints_disabled_and_is_complete(self):
+        self.agy = AGY_PANEL.replace(
+            "Claude and GPT models\tFive Hour Limit Remaining\t0%\t"
+            "2026-10-18T02:20:58Z\n",
+            "Claude and GPT models\tFive Hour Limit Remaining\tdisabled\n")
+
+        text, complete = self.read()
+
+        self.assertTrue(complete)
+        self.assertIn("agy Claude/GPT five-hour: disabled", text)
+        self.assertNotIn("unreadable", text)
+
     def test_reads_only_and_writes_no_dashboard_file(self):
         self.read()
 

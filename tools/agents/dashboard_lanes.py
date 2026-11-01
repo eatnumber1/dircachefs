@@ -533,6 +533,35 @@ def parse_claude_usage(text, env=None):
     return rows
 
 
+def agy_pool(model_group, limit_name):
+    """The pool name of one agy panel row, None for a row we do not track."""
+    if "Gemini Models" in model_group:
+        kind = {"Weekly": "week", "Five Hour": "five-hour"}
+        for word, suffix in kind.items():
+            if word in limit_name:
+                return "Gemini %s" % suffix
+    elif "Claude and GPT" in model_group:
+        if "Weekly" in limit_name:
+            return "agy Claude/GPT week"
+        if "Five Hour" in limit_name:
+            return "agy Claude/GPT five-hour"
+    elif "Gemini 4 Argon" in model_group and "Weekly" in limit_name:
+        return "Gemini 4 Argon week"
+    return None
+
+
+def parse_agy_disabled(text):
+    """The pools whose agy window the panel says is disabled (no limit)."""
+    pools = []
+    for line in text.splitlines():
+        parts = [p.strip() for p in line.split("\t")]
+        if len(parts) >= 3 and "disabled" in parts[2].lower():
+            pool = agy_pool(parts[0], parts[1])
+            if pool:
+                pools.append(pool)
+    return pools
+
+
 def parse_agy_usage(text):
     rows = []
     for line in text.splitlines():
@@ -543,30 +572,11 @@ def parse_agy_usage(text):
             continue
         model_group, limit_name, pct_str, resets = parts[:4]
         m = re.search(r"(\d+)%", pct_str)
-        if not m:
-            continue
-        remaining = int(m.group(1))
-        used_pct = 100 - remaining
-
-        pool = None
-        if "Gemini Models" in model_group:
-            if "Weekly" in limit_name:
-                pool = "Gemini week"
-            elif "Five Hour" in limit_name:
-                pool = "Gemini five-hour"
-        elif "Claude and GPT" in model_group:
-            if "Weekly" in limit_name:
-                pool = "agy Claude/GPT week"
-            elif "Five Hour" in limit_name:
-                pool = "agy Claude/GPT five-hour"
-        elif "Gemini 4 Argon" in model_group:
-            if "Weekly" in limit_name:
-                pool = "Gemini 4 Argon week"
-
-        if pool:
+        pool = agy_pool(model_group, limit_name)
+        if m and pool:
             rows.append({
                 "pool": pool,
-                "used_pct": used_pct,
+                "used_pct": 100 - int(m.group(1)),
                 "resets": resets,
             })
     return rows

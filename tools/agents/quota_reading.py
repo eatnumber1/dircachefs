@@ -11,7 +11,8 @@ process.md names as the one to use), the ChatGPT Plus windows
 only: it has no --json flag). A pool whose meter could not be read, or whose
 panel has no row for it, prints "POOL: unreadable": a reading is never
 guessed or carried over, and a panel that did not draw completely is not 0%.
-A Go window that has not started prints "not started" instead of a reset.
+A Go window that has not started prints "not started" instead of a reset; an
+agy window the panel calls disabled (it has no limit) prints "disabled".
 The reason for a failed meter is on stderr. Exit status 1 if any pool is
 unreadable. It writes no dashboard file: dashboard_lanes.py `quota` records
 readings, from the same readers.
@@ -46,9 +47,10 @@ def read_quota(env):
     rows = parse(
         lambda text: dashboard_lanes.parse_claude_usage(text, env),
         dashboard_lanes.read_claude_meter(env, runner), env)
-    rows.update(parse(
-        dashboard_lanes.parse_agy_usage,
-        dashboard_lanes.read_agy_meter(env, runner), env))
+    agy_text = dashboard_lanes.read_agy_meter(env, runner)
+    rows.update(parse(dashboard_lanes.parse_agy_usage, agy_text, env))
+    disabled = (set(dashboard_lanes.parse_agy_disabled(agy_text))
+                if agy_text else set())
     rows.update(parse(
         dashboard_lanes.parse_codex_usage,
         dashboard_lanes.read_codex_meter(env, runner), env))
@@ -58,7 +60,9 @@ def read_quota(env):
     lines = []
     for pool in dashboard_lanes.POOL_ORDER:
         row = rows.get(pool)
-        if row is None:
+        if row is None and pool in disabled:
+            lines.append("%s: disabled" % pool)
+        elif row is None:
             lines.append("%s: unreadable" % pool)
         elif row["resets"] is None:
             # %g: the new meters' percents are floats (12.3), the old ones
@@ -68,7 +72,9 @@ def read_quota(env):
         else:
             lines.append("%s: %g%% used, resets %s"
                          % (pool, row["used_pct"], row["resets"]))
-    return lines, all(pool in rows for pool in dashboard_lanes.POOL_ORDER)
+    complete = all(pool in rows or pool in disabled
+                   for pool in dashboard_lanes.POOL_ORDER)
+    return lines, complete
 
 
 def main(argv, env=None, stdout=sys.stdout):
