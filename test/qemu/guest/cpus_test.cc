@@ -4,8 +4,7 @@
 // page test needs a guest with at least two vCPUs, and qemu_cc_test's cpus
 // attribute is what gives it one. The guest reports its online processors with
 // sysconf(_SC_NPROCESSORS_ONLN); with cpus = 2 the kernel brings two online and
-// the count is 2, not the one vCPU a unit guest has by default (run-qemu.sh
-// --cpus, step 26.14).
+// the count is 2, not the one vCPU a unit guest has by default.
 #include <unistd.h>
 
 #include "gtest/gtest.h"

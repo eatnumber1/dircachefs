@@ -80,6 +80,7 @@ def qemu_cc_test(
         env = {},
         flight_check = None,
         kill_on = None,
+        cpus = 1,
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
@@ -132,6 +133,9 @@ def qemu_cc_test(
             gtest EXPECT failure is not a TEST line, so the checks before
             the marker must be ASSERTs); the flight_check still runs on what
             the channel kept.
+        cpus: the guest's vCPU count (run-qemu.sh --cpus; the test's
+            `cpu:N` tag reserves as many host CPUs). The flight recorder's
+            per-CPU page test needs two.
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
@@ -253,6 +257,8 @@ def qemu_cc_test(
     if flight_check:
         flight_location = "$(location " + flight_check + ")"
         flight_args = ["--flight-check", flight_location]
+    cpus_args = ["--cpus", str(cpus)] if cpus > 1 else []
+    cpu_tag = "cpu:%d" % cpus
     kill_args = []
     if kill_on:
         kill_args = ["--kill-on", kill_on]
@@ -265,11 +271,11 @@ def qemu_cc_test(
         ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
         args = [
             "--unit",
-        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + kernel_args + [
+        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + cpus_args + kernel_args + [
             "$(location :" + initramfs_out + ")",
         ] + disk_args,
-        # run-qemu.sh --unit: -smp 1 and the allowance above.
-        tags = ["no-sandbox", "cpu:1", "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)] + tags,
+        # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.
+        tags = ["no-sandbox", cpu_tag, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)] + tags,
         env = dict(env, DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)"),
         size = size,
         timeout = timeout,

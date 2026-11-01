@@ -347,10 +347,10 @@ qemu_cc_test(
 # The guest's vCPU count as the guest sees it (docs/plan/notes/
 # kernel-tracing-2026-10-31.md, S1.1 test 3): the flight recorder's per-CPU
 # page test needs a guest with at least two vCPUs. The test asserts the guest
-# reports two online processors; on the one-vCPU unit guest it fails until
-# qemu_cc_test's cpus attribute is added and the test is given cpus = 2.
+# reports two online processors; with cpus = 2 the guest has two.
 qemu_cc_test(
     name = "cpus_test",
+    cpus = 2,
     size = "small",
     timeout = "short",
     srcs = ["guest/cpus_test.cc"],
