@@ -201,8 +201,12 @@ The kill is still needed, because it bounds the wait. The drainer's child sets
 `PR_SET_PDEATHSIG` to `SIGKILL` and then checks `getppid()` against the
 drainer's pid, saved before the `fork`; if they differ, the drainer died before
 the `prctl` and no signal will come, so the child exits instead of starting the
-CLI (the `prctl` race: the signal is armed only from the `prctl` on, `man 2
-prctl`, `PR_SET_PDEATHSIG`). The check comes before the `F_SETLKW`, so a child
+CLI. That is the `prctl` race: "If the parent thread and all ancestor
+subreapers have already terminated by the time of the PR_SET_PDEATHSIG
+operation, then no parent-death signal is sent to the caller" (`man 2 prctl`,
+`PR_SET_PDEATHSIG`). The same page says the setting "is preserved across
+execve(2)" except for a set-user-ID, set-group-ID or capability binary, which
+the CLI must not be. The check comes before the `F_SETLKW`, so a child
 whose drainer died while it waited for the lock is killed in the wait. A CLI
 that is never killed keeps the next turn waiting for as long as it runs. The
 model does not assume that a CLI ends a turn whose drainer is gone, so that
