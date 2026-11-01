@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
@@ -66,15 +67,18 @@ TEST_F(AtomicFileTest, WritesTheContentAndTheModeAskedFor) {
 
 TEST_F(AtomicFileTest, LeavesNoTempFileBehind) {
   ASSERT_THAT(WriteFileAtomically(root_, "report.json", "{}", 0644), IsOk());
-  EXPECT_THAT(testonly::ListDirectory(root_), ElementsAre("report.json"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(root_));
+  EXPECT_THAT(names, ElementsAre("report.json"));
 }
 
 TEST_F(AtomicFileTest, ReplacesAnExistingFileWhole) {
-  ASSERT_THAT(WriteFileAtomically(root_, "data", "old contents", 0644),
-              IsOk());
+  ASSERT_THAT(WriteFileAtomically(root_, "data", "old contents", 0644), IsOk());
   ASSERT_THAT(WriteFileAtomically(root_, "data", "new", 0644), IsOk());
   EXPECT_THAT(ReadFileContents(Path("data")), IsOkAndHolds(std::string("new")));
-  EXPECT_THAT(testonly::ListDirectory(root_), ElementsAre("data"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(root_));
+  EXPECT_THAT(names, ElementsAre("data"));
 }
 
 TEST_F(AtomicFileTest, OverwritesAStaleTempFile) {
@@ -87,8 +91,11 @@ TEST_F(AtomicFileTest, OverwritesAStaleTempFile) {
   ASSERT_THAT(stale.Close(), IsOk());
 
   ASSERT_THAT(WriteFileAtomically(root_, "data", "fresh", 0644), IsOk());
-  EXPECT_THAT(ReadFileContents(Path("data")), IsOkAndHolds(std::string("fresh")));
-  EXPECT_THAT(testonly::ListDirectory(root_), ElementsAre("data"));
+  EXPECT_THAT(ReadFileContents(Path("data")),
+              IsOkAndHolds(std::string("fresh")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(root_));
+  EXPECT_THAT(names, ElementsAre("data"));
 }
 
 // A name is one component of `directory`: "a/b" would write outside the
@@ -101,13 +108,17 @@ TEST_F(AtomicFileTest, ARefusedNameCreatesNothing) {
                 StatusIs(absl::StatusCode::kInvalidArgument))
         << "name: \"" << name << "\"";
   }
-  EXPECT_THAT(testonly::ListDirectory(root_), IsEmpty());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(root_));
+  EXPECT_THAT(names, IsEmpty());
 }
 
 TEST_F(AtomicFileTest, AMissingDirectoryIsNotFoundAndCreatesNothing) {
   EXPECT_THAT(WriteFileAtomically(Path("missing"), "data", "x", 0644),
               StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(testonly::ListDirectory(root_), IsEmpty());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(root_));
+  EXPECT_THAT(names, IsEmpty());
 }
 
 TEST_F(AtomicFileTest, OneMebibyteOfDataRoundTrips) {
@@ -138,8 +149,12 @@ TEST_F(AtomicFileTest, AFailedRenameRemovesTheTempFile) {
   EXPECT_THAT(WriteFileAtomically(root_, "taken", "data", 0644), Not(IsOk()));
 
   // The temp file is gone and the occupying directory is untouched.
-  EXPECT_THAT(testonly::ListDirectory(root_), ElementsAre("taken"));
-  EXPECT_THAT(testonly::ListDirectory(Path("taken")), ElementsAre("inside"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> root_names,
+                       testonly::ListDirectory(root_));
+  EXPECT_THAT(root_names, ElementsAre("taken"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> taken_names,
+                       testonly::ListDirectory(Path("taken")));
+  EXPECT_THAT(taken_names, ElementsAre("inside"));
 }
 
 // The size the two contents of the alternation test are: 64 KiB, as asked of

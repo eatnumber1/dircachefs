@@ -8,9 +8,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
-#include <utility>
 
-#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -39,11 +37,26 @@ bool IsOneComponent(std::string_view name) {
          !name.starts_with('.');
 }
 
+// Writes `data` to the new file `path` and makes it durable.
+absl::Status WriteDurably(const std::string &path, std::string_view data,
+                          mode_t mode) {
+  // open(2), O_CLOEXEC added; O_TRUNC overwrites the stale temp of a crashed
+  // write.
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, mode));
+  // fsync(2) of the file: its "modified in-core data" must reach the storage
+  // device "so that all changed information can be retrieved even if the
+  // system crashes or is rebooted", before the file takes its name.
+  RETURN_IF_ERROR(foreman::WriteAll(fd, data));
+  RETURN_IF_ERROR(backing::Fsync(fd));
+  return fd.Close();
+}
+
 }  // namespace
 
 absl::Status WriteFileAtomically(std::string_view directory,
-                                 std::string_view name,
-                                 std::string_view data, mode_t mode) {
+                                 std::string_view name, std::string_view data,
+                                 mode_t mode) {
   if (!IsOneComponent(name)) {
     // The name itself is not printed: file names are bytes (dcfs/escape.h),
     // and the caller has it.
@@ -51,32 +64,20 @@ absl::Status WriteFileAtomically(std::string_view directory,
            << "the name must be one path component: not empty, with no '/' "
               "and no leading '.'";
   }
-  const std::string temp_path = absl::StrCat(directory, "/.", name, ".tmp");
-  const std::string final_path = absl::StrCat(directory, "/", name);
-
-  // open(2), O_CLOEXEC added; O_TRUNC overwrites the stale temp of a crashed
-  // write.
-  ASSIGN_OR_RETURN(
-      FileDescriptor fd,
-      syscalls::open(temp_path, O_WRONLY | O_CREAT | O_TRUNC, mode));
-  // From here a failure removes the temp file (best effort) and returns the
-  // first error; the rename below is the commit, and its success cancels the
-  // removal.
-  absl::Cleanup remove_temp =
-      [&temp_path] { syscalls::unlink(temp_path).IgnoreError(); };
-
-  // fsync(2) of the file: its "modified in-core data" must reach the storage
-  // device "so that all changed information can be retrieved even if the
-  // system crashes or is rebooted", before the file takes its name.
-  RETURN_IF_ERROR(foreman::WriteAll(fd, data));
-  RETURN_IF_ERROR(backing::Fsync(fd));
-  RETURN_IF_ERROR(fd.Close());
+  std::string temp_path = absl::StrCat(directory, "/.", name, ".tmp");
+  std::string final_path = absl::StrCat(directory, "/", name);
 
   // rename(2): "If newpath already exists, it will be atomically replaced, so
   // that there is no point at which another process attempting to access
   // newpath will find it missing."
-  RETURN_IF_ERROR(syscalls::rename(temp_path, final_path));
-  std::move(remove_temp).Cancel();
+  absl::Status written = WriteDurably(temp_path, data, mode);
+  if (written.ok()) written = syscalls::rename(temp_path, final_path);
+  if (!written.ok()) {
+    // A failure from the temp file on removes it (best effort) and returns
+    // the first error; the rename is the commit.
+    syscalls::unlink(temp_path).IgnoreError();
+    return written;
+  }
 
   // fsync(2) of the directory: a file's fsync "does not necessarily ensure
   // that the entry in the directory containing the file has also reached
