@@ -2416,6 +2416,118 @@ class ServersTest(Fixture):
         self.assertEqual(state["opencode"][0]["agent"], "dcfs-mechanical")
 
 
+def liveness_doc(checked_at=NOW_ISO, foremen=None, pools=None,
+                 escalations=None):
+    """A liveness.json document, as a scheduled check writes it."""
+    if foremen is None:
+        foremen = [
+            {"name": "foreman-11", "state": "alive", "note": "lane-14"},
+            {"name": "foreman-7", "state": "quiet", "note": ""},
+        ]
+    if pools is None:
+        pools = [
+            {"name": "Claude week", "used_pct": 40, "plan": "on",
+             "note": ""},
+            {"name": "Gemini week", "used_pct": 90, "plan": "off",
+             "note": "paused for the day"},
+        ]
+    if escalations is None:
+        escalations = ["foreman-7 has been quiet for 6 h"]
+    return {"checked_at": checked_at, "foremen": foremen,
+            "pools": pools, "escalations": escalations}
+
+
+class LivenessTest(Fixture):
+
+    def write_liveness(self, doc, age=0):
+        return self.write(os.path.join(self.dash, "liveness.json"),
+                          json.dumps(doc), age=age)
+
+    def render(self, doc):
+        state = sample_state()
+        state["liveness"] = doc
+        return dashboard.render_html(state, UTC)
+
+    def liveness_panel(self, page):
+        start = page.index("<h2>Liveness")
+        return page[start:page.index("</article>", start)]
+
+    def test_refresh_collects_liveness(self):
+        doc = liveness_doc()
+        self.write_liveness(doc)
+        self.assertEqual(dashboard.refresh(self.env)["liveness"], doc)
+
+    def test_a_fresh_file_is_returned_as_parsed(self):
+        doc = liveness_doc()
+        self.write_liveness(doc)
+        self.assertEqual(dashboard.collect_liveness(self.env, {}), doc)
+
+    def test_a_missing_file_is_an_error(self):
+        with self.assertRaises(dashboard.CollectorError) as ctx:
+            dashboard.collect_liveness(self.env, {})
+        self.assertIn("no liveness check has written liveness.json yet",
+                      str(ctx.exception))
+
+    def test_invalid_json_is_an_error(self):
+        self.write(os.path.join(self.dash, "liveness.json"), "{ not json")
+        with self.assertRaises(dashboard.CollectorError) as ctx:
+            dashboard.collect_liveness(self.env, {})
+        self.assertIn("not valid JSON", str(ctx.exception))
+
+    def test_a_missing_checked_at_is_an_error(self):
+        self.write_liveness({"foremen": []})
+        with self.assertRaises(dashboard.CollectorError) as ctx:
+            dashboard.collect_liveness(self.env, {})
+        self.assertIn("checked_at", str(ctx.exception))
+
+    def test_an_unknown_foreman_state_is_an_error(self):
+        doc = liveness_doc(foremen=[
+            {"name": "foreman-11", "state": "zombie", "note": ""}])
+        self.write_liveness(doc)
+        with self.assertRaises(dashboard.CollectorError) as ctx:
+            dashboard.collect_liveness(self.env, {})
+        self.assertIn("state", str(ctx.exception))
+
+    def test_an_unknown_pool_plan_is_an_error(self):
+        doc = liveness_doc(pools=[
+            {"name": "Claude week", "used_pct": 40, "plan": "maybe",
+             "note": ""}])
+        self.write_liveness(doc)
+        with self.assertRaises(dashboard.CollectorError) as ctx:
+            dashboard.collect_liveness(self.env, {})
+        self.assertIn("plan", str(ctx.exception))
+
+    def test_a_fresh_check_renders_last_check_and_all_three_tables(self):
+        panel = self.liveness_panel(self.render(liveness_doc()))
+        self.assertIn("last check", panel)
+        self.assertEqual(panel.count("<table>"), 3)
+        self.assertIn("foreman-11", panel)
+        self.assertIn("Claude week", panel)
+        self.assertIn("foreman-7 has been quiet for 6 h", panel)
+
+    def test_a_check_older_than_three_hours_is_stale(self):
+        panel = self.liveness_panel(
+            self.render(liveness_doc(checked_at=iso(4 * HOUR))))
+        self.assertIn("STALE", panel)
+
+    def test_a_check_one_hour_old_is_not_stale(self):
+        panel = self.liveness_panel(
+            self.render(liveness_doc(checked_at=iso(HOUR))))
+        self.assertNotIn("STALE", panel)
+
+    def test_a_note_on_the_page_is_escaped(self):
+        doc = liveness_doc(foremen=[
+            {"name": "foreman-11", "state": "alive",
+             "note": "<script>alert(1)</script>"}])
+        panel = self.liveness_panel(self.render(doc))
+        self.assertNotIn("<script>alert(1)</script>", panel)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", panel)
+
+    def test_no_open_escalations_say_none(self):
+        panel = self.liveness_panel(self.render(liveness_doc(escalations=[])))
+        self.assertIn("(none)", panel)
+
+
 def missing_tool(name):
     """What subprocess raises when `name` is on no directory of PATH."""
     return FileNotFoundError(2, "No such file or directory", name)

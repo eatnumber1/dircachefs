@@ -104,6 +104,13 @@ OPENCODE_TIMEOUT = 30
 # slowest.
 WAKE_TIMEOUT = 300
 EMPTY_FOLLOWUPS = {"fired": [], "open": [], "closed": 0}
+# A liveness check runs every 2 h; a reading older than that plus 1 h of slack
+# is shown STALE, so a skipped run is visible but a slow one is not.
+LIVENESS_STALE = datetime.timedelta(hours=3)
+EMPTY_LIVENESS = {"checked_at": None, "foremen": [], "pools": [],
+                  "escalations": []}
+FOREMAN_STATES = {"alive", "moving", "quiet", "paused", "retired"}
+POOL_PLANS = {"on", "off"}
 # A row the open follow-ups panel lists is open by followups.is_open (the
 # status word is empty or "open"), the one definition of open in the tree
 # (docs/rules/style/one-way-to-do-each-thing.md); every other row counts as
@@ -1571,6 +1578,32 @@ def collect_ci(env, state):
             "runs": lanes.load_json(path, [])}
 
 
+def collect_liveness(env, state):
+    """The last scheduled liveness check, as liveness.json on disk.
+
+    A missing file is an error, not an empty reading: the first check has not
+    run yet, and the panel must say so rather than look healthy.
+    """
+    path = env.path("liveness.json")
+    if not os.path.isfile(path):
+        raise CollectorError("no liveness check has written liveness.json yet")
+    try:
+        doc = json.loads(lanes.read_text(path))
+    except ValueError as e:
+        raise CollectorError("liveness.json is not valid JSON: %s" % e)
+    if not isinstance(doc, dict) or "checked_at" not in doc:
+        raise CollectorError("liveness.json has no checked_at")
+    for foreman in doc.get("foremen", []):
+        if foreman.get("state") not in FOREMAN_STATES:
+            raise CollectorError("foreman %s has unknown state %r"
+                                 % (foreman.get("name"), foreman.get("state")))
+    for pool in doc.get("pools", []):
+        if pool.get("plan") not in POOL_PLANS:
+            raise CollectorError("pool %s has unknown plan %r"
+                                 % (pool.get("name"), pool.get("plan")))
+    return doc
+
+
 # The reviewer column names a model in many spellings (Sonnet, sonnet,
 # claude-sonnet-5-5, dcfs-style-reviewer/sonnet/high); the family is what a
 # model-fit question needs. Order matters only for the first that occurs.
@@ -2297,6 +2330,7 @@ COLLECTORS = [
     ("waiting", collect_waiting, []),
     ("followups", collect_followups, EMPTY_FOLLOWUPS),
     ("main", collect_main, {}),
+    ("liveness", collect_liveness, EMPTY_LIVENESS),
     ("ci", collect_ci, {"read_at": None, "runs": []}),
     ("findings", collect_findings,
      {"open": 0, "by_severity": {}, "by_step": {}}),
@@ -3314,6 +3348,32 @@ def h_foremen(state, now):
                    if rows else h_empty("none in the last day"))
 
 
+def h_liveness(state, now):
+    liveness = state.get("liveness", EMPTY_LIVENESS)
+    checked_at = liveness.get("checked_at")
+    stale = ""
+    if checked_at and now - base.parse_time(checked_at) > LIVENESS_STALE:
+        stale = '<span class="stale">STALE</span>'
+    body = '<p>last check %s%s</p>' % (
+        h_age(checked_at, now), " " + stale if stale else "")
+    rows = [[esc(f["name"]), h_chip(f.get("state", "")), esc(f.get("note", ""))]
+            for f in liveness.get("foremen", [])]
+    body += (h_table(["foreman", "state", "note"], rows)
+             if rows else h_empty("no foremen"))
+    rows = []
+    for p in liveness.get("pools", []):
+        used = p.get("used_pct")
+        rows.append([esc(p["name"]),
+                     pct_text(used) + "%" if used is not None else "",
+                     h_chip(p.get("plan", "")), esc(p.get("note", ""))])
+    body += (h_table(["pool", "used", "plan", "note"], rows)
+             if rows else h_empty("no pools"))
+    escalations = liveness.get("escalations", [])
+    body += (h_table(["escalation"], [[esc(e)] for e in escalations])
+             if escalations else h_empty("none"))
+    return h_panel("Liveness", state, "liveness", body)
+
+
 def h_servers(state, now):
     rows = []
     for s in state.get("servers", []):
@@ -3816,7 +3876,8 @@ def render_html(state, tz):
         h_followups(state, now, tz), h_pools(state, now, tz),
         h_waiting(state),
         h_lanes(state, now),
-        h_foremen(state, now), h_servers(state, now), h_credit(state, now, tz),
+        h_foremen(state, now), h_liveness(state, now),
+        h_servers(state, now), h_credit(state, now, tz),
         h_merged(state, now), h_findings(state), h_ledger(state),
         h_chains(state), h_fit(state), h_cost(state),
         h_share(state), h_plan(state), h_picks(state)])

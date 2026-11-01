@@ -1803,6 +1803,16 @@ model is fit for what, cost per merged step.
 - **Foremen** lists the runs under `~/.cache/dcfs/foreman-runs` that were
   active in the last day: `running` (a live process), `done` (`summary.md`)
   or `dead` (neither), with cost and the Claude week before and after.
+- **Liveness** reads `liveness.json` from the dashboard directory, written by
+  a scheduled check every 2 h: `{"checked_at": <ISO UTC>, "foremen":
+  [{"name", "state", "note"}], "pools": [{"name", "used_pct", "plan",
+  "note"}], "escalations": [str]}`. A foreman's `state` is one of
+  `alive`, `moving`, `quiet`, `paused`, `retired`; a pool's `plan` is
+  `on` or `off`. The panel shows the last check's age (marked `STALE` when
+  older than 3 h, the 2 h cadence plus 1 h of slack), the foremen and pools,
+  and the open escalations. A missing file is an error ("no liveness check
+  has written liveness.json yet"), as is invalid JSON, a missing
+  `checked_at`, or an unknown state or plan.
 - **Waiting on russ** lists only what needs russ: the open rows of
   `docs/plan/questions.tsv` (questions, approvals, permission denials, money
   and account matters). Nothing else is derived into it.
