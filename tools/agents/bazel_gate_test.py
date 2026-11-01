@@ -310,22 +310,27 @@ class SlotsTest(unittest.TestCase):
     def start(self, units):
         # An instrumented real flock signals the blocking syscall boundary;
         # the test never decides whether a process blocked from elapsed time.
+        # The claim waits in a blocking flock and nowhere else, so that every
+        # wait is a line, and a wait on a descriptor (an inotify watch, a
+        # pipe) is an error. It lets go of no unit it took: a line says so.
         code = '''
 import fcntl, os, pathlib, sys
 sys.path.insert(0, sys.argv[1])
 import bazel_gate
 def observed(fd, operation):
+    name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
     if operation == fcntl.LOCK_EX:
-        name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
         print("wait " + name, flush=True)
+    elif operation == fcntl.LOCK_UN and name != "admission":
+        print("unlock " + name, flush=True)
     return fcntl.flock(fd, operation)
-def observed_wait(watch):
-    print("wait release", flush=True)
-    return bazel_gate.wait_for_release(watch)
+def no_read(*args):
+    raise AssertionError("the claim read a descriptor to wait")
+os.read = no_read
 with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
-                        flock=observed, wait=observed_wait):
+                        flock=observed):
     print("acquired", flush=True)
-    os.read(0, 1)
+    sys.stdin.read(1)
 '''
         child = subprocess.Popen(
             [sys.executable, "-I", "-c", code,
@@ -358,20 +363,19 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         self.acquired(second)
         third = self.start(2)
         self.assertEqual(third.stdout.readline().strip(), "wait admission")
-        self.assertEqual(third.stdout.readline().strip(), "wait release")
-        # A waiter blocked on a unit keeps admission (gate-fair), so whoever
-        # comes later queues behind it. The gate before it let go of
-        # admission to wait, and was overtaken for ever by the lights that
-        # came after it (formal/README.md, "The gate model"). The code before
-        # the supervisor held it too, and the units it had taken, which is the
-        # difference: 8a8c7a41 reproduced that.
+        # Every unit is occupied: it blocks on the first, in flock itself,
+        # which the kernel wakes when the unit is released.
+        self.assertEqual(third.stdout.readline().strip(), "wait unit-0")
+        # A waiter blocked on a unit keeps admission (the gate before let go
+        # of it to wait, and was overtaken for ever by the lights that came
+        # after it: formal/README.md, "The gate model"), so whoever comes
+        # later queues behind it.
         with open(self.directory / "admission", encoding="utf-8") as lock:
             with self.assertRaises(BlockingIOError):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.finish(first)
-        # It wakes at each close of a file in the directory, the ones of
-        # units the first held included, and scans again before the unit is
-        # let go: any number of waits come before the claim.
+        # The first's two units go one after the other as it exits: the
+        # waiter may block on the second too.
         self.claimed(third)
         self.finish(second)
         self.finish(third)
@@ -384,7 +388,7 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         self.acquired(first)
         waiter = self.start(self.gate.UNITS)
         self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
-        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
         light = self.start(1)
         self.assertEqual(light.stdout.readline().strip(), "wait admission")
         self.finish(first)
@@ -413,15 +417,16 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
             self.assertTrue(line.startswith("wait "), line)
 
     def test_full_waiter_is_admitted_before_a_later_light(self):
-        # gate-fair: flock has no FIFO, so a claim that let go of admission
-        # while it waited was overtaken for ever by lights that came after it
+        # flock has no FIFO, so a claim that let go of admission while it
+        # waited was overtaken for ever by lights that came after it
         # (formal/README.md, "The gate model", gate_full_not_starved).
         lights = []
         for _ in range(self.gate.UNITS - 1):
             lights.append(self.start(1))
             self.acquired(lights[-1])
         full = self.start(self.gate.FULL)
-        self.blocked(full)
+        # It takes the unit that is free and blocks on the first occupied.
+        self.assertEqual(self.blocked(full), "wait unit-0")
         # The waiter holds admission, so whoever comes later queues behind it.
         with open(self.directory / "admission", encoding="utf-8") as lock:
             with self.assertRaises(BlockingIOError):
@@ -429,12 +434,11 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         late = self.start(1)
         self.assertEqual(late.stdout.readline().strip(), "wait admission")
         self.finish(lights[0])
-        # One unit is free now, with one more that was free all along: the
-        # waiter, not the later light, takes them.
+        # The waiter, not the later light, takes the unit that is free now.
         self.claimed(full)
-        self.finish(lights[1])
+        self.finish(full)
         self.claimed(late)
-        for child in (full, late, lights[2]):
+        for child in (late, lights[1], lights[2]):
             self.finish(child)
 
     def test_four_light_invocations_share_the_budget(self):
@@ -446,45 +450,84 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         for child in children:
             self.finish(child)
 
-    def test_full_waiter_wakes_on_any_release_not_the_first_unit_only(self):
-        # Four lights hold one unit each. The waiter needs two, so it must
-        # wake when the second light ends, not when unit-0's does (the first
-        # one it found occupied): waiting on that unit alone made the lights
-        # behind it wait for the longest holder.
+    def test_waiter_keeps_the_unit_it_blocked_on_and_uses_the_units_freed(self):
+        # Four lights hold one unit each. The waiter needs two and blocks on
+        # unit-0. Unit-2 is released first, and the waiter does not see it.
+        # When unit-0 comes, the waiter keeps it (no unlock, no second wait),
+        # scans again and takes unit-2: a unit is neither let go of nor left
+        # idle once the call has returned.
         lights = []
         for _ in range(self.gate.UNITS):
             lights.append(self.start(1))
             self.acquired(lights[-1])
         waiter = self.start(2)
         self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
-        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
         self.finish(lights[2])
-        # One unit is free, and it is not the first: the waiter wakes, finds
-        # it short and waits again.
-        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
-        self.finish(lights[1])
-        self.claimed(waiter)
-        for child in (waiter, lights[0], lights[3]):
+        self.finish(lights[0])
+        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
+        for child in (waiter, lights[1], lights[3]):
             self.finish(child)
 
+    def test_waiter_takes_free_units_and_blocks_on_the_first_occupied(self):
+        # Lights hold unit-1 and unit-2, with unit-0 released again: the
+        # waiter needs all four, takes unit-0 and unit-3, and blocks on
+        # unit-1, the first unit that is occupied, not on unit-0.
+        lights = []
+        for _ in range(3):
+            lights.append(self.start(1))
+            self.acquired(lights[-1])
+        self.finish(lights[0])
+        waiter = self.start(self.gate.UNITS)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-1")
+        for index in (0, 3):
+            with open(self.directory / ("unit-%d" % index), "a",
+                      encoding="utf-8") as lock:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.finish(lights[2])
+        self.finish(lights[1])
+        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
+        self.finish(waiter)
+
     def test_sigkill_of_a_holder_wakes_the_waiter(self):
-        # The kernel closes the files of a killed process, and that is the
-        # event the waiter wakes on.
+        # The kernel removes the locks of a killed process, and that wakes
+        # the blocked flock: no event of the holder's is waited for.
         lights = []
         for _ in range(self.gate.UNITS):
             lights.append(self.start(1))
             self.acquired(lights[-1])
         waiter = self.start(2)
         self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
-        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
+        self.kill(lights[0])
+        lights[0].wait()
+        # It keeps unit-0, finds the next occupied and blocks on it.
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-1")
         self.kill(lights[1])
         lights[1].wait()
-        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
-        self.kill(lights[3])
-        lights[3].wait()
-        self.claimed(waiter)
-        for child in (waiter, lights[0], lights[2]):
+        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
+        for child in (waiter, lights[2], lights[3]):
             self.finish(child)
+
+    def test_waiter_wakes_on_each_release_it_waits_for(self):
+        # The waiter needs every unit. Each release of the unit it blocks on
+        # wakes it at once; it keeps the unit and blocks on the next that is
+        # occupied, with no wait on a descriptor and no lost wake: the kernel
+        # wakes a blocked flock when the lock goes.
+        lights = []
+        for _ in range(self.gate.UNITS):
+            lights.append(self.start(1))
+            self.acquired(lights[-1])
+        waiter = self.start(self.gate.UNITS)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
+        for index, light in enumerate(lights):
+            self.assertEqual(waiter.stdout.readline().strip(),
+                             "wait unit-%d" % index)
+            self.finish(light)
+        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
+        self.finish(waiter)
 
     def test_one_full_and_two_light_invocations_share(self):
         for units in (2, 1, 1):
@@ -499,7 +542,7 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         # The waiter can claim two free units but needs all four.
         waiter = self.start(4)
         self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
-        self.assertEqual(waiter.stdout.readline().strip(), "wait release")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
         self.kill(waiter)
         waiter.wait()
         replacement = self.start(2)
@@ -724,11 +767,11 @@ def observed(fd, operation):
         name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
         print("wait " + name, flush=True)
     return fcntl.flock(fd, operation)
-def observed_wait(watch):
-    print("wait release", flush=True)
-    return bazel_gate.wait_for_release(watch)
-bazel_gate.reserve = lambda directory, units, actor: reserve(
-    directory, units, flock=observed, actor=actor, wait=observed_wait)
+def no_read(*args):
+    raise AssertionError("the claim read a descriptor to wait")
+os.read = no_read
+bazel_gate.reserve = lambda directory, units, actor, **rest: reserve(
+    directory, units, flock=observed, actor=actor, **rest)
 sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
                          directory=pathlib.Path(sys.argv[2])))
 '''
@@ -745,7 +788,7 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
                 self.assertEqual(child.stdout.readline().strip(),
                                  "wait admission")
                 self.assertEqual(child.stdout.readline().strip(),
-                                 "wait release")
+                                 "wait unit-0")
                 child.send_signal(signum)
                 self.assertEqual(child.wait(), 128 + signum)
                 self.assertEqual(child.stderr.read(), "")
@@ -775,12 +818,13 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "test", "//..."],
     # script that execs the program with the run's arguments and "$@", and
     # runs nothing (`bazel help run`; the script's shape was read from a real
     # `bazel run --script_path`).
-    def fake_run(self, program_body):
+    def fake_run(self, program_body, client_prefix=""):
         program = self.directory.parent / "program.py"
         program.write_text("#!/usr/bin/python3\n" + program_body,
                            encoding="utf-8")
         program.chmod(0o755)
         return self.fake_client(
+            client_prefix +
             "import os, shlex, sys\n"
             "args = sys.argv[1:]\n"
             "assert args[0] == 'run', args\n"
@@ -892,6 +936,234 @@ sys.exit(bazel_gate.main([sys.argv[3], "run", "//x", "--"] + sys.argv[4:],
         self.assertEqual(child.stdout.readline().strip(), "nested")
         self.assertEqual(child.wait(), 0)
         self.finish(holder)
+
+    # The marker of a held claim (formal/README.md, "The gate model"): while a
+    # gate holds a claim, the clients it runs carry DCFS_GATE_CLAIM, the
+    # gate's process id and the start time of that process; a gate started
+    # with it set refuses at once, for it would wait for units its own parent
+    # holds.
+    CLAIM_ENV = "DCFS_GATE_CLAIM"
+
+    def start_time_of(self, pid):
+        """Field 22 of /proc/PID/stat (proc(5): starttime, in clock ticks
+        since boot), read after the last ')' because the name of the process
+        may hold spaces and parentheses."""
+        text = pathlib.Path("/proc/%d/stat" % pid).read_text(encoding="utf-8")
+        return text[text.rindex(")") + 2:].split()[19]
+
+    def start_main(self, executable, *command):
+        code = '''
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import bazel_gate
+sys.exit(bazel_gate.main(sys.argv[3:], directory=pathlib.Path(sys.argv[2])))
+'''
+        child = subprocess.Popen(
+            [sys.executable, "-I", "-c", code,
+             str(pathlib.Path(self.gate.__file__).parent), str(self.directory),
+             executable, *command], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, text=True)
+        self.children.append(child)
+        return child
+
+    def main_with_marker(self, marker, executable, *command):
+        """main in this process with CLAIM_ENV set to `marker`: (status,
+        what it wrote to stderr)."""
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {self.CLAIM_ENV: marker}):
+            with contextlib.redirect_stderr(err):
+                status = self.gate.main([executable] + list(command),
+                                        directory=self.directory)
+        return status, err.getvalue()
+
+    def test_clients_of_a_claim_carry_the_marker(self):
+        # The client holds the gate alive until the test has read the start
+        # time of its process.
+        child = self.start_main(self.fake_client(
+            "import json, os, sys\n"
+            "print(json.dumps(os.environ.get('DCFS_GATE_CLAIM')), flush=True)\n"
+            "sys.stdin.read(1)\n"), "test", "//...")
+        marker = json.loads(child.stdout.readline())
+        self.assertEqual(marker, "%d:%s" % (child.pid,
+                                            self.start_time_of(child.pid)))
+        self.finish(child)
+
+    def test_a_gate_started_under_a_held_claim_is_refused_at_once(self):
+        # Another gate, in a directory of its own, holds admission: a gate
+        # that went on would block on it, and the client would see
+        # "wait" first. The client is the first to know (stdout of the
+        # nested gate), so nothing is decided by time.
+        other = self.directory.parent / "other"
+        other.mkdir()
+        script = self.directory.parent / "nested_gate.py"
+        script.write_text('''
+import fcntl, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import bazel_gate
+reserve = bazel_gate.reserve
+def observed(fd, operation):
+    if operation == fcntl.LOCK_EX:
+        print("wait", flush=True)
+    return fcntl.flock(fd, operation)
+bazel_gate.reserve = lambda directory, units, actor, **rest: reserve(
+    directory, units, flock=observed, actor=actor, **rest)
+sys.exit(bazel_gate.main(["/must-not-start/bazel", "build", "//x"],
+                         directory=pathlib.Path(sys.argv[2])))
+''', encoding="utf-8")
+        # The client names the script by its path: a client whose text
+        # mentions the gate is taken for a wrapper of it.
+        client = self.fake_client(
+            "import json, os, subprocess, sys\n"
+            "nested = subprocess.Popen([sys.executable, '-I', %r, %r, "
+            "%r], stdout=subprocess.PIPE, stderr=subprocess.PIPE, "
+            "text=True)\n"
+            "if nested.stdout.readline().strip() == 'wait':\n"
+            "    nested.kill()\n"
+            "    nested.wait()\n"
+            "    result = {'blocked': True}\n"
+            "else:\n"
+            "    result = {'blocked': False, 'status': nested.wait(),\n"
+            "              'stderr': nested.stderr.read()}\n"
+            "nested.stdout.close()\n"
+            "nested.stderr.close()\n"
+            "print(json.dumps(result), flush=True)\n"
+            % (str(script), str(pathlib.Path(self.gate.__file__).parent),
+               str(other)))
+        with open(other / "admission", "a", encoding="utf-8") as third:
+            fcntl.flock(third, fcntl.LOCK_EX)
+            outer = self.start_main(client, "test", "//...")
+            result = json.loads(outer.stdout.readline())
+            self.assertEqual(outer.wait(), 0)
+        self.assertEqual(result["blocked"], False,
+                         "the nested gate queued for admission")
+        self.assertEqual(result["status"], 1)
+        self.assertIn("a gate started under a held claim would wait for "
+                      "units its own parent holds", result["stderr"])
+        self.assertIn("pid %d" % outer.pid, result["stderr"])
+        self.assertIn("docs/rules/process/fail-no-answer.md",
+                      result["stderr"])
+        self.assertIn("docs/rules/process/parallelism-and-budget.md",
+                      result["stderr"])
+        # It took no claim: it made no unit file.
+        self.assertFalse((other / "unit-0").exists())
+
+    def test_the_holder_itself_is_refused_with_the_right_start_time(self):
+        marker = "%d:%s" % (os.getpid(), self.start_time_of(os.getpid()))
+        ran = self.directory.parent / "ran"
+        client = self.fake_client("open(%r, 'w').close()\n" % str(ran))
+        status, err = self.main_with_marker(marker, client, "test", "//...")
+        self.assertEqual(status, 1)
+        self.assertIn("pid %d" % os.getpid(), err)
+        self.assertIn("docs/rules/process/fail-no-answer.md", err)
+        self.assertFalse(ran.exists())
+        self.assertFalse(self.directory.exists())
+
+    def test_a_marker_of_a_reused_pid_or_a_dead_process_is_ignored(self):
+        # A live pid with the wrong start time is another process that has
+        # the number now: no holder. So is a pid that is gone.
+        gone = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+        gone.wait()
+        ticks = int(self.start_time_of(os.getpid()))
+        ran = self.directory.parent / "ran"
+        client = self.fake_client("open(%r, 'w').close()\n" % str(ran))
+        for marker in ("%d:%d" % (os.getpid(), ticks + 1),
+                       "%d:%d" % (os.getpid(), ticks - 1),
+                       "%d:%d" % (gone.pid, ticks)):
+            with self.subTest(marker=marker):
+                ran.unlink(missing_ok=True)
+                status, err = self.main_with_marker(
+                    marker, client, "test", "//...")
+                self.assertEqual((status, err), (0, ""))
+                self.assertTrue(ran.exists())
+
+    def test_a_malformed_marker_is_not_a_holder_and_is_traced(self):
+        ran = self.directory.parent / "ran"
+        client = self.fake_client("open(%r, 'w').close()\n" % str(ran))
+        pid = os.getpid()
+        for marker in ("garbage", "12", "a:b", "12:", ":34", "1:2:3",
+                       "%d:x" % pid, "x:%s" % self.start_time_of(pid),
+                       "-1:5", "%d: %s" % (pid, self.start_time_of(pid))):
+            with self.subTest(marker=marker):
+                ran.unlink(missing_ok=True)
+                trace_file = self.directory.parent / "marker.jsonl"
+                trace_file.unlink(missing_ok=True)
+                with mock.patch.dict(os.environ, {
+                        self.gate.TRACE_ENV: str(trace_file)}):
+                    status, err = self.main_with_marker(
+                        marker, client, "test", "//...")
+                self.assertEqual((status, err), (0, ""))
+                self.assertTrue(ran.exists())
+                lines = [json.loads(line) for line in
+                         trace_file.read_text(encoding="utf-8").splitlines()]
+                begin = [line for line in lines if line["ev"] == "begin"]
+                self.assertEqual(begin[0]["marker"], "malformed")
+
+    def test_a_stale_marker_is_traced(self):
+        gone = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+        gone.wait()
+        trace_file = self.directory.parent / "stale.jsonl"
+        client = self.fake_client("pass\n")
+        with mock.patch.dict(os.environ, {
+                self.gate.TRACE_ENV: str(trace_file)}):
+            status, err = self.main_with_marker(
+                "%d:1" % gone.pid, client, "test", "//...")
+        self.assertEqual((status, err), (0, ""))
+        lines = [json.loads(line) for line in
+                 trace_file.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(
+            [line["marker"] for line in lines if line["ev"] == "begin"],
+            ["stale"])
+
+    def test_the_name_of_a_process_cannot_move_the_start_time(self):
+        # proc(5): the second field of stat is the name in parentheses, and
+        # it may hold spaces and ')'. Splitting the line on spaces would take
+        # a field of the name for the start time.
+        child = subprocess.Popen(
+            [sys.executable, "-I", "-c",
+             "import ctypes, os, sys\n"
+             "text = open('/proc/self/stat').read()\n"
+             "print(text.split()[21], flush=True)\n"
+             "PR_SET_NAME = 15\n"
+             "ctypes.CDLL(None).prctl(PR_SET_NAME, b'a) S 1 2 (3')\n"
+             "print(open('/proc/self/stat').read().split(')')[0], "
+             "flush=True)\n"
+             "sys.stdin.read(1)\n"], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, text=True)
+        self.children.append(child)
+        before = child.stdout.readline().strip()
+        renamed = child.stdout.readline()
+        self.assertIn("(a", renamed)
+        self.assertEqual(self.gate.process_start_time(child.pid), before)
+
+    def test_run_program_has_no_marker_and_its_nested_gate_claims(self):
+        # The claim ends before the program runs (F237d): the build's client
+        # carries the marker and the program does not, so the gate it starts
+        # claims as any other would.
+        nested = self.directory.parent / "nested" / "bazel"
+        nested.parent.mkdir()
+        nested.write_text("#!/usr/bin/python3\nprint('nested', flush=True)\n",
+                          encoding="utf-8")
+        nested.chmod(0o755)
+        seen = self.directory.parent / "client-marker"
+        child = self.start_run(self.fake_run(
+            "import json, os, pathlib, sys\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "import bazel_gate\n"
+            "print(json.dumps(os.environ.get('DCFS_GATE_CLAIM')), "
+            "flush=True)\n"
+            "sys.exit(bazel_gate.main([sys.argv[3], 'build', '//x'],\n"
+            "                         directory=pathlib.Path(sys.argv[2])))\n",
+            client_prefix="open(%r, 'w').write(__import__('os').environ.get("
+            "'DCFS_GATE_CLAIM', 'unset'))\n" % str(seen)),
+                               str(pathlib.Path(self.gate.__file__).parent),
+                               str(self.directory), str(nested))
+        self.assertIsNone(json.loads(child.stdout.readline()))
+        self.assertEqual(child.stdout.readline().strip(), "nested")
+        self.assertEqual(child.wait(), 0)
+        # The gate is gone, so its start time cannot be read now: the shape
+        # is checked here, and its value in the test of the claim's clients.
+        self.assertRegex(seen.read_text(encoding="utf-8"),
+                         r"^%d:[0-9]+$" % child.pid)
 
     # The rule that a signal between two clients is not dropped, with a `run`
     # as the first client, whose program follows its build as the next

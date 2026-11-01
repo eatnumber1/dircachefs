@@ -1080,6 +1080,17 @@ tlc_test(
 )
 
 tlc_test(
+    name = "known_bug_gate_nested_under_claim_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/gate_nested_under_claim.cfg",
+    expect_deadlock = True,
+    spec = "known_bugs/gate_nested_under_claim.tla",
+    srcs = ["gate.tla", "MCgate.tla"],
+)
+
+tlc_test(
     name = "premise_gate_waiter_holds_no_units_test",
     resources = "small",
     size = "small",
@@ -1284,6 +1295,16 @@ tlc_test(
     size = "small",
     timeout = "short",
     config = "MC_gate_nested.cfg",
+    spec = "MCgate.tla",
+    srcs = ["gate.tla"],
+)
+
+tlc_test(
+    name = "gate_nested_refused_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_gate_nested_refused.cfg",
     spec = "MCgate.tla",
     srcs = ["gate.tla"],
 )
