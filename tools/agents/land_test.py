@@ -52,6 +52,8 @@ if os.environ.get("LAND_FAKE_MOVE") and step == "presubmit":
                 "-p", "HEAD", "-m", "moved")
     git("update-ref", "refs/remotes/origin/main", moved)
 if step == "merge":
+    print("INFO: Analyzed target //tools/agents:merge_lane.")
+    print("INFO: Found 1 target...")
     print("merged %s of lane-%s into main: aaaaaaaa..bbbbbbbb (2 commits)"
           % (argv[argv.index("--branch") + 1],
              argv[argv.index("--lane") + 1]))
@@ -117,8 +119,14 @@ class LandTest(LandFixture):
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK, self.MERGE])
         self.assertTrue(all(call["cwd"] == self.lane for call in self.ran()))
-        self.assertIn(
-            "merged step-1 of lane-3 into main: aaaaaaaa..bbbbbbbb", out)
+        merged_lines = [
+            line for line in out.splitlines()
+            if not line.startswith("land: step ")
+        ]
+        self.assertEqual(
+            merged_lines,
+            ["merged step-1 of lane-3 into main: aaaaaaaa..bbbbbbbb "
+             "(2 commits)"])
         for number, name in ((1, "ancestor"), (2, "presubmit"), (3, "check"),
                              (4, "merge")):
             self.assertIn("land: step %d (%s) started" % (number, name), out)
@@ -160,6 +168,61 @@ class LandTest(LandFixture):
             "rebase onto origin/main in the lane and run land again", err)
         self.assertEqual(self.ran(), [])
 
+    def test_wrong_branch_checked_out_is_refused_at_step_1(self):
+        git(self.lane, "checkout", "-q", "-b", "other-branch")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed:", err)
+        self.assertIn("check out step-1 in the lane", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_detached_head_is_refused_at_step_1(self):
+        git(self.lane, "checkout", "-q", "--detach", "HEAD")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed:", err)
+        self.assertIn("check out step-1 in the lane", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_git_fetch_failure_reports_stderr_at_step_1(self):
+        git(self.lane, "remote", "set-url", "origin",
+            os.path.join(self.home, "nonexistent.git"))
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed: git fetch origin "
+                      "failed: fatal: ", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_git_fetch_failure_with_empty_stderr_reports_status_at_step_1(
+            self):
+        fake_bin = os.path.join(self.home, "fake-bin")
+        os.makedirs(fake_bin, exist_ok=True)
+        write(os.path.join(fake_bin, "git"),
+              "#!/usr/bin/env python3\n"
+              "import subprocess, sys\n"
+              "if len(sys.argv) > 1 and sys.argv[1] == 'fetch':\n"
+              "    sys.exit(1)\n"
+              "res = subprocess.run(['/usr/bin/git', *sys.argv[1:]])\n"
+              "sys.exit(res.returncode)\n")
+        os.chmod(os.path.join(fake_bin, "git"), 0o755)
+        patch = mock.patch.dict(
+            os.environ, {"PATH": fake_bin + ":" + os.environ.get("PATH", "")})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed: git fetch origin "
+                      "failed: exited with status 1", err)
+        self.assertEqual(self.ran(), [])
+
     def test_a_failing_presubmit_stops_the_sequence(self):
         code, out, err = self.land(fail="presubmit")
 
@@ -194,6 +257,8 @@ class LandTest(LandFixture):
         self.assertEqual(code, 1)
         self.assertIn("land: step 4 (merge) failed: main moved: rebase and "
                       "run land again", err)
+        self.assertIn(
+            "$ git merge-base --is-ancestor origin/main HEAD\n", err)
         # The merge itself never ran: the re-check refused first.
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK])
@@ -202,13 +267,19 @@ class LandTest(LandFixture):
         code, out, err = self.land(fail="presubmit", lines=30)
 
         self.assertEqual(code, 1)
+        self.assertIn("land: step 2 (presubmit) failed: ", err)
         self.assertIn("presubmit line 11\n", err)
         self.assertIn("presubmit line 30\n", err)
         self.assertNotIn("presubmit line 10\n", err)
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT])
         # The log itself keeps everything; only the printed tail is cut.
         with open(os.path.join(self.lane, ".review/land-presubmit.log"),
                   encoding="utf-8") as f:
             self.assertIn("presubmit line 1\n", f.read())
+
+    def test_docstring_does_not_claim_no_bazel(self):
+        self.assertNotIn("no Bazel", land.__doc__)
 
     def test_never_pushes(self):
         remote = os.path.join(self.home, "remote.git")
