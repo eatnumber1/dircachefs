@@ -279,7 +279,14 @@ With `MC_foreman_inbox.cfg`:
 - `lockPassed`: the CLI gets the lock, and a process its turn starts keeps it.
   `NothingStranded` fails.
 - `lockNotInherited`: the detached drainer does not inherit the lock from the
-  send. `TurnHoldsLock` fails.
+  send. `TurnHoldsLock` fails. The name is reused: in the branch's first
+  design it was the CLI that did not inherit the session lock, a cell later
+  renamed `noKill`. The test-first check runs every test target of the branch
+  from its first commit to its last, so a target that existed at the first
+  must still exist at the last; the name came back for the drainer's lock.
+  `noKill` kept its name and its bug, the CLI that is never killed, but not
+  its failure: before the turn lock it failed `OneTurnAtATime`, and now it
+  fails `EveryMessageRead`.
 - `noSeqLock`: a send does not take the sequence lock. Two sends read the
   same counter, and the second link meets `EEXIST`: the send reaches its
   `clash` branch, and `NoClash` fails.
@@ -355,7 +362,9 @@ emits the events yet. `MCforemanInboxTrace.tla` holds synthetic traces written
 by hand: `Drain`, `Overlap`, `BusyRetry` and `CrashRedelivery` replay, and
 `AckAfterTurn`, today's delete after the turn's end, is rejected. The Python
 step emits the events, and its traces replace these. A send's wait for the
-sequence lock is no step and has no event.
+sequence lock is no step and has no event. Nor is a sweep that finds the
+session lock busy: `RedriveStep` is enabled only while the lock is free, and a
+busy try changes nothing, so the sweep emits nothing then.
 
 | Event | Step | Argument |
 |---|---|---|
