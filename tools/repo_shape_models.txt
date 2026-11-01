@@ -86,3 +86,10 @@ dcfs_durability | dcfs | formal/durability.tla | -
 gap: dcfs_durability | formal/durability.tla models the cache's durability lag with a discrete clock and has no *Trace.tla; checked by TLC against the bug variants and the limitation configurations
 dcfs_instance | dcfs | formal/instance.tla | -
 gap: dcfs_instance | formal/instance.tla models daemon shutdown, start and the umount helper and has no *Trace.tla; checked by TLC against the bug and candidate variants
+
+# The flight recorder's capture channel (the guest reader, the console, the host
+# file and the host's end of the guest). formal/flight_recorder.tla is the first
+# draft of the design (docs/plan/notes/kernel-tracing-2026-10-31.md); no code
+# emits its events yet, so the row names a gap until S1.
+flight_recorder | docs/plan/notes/kernel-tracing-2026-10-31.md, test/qemu/scripts/run-qemu.sh | formal/flight_recorder.tla | -
+gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1 of the kernel tracing note builds the guest reader and the host keep step); checked by TLC against two known bugs and four reach witnesses until the code emits a trace
