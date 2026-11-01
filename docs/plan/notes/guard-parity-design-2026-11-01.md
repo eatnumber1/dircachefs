@@ -46,15 +46,16 @@ orchestrator sessions pass `--dangerously-skip-permissions`
 
 * OpenCode: `permission.bash` takes command-pattern rules (static wildcards); a
   plugin's `tool.execute.before(input, output)` can refuse a `bash` call by
-  throwing, with `output.args.command` in hand. UNKNOWN: whether a plugin loads
-  when foreman sets `OPENCODE_DISABLE_PROJECT_CONFIG=1`, and whether
-  `OPENCODE_CONFIG_CONTENT` can name one.
+  throwing, with `output.args.command` in hand. The probes (section 9) show a
+  plugin loads under `OPENCODE_DISABLE_PROJECT_CONFIG=1` and can be named by
+  `OPENCODE_CONFIG_CONTENT`.
 * agy: `PreToolUse` command hooks in `<workspace>/.agents/hooks.json` or
   `~/.gemini/config/hooks.json`, matcher `run_command`, JSON on stdin
   (`toolCall.args.CommandLine`, `Cwd`), a `decision` of `deny` on stdout. A
   permission list `command(prefix)` / `command(regex:...)` in `--settings`. A
-  terminal sandbox (`--sandbox`). UNKNOWN: whether hooks and `permissions.deny`
-  still apply under `--dangerously-skip-permissions` in headless `-p` mode.
+  terminal sandbox (`--sandbox`). The probes (section 9) show hooks and
+  `permissions.deny` still apply under `--dangerously-skip-permissions` in
+  headless `-p` mode.
 * Claude Code: hooks and permissions as today.
 
 ## 5. The design: three layers, the environment first
@@ -102,15 +103,25 @@ repository's `.claude`.
 the second line. Added: stop on a permission denial for agy, once the probes
 below say where agy reports a denial.
 
-**Probes first.** Three facts decide the wiring and are UNKNOWN from the docs:
-(1) agy: does a `PreToolUse` `deny` hook, or a `permissions.deny` rule, still
-refuse under `--dangerously-skip-permissions` in `-p` mode? If not, foreman
-passes `--mode accept-edits` (or `auto`) with a `--settings` permission list
-inside the sandbox instead. (2) OpenCode: does a plugin load under
-`OPENCODE_DISABLE_PROJECT_CONFIG=1`, from `OPENCODE_CONFIG_DIR` or a `plugin`
-entry of `OPENCODE_CONFIG_CONTENT`? (3) How each CLI reports a refused tool
-call in its stream (for stop-on-denial). Each probe is a test with a recorded
-result in `testdata`, run once by a worker with the real CLI.
+**Probes (run 2026-11-01, results in section 9).** The three unknown facts
+are answered, and both answers favour hooks:
+(1) agy: a `PreToolUse` command hook that returns `deny`, and a
+`permissions.deny` rule written as `command(regex:...)`, both still refuse
+under `--dangerously-skip-permissions` in `-p` mode (a `command(...)` rule
+without `regex:` needs the whole argument to match). So agy keeps its mode and
+gets the hook; no change of mode is needed.
+(2) OpenCode: a plugin loaded from `.opencode/plugins/`, from
+`OPENCODE_CONFIG_DIR/plugins/`, or named by a `plugin` entry of
+`OPENCODE_CONFIG_CONTENT` refuses a bash command under
+`OPENCODE_DISABLE_PROJECT_CONFIG=1` (foreman runs `opencode run` standalone, as
+in the probe). Foreman's `OPENCODE_CONFIG_CONTENT` carries the plugin entry.
+(3) A refusal in the stream: agy emits a `step_update` with `state` `ERROR`,
+`step_type` `tool` and the hook's or the rule's message in the error;
+OpenCode emits a `tool_use` event with `state.status` `error` and the thrown
+message. The four recorded streams are
+`tools/agents/testdata/guard_probe_{agy,opencode}_{refused,allowed}.jsonl`; they
+are the goldens for the stop-on-denial detector and for the adapters' tests.
+Not determined: section 9.4.
 
 ## 6. Tests: one red test per guard per CLI
 
@@ -126,7 +137,7 @@ table as a known gap with a row, never silently.
 
 ## 7. Slices and order
 
-1. Probes (3 tests with recorded results). No dependency.
+1. Probes (3, with recorded results): done 2026-11-01, section 9.
 2. Layer 1 launchers: `bazel`/`bazelisk`, `pgrep`/`pkill`, `git` in C++ with
    tests, and the `bazel_gate.py` changes. Needs the sandbox only for the guest
    tests.
@@ -134,8 +145,9 @@ table as a known gap with a row, never silently.
    launchers first on `PATH`.
 4. Layer 2: `bash_guard`'s normalizer, the OpenCode plugin and the agy hook,
    with goldens.
-5. agy: leave `--dangerously-skip-permissions` if the probe allows it, and the
-   denial stop.
+5. agy: keep `--dangerously-skip-permissions` (the probe shows the hook and
+   the deny rules still apply), and add the denial stop from the recorded
+   stream.
 6. The rule file's table (below) and a `repo_shape` check that each
    `bash_guard` rule has a test per CLI or a row.
 
