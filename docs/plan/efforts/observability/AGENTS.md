@@ -1,4 +1,4 @@
-# Effort: observability (foreman-11)
+# Effort: observability (foreman: Lamport, was foreman-11)
 
 An index of links, not copies: each rule is homed in its rule file.
 

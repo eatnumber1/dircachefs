@@ -1,16 +1,19 @@
 # Efforts and backlogs
 
 Each effort has one owner and an index at `docs/plan/efforts/<name>/AGENTS.md`.
+Foremen have permanent names (pioneers of program verification and computer
+science); an effort keeps its descriptive name when the work drifts. The old
+number is shown once, for the transition.
 
-| Effort | Owner |
+| Effort | Foreman |
 |---|---|
-| tooling | foreman-5 |
-| p6-trial | foreman-7 |
-| test-regime | foreman-8 |
-| containment | foreman-9 |
-| observability | foreman-11 |
-| kernel-tracing | foreman-10 (paused; resumes after 2026-11-06) |
-| dedup | foreman-12 (starts after 2026-11-06) |
+| tooling | Hopper (was foreman-5) |
+| trial | Liskov (was foreman-7) |
+| tests | Hoare (was foreman-8) |
+| containment | Dijkstra (was foreman-9) |
+| tracing | Floyd (was foreman-10; paused, resumes after 2026-11-06) |
+| observability | Lamport (was foreman-11) |
+| dedup | Milner (was foreman-12; starts after 2026-11-06) |
 
 ## Backlogs (no foreman yet)
 
