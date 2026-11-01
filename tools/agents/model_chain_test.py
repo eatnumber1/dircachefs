@@ -524,10 +524,23 @@ class ModelChainTest(unittest.TestCase):
         hour = "2026-10-21T13:00:00Z"
         # The Go refusal with no meter to read falls back to five hours.
         five_hours = "2026-10-21T17:00:00Z"
+        half_hour = "2026-10-21T12:30:00Z"
         cases = [
             ("Free usage limit reached", "provider", midnight),
             ("Error: Invalid API Key", "provider", hour),
             ("invalid api key", "provider", hour),
+            (
+                "opencode error provider.transport: Timed out waiting for "
+                "response headers",
+                "model",
+                half_hour,
+            ),
+            (
+                "opencode error provider.transport: Timed out waiting for "
+                "response headers after 1215 s",
+                "model",
+                half_hour,
+            ),
             ("HTTP 429 Too Many Requests", "model", hour),
             ("HTTP/1.1 429", "model", hour),
             ("status: 429", "model", hour),
@@ -670,6 +683,7 @@ class ModelChainTest(unittest.TestCase):
             "took 429 ms",
             "ratelimiter.py failed",
             "insufficient credit",
+            "Timed out waiting for the build",
         ):
             with self.subTest(text=text):
                 self.assertIsNone(model_chain.classify_error(text, NOW))
@@ -695,6 +709,52 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual(code, model_chain.EXIT_NOTHING_MARKED)
         self.assertEqual(out, "local-server is local and queues: not marked\n")
         self.assertFalse(os.path.exists(self.state))
+
+    def test_from_error_transport_timeout(self):
+        # NVIDIA models hit transient transport timeouts on 2026-11-01
+        # (foreman-9, foreman-10; followups F354). The timeout marks the
+        # model for 30 minutes.
+        text = (
+            "opencode error provider.transport: Timed out waiting for "
+            "response headers"
+        )
+        found = model_chain.classify_error(text, NOW)
+        self.assertIsNotNone(found)
+        self.assertEqual(found.scope, "model")
+        self.assertEqual(
+            found.until, NOW + datetime.timedelta(minutes=30)
+        )
+
+        longer = (
+            "opencode error provider.transport: Timed out waiting for "
+            "response headers after 1215 s"
+        )
+        found_longer = model_chain.classify_error(longer, NOW)
+        self.assertIsNotNone(found_longer)
+        self.assertEqual(found_longer.scope, "model")
+        self.assertEqual(
+            found_longer.until, NOW + datetime.timedelta(minutes=30)
+        )
+
+        self.assertIsNone(
+            model_chain.classify_error("Timed out waiting for the build", NOW)
+        )
+
+    def test_from_error_transport_timeout_marks_the_model(self):
+        # NVIDIA models hit transient transport timeouts on 2026-11-01
+        # (foreman-9, foreman-10; followups F354). `from-error --model` marks
+        # the model 30 minutes ahead.
+        text = (
+            "opencode error provider.transport: Timed out waiting for "
+            "response headers"
+        )
+        code, out, _ = self.run_tool(
+            "from-error", "--model", "pa/mid#medium", text
+        )
+        self.assertEqual(code, 0)
+        self.assertIn(
+            "exhausted pa/mid#medium until 2026-10-21T12:30:00Z", out
+        )
 
     # foreman routes
 
