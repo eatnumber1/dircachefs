@@ -87,12 +87,14 @@ def prompt_seen(buf):
 
 
 def panel_done(buf):
-    # The footer ends the readings (the week's percentage and reset time come
-    # before it in both layouts; what follows is the refresh notice and the
-    # per-model weeks), and it ends the wait only after a header: the footer's
-    # words can be on the screen before the panel (an earlier draw), and
-    # ending the wait there loses a panel drawn a moment later. Spacing in the
-    # raw bytes is cursor moves, so match on the cleaned text.
+    # The footer ends the readings: the week's percentage and reset time come
+    # before it in both layouts. What follows is a refresh, which in the
+    # changed layout rewrites a reading in place (the reset by a minute,
+    # F328); this reader cannot apply that, so it stops at the first footer
+    # and reads the first draw. It ends the wait only after a header: the
+    # footer's words can be on the screen before the panel (an earlier draw),
+    # and ending the wait there loses a panel drawn a moment later. Spacing in
+    # the raw bytes is cursor moves, so match on the cleaned text.
     return extract_panel(clean(buf)) is not None
 
 

@@ -485,10 +485,11 @@ class SlowPanelTest(unittest.TestCase):
         self.assertIn("38%", err)
 
     def test_the_panel_deadline_counts_from_the_usage_command(self):
-        # The prompt took 15 s; the panel came 44 s after /usage was sent,
-        # 60.5 s after the start: inside the panel's own 60 s.
+        # The prompt took 15 s and the gap 1 s, so /usage is sent at 16 s; the
+        # panel comes 50.5 s after it, 66.5 s after the start: inside the
+        # panel's own 60 s counted from /usage, outside 60 s from the start.
         code, out, _ = self.run_main(ScriptedOperations(
-            *([b""] * 29), b"Try", b"", *([b""] * 87), CHANGED))
+            *([b""] * 29), b"Try", b"", *([b""] * 100), CHANGED))
         self.assertEqual(code, 0)
         self.assertIn("38% used", out)
 

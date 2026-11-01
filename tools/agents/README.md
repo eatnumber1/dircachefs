@@ -72,8 +72,11 @@ directory must already be one claude trusts, so that no trust dialog appears.
   This uses the same Python/Linux advisory primitive as the dashboard lock,
   not a service or a retry. Python's `fcntl.flock` API documentation points
   to [flock(2)](https://man7.org/linux/man-pages/man2/flock.2.html).
-- It exits 1 with `usage panel not found` when the panel does not appear within
-  its own 60 s deadline, starting after lock acquisition. Lock or I/O failures
+- It exits 1 when the panel does not complete within its own 60 s deadline,
+  counted from the `/usage` command: `usage panel not found after N s` when no
+  panel header was drawn, `usage panel incomplete after N s` when the header
+  was drawn but no footer after it; both say what the screen ended with (or
+  that nothing was drawn). Lock or I/O failures
   also exit 1; none is an empty quota. Foreman has no outer meter deadline,
   so healthy queued readers can wait. An external `timeout` includes queue
   time and may still abort a queued read. Other callers with outer deadlines
@@ -97,7 +100,7 @@ hold the lock indefinitely; other readers then wait without a queue deadline.
 
 The lock wait is an unbounded event wait, as `docs/style.md` 1.11 allows.
 Only the PTY reads carry deadlines: 20 s for the prompt, a 1.0 s gap before
-sending input, and 60 s for the panel from lock acquisition. The PTY has no
+sending input, and 60 s for the panel from the `/usage` command. The PTY has no
 event for "the panel has drawn" or "the prompt is up", so those reads poll
 until a deadline.
 
