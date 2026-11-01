@@ -144,6 +144,40 @@ absl::Status CheckName(std::string_view name, bool keep_ref) {
   return absl::OkStatus();
 }
 
+// The fields' rules of a request (section 8a, "Validation"): the id is
+// digits and '-' (IsValidId), the kind is the closed set, the lane is 1 to 3
+// digits with no leading zero, the branch passes CheckBranch, and the name
+// passes CheckName for the kind. ParseRequest runs it on every parsed
+// request, and CheckAgainstRepos at its top: the function takes any
+// SpoolRequest, and no unchecked field reaches a RepoView or an error
+// message.
+absl::Status CheckFields(const SpoolRequest &request) {
+  if (!IsValidId(request.id())) {
+    return InvalidArgumentErrorBuilder() << "id must be digits and '-'";
+  }
+  if (request.kind() != "check" && request.kind() != "merge" &&
+      request.kind() != "keep_ref") {
+    return InvalidArgumentErrorBuilder()
+           << "kind must be check, merge or keep_ref";
+  }
+  if (!IsLaneNumber(request.lane())) {
+    return InvalidArgumentErrorBuilder()
+           << "lane must be 1 to 3 digits with no leading zero";
+  }
+  RETURN_IF_ERROR(CheckBranch(request.branch()));
+  RETURN_IF_ERROR(CheckName(request.name(), request.kind() == "keep_ref"));
+  return absl::OkStatus();
+}
+
+// The most bytes of a field an error message echoes (the s3b review's
+// bound): a refusal of a field names the field and the rule, so the echo of
+// the sandbox's input stays short whatever the field carries.
+constexpr size_t kMaxEchoBytes = 40;
+
+std::string_view ShortField(std::string_view field) {
+  return field.substr(0, kMaxEchoBytes);
+}
+
 }  // namespace
 
 bool IsValidId(std::string_view id) {
@@ -199,20 +233,7 @@ absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json) {
     return InvalidArgumentErrorBuilder()
            << "name is only for the keep_ref kind";
   }
-  if (!IsValidId(request.id())) {
-    return InvalidArgumentErrorBuilder() << "id must be digits and '-'";
-  }
-  if (request.kind() != "check" && request.kind() != "merge" &&
-      request.kind() != "keep_ref") {
-    return InvalidArgumentErrorBuilder()
-           << "kind must be check, merge or keep_ref";
-  }
-  if (!IsLaneNumber(request.lane())) {
-    return InvalidArgumentErrorBuilder()
-           << "lane must be 1 to 3 digits with no leading zero";
-  }
-  RETURN_IF_ERROR(CheckBranch(request.branch()));
-  RETURN_IF_ERROR(CheckName(request.name(), request.kind() == "keep_ref"));
+  RETURN_IF_ERROR(CheckFields(request));
   return request;
 }
 
@@ -227,17 +248,13 @@ absl::StatusOr<std::string> AnswerJson(const SpoolAnswer &answer) {
 }
 
 absl::Status CheckAgainstRepos(const SpoolRequest &request, RepoView &view) {
-  // The request may not have passed ParseRequest (the function takes any
-  // SpoolRequest): the lane is checked here, too. The SimpleAtoi converts
-  // the lane to the int the RepoView takes, and a lane that is not digits
-  // fails it; IsLaneNumber refuses the rest, so the order of the two does
-  // not change what is refused.
+  // The function takes any SpoolRequest: the fields' rules run first, so no
+  // unchecked branch or name reaches a RepoView or an error message.
+  RETURN_IF_ERROR(CheckFields(request));
+  // The fields' rules leave the lane 1 to 3 digits with no leading zero, so
+  // the conversion cannot fail; the int is what the RepoView takes.
   int lane = 0;
-  if (!absl::SimpleAtoi(request.lane(), &lane) ||
-      !IsLaneNumber(request.lane())) {
-    return InvalidArgumentErrorBuilder()
-           << "lane must be 1 to 3 digits with no leading zero";
-  }
+  static_cast<void>(absl::SimpleAtoi(request.lane(), &lane));
   if (!view.LaneIsClone(lane)) {
     return FailedPreconditionErrorBuilder()
            << "lane-" << request.lane() << " is not a clone";
@@ -245,12 +262,12 @@ absl::Status CheckAgainstRepos(const SpoolRequest &request, RepoView &view) {
   if (!view.LaneHasBranch(lane, request.branch())) {
     return FailedPreconditionErrorBuilder()
            << "lane-" << request.lane() << " has no branch "
-           << request.branch();
+           << ShortField(request.branch());
   }
   if (request.kind() == "keep_ref" &&
       view.MainHasBranch(absl::StrCat("keep-", request.name()))) {
     return FailedPreconditionErrorBuilder()
-           << "main already has a branch keep-" << request.name();
+           << "main already has a branch keep-" << ShortField(request.name());
   }
   return absl::OkStatus();
 }

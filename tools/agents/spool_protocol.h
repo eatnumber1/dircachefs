@@ -49,11 +49,13 @@ class RepoView {
 };
 
 // The spool's checks of the repositories for a request (section 8a,
-// "Validation"): the lane is 1 to 3 digits, the lane is a clone, the branch
-// exists in it, and for keep_ref, main has no keep-NAME yet. A refusal of the
-// lane is InvalidArgument; a refusal of a repository is FailedPrecondition,
-// naming the missing fact; the request names no path, and neither does a
-// refusal.
+// "Validation"): the fields' rules run first — the function takes any
+// SpoolRequest, and a request whose id, kind, lane, branch or name fails
+// them is refused with InvalidArgument before any repository is read — then
+// the lane is a clone, the branch exists in it, and for keep_ref, main has
+// no keep-NAME yet. A refusal of a repository is FailedPrecondition, naming
+// the missing fact; the request names no path, and neither does a refusal,
+// which echoes at most 40 bytes of a field.
 absl::Status CheckAgainstRepos(const SpoolRequest &request, RepoView &view);
 
 }  // namespace dcfs::spool
