@@ -10,6 +10,7 @@ rule has no refused fixture, so a gate that refuses nothing cannot pass.
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -353,10 +354,9 @@ class AllowedTest(unittest.TestCase):
                 self.assertEqual(rules(decide(command, tool="Monitor")),
                                  rules(decide(command)))
                 self.assertNotEqual(decide(command, tool="Monitor"), [])
-        moments = bash_guard.checklist_moments(
-            hook("git merge x", tool="Monitor"))
-        self.assertEqual(moments, bash_guard.checklist_moments(
-            hook("git merge x")))
+        moments = bash_guard.checklist_moments(hook("kill 1", tool="Monitor"))
+        self.assertNotEqual(moments, [])
+        self.assertEqual(moments, bash_guard.checklist_moments(hook("kill 1")))
 
     def test_input_without_a_command_is_allowed(self):
         self.assertEqual(bash_guard.decide({"tool_name": "Bash"}, LANE, HOME,
@@ -710,12 +710,19 @@ class RealDocsTest(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn("(/%s)" % path, index)
 
-    def test_settings_register_the_hook_on_bash(self):
+    def test_settings_register_the_hook_on_every_command_tool(self):
+        # A matcher of letters, `|` and `,` is a list of exact tool names
+        # (the hooks reference, "Matcher patterns"); each tool that runs a
+        # shell command must reach bash_guard.
         settings = json.loads(self.read(".claude", "settings.json"))
         groups = settings["hooks"]["PreToolUse"]
-        commands = [h["command"] for g in groups if g["matcher"] == "Bash"
+        for tool in bash_guard.COMMAND_TOOLS:
+            with self.subTest(tool=tool):
+                commands = [
+                    h["command"] for g in groups
+                    if tool in re.split(r"[|,]", g["matcher"])
                     for h in g["hooks"]]
-        self.assertTrue([c for c in commands if "bash_guard.py" in c])
+                self.assertTrue([c for c in commands if "bash_guard.py" in c])
 
 
 def main():

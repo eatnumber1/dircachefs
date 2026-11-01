@@ -1400,7 +1400,8 @@ permission or introduce a refusal. Unrelated commands remain silent.
 The checklist parser does not inspect shell strings, substitutions or
 here-documents.
 
-A PreToolUse hook on Bash (step 25.67, with 25.45 item 6) that refuses the
+A PreToolUse hook on Bash and Monitor (step 25.67, with 25.45 item 6;
+Monitor runs a shell command too, so the matcher names both) that refuses the
 commands the process rules forbid, before they run. Claude Code passes the
 tool call as JSON on stdin (`tool_name`, `tool_input.command`, `cwd`, which
 follows the shell's `cd`, and `agent_id` inside a subagent); a refusal is exit
@@ -1430,7 +1431,7 @@ checks. Mentioning the wrapper in an `echo` does not authorize another
 command; query-only invocations do not require the wrapper.
 
 ```json
-{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/tools/agents/bash_guard.py", "timeout": 10}]}]}}
+{"hooks": {"PreToolUse": [{"matcher": "Bash|Monitor", "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/tools/agents/bash_guard.py", "timeout": 10}]}]}}
 ```
 
 Tests: `//tools/agents:bash_guard_test`.
