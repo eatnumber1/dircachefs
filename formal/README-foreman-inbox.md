@@ -46,7 +46,9 @@ Senders (`Count`: "a" sends two messages, "b" one) send one message at a time:
 5. `Try`: `flock(LOCK_EX|LOCK_NB)` on the session lock. If the lock is held,
    the send returns: the holder will see the file.
 6. `Spawn`: if it got the lock, start a detached drainer, which inherits the
-   lock, and return.
+   lock, and return. A drainer that did not inherit it would run with the lock
+   free once the send returned: the known bug `lockNotInherited`, where
+   `TurnHoldsLock` fails.
 
 The drainer, while it holds the lock:
 
@@ -207,6 +209,8 @@ With `MC_foreman_inbox.cfg`:
 - `noRecheck`: the drainer exits at its release. `NothingStranded` fails.
 - `lockPassed`: the CLI gets the lock, and a process its turn starts keeps it.
   `NothingStranded` fails.
+- `lockNotInherited`: the detached drainer does not inherit the lock from the
+  send. `TurnHoldsLock` fails.
 
 With `MC_foreman_inbox_crash.cfg` (one crash):
 

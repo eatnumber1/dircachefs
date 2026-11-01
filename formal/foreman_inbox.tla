@@ -62,7 +62,7 @@ CONSTANTS
     Redrive,     \* TRUE: a sweep tries the lock and drains while messages wait
     Bug          \* "none", "noRecheck", "blockingSend", "noStart",
                  \* "inlineTurn", "ackFirst", "noKill", "lockPassed",
-                 \* "noMark", "renameOverwrites"
+                 \* "lockNotInherited", "noMark", "renameOverwrites"
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
@@ -221,14 +221,17 @@ Try(s) ==
                    spick, counter, seqHold, drainerVars, drainHold,
                    published, prior, named>>
 
-\* Start the detached drainer, which inherits the lock, and return.
-\* inlineTurn: the send runs the drain itself, as today's
-\* foreman_session.py runs the turn, and returns only after it (Finish).
+\* Start the detached drainer, which inherits the lock (subprocess pass_fds),
+\* and return. lockNotInherited: the descriptor is not passed, so the lock
+\* is free once the send has returned, while the drainer runs. inlineTurn:
+\* the send runs the drain itself, as today's foreman_session.py runs the
+\* turn, and returns only after it (Finish).
 Spawn(s) ==
     /\ spc[s] = "spawn" /\ FreeSlots # {}
     /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
     /\ sendHold' = sendHold \ {s}
-    /\ drainHold' = drainHold \cup {NewSlot}
+    /\ drainHold' = IF Bug = "lockNotInherited" THEN drainHold
+                    ELSE drainHold \cup {NewSlot}
     /\ IF Bug = "inlineTurn"
        THEN /\ spc' = [spc EXCEPT ![s] = "turn"]
             /\ UNCHANGED <<sidx, returned>>
