@@ -2,6 +2,7 @@
 #include "tools/agents/spool_protocol.h"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -560,6 +561,14 @@ TEST(SpoolProtocolTest, CheckAgainstReposRefusesANameOnAKindWithoutOne) {
               StatusIs(absl::StatusCode::kInvalidArgument,
                        ::testing::StrEq("name is only for the keep_ref kind")));
   EXPECT_EQ(view.calls, 0);
+}
+
+// A RepoView is used through its base (the runner holds one), so its
+// destructor is virtual: destroying a FakeRepoView through the base is
+// well defined.
+TEST(SpoolProtocolTest, ARepoViewIsDestroyedThroughItsBase) {
+  std::unique_ptr<RepoView> view = std::make_unique<FakeRepoView>();
+  EXPECT_TRUE(view->LaneIsClone(1));
 }
 
 }  // namespace
