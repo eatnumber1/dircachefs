@@ -16,6 +16,9 @@
 namespace dcfs::spool {
 namespace {
 
+// The longest id (spool_protocol.cc kMaxIdBytes), 64 bytes.
+constexpr size_t kIdLimit = 64;
+
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 
@@ -45,14 +48,11 @@ std::string RequestJson(std::string_view id, std::string_view kind,
 }
 
 // A request that passes the field rules and whose JSON is exactly `size`
-// bytes: the id is digits, so it carries the padding (the limit is measured
-// in bytes, section 8a: at most 4 KiB).
+// bytes: JSON allows trailing white space, which carries the padding (the limit
+// is measured in bytes, section 8a: at most 4 KiB).
 std::string RequestOfExactSize(size_t size) {
-  std::string prefix = R"({"id":")";
-  std::string suffix = R"(","kind":"check","lane":"1","branch":"b"})";
-  std::string json = prefix;
-  json.append(size - prefix.size() - suffix.size(), '0');
-  json += suffix;
+  std::string json = R"({"id":"1-1-1","kind":"check","lane":"1","branch":"b"})";
+  json.append(size - json.size(), ' ');
   return json;
 }
 
@@ -132,19 +132,18 @@ TEST(SpoolProtocolTest, ParseRequestRefusals) {
        .message = "the request is not valid JSON"},
       {.json = R"({"id":"1-1-1","kind":"check","lane":"1","branch":"b",})",
        .message = "the request is not valid JSON"},
-      {.json =
-           "{\"id\":\"1-1-1\",\"kind\":\"check\",\"lane\":\"1\","
-           "\"branch\":\"a\tb\"}",
+      {.json = "{\"id\":\"1-1-1\",\"kind\":\"check\",\"lane\":\"1\","
+               "\"branch\":\"a\tb\"}",
        .message = "the request is not valid JSON"},
       // id: digits and '-'.
       {.json = RequestJson("", "check", "1", "b"),
-       .message = "id must be digits and '-'"},
+       .message = "id must match [0-9-]{1,64}"},
       {.json = RequestJson("1-1-x", "check", "1", "b"),
-       .message = "id must be digits and '-'"},
+       .message = "id must match [0-9-]{1,64}"},
       {.json = RequestJson("1 1", "check", "1", "b"),
-       .message = "id must be digits and '-'"},
+       .message = "id must match [0-9-]{1,64}"},
       // id: at most 64 bytes, the stem of the request's file name.
-      {.json = RequestJson(std::string(65, '7'), "check", "1", "b"),
+      {.json = RequestJson(std::string(kIdLimit + 1, '7'), "check", "1", "b"),
        .message = "id must match [0-9-]{1,64}"},
       // kind: the closed set, exact.
       {.json = RequestJson(kId, "rebase", "1", "b"),
@@ -331,7 +330,7 @@ TEST(SpoolProtocolTest, IsValidId) {
   }
   // The id is the stem of the request's file name, so it is bounded: 64
   // bytes are accepted, 65 refused.
-  std::string id_of_64(64, '7');
+  std::string id_of_64(kIdLimit, '7');
   EXPECT_TRUE(IsValidId(id_of_64));
   EXPECT_FALSE(IsValidId(id_of_64 + "7"));
 }
@@ -447,15 +446,15 @@ TEST(SpoolProtocolTest, CheckAgainstRepos) {
 // to 3 digits is refused, naming the field, before the repositories are read.
 TEST(SpoolProtocolTest, CheckAgainstReposRefusesABadLane) {
   FakeRepoView view;
-  std::string_view bad_lanes[] = {"", "x", "1a", "-1", "1000", "007", "07",
-                                  "00", "000"};
+  std::string_view bad_lanes[] = {"",    "x",  "1a", "-1", "1000",
+                                  "007", "07", "00", "000"};
   for (std::string_view lane : bad_lanes) {
     SpoolRequest request = MakeRequest(kId, "check", lane, "feature/x", "");
-    EXPECT_THAT(CheckAgainstRepos(request, view),
-                StatusIs(absl::StatusCode::kInvalidArgument,
-                         ::testing::StrEq(
-                             "lane must be 1 to 3 digits with no leading "
-                             "zero")))
+    EXPECT_THAT(
+        CheckAgainstRepos(request, view),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 ::testing::StrEq("lane must be 1 to 3 digits with no leading "
+                                  "zero")))
         << lane;
   }
 }
@@ -478,7 +477,7 @@ TEST(SpoolProtocolTest, CheckAgainstReposChecksTheFieldsFirst) {
                ::testing::StrEq("name must match [A-Za-z0-9._-]{1,60}")));
   EXPECT_EQ(view.calls, 0);
   SpoolRequest long_branch =
-      MakeRequest(kId, "check", "4", std::string(200, 'a'), "");
+      MakeRequest(kId, "check", "4", std::string(2 * kMaxBranchChars, 'a'), "");
   EXPECT_THAT(
       CheckAgainstRepos(long_branch, view),
       StatusIs(absl::StatusCode::kInvalidArgument,

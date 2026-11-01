@@ -335,8 +335,10 @@ Settled here so that the parts of slice 3 can be built apart.
 - **Request**, `incoming/ID.json`, at most 4 KiB, no unknown key:
   `id`, `kind` (`check`, `merge` or `keep_ref`), `lane` (the number),
   `branch`, and `name` (for `keep_ref` only). `ID` is the client's
-  `<unix ns>-<pid>-<counter>`, the file's stem. Requests are taken in the order
-  of their names; one at a time.
+  `<unix ns>-<pid>-<counter>`, the file's stem, at most 64 bytes of digits and
+  `-`. The runner checks that the id is the stem of the file it came from
+  (`CheckIdMatchesStem`), so a request cannot claim another client's answer
+  file. Requests are taken in the order of their names; one at a time.
 - **Answer**, `answers/ID.json`: `id`, `verdict` (`granted` or `refused`),
   `reason` and `output_tail`. The client waits for it by inotify on `answers/`
   (an event; no polling loop, and the same for the runner on `incoming/`).

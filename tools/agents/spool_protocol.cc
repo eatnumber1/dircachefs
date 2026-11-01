@@ -27,6 +27,9 @@ constexpr size_t kMaxBranchChars = 100;
 constexpr size_t kMaxNameChars = 60;
 // The most digits a lane may have (section 8a: 1 to 3 digits).
 constexpr size_t kMaxLaneDigits = 3;
+// The longest id: it is the stem of a file name (255 bytes at most), and the
+// client's <unix ns>-<pid>-<counter> is about 40.
+constexpr size_t kMaxIdBytes = 64;
 
 // The parse options of the spool's JSON: the legacy nonconformant behaviors
 // are off, as json.h of the pinned protobuf recommends for new code (json.h
@@ -93,9 +96,8 @@ std::string_view WrongTypedField(const google::protobuf::Struct &object) {
 absl::Status CheckBranch(std::string_view branch) {
   if (branch.empty() || branch.size() > kMaxBranchChars ||
       !absl::c_all_of(branch, IsBranchChar)) {
-    return InvalidArgumentErrorBuilder()
-           << absl::StrCat("branch must match [A-Za-z0-9._/-]{1,",
-                           kMaxBranchChars, "}");
+    return InvalidArgumentErrorBuilder() << absl::StrCat(
+               "branch must match [A-Za-z0-9._/-]{1,", kMaxBranchChars, "}");
   }
   if (branch.starts_with('-')) {
     return InvalidArgumentErrorBuilder() << "branch must not start with '-'";
@@ -124,9 +126,8 @@ absl::Status CheckName(std::string_view name, bool keep_ref) {
            << "name is required for the keep_ref kind";
   }
   if (name.size() > kMaxNameChars || !absl::c_all_of(name, IsNameChar)) {
-    return InvalidArgumentErrorBuilder()
-           << absl::StrCat("name must match [A-Za-z0-9._-]{1,", kMaxNameChars,
-                           "}");
+    return InvalidArgumentErrorBuilder() << absl::StrCat(
+               "name must match [A-Za-z0-9._-]{1,", kMaxNameChars, "}");
   }
   if (name.starts_with('.') || name.starts_with('-')) {
     return InvalidArgumentErrorBuilder()
@@ -144,7 +145,8 @@ absl::Status CheckName(std::string_view name, bool keep_ref) {
 // message.
 absl::Status CheckFields(const SpoolRequest &request) {
   if (!IsValidId(request.id())) {
-    return InvalidArgumentErrorBuilder() << "id must be digits and '-'";
+    return InvalidArgumentErrorBuilder()
+           << absl::StrCat("id must match [0-9-]{1,", kMaxIdBytes, "}");
   }
   if (request.kind() != "check" && request.kind() != "merge" &&
       request.kind() != "keep_ref") {
@@ -172,16 +174,23 @@ std::string_view ShortField(std::string_view field) {
 }  // namespace
 
 bool IsValidId(std::string_view id) {
-  if (id.empty()) return false;
+  if (id.empty() || id.size() > kMaxIdBytes) return false;
   return absl::c_all_of(
       id, [](char c) { return (c >= '0' && c <= '9') || c == '-'; });
 }
 
+absl::Status CheckIdMatchesStem(const SpoolRequest &request,
+                                std::string_view stem) {
+  if (request.id() != stem) {
+    return InvalidArgumentErrorBuilder() << "id must be the file's stem";
+  }
+  return absl::OkStatus();
+}
+
 absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json) {
   if (json.size() > kMaxRequestBytes) {
-    return InvalidArgumentErrorBuilder()
-           << absl::StrCat("the request text must be at most ",
-                           kMaxRequestBytes, " bytes");
+    return InvalidArgumentErrorBuilder() << absl::StrCat(
+               "the request text must be at most ", kMaxRequestBytes, " bytes");
   }
   // A request is a JSON object: its first non-whitespace byte is '{'.
   size_t first = FirstNonSpace(json);

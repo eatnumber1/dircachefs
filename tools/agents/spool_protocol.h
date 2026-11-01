@@ -26,9 +26,16 @@ absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json);
 // proto's order, compact, the empty ones omitted.
 absl::StatusOr<std::string> AnswerJson(const SpoolAnswer &answer);
 
-// Whether `id` is a client id, digits and '-', as in
+// Whether `id` is a client id, 1 to 64 digits and '-', as in
 // 1730412345123456789-4242-3 (the client's <unix ns>-<pid>-<counter>).
 bool IsValidId(std::string_view id);
+
+// Whether the request's id is `stem`, the file name without its extension: a
+// request cannot claim another client's answer file. The runner checks it when
+// it takes a request (design note section 8a); ParseRequest cannot, since it
+// sees the text and not the file.
+absl::Status CheckIdMatchesStem(const SpoolRequest &request,
+                                std::string_view stem);
 
 // The facts of the repositories the spool's checks read (section 8a,
 // "Validation"): the tests fake it.
