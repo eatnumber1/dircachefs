@@ -1176,10 +1176,10 @@ its observability merged.
   selection and chains watches the pools and prompts. The routing foreman's
   reading of russ's words:
 
-  1. it tracks every perishable pool in the pools configuration (the Claude Max
-     week and session, the Gemini, agy Claude/GPT and Gemini 4 Argon windows,
-     the ChatGPT Plus and OpenCode Go windows and the free daily caps are the
-     pools of 2026-11-01) as used percent, elapsed percent of its window and
+  1. it tracks every perishable pool in `~/.config/dcfs/pools.toml` (the
+     Claude Max week and session, the Gemini, agy Claude/GPT and Gemini 4
+     Argon windows, the ChatGPT Plus and OpenCode Go windows and the free
+     daily caps are the pools of 2026-11-01) as used percent, elapsed percent of its window and
      projected percent at reset, against spending it by its reset without
      running out early (the Claude Max week's target is in
      [pace Claude quota](/docs/rules/process/pace-claude-quota.md));

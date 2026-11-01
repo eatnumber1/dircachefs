@@ -3,6 +3,11 @@
 By foreman-11, the owner of model selection. Surveys by Yubaba (history) and
 Gemini 3.8 flash (data); the claims below were spot-checked against the files.
 
+Paths: `t1-scores.md` and `decomposed-screens-2026-10-24.md` are in
+`docs/plan/notes/model-trial-2026-10-21/`; the `.tsv` files are in
+`docs/plan/`; the other notes are in `docs/plan/notes/`. A bare `:LINES`
+belongs to the file cited just before it.
+
 ## Yubaba and Totoro
 
 - Yubaba (`yubaba/qwen3.8-27b`): T1a/T1b whole-diff review about 1 of 5 and
@@ -30,7 +35,8 @@ Gemini 3.8 flash (data); the claims below were spot-checked against the files.
 - review-findings.tsv has no author-model column; of 101 steps with findings,
   81 are in the ledger and 50 have one unambiguous worker model. The ledger
   records model, tokens and cost well; verdict is 96% blank, escapes 7 rows.
-- One-off tally (the review-findings and ledger files above, joined by step
+- One-off tally (findings per step authored by the model, from the
+  review-findings and ledger files above, joined by step
   on 2026-11-01; its script was scratch and is not kept): Sonnet 260 steps with
   0.90 blocker-or-should findings per step, Haiku 0.41, Sol 0.29, Yubaba 0.15,
   GLM 0.0, Opus 2.11 (9 steps). Only two escapes tie to a step with a known
