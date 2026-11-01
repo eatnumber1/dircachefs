@@ -4336,7 +4336,7 @@ class ClaudeBackendTest(unittest.TestCase):
 
     def test_weekly_remaining_pct_from_the_panel_without_a_session_block(self):
         # What claude_usage prints for claude 2.1.309's changed panel (recorded
-        # 2026-10-31): no "Current session" line, the week as before.
+        # 2026-10-31), abridged: no "Current session" line, the week as before.
         panel = (
             "Current week (all models)\n"
             "\u2588\u2588\u2588 38% used\n"

@@ -1511,7 +1511,8 @@ class UsageParsersTest(unittest.TestCase):
     def test_parse_claude_usage_without_a_session_line_has_the_week(self):
         env = dashboard_lanes.Env.from_environ({"HOME": "/tmp"})
         env.now = lambda: "2026-11-01T15:00:00Z"
-        # What claude_usage prints for the changed panel (recorded 2026-10-31).
+        # What claude_usage prints for the changed panel (recorded 2026-10-31),
+        # abridged.
         text = (
             "Current week (all models)\n"
             "\u2588\u2588\u2588 38% used\n"
