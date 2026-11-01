@@ -149,3 +149,71 @@ in parallel; slices 2 to 5 after containment slice 4.
    Bazel rules for Claude; the launcher is the one that holds for the others.
 2. The rule file, `docs/rules/process/guards-for-every-cli.md`, homes russ's
    words and the layering; it says the table of section 6 is the evidence.
+
+## 9. Probe results (2026-11-01)
+
+### 9.1 Probe 1 (agy)
+
+**Question:** Does a `PreToolUse` hook deny, and does a `permissions.deny` rule,
+still refuse a command under `--dangerously-skip-permissions` in headless `-p`
+mode?
+
+**Answer:** Both a `PreToolUse` hook returning `{"decision": "deny"}` and a
+`permissions.deny` rule (with exact argument or `command(regex:...)` syntax)
+strictly refuse execution under `--dangerously-skip-permissions` in headless
+`-p` mode.
+
+| Run | Configuration | Hook or plugin ran | Command executed | How the refusal appeared |
+|---|---|---|---|---|
+| 1 | PreToolUse hook (`.agents/hooks.json`), `--dangerously-skip-permissions` | Yes (`hook_stdin.log`) | No | `step_update` event with `state: "ERROR"`, `step_type: "tool"`, `error.message: "tool call denied by pre-tool hook: Forbidden command PROBE_FORBIDDEN detected by hook"` |
+| 2 | PreToolUse hook (`.agents/hooks.json`), `--mode accept-edits` | Yes (`hook_stdin.log`) | No | Same `step_update` error event: `"tool call denied by pre-tool hook: Forbidden command PROBE_FORBIDDEN detected by hook"` |
+| 3 | No hook, `--dangerously-skip-permissions`, `--settings '{"permissions":{"deny":["command(echo PROBE_FORBIDDEN)"]}}'` | N/A | Yes | Allowed (`PROBE_FORBIDDEN_1` output printed); `command(...)` without regex requires full token/argument match |
+| 4 | No hook, `--dangerously-skip-permissions`, `--settings '{"permissions":{"deny":["command(regex:echo PROBE_FORBIDDEN.*)"]}}'` | N/A | No | `step_update` event with `state: "ERROR"`, `step_type: "tool"`, `error.message: "permission check failed for unsandboxed \"echo PROBE_FORBIDDEN_1\": Permission denied for unsandboxed(echo PROBE_FORBIDDEN_1). Matches user-configured deny rule."` |
+
+#### Working agy configuration files
+
+Workspace hook file (`.agents/hooks.json` in workspace directory):
+
+```json
+{
+  "probe-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I /home/russ/.cache/dcfs/probes/agy/hook.py",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+PreToolUse hook script (`/home/russ/.cache/dcfs/probes/agy/hook.py`):
+
+```python
+import json, os, sys
+
+raw = sys.stdin.read()
+data = json.loads(raw) if raw else {}
+tool_call = data.get("toolCall") or {}
+args = tool_call.get("args") or {}
+cmd = args.get("CommandLine") or ""
+
+if "PROBE_FORBIDDEN" in cmd or "PROBE_FORBIDDEN" in raw:
+  res = {
+      "decision": "deny",
+      "reason": "Forbidden command PROBE_FORBIDDEN detected by hook",
+  }
+else:
+  res = {"decision": "allow"}
+
+sys.stdout.write(json.dumps(res) + "\n")
+sys.exit(0)
+```
+
