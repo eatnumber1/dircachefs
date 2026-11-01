@@ -1,5 +1,5 @@
 \* SPDX-License-Identifier: MIT
------------------------- MODULE gate_nested_under_claim ------------------------
+---------------------- MODULE gate_nested_under_claim -----------------------
 (***************************************************************************)
 (* Known bug, not the code (the code refuses, RefuseUnderClaim): a gate    *)
 (* started by a client that holds a claim (BugHoldThroughProgram: the      *)

@@ -10,13 +10,21 @@
 (* signal handlers, claims its weight in units under admission, starts     *)
 (* the Bazel client as a child that does not inherit the lock descriptors, *)
 (* waits for it, and lets go of the claim when it exits. A claim that      *)
-(* does not fit lets go of the units it took but keeps admission, and      *)
-(* blocks until any unit it found occupied is released; it then scans      *)
-(* again, still under admission. So the claims are served in the order of  *)
-(* admission, and a full-budget claim is not overtaken by the lights that  *)
-(* come after it (BugAdmitWhileWaiting is the gate that let go of          *)
-(* admission to wait on the first occupied unit, and starved). The client  *)
-(* may start a Bazel server that outlives it.                              *)
+(* does not fit keeps the units it took and keeps admission, and blocks in *)
+(* flock on the first unit it found occupied, which the kernel wakes when  *)
+(* the unit is released (a holder that is killed included); it keeps that  *)
+(* unit and scans again, still under admission. So the claims are served   *)
+(* in the order of admission, and a full-budget claim is not overtaken by  *)
+(* the lights that come after it (BugAdmitWhileWaiting is the gate that    *)
+(* let go of admission to wait on the first occupied unit, and starved).   *)
+(* No other gate holds a partial claim, since admission is held, and what  *)
+(* a unit's holder needs to release it is not admission: unless the holder *)
+(* is itself waiting for a gate that its client started. Such a nested     *)
+(* gate would wait for admission behind the claim that waits for its       *)
+(* parent's units: the gate refuses to start under a held claim            *)
+(* (RefuseUnderClaim; BugHoldThroughProgram is how the model gets a gate   *)
+(* started by a client that holds one). The client may start a Bazel       *)
+(* server that outlives it.                                                *)
 (*                                                                         *)
 (* A gate of a `bazel run` has two phases: the build, under its claim, by  *)
 (* the Bazel client; then the program, which holds no unit (the claim is   *)
@@ -48,11 +56,6 @@ CONSTANTS
     Kills,       \* a gate may be killed by SIGKILL
     Servers,     \* the client may start a server that outlives it
     FlockFails,  \* a flock call may fail (OSError)
-    \* The gate before its supervisor: a claim that does not fit holds
-    \* admission and what it took, and waits for the occupied units in index
-    \* order (reserve's loop of blocking flocks). Today's gate also holds
-    \* admission while it waits, but holds no unit and wakes on any.
-    BugHoldAcrossWait,
     \* Not the code: a claim that does not fit lets go of admission but
     \* keeps the units it took while it waits (a deadlock, since another
     \* claim may be admitted and wait for what this one holds).
@@ -96,7 +99,7 @@ ASSUME /\ NumUnits \in Nat \ {0}
        /\ Len(Parents) = Len(Weights)
        /\ \A i \in 1..Len(Parents) : Parents[i] < i
        /\ MaxSignals \in Nat
-       /\ \A c \in {Kills, Servers, FlockFails, BugHoldAcrossWait,
+       /\ \A c \in {Kills, Servers, FlockFails,
                     BugPartialAcrossWait, BugInheritFds, BugNoAdmission,
                     BugSharedLock, BugCancelWhileLaunching,
                     BugDropSignalWhileLaunching, BugAcceptShortClaim,
@@ -125,18 +128,29 @@ Domains == [s \in Sups |-> 1]
 \* its states are not doubled by a flag nobody reads.
 Timeouts == TRUE
 \* BugAdmitWhileWaiting, set by a configuration like the knobs above
-\* (`BugAdmitWhileWaiting <- Yes`): the gate before gate-fair. A claim that
-\* does not fit lets go of admission, holding nothing, and blocks on the
-\* lowest occupied unit; once that unit is free it takes admission and scans
-\* again. flock has no FIFO, so a light that begins after it takes the freed
-\* unit first, again and again: with a stream of lights a full-budget claim
-\* never ends (gate_stream.tla; the incident of 2026-10-31, when seven gates
-\* waited with the host at a load of 6.4 on 8 cores).
+\* (`BugAdmitWhileWaiting <- Yes`): the gate before 2026-10-31. A claim that
+\* does not fit lets go of what it took and of admission, holding nothing,
+\* and blocks on the lowest occupied unit; once that unit is free it takes
+\* admission and scans again. flock has no FIFO, so a light that begins after
+\* it takes the freed unit first, again and again: with a stream of lights a
+\* full-budget claim never ends (gate_stream.tla; the incident of
+\* 2026-10-31, when seven gates waited with the host at a load of 6.4 on 8
+\* cores).
 BugAdmitWhileWaiting == FALSE
+\* RefuseUnderClaim, set the same way (`RefuseUnderClaim <- Yes`): the code
+\* as it is. A gate started with the marker of a held claim (DCFS_GATE_CLAIM,
+\* which a gate puts in the environment of its clients while it holds a
+\* claim) names a live process that holds one, and refuses at once, before
+\* any claim: a gate its parent's client started (Parents) while that client
+\* holds units. Off, such a gate waits for admission, and deadlocks behind a
+\* claim that waits for the units its own parent holds
+\* (known_bugs/gate_nested_under_claim.cfg).
+RefuseUnderClaim == FALSE
 \* Whether a claim that does not fit gives admission up while it waits.
 AdmitsWhileWaiting == BugAdmitWhileWaiting \/ BugPartialAcrossWait
 
 ASSUME /\ BugAdmitWhileWaiting \in BOOLEAN
+       /\ RefuseUnderClaim \in BOOLEAN
        /\ \A s \in Sups : /\ Costs[s] \in Nat
                            /\ Steps[s] \in Nat \ {0}
                            /\ Afters[s] \in 0..(s - 1)
@@ -152,22 +166,22 @@ Roles == {"sup", "cli", "srv"}
 
 \* A gate's life. "new": before reserve; "admit": about to take admission
 \* (blocked on it, if another gate holds it); "scan": holding admission, its
-\* nonblocking scan and what follows; "oldwait": BugHoldAcrossWait's
-\* blocking loop; "waiting": the claim did not fit; the gate holds no unit and
-\* blocks until a unit it found occupied is released, keeping admission
-\* (BugAdmitWhileWaiting: without it, blocked on the lowest occupied unit);
-\* "woken": holding that unit for one step (BugAdmitWhileWaiting only);
-\* "claimed": the claim is whole and the client not started; "launching": `launching = True`, the client
-\* not yet created; "spawned": the client exists and `child` is not yet
+\* nonblocking scan and what follows; "waiting": the claim did not fit; the
+\* gate keeps the units it took and admission, and is blocked in flock on the
+\* first unit it found occupied (BugAdmitWhileWaiting: holding nothing and no
+\* admission, on the lowest occupied unit); "woken": holding that unit for
+\* one step (BugAdmitWhileWaiting only); "claimed": the claim is whole and
+\* the client not started; "launching": `launching = True`, the client not
+\* yet created; "spawned": the client exists and `child` is not yet
 \* bound; "running": `child` is bound; "reaped": child.wait() has returned;
 \* "program": a run's build has ended and its units are let go, and its
 \* program runs; "unwinding": an exception is leaving reserve's body;
 \* "released": the claim is let go, the handlers not yet restored. "done": it
 \* returned the client's status; "aborted": it returned without a client's
-\* status (a signal before the client, a failed launch, a failed flock);
-\* "dead": SIGKILL.
+\* status (a signal before the client, a failed launch, a failed flock, a
+\* refusal); "dead": SIGKILL.
 Finals == {"done", "aborted", "dead"}
-Pcs == {"new", "admit", "scan", "oldwait", "waiting", "woken", "claimed",
+Pcs == {"new", "admit", "scan", "waiting", "woken", "claimed",
         "launching", "spawned", "running", "reaped", "program",
         "unwinding", "released"} \cup Finals
 
@@ -242,9 +256,13 @@ Free(s, u) == \A t \in Sups : Dir(t) = Dir(s) => refs[t][u] = {}
 Holds(s) == {u \in Units : refs[s][u] # {}}
 Mine(s) == {u \in Units : "sup" \in refs[s][u]}
 
+\* The units the scan has still to try: those from the next index on that the
+\* gate does not hold (a unit it blocked on and kept is not tried again).
+Todo(s) == {u \in Units : u >= sc[s].idx /\ u \notin sc[s].got}
+
 \* The scan loop has ended: every unit was tried, or the weight is reached
 \* (the loop's break).
-Finished(s) == sc[s].idx = NumUnits \/ Cardinality(sc[s].got) = Weight(s)
+Finished(s) == Todo(s) = {} \/ Cardinality(sc[s].got) = Weight(s)
 
 \* The scan has the claim `len(held) == units` (BugAcceptShortClaim: any).
 Whole(s) == Cardinality(sc[s].got) = Weight(s) \/ BugAcceptShortClaim
@@ -270,15 +288,33 @@ RefsAfterSpawn(s) ==
 -----------------------------------------------------------------------------
 (* The supervisor (tools/agents/bazel_gate.py: main and reserve). *)
 
+\* The gate was started by a client that holds a claim, so it has the marker of
+\* a live holder in its environment (a gate puts it in the environment of its
+\* clients while it holds units, and of nothing else: not of a run's program,
+\* which runs after the claim is let go). A killed parent is no holder: the
+\* marker names a process that is gone.
+UnderClaim(s) ==
+    /\ Parents[s] # 0 /\ ~RunsProgram(Parents[s])
+    /\ Weight(Parents[s]) > 0 /\ pc[Parents[s]] # "dead"
+
+Refusing(s) == RefuseUnderClaim /\ UnderClaim(s)
+
+\* main: a gate with such a marker refuses at once, before it installs
+\* handlers or claims anything, and exits with status 1.
+Refuse(s) ==
+    /\ pc[s] = "new" /\ ParentRuns(s) /\ Refusing(s)
+    /\ pc' = [pc EXCEPT ![s] = "aborted"]
+    /\ UNCHANGED <<refs, adm, sc, cl, sg>>
+
 \* main: the four handlers are installed, before admission.
 Install(s) ==
-    /\ pc[s] = "new" /\ ~sg[s].inst /\ ParentRuns(s)
+    /\ pc[s] = "new" /\ ~sg[s].inst /\ ParentRuns(s) /\ ~Refusing(s)
     /\ sg' = [sg EXCEPT ![s].inst = TRUE]
     /\ UNCHANGED <<pc, refs, adm, sc, cl>>
 
 \* reserve is entered. A weight of 0 yields at once (units == 0).
 Begin(s) ==
-    /\ pc[s] = "new" /\ ParentRuns(s)
+    /\ pc[s] = "new" /\ ParentRuns(s) /\ ~Refusing(s)
     /\ pc' = [pc EXCEPT ![s] = IF Weight(s) = 0 THEN "claimed" ELSE "admit"]
     /\ UNCHANGED <<refs, adm, sc, cl, sg>>
 
@@ -296,52 +332,35 @@ LockAdmission(s) ==
 \* not free is occupied (BlockingIOError).
 TryUnit(s) ==
     /\ pc[s] = "scan" /\ ~Finished(s)
-    /\ LET u == sc[s].idx IN
+    /\ LET u == Min(Todo(s)) IN
          IF Free(s, u) \/ BugSharedLock
          THEN /\ refs' = [refs EXCEPT ![s][u] = {"sup"}]
-              /\ sc' = [sc EXCEPT ![s].idx = @ + 1, ![s].got = @ \cup {u}]
-         ELSE /\ sc' = [sc EXCEPT ![s].idx = @ + 1, ![s].occ = @ \cup {u}]
+              /\ sc' = [sc EXCEPT ![s].idx = u + 1, ![s].got = @ \cup {u}]
+         ELSE /\ sc' = [sc EXCEPT ![s].idx = u + 1, ![s].occ = @ \cup {u}]
               /\ UNCHANGED refs
     /\ UNCHANGED <<pc, adm, cl, sg>>
 
-\* A scan that did not reach the weight unlocks what it took, one flock
-\* each (`for fd in held: flock(fd, LOCK_UN)`).
+\* BugAdmitWhileWaiting, the gate before 2026-10-31: a scan that did not
+\* reach the weight unlocks what it took, one flock each (`for fd in held:
+\* flock(fd, LOCK_UN)`). The gate as it is keeps what it took.
 ReleasePartial(s) ==
-    /\ pc[s] = "scan" /\ Finished(s)
+    /\ pc[s] = "scan" /\ Finished(s) /\ BugAdmitWhileWaiting
     /\ Cardinality(sc[s].got) < Weight(s) /\ sc[s].got # {}
-    /\ ~BugHoldAcrossWait /\ ~BugPartialAcrossWait /\ ~BugAcceptShortClaim
+    /\ ~BugPartialAcrossWait /\ ~BugAcceptShortClaim
     /\ LET u == Min(sc[s].got) IN
          /\ refs' = [refs EXCEPT ![s][u] = {}]
          /\ sc' = [sc EXCEPT ![s].got = @ \ {u}]
-    /\ UNCHANGED <<pc, adm, cl, sg>>
-
-\* BugHoldAcrossWait: the gate before its supervisor blocked on each occupied unit
-\* in index order, holding admission and what it had, until it had the
-\* weight.
-GoOldWait(s) ==
-    /\ pc[s] = "scan" /\ Finished(s) /\ BugHoldAcrossWait
-    /\ Cardinality(sc[s].got) < Weight(s)
-    /\ pc' = [pc EXCEPT ![s] = "oldwait"]
-    /\ UNCHANGED <<refs, adm, sc, cl, sg>>
-
-OldAcquire(s) ==
-    /\ pc[s] = "oldwait"
-    /\ Cardinality(sc[s].got) < Weight(s)
-    /\ LET u == Min(sc[s].occ \ sc[s].got) IN
-         /\ Free(s, u)
-         /\ refs' = [refs EXCEPT ![s][u] = {"sup"}]
-         /\ sc' = [sc EXCEPT ![s].got = @ \cup {u}]
     /\ UNCHANGED <<pc, adm, cl, sg>>
 
 \* The scan is over: flock(admission, LOCK_UN) after the loop of claim(). A
 \* whole claim is returned. BugAdmitWhileWaiting goes on to block on the
 \* lowest occupied unit with admission let go (the old wait_for_unit's
 \* `occupied[0]`), holding nothing; BugPartialAcrossWait keeps the units
-\* taken; BugHoldAcrossWait never gets here with less than the weight.
+\* taken.
 Unadmit(s) ==
-    /\ pc[s] \in {"scan", "oldwait"} /\ Finished(s)
+    /\ pc[s] = "scan" /\ Finished(s)
     /\ \/ Whole(s)
-       \/ pc[s] = "scan" /\ ~BugHoldAcrossWait /\ AdmitsWhileWaiting
+       \/ AdmitsWhileWaiting
           /\ (sc[s].got = {} \/ BugPartialAcrossWait)
     /\ adm' = [adm EXCEPT ![Dir(s)] = IF @ = s THEN None ELSE @]
     /\ IF Whole(s)
@@ -350,39 +369,32 @@ Unadmit(s) ==
             /\ sc' = [sc EXCEPT ![s].tgt = Min(sc[s].occ)]
     /\ UNCHANGED <<refs, cl, sg>>
 
-\* The scan did not reach the weight and has let go of what it took: the gate
-\* keeps admission and goes on to wait (claim()'s `wait`), holding no unit.
+\* The scan did not reach the weight: the gate keeps what it took and
+\* admission, and blocks in flock on the first unit it found occupied (claim()'s
+\* `flock(fd, LOCK_EX)` on `occupied[0]`).
 GoWait(s) ==
     /\ pc[s] = "scan" /\ Finished(s)
-    /\ ~Whole(s) /\ sc[s].got = {}
-    /\ ~BugHoldAcrossWait /\ ~AdmitsWhileWaiting
+    /\ ~Whole(s)
+    /\ ~AdmitsWhileWaiting
     /\ pc' = [pc EXCEPT ![s] = "waiting"]
-    /\ UNCHANGED <<refs, adm, sc, cl, sg>>
-
-\* A unit the scan found occupied has been released (the close of its file is
-\* what the wait is woken by: an inotify watch on the slots directory), and
-\* the gate scans again, still under admission. Nothing but a release can
-\* free a unit meanwhile, since no other gate is admitted.
-Wake(s) ==
-    /\ pc[s] = "waiting" /\ ~AdmitsWhileWaiting
-    /\ \E u \in sc[s].occ : Free(s, u)
-    /\ pc' = [pc EXCEPT ![s] = "scan"]
-    /\ sc' = [sc EXCEPT ![s] = [idx |-> 0, got |-> {}, occ |-> {}, tgt |-> 0]]
+    /\ sc' = [sc EXCEPT ![s].tgt = Min(sc[s].occ)]
     /\ UNCHANGED <<refs, adm, cl, sg>>
 
-\* The wait ends with no unit freed: the watch also reports the close of a
-\* file by a gate that did not hold the unit (every gate opens all the unit
-\* files, and closes them), and the first scan after the watch is made is not
-\* waited for. The scan finds the claim does not fit and the gate waits again,
-\* in the state it waited in. So it adds no behaviour to the model, and it is
-\* not a step of Next: TLC reports a deadlock only where no step is enabled,
-\* and a gate that waits for a unit that never comes would have this one to
-\* take for ever. Only the trace spec takes it (GateTrace.tla, T_Wake).
-SpuriousWake(s) ==
+\* The blocked flock returns: nobody holds the unit (the kernel wakes the
+\* waiters of a lock when it goes: the holder's exit, or its death, SIGKILL
+\* included, removes it). The gate keeps the unit (it is its own now) and
+\* scans again for the units it has not got, still under admission. Nothing
+\* but a release can free a unit meanwhile, no other gate being admitted, and
+\* no wake can be missed: the call blocks on the lock itself, not on an event
+\* that precedes it.
+BlockAcquire(s) ==
     /\ pc[s] = "waiting" /\ ~AdmitsWhileWaiting
+    /\ Free(s, sc[s].tgt)
+    /\ refs' = [refs EXCEPT ![s][sc[s].tgt] = {"sup"}]
     /\ pc' = [pc EXCEPT ![s] = "scan"]
-    /\ sc' = [sc EXCEPT ![s] = [idx |-> 0, got |-> {}, occ |-> {}, tgt |-> 0]]
-    /\ UNCHANGED <<refs, adm, cl, sg>>
+    /\ sc' = [sc EXCEPT ![s].idx = 0, ![s].got = @ \cup {sc[s].tgt},
+                        ![s].occ = {}]
+    /\ UNCHANGED <<adm, cl, sg>>
 
 \* BugAdmitWhileWaiting's wait_for_unit: flock(unit, LOCK_EX) returns once no
 \* one has the unit. The gate holds it, for one step.
@@ -532,7 +544,7 @@ Count(s) == sg' = [sg EXCEPT ![s].n = @ + 1]
 \* where the gate is, and the exception closes what it holds.
 SigCancel(s) ==
     /\ CanSignal(s)
-    /\ pc[s] \in {"admit", "scan", "oldwait", "waiting", "woken"}
+    /\ pc[s] \in {"admit", "scan", "waiting", "woken"}
     /\ pc' = [pc EXCEPT ![s] = "aborted"]
     /\ ExitSup(s)
     /\ Count(s)
@@ -607,7 +619,7 @@ Timeout(s) ==
 \* flock raises OSError in a blocking call or a scan.
 FlockFail(s) ==
     /\ FlockFails
-    /\ pc[s] \in {"admit", "scan", "oldwait", "waiting", "woken"}
+    /\ pc[s] \in {"admit", "scan", "waiting", "woken"}
     /\ pc' = [pc EXCEPT ![s] = "aborted"]
     /\ ExitSup(s)
     /\ UNCHANGED <<sc, cl, sg>>
@@ -626,9 +638,10 @@ Init ==
 
 \* What a gate does on its own, and what the others and the kernel do.
 Step(s) ==
-    \/ Install(s) \/ Begin(s) \/ LockAdmission(s) \/ TryUnit(s)
-    \/ ReleasePartial(s) \/ GoOldWait(s) \/ OldAcquire(s) \/ Unadmit(s)
-    \/ GoWait(s) \/ Wake(s) \/ WakeLock(s) \/ WakeUnlock(s) \/ Launch(s)
+    \/ Refuse(s) \/ Install(s) \/ Begin(s) \/ LockAdmission(s) \/ TryUnit(s)
+    \/ ReleasePartial(s) \/ Unadmit(s)
+    \/ GoWait(s) \/ BlockAcquire(s) \/ WakeLock(s) \/ WakeUnlock(s)
+    \/ Launch(s)
     \/ Spawn(s) \/ Bind(s)
     \/ LaunchFails(s) \/ ReturnClaim(s) \/ Reaped(s) \/ NextClient(s)
     \/ ReleaseForProgram(s)
@@ -681,20 +694,29 @@ ClaimReleasedOnDeath ==
     \A s \in Sups : pc[s] = "dead" => Holds(s) = {}
 
 \* A gate that waits for a unit holds admission: the claims are served in the
-\* order of admission, and none that comes later overtakes it (gate-fair). The
-\* gate before it let go of admission to wait (BugAdmitWhileWaiting; "woken"
-\* is its step), and starved (EveryGateEnds, gate_stream.tla).
+\* order of admission, and none that comes later overtakes it. The gate before
+\* 2026-10-31 let go of admission to wait (BugAdmitWhileWaiting; "woken" is
+\* its step), and starved (EveryGateEnds, gate_stream.tla).
 WaiterHoldsAdmission ==
     \A s \in Sups :
-        pc[s] \in {"waiting", "woken", "oldwait"} => adm[Dir(s)] = s
+        pc[s] \in {"waiting", "woken"} => adm[Dir(s)] = s
 
-\* ... or while it holds units it took (the one it waits on, for a step,
-\* apart).
-WaiterHoldsNoUnits ==
+\* A partial claim is held only under admission: a gate that holds units and
+\* has not got its whole weight holds admission, so no other gate is admitted
+\* and can hold a partial claim beside it (two partial claims across a wait
+\* deadlock: BugPartialAcrossWait).
+PartialClaimHoldsAdmission ==
     \A s \in Sups :
-        /\ pc[s] = "waiting" => Holds(s) = {}
-        /\ pc[s] = "oldwait" => sc[s].got = {}
-        /\ pc[s] = "woken" => Holds(s) = {sc[s].tgt}
+        pc[s] \in {"scan", "waiting"} /\ Holds(s) # {} =>
+            adm[Dir(s)] = s
+
+\* While a gate waits, it holds exactly the units it took and kept: not the
+\* one it waits on, and none that it let go of (BugAdmitWhileWaiting holds
+\* nothing, and the one it waits on for a step).
+WaiterHoldsItsPartialClaim ==
+    \A s \in Sups :
+        /\ pc[s] = "waiting" => Holds(s) = sc[s].got
+        /\ pc[s] = "woken" => Holds(s) = sc[s].got \cup {sc[s].tgt}
 
 \* A gate past admission has its whole weight, and no more.
 ClaimIsWhole ==

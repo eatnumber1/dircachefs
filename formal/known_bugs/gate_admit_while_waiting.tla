@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: MIT
 ---------------------- MODULE gate_admit_while_waiting ----------------------
 (***************************************************************************)
-(* Known bug: the gate before gate-fair. A claim that did not fit let go   *)
+(* Known bug: the gate before 2026-10-31. A claim that did not fit let go  *)
 (* of admission, holding nothing, and blocked on the lowest occupied unit  *)
 (* (BugAdmitWhileWaiting). Expected: WaiterHoldsAdmission is violated: the *)
 (* waiting gate does not hold admission, so a gate that comes later is     *)

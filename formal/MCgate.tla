@@ -9,6 +9,7 @@ EXTENDS gate
 W22 == <<2, 2>>
 W221 == <<2, 2, 1>>
 W211 == <<2, 1, 1>>
+W112 == <<1, 1, 2>>
 W20 == <<2, 0>>
 
 W2 == <<2>>
@@ -36,7 +37,8 @@ C122 == <<1, 2, 2>>
 \* The model keeps no timeouts (Timeouts <- Never).
 Never == FALSE
 
-\* The gate before gate-fair (BugAdmitWhileWaiting <- Yes).
+\* The gate before 2026-10-31 (BugAdmitWhileWaiting <- Yes), and the gate as it
+\* is: a gate started under a held claim is refused (RefuseUnderClaim <- Yes).
 Yes == TRUE
 
 \* How many Bazel clients each gate's supervisor runs under one claim (Steps).

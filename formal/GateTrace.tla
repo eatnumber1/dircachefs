@@ -47,13 +47,14 @@ WeightOf(id) ==
                                           /\ Log[i].s = id].w
     ELSE 0
 TraceWeights == [i \in 1..Len(Ids) |-> WeightOf(Ids[i])]
-\* The gate that started a gate, from the `parent` field of its begin line (the
-\* gate's own, which its program's environment carried to it), or 0.
+\* The gate that started a gate, from the `parent` field of its begin line (or
+\* of its refused line: a gate that is refused writes no begin line), which is
+\* the gate's own name, carried in the environment of the client or program
+\* that started it, or 0.
+IsStart(i, id) == Log[i].ev \in {"begin", "refused"} /\ Log[i].s = id
 ParentOf(id) ==
-    IF \E i \in 1..Len(Log) : Log[i].ev = "begin" /\ Log[i].s = id
-                              /\ "parent" \in DOMAIN Log[i]
-    THEN IdxOf(Log[CHOOSE i \in 1..Len(Log) : Log[i].ev = "begin"
-                                              /\ Log[i].s = id].parent)
+    IF \E i \in 1..Len(Log) : IsStart(i, id) /\ "parent" \in DOMAIN Log[i]
+    THEN IdxOf(Log[CHOOSE i \in 1..Len(Log) : IsStart(i, id)].parent)
     ELSE 0
 TraceParents == [i \in 1..Len(Ids) |-> ParentOf(Ids[i])]
 \* A gate is a run when its trace has the line of its program's exit.
@@ -62,6 +63,11 @@ TraceIsRun(s) ==
 
 \* The signals a gate may get: at most one per line.
 TraceMax == Len(Log)
+
+\* What a configuration sets with `<-`, as MCgate.tla's Yes does: the code's
+\* refusal of a gate started under a held claim (RefuseUnderClaim), and, for a
+\* known-bug trace, the gate before 2026-10-31 (BugAdmitWhileWaiting).
+Yes == TRUE
 
 VARIABLE l  \* the next event
 
@@ -75,6 +81,9 @@ UnitName(u) == "unit-" \o ToString(u)
 
 TraceInit == Init /\ l = 1
 
+\* A gate started with the marker of a live holder refuses before anything
+\* else (no `install`, no `begin`).
+T_Refused == Ev("refused") /\ Refuse(S) /\ Next1
 T_Install == Ev("install") /\ Install(S) /\ Next1
 T_Begin == Ev("begin") /\ Begin(S) /\ Next1
 
@@ -86,23 +95,25 @@ T_LockAdmission ==
 T_TryUnit ==
     Ev("flock") /\ E.op = "nb"
     /\ TryUnit(S)
-    /\ E.f = UnitName(sc[S].idx)
+    /\ E.f = UnitName(Min(Todo(S)))
     /\ E.ok = (sc'[S].got # sc[S].got)
-    /\ Next1
-T_ReleasePartial ==
-    Ev("flock") /\ E.op = "un"
-    /\ ReleasePartial(S)
-    /\ E.f = UnitName(Min(sc[S].got))
     /\ Next1
 T_Unadmit ==
     Ev("flock") /\ E.op = "un" /\ E.f = "admission"
     /\ Unadmit(S) /\ Next1
-\* The scan did not reach the weight: `wait`, after the units it took are let
-\* go (a gate waits with admission kept), then `wake`, once a unit is released
-\* (or at once, for the scan that follows the making of the watch), before the
-\* scan again. A `wake` with no unit free is SpuriousWake.
-T_GoWait == Ev("wait") /\ GoWait(S) /\ Next1
-T_Wake == Ev("wake") /\ (Wake(S) \/ SpuriousWake(S)) /\ Next1
+\* The scan did not reach the weight: `wait` names the first unit it found
+\* occupied, and is written before the blocking flock on it (the gate keeps
+\* what it took and admission). The line of that flock, once it returned, is
+\* the unit taken: `flock` `ex` on a unit. The scan follows.
+T_GoWait ==
+    Ev("wait") /\ GoWait(S)
+    /\ E.f = UnitName(sc'[S].tgt)
+    /\ Next1
+T_BlockAcquire ==
+    Ev("flock") /\ E.op = "ex" /\ E.f # "admission"
+    /\ BlockAcquire(S)
+    /\ E.f = UnitName(sc[S].tgt)
+    /\ Next1
 T_FlockFail == Ev("flock_failed") /\ FlockFail(S) /\ Next1
 
 T_Launch == Ev("launching") /\ Launch(S) /\ Next1
@@ -199,8 +210,8 @@ T_ServerStart == Ev("server_started") /\ ServerStart(S) /\ Next1
 T_ServerExit == Ev("server_exited") /\ ServerExit(S) /\ Next1
 
 TraceNext ==
-    \/ T_Install \/ T_Begin \/ T_LockAdmission \/ T_TryUnit
-    \/ T_ReleasePartial \/ T_Unadmit \/ T_GoWait \/ T_Wake
+    \/ T_Refused \/ T_Install \/ T_Begin \/ T_LockAdmission \/ T_TryUnit
+    \/ T_Unadmit \/ T_GoWait \/ T_BlockAcquire
     \/ T_FlockFail \/ T_Launch \/ T_Spawn \/ T_LaunchFails \/ T_Reaped
     \/ T_Released \/ T_ProgramExits \/ T_Exit \/ T_SigCancel \/ T_SigQueue
     \/ T_SigForwarded

@@ -3,18 +3,16 @@
 # action has no event of its own. tools/gate_trace_validate.cc checks that
 # every action of gate.tla and every T_ action of GateTrace.tla is here and
 # that some test's trace takes every T_ action named.
+Refuse         T_Refused  (a gate started under a held claim refuses before it installs handlers or begins)
 Install        T_Install
 Begin          T_Begin
 LockAdmission  T_LockAdmission
 TryUnit        T_TryUnit
-ReleasePartial T_ReleasePartial
-GoOldWait      -  the gate before its supervisor (BugHoldAcrossWait); the code has no such step
-OldAcquire     -  the same
+ReleasePartial -  the gate before 2026-10-31 (BugAdmitWhileWaiting), which unlocked a partial claim before it waited; the code keeps it
 Unadmit        T_Unadmit
-GoWait         T_GoWait
-Wake           T_Wake
-SpuriousWake   T_Wake  (a wake with no unit freed: the watch also reports the close of a file by a gate that held no unit, and the scan after the watch is made is not waited for)
-WakeLock       -  the gate before gate-fair (BugAdmitWhileWaiting), which let go of admission to wait on one unit; the code has no such step
+GoWait         T_GoWait  (the `wait` line names the unit it blocks on, written before the blocking flock)
+BlockAcquire   T_BlockAcquire  (the `flock` `ex` line of a unit, written after the blocking flock returned)
+WakeLock       -  the gate before 2026-10-31 (BugAdmitWhileWaiting), which let go of admission to wait on one unit; the code has no such step
 WakeUnlock     -  the same
 Launch         T_Launch
 Spawn          T_Spawn  (with Bind: the gate cannot see the step between Popen's return and the binding of child)

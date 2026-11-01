@@ -966,20 +966,9 @@ tlc_test(
 # tools/agents/bazel_gate.py, its flock claims, signals, SIGKILL and a server
 # that may inherit descriptors. gate_test: the code's four units and three
 # gates; gate_env_test, gate_unmetered_test: the environment on two gates.
-# Known bugs: the gate before its supervisor (admission held across a wait),
-# a fix that deadlocks (the partial claim kept), inherited descriptors, and
-# one change per property.
-tlc_test(
-    name = "known_bug_gate_hold_across_wait_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "known_bugs/gate_hold_across_wait.cfg",
-    expect_violation = "Invariant WaiterHoldsNoUnits is violated",
-    spec = "known_bugs/gate_hold_across_wait.tla",
-    srcs = ["gate.tla", "MCgate.tla"],
-)
-
+# Known bugs: the gate that let go of admission to wait, a fix that deadlocks
+# (the partial claim kept without admission), a gate started under a held claim,
+# inherited descriptors, and one change per property.
 tlc_test(
     name = "known_bug_gate_partial_across_wait_test",
     resources = "small",
@@ -1091,13 +1080,13 @@ tlc_test(
 )
 
 tlc_test(
-    name = "premise_gate_waiter_holds_no_units_test",
+    name = "premise_gate_partial_claim_holds_admission_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "known_bugs/premise_gate_waiter_holds_no_units.cfg",
-    expect_violation = "Invariant WaiterHoldsNoUnits is violated",
-    spec = "known_bugs/gate_hold_across_wait.tla",
+    config = "known_bugs/premise_gate_partial_claim_holds_admission.cfg",
+    expect_violation = "Invariant PartialClaimHoldsAdmission is violated",
+    spec = "known_bugs/gate_partial_across_wait.tla",
     srcs = ["gate.tla", "MCgate.tla"],
 )
 
@@ -1169,7 +1158,7 @@ tlc_test(
 
 # The incident of 2026-10-31 (README.md, "The gate model"): a full-budget gate
 # beside a stream of light ones ends (gate_full_not_starved_test), and does not
-# with the gate before gate-fair (known_bug_gate_full_starved_test, and the
+# with the gate of that day (known_bug_gate_full_starved_test, and the
 # invariant it breaks, known_bug_gate_admit_while_waiting_test).
 tlc_test(
     name = "gate_full_not_starved_test",
@@ -3495,7 +3484,7 @@ load(":trace.bzl", "tla_gate_trace_test")
 # (testdata/gate_recorded_real_*.jsonl) in one check, so that the model's
 # actions are all taken (README.md, "Real traces of the gate"). Not
 # real_concurrent and real_deadlock_main: they were recorded from the gate
-# before gate-fair, whose waiter let go of admission, which the model now
+# before 2026-10-31, whose waiter let go of admission, which the model now
 # rejects (below).
 py_test(
     name = "gate_unit_and_real_traces",
@@ -3537,7 +3526,7 @@ tla_gate_trace_test(
     )
     for bug, test, event in [
         (
-            "hold_across_wait",
+            "admit_while_waiting",
             "test_third_full_invocation_waits_and_exit_releases",
             "\"ev\":\"wait\"",
         ),
@@ -3649,23 +3638,17 @@ tla_gate_trace_test(
         test = ":gate_recorded_real_%s" % trace,
     )
     for bug, trace, event in [
-        (
-            "hold_across_wait",
-            "concurrent",
-            "\"op\":\"un\",\"f\":\"admission\"",
-        ),
         ("hold_through_program", "nested_f237d", "\"ev\":\"reaped\""),
     ]
 ]
 
 # The waiters of the concurrent run and of the deadlock were recorded from the
-# gate before gate-fair: each let go of admission and blocked on a unit. The
-# model since gate-fair keeps admission through the wait, so their traces are
-# rejected, at that unlock of admission (the line the gate writes right before
-# it).
+# gate before 2026-10-31: each let go of admission and blocked on a unit. The
+# model keeps admission through the wait, so their traces are rejected, at that
+# unlock of admission (the line the gate writes right before it).
 [
     tla_gate_trace_test(
-        name = "trace_gate_real_%s_before_gate_fair_test" % trace,
+        name = "trace_gate_real_%s_before_the_fair_wait_test" % trace,
         size = "small",
         timeout = "short",
         actions = "trace_tests/gate_actions.txt",
