@@ -106,8 +106,11 @@ and point to it.
   `tools/repo_shape.py` checks the questions and their links; foreman puts the
   reviewer checklist in every review prompt and tells a worker to run the coder
   checklist before its report.
-- Commit to `main` at sensible points without asking (russ, 2026-10-05);
-  subagents commit on their step branches. Never push.
+- Commit at sensible points without asking (russ, 2026-10-05), and land every
+  change, docs and plan bookkeeping included, through `tools/agents:land`;
+  nothing is committed directly on `main` (russ, 2026-11-01: docs are code,
+  `docs/plan/followups.tsv` row F338). Subagents commit on their step branches.
+  Never push.
 
 ## Read before you start
 

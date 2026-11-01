@@ -13,5 +13,8 @@ index_order: 360
 index_with: repo-is-the-notebook
 ---
 
-Commit to `main` at sensible points without asking (russ, 2026-10-05);
-subagents commit on their step branches. Never push.
+Commit at sensible points without asking (russ, 2026-10-05), and land every
+change, docs and plan bookkeeping included, through `tools/agents:land`;
+nothing is committed directly on `main` (russ, 2026-11-01: docs are code,
+`docs/plan/followups.tsv` row F338). Subagents commit on their step branches.
+Never push.
