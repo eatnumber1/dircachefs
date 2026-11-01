@@ -52,8 +52,12 @@ foreman | tools/agents/foreman.py, tools/agents/foreman_*.cc, tools/agents/forem
 # foreman_session.py: the persistent session's turn, its flock, the pending
 # file of notices and its clearing after a CLI run. foreman.tla's Deliver and
 # acknowledgment are an abstraction of delivery, not this code.
-foreman_session | tools/agents/foreman_session.py, tools/agents/wake_orchestrator.py | - | -
-gap: foreman_session | no model: formal/README-foreman.md ("unacked", "quota") finds that it clears the pending file after a CLI success, not after an acknowledgment, and returns after a failure with no resume; deadlocks and out-of-order delivery were reported by the maintainer's brief and are unverified here (no record in the repository)
+# formal/foreman_inbox.tla is the inbox design that replaces it, written before
+# its code (formal/README-foreman-inbox.md); today's blocking send is its known
+# bug blockingSend. ForemanInboxTrace.tla EXTENDS it and replays synthetic
+# traces only, so the row names no trace spec until the code is the model.
+foreman_session | tools/agents/foreman_session.py, tools/agents/wake_orchestrator.py | formal/foreman_inbox.tla | -
+gap: foreman_session | formal/foreman_inbox.tla models the inbox design the next step builds, while foreman_session.py still sends under a blocking flock and runs the turn itself (the known bug blockingSend; the maintainer's report of 2026-11-01: late, out-of-order messages and 30-minute timeouts); no code emits the events ForemanInboxTrace.tla replays
 
 # The Bazel gate (weighted admission of Bazel clients). Known trace gap (see
 # formal/README.md, "The gate model"): the coverage client of a pre-merge run

@@ -1,0 +1,48 @@
+\* SPDX-License-Identifier: MIT
+------------------------- MODULE ForemanInboxTrace -------------------------
+(***************************************************************************)
+(* Normalized-event trace contract of the inbox (foreman_inbox.tla). No    *)
+(* code emits these events yet: MCforemanInboxTrace.tla holds synthetic    *)
+(* traces, written by hand, and the step that rebuilds foreman_session.py  *)
+(* on the inbox emits them (formal/README-foreman-inbox.md, "Trace         *)
+(* validation"). No hidden Next steps are allowed between events.          *)
+(* Events: <<action, process, argument>>; the process is a sender (a       *)
+(* string) or a drainer's slot (a number), 0 for none or for a drainer     *)
+(* that released the lock (they are not named); the argument is a name,    *)
+(* a count, "got" or "busy", or 0 when unused.                             *)
+(***************************************************************************)
+EXTENDS foreman_inbox
+CONSTANT Events
+VARIABLE l
+traceVars == <<vars, l>>
+TraceInit == Init /\ l = 1
+E == Events[l]
+Action ==
+    CASE E[1] = "begin" -> Begin(E[2])
+      [] E[1] = "pick" -> Pick(E[2]) /\ spick'[E[2]] = E[3]
+      [] E[1] = "link" -> Link(E[2]) /\ spick[E[2]] = E[3]
+                          /\ spc'[E[2]] = "try"
+      [] E[1] = "exists" -> Link(E[2]) /\ spick[E[2]] = E[3]
+                            /\ spc'[E[2]] = "pick"
+      [] E[1] = "trylock" -> Try(E[2])
+                             /\ (E[3] = "got") = (spc'[E[2]] = "spawn")
+      [] E[1] = "spawn" -> Spawn(E[2]) /\ NewSlot = E[3]
+      [] E[1] = "crash_sender" -> CrashSender(E[2])
+      [] E[1] = "list" -> List(E[2]) /\ Cardinality(inbox) = E[3]
+      [] E[1] = "read" -> Read(E[2]) /\ Len(batch[E[2]]) = E[3]
+      [] E[1] = "ack" -> Ack(E[2]) /\ batch[E[2]][ai[E[2]] + 1][1] = E[3]
+      [] E[1] = "clear" -> Clear(E[2])
+      [] E[1] = "turn_end" -> TurnEnd(E[2])
+      [] E[1] = "wait" -> Wait(E[2])
+      [] E[1] = "release" -> Release(E[2])
+      [] E[1] = "recheck" -> Recheck /\ Cardinality(inbox) = E[3]
+      [] E[1] = "retry" -> Retry /\ (E[3] = "got") = (drainHold' # {})
+      [] E[1] = "crash_released" -> CrashReleased
+      [] E[1] = "crash_drainer" -> CrashDrainer(E[2])
+      [] E[1] = "orphan_end" -> OrphanEnd
+      [] E[1] = "redrive" -> RedriveStep /\ NewSlot = E[2]
+      [] OTHER -> FALSE
+TraceNext == l <= Len(Events) /\ Action /\ l' = l + 1
+TraceEnd == l = Len(Events) + 1 /\ UNCHANGED traceVars
+TraceSpec == TraceInit /\ [][TraceNext \/ TraceEnd]_traceVars
+=============================================================================

@@ -3164,6 +3164,14 @@ branch safety, child cleanup, detached handoff, acknowledged notices, quota
 self-resume, and lifecycle liveness. It reuses this gate's admission checks
 at an assume/guarantee boundary; its trace fixtures are not production traces.
 
+## The foreman inbox model
+
+The [foreman inbox model](README-foreman-inbox.md) is the design of a
+persistent coordinator's message path, written before its code: a send links
+its message into the recipient's inbox and tries the lock without waiting, and
+a drainer that holds the lock reads the messages in turns, acks them at the
+read and lists again after its release.
+
 ## The gate model
 
 `gate.tla` models `tools/agents/bazel_gate.py`, the host-wide
