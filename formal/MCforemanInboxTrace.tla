@@ -22,17 +22,20 @@ EXTENDS ForemanInboxTrace
 (***************************************************************************)
 TraceCount == [s \in {"a", "b"} |-> IF s = "a" THEN 2 ELSE 1]
 Drain == <<
-    <<"begin", "a", 0>>, <<"seq_lock", "a", 0>>, <<"count", "a", 1>>,
+    <<"begin", "a", 0>>, <<"seq_lock", "a", 0>>,
+    <<"count", "a", 1>>, <<"store", "a", 1>>,
     <<"link", "a", 1>>, <<"trylock", "a", "got">>, <<"spawn", "a", 1>>,
     <<"list", 1, 1>>, <<"read", 1, 1>>, <<"ack", 1, 1>>,
     <<"clear", 1, 0>>,
-    <<"begin", "b", 0>>, <<"seq_lock", "b", 0>>, <<"count", "b", 2>>,
+    <<"begin", "b", 0>>, <<"seq_lock", "b", 0>>,
+    <<"count", "b", 2>>, <<"store", "b", 2>>,
     <<"link", "b", 2>>, <<"trylock", "b", "busy">>,
     <<"turn_end", 1, 0>>, <<"wait", 1, 0>>,
     <<"list", 1, 1>>, <<"read", 1, 1>>, <<"ack", 1, 2>>,
     <<"clear", 1, 0>>, <<"turn_end", 1, 0>>, <<"wait", 1, 0>>,
     <<"list", 1, 0>>,
-    <<"begin", "a", 0>>, <<"seq_lock", "a", 0>>, <<"count", "a", 3>>,
+    <<"begin", "a", 0>>, <<"seq_lock", "a", 0>>,
+    <<"count", "a", 3>>, <<"store", "a", 3>>,
     <<"link", "a", 3>>, <<"trylock", "a", "busy">>,
     <<"release", 1, 0>>, <<"recheck", 0, 1>>, <<"retry", 1, "got">>,
     <<"list", 1, 1>>, <<"read", 1, 1>>, <<"ack", 1, 3>>,
@@ -41,8 +44,10 @@ Drain == <<
 >>
 Overlap == <<
     <<"begin", "a", 0>>, <<"begin", "b", 0>>,
-    <<"seq_lock", "a", 0>>, <<"count", "a", 1>>, <<"link", "a", 1>>,
-    <<"seq_lock", "b", 0>>, <<"count", "b", 2>>, <<"link", "b", 2>>,
+    <<"seq_lock", "a", 0>>, <<"count", "a", 1>>, <<"store", "a", 1>>,
+    <<"link", "a", 1>>,
+    <<"seq_lock", "b", 0>>, <<"count", "b", 2>>, <<"store", "b", 2>>,
+    <<"link", "b", 2>>,
     <<"trylock", "b", "got">>, <<"trylock", "a", "busy">>,
     <<"spawn", "b", 1>>,
     <<"list", 1, 2>>, <<"read", 1, 2>>, <<"ack", 1, 1>>, <<"ack", 1, 2>>,
@@ -50,12 +55,14 @@ Overlap == <<
     <<"list", 1, 0>>, <<"release", 1, 0>>, <<"recheck", 0, 0>>
 >>
 BusyRetry == <<
-    <<"begin", "a", 0>>, <<"seq_lock", "a", 0>>, <<"count", "a", 1>>,
+    <<"begin", "a", 0>>, <<"seq_lock", "a", 0>>,
+    <<"count", "a", 1>>, <<"store", "a", 1>>,
     <<"link", "a", 1>>, <<"trylock", "a", "got">>, <<"spawn", "a", 1>>,
     <<"list", 1, 1>>, <<"read", 1, 1>>, <<"ack", 1, 1>>,
     <<"clear", 1, 0>>, <<"turn_end", 1, 0>>, <<"wait", 1, 0>>,
     <<"list", 1, 0>>, <<"release", 1, 0>>,
-    <<"begin", "b", 0>>, <<"seq_lock", "b", 0>>, <<"count", "b", 2>>,
+    <<"begin", "b", 0>>, <<"seq_lock", "b", 0>>,
+    <<"count", "b", 2>>, <<"store", "b", 2>>,
     <<"link", "b", 2>>, <<"trylock", "b", "got">>, <<"spawn", "b", 1>>,
     <<"recheck", 0, 1>>, <<"retry", 0, "busy">>,
     <<"list", 1, 1>>, <<"read", 1, 1>>, <<"ack", 1, 2>>,
@@ -63,13 +70,15 @@ BusyRetry == <<
     <<"list", 1, 0>>, <<"release", 1, 0>>, <<"recheck", 0, 0>>
 >>
 CrashRedelivery == <<
-    <<"begin", "a", 0>>, <<"seq_lock", "a", 0>>, <<"count", "a", 1>>,
+    <<"begin", "a", 0>>, <<"seq_lock", "a", 0>>,
+    <<"count", "a", 1>>, <<"store", "a", 1>>,
     <<"link", "a", 1>>, <<"trylock", "a", "got">>, <<"spawn", "a", 1>>,
     <<"list", 1, 1>>, <<"read", 1, 1>>,
     <<"crash_drainer", 1, 0>>,
     <<"redrive", 1, 0>>, <<"list", 1, 1>>, <<"orphan_end", 0, 0>>,
     <<"read", 1, 1>>,
-    <<"begin", "b", 0>>, <<"seq_lock", "b", 0>>, <<"count", "b", 2>>,
+    <<"begin", "b", 0>>, <<"seq_lock", "b", 0>>,
+    <<"count", "b", 2>>, <<"store", "b", 2>>,
     <<"link", "b", 2>>, <<"trylock", "b", "busy">>,
     <<"ack", 1, 1>>, <<"clear", 1, 0>>, <<"turn_end", 1, 0>>,
     <<"wait", 1, 0>>,
@@ -78,7 +87,8 @@ CrashRedelivery == <<
     <<"list", 1, 0>>, <<"release", 1, 0>>, <<"recheck", 0, 0>>
 >>
 AckAfterTurn == <<
-    <<"begin", "a", 0>>, <<"seq_lock", "a", 0>>, <<"count", "a", 1>>,
+    <<"begin", "a", 0>>, <<"seq_lock", "a", 0>>,
+    <<"count", "a", 1>>, <<"store", "a", 1>>,
     <<"link", "a", 1>>, <<"trylock", "a", "got">>, <<"spawn", "a", 1>>,
     <<"list", 1, 1>>, <<"read", 1, 1>>, <<"turn_end", 1, 0>>,
     <<"wait", 1, 0>>, <<"ack", 1, 1>>

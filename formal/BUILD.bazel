@@ -3447,8 +3447,8 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
 # has no crash; the crash one has one crash at any step and the sweep. Each
 # known bug has its control (same constants, Bug = "none"); the reach witness
 # and the synthetic traces show that the good paths are reachable.
-# foreman_inbox_test: 6,680 distinct states, 15 s on one worker; the crash
-# test: 161,432, 2 min on one worker (2026-11-01), hence "default" (two
+# foreman_inbox_test: 7,478 distinct states, 12 s on one worker; the crash
+# test: 176,910, 2 min on one worker (2026-11-01), hence "default" (two
 # workers) and a long timeout.
 
 tlc_test(
@@ -3640,11 +3640,14 @@ tlc_test(
     srcs = ["foreman_inbox.tla"],
 )
 
+# noRedrive's temporal violation is found only by the check at the end of the
+# search: 39,770 distinct states, 40 s while other tests ran (2026-11-01),
+# too near the short timeout's 60 s.
 tlc_test(
     name = "limitation_foreman_inbox_noRedrive_test",
     resources = "small",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     config = "limitations/foreman_inbox_noRedrive.cfg",
     expect_violation = "Temporal properties were violated",
     spec = "MCforemanInbox.tla",

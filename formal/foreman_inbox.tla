@@ -8,16 +8,20 @@
 (* Each recipient has an inbox directory, a session lock and a sequence    *)
 (* lock, which only senders take. A send writes its message to an unnamed  *)
 (* file (open(2) O_TMPFILE, fsync). Then it takes the sequence lock,       *)
-(* flock(LOCK_EX), which waits only while another send holds it for the    *)
-(* few system calls of its claim: it reads the persistent counter, writes  *)
-(* it back one higher, and links its file into the inbox under that        *)
-(* number, linkat(2), and the lock is released. A name is never given      *)
-(* twice, so the link cannot meet EEXIST (a reported bug, NoClash, not a   *)
-(* retry), and names order the messages in the order of their links. Then  *)
-(* the send tries the session lock, flock(LOCK_EX|LOCK_NB): if it gets it, *)
-(* it starts a detached drainer that inherits the lock and returns; if     *)
-(* not, it returns at once, since whoever holds the lock will see the      *)
-(* file. No step of a send waits on the session lock or on a drainer.      *)
+(* flock(LOCK_EX), which waits only while another send holds it for its    *)
+(* claim: that send reads the persistent counter (Claim), writes it back   *)
+(* one higher (Store: a temporary file, fsynced and renamed over the       *)
+(* counter), links its file into the inbox under that number, linkat(2),   *)
+(* fsyncs the directory (Link) and releases the lock. So the wait is never *)
+(* a drainer's, but it lasts as long as the holder's fsyncs take on the    *)
+(* disk. A name is never given twice, so the link cannot meet EEXIST (a    *)
+(* reported bug, NoClash, not a retry; noSeqLock reaches it), and names    *)
+(* order the messages in the order of their links (linkAfterUnlock breaks  *)
+(* it). Then the send tries the session lock, flock(LOCK_EX|LOCK_NB): if   *)
+(* it gets it, it starts a detached drainer that inherits the lock and     *)
+(* returns; if not, it returns at once, since whoever holds the lock will  *)
+(* see the file. No step of a send waits on the session lock or on a       *)
+(* drainer.                                                                *)
 (*                                                                         *)
 (* The drainer loops: it lists the inbox in name order and writes the      *)
 (* names to the mark file, starts one turn of the coordinator's CLI with   *)
@@ -69,11 +73,11 @@ CONSTANTS
     Bug          \* "none", "noRecheck", "blockingSend", "noStart",
                  \* "inlineTurn", "ackFirst", "noKill", "noTurnLock",
                  \* "lockPassed", "lockNotInherited", "noMark",
-                 \* "renameOverwrites"
+                 \* "renameOverwrites", "noSeqLock", "linkAfterUnlock"
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
-\* The counter grows once per Claim step, at most once per message.
+\* The counter grows once per Store step, at most once per message.
 Names == 1..Cardinality(Msgs)
 
 VARIABLES
@@ -83,7 +87,8 @@ VARIABLES
                 \* (tagged: the turn was told it may repeat)
     counter,    \* the counter file: the last name given
     seqHold,    \* the senders holding the sequence lock
-    spc,        \* a sender's step: "idle", "seq", "count", "link", "bump"
+    spc,        \* a sender's step: "idle", "seq", "count", "store", "link",
+                \* "bump"
                 \* (renameOverwrites), "try", "spawn", "turn" (inlineTurn:
                 \* it waits for the drain), "clash" (EEXIST, reported) or
                 \* "dead"
@@ -148,7 +153,7 @@ Init ==
 
 (***************************************************************************)
 (* A send. Return ends it: the next message may begin. Only a send takes   *)
-(* the sequence lock, and it holds it for its Claim and its Link alone.    *)
+(* the sequence lock, and it holds it for its Claim, Store and Link alone. *)
 (***************************************************************************)
 Return(s) ==
     /\ returned' = returned \cup {Cur(s)}
@@ -166,24 +171,38 @@ Begin(s) ==
                    published, returned, named>>
 
 \* flock(LOCK_EX) on the sequence lock: it waits while another send holds it.
+\* noSeqLock: the send takes no lock and goes on.
 SeqLock(s) ==
-    /\ spc[s] = "seq" /\ seqHold = {}
-    /\ seqHold' = {s}
+    /\ spc[s] = "seq"
+    /\ IF Bug = "noSeqLock"
+       THEN UNCHANGED seqHold
+       ELSE seqHold = {} /\ seqHold' = {s}
     /\ spc' = [spc EXCEPT ![s] = "count"]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    sidx, spick, counter, drainerVars, lockVars, ghostVars>>
 
-\* Read the counter and write it back one higher (a temporary file renamed
-\* over it), before the link: a send that dies after it leaves a gap, never
-\* a name given twice. renameOverwrites: the counter is written after the
-\* message is in place (Bump).
+\* Read the counter; the name is one higher.
 Claim(s) ==
     /\ spc[s] = "count"
     /\ spick' = [spick EXCEPT ![s] = counter + 1]
-    /\ counter' = IF Bug = "renameOverwrites" THEN counter ELSE counter + 1
+    /\ spc' = [spc EXCEPT ![s] = IF Bug = "renameOverwrites" THEN "link"
+                                 ELSE "store"]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   sidx, counter, seqHold, drainerVars, lockVars, ghostVars>>
+
+\* Write the name back as the counter (a temporary file, fsynced and renamed
+\* over it), before the link: a send that dies after it leaves a gap, never
+\* a name given twice. Without the sequence lock (noSeqLock) two sends can
+\* read the same counter before either stores. renameOverwrites: the counter
+\* is written after the message is in place (Bump). linkAfterUnlock: the
+\* send releases the sequence lock here, before its link.
+Store(s) ==
+    /\ spc[s] = "store"
+    /\ counter' = spick[s]
+    /\ seqHold' = IF Bug = "linkAfterUnlock" THEN seqHold \ {s} ELSE seqHold
     /\ spc' = [spc EXCEPT ![s] = "link"]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   sidx, seqHold, drainerVars, lockVars, ghostVars>>
+                   sidx, spick, drainerVars, lockVars, ghostVars>>
 
 \* linkat(2) the unnamed file to the name (through /proc/self/fd/N, man 2
 \* open), fsync the directory, and release the sequence lock. EEXIST is a
@@ -260,7 +279,7 @@ Finish(s) ==
 
 \* The kernel releases the locks the send held.
 CrashSender(s) ==
-    /\ spc[s] \in {"seq", "count", "link", "bump", "try", "spawn"}
+    /\ spc[s] \in {"seq", "count", "store", "link", "bump", "try", "spawn"}
     /\ crashes < MaxCrashes
     /\ spc' = [spc EXCEPT ![s] = "dead"]
     /\ sendHold' = sendHold \ {s}
@@ -422,8 +441,8 @@ RedriveStep ==
                    senderVars, batch, tags, ai, live, sendHold, ghostVars>>
 
 InSend(s) ==
-    \/ SeqLock(s) \/ Claim(s) \/ Link(s) \/ Bump(s) \/ Try(s) \/ Spawn(s)
-    \/ Finish(s)
+    \/ SeqLock(s) \/ Claim(s) \/ Store(s) \/ Link(s) \/ Bump(s) \/ Try(s)
+    \/ Spawn(s) \/ Finish(s)
 SenderStep(s) == Begin(s) \/ InSend(s)
 DrainerStep(d) ==
     List(d) \/ Read(d) \/ Ack(d) \/ Clear(d) \/ Wait(d) \/ Release(d)
@@ -451,7 +470,8 @@ FairSpec ==
 (* with the order of sends that did not overlap, whoever sent them;        *)
 (* PerSenderFifo with each sender's own order.                             *)
 (***************************************************************************)
-SendSteps == {"seq", "count", "link", "bump", "try", "spawn", "turn"}
+SendSteps == {"seq", "count", "store", "link", "bump", "try", "spawn",
+              "turn"}
 TypeOK ==
     /\ inbox \subseteq Names \X Msgs /\ mark \subseteq Names
     /\ got \in Seq(Msgs \X BOOLEAN)
@@ -497,9 +517,10 @@ OneTurnAtATime == Cardinality({d \in Slots : live[d]}) + orphans <= 1
 \* A turn runs only while its drainer holds the lock.
 TurnHoldsLock == \A d \in Slots : live[d] => d \in drainHold
 \* A send waits on nothing but the sequence lock while another send holds
-\* it; the holder's own steps (Claim, Link, Bump) never wait, so that wait
-\* is a few system calls long. No step waits on the session lock or on a
-\* drainer.
+\* it. The holder's own steps (Claim, Store, Link, Bump) wait on no lock or
+\* process, so that wait lasts as long as their system calls, the fsyncs of
+\* the counter and the directory included, take on the disk. No step waits
+\* on the session lock or on a drainer.
 SendNeverBlocks == \A s \in Senders :
                        spc[s] \in SendSteps =>
                            \/ ENABLED InSend(s)

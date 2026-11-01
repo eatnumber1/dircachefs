@@ -22,6 +22,7 @@ Action ==
     CASE E[1] = "begin" -> Begin(E[2])
       [] E[1] = "seq_lock" -> SeqLock(E[2])
       [] E[1] = "count" -> Claim(E[2]) /\ spick'[E[2]] = E[3]
+      [] E[1] = "store" -> Store(E[2]) /\ counter' = E[3]
       [] E[1] = "link" -> Link(E[2]) /\ spick[E[2]] = E[3]
                           /\ spc'[E[2]] = "try"
       [] E[1] = "exists" -> Link(E[2]) /\ spick[E[2]] = E[3]

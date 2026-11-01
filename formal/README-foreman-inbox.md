@@ -35,17 +35,18 @@ Senders (`Count`: "a" sends two messages, "b" one) send one message at a time:
    (`open(2)` with `O_TMPFILE`) and fsync it. A send that dies now leaves no
    file.
 2. `SeqLock`: `flock(LOCK_EX)` on the sequence lock. Only senders take it, so
-   this waits only while another send holds it for its claim and its link.
-3. `Claim`: read the persistent counter and write it back one higher (a
-   temporary file renamed over the counter file). The new value is the
-   message's name.
-4. `Link`: `linkat(2)` the unnamed file to the name, fsync the directory and
+   this waits only while another send holds it for its claim, its store and
+   its link.
+3. `Claim`: read the persistent counter. One higher is the message's name.
+4. `Store`: write the name back as the counter, to a temporary file that is
+   fsynced and renamed over the counter file.
+5. `Link`: `linkat(2)` the unnamed file to the name, fsync the directory and
    release the sequence lock. The name was never given before, so the link
    cannot meet `EEXIST`; if it does, the send reports the bug (`clash`) and
    does not try again.
-5. `Try`: `flock(LOCK_EX|LOCK_NB)` on the session lock. If the lock is held,
+6. `Try`: `flock(LOCK_EX|LOCK_NB)` on the session lock. If the lock is held,
    the send returns: the holder will see the file.
-6. `Spawn`: if it got the lock, start a detached drainer, which inherits the
+7. `Spawn`: if it got the lock, start a detached drainer, which inherits the
    lock, and return. A drainer that did not inherit it would run with the lock
    free once the send returned: the known bug `lockNotInherited`, where
    `TurnHoldsLock` fails.
@@ -88,15 +89,25 @@ re-checks.)
 ## Decisions
 
 **Names: a counter under a sequence lock that only senders take** (russ,
-2026-11-01, on the deciding review's recommendation). Under a short blocking
+2026-11-01, on the deciding review's recommendation). Under a blocking
 `flock` on a separate lock file, a send reads a persistent counter, writes it
 back one higher and links its message to that number; then it releases the
 lock and tries the session lock as before.
 
 - A send waits only behind another send's claim: no drainer, turn or sweep
-  takes the sequence lock, and the holder's `Claim` and `Link` never wait. So
-  a send never waits on the session lock or on a drainer (`SendNeverBlocks`).
-  The kernel releases the lock of a send that dies.
+  takes the sequence lock, and the holder's `Claim`, `Store` and `Link` wait
+  on no lock or process. So a send never waits on the session lock or on a
+  drainer (`SendNeverBlocks`). The wait is not a few system calls, though:
+  the holder fsyncs the counter's temporary file and the directory under the
+  lock, so it lasts as long as the disk takes for those. The kernel releases
+  the lock of a send that dies.
+- The lock is what keeps names apart and in order. A send that skips it can
+  read the counter while another send has read it and not yet stored it; both
+  take the same name and the second link meets `EEXIST`: the known bug
+  `noSeqLock`, where `NoClash` fails. A send that releases it after the store
+  and before the link lets a later send link a higher name first, and a
+  drainer read it first: the known bug `linkAfterUnlock`, where `NameOrder`
+  fails.
 - The first attempt cannot fail: a name is never given twice, so the link
   never meets `EEXIST`, and the design needs no retry loop
   ([no retry loops](/docs/rules/style/no-retry-loops.md): "a design in which
@@ -249,10 +260,10 @@ recipient; `OneTurnAtATime` keeps it one sequence.
 
 From TLC, 2026-11-01:
 
-- `MC_foreman_inbox.cfg`: no crash. 6,680 distinct states (16,478 generated,
-  depth 41), 15 s on one worker.
+- `MC_foreman_inbox.cfg`: no crash. 7,478 distinct states (18,581 generated,
+  depth 44), 12 s on one worker.
 - `MC_foreman_inbox_crash.cfg`: one crash at any step, with the sweep.
-  161,432 distinct states (528,980 generated, depth 61), 2 minutes on one
+  176,910 distinct states (580,281 generated, depth 64), 2 minutes on one
   worker.
 
 Each known bug has the configuration of the same constants as its control.
@@ -269,6 +280,11 @@ With `MC_foreman_inbox.cfg`:
   `NothingStranded` fails.
 - `lockNotInherited`: the detached drainer does not inherit the lock from the
   send. `TurnHoldsLock` fails.
+- `noSeqLock`: a send does not take the sequence lock. Two sends read the
+  same counter, and the second link meets `EEXIST`: the send reaches its
+  `clash` branch, and `NoClash` fails.
+- `linkAfterUnlock`: a send releases the sequence lock before its link. A
+  later name is linked and read first: `NameOrder` fails.
 
 With `MC_foreman_inbox_crash.cfg` (one crash):
 
@@ -345,7 +361,8 @@ sequence lock is no step and has no event.
 |---|---|---|
 | `begin` | `Begin` | |
 | `seq_lock` | `SeqLock` | |
-| `count` | `Claim` | the name, the counter's new value |
+| `count` | `Claim` | the name |
+| `store` | `Store` | the counter's new value |
 | `link`, `exists` | `Link`, success or `EEXIST` | the name |
 | `trylock` | `Try` | `got` or `busy` |
 | `spawn` | `Spawn` | the drainer's slot |
@@ -447,8 +464,4 @@ whose documentation names none ([Open points](#open-points)):
   How their names sort below the counter's, if they are linked into the inbox
   rather than read from the file, is the Python step's to settle; the model
   does not include the migration.
-- **`NoClash`** holds in every configuration, and no cell reaches its
-  `EEXIST` branch: only a counter that gave a name twice could, and the one
-  known bug that does so (`renameOverwrites`) replaces by `rename(2)` instead
-  of failing.
 - **A hung turn** (above) has no detection in the design.
