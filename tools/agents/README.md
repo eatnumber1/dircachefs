@@ -2191,9 +2191,10 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   `claude --help` and the CLI reference); `agy --conversation ID` with
   `--input-format stream-json` and `-p=` (the ID is the `conversation_id` of
   the `init` event; see `agy --help`). A Claude coordinator has the
-  permissions of a `foreman.py` write job and its auto-compact window
-  (`claude_command`), an agy one `--dangerously-skip-permissions`
-  (`agy_command`). `--claude-bin` and `--agy-bin` name the binaries.
+  permissions of a `foreman.py` write job and an auto-compact window of
+  300k tokens (`claude_command`), an agy one
+  `--dangerously-skip-permissions` (`agy_command`). `--claude-bin` and
+  `--agy-bin` name the binaries.
 - A call queues MESSAGE in the coordinator's inbox and returns; its exit
   status says only whether the message is durably queued, never how a turn
   went. A detached drainer runs the turns: one CLI process per turn, with
