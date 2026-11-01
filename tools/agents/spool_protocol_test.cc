@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: MIT
+#include "tools/agents/spool_protocol.h"
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/agents/spool.pb.h"
+
+namespace dcfs::spool {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
+
+// The id of the request and answer the tests use, in the client's
+// <unix ns>-<pid>-<counter> shape (plan note
+// docs/plan/notes/lane-containment-deploy-2026-10-31.md, section 8a).
+constexpr std::string_view kId = "1730412345123456789-4242-3";
+
+// The limits of section 8a, at the boundaries the tests turn on: the
+// request's size in bytes, the branch's length, the name's length.
+constexpr size_t kMaxRequestBytes = 4096;
+constexpr size_t kMaxBranchChars = 100;
+constexpr size_t kMaxNameChars = 60;
+
+// The request as the sandbox writes it: the fields in the proto's order,
+// compact, and the name only when it is set.
+std::string RequestJson(std::string_view id, std::string_view kind,
+                        std::string_view lane, std::string_view branch,
+                        std::string_view name = "") {
+  std::string json =
+      absl::StrCat(R"({"id":")", id, R"(","kind":")", kind, R"(","lane":")",
+                   lane, R"(","branch":")", branch, "\"");
+  if (!name.empty()) {
+    json += absl::StrCat(R"(,"name":")", name, "\"");
+  }
+  return json + "}";
+}
+
+// A request that passes the field rules and whose JSON is exactly `size`
+// bytes: the id is digits, so it carries the padding (the limit is measured
+// in bytes, section 8a: at most 4 KiB).
+std::string RequestOfExactSize(size_t size) {
+  std::string prefix = R"({"id":")";
+  std::string suffix = R"(","kind":"check","lane":"1","branch":"b"})";
+  std::string json = prefix;
+  json.append(size - prefix.size() - suffix.size(), '0');
+  json += suffix;
+  return json;
+}
+
+SpoolRequest MakeRequest(std::string_view id, std::string_view kind,
+                         std::string_view lane, std::string_view branch,
+                         std::string_view name = "") {
+  SpoolRequest request;
+  request.set_id(id);
+  request.set_kind(kind);
+  request.set_lane(lane);
+  request.set_branch(branch);
+  request.set_name(name);
+  return request;
+}
+
+// The parsed request must carry exactly the fields the sandbox wrote. A proto
+// message has no ==, so the round-trip is a per-field equality.
+void ExpectRequest(const absl::StatusOr<SpoolRequest> &parsed,
+                   std::string_view id, std::string_view kind,
+                   std::string_view lane, std::string_view branch,
+                   std::string_view name) {
+  ASSERT_THAT(parsed, IsOk());
+  const SpoolRequest &request = *parsed;
+  EXPECT_EQ(request.id(), std::string(id));
+  EXPECT_EQ(request.kind(), std::string(kind));
+  EXPECT_EQ(request.lane(), std::string(lane));
+  EXPECT_EQ(request.branch(), std::string(branch));
+  EXPECT_EQ(request.name(), std::string(name));
+}
+
+// One refusal of ParseRequest: the minimal bad input and the message the
+// refusal must give, naming the field and the rule.
+struct ParseRefusal {
+  std::string json;
+  std::string message;
+};
+
+// Every refusal of ParseRequest, table-driven: each case varies one field of
+// a request that otherwise passes the rules, at the boundary where the rule
+// turns.
+TEST(SpoolProtocolTest, ParseRequestRefusals) {
+  ParseRefusal refusals[] = {
+      // The size limit, in bytes (section 8a: at most 4 KiB).
+      {.json = RequestOfExactSize(kMaxRequestBytes + 1),
+       .message = "the request text must be at most 4096 bytes"},
+      // Not a JSON object.
+      {.json = "[1, 2, 3]", .message = "the request must be a JSON object"},
+      {.json = R"("a string")", .message = "the request must be a JSON object"},
+      {.json = "42", .message = "the request must be a JSON object"},
+      {.json = "", .message = "the request must be a JSON object"},
+      {.json = "garbage", .message = "the request must be a JSON object"},
+      // An unknown key, short and long: the refusal names the rule, not the
+      // key (a refusal echoes none of the input).
+      {.json =
+           R"({"id":"1-1-1","kind":"check","lane":"1","branch":"b","extra":"x"})",
+       .message =
+           "the request has an unknown key; its fields are id, kind, lane, "
+           "branch and name"},
+      {.json =
+           R"({"id":"1-1-1","kind":"check","lane":"1","branch":"b","a-key-that-is-much-longer-than-forty-bytes":"x"})",
+       .message =
+           "the request has an unknown key; its fields are id, kind, lane, "
+           "branch and name"},
+      // JSON that is an object but not a request.
+      {.json = R"({"id":")", .message = "the request is not valid JSON"},
+      // id: digits and '-'.
+      {.json = RequestJson("", "check", "1", "b"),
+       .message = "id must be digits and '-'"},
+      {.json = RequestJson("1-1-x", "check", "1", "b"),
+       .message = "id must be digits and '-'"},
+      {.json = RequestJson("1 1", "check", "1", "b"),
+       .message = "id must be digits and '-'"},
+      // kind: the closed set, exact.
+      {.json = RequestJson(kId, "rebase", "1", "b"),
+       .message = "kind must be check, merge or keep_ref"},
+      {.json = RequestJson(kId, "", "1", "b"),
+       .message = "kind must be check, merge or keep_ref"},
+      {.json = RequestJson(kId, "CHECK", "1", "b"),
+       .message = "kind must be check, merge or keep_ref"},
+      // lane: 1 to 3 digits.
+      {.json = RequestJson(kId, "check", "1000", "b"),
+       .message = "lane must be 1 to 3 digits"},
+      {.json = RequestJson(kId, "check", "", "b"),
+       .message = "lane must be 1 to 3 digits"},
+      {.json = RequestJson(kId, "check", "1a", "b"),
+       .message = "lane must be 1 to 3 digits"},
+      {.json = RequestJson(kId, "check", "-1", "b"),
+       .message = "lane must be 1 to 3 digits"},
+      // lane: a JSON string, not a number; the text is valid JSON, so the
+      // refusal names the field, not the text.
+      {.json = R"({"id":"1-1-1","kind":"check","lane":4,"branch":"b"})",
+       .message = "lane must be a JSON string"},
+      // branch: [A-Za-z0-9._/-]{1,100}, no leading '-', no "..", not "main".
+      {.json = RequestJson(kId, "check", "1",
+                           std::string(kMaxBranchChars + 1, 'a')),
+       .message = "branch must match [A-Za-z0-9._/-]{1,100}"},
+      {.json = RequestJson(kId, "check", "1", ""),
+       .message = "branch must match [A-Za-z0-9._/-]{1,100}"},
+      {.json = RequestJson(kId, "check", "1", "a b"),
+       .message = "branch must match [A-Za-z0-9._/-]{1,100}"},
+      {.json = RequestJson(kId, "check", "1", "-b"),
+       .message = "branch must not start with '-'"},
+      {.json = RequestJson(kId, "check", "1", "a..b"),
+       .message = "branch must not contain \"..\""},
+      {.json = RequestJson(kId, "check", "1", "main"),
+       .message = "branch must not be \"main\""},
+      // name: for keep_ref only, [A-Za-z0-9._-]{1,60}, no leading '.' or '-'.
+      {.json = RequestJson(kId, "keep_ref", "1", "b",
+                           std::string(kMaxNameChars + 1, 'a')),
+       .message = "name must match [A-Za-z0-9._-]{1,60}"},
+      {.json = RequestJson(kId, "keep_ref", "1", "b", "a/b"),
+       .message = "name must match [A-Za-z0-9._-]{1,60}"},
+      {.json = RequestJson(kId, "keep_ref", "1", "b", ".hidden"),
+       .message = "name must not start with '.' or '-'"},
+      {.json = RequestJson(kId, "keep_ref", "1", "b", "-dash"),
+       .message = "name must not start with '.' or '-'"},
+      {.json = RequestJson(kId, "keep_ref", "1", "b"),
+       .message = "name is required for the keep_ref kind"},
+      {.json = RequestJson(kId, "check", "1", "b", "x"),
+       .message = "name is only for the keep_ref kind"},
+  };
+  for (const ParseRefusal &refusal : refusals) {
+    EXPECT_THAT(ParseRequest(refusal.json),
+                StatusIs(absl::StatusCode::kInvalidArgument, refusal.message))
+        << refusal.json;
+  }
+}
+
+// The boundaries the refusals turn on, accepted: 4096 bytes, a 3-digit lane,
+// a 100-character branch, a 60-character name.
+TEST(SpoolProtocolTest, ParseRequestAcceptsTheBoundaries) {
+  EXPECT_THAT(ParseRequest(RequestOfExactSize(kMaxRequestBytes)), IsOk());
+  EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "999", "b")), IsOk());
+  EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "1",
+                                       std::string(kMaxBranchChars, 'a'))),
+              IsOk());
+  EXPECT_THAT(ParseRequest(RequestJson(kId, "keep_ref", "1", "b",
+                                       std::string(kMaxNameChars, 'a'))),
+              IsOk());
+}
+
+// Each kind parses to the exact field values the sandbox wrote.
+TEST(SpoolProtocolTest, ParseRequestRoundTripsEachKind) {
+  ExpectRequest(ParseRequest(RequestJson(kId, "check", "4", "feature/x")), kId,
+                "check", "4", "feature/x", "");
+  ExpectRequest(ParseRequest(RequestJson(kId, "merge", "4", "feature/x")), kId,
+                "merge", "4", "feature/x", "");
+  ExpectRequest(
+      ParseRequest(RequestJson(kId, "keep_ref", "4", "feature/x", "refname")),
+      kId, "keep_ref", "4", "feature/x", "refname");
+}
+
+// The JSON of a request is the JSON of its object: the key order and the
+// whitespace are the writer's, not the rule's.
+TEST(SpoolProtocolTest, ParseRequestToleratesKeyOrderAndWhitespace) {
+  ExpectRequest(ParseRequest(" { \"branch\" : \"b\" ,\n \"id\" : \"1-1-1\" , "
+                             "\"lane\" : \"1\" , \"kind\" : \"check\" } "),
+                "1-1-1", "check", "1", "b", "");
+}
+
+// The answer is a wire format: its bytes are exact. The empty reason and
+// output_tail are omitted, as proto3 JSON omits the default value of a field
+// without presence.
+TEST(SpoolProtocolTest, AnswerJsonOfAGrantedAnswer) {
+  SpoolAnswer answer;
+  answer.set_id(kId);
+  answer.set_verdict("granted");
+  EXPECT_EQ(AnswerJson(answer),
+            "{\"id\":\"1730412345123456789-4242-3\",\"verdict\":\"granted\"}");
+}
+
+TEST(SpoolProtocolTest, AnswerJsonOfARefusedAnswer) {
+  SpoolAnswer answer;
+  answer.set_id(kId);
+  answer.set_verdict("refused");
+  answer.set_reason("lane-3 is not a clone");
+  answer.set_output_tail("fatal: not a git repository");
+  EXPECT_EQ(AnswerJson(answer),
+            "{\"id\":\"1730412345123456789-4242-3\",\"verdict\":\"refused\","
+            "\"reason\":\"lane-3 is not a clone\","
+            "\"output_tail\":\"fatal: not a git repository\"}");
+}
+
+// The client's id: digits and '-', as in 1730412345123456789-4242-3.
+TEST(SpoolProtocolTest, IsValidId) {
+  std::string_view valid_ids[] = {kId, "1", "1-2-3", "-", "1-2--3", "1-2-3-"};
+  for (std::string_view id : valid_ids) {
+    EXPECT_TRUE(IsValidId(id)) << id;
+  }
+  std::string_view invalid_ids[] = {"", "1a", "1 1", "1/2", "1.2"};
+  for (std::string_view id : invalid_ids) {
+    EXPECT_FALSE(IsValidId(id)) << id;
+  }
+}
+
+// The repositories as CheckAgainstRepos sees them: the tests set the three
+// answers (a fake, not a mock: plain data, no gmock).
+struct FakeRepoView : RepoView {
+  bool clone = true;
+  bool lane_branch = true;
+  bool main_branch = false;
+  bool LaneIsClone(int) override { return clone; }
+  bool LaneHasBranch(int, std::string_view) override { return lane_branch; }
+  bool MainHasBranch(std::string_view) override { return main_branch; }
+};
+
+// One outcome of CheckAgainstRepos: the kind, the three answers of the
+// repositories, and the expected refusal ("" when the check passes).
+struct RepoCase {
+  std::string_view kind;
+  bool clone;
+  bool lane_branch;
+  bool main_branch;
+  std::string message;
+};
+
+// Every outcome of the spool's repository checks, in their order: the lane
+// is a clone, the branch exists in it, and for keep_ref only, main has no
+// keep-NAME yet.
+TEST(SpoolProtocolTest, CheckAgainstRepos) {
+  RepoCase cases[] = {
+      {.kind = "check",
+       .clone = true,
+       .lane_branch = true,
+       .main_branch = false,
+       .message = ""},
+      // main may have keep-NAME when the kind is not keep_ref.
+      {.kind = "check",
+       .clone = true,
+       .lane_branch = true,
+       .main_branch = true,
+       .message = ""},
+      {.kind = "merge",
+       .clone = true,
+       .lane_branch = true,
+       .main_branch = false,
+       .message = ""},
+      {.kind = "keep_ref",
+       .clone = true,
+       .lane_branch = true,
+       .main_branch = false,
+       .message = ""},
+      {.kind = "keep_ref",
+       .clone = true,
+       .lane_branch = true,
+       .main_branch = true,
+       .message = "main already has a branch keep-refname"},
+      {.kind = "check",
+       .clone = false,
+       .lane_branch = true,
+       .main_branch = false,
+       .message = "lane-4 is not a clone"},
+      {.kind = "check",
+       .clone = true,
+       .lane_branch = false,
+       .main_branch = false,
+       .message = "lane-4 has no branch feature/x"},
+  };
+  for (const RepoCase &c : cases) {
+    FakeRepoView view;
+    view.clone = c.clone;
+    view.lane_branch = c.lane_branch;
+    view.main_branch = c.main_branch;
+    SpoolRequest request = MakeRequest(kId, c.kind, "4", "feature/x",
+                                       c.kind == "keep_ref" ? "refname" : "");
+    if (c.message.empty()) {
+      EXPECT_THAT(CheckAgainstRepos(request, view), IsOk()) << c.kind;
+    } else {
+      EXPECT_THAT(CheckAgainstRepos(request, view),
+                  StatusIs(absl::StatusCode::kFailedPrecondition,
+                           ::testing::StrEq(c.message)))
+          << c.kind;
+    }
+  }
+}
+
+// The lane is checked in CheckAgainstRepos, too (the function takes any
+// SpoolRequest, not only one that passed ParseRequest): a lane that is not 1
+// to 3 digits is refused, naming the field, before the repositories are read.
+TEST(SpoolProtocolTest, CheckAgainstReposRefusesABadLane) {
+  FakeRepoView view;
+  std::string_view bad_lanes[] = {"", "x", "1a", "-1", "1000"};
+  for (std::string_view lane : bad_lanes) {
+    SpoolRequest request = MakeRequest(kId, "check", lane, "feature/x", "");
+    EXPECT_THAT(CheckAgainstRepos(request, view),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         ::testing::StrEq("lane must be 1 to 3 digits")))
+        << lane;
+  }
+}
+
+}  // namespace
+}  // namespace dcfs::spool
