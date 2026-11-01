@@ -374,6 +374,7 @@ KILL_ON=""
 KEEP_DISKS=""
 LOG_NAME=""
 EXTRA_APPEND=""
+FLIGHT_CHECK=""
 while :; do
 	case "${1:-}" in
 	--unit)
@@ -434,6 +435,10 @@ while :; do
 		;;
 	--log-name)
 		LOG_NAME=$2
+		shift 2
+		;;
+	--flight-check)
+		FLIGHT_CHECK=$2
 		shift 2
 		;;
 	--cmdline)
@@ -928,6 +933,16 @@ if [ "${DCFS_NOISY:-0}" = 1 ]; then
 	fi
 fi
 
+# The flight recorder's channel (docs/plan/notes/kernel-tracing-2026-10-31.md,
+# S1.1): with --flight-check the check binary prints the QEMU arguments of a
+# virtio-serial device whose virtconsole port (hvc0) writes to a file in the
+# test's outputs as the bytes arrive, so the file survives QEMU's end however
+# it comes, and checks that file after QEMU is gone. All of its logic is C++
+# (test/qemu/flight_channel_check.cc); the device takes one virtio-mmio slot.
+if [ -n "$FLIGHT_CHECK" ]; then
+	drive_args="$drive_args $("$FLIGHT_CHECK" --qemu-args "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}")"
+fi
+
 append="console=ttyS0 reboot=t panic=-1 loglevel=3 rdinit=/init dcfs_accel=$ACCEL"
 if [ "$UNIT" -eq 0 ]; then
 	append="$append dcfs_test=$DCFS_TEST"
@@ -1358,6 +1373,12 @@ if [ -n "$COST_FAIL" ]; then
 	echo "run-qemu.sh: ERROR: $COST_VERDICT:" >&2
 	echo "$COST_FAIL" >&2
 	result "FAIL ($COST_VERDICT; see $LOG)"
+	exit 1
+fi
+# The flight recorder's host-side check (S1.1): the file the channel's
+# chardev wrote must be what the guest sent.
+if [ -n "$FLIGHT_CHECK" ] && ! "$FLIGHT_CHECK" --check "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}" >>"$LOG" 2>&1; then
+	result "FAIL (flight check; see $LOG)"
 	exit 1
 fi
 if [ "$UNIT" -eq 1 ]; then

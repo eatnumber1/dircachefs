@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
-// The host side of the flight recorder's channel test: run-qemu.sh runs it
-// after QEMU exits, with the file the console's chardev wrote
-// (--flight-check). It succeeds when the file holds exactly the pattern the
+// The host side of the flight recorder's channel test, all of it, so that
+// run-qemu.sh (--flight-check) holds only two calls: `--qemu-args DIR` prints
+// the QEMU arguments of the channel (a virtio-serial device whose virtconsole
+// port writes the file DIR/flight.raw as bytes arrive; QEMU's file chardev
+// truncates an existing file on open, chardev/char-file.c), and `--check DIR`,
+// run after QEMU exits, succeeds when that file holds exactly the pattern the
 // guest sent (test/qemu/flight_channel_pattern.h), byte for byte, and says
 // where it first differs otherwise.
 
@@ -10,17 +13,29 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 
 #include "test/qemu/flight_channel_pattern.h"
 
 int main(int argc, char **argv) {
-  if (argc != 2) {
-    std::fprintf(stderr, "usage: flight_channel_check FILE\n");
+  if (argc != 3 || (std::string_view(argv[1]) != "--qemu-args" &&
+                    std::string_view(argv[1]) != "--check")) {
+    std::fprintf(stderr,
+                 "usage: flight_channel_check --qemu-args DIR | --check DIR\n");
     return 2;
   }
-  std::ifstream in(argv[1], std::ios::binary);
+  const std::string file = std::string(argv[2]) + "/flight.raw";
+  if (std::string_view(argv[1]) == "--qemu-args") {
+    std::printf(
+        "-device virtio-serial-device -chardev file,id=flight,path=%s "
+        "-device virtconsole,chardev=flight\n",
+        file.c_str());
+    return 0;
+  }
+  std::ifstream in(file, std::ios::binary);
   if (!in) {
-    std::fprintf(stderr, "flight_channel_check: cannot open %s\n", argv[1]);
+    std::fprintf(stderr, "flight_channel_check: cannot open %s\n",
+                 file.c_str());
     return 1;
   }
   const std::string got((std::istreambuf_iterator<char>(in)),

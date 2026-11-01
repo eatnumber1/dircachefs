@@ -365,7 +365,31 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["guest/flight_channel_test.cc"],
+    flight_check = ":flight_channel_check",
     deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/time",
+        ":flight_channel_pattern",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The same channel test under forced TCG (2-12x slower than KVM, so the medium
+# tier, as tcg_boot_test): the bytes must arrive whatever the accelerator.
+qemu_cc_test(
+    name = "flight_channel_tcg_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["guest/flight_channel_test.cc"],
+    env = {"DCFS_FORCE_TCG": "1"},
+    flight_check = ":flight_channel_check",
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/time",
         ":flight_channel_pattern",
         "@googletest//:gtest_main",
     ],

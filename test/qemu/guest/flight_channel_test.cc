@@ -9,16 +9,21 @@
 // compares the file the chardev wrote with the pattern. The test also prints
 // the channel's throughput.
 
+#include <asm-generic/ioctls.h>
 #include <fcntl.h>
 #include <termios.h>
-#include <unistd.h>
 
-#include <cerrno>
-#include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
+#include "absl/status/status_matchers.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/flight_channel_pattern.h"
@@ -26,33 +31,38 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
+
 // The first virtconsole port is hvc0 (the kernel console is ttyS0).
-constexpr const char *kPort = "/dev/hvc0";
+constexpr std::string_view kPort = "/dev/hvc0";
+constexpr double kBytesPerKib = 1024.0;
 
 TEST(FlightChannelTest, ThePatternReachesTheHostByteForByte) {
-  int fd = open(kPort, O_WRONLY | O_NOCTTY);
-  ASSERT_GE(fd, 0) << kPort << ": errno " << errno;
-  struct termios tio;
-  ASSERT_EQ(tcgetattr(fd, &tio), 0) << "errno " << errno;
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor port,
+      backing::Openat(DirFd::Cwd(), kPort, O_WRONLY | O_NOCTTY, 0));
+  struct termios tio = {};
+  ASSERT_THAT(backing::Ioctl(port, TCGETS, &tio), IsOk());
   cfmakeraw(&tio);
-  ASSERT_EQ(tcsetattr(fd, TCSANOW, &tio), 0) << "errno " << errno;
+  ASSERT_THAT(backing::Ioctl(port, TCSETS, &tio), IsOk());
 
-  const std::string pattern =
-      testonly::FlightPattern(testonly::kFlightPatternBytes);
-  auto start = std::chrono::steady_clock::now();
+  std::string pattern = testonly::FlightPattern(testonly::kFlightPatternBytes);
+  absl::Time start = absl::Now();
   size_t done = 0;
   while (done < pattern.size()) {
-    ssize_t n = write(fd, pattern.data() + done, pattern.size() - done);
-    if (n < 0 && errno == EINTR) continue;
-    ASSERT_GT(n, 0) << "write: errno " << errno << " after " << done;
-    done += static_cast<size_t>(n);
+    ASSERT_OK_AND_ASSIGN(
+        size_t written,
+        backing::Write(port, pattern.data() + done, pattern.size() - done));
+    done += written;
   }
-  ASSERT_EQ(tcdrain(fd), 0) << "tcdrain: errno " << errno;
-  auto elapsed = std::chrono::steady_clock::now() - start;
-  double seconds = std::chrono::duration<double>(elapsed).count();
-  ASSERT_EQ(close(fd), 0);
+  // tcdrain(3) is this ioctl: it returns once the output is drained, which on
+  // a console port is once the host has acknowledged it (virtio_console.c:
+  // 636-638).
+  ASSERT_THAT(backing::Ioctl(port, TCSBRK, 1), IsOk());
+  double seconds = absl::ToDoubleSeconds(absl::Now() - start);
   std::printf("FLIGHT-CHANNEL bytes=%zu seconds=%.3f kib_per_second=%.0f\n",
-              done, seconds, static_cast<double>(done) / 1024.0 / seconds);
+              done, seconds,
+              static_cast<double>(done) / kBytesPerKib / seconds);
 }
 
 }  // namespace

@@ -78,6 +78,7 @@ def qemu_cc_test(
         cost_attribution = False,
         cov_objects = [],
         env = {},
+        flight_check = None,
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
@@ -119,6 +120,10 @@ def qemu_cc_test(
             always is, and `dcfs` when `dcfs` is true).
         env: environment variables of the test run on the host, so of
             run-qemu.sh (e.g. DCFS_FORCE_TCG=1 to boot under TCG).
+        flight_check: label of a host binary (the flight recorder's channel
+            test, S1.1): the guest gets a virtio console whose file run-qemu.sh
+            passes to it after QEMU exits, and a failing check fails the run.
+            The device takes one of the microvm's four virtio-mmio slots.
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
@@ -233,15 +238,25 @@ def qemu_cc_test(
     sanitizer_default = UNIT_DAEMON_ASAN_MEM if dcfs else UNIT_ASAN_MEM
     mem, asan_mem = resolve_mem(mem, asan_mem, UNIT_MEM, sanitizer_default)
 
+    # The flight recorder's channel check (S1.1): a host binary run-qemu.sh
+    # calls twice, for the QEMU arguments and for the check after QEMU exits.
+    flight_data = [flight_check] if flight_check else []
+    flight_args = []
+    if flight_check:
+        flight_location = "$(location " + flight_check + ")"
+        flight_args = ["--flight-check", flight_location]
+
     sh_test(
         name = name,
         srcs = ["//test/qemu:scripts/run-qemu.sh"],
         data = kernel_data + qemu_data + BUDGET_DATA + [
             ":" + initramfs_out,
-        ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
+        ] + flight_data + coverage_data(
+            [":" + bin_name] + dcfs_label + cov_objects,
+        ),
         args = [
             "--unit",
-        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + kernel_args + [
+        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kernel_args + [
             "$(location :" + initramfs_out + ")",
         ] + disk_args,
         # run-qemu.sh --unit: -smp 1 and the allowance above.
