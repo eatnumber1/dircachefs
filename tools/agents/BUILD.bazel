@@ -829,6 +829,18 @@ py_test(
     ],
 )
 
+# The tests of land, against the stub of the module under test
+# (testonly/land.py), which the test imports through lane_fixture's
+# `imports = ["testonly"]` and owns through its data.
+py_test(
+    name = "land_test",
+    size = "small",
+    srcs = ["land_test.py"],
+    data = ["testonly/land.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":lane_fixture"],
+)
+
 # Sets up a lane for an agent: main fetched, the step branch checked out.
 # See README.md in this directory.
 py_library(

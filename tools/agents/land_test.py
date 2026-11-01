@@ -1,0 +1,228 @@
+# SPDX-License-Identifier: MIT
+"""Tests for land, over fake repositories (lane_fixture).
+
+The presubmit and both merge_lane steps are not run: the lane's own copy of
+bazel_gate.py, the program land's commands name for all three, is a fake that
+records every invocation (argv, cwd) in a calls file and fails, prints lines
+or moves origin/main as the test asks. Step 1 is land's own git over the real
+repositories.
+"""
+
+import io
+import json
+import os
+import unittest
+from unittest import mock
+
+import lane_fixture
+from lane_fixture import commit, git, write
+import land
+
+
+# The fake gate, written into the lane as tools/agents/bazel_gate.py and
+# committed, so that the tree stays clean for step 1. It is run exactly as
+# production runs it: `python3 -I tools/agents/bazel_gate.py ...` from the
+# lane, so its sys.argv[1:] is the step's command after the gate's name.
+FAKE_GATE = """import json, os, subprocess, sys
+
+argv = sys.argv[1:]
+with open(os.environ["LAND_FAKE_CALLS"], "a", encoding="utf-8") as f:
+    f.write(json.dumps({"argv": argv, "cwd": os.getcwd()}) + "\\n")
+
+if argv[1] == "test":
+    step = "presubmit"
+else:
+    step = "check" if "--check" in argv else "merge"
+for i in range(1, int(os.environ.get("LAND_FAKE_LINES", "0")) + 1):
+    print("%s line %d" % (step, i))
+if os.environ.get("LAND_FAKE_MOVE") and step == "presubmit":
+    identity = dict(os.environ, GIT_AUTHOR_NAME="t",
+                    GIT_AUTHOR_EMAIL="t@example.com",
+                    GIT_COMMITTER_NAME="t",
+                    GIT_COMMITTER_EMAIL="t@example.com")
+
+    def git(*args):
+        run = subprocess.run(["git", *args], capture_output=True, text=True,
+                             check=True, env=identity)
+        return run.stdout.strip()
+
+    # A commit on top of the branch's tip: origin/main moves past HEAD while
+    # the presubmit runs, which the re-check before the merge must refuse.
+    moved = git("commit-tree", git("rev-parse", "HEAD^{tree}"),
+                "-p", "HEAD", "-m", "moved")
+    git("update-ref", "refs/remotes/origin/main", moved)
+if step == "merge":
+    print("merged %s of lane-%s into main: aaaaaaaa..bbbbbbbb (2 commits)"
+          % (argv[argv.index("--branch") + 1],
+             argv[argv.index("--lane") + 1]))
+sys.exit(1 if os.environ.get("LAND_FAKE_FAIL") == step else 0)
+"""
+
+
+class LandFixture(lane_fixture.LaneFixture):
+    """A lane on step-1 whose tree carries the fake gate, and whose .review
+    is ignored, as the real checkout's .gitignore does."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.lane, "checkout", "-q", "-b", "step-1")
+        write(os.path.join(self.lane, "tools/agents/bazel_gate.py"), FAKE_GATE)
+        write(os.path.join(self.lane, ".gitignore"), "/.review/\n")
+        git(self.lane, "add", "-A")
+        git(self.lane, "commit", "-q", "-m", "1.2: the fake gate")
+
+
+class LandTest(LandFixture):
+
+    def setUp(self):
+        super().setUp()
+        self.calls = os.path.join(self.home, "calls.jsonl")
+        write(self.calls, "")
+
+    def land(self, fail=None, move=False, lines=0, lane="3"):
+        wanted = {"LAND_FAKE_CALLS": self.calls}
+        if fail:
+            wanted["LAND_FAKE_FAIL"] = fail
+        if move:
+            wanted["LAND_FAKE_MOVE"] = "1"
+        if lines:
+            wanted["LAND_FAKE_LINES"] = str(lines)
+        patch = mock.patch.dict(os.environ, wanted)
+        patch.start()
+        self.addCleanup(patch.stop)
+        out, err = io.StringIO(), io.StringIO()
+        code = land.main(["--lane", lane, "--branch", "step-1"],
+                         env=self.env, stdout=out, stderr=err)
+        return code, out.getvalue(), err.getvalue()
+
+    def ran(self):
+        with open(self.calls, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    # The steps' commands, as the land spec spells them (the fake sees them
+    # without the `python3 -I tools/agents/bazel_gate.py` in front).
+    PRESUBMIT = ["bazel", "test", "--config=presubmit", "//...",
+                 "--ui_event_filters=+info,+stdout,+stderr,+fail",
+                 "--test_output=errors"]
+    CHECK = ["bazel", "run", "//tools/agents:merge_lane", "--", "--check",
+             "--lane", "3", "--branch", "step-1"]
+    MERGE = ["bazel", "run", "//tools/agents:merge_lane", "--",
+             "--lane", "3", "--branch", "step-1"]
+
+    def test_success_runs_the_steps_in_order_in_the_lane(self):
+        code, out, err = self.land()
+
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK, self.MERGE])
+        self.assertTrue(all(call["cwd"] == self.lane for call in self.ran()))
+        self.assertIn(
+            "merged step-1 of lane-3 into main: aaaaaaaa..bbbbbbbb", out)
+        for number, name in ((1, "ancestor"), (2, "presubmit"), (3, "check"),
+                             (4, "merge")):
+            self.assertIn("land: step %d (%s) started" % (number, name), out)
+            self.assertIn("land: step %d (%s) done in " % (number, name), out)
+        # Step 1 is land's own git: its log holds the fetch it ran.
+        with open(os.path.join(self.lane, ".review/land-ancestor.log"),
+                  encoding="utf-8") as f:
+            self.assertIn("$ git fetch -q origin", f.read())
+
+    def test_a_missing_lane_is_refused_at_step_1(self):
+        code, out, err = self.land(lane="9")
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed: no lane-9 at ", err)
+        self.assertEqual(self.ran(), [])
+        self.assertFalse(os.path.isdir(
+            os.path.join(self.env.lanes_root, "lane-9")))
+
+    def test_a_dirty_tree_is_refused_at_step_1(self):
+        write(os.path.join(self.lane, "tools/repo_shape.py"), "# edited\n")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed:", err)
+        self.assertIn(
+            "rebase onto origin/main in the lane and run land again", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_branch_behind_origin_main_is_refused_at_step_1(self):
+        commit(self.main, "1.4: main work", name="other")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed:", err)
+        self.assertIn("origin/main is not an ancestor of HEAD", err)
+        self.assertIn(
+            "rebase onto origin/main in the lane and run land again", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_failing_presubmit_stops_the_sequence(self):
+        code, out, err = self.land(fail="presubmit")
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 2 (presubmit) failed: exited with status 1",
+                      err)
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT])
+        self.assertNotIn("land: step 3", out)
+
+    def test_a_failing_check_stops_the_sequence(self):
+        code, out, err = self.land(fail="check")
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 3 (check) failed: exited with status 1", err)
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK])
+        self.assertNotIn("land: step 4", out)
+
+    def test_a_failing_merge_stops_at_step_4(self):
+        code, out, err = self.land(fail="merge")
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 4 (merge) failed: exited with status 1", err)
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK, self.MERGE])
+        self.assertNotIn("merged ", out)
+
+    def test_main_moving_during_the_presubmit_is_refused_at_step_4(self):
+        code, out, err = self.land(move=True)
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 4 (merge) failed: main moved: rebase and "
+                      "run land again", err)
+        # The merge itself never ran: the re-check refused first.
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK])
+
+    def test_a_failure_shows_the_last_20_lines_of_the_log(self):
+        code, out, err = self.land(fail="presubmit", lines=30)
+
+        self.assertEqual(code, 1)
+        self.assertIn("presubmit line 11\n", err)
+        self.assertIn("presubmit line 30\n", err)
+        self.assertNotIn("presubmit line 10\n", err)
+        # The log itself keeps everything; only the printed tail is cut.
+        with open(os.path.join(self.lane, ".review/land-presubmit.log"),
+                  encoding="utf-8") as f:
+            self.assertIn("presubmit line 1\n", f.read())
+
+    def test_never_pushes(self):
+        remote = os.path.join(self.home, "remote.git")
+        git(self.home, "init", "-q", "--bare", "-b", "main", remote)
+        git(self.main, "remote", "add", "origin", remote)
+        git(self.main, "push", "-q", "origin", "main")
+        pushed = git(remote, "rev-parse", "main")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 0)
+        self.assertIn("merged ", out)
+        self.assertEqual(git(remote, "rev-parse", "main"), pushed)
+
+
+if __name__ == "__main__":
+    unittest.main()
