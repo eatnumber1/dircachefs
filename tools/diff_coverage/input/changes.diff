@@ -1,0 +1,758 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index dc7ff52a..7564d8ed 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -455 +455,4 @@ jobs:
+-          git -c core.quotepath=off diff -U0 --no-color --no-ext-diff "$BASE" HEAD >tools/diff_coverage/input/changes.diff
++          # User diff.algorithm must not change which lines coverage checks.
++          # git-diff(1), --diff-algorithm: myers is the basic greedy default.
++          # https://git-scm.com/docs/git-diff#Documentation/git-diff.txt---diff-algorithmpatienceminimalhistogrammyers
++          git -c core.quotepath=off diff --diff-algorithm=myers -U0 --no-color --no-ext-diff "$BASE" HEAD >tools/diff_coverage/input/changes.diff
+diff --git a/tools/BUILD.bazel b/tools/BUILD.bazel
+index c11d36ce..8d2e9c16 100644
+--- a/tools/BUILD.bazel
++++ b/tools/BUILD.bazel
+@@ -84,0 +85,8 @@ qemu_cc_test(
++    # Test-local libc faults; ordinary calls still reach the guest kernel.
++    linkopts = [
++        "-Wl,--wrap=fstatat64",
++        "-Wl,--wrap=mkdirat",
++        "-Wl,--wrap=openat64",
++        "-Wl,--wrap=unlinkat",
++        "-Wl,--wrap=write",
++    ],
+@@ -89,0 +98,2 @@ qemu_cc_test(
++        "//dcfs:syscalls_process",
++        "//dcfs/testonly:assert_ok_and_assign",
+@@ -90,0 +101,3 @@ qemu_cc_test(
++        "@absl//absl/base:no_destructor",
++        "@absl//absl/base:nullability",
++        "@absl//absl/cleanup",
+@@ -701,0 +715,10 @@ py_test(
++)
++
++py_test(
++    name = "ci_diff_coverage_test",
++    size = "small",
++    timeout = "short",
++    srcs = ["ci_diff_coverage_test.py"],
++    args = ["workflow=$(rootpath //:.github/workflows/ci.yml)"],
++    data = ["//:.github/workflows/ci.yml"],
++    target_compatible_with = HOST_ONLY_COMPATIBLE,
+diff --git a/tools/ci_diff_coverage_test.py b/tools/ci_diff_coverage_test.py
+new file mode 100644
+index 00000000..034b4702
+--- /dev/null
++++ b/tools/ci_diff_coverage_test.py
+@@ -0,0 +1,92 @@
++# SPDX-License-Identifier: MIT
++"""Regression for user diff.algorithm changing CI's coverage input (25.39a)."""
++
++import os
++import pathlib
++import re
++import shlex
++import subprocess
++import sys
++import tempfile
++import unittest
++
++WORKFLOW = ""  # set from the command line: workflow=<path>
++
++
++class CiDiffCoverageTest(unittest.TestCase):
++
++    def setUp(self):
++        tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        self.root = pathlib.Path(tmp.name)
++        # git(1), ENVIRONMENT: these replace system/global config, without
++        # reading or changing the developer's config (tools/gitignore_test.py).
++        self.env = {
++            "PATH": os.environ["PATH"],
++            "HOME": tmp.name,
++            "XDG_CONFIG_HOME": tmp.name,
++            "GIT_CONFIG_GLOBAL": os.devnull,
++            "GIT_CONFIG_SYSTEM": os.devnull,
++        }
++        self.git("init", "-q")
++        source = self.root / "widget.cc"
++        # Unique anchors move past a longer repeated block: patience keeps
++        # the anchors, Myers keeps the block, changing the added-line count.
++        repeated = "  Repeat();\n" * 3
++        anchors = "  Alpha();\n  Beta();\n"
++        for name, text in (("base", repeated + anchors),
++                           ("head", anchors + repeated)):
++            source.write_text(text, encoding="utf-8")
++            self.git("add", "widget.cc")
++            self.git("-c", "user.name=Fixture", "-c", "user.email=a@b",
++                     "commit", "-qm", name)
++
++    def git(self, *args):
++        return subprocess.run(
++            ["git", *args], cwd=self.root, env=self.env, check=True,
++            capture_output=True, text=True).stdout
++
++    def test_production_diff_is_myers_despite_user_algorithm(self):
++        text = pathlib.Path(WORKFLOW).read_text(encoding="utf-8")
++        # Like ci_disk_cache_test.py, inspect the one regular workflow site.
++        # YAML has no model of the shell command inside its run scalar; do
++        # not execute that scalar (it also runs Bazel and copies coverage).
++        commands = re.findall(
++            r"^\s*(git [^\n]+)>tools/diff_coverage/input/changes\.diff$",
++            text, re.MULTILINE)
++        self.assertEqual(len(commands), 1, "expected one production diff")
++        command = shlex.split(commands[0])
++        self.assertEqual(command.count("$BASE"), 1)
++        self.assertEqual(command.count("HEAD"), 1)
++        command = ["HEAD^" if arg == "$BASE" else arg for arg in command]
++
++        # All controls retain the producer's flags and revisions. Only the
++        # algorithm is varied (git-diff(1), --diff-algorithm).
++        control = [arg for arg in command
++                   if not arg.startswith("--diff-algorithm=")]
++        diff = control.index("diff")
++        myers = (control[:diff + 1] + ["--diff-algorithm=myers"] +
++                 control[diff + 1:])
++        patience = (control[:diff + 1] + ["--diff-algorithm=patience"] +
++                    control[diff + 1:])
++        canonical = self.git(*myers[1:])
++        alternate = self.git(*patience[1:])
++        self.assertNotEqual(canonical, alternate,
++                            "fixture must distinguish Git algorithms")
++        self.assertEqual(sum(line.startswith("+") and not line.startswith("+++")
++                             for line in canonical.splitlines()), 2)
++        self.assertEqual(sum(line.startswith("+") and not line.startswith("+++")
++                             for line in alternate.splitlines()), 3)
++
++        self.maxDiff = None
++        for algorithm in ("myers", "patience", "histogram"):
++            with self.subTest(user_algorithm=algorithm):
++                self.git("config", "--local", "diff.algorithm", algorithm)
++                self.assertMultiLineEqual(canonical, self.git(*command[1:]))
++
++
++if __name__ == "__main__":
++    prefix = "workflow="
++    WORKFLOW = next(a[len(prefix):] for a in sys.argv if a.startswith(prefix))
++    sys.argv = [a for a in sys.argv if not a.startswith(prefix)]
++    unittest.main()
+diff --git a/tools/gated_files.cc b/tools/gated_files.cc
+index e660f8e5..72a406a0 100644
+--- a/tools/gated_files.cc
++++ b/tools/gated_files.cc
+@@ -104,6 +104,3 @@ std::optional<int> ParseHundredths(std::string_view text) {
+-  if (!absl::c_all_of(digits,
+-                      [](char c) {
+-                        return absl::ascii_isdigit(
+-                            static_cast<unsigned char>(c));
+-                      }) ||
+-      !absl::SimpleAtoi(digits, &value)) {
++  if (!absl::c_all_of(digits, [](char c) {
++        return absl::ascii_isdigit(static_cast<unsigned char>(c));
++      })) {
+@@ -111,0 +109,3 @@ std::optional<int> ParseHundredths(std::string_view text) {
++  // The shape and digit checks above leave one to seven ASCII digits:
++  // at most 9999999, within int's range, so SimpleAtoi always succeeds.
++  static_cast<void>(absl::SimpleAtoi(digits, &value));
+diff --git a/tools/gated_files_test.cc b/tools/gated_files_test.cc
+index 60fd5726..c82f0b26 100644
+--- a/tools/gated_files_test.cc
++++ b/tools/gated_files_test.cc
+@@ -47,0 +48 @@ using ::testing::Not;
++using ::testing::Optional;
+@@ -122,0 +124,4 @@ class HistoryRunner : public CommandRunner {
++  void Fail(const std::string &command) {
++    answers_[command] = absl::UnavailableError("git could not start");
++  }
++
+@@ -134 +139 @@ class HistoryRunner : public CommandRunner {
+-  absl::flat_hash_map<std::string, CommandResult> answers_;
++  absl::flat_hash_map<std::string, absl::StatusOr<CommandResult>> answers_;
+@@ -419,0 +425,20 @@ TEST(BaselineTest, ARaiseOfOneValueNeedsOnlyThatValueToMatchTheRun) {
++TEST(BaselineTest, ABranchesOnlyRaiseNeedsOnlyBranchesToMatchTheRun) {
++  ASSERT_OK_AND_ASSIGN(
++      Report report,
++      CheckOf(BaselineChange("lines 97.27\nbranches 84.05\n", kRunCited)));
++  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
++  EXPECT_THAT(report.baseline,
++              Optional(Field(&BaselineChange::after,
++                             AllOf(Field(&Coverage::lines, 9727),
++                                   Field(&Coverage::branches, 8405)))));
++}
++
++TEST(BaselineTest, MatchingLinesDoNotExcuseMismatchedBranchesInTheRun) {
++  ASSERT_OK_AND_ASSIGN(
++      Report report,
++      CheckOf(BaselineChange("lines 97.31\nbranches 84.06\n", kRunCited)));
++  EXPECT_FALSE(report.Accepted());
++  EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no Coverage-run line")));
++  EXPECT_FALSE(report.baseline.has_value());
++}
++
+@@ -463,0 +489,4 @@ TEST(BaselineTest, ABaselineThatIsNotOfTheFormIsRefused) {
++           "lines .27\nbranches 84.05\n",
++           "lines 100000.00\nbranches 84.05\n",
++           "lines\nbranches 84.05\n",
++           "lines 97.31 extra\nbranches 84.05\n",
+@@ -486,0 +516,45 @@ TEST(BaselineTest, ABaselineThatCannotBeReadBeforeTheRangeIsNoVerdict) {
++TEST(BaselineTest, AMalformedBaselineBeforeTheRangeIsNoVerdict) {
++  History history = BaselineChange("lines 97.31\nbranches 84.05\n", kRunCited);
++  history.baseline_before = "lines not-a-number\nbranches 83.97\n";
++  EXPECT_THAT(CheckOf(history), StatusIs(absl::StatusCode::kInvalidArgument,
++                                         HasSubstr("not-a-number")));
++}
++
++TEST(BaselineTest, FailureToStartEitherBaselineReadIsNoVerdict) {
++  for (std::string_view revision : {"c0^", "c0"}) {
++    HistoryRunner runner(
++        BaselineChange("lines 97.31\nbranches 84.05\n", kRunCited));
++    runner.Fail(absl::StrCat("git show ", revision, ":", kBaseline));
++    EXPECT_THAT(CheckRange(runner, {.first = "FIRST", .last = "LAST"}),
++                StatusIs(absl::StatusCode::kUnavailable,
++                         HasSubstr("git could not start")))
++        << revision;
++    if (revision == "c0^") {
++      EXPECT_THAT(runner.calls,
++                  Not(Contains("git show c0:dcfs/coverage_baseline.txt")));
++    }
++  }
++}
++
++TEST(CheckTest, FailureToReadACommitIsNoVerdictAndStopsTheRange) {
++  for (std::string_view command :
++       {"git diff-tree --no-commit-id --name-only -r --no-renames --root -m c0",
++        "git log -n 1 --format=%B c0"}) {
++    HistoryRunner runner(
++        {.commits = {Touching("dcfs/a.cc"), Touching("dcfs/b.cc")}});
++    runner.Fail(std::string(command));
++    EXPECT_THAT(CheckRange(runner, {.first = "FIRST", .last = "LAST"}),
++                StatusIs(absl::StatusCode::kUnavailable,
++                         HasSubstr("git could not start")))
++        << command;
++    EXPECT_THAT(runner.calls, Not(Contains(HasSubstr("--root -m c1"))));
++  }
++}
++
++TEST(ParseBaselineTest, TheLongestAcceptedFigureFitsExactlyInHundredths) {
++  ASSERT_OK_AND_ASSIGN(Coverage coverage,
++                       ParseBaseline("lines 99999.99\nbranches 0.00\n"));
++  EXPECT_EQ(coverage.lines, 9999999);
++  EXPECT_EQ(coverage.branches, 0);
++}
++
+@@ -494,0 +569,2 @@ TEST(BaselineTest, AMalformedCoverageRunLineRefusesEvenWhenAnotherLineIsGood) {
++           "Coverage-run: lines 97.31",
++           "Coverage-run: lines 97.31 branches 84.05 CI run 18342)",
+diff --git a/tools/nfs_stock_trace.cc b/tools/nfs_stock_trace.cc
+index e3047e84..b66b7dfb 100644
+--- a/tools/nfs_stock_trace.cc
++++ b/tools/nfs_stock_trace.cc
+@@ -74,5 +74,6 @@ absl::Status Write(std::string_view path, std::string_view text) {
+-  ASSIGN_OR_RETURN(auto n, backing::Write(fd, text.data(), text.size()),
+-                   _ << " to " << path << ": " << text);
+-  if (n != text.size()) {
+-    return InternalErrorBuilder() << "short write " << path;
+-  }
++  // These controls return an error or the full count (Linux 6.18.58):
++  // kernel/trace/trace.c:6969,9661 and kernel/trace/trace_events.c:1813.
++  // vfs_write (fs/read_write.c:666) passes our one- or four-byte count
++  // unchanged.
++  RETURN_IF_ERROR(backing::Write(fd, text.data(), text.size()).status())
++      << " to " << path << ": " << text;
+diff --git a/tools/nfs_stock_trace_test.cc b/tools/nfs_stock_trace_test.cc
+index 4d0762c7..984a9781 100644
+--- a/tools/nfs_stock_trace_test.cc
++++ b/tools/nfs_stock_trace_test.cc
+@@ -3,0 +4,9 @@
++#include <fcntl.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++#include <array>
++#include <cerrno>
++#include <cstddef>
++#include <cstdio>
++#include <optional>
+@@ -5,0 +15 @@
++#include <utility>
+@@ -6,0 +17,3 @@
++#include "absl/base/no_destructor.h"
++#include "absl/base/nullability.h"
++#include "absl/cleanup/cleanup.h"
+@@ -11,0 +25,3 @@
++#include "dcfs/syscalls.h"
++#include "dcfs/syscalls_process.h"
++#include "dcfs/testonly/assert_ok_and_assign.h"
+@@ -24,0 +41,89 @@ constexpr std::string_view kInstance =
++// Like backing_fault_test.cc, these link-time fakes leave ordinary calls real.
++// Faults model stat/mkdir permission failures, a busy instance and allocation
++// failure while resizing the trace buffer (trace.c's tracing_entries_write).
++struct TraceFaults {
++  std::optional<int> stat_errno;
++  std::optional<int> unlink_errno;
++  std::optional<int> mkdir_errno;
++  std::optional<int> write_errno;
++  std::optional<std::string> trace_path;
++};
++
++TraceFaults &GetTraceFaults() {
++  static absl::NoDestructor<TraceFaults> faults;
++  return *faults;
++}
++
++}  // namespace
++}  // namespace dcfs
++
++// The linker passes libc's NUL-terminated path bytes through this ABI; convert
++// them to string_view at entry, as at the syscall exit in syscalls.cc.
++extern "C" {
++int __real_fstatat64(int dirfd, const void *absl_nonnull path,
++                     struct stat64 *absl_nonnull buf, int flags);
++int __real_unlinkat(int dirfd, const void *absl_nonnull path, int flags);
++int __real_mkdirat(int dirfd, const void *absl_nonnull path, mode_t mode);
++ssize_t __real_write(int fd, const void *absl_nonnull buf, size_t count);
++int __real_openat64(int dirfd, const void *absl_nonnull path, int flags,
++                    mode_t mode);
++
++int __wrap_openat64(int dirfd, const void *absl_nonnull path, int flags,
++                    mode_t mode) {
++  std::string_view name(static_cast<const char *>(path));
++  const auto &trace = dcfs::GetTraceFaults().trace_path;
++  if (name == "/sys/kernel/tracing/instances/dcfs_nfs_stock/trace" &&
++      trace.has_value()) {
++    return __real_openat64(dirfd, trace->c_str(), flags, mode);
++  }
++  return __real_openat64(dirfd, path, flags, mode);
++}
++
++int __wrap_fstatat64(int dirfd, const void *absl_nonnull path,
++                     struct stat64 *absl_nonnull buf, int flags) {
++  std::string_view name(static_cast<const char *>(path));
++  auto &fault = dcfs::GetTraceFaults().stat_errno;
++  if (name == "/sys/kernel/tracing/instances" && fault.has_value()) {
++    errno = *fault;
++    fault.reset();
++    return -1;
++  }
++  return __real_fstatat64(dirfd, path, buf, flags);
++}
++
++int __wrap_unlinkat(int dirfd, const void *absl_nonnull path, int flags) {
++  std::string_view name(static_cast<const char *>(path));
++  auto &fault = dcfs::GetTraceFaults().unlink_errno;
++  if (name == dcfs::kInstance && fault.has_value()) {
++    errno = *fault;
++    fault.reset();
++    return -1;
++  }
++  return __real_unlinkat(dirfd, path, flags);
++}
++
++int __wrap_mkdirat(int dirfd, const void *absl_nonnull path, mode_t mode) {
++  std::string_view name(static_cast<const char *>(path));
++  auto &fault = dcfs::GetTraceFaults().mkdir_errno;
++  if (name == dcfs::kInstance && fault.has_value()) {
++    errno = *fault;
++    fault.reset();
++    return -1;
++  }
++  return __real_mkdirat(dirfd, path, mode);
++}
++
++ssize_t __wrap_write(int fd, const void *absl_nonnull buf, size_t count) {
++  auto &fault = dcfs::GetTraceFaults().write_errno;
++  if (fault.has_value()) {
++    errno = *fault;
++    fault.reset();
++    return -1;
++  }
++  return __real_write(fd, buf, count);
++}
++}  // extern "C"
++
++namespace dcfs {
++namespace {
++
+@@ -39 +144,4 @@ class NfsStockTraceTest : public testing::Test {
+-  void TearDown() override { EXPECT_EQ(RunNfsStockTrace("disarm"), 0); }
++  void TearDown() override {
++    GetTraceFaults() = TraceFaults();
++    EXPECT_EQ(RunNfsStockTrace("disarm"), 0);
++  }
+@@ -103,0 +212,35 @@ TEST_F(NfsStockTraceTest, UnknownCommandFails) {
++TEST_F(NfsStockTraceTest, CDispatcherUsesTheCountRatherThanATerminator) {
++  // No terminator after the selected bytes: treating the whole array as a
++  // C string would dispatch "disarm-extra" instead of the counted command.
++  constexpr std::string_view command = "disarm-extra";
++  EXPECT_EQ(NfsStockTrace(command.data(), std::string_view("disarm").size()),
++            0);
++  EXPECT_EQ(NfsStockTrace(command.data(), command.size()), 1);
++  EXPECT_EQ(NfsStockTrace(command.data(), 0), 1);
++}
++
++TEST_F(NfsStockTraceTest, ArmReportsTracefsStatFailure) {
++  GetTraceFaults().stat_errno = EACCES;
++  EXPECT_EQ(RunNfsStockTrace("arm"), 1);
++  EXPECT_EQ(GetTraceFaults().stat_errno, std::nullopt);
++}
++
++TEST_F(NfsStockTraceTest, ArmReportsFailureToRemoveTheOldInstance) {
++  ASSERT_EQ(RunNfsStockTrace("arm"), 0);
++  GetTraceFaults().unlink_errno = EBUSY;
++  EXPECT_EQ(RunNfsStockTrace("arm"), 1);
++  EXPECT_EQ(GetTraceFaults().unlink_errno, std::nullopt);
++}
++
++TEST_F(NfsStockTraceTest, ArmReportsFailureToCreateTheInstance) {
++  GetTraceFaults().mkdir_errno = EACCES;
++  EXPECT_EQ(RunNfsStockTrace("arm"), 1);
++  EXPECT_EQ(GetTraceFaults().mkdir_errno, std::nullopt);
++}
++
++TEST_F(NfsStockTraceTest, ArmReportsTraceBufferAllocationFailure) {
++  GetTraceFaults().write_errno = ENOMEM;
++  EXPECT_EQ(RunNfsStockTrace("arm"), 1);
++  EXPECT_EQ(GetTraceFaults().write_errno, std::nullopt);
++}
++
+@@ -144,0 +288,57 @@ TEST_F(NfsStockTraceTest, VerifyFailsWhenNothingWasTraced) {
++TEST_F(NfsStockTraceTest, VerifyFailsWithoutAnInstance) {
++  EXPECT_EQ(RunNfsStockTrace("verify"), 1);
++}
++
++TEST_F(NfsStockTraceTest, VerifyPrintsTheFrozenCaptureSummary) {
++  // Redirect only the trace open to the parser's stock-event fixture. No NFS
++  // mount is needed, and Verify still opens, reads, summarizes and prints it.
++  ASSERT_OK_AND_ASSIGN(std::string dir,
++                       syscalls::mkdtemp("/tmp/nfs-trace.XXXXXX"));
++  absl::Cleanup remove = [&] { testonly::RemoveAll(dir); };
++  std::string trace_path = absl::StrCat(dir, "/trace");
++  ASSERT_OK_AND_ASSIGN(auto trace, backing::Openat(DirFd::Cwd(), trace_path,
++                                                   O_CREAT | O_WRONLY, 0600));
++  std::string capture = absl::StrCat(kHeader, kLookupRoot, kGetattr);
++  ASSERT_THAT(backing::Write(trace, capture.data(), capture.size()),
++              absl_testing::IsOkAndHolds(capture.size()));
++  GetTraceFaults().trace_path = trace_path;
++  absl::Cleanup reset = [] { GetTraceFaults().trace_path.reset(); };
++
++  ASSERT_OK_AND_ASSIGN(
++      auto saved, backing::Openat(DirFd::Cwd(), "/proc/self/fd/1", O_WRONLY));
++  std::string output_path = absl::StrCat(dir, "/output");
++  ASSERT_OK_AND_ASSIGN(auto output, backing::Openat(DirFd::Cwd(), output_path,
++                                                    O_CREAT | O_WRONLY, 0600));
++  ASSERT_EQ(std::fflush(stdout), 0);
++  ASSERT_THAT(syscalls::dup2(output, STDOUT_FILENO), absl_testing::IsOk());
++  absl::Cleanup restore = [&] {
++    EXPECT_EQ(std::fflush(stdout), 0);
++    EXPECT_THAT(syscalls::dup2(saved, STDOUT_FILENO), absl_testing::IsOk());
++  };
++  EXPECT_EQ(RunNfsStockTrace("verify"), 0);
++  std::move(restore).Invoke();
++  EXPECT_THAT(testonly::ReadFileToString(output_path),
++              absl_testing::IsOkAndHolds(testing::AllOf(
++                  HasSubstr("stock-trace:"), HasSubstr("2 events"),
++                  HasSubstr("1 nfs_getattr_exit"))));
++}
++
++TEST_F(NfsStockTraceTest, ControlWritesReturnTheFullCount) {
++  ASSERT_EQ(RunNfsStockTrace("arm"), 0);
++  // Pin the handlers' full-count contract, not write(2)'s general contract:
++  // kernel/trace/trace.c:6969,9661 and kernel/trace/trace_events.c:1813
++  // (Linux 6.18.58).
++  constexpr std::array<std::pair<std::string_view, std::string_view>, 3>
++      kControls = {{{"/buffer_size_kb", "1024"},
++                    {"/events/nfs/nfs_getattr_exit/enable", "1"},
++                    {"/tracing_on", "0"}}};
++  for (const auto &[suffix, text] : kControls) {
++    SCOPED_TRACE(suffix);
++    ASSERT_OK_AND_ASSIGN(
++        auto fd, backing::Openat(DirFd::Cwd(), absl::StrCat(kInstance, suffix),
++                                 O_WRONLY | O_TRUNC));
++    EXPECT_THAT(backing::Write(fd, text.data(), text.size()),
++                absl_testing::IsOkAndHolds(text.size()));
++  }
++}
++
+diff --git a/tools/test_first.cc b/tools/test_first.cc
+index ff334c3b..32634df2 100644
+--- a/tools/test_first.cc
++++ b/tools/test_first.cc
+@@ -871,0 +872 @@ std::vector<std::string> FilesRead(const AddedTest &test,
++// JudgeAddedTests handles passing tests before calling this.
+@@ -876 +876,0 @@ bool NewTestFailed(const AddedTest &test, const Changes &changes,
+-         !absl::c_linear_search(stage.passed, test.label) &&
+diff --git a/tools/test_first_buildozer_test.cc b/tools/test_first_buildozer_test.cc
+index c0b4b554..9a4bfb7e 100644
+--- a/tools/test_first_buildozer_test.cc
++++ b/tools/test_first_buildozer_test.cc
+@@ -9,0 +10 @@
++#include <utility>
+@@ -15,0 +17 @@
++#include "absl/strings/ascii.h"
+@@ -187,0 +190,17 @@ TEST_F(BuildozerTest, AFileWithNoRuleHasNoRules) {
++TEST_F(BuildozerTest, EmptyStringsAndUnevaluatedAttributesKeepTheirSyntax) {
++  Write("dcfs",
++        "foo_test(name = \"t\", config = \"\", "
++        "data = glob([\"a\"]) + [], tags = TAGS)\n");
++  ProcessRunner runner("/bin");
++  for (const auto &[attribute, expected] :
++       std::vector<std::pair<std::string, std::string>>{
++           {"config", ""}, {"data", "glob([\"a\"]) + []"}, {"tags", "TAGS"}}) {
++    SCOPED_TRACE(attribute);
++    ASSERT_OK_AND_ASSIGN(CommandResult printed,
++                         runner.Run(std::vector<std::string>{
++                             kBuildozer, "print " + attribute, "//dcfs:t"}));
++    EXPECT_EQ(printed.exit_code, 0);
++    EXPECT_EQ(absl::StripAsciiWhitespace(printed.output), expected);
++  }
++}
++
+diff --git a/tools/test_first_cli_test.cc b/tools/test_first_cli_test.cc
+index 53789ef2..23d16c6d 100644
+--- a/tools/test_first_cli_test.cc
++++ b/tools/test_first_cli_test.cc
+@@ -215,0 +216,23 @@ TEST(RunToolTest, MissingGraphFilesAreAUsageErrorBeforeAnyCommandRuns) {
++TEST(RunToolTest, EachRequiredArgumentIsCheckedBeforeAnyCommandRuns) {
++  for (const ToolArgs &args :
++       {ToolArgs{.last = "B", .test_graph = "g", .test_list = "l"},
++        ToolArgs{.first = "A", .last = "B", .test_graph = "g"}}) {
++    SliceRunner runner;
++    ToolResult result = RunTool(args, runner);
++    EXPECT_EQ(result.exit_code, 2);
++    EXPECT_THAT(result.err, HasSubstr("usage: test_first_tool"));
++    EXPECT_THAT(runner.calls, IsEmpty());
++  }
++}
++
++TEST(RunToolTest, ACheckFailureAfterReadingTheGraphIsNoVerdict) {
++  SliceRunner runner;
++  // The file reads succeed, then Check rejects the unreadable git diff.
++  runner.touched = "not a name-status record\n";
++  ToolResult result = RunTool(Slice(), runner);
++  EXPECT_EQ(result.exit_code, 2);
++  EXPECT_THAT(result.err, HasSubstr("unreadable line"));
++  EXPECT_THAT(result.out, IsEmpty());
++  EXPECT_THAT(runner.calls, testing::Contains("git status --porcelain"));
++}
++
+diff --git a/tools/test_first_test.cc b/tools/test_first_test.cc
+index 704acac1..b1c0f908 100644
+--- a/tools/test_first_test.cc
++++ b/tools/test_first_test.cc
+@@ -1614,0 +1615,98 @@ TEST(CheckTest, ANewTargetOwnsTheFileItsSrcsAndConfigNameByLabelOrPath) {
++TEST(CheckTest, ImplicitTargetLabelsInNewTestsNameTheirPackagesBasename) {
++  for (std::string_view package : {"testdata", "tools/testdata"}) {
++    ScriptedRunner runner = NewTargetRunner();
++    runner.answers[DiffTree()] = Exit(
++        0,
++        absl::StrCat("A\t", package, "/testdata", "\nM\tdcfs/BUILD.bazel\n"));
++    runner.answers[absl::StrCat("git cat-file -e ", kFirstSha, ":", package,
++                                "/BUILD.bazel")] = Exit(0);
++    ScriptBuildFile(runner, kFirstSha, "dcfs",
++                    {OldTest(),
++                     {.kind = "sh_test",
++                      .name = "new_test",
++                      .others = {{"data", absl::StrCat("[\"//", package, "\"]"),
++                                  absl::StrCat("[//", package, "]")}}}});
++    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
++    EXPECT_TRUE(report.Accepted()) << FormatReport(report);
++    EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
++  }
++}
++
++TEST(CheckTest, EmptyOrUnevaluatedFileAttributesNameNoFiles) {
++  // buildozer prints strings without quotes and expressions as syntax.
++  for (std::string_view printed : {"", "glob([\"a\"]) + []"}) {
++    ScriptedRunner runner = NewTargetRunner();
++    ScriptBuildFile(
++        runner, kFirstSha, "dcfs",
++        {OldTest(),
++         {.kind = "tlc_test",
++          .name = "new_test",
++          .others = {{"config", printed.empty() ? "\"\"" : std::string(printed),
++                      std::string(printed)}}}});
++    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
++    EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no test target")));
++  }
++}
++
++TEST(CheckTest, UnevaluatedTagsDoNotProveThatANewTestIsManual) {
++  ScriptedRunner runner = NewTargetRunner();
++  FileRule added = NewTest();
++  added.others.emplace_back("tags", "TAGS", "TAGS");
++  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest(), added});
++  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
++  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
++  EXPECT_THAT(report.targets, ElementsAre("//dcfs:new_test"));
++}
++
++TEST(CheckErrorsTest, ANewTestsAttributeThatCannotBePrintedIsNoVerdict) {
++  ScriptedRunner runner = NewTargetRunner();
++  runner.query_at_head[absl::StrCat(kFirstSha,
++                                    "|buildozer print data //dcfs:new_test")] =
++      Exit(2, "print failed");
++  EXPECT_THAT(Check(runner, OptionsOf(runner)),
++              StatusIs(absl::StatusCode::kInternal, HasSubstr("print failed")));
++  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
++}
++
++TEST(CheckTest, ANewTestAtTheRepositoryRootOwnsItsSource) {
++  ScriptedRunner runner = NewTargetRunner();
++  runner.answers[DiffTree()] = Exit(0, "A\tx_test.cc\nM\tBUILD.bazel\n");
++  runner.answers[absl::StrCat("git cat-file -e ", kFirstSha, ":BUILD.bazel")] =
++      Exit(0);
++  runner.answers[absl::StrCat("git cat-file -e ", kParentSha, ":BUILD.bazel")] =
++      Exit(0);
++  ScriptBuildFile(runner, kParentSha, "", {});
++  ScriptBuildFile(
++      runner, kFirstSha, "",
++      {{.kind = "cc_test", .name = "new_test", .srcs = {{"x_test.cc"}}}});
++  runner.test_results[kFirstSha] =
++      Exit(kBazelTestsFailed, "//:new_test FAILED in 1s\n");
++  runner.test_results[kLastSha] = Exit(0, "//:new_test PASSED in 1s\n");
++  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
++  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
++  EXPECT_THAT(report.targets, ElementsAre("//:new_test"));
++}
++
++TEST(CheckTest, ANewTestThatPassedIsNotCreditedForAnotherTargetsBuildError) {
++  ScriptedRunner runner = NewTargetRunner();
++  runner.test_results[kFirstSha] =
++      Exit(1,
++           "ERROR: dcfs/testdata/new_case.cfg: missing input\n"
++           "//dcfs:new_test PASSED in 1s\n");
++  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
++  EXPECT_THAT(report.reasons,
++              Contains(HasSubstr("passed at the first commit")));
++}
++
++TEST(CheckErrorsTest, GitToplevelFailureAfterABuildErrorIsNoVerdict) {
++  ScriptedRunner runner = NewTargetRunner();
++  runner.test_results[kFirstSha] =
++      Exit(1, "ERROR: dcfs/testdata/new_case.cfg: missing input\n");
++  runner.answers["git rev-parse --show-toplevel"] =
++      Exit(kGitFatal, "lost repository");
++  EXPECT_THAT(
++      Check(runner, OptionsOf(runner)),
++      StatusIs(absl::StatusCode::kInternal, HasSubstr("lost repository")));
++  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
++}
++
+@@ -2176,0 +2275,52 @@ TEST(CheckTest, LoadsAreFollowedThroughStarlarkFilesAndRelativeLabels) {
++TEST(CheckTest, RootRelativeLoadsAndUnusableLoadLabelsAreDistinguished) {
++  ScriptedRunner runner = BzlRunner();
++  runner.graph.push_back(TestRule("//:root_test"));
++  runner.answers[kGrepLoads] =
++      Exit(0,
++           "BUILD.bazel:1:load(\":helper.bzl\", \"h\")\n"
++           "BUILD.bazel-2-# note:7: not a load call\n"
++           "helper.bzl:1:load(\"//dcfs:foo_test.bzl\", \"f\")\n"
++           "dcfs/BUILD.bazel:1:load(\"//missing.bzl\", \"m\")\n");
++  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
++  EXPECT_THAT(report.targets, ElementsAre("//:root_test"));
++}
++
++TEST(CheckErrorsTest, ARunnerThatCannotStartGitGrepIsNoVerdict) {
++  ScriptedRunner runner = BzlRunner();
++  runner.answers.erase(kGrepLoads);
++  EXPECT_THAT(
++      Check(runner, OptionsOf(runner)),
++      StatusIs(absl::StatusCode::kInternal, HasSubstr("unscripted command")));
++  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
++}
++
++TEST(CheckTest, AMixedSliceCreditsANewDataReaderOutsideTheLoadingPackages) {
++  ScriptedRunner runner = BzlRunner();
++  runner.answers[DiffTree()] =
++      Exit(0,
++           "A\tdcfs/foo_test.bzl\nA\tdcfs/testdata/new_case.cfg\n"
++           "M\tdcfs/BUILD.bazel\nM\ttools/BUILD.bazel\n");
++  runner.answers[absl::StrCat("git cat-file -e ", kFirstSha,
++                              ":tools/BUILD.bazel")] = Exit(0);
++  runner.answers[absl::StrCat("git cat-file -e ", kParentSha,
++                              ":tools/BUILD.bazel")] = Exit(0);
++  ScriptBuildFile(runner, kParentSha, "tools", {});
++  ScriptBuildFile(runner, kFirstSha, "tools",
++                  {{.kind = "sh_test",
++                    .name = "data_test",
++                    .others = {{"data", "[\"//dcfs:testdata/new_case.cfg\"]",
++                                "[//dcfs:testdata/new_case.cfg]"}}}});
++  runner.answers[absl::StrCat(
++      "git diff-tree -p -U0 --no-commit-id --no-renames --root ", kFirstSha,
++      " -- tools/BUILD.bazel")] = Exit(0, Hunk(kDefaultStartLine, kSliceLines));
++  runner.test_results[kFirstSha] =
++      Exit(1,
++           "ERROR: dcfs/testdata/new_case.cfg: missing input\n"
++           "//dcfs:foo_analysis_test FAILED in 1s\n");
++  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
++  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
++  EXPECT_THAT(report.targets,
++              ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test",
++                          "//tools:data_test"));
++}
++
+diff --git a/tools/test_graph.cc b/tools/test_graph.cc
+index 62ec1f75..7832918e 100644
+--- a/tools/test_graph.cc
++++ b/tools/test_graph.cc
+@@ -39,2 +39,11 @@ constexpr std::string_view kLabelItem = "<label value=\"";
+-// The text between `marker` and the next quote of `line`, with the XML
+-// entities of an attribute value undone; nullopt when `line` has no `marker`.
++// Bazel emits complete XML attributes, with quotes inside values escaped.
++// `rest` starts after the opening quote; its closing quote ends the value.
++std::string Unquoted(std::string_view rest) {
++  return absl::StrReplaceAll(rest.substr(0, rest.find('"')), {{"&quot;", "\""},
++                                                              {"&apos;", "'"},
++                                                              {"&lt;", "<"},
++                                                              {"&gt;", ">"},
++                                                              {"&amp;", "&"}});
++}
++
++// The XML value after `marker`, or nullopt when that attribute is absent.
+@@ -45,8 +54 @@ std::optional<std::string> QuotedAfter(std::string_view line,
+-  std::string_view rest = line.substr(at + marker.size());
+-  size_t end = rest.find('"');
+-  if (end == std::string_view::npos) return std::nullopt;
+-  return absl::StrReplaceAll(rest.substr(0, end), {{"&quot;", "\""},
+-                                                   {"&apos;", "'"},
+-                                                   {"&lt;", "<"},
+-                                                   {"&gt;", ">"},
+-                                                   {"&amp;", "&"}});
++  return Unquoted(line.substr(at + marker.size()));
+@@ -83,3 +85 @@ struct TestGraph::RuleReader {
+-      if (std::optional<std::string> input = QuotedAfter(line, kRuleInput)) {
+-        rule->inputs.push_back(*std::move(input));
+-      }
++      rule->inputs.push_back(Unquoted(line.substr(kRuleInput.size())));
+@@ -104 +104,3 @@ struct TestGraph::RuleReader {
+-    } else if (line.starts_with(kAttributeIndent)) {
++    } else {
++      // Every remaining line inside a rule has at least attribute indentation
++      // in Bazel's XML layout above (including unconsumed list items).
+diff --git a/tools/test_graph_test.cc b/tools/test_graph_test.cc
+index 36b920b1..05de8ce3 100644
+--- a/tools/test_graph_test.cc
++++ b/tools/test_graph_test.cc
+@@ -154,0 +155,21 @@ TEST(TestGraphTest, TheEntitiesOfAnXmlValueAreUndone) {
++TEST(TestGraphTest, NativeRulesHaveNoGeneratorAndSelfInputsAreNotUsers) {
++  // Bazel query emits native filegroups without generator_name, including
++  // self-input edges (query does not analyze the resulting dependency cycle).
++  std::string xml =
++      "    <rule class=\"filegroup\" name=\"//dcfs:self\">\n"
++      "        <list name=\"srcs\">\n" +
++      Label("//dcfs:self") + "        </list>\n" + Input("//dcfs:self") +
++      "    </rule>\n" + Rule("//dcfs:t", "t", "", Input("//dcfs:self"));
++  ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(xml, "//dcfs:t\n"));
++  EXPECT_THAT(graph.NonTestUsers("//dcfs:self"), IsEmpty());
++  EXPECT_THAT(graph.TestsWithSource({"//dcfs:self"}), IsEmpty());
++}
++
++TEST(TestGraphTest, AStringListNamedSrcsDoesNotNameSourceLabels) {
++  // A Starlark rule may declare srcs as attr.string_list, not attr.label_list.
++  std::string xml = Rule("//dcfs:t", "t",
++                         "            <string value=\"not-a-label\"/>\n", "");
++  ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(xml, "//dcfs:t\n"));
++  EXPECT_THAT(graph.TestsWithSource({"not-a-label"}), IsEmpty());
++}
++
