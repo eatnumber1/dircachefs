@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 from unittest import mock
@@ -206,6 +207,7 @@ def commit_gate(git, repo):
 FAKE_AGY_SCRIPT = """#!/usr/bin/env python3
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -235,6 +237,15 @@ if "-p" in args and "/usage" in args:
         "2026-10-19T03:00:00Z\\n"
         "Gemini Models\\tWeekly Limit Remaining\\t" + pct
         + "\\t2026-10-24T03:07:32Z\\n"
+        "Claude and GPT models\\tWeekly Limit Remaining\\t"
+        + os.environ.get("FAKE_AGY_CLAUDE_WEEKLY_PCT", "100%")
+        + "\\t2026-10-30T19:55:29Z\\n"
+        "Claude and GPT models\\tFive Hour Limit Remaining\\t"
+        + os.environ.get("FAKE_AGY_CLAUDE_5H_PCT", "100%")
+        + "\\t2026-10-19T10:38:54Z\\n"
+        "Gemini 4 Argon\\tGemini 4 Argon Weekly Limit\\t"
+        + os.environ.get("FAKE_AGY_ARGON_PCT", "100%")
+        + "\\t2026-10-31T05:38:54Z\\n"
     )
     sys.stdout.flush()
     sys.exit(0)
@@ -375,6 +386,24 @@ if "--input-format" in args and "stream-json" in args:
         sys.stdout.write(json.dumps(event) + "\\n")
         sys.stdout.flush()
         sys.exit(1)
+
+    if mode == "quota_error_waits":
+        # agy's own words for a spent per-user quota (the lines of the
+        # MS-rev2 run on 2026-11-01): two plain lines, no "result" event,
+        # and agy then waits on the stdin foreman holds open. It gives up
+        # after 20 s so that a foreman that never ends the run fails the
+        # test by its message, not by hanging.
+        sys.stdout.write(
+            "error: Individual quota reached. Please upgrade your "
+            "subscription to increase your limits. Resets in 4h45m45s. "
+            "(response may be truncated)\\n")
+        sys.stdout.write(
+            'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): '
+            'Individual quota reached.","status":"RESOURCE_EXHAUSTED",'
+            '"error_code":429}\\n')
+        sys.stdout.flush()
+        select.select([sys.stdin], [], [], 20)
+        sys.exit(0)
 
     if mode == "error_result_waits":
         # An ERROR result, then agy waits on the stdin foreman holds open.
@@ -1875,6 +1904,32 @@ else:
                   encoding="utf-8") as f:
             self.assertIn("agy result ERROR: model error", f.read())
 
+    def test_a_spent_agy_quota_ends_the_run_with_its_reason(self):
+        # agy prints its quota error as plain lines and then waits on the
+        # stdin foreman holds open (MS-rev2, 2026-11-01: the run hung
+        # until its wrapper was killed): the run ends at the first such
+        # line and the summary names the reason.
+        started = time.monotonic()
+        ret = run_foreman_with_model(
+            step="quota-line-step",
+            lane=self.lane,
+            branch="step-quota-line",
+            prompt_file=self.prompt_file,
+            out_dir=self.out_dir,
+            agy_bin=self.fake_agy_path,
+            environ={
+                "DCFS_MAIN_REPO": self.main_repo,
+                "DCFS_DASHBOARD_DIR": self.dashboard,
+                "FAKE_AGY_STREAM_MODE": "quota_error_waits",
+            },
+        )
+        self.assertNotEqual(ret, 0)
+        self.assertLess(time.monotonic() - started, 15)
+        with open(os.path.join(self.out_dir, "summary.md"), "r",
+                  encoding="utf-8") as f:
+            self.assertIn("agy quota spent: error: Individual quota reached",
+                          f.read())
+
     def test_error_result_stops_job(self):
         env = {
             "DCFS_MAIN_REPO": self.main_repo,
@@ -2385,6 +2440,60 @@ else:
         self.assertEqual(
             self._run(single=True, env={"FAKE_AGY_WEEKLY_PCT": "2%"}), 0
         )
+
+    def test_agy_pool_group_follows_the_model(self):
+        self.assertEqual(foreman.agy_pool_group("claude-opus-5-5-high"),
+                         "Claude and GPT")
+        self.assertEqual(foreman.agy_pool_group("gpt-oss-120b"),
+                         "Claude and GPT")
+        self.assertEqual(foreman.agy_pool_group("gemini-4-argon-high"),
+                         "Gemini 4 Argon")
+        self.assertEqual(foreman.agy_pool_group("gemini-3.8-flash-high"),
+                         "Gemini Models")
+        self.assertEqual(foreman.agy_pool_group(""), "Gemini Models")
+
+    def test_quota_refusal_reads_the_models_own_pool(self):
+        text = (
+            "Gemini Models\tWeekly Limit Remaining\t90%\tx\n"
+            "Claude and GPT models\tWeekly Limit Remaining\t0%\tx\n"
+            "Claude and GPT models\tFive Hour Limit Remaining\t100%\tx\n"
+            "Gemini 4 Argon\tGemini 4 Argon Weekly Limit\t3%\tx\n")
+        self.assertIsNone(foreman.quota_refusal(text, 5))
+        self.assertIn("Claude and GPT",
+                      foreman.quota_refusal(text, 5, "Claude and GPT"))
+        self.assertIn("Gemini 4 Argon",
+                      foreman.quota_refusal(text, 5, "Gemini 4 Argon"))
+
+    def test_quota_refusal_refuses_a_spent_five_hour_window(self):
+        text = (
+            "Claude and GPT models\tWeekly Limit Remaining\t80%\tx\n"
+            "Claude and GPT models\tFive Hour Limit Remaining\t0%\t"
+            "2026-11-01T10:38:54Z\n")
+        why = foreman.quota_refusal(text, 5, "Claude and GPT")
+        self.assertIn("five-hour", why)
+        self.assertIn("2026-11-01T10:38:54Z", why)
+
+    def test_an_agy_claude_job_refuses_on_an_empty_claude_week(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = self._run(single=True, model="claude-opus-5-5-high",
+                            backend="agy",
+                            env={"FAKE_AGY_CLAUDE_WEEKLY_PCT": "0%"})
+        self.assertEqual(ret, 2)
+        self.assertIn("Claude and GPT", stderr.getvalue())
+
+    def test_an_agy_claude_job_ignores_the_gemini_week(self):
+        self.assertEqual(
+            self._run(single=True, model="claude-opus-5-5-high",
+                      backend="agy", env={"FAKE_AGY_WEEKLY_PCT": "0%"}), 0)
+
+    def test_an_agy_argon_job_refuses_on_an_empty_argon_week(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = self._run(single=True, model="gemini-4-argon-high",
+                            env={"FAKE_AGY_ARGON_PCT": "0%"})
+        self.assertEqual(ret, 2)
+        self.assertIn("Gemini 4 Argon", stderr.getvalue())
 
     def test_default_threshold_refuses_an_empty_pool(self):
         stderr = io.StringIO()
