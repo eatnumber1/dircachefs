@@ -1034,10 +1034,9 @@ destinations are the paths given.
 
 `/tmp` is a tmpfs of the lane's own, so the gate slots directory is bound after
 it; HOME is a tmpfs too (files below HOME are hidden unless explicitly bound),
-with the binds above made into it. `/proc` is the
-lane's own PID namespace and `/dev` a minimal one (`--devices` lists more). The
-network is the host's: P2 is not network containment. `PATH` is
-`/usr/bin:/bin`.
+with the binds above made into it. `/proc` is the lane's own PID namespace and
+`/dev` a minimal one (`--devices` lists more). The network is the host's: P2 is
+not network containment. `PATH` is `/usr/bin:/bin`.
 
 **The launcher refuses to start a lane when the gate slots directory (the flag's
 value, or the default) is not there**, exit 125 and the command not run. A lane

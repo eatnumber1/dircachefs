@@ -42,6 +42,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
@@ -816,7 +817,8 @@ TEST(LaneSandboxLauncherTest, OverlappingDirectoryListsRefuse) {
       Launch({absl::StrCat("HOME=", world.home)}, flags, Command()));
   EXPECT_THAT(ExitCode(overlap.run.wait_status), Optional(125))
       << overlap.run.output;
-  EXPECT_THAT(overlap.run.output, HasSubstr("duplicate"));
+  EXPECT_THAT(overlap.run.output,
+              AllOf(HasSubstr("rw_dirs '"), HasSubstr("duplicate")));
   EXPECT_THAT(overlap.parent, IsEmpty());
 }
 

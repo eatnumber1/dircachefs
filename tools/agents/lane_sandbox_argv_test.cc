@@ -838,17 +838,18 @@ TEST(BuildBwrapArgvTest, DuplicateDirectoriesAndResolvedAliasesAreRefused) {
     for (const DirectoryList &list : kDirectoryLists) {
       Config config = fixture.config;
       config.*list.field = {dir, other};
-      EXPECT_THAT(
-          BuildBwrapArgv(config, fixture.command),
-          StatusIs(absl::StatusCode::kInvalidArgument,
-                   AllOf(HasSubstr(list.name), HasSubstr("duplicate"))));
+      EXPECT_THAT(BuildBwrapArgv(config, fixture.command),
+                  StatusIs(absl::StatusCode::kInvalidArgument,
+                           AllOf(HasSubstr(absl::StrCat(list.name, " '")),
+                                 HasSubstr("duplicate"))));
     }
     Config config = fixture.config;
     config.ro_dirs = {dir};
     config.rw_dirs = {other};
-    EXPECT_THAT(BuildBwrapArgv(config, fixture.command),
-                StatusIs(absl::StatusCode::kInvalidArgument,
-                         AllOf(HasSubstr("rw_dirs"), HasSubstr("duplicate"))));
+    EXPECT_THAT(
+        BuildBwrapArgv(config, fixture.command),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 AllOf(HasSubstr("rw_dirs '"), HasSubstr("duplicate"))));
   }
 }
 

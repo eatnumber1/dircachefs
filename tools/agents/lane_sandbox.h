@@ -103,9 +103,9 @@ std::string DirectoryIfPresent(std::string_view path);
 // regular file below HOME, a device is not a character device below /dev, a
 // passed name is empty, has an '=' or is not in `host_environment`, `command`
 // is empty, or ro_dirs/rw_dirs repeat a directory. Checks follow realpath(3):
-// the resolved path is the bind source,
-// the given one the destination. The note's section 3 has the limit: the
-// checks and the mounts are not one atomic step.
+// the resolved path is the bind source, the given one the destination. The
+// note's section 3 has the limit: the checks and the mounts are not one atomic
+// step.
 absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     const Config &config, std::span<const std::string> command);
 

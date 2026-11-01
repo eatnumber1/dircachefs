@@ -207,7 +207,11 @@ void AppendOptionalBind(std::vector<std::string> &argv, std::string_view flag,
   if (!source.empty()) Append(argv, {flag, source, dest});
 }
 
-// Keep one set across both lists: aliases must not undo a read-only bind.
+// The resolved sources of `paths`, refusing one already in `seen`. One set is
+// kept across both lists, so a directory (or a link to it) cannot be bound
+// read-only and again read-write. Only equal directories are refused, not
+// nested ones: a writable bind of a parent (the lane, a cache, an rw_dir) still
+// shows what a read-only bind of a child covers.
 absl::StatusOr<std::vector<std::string>> ResolveDirectoryList(
     std::string_view what, const std::vector<std::string> &paths,
     std::string_view home, absl::flat_hash_set<std::string> &seen) {
@@ -218,7 +222,7 @@ absl::StatusOr<std::vector<std::string>> ResolveDirectoryList(
     if (!seen.insert(resolved).second) {
       return InvalidArgumentErrorBuilder()
              << what << " '" << path << "' is a duplicate directory ('"
-             << resolved << "') in --ro_dirs or --rw_dirs";
+             << resolved << "') of an earlier entry of the two lists";
     }
     sources.push_back(std::move(resolved));
   }
