@@ -216,7 +216,7 @@ class TasksetTest : public PressureProbeTest {
     PressureProbeTest::SetUp();
     saved_path_ = getenv("PATH") != nullptr ? getenv("PATH") : "";
     fs::create_directories(work_ / "bin");
-    std::ofstream(work_ / "bin" / "taskset") << "#!/bin/sh\n";
+    std::ofstream(work_ / "bin" / "taskset") << "taskset";
     fs::permissions(work_ / "bin" / "taskset", fs::perms::owner_all);
     setenv("PATH", (work_ / "bin").c_str(), 1);
     sysfs_ = work_ / "cpu";
@@ -288,7 +288,7 @@ TEST_F(TasksetTest, IsUnpinnedWithoutATasksetOrASysfsOrAnyCpu) {
   fs::remove(work_ / "bin" / "taskset");
   EXPECT_EQ(Taskset().out, "");
   EXPECT_EQ(Log(), "run-qemu.sh: CPU affinity: unpinned\n");
-  std::ofstream(work_ / "bin" / "taskset") << "#!/bin/sh\n";
+  std::ofstream(work_ / "bin" / "taskset") << "taskset";
   fs::permissions(work_ / "bin" / "taskset", fs::perms::owner_all);
   fs::remove(log_);
   EXPECT_EQ(Probe({"--taskset", work_ / "nowhere", log_}).out, "");

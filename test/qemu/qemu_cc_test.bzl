@@ -249,11 +249,9 @@ def qemu_cc_test(
     sh_test(
         name = name,
         srcs = ["//test/qemu:scripts/run-qemu.sh"],
-        data = kernel_data + qemu_data + BUDGET_DATA + [
+        data = kernel_data + qemu_data + BUDGET_DATA + flight_data + [
             ":" + initramfs_out,
-        ] + flight_data + coverage_data(
-            [":" + bin_name] + dcfs_label + cov_objects,
-        ),
+        ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
         args = [
             "--unit",
         ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kernel_args + [

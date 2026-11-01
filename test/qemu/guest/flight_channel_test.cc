@@ -13,19 +13,20 @@
 // a marker printed after tcdrain, does.
 
 #include <asm-generic/ioctls.h>
+#include <bits/time.h>
 #include <fcntl.h>
 #include <termios.h>
 
 #include <cstddef>
 #include <cstdio>
+#include <ctime>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status_matchers.h"
-#include "absl/time/clock.h"
-#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -39,6 +40,7 @@ using ::absl_testing::IsOk;
 // The first virtconsole port is hvc0 (the kernel console is ttyS0).
 constexpr std::string_view kPort = "/dev/hvc0";
 constexpr double kBytesPerKib = 1024.0;
+constexpr double kNanosPerSecond = 1e9;
 
 TEST(FlightChannelTest, ThePatternReachesTheHostByteForByte) {
   ASSERT_OK_AND_ASSIGN(
@@ -50,7 +52,8 @@ TEST(FlightChannelTest, ThePatternReachesTheHostByteForByte) {
   ASSERT_THAT(backing::Ioctl(port, TCSETS, &tio), IsOk());
 
   std::string pattern = testonly::FlightPattern(testonly::kFlightPatternBytes);
-  absl::Time start = absl::Now();
+  ASSERT_OK_AND_ASSIGN(struct timespec start,
+                       syscalls::clock_gettime(CLOCK_MONOTONIC));
   size_t done = 0;
   while (done < pattern.size()) {
     ASSERT_OK_AND_ASSIGN(
@@ -62,7 +65,11 @@ TEST(FlightChannelTest, ThePatternReachesTheHostByteForByte) {
   // (hvc_console.c:599-606). TCGETS and TCSETS take libc's struct termios
   // because the kernel's struct is a prefix of it on x86_64.
   ASSERT_THAT(backing::Ioctl(port, TCSBRK, 1), IsOk());
-  double seconds = absl::ToDoubleSeconds(absl::Now() - start);
+  ASSERT_OK_AND_ASSIGN(struct timespec end,
+                       syscalls::clock_gettime(CLOCK_MONOTONIC));
+  double seconds =
+      static_cast<double>(end.tv_sec - start.tv_sec) +
+      (static_cast<double>(end.tv_nsec - start.tv_nsec) / kNanosPerSecond);
   std::printf("FLIGHT-CHANNEL bytes=%zu seconds=%.3f kib_per_second=%.0f\n",
               done, seconds,
               static_cast<double>(done) / kBytesPerKib / seconds);

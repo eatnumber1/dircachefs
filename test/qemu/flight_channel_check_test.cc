@@ -45,9 +45,8 @@ class FlightChannelCheckTest : public testing::Test {
   // The exit status of `--check DIR`, with its standard error in `err`.
   int Check(std::string *err) {
     const std::string err_path = work_ / "err";
-    std::vector<std::string> argv = {"sh", "-c",
-                                     "exec \"$0\" \"$@\" 2>\"$ERR\"", check_,
-                                     "--check", work_};
+    std::vector<std::string> argv = {
+        "sh", "-c", "exec \"$0\" \"$@\" 2>\"$ERR\"", check_, "--check", work_};
     setenv("ERR", err_path.c_str(), 1);
     absl::StatusOr<ProgramRun> run =
         RunProgram("/bin/sh", argv, Capture::kStdout);
@@ -118,8 +117,8 @@ TEST_F(FlightChannelCheckTest, QemuArgsNameTheFileInTheDirectory) {
       check_, std::vector<std::string>{check_, "--qemu-args", work_.string()},
       Capture::kStdout);
   ASSERT_THAT(run, absl_testing::IsOk());
-  EXPECT_THAT(run->output, HasSubstr(absl::StrCat("path=", work_.string(),
-                                                  "/flight.raw")));
+  EXPECT_THAT(run->output,
+              HasSubstr(absl::StrCat("path=", work_.string(), "/flight.raw")));
   EXPECT_THAT(run->output, HasSubstr("-device virtconsole,chardev=flight"));
 }
 
