@@ -25,6 +25,12 @@ ABSL_FLAG(std::string, bwrap, "",
           "bubblewrap's program; default: the pinned Alpine bubblewrap-static "
           "of this launcher's runfiles.");
 ABSL_FLAG(std::string, lane, "", "the lane's checkout, read-write inside.");
+ABSL_FLAG(std::vector<std::string>, ro_dirs, {},
+          "comma-separated directories bound read-only after HOME's tmpfs and "
+          "before the lane; none by default, no checkout is inferred.");
+ABSL_FLAG(std::vector<std::string>, rw_dirs, {},
+          "comma-separated directories bound read-write after the lane and "
+          "credentials, before gate slots; none by default.");
 ABSL_FLAG(std::string, home, "", "the home directory to hide; default: $HOME.");
 ABSL_FLAG(std::string, bazel_cache, "",
           "the shared Bazel cache, read-write inside; default: "
@@ -110,6 +116,8 @@ int main(int argc, char **argv, char **envp) {
                                     text.substr(equals + 1));
   }
   config.lane = absl::GetFlag(FLAGS_lane);
+  config.ro_dirs = absl::GetFlag(FLAGS_ro_dirs);
+  config.rw_dirs = absl::GetFlag(FLAGS_rw_dirs);
   config.json_status_fd = absl::GetFlag(FLAGS_json_status_fd);
   config.home = absl::GetFlag(FLAGS_home);
   if (config.home.empty()) {

@@ -349,6 +349,16 @@ alpine_package(
     packages = ["bubblewrap-static"],
 )
 
+# git and its closure for lane_sandbox_guest_test: a git repository below a
+# --ro_dirs directory must refuse a commit (extracted into the guest root as
+# lane_sandbox_git.tar).
+alpine_package(
+    name = "alpine_lane_git",
+    closure = True,
+    index = "@alpine_index//:index.json",
+    packages = ["git"],
+)
+
 # strace for the syscall-trace goldens (step 26.3): a musl-linked dynamic
 # program, run in the guest with its closure (musl, and what strace needs)
 # installed at its Alpine paths by mkinitramfs.sh.

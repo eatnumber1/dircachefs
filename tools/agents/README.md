@@ -1012,14 +1012,29 @@ outside HOME) read-only, and writes only:
 |---|---|---|
 | the lane's checkout | read-write | `--lane` (required) |
 | the Bazel cache | read-write | `--bazel_cache`, `HOME/.cache/bazel` |
-| the Bazel disk cache | read-write | `--disk_cache`, `HOME/.cache/bazel-disk-cache`, bound only if it exists |
-| the bazelisk download | read-only | `--bazelisk_cache`, `HOME/.cache/bazelisk`, bound only if it exists |
-| the gate slots | read-write | `--gate_slots`, `/tmp/opencode/dcfs-bazel-slots` (`bazel_gate.py:47`) |
+| the Bazel disk cache | read-write | `--disk_cache`, see below |
+| the bazelisk download | read-only | `--bazelisk_cache`, see below |
+| the gate slots | read-write | `--gate_slots`, see below |
 | the credential files | read-only | `--credential_files`, none |
+| explicit directories (e.g. main) | read-only | `--ro_dirs`, comma list, none |
+| output, CLI sessions, dashboard | read-write | `--rw_dirs`, comma list, none |
+
+The disk cache defaults to `HOME/.cache/bazel-disk-cache` and the bazelisk
+download to `HOME/.cache/bazelisk`, each bound only if it exists. Gate slots
+default to `/tmp/opencode/dcfs-bazel-slots` (`bazel_gate.py`, `LOCK_DIRECTORY`).
+
+`--ro_dirs` binds directories at their own paths after HOME's tmpfs and before
+the cache and lane binds, so a writable lane can sit inside a read-only main
+checkout. No main checkout is inferred: the caller must list it. `--rw_dirs`
+binds after the lane and credentials but before gate slots. Both lists require
+clean absolute paths to existing directories, neither HOME nor above it
+(including through symbolic links). Empty elements and duplicate directories,
+within or across the two lists, are refused. Bind sources are resolved paths;
+destinations are the paths given.
 
 `/tmp` is a tmpfs of the lane's own, so the gate slots directory is bound after
-it; HOME is a tmpfs too (the main checkout, the other lanes and the user's files
-below HOME are not there), with the binds above made into it. `/proc` is the
+it; HOME is a tmpfs too (files below HOME are hidden unless explicitly bound),
+with the binds above made into it. `/proc` is the
 lane's own PID namespace and `/dev` a minimal one (`--devices` lists more). The
 network is the host's: P2 is not network containment. `PATH` is
 `/usr/bin:/bin`.

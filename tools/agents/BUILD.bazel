@@ -1747,6 +1747,7 @@ cc_library(
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
         "@absl//absl/status:status_builder",
         "@absl//absl/status:status_macros",
@@ -1911,6 +1912,17 @@ cc_library(
     ],
 )
 
+genrule(
+    name = "lane_sandbox_git_root",
+    testonly = True,
+    srcs = [
+        "@alpine_lane_git//:root",
+        "@alpine_lane_git//:root/usr/bin/git",
+    ],
+    outs = ["lane_sandbox_git.tar"],
+    cmd = "tar -h -C $$(dirname $(location @alpine_lane_git//:root/usr/bin/git))/../.. -cf $@ .",
+)
+
 # The launcher with the pinned bubblewrap, end to end, in a guest where the
 # test is root. The programs it runs are static and are copied into a root
 # of their own, so a sanitizer build (dynamic) has no such root to run in.
@@ -1923,6 +1935,7 @@ qemu_cc_test(
     data = [
         ":lane_sandbox_launcher_static",
         ":lane_sandbox_probe",
+        ":lane_sandbox_git.tar",
         "@alpine_bubblewrap//:root/usr/bin/bwrap.static",
     ],
     target_compatible_with = select({

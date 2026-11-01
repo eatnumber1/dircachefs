@@ -7,7 +7,9 @@
 // (docs/plan/notes/lane-containment-model-2026-10-30.md): a lane writes only
 // its own checkout, has a private /tmp and its own PID namespace, and shares
 // the host's Bazel-gate slots. Not a security sandbox, not network containment
-// and not a pinned image.
+// and not a pinned image. Explicit ro_dirs can show a main checkout below HOME
+// read-only, beneath the writable lane; rw_dirs expose output, CLI sessions and
+// dashboard directories read-write. Neither list is inferred from the lane.
 
 #ifndef TOOLS_AGENTS_LANE_SANDBOX_H_
 #define TOOLS_AGENTS_LANE_SANDBOX_H_
@@ -32,6 +34,12 @@ struct Config {
   std::string home;
   // The lane's checkout, read-write, at the same path inside.
   std::string lane;
+  // Directories bound read-only after HOME's tmpfs, before the lane and caches.
+  std::vector<std::string> ro_dirs;
+  // Directories bound read-write after the lane and credentials, before slots.
+  // Both lists default empty; duplicate directories (also via links) are
+  // refused.
+  std::vector<std::string> rw_dirs;
   // The shared Bazel cache (~/.cache/bazel), read-write, at the same path.
   std::string bazel_cache;
   // The three directories below are bound at their own paths when named, and a
@@ -93,9 +101,9 @@ std::string DirectoryIfPresent(std::string_view path);
 // path is not a clean absolute one or does not exist, the lane, the cache or
 // one of the other directories would show HOME, a credential file is not a
 // regular file below HOME, a device is not a character device below /dev, a
-// passed name is empty, has an '=' or is not in `host_environment`, or
-// `command` is empty. The checks are
-// on where a path leads (realpath(3)): the resolved path is the bind source,
+// passed name is empty, has an '=' or is not in `host_environment`, `command`
+// is empty, or ro_dirs/rw_dirs repeat a directory. Checks follow realpath(3):
+// the resolved path is the bind source,
 // the given one the destination. The note's section 3 has the limit: the
 // checks and the mounts are not one atomic step.
 absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(

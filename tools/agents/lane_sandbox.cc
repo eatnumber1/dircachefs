@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
@@ -95,7 +96,7 @@ absl::StatusOr<std::string> ResolveDirectory(std::string_view what,
   return resolved.path;
 }
 
-// A directory bound read-write: the one `path` leads to, which is neither HOME
+// A bound directory: the one `path` leads to, which is neither HOME
 // nor above it, since binding that would show HOME, whose being hidden is the
 // point. `home` is already resolved.
 absl::StatusOr<std::string> ResolveBoundDirectory(std::string_view what,
@@ -206,6 +207,32 @@ void AppendOptionalBind(std::vector<std::string> &argv, std::string_view flag,
   if (!source.empty()) Append(argv, {flag, source, dest});
 }
 
+// Keep one set across both lists: aliases must not undo a read-only bind.
+absl::StatusOr<std::vector<std::string>> ResolveDirectoryList(
+    std::string_view what, const std::vector<std::string> &paths,
+    std::string_view home, absl::flat_hash_set<std::string> &seen) {
+  std::vector<std::string> sources;
+  for (const std::string &path : paths) {
+    ASSIGN_OR_RETURN(std::string resolved,
+                     ResolveBoundDirectory(what, path, home));
+    if (!seen.insert(resolved).second) {
+      return InvalidArgumentErrorBuilder()
+             << what << " '" << path << "' is a duplicate directory ('"
+             << resolved << "') in --ro_dirs or --rw_dirs";
+    }
+    sources.push_back(std::move(resolved));
+  }
+  return sources;
+}
+
+void AppendDirectoryBinds(std::vector<std::string> &argv, std::string_view flag,
+                          const std::vector<std::string> &sources,
+                          const std::vector<std::string> &destinations) {
+  for (size_t i = 0; i < sources.size(); ++i) {
+    Append(argv, {flag, sources[i], destinations[i]});
+  }
+}
+
 }  // namespace
 
 std::string DirectoryIfPresent(std::string_view path) {
@@ -219,6 +246,13 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     return InvalidArgumentErrorBuilder() << "no command to run";
   }
   ASSIGN_OR_RETURN(std::string home, ResolveDirectory("home", config.home));
+  absl::flat_hash_set<std::string> directories;
+  ASSIGN_OR_RETURN(
+      std::vector<std::string> ro_dirs,
+      ResolveDirectoryList("--ro_dirs", config.ro_dirs, home, directories));
+  ASSIGN_OR_RETURN(
+      std::vector<std::string> rw_dirs,
+      ResolveDirectoryList("--rw_dirs", config.rw_dirs, home, directories));
   ASSIGN_OR_RETURN(std::string lane,
                    ResolveBoundDirectory("lane", config.lane, home));
   ASSIGN_OR_RETURN(
@@ -277,12 +311,13 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   // cgroup's limits and controllers); `-try`: a host without them has none.
   Append(argv, {"--ro-bind-try", kCgroupFiles, kCgroupFiles});
 
-  // HOME is an empty tmpfs that what follows is bound into; it hides the main
-  // checkout, the other lanes and the user's files below HOME. bubblewrap makes
+  // HOME is an empty tmpfs that what follows is bound into; it hides anything
+  // below HOME that the caller did not ask to expose. bubblewrap makes
   // the missing parent directories of a destination (bwrap.xml of bubblewrap
   // 0.12.0: "Any missing parent directories that are required to create a
   // specified destination are automatically created as needed").
   Append(argv, {"--tmpfs", config.home});
+  AppendDirectoryBinds(argv, "--ro-bind", ro_dirs, config.ro_dirs);
   Append(argv, {"--bind", cache, config.bazel_cache});
   AppendOptionalBind(argv, "--bind", disk_cache, config.disk_cache);
   AppendOptionalBind(argv, "--ro-bind", bazelisk_cache, config.bazelisk_cache);
@@ -290,6 +325,7 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   for (size_t i = 0; i < credentials.size(); ++i) {
     Append(argv, {"--ro-bind", credentials[i], config.credential_files[i]});
   }
+  AppendDirectoryBinds(argv, "--bind", rw_dirs, config.rw_dirs);
   // The host's gate slots, after the tmpfs of /tmp that would hide them (and
   // of HOME, for a directory below it): a lane whose slots are hidden counts
   // its Bazel gate's slots apart from the host's (F309).
