@@ -86,9 +86,12 @@ def prompt_seen(buf):
 
 
 def panel_done(buf):
-    # The footer is the last thing the panel draws. Spacing in the raw bytes
-    # is cursor moves, so match on the cleaned text.
-    return PANEL_FOOTER.search(clean(buf)) is not None
+    # The footer is the last thing the panel draws, and it ends the wait only
+    # after a header: the footer's words can be on the screen before the panel
+    # (an earlier draw), and ending the wait there loses a panel drawn a moment
+    # later. Spacing in the raw bytes is cursor moves, so match on the cleaned
+    # text.
+    return extract_panel(clean(buf)) is not None
 
 
 def clean(buf):
@@ -214,7 +217,22 @@ def read_panel(args, operations):
         )
         return 1
     if panel is None:
-        sys.stderr.write("claude_usage: usage panel not found\n")
+        # Say how long it waited and what the screen ended with: a panel drawn
+        # slowly, or in a layout this tool does not know, is not "missing".
+        waited = operations.now() - start
+        tail = " ".join(text[-300:].split())
+        if PANEL_HEADER.search(text) or PANEL_WEEK_HEADER.search(text):
+            sys.stderr.write(
+                f"claude_usage: usage panel incomplete after {waited:.0f} s: "
+                "its header was drawn but not its footer, so claude drew it "
+                f"slowly or in a layout this tool does not know (the screen "
+                f"ended: {tail})\n"
+            )
+        else:
+            sys.stderr.write(
+                f"claude_usage: usage panel not found after {waited:.0f} s: "
+                f"no panel header was drawn (the screen ended: {tail})\n"
+            )
         return 1
     print(panel)
     return 0
