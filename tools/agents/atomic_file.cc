@@ -44,10 +44,10 @@ absl::Status WriteDurably(const std::string &path, std::string_view data,
   // write.
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, mode));
+  RETURN_IF_ERROR(foreman::WriteAll(fd, data));
   // fsync(2) of the file: its "modified in-core data" must reach the storage
   // device "so that all changed information can be retrieved even if the
   // system crashes or is rebooted", before the file takes its name.
-  RETURN_IF_ERROR(foreman::WriteAll(fd, data));
   RETURN_IF_ERROR(backing::Fsync(fd));
   return fd.Close();
 }

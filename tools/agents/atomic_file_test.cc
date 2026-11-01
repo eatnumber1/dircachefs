@@ -15,6 +15,7 @@
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
@@ -55,7 +56,7 @@ class AtomicFileTest : public ::testing::Test {
 // so the test fixes the umask and puts the old one back: the mode read back is
 // the mode asked for, whatever the machine's default is.
 TEST_F(AtomicFileTest, WritesTheContentAndTheModeAskedFor) {
-  const mode_t old_umask = syscalls::umask(0022);
+  mode_t old_umask = syscalls::umask(0022);
   absl::Cleanup restore = [old_umask] { syscalls::umask(old_umask); };
 
   ASSERT_THAT(WriteFileAtomically(root_, "note", "hello", 0640), IsOk());
@@ -103,7 +104,7 @@ TEST_F(AtomicFileTest, OverwritesAStaleTempFile) {
 // reserved for the temp files (`.NAME.tmp`) and the hidden files readers
 // skip. Refused before anything is created.
 TEST_F(AtomicFileTest, ARefusedNameCreatesNothing) {
-  for (const std::string_view name : {"", "a/b", ".hidden", ".", ".."}) {
+  for (std::string_view name : {"", "a/b", ".hidden", ".", ".."}) {
     EXPECT_THAT(WriteFileAtomically(root_, name, "data", 0644),
                 StatusIs(absl::StatusCode::kInvalidArgument))
         << "name: \"" << name << "\"";
@@ -139,14 +140,16 @@ TEST_F(AtomicFileTest, AReadOfAMissingFileIsNotFound) {
 }
 
 TEST_F(AtomicFileTest, AFailedRenameRemovesTheTempFile) {
-  // rename(2) refuses a file renamed onto a non-empty directory, which is the
+  // rename(2) refuses (EISDIR) a file renamed onto a directory, which is the
   // one failure after the temp file exists that a caller can arrange without
-  // fault injection: the destination name is taken by a directory.
+  // fault injection: the destination name is taken by a directory. It holds a
+  // file so that the test can show the directory is left as it was.
   ASSERT_THAT(syscalls::mkdir(Path("taken"), 0755), IsOk());
   ASSERT_THAT(WriteFileAtomically(Path("taken"), "inside", "occupied", 0644),
               IsOk());
 
-  EXPECT_THAT(WriteFileAtomically(root_, "taken", "data", 0644), Not(IsOk()));
+  EXPECT_THAT(WriteFileAtomically(root_, "taken", "data", 0644),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
 
   // The temp file is gone and the occupying directory is untouched.
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> root_names,
@@ -157,8 +160,8 @@ TEST_F(AtomicFileTest, AFailedRenameRemovesTheTempFile) {
   EXPECT_THAT(taken_names, ElementsAre("inside"));
 }
 
-// The size the two contents of the alternation test are: 64 KiB, as asked of
-// the test, which two whole read chunks cross.
+// The size of the two contents of the alternation test: 64 KiB, more than one
+// read chunk (4 KiB), so that a reader crosses read boundaries.
 constexpr size_t kAlternatedBytes = 64 << 10;
 
 // The writer's writes: chosen, enough alternations that a reader reading
