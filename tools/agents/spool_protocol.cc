@@ -28,6 +28,18 @@ constexpr size_t kMaxNameChars = 60;
 // The most digits a lane may have (section 8a: 1 to 3 digits).
 constexpr size_t kMaxLaneDigits = 3;
 
+// The parse options of the spool's JSON: the legacy nonconformant behaviors
+// are off, as json.h of the pinned protobuf recommends for new code (json.h
+// 26-30). The legacy parser accepts what the JSON spec refuses — duplicate
+// keys with the last one winning, unquoted keys, single-quoted strings,
+// trailing commas and raw control characters inside strings — and the
+// request's text is well-formed JSON and nothing else.
+google::protobuf::json::ParseOptions JsonParseOptions() {
+  google::protobuf::json::ParseOptions options;
+  options.allow_legacy_nonconformant_behavior = false;
+  return options;
+}
+
 // A byte of the branch's alphabet [A-Za-z0-9._/-] (section 8a).
 bool IsBranchChar(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
@@ -64,7 +76,9 @@ bool IsLaneNumber(std::string_view lane) {
 // field is a string).
 std::string_view WrongTypedField(std::string_view json) {
   google::protobuf::Struct object;
-  if (google::protobuf::json::JsonStringToMessage(json, &object).ok()) {
+  if (google::protobuf::json::JsonStringToMessage(json, &object,
+                                                  JsonParseOptions())
+          .ok()) {
     for (std::string_view field : {"id", "kind", "lane", "branch", "name"}) {
       auto it = object.fields().find(std::string(field));
       if (it != object.fields().end() &&
@@ -151,13 +165,13 @@ absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json) {
     return InvalidArgumentErrorBuilder() << "the request must be a JSON object";
   }
   SpoolRequest request;
-  absl::Status parse =
-      google::protobuf::json::JsonStringToMessage(json, &request);
+  absl::Status parse = google::protobuf::json::JsonStringToMessage(
+      json, &request, JsonParseOptions());
   if (!parse.ok()) {
     // The strict parse refused it: re-parse, ignoring unknown fields, on a
     // fresh message. The lenient parse succeeds only when the refusal was an
     // unknown key (a wording-robust test, no matching of the error text).
-    google::protobuf::json::ParseOptions lenient;
+    google::protobuf::json::ParseOptions lenient = JsonParseOptions();
     lenient.ignore_unknown_fields = true;
     SpoolRequest probe;
     if (google::protobuf::json::JsonStringToMessage(json, &probe, lenient)
