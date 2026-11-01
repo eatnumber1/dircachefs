@@ -2,6 +2,9 @@
 #include "tools/agents/atomic_file.h"
 
 #include <fcntl.h>
+#include <sys/resource.h>
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <signal.h>
 #include <sys/types.h>
 
 #include <atomic>
@@ -34,6 +37,9 @@ constexpr mode_t kDirMode = 0755;
 constexpr mode_t kTestUmask = 0022;
 constexpr mode_t kModeBits = 07777;
 constexpr size_t kOneMiB = size_t{1} << 20;
+// The file size limit of the failed-write test, and a write past it.
+constexpr rlim_t kFileSizeLimit = 1024;
+constexpr size_t kPastTheLimit = 4096;
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
@@ -41,6 +47,7 @@ using ::absl_testing::StatusIs;
 using ::testing::AnyOf;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
 class AtomicFileTest : public ::testing::Test {
  protected:
@@ -141,6 +148,36 @@ TEST_F(AtomicFileTest, OneMebibyteOfDataRoundTrips) {
 
   ASSERT_THAT(WriteFileAtomically(root_, "blob", data, kFileMode), IsOk());
   EXPECT_THAT(ReadFileContents(Path("blob")), IsOkAndHolds(data));
+}
+
+// read(2) of a directory fails with EISDIR (read(2), "ERRORS"): the read loop
+// returns that error and not a partial string.
+TEST_F(AtomicFileTest, AReadThatFailsReturnsItsError) {
+  EXPECT_THAT(ReadFileContents(root_),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+}
+
+// A write past RLIMIT_FSIZE fails with EFBIG (setrlimit(2)); the process gets
+// SIGXFSZ too (signal(7)), which is ignored for the test so that the write
+// returns the error. The temp file exists by then and must be removed.
+TEST_F(AtomicFileTest, AFailedWriteRemovesTheTempFile) {
+  ASSERT_OK_AND_ASSIGN(struct rlimit old_limit,
+                       syscalls::getrlimit(RLIMIT_FSIZE));
+  void (*old_handler)(int) = signal(SIGXFSZ, SIG_IGN);
+  absl::Cleanup restore = [&old_limit, old_handler] {
+    syscalls::setrlimit(RLIMIT_FSIZE, old_limit).IgnoreError();
+    static_cast<void>(signal(SIGXFSZ, old_handler));
+  };
+  struct rlimit small = old_limit;
+  small.rlim_cur = kFileSizeLimit;
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_FSIZE, small), IsOk());
+
+  std::string data(kPastTheLimit, 'x');
+  EXPECT_THAT(WriteFileAtomically(root_, "big", data, kFileMode), Not(IsOk()));
+
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(root_));
+  EXPECT_THAT(names, IsEmpty());
 }
 
 TEST_F(AtomicFileTest, AReadOfAMissingFileIsNotFound) {
