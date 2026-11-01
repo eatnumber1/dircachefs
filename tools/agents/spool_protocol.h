@@ -24,7 +24,7 @@ absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json);
 
 // The JSON of the answer answers/ID.json for `answer`: the fields in the
 // proto's order, compact, the empty ones omitted.
-std::string AnswerJson(const SpoolAnswer &answer);
+absl::StatusOr<std::string> AnswerJson(const SpoolAnswer &answer);
 
 // Whether `id` is a client id, digits and '-', as in
 // 1730412345123456789-4242-3 (the client's <unix ns>-<pid>-<counter>).

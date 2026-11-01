@@ -64,14 +64,13 @@ bool IsLaneNumber(std::string_view lane) {
 // field is a string).
 std::string_view WrongTypedField(std::string_view json) {
   google::protobuf::Struct object;
-  if (!google::protobuf::json::JsonStringToMessage(json, &object).ok()) {
-    return {};
-  }
-  for (std::string_view field : {"id", "kind", "lane", "branch", "name"}) {
-    auto it = object.fields().find(std::string(field));
-    if (it != object.fields().end() &&
-        it->second.kind_case() != google::protobuf::Value::kStringValue) {
-      return field;
+  if (google::protobuf::json::JsonStringToMessage(json, &object).ok()) {
+    for (std::string_view field : {"id", "kind", "lane", "branch", "name"}) {
+      auto it = object.fields().find(std::string(field));
+      if (it != object.fields().end() &&
+          it->second.kind_case() != google::protobuf::Value::kStringValue) {
+        return field;
+      }
     }
   }
   return {};
@@ -192,21 +191,24 @@ absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json) {
   return request;
 }
 
-std::string AnswerJson(const SpoolAnswer &answer) {
+absl::StatusOr<std::string> AnswerJson(const SpoolAnswer &answer) {
   std::string json;
-  // The fields are all strings, so the serialization cannot fail; the default
-  // PrintOptions are compact and omit the empty fields, as the answer's wire
-  // format wants (the test pins the bytes).
-  google::protobuf::json::MessageToJsonString(answer, &json).IgnoreError();
+  // The default PrintOptions are compact and omit the empty fields, as the
+  // answer's wire format wants; the pinned protobuf writes the bytes and turns
+  // an invalid UTF-8 sequence into a space, so a non-UTF-8 output_tail still
+  // yields valid JSON (the test pins the bytes).
+  RETURN_IF_ERROR(google::protobuf::json::MessageToJsonString(answer, &json));
   return json;
 }
 
 absl::Status CheckAgainstRepos(const SpoolRequest &request, RepoView &view) {
   // The request may not have passed ParseRequest (the function takes any
-  // SpoolRequest): the lane is checked here, too.
+  // SpoolRequest): the lane is checked here, too. The parse comes first so
+  // that IsLaneNumber still rejects a parseable but out-of-range lane (1000,
+  // -1).
   int lane = 0;
-  if (!IsLaneNumber(request.lane()) ||
-      !absl::SimpleAtoi(request.lane(), &lane)) {
+  if (!absl::SimpleAtoi(request.lane(), &lane) ||
+      !IsLaneNumber(request.lane())) {
     return InvalidArgumentErrorBuilder() << "lane must be 1 to 3 digits";
   }
   if (!view.LaneIsClone(lane)) {

@@ -220,7 +220,9 @@ TEST(SpoolProtocolTest, AnswerJsonOfAGrantedAnswer) {
   SpoolAnswer answer;
   answer.set_id(kId);
   answer.set_verdict("granted");
-  EXPECT_EQ(AnswerJson(answer),
+  absl::StatusOr<std::string> json = AnswerJson(answer);
+  ASSERT_THAT(json, IsOk());
+  EXPECT_EQ(*json,
             "{\"id\":\"1730412345123456789-4242-3\",\"verdict\":\"granted\"}");
 }
 
@@ -230,10 +232,29 @@ TEST(SpoolProtocolTest, AnswerJsonOfARefusedAnswer) {
   answer.set_verdict("refused");
   answer.set_reason("lane-3 is not a clone");
   answer.set_output_tail("fatal: not a git repository");
-  EXPECT_EQ(AnswerJson(answer),
+  absl::StatusOr<std::string> json = AnswerJson(answer);
+  ASSERT_THAT(json, IsOk());
+  EXPECT_EQ(*json,
             "{\"id\":\"1730412345123456789-4242-3\",\"verdict\":\"refused\","
             "\"reason\":\"lane-3 is not a clone\","
             "\"output_tail\":\"fatal: not a git repository\"}");
+}
+
+// The output_tail carries the command's output, which may hold a byte that is
+// not valid UTF-8: the pinned protobuf turns each invalid sequence into a
+// space, so the answer is still valid JSON (the test pins the bytes, not the
+// original).
+TEST(SpoolProtocolTest, AnswerJsonOfAnAnswerWithAnInvalidUtf8OutputTail) {
+  SpoolAnswer answer;
+  answer.set_id(kId);
+  answer.set_verdict("refused");
+  answer.set_reason("lane-3 is not a clone");
+  answer.set_output_tail("a\377b");
+  absl::StatusOr<std::string> json = AnswerJson(answer);
+  ASSERT_THAT(json, IsOk());
+  EXPECT_EQ(*json,
+            "{\"id\":\"1730412345123456789-4242-3\",\"verdict\":\"refused\","
+            "\"reason\":\"lane-3 is not a clone\",\"output_tail\":\"a b\"}");
 }
 
 // The client's id: digits and '-', as in 1730412345123456789-4242-3.
