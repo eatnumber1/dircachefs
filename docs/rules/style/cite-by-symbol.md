@@ -7,7 +7,7 @@ strength: rule
 section: 1.9
 order: 75
 layout: block
-title: Cite our repository by symbol, not by line
+title: Cite this repository by symbol, not by line
 index: style
 index_order: 825
 index_text: Durable text that cites this repository (notes, docs, READMEs, code comments) cites a path and a symbol, never a line; an external source at an immutable pin keeps path:line and its version; a review or report cites file:line (russ, 2026-11-01).
@@ -18,7 +18,7 @@ line number.** russ, 2026-11-01: "Is the file:line citation requirement
 carrying its weight? It seems to add a lot of reviewer burden. Maybe
 file:function instead? Up to you." Main decided:
 
-1. A design note, a doc, a README or a code comment that cites our own
+1. A design note, a doc, a README or a code comment that cites this
    repository gives the path and a symbol: a function, a class, a test name,
    a rule id, or for Markdown the heading's anchor. For example
    `dcfs/backing.cc:RecordNewChild`, or `docs/x.md:the-pre-merge-record` for a
