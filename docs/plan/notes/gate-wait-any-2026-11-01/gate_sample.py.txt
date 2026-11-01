@@ -1,6 +1,6 @@
-"""Samples the gate every 30 s for 10 minutes: the load average and the
-holders and waiters of /tmp/opencode/dcfs-bazel-slots, read from /proc/locks
-(scratch, not committed; starts no heavy job).
+"""Samples the gate every INTERVAL seconds for SECONDS: the load average and
+the holders and waiters of /tmp/opencode/dcfs-bazel-slots, read from
+/proc/locks (starts no job). The log beside it was run with SECONDS 3600.
 
 A FLOCK line of /proc/locks is `ID: FLOCK ADVISORY WRITE|READ PID MAJ:MIN:INODE
 START END`, and a waiter's line starts with `ID: ->`. The unit and admission

@@ -3435,9 +3435,10 @@ more states between a wait and a claim (`gate_test` 313,840 to 352,112,
 `gate_env_test` 83,492 to 118,116, `gate_nested_test` 8,892 to 13,632,
 `gate_sequential_test` 3,260 to 4,180, `gate_sandbox_bound_test` 1,996 to
 2,452, `gate_full_not_starved_test` 1,524 to 3,084). The cells where no gate
-waits are unchanged (`gate_unmetered_test` 18,688, `gate_wrapper_test` 20,256,
-`gate_nested_gated_test` 21,800). The old gate's cells keep their meaning:
-`known_bug_gate_full_starved_test` 2,492 states as before.
+waits were unchanged by that change (`gate_unmetered_test` 18,688,
+`gate_wrapper_test` 20,256, `gate_nested_gated_test` 21,800), and
+`known_bug_gate_full_starved_test` kept its 2,492 states. These are the counts
+of that day; the next paragraph gives the counts since.
 
 The wait on every occupied unit (2026-11-01) moved them again. A waiting gate
 has a thread per unit it does not hold, and the threads lock in any order and
@@ -3550,7 +3551,7 @@ violation (small tier, seconds each).
 |---|---|---|---|
 | `gate_nested_under_claim` | not the code (it refuses, `RefuseUnderClaim`): a gate started by a client that holds a claim (`BugHoldThroughProgram`: the client keeps its units) while another claim is at the head of the line; the waiter keeps admission | deadlock | on two units gate 1 (a run of weight 1) holds one, gate 3 (weight 2) takes the other and blocks on gate 1's unit with admission held, gate 2 (started by gate 1's client) waits for admission, and gate 1's client waits for gate 2; a unit is free all the time (1,000 states) |
 | `gate_admit_while_waiting` | the gate before 2026-10-31 (`BugAdmitWhileWaiting`): a claim that did not fit let go of admission and blocked on the lowest occupied unit | `WaiterHoldsAdmission` | the waiting gate holds no admission, so a gate that comes later is admitted, and takes the free unit, before it |
-| `gate_full_starved` | the same, beside a stream of lights (`gate_stream.tla`) | `EveryGateEnds` (under `StreamSpec`) | the full gate scans, finds one unit, waits for the other; the light that begins again takes the one it found, or the one it waited on, first, for ever (2,492 distinct states). The incident of 2026-10-31 |
+| `gate_full_starved` | the same, beside a stream of lights (`gate_stream.tla`) | `EveryGateEnds` (under `StreamSpec`) | the full gate scans, finds one unit, waits for the other; the light that begins again takes the one it found, or the one it waited on, first, for ever (2,072 distinct states; 2,492 before the wait on every occupied unit). The incident of 2026-10-31 |
 | `gate_wait_on_first` | the gate from 2026-10-31 to 2026-11-01 (`BugWaitOnFirst`): a claim that did not fit kept admission and what it took, and blocked in flock on the first unit it found occupied | `NoUnitIdleWhileClaimWaits` | in the cell of `MC_gate_wait_any.cfg`, gate 3 waits on unit 0, which gate 1 holds; gate 2 lets go of unit 1, which is free with nobody waiting on it until gate 1 ends |
 | `gate_partial_across_wait` | not the code: a claim that does not fit lets go of admission but keeps the units it took while it waits (the gate as it is keeps admission too) | deadlock; `PartialClaimHoldsAdmission` (premise) | two gates of weight 2 on 2 units take one each and wait for the other's (1,358 states) |
 | `gate_inherit_fds` | not the code: the gate's first design; the client has the lock descriptors (exec, or `Popen` without `close_fds`) and the server it starts keeps them (`ExecuteDaemon` does not close what it inherited) | `NoLeakedUnit` | the gate returns, the server holds the unit, and the next gate never gets it |

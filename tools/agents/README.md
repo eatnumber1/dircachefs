@@ -1294,21 +1294,22 @@ admitted, and the units it has taken stand idle until it has its weight: a
 light behind a full head that holds one unit waits until a second comes free,
 though it could run on the first. No free unit stands idle: the head waits on
 every unit it found occupied, and the first one released is its own
-(`NoUnitIdleWhileClaimWaits`, `gate_wait_any_test`). From 2026-10-31 to 2026-11-01 the head blocked on the
-first unit it found occupied alone, and a unit released meanwhile stood idle
-until that one call returned: a light head that found `unit-0` held by a long
-presubmit and the others by short builds kept the lights behind it waiting for
-the presubmit (`known_bug_gate_wait_on_first_test`). The simulation of
-2026-11-01 (`docs/plan/notes/gate-wait-any-2026-11-01/`: four units, a light
-claim takes one and a full one two, Poisson arrivals, lognormal durations) put
-the mean wait of a light claim at one claim per six minutes at 29 minutes for
-the gate before 2026-10-31 (no order), 233 for the wait on the first unit and
-27 for the wait on any release, with a full claim's longest wait 588, 465 and
-111 minutes. A sample of the host's slots every 30 s for an hour of that
-day's work (`gate_sample.py.txt` there, which reads `/proc/locks`) found a
-gate waiting in 56 of 107 samples, and fewer than four units held while one
-waited in 11 of them: a unit stood free while a claim waited about one time in
-five, under the wait on the first unit.
+(`NoUnitIdleWhileClaimWaits`, `gate_wait_any_test`). From 2026-10-31 to
+2026-11-01 the head blocked on the first unit it found occupied alone, and a
+unit released meanwhile stood idle until that one call returned: a light head
+that found `unit-0` held by a long presubmit and the others by short builds
+kept the lights behind it waiting for the presubmit
+(`known_bug_gate_wait_on_first_test`). The simulation of 2026-11-01
+(`docs/plan/notes/gate-wait-any-2026-11-01/`: four units, a light claim takes
+one and a full one two, Poisson arrivals, lognormal durations) put the mean
+wait of a light claim at one claim per six minutes at 29 minutes for the gate
+before 2026-10-31 (no order), 233 for the wait on the first unit and 27 for
+the wait on any release, with a full claim's longest wait 588, 465 and 111
+minutes. A sample of the host's slots every 30 s for an hour of that day's
+work (`gate_sample.py.txt` there, which reads `/proc/locks`) found a gate
+waiting in 56 of 107 samples, and fewer than four units held while one waited
+in 11 of them: a unit stood free while a claim waited about one time in five,
+under the wait on the first unit.
 
 **A gate under a held claim.** While a gate holds units, the clients it runs
 (the Bazel client, and the coverage step's clients of a pre-merge command) have

@@ -1,14 +1,15 @@
-"""Throughput/wait simulation of the gate's admission policies (scratch, not committed).
+"""Throughput/wait simulation of the gate's admission policies.
 
 4 units; a light claim takes 1 unit, a FULL takes 2. Jobs arrive as a Poisson
 stream; durations are lognormal. Policies:
-  P0   the gate as it is: a failed scan waits for the lowest occupied unit with
-       nothing held (no admission); on its release every waiter rescans in a
-       random order (flock has no FIFO).
-  P1   a claimant that does not fit keeps admission and waits for the lowest
-       occupied unit; claimants queue for admission in arrival order.
-  P1a  the same, but the head wakes at ANY release (the ideal that flock cannot
-       give without threads).
+  P0   the gate before 2026-10-31: a failed scan waits for the lowest occupied
+       unit with nothing held (no admission); on its release every waiter
+       rescans in a random order (flock has no FIFO).
+  P1   the gate from 2026-10-31: a claimant that does not fit keeps admission
+       and waits for the lowest occupied unit; claimants queue for admission
+       in arrival order.
+  P1a  the same, but the head wakes at ANY release (flock gives it only with
+       a wait per unit, one thread each: the gate from 2026-11-01).
 A claim takes the lowest free units (the scan order).
 """
 import heapq
