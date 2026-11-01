@@ -1634,7 +1634,9 @@ sys.exit(0 if result.wasSuccessful() else 1)
         # The wait the review of 2026-10-31 read: an inotify watch of the
         # slots directory for IN_CLOSE_WRITE (inotify(7); 0x8 in
         # <linux/inotify.h>), a scan again on each event, no unit kept and no
-        # unlock before a holder's close. The close event comes before the
+        # unlock before a holder's close. The read of 4096 bytes holds an
+        # event: inotify(7) asks for sizeof(struct inotify_event) + NAME_MAX
+        # + 1 (16 + 255 + 1). The close event comes before the
         # kernel removes the lock (fs/file_table.c, __fput), so the scan can
         # find the unit held and the next event may never come. A wait that
         # never ends is caught only by a timer, which these tests do not use:
