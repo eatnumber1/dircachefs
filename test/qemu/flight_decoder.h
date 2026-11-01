@@ -15,10 +15,10 @@
 
 namespace dcfs::testonly {
 
-// One data event: its timestamp (the counter clock's value when the page was
-// read from the "counter" trace_clock) and its payload, which starts with the
-// 8-byte struct trace_entry (a u16 type, a u8 of flags, a u8 of preempt count,
-// an int pid) and ends with the alignment slack the writer left.
+// One data event: its timestamp (the trace clock's value when the event was
+// written: the counter, with the "counter" trace_clock) and its payload, which
+// starts with the 8-byte struct trace_entry (a u16 type, a u8 of flags, a u8 of
+// preempt count, an int pid) and ends with the alignment slack the writer left.
 struct FlightEvent {
   uint64_t timestamp = 0;
   std::string payload;

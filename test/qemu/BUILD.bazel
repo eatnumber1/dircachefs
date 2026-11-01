@@ -442,6 +442,7 @@ cc_library(
     deps = [
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 
@@ -456,7 +457,6 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
-        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )

@@ -13,7 +13,6 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -202,6 +201,135 @@ TEST(FlightDecoderTest, RefusesARecordThatRunsPastTheCommittedBytes) {
   std::string records = PrintEvent(0, std::string_view("a\n\0\0\0\0\0\0", 8));
   records.resize(records.size() - 4);  // the last word of the event is cut
   EXPECT_THAT(DecodeFlightPage(Page(1, records)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// A page whose records are `records` and whose commit word is `commit`, for
+// pages the kernel could not write.
+std::string RawPage(uint64_t time_stamp, uint64_t commit,
+                    const std::string &records) {
+  std::string p;
+  PutU64(p, time_stamp);
+  PutU64(p, commit);
+  p += records;
+  p.resize(kPageSize, '\0');
+  return p;
+}
+
+// One long event (type_len 0) of `total` bytes in all: its header, its length
+// word (which counts itself) and the payload.
+std::string LongEvent(size_t total) {
+  std::string e;
+  PutU32(e, Header(0, 0));
+  PutU32(e, static_cast<uint32_t>(total - 4));
+  e += std::string(total - 8, 'p');
+  return e;
+}
+
+constexpr size_t kCapacity = kPageSize - kHeaderBytes;  // 4080
+
+TEST(FlightDecoderTest, AcceptsACommitThatFillsThePageAndRefusesOneMore) {
+  absl::StatusOr<FlightPage> full =
+      DecodeFlightPage(Page(1, LongEvent(kCapacity)));
+  ASSERT_THAT(full, IsOk());
+  ASSERT_EQ(full->events.size(), 1u);
+  EXPECT_EQ(full->events[0].payload.size(), kCapacity - 8);
+  EXPECT_THAT(DecodeFlightPage(RawPage(1, kCapacity + 1, "")),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(FlightDecoderTest, AFirstTimeExtendAddsToThePageStamp) {
+  std::string records;
+  PutU32(records, Header(30, 3));
+  PutU32(records, 0);
+  records += PrintEvent(0, std::string_view("a\n\0\0\0\0\0\0", 8));
+  absl::StatusOr<FlightPage> page = DecodeFlightPage(Page(100, records));
+  ASSERT_THAT(page, IsOk());
+  ASSERT_EQ(page->events.size(), 1u);
+  EXPECT_EQ(page->events[0].timestamp, 103u);
+}
+
+TEST(FlightDecoderTest, ATimeExtendBeforeDiscardedPaddingStillCounts) {
+  // rb_event_discard turns the data event after a time record into padding
+  // (ring_buffer.c:4095-4106); the time record keeps its effect.
+  std::string records;
+  PutU32(records, Header(30, 4));
+  PutU32(records, 0);
+  PutU32(records, Header(29, 1));
+  PutU32(records, 12);
+  records += std::string(8, '\0');
+  records += PrintEvent(2, std::string_view("a\n\0\0\0\0\0\0", 8));
+  absl::StatusOr<FlightPage> page = DecodeFlightPage(Page(100, records));
+  ASSERT_THAT(page, IsOk());
+  ASSERT_EQ(page->events.size(), 1u);
+  EXPECT_EQ(page->events[0].timestamp, 106u);
+}
+
+// A TIME_STAMP is 59 bits; the top 5 come from the running stamp when it has
+// them (rb_fix_abs_ts, ring_buffer.c:758-767).
+std::string AbsoluteStampPage(uint64_t running, uint32_t low27) {
+  std::string records;
+  PutU32(records, Header(31, low27));
+  PutU32(records, 0);
+  records += PrintEvent(0, std::string_view("a\n\0\0\0\0\0\0", 8));
+  return Page(running, records);
+}
+
+TEST(FlightDecoderTest, AnAbsoluteStampTakesTheTopBitsOfTheRunningStamp) {
+  absl::StatusOr<FlightPage> page =
+      DecodeFlightPage(AbsoluteStampPage((1ULL << 59) | 1000, 2000));
+  ASSERT_THAT(page, IsOk());
+  ASSERT_EQ(page->events.size(), 1u);
+  EXPECT_EQ(page->events[0].timestamp, (1ULL << 59) | 2000);
+}
+
+TEST(FlightDecoderTest, AnAbsoluteStampBelowTheRunningStampWrapsTheTopBits) {
+  absl::StatusOr<FlightPage> page =
+      DecodeFlightPage(AbsoluteStampPage((1ULL << 59) | 5000, 100));
+  ASSERT_THAT(page, IsOk());
+  ASSERT_EQ(page->events.size(), 1u);
+  EXPECT_EQ(page->events[0].timestamp, (2ULL << 59) | 100);
+}
+
+TEST(FlightDecoderTest, ReadsAStoredCountThatFitsExactly) {
+  // The count needs 8 bytes after the committed ones (ring_buffer.c:6893).
+  std::string page_bytes = Page(1, LongEvent(kCapacity - 8), kMissedStored);
+  const size_t at = kHeaderBytes + kCapacity - 8;
+  for (int i = 0; i < 8; ++i) {
+    page_bytes[at + i] = static_cast<char>((uint64_t{7} >> (8 * i)) & 0xff);
+  }
+  absl::StatusOr<FlightPage> page = DecodeFlightPage(page_bytes);
+  ASSERT_THAT(page, IsOk());
+  EXPECT_EQ(page->missed_count, 7u);
+}
+
+TEST(FlightDecoderTest, RefusesAStoredCountThatDoesNotFit) {
+  EXPECT_THAT(DecodeFlightPage(RawPage(1, (kCapacity - 7) | kMissedStored, "")),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("cut")));
+}
+
+TEST(FlightDecoderTest, RefusesRecordsThatAreCutOrTooShort) {
+  std::string header_only;
+  PutU32(header_only, Header(29, 1));
+  EXPECT_THAT(DecodeFlightPage(Page(1, header_only)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  std::string time_cut;
+  PutU32(time_cut, Header(30, 1));
+  EXPECT_THAT(DecodeFlightPage(Page(1, time_cut)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  std::string long_cut;
+  PutU32(long_cut, Header(0, 0));
+  EXPECT_THAT(DecodeFlightPage(Page(1, long_cut)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  std::string long_short;
+  PutU32(long_short, Header(0, 0));
+  PutU32(long_short, 2);  // 4 + 2 bytes in all: less than the 8 of a header
+  EXPECT_THAT(DecodeFlightPage(Page(1, long_short)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  std::string padding_long;
+  PutU32(padding_long, Header(29, 1));
+  PutU32(padding_long, 100);  // more than the page holds committed
+  EXPECT_THAT(DecodeFlightPage(Page(1, padding_long)),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 

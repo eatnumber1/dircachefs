@@ -14,30 +14,34 @@
 namespace dcfs::testonly {
 namespace {
 
-// ring_buffer.c:339-350: the page header is a u64 time stamp and a 64-bit
+// ring_buffer.c:343-347: the page header is a u64 time stamp and a 64-bit
 // commit word, and the data starts at byte 16. Records are a u32 header of
-// type_len (5 bits) and time_delta (27 bits) and what type_len says
-// (include/linux/ring_buffer.h:17-62, ring_buffer.c:208-247).
+// type_len (5 bits) and time_delta (27 bits, include/linux/ring_buffer.h:18)
+// and what type_len says (ring_buffer.h:23-62, ring_buffer.c:205-244). All
+// line numbers are of v6.18.59.
 constexpr size_t kHeaderBytes = 16;
 constexpr size_t kCommitOffset = 8;
-// RB_MISSED_MASK is (3 << 30) as an int: the committed byte count is the low
-// 30 bits (ring_buffer.c:339-341, 6884).
+// RB_MISSED_MASK is (3 << 30) as an int (ring_buffer.c:341): the committed
+// byte count is the low 30 bits (applied at ring_buffer.c:6885).
 constexpr uint64_t kCountMask = (1ULL << 30) - 1;
 constexpr int kMissedStoredBit = 30;
 constexpr int kMissedEventsBit = 31;
 
-// include/linux/ring_buffer.h:23-62 and ring_buffer.c:181-187.
+// include/linux/ring_buffer.h:59-61 (the type_len values) and ring_buffer.c:
+// 182-183 (RB_LEN_TIME_*), 163 (RB_EVNT_HDR_SIZE), 164 (RB_ALIGNMENT).
+constexpr uint32_t kTypeLenMask = 0x1f;  // type_len:5, ring_buffer.h:18
 constexpr uint32_t kTypePadding = 29;
 constexpr uint32_t kTypeTimeExtend = 30;
 constexpr uint32_t kTypeTimeStamp = 31;
 constexpr size_t kEventHeaderBytes = 4;
 constexpr size_t kTimeEventBytes = 8;
 constexpr size_t kAlignment = 4;
-// ring_buffer.c:324-326: a header's time_delta is 27 bits; a TIME_EXTEND or
-// TIME_STAMP puts the next 32 bits in array[0].
+// ring_buffer.c:321 (TS_SHIFT) and 325-334 (rb_event_time_stamp): a header's
+// time_delta is 27 bits; a TIME_EXTEND or TIME_STAMP puts the next 32 bits in
+// array[0].
 constexpr int kTsShift = 27;
 constexpr int kTimeDeltaShift = 5;  // time_delta is bits 5..31 of the header
-constexpr uint64_t kTsMsb = 0xf8ULL << 56;
+constexpr uint64_t kTsMsb = 0xf8ULL << 56;  // TS_MSB, ring_buffer.c:45
 
 uint32_t U32(std::string_view s, size_t at) {
   uint32_t v = 0;
@@ -100,18 +104,24 @@ absl::StatusOr<FlightPage> DecodeFlightPage(std::string_view page) {
           absl::StrCat("a record header is cut at byte ", pos));
     }
     const uint32_t header = U32(data, pos);
-    const uint32_t type_len = header & 0x1f;
+    const uint32_t type_len = header & kTypeLenMask;
     const uint32_t delta = header >> kTimeDeltaShift;
     size_t total = 0;
     if (type_len == kTypePadding) {
       if (delta == 0) {
-        break;  // the rest of the page is padding (ring_buffer.c:229-231)
+        break;  // the rest of the page (ring_buffer.c:192-195, 226-228); a
+                // trace_pipe_raw commit never counts it (real_end, 3617), so
+                // only a hand-built page reaches this
       }
       if (pos + kTimeEventBytes > data.size()) {
         return absl::InvalidArgumentError(
             absl::StrCat("padding is cut at byte ", pos));
       }
       total = kEventHeaderBytes + U32(data, pos + kEventHeaderBytes);
+      if (pos + total > data.size()) {
+        return absl::InvalidArgumentError(
+            absl::StrCat("padding runs past the page at byte ", pos));
+      }
     } else if (type_len == kTypeTimeExtend || type_len == kTypeTimeStamp) {
       if (pos + kTimeEventBytes > data.size()) {
         return absl::InvalidArgumentError(
@@ -148,10 +158,6 @@ absl::StatusOr<FlightPage> DecodeFlightPage(std::string_view page) {
       out.events.push_back(
           {stamp, std::string(data.substr(pos + kEventHeaderBytes,
                                           total - kEventHeaderBytes))});
-    }
-    if (total == 0 || pos + total > data.size()) {
-      return absl::InvalidArgumentError(
-          absl::StrCat("a record runs past the page at byte ", pos));
     }
     pos += total;
   }
