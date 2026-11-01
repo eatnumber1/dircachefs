@@ -203,9 +203,10 @@ absl::StatusOr<std::string> AnswerJson(const SpoolAnswer &answer) {
 
 absl::Status CheckAgainstRepos(const SpoolRequest &request, RepoView &view) {
   // The request may not have passed ParseRequest (the function takes any
-  // SpoolRequest): the lane is checked here, too. The parse comes first so
-  // that IsLaneNumber still rejects a parseable but out-of-range lane (1000,
-  // -1).
+  // SpoolRequest): the lane is checked here, too. The SimpleAtoi converts
+  // the lane to the int the RepoView takes, and a lane that is not digits
+  // fails it; IsLaneNumber refuses the rest, so the order of the two does
+  // not change what is refused.
   int lane = 0;
   if (!absl::SimpleAtoi(request.lane(), &lane) ||
       !IsLaneNumber(request.lane())) {
