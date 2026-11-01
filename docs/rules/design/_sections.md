@@ -150,14 +150,15 @@ model that relies on it lists it as temporary
   fallback (russ, 2026-10-17, `docs/plan/README.md`, "Coroutines over
   io_uring"). The test kernel (Alpine 6.18.59) builds
   `CONFIG_FUSE_IO_URING=y`, but the `fuse` module parameter `enable_uring`
-  defaults to false (`fs/fuse/dev_uring.c:15-17`; `FUSE_INIT` offers it only
+  defaults to false (`fs/fuse/dev_uring.c:15-18`; `FUSE_INIT` offers it only
   if `fuse_uring_enabled()`, `fs/fuse/inode.c:1521`), so it stays off until
   the guest or host sets `fuse.enable_uring=1`; dcfs sets it itself. libfuse
-  3.18.2 owns its ring, one thread per CPU (`lib/fuse_uring.c:511,867`), and
-  its public API cannot take a caller-owned ring: dcfs's coroutine ring would
-  be a second ring unless dcfs speaks `FUSE_IO_URING_CMD` itself
-  (`fs/fuse/dev_uring.c:1271-1283`). Which of the two is open, not decided.
-  The citations are from foreman-10's read of the pinned sources, 2026-10-31.
+  3.18.2 owns its ring, one thread per CPU
+  (`lib/fuse_uring.c:511,864-870`), and its public API cannot take a
+  caller-owned ring: dcfs's coroutine ring would be a second ring unless
+  dcfs speaks `FUSE_IO_URING_CMD` itself (`fs/fuse/dev_uring.c:1282-1303`).
+  Which of the two is open, not decided. Foreman-10 read the pinned
+  sources; a Gemini fact check confirmed all six claims (2026-10-31).
   Plan step: none numbered yet; see [Future work](#future-work).
 - **Cancellation is a per-request token, checked at every await, and in-flight
   backing I/O on the ring is cancelled with `IORING_OP_ASYNC_CANCEL`;
