@@ -3620,6 +3620,19 @@ tlc_test(
 )
 
 tlc_test(
+    name = "trace_foreman_inbox_busy_retry_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_foreman_inbox_trace_busy_retry.cfg",
+    spec = "MCforemanInboxTrace.tla",
+    srcs = [
+        "ForemanInboxTrace.tla",
+        "foreman_inbox.tla",
+    ],
+)
+
+tlc_test(
     name = "trace_foreman_inbox_ack_after_turn_test",
     resources = "small",
     size = "small",
