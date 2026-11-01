@@ -62,7 +62,6 @@
 //dcfs:dir_cache_fs_interrupt_sweep_test_bin
 //test/qemu:flight_probe_test_bin
 //test/qemu:flight_channel_test_bin
-//test/qemu:flight_channel_tcg_test_bin
 //dcfs:dir_cache_fs_poisoned_test_bin
 //dcfs:dir_cache_fs_slope_test_bin
 //dcfs:dir_cache_fs_fault_phase3_before_syscall_test_bin

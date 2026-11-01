@@ -435,8 +435,12 @@ the Opus deciding review of 2026-10-31):
   (`test/qemu/README.md`, "The serial console log").
 - The verdict is not only the test's exit status: the host also greps the
   whole serial log (`KERNEL_FAIL_RE`, `OOM_RE`, `run-qemu.sh:956-957`).
-- QEMU passes no `-icount` or record/replay option, so TCG is not
-  deterministic here (`run-qemu.sh:931`, `:1008`: `-accel "$ACCEL"` only).
+- QEMU passes no `-icount` or record/replay option, and the recorder and its
+  checks run under KVM like every other guest test: TCG is the fallback for a
+  host without `/dev/kvm`, and TCG with `-icount` is for a specific run that
+  needs determinism, never an assumption of this design (russ, 2026-10-31: "Make
+  sure TCG and -icount are used surgically for determinism when needed. It's a
+  big performance penalty.").
 - A buffer inside the guest therefore dies with the guest on a timeout or a
   cut, which are exactly F317's cases ("boot 1 never reached the cut",
   `docs/plan/log.md`). A dump taken by a guest process after the test fails
@@ -626,7 +630,7 @@ failing test's outputs then say "no trace", which is no answer, never
 failure, so the failure is caught where it is tested, not in every test.
 
 **Overhead, to measure** (not yet measured): the same test with the recorder
-off and on, under KVM and under TCG: wall time, events per second, bytes lost
+off and on, under KVM: wall time, events per second, bytes lost
 (`per_cpu/cpuN/stats`), console throughput, the reader's CPU. Tracepoints
 are static keys (unverified until read), so a disabled event costs a nop;
 `counter` adds a shared atomic. The first measurement picks the event set and
@@ -634,14 +638,22 @@ the instance's buffer size; the numbers go in this note.
 
 ## Timing perturbation
 
-KVM runs real threads at wall speed, so tracing shifts interleavings. TCG is
-*not* deterministic in this harness: `run-qemu.sh` passes no `-icount` or
-record/replay option, so guest time follows the host clock. A deterministic
-TCG mode would be a stated change to the harness (QEMU's `-icount`; read its
-docs first), not something the repo has. The plan is to measure both modes,
-report both, and never use the traced run's timing as evidence of the
-untraced run's. A test that flips with the recorder on is a nondeterministic
-test found, and is reported (R1(b)).
+KVM runs real threads at wall speed, so tracing shifts interleavings, and
+that is the mode the recorder and its checks run in, like every other guest
+test. The plan is to measure the recorder's cost under KVM, report it, and
+never use the traced run's timing as evidence of the untraced run's. A test
+that flips with the recorder on is a nondeterministic test found, and is
+reported (R1(b)).
+
+Determinism is an option for one specific run, never a default: TCG with
+`-icount` gives deterministic execution (`qemu-options.hx`, "-icount": the
+virtual CPU runs one instruction every 2^N ns of virtual time) but not cycle
+accuracy, and its cost is TCG's, which the repo measures at 2 to 12 times
+KVM's time (`test/qemu/BUILD.bazel`, the `tcg_boot_test` comment) before
+`-icount`'s own slowdown. A run that needs it (a nondeterminism under
+investigation, foreman-8's closure) names the reason and the cost in its own
+note and passes the option for that run only; `run-qemu.sh` passes none today
+and this effort adds none.
 
 ## Foreman-8's closure work
 
@@ -676,32 +688,32 @@ verdict (S1); on a validation run the host tool turns it into the
   instance, counter clock, markers, stats names, fuse events, the `vfs_rename`
   kprobe.
 - **S1.1 the three red tests of the channel**, first, so they become known
-  before anything depends on them, with the host-side check run by
-  `run-qemu.sh` after QEMU exits (a small C++ check binary named by the test:
+  before anything depends on them, with the host-side check run by `run-qemu.sh`
+  after QEMU exits (a small C++ check binary named by the test:
   `--flight-check`; the shell holds only an option and two calls, because the
-  shell of `test/qemu/` only shrinks, and the CPU-pinning block moved to C++
-  in the same change to pay for them). Done: (1) *the port itself*, merged
-  when this note says so: the guest writes a pattern with all 256 byte values
-  (0x00, 0x0a and 0x0d included, 300000 bytes) through `/dev/hvc0` in raw
-  mode, and the host file equals the pattern byte for byte, under KVM (16 ms,
-  about 18 MiB/s) and TCG (67 ms, about 4.4 MiB/s; the UART is capped at about
-  11.5 KB/s). A tty write is one call for the guest; the hvc driver moves it
-  in pieces of its 4 KiB output buffer. Test (1) does not show that `tcdrain`
-  waited or that the file is written as bytes arrive: (2) does. To do: (2)
-  *survival*: the guest writes a pattern, calls `tcdrain` and prints a marker,
-  the host kills QEMU with `--kill-on` at the marker (`run-qemu.sh:1056-1062`,
-  the harness's existing marker kill, not a timeout), and the file is the
-  whole pattern (so `tcdrain` waited and the bytes reached the file as they
-  arrived); also the time-limit kill (`:1040`), and two boots with different
-  `--log-name`s keep two files (the file name then comes from `--log-name`,
-  not the fixed `flight.raw`); (3) *the format*: a guest with at least 2
-  vCPUs writes known markers pinned to each CPU over several sub-buffers with
-  a partial last page, and the host decoder returns exactly those payloads,
-  merged in counter order, with each CPU's decoded count equal to its "read
-  events" and "dropped events" zero. Each test reports the slot count it
-  used; a refusal in `qemu_cc_test` for a spec over four slots is part of
-  S1.2 (option (d) above), and the first slice picks among options (a) to
-  (c). The init wait is S1.2's, not test (1)'s.
+  shell of `test/qemu/` only shrinks, and the CPU-pinning block moved to C++ in
+  the same change to pay for them). Done: (1) *the port itself*, merged when
+  this note says so: the guest writes a pattern with all 256 byte values (0x00,
+  0x0a and 0x0d included, 300000 bytes) through `/dev/hvc0` in raw mode, and the
+  host file equals the pattern byte for byte, under KVM (16 ms, about 18 MiB/s;
+  a one-off forced-TCG run took 67 ms and is not kept as a test, because the
+  recorder is a KVM matter; the UART is capped at about 11.5 KB/s). A tty write
+  is one call for the guest; the hvc driver moves it in pieces of its 4 KiB
+  output buffer. Test (1) does not show that `tcdrain` waited or that the file
+  is written as bytes arrive: (2) does. To do: (2) *survival*: the guest writes
+  a pattern, calls `tcdrain` and prints a marker, the host kills QEMU with
+  `--kill-on` at the marker (`run-qemu.sh:1056-1062`, the harness's existing
+  marker kill, not a timeout), and the file is the whole pattern (so `tcdrain`
+  waited and the bytes reached the file as they arrived); also the time-limit
+  kill (`:1040`), and two boots with different `--log-name`s keep two files (the
+  file name then comes from `--log-name`, not the fixed `flight.raw`); (3) *the
+  format*: a guest with at least 2 vCPUs writes known markers pinned to each CPU
+  over several sub-buffers with a partial last page, and the host decoder
+  returns exactly those payloads, merged in counter order, with each CPU's
+  decoded count equal to its "read events" and "dropped events" zero. Each test
+  reports the slot count it used; a refusal in `qemu_cc_test` for a spec over
+  four slots is part of S1.2 (option (d) above), and the first slice picks among
+  options (a) to (c). The init wait is S1.2's, not test (1)'s.
 - **S1.2 the reader and the wiring**: the guest reader, the init wait, the
   host keep step, the package-version and `uname -r` record, and the decoder
   S1.1 needs (the decoder is S4's, built here as a library; S4 adds the JSON
@@ -736,7 +748,9 @@ verdict (S1); on a validation run the host tool turns it into the
 - v6.18.59 was read for `trace.c:7164-7196`, `:7409-7440` and the files under
   "The kernel that runs"; `fuse_lock_inode`, `readdir.c`, `inode.c`'s
   `fc->dev` and the revalidation path were read only in the v7.3 tree.
-- TCG determinism: not available in this harness; `-icount` would be a change.
+- `-icount`: not passed by this harness. It is an option for a specific run that
+  needs determinism, with its cost stated ("Timing perturbation"); the recorder
+  and its checks do not assume it or TCG.
 - Verified in a guest on 6.18.59 (`//test/qemu:flight_probe_test`, five tests,
   2026-10-31): tracefs mounts from the test, an instance takes
   `trace_clock=counter` and `overwrite=0`, `trace_marker` writes come out in
