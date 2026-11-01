@@ -158,13 +158,14 @@ It never guesses that a merge happened or did not (R9).
 
 ### 5.4 What the runner executes (decided, Main 2026-10-31)
 
-The runner owns ONE persistent checkout at main's tip, reset to it at the start
-of every request, and runs main's own `merge_lane` from it with
-`bazel run //tools/agents:merge_lane` through the gate (`merge_lane` is a Bazel
-binary: F218's gate-source self-check, the pinned guides as data). No Python is
-run in the main checkout, where Bazel is not allowed. This replaces each
-foreman's own main-tip merge checkout (foreman-5's `lane-9.l15` and the like),
-a net saving.
+The runner owns ONE persistent checkout at main's tip (a separate clone, never
+a `git worktree` of main: a worktree shares main's object store, so its fetch
+would write main), reset to it at the start of every request, and runs main's
+own `merge_lane` from it with `bazel run //tools/agents:merge_lane` through
+the gate (`merge_lane` is a Bazel binary: F218's gate-source self-check, the
+pinned guides as data). No Python is run in the main checkout, where Bazel is
+not allowed. This replaces each foreman's own main-tip merge checkout
+(foreman-5's `lane-9.l15` and the like), a net saving.
 
 The checks and the merge run against the runner's checkout, not against the
 main repository: `DCFS_MAIN_REPO` names the runner's checkout, so `--check`
@@ -245,7 +246,8 @@ Reach witnesses: a merge is granted and writes main; a request is refused with
 main unchanged; a request survives a runner crash and is answered.
 
 Trace events added: `submit`, `runner_take`, `runner_refuse`, `runner_check`,
-`runner_merge`, `runner_keep_ref`, `runner_answer`, `runner_crash`,
+`runner_fetch`, `runner_gate`, `runner_publish`, `runner_merge`,
+`runner_keep_fetch`, `runner_keep_ref`, `runner_answer`, `runner_crash`,
 `runner_restart`. The runner
 emits them under `DCFS_LANE_TRACE`; real traces from it close the gap the
 containment README says is open ("no code emits these events").

@@ -1,7 +1,7 @@
-# SYNTHETIC: hand-written, not recorded from code. The runner crashes between
-# publishing the checked commits into main (objects only) and the fast-forward.
-# Its restart sees main's objects without the ref, completes the fast-forward
-# and answers granted.
+# SYNTHETIC: hand-written, not recorded from code. The runner crashes
+# between publishing the checked commits into main (objects only) and the
+# fast-forward. Its restart sees main's objects without the ref, completes
+# the fast-forward and answers granted.
 DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
 DCFS-LANE t {"ev":"submit","kind":"merge"}
 DCFS-LANE t {"ev":"runner_take","valid":true}

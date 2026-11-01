@@ -2290,7 +2290,9 @@ tla_trace_log_test(
 
 # The runner, the only writer of main (deploy design, section 5): a merge
 # request through the spool; a refused request; a crash between the merge and
-# the answer; and a merge whose --check never ran, rejected.
+# the answer; a merge refused by a gate in the runner's checkout (gate_refused);
+# a crash between the publish and the fast-forward (publish_crash); a keep-ref
+# (keep_ref); and a merge whose --check never ran, rejected.
 [
     tla_trace_log_test(
         name = "trace_lane_runner_%s_test" % name,
@@ -2298,7 +2300,8 @@ tla_trace_log_test(
         timeout = "short",
         log = "trace_tests/testdata/lane_runner_%s.log" % name,
     )
-    for name in ["merge", "refused", "crash", "gate_refused", "publish_crash"]
+    for name in ["merge", "refused", "crash", "gate_refused", "publish_crash",
+                 "keep_ref"]
 ]
 
 tla_trace_log_test(

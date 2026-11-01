@@ -1,18 +1,18 @@
 # TLC's coverage of MC_lane_containment.cfg: each action of
 # lane_containment.tla's Next and the states it generated (the second number
-# of TLC's `distinct:generated`), from //formal:lane_containment_test's
-# run (2026-10-31, after the runner and the mounts of main and the spool:
-# 251,000 states generated, 37,137 distinct). That test fails if
-# an action listed here above 0 is no longer taken.
-# Regenerate: copy the test log's "tlc_test: coverage" block here.
+# of TLC's `distinct:generated`), from //formal:lane_containment_test's run
+# (2026-10-31, after the runner and the mounts of main and the spool:
+# 251,000 states generated, 37,137 distinct). That test fails if an action
+# listed here above 0 is no longer taken. Regenerate: copy the test log's
+# "tlc_test: coverage" block here.
 #
 # Taken by no step here, and why:
-#  - Spawn: WorkerOps lacks "spawn" (MC_lane_containment_all_ops.cfg has it).
-#  - Submit and every Runner* action: WorkerOps lacks "submit" (MC_lane_containment_runner.cfg has
-#    it; coverage/MC_lane_containment_runner.txt).
-# NsZap and MonitorExits show 0 distinct states in TLC's block (every state
-# they generated had been found by another action first); the count here is
-# the generated one.
+# - Spawn: WorkerOps lacks "spawn" (MC_lane_containment_all_ops.cfg has it).
+# - Submit and every Runner* action: WorkerOps lacks "submit"
+#   (MC_lane_containment_runner.cfg has it;
+#   coverage/MC_lane_containment_runner.txt). NsZap and MonitorExits show 0
+#   distinct states in TLC's block (every state they generated had been
+#   found by another action first); the count here is the generated one.
 Init 1
 Launch 1
 Access 76160

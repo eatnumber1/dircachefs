@@ -36,7 +36,7 @@ Schema == [
     gate_slot |-> {"res"},
     submit |-> {"kind"}, runner_take |-> {"valid"}, runner_refuse |-> {},
     runner_check |-> {"res"}, runner_fetch |-> {},
-    runner_gate |-> {"res"}, runner_publish |-> {},
+    runner_gate |-> {"res"}, runner_publish |-> {}, runner_keep_fetch |-> {},
     runner_merge |-> {}, runner_keep_ref |-> {},
     runner_answer |-> {"v"}, runner_crash |-> {}, runner_restart |-> {}]
 
@@ -156,6 +156,8 @@ T_RunnerGate ==
     /\ RunnerGate(E.res) /\ Advance
 T_RunnerPublish == Ev("runner_publish") /\ RunnerPublish /\ Advance
 T_RunnerMerge == Ev("runner_merge") /\ RunnerMerge /\ Advance
+T_RunnerKeepFetch ==
+    Ev("runner_keep_fetch") /\ RunnerKeepFetch /\ Advance
 T_RunnerKeepRef == Ev("runner_keep_ref") /\ RunnerKeepRef /\ Advance
 T_RunnerAnswer ==
     /\ Ev("runner_answer") /\ E.v \in {"granted", "refused"}
@@ -176,6 +178,8 @@ TraceNext ==
           \/ T_Ask \/ T_KillBegin \/ T_Kill \/ T_Done \/ T_FmCrash
           \/ T_FmRestart
           \/ T_Submit \/ T_RunnerTake \/ T_RunnerRefuse \/ T_RunnerCheck
-          \/ T_RunnerFetch \/ T_RunnerGate \/ T_RunnerPublish \/ T_RunnerMerge \/ T_RunnerKeepRef \/ T_RunnerAnswer
+          \/ T_RunnerFetch \/ T_RunnerGate \/ T_RunnerPublish
+          \/ T_RunnerMerge \/ T_RunnerKeepFetch \/ T_RunnerKeepRef
+          \/ T_RunnerAnswer
           \/ T_RunnerCrash \/ T_RunnerRestart
 =============================================================================

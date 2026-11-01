@@ -111,14 +111,14 @@ worker's file operations have no fairness.
 `WorkerOps` is the set of operations the worker, or a crash, may take; a bug and
 its control use the same constants but `Bug`. A run's counts are from the test
 logs of 2026-10-31, with the committed coverage reports (`coverage/`) for the
-two large ones. All are in the small band: TLC's "Finished in" is the BUILD
-comment's.
+two large ones. All are in the small band but `all_ops`, which is medium:
+TLC's "Finished in" is the BUILD comment's.
 
 | Test | Constants | Result | Distinct states |
 |---|---|---|---|
 | `lane_containment_test` | file operations (two), the gate and exit, crash; one foreman crash | no error | 37,137 (251,000 generated) |
-| `lane_containment_all_ops_test` | every operation, spawn too, one file operation | no error | 99,201 (584,178 generated; 31 s) |
-| `lane_containment_runner_test` | submit, write; one runner crash; every invariant | no error | 7,137 (22,515 generated) |
+| `lane_containment_all_ops_test` | every operation but `submit`, spawn too, one file operation | no error | 99,201 (584,178 generated; 31 s) |
+| `lane_containment_runner_test` | submit, write; one runner crash; every invariant | no error | 7,641 (23,983 generated) |
 | `lane_containment_runner_liveness_test` | submit; `LiveSpec`, `EveryRequestAnswered` | no error | see the test log |
 | `lane_containment_liveness_test` | spawn, exit, crash; `LiveSpec` | no error | 1,241 (4,997 generated) |
 | `lane_containment_<bug>_control_test` | the bug's constants, `Bug = "none"` | no error | 25 to 492 |
@@ -163,15 +163,17 @@ into the runner's own checkout and runs the gates again there, and only then
 writes main, once (the checked commits fetched into main, then the
 fast-forward), or the keep-ref fetch; it writes the answer; it can crash once,
 and on restart it answers every request it had taken from main's own state (it
-completes a fast-forward whose objects are already in main). The model has one
-request (`rv`: `st`, `kind`, `valid`, `chk`, `v`, `ans`, `wrote`, `fetched`,
-`gate`, `rn`, `mainBy`) and the actions `Submit`, `RunnerTake`,
-`RunnerRefuse`, `RunnerCheck`, `RunnerFetch`, `RunnerGate`, `RunnerPublish`,
-`RunnerMerge`, `RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash` and
-`RunnerRestart`. `RefusedRequestLeavesMainUnchanged` is strict: a refused
-request leaves the main repository byte for byte as it was (`wrote`, `objw`:
-no object, no `FETCH_HEAD`, no ref, no working-tree file), and a merge refused
-after its fetch into the runner's checkout is a state the model reaches
+completes a fast-forward, or a keep-ref's ref, whose objects are already in
+main; a request that wrote nothing in main is refused, a `check` one included,
+and the requester asks again). The model has one request (`rv`: `st`, `kind`,
+`valid`, `chk`, `v`, `ans`, `wrote`, `fetched`, `gate`, `objw`, `recov`, `nc`,
+`rn`, `mainBy`) and the actions `Submit`, `RunnerTake`, `RunnerRefuse`,
+`RunnerCheck`, `RunnerFetch`, `RunnerGate`, `RunnerPublish`, `RunnerMerge`,
+`RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash` and `RunnerRestart`.
+`RefusedRequestLeavesMainUnchanged` is strict: a refused request leaves the
+main repository byte for byte as it was (`wrote`, `objw`: no object, no
+`FETCH_HEAD`, no ref, no working-tree file), and a merge refused after its
+fetch into the runner's checkout is a state the model reaches
 (`ReachRefusedAfterFetch`). `merge_lane` as it is today fetches into main
 before its gates, which is the known bug `fetch_into_main_first`; the design
 runs it with `DCFS_MAIN_REPO` at the runner's checkout and adds a publish step
@@ -191,7 +193,7 @@ invariant) and `lane_containment_runner_liveness_test`.
 | `refused_request_writes_main` | `RefusedRequestLeavesMainUnchanged` | submit; the runner fetches before it validates; refuses |
 | `restart_refuses_merged` | `RefusedRequestLeavesMainUnchanged` | merge lands; the runner crashes; the restart answers refused without looking at main |
 | `answers_writable` | `AnswersWrittenOnlyByRunner` | launch with `answers/` rw; the worker writes a verdict |
-| `fetch_into_main_first` | `RefusedRequestLeavesMainUnchanged` | merge_lane as it is: the branch is fetched into main, then a gate refuses |
+| `fetch_into_main_first` | `RefusedRequestLeavesMainUnchanged` (`MergeOnlyAfterCheck` breaks too, at the fetch, since main's objects are written before the gates) | merge_lane as it is: the branch is fetched into main, then a gate refuses |
 | `restart_forgets_taken` | `EveryRequestAnswered` (temporal) | take; crash; restart drops the request |
 
 Witnesses (`Bug = "none"`): `ReachMergeGranted`, `ReachRefusedUnchanged`,
@@ -285,6 +287,11 @@ model's state as it is. An emitter writes one such line for every process in
 | `kill` | `FmKillSend` | `targets`: the processes signalled |
 | `fm_crash`, `fm_restart` | `FmCrash`, `FmRestart` | none |
 | `check_begin`, `check_result` | `CheckBegin`, `CheckEnd` | `scratch` (`sd_tmp`, `sd_lane`, `sd_cov`); `res` (`pass`, `fail`) |
+| `submit` | `Submit` | `kind` (`check`, `merge`, `keep_ref`) |
+| `runner_take` | `RunnerTake` | `valid` (boolean) |
+| `runner_refuse`, `runner_fetch`, `runner_publish`, `runner_merge`, `runner_keep_fetch`, `runner_keep_ref`, `runner_crash`, `runner_restart` | `RunnerRefuse`, `RunnerFetch`, `RunnerPublish`, `RunnerMerge`, `RunnerKeepFetch`, `RunnerKeepRef`, `RunnerCrash`, `RunnerRestart` | none |
+| `runner_check`, `runner_gate` | `RunnerCheck`, `RunnerGate` | `res` (`pass`, `fail`) |
+| `runner_answer` | `RunnerAnswer` | `v` (`granted`, `refused`) |
 
 `EACCES` is not an outcome of the model (the note's section 7): a `write` with
 it is rejected, and so is `ENOENT` (every host name exists, and a name in the
@@ -313,7 +320,9 @@ test files.
 | `trace_lane_watch_launcher_only_test` | rejected at the `done` recorded while init is alive |
 | `trace_lane_unknown_event_test` | rejected at an unknown event |
 | `trace_lane_malformed_test` | rejected at a `write` without its path |
-| `trace_lane_<bug>_flagged_test` (six: `scratch_in_source`, `daemon_survives_kill`, `write_main_checkout`, `undeclared_rw_bind`, `watch_launcher_only`, `private_gate_slots`) | the bug's own trace against the model of that bug (`trace_tests/testdata/lane_<bug>.cfg`, `--lane-cfg`): every line is explained and TLC names the invariant it breaks (`expect_validator_failure`). The rejections above are then for the bug, not for a mistake in the trace. `private_gate_slots` has no rejection test of its own: the correct model's rejection of its launch could not fail before the model changed, so only the flagged test runs its log |
+| `trace_lane_runner_merge_test`, `..._refused_test`, `..._crash_test`, `..._gate_refused_test`, `..._publish_crash_test`, `..._keep_ref_test` | valid: a merge through the spool; a refused keep-ref; a crash after the merge's fast-forward; a merge refused by a gate in the runner's checkout with main untouched; a crash between the publish and the fast-forward, completed by the restart; a keep-ref with a crash between its fetch and its ref |
+| `trace_lane_runner_merge_unchecked_test` | rejected at the `runner_publish` of a merge whose check never ran |
+| `trace_lane_<bug>_flagged_test` (eight: `scratch_in_source`, `daemon_survives_kill`, `write_main_checkout`, `undeclared_rw_bind`, `watch_launcher_only`, `private_gate_slots`, `merge_without_check`, `fetch_into_main_first`) | the bug's own trace against the model of that bug (`trace_tests/testdata/lane_<bug>.cfg`, `--lane-cfg`): every line is explained and TLC names the invariant it breaks (`expect_validator_failure`). The rejections above are then for the bug, not for a mistake in the trace. `private_gate_slots` has no rejection test of its own: the correct model's rejection of its launch could not fail before the model changed, so only the flagged test runs its log |
 
 What a real emitter must keep, beyond the note's table:
 

@@ -1,7 +1,7 @@
 # TLC's coverage of MC_lane_containment_runner.cfg: each action of
 # lane_containment.tla's Next and the states it generated (the second number
 # of TLC's `distinct:generated`), from //formal:lane_containment_runner_test's
-# run (2026-10-31: 22,515 states generated, 7,137 distinct). That test fails
+# run (2026-10-31: 23,983 states generated, 7,641 distinct). That test fails
 # if an action listed here above 0 is no longer taken.
 # Regenerate: copy the test log's "tlc_test: coverage" block here.
 #
@@ -27,7 +27,8 @@ RunnerFetch 144
 RunnerGate 288
 RunnerPublish 144
 RunnerMerge 144
+RunnerKeepFetch 144
 RunnerKeepRef 144
-RunnerAnswer 1800
-RunnerCrash 1584
-RunnerRestart 1584
+RunnerAnswer 1944
+RunnerCrash 1656
+RunnerRestart 1656

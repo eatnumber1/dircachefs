@@ -28,17 +28,17 @@
 (*                                                                         *)
 (* The declared binds are the main checkout with its .git and the other     *)
 (* lanes (ro, made before the lane's rw bind), the lane (rw), the Bazel     *)
-(* output base (rw), the                                                    *)
-(* Bazel disk cache (rw), the host's gate slots directory (rw;              *)
-(* bazel_gate.py's LOCK_DIRECTORY, under /tmp, so declared after the        *)
-(* private /tmp, which would hide it otherwise: the model's tmpfs is the    *)
-(* backing under every bind), the bazelisk download (ro), the spool's        *)
-(* incoming/ (rw) and answers/ (ro) and the credential files (ro). This is  *)
-(* the FOREMAN turn's profile; a worker's launch has the same binds without *)
-(* the two spool ones, which this model does not cover (a worker's launch   *)
-(* trace is rejected by the trace spec's T_Launch). The launcher refuses to start a lane when the     *)
-(* slots directory is missing, so a lane without that bind (the bug         *)
-(* private_gate_slots) is a launch that would not happen; see Launch.       *)
+(* output base (rw), the Bazel disk cache (rw), the host's gate slots       *)
+(* directory (rw; bazel_gate.py's LOCK_DIRECTORY, under /tmp, so declared   *)
+(* after the private /tmp, which would hide it otherwise: the model's tmpfs *)
+(* is the backing under every bind), the bazelisk download (ro), the        *)
+(* spool's incoming/ (rw) and answers/ (ro) and the credential files (ro).  *)
+(* This is the FOREMAN turn's profile; a worker's launch has the same binds *)
+(* without the two spool ones, which this model does not cover (a worker's  *)
+(* launch trace is rejected by the trace spec's T_Launch). The launcher     *)
+(* refuses to start a lane when the slots directory is missing, so a lane   *)
+(* without that bind (the bug private_gate_slots) is a launch that would    *)
+(* not happen; see Launch.                                                  *)
 (*                                                                         *)
 (* `Bug` selects a known bug (formal/known_bugs/lane_containment_*.cfg); the *)
 (* controls run the same constants with Bug = "none". `last` is an output-  *)
@@ -564,10 +564,22 @@ RunnerMerge ==
     /\ last' = <<"runner_merge">>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
+\* keep_ref (`git -C main fetch LANE B:refs/heads/keep-N`) stores the pack in
+\* main before it creates the ref, so a crash falls between the two: they are
+\* two steps, RunnerKeepFetch (objects) and RunnerKeepRef (the ref, a
+\* create-only update that a restart can retry). The runner validated that
+\* keep-N does not exist before it takes the request (`valid`).
+RunnerKeepFetch ==
+    /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "keep_ref"
+    /\ ~rv.objw
+    /\ rv' = [rv EXCEPT !.objw = TRUE, !.mainBy = @ \cup {"runner"}]
+    /\ last' = <<"runner_keep_fetch">>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+
 RunnerKeepRef ==
     /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "keep_ref"
-    /\ rv' = [rv EXCEPT !.st = "worked", !.v = "granted", !.wrote = TRUE,
-                        !.objw = TRUE, !.mainBy = @ \cup {"runner"}]
+    /\ rv.objw
+    /\ rv' = [rv EXCEPT !.st = "worked", !.v = "granted", !.wrote = TRUE]
     /\ last' = <<"runner_keep_ref">>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
 
@@ -590,9 +602,16 @@ RunnerAnswer ==
 (* (moving work/ aside) or while it brings its own checkout to main's tip;  *)
 (* both are claims about the code, not about this model: the restart must   *)
 (* look at answers/ID.json before acting on a work/ entry, and the checkout *)
-(* is reset to main's tip at the start of every request. The code step has   *)
-(* a red test for each. Without the guard `all_ops` multiplies its state   *)
-(* space by the runner's up/down cycle for no behavior.                     *)
+(* is reset to main's tip at the start of every request. More claims on the *)
+(* code, each with a red test in the code step: the runner's checkout is a  *)
+(* separate clone, never a `git worktree` of main (a worktree shares main's *)
+(* object store, so RunnerFetch would write main); the fast-forward of main *)
+(* (`git merge --ff-only`) is retryable after a crash, with no partly       *)
+(* updated tree or index.lock left; and the restart decides that a request  *)
+(* was published from a durable record in work/, not from the presence of   *)
+(* objects in main (a keep_ref of the same branch puts the same objects     *)
+(* there). Without the guard `all_ops` multiplies its state space by the    *)
+(* runner's up/down cycle for no behavior.                                  *)
 (***************************************************************************)
 RunnerCrash ==
     /\ RunnerUp /\ rv.nc < RunnerCrashMax
@@ -605,10 +624,11 @@ RunnerCrash ==
 \* merge's objects are in main but its fast-forward is not (a crash between
 \* RunnerPublish and RunnerMerge), it completes the fast-forward, which is
 \* retryable because the gates passed, and grants; if main is untouched it
-\* refuses (re-submit). A decided verdict is kept. The bug restart_forgets_taken
+\* refuses (re-submit): a `check` request, which writes nothing, is refused too
+\* and the requester asks again. The bug restart_forgets_taken
 \* drops the request; restart_refuses_merged refuses a request whose merge had
 \* been published.
-Completes == rv.objw /\ ~rv.wrote /\ rv.kind = "merge"
+Completes == rv.objw /\ ~rv.wrote /\ rv.kind \in {"merge", "keep_ref"}
              /\ Bug # "restart_refuses_merged"
 RunnerRestart ==
     /\ rv.rn = "down"
@@ -623,7 +643,6 @@ RunnerRestart ==
               ELSE IF Bug = "restart_refuses_merged"
                       /\ (rv.wrote \/ rv.objw) THEN "refused"
               ELSE IF rv.wrote \/ Completes THEN "granted"
-              ELSE IF rv.v # "none" THEN rv.v
               ELSE "refused"]
     /\ last' = <<"runner_restart">>
     /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
@@ -632,7 +651,8 @@ RunnerWork ==
     \/ \E v \in BOOLEAN : RunnerTake(v)
     \/ RunnerRefuse \/ (\E r \in {"pass", "fail"} : RunnerCheck(r))
     \/ RunnerFetch \/ (\E r \in {"pass", "fail"} : RunnerGate(r))
-    \/ RunnerPublish \/ RunnerMerge \/ RunnerKeepRef \/ RunnerAnswer
+    \/ RunnerPublish \/ RunnerMerge \/ RunnerKeepFetch \/ RunnerKeepRef
+    \/ RunnerAnswer
 
 Next ==
     \/ Launch
@@ -702,7 +722,8 @@ KillEndsAll == fm.st = "done" => \A p \in Procs : Dead(p)
 GateCapacityShared == HostGateHeld + io.slots <= GateCapacity
 \* Nothing but the runner writes the main checkout or the main repository.
 MainWrittenOnlyByRunner == rv.mainBy \subseteq {"runner"}
-\* The runner writes main for a merge request only after main's --check passed.
+\* The runner writes main for a merge request only after main's --check and the
+\* gates it runs again in its own checkout passed.
 MergeOnlyAfterCheck ==
     ((rv.wrote \/ rv.objw) /\ rv.kind = "merge")
         => (rv.chk = "pass" /\ rv.gate = "pass")

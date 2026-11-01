@@ -1,0 +1,10 @@
+# SYNTHETIC: hand-written, not recorded from code. A keep-ref request: the
+# runner fetches the lane's branch into main (objects), then creates the ref
+# keep-N, and answers granted. A crash falls between the two steps.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"submit","kind":"keep_ref"}
+DCFS-LANE t {"ev":"runner_take","valid":true}
+DCFS-LANE t {"ev":"runner_keep_fetch"}
+DCFS-LANE t {"ev":"runner_crash"}
+DCFS-LANE t {"ev":"runner_restart"}
+DCFS-LANE t {"ev":"runner_answer","v":"granted"}
