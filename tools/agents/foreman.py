@@ -127,9 +127,11 @@ CLAUDE_MODEL_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
 # https://code.claude.com/docs/en/permission-modes, "Auto-approve file edits
 # with acceptEdits mode"); "Bash" here allows every command, so Bash is not
 # confined to the lane, as agy's --dangerously-skip-permissions is not.
-# WebFetch, WebSearch (russ, 2026-10-24) and Monitor (russ, 2026-11-01) are in
-# it too: with Bash unconfined, refusing them bought no safety. Monitor runs
-# shell commands, so the read-only list below has it not.
+# WebFetch and WebSearch (russ, 2026-10-24) are in it too: with Bash unconfined,
+# refusing them bought no safety. So is Monitor (russ, 2026-11-01), which runs
+# shell commands that bash_guard judges like Bash (COMMAND_TOOLS there; the
+# hook matcher in .claude/settings.json must name it); the read-only list has
+# it not.
 CLAUDE_WRITE_TOOLS = (
     "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,WebSearch,Monitor")
 # Read-only tools pre-approved for surveys and reviews. Reviews and surveys

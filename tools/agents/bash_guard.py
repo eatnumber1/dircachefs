@@ -563,9 +563,15 @@ def check_bazel_cache(simple, cwd, home, in_pipeline=False):
     return None
 
 
+# Tools whose input is a shell command: Monitor runs one in the background
+# and takes the same permission rules as Bash (the tools reference,
+# https://code.claude.com/docs/en/tools-reference, "Monitor").
+COMMAND_TOOLS = ("Bash", "Monitor")
+
+
 def decide(hook, project_dir, home, tree_is_dirty):
     """Returns the Refusals for a PreToolUse hook input (empty to allow)."""
-    if hook.get("tool_name") != "Bash":
+    if hook.get("tool_name") not in COMMAND_TOOLS:
         return []
     tool_input = hook.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input,
@@ -681,7 +687,7 @@ def names_tool(script, relative, bare=None):
 
 def checklist_moments(hook):
     """Select reminders for commands, not mentions in echo or message text."""
-    if hook.get("tool_name") != "Bash":
+    if hook.get("tool_name") not in COMMAND_TOOLS:
         return []
     tool_input = hook.get("tool_input")
     command = (tool_input.get("command")
