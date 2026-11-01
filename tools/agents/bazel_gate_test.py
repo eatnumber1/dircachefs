@@ -511,6 +511,25 @@ with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
         for child in (waiter, lights[2], lights[3]):
             self.finish(child)
 
+    def test_a_release_without_a_close_wakes_the_waiter(self):
+        # The wake is the lock going, not a descriptor closing: a holder that
+        # unlocks and keeps its descriptor open (no close event, as with the
+        # unlock before the close) wakes a waiter that was blocked, and a
+        # release that comes before the waiter blocks is not missed, since
+        # the call takes the lock when it is free.
+        self.directory.mkdir(parents=True)
+        holders = [open(self.directory / ("unit-%d" % index), "a",
+                        encoding="utf-8") for index in range(self.gate.UNITS)]
+        for holder in holders:
+            self.addCleanup(holder.close)
+            fcntl.flock(holder, fcntl.LOCK_EX)
+        waiter = self.start(1)
+        self.assertEqual(waiter.stdout.readline().strip(), "wait admission")
+        self.assertEqual(waiter.stdout.readline().strip(), "wait unit-0")
+        fcntl.flock(holders[0], fcntl.LOCK_UN)
+        self.assertEqual(waiter.stdout.readline().strip(), "acquired")
+        self.finish(waiter)
+
     def test_waiter_wakes_on_each_release_it_waits_for(self):
         # The waiter needs every unit. Each release of the unit it blocks on
         # wakes it at once; it keeps the unit and blocks on the next that is
@@ -1541,6 +1560,8 @@ sys.exit(0 if result.wasSuccessful() else 1)
         "test_waiter_wakes_on_each_release_it_waits_for",
         "test_waiter_keeps_the_unit_it_blocked_on_and_uses_the_units_freed",
         "test_third_full_invocation_waits_and_exit_releases",
+        "test_waiter_takes_free_units_and_blocks_on_the_first_occupied",
+        "test_a_release_without_a_close_wakes_the_waiter",
     )
 
     def test_the_gate_as_it_is_passes_the_tests_the_mutants_fail(self):
@@ -1555,7 +1576,16 @@ sys.exit(0 if result.wasSuccessful() else 1)
             (self.WAIT,
              "                    os.read(os.pipe()[0], 1)\n"
              "                    held.append(lock.fileno())\n"),
-            self.NAMES[:1])
+            self.NAMES[:1] + self.NAMES[4:])
+
+    def test_a_waiter_on_the_wrong_occupied_unit_fails(self):
+        # It blocks on the last unit found occupied, not the first: with
+        # unit-1 and unit-2 held it waits on unit-2 while unit-1 is released,
+        # which the wake of the first one is not.
+        self.assert_fails(
+            ("                    lock = occupied[0]\n",
+             "                    lock = occupied[-1]\n"),
+            self.NAMES[3:4])
 
     def test_a_waiter_that_lets_go_of_the_unit_it_woke_for_fails(self):
         # It takes the unit and lets go, then takes it again in the scan: a
@@ -1574,7 +1604,7 @@ sys.exit(0 if result.wasSuccessful() else 1)
             (self.TRACED_WAIT,
              "                    flock(admission.fileno(), fcntl.LOCK_UN)\n"
              + self.TRACED_WAIT),
-            self.NAMES[2:])
+            self.NAMES[2:3])
 
 
 class CapsTest(unittest.TestCase):
