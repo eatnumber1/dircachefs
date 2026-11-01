@@ -297,7 +297,8 @@ sequence lock is no step and has no event.
 ## Answers for the Python step
 
 The deciding review answered the nine open questions the model had, and russ
-decided them on 2026-11-01:
+decided them on 2026-11-01. Answer 2 still lacks the event for opencode,
+whose documentation names none ([Open points](#open-points)):
 
 1. **Names and order**: the counter under the sequence lock
    ([Decisions](#decisions)).
@@ -311,10 +312,8 @@ decided them on 2026-11-01:
    - agy: the first `step_update` whose `step_type` is `user_input`
      (`docs/plan/notes/agy-long-sessions.md`, section 2, which lists the
      output events; `agy --help` names only the formats).
-   - opencode: `opencode run --help` says only `--format json`, and no event.
-     The first event of a run in `tools/agents/testdata/opencode_run_ok.jsonl`
-     is `step_start`, with the session and the message ids; the Python step
-     checks it against opencode's documentation before it relies on it.
+   - opencode: not answered; its documentation names no event (see
+     [Open points](#open-points)).
 3. **The sweep**: a try of the session lock on every `foreman_session.py`
    call, and at a foreman job's start and end; no timer
    ([Decisions](#decisions)).
@@ -348,6 +347,22 @@ decided them on 2026-11-01:
    idempotently: it fsyncs the imported messages, then deletes the file.
 
 ## Open points
+
+- **opencode's read.** Answer 2 has no event for opencode. Its documentation
+  lists no events for `opencode run --format json`: the flag's row on
+  https://opencode.ai/docs/cli/ ("run", Flags) says only "Format: default
+  (formatted) or json (raw JSON events)". The server and SDK pages
+  (https://opencode.ai/docs/server/, https://opencode.ai/docs/sdk/, "Events")
+  name only `server.connected`, the first event of the HTTP `/event` stream,
+  and not the events of `run` (all read on 2026-11-01). `opencode run --help`
+  also names no event. The first event in
+  `tools/agents/testdata/opencode_run_ok.jsonl` is `step_start`, which carries
+  the session and message ids. That comes from one recorded run, not from the
+  documentation. The Python step has to choose the event, from opencode's
+  source or from tests against the CLI. Until it does, the proposed stand-in
+  (not yet decided) is the end of the turn: a message counts as read only
+  when the turn ends, so a CLI that dies mid-turn gets the message again,
+  marked.
 
 - **The moment of the kill.** `do_exit` closes the dying drainer's files,
   which releases the session lock (`exit_files`, `kernel/exit.c` line 981 at

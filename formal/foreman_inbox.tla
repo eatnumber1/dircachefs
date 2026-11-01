@@ -396,7 +396,6 @@ RedriveStep ==
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, batch, tags, ai, live, sendHold, ghostVars>>
 
-
 InSend(s) ==
     \/ SeqLock(s) \/ Claim(s) \/ Link(s) \/ Bump(s) \/ Try(s) \/ Spawn(s)
     \/ Finish(s)
