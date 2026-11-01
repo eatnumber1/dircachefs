@@ -143,6 +143,9 @@ TEST(SpoolProtocolTest, ParseRequestRefusals) {
        .message = "id must be digits and '-'"},
       {.json = RequestJson("1 1", "check", "1", "b"),
        .message = "id must be digits and '-'"},
+      // id: at most 64 bytes, the stem of the request's file name.
+      {.json = RequestJson(std::string(65, '7'), "check", "1", "b"),
+       .message = "id must match [0-9-]{1,64}"},
       // kind: the closed set, exact.
       {.json = RequestJson(kId, "rebase", "1", "b"),
        .message = "kind must be check, merge or keep_ref"},
@@ -326,6 +329,25 @@ TEST(SpoolProtocolTest, IsValidId) {
   for (std::string_view id : invalid_ids) {
     EXPECT_FALSE(IsValidId(id)) << id;
   }
+  // The id is the stem of the request's file name, so it is bounded: 64
+  // bytes are accepted, 65 refused.
+  std::string id_of_64(64, '7');
+  EXPECT_TRUE(IsValidId(id_of_64));
+  EXPECT_FALSE(IsValidId(id_of_64 + "7"));
+}
+
+// The id of a request must be the stem of the file it came from, so a
+// request cannot claim another client's answer file: the runner's check
+// when it takes a request (the s3b review's follow-up for step 3d).
+TEST(SpoolProtocolTest, CheckIdMatchesStem) {
+  SpoolRequest request = MakeRequest(kId, "check", "1", "b", "");
+  EXPECT_THAT(CheckIdMatchesStem(request, kId), IsOk());
+  EXPECT_THAT(CheckIdMatchesStem(request, "1730412345123456789-4242-4"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       ::testing::StrEq("id must be the file's stem")));
+  EXPECT_THAT(CheckIdMatchesStem(request, ""),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       ::testing::StrEq("id must be the file's stem")));
 }
 
 // The repositories as CheckAgainstRepos sees them: the tests set the three
