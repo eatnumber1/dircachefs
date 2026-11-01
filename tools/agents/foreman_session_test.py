@@ -32,13 +32,13 @@ class InboxTest(unittest.TestCase):
         os.makedirs(self.lane)
         self.environ = {"PATH": os.environ["PATH"], "HOME": self.root}
 
-    def coordinator(self, kind="claude"):
+    def coordinator(self, kind="claude", session=True):
         """A saved coordinator of `kind` and its fake CLI: (state, fake)."""
         fake = fixture.make_fake(
             os.path.join(self.root, "bin", "fake_" + kind), kind)
         self.addCleanup(fixture.unblock, fake)
         state = os.path.join(self.root, kind + ".json")
-        fixture.save_state(state, self.lane, kind)
+        fixture.save_state(state, self.lane, kind, session=session)
         return state, fake
 
     def start_send(self, state, fake, text):
@@ -309,6 +309,29 @@ class InboxTest(unittest.TestCase):
         fixture.wait_drained(state)
         self.assertFalse(any("m1" in call["text"]
                              for call in fixture.calls(fake)))
+
+    def test_claude_coordinator_uses_autocompact_window_on_all_turns(self):
+        for kind in ("claude", "agy", "opencode"):
+            with self.subTest(kind=kind):
+                state, fake = self.coordinator(kind, session=False)
+                # The first send triggers the bootstrap turn (learns session ID)
+                # and then the first message turn.
+                self.assertEqual(self.send(state, fake, "m1").returncode, 0)
+                fixture.wait_drained(state)
+                # A later send triggers a subsequent turn with the saved session.
+                self.assertEqual(self.send(state, fake, "m2").returncode, 0)
+                fixture.wait_drained(state)
+                calls = fixture.calls(fake)
+                self.assertEqual(len(calls), 3, calls)
+                bootstrap, turn1, turn2 = calls
+                if kind == "claude":
+                    for turn in (bootstrap, turn1, turn2):
+                        self.assertIn("--autocompact", turn["argv"])
+                        idx = turn["argv"].index("--autocompact")
+                        self.assertEqual(turn["argv"][idx + 1], "300000")
+                else:
+                    for turn in (bootstrap, turn1, turn2):
+                        self.assertNotIn("--autocompact", turn["argv"])
 
 
 if __name__ == "__main__":
