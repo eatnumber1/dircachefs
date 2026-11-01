@@ -1209,20 +1209,21 @@ seen.
 directory, independent of lane, HOME or TMPDIR. `admission` serializes
 weighted acquisition, preventing partial-acquisition deadlock. A bounded
 nonblocking scan takes the free `unit-0` through `unit-3` files; if that is
-not enough, the caller **keeps what it took and keeps admission**, and blocks
-in `flock(LOCK_EX)` on the first unit it found occupied (below). When the call
-returns the unit is its own: it keeps it and scans again for the units it has
-not got, still under admission, and so on until it has its weight. Every scan
-is bounded by four files; there is no timer, sleep or poll/retry of work. A
+not enough, the caller **keeps what it took and keeps admission**, and waits
+on every unit it found occupied at once (below, "The wait"): a thread per
+unit blocks in `flock(LOCK_EX)` on a file description of its own. The unit of
+each call that returns is the claim's, until it has its weight. The scan is
+bounded by four files; there is no timer, sleep or poll/retry of work. A
 partial claim held across the wait is safe because nobody else can hold one:
 admission is held, so no other claim has started, and the holder of a unit
 needs no admission to release it, since an admitted client only runs and
 exits. The one holder that would need it is a gate that started a gate (below,
 "A gate under a held claim"), which the gate refuses. A `bazel run`'s program
 holds no unit (below), so a nested gate does not wait for its parent. A
-signal during the wait raises `AdmissionCancelled` in the blocked call; the
-descriptors close, and the units and admission go with them. SIGKILL or a
-crash of the waiter is the same, the kernel removing the locks.
+signal during the wait raises `AdmissionCancelled` in the claim's own wait;
+the descriptors close, and the units and admission go with them. SIGKILL or a
+crash of the waiter is the same, the kernel removing the locks; its threads
+die with it.
 
 **Order.** The claims are served in the order of admission: a claim that does
 not fit stays at the head of the line, and a claim that comes later (a light
@@ -1260,25 +1261,54 @@ waiter sees.
 `test_a_close_before_the_unlock_does_not_wake_the_waiter` shows a close event
 with the lock still held leaving the waiter blocked, and
 `test_a_waiter_woken_by_a_close_event_fails` shows the tests reject that wait.
-Its price is that the waiter sees one unit's release at a time (the next
-section).
+
+A blocked flock waits on one lock, so the claim (`_Waits` in
+`bazel_gate.py`) waits on each unit it found occupied in a thread of its own,
+each with an open file description of its own (`flock(2)`: descriptors from
+separate `open` calls "are treated independently"), and the claim's own
+thread waits on a `threading.Condition` until a thread has its lock, then
+takes that file. A release of any unit it waits on wakes the call on that
+unit, so no unit stands idle while the claim waits. The threads block every
+signal, so that a signal reaches the claim's thread (`signal(7)`: "A
+process-directed signal may be delivered to any one of the threads that does
+not currently have the signal blocked"), where Python runs its handler and
+the handler's `AdmissionCancelled` interrupts the wait (`threading`, "Lock
+acquisition can now be interrupted by signals on POSIX").
+
+A thread blocked in flock cannot be stopped from Python: the call is retried
+after a signal unless the handler raised (PEP 475), and handlers run in the
+main thread only; a close of its descriptor does not wake it (the flock system
+call holds the file until it returns, `fs/locks.c`). So the waits that lose
+are not stopped. A thread whose call returns once the claim waits no more (it
+has its weight, or it ended by an exception) lets go of the lock at once
+(`flock(LOCK_UN)`, then the close) and ends: it holds the unit for those two
+calls, and nothing of the claim. The threads that lost are blocked until their
+unit is released, or the gate's process ends, which ends them (daemon
+threads); with them blocked, the gate runs its client as before. A gate's
+threads never wait on a unit its claim holds (`WaitsApartFromClaim`).
+`test_waiters_that_lost_let_go_of_the_units_they_get` shows each wait that
+lost letting go of the unit it got.
 
 **What the order costs.** While the head waits, nothing behind it is
-admitted, so the units that are free stand idle: those it did not take, which
-were free when it scanned or freed since. The head blocks on the first unit
-it found occupied, and a unit released meanwhile is not seen until that call
-returns: a head that found `unit-0` held by a long presubmit and the others
-by short builds keeps the lights behind it waiting for the presubmit. In a
-scratch simulation (not kept in the repository; four units, one claim per six
-minutes) the order with a wait on the lowest unit alone gave mean waits of 233
-minutes against 29 for no order, which is what a wait for any release
-(inotify, above) brought to 27, with a full claim's longest wait down from 588
-to 111 minutes. The blocking flock is the first of those, with the partial
-claim kept, so it has that cost; the measure that decides whether to pay for
-the other (a wait on several locks at once, which flock does not offer) is the
-wait of the gates behind a head, taken from the trace
-(`DCFS_BAZEL_GATE_TRACE`, begin to claim) once every lane runs this gate.
-Until then the cost is bounded by the longest holder of the unit it blocks on.
+admitted, and the units it has taken stand idle until it has its weight: a
+light behind a full head that holds one unit waits until a second comes free,
+though it could run on the first. No free unit stands idle: the head waits on
+every unit it found occupied, and the first one released is its own
+(`NoUnitIdleWhileClaimWaits`, `gate_wait_any_test`). From 2026-10-31 to 2026-11-01 the head blocked on the
+first unit it found occupied alone, and a unit released meanwhile stood idle
+until that one call returned: a light head that found `unit-0` held by a long
+presubmit and the others by short builds kept the lights behind it waiting for
+the presubmit (`known_bug_gate_wait_on_first_test`). The simulation of
+2026-11-01 (`docs/plan/notes/gate-wait-any-2026-11-01/`: four units, a light
+claim takes one and a full one two, Poisson arrivals, lognormal durations) put
+the mean wait of a light claim at one claim per six minutes at 29 minutes for
+the gate before 2026-10-31 (no order), 233 for the wait on the first unit and
+27 for the wait on any release, with a full claim's longest wait 588, 465 and
+111 minutes. A sample of the host's slots every 30 s for an hour of that
+day's work (`gate_sample.py.txt` there, which reads `/proc/locks`) found a
+gate waiting in 56 of 107 samples, and fewer than four units held while one
+waited in 11 of them: a unit stood free while a claim waited about one time in
+five, under the wait on the first unit.
 
 **A gate under a held claim.** While a gate holds units, the clients it runs
 (the Bazel client, and the coverage step's clients of a pre-merge command) have

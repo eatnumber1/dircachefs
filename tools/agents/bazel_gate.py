@@ -23,6 +23,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
@@ -94,7 +95,8 @@ def trace(actor, event, **fields):
 
 
 def traced_flock(flock, actor, names):
-    """Wraps flock to trace the calls of reserve; names maps fd to file."""
+    """Wraps flock to trace the calls of reserve; names maps fd to file (read
+    at each call: the waits of a claim add their own descriptors)."""
 
     def wrapper(fd, operation):
         name = names[fd]
@@ -494,18 +496,19 @@ def reserve(directory, units, flock=fcntl.flock, actor=None, marker=None):
     """Claims atomically under admission and holds admission while it waits.
 
     A claim that does not fit keeps the units it took and admission, and
-    blocks in flock on the first unit it found occupied; the kernel wakes the
-    call when that unit is released, whether its holder ended or was killed
-    (flock(2): the lock goes with the last close), so no wake can be missed
-    and nothing polls. It keeps that unit and scans again for the units it
-    has not got. The claims are served in the order of admission, so a
+    waits on every unit it found occupied at once (_Waits): a thread per unit
+    blocks in flock on a file description of its own, and the kernel wakes
+    the call when that unit is released, whether its holder ended or was
+    killed (flock(2): the lock goes with the last close), so no wake can be
+    missed and nothing polls. The claim keeps each unit a thread gets until it
+    has its weight. The claims are served in the order of admission, so a
     full-budget one is not overtaken by the lighter ones that come after it
     (flock does not order the callers that wait for admission among
-    themselves: flock(2)). Nobody else holds a partial claim, since admission
-    is held, and a unit's holder needs no admission to release it, unless it
-    is itself waiting for a gate its client started (main refuses such a
-    gate: claim_holder). See README, "bazel_gate", for what the head-of-line
-    blocking costs.
+    themselves: flock(2)), and no unit stands idle while the claim waits.
+    Nobody else holds a partial claim, since admission is held, and a unit's
+    holder needs no admission to release it, unless it is itself waiting for
+    a gate its client started (main refuses such a gate: claim_holder). See
+    README, "bazel_gate", for what the head-of-line blocking costs.
 
     `marker`: what main made of DCFS_GATE_CLAIM when it was set and named no
     holder ("stale" or "malformed"); it goes on the begin line.
@@ -542,10 +545,10 @@ def _claim(directory, units, flock, actor):
             directory / ("unit-%d" % index), "a", encoding="utf-8"))
                  for index in range(UNITS)]
         with open(directory / "admission", "a", encoding="utf-8") as admission:
+            names = {lock.fileno(): pathlib.Path(lock.name).name
+                     for lock in locks + [admission]}
             if os.environ.get(TRACE_ENV):
-                flock = traced_flock(flock, actor, {
-                    lock.fileno(): pathlib.Path(lock.name).name
-                    for lock in locks + [admission]})
+                flock = traced_flock(flock, actor, names)
 
             held = []
 
@@ -569,25 +572,139 @@ def _claim(directory, units, flock, actor):
             def claim():
                 flock(admission.fileno(), fcntl.LOCK_EX)
                 occupied = scan()
-                while len(held) != units:
+                if len(held) != units:
                     # Admission is held, so no other claim holds a partial
                     # one beside this: the units held stay held across the
-                    # wait. The call blocks until the lock is free and
-                    # returns with it taken, so the unit is this claim's
-                    # (kept) and no release can fall between a wake and a
-                    # scan. An exception, such as a signal's
+                    # wait. Every unit not held was found occupied, and a
+                    # thread waits on each, so every release reaches the
+                    # claim. An exception, such as a signal's
                     # AdmissionCancelled, leaves the claim to the closing of
                     # the descriptors in the ExitStack below, which releases
                     # the units and admission (flock(2) above).
-                    lock = occupied[0]
-                    trace(actor, "wait", f=pathlib.Path(lock.name).name)
-                    flock(lock.fileno(), fcntl.LOCK_EX)
-                    held.append(lock.fileno())
-                    occupied = scan()
+                    trace(actor, "wait", fs=[names[lock.fileno()]
+                                             for lock in occupied])
+                    waits = _Waits(flock, names)
+                    try:
+                        for lock in occupied:
+                            waits.start(directory / names[lock.fileno()])
+                        while len(held) != units:
+                            got = waits.take(stack)
+                            trace(actor, "take", f=names[got.fileno()])
+                            held.append(got.fileno())
+                    finally:
+                        waits.stop()
                 flock(admission.fileno(), fcntl.LOCK_UN)
 
             claim()
         yield list(held)
+
+
+class _Waits:
+    """The wait of a claim that does not fit: a thread per unit found
+    occupied, each blocked in flock(LOCK_EX) on an open file description of
+    its own (flock(2): "these file descriptors are treated independently"),
+    and the claim's thread waiting for the first of them to get its lock.
+
+    A thread blocked in flock cannot be stopped: a flock that a signal
+    interrupts is retried unless the handler raised ("If the signal handler
+    returns successfully, the Python wrapper retries the system call
+    automatically", https://peps.python.org/pep-0475/#proposal), and "Python
+    signal handlers are always executed in the main Python thread"
+    (https://docs.python.org/3.12/library/signal.html#signals-and-threads).
+    Closing its descriptor does not wake it either: the call holds a
+    reference to the file until it returns (fs/locks.c, the flock system
+    call's `CLASS(fd, f)(fd)`). So the waits that lose are not stopped: each
+    blocks until its unit is free, and if the claim waits no more (stop: it
+    has its weight, or it ended by an exception), lets go of the lock it got
+    at once and ends. Those threads hold nothing of the claim; they end when
+    their unit is released, or with the process.
+    """
+
+    def __init__(self, flock, names):
+        self._flock = flock
+        self._names = names
+        self._ready = threading.Condition()
+        self._locked = []      # files a thread locked for the claim
+        self._error = None     # what a thread raised while the claim waited
+        self._waiting = True
+
+    def start(self, path):
+        """Starts the wait on `path`, in a thread that owns the new file."""
+        file = open(path, "a", encoding="utf-8")
+        self._names[file.fileno()] = path.name
+        started = False
+        try:
+            # man 7 signal: "A process-directed signal may be delivered to
+            # any one of the threads that does not currently have the signal
+            # blocked"; man 3 pthread_create: "The new thread inherits a copy
+            # of the creating thread's signal mask". Blocked in the waits, a
+            # signal reaches this thread, where its handler runs and raises
+            # out of take's wait ("Lock acquisition can now be interrupted by
+            # signals on POSIX", https://docs.python.org/3.12/library/
+            # threading.html#threading.Lock.acquire); a signal taken by a
+            # waiting thread would wait until this one ran Python again.
+            mask = signal.pthread_sigmask(signal.SIG_BLOCK,
+                                          signal.valid_signals())
+            try:
+                threading.Thread(target=self._wait, args=(file,),
+                                 daemon=True).start()
+                started = True
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        finally:
+            if not started:
+                file.close()
+
+    def _wait(self, file):
+        try:
+            self._flock(file.fileno(), fcntl.LOCK_EX)
+        except BaseException as error:
+            # Anything a wait raises ends the claim's wait with it: a claim
+            # that waited on a thread that is gone could wait for ever.
+            file.close()
+            with self._ready:
+                if self._waiting:
+                    self._error = error
+                    self._ready.notify()
+            return
+        with self._ready:
+            if self._waiting:
+                self._locked.append(file)
+                self._ready.notify()
+                return
+        self._drop(file)
+
+    def _drop(self, file):
+        """Lets go of a lock a thread got for a claim that waits no more."""
+        try:
+            self._flock(file.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass  # The close below lets go of the lock all the same.
+        finally:
+            file.close()
+
+    def take(self, stack):
+        """Waits for a thread to get its lock, and returns its file, which
+        `stack` (the claim's) closes; raises what a thread raised."""
+        with self._ready:
+            while not self._locked and self._error is None:
+                self._ready.wait()
+            if self._error is not None:
+                raise self._error
+            # The claim's before it leaves the list: an exception between
+            # the two leaves it to stop and to the stack, not to nobody.
+            got = stack.enter_context(self._locked[0])
+            del self._locked[0]
+            return got
+
+    def stop(self):
+        """The claim waits no more: the threads that get a lock from now on
+        let go of it, and so does this one, of the locks not taken."""
+        with self._ready:
+            self._waiting = False
+            left, self._locked = self._locked, []
+        for file in left:
+            self._drop(file)
 
 
 def main(argv, directory=LOCK_DIRECTORY):

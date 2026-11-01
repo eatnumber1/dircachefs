@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -310,13 +311,12 @@ class SlotsTest(unittest.TestCase):
     def start(self, units, join=False):
         # An instrumented real flock signals the blocking syscall boundary;
         # the test never decides whether a process blocked from elapsed time.
-        # The claim waits for a unit in a blocking flock, one per unit it
-        # found occupied, and its main thread waits for the first of them to
-        # return; every blocking flock is a line, and a wait on a descriptor
-        # (an inotify watch, a pipe) is an error. A unit let go of is a line.
-        # `join`: once the claim is let go, the process waits for its other
-        # threads to end before it exits, so that a waiter that lost the race
-        # is seen letting go of the unit it got (its `unlock` line).
+        # Every blocking flock (one per unit the claim waits on) and every
+        # unit let go of is a line; a wait on a descriptor (an inotify watch,
+        # a pipe) is an error. `join`: the process waits for its threads
+        # before it exits, so that a wait that lost is seen letting go of its
+        # unit. The lines are os.write's: a thread in print at the exit,
+        # holding stdout's buffer, made the interpreter abort (-6).
         code = '''
 import fcntl, os, pathlib, sys, threading
 sys.path.insert(0, sys.argv[1])
@@ -324,9 +324,9 @@ import bazel_gate
 def observed(fd, operation):
     name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
     if operation == fcntl.LOCK_EX:
-        print("wait " + name, flush=True)
+        os.write(1, ("wait " + name + "\\n").encode())
     elif operation == fcntl.LOCK_UN and name != "admission":
-        print("unlock " + name, flush=True)
+        os.write(1, ("unlock " + name + "\\n").encode())
     return fcntl.flock(fd, operation)
 def no_read(*args):
     raise AssertionError("the claim read a descriptor to wait")
@@ -400,7 +400,7 @@ if sys.argv[4] == "join":
         self.finish(first)
         self.claimed(waiter)
         self.finish(waiter)
-        self.claimed(light)
+        self.claimed(light, drops=True)
         self.finish(light)
 
     def blocked(self, child):
@@ -420,16 +420,24 @@ if sys.argv[4] == "join":
         self.assertRegex(line, r"^wait unit-[0-9]+$")
         return line
 
-    def claimed(self, child):
+    def claimed(self, child, drops=False):
         """Reads `child` to its claim: only waits on units come before it,
         and it waits on none twice (a waiter that a close event woke would
-        block on the unit again). Returns the lines."""
+        block on the unit again). Returns the lines.
+
+        `drops`: more units than the claim needs may be released at once
+        (one claimant ends while it holds several), so that a wait gets its
+        unit after the claim has its weight and lets go of it (`unlock`) on a
+        unit it waited on. Otherwise no unit is let go of."""
         lines = []
         while True:
             line = child.stdout.readline().strip()
             self.assertTrue(line, "the claimant ended before it acquired")
             if line == "acquired":
                 return lines
+            if drops and line.startswith("unlock unit-"):
+                self.assertIn("wait " + line[len("unlock "):], lines)
+                continue
             self.assertTrue(line.startswith("wait unit-"), line)
             self.assertNotIn(line, lines)
             lines.append(line)
@@ -470,7 +478,7 @@ if sys.argv[4] == "join":
         # The waiter, not the later light, takes the unit that is free now.
         self.claimed(full)
         self.finish(full)
-        self.claimed(late)
+        self.claimed(late, drops=True)
         for child in (late, lights[1], lights[2]):
             self.finish(child)
 
@@ -692,6 +700,77 @@ if sys.argv[4] == "join":
             pass
         self.assertFalse(other.exists())
 
+    @staticmethod
+    def name_of(fd):
+        return pathlib.Path(os.readlink("/proc/self/fd/%d" % fd)).name
+
+    def waits_of(self, before):
+        """The threads started since `before` (threading.enumerate())."""
+        return [thread for thread in threading.enumerate()
+                if thread not in before]
+
+    def test_a_wait_that_fails_ends_the_claim_with_its_error(self):
+        # The scan finds every unit occupied and each wait's blocking flock
+        # raises: the claim raises the error, and holds nothing after. The
+        # flock is the test's own, which the model of the gate has no
+        # action for: the gate's trace is off.
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(self.gate.TRACE_ENV, None)
+
+        def failing(fd, operation):
+            if self.name_of(fd) != "admission":
+                if operation & fcntl.LOCK_NB:
+                    raise BlockingIOError
+                raise OSError("the wait failed")
+            return fcntl.flock(fd, operation)
+
+        before = threading.enumerate()
+        with self.assertRaisesRegex(OSError, "the wait failed"):
+            with self.gate.reserve(self.directory, 1, flock=failing):
+                pass
+        for thread in self.waits_of(before):
+            thread.join()
+        with self.gate.reserve(self.directory, 4):
+            pass
+
+    def test_a_lock_the_claim_does_not_take_is_let_go(self):
+        # The scan finds every unit occupied; the waits on unit-0 and unit-1
+        # get their (free) units at once, and those on unit-2 and unit-3
+        # when the test lets them. The claim of one takes one: the other
+        # three are let go of, by the claim or by their threads, and an
+        # unlock that fails leaves it to the close. The trace is off.
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(self.gate.TRACE_ENV, None)
+        late = threading.Event()
+        unlocked = []
+
+        def fake(fd, operation):
+            name = self.name_of(fd)
+            if name == "admission":
+                return fcntl.flock(fd, operation)
+            if operation & fcntl.LOCK_NB:
+                raise BlockingIOError
+            if operation == fcntl.LOCK_UN:
+                unlocked.append(name)
+                raise OSError("the unlock failed")
+            if name in ("unit-0", "unit-1"):
+                return fcntl.flock(fd, operation)
+            late.wait()
+            return None
+
+        before = threading.enumerate()
+        with self.gate.reserve(self.directory, 1, flock=fake) as held:
+            self.assertEqual(len(held), 1)
+            taken = self.name_of(held[0])
+        late.set()
+        for thread in self.waits_of(before):
+            thread.join()
+        self.assertEqual(sorted(unlocked),
+                         sorted({"unit-0", "unit-1", "unit-2",
+                                 "unit-3"} - {taken}))
+        with self.gate.reserve(self.directory, 4):
+            pass
+
     def test_invalid_weights_and_lock_errors_do_not_leak(self):
         for units in (-1, 5):
             with self.assertRaises(ValueError):
@@ -888,7 +967,7 @@ reserve = bazel_gate.reserve
 def observed(fd, operation):
     if operation == fcntl.LOCK_EX:
         name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
-        print("wait " + name, flush=True)
+        os.write(1, ("wait " + name + "\\n").encode())
     return fcntl.flock(fd, operation)
 def no_read(*args):
     raise AssertionError("the claim read a descriptor to wait")
@@ -1606,14 +1685,15 @@ class WaiterMutantsTest(unittest.TestCase):
     tests, so that a failure is the change's and not the harness's.
     """
 
-    # The claim's wait, as bazel_gate.py has it: blocks in flock on the first
-    # unit found occupied, keeps it, and scans again.
-    WAIT = (
-        "                    flock(lock.fileno(), fcntl.LOCK_EX)\n"
-        "                    held.append(lock.fileno())\n")
-    TRACED_WAIT = (
-        "                    trace(actor, \"wait\", "
-        "f=pathlib.Path(lock.name).name)\n")
+    # The claim's wait, as bazel_gate.py has it: a thread per unit found
+    # occupied blocks in flock on a file description of its own (_Waits).
+    WAIT = "            self._flock(file.fileno(), fcntl.LOCK_EX)\n"
+    TRACED_WAIT = "                    trace(actor, \"wait\", fs=["
+    # A thread that got its unit hands it to the claim only while it waits.
+    HAND_OVER = ("            if self._waiting:\n"
+                 "                self._locked.append(file)\n")
+    # The claim takes the file of a thread that got its unit.
+    TAKE = "            got = stack.enter_context(self._locked[0])\n"
 
     RUNNER = '''
 import importlib.util, sys, unittest
@@ -1677,12 +1757,11 @@ sys.exit(0 if result.wasSuccessful() else 1)
     def test_a_wait_on_a_descriptor_that_gets_no_release_fails(self):
         # The wake is an event read from a descriptor, which the release does
         # not write: the waiter would block for ever on the unit it found
-        # occupied (an inotify watch that drops the event is the same).
+        # occupied (an inotify watch that drops the event is the same). The
+        # harness's read raises in the thread, and the claim raises it.
         self.assert_fails(
-            (self.WAIT,
-             "                    os.read(os.pipe()[0], 1)\n"
-             "                    held.append(lock.fileno())\n"),
-            self.NAMES[:1] + self.NAMES[4:])
+            (self.WAIT, "            os.read(os.pipe()[0], 1)\n"),
+            self.NAMES)
 
     def test_a_waiter_woken_by_a_close_event_fails(self):
         # The wait the review of 2026-10-31 read (README, "The wait"): a scan
@@ -1694,32 +1773,23 @@ sys.exit(0 if result.wasSuccessful() else 1)
         # (SlotsTest.start).
         self.assert_fails(
             (self.WAIT,
-             "                    libc = __import__(\"ctypes\").CDLL(None)\n"
-             "                    watch = libc.inotify_init1(0)\n"
-             "                    libc.inotify_add_watch(\n"
-             "                        watch, bytes(directory), 0x8)\n"
-             "                    os.read(watch, 4096)\n"
-             "                    os.close(watch)\n"),
+             "            libc = __import__(\"ctypes\").CDLL(None)\n"
+             "            watch = libc.inotify_init1(0)\n"
+             "            libc.inotify_add_watch(\n"
+             "                watch, bytes(file.name, \"utf-8\"), 0x8)\n"
+             "            os.read(watch, 4096)\n"
+             "            os.close(watch)\n"),
             self.NAMES)
 
-    def test_a_waiter_on_the_wrong_occupied_unit_fails(self):
-        # It blocks on the last unit found occupied, not the first: with
-        # unit-1 and unit-2 held it waits on unit-2 while unit-1 is released,
-        # which the wake of the first one is not.
-        self.assert_fails(
-            ("                    lock = occupied[0]\n",
-             "                    lock = occupied[-1]\n"),
-            self.NAMES[3:4])
-
     def test_a_waiter_that_lets_go_of_the_unit_it_woke_for_fails(self):
-        # It takes the unit and lets go, then takes it again in the scan: a
-        # claim that came between the two takes the unit the waiter waited
-        # for (the release is missed).
+        # The claim takes the unit a thread got and lets go of it: a claim
+        # that came between would take the unit the waiter waited for (the
+        # release is missed).
         self.assert_fails(
-            (self.WAIT,
-             "                    flock(lock.fileno(), fcntl.LOCK_EX)\n"
-             "                    flock(lock.fileno(), fcntl.LOCK_UN)\n"),
-            self.NAMES[1:2])
+            (self.TAKE,
+             self.TAKE
+             + "            self._flock(got.fileno(), fcntl.LOCK_UN)\n"),
+            self.NAMES)
 
     def test_a_waiter_that_lets_go_of_admission_fails(self):
         # The gate before 2026-10-31: the claim gives admission up while it
@@ -1728,7 +1798,17 @@ sys.exit(0 if result.wasSuccessful() else 1)
             (self.TRACED_WAIT,
              "                    flock(admission.fileno(), fcntl.LOCK_UN)\n"
              + self.TRACED_WAIT),
-            self.NAMES[2:3])
+            ("test_third_full_invocation_waits_and_exit_releases",))
+
+    def test_a_wait_that_lost_and_keeps_its_unit_fails(self):
+        # A thread that gets its unit once the claim has its weight hands it
+        # over all the same, and nobody lets go of it while the claim lives:
+        # the unit is held by a wait that lost.
+        self.assert_fails(
+            (self.HAND_OVER,
+             "            if True:\n"
+             "                self._locked.append(file)\n"),
+            ("test_waiters_that_lost_let_go_of_the_units_they_get",))
 
 
 class CapsTest(unittest.TestCase):
