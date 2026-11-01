@@ -444,9 +444,12 @@ the figures are in `formal/README.md`); `MC_rename_liveness.cfg` has no
 failing syscall and no flags (an exchange, or a rename alone, cannot make
 a renameat2 fail: a verifying phase 1 excludes every other change of D's
 names, and the initial state has one name; the new configuration adds the
-create that gives a second); and the mutation run left 22 survivors that
-no cell or property distinguishes (five of them the backing's renameat2
-semantics, which only trace validation sees), listed in the evidence
+create that gives a second); and the mutation run left 21 survivors that
+no cell or property distinguishes (seven of them the backing's renameat2
+outcomes and its version stamp, which the model's properties take as
+given; the deciding review's extra killers — the two coverage tests and
+the rename trace test — took five of the first round's 22, three by the
+trace test's replay of the recorded events), listed in the evidence
 note, not hidden.
 
 ### 3.4 Trace validation against the code
