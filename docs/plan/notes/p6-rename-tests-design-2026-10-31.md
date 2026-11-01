@@ -425,6 +425,30 @@ mode: `drop-guard`, `drop-step`, `swap-step` over the rename actions):
 every survivor is a property hole or an equivalent mutant, explained in
 the slice's report.
 
+**As built in S1 (2026-11-01; the mutation run's evidence is
+`docs/plan/notes/p6-s1-evidence-2026-11-01.md`).** The table above gains
+three cells and one configuration, because the mutation run found
+survivors that no cell killed:
+
+| Cell or config | What it adds | Check |
+|---|---|---|
+| `rename_stale_source_observed` | `rename_stale_source` again, in `MC_rename_nolock.cfg`'s bounds | `RenameObservedAtomic` alone (its second conjunct: a rename's own names change only at a syscall) |
+| `rename_reply_ok_after_failure` | `FailedReply <- FailedReplyOK` in the same bounds | `RenameErrorAtomic` alone (its reply conjunct) |
+| `phase1_reads_every_guard_event_eagain` | the existing cell with `Phase1Refusal <- ReplyEagain` | `NotRefusedUnderTheLock` (`Refused`'s EAGAIN disjunct) |
+| `MC_rename_fail_liveness.cfg` (`rename_fail_liveness_test`, medium) | `MC_rename_liveness`'s bounds with creates and `RENAME_NOREPLACE` only, so that a renameat2 fails with `EEXIST` | `RenameReplies` where a syscall fails (121,215 states, 42-44 s) |
+
+Where S1 differs from the text above: the sizes are measured, not
+estimated (3.3's table: `rename_nolock_test` 347,583 states, 69-88 s;
+`rename_test` 208,736, 35-44 s; `rename_liveness_test` 15,556, 12-15 s;
+the figures are in `formal/README.md`); `MC_rename_liveness.cfg` has no
+failing syscall and no flags (an exchange, or a rename alone, cannot make
+a renameat2 fail: a verifying phase 1 excludes every other change of D's
+names, and the initial state has one name; the new configuration adds the
+create that gives a second); and the mutation run left 22 survivors that
+no cell or property distinguishes (five of them the backing's renameat2
+semantics, which only trace validation sees), listed in the evidence
+note, not hidden.
+
 ### 3.4 Trace validation against the code
 
 `dcfs/testonly/trace_recorder.cc:189-200` cuts a rename with flags or onto
