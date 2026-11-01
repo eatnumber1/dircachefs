@@ -49,16 +49,14 @@ gap: merge_gate_combined | formal/mergegate_combined.tla EXTENDS no module of th
 # events still missing).
 foreman | tools/agents/foreman.py, tools/agents/foreman_*.cc, tools/agents/foreman.proto | formal/foreman.tla | formal/ForemanTrace.tla
 
-# foreman_session.py: the persistent session's turn, its flock, the pending
-# file of notices and its clearing after a CLI run. foreman.tla's Deliver and
-# acknowledgment are an abstraction of delivery, not this code.
-# formal/foreman_inbox.tla is the inbox design that replaces it, written before
-# its code (formal/README-foreman-inbox.md); today's send is its known bugs
-# blockingSend and inlineTurn. ForemanInboxTrace.tla EXTENDS it and replays
-# synthetic traces only, so the row names no trace spec until the code is the
-# model.
+# foreman_session.py: the persistent session's inbox, its sends, drainer, turn
+# lock and sweep, built on formal/foreman_inbox.tla (formal/README-foreman-
+# inbox.md). foreman.tla's Deliver and acknowledgment are an abstraction of
+# delivery, not this code. ForemanInboxTrace.tla EXTENDS the model and replays
+# synthetic traces only, so the row names no trace spec until the code emits
+# its events.
 foreman_session | tools/agents/foreman_session.py, tools/agents/wake_orchestrator.py | formal/foreman_inbox.tla | -
-gap: foreman_session | formal/foreman_inbox.tla models the inbox design the next step builds, while foreman_session.py still sends under a blocking flock and runs the turn itself (the known bugs blockingSend and inlineTurn; the maintainer's report of 2026-11-01: late, out-of-order messages and 30-minute timeouts); no code emits the events ForemanInboxTrace.tla replays
+gap: foreman_session | foreman_session.py implements formal/foreman_inbox.tla but emits none of the events ForemanInboxTrace.tla replays, so no trace checks the code against the model; //tools/agents:foreman_session_test checks the design's properties with real processes
 
 # The Bazel gate (weighted admission of Bazel clients). Known trace gap (see
 # formal/README.md, "The gate model"): the coverage client of a pre-merge run

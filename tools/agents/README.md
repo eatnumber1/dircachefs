@@ -2076,16 +2076,16 @@ means waiting. The session can be an opencode, a Claude Code or an agy one
 (F248).
 
 ```
-python3 -I tools/agents/foreman_session.py STATE MESSAGE [--lane DIR --model M]
-    [--backend auto|agy|claude|opencode]
+python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
+    [--lane DIR --model M] [--backend auto|agy|claude|opencode]
 ```
 
 - The backend is chosen once, on the first call, from the model name as
   `foreman.py` chooses (`--backend auto`: `provider/model` is opencode, `haiku`,
   `sonnet`, `opus`, `fable` or `claude-*` is Claude, anything else is agy), or
   by `--backend`, and saved as the `backend` field of STATE. A STATE file with
-  no `backend` is an opencode one and resumes as before. Each message is one
-  CLI process that ends with its turn, resumed by the saved ID:
+  no `backend` is an opencode one and resumes as before. Each turn is one
+  CLI process that ends with it, resumed by the saved ID:
   `opencode run --session ID`; `claude -p --resume ID` with stream-json in
   and out (the ID is the `session_id` of the `system`/`init` event; see
   `claude --help` and the CLI reference); `agy --conversation ID` with
@@ -2094,40 +2094,47 @@ python3 -I tools/agents/foreman_session.py STATE MESSAGE [--lane DIR --model M]
   permissions of a `foreman.py` write job (`claude_command`), an agy one
   `--dangerously-skip-permissions` (`agy_command`). `--claude-bin` and
   `--agy-bin` name the binaries.
-- A Claude `result` with `is_error` or `permission_denials`, an agy `result`
-  with status `ERROR`, a non-zero exit and a first turn with no ID are
-  reported on stderr and keep the notice, as for opencode.
-
+- A call queues MESSAGE in the coordinator's inbox and returns; its exit
+  status says only whether the message is durably queued, never how a turn
+  went. A detached drainer runs the turns: one CLI process per turn, with
+  every message waiting, in the order the calls queued them. A message sent
+  while a turn runs waits in the inbox and is read by the next turn; no call
+  waits for a turn. The design is the model `formal/foreman_inbox.tla`
+  (`formal/README-foreman-inbox.md`); `foreman_session.py`'s docstring lists
+  the files (`STATE.inbox/`, `STATE.seq`, `STATE.lock`, `STATE.turn`,
+  `STATE.mark`, `STATE.drain.log`).
+- Read is ack: a turn's messages are deleted once its CLI has read the
+  prompt (claude: the user message `--replay-user-messages` echoes; agy: the
+  `user_input` step; opencode, whose documentation names no such event: a
+  turn that ends without an error). A CLI that fails before it reads (a
+  login expired, a binary that cannot run, a first turn with no ID) leaves
+  them for the turn after the next message or sweep, which tells each one it
+  "may repeat one you already read"; a turn that fails after its read is
+  reported in `STATE.drain.log` and its messages are not sent again. A
+  Claude `result` with `is_error` or `permission_denials`, an agy `result`
+  with status `ERROR`, an opencode error event and a non-zero exit are such
+  failures.
 - The first call (`--lane` and `--model`, an opencode `provider/model`, the
-  same refusals as the opencode backend) runs a first turn that only says
-  READY, to learn the session ID from the JSON events (`--format json` of
-  `opencode run --help`), saves lane, model and ID in STATE, then runs
-  MESSAGE as the second turn. Later calls resume the saved session with
-  `opencode run --session ID` and need no flags.
-- Every turn runs with `DCFS_DISPATCHER=BACKEND ID` (`opencode`, `claude` or
-  `agy`, the last two followed by the model; `wake_orchestrator.py` takes
-  these routes, run in the lane) and
-  `DCFS_DISPATCHER_STATE=STATE` in its environment, so the runs it starts name
-  it as their launcher (above). Turns are serialized with `flock(2)` on
-  `STATE.lock`: a notice that arrives during a turn waits for the lock, with
-  no polling. Turn output is appended to `STATE.turns.jsonl`.
-- Before bootstrap or resume, the message is kept in `STATE.pending.jsonl`.
-  Repeating the same brief after a failed bootstrap does not queue it twice.
-  A failed bootstrap or resume (including an OpenCode error event) reports
-  the notice and reason on stderr and leaves messages for the next turn,
-  oldest first. STATE and pending files are replaced atomically, not
-  overwritten in place.
-  Pending files on either route tolerate an old truncated final record.
-  A crash after delivery but before clearing pending can repeat a notice;
-  retaining it takes priority over avoiding duplicates. A failed write is
-  reported as an error, never as a notice successfully kept.
-  If pending cannot be read, the turn reports its path and the new notice as
-  unsaved, without replacing the unreadable file. On both routes, "kept"
-  means retention across a process crash only: writes are atomic but are not
-  fsynced, so power loss or a kernel crash can lose pending or session state.
+  same refusals as the opencode backend) saves lane, model and backend in
+  STATE; the first drainer runs a turn that only says READY, to learn the
+  session ID from the JSON events (`--format json` of
+  `opencode run --help`), saves it in STATE, then runs the messages. Later
+  calls resume the saved session with `opencode run --session ID` and need
+  no flags.
+- Every turn but the first runs with `DCFS_DISPATCHER=BACKEND ID`
+  (`opencode`, `claude` or `agy`, the last two followed by the model;
+  `wake_orchestrator.py` takes these routes, run in the lane) and
+  `DCFS_DISPATCHER_STATE=STATE` in its environment, so the runs it starts
+  name it as their launcher (above). Turn output is appended to
+  `STATE.turns.jsonl`.
+- A call without MESSAGE is a sweep: it starts a drainer if messages wait
+  and none runs (after a drainer died, say). Every call sweeps so.
+- `STATE.pending.jsonl`, the queue of the version before the inbox, is read
+  by the first drainer before the inbox, and deleted once read. One it
+  cannot read is reported in `STATE.drain.log` and left in place.
 - The foreman starts every run with `--detach`. An attached run under a
-  session is refused (exit 2): its end would wake the session whose turn
-  holds the lock, so the run would wait for the turn that waits for it.
+  session is refused (exit 2): with the session's turn run by the caller,
+  as before the inbox, its end waited for the turn that waits for it.
 - A Claude Code session of the maintainer, named by
   `DCFS_DISPATCHER=claude-code NAME`, is delivered to with SendMessage, not
   resumed. If its login has expired,
@@ -2139,9 +2146,10 @@ python3 -I tools/agents/foreman_session.py STATE MESSAGE [--lane DIR --model M]
   a timer. The run itself, being detached, and its `summary.md` in `--out`
   are untouched.
 
-Tests: `//tools/agents:foreman_test` (a detached child outlives its parent's
-exit and hangup; the end of a run resumes the saved session and not the
-orchestrator's script).
+Tests: `//tools/agents:foreman_session_test` (the inbox with real
+processes: sends, drainers and a fake CLI) and `//tools/agents:foreman_test`
+(a detached child outlives its parent's exit and hangup; the end of a run
+resumes the saved session and not the orchestrator's script).
 
 ### Running a foreman persistently
 
@@ -2180,21 +2188,22 @@ python3 -I tools/agents/foreman_session.py \
   (an attached run is refused under a session, above).
 - A run's end wake is a message to the same session, sent by the run itself
   through `foreman_session.py STATE "STEP finished: VERDICT; summary PATH"`
-  (`default_wake_cmd`). It resumes the session with that text as the next
-  turn, in the session's own lane, whichever lane the run used. A run that
-  ends while the foreman's turn is still running waits for `STATE.lock` and is
-  delivered after the turn. With no `DCFS_DISPATCHER_STATE` in its
+  (`default_wake_cmd`). It queues that text for the session's next turn, in
+  the session's own lane, whichever lane the run used. A run that ends while
+  the foreman's turn is still running queues its notice and returns; the
+  drainer reads it after the turn. With no `DCFS_DISPATCHER_STATE` in its
   environment a run wakes the orchestrator, as before (F105).
-- Pending notices live in `STATE.pending.jsonl` (one JSON string per line)
-  and are sent first with the next message; a failed turn leaves them there.
-  Turn output is in `STATE.turns.jsonl` and the lock file is `STATE.lock`.
-  For foreman-5 the pending file is
-  `~/.cache/dcfs/foreman-5.session.json.pending.jsonl`.
-- To stop: there is no process between turns. A turn that is running is a
-  `claude` process; end it by PID, never by `pkill -f`. To retire a
-  foreman, delete its state, `.lock`, `.pending.jsonl` and `.turns.jsonl`
-  files; the next call with `--lane` and `--model` then makes a new session.
-  Claude Code keeps the old conversation in its own store.
+- Waiting messages are the files of `STATE.inbox/`, read first to last by
+  the next turn. Turn output is in `STATE.turns.jsonl`, and a failed turn,
+  with what became of its messages, in `STATE.drain.log`. For foreman-5 the
+  inbox is `~/.cache/dcfs/foreman-5.session.json.inbox/`.
+- To stop: no process runs while no message waits. A drainer is a
+  `foreman_session.py STATE --drain-fd N` process, and the turn it runs is
+  its child, a `claude` process that dies with it; end the drainer by PID,
+  never by `pkill -f`. To retire a foreman, delete its state and every
+  `STATE.*` file and directory; the next call with `--lane` and `--model`
+  then makes a new session. Claude Code keeps the old conversation in its
+  own store.
 
 The row is F105 in `docs/plan/followups.tsv`. The test that pins this is
 `//tools/agents:foreman_test`

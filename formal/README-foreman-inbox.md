@@ -25,6 +25,7 @@ Contents:
 6. [Trace validation](#trace-validation)
 7. [Answers for the Python step](#answers-for-the-python-step)
 8. [Open points](#open-points)
+9. [What the Python step decided](#what-the-python-step-decided)
 
 ## What it models
 
@@ -508,3 +509,38 @@ whose documentation names none ([Open points](#open-points)):
   rather than read from the file, is the Python step's to settle; the model
   does not include the migration.
 - **A hung turn** (above) has no detection in the design.
+
+## What the Python step decided
+
+`tools/agents/foreman_session.py` implements the model; its tests are
+`//tools/agents:foreman_session_test`, with real processes and a fake CLI. On
+the open points and the model's grain:
+
+- **opencode's read** stays the stand-in: a turn that ends without an error
+  is the read, and only then are its messages deleted. `opencode run --help`
+  of opencode 2.1.2 (read 2026-11-01) names no event, as its documentation
+  names none. A CLI that dies mid-turn gets its messages again, marked.
+- **The listing.** `os.listdir` may take several `getdents64` calls. The
+  drainer reads the counter before it lists and takes only the names up to
+  it: each was linked before the counter was read (links happen in name
+  order under the sequence lock) or is the one being linked, and only the
+  drainer deletes, so a name present through the listing is in it. A name
+  above the counter waits for the next listing. So a batch is a prefix of
+  the names in their order, with no re-list loop.
+- **Migration.** The drainer reads `<state>.pending.jsonl` as the head of
+  its batch, before the inbox, under the key `pending` in the mark, and
+  deletes the file at the ack, as it deletes the messages. A crash before
+  the ack reads the notices again, marked. Nothing is copied, so they need
+  no names below the counter's.
+- **A CLI that fails before it reads** leaves its messages. The drainer does
+  not run them again by itself: a listing of only such messages ends its
+  drain, and the next message (or a sweep) is the next try's event; a
+  failed turn is reported in `<state>.drain.log`.
+- **The steps between `fork` and `exec`** are in Python, a `preexec_fn`: the
+  drainer is single-threaded, which is what the `subprocess` docs ask of it.
+  The tests check that the process the child execs holds the turn lock
+  (`F_GETLK` names its pid) and dies with its drainer.
+- **Not done here:** whether a real CLI is a launcher (`claude`, `agy` and
+  `opencode` are ELF executables, per `file(1)`; whether one forks the agent
+  is not known), the kill of the CLI's process group, the detection of a hung
+  turn, and the trace events of [Trace validation](#trace-validation).
