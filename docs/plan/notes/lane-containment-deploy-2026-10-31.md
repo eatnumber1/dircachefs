@@ -284,10 +284,29 @@ miss R3.
    row, section 9).
 2. Red tests, then the launcher's `--ro_dirs` and `--rw_dirs` (path step 3):
    `EROFS` on a write to main and on `git fetch` into main's repo, in a guest.
-3. The spool and the runner (path steps 4-5): submit, validate, take, answer,
-   restart; Python or C++ per Main's answer (section 9); a merge request goes
-   through the runner in a guest test over a fake `merge_lane`; one over the
-   real `--check` on a scratch repository.
+3. The spool and the runner (path steps 4-5), in C++ (Main, 2026-10-31), each
+   part test first and its own mergeable unit:
+   3a. `atomic_file`: the atomic-write library (temp file, fsync, rename,
+       fsync the directory), where both C++ tools depend on it (Main's
+       ruling: foreman-5's inbox reuses it when it gets there).
+   3b. `spool_protocol`: the request and the answer (JSON), their validation
+       (kind; lane is a clone below `main/lanes`; branch and name are names;
+       `keep-N` does not exist), pure and testable without a runner.
+   3c. `spool_client`: submit a request (3a), wait for its answer by inotify
+       on `answers/` (an event, not a polling loop), read it; a `spool_request`
+       command for the foreman's turn.
+   3d. `spool_runner`: the runner's state machine of section 6 (take, check,
+       fetch and gates in the runner's checkout, publish, merge, answer;
+       crash and restart), with the commands (`git`, `bazel run merge_lane`)
+       behind an interface a test fakes; a guest test over a fake
+       `merge_lane` and real git repositories. The publish is the runner's
+       own two git steps in main (fetch the checked commits from the runner's
+       checkout; fast-forward), after read-only checks that main is clean and
+       no untracked file is in the way: it is not a `merge_lane --publish`,
+       so `merge_lane.py` (Python) is not changed.
+   3e. The runner's main and its service unit; the trace events
+       (`DCFS_LANE_TRACE`); the registry row; an acceptance run in a guest
+       over the real `merge_lane --check` on a scratch repository.
 4. Wrap `start_child` and `foreman_session.send` (path steps 1-2), the
    `DCFS_IN_LANE_SANDBOX` rule, the per-backend dirs below; `foreman_test` red
    first: every `start_child` caller's argv starts with the launcher.
