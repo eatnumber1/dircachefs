@@ -183,6 +183,7 @@ py_test(
         ":foreman_lib",
         ":opencode_go_lib",
         ":python_script",
+        ":session_fixture",
         ":wake_orchestrator_lib",
     ],
 )
@@ -210,6 +211,35 @@ py_binary(
         ":foreman_lib",
         ":opencode_go_lib",
         ":python_script",
+        ":session_fixture",
+        ":wake_orchestrator_lib",
+    ],
+)
+
+# What the tests of foreman_session.py share: the fake coordinator CLI, the
+# hold of a turn and the wait for a quiet inbox.
+py_library(
+    name = "session_fixture",
+    testonly = True,
+    srcs = ["testonly/session_fixture.py"],
+    data = ["foreman_session.py"],
+    imports = ["testonly"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":python_script"],
+)
+
+# The inbox of foreman_session.py (formal/README-foreman-inbox.md) with real
+# processes: sends, the drainers they start and a fake CLI. The timeout is a
+# hang guard; every wait is on a fifo, a lock or a process.
+py_test(
+    name = "foreman_session_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["foreman_session_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_lib",
+        ":session_fixture",
         ":wake_orchestrator_lib",
     ],
 )
