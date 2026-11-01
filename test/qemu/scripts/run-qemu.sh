@@ -111,6 +111,14 @@
 #       the root disk. Internally the child runs use --keep-disks, --log-name
 #       and --cmdline like --power-cut's, and the two options exclude each other.
 #
+#   --flight-check BIN (unit tests; the flight recorder's channel, S1.1): the
+#       guest gets a virtio-serial device whose one virtconsole port (hvc0)
+#       writes the file flight.raw in the test's outputs as the bytes arrive,
+#       and BIN is called twice: `BIN --qemu-args DIR` prints the QEMU
+#       arguments of the device, and `BIN --check DIR`, after QEMU exits,
+#       fails the run when the file is not what the guest sent. The device
+#       takes one of the microvm's four virtio-mmio slots (see "SCSI disks").
+#
 # Each disk-spec is <device>:<fstype>:<size>[:<mkfs options>], e.g.
 # vdb:ext4:256M, where <device> is a /dev/vd<letter> name. The optional
 # fourth field (ext4 only; step 23.7) is words handed to mke2fs after

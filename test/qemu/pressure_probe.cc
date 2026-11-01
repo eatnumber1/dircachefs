@@ -2,9 +2,9 @@
 // What run-qemu.sh asks of the host's pressure stall information (PSI), in
 // the modes of main() below. The CPU file is $DCFS_PRESSURE_FILE (else
 // /proc/pressure/cpu), the IO file $DCFS_IO_PRESSURE_FILE (else
-// /proc/pressure/io). A usage error: nothing on standard output, a reason on
-// standard error and status 2. A file with no usable total is "not available"
-// in the notes.
+// /proc/pressure/io); --taskset reads the sysfs directory it is given. A usage
+// error: nothing on standard output, a reason on standard error and status 2. A
+// file with no usable total is "not available" in the notes.
 #include <unistd.h>
 
 #include <algorithm>
@@ -19,6 +19,8 @@
 #include <system_error>
 #include <vector>
 
+#include "absl/algorithm/container.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -167,15 +169,17 @@ int Verdict(const std::string &state, std::string text) {
 }
 
 // Whether `program` is an executable file in a directory of $PATH, as the
-// shell's `command -v` finds it.
+// shell's `command -v` finds it (an empty element is the current directory).
 bool OnPath(std::string_view program) {
   const char *path = std::getenv("PATH");
   if (path == nullptr) {
     return false;
   }
   for (std::string_view dir : absl::StrSplit(path, ':')) {
-    const std::string candidate = absl::StrCat(dir, "/", program);
-    if (std::filesystem::is_regular_file(candidate) &&
+    const std::string candidate =
+        absl::StrCat(dir.empty() ? "." : dir, "/", program);
+    std::error_code error;
+    if (std::filesystem::is_regular_file(candidate, error) &&
         access(candidate.c_str(), X_OK) == 0) {
       return true;
     }
@@ -188,21 +192,28 @@ bool OnPath(std::string_view program) {
 std::vector<int> NonSmtCpus(const std::string &sysfs) {
   std::vector<int> cpus;
   std::error_code error;
-  for (const auto &entry : std::filesystem::directory_iterator(sysfs, error)) {
-    const std::string name = entry.path().filename();
-    if (!absl::StartsWith(name, "cpu") || name.size() < 4 || name[3] < '0' ||
-        name[3] > '9') {
+  std::filesystem::directory_iterator entries(sysfs, error);
+  for (; !error && entries != std::filesystem::directory_iterator();
+       entries.increment(error)) {
+    const std::string name = entries->path().filename();
+    if (!absl::StartsWith(name, "cpu") || name.size() < 4 ||
+        !absl::ascii_isdigit(static_cast<unsigned char>(name[3]))) {
       continue;
     }
-    std::ifstream in(entry.path() / "topology" / "thread_siblings_list");
+    std::ifstream in(entries->path() / "topology" / "thread_siblings_list");
     std::string line;
     int first = 0;
-    if (in && std::getline(in, line) &&
-        absl::SimpleAtoi(line.substr(0, line.find_first_of(",-")), &first)) {
+    if (!in || !std::getline(in, line)) {
+      continue;
+    }
+    // sed 's/[,-].*//' of the old shell: the text before the first ',' or '-'.
+    const std::vector<std::string_view> fields =
+        absl::StrSplit(line, absl::ByAnyChar(",-"));
+    if (absl::SimpleAtoi(fields[0], &first)) {
       cpus.push_back(first);
     }
   }
-  std::sort(cpus.begin(), cpus.end());
+  absl::c_sort(cpus);
   cpus.erase(std::unique(cpus.begin(), cpus.end()), cpus.end());
   return cpus;
 }

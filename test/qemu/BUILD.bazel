@@ -353,11 +353,33 @@ cc_library(
     hdrs = ["flight_channel_pattern.h"],
 )
 
+# Run on the host by run-qemu.sh inside a test, so, like pressure_probe, it
+# must not write a coverage profile into the run's COVERAGE_DIR.
 cc_binary(
     name = "flight_channel_check",
     testonly = 1,
     srcs = ["flight_channel_check.cc"],
+    features = ["-coverage"],
     deps = [":flight_channel_pattern"],
+)
+
+cc_test(
+    name = "flight_channel_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flight_channel_check_test.cc"],
+    data = [":flight_channel_check"],
+    env = {"FLIGHT_CHANNEL_CHECK": "$(rootpath :flight_channel_check)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":flight_channel_pattern",
+        "//dcfs:subprocess",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 qemu_cc_test(
@@ -2831,6 +2853,7 @@ cc_binary(
     name = "pressure_probe",
     srcs = ["pressure_probe.cc"],
     deps = [
+        "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],

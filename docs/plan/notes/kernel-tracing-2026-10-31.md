@@ -676,23 +676,32 @@ verdict (S1); on a validation run the host tool turns it into the
   instance, counter clock, markers, stats names, fuse events, the `vfs_rename`
   kprobe.
 - **S1.1 the three red tests of the channel**, first, so they become known
-  before anything depends on them, with the host-side check run by `run-qemu.sh`
-  after QEMU exits (a small C++ check binary named by the test): (1) *the port
-  itself*: the guest writes a pattern with all 256 byte values (0x00, 0x0a and
-  0x0d included) in writes larger than 32 KiB through the chosen port, ends
-  normally through the init wait, and the host file equals the pattern byte for
-  byte, under KVM and TCG (this is also the test of the init wait: the last
-  bytes must arrive); (2) *survival*: the guest writes a pattern and prints a
-  marker, the host kills QEMU with `--kill-on` (`run-qemu.sh:1056-1062`, the
-  harness's existing marker kill, not a timeout), and the file is a prefix of
-  the pattern holding every byte whose write returned before the marker; also
-  the time-limit kill (`:1040`), and two boots with different `--log-name`s keep
-  two files; (3) *the format*: a guest with at least 2 vCPUs writes known
-  markers pinned to each CPU over several sub-buffers with a partial last page,
-  and the host decoder returns exactly those payloads, merged in counter order,
-  with each CPU's decoded count equal to its "read events" and "dropped events"
-  zero. Each test also reports the slot count it used (the first slice picks
-  among options (a) to (d) above).
+  before anything depends on them, with the host-side check run by
+  `run-qemu.sh` after QEMU exits (a small C++ check binary named by the test:
+  `--flight-check`; the shell holds only an option and two calls, because the
+  shell of `test/qemu/` only shrinks, and the CPU-pinning block moved to C++
+  in the same change to pay for them). Done: (1) *the port itself*, merged
+  when this note says so: the guest writes a pattern with all 256 byte values
+  (0x00, 0x0a and 0x0d included, 300000 bytes) through `/dev/hvc0` in raw
+  mode, and the host file equals the pattern byte for byte, under KVM (16 ms,
+  about 18 MiB/s) and TCG (67 ms, about 4.4 MiB/s; the UART is capped at about
+  11.5 KB/s). A tty write is one call for the guest; the hvc driver moves it
+  in pieces of its 4 KiB output buffer. Test (1) does not show that `tcdrain`
+  waited or that the file is written as bytes arrive: (2) does. To do: (2)
+  *survival*: the guest writes a pattern, calls `tcdrain` and prints a marker,
+  the host kills QEMU with `--kill-on` at the marker (`run-qemu.sh:1056-1062`,
+  the harness's existing marker kill, not a timeout), and the file is the
+  whole pattern (so `tcdrain` waited and the bytes reached the file as they
+  arrived); also the time-limit kill (`:1040`), and two boots with different
+  `--log-name`s keep two files (the file name then comes from `--log-name`,
+  not the fixed `flight.raw`); (3) *the format*: a guest with at least 2
+  vCPUs writes known markers pinned to each CPU over several sub-buffers with
+  a partial last page, and the host decoder returns exactly those payloads,
+  merged in counter order, with each CPU's decoded count equal to its "read
+  events" and "dropped events" zero. Each test reports the slot count it
+  used; a refusal in `qemu_cc_test` for a spec over four slots is part of
+  S1.2 (option (d) above), and the first slice picks among options (a) to
+  (c). The init wait is S1.2's, not test (1)'s.
 - **S1.2 the reader and the wiring**: the guest reader, the init wait, the
   host keep step, the package-version and `uname -r` record, and the decoder
   S1.1 needs (the decoder is S4's, built here as a library; S4 adds the JSON

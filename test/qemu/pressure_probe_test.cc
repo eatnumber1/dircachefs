@@ -309,5 +309,31 @@ TEST_F(TasksetTest, AppendsToTheLog) {
             "cores (0)\n");
 }
 
+TEST_F(TasksetTest, SkipsWhatIsNotACpuOrNotANumber) {
+  Cpu("cpu0", "0-1");
+  fs::create_directories(sysfs_ / "cpufreq" / "topology");
+  std::ofstream(sysfs_ / "cpufreq" / "topology" / "thread_siblings_list")
+      << "7\n";
+  fs::create_directories(sysfs_ / "cpuidle");
+  Cpu("cpu9", "x-1");
+  fs::create_directories(sysfs_ / "cpu5");
+  EXPECT_EQ(Taskset().out, "taskset -c 0\n");
+}
+
+TEST_F(TasksetTest, ANonExecutableTasksetIsNoTaskset) {
+  Cpu("cpu0", "0-1");
+  fs::permissions(work_ / "bin" / "taskset", fs::perms::owner_read);
+  EXPECT_EQ(Taskset().out, "");
+  EXPECT_EQ(Log(), "run-qemu.sh: CPU affinity: unpinned\n");
+}
+
+TEST_F(TasksetTest, AnEmptyPathElementIsTheCurrentDirectory) {
+  Cpu("cpu0", "0-1");
+  fs::remove(work_ / "bin" / "taskset");
+  setenv("PATH", ":/nonexistent", 1);
+  EXPECT_EQ(Taskset().out, "");
+  EXPECT_EQ(Log(), "run-qemu.sh: CPU affinity: unpinned\n");
+}
+
 }  // namespace
 }  // namespace dcfs
