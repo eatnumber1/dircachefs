@@ -159,6 +159,17 @@ TEST(SpoolProtocolTest, ParseRequestRefusals) {
        .message = "lane must be 1 to 3 digits"},
       {.json = RequestJson(kId, "check", "-1", "b"),
        .message = "lane must be 1 to 3 digits"},
+      // lane: no leading zero unless it is exactly "0" (the lane directory
+      // is lanes/lane-N: a request spelled 007 is checked as lane-7 while
+      // the request still says 007).
+      {.json = RequestJson(kId, "check", "007", "b"),
+       .message = "lane must be 1 to 3 digits with no leading zero"},
+      {.json = RequestJson(kId, "check", "07", "b"),
+       .message = "lane must be 1 to 3 digits with no leading zero"},
+      {.json = RequestJson(kId, "check", "00", "b"),
+       .message = "lane must be 1 to 3 digits with no leading zero"},
+      {.json = RequestJson(kId, "check", "000", "b"),
+       .message = "lane must be 1 to 3 digits with no leading zero"},
       // lane: a JSON string, not a number; the text is valid JSON, so the
       // refusal names the field, not the text.
       {.json = R"({"id":"1-1-1","kind":"check","lane":4,"branch":"b"})",
@@ -228,10 +239,12 @@ TEST(SpoolProtocolTest, ParseRequestRefusals) {
 }
 
 // The boundaries the refusals turn on, accepted: 4096 bytes, a 3-digit lane,
-// a 100-character branch, a 60-character name.
+// the lane 0, a 100-character branch, a 60-character name.
 TEST(SpoolProtocolTest, ParseRequestAcceptsTheBoundaries) {
   EXPECT_THAT(ParseRequest(RequestOfExactSize(kMaxRequestBytes)), IsOk());
   EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "999", "b")), IsOk());
+  EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "0", "b")), IsOk());
+  EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "7", "b")), IsOk());
   EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "1",
                                        std::string(kMaxBranchChars, 'a'))),
               IsOk());
@@ -401,7 +414,8 @@ TEST(SpoolProtocolTest, CheckAgainstRepos) {
 // to 3 digits is refused, naming the field, before the repositories are read.
 TEST(SpoolProtocolTest, CheckAgainstReposRefusesABadLane) {
   FakeRepoView view;
-  std::string_view bad_lanes[] = {"", "x", "1a", "-1", "1000"};
+  std::string_view bad_lanes[] = {"", "x", "1a", "-1", "1000", "007", "07",
+                                  "00", "000"};
   for (std::string_view lane : bad_lanes) {
     SpoolRequest request = MakeRequest(kId, "check", lane, "feature/x", "");
     EXPECT_THAT(CheckAgainstRepos(request, view),
