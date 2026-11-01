@@ -4113,7 +4113,8 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIn("Monitor", write)
         self.assertNotIn("Monitor", read_only)
         cmd = foreman.claude_command("claude", "sonnet", None, read_only=False)
-        self.assertIn("Monitor", cmd[cmd.index("--allowedTools") + 1].split(","))
+        allowed = cmd[cmd.index("--allowedTools") + 1].split(",")
+        self.assertIn("Monitor", allowed)
         cmd = foreman.claude_command("claude", "opus", None, read_only=True)
         self.assertNotIn("Monitor", " ".join(cmd))
 

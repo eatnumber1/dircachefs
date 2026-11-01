@@ -649,7 +649,8 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# PreToolUse hook on Bash that refuses the commands our process rules forbid.
+# PreToolUse hook on Bash and Monitor that refuses the commands our process
+# rules forbid.
 # See README.md in this directory.
 py_library(
     name = "bash_guard_lib",

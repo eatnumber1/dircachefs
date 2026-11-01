@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: MIT
 """Refuse the Bash commands our process rules forbid (plan step 25.67).
 
-Claude Code runs this tool as a PreToolUse hook on Bash and Monitor: it reads the hook's
-JSON on stdin and, for a command that breaks one of the rules below, exits 2
-with the reasons on stderr, which Claude Code shows to the agent instead of
-running the command. Anything else exits 0 and the call proceeds, with a
-moment checklist in stdout JSON for dispatch, merge and stop commands. See
-README.md in this directory for the hook configuration.
+Claude Code runs this tool as a PreToolUse hook on Bash and Monitor: it reads
+the hook's JSON on stdin and, for a command that breaks one of the rules below,
+exits 2 with the reasons on stderr, which Claude Code shows to the agent
+instead of running the command. Anything else exits 0 and the call proceeds,
+with a moment checklist in stdout JSON for dispatch, merge and stop commands.
+See README.md in this directory for the hook configuration.
 
     rule-no-pkill-self        pkill/pgrep -f whose pattern matches the shell
     rule-cd-into-lane         a Bazel command in the main checkout, run by a
