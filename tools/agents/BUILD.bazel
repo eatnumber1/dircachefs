@@ -1376,12 +1376,14 @@ cc_library(
     ],
 )
 
-cc_test(
+# In a guest, like the other tests of this directory that need no host
+# program: the coverage run collects its lines (a host-only test has no
+# coverage record).
+qemu_cc_test(
     name = "atomic_file_test",
     size = "small",
     timeout = "short",
     srcs = ["atomic_file_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":atomic_file",
         ":foreman_io",

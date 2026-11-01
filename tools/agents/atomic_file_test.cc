@@ -2,7 +2,6 @@
 #include "tools/agents/atomic_file.h"
 
 #include <fcntl.h>
-#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <atomic>
@@ -28,13 +27,20 @@
 namespace dcfs::agents {
 namespace {
 
+// The modes and sizes the tests use.
+constexpr mode_t kFileMode = 0644;
+constexpr mode_t kRestrictedMode = 0640;
+constexpr mode_t kDirMode = 0755;
+constexpr mode_t kTestUmask = 0022;
+constexpr mode_t kModeBits = 07777;
+constexpr size_t kOneMiB = size_t{1} << 20;
+
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AnyOf;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
-using ::testing::Not;
 
 class AtomicFileTest : public ::testing::Test {
  protected:
@@ -56,26 +62,29 @@ class AtomicFileTest : public ::testing::Test {
 // so the test fixes the umask and puts the old one back: the mode read back is
 // the mode asked for, whatever the machine's default is.
 TEST_F(AtomicFileTest, WritesTheContentAndTheModeAskedFor) {
-  mode_t old_umask = syscalls::umask(0022);
+  mode_t old_umask = syscalls::umask(kTestUmask);
   absl::Cleanup restore = [old_umask] { syscalls::umask(old_umask); };
 
-  ASSERT_THAT(WriteFileAtomically(root_, "note", "hello", 0640), IsOk());
+  ASSERT_THAT(WriteFileAtomically(root_, "note", "hello", kRestrictedMode),
+              IsOk());
   EXPECT_THAT(ReadFileContents(Path("note")),
               IsOkAndHolds(std::string("hello")));
   ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::stat(Path("note")));
-  EXPECT_EQ(st.st_mode & 07777, 0640);
+  EXPECT_EQ(st.st_mode & kModeBits, kRestrictedMode);
 }
 
 TEST_F(AtomicFileTest, LeavesNoTempFileBehind) {
-  ASSERT_THAT(WriteFileAtomically(root_, "report.json", "{}", 0644), IsOk());
+  ASSERT_THAT(WriteFileAtomically(root_, "report.json", "{}", kFileMode),
+              IsOk());
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
                        testonly::ListDirectory(root_));
   EXPECT_THAT(names, ElementsAre("report.json"));
 }
 
 TEST_F(AtomicFileTest, ReplacesAnExistingFileWhole) {
-  ASSERT_THAT(WriteFileAtomically(root_, "data", "old contents", 0644), IsOk());
-  ASSERT_THAT(WriteFileAtomically(root_, "data", "new", 0644), IsOk());
+  ASSERT_THAT(WriteFileAtomically(root_, "data", "old contents", kFileMode),
+              IsOk());
+  ASSERT_THAT(WriteFileAtomically(root_, "data", "new", kFileMode), IsOk());
   EXPECT_THAT(ReadFileContents(Path("data")), IsOkAndHolds(std::string("new")));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
                        testonly::ListDirectory(root_));
@@ -85,13 +94,13 @@ TEST_F(AtomicFileTest, ReplacesAnExistingFileWhole) {
 TEST_F(AtomicFileTest, OverwritesAStaleTempFile) {
   // A crashed write leaves its temp file behind; the next write starts from
   // that name (O_TRUNC), so the stale bytes never reach the final file.
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor stale,
-      syscalls::open(Path(".data.tmp"), O_WRONLY | O_CREAT | O_TRUNC, 0644));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor stale,
+                       syscalls::open(Path(".data.tmp"),
+                                      O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
   ASSERT_THAT(foreman::WriteAll(stale, "bytes of a crashed write"), IsOk());
   ASSERT_THAT(stale.Close(), IsOk());
 
-  ASSERT_THAT(WriteFileAtomically(root_, "data", "fresh", 0644), IsOk());
+  ASSERT_THAT(WriteFileAtomically(root_, "data", "fresh", kFileMode), IsOk());
   EXPECT_THAT(ReadFileContents(Path("data")),
               IsOkAndHolds(std::string("fresh")));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
@@ -105,7 +114,7 @@ TEST_F(AtomicFileTest, OverwritesAStaleTempFile) {
 // skip. Refused before anything is created.
 TEST_F(AtomicFileTest, ARefusedNameCreatesNothing) {
   for (std::string_view name : {"", "a/b", ".hidden", ".", ".."}) {
-    EXPECT_THAT(WriteFileAtomically(root_, name, "data", 0644),
+    EXPECT_THAT(WriteFileAtomically(root_, name, "data", kFileMode),
                 StatusIs(absl::StatusCode::kInvalidArgument))
         << "name: \"" << name << "\"";
   }
@@ -115,7 +124,7 @@ TEST_F(AtomicFileTest, ARefusedNameCreatesNothing) {
 }
 
 TEST_F(AtomicFileTest, AMissingDirectoryIsNotFoundAndCreatesNothing) {
-  EXPECT_THAT(WriteFileAtomically(Path("missing"), "data", "x", 0644),
+  EXPECT_THAT(WriteFileAtomically(Path("missing"), "data", "x", kFileMode),
               StatusIs(absl::StatusCode::kNotFound));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
                        testonly::ListDirectory(root_));
@@ -125,12 +134,12 @@ TEST_F(AtomicFileTest, AMissingDirectoryIsNotFoundAndCreatesNothing) {
 TEST_F(AtomicFileTest, OneMebibyteOfDataRoundTrips) {
   // Bytes that vary along the file, so a truncated or partial write cannot
   // round-trip.
-  std::string data(1 << 20, '\0');
+  std::string data(kOneMiB, '\0');
   for (size_t i = 0; i < data.size(); ++i) {
-    data[i] = static_cast<char>(i & 0xff);
+    data[i] = static_cast<char>(i);
   }
 
-  ASSERT_THAT(WriteFileAtomically(root_, "blob", data, 0644), IsOk());
+  ASSERT_THAT(WriteFileAtomically(root_, "blob", data, kFileMode), IsOk());
   EXPECT_THAT(ReadFileContents(Path("blob")), IsOkAndHolds(data));
 }
 
@@ -144,11 +153,12 @@ TEST_F(AtomicFileTest, AFailedRenameRemovesTheTempFile) {
   // one failure after the temp file exists that a caller can arrange without
   // fault injection: the destination name is taken by a directory. It holds a
   // file so that the test can show the directory is left as it was.
-  ASSERT_THAT(syscalls::mkdir(Path("taken"), 0755), IsOk());
-  ASSERT_THAT(WriteFileAtomically(Path("taken"), "inside", "occupied", 0644),
-              IsOk());
+  ASSERT_THAT(syscalls::mkdir(Path("taken"), kDirMode), IsOk());
+  ASSERT_THAT(
+      WriteFileAtomically(Path("taken"), "inside", "occupied", kFileMode),
+      IsOk());
 
-  EXPECT_THAT(WriteFileAtomically(root_, "taken", "data", 0644),
+  EXPECT_THAT(WriteFileAtomically(root_, "taken", "data", kFileMode),
               StatusIs(absl::StatusCode::kFailedPrecondition));
 
   // The temp file is gone and the occupying directory is untouched.
@@ -181,18 +191,19 @@ constexpr int kMaxReads = 100000;
 // part. The reader is bounded and sleeps never; the writer alternates two
 // different 64 KiB contents under it.
 TEST_F(AtomicFileTest, AConcurrentReaderSeesOnlyWholeContents) {
-  const std::string first(kAlternatedBytes, 'a');
-  const std::string second(kAlternatedBytes, 'b');
+  std::string first(kAlternatedBytes, 'a');
+  std::string second(kAlternatedBytes, 'b');
   // The file exists before the reader starts, so the reader's every open
   // finds the file (the writer's first rename has nothing to replace).
-  ASSERT_THAT(WriteFileAtomically(root_, "alternating", first, 0644), IsOk());
+  ASSERT_THAT(WriteFileAtomically(root_, "alternating", first, kFileMode),
+              IsOk());
 
   std::atomic<bool> writer_done{false};
   std::atomic<int> failed_writes{0};
   std::thread writer([&] {
     for (int i = 0; i < kWriterWrites; ++i) {
       const std::string &content = i % 2 == 0 ? second : first;
-      if (!WriteFileAtomically(root_, "alternating", content, 0644).ok()) {
+      if (!WriteFileAtomically(root_, "alternating", content, kFileMode).ok()) {
         failed_writes.fetch_add(1);
       }
     }
