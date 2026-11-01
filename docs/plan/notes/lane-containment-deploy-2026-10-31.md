@@ -150,11 +150,14 @@ bounded retries of `stat` (an agent may poll; the runner must not leave
 loops behind).
 
 Runner state is the spool: on restart it first answers every `work/` entry
-(a request it had taken and did not finish) from main's own state: granted
-if its write landed, else refused with "runner restarted, re-submit" (it
-looks at main with `git status`,
-`rev-parse refs/heads/main`) and recording it in the answer, then goes on.
-It never guesses that a merge happened or did not (R9).
+(a request it had taken and did not finish) from main's own state and its
+durable record in `work/`: granted if its write landed; if the checked commits
+are already in main but the ref is not (a crash between the publish and the
+fast-forward, or between a keep-ref's fetch and its ref), it completes the
+write (a retryable fast-forward, or a create-only `update-ref` from the
+recorded SHA) and grants; otherwise refused with "runner restarted,
+re-submit", which includes a `check` request. It never guesses that a merge
+happened or did not (R9).
 
 ### 5.4 What the runner executes (decided, Main 2026-10-31)
 
@@ -201,7 +204,8 @@ the trace spec's actions grow too):
 Built (slice 1; `formal/README-lane-containment.md`, "The runner, the only
 writer of main", has the state, the actions and the results): one request in
 the record `rv`; actions `Submit`, `RunnerTake`, `RunnerRefuse`,
-`RunnerCheck`, `RunnerMerge`, `RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash`,
+`RunnerCheck`, `RunnerFetch`, `RunnerGate`, `RunnerPublish`, `RunnerMerge`,
+`RunnerKeepFetch`, `RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash`,
 `RunnerRestart`. A restart answers a request it had taken from main's own state
 (granted if its write landed, else refused). Safety: `MainWrittenOnlyByRunner`,
 `MergeOnlyAfterCheck`, `RefusedRequestLeavesMainUnchanged`,
@@ -216,6 +220,12 @@ model, so claims on the code with red tests in slice 3: a restart looks at
 `answers/ID.json` before acting on a `work/` entry (a crash during cleanup of an
 answered request), and the runner's checkout is reset to main's tip at the
 start of every request (a crash while updating it).
+More claims, each with a red test in slice 3: the runner's checkout is a
+separate clone, never a `git worktree` of main; the fast-forward of main is
+retryable after a crash (no partly updated tree, no `index.lock` left); and the
+restart decides that a request was published from a durable record in `work/`,
+not from objects in main (a keep-ref of the same branch puts the same objects
+there).
 
 Strict R6 (Main, 2026-10-31): the runner does the fetch and every gate in its
 own checkout and writes the main repository once. The model has `RunnerFetch`

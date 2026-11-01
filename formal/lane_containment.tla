@@ -763,6 +763,7 @@ ReachRefusedUnchanged == ~(rv.st = "answered" /\ rv.ans = "refused"
 ReachAnsweredAfterCrash == ~(rv.st = "answered" /\ rv.nc = 1)
 \* A request answered granted after a crash: the restart found main written.
 ReachGrantedAfterRestart == ~(rv.st = "answered" /\ rv.nc = 1
+                              /\ rv.kind = "merge"
                               /\ rv.wrote /\ rv.ans = "granted")
 \* A merge refused after its fetch into the runner's checkout: main is
 \* untouched.
@@ -771,7 +772,10 @@ ReachRefusedAfterFetch == ~(rv.st = "answered" /\ rv.ans = "refused"
 \* A crash between RunnerPublish and RunnerMerge: the restart completes the
 \* fast-forward and the request is granted.
 ReachRestartCompletedMerge == ~(rv.st = "answered" /\ rv.ans = "granted"
-                                /\ rv.recov)
+                                /\ rv.kind = "merge" /\ rv.recov)
+\* The same for a keep-ref: the objects are in main, the restart makes the ref.
+ReachRestartCompletedKeepRef == ~(rv.st = "answered" /\ rv.ans = "granted"
+                                  /\ rv.kind = "keep_ref" /\ rv.recov)
 \* The sandbox tries answers/ and the read-only bind refuses (EROFS).
 ReachAnswersWriteRefused == last # <<"write", "worker", "a_ans", "EROFS">>
 ReachKeepRefGranted == ~(rv.st = "answered" /\ rv.ans = "granted"

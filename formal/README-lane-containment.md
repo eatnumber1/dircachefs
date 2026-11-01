@@ -169,7 +169,8 @@ and the requester asks again). The model has one request (`rv`: `st`, `kind`,
 `valid`, `chk`, `v`, `ans`, `wrote`, `fetched`, `gate`, `objw`, `recov`, `nc`,
 `rn`, `mainBy`) and the actions `Submit`, `RunnerTake`, `RunnerRefuse`,
 `RunnerCheck`, `RunnerFetch`, `RunnerGate`, `RunnerPublish`, `RunnerMerge`,
-`RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash` and `RunnerRestart`.
+`RunnerKeepFetch`, `RunnerKeepRef`, `RunnerAnswer`, `RunnerCrash` and
+`RunnerRestart`.
 `RefusedRequestLeavesMainUnchanged` is strict: a refused request leaves the
 main repository byte for byte as it was (`wrote`, `objw`: no object, no
 `FETCH_HEAD`, no ref, no working-tree file), and a merge refused after its
@@ -199,9 +200,10 @@ invariant) and `lane_containment_runner_liveness_test`.
 Witnesses (`Bug = "none"`): `ReachMergeGranted`, `ReachRefusedUnchanged`,
 `ReachAnsweredAfterCrash`, `ReachGrantedAfterRestart`, `ReachKeepRefGranted`,
 `ReachRefusedAfterFetch`, `ReachRestartCompletedMerge`,
-`ReachMainGitWriteRefused` and `ReachAnswersWriteRefused`. The trace events
-`submit`, `runner_take` (`valid`), `runner_refuse`, `runner_check` (`res`),
-`runner_fetch`, `runner_gate` (`res`), `runner_publish`, `runner_merge`,
+`ReachRestartCompletedKeepRef`, `ReachMainGitWriteRefused` and
+`ReachAnswersWriteRefused`. The trace events `submit`, `runner_take`
+(`valid`), `runner_refuse`, `runner_check` (`res`), `runner_fetch`,
+`runner_gate` (`res`), `runner_publish`, `runner_merge`, `runner_keep_fetch`,
 `runner_keep_ref`, `runner_answer` (`v`), `runner_crash` and `runner_restart`
 are replayed by `trace_lane_runner_*_test`; they are SYNTHETIC until the
 runner emits them. The `launch` event's `declared` and `made` now include

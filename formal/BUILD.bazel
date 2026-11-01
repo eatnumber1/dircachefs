@@ -1395,7 +1395,7 @@ tlc_test(
 # incident or gap, each with a control of the same constants and Bug = "none".
 # TLC's "Finished in" alone (2026-10-31, after the runner was added): all_ops
 # 31 s (99,201 distinct states); the model has 37,137 distinct states and the
-# runner configuration 7,137; the others are 1 to 5 s. All are small (under
+# runner configuration 7,641; the others are 1 to 5 s. All are small (under
 # 60 s) except all_ops, which is medium: alone it takes 31 s, and in a parallel
 # run it passed the 60 s of the short timeout.
 tlc_test(
@@ -1529,6 +1529,7 @@ LANE_CONTAINMENT_KNOWN_BUGS = {
         ("keep_ref_granted", "ReachKeepRefGranted"),
         ("refused_after_fetch", "ReachRefusedAfterFetch"),
         ("restart_completed_merge", "ReachRestartCompletedMerge"),
+        ("restart_completed_keep_ref", "ReachRestartCompletedKeepRef"),
         ("answers_write_refused", "ReachAnswersWriteRefused"),
         ("granted_after_restart", "ReachGrantedAfterRestart"),
     ]
