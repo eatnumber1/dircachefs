@@ -398,6 +398,37 @@ qemu_cc_test(
     ],
 )
 
+# The channel survives a kill (S1.1, the second red test): the guest sends the
+# pattern, drains, prints a marker and blocks; the host kills QEMU at the marker
+# and checks the file.
+cc_library(
+    name = "flight_channel_sender",
+    testonly = 1,
+    hdrs = ["guest/flight_channel_sender.h"],
+    deps = [
+        ":flight_channel_pattern",
+        "//dcfs:backing_syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+qemu_cc_test(
+    name = "flight_channel_kill_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flight_channel_kill_test.cc"],
+    flight_check = ":flight_channel_check",
+    deps = [
+        ":flight_channel_sender",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 26.44: the same signature under the default accelerator is KVM's
 # (guest/kvm_boot_test.cc), so the TCG test's check tells them apart; skipped
 # where run-qemu.sh fell back to TCG.
