@@ -1252,8 +1252,15 @@ the close event before it removes the lock (`__fput` calls `fsnotify_close`,
 then `locks_remove_file`), so a waiter could read the event, find the unit
 still held, and wait again for an event that did not come, while it held
 admission and the host waited behind it (the review of 2026-10-31). The
-blocking flock has no such gap. Its price is that the waiter sees one unit's
-release at a time (the next section).
+blocking flock has no such gap. So a holder does not unlock its units before
+it closes them, which that review asked for while the wait read close events:
+no gate waits on a close event now (nor did any gate on main), and an unlock would
+add a step to the trace and to `formal/gate.tla` that changes nothing a waiter
+sees. `test_a_close_before_the_unlock_does_not_wake_the_waiter` shows a close
+event with the lock still held leaving the waiter blocked, and
+`test_a_waiter_woken_by_a_close_event_fails` shows the tests reject that wait.
+Its price is that the waiter sees one unit's release at a time (the next
+section).
 
 **What the order costs.** While the head waits, nothing behind it is
 admitted, so the units that are free stand idle: those it did not take, which
