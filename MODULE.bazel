@@ -34,6 +34,37 @@ http_archive(
 )
 
 
+# SQLite's own test suite (F279): the canonical source tree, from which the Tcl
+# test fixture is built (third_party/sqlite_src/README.md). sqlite.org publishes
+# no checksum for 3.53.4 (its download page lists only the current release), so
+# the sha256 is our own measurement of a fetch from sqlite.org on 2026-10-31;
+# its SHA3-256, b834d474b9b393d85a9e3ee4cc11f1329e007e9376a424ee740796f5c4bda3a8,
+# is the survey's (docs/plan/notes/F279-sqlite-test-survey-2026-10-29.md) and
+# agrees. A different SQLite from @sqlite (dcfs's own, from the BCR); the two
+# pins are tied by //third_party/sqlite_src:identity_test.
+http_archive(
+    name = "sqlite_src",
+    build_file = "//third_party/sqlite_src:BUILD.sqlite_src",
+    integrity = "sha256-0Y+hWux02MF+FGP4YQla3AG1rRkCVqy0+R0i8DaNIys=",
+    strip_prefix = "sqlite-src-3530400",
+    url = "https://sqlite.org/2026/sqlite-src-3530400.zip",
+)
+
+# Tcl 8.6.18, the language of that test fixture, built from source because the
+# toolchain's binaries are static glibc (third_party/tcl/README.md). tcl-lang.org
+# publishes no checksum for the tarball, so the sha256 is our own measurement
+# of sourceforge's release mirror on 2026-10-31.
+http_archive(
+    name = "tcl",
+    build_file = "//third_party/tcl:BUILD.tcl",
+    # compat/zlib is a Bazel package of its own upstream (a BUILD.bazel and a
+    # MODULE.bazel of zlib's); it is compiled here as part of Tcl.
+    patch_cmds = ["rm -f compat/zlib/BUILD.bazel compat/zlib/MODULE.bazel"],
+    integrity = "sha256-FPmvMrF2f/cYR3qPl0rQPDQ0EJfmtD9M5UZE7pdOJo4=",
+    strip_prefix = "tcl8.6.18",
+    url = "https://downloads.sourceforge.net/project/tcl/Tcl/8.6.18/tcl8.6.18-src.tar.gz",
+)
+
 # xfstests (step 11.2b): github.com/kdave/xfstests (a mirror of xfstests-dev),
 # tag v2026.05.17. Only ltp/fsstress.c and ltp/fsx.c are built, as test-only
 # binaries; GPL-2.0, never copied into the repository. See

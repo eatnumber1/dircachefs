@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: MIT
+# BUILD file for @tcl (see MODULE.bazel's http_archive and
+# third_party/tcl/README.md): Tcl 8.6.18 as a static library and a tclsh, built
+# for SQLite's test fixture (third_party/sqlite_src). The autoconf build is not
+# used. The compile definitions are those a configure run on Linux with glibc
+# wrote (third_party/tcl/sources.bzl); threads are on (SQLite's thread tests need
+# them), shared-library loading is off (tclLoadNone.c: nothing is loaded in the
+# guest), and zlib is Tcl's own copy in compat/zlib, not the host's.
+
+load("@dircachefs//third_party/tcl:sources.bzl", "TCL_DEFS", "TCL_SRCS", "ZLIB_SRCS")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
+# unix/Makefile.in's tclUuid.h rule, from the tarball's manifest.uuid.
+genrule(
+    name = "tcl_uuid_h",
+    testonly = 1,
+    srcs = ["manifest.uuid"],
+    outs = ["unix/tclUuid.h"],
+    cmd = "(echo '#define TCL_VERSION_UUID \\\\'; cat $<; echo) > $@",
+)
+
+# The same sanitizer opt-out as pjdfstest and xfstests: a separate process in
+# the guest, never linked into dcfs.
+_NO_SAN = select({
+    "@dircachefs//test/qemu:asan_build": ["-fno-sanitize=address"],
+    "@dircachefs//test/qemu:ubsan_build": ["-fno-sanitize=undefined"],
+    "//conditions:default": [],
+})
+
+_STATIC = select({
+    "@dircachefs//test/qemu:asan_build": [],
+    "@dircachefs//test/qemu:ubsan_build": [],
+    "//conditions:default": ["fully_static_link"],
+})
+
+cc_library(
+    name = "tcl",
+    testonly = 1,
+    srcs = TCL_SRCS + ZLIB_SRCS + [":tcl_uuid_h"] + glob([
+        "generic/*.h",
+        "libtommath/*.h",
+        "unix/*.h",
+        "compat/zlib/*.h",
+    ]),
+    hdrs = ["generic/tcl.h"],
+    # .c files that other .c files include (regcomp.c, regexec.c, tclUtf.c):
+    # textual, compiled only as part of their includer.
+    textual_hdrs = [
+        "generic/rege_dfa.c",
+        "generic/regc_color.c",
+        "generic/regc_cvec.c",
+        "generic/regc_lex.c",
+        "generic/regc_locale.c",
+        "generic/regc_nfa.c",
+        "generic/tclUniData.c",
+    ],
+    copts = TCL_DEFS + [
+        "-DBUILD_tcl",
+        "-DSTATIC_BUILD=1",
+        "-DHAVE_ZLIB=1",
+        "-DNDEBUG=1",
+        "-DMP_FIXED_CUTOFFS",
+        "-DMP_NO_STDINT",
+        "-DTCL_CFG_OPTIMIZED=1",
+        # Bazel splits a copt like a shell: the escaped quotes keep the string.
+        "-DPACKAGE_VERSION=\\\"8.6\\\"",
+        # Third-party upstream code: not held to this project's -Werror.
+        "-w",
+    ] + _NO_SAN,
+    # Directories of the repository, not of the execution root, so an
+    # includes attribute and not -I copts.
+    includes = [
+        "generic",
+        "unix",
+        "libtommath",
+        "compat/zlib",
+    ],
+    linkopts = [
+        "-lpthread",
+        "-lm",
+    ],
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "tclsh",
+    testonly = 1,
+    srcs = ["unix/tclAppInit.c"],
+    copts = ["-w"] + _NO_SAN,
+    features = _STATIC,
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+    deps = [":tcl"],
+)
+
+# Tcl's script library (init.tcl and the rest). A static tclsh finds it
+# through TCL_LIBRARY, the directory of init.tcl.
+filegroup(
+    name = "library",
+    testonly = 1,
+    srcs = glob(["library/**"]),
+    visibility = ["//visibility:public"],
+)
+
+exports_files(
+    [
+        "library/init.tcl",
+        "manifest.uuid",
+        "unix/Makefile.in",
+    ],
+    visibility = ["//visibility:public"],
+)

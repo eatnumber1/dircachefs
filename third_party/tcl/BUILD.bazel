@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+load("@rules_python//python:py_test.bzl", "py_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+
+exports_files(["BUILD.tcl", "sources.bzl"])
+
+py_test(
+    name = "tclsh_test",
+    size = "small",
+    srcs = ["tclsh_test.py"],
+    args = [
+        "$(rootpath @tcl//:tclsh)",
+        "$(rootpath @tcl//:library/init.tcl)",
+    ],
+    data = [
+        "@tcl//:library", "@tcl//:library/init.tcl",
+        "@tcl//:tclsh",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "lists_test",
+    size = "small",
+    srcs = ["lists_test.py"],
+    args = [
+        "$(rootpath @tcl//:unix/Makefile.in)",
+        "$(rootpath :sources.bzl)",
+    ],
+    data = [
+        "sources.bzl",
+        "@tcl//:unix/Makefile.in",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+test_suite(name = "every_test")

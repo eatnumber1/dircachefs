@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_python//python:py_binary.bzl", "py_binary")
+load("@rules_python//python:py_test.bzl", "py_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+
+exports_files(["BUILD.sqlite_src", "lists.bzl"])
+
+# The generated sources of the test fixture (README.md): main.mk's steps, run
+# by the genrule of @sqlite_src. Python, not shell (cpp-over-shell).
+py_binary(
+    name = "gen_sources",
+    testonly = 1,
+    srcs = ["gen_sources.py"],
+    main = "gen_sources.py",
+    visibility = ["//visibility:public"],
+)
+
+# Prints the SQLITE_SOURCE_ID of the amalgamation dcfs links (@sqlite).
+cc_binary(
+    name = "source_id",
+    testonly = 1,
+    srcs = ["source_id.c"],
+    deps = ["@sqlite//:sqlite3"],
+)
+
+py_test(
+    name = "identity_test",
+    size = "small",
+    srcs = ["identity_test.py"],
+    args = [
+        "$(rootpath @sqlite_src//:manifest.uuid)",
+        "$(rootpath :source_id)",
+    ],
+    data = [
+        ":source_id",
+        "@sqlite_src//:manifest.uuid",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "testfixture_test",
+    size = "medium",
+    srcs = ["testfixture_test.py"],
+    args = [
+        "$(rootpath @sqlite_src//:testfixture)",
+        "$(rootpath @tcl//:library/init.tcl)",
+        "$(rootpath @sqlite_src//:test/select1.test)",
+    ],
+    data = [
+        "@sqlite_src//:test_files",
+        "@sqlite_src//:test/select1.test",
+        "@sqlite_src//:testfixture",
+        "@tcl//:library", "@tcl//:library/init.tcl",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "lists_test",
+    size = "small",
+    srcs = ["lists_test.py"],
+    args = [
+        "$(rootpath @sqlite_src//:main.mk)",
+        "$(rootpath :lists.bzl)",
+    ],
+    data = [
+        "lists.bzl",
+        "@sqlite_src//:main.mk",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+test_suite(name = "every_test")

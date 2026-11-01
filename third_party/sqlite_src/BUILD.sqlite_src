@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: MIT
+# BUILD file for @sqlite_src (see MODULE.bazel's http_archive and
+# third_party/sqlite_src/README.md): the canonical SQLite source tree, from
+# which SQLite's own test fixture (`testfixture`, main.mk's rule) is built.
+# This is not the SQLite dcfs links (that is @sqlite, the BCR amalgamation);
+# //third_party/sqlite_src:identity_test ties the two pins together.
+
+load("@dircachefs//third_party/sqlite_src:lists.bzl", "GENERATED_SRC", "SQLITE_SRC", "TESTFIXTURE_FLAGS", "TESTSRC")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
+exports_files(
+    [
+        "manifest.uuid",
+        "VERSION",
+        "main.mk",
+        "test/select1.test",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The tools main.mk builds with the build machine's compiler.
+[
+    cc_binary(
+        name = name,
+        testonly = 1,
+        srcs = [src],
+        copts = ["-w"],
+    )
+    for name, src in [
+        ("lemon", "tool/lemon.c"),
+        ("mksourceid", "tool/mksourceid.c"),
+        ("mkkeywordhash", "tool/mkkeywordhash.c"),
+    ]
+]
+
+_GENERATED = [
+    "sqlite3.c",
+    "sqlite3.h",
+    "sqlite3ext.h",
+    "tclsqlite-ex.c",
+    "opcodes.h",
+    "parse.h",
+    "keywordhash.h",
+    "pragma.h",
+    "fts5.h",
+    "sqlite_cfg.h",
+]
+
+genrule(
+    name = "generated",
+    testonly = 1,
+    srcs = glob([
+        "src/**",
+        "ext/**",
+        "tool/**",
+    ]) + [
+        "VERSION",
+        "manifest",
+        "manifest.uuid",
+    ],
+    outs = _GENERATED,
+    cmd = " ".join([
+        "TOP=$$(dirname $(execpath VERSION))",
+        "TCL_LIBRARY=$$(dirname $(execpath @tcl//:library/init.tcl))",
+        "TCLSH=$(execpath @tcl//:tclsh)",
+        "LEMON=$(execpath :lemon)",
+        "MKSOURCEID=$(execpath :mksourceid)",
+        "MKKEYWORDHASH=$(execpath :mkkeywordhash)",
+        "$(execpath @dircachefs//third_party/sqlite_src:gen_sources)",
+        "$(RULEDIR)",
+        " ".join(SQLITE_SRC),
+        "--",
+        " ".join(GENERATED_SRC),
+    ]).replace("TOP=", "export TOP=", 1).replace("TCL_LIBRARY=", "export TCL_LIBRARY=", 1),
+    tools = [
+        ":lemon",
+        ":mkkeywordhash",
+        ":mksourceid",
+        "@tcl//:library",
+        "@tcl//:library/init.tcl",
+        "@tcl//:tclsh",
+        "@dircachefs//third_party/sqlite_src:gen_sources",
+    ],
+)
+
+# The tree's headers and the generated ones, on the include path as main.mk's
+# CFLAGS.intree_includes has them (main.mk:402-405). Bazel adds each include
+# directory under both the source root and the output root, which is where
+# the generated headers are. The .c files under ext/ are textual: some test
+# sources include them, none is compiled except the ones TESTSRC names.
+cc_library(
+    name = "headers",
+    testonly = 1,
+    hdrs = glob([
+        "src/*.h",
+        "ext/**/*.h",
+    ]) + [
+        "sqlite3.h",
+        "sqlite3ext.h",
+        "opcodes.h",
+        "parse.h",
+        "keywordhash.h",
+        "pragma.h",
+        "fts5.h",
+        "sqlite_cfg.h",
+    ],
+    includes = [
+        ".",
+        "src",
+        "ext/fts3",
+        "ext/icu",
+        "ext/misc",
+        "ext/rtree",
+        "ext/session",
+    ],
+    textual_hdrs = glob(["ext/**/*.c"]),
+)
+
+# main.mk's TESTFIXTURE_SRC with USE_AMALGAMATION=1: the test sources, the
+# combined tclsqlite and the amalgamation, compiled together so that
+# -DSQLITE_PRIVATE="" shows the test code the non-API symbols
+# (main.mk:1770-1801).
+cc_binary(
+    name = "testfixture",
+    testonly = 1,
+    srcs = TESTSRC + [
+        "sqlite3.c",
+        "tclsqlite-ex.c",
+    ],
+    copts = TESTFIXTURE_FLAGS + [
+        "-DSQLITE_NO_SYNC=1",
+        "-D_HAVE_SQLITE_CONFIG_H",
+        # Upstream code: not held to this project's -Werror.
+        "-w",
+    ],
+    features = select({
+        "@dircachefs//test/qemu:asan_build": [],
+        "@dircachefs//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkopts = [
+        "-lpthread",
+        "-lm",
+    ],
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":headers",
+        "@tcl//:tcl",
+    ],
+)
+
+# Every test file and data file of the tree, for the guest's rootfs.
+filegroup(
+    name = "test_files",
+    testonly = 1,
+    srcs = glob(["test/**"]),
+    visibility = ["//visibility:public"],
+)
