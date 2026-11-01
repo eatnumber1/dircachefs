@@ -1631,17 +1631,13 @@ sys.exit(0 if result.wasSuccessful() else 1)
             self.NAMES[:1] + self.NAMES[4:])
 
     def test_a_waiter_woken_by_a_close_event_fails(self):
-        # The wait the review of 2026-10-31 read: an inotify watch of the
-        # slots directory for IN_CLOSE_WRITE (inotify(7); 0x8 in
-        # <linux/inotify.h>), a scan again on each event, no unit kept and no
-        # unlock before a holder's close. The read of 4096 bytes holds an
-        # event: inotify(7) asks for sizeof(struct inotify_event) + NAME_MAX
-        # + 1 (16 + 255 + 1). The close event comes before the
-        # kernel removes the lock (fs/file_table.c, __fput), so the scan can
-        # find the unit held and the next event may never come. A wait that
-        # never ends is caught only by a timer, which these tests do not use:
-        # it fails on the rule of the harness that a claim waits in flock and
-        # reads no descriptor (SlotsTest.start), the first time it waits.
+        # The wait the review of 2026-10-31 read (README, "The wait"): a scan
+        # on each IN_CLOSE_WRITE of the slots directory (inotify(7); 0x8 in
+        # <linux/inotify.h>; 4096 bytes hold sizeof(struct inotify_event) +
+        # NAME_MAX + 1), no unit kept, no unlock before close. Its next event
+        # may never come, which only a timer would catch: it fails on the
+        # harness's rule that a claim waits in flock and reads no descriptor
+        # (SlotsTest.start).
         self.assert_fails(
             (self.WAIT,
              "                    libc = __import__(\"ctypes\").CDLL(None)\n"
