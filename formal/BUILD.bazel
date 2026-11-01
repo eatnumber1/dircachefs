@@ -3439,6 +3439,167 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
     ]
 ]
 
+# The inbox of a persistent foreman coordinator (formal/README-foreman-
+# inbox.md): a send links its message into the recipient's inbox and tries the
+# lock without waiting; a drainer holding the lock reads the messages in turns,
+# deletes them after the read and lists again after its release. The main
+# configuration has no crash; the crash one has one crash at any step and the
+# sweep. Each known bug has its control (same constants, Bug = "none"); the
+# reach witness and the trace Drain show that the good paths are reachable.
+# foreman_inbox_test: 16,683 distinct states, 18 s on one worker; the crash
+# test: 355,199, 4.5 min on one worker (2026-11-01), hence "default" (two
+# workers) and a long timeout.
+
+tlc_test(
+    name = "foreman_inbox_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_foreman_inbox.cfg",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "foreman_inbox_crash_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_foreman_inbox_crash.cfg",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_inbox_blockingSend_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_inbox_blockingSend.cfg",
+    expect_violation = "Invariant SendNeverBlocks is violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_inbox_noRecheck_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_inbox_noRecheck.cfg",
+    expect_violation = "Invariant NothingStranded is violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_inbox_ackFirst_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_inbox_ackFirst.cfg",
+    expect_violation = "Invariant NoLoss is violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_inbox_lockNotInherited_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_inbox_lockNotInherited.cfg",
+    expect_violation = "Invariant OneTurnAtATime is violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_inbox_noMark_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_inbox_noMark.cfg",
+    expect_violation = "Invariant DuplicatesMarked is violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_inbox_renameOverwrites_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_inbox_renameOverwrites.cfg",
+    expect_violation = "Invariant NoLoss is violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "limitation_foreman_inbox_noRedrive_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/foreman_inbox_noRedrive.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "foreman_inbox_reach_redelivered_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_foreman_inbox_reach_redelivered.cfg",
+    expect_violation = "Invariant ReachRedelivered is violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+# The synthetic traces of MCforemanInboxTrace.tla; no code emits the events
+# yet. ack_after_turn is rejected: TLC deadlocks at its drainer's wait.
+tlc_test(
+    name = "trace_foreman_inbox_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_foreman_inbox_trace.cfg",
+    spec = "MCforemanInboxTrace.tla",
+    srcs = [
+        "ForemanInboxTrace.tla",
+        "foreman_inbox.tla",
+    ],
+)
+
+tlc_test(
+    name = "trace_foreman_inbox_crash_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_foreman_inbox_trace_crash.cfg",
+    spec = "MCforemanInboxTrace.tla",
+    srcs = [
+        "ForemanInboxTrace.tla",
+        "foreman_inbox.tla",
+    ],
+)
+
+tlc_test(
+    name = "trace_foreman_inbox_ack_after_turn_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_foreman_inbox_trace_ack_after_turn.cfg",
+    expect_deadlock = True,
+    spec = "MCforemanInboxTrace.tla",
+    srcs = [
+        "ForemanInboxTrace.tla",
+        "foreman_inbox.tla",
+    ],
+)
+
 
 # Every TLC run above (spec, configuration and modules), for
 # //formal/spec_check:spec_check_test; the query prints their attributes and
