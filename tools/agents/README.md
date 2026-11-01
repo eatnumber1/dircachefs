@@ -2131,7 +2131,8 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   and none runs (after a drainer died, say). Every call sweeps so.
 - `STATE.pending.jsonl`, the queue of the version before the inbox, is read
   by the first drainer before the inbox, and deleted once read. One it
-  cannot read is reported in `STATE.drain.log` and left in place.
+  cannot read is reported in `STATE.drain.log`, once by each drainer, and
+  left in place; it starts no drainer by itself.
 - The foreman starts every run with `--detach`. An attached run under a
   session is refused (exit 2): with the session's turn run by the caller,
   as before the inbox, its end waited for the turn that waits for it.

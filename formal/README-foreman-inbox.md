@@ -531,7 +531,12 @@ the open points and the model's grain:
   its batch, before the inbox, under the key `pending` in the mark, and
   deletes the file at the ack, as it deletes the messages. A crash before
   the ack reads the notices again, marked. Nothing is copied, so they need
-  no names below the counter's.
+  no names below the counter's. A call of the version before the inbox,
+  running during the upgrade, wrote the file only under a blocking `flock`
+  of `<state>.lock`, the session lock, which the drainer holds from its
+  read of the file to its delete: no notice is added in between and lost.
+  A file the drainer cannot read is reported once per drainer and left; it
+  is no waiting message, so a sweep starts no drainer for it.
 - **A CLI that fails before it reads** leaves its messages. The drainer does
   not run them again by itself: a listing of only such messages ends its
   drain, and the next message (or a sweep) is the next try's event; a

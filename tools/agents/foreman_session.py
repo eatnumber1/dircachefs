@@ -94,7 +94,8 @@ def read_event(backend):
 
 
 class Files:
-    """The files of the coordinator whose state file is `state`."""
+    """The paths the module docstring lists, made absolute: the CLI runs in
+    the lane and finds STATE through DCFS_DISPATCHER_STATE."""
 
     def __init__(self, state):
         self.state = os.path.abspath(state)
@@ -248,11 +249,19 @@ def try_lock(files):
 
 
 def waiting(files):
-    """Whether a message waits: a file of the inbox or STATE.pending.jsonl."""
+    """Whether a message waits that a drainer can read: a message of the
+    inbox or a notice of STATE.pending.jsonl. A stray file of the inbox or
+    a pending file that cannot be read is no message: a drainer would only
+    report it again."""
     try:
-        return bool(os.listdir(files.inbox)) or os.path.exists(files.pending)
+        if any(NAME.fullmatch(entry) for entry in os.listdir(files.inbox)):
+            return True
     except FileNotFoundError:
-        return os.path.exists(files.pending)
+        pass
+    try:
+        return bool(wake_orchestrator.read_pending(files.pending))
+    except (ValueError, OSError):
+        return False
 
 
 def kick(files, environ, bins):
@@ -293,7 +302,7 @@ def start_drainer(files, lock, environ, bins):
         os.close(log)
 
 
-def listing(files):
+def listing(files, reported):
     """The names of the inbox's messages that may be read now, in order.
 
     os.listdir reads the directory with readdir(3), which may take several
@@ -316,26 +325,34 @@ def listing(files):
     names = []
     for entry in entries:
         if not NAME.fullmatch(entry):
-            report(f"{entry!r} in {files.inbox} is no message name; ignored")
+            report(f"{entry!r} in {files.inbox} is no message name; ignored",
+                   reported)
         elif int(entry) <= bound:
             names.append(entry)
     return sorted(names)
 
 
-def report(text):
-    """A line of the drain log (the drainer's standard error)."""
-    print(f"foreman_session: {' '.join(text.split())}", file=sys.stderr,
-          flush=True)
+def report(text, reported=None):
+    """A line of the drain log (the drainer's standard error). With
+    `reported`, the texts this drainer has reported, a text is reported
+    once: a stray file or an unreadable pending file is met again at each
+    listing."""
+    text = " ".join(text.split())
+    if reported is not None:
+        if text in reported:
+            return
+        reported.add(text)
+    print(f"foreman_session: {text}", file=sys.stderr, flush=True)
 
 
-def read_legacy(files):
+def read_legacy(files, reported):
     """The notices of STATE.pending.jsonl, which the version before the inbox
     wrote, or None. One the drainer cannot read is reported and left."""
     try:
         return wake_orchestrator.read_pending(files.pending) or None
     except (ValueError, OSError) as e:
         report(f"cannot read pending notices {files.pending}: {e}; "
-               "left as they are")
+               "left as they are", reported)
         return None
 
 
@@ -352,31 +369,32 @@ def drain(files, lock, environ, bins):
     releases it and lists once more (the model's Release, Recheck and
     Retry)."""
     unread = set()
+    reported = set()
     while lock is not None:
-        drain_held(files, environ, bins, unread)
+        drain_held(files, environ, bins, unread, reported)
         os.close(lock)
         # A message linked after the last listing, whose send found the
         # lock still held, is read by this listing's holder.
-        if batch(files)[2] <= unread:
+        if batch(files, reported)[2] <= unread:
             return
         lock = try_lock(files)
 
 
-def batch(files):
+def batch(files, reported):
     """(names, legacy notices, keys): what a turn would read now, and the
     keys the mark holds for it."""
-    names = listing(files)
-    legacy = read_legacy(files)
+    names = listing(files, reported)
+    legacy = read_legacy(files, reported)
     return names, legacy, set(names) | ({LEGACY} if legacy else set())
 
 
-def drain_held(files, environ, bins, unread):
+def drain_held(files, environ, bins, unread, reported):
     """Runs a turn per listing until one is empty. `unread` gathers the
     keys of turns that ended before their read (the CLI failed to start the
-    turn): they are not tried again until a new message comes, which is the
-    next try's event."""
+    turn) or whose ack failed: they are not tried again until a new message
+    comes, which is the next try's event."""
     while True:
-        names, legacy, keys = batch(files)
+        names, legacy, keys = batch(files, reported)
         if keys <= unread:
             return
         old_mark = read_mark(files)
@@ -405,6 +423,9 @@ def ack(files, names, legacy):
         os.unlink(os.path.join(files.inbox, name))
     fsync_directory(files.inbox)
     if legacy:
+        # The version before the inbox wrote the file only under a blocking
+        # flock of STATE.lock, the session lock this drainer has held since
+        # it read the file: no notice was added in between.
         os.unlink(files.pending)
     os.unlink(files.mark)
     fsync_directory(files.directory)
@@ -415,9 +436,9 @@ def run_batch(files, environ, bins, names, legacy, repeated):
     ids = [f"pending-{i}" for i in range(1, len(legacy or ()) + 1)]
     ids += [str(int(name)) for name in names]
 
-    def failed(error, read):
-        fate = ("read, so not sent again" if read else
-                "kept in the inbox for the next turn")
+    kept = "kept in the inbox for the next turn"
+
+    def failed(error, fate):
         report(f"message(s) {', '.join(ids)}: {error}; {fate}")
 
     with open(files.state, encoding="utf-8") as f:
@@ -435,22 +456,34 @@ def run_batch(files, environ, bins, names, legacy, repeated):
                        bootstrap.events)
         if not session:
             failed("coordinator bootstrap returned no session ID: "
-                   f"{bootstrap.error or ''} {bootstrap.output}", False)
+                   f"{bootstrap.error or ''} {bootstrap.output}", kept)
             return False
         if bootstrap.error:
-            failed(f"coordinator bootstrap: {bootstrap.error}", False)
+            failed(f"coordinator bootstrap: {bootstrap.error}", kept)
             return False
         state["session"] = session
         dashboard_lanes.write_atomic(files.state, json.dumps(state) + "\n")
     result = turn.run(prompt_of(files, names, legacy, repeated),
                       state["session"], lambda: ack(files, names, legacy))
+    # The mark is cleared last, so a message a failed ack left is still in
+    # it: a later turn reads it as one that may repeat. This drainer does
+    # not try it again, as after a turn that did not read.
+    left = ("a message the ack left is read by a later turn, marked as one "
+            "that may repeat")
     if result.error:
-        failed(result.error, result.read)
+        failed(result.error, left if result.ack_error else
+               "read, so not sent again" if result.read else kept)
+    if result.ack_error:
+        failed(f"the ack failed: {result.ack_error}", left)
+        return False
     return result.read
 
 
 class Turn:
-    """Runs turns of the coordinator's CLI under the turn lock."""
+    """A CLI process per turn. The CLI holds the turn lock, not the drainer:
+    a CLI whose drainer died runs on until the kill lands, and holds the
+    lock until then, so the next drainer's turn waits for it
+    (formal/README-foreman-inbox.md, Decisions, the turn lock)."""
 
     def __init__(self, files, state, environ, bins):
         self.files = files
@@ -508,19 +541,25 @@ class Turn:
             except (OSError, subprocess.SubprocessError) as e:
                 result.error = str(e)
                 return result
-            with cli, open(self.files.turns, "a", encoding="utf-8") as record:
-                for line in cli.stdout:
-                    record.write(line)
-                    result.output += line
-                    event = parse(line)
-                    if event is None:
-                        continue
-                    result.events.append(event)
-                    if on_read and not result.read and is_read(event):
-                        result.read = True
-                        on_read()
-                errors.seek(0)
-                stderr = errors.read().decode("utf-8", "replace")
+            with cli:
+                with open(self.files.turns, "a",
+                          encoding="utf-8") as record:
+                    for line in cli.stdout:
+                        record.write(line)
+                        result.output += line
+                        event = parse(line)
+                        if event is None:
+                            continue
+                        result.events.append(event)
+                        if on_read and not result.read and is_read(event):
+                            self.acknowledge(result, on_read)
+                # A CLI may close its stdout and write its error after, so
+                # the error is read once the CLI has exited.
+                cli.wait()
+            errors.seek(0)
+            stderr = errors.read().decode("utf-8", "replace")
+        if stderr:
+            with open(self.files.turns, "a", encoding="utf-8") as record:
                 record.write(stderr)
         result.error = foreman.coordinator_error(self.backend, result.events)
         if cli.returncode:
@@ -529,9 +568,19 @@ class Turn:
         if on_read and not result.read and not result.error:
             # A turn that ended well has read its prompt; for opencode this
             # is the read (read_event).
-            result.read = True
-            on_read()
+            self.acknowledge(result, on_read)
         return result
+
+    @staticmethod
+    def acknowledge(result, on_read):
+        """Calls on_read, the ack, once. An ack that fails is kept in
+        result.ack_error: the turn runs on, since its CLI has read the
+        prompt, and the drainer reports it after the turn."""
+        result.read = True
+        try:
+            on_read()
+        except OSError as e:
+            result.ack_error = e
 
     def start(self, cmd, stdin, stderr):
         """Starts the CLI, which takes the turn lock before it runs.
@@ -575,13 +624,15 @@ class Turn:
 
 
 class Outcome:
-    """What a turn did: its events and output, whether it read, its error."""
+    """What a turn did: its events and output, whether it read, its error
+    and the error of its ack."""
 
     def __init__(self):
         self.events = []
         self.output = ""
         self.read = False
         self.error = None
+        self.ack_error = None
 
 
 def parse(line):
