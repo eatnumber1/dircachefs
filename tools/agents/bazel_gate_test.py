@@ -307,8 +307,10 @@ class SlotsTest(unittest.TestCase):
             child.wait()
             child.stdin.close()
             child.stdout.close()
+            if child.stderr is not None:
+                child.stderr.close()
 
-    def start(self, units, join=False):
+    def start(self, units, join=False, exit_on_unit_1=False):
         # An instrumented real flock signals the blocking syscall boundary;
         # the test never decides whether a process blocked from elapsed time.
         # Every blocking flock (one per unit the claim waits on) and every
@@ -317,20 +319,32 @@ class SlotsTest(unittest.TestCase):
         # before it exits, so that a wait that lost is seen letting go of its
         # unit. The lines are os.write's: a thread in print at the exit,
         # holding stdout's buffer, made the interpreter abort (-6).
+        # `exit_on_unit_1`: a unit's unlock raises MemoryError, and the exit
+        # (atexit) waits for unit-1; stderr is a pipe.
         code = '''
-import fcntl, os, pathlib, sys, threading
+import atexit, fcntl, os, pathlib, sys, threading
 sys.path.insert(0, sys.argv[1])
 import bazel_gate
+failing = sys.argv[4] == "fail"
 def observed(fd, operation):
     name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
     if operation == fcntl.LOCK_EX:
         os.write(1, ("wait " + name + "\\n").encode())
     elif operation == fcntl.LOCK_UN and name != "admission":
         os.write(1, ("unlock " + name + "\\n").encode())
+        if failing:
+            raise MemoryError("the unlock failed")
     return fcntl.flock(fd, operation)
 def no_read(*args):
     raise AssertionError("the claim read a descriptor to wait")
 os.read = no_read
+def exiting():
+    os.write(1, b"exiting\\n")
+    lock = os.open(os.path.join(sys.argv[2], "unit-1"), os.O_WRONLY)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    os.close(lock)
+if failing:
+    atexit.register(exiting)
 with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
                         flock=observed):
     print("acquired", flush=True)
@@ -340,11 +354,13 @@ if sys.argv[4] == "join":
         if thread is not threading.current_thread():
             thread.join()
 '''
+        mode = "fail" if exit_on_unit_1 else "join" if join else "exit"
         child = subprocess.Popen(
             [sys.executable, "-I", "-c", code,
              str(pathlib.Path(self.gate.__file__).parent), str(self.directory),
-             str(units), "join" if join else "exit"], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, text=True)
+             str(units), mode], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE if exit_on_unit_1 else None, text=True)
         self.children.append(child)
         return child
 
@@ -554,6 +570,36 @@ if sys.argv[4] == "join":
                          {"unit-%d" % index for index in range(4)})
         self.assertEqual({line for line in lines if line.startswith("unlock")},
                          {"unlock unit-1", "unlock unit-2", "unlock unit-3"})
+
+    def test_a_lost_wait_that_wakes_while_the_gate_exits_changes_nothing(self):
+        # The light waiter has unit-0 and exits with its waits on unit-1,
+        # unit-2 and unit-3 still blocked. Its exit (atexit) waits for unit-1
+        # too, and the test releases unit-1 only then: the wait on unit-1
+        # gets it during the exit, before or after the interpreter begins to
+        # finalize (a thread that takes the GIL back then is ended: "will
+        # terminate the thread", https://docs.python.org/3.12/c-api/
+        # init.html#c.PyEval_RestoreThread), and its unlock raises. The
+        # process exits 0 and writes nothing on stderr either way.
+        lights = []
+        for _ in range(self.gate.UNITS):
+            lights.append(self.start(1))
+            self.acquired(lights[-1])
+        waiter = self.start(1, exit_on_unit_1=True)
+        self.blocked_on_a_unit(waiter)
+        self.finish(lights[0])
+        self.claimed(waiter)
+        waiter.stdin.write("x")
+        waiter.stdin.flush()
+        # A wait's line may come after the claim's: its thread started late.
+        line = waiter.stdout.readline().strip()
+        while line.startswith("wait unit-"):
+            line = waiter.stdout.readline().strip()
+        self.assertEqual(line, "exiting")
+        self.finish(lights[1])
+        self.assertEqual(waiter.wait(), 0)
+        self.assertEqual(waiter.stderr.read(), "")
+        for light in lights[2:]:
+            self.finish(light)
 
     def test_sigkill_of_a_holder_wakes_the_waiter(self):
         # The kernel removes the locks of a killed process, and that wakes
@@ -770,6 +816,43 @@ if sys.argv[4] == "join":
                                  "unit-3"} - {taken}))
         with self.gate.reserve(self.directory, 4):
             pass
+
+    def test_a_lost_wait_whose_unlock_raises_reaches_no_excepthook(self):
+        # The claim of one takes unit-0; the waits on unit-1, unit-2 and
+        # unit-3 get theirs after it, and their unlock raises MemoryError
+        # (what an allocation of the trace's line can raise). Nothing reaches
+        # threading.excepthook, which prints on sys.stderr ("the exception
+        # is printed out on sys.stderr", https://docs.python.org/3.12/
+        # library/threading.html#threading.excepthook): a daemon thread
+        # inside a buffered stream at the exit aborts the interpreter
+        # (start's comment). The trace is off.
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(self.gate.TRACE_ENV, None)
+        hook = self.enterContext(mock.patch.object(threading, "excepthook"))
+        late = threading.Event()
+        unlocked = []
+
+        def fake(fd, operation):
+            name = self.name_of(fd)
+            if name == "admission":
+                return fcntl.flock(fd, operation)
+            if operation & fcntl.LOCK_NB:
+                raise BlockingIOError
+            if operation == fcntl.LOCK_UN:
+                unlocked.append(name)
+                raise MemoryError("the unlock failed")
+            if name != "unit-0":
+                late.wait()
+            return None
+
+        before = threading.enumerate()
+        with self.gate.reserve(self.directory, 1, flock=fake) as held:
+            self.assertEqual([self.name_of(fd) for fd in held], ["unit-0"])
+        late.set()
+        for thread in self.waits_of(before):
+            thread.join()
+        hook.assert_not_called()
+        self.assertEqual(sorted(unlocked), ["unit-1", "unit-2", "unit-3"])
 
     def test_invalid_weights_and_lock_errors_do_not_leak(self):
         for units in (-1, 5):
