@@ -41,6 +41,8 @@ tools/agents/lane_sandbox_launcher_test.cc 2
 tools/agents/premerge_test.py 2
 tools/agents/test_sh_listing_test.py 1
 tools/agents/testonly/lane_fixture.py 1
+tools/agents/testonly/py_fake.cc 1
+tools/agents/testonly/python_script_test.py 2
 tools/mutation/mutate_test.py 2
 tools/mutation/mutate_tla_test.py 1
 tools/repo_shape.py 4
