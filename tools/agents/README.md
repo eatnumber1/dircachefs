@@ -2938,8 +2938,11 @@ tokens have no ledger column: they are in `tokens.json`.
 Known issue (2026-10-18): foreman hung on a non-JSON `AGY_ERROR` line, such as
 agy's 429 `RESOURCE_EXHAUSTED` ("undecodable agy event"), and could leave the
 lane mid-rebase. On 2026-10-19 (25.54) a 429 was reported as an error and
-foreman exited 1 instead. After any foreman failure, check the lane
-(`git status`) and abort any rebase.
+foreman exited 1 instead. On 2026-11-01 agy's plain quota lines ("error:
+Individual quota reached ...") still left a run waiting on its stdin; foreman
+now ends the run at the first such line (`agy quota spent: LINE`), stops
+agy's process group and has `model_chain.py from-error` mark the model. After
+any foreman failure, check the lane (`git status`) and abort any rebase.
 
 The tests are `//tools/agents:foreman_test`.
 
@@ -3839,7 +3842,11 @@ Commands:
 - `show`: every role's chain with `available` or `exhausted` and the mark
   (key, time, reason), and the provider kind.
 - `from-error [--model MODEL] [--retry-after-ms N] TEXT`: classifies an
-  OpenCode or provider error message by the table `ERROR_PATTERNS` in the
+  OpenCode or provider error message. agy's "Individual quota reached ...
+  Resets in 4h45m45s" is read first (the model, until that reset: the pool's
+  five-hour window, at most a week, one hour when the line gives none;
+  `docs/plan/notes/agy-quota-2026-11-01.md`). The rest go by the table
+  `ERROR_PATTERNS` in the
   source (each row says where its text comes from): the free usage cap
   (provider, to the next UTC midnight), "Credit balance is too low"
   (provider, until cleared), "Invalid API Key" (provider, one hour: OpenCode

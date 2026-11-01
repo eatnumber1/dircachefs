@@ -22,8 +22,9 @@ matching auto-compact window and compacts inside its one turn. A read-only
 survey on claude runs under dontAsk with the review's read-only flags, like
 a review, since plan mode answers a Haiku request with Sonnet. The quota
 guard reads the Claude subscription's weekly meter (claude_usage.py) for
-every claude session and the Gemini meter for agy ones, each against
---min-weekly-pct. It needs claude CLI 2.1.259 or later (--permission-prompts).
+every claude session and, for agy ones, `agy -p /usage` (the pool of each
+agy model, and its five-hour window), each against --min-weekly-pct. It
+needs claude CLI 2.1.259 or later (--permission-prompts).
 
 The OpenCode CLI is a third backend (--backend opencode, or a provider/model
 name such as opencode-go/claude-haiku-5-5), so a foreman run can spend the
@@ -2790,8 +2791,8 @@ def is_agy_quota_line(line):
 
     agy writes these as plain lines, not JSON events: "error: Individual
     quota reached. ... Resets in 4h45m45s." and an "AGY_ERROR:" line with
-    status RESOURCE_EXHAUSTED (code 429), seen on 2026-10-28, 10-29 and
-    2026-11-01 with the Claude/GPT meter at 49% and 100% left.
+    status RESOURCE_EXHAUSTED (code 429); the sightings and the readings of
+    the meter are in docs/plan/notes/agy-quota-2026-11-01.md.
     """
     return ("Individual quota reached" in line
             or "RESOURCE_EXHAUSTED" in line)
@@ -2870,10 +2871,10 @@ def run_stream_session(
                           file=sys.stderr)
                     if is_agy_quota_line(line_str):
                         # agy prints a spent quota as plain lines and then
-                        # waits on the stdin foreman holds open (MS-rev2,
-                        # 2026-11-01): end the run here, with the reason.
-                        if quota_error is None:
-                            quota_error = line_str
+                        # waits on the stdin foreman holds open
+                        # (docs/plan/notes/agy-quota-2026-11-01.md): end the
+                        # run here, with the reason.
+                        quota_error = line_str
                         break
                     continue
 
@@ -2918,11 +2919,9 @@ def run_stream_session(
 
     if quota_error is not None:
         # The child is in a group of its own (start_child), so one killpg
-        # reaches agy and what it started.
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+        # reaches agy and what it started; nothing has reaped it yet, so
+        # its group still exists even if it exited.
+        os.killpg(proc.pid, signal.SIGTERM)
     proc.wait()
     if not proc.stdin.closed:
         proc.stdin.close()
@@ -3943,7 +3942,8 @@ def run_foreman(
     in the lane; review_model is required unless the worker is opencode,
     whose model it then defaults to). The Claude weekly quota
     is read through claude_usage_cmd (default: claude_usage.py in agents_dir)
-    when any session is claude's, and agy's Gemini meter when any is agy's;
+    when any session is claude's, and agy's usage when any is agy's (the
+    pool of each agy model: Gemini, Claude and GPT, or Gemini 4 Argon);
     min_weekly_pct applies to each, and 0 skips the Claude meter altogether.
     effort goes to the claude worker. compact_above (a percent of the
     context window; ignored unless the worker is claude) keeps the session's

@@ -729,30 +729,44 @@ def codex_window_reset(read, now):
 
 
 # agy's spent-quota line: "error: Individual quota reached. ... Resets in
-# 4h45m45s." The wait is the reset_time of the exhausted bucket of
-# `agy -p /usage` (MS-rev2, 2026-11-01), so the mark runs to it, not to a
-# guess; a week is the longest wait taken.
+# 4h45m45s." The wait is the reset_time of the pool's five-hour bucket in
+# `agy -p /usage` (docs/plan/notes/agy-quota-2026-11-01.md), so the mark
+# runs to it, not to a guess; a week is the longest wait taken, and a
+# number of more than nine digits counts as the week, so that no wait
+# overflows a timedelta or int().
 AGY_QUOTA_LINE = re.compile(r"Individual quota reached", re.I)
 AGY_RESET_IN = re.compile(
-    r"Resets in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", re.I)
-MAX_AGY_WAIT = datetime.timedelta(days=7)
+    r"Resets in (?P<wait>(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?)",
+    re.I)
+MAX_AGY_WAIT_S = 7 * 24 * 3600
+
+
+def _agy_seconds(digits, unit_s):
+    """Returns digits (a string or None) as seconds, at most a week."""
+    if not digits:
+        return 0
+    if len(digits) > 9:
+        return MAX_AGY_WAIT_S
+    return min(int(digits) * unit_s, MAX_AGY_WAIT_S)
 
 
 def agy_quota_class(text, now):
     """Returns the ErrorClass of agy's spent-quota line, else None."""
     if not AGY_QUOTA_LINE.search(text):
         return None
-    wait = datetime.timedelta()
     found = AGY_RESET_IN.search(text)
+    seconds = 0
     if found:
-        hours, minutes, seconds = (int(g or 0) for g in found.groups())
-        wait = datetime.timedelta(
-            hours=hours, minutes=minutes, seconds=seconds)
+        seconds = (_agy_seconds(found["h"], 3600)
+                   + _agy_seconds(found["m"], 60)
+                   + _agy_seconds(found["s"], 1))
     reason = "agy quota reached"
-    if wait <= datetime.timedelta():
+    if seconds <= 0:
         return ErrorClass("model", now + HOUR, reason)
-    return ErrorClass("model", now + min(wait, MAX_AGY_WAIT),
-                      f"{reason}, resets in {found.group(0)[10:]}")
+    return ErrorClass(
+        "model",
+        now + datetime.timedelta(seconds=min(seconds, MAX_AGY_WAIT_S)),
+        f"{reason}, resets in {found['wait']}")
 
 
 def classify_error(text, now, retry_after_ms=None, go_meter=None,
