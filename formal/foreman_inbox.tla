@@ -22,8 +22,13 @@
 (* and lists once more: a message that landed after its last listing,      *)
 (* whose send found the lock still held, is still there; if one is, it     *)
 (* tries the lock again and drains, and if the try fails the new holder    *)
-(* drains it. The CLI inherits the lock, so a turn whose drainer died      *)
-(* keeps the lock until it ends and no second turn starts beside it.       *)
+(* drains it.                                                              *)
+(*                                                                         *)
+(* The lock is held only by a send between its try and its spawn, and by   *)
+(* a drainer, so a held lock means a drain is under way. The CLI does not  *)
+(* get the lock (a process its turn starts could keep it after the turn:   *)
+(* the known bug lockPassed), and it is killed when its drainer dies, so   *)
+(* no turn outlives its drainer (noKill: a second turn starts beside it).  *)
 (*                                                                         *)
 (* A sender or a drainer may die at any step (MaxCrashes in all). A        *)
 (* message read by a turn whose drainer died before the ack is read again; *)
@@ -50,8 +55,8 @@ CONSTANTS
     MaxCrashes,  \* crashes of senders and drainers, in all
     Redrive,     \* TRUE: a sweep tries the lock and drains while messages wait
     Bug          \* "none", "noRecheck", "blockingSend", "noStart",
-                 \* "inlineTurn", "ackFirst", "lockNotInherited", "noMark",
-                 \* "renameOverwrites"
+                 \* "inlineTurn", "ackFirst", "noKill", "lockPassed",
+                 \* "noMark", "renameOverwrites"
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
@@ -73,7 +78,8 @@ VARIABLES
     tags,       \* the names of its listing the old mark held
     ai,         \* how many of its batch it has deleted
     live,       \* its CLI turn runs
-    orphans,    \* turns still running whose drainer died
+    orphans,    \* noKill: turns still running whose drainer died
+    stray,      \* lockPassed: a process a turn started holds the lock
     rechecks,   \* drainers that released the lock and list once more
     retries,    \* drainers that found a message then and try the lock
     sendHold,   \* the senders holding the lock
@@ -88,7 +94,7 @@ drainerVars == <<dpc, batch, tags, ai, live>>
 releasedVars == <<rechecks, retries>>
 lockVars == <<sendHold, drainHold>>
 ghostVars == <<published, returned, prior>>
-vars == <<inbox, mark, got, orphans, crashes, senderVars, drainerVars,
+vars == <<inbox, mark, got, orphans, stray, crashes, senderVars, drainerVars,
           releasedVars, lockVars, ghostVars>>
 
 NamesIn(box) == {e[1] : e \in box}
@@ -103,10 +109,8 @@ ReadMsgs == {got[i][1] : i \in DOMAIN got}
 First(m) == CHOOSE i \in DOMAIN got :
                 got[i][1] = m /\ \A j \in DOMAIN got : j < i => got[j][1] # m
 Cur(s) == <<s, sidx[s]>>
-\* flock(2): free when no open file of the lock is left. The turns of dead
-\* drainers hold it too, unless the CLI does not inherit it.
-LockFree == /\ sendHold = {} /\ drainHold = {}
-            /\ orphans = 0 \/ Bug = "lockNotInherited"
+\* flock(2): free when no open file of the lock is left (man 2 flock).
+LockFree == sendHold = {} /\ drainHold = {} /\ ~stray
 FreeSlots == {d \in Slots : dpc[d] = "off" /\ ~live[d]}
 NewSlot == CHOOSE d \in FreeSlots : \A e \in FreeSlots : d <= e
 
@@ -116,7 +120,7 @@ Init ==
     /\ spick = [s \in Senders |-> 0]
     /\ dpc = [d \in Slots |-> "off"] /\ batch = [d \in Slots |-> <<>>]
     /\ tags = [d \in Slots |-> {}] /\ ai = [d \in Slots |-> 0]
-    /\ live = [d \in Slots |-> FALSE] /\ orphans = 0
+    /\ live = [d \in Slots |-> FALSE] /\ orphans = 0 /\ stray = FALSE
     /\ rechecks = 0 /\ retries = 0
     /\ sendHold = {} /\ drainHold = {} /\ crashes = 0
     /\ published = {} /\ returned = {} /\ prior = [m \in Msgs |-> {}]
@@ -133,16 +137,16 @@ Begin(s) ==
     /\ spc[s] = "idle" /\ sidx[s] <= Count[s]
     /\ spc' = [spc EXCEPT ![s] = "pick"]
     /\ prior' = [prior EXCEPT ![Cur(s)] = returned]
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes, sidx,
-                   spick, drainerVars, lockVars, published, returned>>
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   sidx, spick, drainerVars, lockVars, published, returned>>
 
 \* List the inbox; the temporary file is already written and fsynced.
 Pick(s) ==
     /\ spc[s] = "pick"
     /\ spick' = [spick EXCEPT ![s] = MaxName(inbox) + 1]
     /\ spc' = [spc EXCEPT ![s] = "link"]
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes, sidx,
-                   drainerVars, lockVars, ghostVars>>
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   sidx, drainerVars, lockVars, ghostVars>>
 
 \* link(2) the temporary file to the name, then fsync the directory. On
 \* EEXIST, list again. renameOverwrites: rename(2) instead, which replaces.
@@ -155,8 +159,8 @@ Link(s) ==
             /\ spc' = [spc EXCEPT ![s] = "try"]
        ELSE /\ spc' = [spc EXCEPT ![s] = "pick"]
             /\ UNCHANGED <<inbox, published>>
-    /\ UNCHANGED <<releasedVars, mark, got, orphans, crashes, sidx, spick,
-                   drainerVars, lockVars, returned, prior>>
+    /\ UNCHANGED <<releasedVars, mark, got, orphans, stray, crashes, sidx,
+                   spick, drainerVars, lockVars, returned, prior>>
 
 \* flock(LOCK_EX|LOCK_NB). blockingSend: flock(LOCK_EX), which waits, as
 \* today's foreman_session.py does. noStart: the send returns even when the
@@ -170,8 +174,8 @@ Try(s) ==
             /\ UNCHANGED <<sidx, returned>>
        ELSE /\ Return(s)
             /\ UNCHANGED sendHold
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes, spick,
-                   drainerVars, drainHold, published, prior>>
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   spick, drainerVars, drainHold, published, prior>>
 
 \* Start the detached drainer, which inherits the lock, and return.
 \* inlineTurn: the send runs the drain itself, as today's
@@ -185,22 +189,22 @@ Spawn(s) ==
        THEN /\ spc' = [spc EXCEPT ![s] = "turn"]
             /\ UNCHANGED <<sidx, returned>>
        ELSE Return(s)
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes, spick,
-                   batch, tags, ai, live, published, prior>>
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   spick, batch, tags, ai, live, published, prior>>
 
 \* inlineTurn: the drain the send runs has released the lock.
 Finish(s) ==
     /\ spc[s] = "turn" /\ drainHold = {}
     /\ Return(s)
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes, spick,
-                   drainerVars, lockVars, published, prior>>
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   spick, drainerVars, lockVars, published, prior>>
 
 CrashSender(s) ==
     /\ spc[s] \in {"pick", "link", "try", "spawn"} /\ crashes < MaxCrashes
     /\ spc' = [spc EXCEPT ![s] = "dead"]
     /\ sendHold' = sendHold \ {s}
     /\ crashes' = crashes + 1
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, sidx, spick,
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, sidx, spick,
                    drainerVars, drainHold, ghostVars>>
 
 (***************************************************************************)
@@ -219,13 +223,15 @@ List(d) ==
             /\ mark' = NamesIn(inbox)
             /\ dpc' = [dpc EXCEPT ![d] = IF Bug = "ackFirst" THEN "ack"
                                          ELSE "read"]
-    /\ UNCHANGED <<releasedVars, inbox, got, orphans, crashes, senderVars, ai,
-                   live, lockVars, ghostVars>>
+    /\ UNCHANGED <<releasedVars, inbox, got, orphans, stray, crashes,
+                   senderVars, ai, live, lockVars, ghostVars>>
 
 \* The turn starts and reads the batch; a name the old mark held is told
-\* that it may repeat (noMark: never).
+\* that it may repeat (noMark: never). lockPassed: the CLI gets the lock,
+\* and a process the turn starts keeps it for ever.
 Read(d) ==
     /\ dpc[d] = "read"
+    /\ stray' = (stray \/ Bug = "lockPassed")
     /\ got' = got \o [i \in DOMAIN batch[d] |->
                          <<batch[d][i][2],
                            batch[d][i][1] \in tags[d] /\ Bug # "noMark">>]
@@ -241,15 +247,15 @@ Ack(d) ==
     /\ ai' = [ai EXCEPT ![d] = @ + 1]
     /\ dpc' = [dpc EXCEPT ![d] = IF ai[d] + 1 = Len(batch[d]) THEN "clear"
                                  ELSE "ack"]
-    /\ UNCHANGED <<releasedVars, mark, got, orphans, crashes, senderVars,
+    /\ UNCHANGED <<releasedVars, mark, got, orphans, stray, crashes, senderVars,
                    batch, tags, live, lockVars, ghostVars>>
 
 Clear(d) ==
     /\ dpc[d] = "clear"
     /\ mark' = {}
     /\ dpc' = [dpc EXCEPT ![d] = IF Bug = "ackFirst" THEN "read" ELSE "wait"]
-    /\ UNCHANGED <<releasedVars, inbox, got, orphans, crashes, senderVars,
-                   batch, tags, ai, live, lockVars, ghostVars>>
+    /\ UNCHANGED <<releasedVars, inbox, got, orphans, stray, crashes,
+                   senderVars, batch, tags, ai, live, lockVars, ghostVars>>
 
 Wait(d) ==
     /\ dpc[d] = "wait" /\ ~live[d]
@@ -257,14 +263,14 @@ Wait(d) ==
     /\ batch' = [batch EXCEPT ![d] = <<>>]
     /\ tags' = [tags EXCEPT ![d] = {}]
     /\ ai' = [ai EXCEPT ![d] = 0]
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes,
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, live, lockVars, ghostVars>>
 
 \* The CLI's turn ends (whether it succeeded is outside the model).
 TurnEnd(d) ==
     /\ live[d]
     /\ live' = [live EXCEPT ![d] = FALSE]
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes,
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, dpc, batch, tags, ai, lockVars, ghostVars>>
 
 (***************************************************************************)
@@ -277,16 +283,16 @@ Release(d) ==
     /\ drainHold' = drainHold \ {d}
     /\ dpc' = [dpc EXCEPT ![d] = "off"]
     /\ rechecks' = rechecks + (IF Bug = "noRecheck" THEN 0 ELSE 1)
-    /\ UNCHANGED <<inbox, mark, got, orphans, crashes, senderVars, batch, tags,
-                   ai, live, retries, sendHold, ghostVars>>
+    /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars, batch,
+                   tags, ai, live, retries, sendHold, ghostVars>>
 
 \* List the inbox once more; exit if it is empty.
 Recheck ==
     /\ rechecks > 0
     /\ rechecks' = rechecks - 1
     /\ retries' = retries + (IF inbox = {} THEN 0 ELSE 1)
-    /\ UNCHANGED <<inbox, mark, got, orphans, crashes, senderVars, drainerVars,
-                   lockVars, ghostVars>>
+    /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars,
+                   drainerVars, lockVars, ghostVars>>
 
 \* flock(LOCK_EX|LOCK_NB) again and drain; if it fails, the holder drains.
 Retry ==
@@ -296,21 +302,22 @@ Retry ==
        THEN /\ drainHold' = {NewSlot}
             /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
        ELSE UNCHANGED <<drainHold, dpc>>
-    /\ UNCHANGED <<inbox, mark, got, orphans, crashes, senderVars, batch, tags,
-                   ai, live, rechecks, sendHold, ghostVars>>
+    /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars, batch,
+                   tags, ai, live, rechecks, sendHold, ghostVars>>
 
-\* The drainer dies; the mark and the inbox stay, its turn runs on.
+\* The drainer dies, and its CLI is killed with it (PR_SET_PDEATHSIG); the
+\* mark and the inbox stay. noKill: its turn runs on.
 CrashDrainer(d) ==
     /\ dpc[d] # "off" /\ crashes < MaxCrashes
     /\ dpc' = [dpc EXCEPT ![d] = "off"]
     /\ drainHold' = drainHold \ {d}
-    /\ orphans' = orphans + (IF live[d] THEN 1 ELSE 0)
+    /\ orphans' = orphans + (IF live[d] /\ Bug = "noKill" THEN 1 ELSE 0)
     /\ live' = [live EXCEPT ![d] = FALSE]
     /\ batch' = [batch EXCEPT ![d] = <<>>]
     /\ tags' = [tags EXCEPT ![d] = {}]
     /\ ai' = [ai EXCEPT ![d] = 0]
     /\ crashes' = crashes + 1
-    /\ UNCHANGED <<inbox, mark, got, senderVars, releasedVars, sendHold,
+    /\ UNCHANGED <<inbox, mark, got, stray, senderVars, releasedVars, sendHold,
                    ghostVars>>
 
 \* A drainer dies after its release, before or after the second listing.
@@ -319,13 +326,13 @@ CrashReleased ==
     /\ \/ rechecks > 0 /\ rechecks' = rechecks - 1 /\ UNCHANGED retries
        \/ retries > 0 /\ retries' = retries - 1 /\ UNCHANGED rechecks
     /\ crashes' = crashes + 1
-    /\ UNCHANGED <<inbox, mark, got, orphans, senderVars, drainerVars,
+    /\ UNCHANGED <<inbox, mark, got, orphans, stray, senderVars, drainerVars,
                    lockVars, ghostVars>>
 
 OrphanEnd ==
     /\ orphans > 0
     /\ orphans' = orphans - 1
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, crashes, senderVars,
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, stray, crashes, senderVars,
                    drainerVars, lockVars, ghostVars>>
 
 \* A sweep: a process that tries the lock while messages wait and, if it
@@ -334,7 +341,7 @@ RedriveStep ==
     /\ Redrive /\ inbox # {} /\ LockFree /\ FreeSlots # {}
     /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
     /\ drainHold' = {NewSlot}
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, crashes,
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, batch, tags, ai, live, sendHold, ghostVars>>
 
 InSend(s) == Pick(s) \/ Link(s) \/ Try(s) \/ Spawn(s) \/ Finish(s)
@@ -373,6 +380,7 @@ TypeOK ==
     /\ tags \in [Slots -> SUBSET Names]
     /\ ai \in [Slots -> 0..Cardinality(Msgs)]
     /\ live \in [Slots -> BOOLEAN] /\ orphans \in 0..MaxCrashes
+    /\ stray \in BOOLEAN
     /\ rechecks \in Nat /\ retries \in Nat
     /\ sendHold \subseteq Senders /\ drainHold \subseteq Slots
     /\ crashes \in 0..MaxCrashes
@@ -395,6 +403,8 @@ PerSenderFifo == \A s \in Senders : \A i, j \in 1..Count[s] :
 RealTimeOrder == \A y \in ReadMsgs : \A x \in prior[y] :
                      x \in ReadMsgs /\ First(x) < First(y)
 OneTurnAtATime == Cardinality({d \in Slots : live[d]}) + orphans <= 1
+\* A turn runs only while its drainer holds the lock.
+TurnHoldsLock == \A d \in Slots : live[d] => d \in drainHold
 \* No step of a send waits: whatever step a send is at can be taken now.
 SendNeverBlocks == \A s \in Senders :
                        spc[s] \in {"pick", "link", "try", "spawn", "turn"} =>

@@ -3447,7 +3447,7 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
 # sweep. Each known bug has its control (same constants, Bug = "none"); the
 # reach witness and the trace Drain show that the good paths are reachable.
 # foreman_inbox_test: 16,683 distinct states, 18 s on one worker; the crash
-# test: 355,199, 4.5 min on one worker (2026-11-01), hence "default" (two
+# test: 345,955, 3.5 min on one worker (2026-11-01), hence "default" (two
 # workers) and a long timeout.
 
 tlc_test(

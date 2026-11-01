@@ -54,8 +54,8 @@ The drainer, while it holds the lock:
    If a message is there, `Retry`: try the lock again and drain. If the try
    fails, the new holder drains it.
 
-The CLI inherits the lock. A turn whose drainer died (`orphans`) keeps the
-lock until it ends.
+The CLI does not get the lock, and it is killed when its drainer dies, so no
+turn outlives its drainer.
 
 A sender or a drainer may die at any step (`CrashSender`, `CrashDrainer`,
 `CrashReleased`; `MaxCrashes` in all). `RedriveStep` is a sweep: a process that
@@ -106,11 +106,17 @@ repeat (`DuplicatesMarked`; the known bug `noMark`). So the receiver's text
 must be idempotent. A false mark (the drainer died after the mark but before
 the read) only says "may".
 
-**The lock is passed to the CLI.** A `flock` belongs to the open file
-description: descriptors duplicated by `fork(2)` or `dup(2)` share it, and it
-is released when all of them have been closed (`man 2 flock`). A drainer that
-dies during a turn would otherwise free the lock, and a second turn would start
-on the same session beside the first: the known bug `lockNotInherited`.
+**The CLI does not get the lock, and it dies with its drainer.** A `flock`
+belongs to the open file description: descriptors duplicated by `fork(2)` or
+`dup(2)` share it, and it is released when all of them have been closed
+(`man 2 flock`). A lock passed to the CLI reaches whatever its turn starts in
+the background, which keeps it after the turn; then every send and re-check
+finds it busy and nobody drains: the known bug `lockPassed`. So the model
+assumes that a held lock means a drain is under way (`TurnHoldsLock`: a turn
+runs only while its drainer holds the lock). The CLI is killed when its
+drainer dies (`PR_SET_PDEATHSIG`, `man 2 prctl`); a CLI that outlived its
+drainer would run beside the next drainer's turn on the same session: the
+known bug `noKill`, where `OneTurnAtATime` fails.
 
 **The second listing after the release.** Between the drainer's last listing
 and its release, a send can link a message and find the lock still held. That
@@ -133,6 +139,7 @@ fails.
 | `PerSenderFifo` | a sender's messages are read in its order | all |
 | `RealTimeOrder` | a message whose send returned before another's began is read first | all |
 | `OneTurnAtATime` | at most one turn runs (so `got` is one total order) | all |
+| `TurnHoldsLock` | a turn runs only while its drainer holds the lock | all |
 | `SendNeverBlocks` | whatever step a send is at can be taken now | all |
 | `NothingStranded` | with no crash, no message waits once no send and no drainer runs | all |
 | `OneMessagePerName`, `TypeOK` | the shapes | all |
@@ -148,7 +155,7 @@ From TLC, 2026-11-01:
 - `MC_foreman_inbox.cfg`: no crash. 16,683 distinct states (41,105 generated,
   depth 43), 18 s on one worker.
 - `MC_foreman_inbox_crash.cfg`: one crash at any step, with the sweep.
-  355,199 distinct states (1,146,779 generated, depth 58), 4.5 minutes on one
+  345,955 distinct states (1,120,056 generated, depth 57), 3.5 minutes on one
   worker.
 
 Each known bug has the configuration of the same constants as its control:
@@ -166,8 +173,10 @@ Each known bug has the configuration of the same constants as its control:
   `MC_foreman_inbox_ackfirst_nocrash.cfg` runs `ackFirst` with no crash and
   every invariant holds, since the deleted batch is the drainer's until it
   dies.
-- `lockNotInherited` (one crash): the CLI does not hold the lock.
+- `noKill` (one crash): the CLI is not killed when its drainer dies.
   `OneTurnAtATime` fails.
+- `lockPassed`: the CLI gets the lock, and a process its turn starts keeps it.
+  `NothingStranded` fails.
 - `noMark` (one crash): no mark file. `DuplicatesMarked` fails.
 
 `limitations/foreman_inbox_noRedrive.cfg` is one crash with no sweep:
@@ -227,7 +236,6 @@ traces replace these.
 | `recheck` | `Recheck` | the number listed |
 | `retry` | `Retry`, named by the slot it takes | `got` (it took the lock) or `busy` |
 | `crash_drainer`, `crash_released` | `CrashDrainer`, `CrashReleased` | |
-| `orphan_end` | `OrphanEnd` | |
 | `redrive` | `RedriveStep`, named by the slot it takes | |
 
 ## Open questions for the Python step
