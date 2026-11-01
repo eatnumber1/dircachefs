@@ -2798,6 +2798,23 @@ def is_agy_quota_line(line):
             or "RESOURCE_EXHAUSTED" in line)
 
 
+def agy_quota_text(error):
+    """Returns the text of a spent-quota error of agy, else None.
+
+    The run's error is either the plain quota line behind AGY_QUOTA_PREFIX
+    or an error that carries the same wording: a JSON result of status
+    ERROR ("agy result ERROR: ...") or an agy review ("review ERROR: ...").
+    The text goes to model_chain.py from-error, which reads its "Resets in".
+    """
+    if not error:
+        return None
+    if error.startswith(AGY_QUOTA_PREFIX):
+        return error[len(AGY_QUOTA_PREFIX):]
+    if is_agy_quota_line(error):
+        return error
+    return None
+
+
 def run_stream_session(
     agy_bin,
     model,
@@ -4447,12 +4464,12 @@ def run_foreman(
             sessions, role, name, model,
             parse_stream_usage(os.path.join(out_dir, f"{name}.jsonl")),
         )
-        if err and err.startswith(AGY_QUOTA_PREFIX):
+        quota_text = agy_quota_text(err)
+        if quota_text:
             # The run is over with no retry; the mark runs to the reset
             # time agy names in its own words.
             report_availability(
-                chain_cmd, "agy/" + model, err[len(AGY_QUOTA_PREFIX):], None,
-                environ)
+                chain_cmd, "agy/" + model, quota_text, None, environ)
         return ok, err
 
     def run_opencode_session(role, name, prompt):
@@ -4527,7 +4544,7 @@ def run_foreman(
                 environ=environ,
                 git_bin=git_bin,
             )
-        return run_review(
+        review = run_review(
             agy_bin=agy_bin,
             review_model=review_model,
             base=base,
@@ -4536,6 +4553,13 @@ def run_foreman(
             lane=lane,
             environ=environ,
         )
+        quota_text = agy_quota_text(review[1])
+        if quota_text:
+            # An agy review whose JSON says the quota is spent: the model
+            # is marked to the reset time of the error text.
+            report_availability(
+                chain_cmd, "agy/" + review_model, quota_text, None, environ)
+        return review
 
     def check_context(at):
         """Checks the claude session's context and compacts it when over.

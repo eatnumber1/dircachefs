@@ -2397,7 +2397,9 @@ CLI is how it is spent.
   first one with
   `agy quota spent: LINE` in the error, stops agy's process group and has
   `model_chain.py from-error` mark `agy/MODEL` unavailable until the "Resets
-  in 4h45m45s" of the line. A claude
+  in 4h45m45s" of the line; the same mark follows an agy run whose JSON
+  `result` is an ERROR with that wording and an agy review that fails with
+  it. A claude
   worker with Claude reviews never reads the Gemini meter. The panels are
   saved to `usage.before` and `usage.after`, Claude's first. The meter is
   the account's figure as the local `claude` reports it; the
