@@ -345,6 +345,19 @@ class AllowedTest(unittest.TestCase):
     def test_a_tool_other_than_bash_is_allowed(self):
         self.assertEqual(decide("pkill -f bazel", tool="Edit"), [])
 
+    def test_monitor_runs_a_command_so_it_is_judged_like_bash(self):
+        # Monitor runs a shell command in the background (the tools
+        # reference, "Monitor"), so the same rules apply to its command.
+        for command in ("pkill -f bazel", "bazel test //..."):
+            with self.subTest(command=command):
+                self.assertEqual(rules(decide(command, tool="Monitor")),
+                                 rules(decide(command)))
+                self.assertNotEqual(decide(command, tool="Monitor"), [])
+        moments = bash_guard.checklist_moments(
+            hook("git merge x", tool="Monitor"))
+        self.assertEqual(moments, bash_guard.checklist_moments(
+            hook("git merge x")))
+
     def test_input_without_a_command_is_allowed(self):
         self.assertEqual(bash_guard.decide({"tool_name": "Bash"}, LANE, HOME,
                                            lambda path: True), [])
