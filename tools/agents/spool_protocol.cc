@@ -155,7 +155,8 @@ absl::Status CheckFields(const SpoolRequest &request) {
   }
   if (!IsLaneNumber(request.lane())) {
     return InvalidArgumentErrorBuilder()
-           << "lane must be 1 to 3 digits with no leading zero";
+           << absl::StrCat("lane must be 1 to ", kMaxLaneDigits,
+                           " digits with no leading zero");
   }
   RETURN_IF_ERROR(CheckBranch(request.branch()));
   RETURN_IF_ERROR(CheckName(request.name(), request.kind() == "keep_ref"));
@@ -201,8 +202,8 @@ absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json) {
   // object (section 8a: every field is a JSON string): every present known
   // key holds a string, a null included, and a key set twice with the later
   // value null is refused — the message's parse tolerates that one, since it
-  // skips a null before its duplicate check (parser.cc 1257-1264) while the
-  // Struct's map refuses every duplicate (parser.cc 776-786). A refusal of
+  // skips a null before its duplicate check (parser.cc 1243-1253) while the
+  // Struct's map refuses every duplicate (parser.cc 767-776). A refusal of
   // the parse is a refusal of the text's JSON; the message names the rule,
   // never protobuf's error, which quotes the key.
   google::protobuf::Struct object;
