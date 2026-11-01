@@ -118,6 +118,24 @@ TEST(SpoolProtocolTest, ParseRequestRefusals) {
            "branch and name"},
       // JSON that is an object but not a request.
       {.json = R"({"id":")", .message = "the request is not valid JSON"},
+      // JSON the legacy parser accepts and the JSON spec refuses: a
+      // duplicate key with the last one winning, an unquoted key, a
+      // single-quoted string, a trailing comma and a raw control character
+      // inside a string. The legacy mode is off, so each is refused as the
+      // JSON it is not.
+      {.json =
+           R"({"id":"1-1-1","kind":"check","lane":"1","branch":"b","kind":"merge"})",
+       .message = "the request is not valid JSON"},
+      {.json = R"({id:"1-1-1","kind":"check","lane":"1","branch":"b"})",
+       .message = "the request is not valid JSON"},
+      {.json = R"({'id':'1-1-1','kind':'check','lane':'1','branch':'b'})",
+       .message = "the request is not valid JSON"},
+      {.json = R"({"id":"1-1-1","kind":"check","lane":"1","branch":"b",})",
+       .message = "the request is not valid JSON"},
+      {.json =
+           "{\"id\":\"1-1-1\",\"kind\":\"check\",\"lane\":\"1\","
+           "\"branch\":\"a\tb\"}",
+       .message = "the request is not valid JSON"},
       // id: digits and '-'.
       {.json = RequestJson("", "check", "1", "b"),
        .message = "id must be digits and '-'"},
