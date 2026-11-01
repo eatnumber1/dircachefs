@@ -19,27 +19,29 @@ versus requiring a per-CLI hook (Section 3).
 `tools/agents/bash_guard.py:1-769` is a `PreToolUse` hook wired only in
 `.claude/settings.json:24-37` with `"matcher": "Bash|Monitor"`. In
 `tools/agents/bash_guard.py:569` (`COMMAND_TOOLS = ("Bash", "Monitor")`), it
-inspects `tool_input.command` (`tools/agents/bash_guard.py:673-678`), parses
-shell tokens with `shlex` (`tools/agents/bash_guard.py:114-127`), recurses into
-`bash -c`, `sh -c`, and `eval` (`tools/agents/bash_guard.py:378-396`), and
-returns `permissionDecision: "deny"` with a one-paragraph `RULE_SUMMARY`
-(`tools/agents/bash_guard.py:45-56,572-579`). Neither OpenCode nor `agy` reads
+inspects `tool_input.command` (`tools/agents/bash_guard.py:576-579,692-696`),
+parses shell tokens with `shlex` (`tools/agents/bash_guard.py:162-171`),
+recurses into `bash -c`, `sh -c`, and `eval`
+(`tools/agents/bash_guard.py:517-526,540-544`), and on a refusal writes the
+rule's message to stderr and exits 2 (`tools/agents/bash_guard.py:755-765`;
+`RULE_SUMMARY`, one sentence per rule, is at
+`tools/agents/bash_guard.py:60-84`). Neither OpenCode nor `agy` reads
 `.claude/settings.json` or invokes `bash_guard.py`.
 
 1. **`rule-no-pkill-self`** (`docs/rules/agents/no-pkill-self.md`,
-   `tools/agents/bash_guard.py:61-65,266-317,611`): Refuses `pgrep` or `pkill`
-   with `-f` or `--full` (without `-x` or `--exact`) when the pattern matches
-   the full command string (`re.search(pattern, command)` or Invalid regex),
-   because `pgrep -f` / `pkill -f` matches the shell executing the command line
-   itself.
+   `tools/agents/bash_guard.py:61-65,266-317,612-613`): Refuses `pgrep` or
+   `pkill` with `-f` or `--full` (without `-x` or `--exact`) when the pattern
+   matches the full command string (`re.search(pattern, command)`; an invalid
+   regex is allowed, `tools/agents/bash_guard.py:306`), because `pgrep -f` /
+   `pkill -f` matches the shell executing the command line itself.
 2. **`rule-cd-into-lane`** (`docs/rules/agents/cd-into-lane.md`,
    `tools/agents/bash_guard.py:66-68,253-264,368-375,624-625`): When the agent
    is a lane agent (`CLAUDE_PROJECT_DIR` contains `/lanes/lane-` or hook input
-   has `agent_id`, `tools/agents/bash_guard.py:659-665`), tracks `cd` changes
+   has `agent_id`, `tools/agents/bash_guard.py:588-590`), tracks `cd` changes
    across a compound command and refuses `bazel` or `bazelisk` (direct or via
    `bazel_gate.py`) if the resolved working directory is in the main checkout.
 3. **`rule-no-bazel-run-fast`** (`docs/rules/process/no-bazel-run-fast.md`,
-   `tools/agents/bash_guard.py:69-71,345-366,612`): Refuses `bazel run` (direct
+   `tools/agents/bash_guard.py:69-71,345-366,623`): Refuses `bazel run` (direct
    or via `bazel_gate.py`) when `--config=fast` or `--config fast` appears
    before the `--` argument separator, because `fast` is a test-only config that
    triggers an analysis cache discard and full rebuild on `bazel run`.
@@ -65,7 +67,7 @@ returns `permissionDecision: "deny"` with a one-paragraph `RULE_SUMMARY`
    `tools/agents/bazel_gate.py:37-40`).
 7. **`rule-no-bash-bazel-cache`**
    (`docs/rules/process/no-bash-bazel-cache.md`,
-   `tools/agents/bash_guard.py:81-83,481-563,589-599,607-610`): Refuses any
+   `tools/agents/bash_guard.py:81-83,481-563,607-609`): Refuses any
    shell command (other than `cd` or `bazel`/`bazelisk` arguments, while still
    checking redirections on `bazel` commands and inner `sh -c`/`bash -c`/`eval`
    scripts) whose arguments, redirections, or effective `cwd` reference
@@ -90,14 +92,16 @@ external trees a worker may read: `~/.cache/bazel` and
   * `.claude/settings.json:2-23` grants `Read(<tree>/**)` and denies
     `Edit(<tree>/**)` for those eight trees.
   * `foreman.claude_command` (`tools/agents/foreman.py:1840-1906`) runs write
-    jobs with `--permission-mode acceptEdits`, `--permission-prompts none`, and
+    jobs with `--permission-mode acceptEdits`, `--permission-prompts none`,
+    and
     `--allowedTools Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,WebSearch,Monitor`
-    (`CLAUDE_WRITE_TOOLS`, `tools/agents/foreman.py:133-134`). As documented in
-    `tools/agents/foreman.py:124-132` and `tools/agents/README.md:2327-2340`,
-    `acceptEdits` auto-approves file edits and filesystem commands (`mkdir`,
-    `touch`, `rm`, `rmdir`, `mv`, `cp`, `sed`) inside the working directory
-    (the lane), while `Bash` in `--allowedTools` pre-approves arbitrary shell
-    commands without confining `Bash` to the lane.
+    (`CLAUDE_WRITE_TOOLS`, `tools/agents/foreman.py:133-134`). As documented
+    in `tools/agents/foreman.py:124-132` and
+    `tools/agents/README.md:2327-2340`, `acceptEdits` auto-approves file edits
+    and filesystem commands (`mkdir`, `touch`, `rm`, `rmdir`, `mv`, `cp`,
+    `sed`) inside the working directory (the lane), while `Bash` in
+    `--allowedTools` pre-approves arbitrary shell commands without confining
+    `Bash` to the lane.
   * Read-only surveys and reviews (`tools/agents/foreman.py:138,1887-1900`,
     `run_claude_review` at `tools/agents/foreman.py:3145-3163`) run with
     `--permission-mode dontAsk`, `--permission-prompts none`,
@@ -114,9 +118,9 @@ external trees a worker may read: `~/.cache/bazel` and
     built by `foreman.opencode_config` (`tools/agents/foreman.py:750-803`,
     `tools/agents/README.md:2491-2528`).
   * `opencode_config` sets `"*": "ask"`, allows `read`, `grep`, `glob`, `list`
-    (`OPENCODE_READ_TOOLS`, `tools/agents/foreman.py:185`), and denies
+    (`OPENCODE_READ_TOOLS`, `tools/agents/foreman.py:184`), and denies
     `webfetch`, `websearch`, `task`, `execute`, `question`, `skill`, and
-    `todowrite` (`OPENCODE_DENIED`, `tools/agents/foreman.py:173-174`).
+    `todowrite` (`OPENCODE_DENIED`, `tools/agents/foreman.py:174-175`).
   * For write runs (`tools/agents/foreman.py:765-790`), `external_directory` is
     `{"*": "deny", "<tree>/**": "allow"}` for the eight approved read trees;
     `edit` is `{"*": "allow", "/**": "deny", "../**": "deny"}` (F293: OpenCode
@@ -185,22 +189,23 @@ external trees a worker may read: `~/.cache/bazel` and
 * **Provider, paid-API, and quota gates** (`paid_api_refusal`,
   `forbidden_answer_error`, `claude_quota_refusal`, `quota_refusal`,
   `go_quota_refusal`, `plus_quota_refusal`, `go_reserve_refused`,
-  `tools/agents/foreman.py:597-643,1488-1684,3972-4175`): Enforced by `foreman`
-  before dispatch for the respective backend/provider.
+  `tools/agents/foreman.py:597-643,1488-1684,1804,3972-4175`): Enforced by
+  `foreman` before dispatch for the respective backend/provider.
 * **Completion sentinel (`JOB-COMPLETE`) and background task wait**
   (`docs/rules/process/foreground-commands.md`,
   `tools/agents/foreman.py:242-248,2340-2438,2696-2697,2823-2876`): All three
   CLIs require `JOB-COMPLETE` on the final line; only `ClaudeSession` tracks
-  `system/task_started` and `system/task_notification` events to hold follow-up
-  turns while background tasks are running (`tools/agents/foreman.py:2398-2430`).
+  the `background_tasks_changed` event and fails the run when a turn ends with
+  background tasks still running and no `JOB-COMPLETE`
+  (`tools/agents/foreman.py:2399,2425-2430`).
 * **Post-worker history gate** (`run_history_checks`,
   `tools/agents/foreman.py:3543-3619`): In orchestrator mode (`--step` +
-  `--branch`), runs `.github/ci/commit_subjects.sh` and `//tools:test_first_tool`
-  inside `<lane>.gate` after any worker finishes.
+  `--branch`), runs `.github/ci/commit_subjects.sh` and
+  `//tools:test_first_tool` inside `<lane>.gate` after any worker finishes.
 * **`bazel_gate.py` host-wide slot gate and pre-merge evidence**
-  (`tools/agents/bazel_gate.py:1-800`): When invoked, acquires 1 or 2 of 4
+  (`tools/agents/bazel_gate.py:1-814`): When invoked, acquires 1 or 2 of 4
   shared units on `/tmp/opencode/dcfs-bazel-slots` (`flock`,
-  `tools/agents/bazel_gate.py:42-60,342-409`), injects `--jobs`,
+  `tools/agents/bazel_gate.py:42-60,493-590`), injects `--jobs`,
   `--local_resources=cpu=`, and `--local_test_jobs`
   (`tools/agents/bazel_gate.py:452-462`), refuses nested gate calls when
   `DCFS_GATE_CLAIM` is already held (`tools/agents/bazel_gate.py:218-279`),
@@ -233,10 +238,10 @@ an agent during a turn because no CLI hook or OS guard blocks the action today:
   No CLI hook blocks a background `while ...; do sleep; done` loop that outlives
   its parent command when the run ends without PID namespace teardown.
 * **Keep the lane's Bazel server warm**
-  (`docs/rules/process/lane-bazel-server-stays.md:1-18`): `bazel_gate.UNMETERED`
-  permits `bazel shutdown` and `bazel clean` (`tools/agents/bazel_gate.py:37-40`),
-  so no guard prevents a worker from shutting down or cleaning its lane's Bazel
-  server.
+  (`docs/rules/process/lane-bazel-server-stays.md:1-18`):
+  `bazel_gate.UNMETERED` permits `bazel shutdown` and `bazel clean`
+  (`tools/agents/bazel_gate.py:37-40`), so no guard prevents a worker from
+  shutting down or cleaning its lane's Bazel server.
 * **Do not use worktree isolation / keep notes in the repo / use Edit tool**
   (`docs/rules/agents/lane-checkouts.md:1-18`,
   `docs/rules/agents/repo-is-the-notebook.md:1-17`,
@@ -329,7 +334,8 @@ published page; CLI commands and flags are documented under `/docs/settings` and
     can therefore invoke `tools/agents/bash_guard.py` (or implement its checks)
     on `output.args.command` inside `tool.execute.before` and throw `new Error`
     on a violation.
-* **Where plugins and config are loaded, and `OPENCODE_DISABLE_PROJECT_CONFIG`**:
+* **Where plugins and config are loaded, and
+  `OPENCODE_DISABLE_PROJECT_CONFIG`**:
   * In `https://opencode.ai/docs/plugins/`, local plugins are loaded from
     `.opencode/plugins/` (project-level) and `~/.config/opencode/plugins/`
     (global), and npm plugins from the `"plugin"` array in `opencode.json`.
@@ -388,13 +394,14 @@ published page; CLI commands and flags are documented under `/docs/settings` and
   * **`PreToolUse` input/output contract**: In
     `https://antigravity.google/docs/hooks`, a `PreToolUse` command hook
     matches tool names via regex in `"matcher"` (such as `"run_command"` for
-    shell commands, or `"write_to_file|replace_file_content|multi_replace_file_content"`).
-    It receives JSON on `stdin` with `toolCall.name` and `toolCall.args` (for
+    shell commands, or
+    `"write_to_file|replace_file_content|multi_replace_file_content"`). It
+    receives JSON on `stdin` with `toolCall.name` and `toolCall.args` (for
     `run_command`, `CommandLine`, `Cwd`, and `WaitMsBeforeAsync`) plus
     `workspacePaths`, and writes JSON to `stdout` with `"decision"` set to
-    `"allow"`, `"auto_approve"`, `"deny"` ("Hard blocks execution immediately"),
-    `"ask"`, `"force_ask"`, or `"deny_unless_prior_grant"`, an optional
-    `"reason"`, and an optional `"overwrite"` object merged into
+    `"allow"`, `"auto_approve"`, `"deny"` ("Hard blocks execution
+    immediately"), `"ask"`, `"force_ask"`, or `"deny_unless_prior_grant"`, an
+    optional `"reason"`, and an optional `"overwrite"` object merged into
     `toolCall.args`.
 * **Permission and policy settings (`settings.json` and `--settings`)**:
   * In `https://antigravity.google/docs/permissions`, "Every sensitive
@@ -482,27 +489,30 @@ published page; CLI commands and flags are documented under `/docs/settings` and
 `docs/plan/notes/lane-containment-deploy-2026-10-31.md:1-362`) builds a
 rootless `bwrap` container with:
 
-* `--ro-bind / /` (`tools/agents/lane_sandbox.cc:193`), `--tmpfs /tmp`
-  (`tools/agents/lane_sandbox.cc:208`), and `--bind` for `cfg.rw_dirs`
-  (`tools/agents/lane_sandbox.cc:227-244`; `lane_sandbox_main.cc:85-97`
-  requires `/tmp/opencode/dcfs-bazel-slots`).
-* `--tmpfs $HOME` (`tools/agents/lane_sandbox.cc:323`), followed in mount order
-  by `--bind ~/.cache/bazel ~/.cache/bazel`
-  (`tools/agents/lane_sandbox.cc:263-264,325`), `--ro-bind` for each entry in
-  `cfg.ro_dirs` and `kHomeRoDirs` (`tools/agents/lane_sandbox.cc:29-39,326`),
-  and finally `--bind <lane> <lane>` (`tools/agents/lane_sandbox.cc:265-266,331`).
-* `--unshare-user --unshare-pid --unshare-uts --unshare-ipc --die-with-parent`
-  and `--chdir <lane>` (`tools/agents/lane_sandbox.cc:293-301,332`).
+* the host root read-only (`--ro-bind / /`, `tools/agents/lane_sandbox.cc:193`),
+  a private `--tmpfs /tmp` (`tools/agents/lane_sandbox.cc:307`), and `--tmpfs`
+  over HOME, which hides the main checkout, the other lanes and every user
+  file below HOME unless bound again;
+* then, in this mount order: `cfg.ro_dirs` read-only (line 324), the Bazel
+  cache read-write (325), the disk cache (326), the bazelisk download
+  read-only, the lane read-write (328), the credential files read-only (330),
+  `cfg.rw_dirs` read-write (332) and the gate slots (336), which sits after
+  the `/tmp` tmpfs that would hide it
+  (`lane_sandbox_main.cc` refuses to start without the slots directory);
+* `--unshare-user --unshare-pid --die-with-parent --new-session` and
+  `--chdir <lane>` (`tools/agents/lane_sandbox.cc:337`); no UTS or IPC
+  namespace and no network namespace.
 
 As modeled in `docs/plan/notes/lane-containment-model-2026-10-30.md:191-212`
 and `docs/plan/notes/lane-containment-deploy-2026-10-31.md:28-30,78-84`, passing
 `$DCFS_MAIN_REPO`, sibling lanes, and the seven `~/Sources/*` trees in
-`ro_dirs` while binding `<lane>` read-write last makes every path outside the
+`ro_dirs` and binding `<lane>` read-write over them makes every path outside the
 assigned lane, `/tmp`, and `~/.cache/bazel` either read-only (`EROFS`) or
 absent from `$HOME` (`ENOENT`). If the agent CLI itself runs inside
 `lane_sandbox`, its own state directory (`~/.claude`,
 `~/.local/share/opencode`, or `~/.gemini`) also needs a writable mount
-(`docs/plan/notes/lane-containment-deploy-2026-10-31.md:124-156`).
+(`docs/plan/notes/lane-containment-deploy-2026-10-31.md`, section 4, the
+`rw_dirs` row, and section 8).
 
 ### 3.2 Guard-by-guard analysis: environment vs per-CLI hook
 
@@ -520,12 +530,12 @@ absent from `$HOME` (`ENOENT`). If the agent CLI itself runs inside
    * **Can the environment enforce it?** **Yes, for `$HOME` by construction.**
      `--tmpfs $HOME` (`tools/agents/lane_sandbox.cc:323`) hides every host
      directory under `$HOME` unless explicitly bound via `ro_dirs` or
-     `kHomeRoDirs`, preventing `Read`, `Grep`, or `Bash` in any CLI from
+     `ro_dirs`, preventing `Read`, `Grep`, or `Bash` in any CLI from
      reading unapproved `$HOME` trees.
 3. **`rule-cd-into-lane` (never run `bazel` in the main checkout)**:
    * **Can the environment enforce it?** **Yes, by construction.** First,
      `lane_sandbox` starts with `--chdir <lane>`
-     (`tools/agents/lane_sandbox.cc:299`) and either omits `$DCFS_MAIN_REPO`
+     (`tools/agents/lane_sandbox.cc:337`) and either omits `$DCFS_MAIN_REPO`
      from `--tmpfs $HOME` or mounts it read-only. Second, if `bazel` on `PATH`
      inside the sandbox is a gate launcher, checking `os.getcwd()` against
      `$DCFS_MAIN_REPO` (as `tools/agents/bash_guard.py:253-264` does) refuses
@@ -540,8 +550,9 @@ absent from `$HOME` (`ENOENT`). If the agent CLI itself runs inside
      `tools/agents/bazel_gate.py:125-156` and
      `tools/agents/bazel_gate.py:628-631` (`looping_wrapper`) refuse a
      `#!`-script on `PATH` that references `bazel_gate`, because
-     `tools/agents/bazel_gate.py:669` calls `os.execvp("bazel", ...)` and would
-     re-exec the wrapper in an infinite loop (observed in
+     `bazel_gate.py` starts the real `bazel` by name with `subprocess.Popen`
+     (`tools/agents/bazel_gate.py:753`) and a `PATH` script that calls the gate
+     would be started again, in an infinite loop (observed in
      `docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md:210-221`). In
      addition, if an agent explicitly runs `bazel_gate.py` with `bazel` while
      `bazel` on `PATH` is also the gate launcher, the inner `bazel` would hit
@@ -562,7 +573,7 @@ absent from `$HOME` (`ENOENT`). If the agent CLI itself runs inside
    * **Can the environment enforce it?** **No; requires a per-CLI hook.**
      `~/.cache/bazel` cannot be unmounted inside `lane_sandbox` because `bazel`
      runs inside the sandbox as a shell command and requires read-write access
-     to `~/.cache/bazel` (`tools/agents/lane_sandbox.cc:263-264`,
+     to `~/.cache/bazel` (`tools/agents/lane_sandbox.cc:325`,
      `tools/agents/lane_sandbox.cc:325`;
      `docs/plan/notes/lane-sandbox-2026-10-27.md:19-21`). Moreover, the CLI's
      `Read`/`Grep` tools and its `Bash` subshells run under the same UID and
@@ -577,7 +588,7 @@ absent from `$HOME` (`ENOENT`). If the agent CLI itself runs inside
      `--unshare-pid` and `--die-with-parent`
      (`tools/agents/lane_sandbox.cc:296-298`;
      `docs/plan/notes/lane-sandbox-2026-10-27.md:67-81`,
-     `docs/plan/notes/lane-sandbox-2026-10-27.md:164-174`) prevent a lane's
+     `docs/plan/notes/lane-sandbox-2026-10-27.md:67-81`) prevent a lane's
      `pkill -f` from killing processes in other lanes or on the host and kill
      all background loops when the sandbox exits. Within the sandbox's own PID
      namespace, `pkill -f <pattern>` can still kill the subshell running the
@@ -610,13 +621,13 @@ absent from `$HOME` (`ENOENT`). If the agent CLI itself runs inside
 
 | Guard | Environment (`lane_sandbox` + `PATH` shims) | Per-CLI hook needed? | Mechanism on OpenCode | Mechanism on `agy` |
 |---|---|---|---|---|
-| Lane write confinement (`Edit` + `Bash`) & `APPROVED_READ_TREES` | **Yes**: `--ro-bind / /`, `--tmpfs $HOME`, `ro_dirs` for main, other lanes, and 7 `~/Sources/*` trees; `--bind <lane>` last (`tools/agents/lane_sandbox.cc:319-331`) | No (defense in depth only) | `lane_sandbox` + existing F293 `permission.edit` / `external_directory` (`tools/agents/foreman.py:765-790`) | `lane_sandbox` + `permissions.deny` or `--mode accept-edits` (Section 2.2) |
+| Lane write confinement (`Edit` + `Bash`) & `APPROVED_READ_TREES` | **Yes**: `--ro-bind / /`, `--tmpfs $HOME`, `ro_dirs` for main, other lanes, and 7 `~/Sources/*` trees; `--bind <lane>` over them (`tools/agents/lane_sandbox.cc:324-328`) | No (defense in depth only) | `lane_sandbox` + existing F293 `permission.edit` / `external_directory` (`tools/agents/foreman.py:765-790`) | `lane_sandbox` + `permissions.deny` or `--mode accept-edits` (Section 2.2) |
 | `rule-cd-into-lane` (`bazel` in main) | **Yes**: `--chdir <lane>` + main read-only/unmounted + `cwd` check in `bazel` `PATH` launcher | No | `bazel` `PATH` launcher / `lane_sandbox` | `bazel` `PATH` launcher / `lane_sandbox` |
 | `rule-parallelism-and-budget` (`bazel_gate.py`) | **Yes**: `bazel` `PATH` launcher into `bazel_gate.py` (once `looping_wrapper` and `DCFS_GATE_CLAIM` pass-through are updated, `tools/agents/bazel_gate.py:125-156`, `tools/agents/bazel_gate.py:218-279`) | No | `bazel` `PATH` launcher | `bazel` `PATH` launcher |
 | `rule-no-bazel-run-fast` | **Yes**: check `run --config=fast` in `bazel_gate.py` / `bazel` `PATH` launcher | No | `bazel_gate.py` / `bazel` `PATH` launcher | `bazel_gate.py` / `bazel` `PATH` launcher |
 | `rule-no-pkill-self` & orphaned loops | **Partial/Yes**: `--unshare-pid --die-with-parent` isolates other lanes and reaps loops; `pgrep`/`pkill` `PATH` shim can check `/proc/$PPID/cmdline` | Optional if `pgrep`/`pkill` shim used | `pgrep`/`pkill` `PATH` shim or `tool.execute.before` plugin | `pgrep`/`pkill` `PATH` shim or `.agents/hooks.json` `PreToolUse` |
 | `rule-no-reset-hard-dirty` | **Yes (via `git` `PATH` shim)**: shim checks `git status --porcelain --untracked-files=no` before `reset --hard` | Optional if `git` shim used | `git` `PATH` shim or `tool.execute.before` plugin | `git` `PATH` shim or `.agents/hooks.json` `PreToolUse` |
-| `rule-no-bash-bazel-cache` (`~/.cache/bazel` via Bash) | **No**: `bazel` inside sandbox needs `~/.cache/bazel` rw (`tools/agents/lane_sandbox.cc:263-264`); OS cannot distinguish `Read` tool from `Bash` `cat` | **Yes** | Plugin `tool.execute.before` on `bash` calling `bash_guard.py` (Section 2.1) | `.agents/hooks.json` `PreToolUse` on `run_command` calling `bash_guard.py` (Section 2.2) |
+| `rule-no-bash-bazel-cache` (`~/.cache/bazel` via Bash) | **No**: `bazel` inside sandbox needs `~/.cache/bazel` rw (`tools/agents/lane_sandbox.cc:325`); OS cannot distinguish `Read` tool from `Bash` `cat` | **Yes** | Plugin `tool.execute.before` on `bash` calling `bash_guard.py` (Section 2.1) | `.agents/hooks.json` `PreToolUse` on `run_command` calling `bash_guard.py` (Section 2.2) |
 | `rule-no-pipe-bazel` (`bazel \| head && ...`) | **No**: shell parses pipeline and `pipefail` before `bazel` runs | **Yes** | Plugin `tool.execute.before` on `bash` calling `bash_guard.py` | `.agents/hooks.json` `PreToolUse` on `run_command` calling `bash_guard.py` |
 | Orchestrator moment checklists | **No**: requires injecting prompt context into the agent turn | **Yes** (for non-Claude orchestrators) | Plugin hook (`tool.execute.before`) | `.agents/hooks.json` `PreInvocation` / `PostInvocation` `injectSteps` |
 | `rule-stop-on-denial` | **No**: handled by `foreman` stream monitor | **Yes** (in `foreman.py` for `agy`) | Already enforced (`opencode_denials`, `tools/agents/foreman.py:820-845`) | Add denial check in `run_stream_session` (`tools/agents/foreman.py:2808-2857`) |
