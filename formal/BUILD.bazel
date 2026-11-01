@@ -3287,6 +3287,67 @@ combined_tests(
     ],
 )
 
+# The flight recorder's capture channel (docs/plan/notes/kernel-tracing-
+# 2026-10-31.md, "Flight recorder design"): the guest's trace events reach a
+# host file through a console, and the host may end the guest at any step.
+# Each known bug is a design the review of that note refused or a verdict it
+# found unsafe, with the main configuration as its control (same constants,
+# Bug = "none"); the reach witnesses show that the good path is reachable.
+tlc_test(
+    name = "flight_recorder_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_flight_recorder.cfg",
+    spec = "flight_recorder.tla",
+)
+
+tlc_test(
+    name = "flight_recorder_kill_anytime_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_flight_recorder_kill_anytime.cfg",
+    spec = "flight_recorder.tla",
+)
+
+FLIGHT_RECORDER_KNOWN_BUGS = {
+    "in_guest_dump": "Invariant HungRunLeavesEmitted is violated",
+    "complete_with_loss": "Invariant CompleteMeansNoLoss is violated",
+}
+
+[
+    tlc_test(
+        name = "known_bug_flight_recorder_%s_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/flight_recorder_%s.cfg" % bug,
+        expect_violation = violation,
+        spec = "flight_recorder.tla",
+    )
+    for bug, violation in FLIGHT_RECORDER_KNOWN_BUGS.items()
+]
+
+[
+    tlc_test(
+        name = "flight_recorder_reach_%s_test" % witness,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_flight_recorder_reach_%s.cfg" % witness,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "flight_recorder.tla",
+    )
+    for witness, invariant in [
+        ("complete", "ReachComplete"),
+        ("noanswer", "ReachNoAnswer"),
+        ("kept_after_kill", "ReachKeptAfterKill"),
+        ("loss_visible", "ReachLossVisible"),
+    ]
+]
+
+
 # Every TLC run above (spec, configuration and modules), for
 # //formal/spec_check:spec_check_test; the query prints their attributes and
 # the files the generated configurations are. Trace validation's runs are not
