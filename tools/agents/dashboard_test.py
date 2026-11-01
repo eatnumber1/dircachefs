@@ -4965,7 +4965,8 @@ class RenderHtmlTest(unittest.TestCase):
                       "Which model is fit for what", "Cost per merged step",
                       "Cost model: reserve and free to spend",
                       "Cost model: which pool each role draws",
-                      "Liveness", "Being worked on", "Next", "Landed in the last 7 days",
+                      "Liveness", "Being worked on", "Next",
+                      "Landed in the last 7 days",
                       "Milestones"):
             self.assertIn(panel, page)
 
