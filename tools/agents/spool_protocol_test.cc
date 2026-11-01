@@ -507,5 +507,60 @@ TEST(SpoolProtocolTest, CheckAgainstReposEchoesAtMostFortyBytes) {
                                         std::string(40, 'a'))));
 }
 
+// Each class of the branch's alphabet [A-Za-z0-9._/-] is accepted at both of
+// its ends, and the byte just outside each end is refused; the name's alphabet
+// [A-Za-z0-9._-] is the same without '/'.
+TEST(SpoolProtocolTest, TheAlphabetsOfABranchAndOfAName) {
+  std::string_view branch_ok = "azAZ09._/-";
+  for (char c : branch_ok) {
+    std::string branch = absl::StrCat("b", std::string(1, c));
+    EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "1", branch)), IsOk())
+        << branch;
+  }
+  std::string_view name_ok = "azAZ09._-";
+  for (char c : name_ok) {
+    std::string name = absl::StrCat("n", std::string(1, c));
+    EXPECT_THAT(ParseRequest(RequestJson(kId, "keep_ref", "1", "b", name)),
+                IsOk())
+        << name;
+  }
+  // The bytes next to the ends of the ranges, and a space.
+  std::string_view outside = "`{@[:  ";
+  for (char c : outside) {
+    std::string branch = absl::StrCat("b", std::string(1, c));
+    EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "1", branch)),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << branch;
+    std::string name = absl::StrCat("n", std::string(1, c));
+    EXPECT_THAT(ParseRequest(RequestJson(kId, "keep_ref", "1", "b", name)),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << name;
+  }
+  // '/' is a branch byte and not a name byte.
+  EXPECT_THAT(ParseRequest(RequestJson(kId, "keep_ref", "1", "b", "n/")),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// JSON white space (RFC 8259: space, tab, line feed, carriage return) may
+// come before the object.
+TEST(SpoolProtocolTest, EachKindOfWhiteSpaceMayPrecedeTheObject) {
+  for (std::string_view space : {" ", "\t", "\n", "\r"}) {
+    EXPECT_THAT(
+        ParseRequest(absl::StrCat(space, RequestJson(kId, "check", "1", "b"))),
+        IsOk());
+  }
+}
+
+// CheckAgainstRepos takes any SpoolRequest: a name on a kind that has none is
+// refused before the repositories are read.
+TEST(SpoolProtocolTest, CheckAgainstReposRefusesANameOnAKindWithoutOne) {
+  FakeRepoView view;
+  SpoolRequest request = MakeRequest(kId, "check", "4", "b", "n");
+  EXPECT_THAT(CheckAgainstRepos(request, view),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       ::testing::StrEq("name is only for the keep_ref kind")));
+  EXPECT_EQ(view.calls, 0);
+}
+
 }  // namespace
 }  // namespace dcfs::spool
