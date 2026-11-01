@@ -504,8 +504,9 @@ argued, not checked.
   out-of-band changes (the revalidation model shows the cached mode and cached
   directory answers do not survive them); and, for fsync, what the backing
   does not guarantee. These are statements of what to expect, not open bugs.
-- **Reachability.** `small_coverage_test`, `nolock_small_coverage_test` and
-  `rename_nolock_coverage_test` (large) compare TLC's `-coverage` report with committed reports in
+- **Reachability.** `small_coverage_test` (large),
+  `nolock_small_coverage_test` and `rename_nolock_coverage_test` (medium)
+  compare TLC's `-coverage` report with committed reports in
   `formal/coverage/` and fail if an action that was taken no longer is. 13
   `interrupt_reach_<pc>_test` targets show that each interruption point is
   reached by an interrupted request.

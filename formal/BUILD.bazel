@@ -561,7 +561,12 @@ tlc_test(
 # conjuncts no other cell fails alone. Phase 3 linking a source another
 # rename moved changes the rename's names at a step that is no syscall
 # (RenameObservedAtomic's second conjunct); a failed rename replying
-# success breaks RenameErrorAtomic's second.
+# success breaks RenameErrorAtomic's second. States before the
+# counterexample, each alone on 2026-11-01 (the evidence note's section 5;
+# a run cut at the first violation, states left on the queue):
+# rename_stale_source_observed 101,099 (16 s),
+# phase1_reads_every_guard_event_eagain 1,163 (2 s),
+# rename_reply_ok_after_failure 71,208 (9 s).
 tlc_test(
     name = "known_bug_rename_stale_source_observed_test",
     resources = "small",
@@ -2711,20 +2716,18 @@ ORACLE_PREMISES = {
 ]
 
 
-# Step 12.12a: TLC's coverage of every action (-coverage) in MC_small and
-# MC_nolock_small, against the committed reports in coverage/: an action a
-# report shows taken must stay taken (a zero is dead code or a gap; the
-# reports list the zeros with the reason). Coverage slows TLC: MC_small alone is
-# 12 min at load 13 (845 s in the F304 survey,
-# lane-14/.review/survey-sizing/report.md), so large;
-# MC_nolock_small took 139 to 168 s four tests at a time on 2026-10-31, so
-# medium (docs/plan/notes/f304-sizing-2026-10-31.md). P6-S1 adds
-# MC_rename_nolock, the one configuration where a rename's syscall and phase 3
-# fail and its phase 1 waits; large until a measurement sizes it.
+# Step 12.12a: TLC's coverage of every action (-coverage) in MC_small,
+# MC_nolock_small and MC_rename_nolock, against the committed reports in
+# coverage/: an action a report shows taken must stay taken (the reports list
+# the zeros with the reason). Sizes from measurements: MC_small 845 s (F304
+# survey, lane-14/.review/survey-sizing/report.md), so large; MC_nolock_small
+# 139 to 168 s and MC_rename_nolock 176 s alone (coverage/MC_rename_nolock.txt
+# header), so medium, whose host test gets 2x at long
+# (docs/plan/notes/f304-sizing-2026-10-31.md).
 COVERAGE_TIERS = {
     "small": ("large", "eternal"),
     "nolock_small": ("medium", "long"),
-    "rename_nolock": ("large", "eternal"),
+    "rename_nolock": ("medium", "long"),
 }
 
 [
