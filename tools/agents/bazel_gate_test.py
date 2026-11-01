@@ -989,11 +989,15 @@ sys.exit(bazel_gate.main(sys.argv[3:], directory=pathlib.Path(sys.argv[2])))
                                             self.start_time_of(child.pid)))
         self.finish(child)
 
-    def test_a_gate_started_under_a_held_claim_is_refused_at_once(self):
-        # Another gate, in a directory of its own, holds admission: a gate
-        # that went on would block on it, and the client would see
-        # "wait" first. The client is the first to know (stdout of the
-        # nested gate), so nothing is decided by time.
+    def nested_gate_under_a_claim(self, client_env):
+        """Runs a gate whose client starts a gate (with `client_env` as its
+        environment, or its own when None) while another gate, in a
+        directory of its own, holds admission, and returns the outcome the
+        client saw: {"blocked": True} when the nested gate waited for
+        admission, else its status and stderr; and the outer gate's pid."""
+        # A gate that went on would block on the admission, and the client
+        # would see "wait" first. The client is the first to know (stdout of
+        # the nested gate), so nothing is decided by time.
         other = self.directory.parent / "other"
         other.mkdir()
         script = self.directory.parent / "nested_gate.py"
@@ -1017,7 +1021,7 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "build", "//x"],
             "import json, os, subprocess, sys\n"
             "nested = subprocess.Popen([sys.executable, '-I', %r, %r, "
             "%r], stdout=subprocess.PIPE, stderr=subprocess.PIPE, "
-            "text=True)\n"
+            "text=True, env=%r)\n"
             "if nested.stdout.readline().strip() == 'wait':\n"
             "    nested.kill()\n"
             "    nested.wait()\n"
@@ -1029,24 +1033,38 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "build", "//x"],
             "nested.stderr.close()\n"
             "print(json.dumps(result), flush=True)\n"
             % (str(script), str(pathlib.Path(self.gate.__file__).parent),
-               str(other)))
+               str(other), client_env))
         with open(other / "admission", "a", encoding="utf-8") as third:
             fcntl.flock(third, fcntl.LOCK_EX)
             outer = self.start_main(client, "test", "//...")
             result = json.loads(outer.stdout.readline())
             self.assertEqual(outer.wait(), 0)
+        return result, outer.pid, other
+
+    def test_a_gate_started_under_a_held_claim_is_refused_at_once(self):
+        result, pid, other = self.nested_gate_under_a_claim(None)
         self.assertEqual(result["blocked"], False,
                          "the nested gate queued for admission")
         self.assertEqual(result["status"], 1)
         self.assertIn("a gate started under a held claim would wait for "
                       "units its own parent holds", result["stderr"])
-        self.assertIn("pid %d" % outer.pid, result["stderr"])
+        self.assertIn("pid %d" % pid, result["stderr"])
         self.assertIn("docs/rules/process/fail-no-answer.md",
                       result["stderr"])
         self.assertIn("docs/rules/process/parallelism-and-budget.md",
                       result["stderr"])
         # It took no claim: it made no unit file.
         self.assertFalse((other / "unit-0").exists())
+
+    def test_a_client_that_clears_its_environment_is_not_refused(self):
+        # The limit of the refusal (README, "A gate under a held claim"): it
+        # reads the marker in the environment, so a client that starts the
+        # gate under `env -i`, a wrapper that rebuilds the environment or a
+        # sudo that resets it takes the marker away, and the gate goes on to
+        # wait for admission as it did before the marker, with no message.
+        # The test records the gap; closing it is another step.
+        result, _, other = self.nested_gate_under_a_claim({})
+        self.assertEqual(result, {"blocked": True})
 
     def test_the_holder_itself_is_refused_with_the_right_start_time(self):
         marker = "%d:%s" % (os.getpid(), self.start_time_of(os.getpid()))
@@ -1143,9 +1161,9 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "build", "//x"],
         self.assertEqual(self.gate.process_start_time(child.pid), before)
 
     def test_run_program_has_no_marker_and_its_nested_gate_claims(self):
-        # The claim ends before the program runs (F237d): the build's client
-        # carries the marker and the program does not, so the gate it starts
-        # claims as any other would.
+        # The claim is let go before a run's program starts, so the program
+        # holds no unit: the build's client carries the marker and the program
+        # does not, and the gate the program starts claims as any other would.
         nested = self.directory.parent / "nested" / "bazel"
         nested.parent.mkdir()
         nested.write_text("#!/usr/bin/python3\nprint('nested', flush=True)\n",
@@ -1454,6 +1472,109 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "build", "//x"],
         self.assertTrue((self.directory / "unit-1").exists())
         with self.gate.reserve(self.directory, 4):
             pass
+
+
+class WaiterMutantsTest(unittest.TestCase):
+    """A waiter that can miss a release or lets go of what it has fails a test.
+
+    The tests of the wait (SlotsTest) are run against copies of the gate with
+    one change each, the way a mutation run would be: each copy must fail the
+    test written for what it breaks, and the unchanged gate must pass the same
+    tests, so that a failure is the change's and not the harness's.
+    """
+
+    # The claim's wait, as bazel_gate.py has it: blocks in flock on the first
+    # unit found occupied, keeps it, and scans again.
+    WAIT = (
+        "                    flock(lock.fileno(), fcntl.LOCK_EX)\n"
+        "                    held.append(lock.fileno())\n")
+    TRACED_WAIT = (
+        "                    trace(actor, \"wait\", "
+        "f=pathlib.Path(lock.name).name)\n")
+
+    RUNNER = '''
+import importlib.util, sys, unittest
+sys.path.insert(0, sys.argv[1])
+spec = importlib.util.spec_from_file_location("gate_tests", sys.argv[2])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+suite = unittest.defaultTestLoader.loadTestsFromNames(sys.argv[3:], module)
+result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite)
+sys.exit(0 if result.wasSuccessful() else 1)
+'''
+
+    def run_tests(self, replacement, names):
+        """Runs the tests `names` of SlotsTest against a copy of the gate in
+        which WAIT or TRACED_WAIT is replaced by `replacement` (None: the
+        gate as it is): (exit status, output)."""
+        source = pathlib.Path(importlib.import_module("bazel_gate").__file__)
+        copy = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Copies, not links: the tests put their own directory first on the
+        # path, by the resolved path of the test file.
+        for module in source.resolve().parent.glob("*.py"):
+            shutil.copy(module, copy / module.name)
+        if replacement is not None:
+            text = (copy / "bazel_gate.py").read_text(encoding="utf-8")
+            old, new = replacement
+            self.assertEqual(text.count(old), 1, old)
+            (copy / "bazel_gate.py").write_text(text.replace(old, new),
+                                                encoding="utf-8")
+        # The trace of the gate is another test's (//formal:trace_gate_test):
+        # a run of a mutant writes none.
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("DCFS_BAZEL_GATE_TRACE")}
+        done = subprocess.run(
+            [sys.executable, "-I", "-c", self.RUNNER, str(copy),
+             str(copy / "bazel_gate_test.py"),
+             *["SlotsTest." + name for name in names]],
+            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, check=False)
+        return done.returncode, done.stdout
+
+    def assert_fails(self, replacement, names):
+        status, output = self.run_tests(replacement, names)
+        self.assertNotEqual(status, 0, output)
+        for name in names:
+            self.assertRegex(output, r"(?m)^(FAIL|ERROR): %s " % name)
+
+    NAMES = (
+        "test_waiter_wakes_on_each_release_it_waits_for",
+        "test_waiter_keeps_the_unit_it_blocked_on_and_uses_the_units_freed",
+        "test_third_full_invocation_waits_and_exit_releases",
+    )
+
+    def test_the_gate_as_it_is_passes_the_tests_the_mutants_fail(self):
+        status, output = self.run_tests(None, self.NAMES)
+        self.assertEqual(status, 0, output)
+
+    def test_a_wait_on_a_descriptor_that_gets_no_release_fails(self):
+        # The wake is an event read from a descriptor, which the release does
+        # not write: the waiter would block for ever on the unit it found
+        # occupied (an inotify watch that drops the event is the same).
+        self.assert_fails(
+            (self.WAIT,
+             "                    os.read(os.pipe()[0], 1)\n"
+             "                    held.append(lock.fileno())\n"),
+            self.NAMES[:1])
+
+    def test_a_waiter_that_lets_go_of_the_unit_it_woke_for_fails(self):
+        # It takes the unit and lets go, then takes it again in the scan: a
+        # claim that came between the two takes the unit the waiter waited
+        # for (the release is missed).
+        self.assert_fails(
+            (self.WAIT,
+             "                    flock(lock.fileno(), fcntl.LOCK_EX)\n"
+             "                    flock(lock.fileno(), fcntl.LOCK_UN)\n"),
+            self.NAMES[1:2])
+
+    def test_a_waiter_that_lets_go_of_admission_fails(self):
+        # The gate before gate-fair: the claim gives admission up while it
+        # waits, and the claims that come after it overtake it.
+        self.assert_fails(
+            (self.TRACED_WAIT,
+             "                    flock(admission.fileno(), fcntl.LOCK_UN)\n"
+             + self.TRACED_WAIT),
+            self.NAMES[2:])
 
 
 class CapsTest(unittest.TestCase):

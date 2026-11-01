@@ -3208,7 +3208,11 @@ names a live process of that start time refuses at once (`RefuseUnderClaim`,
 `Refuse`). A run's program runs after the claim is let go (F237d), carries no
 marker, and its nested gates claim as any other. The cells below show both: the
 deadlock without the refusal (`known_bug_gate_nested_under_claim_test`) and
-the end with it (`gate_nested_refused_test`).
+the end with it (`gate_nested_refused_test`). Every cell that is the code sets
+`RefuseUnderClaim <- Yes`; only the known bugs leave it off. The model has the
+refusal wherever the marker reaches the nested gate: a client that clears its
+environment, or a gate in a pid namespace of its own, is not refused, and the
+model does not show it (tools/agents/README.md, "A gate under a held claim").
 
 A gate of a `bazel run` has two phases (F237d): the build, under its claim,
 by the Bazel client; then the program, which holds no unit, because the gate

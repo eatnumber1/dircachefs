@@ -1302,9 +1302,23 @@ gate (`test_first_tool`, `merge_lane --check`, `sweeps`, the CI scripts) do
 it from a `bazel run` program or from the shell; the coverage step's check
 (`//tools/diff_coverage:check`) runs only git. The refusal makes any that
 does so loud instead of silent. Even a gate that would claim nothing (a
-`query`) is refused: the marker does not read its weight. It does not see a
-holder in a pid namespace of its own (a sandbox that hides the host's
-processes): there the gate goes on, as it did before.
+`query`) is refused: the marker does not read its weight.
+
+*The limit of the refusal.* It is only as good as the marker's way to the
+nested gate, through the environment and the process table, and two things
+break either. A client that clears its environment before it starts the gate
+(`env -i`, a wrapper that rebuilds the environment from nothing, a `sudo` or a
+`bwrap` that resets it) takes `DCFS_GATE_CLAIM` away, and a gate in a pid
+namespace of its own (a sandbox that hides the host's processes) cannot find
+the holder's `/proc/PID`. In both the gate goes on, waits for admission behind
+the claim at the head of the line and, if that claim waits for the units the
+client's own gate holds, never ends, with no message, as it did before the
+marker. That the refusal is blind there is recorded, not closed:
+`test_a_client_that_clears_its_environment_is_not_refused` starts the gate
+under an empty environment and shows it waiting. A client that has to clear its
+environment must keep `DCFS_GATE_CLAIM` (the allow-list of `env -i` and of
+`sudo`'s `env_keep`), or start Bazel from the program of a `bazel run`, which
+holds no claim.
 
 **Lanes still on an older gate.** Each lane runs the `bazel_gate.py` of its own
 checkout, and the units and `admission` are shared by all of them. A lane on
@@ -1476,6 +1490,11 @@ undo bookkeeping this file-descriptor primitive does not need. Query syntax
 is from the [Bazel query language](https://bazel.build/query/language#attr).
 Tests: `//tools/agents:bazel_gate_test`, with real locks, separate processes,
 pipe rendezvous and daemon/SIGKILL coverage; no timing-based assertions.
+`WaiterMutantsTest` runs the tests of the wait against copies of the gate with
+a waiter that misses a release (a wait on a descriptor that gets no release),
+one that lets go of the unit it woke for, and one that lets go of admission,
+and requires each to fail the test written for it, with the unchanged gate
+passing the same tests.
 The gate is modelled in `formal/gate.tla` (no unit leaked or held twice, no
 waiter holding admission, no deadlock, a claim released when its gate dies),
 and `//formal:trace_gate_test` runs these tests with the gate's trace on

@@ -215,13 +215,14 @@ def diff_coverage(run, executable, startup, units, spawn):
     return 0 if part["verdict"] in ("none", "ok") else 1
 
 
-# The marker of a held claim: while a gate holds units, the clients it runs
-# have DCFS_GATE_CLAIM=<the gate's pid>:<its start time> in their environment.
-# A gate started with it set, naming a live process of that start time, would
-# wait for units its own parent holds: if another claim is at the head of the
-# line it waits for admission behind that claim, which waits for those very
-# units, and neither ever ends (formal/gate.tla, RefuseUnderClaim;
-# README, "bazel_gate"). So it refuses at once.
+# The marker of a held claim: while a gate holds units, its clients have
+# DCFS_GATE_CLAIM=<the gate's pid>:<its start time> in their environment. A
+# gate started with it set, naming a live process of that start time, would
+# wait behind the claim at the head of the line, which waits for units its own
+# parent holds, and neither would end (formal/gate.tla, RefuseUnderClaim): it
+# refuses at once. It sees only a marker that reaches it: a client that clears
+# its environment, or a pid namespace of its own, hides the holder, and the
+# gate goes on (README, "A gate under a held claim").
 CLAIM_ENV = "DCFS_GATE_CLAIM"
 MARKER = re.compile(r"([0-9]+):([0-9]+)")
 
