@@ -187,9 +187,11 @@ py_test(
 
 # foreman_test.py as a program: //formal:foreman_journals runs the tests that
 # export their journals ($DCFS_FOREMAN_JOURNAL_DIR) in a genrule, which takes
-# no test as a tool (a test is testonly, and the formal/ file groups are not).
+# no test as a tool (a test is testonly). It is testonly like the genrule, so
+# it may depend on :python_script, which the file imports.
 py_binary(
     name = "foreman_journal_tests",
+    testonly = True,
     srcs = ["foreman_test.py"],
     main = "foreman_test.py",
     data = glob(["testdata/*"]) + [
@@ -205,6 +207,7 @@ py_binary(
         ":dashboard_lanes_lib",
         ":foreman_lib",
         ":opencode_go_lib",
+        ":python_script",
         ":wake_orchestrator_lib",
     ],
 )

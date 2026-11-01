@@ -2689,6 +2689,7 @@ tlc_test(
 # and the genrule fails if no record was removed.
 genrule(
     name = "foreman_journals",
+    testonly = True,
     outs = [
         "foreman_journal/%s/ForemanJournal.tla" % name
         for name in ["clean", "stop", "no_reserve"]

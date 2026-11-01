@@ -31,6 +31,7 @@ import cost_reserve
 import dashboard_lanes
 import foreman
 import opencode_go
+import python_script
 
 # The run's journal in --out (foreman.JOURNAL_FILE).
 JOURNAL_FILE = "journal.jsonl"
@@ -1192,12 +1193,8 @@ else:
     def _install_python_fake(self, path, code):
         """Installs the fake program `path` that runs the Python `code`, with
         an interpreter whose path no `#!` line holds, as the path of
-        sys.executable is under Bazel on CI (python_script.py). Imported here,
-        not at the top: :foreman_journal_tests runs this file as a program that
-        is not testonly, so it cannot depend on the testonly helper, and the
-        two tests it runs install no fake.
+        sys.executable is under Bazel on CI (python_script.py).
         """
-        import python_script
         interpreter_dir = tempfile.TemporaryDirectory()
         self.addCleanup(interpreter_dir.cleanup)
         return python_script.write_python_script(
