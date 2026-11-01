@@ -16,151 +16,244 @@ loops (2026-10-07); a `pgrep -f` that killed the agent's own shell; Bazel runs
 outside the gate. And russ, 2026-11-01: the shell ban "is there to force
 rewrites into C++, not change design decisions to avoid existing shell".
 
+Main's own interactive session runs on the host outside the sandbox, so it
+relies on Claude Code's `bash_guard` PreToolUse hook. Sandboxed workers and
+foremen run under the lane sandbox.
+
+Intent check: parity requires that a guard cannot be bypassed by switching
+model providers, and that duplicate implementations do not silently drift. A
+guard either has a test per CLI or an explicit russ-approved gap recorded in
+`docs/plan/followups.tsv`. A row in `followups.tsv` is a recorded gap, never a
+pass.
+
 ## 2. Requirements
 
 R1. A guard holds in Claude Code, OpenCode and agy, or the note says why it
-cannot and what replaces it.
+cannot and what replaces it. Checklists cannot be injected via OpenCode's
+`tool.execute.before` hook, so OpenCode checklists are listed as a gap.
 R2. A guard that the environment can enforce is enforced there, once, so that it
 holds for every CLI by construction and for a CLI not yet written.
 R3. A guard that needs the command string (the environment sees only the
 syscalls) has one rule engine, `bash_guard`; each CLI calls it through a thin
-adapter. No second copy of a rule.
+adapter. The `PATH` launcher is THE Bazel guard inside the sandbox for every
+CLI; `bash_guard` keeps its Bazel rules only for sessions outside the sandbox
+(Main, russ) once slice 4 lands: one check per place (Main decision,
+2026-11-01). Both share one set of test vectors to catch drift.
 R4. A guard that does not run is no answer
 ([fail-no-answer](/docs/rules/process/fail-no-answer.md)): an adapter that
-cannot decide refuses the command.
-R5. Each guard has a red test for each CLI, shown failing before the change.
+cannot decide refuses the command. Adapters fail closed: `normalize()` sets
+`tool_name` and `cwd`; `bash_guard` refuses (exit 2) on unreadable input, an
+unparseable command, or a failed git status. Claude Code sets
+`"onFailure": "block"`. The OpenCode plugin throws an error on any non-zero
+exit. The agy hook wrapper converts any crash, timeout or malformed output into
+a `deny` decision.
+R5. Each guard has a red test for each CLI, shown failing before the change, or
+an explicit russ-approved gap in `docs/plan/followups.tsv`. A `followups.tsv`
+row is a recorded gap, never a pass.
 R6. Nothing weakens a guard that holds today (F293's detection stays).
+Design-from-intent property: the launcher's pass-through of held claims must not
+weaken `RefuseUnderClaim` in `formal/gate.tla` for nested clients, and must be
+modelled in `formal/gate.tla` before implementation.
 
 ## 3. What holds today (from the research, section 1.5)
 
 All of `bash_guard`'s seven rules and the orchestrator checklists are Claude
 Code `PreToolUse` hooks only (`.claude/settings.json:24-37`; on a refusal it
-prints the rule to stderr and exits 2, `bash_guard.py:755-765`). OpenCode runs
-carry F293's `edit` deny rules and `external_directory`, and stop on a denial,
-but `bash` is `allow` on a write run (`foreman.py:765-791`). agy write runs and
-orchestrator sessions pass `--dangerously-skip-permissions`
-(`foreman.py:1973-1998`, `foreman_session.py:125-128`): nothing guards them
-but `foreman.py`'s run-level checks, which all three share.
+prints the rule to stderr and exits 2, `bash_guard.py:755-765`). Without
+`"onFailure": "block"`, Claude Code allows a command if a hook times out or
+crashes (`code.claude.com/docs/en/hooks`). Main's session runs outside the
+sandbox and relies on Claude's `bash_guard`. OpenCode runs carry F293's `edit`
+deny rules and `external_directory`, and stop on a denial, but `bash` is
+`allow` on a write run (`foreman.py:765-791`). agy write runs and orchestrator
+sessions pass `--dangerously-skip-permissions` (`foreman.py:1973-1998`,
+`foreman_session.py:125-128`): nothing guards them but `foreman.py`'s run-level
+checks, which all three share.
 
 ## 4. The CLIs' mechanisms (research section 2, cited there)
 
-* OpenCode: `permission.bash` takes command-pattern rules (static wildcards); a
-  plugin's `tool.execute.before(input, output)` can refuse a `bash` call by
-  throwing, with `output.args.command` in hand. The probes (section 9) show a
-  plugin loads under `OPENCODE_DISABLE_PROJECT_CONFIG=1` and can be named by
-  `OPENCODE_CONFIG_CONTENT`.
-* agy: `PreToolUse` command hooks in `<workspace>/.agents/hooks.json` or
-  `~/.gemini/config/hooks.json`, matcher `run_command`, JSON on stdin
-  (`toolCall.args.CommandLine`, `Cwd`), a `decision` of `deny` on stdout. A
-  permission list `command(prefix)` / `command(regex:...)` in `--settings`. A
-  terminal sandbox (`--sandbox`). The probes (section 9) show hooks and
-  `permissions.deny` still apply under `--dangerously-skip-permissions` in
-  headless `-p` mode.
-* Claude Code: hooks and permissions as today.
+* OpenCode: `permission.bash` takes command-pattern rules (static wildcards). A
+  plugin exporting a default function returning
+  `{"tool.execute.before": async (input, output) => { ... }}`
+  (`opencode.ai/docs/plugins/`) intercepts shell executions. The installed
+  OpenCode 2.1.2 reports the tool name as `"shell"`
+  (`guard_probe_opencode_refused.jsonl:2`), with the command in
+  `output.args.command`. The plugin throws an `Error` on any non-zero exit from
+  `bash_guard`. OpenCode cannot inject context into conversation turns from
+  `tool.execute.before` (it only throws or rewrites tool args), so orchestrator
+  checklists cannot be injected in OpenCode. Crucially, `.opencode/plugins/`
+  loads even under `OPENCODE_DISABLE_PROJECT_CONFIG=1` (section 9.2 Run b); to
+  prevent an agent from executing untrusted plugin code that rewrites arguments
+  after the guard, foreman refuses any run whose lane contains an
+  `.opencode/plugins/` directory.
+* agy: `PreToolUse` command hooks in `~/.gemini/config/hooks.json`, matcher
+  `run_command`, JSON on stdin (`toolCall.args.CommandLine`, `Cwd`), a
+  `decision` of `deny` on stdout (`antigravity.google/docs/hooks`). agy loads
+  hooks only from `<workspace>/.agents/hooks.json`,
+  `~/.gemini/config/hooks.json` or an installed plugin's hooks.json, never from
+  settings.json. The simplest deployment that prevents agent modification is a
+  read-only bind mount over `~/.gemini/config/hooks.json` from the run's private
+  directory inside the sandbox tmpfs `$HOME`. Checklists are injected via agy's
+  `PreInvocation` hook using `injectSteps` (PreToolUse does not support
+  injectSteps; it only supports decision/reason/overwrite/permissionOverrides).
+  The hook command is wrapped so any hook crash, timeout or malformed JSON
+  yields a `deny` decision. A permission list `command(prefix)` /
+  `command(regex:...)` in `--settings`. A terminal sandbox (`--sandbox`). The
+  probes (section 9) show hooks and `permissions.deny` still apply under
+  `--dangerously-skip-permissions` in headless stream-json `-p=` mode.
+* Claude Code: hooks and permissions as today, with `"onFailure": "block"`
+  configured in `.claude/settings.json`.
 
 ## 5. The design: three layers, the environment first
 
 **Layer 1: the environment (the lane sandbox).** One implementation, every CLI
 by construction. It exists in part (slices 1 to 2 of containment); it holds only
-once the CLIs run inside it (slice 4).
+once the CLIs run inside it (slice 4). Main's session runs outside the sandbox
+and relies on Claude's `bash_guard`.
 
 | Guard | Environment mechanism |
 |---|---|
 | Edit/Bash writes confined to the lane; main, other lanes, reference trees read-only | the mounts (`--ro_dirs` main and the trees, `--bind` the lane), already built |
-| Reads confined to the lane and the approved trees | HOME is a tmpfs; only the bound paths exist |
-| `rule-cd-into-lane` | main is read-only and the working directory is the lane, so a Bazel run from main fails with `EROFS` at its first write |
-| `rule-parallelism-and-budget` (Bazel through the gate) | the sandbox's `PATH` starts with a `bazel` and `bazelisk` launcher (a small C++ program) that runs `bazel_gate.py` with the real binary's path; the real binary is not on `PATH` |
+| `rule-cd-into-lane` | the `bazel` launcher refuses a `cwd` outside the lane, verified with a guest test running Bazel from main |
+| `rule-parallelism-and-budget` (Bazel through the gate) | the sandbox's `PATH` starts with a `bazel` and `bazelisk` launcher (a small C++ program) that runs `bazel_gate.py` with the real binary's path; the real binary is not on `PATH`. The launcher is THE Bazel guard inside the sandbox for every CLI |
 | `rule-no-bazel-run-fast` | the launcher refuses `run` with `--config=fast` before `--` (argv is all it needs) |
-| `rule-no-pkill-self` | a `pgrep` and `pkill` launcher refuses `-f` with a pattern that matches its parent's command line (`/proc/PPID/cmdline`); the PID namespace already confines what a pattern can reach |
+| `rule-no-pkill-self` | a `pgrep` and `pkill` launcher checks every ancestor process's command line (not only PPID) via `pgrep -f` with the same pattern and refuses if any ancestor is matched |
 | `rule-no-reset-hard-dirty` | a `git` launcher that, for `reset --hard`, checks the tracked tree is clean; the launcher calls the real git by path |
 | orphaned loops | `--unshare-pid --die-with-parent` (built) |
 
-Needed changes: `bazel_gate.py` accepts a parent claim passed through
-(`DCFS_GATE_CLAIM`) and does not refuse its own launcher as `looping_wrapper`
-(the research, 3.2 item 4); the launchers are C++ (new process code is not
-written in Python, russ 2026-10-30), each with its own tests. A path to the
-real binary by absolute name bypasses a launcher: the sandbox does not bind the
-real `bazel` into the places a shell finds it, and the launcher is bound over
-the host's own path where the host has one. This is not a security boundary
-(P2 is not one); it removes the accident, which is what the rules guard.
+**What the environment cannot enforce / Gaps:**
+* Reads confined to the lane and approved trees: `--ro-bind / /` leaves
+  everything outside `$HOME` readable (`lane_sandbox.cc:193`), and the deploy
+  profile binds main and sibling lanes read-only
+  (`lane-containment-deploy-2026-10-31.md:82`, R3). `--tmpfs $HOME`
+  (`lane_sandbox.cc:323`) hides unapproved host directories under `$HOME`, but
+  anything outside `$HOME` (e.g. host root trees) remains readable.
+* `rule-no-bash-bazel-cache`: `~/.cache/bazel` cannot be unmounted because
+  Bazel requires read-write access to it inside the sandbox
+  (`lane_sandbox.cc:325`). Read/Grep tools and Bash run under the same UID
+  and mount namespace. Requires Layer 2 hook.
+* `rule-no-pipe-bazel`: the pipeline is parsed by the shell. Requires Layer 2
+  hook.
+* OpenCode checklists: OpenCode cannot inject conversation context in
+  `tool.execute.before`. Listed as a gap.
 
-**Layer 2: per-CLI hooks calling one rule engine**, only for rules the
-environment cannot express because they read the shell command string:
-`rule-no-bash-bazel-cache` (a `cat` of the cache is a process the sandbox must
-allow, since Bazel reads it), `rule-no-pipe-bazel` (the pipeline is parsed by
-the shell), and the orchestrator checklists (context injection). The engine
-stays `bash_guard.py`; it learns the input and output shapes of each CLI in
-one function (`normalize(stdin_json) -> command, cwd, agent` and
-`answer(refusal)`): Claude's (as today), OpenCode's (a one-line plugin that
-runs `bash_guard.py` with `{"tool_input": {"command": ...}}` and throws on
-exit 2) and agy's (a `hooks.json` command hook; `toolCall.args.CommandLine`
-in, `{"decision": "deny","reason":...}` out). The two new configuration files
-are generated for the run and live in the run's directory, never in the
-repository's `.claude`.
+Needed changes:
+1. `lane_sandbox` changes: `lane_sandbox` hardcodes `PATH` as `kPath`
+   `"/usr/bin:/bin"` (`lane_sandbox.cc:32,166`) and only allows credential file
+   binds below `$HOME` (lines 115-129). It must add a flag for a `PATH` prefix
+   directory (e.g. `/tmp/dcfs-bin` containing the launchers ahead of
+   `/usr/bin`) and bind mounts for the real host binaries at dedicated paths.
+2. Held claim pass-through: putting claim pass-through in `bazel_gate.py` would
+   weaken `RefuseUnderClaim` in `formal/gate.tla` for every nested client.
+   Instead, the pass-through lives in the LAUNCHER: the launcher executes the
+   real Bazel directly only when `DCFS_GATE_CLAIM` is present, the holder PID is
+   its immediate parent, and the parent's process start time matches
+   `/proc/<pid>/stat`. The gate's own refusal stays unchanged. This change is
+   modelled in `formal/gate.tla` first.
+3. Dual copies: the `PATH` launcher is THE Bazel guard inside the sandbox for
+   every CLI once slice 4 lands; `bash_guard` keeps its Bazel rules only for
+   sessions outside the sandbox (Main, russ). Both share one set of test
+   vectors to catch drift.
 
-**Layer 3: run-level checks in `foreman.py`** that already hold for all three
-(F293: main clean before and after, brief refusal, OpenCode edit rules) stay as
-the second line. Added: stop on a permission denial for agy, once the probes
-below say where agy reports a denial.
+**Layer 2: per-CLI hooks calling one rule engine**, for rules the environment
+cannot express (`rule-no-bash-bazel-cache`, `rule-no-pipe-bazel`) and the
+orchestrator checklists. The engine is `bash_guard.py`. It learns the input and
+output shapes of each CLI in `normalize(stdin_json) -> dict`:
+* `normalize()` sets `tool_name` (e.g. `"Bash"`) and `cwd`, so `decide()` checks
+  the command instead of returning allow.
+* `bash_guard` refuses (exit 2) on unreadable input, an unparseable command,
+  or a failed `git status`.
+* Claude Code: `PreToolUse` hook with `"onFailure": "block"` in
+  `.claude/settings.json`.
+* OpenCode: plugin in `OPENCODE_CONFIG_CONTENT` or `OPENCODE_CONFIG_DIR`
+  intercepting `"shell"` tool calls; throws an `Error` on any non-zero exit from
+  `bash_guard`. Rejects runs if the lane contains `.opencode/plugins/`.
+* agy: `PreToolUse` hook in `~/.gemini/config/hooks.json` (bound read-only into
+  the sandbox from the run directory) mapping `toolCall.args.CommandLine` to
+  `{"decision": "deny", "reason": ...}`. Wrapper converts any hook error into
+  deny. Checklists injected via `PreInvocation` with `injectSteps`.
+The per-run configuration files live in the run directory, never in the
+repository.
 
-**Probes (run 2026-11-01, results in section 9).** The three unknown facts
-are answered, and both answers favour hooks:
+**Layer 3: run-level checks in `foreman.py`** (F293: main clean before and
+after, brief refusal, OpenCode edit rules) stay as the second line. Added:
+stop on permission denial for both agy and OpenCode. Refusals use a fixed
+prefix: `Permission denied: [bash_guard] <rule>`. This matches
+`foreman.opencode_denials` (`error.startswith("Permission denied")`) and agy's
+error message detector, stopping both CLIs immediately upon a denial.
+
+**Design-from-intent property & formal model:**
+* Property: A nested Bazel invocation under an existing gate claim must execute
+  the real Bazel if and only if its parent holds the valid claim, preventing
+  deadlock without permitting unmetered concurrent Bazel load.
+* Formal model: Model the launcher pass-through in `formal/gate.tla` as a
+  dedicated slice before implementing the C++ launcher.
+* Intent check: Every guard must have a test per CLI or an explicit
+  russ-approved gap in `docs/plan/followups.tsv` (never a proxy pass).
+
+**Probes (run 2026-11-01, results in section 9).**
 (1) agy: a `PreToolUse` command hook that returns `deny`, and a
-`permissions.deny` rule written as `command(regex:...)`, both still refuse
-under `--dangerously-skip-permissions` in `-p` mode (a `command(...)` rule
-without `regex:` needs the whole argument to match). So agy keeps its mode and
-gets the hook; no change of mode is needed.
-(2) OpenCode: a plugin loaded from `.opencode/plugins/`, from
-`OPENCODE_CONFIG_DIR/plugins/`, or named by a `plugin` entry of
-`OPENCODE_CONFIG_CONTENT` refuses a bash command under
-`OPENCODE_DISABLE_PROJECT_CONFIG=1` (foreman runs `opencode run` standalone, as
-in the probe). Foreman's `OPENCODE_CONFIG_CONTENT` carries the plugin entry.
+`permissions.deny` rule written as `command(regex:...)` or exact argument match,
+both refuse under `--dangerously-skip-permissions` in stream-json `-p=` mode.
+(2) OpenCode: a plugin loaded from `OPENCODE_CONFIG_DIR/plugins/` or named by
+`OPENCODE_CONFIG_CONTENT` refuses shell commands under
+`OPENCODE_DISABLE_PROJECT_CONFIG=1`. But `.opencode/plugins/` in a lane also
+loads, so foreman refuses lanes containing `.opencode/plugins/`.
 (3) A refusal in the stream: agy emits a `step_update` with `state` `ERROR`,
-`step_type` `tool` and the hook's or the rule's message in the error;
-OpenCode emits a `tool_use` event with `state.status` `error` and the thrown
-message. The four recorded streams are
-`tools/agents/testdata/guard_probe_{agy,opencode}_{refused,allowed}.jsonl`; they
-are the goldens for the stop-on-denial detector and for the adapters' tests.
-Not determined: section 9.4.
+`step_type` `tool`, and `error.type` `TOOL_ERROR`; OpenCode emits a `tool_use`
+event with `state.status` `error` on tool `"shell"`. Both detectors match on the
+fixed `Permission denied:` prefix.
 
 ## 6. Tests: one red test per guard per CLI
 
 | Guard | Claude | OpenCode | agy |
 |---|---|---|---|
-| Layer 1 guards | one sandbox test per guard, CLI-agnostic (the command run inside the launcher in a guest); plus per CLI a test that its run is launched inside the sandbox (slice 4) | same | same |
-| Layer 2 guards (3) | the golden stdin of a real Claude `PreToolUse` call -> exit 2 | the golden `tool.execute.before` input from a real OpenCode run -> the plugin throws | the golden `PreToolUse` input from a real agy run -> `deny` |
-| agy denial stop | n/a | n/a | a recorded refused call -> `foreman` stops |
+| Layer 1 launchers | one sandbox test per guard, CLI-agnostic (the command run inside the launcher in a guest); guest test for cwd outside lane; plus per CLI a test that its run is launched inside sandbox (slice 4) | same | same |
+| Layer 2 guards (2) | golden stdin of a real Claude `PreToolUse` call -> exit 2; fail-closed tests (unreadable, unparseable, git error -> exit 2) | golden `tool.execute.before` input (tool "shell") -> plugin throws | golden `PreToolUse` input -> `deny` |
+| Denial stops | n/a (stops on refusal) | recorded refused call with `Permission denied:` -> foreman stops | recorded refused call with `Permission denied:` -> foreman stops |
+| Checklists | context injection in `PreToolUse` | listed as gap in `followups.tsv` | `PreInvocation` hook with `injectSteps` |
 
-Goldens are recorded once from the real CLI, as `claude_usage`'s captures are,
-and checked in. A guard without a test for a CLI is listed in the rule file's
-table as a known gap with a row, never silently.
+Goldens are recorded once from the real CLI and checked in under
+`tools/agents/testdata/`. A guard without a test for a CLI is listed in
+`docs/plan/followups.tsv` as an explicit russ-approved gap, never silently and
+never as a pass.
 
 ## 7. Slices and order
 
-1. Probes (3, with recorded results): done 2026-11-01, section 9.
-2. Layer 1 launchers: `bazel`/`bazelisk`, `pgrep`/`pkill`, `git` in C++ with
-   tests, and the `bazel_gate.py` changes. Needs the sandbox only for the guest
-   tests.
-3. Slice 4 of containment (the wrap): the CLIs run inside the sandbox with the
-   launchers first on `PATH`.
-4. Layer 2: `bash_guard`'s normalizer, the OpenCode plugin and the agy hook,
-   with goldens.
-5. agy: keep `--dangerously-skip-permissions` (the probe shows the hook and
-   the deny rules still apply), and add the denial stop from the recorded
-   stream.
-6. The rule file's table (below) and a `repo_shape` check that each
-   `bash_guard` rule has a test per CLI or a row.
+1. Probes: done 2026-11-01, section 9.
+2. First code slice (Layer 2 & denial stops): `bash_guard` fail-closed
+   normalizer (`normalize()` setting `tool_name` and `cwd`; exit 2 on unreadable
+   input, unparseable command, failed git status); Claude
+   `onFailure: "block"` in `.claude/settings.json`; OpenCode plugin throwing
+   on non-0; agy hook deny-wrapper; `Permission denied:` refusal prefix and
+   denial stops in `foreman.py` for both OpenCode and agy; foreman refusal of
+   `.opencode/plugins/` in lanes. This gives OpenCode and agy all rules now
+   without waiting for the sandbox.
+3. Formal model slice: Model launcher claim pass-through in `formal/gate.tla`,
+   verifying `RefuseUnderClaim` holds.
+4. Containment slice 4 (the wrap): Run CLIs inside the sandbox; implement
+   `lane_sandbox` changes (PATH prefix directory `--path-prefix`, binds for real
+   binaries, `~/.gemini/config/hooks.json` bind).
+5. Layer 1 launchers: `bazel`/`bazelisk` (refusing cwd outside lane, claim
+   pass-through for parent), `pgrep`/`pkill` (checking all ancestors), `git` in
+   C++ with tests, guest tests, and shared test vectors between `bash_guard` and
+   launchers. Inside the sandbox the launcher is THE Bazel guard; `bash_guard`'s
+   Bazel rules stay for sessions outside it.
+6. Tooling & followups: `repo_shape` check that each guard has a test per CLI
+   or an explicit russ-approved gap in `docs/plan/followups.tsv`.
 
-Order against containment slice 3 (the runner): this design and the probes now,
-in parallel; slices 2 to 5 after containment slice 4.
+Order: slice 2 (Layer 2 & denial stops) first, giving parity now; slice 3
+(model) in parallel with containment; slices 4 to 6 follow containment slice 4.
 
-## 8. Questions for Main
+## 8. Decisions and Questions for Main
 
-1. May a `PATH` launcher stand in for `bash_guard`'s Bazel rules inside the
-   sandbox while `bash_guard` keeps the rest (Layer 2)? Both then check the
-   Bazel rules for Claude; the launcher is the one that holds for the others.
-2. The rule file, `docs/rules/process/guards-for-every-cli.md`, homes russ's
-   words and the layering; it says the table of section 6 is the evidence.
+1. **Launcher vs bash_guard copy (Decided by Main, 2026-11-01):** The `PATH`
+   launcher is THE Bazel guard inside the sandbox for every CLI. `bash_guard`
+   keeps its Bazel rules only for sessions outside the sandbox (Main, russ) once
+   slice 4 lands: one check per place. Both share test vectors to prevent drift.
+2. **Rule file layering (Decided):** The rule file
+   `docs/rules/process/guards-for-every-cli.md` records russ's words. The
+   layering and per-CLI red tests are labelled as the design's reading, not yet
+   ratified. A row in `docs/plan/followups.tsv` is a recorded gap, never a pass.
 
 ## 9. Probe results (2026-11-01)
 

@@ -530,7 +530,7 @@ absent from `$HOME` (`ENOENT`). If the agent CLI itself runs inside
    * **Can the environment enforce it?** **Yes, for `$HOME` by construction.**
      `--tmpfs $HOME` (`tools/agents/lane_sandbox.cc:323`) hides every host
      directory under `$HOME` unless explicitly bound via `ro_dirs` or
-     `ro_dirs`, preventing `Read`, `Grep`, or `Bash` in any CLI from
+     `rw_dirs`, preventing `Read`, `Grep`, or `Bash` in any CLI from
      reading unapproved `$HOME` trees.
 3. **`rule-cd-into-lane` (never run `bazel` in the main checkout)**:
    * **Can the environment enforce it?** **Yes, by construction.** First,
@@ -543,8 +543,10 @@ absent from `$HOME` (`ENOENT`). If the agent CLI itself runs inside
 4. **`rule-parallelism-and-budget` (heavy `bazel` through `bazel_gate.py`)**:
    * **Can the environment enforce it?** **Yes, via a `bazel` launcher on
      `PATH` inside the sandbox, after one change to `bazel_gate.py`.**
-     `lane_sandbox_main.cc:85-97` already binds `/tmp/opencode/dcfs-bazel-slots`
-     into the sandbox. Placing a `bazel`/`bazelisk` launcher ahead of `/usr/bin`
+     `tools/agents/lane_sandbox.cc:336` already binds
+     `/tmp/opencode/dcfs-bazel-slots` into the sandbox (and
+     `tools/agents/lane_sandbox_main.cc:85-97` refuses to start without it).
+     Placing a `bazel`/`bazelisk` launcher ahead of `/usr/bin`
      on `PATH` (or bind-mounting it over `/usr/bin/bazel`) routes every bare
      `bazel` call from any CLI through the gate. Today, however,
      `tools/agents/bazel_gate.py:125-156` and
@@ -573,8 +575,7 @@ absent from `$HOME` (`ENOENT`). If the agent CLI itself runs inside
    * **Can the environment enforce it?** **No; requires a per-CLI hook.**
      `~/.cache/bazel` cannot be unmounted inside `lane_sandbox` because `bazel`
      runs inside the sandbox as a shell command and requires read-write access
-     to `~/.cache/bazel` (`tools/agents/lane_sandbox.cc:325`,
-     `tools/agents/lane_sandbox.cc:325`;
+     to `~/.cache/bazel` (`tools/agents/lane_sandbox.cc:325`;
      `docs/plan/notes/lane-sandbox-2026-10-27.md:19-21`). Moreover, the CLI's
      `Read`/`Grep` tools and its `Bash` subshells run under the same UID and
      mount namespace, so OS mounts cannot permit `Read` on `~/.cache/bazel`
@@ -587,7 +588,6 @@ absent from `$HOME` (`ENOENT`). If the agent CLI itself runs inside
      fully by either a `pgrep`/`pkill` `PATH` wrapper or a per-CLI hook.**
      `--unshare-pid` and `--die-with-parent`
      (`tools/agents/lane_sandbox.cc:296-298`;
-     `docs/plan/notes/lane-sandbox-2026-10-27.md:67-81`,
      `docs/plan/notes/lane-sandbox-2026-10-27.md:67-81`) prevent a lane's
      `pkill -f` from killing processes in other lanes or on the host and kill
      all background loops when the sandbox exits. Within the sandbox's own PID
