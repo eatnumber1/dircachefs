@@ -1508,6 +1508,21 @@ class UsageParsersTest(unittest.TestCase):
             [("Claude session", 1), ("Claude week", 57)],
         )
 
+    def test_parse_claude_usage_without_a_session_block_still_has_the_week(self):
+        env = dashboard_lanes.Env.from_environ({"HOME": "/tmp"})
+        env.now = lambda: "2026-11-01T15:00:00Z"
+        text = (
+            "Session\nTotal cost: $0.0000\n"
+            "Current week (all models)\n38% used\n"
+            "Resets Nov 6, 12am (America/Los_Angeles)\n"
+            "Current week (Fable)\n0% used\n"
+            "Resets Nov 6, 12am (America/Los_Angeles)\n"
+            "Usage credits\nUnlimited\n"
+        )
+        rows = dashboard_lanes.parse_claude_usage(text, env)
+        self.assertEqual(
+            [(r["pool"], r["used_pct"]) for r in rows], [("Claude week", 38)])
+
     def test_parse_claude_usage_partial_panel_has_no_week_row(self):
         env = dashboard_lanes.Env.from_environ({"HOME": "/tmp"})
         env.now = lambda: "2026-10-17T15:00:00Z"

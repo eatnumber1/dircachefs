@@ -17,6 +17,8 @@ import claude_usage
 # The recorded capture's path, from the py_test's $(location) argument (the
 # command line, see the main block below).
 RECORDED_CAPTURE = None
+# The second recording (2.1.309 after its /usage panel changed), likewise.
+RECORDED_CAPTURE_B = None
 
 # A synthetic capture, not a recording of claude: cursor-forward moves
 # (ESC [ n C) stand where claude's panel puts its spacing.
@@ -72,6 +74,35 @@ class RecordedCaptureTest(unittest.TestCase):
         self.assertIn("Resets 12:19pm (America/Los_Angeles)", lines)
         self.assertIn("Resets Oct 30, 12:59am (America/Los_Angeles)", lines)
         self.assertTrue(any(line.endswith("66% used") for line in lines))
+
+
+class ChangedPanelCaptureTest(unittest.TestCase):
+    """testdata/claude_usage_2_1_309_b.txt is the same CLI version after its
+    /usage panel changed (recorded 2026-11-01 by the same driver): it opens with
+    a "Session" block of costs and has no "Current session" line, then the
+    all-models week, a per-model week ("Current week (Fable)") and
+    "Usage credits". The week block is as before.
+    """
+
+    def capture(self):
+        with open(RECORDED_CAPTURE_B, "rb") as f:
+            text = codecs.decode(f.read().replace(b"\n", b""), "unicode_escape")
+        return text.encode("latin-1")
+
+    def panel(self):
+        return claude_usage.extract_panel(claude_usage.clean(self.capture()))
+
+    def test_the_panel_is_found_without_a_current_session_line(self):
+        self.assertIsNotNone(self.panel())
+
+    def test_the_all_models_week_is_in_it(self):
+        lines = self.panel().splitlines()
+        self.assertIn("Current week (all models)", lines)
+        self.assertTrue(any(line.endswith("38% used") for line in lines))
+        self.assertIn("Resets Nov 6, 12am (America/Los_Angeles)", lines)
+
+    def test_the_session_block_is_not_mistaken_for_a_session_reading(self):
+        self.assertNotIn("Current session", self.panel())
 
 
 class PanelDoneTest(unittest.TestCase):
@@ -410,5 +441,6 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--reader-worker"]:
         sys.exit(reader_worker())
     # unittest.main would read the path as a test name.
-    RECORDED_CAPTURE, sys.argv = sys.argv[1], sys.argv[:1]
+    RECORDED_CAPTURE, RECORDED_CAPTURE_B, sys.argv = (
+        sys.argv[1], sys.argv[2], sys.argv[:1])
     unittest.main()
