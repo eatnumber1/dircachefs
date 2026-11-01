@@ -3290,9 +3290,9 @@ combined_tests(
 # The flight recorder's capture channel (docs/plan/notes/kernel-tracing-
 # 2026-10-31.md, "Flight recorder design"): the guest's trace events reach a
 # host file through a console, and the host may end the guest at any step.
-# Each known bug is a design the review of that note refused or a verdict it
-# found unsafe, with the main configuration as its control (same constants,
-# Bug = "none"); the reach witnesses show that the good path is reachable.
+# Each known bug is a design or a verdict the reviews of that note and of this
+# model refused or found unsafe, with the main configuration as its control
+# (same constants, Bug = "none"); the reach witnesses show that the good path is reachable.
 tlc_test(
     name = "flight_recorder_test",
     resources = "small",
@@ -3329,10 +3329,22 @@ tlc_test(
     spec = "flight_recorder.tla",
 )
 
+tlc_test(
+    name = "flight_recorder_larger_kill_anytime_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_flight_recorder_larger_kill_anytime.cfg",
+    spec = "flight_recorder.tla",
+)
+
 FLIGHT_RECORDER_KNOWN_BUGS = {
     "in_guest_dump": "Invariant HungRunLeavesEmitted is violated",
     "complete_with_loss": "Invariant CompleteMeansNoLoss is violated",
     "empty_is_complete": "Invariant NoEmptyComplete is violated",
+    "reboot_without_wait": "Invariant NormalEndComplete is violated",
+    "ignore_setup": "Invariant NoTraceIsNoAnswer is violated",
+    "missing_count_is_zero": "Invariant CompleteMeansNoLoss is violated",
 }
 
 [
@@ -3365,6 +3377,7 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
         ("loss_visible", "ReachLossVisible"),
         ("hung_kept", "ReachHungKept"),
         ("lost_to_kill", "ReachLostToKill"),
+        ("hung_lost", "ReachHungLost"),
     ]
 ]
 
