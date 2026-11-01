@@ -5,6 +5,9 @@
 // /proc/pressure/io). A usage error: nothing on standard output, a reason on
 // standard error and status 2. A file with no usable total is "not available"
 // in the notes.
+#include <unistd.h>
+
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -20,6 +23,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
@@ -162,6 +166,69 @@ int Verdict(const std::string &state, std::string text) {
   return 0;
 }
 
+// Whether `program` is an executable file in a directory of $PATH, as the
+// shell's `command -v` finds it.
+bool OnPath(std::string_view program) {
+  const char *path = std::getenv("PATH");
+  if (path == nullptr) {
+    return false;
+  }
+  for (std::string_view dir : absl::StrSplit(path, ':')) {
+    const std::string candidate = absl::StrCat(dir, "/", program);
+    if (std::filesystem::is_regular_file(candidate) &&
+        access(candidate.c_str(), X_OK) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The first CPU of each thread_siblings_list under `sysfs` (cpu<N>/topology/),
+// sorted numerically, each once: one logical CPU per physical core.
+std::vector<int> NonSmtCpus(const std::string &sysfs) {
+  std::vector<int> cpus;
+  std::error_code error;
+  for (const auto &entry : std::filesystem::directory_iterator(sysfs, error)) {
+    const std::string name = entry.path().filename();
+    if (!absl::StartsWith(name, "cpu") || name.size() < 4 || name[3] < '0' ||
+        name[3] > '9') {
+      continue;
+    }
+    std::ifstream in(entry.path() / "topology" / "thread_siblings_list");
+    std::string line;
+    int first = 0;
+    if (in && std::getline(in, line) &&
+        absl::SimpleAtoi(line.substr(0, line.find_first_of(",-")), &first)) {
+      cpus.push_back(first);
+    }
+  }
+  std::sort(cpus.begin(), cpus.end());
+  cpus.erase(std::unique(cpus.begin(), cpus.end()), cpus.end());
+  return cpus;
+}
+
+// --taskset SYSFS LOG: the prefix that pins QEMU to non-SMT cores (nothing
+// unless DCFS_PIN_NON_SMT=1, taskset is on PATH and SYSFS is a directory),
+// and the line the run's serial log gets about it, appended to LOG.
+int Taskset(const std::string &sysfs, const std::string &log) {
+  std::vector<int> cpus;
+  const char *pin = std::getenv("DCFS_PIN_NON_SMT");
+  if (pin != nullptr && std::string_view(pin) == "1" && OnPath("taskset") &&
+      std::filesystem::is_directory(sysfs)) {
+    cpus = NonSmtCpus(sysfs);
+  }
+  std::ofstream out(log, std::ios::app);
+  if (cpus.empty()) {
+    out << "run-qemu.sh: CPU affinity: unpinned\n";
+    return 0;
+  }
+  const std::string list = absl::StrJoin(cpus, ",");
+  out << "run-qemu.sh: CPU affinity: pinned to non-SMT cores (" << list
+      << ")\n";
+  std::printf("taskset -c %s\n", list.c_str());
+  return 0;
+}
+
 }  // namespace
 
 // --begin STATE: the totals of both files in STATE. --end STATE START END LOG:
@@ -169,7 +236,9 @@ int Verdict(const std::string &state, std::string text) {
 // to END, seconds) the pressure was since --begin, the notes in STATE.notes
 // and, for a run the host's CPU starved, a message on standard error and in
 // LOG. --verdict STATE TEXT: TEXT with the notes in a FAIL's parentheses and
-// the tag at its end.
+// the tag at its end. --taskset SYSFS LOG: the `taskset -c LIST` prefix that
+// pins QEMU to non-SMT cores, if DCFS_PIN_NON_SMT=1 asks for it, and its line
+// in LOG.
 int main(int argc, char **argv) {
   const std::string mode = argc > 1 ? argv[1] : "";
   if (mode == "--begin" && argc == 3) {
@@ -184,8 +253,11 @@ int main(int argc, char **argv) {
   if (mode == "--verdict" && argc == 4) {
     return Verdict(argv[2], argv[3]);
   }
+  if (mode == "--taskset" && argc == 4) {
+    return Taskset(argv[2], argv[3]);
+  }
   return NoAnswer(
       mode,
       "usage: --begin STATE | --end STATE START END LOG | --verdict "
-      "STATE TEXT");
+      "STATE TEXT | --taskset SYSFS LOG");
 }

@@ -975,21 +975,7 @@ load_report() {
 # /sys/devices/system/cpu/cpu*/topology/thread_siblings_list, e.g. 0,2,4,6) to
 # eliminate SMT sibling contention / noise. Off by default; a person sets
 # DCFS_PIN_NON_SMT=1 by hand for a budget-measuring run (no CI job does).
-QEMU_TASKSET=""
-CPU_SYSFS=${DCFS_CPU_SYSFS:-/sys/devices/system/cpu}
-if [ "${DCFS_PIN_NON_SMT:-0}" = "1" ] && command -v taskset >/dev/null 2>&1 && [ -d "$CPU_SYSFS" ]; then
-	NON_SMT_CPUS=$(
-		for f in "$CPU_SYSFS"/cpu[0-9]*/topology/thread_siblings_list; do
-			[ -f "$f" ] || continue
-			sed -e 's/[,-].*//' "$f"
-		done 2>/dev/null | sort -n -u | paste -sd, -
-	)
-	if [ -n "$NON_SMT_CPUS" ]; then
-		QEMU_TASKSET="taskset -c $NON_SMT_CPUS"
-		echo "run-qemu.sh: CPU affinity: pinned to non-SMT cores ($NON_SMT_CPUS)" >>"$LOG"
-	fi
-fi
-[ -n "$QEMU_TASKSET" ] || echo "run-qemu.sh: CPU affinity: unpinned" >>"$LOG"
+QEMU_TASKSET=$("$PRESSURE_PROBE" --taskset "${DCFS_CPU_SYSFS:-/sys/devices/system/cpu}" "$LOG")
 times >"$WORKDIR/times-start"
 start=$(date +%s.%N)
 echo "run-qemu.sh: qemu start $start" >>"$LOG"
