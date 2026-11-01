@@ -19,6 +19,48 @@ genrule(
     cmd = "(echo '#define TCL_VERSION_UUID \\\\'; cat $<; echo) > $@",
 )
 
+# Static glibc loads its NSS modules with dlopen at run time, which dies with
+# SIGFPE in this static tclsh (gdb: getpwuid_r from TclpGetPwUid at startup,
+# for tcl_platform(user)). The passwd and group lookups answer "no such entry"
+# through the linker's --wrap (the same device dcfs's fault builds use); the
+# SQLite tests look up no user or group.
+genrule(
+    name = "nss_shim_c",
+    testonly = 1,
+    outs = ["nss_shim.c"],
+    cmd = """cat > $@ <<'EOF'
+#include <grp.h>
+#include <pwd.h>
+#include <stddef.h>
+#include <sys/types.h>
+
+int __wrap_getpwuid_r(uid_t uid, struct passwd *pwd, char *buf, size_t len,
+                      struct passwd **result) {
+  *result = NULL;
+  return 0;
+}
+
+int __wrap_getpwnam_r(const char *name, struct passwd *pwd, char *buf,
+                      size_t len, struct passwd **result) {
+  *result = NULL;
+  return 0;
+}
+
+int __wrap_getgrgid_r(gid_t gid, struct group *grp, char *buf, size_t len,
+                      struct group **result) {
+  *result = NULL;
+  return 0;
+}
+
+int __wrap_getgrnam_r(const char *name, struct group *grp, char *buf,
+                      size_t len, struct group **result) {
+  *result = NULL;
+  return 0;
+}
+EOF
+""",
+)
+
 # The same sanitizer opt-out as pjdfstest and xfstests: a separate process in
 # the guest, never linked into dcfs.
 _NO_SAN = select({
@@ -36,7 +78,7 @@ _STATIC = select({
 cc_library(
     name = "tcl",
     testonly = 1,
-    srcs = TCL_SRCS + ZLIB_SRCS + [":tcl_uuid_h"] + glob([
+    srcs = TCL_SRCS + ZLIB_SRCS + [":tcl_uuid_h", ":nss_shim_c"] + glob([
         "generic/*.h",
         "libtommath/*.h",
         "unix/*.h",
@@ -97,6 +139,10 @@ cc_library(
     linkopts = [
         "-lpthread",
         "-lm",
+        "-Wl,--wrap=getpwuid_r",
+        "-Wl,--wrap=getpwnam_r",
+        "-Wl,--wrap=getgrgid_r",
+        "-Wl,--wrap=getgrnam_r",
     ],
     linkstatic = True,
     visibility = ["//visibility:public"],
