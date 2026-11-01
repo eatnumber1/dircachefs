@@ -829,16 +829,37 @@ py_test(
     ],
 )
 
-# The tests of land, against the stub of the module under test
-# (testonly/land.py), which the test imports through lane_fixture's
-# `imports = ["testonly"]` and owns through its data.
+# Lands a lane's step branch: the four steps of the land spec, once each, in
+# order (ancestor, presubmit, merge_lane --check, merge_lane), stopping at
+# the first failure. See README.md in this directory.
+py_library(
+    name = "land_lib",
+    srcs = ["land.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":dashboard_lanes_lib"],
+)
+
+py_binary(
+    name = "land",
+    srcs = ["land.py"],
+    main = "land.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":land_lib"],
+)
+
 py_test(
     name = "land_test",
     size = "small",
+    # The gate is a fake that only records its calls, so the tests make their
+    # repositories and run in seconds; merge_lane_test, whose gates are the
+    # real ones, is the test here that needs a longer timeout.
     srcs = ["land_test.py"],
-    data = ["testonly/land.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":lane_fixture"],
+    deps = [
+        ":lane_fixture",
+        ":land_lib",
+    ],
 )
 
 # Sets up a lane for an agent: main fetched, the step branch checked out.

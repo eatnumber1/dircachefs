@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Land a lane's step branch: presubmit, then check, then merge, once each.
+
+    python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:land \\
+        -- --lane N --branch BRANCH
+    python3 -I tools/agents/land.py --lane N --branch BRANCH   # no Bazel
+
+Run from the foreman's lane checkout with the branch checked out. The steps
+run in `lanes/lane-N`, the checkout `--lane` names, one attempt each, no
+retries, stopping at the first failure with
+
+    land: step K (NAME) failed: WHY
+
+and the last 20 lines of that step's log (`.review/land-NAME.log`, both
+streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
+
+1. ancestor: `git fetch -q origin`, then origin/main must be an ancestor of
+   HEAD and the tree clean (`git status --porcelain` empty); else it names
+   "rebase onto origin/main in the lane and run land again" -- land NEVER
+   rebases; a rebase is the foreman's decision.
+2. presubmit: `python3 -I tools/agents/bazel_gate.py bazel test
+   --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail
+   --test_output=errors`; the gate writes the pre-merge record
+   (tools/agents/README.md, "The pre-merge record").
+3. check: the same through `bazel run //tools/agents:merge_lane -- --check
+   --lane N --branch BRANCH`, every reason a merge would be refused.
+4. merge: first the ancestor test of step 1 again, no fetch, so that a main
+   that moved while the presubmit ran is refused here ("main moved: rebase
+   and run land again"); then the merge command, the same without --check,
+   and land prints merge_lane's `merged BRANCH ... a..b` line and exits 0.
+
+Each step prints its name when it starts and its duration when it ends
+(time.monotonic, for the human; no timeout anywhere). The runner is dumb on
+purpose: no model calls, no polling, no loops, and it never pushes, rebases
+or resets -- the merge itself is merge_lane's, which never pushes either.
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+
+# python3 -I leaves the script's directory off sys.path:
+# https://docs.python.org/3/using/cmdline.html#cmdoption-I
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dashboard_lanes  # noqa: E402
+
+# The steps' logs, in the lane: both streams of a step's commands, truncated
+# at the step's first command and appended after, which is what the shell's
+# `>|` (write, clobbering) and `2>&1` do for the one-command steps.
+LOG_DIR = ".review"
+STEP_LOG = os.path.join(LOG_DIR, "land-%s.log")
+# The tail a failed step prints: the land spec's "the last 20 lines of that
+# step's log".
+TAIL_LINES = 20
+# The advice every step-1 refusal names; land NEVER rebases, a rebase is the
+# foreman's decision.
+REBASE_ADVICE = "rebase onto origin/main in the lane and run land again"
+# The re-check's refusal (step 4).
+MAIN_MOVED = "main moved: rebase and run land again"
+
+ANCESTOR = "ancestor"
+PRESUBMIT = "presubmit"
+CHECK = "check"
+MERGE = "merge"
+
+
+class StepFailed(Exception):
+    """A step failed: `why` is the refusal land prints, `log` the step's log
+    whose tail goes under the refusal (None: the step refused before its
+    commands wrote anything worth showing)."""
+
+    def __init__(self, number, name, why, log=None):
+        super().__init__(why)
+        self.number = number
+        self.name = name
+        self.why = why
+        self.log = log
+
+
+def gate_command(*args):
+    """The gate as the docs invoke it, from the lane: `python3 -I
+    tools/agents/bazel_gate.py ...` names the lane's own copy of the gate,
+    the shape premerge.COMMAND records."""
+    return ["python3", "-I", "tools/agents/bazel_gate.py", *args]
+
+
+def presubmit_command():
+    """Step 2: the pre-merge run with its events shown; the gate writes the
+    pre-merge record on the tree it leaves (tools/agents/README.md, "The
+    pre-merge record")."""
+    return gate_command("bazel", "test", "--config=presubmit", "//...",
+                        "--ui_event_filters=+info,+stdout,+stderr,+fail",
+                        "--test_output=errors")
+
+
+def merge_lane_command(lane, branch, check):
+    """Steps 3 and 4: merge_lane's gates, as a check or as the merge."""
+    return gate_command("bazel", "run", "//tools/agents:merge_lane", "--",
+                        *(["--check"] if check else []),
+                        "--lane", lane, "--branch", branch)
+
+
+def status_why(returncode):
+    """The WHY of a command that did not exit 0. A negative returncode means
+    the child was terminated by signal -returncode (the subprocess docs,
+    "subprocess.run")."""
+    if returncode < 0:
+        return "terminated by signal %d" % -returncode
+    return "exited with status %d" % returncode
+
+
+def run_git(lane_dir, log_path, mode, *args):
+    """One git command of a step, in the lane, its command line and its
+    output (both streams) in the step's log."""
+    result = subprocess.run(["git", *args], cwd=lane_dir, capture_output=True,
+                            text=True, check=False)
+    with open(log_path, mode, encoding="utf-8") as log:
+        log.write("$ git %s\n%s%s" % (" ".join(args), result.stdout,
+                                      result.stderr))
+    return result
+
+
+def run_step_command(lane_dir, log_path, mode, command):
+    """A step's command, in the lane, both streams into the step's log as
+    the command runs (the shell's `>| ... 2>&1`)."""
+    with open(log_path, mode, encoding="utf-8") as log:
+        log.write("$ %s\n" % " ".join(command))
+        log.flush()
+        return subprocess.run(command, cwd=lane_dir, stdout=log,
+                              stderr=subprocess.STDOUT, check=False)
+
+
+def run_ancestor(number, name, lane_dir, log_path):
+    """Step 1: origin fetched, then origin/main an ancestor of HEAD and the
+    tree clean (`git status --porcelain` empty). A refusal names the rebase
+    and changes nothing: land never rebases."""
+    if not os.path.isdir(lane_dir):
+        raise StepFailed(number, name, "no %s at %s"
+                         % (os.path.basename(lane_dir), lane_dir))
+    os.makedirs(os.path.join(lane_dir, LOG_DIR), exist_ok=True)
+    result = run_git(lane_dir, log_path, "w", "fetch", "-q", "origin")
+    if result.returncode != 0:
+        raise StepFailed(number, name, "git fetch origin failed: %s"
+                         % result.stderr.strip(), log_path)
+    # git-merge-base(1), --is-ancestor: exit status 1 says "no", and any
+    # other non-zero status is an error of the call, not a "no".
+    result = run_git(lane_dir, log_path, "a", "merge-base", "--is-ancestor",
+                     "origin/main", "HEAD")
+    if result.returncode == 1:
+        raise StepFailed(number, name, "origin/main is not an ancestor of "
+                         "HEAD: " + REBASE_ADVICE, log_path)
+    if result.returncode != 0:
+        raise StepFailed(number, name, "git merge-base failed: %s"
+                         % result.stderr.strip(), log_path)
+    result = run_git(lane_dir, log_path, "a", "status", "--porcelain")
+    if result.returncode != 0:
+        raise StepFailed(number, name, "git status failed: %s"
+                         % result.stderr.strip(), log_path)
+    if result.stdout.strip():
+        raise StepFailed(number, name, "the tree is not clean (git status "
+                         "--porcelain is not empty): " + REBASE_ADVICE,
+                         log_path)
+
+
+def run_command(number, name, lane_dir, log_path, command):
+    """Steps 2 and 3: one command, whose status other than 0 fails the
+    step; its log carries the reason."""
+    result = run_step_command(lane_dir, log_path, "w", command)
+    if result.returncode != 0:
+        raise StepFailed(number, name, status_why(result.returncode),
+                         log_path)
+
+
+def run_merge(number, name, lane_dir, log_path, lane, branch):
+    """Step 4: the ancestor test of step 1 again, no fetch -- the lane's
+    origin/main is whatever the last fetch in it left, so a main that moved
+    while the presubmit ran is refused here, with the merge not attempted --
+    then the merge itself."""
+    result = run_git(lane_dir, log_path, "w", "merge-base", "--is-ancestor",
+                     "origin/main", "HEAD")
+    if result.returncode == 1:
+        raise StepFailed(number, name, MAIN_MOVED)
+    if result.returncode != 0:
+        raise StepFailed(number, name, "git merge-base failed: %s"
+                         % result.stderr.strip())
+    command = merge_lane_command(lane, branch, check=False)
+    result = run_step_command(lane_dir, log_path, "a", command)
+    if result.returncode != 0:
+        raise StepFailed(number, name, status_why(result.returncode),
+                         log_path)
+
+
+def step(number, name, body, stdout, *args):
+    """One attempt of one step: its name when it starts, its duration when
+    it ends (time.monotonic, for the human; no timeout anywhere)."""
+    started = time.monotonic()
+    stdout.write("land: step %d (%s) started\n" % (number, name))
+    stdout.flush()
+    try:
+        return body(number, name, *args)
+    finally:
+        stdout.write("land: step %d (%s) done in %.1fs\n"
+                     % (number, name, time.monotonic() - started))
+        stdout.flush()
+
+
+def log_tail(path):
+    """The last TAIL_LINES lines of a step's log, for the failure block;
+    nothing without a log."""
+    if path is None:
+        return ""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return ""
+    if not lines:
+        return ""
+    return "\n".join(lines[-TAIL_LINES:]) + "\n"
+
+
+def log_text(path):
+    """What a step's commands printed, without the `$ command` headers land
+    wrote: the merged line the spec says to print on success."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = [line for line in f.read().splitlines()
+                     if not line.startswith("$ ")]
+    except OSError:
+        return ""
+    return "\n".join(lines).strip()
+
+
+def land(env, lane, branch, stdout, stderr):
+    """The four steps, once each, in order; 0, or 1 at the first failure."""
+    lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
+    ancestor_log = os.path.join(lane_dir, STEP_LOG % ANCESTOR)
+    presubmit_log = os.path.join(lane_dir, STEP_LOG % PRESUBMIT)
+    check_log = os.path.join(lane_dir, STEP_LOG % CHECK)
+    merge_log = os.path.join(lane_dir, STEP_LOG % MERGE)
+    try:
+        step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log)
+        step(2, PRESUBMIT, run_command, stdout, lane_dir, presubmit_log,
+             presubmit_command())
+        step(3, CHECK, run_command, stdout, lane_dir, check_log,
+             merge_lane_command(lane, branch, check=True))
+        step(4, MERGE, run_merge, stdout, lane_dir, merge_log, lane, branch)
+    except StepFailed as failed:
+        stderr.write("land: step %d (%s) failed: %s\n"
+                     % (failed.number, failed.name, failed.why))
+        tail = log_tail(failed.log)
+        if tail:
+            stderr.write(tail)
+        return 1
+    merged = log_text(merge_log)
+    if merged:
+        stdout.write(merged + "\n")
+    return 0
+
+
+def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--lane", required=True, help="the lane's number")
+    parser.add_argument("--branch", required=True, help="the step branch")
+    args = parser.parse_args(argv)
+    env = env or dashboard_lanes.Env.from_environ(os.environ)
+    return land(env, args.lane, args.branch, stdout, stderr)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

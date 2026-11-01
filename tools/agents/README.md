@@ -996,6 +996,67 @@ runs (`FileNotFoundError`, `ProcessLookupError`): neither is one of ours. Any
 other error is not skipped and fails the tool. The tests are
 `//tools/agents:setup_lane_test`.
 
+## land
+
+Lands a lane's step branch: the presubmit, merge_lane's check and the merge,
+in that order, once each (it replaces the private shell scripts the foremen
+each kept for this):
+
+```
+python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:land -- --lane N --branch BRANCH
+python3 -I tools/agents/land.py --lane N --branch BRANCH   # no Bazel
+```
+
+Run from the foreman's lane checkout with the branch checked out: the
+`bazel run` from the lane, so the lane's Bazel server and `user.bazelrc`
+apply. The steps themselves run in `lanes/lane-N`, the checkout `--lane`
+names, not in the working directory the tool happens to have: under
+`bazel run` that is the runfiles tree, as merge_lane's `runfiles_dir`
+records. Each step's commands write both streams to
+`.review/land-NAME.log` in the lane, truncated at the step's first
+command, as `>| .review/land-NAME.log 2>&1` writes; that is the evidence
+a failure quotes. The runner is dumb on purpose: no model calls, no
+polling, no loops, one attempt per step, and it never pushes, rebases or
+resets -- the merge itself is merge_lane's, which never pushes either.
+
+1. **ancestor**: `git fetch -q origin`, then origin/main must be an ancestor
+   of HEAD (`git merge-base --is-ancestor`, exit status 1 means no) and the
+   tree clean (`git status --porcelain` empty). Else step 1 fails naming
+   "rebase onto origin/main in the lane and run land again": land NEVER
+   rebases, a rebase is the foreman's decision.
+2. **presubmit**: the pre-merge run with its events shown, whose gate writes
+   the pre-merge record ("The pre-merge record", below) -- the command of
+   that record plus `--ui_event_filters=+info,+stdout,+stderr,+fail` and
+   `--test_output=errors`, both among the flags the record's command
+   matching lets through (premerge's `VALUED_FLAGS`), so the run stays the
+   pre-merge run.
+3. **check**: merge_lane's gates as a check, every reason a merge would be
+   refused: the command of step 4 with `--check` first.
+4. **merge**: first the ancestor test of step 1 again, no fetch (the lane's
+   origin/main is whatever the last fetch in it left, so a main that moved
+   while the presubmit ran is refused here, with the merge not attempted:
+   "main moved: rebase and run land again"); then the merge itself, whose
+   merged line land prints on success. Steps 3 and 4 run merge_lane through
+   the gate:
+
+```
+python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:merge_lane -- --check --lane N --branch BRANCH
+python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:merge_lane -- --lane N --branch BRANCH
+```
+
+Each step prints its name when it starts and its duration when it ends
+(`time.monotonic`, for the human; no timeout anywhere). A failure prints
+
+    land: step K (NAME) failed: WHY
+
+on stderr, with the last 20 lines of that step's log under it, and exits 1;
+later steps never run. Between step 2 and the merge the re-check of step 4
+closes the window the presubmit opens: it is cheap because the fetch of
+step 1 is cached in the lane. The tests are `//tools/agents:land_test`, over
+fake repositories (`testonly/lane_fixture.py`, real git) with the lane's own
+copy of `bazel_gate.py` in place of the gate, as production invokes all
+three gated steps through it.
+
 ## lane_sandbox_launcher
 
 Runs a command as one lane of the foremen, on the host's root filesystem,
