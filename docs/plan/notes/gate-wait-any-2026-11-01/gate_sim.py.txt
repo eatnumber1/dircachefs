@@ -1,0 +1,140 @@
+"""Throughput/wait simulation of the gate's admission policies (scratch, not committed).
+
+4 units; a light claim takes 1 unit, a FULL takes 2. Jobs arrive as a Poisson
+stream; durations are lognormal. Policies:
+  P0   the gate as it is: a failed scan waits for the lowest occupied unit with
+       nothing held (no admission); on its release every waiter rescans in a
+       random order (flock has no FIFO).
+  P1   a claimant that does not fit keeps admission and waits for the lowest
+       occupied unit; claimants queue for admission in arrival order.
+  P1a  the same, but the head wakes at ANY release (the ideal that flock cannot
+       give without threads).
+A claim takes the lowest free units (the scan order).
+"""
+import heapq
+import random
+import statistics
+import sys
+
+
+def run(policy, seed, njobs, rate, p_light, light_mean, full_mean):
+    rng = random.Random(seed)
+    t = 0.0
+    jobs = []
+    for i in range(njobs):
+        t += rng.expovariate(rate)
+        light = rng.random() < p_light
+        mean = light_mean if light else full_mean
+        dur = rng.lognormvariate(0, 0.8) * mean / 1.38
+        jobs.append((t, 1 if light else 2, dur, i))
+    owner = [None] * 4          # unit -> job id
+    wait = {}
+    queue = []                  # P1: FIFO of jobs not yet admitted
+    waiting = {}                # P0: unit -> [jobs waiting on it]
+    events = []                 # (time, kind, ...)
+    for j in jobs:
+        heapq.heappush(events, (j[0], 0, j[3], j))
+    arrival = {j[3]: j[0] for j in jobs}
+    end = 0.0
+    busy = 0.0
+
+    def free_units():
+        return [u for u in range(4) if owner[u] is None]
+
+    def start(now, j):
+        nonlocal busy
+        fu = free_units()[:j[1]]
+        for u in fu:
+            owner[u] = j[3]
+        wait[j[3]] = now - arrival[j[3]]
+        busy += j[1] * j[2]
+        heapq.heappush(events, (now + j[2], 1, j[3], fu))
+
+    def fits(j):
+        return len(free_units()) >= j[1]
+
+    def p0_try(now, j):
+        if fits(j):
+            start(now, j)
+        else:
+            occ = next(u for u in range(4) if owner[u] is not None)
+            waiting.setdefault(occ, []).append(j)
+
+    def p1_pump(now):
+        # The head of the queue claims if it fits; else it waits (holding
+        # admission), so nobody else is looked at.
+        while queue and fits(queue[0]):
+            start(now, queue.pop(0))
+
+    while events:
+        now, kind, jid, payload = heapq.heappop(events)
+        end = max(end, now)
+        if kind == 0:
+            j = payload
+            if policy == "P0":
+                p0_try(now, j)
+            elif policy == "P1a":
+                queue.append(j)
+                p1_pump(now)
+            else:
+                queue.append(j)
+                if len(queue) == 1:
+                    head_target.pop(j[3], None)
+                    p1_pump_first(now, set(), queue, owner, fits, start, True)
+        else:
+            units = payload
+            for u in units:
+                owner[u] = None
+            if policy == "P0":
+                woken = []
+                for u in units:
+                    woken += waiting.pop(u, [])
+                rng.shuffle(woken)
+                for j in woken:
+                    p0_try(now, j)
+            elif policy == "P1a":
+                p1_pump(now)
+            else:
+                # P1: the head wakes only when the lowest occupied unit it
+                # chose when it last scanned is released; model: it waits for
+                # the lowest occupied unit as of now (re-chosen after each wake).
+                p1_pump_first(now, set(units), queue, owner, fits, start)
+    lw = [wait[j[3]] for j in jobs if j[1] == 1]
+    fw = [wait[j[3]] for j in jobs if j[1] == 2]
+    return dict(light=statistics.mean(lw), full=statistics.mean(fw),
+                fullmax=max(fw), lightmax=max(lw), makespan=end,
+                util=busy / (4 * end))
+
+
+head_target = {}
+
+
+def p1_pump_first(now, released, queue, owner, fits, start, fresh=False):
+    """P1: the head rescans only when the unit it waits for is released."""
+    if not queue:
+        head_target.clear()
+        return
+    head = queue[0]
+    tgt = head_target.get(head[3])
+    if fresh or tgt is None or tgt in released:
+        # woken (or never waited): rescan
+        pass
+    else:
+        return
+    while queue and fits(queue[0]):
+        start(now, queue.pop(0))
+        head_target.clear()
+    if queue:
+        h = queue[0]
+        head_target[h[3]] = next(u for u in range(4) if owner[u] is not None)
+
+
+if __name__ == "__main__":
+    for rate in (1 / 4.0, 1 / 6.0, 1 / 8.0):
+        print("arrival rate 1 job/%.0f min" % (1 / rate))
+        for policy in ("P0", "P1", "P1a"):
+            rs = [run(policy, s, 400, rate, 0.7, 5.0, 25.0) for s in range(40)]
+            print("  %-4s" % policy, " ".join(
+                "%s=%.1f" % (k, statistics.mean(r[k] for r in rs))
+                for k in ("light", "full", "fullmax", "lightmax", "makespan",
+                          "util")))

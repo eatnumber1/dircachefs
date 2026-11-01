@@ -1,0 +1,72 @@
+"""Samples the gate every 30 s for 10 minutes: the load average and the
+holders and waiters of /tmp/opencode/dcfs-bazel-slots, read from /proc/locks
+(scratch, not committed; starts no heavy job).
+
+A FLOCK line of /proc/locks is `ID: FLOCK ADVISORY WRITE|READ PID MAJ:MIN:INODE
+START END`, and a waiter's line starts with `ID: ->`. The unit and admission
+files are told apart by inode (os.stat). proc_locks(5) / proc(5): /proc/locks.
+Usage: python3 -I gate_sample.py [SECONDS [INTERVAL]]   (default 600, 30)
+"""
+import os
+import sys
+import time
+
+DIRECTORY = "/tmp/opencode/dcfs-bazel-slots"
+NAMES = ["admission"] + ["unit-%d" % i for i in range(4)]
+
+
+def inodes():
+    found = {}
+    for name in NAMES:
+        try:
+            found[os.stat(os.path.join(DIRECTORY, name)).st_ino] = name
+        except OSError:
+            pass
+    return found
+
+
+def sample(by_inode):
+    holders = {}
+    waiters = {}
+    with open("/proc/locks", encoding="utf-8") as f:
+        for line in f:
+            words = line.split()
+            blocked = words[1] == "->"
+            fields = words[2:] if blocked else words[1:]
+            # FLOCK ADVISORY WRITE PID MAJ:MIN:INODE START END
+            if fields[0] != "FLOCK":
+                continue
+            ino = int(fields[4].split(":")[2])
+            name = by_inode.get(ino)
+            if name is None:
+                continue
+            (waiters if blocked else holders).setdefault(name, []).append(
+                int(fields[3]))
+    return holders, waiters
+
+
+def main():
+    total = int(sys.argv[1]) if len(sys.argv) > 1 else 600
+    step = int(sys.argv[2]) if len(sys.argv) > 2 else 30
+    start = time.time()
+    print("t_s load1 load5 units_held admission_holder unit_waiters "
+          "admission_waiters cpus=%d" % os.cpu_count(), flush=True)
+    while True:
+        now = time.time() - start
+        holders, waiters = sample(inodes())
+        load = os.getloadavg()
+        held = sum(1 for n in holders if n.startswith("unit-"))
+        gates = {p for n, ps in waiters.items() for p in ps}
+        print("%4d %.2f %.2f held=%d adm=%s unit_wait=%d adm_wait=%d "
+              "waiting_gates=%d" % (
+                  now, load[0], load[1], held,
+                  ",".join(map(str, holders.get("admission", []))) or "-",
+                  sum(len(ps) for n, ps in waiters.items()
+                      if n.startswith("unit-")),
+                  len(waiters.get("admission", [])), len(gates)), flush=True)
+        if now >= total:
+            return
+        time.sleep(step)
+
+
+main()

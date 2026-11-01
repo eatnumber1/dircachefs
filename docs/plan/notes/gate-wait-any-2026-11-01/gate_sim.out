@@ -1,0 +1,12 @@
+arrival rate 1 job/4 min
+  P0   light=133.1 full=339.3 fullmax=1563.9 lightmax=1053.4 makespan=2231.8 util=0.8
+  P1   light=595.1 full=580.6 fullmax=1142.1 lightmax=1145.6 makespan=2750.2 util=0.7
+  P1a  light=196.4 full=191.0 fullmax=380.3 lightmax=386.0 makespan=1961.2 util=0.9
+arrival rate 1 job/6 min
+  P0   light=29.1 full=70.8 fullmax=588.4 lightmax=327.2 makespan=2497.3 util=0.7
+  P1   light=232.7 full=226.9 fullmax=464.6 lightmax=470.3 makespan=2807.8 util=0.7
+  P1a  light=27.0 full=27.3 fullmax=110.6 lightmax=117.9 makespan=2437.7 util=0.8
+arrival rate 1 job/8 min
+  P0   light=10.2 full=18.9 fullmax=222.2 lightmax=171.2 makespan=3222.1 util=0.6
+  P1   light=57.7 full=58.2 fullmax=206.3 lightmax=212.4 makespan=3260.0 util=0.6
+  P1a  light=8.5 full=9.3 fullmax=73.7 lightmax=80.3 makespan=3216.4 util=0.6

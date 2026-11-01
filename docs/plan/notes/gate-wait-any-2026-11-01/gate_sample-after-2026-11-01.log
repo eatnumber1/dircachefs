@@ -1,0 +1,108 @@
+t_s load1 load5 units_held admission_holder unit_waiters admission_waiters cpus=8
+   0 12.40 13.25 held=4 adm=3873944 unit_wait=2 adm_wait=0 waiting_gates=2
+  30 14.42 13.64 held=2 adm=3873944 unit_wait=2 adm_wait=1 waiting_gates=3
+  60 15.56 14.00 held=2 adm=3873944 unit_wait=2 adm_wait=1 waiting_gates=3
+  90 17.23 14.55 held=2 adm=3873944 unit_wait=2 adm_wait=1 waiting_gates=3
+ 120 18.40 15.06 held=2 adm=3873944 unit_wait=2 adm_wait=1 waiting_gates=3
+ 150 19.12 15.55 held=2 adm=3873944 unit_wait=2 adm_wait=1 waiting_gates=3
+ 180 19.35 15.95 held=2 adm=3873944 unit_wait=2 adm_wait=1 waiting_gates=3
+ 210 17.48 15.79 held=3 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+ 240 14.75 15.30 held=3 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+ 270 12.24 14.66 held=2 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 300 9.46 13.79 held=2 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 330 8.49 13.12 held=2 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 360 8.11 12.59 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 390 8.41 12.25 held=2 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 420 10.54 12.38 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 450 10.09 12.18 held=2 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 480 8.17 11.49 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 510 11.73 12.08 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 540 11.22 11.98 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 570 10.26 11.70 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 600 9.32 11.33 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 630 10.16 11.34 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 660 9.26 11.03 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 690 7.90 10.55 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 720 7.17 10.11 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 750 7.48 9.87 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 780 7.35 9.60 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 810 8.59 9.69 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 840 7.91 9.43 held=3 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+ 870 8.43 9.40 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 900 10.60 9.87 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 930 12.13 10.33 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 960 12.94 10.71 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+ 990 12.03 10.72 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+1020 10.83 10.61 held=3 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1050 9.66 10.39 held=2 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+1080 8.31 9.99 held=2 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+1110 9.35 10.01 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+1140 9.01 9.84 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+1170 9.86 9.98 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+1201 9.73 9.92 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+1231 9.42 9.83 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1261 9.79 9.91 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1291 9.45 9.82 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1321 8.44 9.54 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1351 10.13 9.83 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1381 9.69 9.79 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1411 10.66 9.97 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1441 10.67 10.04 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1471 10.58 10.09 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1501 9.02 9.77 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1531 8.31 9.54 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1561 10.22 9.82 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1591 16.11 11.33 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1621 16.17 11.87 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1651 14.68 11.89 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1681 16.05 12.40 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1711 18.48 13.32 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1741 21.54 14.58 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1771 22.01 15.35 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1801 22.94 16.21 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1831 22.22 16.67 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1861 21.79 17.09 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1891 18.03 16.68 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1921 14.66 15.97 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1951 12.89 15.41 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+1981 12.86 15.21 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2011 11.68 14.65 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2041 10.42 14.05 held=4 adm=- unit_wait=2 adm_wait=0 waiting_gates=1
+2071 9.77 13.58 held=3 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2101 10.42 13.36 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2131 9.93 12.97 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2161 10.24 12.78 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2191 9.14 12.30 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2221 7.80 11.66 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2252 9.46 11.67 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2714 10.19 11.65 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2744 16.36 13.02 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2774 19.21 14.05 held=4 adm=- unit_wait=1 adm_wait=0 waiting_gates=1
+2804 16.61 13.90 held=4 adm=4014284 unit_wait=1 adm_wait=0 waiting_gates=1
+2834 15.60 14.02 held=4 adm=4014284 unit_wait=1 adm_wait=0 waiting_gates=1
+2864 16.19 14.28 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+2894 15.94 14.42 held=4 adm=4020302 unit_wait=1 adm_wait=0 waiting_gates=1
+2924 15.45 14.46 held=4 adm=4020302 unit_wait=1 adm_wait=0 waiting_gates=1
+2954 15.25 14.51 held=4 adm=4023411 unit_wait=1 adm_wait=0 waiting_gates=1
+2984 13.53 14.17 held=4 adm=4023411 unit_wait=1 adm_wait=0 waiting_gates=1
+3014 13.85 14.25 held=4 adm=4023411 unit_wait=1 adm_wait=0 waiting_gates=1
+3044 12.67 13.92 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3074 11.79 13.66 held=2 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3104 11.91 13.48 held=2 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3134 18.96 14.93 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3164 16.32 14.65 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3194 14.09 14.29 held=2 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3224 13.22 14.08 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3254 11.40 13.55 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3284 10.14 13.06 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3314 9.90 12.74 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3344 9.33 12.33 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3374 10.68 12.38 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3404 10.02 12.04 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3434 10.50 11.93 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3464 13.27 12.50 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3494 12.23 12.35 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3524 11.45 12.12 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3554 11.14 12.03 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3584 10.21 11.76 held=3 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
+3614 10.49 11.67 held=4 adm=- unit_wait=0 adm_wait=0 waiting_gates=0
