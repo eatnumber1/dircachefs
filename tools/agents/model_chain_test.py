@@ -585,10 +585,11 @@ class ModelChainTest(unittest.TestCase):
                 )
 
     def test_from_error_agy_quota_marks_until_its_own_reset(self):
-        # agy's spent-quota line names when the window refreshes (MS-rev2,
-        # 2026-11-01: "Resets in 4h45m45s", the reset_time of the Claude
-        # and GPT five-hour bucket of `agy -p /usage`); the fixed hour or
-        # OpenCode's 15 minutes would send the next job into the same wall.
+        # agy's spent-quota line names when the window refreshes
+        # (docs/plan/notes/agy-quota-2026-11-01.md: "Resets in 4h45m45s",
+        # the reset_time of the Claude and GPT five-hour bucket of
+        # `agy -p /usage`); the fixed hour or OpenCode's 15 minutes would
+        # send the next job into the same wall.
         line = ("error: Individual quota reached. Please upgrade your "
                 "subscription to increase your limits. Resets in {}. "
                 "(response may be truncated)")
@@ -601,6 +602,18 @@ class ModelChainTest(unittest.TestCase):
                 self.assertEqual(
                     found.until,
                     NOW + datetime.timedelta(seconds=seconds))
+
+    def test_from_error_agy_quota_wait_is_capped_at_a_week(self):
+        # The cap is taken before any time arithmetic, so a wait too large
+        # for a timedelta or for int() still marks (a week) and does not
+        # crash from-error.
+        line = "error: Individual quota reached. Resets in {}."
+        for wait in ("200h", "169h", "99999999999999999999h",
+                     "9" * 5000 + "h"):
+            with self.subTest(wait=wait[:12]):
+                found = model_chain.classify_error(line.format(wait), NOW)
+                self.assertEqual(
+                    found.until, NOW + datetime.timedelta(days=7))
 
     def test_from_error_agy_quota_without_a_reset_keeps_the_hour(self):
         found = model_chain.classify_error(
