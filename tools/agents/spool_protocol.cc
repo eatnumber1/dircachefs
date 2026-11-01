@@ -91,15 +91,11 @@ std::string_view WrongTypedField(const google::protobuf::Struct &object) {
 // The branch's rules (section 8a): [A-Za-z0-9._/-]{1,100}, no leading '-',
 // no "..", not "main".
 absl::Status CheckBranch(std::string_view branch) {
-  if (branch.empty() || branch.size() > kMaxBranchChars) {
+  if (branch.empty() || branch.size() > kMaxBranchChars ||
+      !absl::c_all_of(branch, IsBranchChar)) {
     return InvalidArgumentErrorBuilder()
-           << "branch must match [A-Za-z0-9._/-]{1,100}";
-  }
-  for (char c : branch) {
-    if (!IsBranchChar(c)) {
-      return InvalidArgumentErrorBuilder()
-             << "branch must match [A-Za-z0-9._/-]{1,100}";
-    }
+           << absl::StrCat("branch must match [A-Za-z0-9._/-]{1,",
+                           kMaxBranchChars, "}");
   }
   if (branch.starts_with('-')) {
     return InvalidArgumentErrorBuilder() << "branch must not start with '-'";
@@ -127,15 +123,10 @@ absl::Status CheckName(std::string_view name, bool keep_ref) {
     return InvalidArgumentErrorBuilder()
            << "name is required for the keep_ref kind";
   }
-  if (name.size() > kMaxNameChars) {
+  if (name.size() > kMaxNameChars || !absl::c_all_of(name, IsNameChar)) {
     return InvalidArgumentErrorBuilder()
-           << "name must match [A-Za-z0-9._-]{1,60}";
-  }
-  for (char c : name) {
-    if (!IsNameChar(c)) {
-      return InvalidArgumentErrorBuilder()
-             << "name must match [A-Za-z0-9._-]{1,60}";
-    }
+           << absl::StrCat("name must match [A-Za-z0-9._-]{1,", kMaxNameChars,
+                           "}");
   }
   if (name.starts_with('.') || name.starts_with('-')) {
     return InvalidArgumentErrorBuilder()
@@ -189,7 +180,8 @@ bool IsValidId(std::string_view id) {
 absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json) {
   if (json.size() > kMaxRequestBytes) {
     return InvalidArgumentErrorBuilder()
-           << "the request text must be at most 4096 bytes";
+           << absl::StrCat("the request text must be at most ",
+                           kMaxRequestBytes, " bytes");
   }
   // A request is a JSON object: its first non-whitespace byte is '{'.
   size_t first = FirstNonSpace(json);
