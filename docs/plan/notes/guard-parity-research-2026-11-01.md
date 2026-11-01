@@ -270,3 +270,201 @@ an agent during a turn because no CLI hook or OS guard blocks the action today:
 | Session directory drift check | Agent session operating with a root directory outside its lane | `rule-cd-into-lane` checks `bazel` cwd | Post-turn `opencode_directory_error` | None |
 | F293 brief target & main-dirty checks | Prompt targeting main; main dirty before or after a worker run | Enforced (`foreman.py`) | Enforced (`foreman.py`) | Enforced (`foreman.py`) |
 | Dispatch, history, and merge gates | Dirty branch reuse, unissued F-number, bad commit subjects, missing test evidence | Enforced (`foreman.py`, `merge_lane.py`) | Enforced (`foreman.py`, `merge_lane.py`) | Enforced (`foreman.py`, `merge_lane.py`) |
+
+---
+
+## 2. What each CLI offers in its own documentation
+
+Docs reached: `https://opencode.ai/docs/permissions/`,
+`https://opencode.ai/docs/plugins/`, `https://opencode.ai/docs/config/`,
+`https://opencode.ai/docs/agents/`, `https://opencode.ai/docs/mcp-servers/`,
+`https://opencode.ai/docs/cli/`, `https://antigravity.google/docs/hooks`,
+`https://antigravity.google/docs/permissions`,
+`https://antigravity.google/docs/sandbox`,
+`https://antigravity.google/docs/settings`,
+`https://code.claude.com/docs/en/permissions`,
+`https://code.claude.com/docs/en/hooks`, and
+`https://code.claude.com/docs/en/settings`, plus local `--help` output from
+`opencode`, `agy`, and `claude`. All twelve documentation pages above were
+reached directly (the path `/docs/cli-commands` on `antigravity.google` is not a
+published page; CLI commands and flags are documented under `/docs/settings` and
+`agy --help`).
+
+### 2.1 OpenCode (`opencode`)
+
+* **Permissions (`permission` key)**:
+  * In `https://opencode.ai/docs/permissions/`, "OpenCode uses the permission
+    config to decide whether a given action should run automatically, prompt
+    you, or be blocked." Each rule resolves to `"allow" — run without approval`,
+    `"ask" — prompt for approval`, or `"deny" — block the action`.
+  * Evaluation order (`https://opencode.ai/docs/permissions/`): "Rules are
+    evaluated by pattern match, with the last matching rule winning." Patterns
+    use `*` (zero or more characters) and `?` (one character).
+  * Keys (`https://opencode.ai/docs/permissions/`): `read`, `edit` ("all file
+    modifications (covers edit, write, patch)"), `glob`, `grep`, `bash`
+    ("running shell commands (matches parsed commands like git status
+    --porcelain)"), `task`, `todowrite`, `skill`, `lsp`, `question`,
+    `webfetch`, `websearch`, `external_directory` ("triggered when a tool
+    touches paths outside the project working directory"), and `doom_loop`.
+  * `permission.bash` supports object syntax mapping command patterns to
+    `"allow"`, `"ask"`, or `"deny"`, such as `"git push *": "deny"`
+    (`https://opencode.ai/docs/permissions/`). However, static wildcard patterns
+    cannot express context-dependent checks in `bash_guard.py` (such as testing
+    whether a `pgrep -f` regex matches the full command string, tracking `cd`
+    across compound commands, checking whether `git status --porcelain` is
+    dirty before `git reset --hard`, or checking whether `set -o pipefail`
+    preceded a pipeline).
+* **Plugins and hooks (`tool.execute.before`)**:
+  * In `https://opencode.ai/docs/plugins/`, "Plugins allow you to extend
+    OpenCode by hooking into various events and customizing behavior."
+    Supported tool events include `tool.execute.before`, `tool.execute.after`,
+    `shell.env`, `permission.asked`, and `permission.replied`.
+  * **Can a plugin refuse or rewrite a bash command?** Yes. In
+    `https://opencode.ai/docs/plugins/`, a `tool.execute.before` handler
+    receives `(input, output)` where `input.tool` names the tool (e.g. `"bash"`
+    or `"read"`) and `output.args` holds its arguments (`output.args.command`
+    for `bash`). The docs show two mechanisms: mutating `output.args.command`
+    in place (`output.args.command = escape(output.args.command)`) and throwing
+    `new Error("Do not read .env files")` when `input.tool === "read"`. A plugin
+    can therefore invoke `tools/agents/bash_guard.py` (or implement its checks)
+    on `output.args.command` inside `tool.execute.before` and throw `new Error`
+    on a violation.
+* **Where plugins and config are loaded, and `OPENCODE_DISABLE_PROJECT_CONFIG`**:
+  * In `https://opencode.ai/docs/plugins/`, local plugins are loaded from
+    `.opencode/plugins/` (project-level) and `~/.config/opencode/plugins/`
+    (global), and npm plugins from the `"plugin"` array in `opencode.json`.
+  * In `https://opencode.ai/docs/config/`, "Configuration files are merged
+    together, not replaced." The documented load order is: (1) remote
+    `.well-known/opencode`, (2) global `~/.config/opencode/opencode.json`,
+    (3) `OPENCODE_CONFIG`, (4) project `opencode.json`, (5) `.opencode`
+    directories (`agents`, `commands`, `plugins`), (6) `OPENCODE_CONFIG_CONTENT`
+    ("Inline config (OPENCODE_CONFIG_CONTENT env var) - runtime overrides"),
+    and (7) system managed config (`/etc/opencode/` on Linux).
+  * In `https://opencode.ai/docs/cli/`, `OPENCODE_DISABLE_PROJECT_CONFIG` is
+    documented as "Disable project configuration and project instruction files",
+    `OPENCODE_PURE` / `--pure` as "Run without external plugins", and
+    `OPENCODE_PERMISSION` as "Inlined json permissions config".
+  * In `https://opencode.ai/docs/config/`, `OPENCODE_CONFIG_DIR` specifies a
+    custom directory that "will be searched for agents, commands, modes, and
+    plugins just like the standard .opencode directory". Whether
+    `OPENCODE_DISABLE_PROJECT_CONFIG=1` also suppresses `.opencode/plugins/` is
+    UNKNOWN from the documentation alone, but `foreman.opencode_env`
+    (`tools/agents/foreman.py:702-721`) can either set `OPENCODE_CONFIG_DIR` to
+    a controlled directory containing `plugins/` or place the guard plugin in
+    `~/.config/opencode/plugins/`.
+* **Agents and MCP**:
+  * In `https://opencode.ai/docs/agents/`, built-in primary agents are `build`
+    and `plan` ("By default, Plan: Denies file edits, writes, and patches
+    except Markdown plan files" and "Does not restrict the bash tool"), and
+    built-in subagents are `general` and `explore` ("A fast, read-only agent
+    for exploring codebases. Cannot modify files"). Custom agents can be
+    defined in `opencode.json` under `"agent"` or in Markdown files under
+    `.opencode/agents/`.
+  * In `https://opencode.ai/docs/mcp-servers/`, MCP servers are configured under
+    `"mcp"` in `opencode.json`, and their tools can be disabled via glob
+    patterns such as `"mymcpservername_*": false`.
+
+### 2.2 Antigravity CLI (`agy`)
+
+* **CLI invocation note (`agy --help` vs `agy -p --help`)**:
+  * In `agy --help`, `-p, --print [prompt]` takes an optional prompt string
+    ("Print response and exit (non-interactive mode)"), so passing
+    `agy -p --help` treats `"--help"` as the prompt text rather than printing
+    help (`docs/rules/process/agy-invocation.md:25-27`). All CLI flags appear
+    in `agy --help`.
+* **Hooks (`hooks.json` and `PreToolUse`)**:
+  * **Does `agy` have a tool-call hook?** Yes. In
+    `https://antigravity.google/docs/hooks`, "Hooks intercept agent actions
+    right before or immediately after execution." Supported events are
+    `SessionStart`, `PreToolUse` ("Fires before a tool is executed"),
+    `PostToolUse`, `PreInvocation`, `PostInvocation`, and `Stop`.
+  * **Where hooks are configured**: In `https://antigravity.google/docs/hooks`,
+    hooks are loaded from `<workspace>/.agents/hooks.json` (workspace level),
+    `~/.gemini/config/hooks.json` (global level), or an installed plugin's
+    `hooks.json`. Crucially, "Hooks in ~/.gemini/antigravity-cli/settings.json
+    aren’t loaded", and `https://antigravity.google/docs/settings` reiterates:
+    "Hooks don’t go in settings.json: the CLI keeps a hooks key there but never
+    loads it."
+  * **`PreToolUse` input/output contract**: In
+    `https://antigravity.google/docs/hooks`, a `PreToolUse` command hook
+    matches tool names via regex in `"matcher"` (such as `"run_command"` for
+    shell commands, or `"write_to_file|replace_file_content|multi_replace_file_content"`).
+    It receives JSON on `stdin` with `toolCall.name` and `toolCall.args` (for
+    `run_command`, `CommandLine`, `Cwd`, and `WaitMsBeforeAsync`) plus
+    `workspacePaths`, and writes JSON to `stdout` with `"decision"` set to
+    `"allow"`, `"auto_approve"`, `"deny"` ("Hard blocks execution immediately"),
+    `"ask"`, `"force_ask"`, or `"deny_unless_prior_grant"`, an optional
+    `"reason"`, and an optional `"overwrite"` object merged into
+    `toolCall.args`.
+* **Permission and policy settings (`settings.json` and `--settings`)**:
+  * In `https://antigravity.google/docs/permissions`, "Every sensitive
+    operation the agent performs is represented as a permission resource
+    formatted as action(target)." Rules live in
+    `~/.gemini/antigravity-cli/settings.json` (or per-session via
+    `--settings <file-or-json>`, `agy --help`) under `"permissions"` with
+    `"allow"`, `"ask"`, and `"deny"` arrays.
+  * Precedence (`https://antigravity.google/docs/permissions`): "Conflicting
+    rules are strictly evaluated in priority order: Deny > Ask > Allow."
+  * Supported CLI actions (`https://antigravity.google/docs/permissions`):
+    `read_file(/path)`, `write_file(/path)`, `read_url(domain)`,
+    `execute_url(domain)`, `command(prefix)` or `command(regex:pattern)`,
+    `unsandboxed(...)` (business/enterprise accounts only), and
+    `mcp(server/tool)`.
+  * In `https://antigravity.google/docs/settings`, `allowNonWorkspaceAccess`
+    defaults to `off` ("lets the agent read and edit files outside your
+    workspace folders, subject to your Tool Permission, Agent Mode, and
+    permission rules. Set to off by default for safety").
+* **Execution modes, sandbox, and `--dangerously-skip-permissions`**:
+  * Execution modes (`--mode <mode>` or `"agentMode"`,
+    `https://antigravity.google/docs/settings`): `default`, `accept-edits`
+    ("Automatically approves workspace file edits and creations"), `auto`
+    ("Automatically approves workspace file edits, runs terminal commands
+    inside the terminal sandbox by default"), and `plan` ("Prepends /plan so
+    the agent analyzes the codebase and outlines a plan before making edits").
+  * Terminal sandbox (`--sandbox` or `"enableTerminalSandbox": true`,
+    `https://antigravity.google/docs/sandbox`): "With the terminal sandbox
+    enabled, Antigravity CLI executes commands inside an OS-level isolation
+    boundary." On Linux, "Kernel namespaces isolate the filesystem, hide host
+    processes, and cut off networking." Furthermore, "Workspace folders and
+    paths allowed under write_file are mounted read-write. Paths allowed under
+    read_file are mounted read-only, on top of the default system mounts. Denied
+    paths are blocked, and everything else is inaccessible", and "Sandboxed
+    commands run without network access by default."
+  * What `--dangerously-skip-permissions` turns off: `agy --help` defines it as
+    "Auto-approve all tool permission requests without prompting". In
+    `https://antigravity.google/docs/permissions`, "strict and always-proceed
+    (--dangerously-skip-permissions) take precedence over auto mode", and
+    `https://antigravity.google/docs/settings` defines `always-proceed` as:
+    "Runs terminal commands, web requests, and MCP tools without prompting,
+    except actions that match an ask or deny rule (highest risk, use with
+    caution; overrides auto mode)." Whether `--dangerously-skip-permissions`
+    in headless `-p` mode still enforces `permissions.deny` rules and
+    `.agents/hooks.json` `PreToolUse` `"deny"` decisions—or whether `foreman`
+    should instead pass `--mode accept-edits --settings <json>` without
+    `--dangerously-skip-permissions`—is UNKNOWN from the documentation alone.
+
+### 2.3 Claude Code (`claude`, baseline)
+
+* **Permissions and modes (`https://code.claude.com/docs/en/permissions`)**:
+  * "Rules are evaluated in order: deny, then ask, then allow. The first match
+    in that order determines the outcome, and rule specificity doesn’t change
+    the order." Rules use `Tool` or `Tool(specifier)` syntax (`Bash`, `Read`,
+    `Edit`, `WebFetch`, `MCP`, `Agent`, `Cd`).
+  * Permission modes (`--permission-mode`,
+    `https://code.claude.com/docs/en/permissions`): `default`, `acceptEdits`
+    ("Automatically accepts file edits and common filesystem commands such as
+    mkdir, touch, mv, and cp for paths in the working directory or
+    additionalDirectories"), `plan`, `auto`, `dontAsk` ("Auto-denies every
+    call that would otherwise prompt"), and `bypassPermissions`.
+* **Hooks (`https://code.claude.com/docs/en/hooks`)**:
+  * "Hooks are user-defined shell commands, HTTP endpoints, MCP tool calls, LLM
+    prompts, or subagents that execute automatically at specific points in
+    Claude Code’s lifecycle."
+  * `PreToolUse` fires "Before a tool call executes. Can block it" via JSON
+    `hookSpecificOutput.permissionDecision: "deny"` or exit code 2.
+* **Settings files (`https://code.claude.com/docs/en/settings`)**:
+  * Loaded from `~/.claude/settings.json` (user), `.claude/settings.json`
+    (shared project), `.claude/settings.local.json` (project local),
+    `--settings <file-or-json>` (session CLI flag, `claude --help`), and
+    organization managed settings.
+
