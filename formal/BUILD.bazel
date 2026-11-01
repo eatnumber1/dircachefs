@@ -573,6 +573,16 @@ tlc_test(
 )
 
 tlc_test(
+    name = "known_bug_phase1_reads_every_guard_event_eagain_test",
+    resources = "small",
+    size = "small",
+    config = "known_bugs/phase1_reads_every_guard_event_eagain.cfg",
+    expect_violation = "Action property NotRefusedUnderTheLock is violated",
+    spec = "known_bugs/phase1_reads_every_guard_event.tla",
+    srcs = MODEL,
+)
+
+tlc_test(
     name = "known_bug_rename_reply_ok_after_failure_test",
     resources = "small",
     size = "small",
