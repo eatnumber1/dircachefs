@@ -329,14 +329,25 @@ TEST(SpoolProtocolTest, IsValidId) {
 }
 
 // The repositories as CheckAgainstRepos sees them: the tests set the three
-// answers (a fake, not a mock: plain data, no gmock).
+// answers (a fake, not a mock: plain data, no gmock). The calls are counted,
+// so a test can tell whether the repositories were read at all.
 struct FakeRepoView : RepoView {
   bool clone = true;
   bool lane_branch = true;
   bool main_branch = false;
-  bool LaneIsClone(int) override { return clone; }
-  bool LaneHasBranch(int, std::string_view) override { return lane_branch; }
-  bool MainHasBranch(std::string_view) override { return main_branch; }
+  int calls = 0;
+  bool LaneIsClone(int) override {
+    calls++;
+    return clone;
+  }
+  bool LaneHasBranch(int, std::string_view) override {
+    calls++;
+    return lane_branch;
+  }
+  bool MainHasBranch(std::string_view) override {
+    calls++;
+    return main_branch;
+  }
 };
 
 // One outcome of CheckAgainstRepos: the kind, the three answers of the
@@ -425,6 +436,54 @@ TEST(SpoolProtocolTest, CheckAgainstReposRefusesABadLane) {
                              "zero")))
         << lane;
   }
+}
+
+// CheckAgainstRepos runs the fields' rules at its top (the function takes
+// any SpoolRequest, not only one that passed ParseRequest): a branch or a
+// name that fails them is refused before the repositories are asked
+// anything, which the fake's call count tells.
+TEST(SpoolProtocolTest, CheckAgainstReposChecksTheFieldsFirst) {
+  FakeRepoView view;
+  SpoolRequest leading_dash = MakeRequest(kId, "check", "4", "-x", "");
+  EXPECT_THAT(CheckAgainstRepos(leading_dash, view),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       ::testing::StrEq("branch must not start with '-'")));
+  EXPECT_EQ(view.calls, 0);
+  SpoolRequest control_in_name = MakeRequest(kId, "keep_ref", "4", "b", "a\tb");
+  EXPECT_THAT(
+      CheckAgainstRepos(control_in_name, view),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               ::testing::StrEq("name must match [A-Za-z0-9._-]{1,60}")));
+  EXPECT_EQ(view.calls, 0);
+  SpoolRequest long_branch =
+      MakeRequest(kId, "check", "4", std::string(200, 'a'), "");
+  EXPECT_THAT(
+      CheckAgainstRepos(long_branch, view),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               ::testing::StrEq("branch must match [A-Za-z0-9._/-]{1,100}")));
+  EXPECT_EQ(view.calls, 0);
+}
+
+// A refusal of a repository echoes at most 40 bytes of the field it names:
+// the branch and the name passed the fields' rules and are still input from
+// the sandbox.
+TEST(SpoolProtocolTest, CheckAgainstReposEchoesAtMostFortyBytes) {
+  FakeRepoView view;
+  view.lane_branch = false;
+  SpoolRequest request =
+      MakeRequest(kId, "check", "4", std::string(kMaxBranchChars, 'a'), "");
+  EXPECT_THAT(CheckAgainstRepos(request, view),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       ::testing::StrEq("lane-4 has no branch " +
+                                        std::string(40, 'a'))));
+  FakeRepoView keep_view;
+  keep_view.main_branch = true;
+  SpoolRequest keep =
+      MakeRequest(kId, "keep_ref", "4", "b", std::string(kMaxNameChars, 'a'));
+  EXPECT_THAT(CheckAgainstRepos(keep, keep_view),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       ::testing::StrEq("main already has a branch keep-" +
+                                        std::string(40, 'a'))));
 }
 
 }  // namespace
