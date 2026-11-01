@@ -79,6 +79,7 @@ def qemu_cc_test(
         cov_objects = [],
         env = {},
         flight_check = None,
+        kill_on = None,
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
@@ -124,6 +125,13 @@ def qemu_cc_test(
             test, S1.1): the guest gets a virtio console whose file run-qemu.sh
             passes to it after QEMU exits, and a failing check fails the run.
             The device takes one of the microvm's four virtio-mmio slots.
+        kill_on: one word the guest prints on a line of its own (run-qemu.sh
+            --kill-on; Bazel splits args on spaces): QEMU is killed with
+            SIGKILL when it is read, as in a power cut, and the run passes
+            if QEMU died of the kill and no TEST line failed before it (a
+            gtest EXPECT failure is not a TEST line, so the checks before
+            the marker must be ASSERTs); the flight_check still runs on what
+            the channel kept.
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
@@ -245,6 +253,9 @@ def qemu_cc_test(
     if flight_check:
         flight_location = "$(location " + flight_check + ")"
         flight_args = ["--flight-check", flight_location]
+    kill_args = []
+    if kill_on:
+        kill_args = ["--kill-on", kill_on]
 
     sh_test(
         name = name,
@@ -254,7 +265,7 @@ def qemu_cc_test(
         ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
         args = [
             "--unit",
-        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kernel_args + [
+        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + kernel_args + [
             "$(location :" + initramfs_out + ")",
         ] + disk_args,
         # run-qemu.sh --unit: -smp 1 and the allowance above.

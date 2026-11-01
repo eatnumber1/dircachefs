@@ -3,11 +3,12 @@
 // (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1): open the first
 // virtconsole port (hvc0) in raw mode, send the pattern of
 // test/qemu/flight_channel_pattern.h through it and wait for the output to
-// drain. tcdrain waits until hvc's output buffer is empty
-// (hvc_console.c:599-606), and the write itself spins for the host's
-// acknowledgement on a console port (virtio_console.c:636-638). TCGETS and
-// TCSETS take libc's struct termios because the kernel's struct is a prefix of
-// it on x86_64, and TCSBRK with 1 is tcdrain(3).
+// drain. The write itself spins for the host's acknowledgement on a console
+// port (virtio_console.c:636-638), so the bytes are in QEMU's file when it
+// returns; tcdrain waits until hvc's output buffer is empty
+// (hvc_console.c:599-606), which matters only on hvc's retry path (:481-484).
+// TCGETS and TCSETS take libc's struct termios because the kernel's struct is a
+// prefix of it on x86_64, and TCSBRK with 1 is tcdrain(3).
 #ifndef TEST_QEMU_GUEST_FLIGHT_CHANNEL_SENDER_H_
 #define TEST_QEMU_GUEST_FLIGHT_CHANNEL_SENDER_H_
 
@@ -44,12 +45,11 @@ inline absl::StatusOr<FileDescriptor> OpenFlightPort() {
 
 // Sends the whole pattern through `port`, then waits for the output to drain.
 inline absl::Status SendPatternAndDrain(const FileDescriptor &port) {
-  const std::string pattern = FlightPattern(kFlightPatternBytes);
+  std::string pattern = FlightPattern(kFlightPatternBytes);
   size_t done = 0;
   while (done < pattern.size()) {
-    ASSIGN_OR_RETURN(size_t written,
-                     backing::Write(port, pattern.data() + done,
-                                    pattern.size() - done));
+    ASSIGN_OR_RETURN(size_t written, backing::Write(port, pattern.data() + done,
+                                                    pattern.size() - done));
     done += written;
   }
   return backing::Ioctl(port, TCSBRK, 1).status();

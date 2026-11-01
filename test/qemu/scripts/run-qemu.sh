@@ -947,9 +947,12 @@ fi
 # test's outputs as the bytes arrive, so the file survives QEMU's end however
 # it comes, and checks that file after QEMU is gone. All of its logic is C++
 # (test/qemu/flight_channel_check.cc); the device takes one virtio-mmio slot.
-if [ -n "$FLIGHT_CHECK" ]; then
-	drive_args="$drive_args $("$FLIGHT_CHECK" --qemu-args "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}")"
-fi
+[ -z "$FLIGHT_CHECK" ] || drive_args="$drive_args $("$FLIGHT_CHECK" --qemu-args "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}")"
+# The flight recorder's host-side check, run after QEMU is gone (a clean end or
+# our kill): the file the channel's chardev wrote must be what the guest sent.
+flight_check() {
+	[ -z "$FLIGHT_CHECK" ] || "$FLIGHT_CHECK" --check "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}" >>"$LOG" 2>&1
+}
 
 append="console=ttyS0 reboot=t panic=-1 loglevel=3 rdinit=/init dcfs_accel=$ACCEL"
 if [ "$UNIT" -eq 0 ]; then
@@ -1121,6 +1124,7 @@ if [ -n "$KILL_ON" ]; then
 			result "FAIL (QEMU did not die of our kill; see $LOG)"
 			exit 1
 		fi
+		flight_check || { result "FAIL (flight check; see $LOG)"; exit 1; }
 		echo "run-qemu.sh: QEMU killed at '$KILL_ON'"
 		result "PASS (killed at the cut)"
 		exit 0
@@ -1383,12 +1387,7 @@ if [ -n "$COST_FAIL" ]; then
 	result "FAIL ($COST_VERDICT; see $LOG)"
 	exit 1
 fi
-# The flight recorder's host-side check (S1.1): the file the channel's
-# chardev wrote must be what the guest sent.
-if [ -n "$FLIGHT_CHECK" ] && ! "$FLIGHT_CHECK" --check "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}" >>"$LOG" 2>&1; then
-	result "FAIL (flight check; see $LOG)"
-	exit 1
-fi
+flight_check || { result "FAIL (flight check; see $LOG)"; exit 1; }
 if [ "$UNIT" -eq 1 ]; then
 	if grep -q "^DCFS-TEST-EXIT=0" "$LOG"; then
 		result "PASS ($(awk "BEGIN{printf \"%.3f\", $end-$start}")s)"

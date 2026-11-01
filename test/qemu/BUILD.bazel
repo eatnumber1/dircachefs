@@ -389,11 +389,11 @@ qemu_cc_test(
     srcs = ["guest/flight_channel_test.cc"],
     flight_check = ":flight_channel_check",
     deps = [
-        "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "//dcfs:syscalls",
         ":flight_channel_pattern",
+        ":flight_channel_sender",
         "@googletest//:gtest_main",
     ],
 )
@@ -408,6 +408,7 @@ cc_library(
     deps = [
         ":flight_channel_pattern",
         "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -419,9 +420,11 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["guest/flight_channel_kill_test.cc"],
+    kill_on = "DCFS-FLIGHT-CUT-NOW",
     flight_check = ":flight_channel_check",
     deps = [
         ":flight_channel_sender",
+        "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",

@@ -467,14 +467,16 @@ the Opus deciding review of 2026-10-31):
    virtio port is no use for the normal end: its write returns once the buffer
    is queued, not once QEMU has used it (`virtio_console.c:624-625`, `:836`,
    v6.18.59), so init cannot know the last record is out; only a console port
-   waits for the host's acknowledgement (`:636-638`), which `tcdrain` on the raw
-   tty spins for. (A `virtconsole` cannot be opened as `/dev/vport*`:
-   `:1034-1041`.) The stream is self-describing: the reader frames each page
-   with its CPU and length and ships `events/header_page`, the `format` of every
-   enabled event and the sub-buffer size first, because module and kprobe event
-   type ids depend on the test's module set. A single write to a port is capped
-   at 32 KiB (`:817`), so the reader handles short writes.
-   `CONFIG_VIRTIO_CONSOLE=y` in the pinned kernel
+   waits for the host's acknowledgement: its write spins until QEMU has returned
+   the buffer (`:636-638`), so the bytes are in QEMU's file when the guest's
+   `write(2)` returns, and `tcdrain` on the raw tty adds only the retry path of
+   hvc's output buffer (`hvc_console.c:481-484`). (A `virtconsole` cannot be
+   opened as `/dev/vport*`: `:1034-1041`.) The stream is self-describing: the
+   reader frames each page with its CPU and length and ships
+   `events/header_page`, the `format` of every enabled event and the sub-buffer
+   size first, because module and kprobe event type ids depend on the test's
+   module set. A single write to a port is capped at 32 KiB (`:817`), so the
+   reader handles short writes. `CONFIG_VIRTIO_CONSOLE=y` in the pinned kernel
    (`third_party/linux/required_options.txt:72`). The host side of the port is a
    `-chardev file` in `run-qemu.sh` writing to a file named by the run's
    `--log-name` in `TEST_UNDECLARED_OUTPUTS_DIR`: a power-cut test is two QEMU
@@ -699,21 +701,26 @@ verdict (S1); on a validation run the host tool turns it into the
   a one-off forced-TCG run took 67 ms and is not kept as a test, because the
   recorder is a KVM matter; the UART is capped at about 11.5 KB/s). A tty write
   is one call for the guest; the hvc driver moves it in pieces of its 4 KiB
-  output buffer. Test (1) does not show that `tcdrain` waited or that the file
-  is written as bytes arrive: (2) does. To do: (2) *survival*: the guest writes
-  a pattern, calls `tcdrain` and prints a marker, the host kills QEMU with
-  `--kill-on` at the marker (`run-qemu.sh:1056-1062`, the harness's existing
-  marker kill, not a timeout), and the file is the whole pattern (so `tcdrain`
-  waited and the bytes reached the file as they arrived); also the time-limit
-  kill (`:1040`), and two boots with different `--log-name`s keep two files (the
-  file name then comes from `--log-name`, not the fixed `flight.raw`); (3) *the
-  format*: a guest with at least 2 vCPUs writes known markers pinned to each CPU
-  over several sub-buffers with a partial last page, and the host decoder
-  returns exactly those payloads, merged in counter order, with each CPU's
-  decoded count equal to its "read events" and "dropped events" zero. Each test
-  reports the slot count it used; a refusal in `qemu_cc_test` for a spec over
-  four slots is part of S1.2 (option (d) above), and the first slice picks among
-  options (a) to (c). The init wait is S1.2's, not test (1)'s.
+  output buffer. Test (1) does not show that the file is written as bytes
+  arrive: (2) does. Done: (2) *survival*
+  (`//test/qemu:flight_channel_kill_test`): the guest sends the pattern, drains
+  and prints a marker, the host kills QEMU with `--kill-on` at the marker (the
+  harness's existing marker kill, not a timeout), and the file is the whole
+  pattern, so the bytes were in QEMU's file when the guest's write and drain
+  returned and reached it as they arrived (the test does not show that `tcdrain`
+  itself waited: the write is already synchronous on a console port,
+  `virtio_console.c:636-638`, `hvc_console.c:480-490`); a control that printed
+  the marker before the send failed the run, so the check is not vacuous. To do
+  for (2): also the time-limit kill (the watchdog, `run-qemu.sh:1045-1053`), and
+  two boots with different `--log-name`s keep two files (the file name then
+  comes from `--log-name`, not the fixed `flight.raw`); (3) *the format*: a
+  guest with at least 2 vCPUs writes known markers pinned to each CPU over
+  several sub-buffers with a partial last page, and the host decoder returns
+  exactly those payloads, merged in counter order, with each CPU's decoded count
+  equal to its "read events" and "dropped events" zero. Each test reports the
+  slot count it used; a refusal in `qemu_cc_test` for a spec over four slots is
+  part of S1.2 (option (d) above), and the first slice picks among options (a)
+  to (c). The init wait is S1.2's, not test (1)'s.
 - **S1.2 the reader and the wiring**: the guest reader, the init wait, the
   host keep step, the package-version and `uname -r` record, and the decoder
   S1.1 needs (the decoder is S4's, built here as a library; S4 adds the JSON
@@ -742,9 +749,10 @@ verdict (S1); on a validation run the host tool turns it into the
 - Overhead, console throughput and the instance's buffer size: unmeasured.
 - The capture channel is a design, not tried: QEMU's `virtio-serial` with a
   `virtconsole` on a `-chardev file` (QEMU's docs, to be read before S1.1), that
-  the host file keeps what QEMU wrote before `kill -KILL`, that `tcdrain` on the
-  hvc tty waits for the host, and the binary `trace_pipe_raw` format
-  (`ftrace.rst`, `include/linux/ring_buffer.h`): the three red tests of S1.1.
+  the host file keeps what QEMU wrote before `kill -KILL`, that the hvc write is
+  synchronous with the host (`virtio_console.c:636-638`), and the binary
+  `trace_pipe_raw` format (`ftrace.rst`, `include/linux/ring_buffer.h`): the
+  three red tests of S1.1.
 - v6.18.59 was read for `trace.c:7164-7196`, `:7409-7440` and the files under
   "The kernel that runs"; `fuse_lock_inode`, `readdir.c`, `inode.c`'s
   `fc->dev` and the revalidation path were read only in the v7.3 tree.

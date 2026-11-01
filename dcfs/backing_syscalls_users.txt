@@ -32,6 +32,7 @@
 //test/qemu/cost_attribution:cost_attribution
 //test/qemu:cost_collection_test_bin
 //test/qemu:cost_report
+//test/qemu:flight_channel_sender
 //test/qemu:guest
 //test/qemu:guest_test_bin
 //test/qemu:kernel_facts_lib
@@ -61,7 +62,6 @@
 //dcfs:dir_cache_fs_fault_sites_test_bin
 //dcfs:dir_cache_fs_interrupt_sweep_test_bin
 //test/qemu:flight_probe_test_bin
-//test/qemu:flight_channel_test_bin
 //dcfs:dir_cache_fs_poisoned_test_bin
 //dcfs:dir_cache_fs_slope_test_bin
 //dcfs:dir_cache_fs_fault_phase3_before_syscall_test_bin
