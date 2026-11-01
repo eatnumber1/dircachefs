@@ -1,4 +1,4 @@
-# Is `claude -p` the right design for long-lived foremen?
+# Is a process per turn the right design for long-lived foremen?
 
 Question (russ, 2026-11-01), for the C++ foreman port (F108) before slice 2
 hardens the answer. Written by foreman-5.
@@ -13,6 +13,9 @@ policy instead (restart a coordinator from its handoff when its context
 passes a threshold, batch messages). A long-lived process is worth building
 only for what a per-turn process cannot do (its own timers); that is a
 separate slice with its own model.
+
+This note first answers for claude, then for agy and opencode (section
+"The three CLIs"); the uniform answer is at the end of that section.
 
 ## Evidence
 
@@ -105,3 +108,40 @@ session):
 Cost under Max's own token weights; whether Claude Code sets the 1-hour
 lifetime; the effect of compaction in headless mode; the cache-creation
 cost of a restart from the handoff versus a resume.
+
+## The three CLIs (russ, 2026-11-01: the same question for agy and opencode)
+
+Every coordinator today is a claude one (`foreman-N.session.json` backend
+field: claude for 5 to 11), so there are no agy or opencode coordinator
+measurements; what follows is what each CLI offers.
+
+| | process per turn (today) | one long-lived process |
+|---|---|---|
+| claude | `claude -p --resume ID`, transcript on disk; measured above | `--input-format stream-json`; queued messages start new turns; what ends the process is not stated; timers not documented for it |
+| agy | `agy -p= --conversation ID` with one stdin line, then EOF (`foreman_session.py` docstring) | works: stream-json, "one process serves several turns" (two prompts 75 s apart in one process), background completion wakes the agent in-session, one 31m40s task survived with stdin open (docs/plan/notes/agy-long-sessions.md, agy 1.4.2); but no turn-end event (`result` only at EOF or the next input), tool steps appear only when finished, the 30-minute cap applies at least to text-mode `-p` |
+| opencode | `opencode run --session ID` (a client of the background service, or `--standalone` for a private server; `opencode run --help`, v2.1.2) | `opencode serve` is "the v2 API and web server" and `run --server URL` connects to it: the sessions already live in a long-lived server; the foreman is a thin client per turn |
+
+- agy: a long-lived process works but cannot say when a turn ended, and the
+  inbox model needs exactly that (`TurnEnd` releases the turn lock and lets
+  the drainer re-list). The process-per-turn form keeps "the turn ended" as
+  "the process exited". A killed background command cannot be resumed
+  (agy-long-sessions.md section 3), the same limit in both forms.
+- opencode: the long-lived server exists already; what a per-turn
+  `opencode run` costs is a client start, not a session rebuild. Its
+  models are mostly free or paid by plan, so there is no cache-creation
+  cost to measure; the quota is requests and tokens per window.
+- Guard parity: `lane_sandbox`, `bash_guard` and the F293 containment wrap a
+  process the foreman starts. A per-turn process is wrapped the same way for
+  all three CLIs; a long-lived server (opencode) or process (claude, agy)
+  is wrapped once and serves many turns, so its sandbox is chosen at the
+  first turn.
+
+**One design across providers: a process per turn, resumed by session ID**
+(`claude --resume`, `agy --conversation`, `opencode run --session`), with
+the inbox, the turn lock and the kill-with-drainer rule of the merged
+model. It is the only shape all three offer with a defined turn end; the
+long-lived shapes differ (stream-json, stream-json without a turn end, an
+HTTP server) and would each need their own model. Keep the door open for
+opencode's server (it costs nothing: `run` already talks to it) and for a
+claude stream-json process if a timer need arises (a separate slice with its
+own model); revisit agy when its CLI emits a turn-end event.
