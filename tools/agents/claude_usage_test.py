@@ -110,6 +110,22 @@ class ChangedPanelCaptureTest(unittest.TestCase):
 
 class PanelDoneTest(unittest.TestCase):
 
+    def test_every_degenerate_input(self):
+        footer = b"What's contributing to your limits usage?\r\n"
+        header = b"Current week (all models)\r\n 38% used\r\n"
+        for name, buf, done in (
+            ("empty", b"", False),
+            ("header only", header, False),
+            ("footer only", footer, False),
+            ("footer then header", footer + header, False),
+            ("header then footer", header + footer, True),
+            ("old layout", FIXTURE, True),
+            ("changed layout", CHANGED, True),
+            ("a redraw", header + footer + header + footer, True),
+        ):
+            with self.subTest(name):
+                self.assertEqual(claude_usage.panel_done(buf), done)
+
     def test_not_done_before_the_footer(self):
         self.assertFalse(claude_usage.panel_done(FIXTURE[:40]))
 
@@ -324,7 +340,10 @@ class ReaderLockTest(unittest.TestCase):
                 if failure in ("missing-panel", "already-exited"):
                     self.assertIn("usage panel not found", error.getvalue())
                 if failure != "read":
-                    self.assertEqual(operations.now(), claude_usage.DEADLINE)
+                    # The prompt (0.5 s) and the gap (1 s), then the panel's
+                    # own deadline, counted from the /usage command.
+                    self.assertEqual(operations.now(),
+                                     1.5 + claude_usage.DEADLINE)
                 with open(os.path.join(home, ".cache", "dcfs",
                                        "claude-usage.lock"), "a") as guard:
                     fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -372,7 +391,7 @@ class FakeReaderOperations(claude_usage.ReaderOperations):
     def read_for(self, fd, secs, buf):
         self.elapsed += secs
         # The reader's panel deadline must stop reads on the injected clock.
-        if self.elapsed > claude_usage.DEADLINE:
+        if self.elapsed > 20 + 1 + claude_usage.DEADLINE:
             raise AssertionError("reader ignored the injected clock")
         if self.failure == "read":
             raise OSError("read failed")
@@ -409,7 +428,8 @@ class ScriptedOperations(FakeReaderOperations):
 
     def read_for(self, fd, secs, buf):
         self.elapsed += secs
-        if self.elapsed > claude_usage.DEADLINE + 1.0:
+        # The prompt wait (20 s), the gap (1 s) and the panel deadline.
+        if self.elapsed > 20 + 1 + claude_usage.DEADLINE + 1.0:
             raise AssertionError("reader ignored the injected clock")
         return buf + (self.chunks.pop(0) if self.chunks else b"")
 
@@ -463,6 +483,27 @@ class SlowPanelTest(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertIn("usage panel incomplete after 60 s", err)
         self.assertIn("38%", err)
+
+    def test_the_panel_deadline_counts_from_the_usage_command(self):
+        # The prompt took 15 s; the panel came 44 s after /usage was sent,
+        # 60.5 s after the start: inside the panel's own 60 s.
+        code, out, _ = self.run_main(ScriptedOperations(
+            *([b""] * 29), b"Try", b"", *([b""] * 87), CHANGED))
+        self.assertEqual(code, 0)
+        self.assertIn("38% used", out)
+
+    def test_a_footer_then_a_header_is_named_as_no_footer_after_it(self):
+        code, _, err = self.run_main(ScriptedOperations(
+            b"Try", b"", b"What's contributing\r\n"
+            b"Current week (all models)\r\n 38%"))
+        self.assertEqual(code, 1)
+        self.assertIn("no footer was drawn after its header", err)
+
+    def test_an_empty_screen_says_nothing_was_drawn(self):
+        code, _, err = self.run_main(ScriptedOperations(b"Try"))
+        self.assertEqual(code, 1)
+        self.assertIn("nothing was drawn", err)
+        self.assertNotIn("ended: )", err)
 
     def test_a_panel_never_drawn_says_so_and_what_was_on_the_screen(self):
         code, _, err = self.run_main(ScriptedOperations(
