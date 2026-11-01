@@ -615,6 +615,11 @@ class ModelChainTest(unittest.TestCase):
                 self.assertEqual(
                     found.until, NOW + datetime.timedelta(days=7))
 
+    def test_from_error_agy_quota_zero_padded_wait_is_its_value(self):
+        found = model_chain.classify_error(
+            "error: Individual quota reached. Resets in 0000000002h.", NOW)
+        self.assertEqual(found.until, NOW + datetime.timedelta(hours=2))
+
     def test_from_error_agy_quota_without_a_reset_keeps_the_hour(self):
         found = model_chain.classify_error(
             "error: Individual quota reached.", NOW)

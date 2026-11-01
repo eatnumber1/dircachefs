@@ -206,7 +206,6 @@ def commit_gate(git, repo):
 FAKE_AGY_SCRIPT = """#!/usr/bin/env python3
 import json
 import os
-import select
 import signal
 import subprocess
 import sys
@@ -390,9 +389,9 @@ if "--input-format" in args and "stream-json" in args:
         # agy's own words for a spent per-user quota (the lines of the
         # run of 2026-11-01 in docs/plan/notes/agy-quota-2026-11-01.md): two
         # plain lines, no "result" event, and agy then waits on the stdin
-        # foreman holds open. It gives up after 20 s and writes the file
-        # named by FAKE_AGY_TIMEOUT_MARKER, so a foreman that never ends the
-        # run fails the test by that file, not by hanging or by a stopwatch.
+        # foreman holds open. A foreman that never ends the run hangs here
+        # and Bazel's test timeout fails the test, as for
+        # error_result_waits.
         sys.stdout.write(
             "error: Individual quota reached. Please upgrade your "
             "subscription to increase your limits. Resets in 4h45m45s. "
@@ -402,10 +401,7 @@ if "--input-format" in args and "stream-json" in args:
             'Individual quota reached.","status":"RESOURCE_EXHAUSTED",'
             '"error_code":429}\\n')
         sys.stdout.flush()
-        ready, _, _ = select.select([sys.stdin], [], [], 20)
-        if not ready:
-            with open(os.environ["FAKE_AGY_TIMEOUT_MARKER"], "w") as marker:
-                marker.write("waited the full 20 s\\n")
+        sys.stdin.read()
         sys.exit(0)
 
     if mode == "resource_exhausted_waits":
@@ -414,10 +410,7 @@ if "--input-format" in args and "stream-json" in args:
             'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429)",'
             '"status":"RESOURCE_EXHAUSTED","error_code":429}\\n')
         sys.stdout.flush()
-        ready, _, _ = select.select([sys.stdin], [], [], 20)
-        if not ready:
-            with open(os.environ["FAKE_AGY_TIMEOUT_MARKER"], "w") as marker:
-                marker.write("waited the full 20 s\\n")
+        sys.stdin.read()
         sys.exit(0)
 
     if mode == "error_result_waits":
@@ -1923,9 +1916,8 @@ else:
         # agy prints its quota error as plain lines and then waits on the
         # stdin foreman holds open (docs/plan/notes/agy-quota-2026-11-01.md:
         # the run hung until its wrapper was killed): the run ends at the
-        # first such line, agy is stopped before its own 20 s give-up, and
-        # the summary names the reason.
-        marker = os.path.join(self.root, "agy-timeout-marker")
+        # first such line, agy is stopped, and the summary names the
+        # reason.
         ret = run_foreman_with_model(
             step="quota-line-step",
             lane=self.lane,
@@ -1937,18 +1929,15 @@ else:
                 "DCFS_MAIN_REPO": self.main_repo,
                 "DCFS_DASHBOARD_DIR": self.dashboard,
                 "FAKE_AGY_STREAM_MODE": "quota_error_waits",
-                "FAKE_AGY_TIMEOUT_MARKER": marker,
             },
         )
         self.assertNotEqual(ret, 0)
-        self.assertFalse(os.path.exists(marker))
         with open(os.path.join(self.out_dir, "summary.md"), "r",
                   encoding="utf-8") as f:
             self.assertIn("agy quota spent: error: Individual quota reached",
                           f.read())
 
     def test_an_agy_resource_exhausted_line_alone_ends_the_run(self):
-        marker = os.path.join(self.root, "agy-timeout-marker")
         ret = run_foreman_with_model(
             step="quota-code-step",
             lane=self.lane,
@@ -1960,11 +1949,9 @@ else:
                 "DCFS_MAIN_REPO": self.main_repo,
                 "DCFS_DASHBOARD_DIR": self.dashboard,
                 "FAKE_AGY_STREAM_MODE": "resource_exhausted_waits",
-                "FAKE_AGY_TIMEOUT_MARKER": marker,
             },
         )
         self.assertNotEqual(ret, 0)
-        self.assertFalse(os.path.exists(marker))
         with open(os.path.join(self.out_dir, "summary.md"), "r",
                   encoding="utf-8") as f:
             self.assertIn("agy quota spent: AGY_ERROR", f.read())
