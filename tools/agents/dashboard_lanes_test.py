@@ -1508,16 +1508,19 @@ class UsageParsersTest(unittest.TestCase):
             [("Claude session", 1), ("Claude week", 57)],
         )
 
-    def test_parse_claude_usage_without_a_session_block_still_has_the_week(self):
+    def test_parse_claude_usage_without_a_session_line_has_the_week(self):
         env = dashboard_lanes.Env.from_environ({"HOME": "/tmp"})
         env.now = lambda: "2026-11-01T15:00:00Z"
+        # What claude_usage prints for the changed panel (recorded 2026-10-31).
         text = (
-            "Session\nTotal cost: $0.0000\n"
-            "Current week (all models)\n38% used\n"
+            "Current week (all models)\n"
+            "\u2588\u2588\u2588 38% used\n"
             "Resets Nov 6, 12am (America/Los_Angeles)\n"
+            "What's contributing to your limits usage?\n"
+            "Refreshing...\nEsc to cancel\n"
+            "5 1:59pm (America/Los_Angeles)\n"
             "Current week (Fable)\n0% used\n"
             "Resets Nov 6, 12am (America/Los_Angeles)\n"
-            "Usage credits\nUnlimited\n"
         )
         rows = dashboard_lanes.parse_claude_usage(text, env)
         self.assertEqual(

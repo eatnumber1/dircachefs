@@ -55,7 +55,9 @@ PANEL_FOOTER = re.compile(r"What'?s\s*contributing")
 # after its panel changed (testdata/claude_usage_2_1_309_b.txt) it opens with a
 # "Session" block of costs and has no such line, so the all-models week is the
 # first reading. Both are the all-models panel's start; the session line wins
-# when it is there, so that the old panel is kept whole.
+# when it is there, so that the old panel is kept whole (even if an older draw
+# of the old layout precedes a newer one of the new; a single /usage run draws
+# one layout).
 PANEL_HEADER = re.compile(r"Current\s*session")
 PANEL_WEEK_HEADER = re.compile(r"Current\s*week\s*\(all\s*models\)")
 

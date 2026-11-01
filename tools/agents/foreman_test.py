@@ -4335,14 +4335,17 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIn("cost $0.5000", summary)
 
     def test_weekly_remaining_pct_from_the_panel_without_a_session_block(self):
-        # claude 2.1.309's panel after it changed (2026-11-01): a "Session"
-        # block of costs, no "Current session" line, the week as before.
+        # What claude_usage prints for claude 2.1.309's changed panel (recorded
+        # 2026-10-31): no "Current session" line, the week as before.
         panel = (
-            "Session\nTotal cost: $0.0000\n"
-            "Current week (all models)\n 38% used\n"
+            "Current week (all models)\n"
+            "\u2588\u2588\u2588 38% used\n"
             "Resets Nov 6, 12am (America/Los_Angeles)\n"
-            "Current week (Fable)\n 0% used\n"
-            "Usage credits\nUnlimited\n"
+            "What's contributing to your limits usage?\n"
+            "Refreshing...\nEsc to cancel\n"
+            "5 1:59pm (America/Los_Angeles)\n"
+            "Current week (Fable)\n0% used\n"
+            "Resets Nov 6, 12am (America/Los_Angeles)\n"
         )
         self.assertEqual(foreman.claude_weekly_remaining_pct(panel), 62)
         self.assertIsNone(foreman.claude_quota_refusal(panel, 5))

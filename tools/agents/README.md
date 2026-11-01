@@ -58,6 +58,9 @@ directory must already be one claude trusts, so that no trust dialog appears.
 - Claude Code 2.1.309 spaces the panel with cursor-column moves (`ESC [ n G`)
   as well as cursor-forward moves (`ESC [ n C`); both become spaces
   (`testdata/claude_usage_2_1_309.txt` is that CLI's own output).
+- The same CLI version later changed the panel: it opens with a "Session" block
+  of costs and has no "Current session" line. The panel then starts at
+  "Current week (all models)" (`testdata/claude_usage_2_1_309_b.txt`).
 - The figures are approximate: they count this machine's local sessions only,
   not the account's usage elsewhere.
 - Each reader takes a blocking exclusive `flock` on

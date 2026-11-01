@@ -78,10 +78,11 @@ class RecordedCaptureTest(unittest.TestCase):
 
 class ChangedPanelCaptureTest(unittest.TestCase):
     """testdata/claude_usage_2_1_309_b.txt is the same CLI version after its
-    /usage panel changed (recorded 2026-11-01 by the same driver): it opens with
-    a "Session" block of costs and has no "Current session" line, then the
-    all-models week, a per-model week ("Current week (Fable)") and
-    "Usage credits". The week block is as before.
+    /usage panel changed (recorded on the evening of 2026-10-31, Pacific time,
+    by the same driver): it opens with a "Session" block of costs and has no
+    "Current session" line, then the all-models week, a per-model week
+    ("Current week (Fable)") and "Usage credits". The week block is as
+    before.
     """
 
     def capture(self):
@@ -101,8 +102,10 @@ class ChangedPanelCaptureTest(unittest.TestCase):
         self.assertTrue(any(line.endswith("38% used") for line in lines))
         self.assertIn("Resets Nov 6, 12am (America/Los_Angeles)", lines)
 
-    def test_the_session_block_is_not_mistaken_for_a_session_reading(self):
-        self.assertNotIn("Current session", self.panel())
+    def test_the_panel_starts_at_the_week_not_at_the_session_costs(self):
+        lines = self.panel().splitlines()
+        self.assertEqual(lines[0], "Current week (all models)")
+        self.assertNotIn("Total cost", self.panel())
 
 
 class PanelDoneTest(unittest.TestCase):
@@ -132,6 +135,29 @@ class ExtractPanelTest(unittest.TestCase):
     def test_none_without_the_footer(self):
         text = claude_usage.clean(FIXTURE[: FIXTURE.index(b"What")])
         self.assertIsNone(claude_usage.extract_panel(text))
+
+    # The changed panel (no session line), as drawn text.
+    WEEK = "Current week (all models)\n 38% used\nResets Nov 6, 12am\n"
+    FABLE = "Current week (Fable)\n 0% used\nResets Nov 6, 12am\n"
+    FOOTER = "What's contributing to your limits usage?\n"
+
+    def test_a_per_model_week_alone_is_no_panel(self):
+        self.assertIsNone(
+            claude_usage.extract_panel(self.FABLE + self.FOOTER))
+
+    def test_a_per_model_week_before_the_all_models_week_is_skipped(self):
+        panel = claude_usage.extract_panel(
+            self.FABLE + self.WEEK + self.FOOTER)
+        self.assertTrue(panel.startswith("Current week (all models)"))
+
+    def test_a_second_draw_of_the_changed_panel_is_one_panel(self):
+        text = self.WEEK + self.FOOTER + self.WEEK + self.FOOTER
+        self.assertEqual(
+            claude_usage.extract_panel(text).count("Current week (all"), 1)
+
+    def test_a_week_after_the_footer_is_no_panel(self):
+        self.assertIsNone(
+            claude_usage.extract_panel(self.FOOTER + self.WEEK))
 
     def test_none_without_the_header_before_the_footer(self):
         self.assertIsNone(
