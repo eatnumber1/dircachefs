@@ -14,8 +14,8 @@ Gemini 3.8 flash (data); the claims below were spot-checked against the files.
 - It was not idle: the live ledger
   (`~/.cache/dcfs-dashboard/dispatch_ledger.tsv`, read 2026-11-01) has 53
   Yubaba rows through 2026-10-31 (surveys, clerk batches, doc fixes), 5
-  failures in the 27 rows of 10-29..10-31, and a 9013 s failed job. Its limits are throughput and
-  long-job reliability.
+  failures in the 27 rows of 10-29..10-31, and a 9013 s failed job. Its
+  limits are throughput and long-job reliability.
 - Gap closed 2026-11-01: it passed the mechanical screen but sat in no
   mechanical chain since 2026-10-23. Added to `dcfs-mechanical` tier 0 behind
   the three free entries; a 3-chunk check on real chunks follows (bar: at
