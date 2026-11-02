@@ -33,6 +33,11 @@ the main checkout. A red job goes to its owning foreman (tests and mutation:
 Hoare; tooling: Hopper; and so on) with a followups row; Main hears only of a
 failure with no owner or one that blocks merges.
 
+Paused until the repo is public (russ, 2026-11-01): GitHub CI is unavailable
+(its minutes are spent, row F392), so the checks do not read CI runs and the
+lane presubmit alone gates merges. Resume the CI duty above when the repo goes
+public.
+
 Never end a turn idle with work queued (Main, 2026-11-01). Before a turn
 ends, one holds: (a) a run is in flight and its completion notice will wake
 you; (b) one line says what blocks you (a review, a quota, russ, another
