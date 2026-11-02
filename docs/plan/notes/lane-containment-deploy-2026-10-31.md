@@ -190,12 +190,12 @@ Not a daemon design problem if the spool is durable: a request waits in
 `incoming/` while the runner is down. `EveryRequestAnswered` holds under
 fairness of the runner's steps (a crash may happen, a runner that is down for
 ever is an infrastructure failure the dashboard shows by the age of the oldest
-unanswered request; a failure that will not clear on restart — a `FastForwardMain`
-or `KeepRef` that keeps failing because main became dirty — is fail-stop and
-stops the queue until a human acts, shown by the same oldest-request age; a
-requester gets a timeout answer from itself, not from the runner, and a timeout
-is not a verdict: it re-checks `answers/`). Starting
-it: a user systemd service (`Restart=on-failure`), not part of the repository's
+unanswered request; a failure that will not clear on restart (a
+`FastForwardMain` or `KeepRef` that keeps failing because main became dirty)
+is fail-stop and stops the queue until a human acts, shown by the same
+oldest-request age; a requester gets a timeout answer from itself, not
+from the runner, and a timeout is not a verdict: it re-checks `answers/`).
+Starting it: a user systemd service (`Restart=on-failure`), not part of the repository's
 Bazel build.
 
 ## 6. The model, first

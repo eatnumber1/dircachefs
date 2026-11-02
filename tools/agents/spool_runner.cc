@@ -2,6 +2,7 @@
 #include "tools/agents/spool_runner.h"
 
 #include <fcntl.h>
+#include <linux/fs.h>  // RENAME_NOREPLACE
 #include <sys/stat.h>
 #include <sys/types.h>
 
