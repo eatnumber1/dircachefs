@@ -1196,6 +1196,22 @@ that does not parse is skipped, never recorded as 0) is in
 `test_parse_claude_usage_partial_panel_has_no_week_row`. The tests are
 `//tools/agents:quota_reading_test`.
 
+## stale_branches
+
+Run `stale_branches.py --lane-dir DIR [--base origin/main] [--apply]` to check
+one lane clone's local branches before anyone deletes them.
+Each branch except the checked-out one, `main` and any `keep/` name is
+`merged` (tip is an ancestor of the base), `applied` (the `git cherry`
+output has no `+` line) or `unmerged`. Without `--apply` it prints `CLASS NAME`
+lines and a count line and changes nothing. With `--apply` (the directory must
+be named `lane-N`) it creates `refs/heads/keep/lane-N/NAME` at the tip,
+verifies the ref resolves to the same commit, then runs `git branch -D` on the
+merged and applied ones; unmerged ones are never touched, and a branch whose
+keep ref already names another commit is left and exit status is 1. A
+missing, non-git or dirty (tracked changes) clone, or a missing base, is one
+stderr line and exit 1. Tested in `stale_branches_test.py` on real git
+repositories.
+
 ## bazel_gate
 
 The gate is always on: no environment variable, argument or other switch turns

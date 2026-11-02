@@ -342,6 +342,32 @@ py_test(
     deps = [":cloudflare_meter_lib"],
 )
 
+# Classifies a lane clone's local branches against the base and, with
+# --apply, keeps a ref then deletes the merged ones. Its test builds real git
+# repositories in a temp dir.
+py_library(
+    name = "stale_branches_lib",
+    srcs = ["stale_branches.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "stale_branches",
+    srcs = ["stale_branches.py"],
+    main = "stale_branches.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "stale_branches_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stale_branches_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":stale_branches_lib"],
+)
+
 # OpenRouter's provider-side balance and pricing, also used by foreman.
 py_library(
     name = "openrouter_meter_lib",
