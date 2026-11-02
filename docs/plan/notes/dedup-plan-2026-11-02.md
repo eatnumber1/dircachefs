@@ -1,0 +1,70 @@
+# Dedup effort: what each row needs and in what order (2026-11-02)
+
+By Milner (foreman-12) for Main. A plan, before any code.
+
+## Finding: F57 and F132 are blocked, F23 is not
+
+Neither engine is on main: `tools/` has no 25.27a (AST) or 25.27a-IR code, and
+F57's trigger is "both on main"; F132's is "25.27a-IR dispatched". F61 puts
+25.27a-IR first (llvm-sim, `IRSimilarityIdentifier`, ships in the pinned
+toolchain). So now only F23 and the survey halves of F132 can run.
+
+## Order
+
+1. **F23, now, docs only.** Turn russ's agreed steps into 25.27 sub-entries in
+   `docs/plan/phases/25-style-convergence.md`: 25.27-det (the deterministic
+   embedding gate: its determinism proof below), then (a) rule retrieval per
+   hunk, (b) clustering `review-findings.tsv`, (c) paraphrased "homed once"
+   restatements, (d) stale comments, (e) near-duplicate plan steps, (f) CI
+   failure clustering. (a) and (b) are first (russ, 2026-10-21); (c)-(f) are
+   lower. Each entry keeps the margin the benchmark set (use a: recall@30 up
+   10 points; the best model gave +7.3, so (a) needs the model to improve or
+   the margin to be reopened by russ) and states "no runtime without a
+   measured win" (F65). Model: a free or Yubaba worker drafts; I review.
+2. **F132 survey, now, no code.** Read IR2Vec, ProGraML and Inst2Vec papers
+   and repos: licence, maintenance, LLVM 22 support, Bazel build, F115 one
+   copy per library, determinism (does inference use float, threads, random
+   seeds). Output: a cited note. Fact-checked by a cheaper model
+   (`dcfs-fact-checker` rules). Free or Yubaba pick.
+3. **Wait for 25.27a-IR on main** (Tooling/clang owner). Then:
+4. **F57 and F132 measurement, one harness.** Restore the benchmark branch
+   (`report.md`, "Restoring the model runs"; tip `ae0816b1`), reuse
+   `tools/embeddings/cpp_funcs.py`, `data/use0_families.tsv` and
+   `data/use0_adjudication.tsv`. Candidates: llvm-sim pairs, the AST engine's
+   pairs, 3 text models (granite-30m, unixcoder-base, bge-small), then the
+   IR models that survive step 2. Verdict: precision@20 >= 50% on pairs both
+   engines miss (the survey's margin). Pairs not in the labels are shown to
+   a person, never counted right.
+5. Only if a model wins: the deterministic embedding gate (below).
+
+## Quota
+
+Steps 1-2 draw free or Yubaba models (`model_chain.py pick survey` answers
+`yubaba/qwen3.8-27b#medium` today; opencode-go and openai are paused). No
+Max. Step 4's embedding runs are CPU (the benchmark took about 2.5 hours on
+8 loaded cores) through the Bazel gate: no model quota. Labelling new
+unlabelled pairs is the only model-quota cost, routed by `pick`.
+
+## What is deterministic and how it is shown
+
+The engines (AST hashing, llvm-sim) are deterministic by construction. A
+model is not a gate until byte-identical scores are shown on two different
+CPUs (russ, 2026-10-21). In russ's ranking: (1) integer-only inference
+(int8 weights, int32 accumulation, integer GELU, softmax, LayerNorm), (2)
+strict scalar float (one thread, `-ffp-contract=off`, fixed summation order,
+own exp/tanh), (3) QEMU TCG. Proof, as a Bazel test in a QEMU guest:
+embed a golden set of functions on (a) the host, (b) a guest with
+`-cpu` models of Intel and AMD with different SIMD (e.g. Skylake-Server
+and EPYC) and (c) a TCG guest, 3 runs each; the test compares sha256 of the
+raw score bytes and fails on any difference. For (1), also scalar versus
+SIMD byte-for-byte. Real second hardware (an ARM or other-vendor machine) is
+the final evidence; QEMU CPU models are evidence, not proof, and the note
+will say so. Weights are pinned by sha256 as hermetic externals; a margin
+band around the threshold reports near scores rather than flapping.
+
+## Questions for Main
+
+- Start F23 and the F132 survey now, though the rows say "after 11-06"?
+  (Main launched me early; I assume yes.)
+- F23's step (a) already failed its margin once; list it as "conditional on a
+  new measurement" rather than queued?
