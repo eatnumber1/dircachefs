@@ -1223,6 +1223,19 @@ its observability merged.
   3. it does not wait to be asked: it checks at every heartbeat of the
      orchestrator (its periodic wake-up) and after any run that fails on a
      quota.
+
+  Liveness is the same duty (Main, 2026-11-01, tightening the rule after a
+  check labelled idle foremen "moving"):
+
+  4. a foreman is *moving* only with a live `foreman.py` run or a change since
+     the last check (a commit, a row, a handoff or lane edit), never because of
+     a recent turn;
+  5. a foreman with no live run, no change for over an hour and queued work
+     (open rows or inbox items) is *idle with work queued*: the routing
+     foreman sends it one inbox message asking it to continue or say what
+     blocks it, and the rule applies to the routing foreman too;
+  6. the dashboard's liveness collector computes that flag per foreman, and the
+     NOW view shows it, so the check acts on a computed fact.
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
   judgement calls on a case-by-case basis."): prefer a fresh agent with a full

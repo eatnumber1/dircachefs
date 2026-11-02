@@ -21,6 +21,11 @@ An index of links, not copies: each rule is homed in its rule file.
 - [Merge through merge_lane](/docs/rules/process/merge-through-merge-lane.md)
 - [Warm lanes only](/docs/rules/process/warm-lanes-only.md)
 
+Liveness (Main, 2026-11-01): "moving" means a live run or a change since the
+last check, not a recent turn; a foreman idle for over an hour with work
+queued gets one inbox message, and that includes Lamport. The rule is in
+[spend perishable quota](/docs/rules/process/spend-perishable-quota.md).
+
 Rulings: free first (free > Yubaba > agy > Max); the DeepSeek credit pool is
 last in every chain; no `anthropic/*` through OpenCode; Max is for foreman
 sessions, Main, then deciding reviews on protocol work.
