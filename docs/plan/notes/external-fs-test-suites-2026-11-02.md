@@ -46,11 +46,16 @@ The three test suites and methodologies worth adopting are ranked below:
    - *Licences:* cthon04 upstream `LICENSE.md`
      (`https://raw.githubusercontent.com/linux-nfs/cthon04/master/LICENSE.md`)
      proposes dual `BSD-2-Clause OR GPL-2.0-only`, but historical source files
-     carry no licence header (acknowledged licence risk; test-only execution is
-     permissible inside QEMU guests under `docs/licenses.md:inventory` and russ's
-     2026-10-17 ruling); nfstest carries a GPL-2+ header (from 2012, NetApp, no
-     SPDX line in `COPYING` or `nfstest/nfs_util.py`). Both are permitted for
-     test-only execution inside QEMU guests (`docs/licenses.md:inventory`).
+     carry no licence header; nfstest carries a GPL-2+ header (from 2012,
+     NetApp, no SPDX line in `COPYING` or `nfstest/nfs_util.py`). Neither has an
+     entry in `docs/licenses.md:inventory`. Test-only execution inside QEMU
+     guests matches the principle in `docs/licenses.md:xfstests` (xfstests row:
+     test programs in guests, never distributed). However, the 2026-10-17 ruling
+     (`docs/plan/log.md:3538-3539`, `third_party/sibylfs/README.md:93-97`)
+     covers the SibylFS suite only. Their licence status is unsettled and goes
+     to russ as a question with the facts
+     (`docs/plan/phases/12-formal-model-and-trace-validation.md:675-679`,
+     `docs/plan/phases/04-pinned-host-tools.md:118-122`).
    - *Class of bug caught:* **End-to-end identity contract violations, file
      handle instability, and multi-client attribute cache staleness.** Running
      against `knfsd` re-exporting dcfs tests:
@@ -77,16 +82,22 @@ The three test suites and methodologies worth adopting are ranked below:
    - *Adoption path:* Extend `//test/qemu:nfs_test`
      (`test/qemu/guest/nfs.sh:require_commands`) in the Debian snapshot rootfs
      (`//third_party/debian:rootfs`): compile `cthon04` as static C test
-     binaries (accepting its licence risk under the test-only ruling); configure
-     dual loopback NFS mounts for `nfstest_cache`; interleave test executions
-     with dcfs restarts and cache wipes.
+     binaries fetched and built for test-only execution; configure dual loopback
+     NFS mounts for `nfstest_cache`; interleave test executions with dcfs
+     restarts and cache wipes, pending russ's decision on the unsettled
+     licences.
 
 2. **Rank 2: Targeted FUSE lifecycle and race tests from `libfuse`**
    - *Primary source:* libfuse test suite (`https://github.com/libfuse/libfuse`,
      pinned version v3.18.2 in `MODULE.bazel`; local `~/Sources/libfuse` is
-     v3.19.0-rc0), specifically `test/cases/examples/release-unlink-race.sh`,
-     `test/cases/mount/auto-unmount-daemon-killed.sh`, and `test/test_signals.c`.
-   - *Licence:* GPL-2.0-only (`external/libfuse+/LICENSE`).
+     v3.19.0-rc0), specifically `test/release_unlink_race.c` and
+     `test/test_signals.c` (the `test/cases/` structure and
+     `run-tests.py` runner are v3.19-only, and `notify/inval-entry.sh`
+     exists in neither).
+   - *Licences:* `test/test_signals.c` states LGPLv2 itself (lines 7-8), while
+     blanket `external/libfuse+/LICENSE` provides GPL-2.0-only for other files.
+     Their licence status for test use is unsettled and goes to russ with the
+     facts (`docs/plan/phases/12-formal-model-and-trace-validation.md:675-679`).
    - *Class of bug caught:* **Kernel-FUSE asynchronous races at descriptor or
      inode teardown and unmount synchronization.** In dcfs, `lifetime.tla`
      models nodeid reference counts and removed records, but our tests exercise
@@ -95,8 +106,13 @@ The three test suites and methodologies worth adopting are ranked below:
      `FUSE_CREATE` on the same path, and abrupt daemon termination leaving
      wedged mountpoints before `umount.fuse.dcfs` cleans up, are not tested
      under live mounts.
-   - *Adoption path:* Port `release_unlink_race.c` and `test_signals.c` as
-     standalone C test binaries executed by a guest script in `test/qemu/`.
+   - *Adoption path:* Compile `release_unlink_race.c` and `test_signals.c` as
+     standalone C test binaries fetched and built by Bazel from the pinned
+     upstream archive and executed by a guest script in `test/qemu/`.
+     Copying them into our own MIT tree (`docs/licenses.md:our-own-tree`,
+     `tools/third_party_files.txt`) is not covered by test-only rulings and
+     would require a new decision from russ
+     (`third_party/sibylfs/README.md:95-97`).
 
 3. **Rank 3: Backing-disk crash reordering via `dm-log-writes` replay**
    **(CrashMonkey / ACE methodology on the backing store)**
@@ -108,8 +124,10 @@ The three test suites and methodologies worth adopting are ranked below:
    - *Class of bug caught:* **Cache-vs-backing inconsistency under non-prefix
      backing disk persistence.** Today, dcfs tests `dm-log-writes` reordering,
      write subsets, and torn writes *only on the cache database disk*
-     (`test/qemu/guest/sqlite_durability.sh`). The *backing filesystem disk*
-     experiences only in-order write drops (`dm-flakey`) and sudden QEMU kills.
+     (`test/qemu/guest/sqlite_durability.sh`). Backing filesystem testing
+     experiences in-order write drops (`dm-flakey`), `dm-error` injections,
+     instant crashes (`FS_IOC_SHUTDOWN`), and sudden QEMU kills, but no
+     block-level reordering below the filesystem (`docs/testing.md:756`).
      Under real power cuts, backing filesystems (ext4, xfs) reorder metadata
      blocks across flush barriers. Replaying ACE operation sequences with
      `dm-log-writes` reordering on the backing filesystem tests whether dcfs's
@@ -127,11 +145,11 @@ against dcfs's architecture and stated contracts:
 
 - **Metadata cache over backing store:** Metadata read operations (`lookup`,
   `getattr`, `readdir`, `readlink`, `getxattr`, `listxattr`, `access`) are
-  served from a persistent SQLite cache (`README.md:requirements`,
+  served from a persistent SQLite cache (`README.md:13`,
   `docs/design.md:goals-and-non-goals`).
 - **FUSE passthrough for data:** File contents are never copied by the daemon;
   reads, writes, and memory mappings go directly to the backing store through
-  FUSE passthrough at native speed (`README.md:requirements`).
+  FUSE passthrough at native speed (`README.md:23`).
 - **Write-through cache:** The backing filesystem is the sole authority. Every
   mutation follows a three-phase write-through protocol: (1) mark records
   unknown and record the inode in the durable dirty table; (2) issue the
@@ -140,10 +158,10 @@ against dcfs's architecture and stated contracts:
 - **Crash recovery:** Deleting the cache database at any time loses no data,
   costing only a cold cache and stale NFS handles. Startup recovery replays the
   dirty set to re-read or forget uncommitted rows
-  (`docs/design.md:goals-and-non-goals`).
+  (`docs/design.md:RecoverDirty`).
 - **Safe NFS export:** File handles survive daemon restarts; a handle that can
   no longer be honoured returns `ESTALE`, never resolving to an incorrect object
-  (`README.md:requirements`).
+  (`README.md:34`).
 - **Behave like the backing filesystem:** dcfs guarantees identical errnos,
   inode numbers, ownership, permissions, incremental directory streaming, and
   interruptibility as the backing filesystem
@@ -155,15 +173,18 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 - `pjdfstest`: All 238 files and 8,827 checks run differentially against ext4,
   xfs, and btrfs, with zero dcfs-specific failures.
 - `xfstests`: Generic tests of group `auto` run across ext4, xfs, and btrfs in
-  six shards per filesystem; unsupported block-device tests (~577) and pinned
-  divergences (8 on ext4) are registered.
+  six shards per filesystem; about 577 not-run tests (mostly requiring a
+  block device or features FUSE lacks) and registered expected failures (8 on
+  ext4) are recorded (`docs/testing.md:differential-testing-and-conformance`).
 - `SibylFS`: 21,069 generated and hand-written POSIX scripts run differentially
   as a second oracle (`third_party/sibylfs/README.md:pin`).
 - Stress workloads: `fsstress` and `fsx` (from xfstests) run under short, long,
-  and random configurations with post-run SHA-256 tree digest validation.
+  and random configurations with post-run tree digest validation (`md5sum` per
+  regular file plus names/stat dump, `test/qemu/guest/stress_lib.sh:8-27`;
+  `docs/testing.md:756`).
 - Crash and fault testing: ACE sequences (`fault_ace_*`), power cuts
-  (`fault_power_test`), dm-flakey / dm-error injections, and dm-log-writes
-  replays of the cache database (`sqlite_durability_test`).
+  (`fault_power_test`), dm-flakey / dm-error injections, `FS_IOC_SHUTDOWN`, and
+  dm-log-writes replays of the cache database (`sqlite_durability_test`).
 - Formal models: Five TLA+ models (`formal/dcfs.tla`, `ident.tla`, `reval.tla`,
   `lifetime.tla`, `durability.tla`) with 77 trace-validation test targets.
 
@@ -175,7 +196,8 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 
 - **Primary source:** `https://github.com/linux-nfs/cthon04` (git repository of
   historical Connectathon suite, maintained by Steve Dickson).
-- **What it checks:** Connectathon 2004 is divided into four subdirectories:
+- **What it checks:** Connectathon 2004 contains 14 test names across four
+  subdirectories:
   1. `basic/`: Ten test programs testing POSIX file and directory operations
      (`test1` through `test9` plus `test5b`: file creation, directory creation,
      lookup, read, write, truncate, stat, unlink, rmdir, rename, symlink, link).
@@ -226,23 +248,26 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   confirms that they carry only SCCS provenance tags (such as
   `@(#)test1.c 1.5 99/08/29 Connectathon Testsuite`,
   `1.4 Lachman ONC Test Suite source`) and carry no licence header or
-  permission grant. A source without a licence header is an acknowledged licence
-  risk (all rights reserved by default, matching `sibylfs_test_suite` and
-  `ltp/fsx.c` in `docs/licenses.md:inventory`). Under `docs/licenses.md:inventory`
-  and russ's 2026-10-17 ruling, test-only execution inside QEMU guests is
-  permissible because test code is never linked, vendored, or distributed in
-  dcfs binaries.
+  permission grant. Running test programs in QEMU guests that are never
+  distributed matches the principle of the xfstests row
+  (`docs/licenses.md:xfstests`), but `cthon04` has no entry in
+  `docs/licenses.md:inventory`. Furthermore, the 2026-10-17 ruling
+  (`docs/plan/log.md:3538-3539`, `third_party/sibylfs/README.md:93-97`) covers
+  the SibylFS suite only. Its licence status is unsettled, and under the
+  project rules any unlicensed or unclear dependency goes to russ as a
+  question with the facts, not decided by the researcher
+  (`docs/plan/phases/12-formal-model-and-trace-validation.md:675-679`,
+  `docs/plan/phases/04-pinned-host-tools.md:118-122`).
 - **Cost to adopt:** Low-medium: compile C binaries into Bazel `cc_binary`
-  targets and invoke via a guest script; however, adopting cthon04 carries an
-  acknowledged licence risk due to the absence of per-file licence headers in
-  historical files.
+  targets fetched from the upstream archive and invoke via a guest script,
+  pending a licensing decision from russ.
 - **Verdict:** Low value when executed merely against a local mount as a POSIX
   conformance test (where `pjdfstest` already subsumes it). However, as shown in
   Section 7, when executed against `knfsd` re-exporting a dcfs mount, `cthon04`
   becomes part of the Rank 1 recommendation: its `basic/`, `general/`, and
   `special/` sub-suites thoroughly exercise FUSE export lookups (`.` and `..`),
-  handle persistence across server restarts, and silly-renames, provided the
-  licence risk of unannotated historical headers is accepted for test-only use.
+  handle persistence across server restarts, and silly-renames, subject to
+  russ settling its licensing status.
 
 ### 1.2 NFStest (`nfstest`, focusing on `nfstest_cache`)
 
@@ -267,7 +292,7 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
      to confirm whether client operations resulted in on-the-wire RPCs
      (`GETATTR`, `LOOKUP`, `READDIR`) or were served from cache.
 - **Applicability to dcfs contracts:** Extremely high. Safe NFS export is a
-  stated primary requirement of dcfs (`README.md:requirements`). Close-to-open
+  stated primary requirement of dcfs (`README.md:32-34`). Close-to-open
   consistency is the multi-client counterpart to dcfs's write-through contract:
   - When an NFS client mutates file data via FUSE passthrough, dcfs must ensure
     that file attributes (size, mtime, ctime) in the SQLite database match the
@@ -279,10 +304,12 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   *(Note: NFSv4 delegations are managed by the kernel's `nfsd`; FUSE filesystems
   typically do not support delegation leases unless export operations support
   callbacks).*
-- **Overlap with what we run:** Very low overlap. `test/qemu/guest/nfs.sh:require_commands`
-  tests only a single NFS mount executing operations sequentially. It does not
-  exercise concurrent dual-mount access, attribute timeout expiration windows,
-  or close-to-open consistency across multiple clients.
+- **Overlap with what we run:** Very low overlap.
+  `test/qemu/guest/nfs.sh:require_commands` tests loopback NFS mounts
+  (including bind export `/nfs_bind`, `test/qemu/guest/nfs.sh:553-575`)
+  executing operations sequentially. It does not exercise concurrent
+  multi-client access, attribute timeout expiration windows, or close-to-open
+  consistency across multiple clients.
 - **QEMU / Bazel compatibility:** Medium. Written in Python 3. Can run in the
   Debian rootfs guest (`//third_party/debian:rootfs`) used by `nfs.sh`.
   Requires configuring loopback networking with two NFS mountpoints (e.g.
@@ -293,8 +320,12 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   version 2 text without an SPDX line. Source files (e.g. `nfstest/nfs_util.py`)
   carry a GPL-2+ header ("GNU General Public License as published by the Free
   Software Foundation; either version 2 of the License, or (at your option) any
-  later version") with no `SPDX-License-Identifier:` tag. Permitted as a test-only
-  tool running in guest environments (`docs/licenses.md:inventory`).
+  later version") with no `SPDX-License-Identifier:` tag. nfstest is not listed
+  in `docs/licenses.md:inventory`. Test-only execution in guests matches the
+  principle of `docs/licenses.md:xfstests`, but its adoption
+  status is unsettled and goes to russ with the facts
+  (`docs/plan/phases/12-formal-model-and-trace-validation.md:675-679`,
+  `docs/plan/phases/04-pinned-host-tools.md:118-122`).
 - **Cost to adopt:** Medium. Requires setting up a dual-mount loopback harness
   inside the Debian guest rootfs and scripting test invocations.
 - **Verdict:** High value. Ranked #1 as part of the knfsd re-export suite (see
@@ -364,9 +395,10 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   already integrated. SibylFS has known blind spots: it does not model crashes,
   power loss, fsync durability, file handles, extended attributes, or modern
   Linux system calls (`renameat2`, `copy_file_range`, `statx`). Furthermore,
-  18% of generated scripts fail on modern Linux backing filesystems because the
-  2015 Lem model diverges from current kernel behavior
-  (`docs/testing.md:differential-testing-and-conformance`).
+  the model itself rejects 18% of generated scripts on the backing filesystem
+  (the 2015 model and modern kernels disagree,
+  `docs/testing.md:differential-testing-and-conformance`), which is why only
+  differential divergences count.
 
 ### 2.3 LTP filesystem tests (`testcases/kernel/fs/`)
 
@@ -399,21 +431,27 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   already pinned and run from `xfstests`. Syscall semantics are already covered
   by `pjdfstest` (8,827 checks) and `xfstests` generic.
   - *What LTP uniquely provides:* `growfiles` (aggressive randomized
-    truncate/write/hole sequences stressing block allocation) and `fs_racer`
-    (racing directory removal against file creation). However, dcfs's daemon is
-    currently single-threaded and the kernel VFS directory lock serializes
-    in-directory mutations (`docs/design.md:concurrency-today-and-with-coroutines`).
+    truncate/write/hole sequences stressing block allocation; `fs_racer.sh`
+    exercises concurrent racing operations but has no directory-removal race).
+    However, dcfs's daemon is currently single-threaded and the kernel VFS
+    directory lock serializes in-directory mutations
+    (`docs/design.md:concurrency-today-and-with-coroutines`).
 - **QEMU / Bazel compatibility:** Running the entire LTP framework is costly
   due to heavy autotools dependencies and dynamic test harnesses. Individual C
-  tools (`growfiles`, `fs_racer`) can be extracted and built as static binaries.
+  tools (`growfiles`, `fs_racer.sh`) can be extracted and built as static
+  binaries.
 - **Licence against `docs/licenses.md`:** GPL-2.0 (`COPYING`). Per-file checks
   show a mix of headers: modern and rewritten test cases (`fsx-linux.c`,
   `lftest.c`, `inode01.c`, `quota_remount_test01.sh`) carry explicit
   `SPDX-License-Identifier: GPL-2.0-or-later`, while historical files
   (`growfiles.c`, `doio.c`, `fsstress.c`, `proc01.c`) carry GPL-2.0-only
   comments without SPDX tags, and `fs_racer.sh` and `ftest01.c` carry
-  GPL-2.0-or-later comments without SPDX tags. Permitted for test-only use
-  (`docs/licenses.md:inventory`).
+  GPL-2.0-or-later comments without SPDX tags. LTP has no entry in
+  `docs/licenses.md:inventory`. Test-only execution inside QEMU guests aligns
+  with the principle in `docs/licenses.md:xfstests`, but
+  adoption remains unsettled and goes to russ with the facts
+  (`docs/plan/phases/12-formal-model-and-trace-validation.md:675-679`,
+  `docs/plan/phases/04-pinned-host-tools.md:118-122`).
 - **Cost to adopt:** High for full LTP; low-medium for extracting `growfiles`
   (`testcases/kernel/fs/doio/growfiles.c`).
 - **Verdict:** Low priority today. `growfiles` would become valuable once dcfs
@@ -432,16 +470,19 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   - `fsx`: Pseudo-random file operations on a single file (read, write,
     truncate, fallocate, punch_hole, zero_range, clone_range, mmap) comparing
     against an in-memory oracle buffer on every operation.
-  - `fsstress`: High-concurrency pseudo-random filesystem operations (alloc,
-    creat, dwrite, dread, getdents, link, mkdir, mknod, read, rename, rmdir,
-    stat, symlink, truncate, unlink, write, xattr) across multiple processes and
-    directories.
+  - `fsstress`: High-concurrency pseudo-random filesystem operations across
+    multiple processes and directories (63 distinct operations in
+    `ltp/fsstress.c`, including creat, dwrite, dread, getdents, link, mkdir,
+    mknod, read, rename, rmdir, stat, symlink, truncate, unlink, and write; none
+    is alloc or xattr).
 - **Current status in dcfs:** Both tools originate from LTP / xfstests and are
   bundled in `xfstests/ltp/`. dcfs compiles them from the pinned `xfstests`
   archive and runs them in `stress_short_test`, `stress_long_test`, and
-  `stress_random_test` (`docs/testing.md:which-regime-checks-which-invariant`),
-  comparing SHA-256 tree digests after the run, after `drop_caches`, and after
-  daemon restart. They also execute inside numerous `xfstests` `generic/` tests.
+  `stress_random_test` (comparing tree digests after the run, after
+  `drop_caches`, and after daemon restart; the digest is `md5sum` per regular
+  file plus names/stat dump, `test/qemu/guest/stress_lib.sh:8-27`,
+  `docs/testing.md:756` "tree digested, not SHA-256"). They also execute inside
+  numerous `xfstests` `generic/` tests.
 - **What they add beyond current use:** Nothing. They are already fully adopted
   and serve as our primary stress workloads.
 
@@ -464,16 +505,18 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   (`fault_ace_a_test`, `fault_ace_b_test`, `fault_ace_fs_test_{xfs,btrfs}`,
   `fault_ace_mixed_test_<fs>`). In CrashMonkey (`https://github.com/utsaslab/crashmonkey`),
   the custom kernel module is `code/cow_brd.c`, an out-of-tree copy-on-write
-  RAM block device driver. It was deliberately rejected for dcfs because it is
-  unmaintained since 2022 and incompatible with modern Linux kernels
-  (`docs/plan/notes/formal-prior-art-2026-10-07.md:32`, which noted CrashMonkey
-  "needs a custom kernel module and old kernels... the last push was in
-  2022-10"). dcfs substituted upstream `dm-log-writes` and `dm-flakey`.
+  RAM block device driver. As documented in
+  `docs/plan/notes/formal-prior-art-2026-10-07.md:32`, CrashMonkey "needs a
+  custom kernel module and old kernels (tested up to ext4, xfs, f2fs, btrfs);
+  the last push was 2022-10" (not verified from primary source; UNVERIFIED).
+  dcfs substituted upstream `dm-log-writes` and `dm-flakey`.
 - **What remains to catch:** Currently, `sqlite_durability_test` replays
   `dm-log-writes` write subsets and torn writes *only on the cache database
   disk*.
-  The *backing filesystem disk* only experiences in-order write drops
-  (`dm-flakey`) and sudden QEMU power kills. Under real power loss, modern
+  The *backing filesystem disk* experiences in-order write drops (`dm-flakey`),
+  `dm-error` injections, instant crashes (`FS_IOC_SHUTDOWN`), and sudden QEMU
+  power kills, but no block-level reordering below the filesystem
+  (`docs/testing.md:756`). Under real power loss, modern
   backing filesystems (ext4, xfs) persist metadata blocks out of order across
   flush barriers. Replaying ACE workloads with non-prefix block reordering on
   the backing disk would test whether dcfs's dirty set recovery handles cases
@@ -504,18 +547,15 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 
 - **Primary source:** `https://github.com/libfuse/libfuse` (pinned version
   v3.18.2 in `MODULE.bazel`; local `~/Sources/libfuse` is v3.19.0-rc0).
-- **What it checks:** `test/run-tests.py` runs tests across several categories:
-  1. `cases/ctests/`: `deferred-reply-teardown.sh`, `kill-suidgid.sh`,
-     `secctx-splice.sh`, `setattr.sh`, `signals.sh` (signal interruption
-     during FUSE calls), `teardown-watchdog.sh`, `write-cache.sh`,
-     `write-cache-writeback.sh`.
-  2. `cases/mount/`: `auto-unmount-daemon-killed.sh` (tests clean unmount when
-     daemon is SIGKILLed), `mountpoint-validation.sh`, `mountinfo-*.sh`.
-  3. `cases/notify/`: Kernel cache invalidation notifications (`inval-inode.sh`,
-     `inval-entry.sh`, `store-retrieve.sh`).
-  4. `cases/examples/`: Tests sample daemons, including `release-unlink-race.sh`
-     (tests the race where an open file is unlinked while release or create
-     runs).
+- **What it checks:** In the pinned v3.18.2 release (`MODULE.bazel:6`),
+  `test/` contains standalone C test programs driven by pytest test scripts:
+  `test/release_unlink_race.c` (exercised via `test/test_examples.py`),
+  `test/test_signals.c`, `test/test_setattr.c`, `test/test_syscalls.c`,
+  `test/test_write_cache.c`, `test/test_ctests.py`, and
+  `test/test_custom_io.py`. (Note: the reorganised test layout with
+  `test/cases/` and runner `test/run-tests.py` is present only in local
+  unpinned 3.19.0-rc0, and `notify/inval-entry.sh` exists in neither
+  release).
 - **Applicability to dcfs contracts:** Highly applicable to FUSE session
   management, descriptor lifetimes, interruption, and unmount:
   - `release-unlink-race`: Tests the subtle race where `FUSE_RELEASE` arrives
@@ -524,19 +564,28 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
     these transitions, but live kernel races are untested.
   - `auto-unmount-daemon-killed`: Tests whether kernel mountpoints and locks
     clean up when the daemon is killed abruptly, verifying the contract of
-    `umount.fuse.dcfs`.
+    `umount.fuse.dcfs` (evaluated in 3.19's test cases).
   - `test_signals.c`: Tests signal delivery during blocked FUSE operations,
     directly relevant to dcfs's cancellation contracts (`cancel_test`).
 - **Overlap with what we run:** Low overlap for the specific teardown and
   release-unlink race tests. Our unit harness tests forged requests
   sequentially; live kernel races between `/dev/fuse` release and VFS unlink
   are not exercised.
-- **QEMU / Bazel compatibility:** High. Standalone C test binaries
-  (`release_unlink_race.c`, `test_signals.c`) compile statically against glibc.
-- **Licence against `docs/licenses.md`:** GPL-2.0-only for `test/`
-  (`external/libfuse+/LICENSE`). Permitted for test-only use.
-- **Cost to adopt:** Low for cherry-picking specific C test binaries; high for
-  importing the entire `run-tests.py` framework.
+- **QEMU / Bazel compatibility:** High for standalone C test binaries
+  (`release_unlink_race.c`, `test_signals.c`) fetched and built from the
+  pinned archive via Bazel and executed by a guest script in `test/qemu/`.
+  Copying them into our own MIT tree (`docs/licenses.md:our-own-tree`,
+  `tools/third_party_files.txt`) is not covered by test-only rulings and would
+  require a new decision from russ (`third_party/sibylfs/README.md:95-97`).
+- **Licence against `docs/licenses.md`:** `test/test_signals.c` states its own
+  licence as LGPLv2 (lines 7-8), while blanket `external/libfuse+/LICENSE`
+  covers other files under GPL-2.0-only. Neither is linked into dcfs.
+  Test-only execution in guests matches the principle in
+  `docs/licenses.md:xfstests`, but formal adoption status is
+  unsettled and goes to russ with the facts
+  (`docs/plan/phases/12-formal-model-and-trace-validation.md:675-679`).
+- **Cost to adopt:** Low for compiling fetched C test binaries; high for
+  importing pytest test frameworks.
 - **Verdict:** Ranked #2.
 
 ---
@@ -715,17 +764,17 @@ specific requirements on both the userspace daemon and kernel FUSE driver.
 libfuse version 3.18.2 is pinned in `MODULE.bazel`
 (`bazel_dep(name = "libfuse", version = "3.18.2")`).
 Its export interface is governed by `include/fuse_common.h:206` (libfuse
-v3.18.2), `lib/fuse_lowlevel.c:2697` and `lib/fuse_lowlevel.c:2861` (libfuse
-v3.18.2, `fuse_lowlevel_init`), and documented in `doc/README.NFS:1-44` (libfuse
+v3.18.2), `lib/fuse_lowlevel.c:2696-2697` and `lib/fuse_lowlevel.c:2861-2862`
+(libfuse v3.18.2, `_do_init`), and documented in `doc/README.NFS:1-44` (libfuse
 v3.18.2, "Filesystem support"). Note: in local `~/Sources/libfuse` (version
 3.19.0-rc0, unpinned), these moved to `include/fuse_common.h:224` and
 `lib/fuse_lowlevel.c:2916–2917, 3102–3103`.
 
 1. **Capability negotiation:** The daemon must set the capability flag
-   `FUSE_CAP_EXPORT_SUPPORT` (`1UL << 4`, defined in `include/fuse_common.h:206`,
-   libfuse v3.18.2) in `conn->want`. During session initialization
-   (`fuse_lowlevel_init`), libfuse passes `FUSE_EXPORT_SUPPORT` in `outargflags`
-   to the kernel init reply.
+   `FUSE_CAP_EXPORT_SUPPORT` (`1UL << 4`, in `include/fuse_common.h:206`,
+   libfuse v3.18.2) in `conn->want`. During session initialization (`_do_init`,
+   `lib/fuse_lowlevel.c:2861-2862`), libfuse passes `FUSE_EXPORT_SUPPORT` in
+   `outargflags` to the kernel init reply.
 2. **Special lookup of `"."` on any inode:** The daemon must implement special
    lookups for the name `"."`. As emphasized in `doc/README.NFS:18-22` (libfuse
    v3.18.2):
@@ -760,8 +809,8 @@ The test kernel series pinned in `third_party/linux/README.md:series-not-version
 is Linux series 6.18 (Alpine linux-virt v3.24, which is a precompiled binary
 package without source in the repository; local `~/Sources/linux` is 7.3).
 Because source for the pinned series 6.18 kernel is not in the repository,
-the kernel citations below are given by symbol with lines unverified for the
-pin:
+the kernel citations below are given by symbol without line numbers (symbols
+verified in local Linux 7.3 tree, lines unverified for the 6.18 pin):
 
 1. **Superblock export operations:** In `fs/fuse/inode.c:fuse_fill_super` (line
    unverified for the pin), the kernel registers:
@@ -817,14 +866,18 @@ implemented, verified, and running in our QEMU guests.
 
 1. **Kernel configuration (`third_party/linux/required_options.txt:CONFIG_NFSD`):**
    The pinned Alpine kernel enables all options required to export FUSE
-   over NFS:
-   - `CONFIG_NFSD=y` and `CONFIG_NFSD_V4=y`: In-kernel NFS server.
+   over NFS (note: `=y` in `required_options.txt` means built in or a module,
+   never off, per `third_party/linux/README.md:56-60`; in Alpine's
+   6.18.60-0-virt config, NFS, SUNRPC, FUSE_FS, and NFSD are built as
+   modules `=m`):
+   - `CONFIG_NFSD=y` and `CONFIG_NFSD_V4=y`: NFS server support.
    - `CONFIG_NFSD_LEGACY_CLIENT_TRACKING=y`: Permits `nfsd` to manage client
      recovery state in `/var/lib/nfs/v4recovery` directly, without requiring an
      external userland daemon upcall (`nfsdcld`), which is absent in minimal
      guest environments.
-   - `CONFIG_NFS_FS=y` and `CONFIG_NFS_V4=y`: In-kernel NFS client.
-   - `CONFIG_SUNRPC=y` and `CONFIG_FUSE_FS=y`: Transport and FUSE drivers.
+   - `CONFIG_NFS_FS=y` and `CONFIG_NFS_V4=y`: NFS client support.
+   - `CONFIG_FUSE_FS=y`: FUSE driver (`CONFIG_SUNRPC` is selected automatically
+     by `NFS_FS` and `NFSD`, `third_party/linux/required_options.txt:132-133`).
 2. **Debian rootfs guest (`test/qemu/BUILD.bazel:nfs_test`):**
    Because `nfs-utils` (`rpc.nfsd`, `rpc.mountd`, `exportfs`, `rpcbind`,
    `rpc.idmapd`) does not fit into the default minimal busybox initramfs,
@@ -862,9 +915,10 @@ implemented, verified, and running in our QEMU guests.
 - **Not verified / current limitations:**
   1. External test suites (`cthon04`, `nfstest`, `pynfs`) are not pre-installed
      in `//third_party/debian:rootfs`.
-  2. Multi-client concurrency: `nfs.sh` tests only a single loopback mount
-     with sequential operations; concurrent dual-mount access (`/mnt/nfs1`,
-     `/mnt/nfs2`) is not currently scripted.
+  2. Multi-client concurrency: `nfs.sh` executes operations sequentially
+     across mounts (including bind export `/nfs_bind`, `nfs.sh:553-575`);
+     concurrent multi-client access (`/mnt/nfs1`, `/mnt/nfs2` racing or
+     checking close-to-open consistency) is not currently scripted.
   3. NFSv3: Explicitly disabled (`--no-nfs-version 3`).
   4. Userland client tracking (`nfsdcld`) is absent; client tracking relies
      strictly on `CONFIG_NFSD_LEGACY_CLIENT_TRACKING`.
@@ -888,8 +942,9 @@ dcfs contracts that local POSIX tests (`pjdfstest`, `xfstests`) cannot reach:
    (`fs/fuse/inode.c:fuse_get_parent`, line unverified for the pin) issues
    `LOOKUP(child_nodeid, "..")`. This stresses dcfs's `backing::ParentOf` logic:
    dcfs must reopen the directory by handle, open `..` relative to it, read its
-   identity, and find or insert its row. If parent lookup fails, directory
-   reconnect returns `ESTALE`.
+   identity, and find or insert its row. In `dcfs/backing.cc:1809-1810`, dcfs
+   passes the `Openat(dir_fd, "..", ...)` errno through; nothing in dcfs maps
+   it to `ESTALE`. The kernel's `fuse_get_parent` maps `-ENOENT` to `-ESTALE`.
 3. **Handle survival across dcache eviction and memory pressure:**
    Deep directory tree traversals in `cthon04` (`general/`) and `nfstest`
    exceed guest kernel dcache limits, evicting VFS dentries. Subsequent
@@ -950,15 +1005,15 @@ Russ's addendum asked whether `pynfs` helps here:
 
 | Suite | Focus area | Overlap with dcfs tests | Applies to dcfs contracts | Runs in QEMU / Bazel | Licence | Recommendation |
 |---|---|---|---|---|---|---|
-| **knfsd re-export suite (`cthon04` + `nfstest_cache`)** | External identity, file handles, restart survival, close-to-open | Very low on dual-mount & export | Yes (export, identity, close-to-open) | Yes (Debian rootfs guest in `nfs_test`) | Dual proposal (licence risk) / GPL-2+ | **Adopt (Rank 1)** |
-| **cthon04 (standalone local)** | NFS basic/general/lock | High (`pjdfstest`, `nfs.sh`) | Yes (exported NFS) | Yes (C/shell) | Dual proposal; no source headers (licence risk) | Skip standalone; adopt with knfsd |
-| **nfstest_cache (standalone)** | NFS client cache / close-to-open | Very low | Yes (close-to-open parity) | Yes (Python 3 in Debian rootfs) | GPL-2+ (NetApp 2012, no SPDX) | Adopt as part of Rank 1 |
+| **knfsd re-export suite (`cthon04` + `nfstest_cache`)** | External identity, file handles, restart survival, close-to-open | Very low on dual-mount & export | Yes (export, identity, close-to-open) | Yes (Debian rootfs guest in `nfs_test`) | Dual proposal (unsettled) / GPL-2+ | **Adopt (Rank 1)** |
+| **cthon04 (standalone local)** | NFS basic/general/lock | High (`pjdfstest`, `nfs.sh`) | Yes (exported NFS) | Yes (C/shell) | Dual proposal; no source headers (unsettled) | Skip standalone; adopt with knfsd |
+| **nfstest_cache (standalone)** | NFS client cache / close-to-open | Very low | Yes (close-to-open parity) | Yes (Python 3 in Debian rootfs) | GPL-2+ (NetApp 2012, no SPDX; unsettled) | Adopt as part of Rank 1 |
 | **pynfs** | NFSv4 XDR wire protocol | None (tests `knfsd`) | No (dcfs is not an NFS server) | Difficult | GPL-2.0 (`COPYING`) | Skip |
 | **pjdfstest** | Single-syscall POSIX | 100% (already run) | Yes | Yes (already in QEMU) | BSD-2-Clause | Already complete |
 | **SibylFS** | POSIX call-return-tau sequences | 100% (already run) | Yes | Yes (already in QEMU) | ISC / unstated | Already complete |
-| **LTP fs** | POSIX / Linux syscalls & stress | High (`pjdfstest`, `xfstests`) | Yes | Partial (framework heavy) | GPL-2.0 (`COPYING`); per-file GPL-2.0 or GPL-2.0+ | Skip / extract `growfiles` later |
+| **LTP fs** | POSIX / Linux syscalls & stress | High (`pjdfstest`, `xfstests`) | Yes | Partial (framework heavy) | GPL-2.0 (`COPYING`); per-file GPL-2.0 or GPL-2.0+ (unsettled) | Skip / extract `growfiles` later |
 | **fsstress / fsx** | Multi-op pseudo-random stress | 100% (already run via xfstests) | Yes | Yes (already in QEMU) | GPL-2.0 / unstated | Already complete |
 | **CrashMonkey / ACE** | Bounded crash consistency | ACE adopted; backing reordering open | Yes (write-through crash safety) | Yes (dm-log-writes) | Apache-2.0 | **Adopt backing reorder (Rank 3)** |
-| **libfuse tests** | FUSE lifecycle & races | Low on release/teardown races | Yes (FUSE session & lifetime) | Yes (C binaries) | GPL-2.0-only | **Adopt selected (Rank 2)** |
+| **libfuse tests** | FUSE lifecycle & races | Low on release/teardown races | Yes (FUSE session & lifetime) | Yes (C binaries) | LGPL-2.0 (test_signals.c) / GPL-2.0 blanket (unsettled) | **Adopt selected (Rank 2)** |
 | **Syzkaller** | Kernel `/dev/fuse` fuzzing | None | No (fuzzes kernel, not daemon) | No (heavy VM orchestrator) | Apache-2.0 | Skip |
 | **Hydra / AFL** | Coverage-guided POSIX fuzzing | Moderate (`fsstress`) | Yes (deep state exploration) | Yes (via host libFuzzer harness) | MIT | Future enhancement |
