@@ -1203,6 +1203,9 @@ class ForemanTest(unittest.TestCase):
             "x", "sonnet", None, False, resume="sess-1",
             auto_compact_tokens=foreman_session.
             COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS)[1:]
+        # Plus the cross-session tools of F391, in the same value.
+        base[base.index("--allowedTools") + 1] += "," + ",".join(
+            foreman_session.CLAUDE_CROSS_SESSION_TOOLS)
         for call, text in ((brief, "dispatch work"),
                            (finished, "worker finished")):
             argv = call["argv"]
