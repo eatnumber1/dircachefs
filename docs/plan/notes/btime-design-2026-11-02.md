@@ -8,8 +8,12 @@ A), under Main's rulings below, for Main before any code. Written under
 and [the production path first](/docs/rules/process/design-note-path.md).
 Code is cited by path and symbol
 ([cite by symbol](/docs/rules/style/cite-by-symbol.md)), in this checkout
-(main at `1c3435c1`); the kernel is Linux v7.3-rc7 (`~/Sources/linux`),
-libfuse the pinned 3.18.2 (`MODULE.bazel`), the man pages man-pages 6.7.
+(main at `1c3435c1`); the kernel is Linux v7.3-rc7, libfuse 3.19.0-rc0
+(the pin is 3.18.2, in `MODULE.bazel`, which S5 re-reads), the man pages
+man-pages 6.7. Kernel and libfuse code is cited by path and function, as
+the brief of this round asks, without the line that
+[kernel citation form](/docs/rules/style/kernel-citation-form.md) gives
+comments.
 What was not verified is marked **(unverified)**.
 
 **The rulings this revision follows** (Main, 2026-11-02):
@@ -223,8 +227,8 @@ reply sets `no_statx` for the connection and falls back to GETATTR.
 `fuse_change_attributes_common` (`fs/fuse/inode.c`) records `i_btime` and
 `FUSE_I_BTIME` only when the reply's mask has `STATX_BTIME`. libfuse's
 `_do_statx` replies ENOSYS when `op.statx` is null, which is today's dcfs
-(read in `~/Sources/libfuse`, 3.19.0-rc0, under `HAVE_STATX`; the pinned
-3.18.2 is S5's first check).
+(`lib/fuse_lowlevel.c`, read at 3.19.0-rc0, under `HAVE_STATX`; the
+pinned 3.18.2 is S5's first check).
 
 ## 2. Requirements
 
