@@ -36,7 +36,10 @@
 # //dcfs:linked_deps) whose row says outside. The universes of the other
 # products (the tests, the benchmark, the tools) are as of the query
 # `kind("cc_library|cc_import|cc_shared_library", deps(kind("cc_binary|
-# cc_test", //...)))` of 2026-11-02, which no check repeats yet.
+# cc_test", //...)))` of 2026-11-02, which no check repeats yet: only the dcfs
+# closure is verified, so every other linked or outside claim (a later C++
+# product could link an outside module and the check would stay green) is as
+# of that query.
 #
 # The inventory (library_copies in tools/repo_shape.py, and what
 # docs/plan/notes/llvm-from-source-2026-10-24.md section 4 surveyed) is the
@@ -65,12 +68,12 @@ module:bazel_lib | - | outside | build rules that no C++ product links
 module:bazel_skylib | - | outside | Starlark library of the build rules
 module:bazel_worker_api | - | outside | build rules that no C++ product links
 module:bazel_worker_java | - | outside | build rules that no C++ product links
-module:boringssl | boringssl | outside | declared by gloop, linked by no product
+module:boringssl | boringssl | outside | declared by gloop; unverified: absent from the 2026-11-02 query, no check repeats it
 module:buildozer | - | outside | a host tool (BUILD file editor)
 module:gawk | - | outside | a host program built for the build's use
 module:gazelle | - | outside | build rules that no C++ product links
 module:jq.bzl | - | outside | build rules that no C++ product links
-module:jsoncpp | jsoncpp | outside | in the graph, linked by no product
+module:jsoncpp | jsoncpp | outside | in the graph; unverified: absent from the 2026-11-02 query, no check repeats it
 module:mboworks_bzl | - | outside | build rules that no C++ product links
 module:package_metadata | - | outside | build rules that no C++ product links
 module:platforms | - | outside | platform and constraint definitions
@@ -91,7 +94,7 @@ module:rules_rust | - | outside | build rules that no C++ product links
 module:rules_shell | - | outside | build rules that no C++ product links
 module:stardoc | - | outside | build rules that no C++ product links
 module:tar.bzl | - | outside | build rules that no C++ product links
-module:tcmalloc | tcmalloc | outside | declared by gloop, linked by no product
+module:tcmalloc | tcmalloc | outside | declared by gloop; unverified: absent from the 2026-11-02 query, no check repeats it
 module:toolchains_llvm | - | outside | build rules for the C++ toolchain
 module:yq.bzl | - | outside | build rules that no C++ product links
 
