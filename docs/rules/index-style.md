@@ -142,6 +142,10 @@ the whole guide on one page.
 - Every file we wrote has an SPDX header (step 7.8) naming an allowed licence; a
   non-MIT one is listed in `tools/third_party_files.txt`.
   [licenses](/docs/rules/licenses/spdx-licenses.md)
+- GPL code is never linked into a shipped binary (russ, 2026-11-01: "GPL code is
+  fine as long as we don't link against it"); every external repo or target
+  declares its licence in `tools/licenses.json` and `//tools:gpl_link_test`
+  walks the link inputs. [licenses](/docs/rules/licenses/gpl-no-linking.md)
 - Unmodified third-party code we carry copies of is exempt from our rules; if we
   modify it, all of it matches our rules, with TDD (russ, 2026-10-19: "However,
   if we need to modify the code at all, it must all be changed to match our

@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT
+"""GPL is never linked (docs/rules/licenses/gpl-no-linking.md, F419).
+
+Walks the link inputs of every shipped binary (//tools:shipped_link_inputs:
+deps() of every cc_binary that is not testonly, a conservative superset of
+the link inputs) against tools/licenses.json: every label must declare a
+licence (the longest matching prefix wins) and no declared GPL or AGPL id
+may be linked (GPL-2.0 WITH Linux-syscall-note, the kernel UAPI headers, is
+the only allowed GPL id). The SHIPPED_BINARIES list of tools/BUILD.bazel is
+checked against a walk of the BUILD files (the cc_binary rules that are not
+testonly, found through MODULE.bazel's real path), so a new shipped binary
+is walked.
+"""
+
+import os
+import sys
+import unittest
+
+import gpl_link
+
+ARGS = {}
+ROOT = {}
+
+
+class GplLinkTest(unittest.TestCase):
+
+    def setUp(self):
+        with open(ARGS["table"], encoding="utf-8") as f:
+            self.decl, self.exempt = gpl_link.load_table(f.read())
+        with open(ARGS["labels"], encoding="utf-8") as f:
+            self.labels = [line for line in f.read().splitlines()
+                           if line.strip()]
+
+    def test_the_shipped_binaries_list_matches_the_tree(self):
+        build = [gpl_link.canonical(b)
+                 for b in ARGS["build_binaries"].split(",")]
+        self.assertEqual(
+            "", gpl_link.compare_binaries(
+                build, gpl_link.find_shipped_binaries(ROOT["root"])))
+
+    def test_every_link_input_is_declared_and_allowed(self):
+        problems = gpl_link.walk(self.labels, self.decl, self.exempt)
+        self.assertEqual([], problems)
+
+
+def main():
+    rest = []
+    for arg in sys.argv[1:]:
+        key, sep, value = arg.partition("=")
+        if sep and key in ("table", "labels", "build_binaries"):
+            ARGS[key] = value
+        elif sep and key == "anchor":
+            ROOT["root"] = os.path.dirname(os.path.realpath(value))
+        else:
+            rest.append(arg)
+    unittest.main(argv=[sys.argv[0]] + rest)
+
+
+if __name__ == "__main__":
+    main()

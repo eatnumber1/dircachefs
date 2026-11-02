@@ -420,6 +420,10 @@ text on one page is [docs/style.md](/docs/style.md).
   Consistent](/docs/rules/google/shell-when-in-doubt-be-consistent.md)
   (guidance)
 
+## Obligations if a dcfs binary is shipped
+
+- [GPL is never linked](/docs/rules/licenses/gpl-no-linking.md)
+
 ## Our own tree
 
 - [SPDX licenses](/docs/rules/licenses/spdx-licenses.md)

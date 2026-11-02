@@ -6,6 +6,7 @@
 | Rule | Check |
 |---|---|
 | [Rule index](/docs/rules/agents/rule-index.md) | `repo_shape:rule_index`, `repo_shape:rule_indexes_stale` |
+| [GPL is never linked](/docs/rules/licenses/gpl-no-linking.md) | `//tools:gpl_link_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
 | [Followups file](/docs/rules/orchestrator/followups-file.md) | `repo_shape:followups_shape` |
 | [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools/agents:merge_lane_test`, `//tools/agents:premerge_test`, `//tools/agents:premerge_set_test` |

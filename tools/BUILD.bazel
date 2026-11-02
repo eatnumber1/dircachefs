@@ -386,6 +386,113 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# ---- F419: GPL is never linked into the shipped binaries ----------------
+
+# The declaration table of tools/gpl_link_test.py: every external repository
+# or target declares the licence of the code it carries (docs/licenses.md is
+# what the ids are read as).
+exports_files(["licenses.json"])
+
+py_library(
+    name = "gpl_link_lib",
+    srcs = ["gpl_link.py"],
+    imports = ["."],
+)
+
+# The cc_binaries that are not testonly, as the tree walk of
+# tools/gpl_link.py reads them. The walk is the truth: //tools:gpl_link_test
+# fails when this list and the walk disagree, so a new shipped binary is
+# walked (and a retired one is not) without an edit to this list going
+# unnoticed.
+SHIPPED_BINARIES = [
+    "//dcfs:main",
+    "//dcfs:main_static",
+    "//test/qemu:pressure_probe",
+    "//tools:banned_symbols_fixture",
+    "//tools:fhtest",
+    "//tools:gated_files_tool",
+    "//tools:repro_date_fixture",
+    "//tools:test_first_tool",
+    "//tools/agents:foreman_cc",
+    "//tools/agents:lane_acceptance",
+    "//tools/agents:lane_sandbox_launcher",
+    "//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper",
+    "//tools/kernel_bugs/ext4_casefold_tune:casefold_helper",
+]
+
+# Every label the shipped binaries depend on, one per line: deps() is a
+# conservative superset of the link inputs (it includes the binaries
+# themselves and the headers and sources of the libraries that link).
+#
+# //tools:test_first_tool alone would drag in the whole test universe: its
+# data carries the :test_graph and :test_list genqueries, and a genquery's
+# scope targets are its dependencies, so deps() of the tool reaches every
+# test of the test roots. The parenthesised set difference removes that
+# from the tool's term only: subtracting from the whole union would also
+# drop the shared external deps (the test roots include //dcfs).
+_SHIPPED_LINK_INPUTS_EXPR = " + ".join([
+    (
+        "(deps(%s) - deps(//tools:test_graph) - deps(//tools:test_list))" % b
+        if b == "//tools:test_first_tool" else "deps(%s)" % b
+    )
+    for b in SHIPPED_BINARIES
+])
+
+genquery(
+    name = "shipped_link_inputs",
+    expression = _SHIPPED_LINK_INPUTS_EXPR,
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+        "--consistent_labels",
+    ],
+    scope = SHIPPED_BINARIES + [
+        "//tools:test_graph",
+        "//tools:test_list",
+    ],
+)
+
+# The walk: every label of :shipped_link_inputs resolves to a declared
+# licence in :licenses.json, and no declared GPL or AGPL id is linked; and
+# SHIPPED_BINARIES matches the cc_binary rules that are not testonly (a walk
+# of the BUILD files; the tree is found through the real path of
+# MODULE.bazel, never cached, as repo_shape_test is).
+py_test(
+    name = "gpl_link_test",
+    size = "small",
+    srcs = ["gpl_link_test.py"],
+    args = [
+        "table=$(location //tools:licenses.json)",
+        "labels=$(location //tools:shipped_link_inputs)",
+        "build_binaries=" + ",".join(SHIPPED_BINARIES),
+        "anchor=$(location //:MODULE.bazel)",
+    ],
+    data = [
+        "//tools:licenses.json",
+        "//tools:shipped_link_inputs",
+        "//:MODULE.bazel",
+    ],
+    deps = [":gpl_link_lib"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    tags = ["external"],
+)
+
+# Self-check of the GPL-no-linking walk (26.1): the resolver against the real
+# table. Written before the resolver exists (test-first).
+py_test(
+    name = "gpl_link_self_check_test",
+    size = "small",
+    srcs = ["gpl_link_self_check_test.py"],
+    args = [
+        "table=$(location //tools:licenses.json)",
+    ],
+    data = [
+        "//tools:licenses.json",
+    ],
+    deps = [":gpl_link_lib"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # ---- Step 26.7: who may depend on the backing-reaching syscalls ---------
 
 # //dcfs:backing_syscalls_users (the direct dependents of

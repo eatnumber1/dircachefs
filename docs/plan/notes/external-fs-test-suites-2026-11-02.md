@@ -1020,3 +1020,17 @@ Russ's addendum asked whether `pynfs` helps here:
 | **libfuse tests** | FUSE lifecycle & races | Low on release/teardown races | Yes (FUSE session & lifetime) | Yes (C binaries) | LGPL-2.0 (test_signals.c) / GPL-2.0 blanket (unsettled) | **Adopt selected (Rank 2)** |
 | **Syzkaller** | Kernel `/dev/fuse` fuzzing | None | No (fuzzes kernel, not daemon) | No (heavy VM orchestrator) | Apache-2.0 | Skip |
 | **Hydra / AFL** | Coverage-guided POSIX fuzzing | Moderate (`fsstress`) | Yes (deep state exploration) | Yes (via host libFuzzer harness) | MIT | Future enhancement |
+
+---
+
+## The unsettled licence questions, settled (F419)
+
+The licence questions this note leaves unsettled (cthon04's dual proposal,
+nfstest_cache's GPL-2+ without an SPDX header, the libfuse tests' blanket
+GPL-2.0) are settled for our purposes by the no-linking ruling (russ,
+2026-11-01: "GPL code is fine as long as we don't link against it ... If you
+use GPL software, add a test that fails if our code links against it"): each
+of these suites is test-only guest software, never linked into a shipped
+binary and never distributed. When they land (F420) they are declared in
+`tools/licenses.json`, and `//tools:gpl_link_test` fails if any of them ever
+becomes a link input. The rule is `docs/rules/licenses/gpl-no-linking.md`.

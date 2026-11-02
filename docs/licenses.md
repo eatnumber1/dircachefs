@@ -49,9 +49,12 @@ the wording quoted.
 - **7 CI inputs:** the four `actions/*` (MIT), osv-scanner's action and
   Bazelisk (Apache-2.0), the runner images (unverified).
 - **No GPL-only code is linked into dcfs** (only GPL-with-syscall-note
-  headers, compile time). Three LGPL-2.1 libraries are (libfuse, libnuma, and
-  glibc in `main_static`), which is what a shipped binary has to deal with.
-- **Six open questions** are at the end.
+  headers, compile time); `//tools:gpl_link_test` fails the build if a GPL or
+  AGPL label reaches a shipped binary's link inputs. Three LGPL-2.1 libraries
+  are (libfuse, libnuma, and glibc in `main_static`), which is what a shipped
+  binary has to deal with.
+- **Three open questions** are at the end; the three the no-linking ruling
+  settled are noted there too.
 
 ## How dcfs is linked (evidence)
 
@@ -417,6 +420,33 @@ A notices file for the shipped set (`THIRD_PARTY_NOTICES`, assembled by Bazel
 from the pinned archives' licence files, with `http_file`s for LLVM's licence
 text) was planned in 7.8 and is not built.
 
+**GPL is never linked into a shipped binary** (russ, 2026-11-01: "GPL code
+is fine as long as we don't link against it. LGPL and MIT are fine. As long
+as the no-linking GPL rule holds, then we can use all of them. If you use
+GPL software, add a test that fails if our code links against it. Same goes
+for xfstests or any other GPL software we use.").
+
+`//tools:gpl_link_test` enforces it: it walks the link inputs of every
+shipped binary (the `cc_binary` rules that are not `testonly`, found by a
+walk of the BUILD files, so a new one is walked without an edit to the list)
+and checks every label against `tools/licenses.json`. The walk is `deps()` of
+each binary, a conservative superset of the actual link inputs. A label with
+no declared licence is a failure (declare it); a declared GPL or AGPL id is
+a failure, the only allowed GPL id being `GPL-2.0 WITH Linux-syscall-note`
+(the kernel UAPI headers, included at compile time, never linked). GPL
+software that is used but not linked (xfstests, gawk, the libfuse tests) is
+declared in the table too, so the test fails if it ever becomes a link
+input.
+
+To declare a licence, add a line to the `decl` of `tools/licenses.json`: a
+label prefix (a repository, or a target or file of a repository that mixes
+licences: libfuse's `lib/` is LGPL-2.1-only while `include/fuse_kernel.h` is
+BSD-2-Clause and `util/` and `test/` are GPL-2.0-only) and the SPDX id, read
+exactly as `docs/licenses.md` reads it. The longest matching prefix wins. A
+label that carries no linked code (build configuration, generated headers, a
+data dependency that is exec'd at runtime, not linked) goes in `exempt` with
+the reason.
+
 ## Our own tree
 
 `LICENSE` is MIT with no other grant. The SPDX gate covers `.cc .h .c .py .sh
@@ -440,7 +470,7 @@ directories (sample inputs), `.claude/agents/` and `CLAUDE.md`, and
 | `tools/testutil.c` (`BTRFS_IOC_SUBVOL_CREATE` and `struct btrfs_ioctl_vol_args`, `FS_IOC_SHUTDOWN`, the ext4 tune ioctl and `struct ext4_tune_sb_params`), `tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c` | the kernel's UAPI headers `<linux/btrfs.h>`, `<linux/fs.h>`, `<linux/ext4.h>` | `GPL-2.0 WITH Linux-syscall-note` (line 1 of each header in the kernel tree) | headed `MIT`; the comments name the licence and the note |
 | `dcfs/syscalls.h`: `struct linux_dirent64` | the kernel's `include/linux/dirent.h`: `SPDX-License-Identifier: GPL-2.0`, no syscall note, not a UAPI header (the sysroot defines no such struct) | GPL-2.0 for the header; the five-field layout is the getdents64 ABI | headed `MIT`; the comments are our own words and name the kernel header |
 | `third_party/tlaplus/overrides/tlc2/overrides/TLCOverrides.java` | CommunityModules' class of the same name | MIT | headed `MIT`, listed with provenance |
-| `third_party/e2fsprogs/mke2fs.conf` | e2fsprogs 1.47.4's `misc/mke2fs.conf.in`, apart from a header comment of ours and one change | `GPL-2` for `Files: *` in Debian's e2fsprogs `copyright`; no header of its own | unheaded data file; listed test-only `GPL-2.0-only` in `tools/third_party_files.txt` and in `third_party/e2fsprogs/README.md` (question 5) |
+| `third_party/e2fsprogs/mke2fs.conf` | e2fsprogs 1.47.4's `misc/mke2fs.conf.in`, apart from a header comment of ours and one change | `GPL-2` for `Files: *` in Debian's e2fsprogs `copyright`; no header of its own | unheaded data file; listed test-only `GPL-2.0-only` in `tools/third_party_files.txt` and in `third_party/e2fsprogs/README.md` (settled below) |
 | `third_party/xfstests/shim/xfs/*.h`, `glibc_strerror.c` | written here as stand-ins that follow xfsprogs layouts "as far as the compiler needs" | n/a | headed `MIT` |
 | `tools/testutil.c` names corpus | written independently "in the spirit of" xfstests generic/453 and generic/454 (GPL-2.0, Oracle) without copying code | n/a | stated in its comment |
 
@@ -451,7 +481,7 @@ directories (sample inputs), `.claude/agents/` and `CLAUDE.md`, and
 | `xfstests/0001-dcfs-guest.patch` | `check` (`GPL-2.0`) and `common/rc` (`GPL-2.0+`) | GPL-2.0-only for the combination | `tools/third_party_files.txt`: `GPL-2.0-only`, test-only |
 | `pjdfstest/0001-linux-portability.patch` | `tests/conf`, `tests/misc.sh` | BSD-2-Clause (`COPYING`) | `tools/third_party_files.txt`: `BSD-2-Clause`, test-only |
 | `liburing/0001-absolute-cc-for-configure.patch` | the BCR overlay `BUILD.bazel` of liburing (its line 1 is `SPDX-License-Identifier: Apache-2.0`) | Apache-2.0 | `tools/third_party_files.txt`: `Apache-2.0`, role build; the added lines are ours (MIT), the context lines the overlay's |
-| `numactl/0001-no-version-script.patch` | the BCR overlay `BUILD.bazel` of numactl (no header; the BCR's licence for overlays is **unverified**) | **unverified** | not listed (two lines of build file); question 7 |
+| `numactl/0001-no-version-script.patch` | the BCR overlay `BUILD.bazel` of numactl (no header; the BCR's licence for overlays is **unverified**) | **unverified** | not listed (two lines of build file); question 2 |
 
 The patch files themselves carry no SPDX line (a patch is a diff that
 `patch` applies, and the gate does not read `.patch`); their marking is the
@@ -477,21 +507,27 @@ Pending russ's decision.
 1. **LLVM's licence text** is not in the release tarball; if sources or the
    toolchain are ever redistributed the text must be pinned from the upstream
    tag (7.8's plan was `http_file`s of the five `LICENSE.TXT`s).
-2. **`ltp/fsx.c`** has no licence grant. It is built from the fetched archive
-   for tests and never distributed, but a file with only a 1991 NeXT
-   copyright line is not covered by xfstests's GPL-2.0 tree. Keep, replace, or
-   accept?
-3. **`third_party/e2fsprogs/mke2fs.conf`** is e2fsprogs's file apart from a
-   header comment of ours and one change; it is test-only data. Keep marking
-   it GPL, or treat the profile as uncopyrightable configuration?
-4. **Alpine's `vde2`** (the origin of `vde2-libs`) states `L: GPL` with no
-   version in the index, so the guest's QEMU closure has a package whose
-   licence cannot be named exactly. Test-only; noted.
-5. **Unverified licences** (listed above): five unfetched Bazel modules, the
+2. **Unverified licences** (listed above): five unfetched Bazel modules, the
    toolchain's runtime `.deb`s, 18 Debian rootfs debs, the Debian cloud
    image, the bundled libraries of the TLA+ jars and of the standalone Python,
    zstd, bsdtar and uv binaries, pandoc's Haskell libraries, the BCR
    overlay licence of numactl. All are build or test inputs. Reading them
    needs archives the build does not fetch; a later pass can close them.
-6. **The gate misses the `BUILD.<name>` overlays** and `.patch` files; making
+3. **The gate misses the `BUILD.<name>` overlays** and `.patch` files; making
    it read both is a small change to `tools/repo_shape.py`, not made yet.
+
+Settled by the no-linking ruling (russ, 2026-11-01: "GPL code is fine as
+long as we don't link against it ... If you use GPL software, add a test that
+fails if our code links against it"): the three below are test-only, never
+linked into a shipped binary and never distributed, and
+`//tools:gpl_link_test` fails if any of them ever becomes a link input.
+
+- **`ltp/fsx.c`** has no licence grant. It is built from the fetched archive
+  for tests and never distributed, but a file with only a 1991 NeXT
+  copyright line is not covered by xfstests's GPL-2.0 tree. Kept.
+- **`third_party/e2fsprogs/mke2fs.conf`** is e2fsprogs's file apart from a
+  header comment of ours and one change; it is test-only data. Kept with its
+  `GPL-2.0-only` marking.
+- **Alpine's `vde2`** (the origin of `vde2-libs`) states `L: GPL` with no
+  version in the index, so the guest's QEMU closure has a package whose
+  licence cannot be named exactly. Test-only; noted.
