@@ -288,6 +288,9 @@ absl::Status Runner::RecordStage(const SpoolRequest &request,
   std::string json = WorkJson(request, stage, commit);
   RETURN_IF_ERROR(agents::WriteFileAtomically(
       work_dir_, absl::StrCat(request.id(), ".json"), json, kFileMode));
+  if (after_stage_recorded_) {
+    after_stage_recorded_(stage);
+  }
   return absl::OkStatus();
 }
 

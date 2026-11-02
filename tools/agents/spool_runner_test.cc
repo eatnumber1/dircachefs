@@ -2013,22 +2013,17 @@ TEST_F(SpoolRunnerTest, HandleMergeRecordStageMergedFailsWhenWorkDirIsFile) {
   EXPECT_THAT(runner.RunOne(), ::testing::Not(IsOk()));
 }
 
-TEST_F(SpoolRunnerTest, HandleMergeRecordStageAnsweredFailsPastTheSizeLimit) {
-  {
-    FakeOperations ops;
-    RunnerOptions opts{.stop_after_stage = "merged"};
-    Runner runner(spool_dir_, ops, opts);
-    WriteIncoming(absl::StrCat(kId, ".json"),
-                  MakeRequestJson(kId, "merge", "1", "feature"));
-    ASSERT_THAT(runner.RunOne(), ::testing::Not(IsOk()));
-  }
-  ASSERT_OK_AND_ASSIGN(off_t merged_size, testonly::FileSize(absl::StrCat(
-                                              work_dir_, "/", kId, ".json")));
-  FailWritesPastTheSizeLimit limit(static_cast<rlim_t>(merged_size));
-  ASSERT_THAT(limit.status(), IsOk());
-
+TEST_F(SpoolRunnerTest, HandleMergeRecordStageAnsweredFailsWhenWorkDirIsFile) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
+  runner.SetAfterStageRecorded([this](std::string_view stage) {
+    if (stage == "merged") {
+      ReplaceWorkDirWithFile();
+    }
+  });
+
+  WriteIncoming(absl::StrCat(kId, ".json"),
+                MakeRequestJson(kId, "merge", "1", "feature"));
   EXPECT_THAT(runner.RunOne(), ::testing::Not(IsOk()));
   EXPECT_FALSE(AnswerExists(kId));
 }

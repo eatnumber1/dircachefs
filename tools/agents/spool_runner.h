@@ -4,7 +4,9 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "tools/agents/spool.pb.h"
@@ -99,6 +101,13 @@ class Runner {
   Runner &operator=(Runner &&) = delete;
   ~Runner() = default;
 
+  // If set, `hook` is called with the stage after each record is durably
+  // written: a test changes the spool between two records (no operation runs
+  // between a merged and an answered record).
+  void SetAfterStageRecorded(absl::AnyInvocable<void(std::string_view)> hook) {
+    after_stage_recorded_ = std::move(hook);
+  }
+
   // Recovers any unfinished work from main's own state (never from memory):
   // answers every work/ record that has no answers/ file.
   absl::Status Recover();
@@ -139,6 +148,7 @@ class Runner {
   std::string answers_dir_;
   Operations &operations_;
   RunnerOptions options_;
+  absl::AnyInvocable<void(std::string_view)> after_stage_recorded_;
 };
 
 }  // namespace dcfs::spool
