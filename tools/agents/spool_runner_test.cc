@@ -2079,5 +2079,135 @@ TEST_F(SpoolRunnerTest,
   EXPECT_THAT(runner.Recover(), ::testing::Not(IsOk()));
 }
 
+// One runner per spool (section 8a): the lock is a flock(2) on spool.lock, so
+// a second open of it is refused while the first is held, and free again once
+// it is closed (or its holder died).
+TEST_F(SpoolRunnerTest, TheSpoolLockRefusesASecondRunner) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor first, LockSpool(spool_dir_));
+  EXPECT_THAT(LockSpool(spool_dir_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("another runner holds")));
+  ASSERT_THAT(first.Close(), IsOk());
+  EXPECT_THAT(LockSpool(spool_dir_), IsOk());
+}
+
+TEST_F(SpoolRunnerTest, TheSpoolLockNeedsTheSpoolDirectory) {
+  EXPECT_THAT(LockSpool(absl::StrCat(spool_dir_, "/absent")),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(SpoolRunnerTest, TheWaitReturnsAtOnceWhenARequestIsWaiting) {
+  WriteIncoming(".tmp-1", "partial");
+  WriteIncoming(absl::StrCat(kId, ".json"), "{}");
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  int reads = 0;
+  EXPECT_THAT(runner.WaitForRequest([&] { ++reads; }), IsOk());
+  EXPECT_EQ(reads, 0);
+}
+
+// The client writes .tmp-ID and renames it to ID.json (section 5.3): the
+// creation of the temporary file wakes the wait, which goes on waiting; the
+// rename ends it. Each step is taken just before the wait blocks, so both
+// events arrive while it watches.
+TEST_F(SpoolRunnerTest, TheWaitSleepsThroughATempFileAndWakesOnItsRename) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  std::string temp = absl::StrCat(incoming_dir_, "/.tmp-", kId);
+  int reads = 0;
+  EXPECT_THAT(runner.WaitForRequest([&] {
+    ++reads;
+    if (reads == 1) {
+      WriteFile(temp, MakeRequestJson(kId, "check", "1", "feature"));
+    } else {
+      ASSERT_THAT(syscalls::rename(temp, absl::StrCat(incoming_dir_, "/", kId,
+                                                      ".json")),
+                  IsOk());
+    }
+  }),
+              IsOk());
+  EXPECT_EQ(reads, 2);
+}
+
+TEST_F(SpoolRunnerTest, TheWaitFailsWithoutIncoming) {
+  testonly::RemoveAll(incoming_dir_);
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  EXPECT_THAT(runner.WaitForRequest(), StatusIs(absl::StatusCode::kNotFound));
+}
+
+// incoming/ removed while the wait watches it: inotify(7) reports IN_IGNORED
+// for a watch the kernel removed, which wakes the wait, and the listing that
+// follows fails.
+TEST_F(SpoolRunnerTest, TheWaitFailsWhenIncomingGoesWhileItWaits) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  EXPECT_THAT(
+      runner.WaitForRequest([&] { testonly::RemoveAll(incoming_dir_); }),
+      StatusIs(absl::StatusCode::kNotFound));
+}
+
+// Serve answers what waits, then waits for each new request and answers it;
+// it stops when it is told to (a test) or on an error.
+TEST_F(SpoolRunnerTest, ServeAnswersWhatWaitsThenEachNewRequest) {
+  WriteIncoming(absl::StrCat(kId, ".json"),
+                MakeRequestJson(kId, "check", "1", "feature"));
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  int rounds = 0;
+  EXPECT_THAT(runner.Serve([&] {
+    ++rounds;
+    if (rounds == 1) {
+      EXPECT_TRUE(AnswerExists(kId));
+      WriteIncoming(absl::StrCat(kSecondId, ".json"),
+                    MakeRequestJson(kSecondId, "check", "1", "feature"));
+      return true;
+    }
+    return false;
+  }),
+              IsOk());
+  EXPECT_EQ(rounds, 2);
+  EXPECT_TRUE(AnswerExists(kSecondId));
+}
+
+TEST_F(SpoolRunnerTest, ServeStopsAtAnUnreadableWorkRecord) {
+  WriteWork(absl::StrCat(kId, ".json"), "not json");
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  int rounds = 0;
+  EXPECT_THAT(runner.Serve([&] {
+    ++rounds;
+    return true;
+  }),
+              StatusIs(absl::StatusCode::kDataLoss));
+  EXPECT_EQ(rounds, 0);
+}
+
+// Fail-stop (section 8a): a fast-forward that fails stops the queue; the next
+// request waits in incoming/ for a human.
+TEST_F(SpoolRunnerTest, ServeStopsAtAFailedFastForward) {
+  WriteIncoming(absl::StrCat(kId, ".json"),
+                MakeRequestJson(kId, "merge", "1", "feature"));
+  WriteIncoming(absl::StrCat(kSecondId, ".json"),
+                MakeRequestJson(kSecondId, "check", "1", "feature"));
+  FakeOperations ops;
+  ops.fast_forward_main_status = absl::FailedPreconditionError("main dirty");
+  Runner runner(spool_dir_, ops);
+  EXPECT_THAT(runner.Serve([] { return true; }),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_FALSE(AnswerExists(kId));
+  EXPECT_TRUE(IncomingExists(absl::StrCat(kSecondId, ".json")));
+}
+
+TEST_F(SpoolRunnerTest, ServeStopsWhenTheWaitFails) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  EXPECT_THAT(runner.Serve([&] {
+    testonly::RemoveAll(incoming_dir_);
+    return true;
+  }),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
 }  // namespace
 }  // namespace dcfs::spool
