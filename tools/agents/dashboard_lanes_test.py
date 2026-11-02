@@ -2320,7 +2320,7 @@ class CiRunsTest(Fixture):
         self.env.runner = self.fake_runner
 
     def fake_runner(self, cmd, **kwargs):
-        if cmd == GH_LIST:
+        if cmd == GH_LIST or (len(cmd) >= 3 and cmd[:3] == ["gh", "run", "list"]):
             self.gh_calls.append((cmd, kwargs))
             return self.gh
         if cmd in (["python3", "-I", "tools/agents/claude_usage.py"],
@@ -2351,6 +2351,25 @@ class CiRunsTest(Fixture):
 
     def ci_launches(self):
         return [cmd for cmd, _ in self.launched if cmd[-1] == "ci"]
+
+    def test_ci_passes_repo_slug_regardless_of_cwd(self):
+        self.run_hook("ci", {})
+        self.assertEqual(len(self.gh_calls), 1)
+        cmd, _ = self.gh_calls[0]
+        self.assertIn("--repo", cmd)
+        repo_idx = cmd.index("--repo")
+        self.assertEqual(cmd[repo_idx + 1], "eatnumber1/dircachefs")
+
+        # In a lane clone where cwd is not the main checkout, gh argv still
+        # targets the repository explicitly:
+        self.env.main_repo = os.path.join(self.lanes, "lane-1")
+        self.gh_calls.clear()
+        self.run_hook("ci", {})
+        self.assertEqual(len(self.gh_calls), 1)
+        cmd2, _ = self.gh_calls[0]
+        self.assertIn("--repo", cmd2)
+        repo_idx2 = cmd2.index("--repo")
+        self.assertEqual(cmd2[repo_idx2 + 1], "eatnumber1/dircachefs")
 
     def test_ci_command_writes_the_last_runs(self):
         self.run_hook("ci", {})
