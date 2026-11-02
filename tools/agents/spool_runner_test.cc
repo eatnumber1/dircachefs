@@ -2,6 +2,9 @@
 #include "tools/agents/spool_runner.h"
 
 #include <fcntl.h>
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <signal.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -37,6 +40,41 @@ using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+
+// Limits the size of files this process writes for its lifetime (RLIMIT_FSIZE,
+// setrlimit(2)); the SIGXFSZ it would raise is ignored so that a write past the
+// limit returns EFBIG (signal(7)).
+class FailWritesPastTheSizeLimit {
+ public:
+  explicit FailWritesPastTheSizeLimit(rlim_t bytes) {
+    absl::StatusOr<struct rlimit> old = syscalls::getrlimit(RLIMIT_FSIZE);
+    status_ = old.status();
+    if (!old.ok()) {
+      return;
+    }
+    old_limit_ = *old;
+    old_handler_ = signal(SIGXFSZ, SIG_IGN);
+    struct rlimit small = old_limit_;
+    small.rlim_cur = bytes;
+    status_ = syscalls::setrlimit(RLIMIT_FSIZE, small);
+  }
+  FailWritesPastTheSizeLimit(const FailWritesPastTheSizeLimit &) = delete;
+  FailWritesPastTheSizeLimit &operator=(const FailWritesPastTheSizeLimit &) =
+      delete;
+  FailWritesPastTheSizeLimit(FailWritesPastTheSizeLimit &&) = delete;
+  FailWritesPastTheSizeLimit &operator=(FailWritesPastTheSizeLimit &&) = delete;
+  ~FailWritesPastTheSizeLimit() {
+    syscalls::setrlimit(RLIMIT_FSIZE, old_limit_).IgnoreError();
+    static_cast<void>(signal(SIGXFSZ, old_handler_));
+  }
+
+  const absl::Status &status() const { return status_; }
+
+ private:
+  absl::Status status_;
+  struct rlimit old_limit_ = {};
+  void (*old_handler_)(int) = SIG_DFL;
+};
 
 // The client id used in the tests, in the <unix ns>-<pid>-<counter> shape
 // (plan note docs/plan/notes/lane-containment-deploy-2026-10-31.md, section
@@ -1939,14 +1977,29 @@ TEST_F(SpoolRunnerTest, HandleMergeRecordStageFetchedFailsWhenWorkDirIsFile) {
   EXPECT_THAT(runner.RunOne(), ::testing::Not(IsOk()));
 }
 
-TEST_F(SpoolRunnerTest, HandleMergeRecordStagePublishedFailsWhenWorkDirIsFile) {
-  FakeOperations ops;
-  ops.on_merge_lane_merge = [&] { ReplaceWorkDirWithFile(); };
-  Runner runner(spool_dir_, ops);
+// A record of the stage after `stop_stage` is two bytes longer than the one of
+// `stop_stage` ("fetched" to "published", "merged" to "answered"): a file size
+// limit of the stopped record's size lets every record up to it be written and
+// fails the next one (RLIMIT_FSIZE, setrlimit(2); SIGXFSZ is ignored so that
+// the write returns EFBIG, signal(7)).
+TEST_F(SpoolRunnerTest, HandleMergeRecordStagePublishedFailsPastTheSizeLimit) {
+  {
+    FakeOperations ops;
+    RunnerOptions opts{.stop_after_stage = "fetched"};
+    Runner runner(spool_dir_, ops, opts);
+    WriteIncoming(absl::StrCat(kId, ".json"),
+                  MakeRequestJson(kId, "merge", "1", "feature"));
+    ASSERT_THAT(runner.RunOne(), ::testing::Not(IsOk()));
+  }
+  ASSERT_OK_AND_ASSIGN(off_t fetched_size, testonly::FileSize(absl::StrCat(
+                                               work_dir_, "/", kId, ".json")));
+  FailWritesPastTheSizeLimit limit(static_cast<rlim_t>(fetched_size));
+  ASSERT_THAT(limit.status(), IsOk());
 
-  WriteIncoming(absl::StrCat(kId, ".json"),
-                MakeRequestJson(kId, "merge", "1", "feature"));
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
   EXPECT_THAT(runner.RunOne(), ::testing::Not(IsOk()));
+  EXPECT_FALSE(AnswerExists(kId));
 }
 
 TEST_F(SpoolRunnerTest, HandleMergeRecordStageMergedFailsWhenWorkDirIsFile) {
@@ -1960,14 +2013,24 @@ TEST_F(SpoolRunnerTest, HandleMergeRecordStageMergedFailsWhenWorkDirIsFile) {
   EXPECT_THAT(runner.RunOne(), ::testing::Not(IsOk()));
 }
 
-TEST_F(SpoolRunnerTest, HandleMergeRecordStageAnsweredFailsWhenWorkDirIsFile) {
-  FakeOperations ops;
-  ops.on_fast_forward_main = [&] { ReplaceWorkDirWithFile(); };
-  Runner runner(spool_dir_, ops);
+TEST_F(SpoolRunnerTest, HandleMergeRecordStageAnsweredFailsPastTheSizeLimit) {
+  {
+    FakeOperations ops;
+    RunnerOptions opts{.stop_after_stage = "merged"};
+    Runner runner(spool_dir_, ops, opts);
+    WriteIncoming(absl::StrCat(kId, ".json"),
+                  MakeRequestJson(kId, "merge", "1", "feature"));
+    ASSERT_THAT(runner.RunOne(), ::testing::Not(IsOk()));
+  }
+  ASSERT_OK_AND_ASSIGN(off_t merged_size, testonly::FileSize(absl::StrCat(
+                                              work_dir_, "/", kId, ".json")));
+  FailWritesPastTheSizeLimit limit(static_cast<rlim_t>(merged_size));
+  ASSERT_THAT(limit.status(), IsOk());
 
-  WriteIncoming(absl::StrCat(kId, ".json"),
-                MakeRequestJson(kId, "merge", "1", "feature"));
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
   EXPECT_THAT(runner.RunOne(), ::testing::Not(IsOk()));
+  EXPECT_FALSE(AnswerExists(kId));
 }
 
 TEST_F(SpoolRunnerTest,
