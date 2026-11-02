@@ -80,6 +80,12 @@ struct RunnerOptions {
   std::string stop_after_stage;
 };
 
+// Moves `source_path` aside to `work_dir/bad-<name>` (or a unique holder
+// directory if that name is taken). If `source_path` does not exist (ENOENT),
+// returns OK.
+absl::Status MoveAsideToBad(std::string_view source_path, std::string_view name,
+                            std::string_view work_dir);
+
 // The core state machine of the merge runner over the spool directory
 // (plan note docs/plan/notes/lane-containment-deploy-2026-10-31.md, sections 5,
 // 6, 8a).

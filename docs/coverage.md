@@ -82,6 +82,8 @@ add its row here.
 | `tools/agents/spool_protocol.cc` | `RETURN_IF_ERROR(google::protobuf::json::MessageToJsonString(answer, &json));` | the serialization of a SpoolAnswer cannot fail: its fields are strings, and an invalid UTF-8 byte is replaced by a space (AnswerJsonOfAnAnswerWithAnInvalidUtf8OutputTail); the error branch of the macro has no input |
 | `tools/agents/spool_runner.cc` | `ASSIGN_OR_RETURN(std::string answer_json, AnswerJson(answer));` | the serialization of a SpoolAnswer cannot fail: its fields are strings, and an invalid UTF-8 byte is replaced by a space (AnswerJsonOfAnAnswerWithAnInvalidUtf8OutputTail); the error branch of the macro has no input |
 | `tools/agents/spool_runner.cc` | `ASSIGN_OR_RETURN(n, backing::Getdents64(` | getdents64 on an open directory descriptor fails only on fault injection; reading entries until EOF is tested |
+| `tools/agents/spool_runner.cc` | `ASSIGN_OR_RETURN(struct stat st, backing::Fstat(fd));` | fstat(2) on an open file descriptor cannot fail without fault injection; non-regular files and directory types are tested |
+| `tools/agents/spool_runner.cc` | `ASSIGN_OR_RETURN(size_t n, backing::Read(fd, buf + total_read,` | read(2) on an open regular file descriptor fails only on an I/O error or fault injection; bounded reads and EOF are tested |
 | `tools/agents/testonly/py_fake.cc` | `(no coverage record)` | the launcher of the fake programs written in Python (python_script.py) is run only by Python tests (python_script_test and the tests that install a fake: py_tests with HOST_ONLY_COMPATIBLE, which need the host's Python), and the coverage build skips host-only tests; it is testonly, so no shipped binary links it |
 
 ## Known coverage artifacts

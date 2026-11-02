@@ -56,11 +56,10 @@ constexpr size_t kMaxOutputTailBytes = 4096;
 // loop reads until EOF, so any buffer size yields the same entries.
 constexpr size_t kDirentBytes = 32768;
 
-// The stages recorded in work/ID.json before and after a commit SHA is known
-// (design note sections 6 and 8a).
-constexpr std::string_view kStagesWithoutCommit[] = {"taken", "checked"};
-constexpr std::string_view kStagesWithCommit[] = {
-    "fetched", "published", "merged", "answered", "keep_fetched"};
+// Git object ID lengths: 40 hex digits for SHA-1, 64 hex digits for SHA-256
+// (git documentation, "Object names").
+constexpr size_t kSha1HexDigits = 40;
+constexpr size_t kSha256HexDigits = 64;
 
 // Returns the domain error message of `status`: exempted by
 // docs/style.md 1.6/1.7 for domain answers that the client reads.
@@ -69,9 +68,37 @@ std::string_view StatusToString(const absl::Status &status) {
 }
 
 bool IsCommitSha(std::string_view commit) {
-  return !commit.empty() && absl::c_all_of(commit, [](unsigned char c) {
-    return absl::ascii_isxdigit(c);
-  });
+  return (commit.size() == kSha1HexDigits ||
+          commit.size() == kSha256HexDigits) &&
+         absl::c_all_of(
+             commit, [](unsigned char c) { return absl::ascii_isxdigit(c); });
+}
+
+bool IsValidStageForKind(std::string_view kind, std::string_view stage,
+                         std::string_view commit) {
+  if (kind == "check") {
+    return stage == "taken" || stage == "checked";
+  }
+  if (kind == "merge") {
+    if (stage == "taken" || stage == "checked") {
+      return true;
+    }
+    if (stage == "fetched" || stage == "published" || stage == "merged" ||
+        stage == "answered") {
+      return IsCommitSha(commit);
+    }
+    return false;
+  }
+  if (kind == "keep_ref") {
+    if (stage == "taken") {
+      return true;
+    }
+    if (stage == "keep_fetched" || stage == "answered") {
+      return IsCommitSha(commit);
+    }
+    return false;
+  }
+  return false;
 }
 
 std::string BadEntryName(std::string_view name) {
@@ -83,19 +110,23 @@ std::string BadEntryName(std::string_view name) {
   return absl::StrCat("bad-", name);
 }
 
+}  // namespace
+
 absl::Status MoveAsideToBad(std::string_view source_path, std::string_view name,
                             std::string_view work_dir) {
   std::string bad_name = BadEntryName(name);
   std::string bad_path = absl::StrCat(work_dir, "/", bad_name);
-  if (backing::Renameat2(DirFd::Cwd(), source_path, DirFd::Cwd(), bad_path,
-                         RENAME_NOREPLACE)
-          .ok()) {
+  absl::Status rename_status = backing::Renameat2(
+      DirFd::Cwd(), source_path, DirFd::Cwd(), bad_path, RENAME_NOREPLACE);
+  if (rename_status.ok() || absl::IsNotFound(rename_status)) {
     return absl::OkStatus();
   }
   ASSIGN_OR_RETURN(std::string holder_dir,
                    syscalls::mkdtemp(absl::StrCat(bad_path, "-XXXXXX")));
   return syscalls::rename(source_path, absl::StrCat(holder_dir, "/entry"));
 }
+
+namespace {
 
 absl::StatusOr<std::string> ReadIncomingFile(std::string_view path) {
   ASSIGN_OR_RETURN(
@@ -230,11 +261,9 @@ absl::StatusOr<ParsedWorkRecord> LoadWorkRecord(std::string_view work_path,
   ASSIGN_OR_RETURN(std::string work_contents,
                    agents::ReadFileContents(work_path));
   ASSIGN_OR_RETURN(ParsedWorkRecord record, ParseWorkRecord(work_contents, id));
-  bool valid_stage =
-      absl::c_linear_search(kStagesWithoutCommit, record.stage) ||
-      (absl::c_linear_search(kStagesWithCommit, record.stage) &&
-       IsCommitSha(record.commit));
-  if (!valid_stage || !record.has_request) {
+  if (!record.has_request ||
+      !IsValidStageForKind(record.request.kind(), record.stage,
+                           record.commit)) {
     return absl::StatusBuilder(absl::StatusCode::kDataLoss)
            << "incomplete work record";
   }
