@@ -984,9 +984,9 @@ other error is not skipped and fails the tool. The tests are
 
 ## land
 
-Lands a lane's step branch: the presubmit, merge_lane's check and the merge,
-in that order, once each (it replaces the private shell scripts the foremen
-each kept for this):
+Lands a lane's step branch: the review verdict, the presubmit, merge_lane's
+check and the merge, in that order, once each (it replaces the private shell
+scripts the foremen each kept for this):
 
 ```
 python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:land -- --lane N --branch BRANCH
@@ -1004,25 +1004,35 @@ command, as `> .review/land-NAME.log 2>&1` writes; that is the evidence
 a failure quotes. The runner is dumb on purpose: no model calls, no
 polling, no loops, one attempt per step, and it never pushes, rebases or
 resets -- the merge itself is merge_lane's, which never pushes either.
+Its one write to the branch is the tip's message in step 2.
 
 1. **ancestor**: `git fetch -q origin`, then origin/main must be an ancestor
    of HEAD (`git merge-base --is-ancestor`, exit status 1 means no) and the
    tree clean (`git status --porcelain` empty). Else step 1 fails naming
    "rebase onto origin/main in the lane and run land again": land NEVER
    rebases, a rebase is the foreman's decision.
-2. **presubmit**: the pre-merge run with its events shown, whose gate writes
+2. **review**: the branch adds a commit to origin/main, and the review
+   verdicts recorded for the tree of HEAD pass (`review_verdict`, below: no
+   record, or a role whose deciding round is `FIX` or `BLOCK`, refuses, and a
+   record that cannot be read is no answer). A `Reviewed-By` trailer on an
+   earlier commit of the branch must be one that a record of that commit's
+   tree gives, else the step names the commit. Then land writes the tip's
+   `Reviewed-By` trailers from the records and from nothing else, replacing
+   any the tip had, and prints them (`land: review: ...`). See "The
+   trailers" under `review_verdict` for how.
+3. **presubmit**: the pre-merge run with its events shown, whose gate writes
    the pre-merge record ("The pre-merge record", below) -- the command of
    that record plus `--ui_event_filters=+info,+stdout,+stderr,+fail` and
    `--test_output=errors`, both among the flags the record's command
    matching lets through (premerge's `VALUED_FLAGS`), so the run stays the
    pre-merge run.
-3. **check**: merge_lane's gates as a check, every reason a merge would be
-   refused: the command of step 4 with `--check` first.
-4. **merge**: first the ancestor test of step 1 again, no fetch (the lane's
+4. **check**: merge_lane's gates as a check, every reason a merge would be
+   refused: the command of step 5 with `--check` first.
+5. **merge**: first the ancestor test of step 1 again, no fetch (the lane's
    origin/main is whatever the last fetch in it left, so a main that moved
    while the presubmit ran is refused here, with the merge not attempted:
    "main moved: rebase and run land again"); then the merge itself, whose
-   merged line land prints on success. Steps 3 and 4 run merge_lane through
+   merged line land prints on success. Steps 4 and 5 run merge_lane through
    the gate:
 
 ```
@@ -1042,15 +1052,117 @@ gating tool, so the check ran from the branch's copy of the gate), the
 failure also prints the way past, naming this run's lane and branch:
 the presubmit already passed through land (the record exists), so from
 a checkout at main's tip (e.g. a spare lane detached at origin/main)
-run the check of step 3 with its log to `.review/merge-check.log`,
-then the same without `--check` for the merge.
+run the check of step 4 with its log to `.review/merge-check.log`,
+then the same without `--check` for the merge. That way past runs after
+step 2, so the branch it merges was reviewed and carries its trailers.
 
-Between step 2 and the merge the re-check of step 4 closes the window the
+Between step 3 and the merge the re-check of step 5 closes the window the
 presubmit opens: it is cheap because the fetch of step 1 is cached in the
 lane. The tests are `//tools/agents:land_test`, over
 fake repositories (`testonly/lane_fixture.py`, real git) with the lane's own
 copy of `bazel_gate.py` in place of the gate, as production invokes all
 three gated steps through it.
+
+## review_verdict
+
+Records the verdict of each review round by the git tree it decided on, so
+that land can refuse a branch nobody reviewed (F430: twice a foreman merged a
+"small fix" without the review that
+[step-review](../../docs/rules/process/step-review.md) requires, and the rule
+has no size exemption):
+
+```
+python3 -I tools/agents/review_verdict.py record --commit ID --model MODEL \
+    --role ROLE --verdict VERDICT --round N [--reviewed ID]
+python3 -I tools/agents/review_verdict.py show --commit REV
+```
+
+`record` writes `review/<tree>/<role>-<round>.json` in the dashboard
+directory (`DCFS_DASHBOARD_DIR`, default `~/.cache/dcfs-dashboard`), beside
+`premerge/<tree>.json` and keyed the same way (`premerge.record_path`): the
+tree of `--commit`, as `git rev-parse ID^{tree}` gives it in the checkout
+(`--repo`, default the current one). The record names the tree, the commit,
+the commit the reviewer read (`reviewed`), the model, the role, the verdict,
+the round and the date. One file per role and round, written whole or not
+at all (a temporary file, `fsync`, `rename`): two reviewers of one tree never
+write the same file, and recording a role's round again replaces it. `show`
+prints what land would make of a commit (any ref): the trailers, exit 0, or
+the refusal, exit 1.
+
+**Verdicts.** `MERGE`, `NITS-FIXED`, `FIX` and `BLOCK`. `NITS-FIXED` is a
+round that said MERGE with nits, recorded on the commit with the nits fixed;
+`--reviewed` names the commit the reviewer read, which must be an ancestor
+of it. Each role's highest round decides for that role. land lets a tree
+merge when it has at least one record and every role's deciding verdict is
+`MERGE` or `NITS-FIXED`; a `FIX` or `BLOCK` refuses until a later round of
+that role on the same tree passes. A commit after the review makes a new
+tree, which has no record: the verdict is void, as the pre-merge record is.
+A rebase onto a moved main is such a commit too, so it needs the round
+recorded again on the new tree.
+
+**Who records, and why a tool.** The foreman (or the orchestrator) that ran
+the round, right after the reviewer's report, with the commit id the review
+brief named. The deciding reviews are Claude subagents (`dcfs-reviewer`,
+`dcfs-style-reviewer`) that the foreman's session dispatches; the C++
+foreman's review rounds review a worker's job inside one run and never see
+them, and `foreman.py` is frozen, so a small tool is the one place every
+reviewer's verdict passes. What keeps a record from being wrong by accident:
+
+- `--commit` is an id (7 to 64 hex digits), never a ref such as `HEAD`, which
+  may have moved since the reviewer read the branch; it must be a commit of
+  the checkout, and the tree is resolved from it, never typed;
+- the verdict is one of the four, the round a number from 1, the model and
+  role words a trailer can hold (no space, comma or parenthesis), and the
+  trailer within 72 columns, which `.github/ci/commit_subjects.sh` holds a
+  body line to;
+- land reads every file of the tree and refuses one it cannot read, whose
+  fields disagree with its place (its tree, role or round), or whose
+  verdict is none of the four: no answer, never a pass
+  ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
+
+Like the pre-merge record this is self-attestation, not proof: a record
+written by hand for a review that never ran is deliberate, and out of scope.
+
+**The trailers.** land writes, in step 2, one trailer per review round: for
+each role its first round and its deciding one (one trailer when they are the
+same round), ordered by round and then role:
+
+```
+Reviewed-By: claude-opus-5-5 (dcfs-reviewer, FIX)
+Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
+Reviewed-By: claude-sonnet-5-5 (dcfs-style-reviewer, MERGE)
+```
+
+They are built from the records of the final tree only, never from text a
+foreman types: land removes every `Reviewed-By` line of the tip's message
+(the key matched without regard to case, as git-interpret-trailers(1) does)
+and adds the built ones to its trailer block with
+`git interpret-trailers --no-divider --where end --if-exists add`. A round on
+an earlier tree (a FIX whose findings were then fixed) is void with that tree
+and gives no trailer on the tip.
+
+land merges fast-forward only (merge_lane), so there is no merge commit to
+carry them; the tip is rewritten instead. land builds it with
+`git commit-tree` from the tip's own tree and parents, its author (name,
+email and date) and its committer's name and email, so it has the tree the
+verdicts and the pre-merge record are keyed by and the parents that keep it
+a fast-forward of main, and moves the branch with `git update-ref`, giving
+the old tip as the expected value. `git commit-tree` runs no hook, and only
+the message changes. A tip that already carries exactly the trailers is left
+alone, so a second land run makes no new commit. The pre-merge record, the
+diff-coverage part and merge_lane read the tree and the merge base, which
+the rewrite keeps; the commit id of the tip is the one thing that changes,
+before the presubmit runs, and only the tip's: the `.git-blame-ignore-revs`
+entries name commits below it. The merge-gate models
+(`formal/mergegate*.tla`) judge evidence by tree too, so neither they nor
+merge_lane change.
+
+A `Reviewed-By` on a commit below the tip (a tip land rewrote, with a
+commit on top since) stands when a record of that commit's tree gives it;
+any other is refused, naming the commit.
+
+The tests are `//tools/agents:review_verdict_test` and, for land's step 2,
+`//tools/agents:land_test`.
 
 ## lane_sandbox_launcher
 

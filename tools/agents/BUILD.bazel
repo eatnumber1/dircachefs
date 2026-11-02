@@ -912,7 +912,10 @@ py_library(
     srcs = ["land.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":dashboard_lanes_lib"],
+    deps = [
+        ":dashboard_lanes_lib",
+        ":review_verdict_lib",
+    ],
 )
 
 py_binary(
@@ -934,7 +937,26 @@ py_test(
     deps = [
         ":lane_fixture",
         ":land_lib",
+        ":review_verdict_lib",
     ],
+)
+
+# The review verdicts of a tree, which land requires and turns into the
+# Reviewed-By trailers of the tip. See README.md in this directory.
+py_library(
+    name = "review_verdict_lib",
+    srcs = ["review_verdict.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":premerge_lib"],
+)
+
+py_binary(
+    name = "review_verdict",
+    srcs = ["review_verdict.py"],
+    main = "review_verdict.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":review_verdict_lib"],
 )
 
 py_test(
@@ -942,7 +964,10 @@ py_test(
     size = "small",
     srcs = ["review_verdict_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":lane_fixture"],
+    deps = [
+        ":lane_fixture",
+        ":review_verdict_lib",
+    ],
 )
 
 # Sets up a lane for an agent: main fetched, the step branch checked out.

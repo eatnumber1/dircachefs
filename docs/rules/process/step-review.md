@@ -1,7 +1,7 @@
 ---
 id: rule-step-review
 kind: local
-mechanized: none
+mechanized: [//tools/agents:land_test, //tools/agents:review_verdict_test]
 audience: [orchestrator]
 strength: rule
 section: step-review
@@ -22,6 +22,9 @@ index_with: dispatch-prompt
    Comments & Documentation Standards), Abseil Tips of the Week, and the
    project invariants before giving an APPROVAL. The orchestrator runs the
    step's tests and the tier russ expects for the phase (see "Running tests").
+   Each round's verdict is recorded by tree with `review_verdict.py record`,
+   and land refuses a branch whose final tree has none that passes, whatever
+   the size of the change (`tools/agents/README.md`, "review_verdict").
    Check:
    - the rules in `/AGENTS.md` (test first, fakes not mocks, test code
      out of production files, warnings, names as bytes, `third_party/`)

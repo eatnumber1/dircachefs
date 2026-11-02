@@ -2346,7 +2346,9 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   copy_file_range, the ioctl allowlist and O_TMPFILE`); `plan:`, `notes:`
   and `agents:` for orchestrator edits, notes and agent instructions, and
   `style:` for a mechanical reformat (1.1). No trailing period; about
-  72 columns (62 of 323 are longer).
+  72 columns (62 of 323 are longer). The `Reviewed-By:` trailers of a step's
+  tip are land's, built from the recorded review verdicts, never typed
+  (`tools/agents/README.md`, "review_verdict").
 - **Commit body**: wrapped at 72, says why. A bug fix or behavior change
   quotes the failing-first run under a "Failing first" heading (about 30
   bodies), then the model and test results. It ends with the model's
