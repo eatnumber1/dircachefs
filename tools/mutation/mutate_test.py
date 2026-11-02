@@ -589,6 +589,22 @@ class RunEndToEndTest(unittest.TestCase):
         # baseline, the mutants and the expunge of the scratch tree.
         self.assertEqual(read_lines(self.gate_log), ran)
 
+    def test_mutants_do_not_write_the_disk_cache_but_the_baseline_may(self):
+        # Run 41298435225: every shard filled the 72 GB runner disk after
+        # about two hours (OSError 28). Each mutant's compiles and test
+        # images are one-off entries in the disk cache, whose size limit
+        # Bazel enforces only while its server idles, which a run of
+        # back-to-back mutants never does. Only the baseline (it warms the
+        # scratch tree from the restored cache) uses the disk cache.
+        self.write_mutants(["KILL", "ok", "FLAKY"])
+        self.run_tool()
+        tests = [line for line in read_lines(self.log)
+                 if " test " in " " + line + " "]
+        self.assertGreater(len(tests), 3)
+        self.assertNotIn("--disk_cache=", tests[0])  # the baseline
+        for line in tests[1:]:  # every mutant run, reruns included
+            self.assertIn("--disk_cache= ", line + " ")
+
     def test_no_survivor_passes_per_push(self):
         self.write_mutants(["KILL", "KILL"])
         self.assertEqual(self.run_tool("--fail-on-survivor"), 0)
