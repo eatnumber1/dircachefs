@@ -19,6 +19,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -377,6 +378,31 @@ TEST_F(HistoryTest, AGateDirectoryWithNoCheckoutInItIsReplaced) {
   EXPECT_FALSE(syscalls::stat(gate_ + "/partial").ok());
   EXPECT_THAT(Git(lane_, {"worktree", "list", "--porcelain"}),
               HasSubstr(gate_));
+}
+
+// A leftover directory may be nested deeper than a path can name (PATH_MAX is
+// 4096 bytes): it is removed by the names in each directory, not by joining
+// them into one path, which the kernel refuses past that length (ENAMETOOLONG).
+TEST_F(HistoryTest, AGateDirectoryNestedPastPathMaxIsReplaced) {
+  Commit("1.1: code", "a.cc");
+  ASSERT_THAT(syscalls::mkdir(gate_, 0755), IsOk());
+  // chosen: 50 bytes a level and 100 levels, 5100 bytes of path, past the
+  // 4096 of PATH_MAX (limits.h) with room to spare.
+  const std::string level(50, 'n');
+  constexpr int kLevels = 100;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       backing::Openat(DirFd::Cwd(), gate_, O_RDONLY));
+  for (int i = 0; i < kLevels; ++i) {
+    ASSERT_THAT(backing::Mkdirat(dir, level, 0755), IsOk());
+    ASSERT_OK_AND_ASSIGN(dir,
+                         backing::Openat(dir, level, O_RDONLY | O_DIRECTORY));
+  }
+
+  ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
+
+  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_FALSE(syscalls::stat(gate_ + "/" + level).ok());
+  EXPECT_TRUE(syscalls::stat(gate_ + "/.git").ok());
 }
 
 // What a failed `worktree add` leaves can be a link too; the link is removed,
