@@ -23,6 +23,9 @@ a local handoff file, not in the repository.
   spend no model quota.
 - Bazel: [everything through Bazel](/docs/rules/style/everything-through-bazel.md),
   [Bazel with KVM](/docs/rules/process/bazel-kvm.md).
+- [Escalate to Main](/docs/rules/process/escalate-to-main.md): message Main
+  only to escalate, decide or deliver what it asked for; progress goes in
+  the rows and the handoff.
 - [Never push](/docs/rules/process/never-push.md);
   [stop on denial](/docs/rules/process/stop-on-denial.md).
 
