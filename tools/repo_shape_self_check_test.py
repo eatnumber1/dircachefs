@@ -67,6 +67,87 @@ def add_model_registry(root, rows=GOOD_MODEL_ROW):
     write(root, MODELS_LIST, "# known\n" + rows)
 
 
+LIBRARIES_LIST = "tools/repo_shape_libraries.txt"
+ONE_COPY_LIST = "tools/repo_shape_one_copy.txt"
+ONE_COPY_RULE = "docs/rules/style/one-copy-of-each-library.md"
+BCR = "https://bcr.bazel.build/modules/"
+FOLLOWUPS_HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
+
+ONE_COPY_MODULE = (
+    'bazel_dep(name = "zlib", version = "1.3.2")\n'
+    'bazel_dep(name = "sqlite3", version = "3.53.4")\n'
+    'http_archive(\n    name = "tcl",\n'
+    '    strip_prefix = "tcl8.6.18",\n'
+    '    url = "https://x/Tcl/8.6.18/tcl8.6.18-src.tar.gz",\n)\n'
+    'llvm_distribution(\n    name = "dcfs_llvm",\n'
+    '    runtime_debs = {\n'
+    '        "https://x/g/libstdc++6_12.2.0-14_amd64.deb": ["00", "lib"],\n'
+    '    },\n'
+    '    sysroot_debs = {\n'
+    '        "https://x/g/libc6_2.41-12_amd64.deb": "00",\n'
+    '    },\n)\n')
+
+ONE_COPY_PINS = (
+    '{"shipped": {}, "toolchain_runtime": {"llvm-project": {"version": '
+    '"22.1.8"}}, "repository": {"tcl": {"purl": "pkg:github/tcltk/tcl", '
+    '"kind": "tool", "version": "url:/tcl([0-9.]+)-src\\\\.tar\\\\.gz"}}}\n')
+
+
+def one_copy_lock(*modules):
+    """A MODULE.bazel.lock that selects each (name, version) of `modules`."""
+    hashes = ", ".join(
+        '"%s%s/%s/source.json": "h"' % (BCR, name, version)
+        for name, version in modules)
+    return '{"registryFileHashes": {%s}}\n' % hashes
+
+
+# What the check reads, as the tree the repository has it: modules the lock
+# selects, an http_archive, the toolchain's Debian packages, the rootfs's, the
+# runtime pin, the dcfs closure, and the two lists. zlib has two linked
+# copies (the module and Tcl's own), which the exception list explains.
+ONE_COPY_FILES = {
+    "MODULE.bazel": ONE_COPY_MODULE,
+    "MODULE.bazel.lock": one_copy_lock(("zlib", "1.3.2"),
+                                       ("sqlite3", "3.53.4")),
+    "tools/sbom/pins.json": ONE_COPY_PINS,
+    "tools/sbom/debian_sources.tsv": (
+        "libstdc++6\tgcc-12\t12.2.0-14\t12.2.0-14\n"
+        "libc6\tglibc\t2.41-12\t2.41-12\ttrixie\n"
+        "bash\tbash\t5.2.15-2\t5.2.15-2\n"),
+    "third_party/debian/debs.lock": "bash_5.2.15-2_amd64.deb 00\n",
+    # third_party_readmes wants one in every third_party/ directory.
+    "third_party/debian/README.md": "# Debian\n",
+    "dcfs/shipped_deps.txt": "# linked\nsqlite3+\n",
+    LIBRARIES_LIST: (
+        "# provider | library | universe | why\n"
+        "module:zlib | zlib | linked | the fixture's tests link it\n"
+        "module:sqlite3 | sqlite | linked | dcfs links it\n"
+        "repository:tcl | tcl | linked | the fixture's Tcl\n"
+        "repository:tcl | zlib | linked | bundled: Tcl's compat/zlib\n"
+        "toolchain:llvm-project | c++-stdlib | linked | libc++ is static\n"
+        "toolchain-deb:libstdc++6 | c++-stdlib | outside | runs clang\n"
+        "toolchain-deb:libc6 | glibc | linked | the sysroot's libc.a\n"
+        "rootfs-deb:* | - | outside | the NFS rootfs is a guest userland\n"),
+    ONE_COPY_LIST: (
+        "# library | providers | closes | reason\n"
+        "zlib | module:zlib repository:tcl | F1 | Tcl compiles its own\n"),
+    "docs/plan/followups.tsv": (
+        FOLLOWUPS_HEADER +
+        "F1\t2026-11-01\torchestrator\tfree text\twhat\topen\n"
+        "F2\t2026-11-01\torchestrator\tfree text\twhat\tdone: gone\n"),
+    "docs/plan/phases/25-x.md": "## 25.160b Pinned source (Q, open)\n",
+}
+
+
+def add_one_copy(root, changed=None):
+    """Writes ONE_COPY_FILES, with the text of each path of `changed` (a
+    dict) in place of the default."""
+    files = dict(ONE_COPY_FILES)
+    files.update(changed or {})
+    for path, text in files.items():
+        write(root, path, text)
+
+
 def good_tree(root):
     write(root, "third_party/pin/README.md")
     write(root, "test/qemu/BUILD.bazel",
@@ -138,6 +219,7 @@ def good_tree(root):
           "# Rules\n\n| Task | Read |\n|---|---|\n"
           "| Style | [style](docs/rules/index-style.md) |\n")
     add_model_registry(root)
+    add_one_copy(root)
 
 
 def rule_file(name, mechanized="none", audience="[author, style-review]",
@@ -2790,6 +2872,271 @@ class RealBazelClientsTest(unittest.TestCase):
                 self.assertGreaterEqual(len(reason.split()), 4, reason)
 
 
+class OneCopyOfEachLibraryTest(unittest.TestCase):
+    """one_copy_of_each_library: a library linked into or loaded by what we
+    build has one provider (docs/rules/style/one-copy-of-each-library.md,
+    russ, 2026-10-24: "at most one copy of any library"); the pins are
+    classified; the exceptions list only shrinks."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        add_one_copy(self.root)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def change(self, **paths):
+        """Rewrites files: keyword `libraries`, `exceptions`, `lock`,
+        `module`, `closure`, `debs`, `followups`, `phases`."""
+        names = {"libraries": LIBRARIES_LIST, "exceptions": ONE_COPY_LIST,
+                 "lock": "MODULE.bazel.lock", "module": "MODULE.bazel",
+                 "closure": "dcfs/shipped_deps.txt",
+                 "debs": "third_party/debian/debs.lock",
+                 "followups": "docs/plan/followups.tsv",
+                 "phases": "docs/plan/phases/25-x.md"}
+        for key, text in paths.items():
+            write(self.root, names[key], text)
+
+    def append(self, key, text):
+        path = {"libraries": LIBRARIES_LIST, "exceptions": ONE_COPY_LIST,
+                "module": "MODULE.bazel"}[key]
+        write(self.root, path, repo_shape.read(self.root, path) + text)
+
+    def only(self, path, *needles):
+        """The one problem, about `path`, with every needle in it and the
+        rule it enforces."""
+        problems = repo_shape.one_copy_of_each_library(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith(path + ": "), problems[0])
+        for needle in needles + ("; fix: ", "; see " + ONE_COPY_RULE):
+            self.assertIn(needle, problems[0])
+
+    def test_a_classified_graph_with_one_copy_of_each_is_clean(self):
+        self.change(libraries=ONE_COPY_FILES[LIBRARIES_LIST].replace(
+            "repository:tcl | zlib | linked | bundled: Tcl's compat/zlib\n",
+            ""), exceptions="# none\n")
+        self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
+
+    def test_a_listed_exception_with_its_copies_is_clean(self):
+        self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
+
+    def test_a_library_with_two_linked_providers_is_refused(self):
+        self.change(exceptions="# none\n")
+        self.only(LIBRARIES_LIST,
+                  "zlib has 2 linked copies "
+                  "(module:zlib@1.3.2, repository:tcl@8.6.18)")
+
+    def test_a_second_version_is_a_second_provider(self):
+        # A module the lock selects twice (multiple_version_override) is two
+        # copies of one library, whatever the classification says.
+        self.change(lock=one_copy_lock(
+            ("zlib", "1.3.2"), ("zlib", "1.3.1"), ("sqlite3", "3.53.4")))
+        self.only("MODULE.bazel.lock", "zlib", "two selected versions")
+
+    def test_an_exception_does_not_cover_a_third_copy(self):
+        self.change(lock=one_copy_lock(
+            ("zlib", "1.3.2"), ("sqlite3", "3.53.4"), ("zlib-ng", "2.0.7")))
+        self.append("libraries",
+                    "module:zlib-ng | zlib | linked | the LLVM overlay's\n")
+        self.only(ONE_COPY_LIST,
+                  "zlib", "module:zlib repository:tcl",
+                  "module:zlib, module:zlib-ng, repository:tcl")
+
+    def test_a_copy_outside_the_linked_set_is_not_a_second_copy(self):
+        # libstdc++ runs the prebuilt clang and libc++ is linked: one linked
+        # copy of the C++ library (russ, 2026-10-24: "Linked/loaded only").
+        copies = repo_shape.library_copies(self.root)
+        self.assertEqual(
+            {"toolchain:llvm-project": "linked",
+             "toolchain-deb:libstdc++6": "outside"},
+            {p: universe for p, _, universe in copies["c++-stdlib"]})
+        self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
+
+    def test_a_pin_with_no_row_is_refused(self):
+        for key, text, pin in (
+                ("lock", one_copy_lock(("zlib", "1.3.2"),
+                                       ("sqlite3", "3.53.4"),
+                                       ("newlib", "1.0")), "module:newlib"),
+                ("module", ONE_COPY_MODULE.replace(
+                    "llvm_distribution(", 'http_archive(name = "tcl2", '
+                    'strip_prefix = "tcl2-1.0", url = "https://x/tcl2-1.0'
+                    '.tar.gz")\nllvm_distribution('), "repository:tcl2"),
+                ("module", ONE_COPY_MODULE.replace(
+                    '"https://x/g/libc6_2.41-12_amd64.deb": "00",',
+                    '"https://x/g/libc6_2.41-12_amd64.deb": "00",\n'
+                    '"https://x/g/libc6-dev_2.41-12_amd64.deb": "00",'),
+                 "toolchain-deb:libc6-dev")):
+            with self.subTest(pin=pin):
+                add_one_copy(self.root)
+                self.change(**{key: text})
+                write(self.root, "tools/sbom/debian_sources.tsv",
+                      ONE_COPY_FILES["tools/sbom/debian_sources.tsv"] +
+                      "libc6-dev\tglibc\t2.41-12\t2.41-12\ttrixie\n")
+                write(self.root, "tools/sbom/pins.json", ONE_COPY_PINS.replace(
+                    '"repository": {', '"repository": {"tcl2": {"purl": '
+                    '"pkg:generic/tcl2", "kind": "tool", "version": '
+                    '"strip_prefix"}, '))
+                self.only(LIBRARIES_LIST, pin + " has no row")
+
+    def test_a_pin_the_wildcard_covers_needs_no_row(self):
+        self.change(debs="bash_5.2.15-2_amd64.deb 00\n"
+                    "libc6_2.41-12_amd64.deb 00\n")
+        self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
+
+    def test_an_unclassified_toolchain_runtime_pin_is_refused(self):
+        write(self.root, "tools/sbom/pins.json", ONE_COPY_PINS.replace(
+            '"llvm-project": {"version": "22.1.8"}',
+            '"llvm-project": {"version": "22.1.8"}, '
+            '"extra": {"version": "1"}'))
+        self.only(LIBRARIES_LIST, "toolchain:extra has no row")
+
+    def test_an_exception_for_a_library_with_one_copy_is_stale(self):
+        self.change(libraries=ONE_COPY_FILES[LIBRARIES_LIST].replace(
+            "repository:tcl | zlib | linked | bundled: Tcl's compat/zlib\n",
+            ""))
+        self.only(ONE_COPY_LIST, "an exception for zlib",
+                  "1 linked copy", "the list only shrinks")
+
+    def test_an_exception_for_a_library_nothing_provides_is_stale(self):
+        self.append("exceptions",
+                    "gone | module:gone module:other | F1 | it was removed\n")
+        self.only(ONE_COPY_LIST, "an exception for gone",
+                  "0 linked copies")
+
+    def test_a_row_for_a_pin_that_is_gone_is_stale(self):
+        self.append("libraries", "module:gone | gone | linked | removed\n")
+        self.only(LIBRARIES_LIST, "module:gone", "no pin",
+                  "the list only shrinks")
+
+    def test_an_exception_closes_by_an_open_row_or_a_plan_step(self):
+        for closes in ("F1", "25.160b"):
+            with self.subTest(closes=closes):
+                self.change(exceptions=ONE_COPY_FILES[ONE_COPY_LIST].replace(
+                    "F1", closes))
+                self.assertEqual(
+                    [], repo_shape.one_copy_of_each_library(self.root))
+
+    def test_an_exception_that_closes_by_nothing_real_is_refused(self):
+        for closes, why in (("F99", "no row"), ("F2", "not open"),
+                            ("25.9z", "no plan step"), ("-", "no row"),
+                            ("soon", "no row")):
+            with self.subTest(closes=closes):
+                self.change(exceptions=ONE_COPY_FILES[ONE_COPY_LIST].replace(
+                    "F1", closes))
+                self.only(ONE_COPY_LIST, "zlib", closes, why)
+
+    def test_an_exception_without_a_reason_is_refused(self):
+        self.change(exceptions="# known\nzlib | module:zlib repository:tcl "
+                    "| F1 |\n")
+        self.only(ONE_COPY_LIST, "zlib", "no reason")
+
+    def test_a_library_listed_twice_is_refused(self):
+        self.append("exceptions",
+                    "zlib | module:zlib repository:tcl | F1 | again\n")
+        self.only(ONE_COPY_LIST, "zlib twice")
+
+    def test_a_malformed_row_is_refused(self):
+        for key, row, needle in (
+                ("exceptions", "zlib | module:zlib | F1\n", "want 4"),
+                ("libraries", "module:x | x | linked\n", "want 4"),
+                ("libraries", "module:x | x | nearby | why\n", "universe"),
+                ("libraries", "module:x | - | linked | why\n",
+                 "a linked provider names its library"),
+                ("libraries", "module:zlib | zlib | linked | twice\n",
+                 "twice"),
+                ("libraries", "frob:x | x | linked | why\n", "kind")):
+            with self.subTest(row=row):
+                add_one_copy(self.root)
+                self.append(key, row)
+                problems = repo_shape.one_copy_of_each_library(self.root)
+                self.assertTrue(any(needle in p for p in problems), problems)
+
+    def test_a_missing_list_is_no_answer(self):
+        for path in (LIBRARIES_LIST, ONE_COPY_LIST):
+            with self.subTest(path=path):
+                add_one_copy(self.root)
+                os.remove(os.path.join(self.root, path))
+                self.only(path, "is missing", "no answer")
+
+    def test_a_linked_dcfs_dependency_classified_outside_is_refused(self):
+        self.change(libraries=ONE_COPY_FILES[LIBRARIES_LIST].replace(
+            "module:sqlite3 | sqlite | linked",
+            "module:sqlite3 | sqlite | outside"))
+        self.only(LIBRARIES_LIST, "module:sqlite3",
+                  "linked into the dcfs binaries", "dcfs/shipped_deps.txt",
+                  "outside")
+
+    def test_a_linked_dcfs_dependency_that_is_no_pin_is_refused(self):
+        self.change(closure="sqlite3+\nmystery+\n")
+        self.only("dcfs/shipped_deps.txt", "mystery+", "no pin")
+
+    def test_an_http_archive_in_the_dcfs_closure_is_its_repository(self):
+        self.change(closure="sqlite3+\n+http_archive+tcl\n")
+        self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
+
+
+class OneCopyCliTest(CliFixture, unittest.TestCase):
+    """`python3 -I tools/repo_shape.py` runs the check (step 25.51)."""
+
+    def test_a_second_copy_fails_the_command_line(self):
+        write(self.root, ONE_COPY_LIST, "# none\n")
+        code, out = self.run_cli()
+        self.assertEqual(1, code, out)
+        self.assertEqual(1, len(out.splitlines()), out)
+        self.assertIn("zlib has 2 linked copies", out)
+        self.assertIn("; see " + ONE_COPY_RULE, out)
+
+
+class RealOneCopyTest(unittest.TestCase):
+    """The real lists: every row has its reasons, and the inventory holds
+    the pairs the 25.160 survey found (docs/plan/notes/
+    llvm-from-source-2026-10-24.md, section 4)."""
+
+    def rows(self, path):
+        text = repo_shape.read(REAL["root"], path)
+        return [[part.strip() for part in line.split("|")]
+                for line in text.splitlines()
+                if line.strip() and not line.startswith("#")]
+
+    def test_every_exception_has_a_reason_of_several_words(self):
+        rows = self.rows(ONE_COPY_LIST)
+        self.assertTrue(rows)
+        for library, _, _, reason in rows:
+            with self.subTest(library=library):
+                self.assertGreaterEqual(len(reason.split()), 4, reason)
+
+    def test_every_classification_has_a_reason_of_several_words(self):
+        rows = self.rows(LIBRARIES_LIST)
+        self.assertGreater(len(rows), 50)
+        for provider, _, _, why in rows:
+            with self.subTest(provider=provider):
+                self.assertGreaterEqual(len(why.split()), 3, why)
+
+    def test_the_inventory_holds_the_survey_pairs_in_the_tree(self):
+        copies = repo_shape.library_copies(REAL["root"])
+        for library, providers in (
+                ("c++-stdlib", {"toolchain:llvm-project",
+                                "toolchain-deb:libstdc++6"}),
+                ("unwinder", {"toolchain:llvm-project",
+                              "toolchain-deb:libgcc-s1"}),
+                ("zlib", {"module:zlib", "repository:tcl",
+                          "toolchain-deb:zlib1g"}),
+                ("sqlite", {"module:sqlite3", "repository:sqlite_src"})):
+            with self.subTest(library=library):
+                self.assertEqual(
+                    providers, {p for p, _, _ in copies[library]})
+
+    def test_the_prebuilt_clang_tools_are_outside_until_linked(self):
+        # russ, 2026-10-24: "Guest userlands and host tools remain outside
+        # until linked/loaded": the libraries of the prebuilt tools are
+        # outside, libc++ is linked.
+        copies = repo_shape.library_copies(REAL["root"])
+        universe = {p: u for p, _, u in copies["c++-stdlib"]}
+        self.assertEqual("linked", universe["toolchain:llvm-project"])
+        self.assertEqual("outside", universe["toolchain-deb:libstdc++6"])
+
+
 class ScanSourcesTest(unittest.TestCase):
     """The scan of macro definitions (//tools:approved_macros_test) reads the
     C++ of every package through its all_cxx_sources group."""
@@ -3097,6 +3444,8 @@ EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
+    "one_copy_of_each_library": lambda root: write(
+        root, ONE_COPY_LIST, "# known\n"),
     "bazel_through_the_gate": lambda root: write(
         root, "tools/x.sh", "#!/bin/bash\nbazel test //x\n"),
     "formal_model_registry": lambda root: write(
