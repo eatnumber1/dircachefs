@@ -2095,6 +2095,16 @@ necessary, but if you think one is necessary, come to me."
   (russ, 2026-10-24: "Linked/loaded only, however if we start linking against
   something that we already use without linking (LLVM is today's example),
   then the rule starts applying to the dependency.").
+
+  `repo_shape.one_copy_of_each_library` counts the providers of each
+  library: the modules `MODULE.bazel.lock` selects (transitive ones too), the
+  `http_archive` and `http_file` pins of `MODULE.bazel`, the toolchain tarball
+  and its Debian source packages, and what a provider bundles (Tcl's own zlib).
+  Every pin has a row in `tools/repo_shape_libraries.txt` that says which
+  library it supplies and whether it is linked or outside; a library with more
+  than one linked provider needs a row in `tools/repo_shape_one_copy.txt` with
+  its reason and the open row or plan step that removes the copy, and the list
+  only shrinks.
 - In general, leave third-party dependencies unmodified (russ, 2026-10-24:
   "In general I'd prefer leaving our third-party dependencies unmodified.").
   There are no carried patches against the LLVM overlay: 25.160's tablegen

@@ -105,6 +105,18 @@ python3 tools/sbom/sbom.py generate --out-dir osv
 python3 tools/sbom/sbom.py git-roots --sbom osv/shipped.cdx.json --out-dir osv/shipped-git
 ```
 
+## One copy of each library
+
+The SBOM merges entries with the same purl, so it cannot say which pins are
+two copies of one library. `tools/repo_shape.py` (`one_copy_of_each_library`,
+`docs/rules/style/one-copy-of-each-library.md`) reads the same inputs before
+they merge, with this directory's parsers: the modules `MODULE.bazel.lock`
+selects, `MODULE.bazel`'s archives and toolchain Debian packages,
+`debs.lock` and `pins.json`. `tools/repo_shape_libraries.txt` says which
+library each pin supplies and whether it is linked or outside, and
+`tools/repo_shape_one_copy.txt` lists the libraries that have a second linked
+copy today, each with the row or plan step that removes it.
+
 ## Ignores
 
 `osv-scanner.toml` lists accepted findings; `sbom.py check-ignores` (run by

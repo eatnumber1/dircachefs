@@ -125,8 +125,8 @@ ONE_COPY_FILES = {
         "repository:tcl | tcl | linked | the fixture's Tcl\n"
         "repository:tcl | zlib | linked | bundled: Tcl's compat/zlib\n"
         "toolchain:llvm-project | c++-stdlib | linked | libc++ is static\n"
-        "toolchain-deb:libstdc++6 | c++-stdlib | outside | runs clang\n"
-        "toolchain-deb:libc6 | glibc | linked | the sysroot's libc.a\n"
+        "toolchain-deb:gcc-12 | c++-stdlib | outside | runs clang\n"
+        "toolchain-deb:glibc | glibc | linked | the sysroot's libc.a\n"
         "rootfs-deb:* | - | outside | the NFS rootfs is a guest userland\n"),
     ONE_COPY_LIST: (
         "# library | providers | closes | reason\n"
@@ -2949,7 +2949,7 @@ class OneCopyOfEachLibraryTest(unittest.TestCase):
         copies = repo_shape.library_copies(self.root)
         self.assertEqual(
             {"toolchain:llvm-project": "linked",
-             "toolchain-deb:libstdc++6": "outside"},
+             "toolchain-deb:gcc-12": "outside"},
             {p: universe for p, _, universe in copies["c++-stdlib"]})
         self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
 
@@ -2965,19 +2965,30 @@ class OneCopyOfEachLibraryTest(unittest.TestCase):
                 ("module", ONE_COPY_MODULE.replace(
                     '"https://x/g/libc6_2.41-12_amd64.deb": "00",',
                     '"https://x/g/libc6_2.41-12_amd64.deb": "00",\n'
-                    '"https://x/g/libc6-dev_2.41-12_amd64.deb": "00",'),
-                 "toolchain-deb:libc6-dev")):
+                    '"https://x/z/zlib1g_1.2.13_amd64.deb": "00",'),
+                 "toolchain-deb:zlib")):
             with self.subTest(pin=pin):
                 add_one_copy(self.root)
                 self.change(**{key: text})
                 write(self.root, "tools/sbom/debian_sources.tsv",
                       ONE_COPY_FILES["tools/sbom/debian_sources.tsv"] +
-                      "libc6-dev\tglibc\t2.41-12\t2.41-12\ttrixie\n")
+                      "zlib1g\tzlib\t1.2.13\t1.2.13\n")
                 write(self.root, "tools/sbom/pins.json", ONE_COPY_PINS.replace(
                     '"repository": {', '"repository": {"tcl2": {"purl": '
                     '"pkg:generic/tcl2", "kind": "tool", "version": '
                     '"strip_prefix"}, '))
                 self.only(LIBRARIES_LIST, pin + " has no row")
+
+    def test_binary_packages_of_one_source_are_one_copy(self):
+        # libc6 and libc6-dev are both glibc: one provider, one copy.
+        self.change(module=ONE_COPY_MODULE.replace(
+            '"https://x/g/libc6_2.41-12_amd64.deb": "00",',
+            '"https://x/g/libc6_2.41-12_amd64.deb": "00",\n'
+            '"https://x/g/libc6-dev_2.41-12_amd64.deb": "00",'))
+        write(self.root, "tools/sbom/debian_sources.tsv",
+              ONE_COPY_FILES["tools/sbom/debian_sources.tsv"] +
+              "libc6-dev\tglibc\t2.41-12\t2.41-12\ttrixie\n")
+        self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
 
     def test_a_pin_the_wildcard_covers_needs_no_row(self):
         self.change(debs="bash_5.2.15-2_amd64.deb 00\n"
@@ -3117,11 +3128,11 @@ class RealOneCopyTest(unittest.TestCase):
         copies = repo_shape.library_copies(REAL["root"])
         for library, providers in (
                 ("c++-stdlib", {"toolchain:llvm-project",
-                                "toolchain-deb:libstdc++6"}),
+                                "toolchain-deb:gcc-12"}),
                 ("unwinder", {"toolchain:llvm-project",
-                              "toolchain-deb:libgcc-s1"}),
+                              "toolchain-deb:gcc-12"}),
                 ("zlib", {"module:zlib", "repository:tcl",
-                          "toolchain-deb:zlib1g"}),
+                          "toolchain-deb:zlib"}),
                 ("sqlite", {"module:sqlite3", "repository:sqlite_src"})):
             with self.subTest(library=library):
                 self.assertEqual(
@@ -3134,7 +3145,7 @@ class RealOneCopyTest(unittest.TestCase):
         copies = repo_shape.library_copies(REAL["root"])
         universe = {p: u for p, _, u in copies["c++-stdlib"]}
         self.assertEqual("linked", universe["toolchain:llvm-project"])
-        self.assertEqual("outside", universe["toolchain-deb:libstdc++6"])
+        self.assertEqual("outside", universe["toolchain-deb:gcc-12"])
 
 
 class ScanSourcesTest(unittest.TestCase):

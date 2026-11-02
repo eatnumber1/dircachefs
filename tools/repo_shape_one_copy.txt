@@ -1,0 +1,20 @@
+# The libraries that have more than one linked provider today, each with its
+# reason and the open row or plan step that removes the copy.
+# tools/repo_shape.py, one_copy_of_each_library
+# (docs/rules/style/one-copy-of-each-library.md).
+#
+# FORMAT, one row per library:
+#   library | providers | closed by | reason
+# library: the name in tools/repo_shape_libraries.txt.
+# providers: every linked provider of it, space-separated; the check compares
+#   them with the rows of the other list.
+# closed by: an open row of docs/plan/followups.tsv (F123) or a plan step
+#   with a heading in docs/plan/phases/ (25.160b) whose work removes the copy.
+# reason: one line, why the second copy exists.
+#
+# The list only shrinks: a row whose library now has one linked provider is
+# stale, and a row that does not list exactly the providers that link the
+# library is refused (so a third copy cannot hide under the first two).
+
+sqlite | module:sqlite3 repository:sqlite_src | F360 | sqlite_src is SQLite's own tree for the Tcl test fixture, built apart from dcfs's @sqlite3 and tied to it by identity_test; F360 owns the pins, no row retires the second copy yet
+zlib | module:zlib repository:tcl | F360 | Tcl 8.6.18 compiles its own compat/zlib into the test fixture (third_party/tcl/README.md) beside the zlib module the tools link; F360 owns the Tcl pin, no row builds Tcl against @zlib yet

@@ -1,0 +1,136 @@
+# Which library each pin supplies, and whether the repository links or loads
+# it. tools/repo_shape.py, one_copy_of_each_library
+# (docs/rules/style/one-copy-of-each-library.md: russ, 2026-10-24: "Our
+# repository should have at most one copy of any library, to avoid diamond
+# dependency problems like this"; scope, russ, 2026-10-24: "Linked/loaded
+# only, however if we start linking against something that we already use
+# without linking (LLVM is today's example), then the rule starts applying to
+# the dependency").
+#
+# FORMAT, one row per provider and library:
+#   provider | library | universe | why
+# provider: kind:name, where the kind is
+#   module         a module MODULE.bazel.lock selects (transitive ones too);
+#   repository     an http_archive or http_file of MODULE.bazel;
+#   toolchain      a runtime pin of tools/sbom/pins.json (toolchain_runtime);
+#   toolchain-deb  a Debian source package of the llvm_distribution call in
+#                  MODULE.bazel;
+#   rootfs-deb     a Debian package (by source package) of
+#                  third_party/debian/debs.lock;
+#   alpine         an alpine_package repository.
+# A provider that supplies several libraries (a tarball, or a source tree that
+# bundles another) has a row for each. `kind:*` covers every provider of that
+# kind that has no row of its own, with `-` for the library.
+# library: the name of what it supplies, one name for one library whoever
+#   provides it (libc++ and libstdc++ are both the c++-stdlib), or `-` for no
+#   library (a rule set, a program, a data file).
+# universe: linked (linked into or loaded by what we build: the rule applies)
+#   or outside (a host tool, a guest userland, a rule set, a module that no
+#   C++ product links: the rule does not apply until it is linked).
+# why: one line.
+#
+# The check refuses a pin with no row, a row for a pin that is gone (the list
+# only shrinks), a linked provider with `-`, and a library that has more than
+# one linked provider unless tools/repo_shape_one_copy.txt lists it. It also
+# refuses a repository of dcfs/shipped_deps.txt (the golden of
+# //dcfs:linked_deps) whose row says outside. The universes of the other
+# products (the tests, the benchmark, the tools) are as of the query
+# `kind("cc_library|cc_import|cc_shared_library", deps(kind("cc_binary|
+# cc_test", //...)))` of 2026-11-02, which no check repeats yet.
+#
+# The inventory (library_copies in tools/repo_shape.py, and what
+# docs/plan/notes/llvm-from-source-2026-10-24.md section 4 surveyed) is the
+# libraries here with more than one provider, whatever the universe.
+
+# The module graph. Linked by at least one C++ binary or test:
+module:abseil-cpp | abseil-cpp | linked | linked by dcfs and by its tests
+module:gloop | gloop | linked | linked by dcfs
+module:google_benchmark | benchmark | linked | linked by the bench binaries
+module:googletest | googletest | linked | linked by every C++ test
+module:libfuse | libfuse | linked | linked by dcfs
+module:libpfm | libpfm | linked | linked by google_benchmark
+module:liburing | liburing | linked | linked by dcfs
+module:numactl | numactl | linked | linked by dcfs
+module:protobuf | protobuf | linked | linked by the tools and their tests
+module:re2 | re2 | linked | linked by the C++ tools
+module:sqlite3 | sqlite | linked | linked by dcfs (the BCR amalgamation)
+module:zlib | zlib | linked | linked by the C++ tools and tests
+
+# In the module graph but in no C++ product's link closure:
+module:abseil-py | - | outside | a Python library of a rule set's tools
+module:apple_support | - | outside | rules for Apple targets
+module:aspect_bazel_lib | - | outside | build rules that no C++ product links
+module:bazel_features | - | outside | build rules that no C++ product links
+module:bazel_lib | - | outside | build rules that no C++ product links
+module:bazel_skylib | - | outside | Starlark library of the build rules
+module:bazel_worker_api | - | outside | build rules that no C++ product links
+module:bazel_worker_java | - | outside | build rules that no C++ product links
+module:boringssl | boringssl | outside | declared by gloop, linked by no product
+module:buildozer | - | outside | a host tool (BUILD file editor)
+module:gawk | - | outside | a host program built for the build's use
+module:gazelle | - | outside | build rules that no C++ product links
+module:jq.bzl | - | outside | build rules that no C++ product links
+module:jsoncpp | jsoncpp | outside | in the graph, linked by no product
+module:mboworks_bzl | - | outside | build rules that no C++ product links
+module:package_metadata | - | outside | build rules that no C++ product links
+module:platforms | - | outside | platform and constraint definitions
+module:pybind11_bazel | - | outside | build rules that no C++ product links
+module:rules_android | - | outside | build rules that no C++ product links
+module:rules_cc | - | outside | C++ build rules; its linked targets are empty
+module:rules_distroless | - | outside | build rules that fetch the Debian rootfs
+module:rules_go | - | outside | build rules that no C++ product links
+module:rules_java | - | outside | build rules that no C++ product links
+module:rules_jvm_external | - | outside | build rules that no C++ product links
+module:rules_kotlin | - | outside | build rules that no C++ product links
+module:rules_license | - | outside | build rules that no C++ product links
+module:rules_pkg | - | outside | build rules that no C++ product links
+module:rules_proto | - | outside | build rules that no C++ product links
+module:rules_python | - | outside | build rules that no C++ product links
+module:rules_robolectric | - | outside | build rules that no C++ product links
+module:rules_rust | - | outside | build rules that no C++ product links
+module:rules_shell | - | outside | build rules that no C++ product links
+module:stardoc | - | outside | build rules that no C++ product links
+module:tar.bzl | - | outside | build rules that no C++ product links
+module:tcmalloc | tcmalloc | outside | declared by gloop, linked by no product
+module:toolchains_llvm | - | outside | build rules for the C++ toolchain
+module:yq.bzl | - | outside | build rules that no C++ product links
+
+# The http_archive and http_file pins of MODULE.bazel:
+repository:abseil_tips | - | outside | documentation fetched for the style rules
+repository:act | - | outside | a host tool that runs CI jobs
+repository:buildozer | - | outside | a host tool (BUILD file editor)
+repository:debian_cloud_image | - | outside | a guest image
+repository:google_styleguide | - | outside | the pinned style guides, data
+repository:pandoc | - | outside | a host tool
+repository:pjdfstest | - | outside | a test suite that runs in the guests
+repository:sibylfs_checker | - | outside | a host tool
+repository:sibylfs_test_suite | - | outside | test scripts for the guests
+repository:sqlite_src | sqlite | linked | SQLite's tree, built into the Tcl test fixture
+repository:tcl | tcl | linked | the Tcl of the SQLite test fixture
+repository:tcl | zlib | linked | bundled: Tcl's compat/zlib is compiled into it
+repository:tla2tools | - | outside | a host tool (the TLA+ model checker)
+repository:tla_community_modules | - | outside | TLA+ modules, data
+repository:xfstests | xfstests | linked | fsstress and fsx are built from it as test binaries
+
+# The toolchain tarball (LLVM 22.1.8) and its Debian packages. libc++,
+# libc++abi, libunwind and compiler-rt are static in every binary; the
+# prebuilt tools run during the build and carry their own copies of LLVM and
+# clang (clang-22, lld, clang-tidy, clang-query, clangd, ...), which become
+# linked when the Tooling libraries are built from source (25.160b to 25.160f).
+toolchain:llvm-project | c++-stdlib | linked | libc++ and libc++abi are static in every binary
+toolchain:llvm-project | unwinder | linked | LLVM's libunwind is static in every binary
+toolchain:llvm-project | compiler-rt | linked | the builtins are static in every binary
+toolchain:llvm-project | llvm-clang | outside | each prebuilt tool carries a static copy: a host tool
+toolchain:llvm-project | zstd | outside | static inside clang-22, clang-tidy and lld: host tools
+toolchain-deb:glibc | glibc | linked | the sysroot's headers and libc.a, linked statically
+toolchain-deb:linux | linux-uapi | linked | UAPI headers compiled into dcfs
+toolchain-deb:gcc-12 | c++-stdlib | outside | libstdc++ runs the prebuilt tools: a host tool's library
+toolchain-deb:gcc-12 | unwinder | outside | libgcc_s runs the prebuilt tools: a host tool's library
+toolchain-deb:icu | icu | outside | loaded by libxml2 for the prebuilt lld
+toolchain-deb:libxml2 | libxml2 | outside | loaded by the prebuilt lld
+toolchain-deb:xz-utils | xz | outside | liblzma, loaded by libxml2 for the prebuilt lld
+toolchain-deb:zlib | zlib | outside | zlib1g, loaded by the prebuilt tools
+# Guest userlands and host tools stay outside until we link against them
+# (russ, 2026-10-24).
+rootfs-deb:* | - | outside | the Debian NFS rootfs is a guest userland
+alpine:* | - | outside | Alpine packages are guest userland and host tools

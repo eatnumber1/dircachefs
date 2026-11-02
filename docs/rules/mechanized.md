@@ -29,5 +29,6 @@
 | [No intentional crashes](/docs/rules/style/no-intentional-crashes.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
 | [No raw syscalls](/docs/rules/style/no-raw-syscalls.md) | `//tools:raw_syscalls_test` |
 | [No plan-step number in a comment](/docs/rules/style/no-step-numbers-in-comments.md) | `repo_shape:step_numbers_in_comments` |
+| [One copy of each library](/docs/rules/style/one-copy-of-each-library.md) | `repo_shape:one_copy_of_each_library` |
 | [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test` |
 | [dcfs names are not qualified inside dcfs](/docs/rules/style/unqualified-dcfs-names.md) | `style_matcher:dcfs_qualified_inside_dcfs` |

@@ -152,7 +152,19 @@ Each function takes the root of a source tree and returns a list of problems
   through tools/agents/bazel_gate.py is reported with its file and line,
   unless tools/repo_shape_bazel_clients.txt lists the file with a reason; a
   row for a file that runs no Bazel outside the gate is reported (the list
-  only shrinks; docs/rules/process/parallelism-and-budget.md).
+  only shrinks; docs/rules/process/parallelism-and-budget.md);
+- one_copy_of_each_library: a library linked into or loaded by what we build
+  has one provider (docs/rules/style/one-copy-of-each-library.md). Every pin
+  of the module graph (MODULE.bazel.lock), MODULE.bazel, the toolchain's and
+  the rootfs's Debian packages and the Alpine repositories has a row in
+  tools/repo_shape_libraries.txt, which names the library it supplies and
+  says linked or outside (host tools and guest userlands are outside until we
+  link against them); a library with more than one linked provider needs a
+  row in tools/repo_shape_one_copy.txt naming exactly those providers, its
+  reason and the open row or plan step that removes the copy, and a row that
+  no longer matches is stale (the list only shrinks). A repository of
+  dcfs/shipped_deps.txt, the golden of the shipped binaries' closure, must be
+  linked in the first list.
 
 `python3 -I tools/repo_shape.py [--pinned-guides=DIR] [root]` prints the
 problems of every check in `CHECKS` (the list //tools:repo_shape_test runs)
@@ -168,6 +180,7 @@ import ast
 import glob
 import hashlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -175,13 +188,17 @@ import sys
 import tokenize
 
 # The generator is a sibling file; `python3 -I` does not put this directory
-# on the path. followups is in tools/agents.
+# on the path. followups is in tools/agents, sbom in tools/sbom.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.realpath(__file__)), "agents"))
+sys.path.insert(0, os.path.join(
+    os.path.dirname(os.path.realpath(__file__)), "sbom"))
 import followups  # noqa: E402
 import pinned_guides  # noqa: E402
 import rules_gen  # noqa: E402
+import sbom  # noqa: E402
+import shipped_deps  # noqa: E402
 
 NOT_TESTS = frozenset({
     "lib.sh", "pjdfstest_lib.sh", "init", "systemd_install.sh",
@@ -3505,6 +3522,366 @@ def bazel_through_the_gate(root, tracked=None):
     return problems
 
 
+LIBRARIES_LIST = ("tools", "repo_shape_libraries.txt")
+LIBRARIES_LIST_PATH = "/".join(LIBRARIES_LIST)
+ONE_COPY_LIST = ("tools", "repo_shape_one_copy.txt")
+ONE_COPY_LIST_PATH = "/".join(ONE_COPY_LIST)
+ONE_COPY_RULE = "docs/rules/style/one-copy-of-each-library.md"
+ONE_COPY_CLOSURE = ("dcfs", "shipped_deps.txt")
+ONE_COPY_CLOSURE_PATH = "/".join(ONE_COPY_CLOSURE)
+# The inputs the providers are read from, all offline: the module graph
+# (MODULE.bazel.lock lists the version Bazel selected of every module,
+# transitive ones included), MODULE.bazel's own pins, tools/sbom/pins.json
+# and the Debian tables the SBOM reads before it merges equal purls.
+ONE_COPY_INPUTS = (
+    "MODULE.bazel", "MODULE.bazel.lock", "tools/sbom/pins.json",
+    "tools/sbom/debian_sources.tsv", "third_party/debian/debs.lock",
+    ONE_COPY_CLOSURE_PATH)
+LINKED = "linked"
+OUTSIDE = "outside"
+UNIVERSES = (LINKED, OUTSIDE)
+PROVIDER_KINDS = ("module", "repository", "toolchain", "toolchain-deb",
+                  "rootfs-deb", "alpine")
+NO_LIBRARY = "-"
+PLAN_PHASES_GLOB = "docs/plan/phases/*.md"
+PLAN_STEP_RE = re.compile(r"^\d+(?:\.\d+)?[0-9a-z]*$")
+PLAN_HEADING_RE = re.compile(r"(?m)^##+ (\d+(?:\.\d+)?[0-9a-z]*)\s")
+FOLLOWUP_ID_RE = re.compile(r"^F\d+$")
+
+
+def one_copy_problem(path, what, fix):
+    return problem(path, what, fix, ONE_COPY_RULE)
+
+
+def one_copy_providers(root):
+    """({provider: version}, problems) of every pin the check classifies.
+
+    A provider is `kind:name`: a module the lock selects (a module selected
+    in two versions is reported: it is two copies), an http_archive or
+    http_file, the toolchain's runtime pin, a Debian source package of the
+    toolchain or of the NFS rootfs (the binary packages of one source are one
+    copy), or an alpine_package repository (the packages it asks for float
+    with the branch, so no version is known to a tree).
+    """
+    providers = {}
+    module = read(root, "MODULE.bazel")
+    pins = json.loads(read(root, "tools/sbom/pins.json"))
+    table = read(root, "tools/sbom/debian_sources.tsv")
+
+    def modules():
+        lock = sbom.parse_lock_versions(read(root, "MODULE.bazel.lock"))
+        for name, version in lock.items():
+            providers["module:" + name] = version
+
+    def repositories():
+        for name, kwargs in sbom.parse_module(module)[1].items():
+            how = pins.get("repository", {}).get(name, {}).get("version")
+            providers["repository:" + name] = (
+                sbom.repo_version(name, kwargs, how) if how else "unknown")
+
+    def toolchain_debs():
+        for _, source, _, source_version, _ in sbom.parse_debs(
+                sbom.parse_toolchain_debs(module), table):
+            providers["toolchain-deb:" + source] = source_version
+
+    def rootfs_debs():
+        for _, source, _, source_version, _ in sbom.parse_debs(
+                read(root, "third_party/debian/debs.lock"), table):
+            providers["rootfs-deb:" + source] = source_version
+
+    for path, step in (("MODULE.bazel.lock", modules),
+                       ("MODULE.bazel", repositories),
+                       ("MODULE.bazel", toolchain_debs),
+                       ("third_party/debian/debs.lock", rootfs_debs)):
+        try:
+            step()
+        except sbom.SbomError as error:
+            return providers, [one_copy_problem(
+                path, str(error),
+                "keep one selected version of each module, and give every "
+                "pin the entry tools/sbom/sbom_test.py asks for")]
+    for name, pin in pins.get("toolchain_runtime", {}).items():
+        providers["toolchain:" + name] = pin["version"]
+    for name in sbom.parse_alpine_repos(module):
+        providers["alpine:" + name] = "branch"
+    return providers, []
+
+
+def pipe_rows(root, parts, path, what, width):
+    """([(line number, [fields])], problems) of a list of `a | b | c` rows."""
+    rows, problems = [], []
+    for number, line in enumerate(read(root, *parts).splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        fields = [field.strip() for field in line.split("|")]
+        if len(fields) != width:
+            problems.append(one_copy_problem(
+                path, "has %d fields on line %d, want %d (%s)" %
+                (len(fields), number, width, what),
+                "write the row as `%s`" % what))
+        else:
+            rows.append((number, fields))
+    return rows, problems
+
+
+def library_rows(root):
+    """({provider: [(library, universe)]}, {kind: (library, universe)},
+    problems) of tools/repo_shape_libraries.txt. A provider ending in `:*`
+    covers every provider of that kind that has no row of its own."""
+    exact, wildcard = {}, {}
+    rows, problems = pipe_rows(
+        root, LIBRARIES_LIST, LIBRARIES_LIST_PATH,
+        "provider | library | universe | why", 4)
+    for number, (provider, library, universe, why) in rows:
+        kind, _, name = provider.partition(":")
+        if kind not in PROVIDER_KINDS or not name:
+            problems.append(one_copy_problem(
+                LIBRARIES_LIST_PATH,
+                "has a row for %s (line %d) of an unknown kind (kinds: %s)" %
+                (provider, number, ", ".join(PROVIDER_KINDS)),
+                "write the provider as kind:name"))
+        elif universe not in UNIVERSES:
+            problems.append(one_copy_problem(
+                LIBRARIES_LIST_PATH,
+                "has a row for %s (line %d) with the universe %s, which is "
+                "not %s" % (provider, number, universe, " or ".join(UNIVERSES)),
+                "write linked (linked into or loaded by what we build) or "
+                "outside (host tool, guest userland, unused)"))
+        elif not why:
+            problems.append(one_copy_problem(
+                LIBRARIES_LIST_PATH,
+                "has a row for %s (line %d) with no reason" % (provider,
+                                                               number),
+                "say in the last field why the provider is in that universe"))
+        elif library == NO_LIBRARY and universe == LINKED:
+            problems.append(one_copy_problem(
+                LIBRARIES_LIST_PATH,
+                "has a row for %s (line %d) that is linked and names no "
+                "library (a linked provider names its library)" % (provider,
+                                                                  number),
+                "name the library the provider supplies"))
+        elif name == "*" and library != NO_LIBRARY:
+            problems.append(one_copy_problem(
+                LIBRARIES_LIST_PATH,
+                "has the wildcard row %s (line %d) naming the library %s" %
+                (provider, number, library),
+                "write - for the library of a wildcard row"))
+        elif name == "*":
+            if kind in wildcard:
+                problems.append(one_copy_problem(
+                    LIBRARIES_LIST_PATH,
+                    "has the wildcard row %s twice (line %d)" % (provider,
+                                                                number),
+                    "keep one wildcard row per kind"))
+            wildcard.setdefault(kind, (library, universe))
+        elif (library, universe) in exact.get(provider, []):
+            problems.append(one_copy_problem(
+                LIBRARIES_LIST_PATH,
+                "has the row %s | %s twice (line %d)" % (provider, library,
+                                                         number),
+                "keep one row per provider and library"))
+        else:
+            exact.setdefault(provider, []).append((library, universe))
+    return exact, wildcard, problems
+
+
+def plan_ids(root):
+    """(open follow-up rows, all follow-up rows, plan steps): what an
+    exception may name as the work that removes it."""
+    rows = []
+    if os.path.isfile(os.path.join(root, FOLLOWUPS_FILE)):
+        rows = followups.parse(read(root, FOLLOWUPS_FILE))[0]
+    steps = set()
+    for path in sorted(glob.glob(os.path.join(root, PLAN_PHASES_GLOB))):
+        with open(path, encoding="utf-8") as f:
+            steps.update(PLAN_HEADING_RE.findall(f.read()))
+    return ({row["id"] for row in rows if followups.is_open(row)},
+            {row["id"] for row in rows}, steps)
+
+
+def closes_problem(closes, ids):
+    """Why `closes` is not an open row or a plan step, else None."""
+    open_rows, rows, steps = ids
+    if FOLLOWUP_ID_RE.match(closes):
+        if closes not in rows:
+            return "%s, which is no row of %s" % (closes, FOLLOWUPS_FILE)
+        if closes not in open_rows:
+            return "%s, which is not open" % closes
+    elif PLAN_STEP_RE.match(closes):
+        if closes not in steps:
+            return "%s, which is no plan step of %s" % (closes,
+                                                         PLAN_PHASES_GLOB)
+    else:
+        return "%s, which is no row or plan step" % closes
+    return None
+
+
+def exception_rows(root):
+    """({library: [providers]}, problems) of tools/repo_shape_one_copy.txt."""
+    listed = {}
+    rows, problems = pipe_rows(
+        root, ONE_COPY_LIST, ONE_COPY_LIST_PATH,
+        "library | providers | closed by | reason", 4)
+    ids = plan_ids(root)
+    for number, (library, providers, closes, reason) in rows:
+        if library in listed:
+            problems.append(one_copy_problem(
+                ONE_COPY_LIST_PATH,
+                "lists %s twice (line %d)" % (library, number),
+                "keep one row per library, with all its providers"))
+            continue
+        listed[library] = sorted(providers.split())
+        if not reason:
+            problems.append(one_copy_problem(
+                ONE_COPY_LIST_PATH,
+                "lists %s with no reason (line %d)" % (library, number),
+                "say in the last field why the second copy exists"))
+        wrong = closes_problem(closes, ids)
+        if wrong:
+            problems.append(one_copy_problem(
+                ONE_COPY_LIST_PATH,
+                "lists %s as closed by %s (line %d)" % (library, wrong,
+                                                        number),
+                "name the open row of %s or the plan step that removes the "
+                "copy" % FOLLOWUPS_FILE))
+    return listed, problems
+
+
+def one_copy_classified(root):
+    """(copies, problems): copies maps a library to [(provider, version,
+    universe)] over every classified pin, or is None when the pins cannot be
+    read; problems are the unclassified pins, the rows of pins that are gone
+    and the dcfs closure's."""
+    providers, problems = one_copy_providers(root)
+    if problems:
+        return None, problems
+    exact, wildcard, problems = library_rows(root)
+    copies, linked = {}, set()
+    for provider, version in sorted(providers.items()):
+        kind = provider.partition(":")[0]
+        rows = exact.get(provider) or (
+            [wildcard[kind]] if kind in wildcard else [])
+        if not rows:
+            problems.append(one_copy_problem(
+                LIBRARIES_LIST_PATH,
+                "%s has no row (which library is it, and is it linked or "
+                "outside?)" % provider,
+                "add `%s | <library> | linked or outside | <why>` (or `-` "
+                "for no library)" % provider))
+        for library, universe in rows:
+            if universe == LINKED:
+                linked.add(provider)
+            if library != NO_LIBRARY:
+                copies.setdefault(library, []).append(
+                    (provider, version, universe))
+    for provider in sorted(set(exact) - set(providers)):
+        problems.append(one_copy_problem(
+            LIBRARIES_LIST_PATH,
+            "has a row for %s, which is no pin (the list only shrinks)" %
+            provider,
+            "take the rows of %s off" % provider))
+    problems += one_copy_closure(root, providers, linked)
+    return copies, problems
+
+
+def one_copy_closure(root, providers, linked):
+    """The repositories of dcfs/shipped_deps.txt (the golden of
+    //dcfs:linked_deps, which the shipped binaries link) are pins whose row
+    says linked."""
+    problems = []
+    for name in shipped_deps.golden_repos(read(root, *ONE_COPY_CLOSURE)):
+        if name.startswith("+http_archive+"):
+            provider = "repository:" + name[len("+http_archive+"):]
+        else:
+            provider = "module:" + name.rstrip("+")
+        if provider not in providers:
+            problems.append(one_copy_problem(
+                ONE_COPY_CLOSURE_PATH,
+                "names %s, which is no pin the check knows" % name,
+                "classify the repository in %s as a pin of MODULE.bazel" %
+                LIBRARIES_LIST_PATH))
+        elif provider not in linked:
+            problems.append(one_copy_problem(
+                LIBRARIES_LIST_PATH,
+                "%s is linked into the dcfs binaries (%s) but its row says "
+                "outside" % (provider, ONE_COPY_CLOSURE_PATH),
+                "classify %s as linked, or stop linking it" % provider))
+    return problems
+
+
+def library_copies(root):
+    """{library: [(provider, version, universe)]} for the libraries with more
+    than one provider, linked or not: the inventory of copies. A library
+    nothing names does not appear."""
+    copies, _ = one_copy_classified(root)
+    return {library: sorted(found) for library, found in (copies or {}).items()
+            if len(found) > 1}
+
+
+def one_copy_of_each_library(root):
+    """A library that is linked into or loaded by what we build has one
+    provider (docs/rules/style/one-copy-of-each-library.md, russ,
+    2026-10-24: "Our repository should have at most one copy of any
+    library"), counting a module version the lock selects twice, an
+    http_archive, and the library a provider bundles. Providers outside
+    (host tools, guest userlands, unused modules) are not counted until
+    they are linked (russ, 2026-10-24: "Linked/loaded only"). Every pin has
+    a row in tools/repo_shape_libraries.txt; a library with more than one
+    linked provider needs a row in tools/repo_shape_one_copy.txt naming
+    exactly those providers, its reason and the open row or plan step that
+    removes the copy; an exception that no longer matches is stale (the list
+    only shrinks)."""
+    problems = []
+    for path in ONE_COPY_INPUTS + ("/".join(LIBRARIES_LIST),
+                                   "/".join(ONE_COPY_LIST)):
+        if not os.path.isfile(os.path.join(root, path)):
+            problems.append(one_copy_problem(
+                path, "is missing, so the copies of a library cannot be "
+                "counted (no answer)",
+                "write it (tools/repo_shape.py, one_copy_of_each_library, "
+                "says what it holds)"))
+    if problems:
+        return problems
+    copies, problems = one_copy_classified(root)
+    if copies is None:
+        return problems
+    listed, found = exception_rows(root)
+    problems += found
+    for library, rows in sorted(copies.items()):
+        linked = sorted(p for p, _, universe in rows if universe == LINKED)
+        if len(linked) < 2:
+            continue
+        if library not in listed:
+            problems.append(one_copy_problem(
+                LIBRARIES_LIST_PATH,
+                "%s has %d linked copies (%s) and no exception" % (
+                    library, len(linked), ", ".join(
+                        "%s@%s" % (p, v) for p, v, u in rows
+                        if u == LINKED)),
+                "keep one provider of %s, or list it in %s with the reason "
+                "and the open row or plan step that removes the copy" %
+                (library, ONE_COPY_LIST_PATH)))
+        elif listed[library] != linked:
+            problems.append(one_copy_problem(
+                ONE_COPY_LIST_PATH,
+                "lists %s with %s, but its linked providers are %s" % (
+                    library, " ".join(listed[library]), ", ".join(linked)),
+                "list exactly the providers that link %s, or remove the "
+                "copy that is new" % library))
+    for library in listed:
+        count = len([1 for _, _, u in copies.get(library, [])
+                     if u == LINKED])
+        if count < 2:
+            problems.append(one_copy_problem(
+                ONE_COPY_LIST_PATH,
+                "lists an exception for %s, which has %d linked cop%s (the "
+                "list only shrinks)" % (library, count,
+                                        "y" if count == 1 else "ies"),
+                "take the row for %s off" % library))
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -3523,7 +3900,8 @@ CHECKS = (
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
     research_notes_fact_checked, followups_shape, xfstests_slow_shards,
-    formal_model_registry, bazel_through_the_gate, slice_tables)
+    formal_model_registry, bazel_through_the_gate, slice_tables,
+    one_copy_of_each_library)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change

@@ -479,7 +479,10 @@ py_library(
     deps = [
         ":pinned_guides_lib",
         ":rules_gen_lib",
+        ":shipped_deps_lib",
         "//tools/agents:followups_lib",
+        # one_copy_of_each_library reads the pins with the SBOM's parsers.
+        "//tools/sbom:sbom_lib",
     ],
 )
 
