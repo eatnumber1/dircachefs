@@ -2237,7 +2237,8 @@ class MaterialUploadRequestsTest(Fixture):
         self.assertIn("lanes.json", message)
 
 
-GH_LIST = ["gh", "run", "list", "--limit", "12", "--json",
+GH_LIST = ["gh", "run", "list", "--repo", "eatnumber1/dircachefs",
+           "--limit", "12", "--json",
            "databaseId,headSha,conclusion,status,createdAt,workflowName,event"]
 
 CI_RUNS = [
@@ -2320,7 +2321,8 @@ class CiRunsTest(Fixture):
         self.env.runner = self.fake_runner
 
     def fake_runner(self, cmd, **kwargs):
-        if cmd == GH_LIST or (len(cmd) >= 3 and cmd[:3] == ["gh", "run", "list"]):
+        if (cmd == GH_LIST
+                or (len(cmd) >= 3 and cmd[:3] == ["gh", "run", "list"])):
             self.gh_calls.append((cmd, kwargs))
             return self.gh
         if cmd in (["python3", "-I", "tools/agents/claude_usage.py"],

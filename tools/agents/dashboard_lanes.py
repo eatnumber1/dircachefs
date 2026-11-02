@@ -1043,6 +1043,11 @@ def plan(env):
     return ""
 
 
+# The repository slug for gh CLI commands (from `git remote -v` of the main
+# checkout, https://github.com/eatnumber1/dircachefs). Passed explicitly so
+# that gh commands run from lane clones (which have local remote URLs) still
+# resolve against GitHub.
+CI_REPO = "eatnumber1/dircachefs"
 CI_FIELDS = ("databaseId,headSha,conclusion,status,createdAt,workflowName,"
              "event")
 UNFINISHED_RUNS = ("in_progress", "queued")
@@ -1052,7 +1057,8 @@ def read_ci(env):
     """Writes ci.json with the last 12 CI runs; keeps it if gh fails."""
     runner = getattr(env, "runner", None) or subprocess.run
     out = run_meter(
-        ["gh", "run", "list", "--limit", "12", "--json", CI_FIELDS],
+        ["gh", "run", "list", "--repo", CI_REPO, "--limit", "12",
+         "--json", CI_FIELDS],
         runner,
         env,
         cwd=env.main_repo,

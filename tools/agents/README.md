@@ -220,11 +220,12 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   row. A missing `README.md`, `log.md` or phase file is reported on stderr and
   leaves `plan.json` as it was; a checkout with no `docs/plan/phases` writes
   nothing.
-- `ci`: runs `gh run list --limit 12` in the main checkout and writes
-  `ci.json`: a list of `{"run", "workflow", "commit", "result", "trigger",
-  "started"}` (`commit` the first 8 hex digits of `headSha`; `result` the
-  conclusion, or the status while a run is unfinished). A failing `gh` prints
-  one line on stderr naming the command and keeps the previous `ci.json`.
+- `ci`: runs `gh run list --repo eatnumber1/dircachefs --limit 12` and
+  writes `ci.json`: a list of `{"run", "workflow", "commit", "result",
+  "trigger", "started"}` (`commit` the first 8 hex digits of `headSha`;
+  `result` the conclusion, or the status while a run is unfinished). A
+  failing `gh` prints one line on stderr naming the command and keeps the
+  previous `ci.json`.
 - `lane-state LANE STATE [NOTE]` / `lane-state LANE clear`: sets or clears a
   manual lane state override (e.g. `lane-state lane-2 paused "quota"` or
   `lane-state lane-1 waiting "review Sunday"`), stored in `lane_states.json`.
