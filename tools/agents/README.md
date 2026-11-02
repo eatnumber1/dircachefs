@@ -2211,8 +2211,8 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   the `init` event; see `agy --help`). A Claude coordinator has the
   permissions of a `foreman.py` write job plus the cross-session tools
   (SendMessage, ListAgents and ToolSearch, `CLAUDE_CROSS_SESSION_TOOLS`;
-  `foreman_session_test.py:test_claude_coordinator_allows_the_cross_session_tools`
-  shows them allowed on every turn), so it can message "Dircachefs Main"
+  `test_claude_coordinator_allows_the_cross_session_tools` shows them allowed
+  on every turn), so it can message "Dircachefs Main"
   (F391), and an auto-compact window of 300k tokens (`claude_command`),
   an agy one
   `--dangerously-skip-permissions` (`agy_command`). `--claude-bin` and

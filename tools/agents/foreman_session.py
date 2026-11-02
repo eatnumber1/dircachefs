@@ -81,9 +81,10 @@ COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS = 300_000
 # Main" (F391): SendMessage sends a message to a named session (its
 # tool_input.to), ListAgents lists the peers, and ToolSearch loads
 # SendMessage's schema, which the CLI defers until the tool is selected
-# (README, "wake_orchestrator"). `claude --help`: --allowedTools is "a comma
-# or space-separated list of tool names to allow"; repeating the flag is not
-# documented to accumulate, so Turn.command passes one comma-joined value.
+# (measured 2026-11-01: a headless `claude -p` with these three allowed saw
+# "Dircachefs Main" in ListAgents). `claude --help`: --allowedTools is "a
+# comma or space-separated list of tool names to allow"; repeating the flag
+# is not documented to accumulate, so Turn.command passes one value.
 CLAUDE_CROSS_SESSION_TOOLS = ("SendMessage", "ListAgents", "ToolSearch")
 # include/uapi/linux/prctl.h (~/Sources/linux, v6.8).
 PR_SET_PDEATHSIG = 1
