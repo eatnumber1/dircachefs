@@ -2505,7 +2505,19 @@ class LivenessTest(Fixture):
     def test_a_pool_without_a_plan_or_a_reading_renders(self):
         panel = self.liveness_panel(self.render(liveness_doc(pools=[
             {"name": "Cloudflare daily", "note": "no reading"}])))
-        self.assertIn("Cloudflare daily", panel)
+        self.assertIn("<td>Cloudflare daily</td><td></td><td></td>", panel)
+
+    def test_a_pool_without_a_name_is_an_error(self):
+        self.write_liveness(liveness_doc(pools=[{"used_pct": 60}]))
+        with self.assertRaises(dashboard.CollectorError) as ctx:
+            dashboard.collect_liveness(self.env, {})
+        self.assertIn("name", str(ctx.exception))
+
+    def test_a_foreman_without_a_name_is_an_error(self):
+        self.write_liveness(liveness_doc(foremen=[{"state": "alive"}]))
+        with self.assertRaises(dashboard.CollectorError) as ctx:
+            dashboard.collect_liveness(self.env, {})
+        self.assertIn("name", str(ctx.exception))
 
     def test_a_refresh_over_a_planless_pool_is_fresh_not_stale(self):
         doc = liveness_doc(pools=[

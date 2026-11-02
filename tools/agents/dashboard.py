@@ -1597,6 +1597,9 @@ def collect_liveness(env, state):
         base.parse_time(doc["checked_at"])
     except (KeyError, TypeError, ValueError):
         raise CollectorError("liveness.json has no valid checked_at")
+    for entry in doc.get("foremen", []) + doc.get("pools", []):
+        if not entry.get("name"):
+            raise CollectorError("liveness.json has an entry with no name")
     for foreman in doc.get("foremen", []):
         if foreman.get("state") not in FOREMAN_STATES:
             raise CollectorError("foreman %s has unknown state %r"
