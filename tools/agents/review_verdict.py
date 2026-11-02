@@ -21,7 +21,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
@@ -88,26 +87,11 @@ def resolve(repo, rev, kind):
 
 
 def write_entry(directory, entry):
-    """Writes `entry` whole or not at all (a temporary file in the same
-    directory, flushed, renamed over the old one, as premerge.write_record
-    does); a second record of the same role and round replaces the first."""
-    path = os.path.join(record_dir(directory, entry["tree"]),
-                        entry_name(entry["role"], entry["round"]))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(path),
-                                             prefix=".tmp-")
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as f:
-            json.dump(entry, f, indent=2, sort_keys=True)
-            f.write("\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(temporary, path)
-    except BaseException:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-        raise
-    return path
+    """Writes `entry` whole or not at all (premerge.write_json); a second
+    record of the same role and round replaces the first."""
+    return premerge.write_json(
+        os.path.join(record_dir(directory, entry["tree"]),
+                     entry_name(entry["role"], entry["round"])), entry)
 
 
 def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
@@ -267,12 +251,9 @@ def judge(directory, tree):
 
 def backed_trailers(directory, tree):
     """Every trailer a record of `tree` gives, whatever its verdict: what a
-    Reviewed-By of an earlier commit of a branch may say. A tree whose
-    records cannot be read backs none."""
-    try:
-        return {trailer(entry) for entry in read_entries(directory, tree)}
-    except RecordError:
-        return set()
+    Reviewed-By of an earlier commit of a branch may say. RecordError when
+    a record of it cannot be read (read_entries), which is no answer."""
+    return {trailer(entry) for entry in read_entries(directory, tree)}
 
 
 def is_reviewed_by(line):
@@ -290,21 +271,25 @@ def reviewed_by(message):
 
 
 def with_trailers(repo, message, trailers):
-    """`message` without its Reviewed-By lines and with `trailers` added to
-    its trailer block, by git-interpret-trailers(1): `--if-exists add`
-    keeps two rounds whose trailers read the same, `--no-divider` reads the
-    whole message (a `---` line in it is text)."""
+    """`message` without its Reviewed-By lines and with `trailers`, in
+    order, at the start of its trailer block, so that a Co-Authored-By
+    stays last (docs/rules/style/commit-body.md). By
+    git-interpret-trailers(1): `--where start` puts a trailer at the start
+    of the block and `--where after` just after the last one of its key,
+    `--if-exists add` keeps two rounds whose trailers read the same,
+    `--no-divider` reads the whole message (a `---` line in it is text).
+    A failure of git raises subprocess.CalledProcessError: no input is
+    known to make it fail."""
     kept = "\n".join(line for line in message.rstrip("\n").split("\n")
                      if not is_reviewed_by(line)).rstrip("\n") + "\n"
-    args = ["interpret-trailers", "--no-divider", "--where", "end",
-            "--if-exists", "add"]
-    for line in trailers:
-        args += ["--trailer", line]
-    status, out = git(repo, *args, stdin=kept)
-    if status != 0:
-        raise RecordError("git interpret-trailers failed (status %d)" %
-                          status)
-    return out + "\n"
+    command = ["git", "-C", repo, "interpret-trailers", "--no-divider",
+               "--if-exists", "add"]
+    for index, line in enumerate(trailers):
+        command += ["--where", "after" if index else "start",
+                    "--trailer", line]
+    out = subprocess.run(command, input=kept, capture_output=True, text=True,
+                         check=True).stdout
+    return out.rstrip("\n") + "\n"
 
 
 def repo_of(path):

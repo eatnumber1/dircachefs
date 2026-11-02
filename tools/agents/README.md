@@ -1084,8 +1084,9 @@ tree of `--commit`, as `git rev-parse ID^{tree}` gives it in the checkout
 (`--repo`, default the current one). The record names the tree, the commit,
 the commit the reviewer read (`reviewed`), the model, the role, the verdict,
 the round and the date. One file per role and round, written whole or not
-at all (a temporary file, `fsync`, `rename`): two reviewers of one tree never
-write the same file, and recording a role's round again replaces it. `show`
+at all (`premerge.write_json`: a temporary file, `fsync`, `rename`): two
+reviewers of one tree never write the same file, and recording a role's
+round again replaces it. `show`
 prints what land would make of a commit (any ref): the trailers, exit 0, or
 the refusal, exit 1.
 
@@ -1125,19 +1126,24 @@ written by hand for a review that never ran is deliberate, and out of scope.
 
 **The trailers.** land writes, in step 2, one trailer per review round: for
 each role its first round and its deciding one (one trailer when they are the
-same round), ordered by round and then role:
+same round), ordered by round and then role, before the body's last line,
+its Co-Authored-By trailer
+([commit-body](../../docs/rules/style/commit-body.md)):
 
 ```
 Reviewed-By: claude-opus-5-5 (dcfs-reviewer, FIX)
 Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
 Reviewed-By: claude-sonnet-5-5 (dcfs-style-reviewer, MERGE)
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ```
 
 They are built from the records of the final tree only, never from text a
 foreman types: land removes every `Reviewed-By` line of the tip's message
 (the key matched without regard to case, as git-interpret-trailers(1) does)
-and adds the built ones to its trailer block with
-`git interpret-trailers --no-divider --where end --if-exists add`. A round on
+and adds the built ones, in order, at the start of its trailer block with
+`git interpret-trailers --no-divider --if-exists add`, the first trailer
+`--where start` and each next one `--where after` (just after the last
+`Reviewed-By`), so the trailers that were there stay after them. A round on
 an earlier tree (a FIX whose findings were then fixed) is void with that tree
 and gives no trailer on the tip.
 
@@ -1159,7 +1165,8 @@ merge_lane change.
 
 A `Reviewed-By` on a commit below the tip (a tip land rewrote, with a
 commit on top since) stands when a record of that commit's tree gives it;
-any other is refused, naming the commit.
+any other is refused, naming the commit. A record of that tree that cannot be
+read refuses too, naming the file: no answer, not a trailer to reword.
 
 The tests are `//tools/agents:review_verdict_test` and, for land's step 2,
 `//tools/agents:land_test`.

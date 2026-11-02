@@ -206,16 +206,20 @@ def read_record(directory, tree):
 
 
 def write_record(directory, record):
-    """Writes the record of record["tree"] whole or not at all: a temporary
+    """Writes the record of record["tree"] whole or not at all (write_json)."""
+    return write_json(record_path(directory, record["tree"]), record)
+
+
+def write_json(path, value):
+    """Writes `value` as JSON to `path` whole or not at all: a temporary
     file in the same directory, flushed to disk, then renamed over it
-    (rename(2) replaces atomically)."""
-    path = record_path(directory, record["tree"])
+    (rename(2) replaces atomically). Makes the directory; returns `path`."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
         dir=os.path.dirname(path), prefix=".tmp-")
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as f:
-            json.dump(record, f, indent=2, sort_keys=True)
+            json.dump(value, f, indent=2, sort_keys=True)
             f.write("\n")
             f.flush()
             os.fsync(f.fileno())

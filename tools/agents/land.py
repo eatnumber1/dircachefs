@@ -209,13 +209,18 @@ def git_out(number, name, lane_dir, log_path, *args):
 def check_earlier_trailers(number, name, lane_dir, log_path, dashboard):
     """Every Reviewed-By trailer of a commit of the branch below the tip is
     one that a record of that commit's tree gives (review_verdict
-    .backed_trailers): only land writes them, and only from the records."""
+    .backed_trailers): only land writes them, and only from the records. A
+    record of such a tree that cannot be read is no answer and refuses
+    (docs/rules/process/fail-no-answer.md)."""
     out = git_out(number, name, lane_dir, log_path, "log", "-z",
                   "--format=%H %T%n%B", "origin/main..HEAD^")
     for entry in filter(None, out.split("\0")):
         ids, _, message = entry.partition("\n")
         commit, _, tree = ids.partition(" ")
-        backed = review_verdict.backed_trailers(dashboard, tree)
+        try:
+            backed = review_verdict.backed_trailers(dashboard, tree)
+        except review_verdict.RecordError as error:
+            raise StepFailed(number, name, str(error), log_path)
         for line in review_verdict.reviewed_by(message):
             if line not in backed:
                 raise StepFailed(number, name, (
@@ -229,8 +234,8 @@ def rewrite_tip(number, name, lane_dir, log_path, branch, message,
                 trailers):
     """The tip with `message`: the same tree, parents, author and committer
     identity (git-commit-tree(1), which runs no hook), and the branch moved
-    to it only if it is still the tip (git-update-ref(8)'s old value).
-    Returns the new tip."""
+    to it only if it is still the tip (git-update-ref(1)'s old value).
+    Returns (the old tip, the new tip)."""
     out = git_out(number, name, lane_dir, log_path, "log", "-1",
                   "--date=raw", "--format=%H%x00%T%x00%P%x00%an%x00%ae%x00"
                   "%ad%x00%cn%x00%ce", "HEAD")
@@ -276,10 +281,7 @@ def run_review(number, name, lane_dir, log_path, branch, dashboard, stdout):
     raw = git_out(number, name, lane_dir, log_path, "cat-file", "commit",
                   "HEAD")
     message = raw.partition("\n\n")[2]
-    try:
-        wanted = review_verdict.with_trailers(lane_dir, message, trailers)
-    except review_verdict.RecordError as error:
-        raise StepFailed(number, name, str(error), log_path)
+    wanted = review_verdict.with_trailers(lane_dir, message, trailers)
     for line in trailers:
         stdout.write("land: review: %s\n" % line)
     if wanted == message:
