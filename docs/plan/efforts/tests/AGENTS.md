@@ -15,6 +15,8 @@ workload, with edges (state, action, state') as the unit.
 
 ## Rules and rulings that bear on it
 
+- Messages to Main and to other foremen: `docs/rules/index-foreman.md`
+  (escalate only; the inbox between foremen).
 - Routing and quota: `docs/rules/process/route-before-dispatch.md`,
   `model-choice.md`, `pace-claude-quota.md`, `spend-perishable-quota.md`,
   `live-quota-readings.md`.

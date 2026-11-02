@@ -15,6 +15,8 @@ repository.
 
 ## Rules and rulings that bear on it
 
+- Messages to Main and to other foremen: `docs/rules/index-foreman.md`
+  (escalate only; the inbox between foremen).
 - Tests: [test first](/docs/rules/style/test-first.md),
   [tests run in QEMU guests](/docs/rules/style/tests-in-qemu.md),
   [everything through Bazel](/docs/rules/style/everything-through-bazel.md),

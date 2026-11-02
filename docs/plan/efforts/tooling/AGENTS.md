@@ -12,6 +12,8 @@ running log is a local handoff file, not in the repository.
 
 ## Rules and rulings that bear on it
 
+- Messages to Main and to other foremen: `docs/rules/index-foreman.md`
+  (escalate only; the inbox between foremen).
 - Bazel:
   [everything through Bazel](/docs/rules/style/everything-through-bazel.md),
   [Bazel with KVM](/docs/rules/process/bazel-kvm.md); every command goes

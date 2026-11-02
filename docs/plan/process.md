@@ -1611,3 +1611,25 @@ first.
   Gemini section above) rather than leave it idle. If the Claude plan has
   headroom near its reset that would otherwise be lost, pull the next
   writing steps forward.
+
+## Foremen and Main (Main, 2026-11-02)
+
+- **Message Main only to escalate, to decide, or to deliver a result Main asked
+  for** (Main, 2026-11-02: since `escalate1` merged, foremen and sweeps sent
+  confirmation-only messages, and each one wakes Main on Opus). A foreman sends
+  `SendMessage` to "Dircachefs Main" for exactly these: a restart, an item only
+  russ can decide, a conflict of priorities, a failure that has no owner, and a
+  result Main asked for. Never a status, a thanks, an "ok", a "done" that nobody
+  waits on, or a note that something was merged: the row in
+  `docs/plan/followups.tsv` and the landed commit are the record.
+
+  Before you escalate, look for the owner and the rule. A failure belongs to the
+  row's owner or the area's foreman (`docs/plan/efforts/*/AGENTS.md`: tooling,
+  routing and capacity, observability, ...); a question that a rule file answers
+  is answered by reading it. Owned items go straight to the owner, and the other
+  foremen are reached only through the inbox, which is `foreman_session.py`
+  (in `tools/agents/`) called with the foreman's state file
+  `~/.cache/dcfs/foreman-N.session.json` and the message as arguments
+  (`tools/agents/README.md`, "Foreman sessions"), never `SendMessage`, which is
+  Main's. Send what you hold in one message, with the facts and the
+  decision you need, and send nothing when you hold nothing.

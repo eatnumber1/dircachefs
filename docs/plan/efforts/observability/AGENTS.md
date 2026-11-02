@@ -14,6 +14,8 @@ An index of links, not copies: each rule is homed in its rule file.
 
 ## Rules that bear on it
 
+- Messages to Main and to other foremen: `docs/rules/index-foreman.md`
+  (escalate only; the inbox between foremen).
 - [Spend perishable quota](/docs/rules/process/spend-perishable-quota.md)
 - [Pace Claude quota](/docs/rules/process/pace-claude-quota.md)
 - [Live quota readings](/docs/rules/process/live-quota-readings.md)

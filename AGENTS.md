@@ -135,6 +135,7 @@ of Google's guides that a rule file links,
 | Docs, Bazel files, shell, Python or a commit message | [authors' guide](docs/rules/authors-guide.md) |
 | Running commands on russ's machine (kvm, `bazel shutdown`, polling loops, `pkill -f`, zsh noclobber, `cd` into the lane, Docker is production) | [process](docs/rules/index-process.md) |
 | Dispatching, reviewing, merging, plan or bookkeeping work | [process](docs/rules/index-process.md) |
+| Coordinating an effort as a foreman (messages to Main and to other foremen) | [foreman](docs/rules/index-foreman.md), [process](docs/rules/index-process.md) |
 | A style review (`dcfs-style-reviewer`) | [style review](docs/rules/reviewer-style-review.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
 | A review by `dcfs-reviewer` | [correctness](docs/rules/reviewer-correctness.md), [protocol review](docs/rules/reviewer-protocol.md), and the [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md), [protocol](docs/rules/index-protocol.md) and [process](docs/rules/index-process.md) |
 | A fact check of a doc, a comment or a citation (a cheaper model) | [fact check](docs/rules/reviewer-fact-check.md) |
@@ -142,6 +143,7 @@ of Google's guides that a rule file links,
 The topic indexes: [code](docs/rules/index-code.md),
 [style](docs/rules/index-style.md), [tests](docs/rules/index-tests.md),
 [protocol](docs/rules/index-protocol.md),
-[process](docs/rules/index-process.md). `index-style.md` repeats the style
+[process](docs/rules/index-process.md),
+[foreman](docs/rules/index-foreman.md). `index-style.md` repeats the style
 rules of the authors' guide, line by line, plus the one rule of
 `docs/licenses.md`; nobody reads it for a task.

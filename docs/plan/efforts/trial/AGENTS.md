@@ -18,6 +18,8 @@ The P6 trial: rename tests, model first, then tests.
   deciding review, then merge.
 
 ## Rulings that bind the effort
+- Messages to Main and to other foremen: `docs/rules/index-foreman.md`
+  (escalate only; the inbox between foremen).
 - The shell ratchet never shapes a design: rewrite the shell a change touches
   into C++ (russ, 2026-11-01).
 - Atomicity comes from dcfs's own ordering, not the kernel directory lock

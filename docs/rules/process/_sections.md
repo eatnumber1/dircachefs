@@ -339,3 +339,7 @@ first.
   Gemini section above) rather than leave it idle. If the Claude plan has
   headroom near its reset that would otherwise be lost, pull the next
   writing steps forward.
+
+## Foremen and Main (Main, 2026-11-02)
+
+<!-- rules: escalate-to-main -->

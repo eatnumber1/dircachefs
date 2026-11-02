@@ -12,6 +12,8 @@ a local handoff file, not in the repository.
 
 ## Rules and rulings that bear on it
 
+- Messages to Main and to other foremen: `docs/rules/index-foreman.md`
+  (escalate only; the inbox between foremen).
 - Routing: [route before dispatch](/docs/rules/process/route-before-dispatch.md),
   [model choice](/docs/rules/process/model-choice.md),
   [live quota](/docs/rules/process/live-quota-readings.md),
