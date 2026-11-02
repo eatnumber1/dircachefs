@@ -1720,6 +1720,25 @@ cc_library(
     ],
 )
 
+# The merge runner's program (spool_runner_main.cc), run on the host as a user
+# service (spool_runner.service).
+cc_binary(
+    name = "spool_runner_main",
+    srcs = ["spool_runner_main.cc"],
+    deps = [
+        ":spool_git",
+        ":spool_runner",
+        "//dcfs:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # The spool_runner program in a guest. cov_objects: the binary's lines are in
 # the coverage report only if it is named here (test/qemu/coverage.bzl). It is
 # static, so a sanitizer build (dynamic) has no guest to run it in.

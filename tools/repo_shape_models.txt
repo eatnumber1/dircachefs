@@ -30,6 +30,15 @@
 # code emits the DCFS-LANE events yet, so the row says the files exist and fit.
 lane_sandbox | tools/agents/lane_sandbox* | formal/lane_containment.tla | formal/LaneContainmentTrace.tla
 
+# The merge runner and its spool, the only writer of the main checkout
+# (docs/plan/notes/lane-containment-deploy-2026-10-31.md, sections 5 and 8a).
+# formal/lane_containment.tla models one request through the runner: Submit,
+# RunnerTake to RunnerAnswer, RunnerCrash and RunnerRestart.
+# LaneContainmentTrace.tla takes the runner_* events, but the runner does not
+# write them yet (DCFS_LANE_TRACE, slice 3 of the note, F347): the row says the
+# files exist and fit.
+merge_runner | tools/agents/spool_* | formal/lane_containment.tla | formal/LaneContainmentTrace.tla
+
 # merge_lane's gate: the merge decision, the red-main rule, the pass records.
 # MergeTrace validates recorded runs of merge_lane.py (formal/README.md, "Trace
 # validation of the merge gate").

@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+# The merge runner as a systemd user service (plan note
+# docs/plan/notes/lane-containment-deploy-2026-10-31.md, section 5.5): the
+# only writer of the main checkout, serving the spool that the foremen's
+# sandboxes write. Not part of the Bazel build. To install it:
+#   bazel build //tools/agents:spool_runner_main
+#   install -D bazel-bin/tools/agents/spool_runner_main \
+#       ~/.local/bin/dcfs-spool-runner
+#   install -D -m 644 tools/agents/spool_runner.service \
+#       ~/.config/systemd/user/dcfs-spool-runner.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now dcfs-spool-runner.service
+# The runner's checkout, lanes/runner, is a clone of main made once by hand
+# (`git clone ~/Sources/dircachefs ~/Sources/dircachefs/lanes/runner`), never
+# a worktree: the runner refuses a worktree of main.
+#
+# Fail-stop: a request the runner cannot finish (a fast-forward of a dirty
+# main) ends it with an error, and every restart fails the same way in its
+# recovery. Restart=on-failure restarts it for a crash; the start limit below
+# (systemd.unit(5), StartLimitIntervalSec= and StartLimitBurst=) leaves it
+# failed after three quick failed starts, until a human fixes main and runs
+# `systemctl --user reset-failed dcfs-spool-runner.service` and starts it.
+# KillMode= is the default, control-group (systemd.kill(5)): stopping the
+# runner also ends the git or merge_lane it started.
+
+[Unit]
+Description=dcfs merge runner, the only writer of the main checkout
+StartLimitIntervalSec=10min
+StartLimitBurst=3
+
+[Service]
+Type=simple
+# %h is the home directory of the user's service manager (systemd.unit(5),
+# "Specifiers").
+ExecStartPre=/usr/bin/mkdir -p %h/.cache/dcfs/merge-spool
+ExecStart=%h/.local/bin/dcfs-spool-runner \
+    --spool=%h/.cache/dcfs/merge-spool \
+    --main_checkout=%h/Sources/dircachefs \
+    --runner_checkout=%h/Sources/dircachefs/lanes/runner \
+    --lanes=%h/Sources/dircachefs/lanes
+# merge_lane runs as `python3 -I tools/agents/bazel_gate.py bazel run ...`:
+# the gate finds bazel on PATH.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
