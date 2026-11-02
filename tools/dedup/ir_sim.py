@@ -14,6 +14,9 @@ positional IR file, no other flag):
   values are arrays of `{"start": N, "end": M}`, one per similar section.
 - N and M number the instructions of the whole module from 1, walking the
   functions, their blocks and `instructionsWithoutDebug()` in module order.
+  `end` is the number of the section's last instruction, `C.back()` in
+  `exportToFile`, so a range is inclusive (`instruction_ranges` and
+  `function_groups` treat it so).
   The file has no function or line in its output, so `function_groups` counts
   the instructions of each function in the printed IR to map a number back.
 - It sets no similarity threshold: `main` calls

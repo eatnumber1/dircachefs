@@ -33,7 +33,8 @@ class IrSimTest(unittest.TestCase):
             msg=f"groups: {sorted(set(groups))}")
         self.assertIn(
             frozenset({"SumScaled", "AccumulateWeighted"}),
-            [frozenset(g) for g in groups], msg=f"groups: {sorted(set(groups))}")
+            [frozenset(g) for g in groups],
+            msg=f"groups: {sorted(set(groups))}")
 
     def test_two_runs_give_identical_bytes(self):
         with tempfile.TemporaryDirectory() as first:
