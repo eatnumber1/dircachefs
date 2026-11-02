@@ -117,19 +117,6 @@ class Fixture(unittest.TestCase):
         self.assertEqual(code, 0)
         return out.getvalue(), err.getvalue()
 
-    def news(self):
-        """What the dataset ask says after a Stop (which prints nothing)."""
-        out, _ = self.run_hook("stop", {"stop_hook_active": False})
-        self.assertEqual(out, "")
-        return dashboard_lanes.dataset_ask(self.env)
-
-    def mark(self, *names):
-        out, err = io.StringIO(), io.StringIO()
-        dashboard_lanes.main(
-            ["mark-uploaded"] + list(names), stdin=io.StringIO(""),
-            stdout=out, stderr=err, env=self.env)
-        return out.getvalue(), err.getvalue()
-
     def rows(self):
         with open(os.path.join(self.dash, "lanes.json"),
                   encoding="utf-8") as f:
@@ -158,8 +145,7 @@ class PostAgentTest(Fixture):
 
     def test_launch_then_stop_round_trip(self):
         out, _ = self.launch()
-        context = json.loads(out)["hookSpecificOutput"]
-        self.assertIn("additionalContext", context)
+        self.assertEqual(out, "")
         row = self.rows()["lane-2"]
         self.assertEqual(row["state"], "running")
         self.assertEqual(row["agent"], "dcfs-implementer")
@@ -171,6 +157,12 @@ class PostAgentTest(Fixture):
         row = self.rows()["lane-2"]
         self.assertEqual(row["state"], "idle")
         self.assertEqual(row["agent"], "")
+
+    def test_launch_does_not_ask_for_an_upload(self):
+        # The lanes table changed (a fresh launch), but the hook no longer
+        # asks Main to upload it: there is no upload to ask for.
+        out, _ = self.launch()
+        self.assertEqual(out, "")
 
     def test_orchestrator_row_and_idle_lanes(self):
         self.launch()
@@ -282,12 +274,6 @@ class PostAgentTest(Fixture):
         })
         row = self.rows()["lane-2"]
         self.assertEqual((row["model"], row["effort"]), ("", ""))
-
-    def test_no_context_when_unchanged(self):
-        self.launch()
-        self.mark(*dashboard_lanes.DATASETS)
-        out, _ = self.launch()  # same agent id: same table
-        self.assertEqual(out, "")
 
 
 class AgyTest(Fixture):
@@ -422,16 +408,18 @@ class PostMessageTest(Fixture):
     def test_resumed_agent_runs_again(self):
         self.launch()
         self.run_hook("subagent-stop", {"agent_id": "a1"})
-        self.mark(*dashboard_lanes.DATASETS)
         self.assertEqual(self.rows()["lane-2"]["state"], "idle")
         out, err = self.message("a1")
-        self.assertEqual(err, "")
-        context = json.loads(out)["hookSpecificOutput"]
-        self.assertEqual(context["hookEventName"], "PostToolUse")
-        self.assertIn("lanes.json", context["additionalContext"])
+        self.assertEqual((out, err), ("", ""))
         row = self.rows()["lane-2"]
         self.assertEqual(row["state"], "running")
         self.assertEqual(row["agent"], "dcfs-implementer")
+
+    def test_resume_does_not_ask_for_an_upload(self):
+        self.launch()
+        self.run_hook("subagent-stop", {"agent_id": "a1"})
+        out, _ = self.message("a1")
+        self.assertEqual(out, "")
 
     def test_resumed_agent_stops_again(self):
         self.launch()
@@ -439,18 +427,15 @@ class PostMessageTest(Fixture):
         self.message("a1")
         self.run_hook("subagent-stop", {"agent_id": "a1"})
         self.assertEqual(self.rows()["lane-2"]["state"], "idle")
-        self.assertIn("additionalContext", self.message("a1")[0])
 
     def test_unknown_or_running_target_prints_nothing(self):
         self.launch()
-        self.mark(*dashboard_lanes.DATASETS)
         self.assertEqual(self.message("nobody"), ("", ""))
         self.assertEqual(self.message("a1"), ("", ""))  # still running
 
-    def test_unchanged_table_prints_nothing(self):
+    def test_stopped_target_prints_nothing(self):
         self.launch(prompt="no lane here")
         self.run_hook("subagent-stop", {"agent_id": "a1"})
-        self.mark(*dashboard_lanes.DATASETS)
         self.assertEqual(self.message("a1"), ("", ""))
 
     def test_subagent_originated_call_is_ignored(self):
@@ -498,36 +483,17 @@ class StopTest(Fixture):
         payload.update(kw)
         return self.run_hook("stop", payload)
 
-    def test_news_is_asked_until_mark_uploaded_clears(self):
-        self.assertIn("lanes.json", self.news())
-        self.mark(*dashboard_lanes.DATASETS)
-        self.assertEqual(self.news(), "")
-
-    def test_dashboard_news_prints_nothing_at_stop(self):
+    def test_stop_prints_nothing_for_a_changed_table(self):
+        # Regression guard: a changed lanes table is not announced at Stop.
+        self.launch()
         self.assertEqual(self.stop(), ("", ""))
-        self.assertIn("lanes.json", dashboard_lanes.dataset_ask(self.env))
 
     def test_never_blocks_when_stop_hook_active(self):
         self.assertEqual(self.stop(stop_hook_active=True)[0], "")
 
-    def test_uploader_dispatch_does_not_change_lanes(self):
-        self.stop()
-        self.mark(*dashboard_lanes.DATASETS)
-        self.launch(
-            agent_id="up", subagent_type="dcfs-mechanical",
-            prompt="Use the dcfs-dashboard-upload skill; lanes under "
-                   "~/Sources/dircachefs-lanes/lane-2 changed")
-        self.assertEqual(self.news(), "")
-
     def test_subagent_stop_is_ignored(self):
         self.assertEqual(self.stop(agent_id="a1")[0], "")
         self.assertFalse(os.path.exists(os.path.join(self.dash, "lanes.json")))
-
-    def test_news_again_after_a_change(self):
-        self.stop()
-        self.mark(*dashboard_lanes.DATASETS)
-        self.launch()
-        self.assertIn("lanes.json", self.news())
 
     def test_show_prints_the_file(self):
         self.stop()
@@ -571,8 +537,7 @@ class MalformedTest(Fixture):
     def test_empty_stdin_is_an_empty_event(self):
         self.check("subagent-stop", "")
 
-    def test_mark_uploaded_and_show_before_any_file(self):
-        self.assertEqual(self.mark("lanes")[0], "")
+    def test_show_before_any_file(self):
         self.check("show", "")
 
     def test_show_does_not_read_stdin(self):
@@ -602,6 +567,17 @@ class MalformedTest(Fixture):
         code = dashboard_lanes.main(
             ["bogus"], stdin=io.StringIO("{}"), stdout=out, stderr=err,
             env=self.env)
+        self.assertEqual((code, out.getvalue()), (0, ""))
+        self.assertEqual(len(err.getvalue().splitlines()), 1)
+
+    def test_mark_uploaded_is_an_unknown_subcommand(self):
+        # With lanes.json present, mark-uploaded used to succeed silently;
+        # now it is an unknown subcommand like any other.
+        self.run_hook("stop", {"stop_hook_active": False})
+        out, err = io.StringIO(), io.StringIO()
+        code = dashboard_lanes.main(
+            ["mark-uploaded", "lanes"], stdin=io.StringIO(""), stdout=out,
+            stderr=err, env=self.env)
         self.assertEqual((code, out.getvalue()), (0, ""))
         self.assertEqual(len(err.getvalue().splitlines()), 1)
 
@@ -826,58 +802,6 @@ class HeadChangeTriggerTest(Fixture):
             r["language"] for r in detail_rows if r["area"] == "prod"
         ]
         self.assertEqual(prod_langs, ["C++", "Starlark"])
-
-
-class StopMessageTest(Fixture):
-
-    def test_stop_message_includes_sloc_and_lanes(self):
-        # Initial stop with both lanes and sloc changed.
-        self.commit_file("dcfs/foo.cc", "int x = 1;\n")
-        reason = self.news()
-        self.assertIn("lanes.json", reason)
-        self.assertIn("sloc.json", reason)
-        self.assertIn("Dashboard lanes and sloc changed: upload", reason)
-        self.assertIn("(skill: dcfs-dashboard-upload)", reason)
-
-        # Mark uploaded clears both.
-        self.mark(*dashboard_lanes.DATASETS)
-        out, _ = self.run_hook("stop", {"stop_hook_active": False})
-        self.assertEqual(out, "")
-
-        # When only lanes changed (sloc unchanged).
-        self.launch()
-        message = self.news()
-        self.assertIn("lanes.json", message)
-        self.assertNotIn("sloc.json", message)
-        self.mark(*dashboard_lanes.DATASETS)
-
-        # When only sloc changed (lanes unchanged): sloc never asks alone.
-        self.commit_file("dcfs/foo.cc", "int x = 1;\nint y = 2;\n")
-        out, _ = self.run_hook("stop", {"stop_hook_active": False})
-        self.assertEqual(out, "")
-
-
-class PlanDatasetTest(Fixture):
-
-    def write_plan(self, text):
-        os.makedirs(self.dash, exist_ok=True)
-        self.write(self.env.path("plan.json"), text)
-
-    def test_changed_plan_is_reported_and_marked_uploaded(self):
-        self.write_plan('[{"id": "25.59"}]\n')
-        message = self.news()
-        self.assertIn("plan.json", message)
-        self.assertEqual(self.mark(*dashboard_lanes.DATASETS)[1], "")
-        self.assertEqual(self.news(), "")
-
-        self.write_plan('[{"id": "25.60"}]\n')
-        self.assertIn("plan.json", self.news())
-
-    def test_marking_lanes_leaves_changed_plan_changed(self):
-        self.write_plan("[]\n")
-        self.news()
-        self.assertEqual(self.mark("lanes")[1], "")
-        self.assertIn("plan.json", self.news())
 
 
 class DispatchLedgerTest(Fixture):
@@ -1169,7 +1093,7 @@ class DispatchLedgerTest(Fixture):
         self.env.ledger_path = lambda: os.path.join(
             not_a_dir, "dispatch_ledger.tsv")
         out, err = self.launch(agent_id="a1")
-        self.assertIn("hookSpecificOutput", out)
+        self.assertEqual(out, "")
         self.assertLessEqual(len(err.splitlines()), 1)
         self.assertIn("ledger", err)
 
@@ -2070,7 +1994,7 @@ class QuotaCommandTest(Fixture):
         self.assertEqual(budget[3], plan[2])
 
 
-class QuotaStopAndUploadTest(Fixture):
+class QuotaStopTest(Fixture):
 
     def setUp(self):
         super().setUp()
@@ -2143,47 +2067,6 @@ class QuotaStopAndUploadTest(Fixture):
         with open(read_at_path, encoding="utf-8") as f:
             self.assertEqual(f.read().strip(), "2026-10-17T16:01:00Z")
 
-    def test_stop_upload_message_includes_quota_and_budget(self):
-        # Run quota directly to create quota.json and budget.json.
-        dashboard_lanes.main(
-            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
-            stderr=io.StringIO(), env=self.env
-        )
-        message = self.news()
-        self.assertIn("quota.json", message)
-        self.assertIn("budget.json", message)
-
-        # Mark uploaded records them and clears block.
-        self.mark(*dashboard_lanes.DATASETS)
-        out2, _ = self.run_hook("stop", {"stop_hook_active": False})
-        self.assertEqual(out2, "")
-
-    def test_marking_lanes_leaves_changed_quota_changed(self):
-        dashboard_lanes.main(
-            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
-            stderr=io.StringIO(), env=self.env
-        )
-        self.run_hook("stop", {"stop_hook_active": False})
-        self.assertEqual(self.mark("lanes")[1], "")
-        reason = self.news()
-        self.assertNotIn("lanes.json", reason)
-        self.assertTrue(reason.endswith(
-            "run dashboard_lanes.py mark-uploaded sloc quota budget ci."),
-            reason)
-
-    def test_mark_uploaded_without_names_is_a_usage_error(self):
-        out, err = self.mark()
-        self.assertEqual(out, "")
-        self.assertEqual(len(err.splitlines()), 1)
-        self.assertIn("usage", err)
-        self.assertFalse(os.path.exists(self.env.path("uploaded.sha256")))
-
-    def test_mark_uploaded_unknown_name_is_an_error(self):
-        out, err = self.mark("lanez")
-        self.assertEqual(out, "")
-        self.assertIn("lanez", err)
-        self.assertFalse(os.path.exists(self.env.path("uploaded.sha256")))
-
 
 class LaneStateOverrideTest(Fixture):
 
@@ -2206,15 +2089,6 @@ class LaneStateOverrideTest(Fixture):
         self.assertEqual(row["agent"], "quota")
         self.assertEqual(row["step"], "main")
 
-        # stop() asks for upload because override was set
-        message = self.news()
-        self.assertIn("lanes.json", message)
-
-        self.mark(*dashboard_lanes.DATASETS)
-        self.assertEqual(
-            self.run_hook("stop", {"stop_hook_active": False})[0], ""
-        )
-
         # Clear override
         out, err = self.run_cmd(["lane-state", "lane-2", "clear"])
         self.assertEqual((out, err), ("", ""))
@@ -2222,16 +2096,11 @@ class LaneStateOverrideTest(Fixture):
         self.assertEqual(row["state"], "idle")
         self.assertEqual(row["agent"], "")
 
-        # stop() asks for upload because override was cleared
-        message = self.news()
-        self.assertIn("lanes.json", message)
-
     def test_override_auto_cleared_on_new_dispatch(self):
         self.run_cmd(["lane-state", "lane-2", "waiting", "review Sunday"])
         row = self.rows()["lane-2"]
         self.assertEqual(row["state"], "waiting")
         self.assertEqual(row["agent"], "review Sunday")
-        self.mark(*dashboard_lanes.DATASETS)
 
         # New agent dispatch into lane-2 automatically clears override
         self.launch(prompt="in ~/Sources/dircachefs-lanes/lane-2")
@@ -2243,71 +2112,6 @@ class LaneStateOverrideTest(Fixture):
             self.env.path("lane_states.json"), {}
         )
         self.assertNotIn("lane-2", states)
-
-        # stop() asks for upload because lane went from override to running
-        message = self.news()
-        self.assertIn("lanes.json", message)
-
-
-class MaterialUploadRequestsTest(Fixture):
-
-    def test_flicker_subagent_stop_then_message_back_no_request(self):
-        # 1. Launch agent and mark uploaded: lane-2 running is uploaded.
-        self.launch()
-        self.run_hook("stop", {"stop_hook_active": False})
-        self.mark(*dashboard_lanes.DATASETS)
-
-        # 2. Agent pauses for background work: fires SubagentStop.
-        out, _ = self.run_hook("subagent-stop", {"agent_id": "a1"})
-        self.assertEqual(out, "")
-        self.assertEqual(self.rows()["lane-2"]["state"], "idle")
-
-        # SubagentStop alone going from running to idle triggers no request.
-        out, _ = self.run_hook("stop", {"stop_hook_active": False})
-        self.assertEqual(out, "")
-
-        # 3. Message resumes agent: no request.
-        out, _ = self.run_hook(
-            "post-message",
-            {
-                "tool_name": "SendMessage",
-                "tool_input": {"to": "a1", "message": "done"},
-            },
-        )
-        self.assertEqual(out, "")
-        self.assertEqual(self.rows()["lane-2"]["state"], "running")
-
-        # stop() also asks for no upload: matches last uploaded state.
-        out, _ = self.run_hook("stop", {"stop_hook_active": False})
-        self.assertEqual(out, "")
-
-    def test_new_dispatch_triggers_upload_request(self):
-        # Initial state: lane-2 idle is uploaded.
-        self.run_hook("stop", {"stop_hook_active": False})
-        self.mark(*dashboard_lanes.DATASETS)
-        self.assertEqual(self.rows()["lane-2"]["state"], "idle")
-
-        # New dispatch: lane-2 goes from idle to running.
-        self.launch(agent_id="a1")
-        message = self.news()
-        self.assertIn("lanes.json", message)
-
-    def test_step_change_triggers_upload_request(self):
-        # Launch agent on lane-1 (step-25.9b) and mark uploaded.
-        self.launch(
-            agent_id="a1", prompt="in ~/Sources/dircachefs-lanes/lane-1"
-        )
-        self.run_hook("stop", {"stop_hook_active": False})
-        self.mark(*dashboard_lanes.DATASETS)
-        self.assertEqual(self.rows()["lane-1"]["step"], "25.9b")
-
-        # Change branch on lane-1 to step-25.9c.
-        self.write(
-            os.path.join(self.lanes, "gitdir-1", "HEAD"),
-            "ref: refs/heads/step-25.9c\n",
-        )
-        message = self.news()
-        self.assertIn("lanes.json", message)
 
 
 GH_LIST = ["gh", "run", "list", "--repo", "eatnumber1/dircachefs",
@@ -2331,52 +2135,6 @@ EXPECTED_CI = [
      "result": "in_progress", "trigger": "workflow_dispatch",
      "started": "2026-10-17T14:30:00Z"},
 ]
-
-
-class AskOnNewsTest(Fixture):
-    """Stop asks for an upload only when a dataset carries news."""
-
-    def stop(self):
-        return self.run_hook("stop", {"stop_hook_active": False})[0]
-
-    def write_ci_json(self, runs, indent=None):
-        os.makedirs(self.dash, exist_ok=True)
-        self.write(self.env.path("ci.json"), json.dumps(runs, indent=indent))
-
-    def test_sloc_alone_asks_nothing(self):
-        self.stop()
-        self.mark("lanes", "quota", "budget", "ci")
-        self.commit_file("x.cc", "int x;\n")
-        self.assertEqual(self.stop(), "")
-
-    def test_sloc_rides_along_with_another_ask(self):
-        self.stop()
-        self.mark(*dashboard_lanes.DATASETS)
-        self.commit_file("x.cc", "int x;\n")
-        self.launch()
-        reason = self.news()
-        self.assertIn("lanes", reason)
-        self.assertIn("sloc", reason)
-        self.assertTrue(reason.endswith(
-            "run dashboard_lanes.py mark-uploaded lanes sloc."), reason)
-
-    def test_ci_reread_with_the_same_runs_asks_nothing(self):
-        self.write_ci_json(EXPECTED_CI[:1])
-        self.stop()
-        self.mark(*dashboard_lanes.DATASETS)
-        self.write_ci_json(EXPECTED_CI[:1], indent=2)
-        self.assertEqual(self.stop(), "")
-
-    def test_ci_run_result_change_asks(self):
-        self.write_ci_json(EXPECTED_CI[:1])
-        self.stop()
-        self.mark(*dashboard_lanes.DATASETS)
-        changed = [dict(EXPECTED_CI[0], result="failure")]
-        self.write_ci_json(changed)
-        reason = self.news()
-        self.assertIn("ci.json", reason)
-        self.assertTrue(reason.endswith(
-            "run dashboard_lanes.py mark-uploaded ci."), reason)
 
 
 class CiRunsTest(Fixture):
@@ -2452,9 +2210,6 @@ class CiRunsTest(Fixture):
         with open(self.env.path("ci.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f), EXPECTED_CI)
         self.assertEqual(self.gh_calls[0][1]["cwd"], self.main_repo)
-        # The new dataset is asked for on Stop like the others.
-        self.assertIn("ci", dashboard_lanes.DATASETS)
-        self.assertIn("ci.json", self.news())
 
     def test_failing_gh_keeps_the_old_file_and_names_the_command(self):
         self.write_ci_json([])
@@ -2524,9 +2279,8 @@ class ClerkQueueTest(Fixture):
         return self.run_hook("stop", {"stop_hook_active": False})[0]
 
     def settle(self):
-        """Stop once and mark every dataset uploaded: stop asks nothing."""
+        """Stop once so the dashboard is settled: stop asks nothing."""
         self.stop()
-        self.mark(*dashboard_lanes.DATASETS)
 
     def add_items(self, n):
         for i in range(n):
@@ -2615,14 +2369,12 @@ class ClerkQueueTest(Fixture):
     def test_stop_does_not_ask_with_an_agent_running_and_fewer_items(self):
         self.settle()
         self.launch(prompt="none")
-        self.mark(*dashboard_lanes.DATASETS)
         self.add_items(4)
         self.assertEqual(self.stop(), "")
 
     def test_stop_nags_at_five_items_with_an_agent_running(self):
         self.settle()
         self.launch(prompt="none")
-        self.mark(*dashboard_lanes.DATASETS)
         self.add_items(5)
         message = json.loads(self.run_hook(
             "stop", {"stop_hook_active": False})[0])["systemMessage"]
@@ -2775,10 +2527,6 @@ class MechanizeNudgeTest(Fixture):
         self.ledger("implementation", "implementation", "review", "review")
         self.assertEqual(self.stop(), "")
 
-    def test_the_upload_class_has_its_skill_and_is_no_chore(self):
-        self.ledger("upload", "upload")
-        self.assertEqual(self.stop(), "")
-
     def test_each_chore_without_a_mechanism_nudges_by_its_class(self):
         for task_class in ("merge", "lane-setup", "quota"):
             with self.subTest(task_class=task_class):
@@ -2829,11 +2577,6 @@ class ChoreClassTest(Fixture):
             self.recorded_class(
                 "Bookkeeping clerk batch (orchestrator's queue):\n1. x\n"),
             "clerk")
-
-    def test_the_upload_skill_is_the_upload_class(self):
-        self.assertEqual(
-            self.recorded_class("Use the dcfs-dashboard-upload skill"),
-            "upload")
 
     def test_any_other_mechanical_dispatch_stays_mechanical(self):
         self.assertEqual(self.recorded_class("rename a thing"), "mechanical")

@@ -4,8 +4,7 @@
 
 Claude Code hooks call this tool with the hook's JSON on stdin; it records
 which subagents run on which lane, computes code size (SLOC) over the main
-checkout, writes the dashboard files, and tells the orchestrator when they
-differ from the last uploaded copies. Everything is event-driven except the
+checkout, and writes the dashboard files. Everything is event-driven except the
 hourly meter reading, an approved timer exception: no polling. See README.md in
 this directory for the hook configuration.
 
@@ -16,7 +15,6 @@ this directory for the hook configuration.
     dashboard_lanes.py orchestrator-session SESSION TRANSCRIPT
                                        log the main session's tokens (launched
                                        by stop, detached)
-    dashboard_lanes.py mark-uploaded DATASET...  record datasets as uploaded
     dashboard_lanes.py show            print the lanes file
     dashboard_lanes.py quota           read usage meters and update quota/budget
     dashboard_lanes.py ci              read the last CI runs into ci.json
@@ -33,12 +31,9 @@ this directory for the hook configuration.
     dashboard_lanes.py f-number check F<n>  say issued or unissued
 
 State lives in $DCFS_DASHBOARD_DIR (default ~/.cache/dcfs-dashboard):
-running.json, finished.json, lanes.json, uploaded.sha256,
-lanes.uploaded.json, lane_states.json, lane_states.uploaded.json,
-sloc.json, sloc.head, sloc.uploaded.sha256, quota.json,
-quota.uploaded.sha256, quota.read_at, quota.log, budget.json,
-budget.uploaded.sha256, ci.json, ci.uploaded.sha256, ci.read_sha, ci.log,
-plan.json, plan.head, plan.uploaded.sha256, clerk_queue.md,
+running.json, finished.json, lanes.json, lane_states.json,
+sloc.json, sloc.head, quota.json, quota.read_at, quota.log, budget.json,
+ci.json, ci.read_sha, ci.log, plan.json, plan.head, clerk_queue.md,
 clerk_brief.last.md, clerk_queue.dispatched, mechanize.nudged,
 f_numbers.issued (one F<n> per line, every number f-number allocate handed
 out; a number stays taken for good, across drains and clerk runs),
@@ -52,7 +47,6 @@ import dataclasses
 import datetime
 import fcntl
 import glob
-import hashlib
 import json
 import os
 import re
@@ -66,7 +60,6 @@ import zoneinfo
 # recorded history, whose prompts still say the old dircachefs-lanes/lane-N,
 # so both spellings stay recognised.
 LANE_IN_PROMPT = re.compile(r"dircachefs(?:/lanes|-lanes)/lane-(\d+)")
-UPLOAD_SKILL = "dcfs-dashboard-upload"
 LANE_DIR = re.compile(r"lane-(\d+)$")
 EFFORT_SUFFIX = re.compile(r"(.+)-(low|medium|high)$")
 FINISHED_KEPT = 50
@@ -116,9 +109,9 @@ TASK_CLASSES = {
 # or a script), under the name its plan entry gives. The Stop hook nudges for
 # a class only while its file is missing, so a skill that lands, or is
 # deleted, changes the nudge with no edit here. A class absent from the map
-# (implementation, review, and upload, which has its skill) is not a chore
-# without a mechanism. Rows of these classes are recorded by hand, with
-# `ledger add task_class=<class>`, except the clerk's: see task_class_of.
+# (implementation and review) is not a chore without a mechanism. Rows of
+# these classes are recorded by hand, with `ledger add task_class=<class>`,
+# except the clerk's: see task_class_of.
 CHORE_MECHANISMS = {
     "clerk": ".claude/skills/dcfs-clerk-batch/SKILL.md",
     "merge": "tools/agents/merge_lane.py",
@@ -346,7 +339,7 @@ def compute_sloc_rows(main_repo):
 
 
 def regenerate_sloc(env):
-    """Regenerates sloc.json if main HEAD changed. Returns True if changed."""
+    """Regenerates sloc.json if main HEAD changed."""
     head = git_rev_parse(env, "HEAD")
     recorded_head = None
     if os.path.exists(env.path("sloc.head")):
@@ -359,16 +352,6 @@ def regenerate_sloc(env):
         text = json.dumps(rows, indent=2) + "\n"
         write_atomic(env.path("sloc.json"), text)
         write_atomic(env.path("sloc.head"), head + "\n")
-
-    if not os.path.exists(env.path("sloc.json")):
-        return False
-    current_digest = hashlib.sha256(
-        read_text(env.path("sloc.json")).encode()
-    ).hexdigest()
-    uploaded = None
-    if os.path.exists(env.path("sloc.uploaded.sha256")):
-        uploaded = read_text(env.path("sloc.uploaded.sha256")).strip()
-    return current_digest != uploaded
 
 
 MONTHS = {
@@ -1152,108 +1135,6 @@ def ci_read_due(env, origin):
     return any(r.get("result") in UNFINISHED_RUNS for r in runs)
 
 
-DATASETS = ["lanes", "sloc", "quota", "budget", "ci", "plan"]
-# The datasets whose changes can ask for an upload; sloc is not among them.
-ASKING = ["lanes", "quota", "budget", "ci", "plan"]
-
-
-def dataset_paths(env, name):
-    json_path = env.path("%s.json" % name)
-    sha_file = (
-        "uploaded.sha256" if name == "lanes" else "%s.uploaded.sha256" % name
-    )
-    return json_path, env.path(sha_file)
-
-
-def file_digest(path):
-    return hashlib.sha256(read_text(path).encode("utf-8")).hexdigest()
-
-
-def lanes_material_changed(env):
-    """Whether lanes has a material change vs the last uploaded table."""
-    lanes_path = env.path("lanes.json")
-    if not os.path.exists(lanes_path):
-        return False
-    sha_path = env.path("uploaded.sha256")
-    if not os.path.exists(sha_path):
-        return True
-    if file_digest(lanes_path) == read_text(sha_path).strip():
-        return False
-
-    up_path = env.path("lanes.uploaded.json")
-    if not os.path.exists(up_path):
-        return True
-    up_rows = json.loads(read_text(up_path))
-
-    cur_states = load_json(env.path("lane_states.json"), {})
-    up_states = load_json(env.path("lane_states.uploaded.json"), {})
-    if cur_states != up_states:
-        return True
-
-    cur_rows = json.loads(read_text(lanes_path))
-
-    cur_by_lane = {r["lane"]: r for r in cur_rows if "lane" in r}
-    up_by_lane = {r["lane"]: r for r in up_rows if "lane" in r}
-
-    for name, cur in cur_by_lane.items():
-        if name == "orchestrator":
-            continue
-        up = up_by_lane.get(name)
-        if not up:
-            return True
-        # Newly dispatched: went to running from idle or override
-        if cur.get("state") == "running" and up.get("state") != "running":
-            return True
-        # Step changed (excluding running -> idle transitions)
-        if cur.get("state") != "idle" and up.get("state") != "idle":
-            if cur.get("step") != up.get("step"):
-                return True
-
-    return False
-
-
-def ci_outcomes(runs):
-    return {r["run"]: r["result"] for r in runs}
-
-
-def ci_material_changed(env):
-    """Whether ci has news vs the last uploaded runs: a run was added or
-    dropped, or a run's result changed. Other changes (a reread with the
-    same runs, a changed commit or start time) are not news."""
-    if not os.path.exists(env.path("ci.json")):
-        return False
-    up_path = env.path("ci.uploaded.json")
-    if not os.path.exists(up_path):
-        return True
-    return (ci_outcomes(json.loads(read_text(env.path("ci.json"))))
-            != ci_outcomes(json.loads(read_text(up_path))))
-
-
-def dataset_changed(env, name):
-    if name == "lanes":
-        return lanes_material_changed(env)
-    if name == "ci":
-        return ci_material_changed(env)
-    json_path, sha_path = dataset_paths(env, name)
-    if not os.path.exists(json_path):
-        return False
-    uploaded = (
-        read_text(sha_path).strip() if os.path.exists(sha_path) else None
-    )
-    return file_digest(json_path) != uploaded
-
-
-def file_changed(path, uploaded_path):
-    if not os.path.exists(path):
-        return False
-    uploaded = (
-        read_text(uploaded_path).strip()
-        if os.path.exists(uploaded_path)
-        else None
-    )
-    return file_digest(path) != uploaded
-
-
 def load_json(path, default):
     if not os.path.exists(path):
         return default
@@ -1293,12 +1174,6 @@ def record_agent(env, event):
     front = frontmatter(env, tool_input["subagent_type"])
     match = LANE_IN_PROMPT.search(tool_input["prompt"])
     lane = "lane-" + match.group(1) if match else None
-    # An uploader works on the dashboard, not in a lane, even when its prompt
-    # names a lane's path: it must not make the lane look newly dispatched
-    # (and so ask for another upload).
-    if (tool_input["subagent_type"] == "dcfs-mechanical"
-            and UPLOAD_SKILL in tool_input["prompt"]):
-        lane = None
     if lane:
         clear_lane_override(env, lane)
     running = load_json(env.path("running.json"), {})
@@ -1441,51 +1316,20 @@ def build_rows(env):
 
 
 def regenerate(env):
-    """Writes lanes.json; returns whether it differs from uploaded copy."""
+    """Writes lanes.json."""
     text = json.dumps(build_rows(env), indent=2) + "\n"
     write_atomic(env.path("lanes.json"), text)
-    return dataset_changed(env, "lanes")
 
 
-def dataset_ask(env):
-    """The sentence asking for uploads of the datasets with news, or "".
-
-    Only news asks. sloc never asks on its own: it rides along with an ask.
-    """
-    asking = [name for name in ASKING if dataset_changed(env, name)]
-    if not asking:
-        return ""
-    names = [
-        name for name in DATASETS
-        if name in asking or (name == "sloc" and dataset_changed(env, name))
-    ]
-    paths = [env.path("%s.json" % name) for name in names]
-    mark_command = "dashboard_lanes.py mark-uploaded %s." % " ".join(names)
-    if len(names) == 1:
-        return (
-            "Dashboard %s changed: upload %s to the dashboard's %s dataset "
-            "(skill: dcfs-dashboard-upload) and run %s"
-            % (names[0], paths[0], names[0], mark_command)
-        )
-    names_str = ", ".join(names[:-1]) + " and " + names[-1]
-    paths_str = ", ".join(paths[:-1]) + " and " + paths[-1]
-    return (
-        "Dashboard %s changed: upload %s (skill: dcfs-dashboard-upload) "
-        "and run %s"
-        % (names_str, paths_str, mark_command)
-    )
-
-
-def upload_context(env):
-    """The PostToolUse output with the dashboard and clerk asks, or ""."""
+def post_tool_use_context(env):
+    """The PostToolUse output with the clerk ask, or ""."""
     regenerate(env)
-    asks = [dataset_ask(env), clerk_ask(env, full_only=True)]
-    text = " ".join(ask for ask in asks if ask)
-    if not text:
+    ask = clerk_ask(env, full_only=True)
+    if not ask:
         return ""
     return json.dumps({"hookSpecificOutput": {
         "hookEventName": "PostToolUse",
-        "additionalContext": text,
+        "additionalContext": ask,
     }})
 
 
@@ -1562,13 +1406,10 @@ def resolve_step(env, prompt, description):
 
 def task_class_of(subagent_type, prompt):
     """The ledger's task class: the agent type's, except that a
-    dcfs-mechanical dispatch of a chore with a class of its own (the clerk
-    batch brief, the dashboard upload skill) is of that class."""
-    if subagent_type == "dcfs-mechanical":
-        if prompt.startswith(CLERK_BRIEF_HEAD):
-            return "clerk"
-        if UPLOAD_SKILL in prompt:
-            return "upload"
+    dcfs-mechanical dispatch of the clerk batch brief is of the clerk class."""
+    if (subagent_type == "dcfs-mechanical"
+            and prompt.startswith(CLERK_BRIEF_HEAD)):
+        return "clerk"
     return TASK_CLASSES.get(subagent_type, "")
 
 
@@ -2448,7 +2289,7 @@ def post_agent(env, event):
         record_ledger_dispatch(env, event)
     except (OSError, ValueError, KeyError) as e:
         env.stderr.write("dashboard_lanes: ledger: %r\n" % e)
-    return upload_context(env)
+    return post_tool_use_context(env)
 
 
 def post_message(env, event):
@@ -2468,7 +2309,7 @@ def post_message(env, event):
     running[target] = record
     write_atomic(env.path("running.json"), json.dumps(running, indent=2))
     write_atomic(env.path("finished.json"), json.dumps(finished, indent=2))
-    return upload_context(env)
+    return post_tool_use_context(env)
 
 
 def subagent_stop(env, event):
@@ -2554,49 +2395,12 @@ def stop(env, event):
         write_atomic(env.path("ci.read_sha"), (origin or "") + "\n")
         launch_reader(env, "ci")
 
-    # Dashboard news is not announced here: the PostToolUse reminder tells
-    # the orchestrator on its next tool call. Nothing here blocks, since a
-    # block forces an extra turn (30 or more on 2026-10-18); the clerk ask
-    # and the nudges are a systemMessage, which the user sees.
+    # Nothing here blocks, since a block forces an extra turn (30 or more on
+    # 2026-10-18); the clerk ask and the nudges are a systemMessage, which
+    # the user sees.
     nags = [clerk_ask(env)] + mechanize_nudges(env)
     text = " ".join(nag for nag in nags if nag)
     return json.dumps({"systemMessage": text}) if text else ""
-
-
-def mark_uploaded(env, names):
-    """Records the named datasets as uploaded; the others stay changed.
-
-    Lane states belong to the lanes dataset: they are shown in its table.
-    """
-    if not names:
-        raise ValueError("usage: mark-uploaded DATASET... (one of: %s)"
-                         % " ".join(DATASETS))
-    for name in names:
-        if name not in DATASETS:
-            raise ValueError("unknown dataset %r" % name)
-    marked = False
-    for name in names:
-        json_path, sha_path = dataset_paths(env, name)
-        if os.path.exists(json_path):
-            write_atomic(sha_path, file_digest(json_path) + "\n")
-            marked = True
-    if not marked:
-        raise FileNotFoundError("no dashboard files to mark uploaded")
-    if "ci" in names and os.path.exists(env.path("ci.json")):
-        write_atomic(
-            env.path("ci.uploaded.json"), read_text(env.path("ci.json")))
-    if "lanes" in names:
-        if os.path.exists(env.path("lanes.json")):
-            write_atomic(
-                env.path("lanes.uploaded.json"),
-                read_text(env.path("lanes.json")),
-            )
-        states_path = env.path("lane_states.json")
-        write_atomic(
-            env.path("lane_states.uploaded.json"),
-            json.dumps(load_json(states_path, {}), indent=2) + "\n",
-        )
-    return ""
 
 
 def show(env):
@@ -2651,8 +2455,6 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
                     stdout.write(clerk_queue(env, argv[1:]))
                 elif argv[0] == "f-number":
                     stdout.write(f_number(env, argv[1:]))
-                elif argv[0] == "mark-uploaded":
-                    stdout.write(mark_uploaded(env, argv[1:]))
                 elif argv[0] in MANUAL:
                     stdout.write(MANUAL[argv[0]](env))
                 else:

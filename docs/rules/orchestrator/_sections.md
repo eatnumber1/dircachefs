@@ -222,7 +222,6 @@ instead.
 |---|---|
 | Stop hook (`tools/agents/dashboard_lanes.py stop`) | Run it by hand at the end of a turn. When it reports clerk-queue items, drain them (`python3 -I tools/agents/dashboard_lanes.py clerk-queue drain`) and hand the batch to `dcfs-mechanical`. |
 | PreToolUse hook on Bash (`tools/agents/bash_guard.py`, registered in `.claude/settings.json`) | None is configured. Obey by hand the seven rules it enforces: [`rule-no-pkill-self`](/docs/rules/agents/no-pkill-self.md), [`rule-cd-into-lane`](/docs/rules/agents/cd-into-lane.md), [`rule-no-bazel-run-fast`](/docs/rules/process/no-bazel-run-fast.md), [`rule-no-reset-hard-dirty`](/docs/rules/process/no-reset-hard-dirty.md), [`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md), [`rule-parallelism-and-budget`](/docs/rules/process/parallelism-and-budget.md) and [`rule-no-bash-bazel-cache`](/docs/rules/process/no-bash-bazel-cache.md). |
-| Dashboard uploads (`dcfs-dashboard-upload`) | A maintainer's upload to claude.ai through its Artifact tool, which OpenCode lacks. Skip it unless you publish the dashboard; the data stays current in `~/.cache/dcfs-dashboard/`. Run `mark-uploaded` only after a real upload. |
 | Claude quota (`tools/agents/claude_usage.py`) | Reads Claude Code's own usage; it does not measure spend through OpenCode. Use your provider's usage page. |
 | Scheduled wakeups | None. Prompt the session yourself at the time. |
 | Skills in `.claude/skills/` | OpenCode loads them; use the `skill` tool. |

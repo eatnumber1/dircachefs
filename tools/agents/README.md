@@ -106,13 +106,11 @@ until a deadline.
 
 ## dashboard_lanes
 
-Keeps the "lanes" table and "Code size" panel of the private claude.ai
-dashboard current. Claude Code hooks call it with the hook's JSON on stdin;
-it records which subagents run on which lane, computes code size (SLOC) over
-the main checkout, writes `lanes.json` and `sloc.json`, and tells the
-orchestrator when either file differs from the last uploaded copy. Everything
-is event-driven except the hourly meter reading, an approved timer exception:
-nothing polls.
+Keeps the "lanes" table and "Code size" panel of the dashboard current.
+Claude Code hooks call it with the hook's JSON on stdin; it records which
+subagents run on which lane, computes code size (SLOC) over the main checkout,
+and writes the dashboard files. Everything is event-driven except the hourly
+meter reading, an approved timer exception: nothing polls.
 
 Subcommands (all read the hook JSON from stdin, all exit 0):
 
@@ -123,14 +121,12 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   `resolvedModel`, else the `model:` of `.claude/agents/<type>.md`) and effort
   (`tool_input.effort`, else that file's `effort:`); a foreground agent
   records nothing. Calls made by a subagent (the input has `agent_id`) are
-  ignored. If a dataset has news
-  since the last upload it prints `additionalContext` telling the
-  orchestrator to upload the files, followed by the clerk ask when the queue
-  holds 5 items.
+  ignored. It prints the clerk ask as `additionalContext` when the queue
+  holds 5 items, nothing else.
 - `post-message` (PostToolUse, matcher `SendMessage`): when `tool_input.to`
   names a finished agent, moves it back to running (the orchestrator resumed
-  it), regenerates and prints the same `additionalContext` as `post-agent` if
-  the table changed; any other target prints nothing. Calls made by a
+  it) and regenerates, printing the clerk ask as `additionalContext` when the
+  queue holds 5 items; any other target prints nothing. Calls made by a
   subagent are ignored.
 - `subagent-stop` (SubagentStop): removes the agent (keeping its record in
   `finished.json`, the most recent 50, so `post-message` can resume it),
@@ -141,9 +137,8 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   launches the detached `ci` reader once when `origin/main` differs from
   `ci.read_sha` or `ci.json` has a run that is `in_progress` or `queued`
   (recording `origin/main` in `ci.read_sha`). It never blocks, since a block
-  forces an extra turn (30 or more on 2026-10-18). It prints nothing for dataset
-  news (the PostToolUse reminder tells the orchestrator on its next tool call).
-  It also launches the `orchestrator-session` command, detached, with the
+  forces an extra turn (30 or more on 2026-10-18). It also launches the
+  `orchestrator-session` command, detached, with the
   event's `session_id` and `transcript_path` (not for a subagent's stop or a
   session whose `cwd` is a lane, which is foreman's and has its row from
   foreman). A real orchestrator transcript is over 100 MB
@@ -171,30 +166,9 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   the main checkout. The map and the files are the whole answer to "has a
   script or skill": a skill that lands, or is deleted, changes the nudge with
   no edit to the hook. Classes not in the map (`implementation`, `review`,
-  `upload`, ...) never nudge. Only the clerk's rows get their class from the
+  ...) never nudge. Only the clerk's rows get their class from the
   hook; record a hand-run chore with `ledger add task_class=<class>`. To
   cover a new chore, add it to the map.
-  `post-agent` treats a `dcfs-mechanical` agent whose prompt names the
-  `dcfs-dashboard-upload` skill as laneless, even if the prompt names a lane
-  path, so an upload does not mark
-  `lanes.json` changed. When each dataset asks:
-  - `lanes`: on material changes compared with the last uploaded table (a
-    lane's step changed, an agent was newly dispatched, or an override was set
-    or cleared; a lane going to idle by SubagentStop alone asks nothing).
-  - `quota` and `budget`: whenever a new meter reading changes them.
-  - `ci`: when a run was added or dropped, or a run's `result` differs from
-    `ci.uploaded.json`. A reread with the same runs asks nothing.
-  - `sloc`: never on its own. When another dataset asks and `sloc` has also
-    changed, `sloc` is named in the same ask.
-- `mark-uploaded DATASET...`: records the named datasets (`lanes`, `sloc`,
-  `quota`, `budget`, `ci`) as uploaded at their current contents
-  (`uploaded.sha256`, `lanes.uploaded.json` and `lane_states.uploaded.json`
-  for lanes, `sloc.uploaded.sha256`, `quota.uploaded.sha256`,
-  `budget.uploaded.sha256`, `ci.uploaded.sha256` and `ci.uploaded.json`
-  for ci).
-  Datasets not named stay changed. With no names it is a usage error. The
-  orchestrator runs it with the names the Stop hook's reason gives, after
-  uploading those datasets.
 - `show`: prints the table.
 - `quota`: runs the usage meters (claude_usage.py, agy /usage,
   codex_meter.py --json and opencode_go.py), writes `quota.json`, appends
@@ -324,7 +298,7 @@ id	dispatched	step	task_class	agent	model	effort	tokens	duration_s	rounds	blocke
     `investigation`, `dcfs-protocol` -> `protocol`, `dcfs-reviewer` ->
     `review`, `dcfs-style-reviewer` -> `style-review`), overridable later.
     A `dcfs-mechanical` dispatch whose prompt is a drained clerk brief is
-    `clerk`, and one naming the `dcfs-dashboard-upload` skill is `upload`.
+    `clerk`.
   - `agent`: agent type name (or `agy` for orchestrator-added jobs).
   - `model`: resolved model name.
   - `effort`: resolved effort level.
@@ -397,15 +371,13 @@ meters can only be known by reading them). If a meter fails or times out,
 previous rows are kept and the failure is reported to stderr.
 
 State is in `$DCFS_DASHBOARD_DIR` (default `~/.cache/dcfs-dashboard/`):
-`running.json`, `finished.json`, `lanes.json`, `uploaded.sha256`,
-`lanes.uploaded.json`, `lane_states.json`, `lane_states.uploaded.json`,
-`sloc.json`, `sloc.head`, `sloc.uploaded.sha256`, `quota.json`,
-`quota.uploaded.sha256`, `quota.read_at`, `quota.log`, `budget.json`,
-`budget.uploaded.sha256`, `ci.json`, `ci.uploaded.sha256`, `ci.read_sha`,
-`ci.log`, `plan.json`, `plan.head`, `plan.uploaded.sha256`, `clerk_queue.md`,
-`clerk_brief.last.md`, `clerk_queue.dispatched`, `f_numbers.issued` (one
-`F<n>` per line, kept for good), `mechanize.nudged`, and an optional config.json
-(`{"model": ..., "effort": ...}`) for the orchestrator row.
+`running.json`, `finished.json`, `lanes.json`, `lane_states.json`,
+`sloc.json`, `sloc.head`, `quota.json`, `quota.read_at`, `quota.log`,
+`budget.json`, `ci.json`, `ci.read_sha`, `ci.log`, `plan.json`, `plan.head`,
+`clerk_queue.md`, `clerk_brief.last.md`, `clerk_queue.dispatched`,
+`f_numbers.issued` (one `F<n>` per line, kept for good), `mechanize.nudged`,
+and an optional config.json (`{"model": ..., "effort": ...}`) for the
+orchestrator row.
 A malformed input or an unreadable state file prints one line to stderr and
 exits 0, because a failing hook can wedge the session.
 
@@ -1709,9 +1681,9 @@ Tests: `//tools/agents:bash_guard_test`.
 Mission Control, the second dashboard (step 25.94). It replaces the claude.ai
 artifact for the OpenCode setup, which has no hooks to upload from. It
 collects the **Ops** and **Product** views into one state file and prints
-them as text; the page shows the **Ops** view. `dashboard_lanes.py` and its
-upload code stay as they are; `dashboard.py` imports its meter parsers,
-`lane_branch` and file helpers.
+them as text; the page shows the **Ops** view. `dashboard_lanes.py` keeps
+the lanes table and dashboard files; `dashboard.py` imports its meter
+parsers, `lane_branch` and file helpers.
 
 ```bash
 python3 -I tools/agents/dashboard.py refresh [--read-meters]
