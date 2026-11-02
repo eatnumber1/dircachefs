@@ -38,6 +38,59 @@ py_test(
     deps = [":ir_sim_lib"],
 )
 
+# Tests of the duplicate report (their libraries come in the next commit).
+py_test(
+    name = "ir_groups_test",
+    size = "small",
+    srcs = ["ir_groups_test.py"],
+    main = "ir_groups_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":ir_groups_lib"],
+)
+
+py_test(
+    name = "ir_report_test",
+    size = "small",
+    srcs = ["ir_report_test.py"],
+    main = "ir_report_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":ir_report"],
+)
+
+py_test(
+    name = "ir_localize_test",
+    size = "small",
+    srcs = ["ir_localize_test.py"],
+    main = "ir_localize_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":ir_localize"],
+)
+
+py_test(
+    name = "ir_dups_test",
+    size = "small",
+    srcs = ["ir_dups_test.py"],
+    main = "ir_dups_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":ir_dups_lib"],
+)
+
+py_test(
+    name = "ir_subset_test",
+    size = "small",
+    srcs = ["ir_subset_test.py"],
+    args = [
+        "$(rootpath :ir_subset_first)",
+        "$(rootpath :ir_subset_second)",
+    ],
+    data = [
+        ":ir_subset_first",
+        ":ir_subset_second",
+    ],
+    main = "ir_subset_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Every C++ source of this package, for //tools:approved_macros_test (the
 # scan of macro definitions); tools/repo_shape.py checks that no package
 # with C++ lacks this group.
