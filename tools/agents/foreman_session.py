@@ -533,8 +533,7 @@ class Turn:
                 auto_compact_tokens=COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS,
                 resume=session)
             idx = cmd.index("--allowedTools")
-            cmd[idx + 1] = (foreman.CLAUDE_WRITE_TOOLS + ","
-                            + ",".join(CLAUDE_CROSS_SESSION_TOOLS))
+            cmd[idx + 1] += "," + ",".join(CLAUDE_CROSS_SESSION_TOOLS)
             return (cmd + ["--replay-user-messages"],
                     foreman.claude_user_line(prompt))
         if self.backend == "agy":

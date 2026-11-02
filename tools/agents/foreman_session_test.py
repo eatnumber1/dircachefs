@@ -354,6 +354,8 @@ class InboxTest(unittest.TestCase):
                     # Every turn may reach "Dircachefs Main" (F391): the write
                     # tools plus the cross-session tools, in one --allowedTools.
                     for turn in (bootstrap, turn1, turn2):
+                        self.assertEqual(
+                            turn["argv"].count("--allowedTools"), 1)
                         idx = turn["argv"].index("--allowedTools")
                         allowed = turn["argv"][idx + 1].split(",")
                         for tool in foreman.CLAUDE_WRITE_TOOLS.split(","):
