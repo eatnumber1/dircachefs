@@ -76,6 +76,37 @@ class FailWritesPastTheSizeLimit {
   void (*old_handler_)(int) = SIG_DFL;
 };
 
+// Limits the descriptors this process may open to those below `limit`
+// (RLIMIT_NOFILE, setrlimit(2)) for the helper's lifetime: an open past it
+// fails with EMFILE.
+class LimitOpenFiles {
+ public:
+  explicit LimitOpenFiles(rlim_t limit) {
+    absl::StatusOr<struct rlimit> old = syscalls::getrlimit(RLIMIT_NOFILE);
+    status_ = old.status();
+    if (!old.ok()) {
+      return;
+    }
+    old_limit_ = *old;
+    struct rlimit small = old_limit_;
+    small.rlim_cur = limit;
+    status_ = syscalls::setrlimit(RLIMIT_NOFILE, small);
+  }
+  LimitOpenFiles(const LimitOpenFiles &) = delete;
+  LimitOpenFiles &operator=(const LimitOpenFiles &) = delete;
+  LimitOpenFiles(LimitOpenFiles &&) = delete;
+  LimitOpenFiles &operator=(LimitOpenFiles &&) = delete;
+  ~LimitOpenFiles() {
+    syscalls::setrlimit(RLIMIT_NOFILE, old_limit_).IgnoreError();
+  }
+
+  const absl::Status &status() const { return status_; }
+
+ private:
+  absl::Status status_;
+  struct rlimit old_limit_ = {};
+};
+
 // The client id used in the tests, in the <unix ns>-<pid>-<counter> shape
 // (plan note docs/plan/notes/lane-containment-deploy-2026-10-31.md, section
 // 8a), and the permissions and size bounds from spool_runner.cc / section 8a.
@@ -2207,6 +2238,54 @@ TEST_F(SpoolRunnerTest, ServeStopsWhenTheWaitFails) {
   };
   EXPECT_THAT(runner.Serve(keep_serving),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// No descriptor left for the inotify instance: the wait fails with EMFILE
+// (inotify_init1(2)).
+TEST_F(SpoolRunnerTest, TheWaitFailsWithoutADescriptorForItsWatch) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  ASSERT_OK_AND_ASSIGN(int lowest, testonly::LowestFreeDescriptor());
+  absl::Status waited;
+  {
+    LimitOpenFiles limit(lowest);
+    ASSERT_THAT(limit.status(), IsOk());
+    waited = runner.WaitForRequest();
+  }
+  EXPECT_THAT(waited, StatusIs(absl::StatusCode::kResourceExhausted));
+}
+
+// One descriptor left: the watch gets it, and the listing of incoming/ cannot
+// open the directory.
+TEST_F(SpoolRunnerTest, TheWaitFailsWhenIncomingCannotBeOpenedToList) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  ASSERT_OK_AND_ASSIGN(int lowest, testonly::LowestFreeDescriptor());
+  absl::Status waited;
+  {
+    LimitOpenFiles limit(lowest + 1);
+    ASSERT_THAT(limit.status(), IsOk());
+    waited = runner.WaitForRequest();
+  }
+  EXPECT_THAT(waited, StatusIs(absl::StatusCode::kResourceExhausted));
+}
+
+// A request that arrives while Serve waits, and fails (fail-stop), stops it.
+TEST_F(SpoolRunnerTest, ServeStopsAtARequestThatFailsAfterAWait) {
+  FakeOperations ops;
+  ops.fast_forward_main_status = absl::FailedPreconditionError("main dirty");
+  Runner runner(spool_dir_, ops);
+  std::vector<std::string> rounds;
+  auto keep_serving = [&] {
+    rounds.emplace_back("asked");
+    WriteIncoming(absl::StrCat(kId, ".json"),
+                  MakeRequestJson(kId, "merge", "1", "feature"));
+    return true;
+  };
+  EXPECT_THAT(runner.Serve(keep_serving),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(rounds, ElementsAre("asked"));
+  EXPECT_FALSE(AnswerExists(kId));
 }
 
 }  // namespace

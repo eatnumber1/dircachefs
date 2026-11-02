@@ -131,7 +131,8 @@ class Runner {
   // that arrives in between wakes the wait: an event, not a polling loop
   // (section 8a). `before_read`, a test's, runs each time just before it
   // blocks.
-  absl::Status WaitForRequest(absl::AnyInvocable<void()> before_read = nullptr);
+  absl::Status WaitForRequest(absl::AnyInvocable<void()> before_read);
+  absl::Status WaitForRequest();
 
   // The runner's service (section 5.5): RecoverAndRun, then, for as long as
   // `keep_serving` says so, waits for a request and runs every one waiting.

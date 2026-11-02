@@ -23,8 +23,9 @@ struct Command {
   std::vector<std::string> argv;
   // The directory it starts in; empty for the caller's own.
   std::string directory;
-  // NAME=value entries added to (or replacing in) the caller's environment.
-  std::vector<std::string> environment;
+  // Variables (name, value) added to (or replacing in) the caller's
+  // environment.
+  std::vector<std::pair<std::string, std::string>> environment;
   // Whether standard error comes back with standard output; when false it
   // goes where the caller's goes.
   bool with_stderr = true;
@@ -97,8 +98,8 @@ class GitOperations : public Operations {
   // The commit `revision` names in the repository at `directory`.
   absl::StatusOr<std::string> Commit(std::string_view directory,
                                      std::string_view revision) const;
-  absl::StatusOr<CommandResult> MergeLane(const SpoolRequest &request,
-                                          bool check) const;
+  // merge_lane [--check] in the runner's checkout: passed when it exits 0.
+  Outcome MergeLane(const SpoolRequest &request, bool check) const;
   absl::Status ResetRunnerCheckout() const;
 
   GitPaths paths_;

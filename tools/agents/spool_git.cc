@@ -51,17 +51,14 @@ absl::Status Redirect(bool with_stderr, const FileDescriptor &fd) {
   return absl::OkStatus();
 }
 
-// In the child, after the fork: adds NAME=value entries to the environment
-// that execv(2) hands on (execve(2) is not allowed here,
-// tools/banned_symbols.txt).
-void AddEnvironment(const std::vector<std::string> &environment) {
+// In the child, after the fork: adds `environment` to the environment that
+// execv(2) hands on (execve(2) is not allowed here, tools/banned_symbols.txt).
+void AddEnvironment(
+    const std::vector<std::pair<std::string, std::string>> &environment) {
   // NOLINTBEGIN(concurrency-mt-unsafe): the runner has one thread, and this is
   // the child of its fork: nothing else reads the environment.
-  for (const std::string &entry : environment) {
-    size_t equals = entry.find('=');
-    if (equals == std::string::npos) continue;
-    setenv(entry.substr(0, equals).c_str(), entry.substr(equals + 1).c_str(),
-           1);
+  for (const auto &[name, value] : environment) {
+    setenv(name.c_str(), value.c_str(), 1);
   }
   // NOLINTEND(concurrency-mt-unsafe)
 }
@@ -79,9 +76,8 @@ absl::StatusOr<CommandResult> RunCommand(const Command &command) {
   ASSIGN_OR_RETURN(auto channel, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   ASSIGN_OR_RETURN(pid_t child, syscalls::fork());
   if (child == 0) {
-    if (!Redirect(command.with_stderr, channel.second).ok()) {
-      syscalls::_exit(kRedirectFailed);
-    }
+    bool redirected = Redirect(command.with_stderr, channel.second).ok();
+    if (!redirected) syscalls::_exit(kRedirectFailed);
     if (!command.directory.empty() &&
         !syscalls::chdir(command.directory).ok()) {
       syscalls::_exit(kNotStarted);
@@ -90,22 +86,16 @@ absl::StatusOr<CommandResult> RunCommand(const Command &command) {
     syscalls::execv(command.argv.front(), command.argv).IgnoreError();
     syscalls::_exit(kNotStarted);
   }
-  CommandResult result;
-  absl::Status read = absl::OkStatus();
   channel.second.Close().IgnoreError();
   absl::StatusOr<std::string> output = ReadAll(channel.first);
-  if (output.ok()) {
-    result.output = *std::move(output);
-  } else {
-    read = output.status();
-    // A child with output pending is blocked writing it; it ends only when
-    // nobody can read it any more (EPIPE).
-    channel.first.Close().IgnoreError();
-  }
+  // A child with output pending is blocked writing it; after a failed read it
+  // ends only when nobody can read it any more (EPIPE).
+  if (!output.ok()) channel.first.Close().IgnoreError();
   // A child that was started is always waited for.
   int wait_status = 0;
   RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status());
-  RETURN_IF_ERROR(read);
+  CommandResult result;
+  ASSIGN_OR_RETURN(result.output, std::move(output));
   result.exit_code = WIFSIGNALED(wait_status)
                          ? kSignalStatusBase + WTERMSIG(wait_status)
                          : WEXITSTATUS(wait_status);
@@ -212,19 +202,23 @@ absl::Status GitOperations::ResetRunnerCheckout() const {
   return GitSucceeds(paths_.runner, {"clean", "-q", "-f", "-d"});
 }
 
-absl::StatusOr<CommandResult> GitOperations::MergeLane(
-    const SpoolRequest &request, bool check) const {
-  Command command{
-      .argv = paths_.merge_lane,
-      .directory = paths_.runner,
-      .environment = {absl::StrCat("DCFS_MAIN_REPO=", paths_.runner)}};
+Outcome GitOperations::MergeLane(const SpoolRequest &request,
+                                 bool check) const {
+  Command command{.argv = paths_.merge_lane,
+                  .directory = paths_.runner,
+                  .environment = {{"DCFS_MAIN_REPO", paths_.runner}}};
   if (check) command.argv.emplace_back("--check");
   for (std::string_view arg :
        {std::string_view("--lane"), std::string_view(request.lane()),
         std::string_view("--branch"), std::string_view(request.branch())}) {
     command.argv.emplace_back(arg);
   }
-  return RunCommand(command);
+  absl::StatusOr<CommandResult> run = RunCommand(command);
+  if (!run.ok()) {
+    return {.ok = false,
+            .tail = absl::StrCat("running merge_lane: ", run.status())};
+  }
+  return {.ok = run->exit_code == 0, .tail = std::move(run->output)};
 }
 
 Outcome GitOperations::MergeLaneCheck(const SpoolRequest &request) {
@@ -233,28 +227,20 @@ Outcome GitOperations::MergeLaneCheck(const SpoolRequest &request) {
     return {.ok = false,
             .tail = absl::StrCat("resetting the runner's checkout: ", reset)};
   }
-  absl::StatusOr<CommandResult> run = MergeLane(request, /*check=*/true);
-  if (!run.ok()) {
-    return {.ok = false,
-            .tail = absl::StrCat("running merge_lane: ", run.status())};
-  }
-  return {.ok = run->exit_code == 0, .tail = std::move(run->output)};
+  return MergeLane(request, /*check=*/true);
 }
 
 Outcome GitOperations::MergeLaneMerge(const SpoolRequest &request) {
-  absl::StatusOr<CommandResult> run = MergeLane(request, /*check=*/false);
-  if (!run.ok()) {
-    return {.ok = false,
-            .tail = absl::StrCat("running merge_lane: ", run.status())};
-  }
-  if (run->exit_code != 0) return {.ok = false, .tail = std::move(run->output)};
+  Outcome merged = MergeLane(request, /*check=*/false);
+  if (!merged.ok) return merged;
   absl::StatusOr<std::string> commit = Commit(paths_.runner, "refs/heads/main");
   if (!commit.ok()) {
     return {.ok = false,
             .tail = absl::StrCat(
-                run->output, "reading the merged commit: ", commit.status())};
+                merged.tail, "reading the merged commit: ", commit.status())};
   }
-  return {.ok = true, .tail = std::move(run->output), .commit = *commit};
+  merged.commit = *std::move(commit);
+  return merged;
 }
 
 // Objects only: no ref and no FETCH_HEAD of main changes (git-fetch(1),
@@ -315,16 +301,17 @@ absl::StatusOr<std::string> GitOperations::KeepFetch(
     const SpoolRequest &request) {
   std::string lane = LanePath(request.lane());
   std::string ref = absl::StrCat("refs/heads/", request.branch());
-  ASSIGN_OR_RETURN(std::string commit, Commit(lane, ref));
+  ASSIGN_OR_RETURN(std::string tip, Commit(lane, ref));
   RETURN_IF_ERROR(GitSucceeds(
       paths_.main, {"fetch", "-q", "--no-write-fetch-head", lane, ref}));
-  if (!MainHasObjects(request, commit)) {
-    // The branch moved between the two reads: the commit read first is not
-    // what the fetch brought.
-    return FailedPreconditionErrorBuilder()
-           << "lane-" << request.lane() << "'s branch moved during the fetch";
-  }
-  return commit;
+  // The branch moved between the read and the fetch: the fetch brought
+  // another commit's objects, and a keep ref at `tip` would name objects main
+  // may not have. A race with the lane's own git, refused here.
+  if (!MainHasObjects(request, tip)) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("lane-", request.lane(), "'s branch moved in the fetch"));
+  }  // the keep-fetch race
+  return tip;
 }
 
 // Create-only: an empty <oldvalue> makes sure "that the ref you are creating

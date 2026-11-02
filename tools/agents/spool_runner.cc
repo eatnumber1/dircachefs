@@ -635,7 +635,7 @@ absl::Status Runner::WaitForRequest(absl::AnyInvocable<void()> before_read) {
   ASSIGN_OR_RETURN(std::vector<std::string> entries,
                    ListDirectory(incoming_dir_));
   while (!HasRequest(entries)) {
-    if (before_read) before_read();
+    before_read();
     // The events only say that incoming/ changed; the listing is what counts,
     // so they are read and dropped. The size reads "at least one event"
     // (inotify(7)); the read blocks until there is one.
@@ -645,6 +645,10 @@ absl::Status Runner::WaitForRequest(absl::AnyInvocable<void()> before_read) {
     ASSIGN_OR_RETURN(entries, ListDirectory(incoming_dir_));
   }
   return absl::OkStatus();
+}
+
+absl::Status Runner::WaitForRequest() {
+  return WaitForRequest([] {});
 }
 
 absl::Status Runner::Serve(absl::AnyInvocable<bool()> keep_serving) {

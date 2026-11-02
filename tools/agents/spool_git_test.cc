@@ -12,6 +12,7 @@
 #include "tools/agents/spool_git.h"
 
 #include <fcntl.h>
+#include <sys/resource.h>
 // include-cleaner looks for setenv(3) in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): it is defined there.
 #include <stdlib.h>
@@ -56,6 +57,7 @@ constexpr std::string_view kBusybox = "/bin/busybox";
 constexpr std::string_view kGit = "/usr/bin/git";
 constexpr std::string_view kShell = "/bin/sh";
 constexpr mode_t kFileMode = 0644;
+constexpr mode_t kExecutableMode = 0755;
 
 // The stand-in for merge_lane, run as `sh -c SCRIPT merge_lane GIT LANES
 // [--check] --lane N --branch B` in the runner's checkout. It checks that
@@ -88,10 +90,11 @@ fi
   echo "merged: lane-$lane $branch"
 )sh";
 
-void WriteFile(const std::string &path, std::string_view text) {
+void WriteFile(const std::string &path, std::string_view text,
+               mode_t mode = kFileMode) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
+      syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, mode));
   ASSERT_THAT(backing::Write(fd, text.data(), text.size()), IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
 }
@@ -217,7 +220,7 @@ TEST_F(SpoolGitTest, RunCommandRunsInTheDirectoryWithTheAddedEnvironment) {
                            "pwd; echo \"$SPOOL_GIT_TEST\"; echo err >&2; exit "
                            "3"},
                   .directory = lane_,
-                  .environment = {"SPOOL_GIT_TEST=added"}}));
+                  .environment = {{"SPOOL_GIT_TEST", "added"}}}));
   EXPECT_EQ(run.exit_code, 3);
   EXPECT_EQ(run.output, absl::StrCat(lane_, "\nadded\nerr\n"));
 }
@@ -387,6 +390,86 @@ TEST_F(SpoolGitTest, PublishOfACommitTheRunnerDoesNotHaveFails) {
   EXPECT_THAT(ops.PublishObjects(request, feature_), Not(IsOk()));
 }
 
+// No descriptor left: neither a program nor git can be started, which is an
+// error (EMFILE, socketpair(2)), not a result.
+TEST_F(SpoolGitTest, AProgramThatCannotBeStartedIsAnError) {
+  GitOperations ops(Paths());
+  SpoolRequest request = Request("keep_ref", "feature", "step-1");
+  ASSERT_OK_AND_ASSIGN(int lowest, testonly::LowestFreeDescriptor());
+  ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
+  struct rlimit tight = saved;
+  tight.rlim_cur = lowest;
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
+  absl::StatusOr<CommandResult> run =
+      RunCommand({.argv = {std::string(kShell), "-c", "exit 0"}});
+  absl::Status keep_ref = ops.KeepRef(request, base_);
+  bool has_branch = ops.MainHasBranch("main");
+  Outcome merged = ops.MergeLaneMerge(Request("merge", "feature"));
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved), IsOk());
+  EXPECT_THAT(run, StatusIs(absl::StatusCode::kResourceExhausted));
+  EXPECT_THAT(keep_ref, StatusIs(absl::StatusCode::kResourceExhausted));
+  EXPECT_FALSE(has_branch);
+  EXPECT_FALSE(merged.ok);
+  EXPECT_THAT(merged.tail, HasSubstr("running merge_lane"));
+}
+
+// A main without refs/heads/main: no tip is a fast-forward of it, main is at
+// no commit, and the runner's checkout cannot be reset to it.
+TEST_F(SpoolGitTest, AMainWithoutItsBranchRefusesEverything) {
+  Git(main_, {"branch", "-q", "-m", "main", "trunk"});
+  GitOperations ops(Paths());
+  SpoolRequest request = Request("check", "feature");
+  EXPECT_FALSE(ops.IsFastForward(request));
+  EXPECT_FALSE(ops.MainAtCommit(request, base_));
+  Outcome check = ops.MergeLaneCheck(request);
+  EXPECT_FALSE(check.ok);
+  EXPECT_THAT(check.tail, HasSubstr("git fetch failed"));
+}
+
+TEST_F(SpoolGitTest, AMainThatIsNoRepositoryFailsTheCheck) {
+  testonly::RemoveAll(main_ + "/.git");
+  GitOperations ops(Paths());
+  Outcome check = ops.MergeLaneCheck(Request("check", "feature"));
+  EXPECT_FALSE(check.ok);
+  EXPECT_THAT(check.tail,
+              HasSubstr(absl::StrCat("git rev-parse failed in ", main_)));
+}
+
+// A lock left in the runner's checkout (a crashed git): the reset's checkout
+// fails, and so does the check, with git's own words.
+TEST_F(SpoolGitTest, ALockedRunnerIndexFailsTheCheck) {
+  WriteFile(runner_ + "/.git/index.lock", "");
+  GitOperations ops(Paths());
+  Outcome check = ops.MergeLaneCheck(Request("check", "feature"));
+  EXPECT_FALSE(check.ok);
+  EXPECT_THAT(check.tail, HasSubstr("git checkout failed"));
+  EXPECT_THAT(check.tail, HasSubstr("index.lock"));
+}
+
+// merge_lane exits 0 but leaves the runner's checkout without its main: no
+// commit is reported, so nothing is published.
+TEST_F(SpoolGitTest, AMergeLaneThatLeavesNoMainHasNoCommit) {
+  GitPaths paths = Paths();
+  paths.merge_lane = {std::string(kShell), "-c",
+                      R"("$0" update-ref -d refs/heads/main)",
+                      std::string(kGit)};
+  GitOperations ops(paths);
+  Outcome merged = ops.MergeLaneMerge(Request("merge", "feature"));
+  EXPECT_FALSE(merged.ok);
+  EXPECT_THAT(merged.commit, IsEmpty());
+  EXPECT_THAT(merged.tail, HasSubstr("reading the merged commit"));
+}
+
+// The commits' objects are not in main yet (no publish): the read of what
+// they add fails, and the fast-forward with it.
+TEST_F(SpoolGitTest, TheFastForwardToACommitMainDoesNotHaveFails) {
+  GitOperations ops(Paths());
+  EXPECT_THAT(ops.FastForwardMain(Request("merge", "feature"), feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("git diff failed")));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+}
+
 class PublishedTest : public SpoolGitTest {
  protected:
   void SetUp() override {
@@ -433,6 +516,24 @@ TEST_F(PublishedTest, TheFastForwardRefusesAMainOffItsBranch) {
   EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("not on refs/heads/main")));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+}
+
+TEST_F(PublishedTest, TheFastForwardRefusesAMainOnAnotherBranch) {
+  Git(main_, {"checkout", "-q", "-b", "other"});
+  EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("not on refs/heads/main")));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+}
+
+// An index git cannot read: the check for uncommitted changes fails, and the
+// fast-forward is not tried.
+TEST_F(PublishedTest, TheFastForwardRefusesAMainWhoseIndexIsUnreadable) {
+  WriteFile(main_ + "/.git/index", "not an index");
+  EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("git status failed")));
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
 }
 
@@ -491,6 +592,32 @@ TEST_F(SpoolGitTest, AKeepFetchThatGitCannotCompleteFails) {
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("git fetch failed")));
   EXPECT_EQ(MainRefs(), before);
+}
+
+// The lane's branch moves between KeepFetch's read of it and its fetch: a git
+// that moves it back to main's tip just before it fetches. The fetch brings
+// no object of the commit read first, and the keep-ref is refused rather than
+// naming objects main does not have.
+TEST_F(SpoolGitTest, AKeepFetchRefusesABranchThatMovedDuringIt) {
+  std::string git = root_ + "/git-that-moves-the-branch";
+  WriteFile(git,
+            absl::StrCat("#!/bin/sh\n"
+                         "case \" $* \" in\n"
+                         "  *\" fetch \"*) \"",
+                         kGit, "\" -C \"", lane_,
+                         "\" update-ref refs/heads/feature ", base_,
+                         " ;;\n"
+                         "esac\n"
+                         "exec \"",
+                         kGit, "\" \"$@\"\n"),
+            kExecutableMode);
+  GitPaths paths = Paths();
+  paths.git = git;
+  GitOperations ops(paths);
+  EXPECT_THAT(ops.KeepFetch(Request("keep_ref", "feature", "step-1")),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("branch moved in the fetch")));
+  EXPECT_EQ(Git(lane_, {"rev-parse", "refs/heads/feature"}), base_);
 }
 
 TEST_F(SpoolGitTest, MainAtCommitIsFalseForACommitMainIsNotAt) {

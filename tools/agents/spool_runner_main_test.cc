@@ -56,8 +56,9 @@ class SpoolRunnerMainTest : public ::testing::Test {
     return run.ok() ? *run : CommandResult{.exit_code = -1};
   }
 
-  // The flags of a runner over this spool, then `more`; the repositories are
-  // not there, so a request is refused at its validation and no git runs.
+  // The flags of a runner over this spool, then `more`. The repositories are
+  // not there: the tests' requests are refused by their fields, before any
+  // git runs.
   std::vector<std::string> Flags(std::vector<std::string> more = {}) const {
     std::vector<std::string> flags = {"--spool=" + spool_,
                                       "--main_checkout=" + root_ + "/main",
@@ -86,7 +87,7 @@ TEST_F(SpoolRunnerMainTest, OnceAnswersWhatWaitsAndExits) {
       syscalls::open(absl::StrCat(spool_, "/incoming/", kId, ".json"),
                      O_WRONLY | O_CREAT | O_EXCL, kFileMode));
   std::string text = absl::StrCat(
-      R"({"id":")", kId, R"(","kind":"check","lane":"1","branch":"f"})");
+      R"({"id":")", kId, R"(","kind":"check","lane":"1","branch":"main"})");
   ASSERT_THAT(backing::Write(request, text.data(), text.size()), IsOk());
   ASSERT_THAT(request.Close(), IsOk());
 
@@ -95,7 +96,7 @@ TEST_F(SpoolRunnerMainTest, OnceAnswersWhatWaitsAndExits) {
   EXPECT_EQ(run.exit_code, 0) << run.output;
   EXPECT_THAT(testonly::ReadFileToString(
                   absl::StrCat(spool_, "/answers/", kId, ".json")),
-              IsOkAndHolds(HasSubstr(R"("reason":"lane-1 is not a clone")")));
+              IsOkAndHolds(HasSubstr(R"(branch must not be \"main\")")));
 }
 
 TEST_F(SpoolRunnerMainTest, ASecondRunnerIsRefused) {

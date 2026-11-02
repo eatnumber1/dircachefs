@@ -1721,10 +1721,17 @@ cc_library(
 )
 
 # The merge runner's program (spool_runner_main.cc), run on the host as a user
-# service (spool_runner.service).
+# service (spool_runner.service). Linked statically, as the launcher its guest
+# test runs is (same select() as :lane_sandbox_launcher_static).
 cc_binary(
     name = "spool_runner_main",
     srcs = ["spool_runner_main.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
     deps = [
         ":spool_git",
         ":spool_runner",
