@@ -15,6 +15,7 @@ import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import foreman
 import session_fixture as fixture
 import wake_orchestrator
 
@@ -333,6 +334,35 @@ class InboxTest(unittest.TestCase):
                 else:
                     for turn in (bootstrap, turn1, turn2):
                         self.assertNotIn("--autocompact", turn["argv"])
+
+    def test_claude_coordinator_allows_the_cross_session_tools(self):
+        for kind in ("claude", "agy", "opencode"):
+            with self.subTest(kind=kind):
+                state, fake = self.coordinator(kind, session=False)
+                # The first send triggers the bootstrap turn (learns session ID)
+                # and then the first message turn.
+                self.assertEqual(self.send(state, fake, "m1").returncode, 0)
+                fixture.wait_drained(state)
+                # A later send triggers a subsequent turn with the saved
+                # session.
+                self.assertEqual(self.send(state, fake, "m2").returncode, 0)
+                fixture.wait_drained(state)
+                calls = fixture.calls(fake)
+                self.assertEqual(len(calls), 3, calls)
+                bootstrap, turn1, turn2 = calls
+                if kind == "claude":
+                    # Every turn may reach "Dircachefs Main" (F391): the write
+                    # tools plus the cross-session tools, in one --allowedTools.
+                    for turn in (bootstrap, turn1, turn2):
+                        idx = turn["argv"].index("--allowedTools")
+                        allowed = turn["argv"][idx + 1].split(",")
+                        for tool in foreman.CLAUDE_WRITE_TOOLS.split(","):
+                            self.assertIn(tool, allowed)
+                        for tool in ("SendMessage", "ListAgents", "ToolSearch"):
+                            self.assertIn(tool, allowed)
+                else:
+                    for turn in (bootstrap, turn1, turn2):
+                        self.assertNotIn("--allowedTools", turn["argv"])
 
 
 if __name__ == "__main__":
