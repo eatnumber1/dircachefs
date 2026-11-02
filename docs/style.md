@@ -1812,15 +1812,15 @@ necessary, but if you think one is necessary, come to me."
   an authoritative reading just before acting (a usage meter, a query)
   still beats finding the limit by hitting it.
 - **Do not estimate what can be measured directly** (russ, 2026-11-01, on
-  Cloudflare Workers AI: "I'd rather we add a quota measurement tool that checks
-  against Cloudflare, only estimating the spend if you can't measure it. (We have
-  a rule about not estimating that which can be measured directly)"). A claim
-  that something "has no meter" is checked against the provider's documentation,
-  and a test run, before anyone designs around it; estimate only with recorded
-  evidence that measuring is impossible, and say so where the estimate is used.
-  The rule above is the same principle for a system with no documentation or
-  source; this one covers the measurement that exists but nobody has looked for
-  (a usage API, a counter, a profile).
+  Cloudflare Workers AI: "I'd rather we add a quota measurement tool that
+  checks against Cloudflare, only estimating the spend if you can't measure
+  it. (We have a rule about not estimating that which can be measured
+  directly)"). A claim that something "has no meter" is checked against the
+  provider's documentation, and a test run, before anyone designs around it;
+  estimate only with recorded evidence that measuring is impossible, and say
+  so where the estimate is used. The rule above is the same principle for a
+  system with no documentation or source; this one covers the measurement
+  that exists but nobody has looked for (a usage API, a counter, a profile).
 - **Contention between our own threads is a mutex or unbounded optimistic
   retry, never a bounded one.** russ, 2026-10-10: "We'll either use mutexes
   or infinitely retry (e.g. optimistic locking with rollback). As a general
