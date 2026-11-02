@@ -1383,6 +1383,8 @@ GO_USAGE_FIXTURE = (
     "month      78.9% used  resets 2026-11-01T00:00:00Z\n"
 )
 
+CLOUDFLARE_USAGE_FIXTURE = "daily  25.0% used  resets 2026-11-03T00:00:00Z\n"
+
 
 class UsageParsersTest(unittest.TestCase):
 
@@ -1479,6 +1481,21 @@ class UsageParsersTest(unittest.TestCase):
         ]
         self.assertEqual(rows, expected)
 
+    def test_parse_cloudflare_usage(self):
+        rows = dashboard_lanes.parse_cloudflare_usage(
+            CLOUDFLARE_USAGE_FIXTURE)
+        self.assertEqual(rows, [{
+            "pool": "Cloudflare Workers AI daily",
+            "used_pct": 25.0,
+            "resets": "2026-11-03T00:00:00Z",
+        }])
+
+    def test_parse_cloudflare_usage_rejects_other_text(self):
+        for text in ("", "daily  25.0% used  not started\n",
+                     "week  25.0% used  resets 2026-11-03T00:00:00Z\n"):
+            with self.assertRaises(ValueError):
+                dashboard_lanes.parse_cloudflare_usage(text)
+
     def test_parse_go_usage_not_started_has_no_reset(self):
         rows = dashboard_lanes.parse_go_usage(
             "five-hour   0.0% used  not started\n"
@@ -1570,6 +1587,8 @@ class QuotaCommandTest(Fixture):
         self.agy_output = AGY_USAGE_FIXTURE
         self.codex_output = CODEX_USAGE_FIXTURE
         self.go_output = GO_USAGE_FIXTURE
+        self.cloudflare_output = CLOUDFLARE_USAGE_FIXTURE
+        self.cloudflare_fail = False
         self.claude_fail = False
         self.agy_fail = False
         self.codex_fail = False
@@ -1617,6 +1636,17 @@ class QuotaCommandTest(Fixture):
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=self.go_output, stderr=""
                 )
+            elif cmd == ["python3", "-I", "tools/agents/cloudflare_meter.py"]:
+                self.assertEqual(kwargs.get("cwd"), self.main_repo)
+                self.assertEqual(kwargs.get("timeout"), 90)
+                if self.cloudflare_fail:
+                    return subprocess.CompletedProcess(
+                        cmd, 1, stdout="",
+                        stderr="cloudflare_meter: request failed: URLError"
+                    )
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=self.cloudflare_output, stderr=""
+                )
             elif cmd == GH_LIST:
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=json.dumps(CI_RUNS), stderr=""
@@ -1649,7 +1679,7 @@ class QuotaCommandTest(Fixture):
 
         with open(self.env.path("quota.json"), encoding="utf-8") as f:
             quota_data = json.load(f)
-        self.assertEqual(len(quota_data), 12)
+        self.assertEqual(len(quota_data), 13)
         self.assertEqual(quota_data[0]["pool"], "Claude session")
         self.assertEqual(quota_data[1]["pool"], "Claude week")
         self.assertEqual(quota_data[1]["used_pct"], 57)
@@ -1678,6 +1708,11 @@ class QuotaCommandTest(Fixture):
             "pool": "OpenCode Go month",
             "used_pct": 78.9,
             "resets": "2026-11-01T00:00:00Z",
+        })
+        self.assertEqual(quota_data[12], {
+            "pool": "Cloudflare Workers AI daily",
+            "used_pct": 25.0,
+            "resets": "2026-11-03T00:00:00Z",
         })
 
         with open(self.env.path("budget.json"), encoding="utf-8") as f:
@@ -1765,6 +1800,40 @@ class QuotaCommandTest(Fixture):
                  if line.strip()]
         self.assertEqual(len(lines), 1)
         self.assertIn("opencode_go.py", lines[0])
+
+    def test_failing_cloudflare_meter_drops_only_its_row(self):
+        self.cloudflare_fail = True
+        err = io.StringIO()
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            pools = [r["pool"] for r in json.load(f)]
+        self.assertNotIn("Cloudflare Workers AI daily", pools)
+        self.assertIn("OpenCode Go week", pools)
+        self.assertIn("Claude week", pools)
+        lines = [line for line in err.getvalue().splitlines()
+                 if line.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("cloudflare_meter.py", lines[0])
+
+    def test_cloudflare_meter_with_a_bad_line_is_noted_and_drops_its_row(
+            self):
+        self.cloudflare_output = "daily  lots used\n"
+        err = io.StringIO()
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            pools = [r["pool"] for r in json.load(f)]
+        self.assertNotIn("Cloudflare Workers AI daily", pools)
+        self.assertIn("OpenCode Go week", pools)
+        lines = [line for line in err.getvalue().splitlines()
+                 if line.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("parse cloudflare_meter", lines[0])
 
     def test_unparseable_plus_output_is_noted_and_drops_its_rows(self):
         self.codex_output = "not json"
@@ -2029,6 +2098,10 @@ class QuotaStopAndUploadTest(Fixture):
             elif cmd == ["python3", "-I", "tools/agents/opencode_go.py"]:
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=GO_USAGE_FIXTURE, stderr=""
+                )
+            elif cmd == ["python3", "-I", "tools/agents/cloudflare_meter.py"]:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=CLOUDFLARE_USAGE_FIXTURE, stderr=""
                 )
             elif cmd == GH_LIST:
                 return subprocess.CompletedProcess(
@@ -2329,7 +2402,8 @@ class CiRunsTest(Fixture):
                    ["agy", "-p", "/usage"],
                    ["python3", "-I", "tools/agents/codex_meter.py",
                     "--json"],
-                   ["python3", "-I", "tools/agents/opencode_go.py"]):
+                   ["python3", "-I", "tools/agents/opencode_go.py"],
+                   ["python3", "-I", "tools/agents/cloudflare_meter.py"]):
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
         raise AssertionError("unexpected command: %r" % cmd)
 

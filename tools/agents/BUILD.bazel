@@ -125,6 +125,7 @@ py_library(
     data = [
         "bash_guard.py",
         "bazel_gate.py",
+        "cloudflare_meter.py",
         "codex_meter.py",
         "cost_data.py",
         "cost_model.py",

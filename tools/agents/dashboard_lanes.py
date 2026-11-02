@@ -393,6 +393,7 @@ POOL_ORDER = [
     "OpenCode Go five-hour",
     "OpenCode Go week",
     "OpenCode Go month",
+    "Cloudflare Workers AI daily",
 ]
 
 
@@ -634,6 +635,29 @@ def parse_go_usage(text):
     return rows
 
 
+# The one line cloudflare_meter.py prints: the window's label, percent used
+# and reset.
+CLOUDFLARE_LINE_RE = re.compile(r"^daily\s+(\d+\.\d)% used\s+resets (\S+)$")
+
+
+def parse_cloudflare_usage(text):
+    """The one Workers AI row of cloudflare_meter.py's line.
+
+    Text that is not exactly that line raises ValueError, as parse_go_usage
+    does: a meter that exits 0 must not drop its row silently, so the caller
+    notes it.
+    """
+    lines = text.splitlines()
+    m = CLOUDFLARE_LINE_RE.match(lines[0]) if len(lines) == 1 else None
+    if not m:
+        raise ValueError("not a cloudflare_meter line")
+    return [{
+        "pool": "Cloudflare Workers AI daily",
+        "used_pct": float(m.group(1)),
+        "resets": m.group(2),
+    }]
+
+
 def run_meter(cmd, runner, env, **kwargs):
     cmd_name = " ".join(cmd)
     try:
@@ -821,12 +845,31 @@ def read_go_meter(env, runner):
     )
 
 
+def read_cloudflare_meter(env, runner):
+    """The text of cloudflare_meter.py's line; None if it could not be read.
+
+    Its stderr names the failure, never the token (the module never prints
+    it), so the one-line note run_meter prints from it is safe.
+    """
+    return run_meter(
+        ["python3", "-I", "tools/agents/cloudflare_meter.py"],
+        runner,
+        env,
+        cwd=env.main_repo,
+        timeout=90,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
 def quota(env):
     runner = getattr(env, "runner", None) or subprocess.run
     claude_out = read_claude_meter(env, runner)
     agy_out = read_agy_meter(env, runner)
     codex_out = read_codex_meter(env, runner)
     go_out = read_go_meter(env, runner)
+    cloudflare_out = read_cloudflare_meter(env, runner)
 
     existing = load_json(env.path("quota.json"), [])
     by_pool = {r["pool"]: r for r in existing if "pool" in r}
@@ -867,6 +910,14 @@ def quota(env):
                 by_pool[r["pool"]] = r
         except (ValueError, TypeError, KeyError, IndexError) as e:
             env.stderr.write("dashboard_lanes: parse opencode_go: %r\n" % e)
+
+    if cloudflare_out is not None:
+        try:
+            for r in parse_cloudflare_usage(cloudflare_out):
+                by_pool[r["pool"]] = r
+        except (ValueError, TypeError, KeyError, IndexError) as e:
+            env.stderr.write(
+                "dashboard_lanes: parse cloudflare_meter: %r\n" % e)
 
     ordered_rows = []
     for p in POOL_ORDER:

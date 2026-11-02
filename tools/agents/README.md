@@ -1180,17 +1180,19 @@ For each pool of `dashboard_lanes.POOL_ORDER` it prints
 `POOL: N% used, resets TIME` or `POOL: unreadable`: Claude's session and week
 (`claude_usage.py`), agy's pools (`agy -p /usage`; process.md names `/usage`
 the one to use, and `/quota` printed the same pools), the ChatGPT Plus
-windows (`codex_meter.py --json`) and the OpenCode Go windows
-(`opencode_go.py`, text only: it has no --json flag). A meter that fails, or a
-panel that lacks a pool, marks that pool unreadable; it never guesses, never
-carries over an earlier reading and never reads a partial panel as 0%. A Go
-window that has not started prints `not started` instead of a reset. The
-reason is on stderr. Exit status 1 if any pool is unreadable, else 0. It
-writes no dashboard file: `dashboard_lanes.py quota` records readings, with
-the same readers (`read_claude_meter`, `read_agy_meter`, `read_codex_meter`,
-`read_go_meter`) and the same parsers. The partial-capture fix the plan queued
-for that command (a reading that does not parse is skipped, never recorded as
-0) is in `parse_claude_usage`, tested by
+windows (`codex_meter.py --json`), the OpenCode Go windows
+(`opencode_go.py`, text only: it has no --json flag) and the Cloudflare
+Workers AI daily neurons (`cloudflare_meter.py`, one text line). A meter
+that fails, or a panel that lacks a pool, marks that pool unreadable; it never
+guesses, never carries over an earlier reading and never reads a partial panel
+as 0%. A Go window that has not started prints `not started` instead of a
+reset. The reason is on stderr. Exit status 1 if any pool is unreadable, else
+0. It writes no dashboard file: `dashboard_lanes.py quota` records readings,
+with the same readers (`read_claude_meter`, `read_agy_meter`,
+`read_codex_meter`, `read_go_meter`, `read_cloudflare_meter`) and the same
+parsers. The partial-capture fix the plan queued for that command (a reading
+that does not parse is skipped, never recorded as 0) is in
+`parse_claude_usage`, tested by
 `test_parse_claude_usage_partial_panel_has_no_week_row`. The tests are
 `//tools/agents:quota_reading_test`.
 
