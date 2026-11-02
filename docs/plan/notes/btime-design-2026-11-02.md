@@ -1,8 +1,10 @@
 # F332: design of the birth-time (btime) fix
 
 Row F332 (F226), 2026-11-02. Status: revised after the Opus review of
-2026-11-02 (4 HIGH, 11 MED or LOW findings, each disposed of in appendix
-A), under Main's rulings below, for Main before any code. Written under
+2026-11-02 (4 HIGH, 11 MED or LOW findings), and again after a second
+Opus review of the revision (2 HIGH, 1 MED, 5 LOW), each finding disposed
+of in appendix A, under Main's rulings below, for Main before any code.
+Written under
 [design from the intent](/docs/rules/process/design-from-intent.md),
 [formal model everything](/docs/rules/process/formal-model-everything.md)
 and [the production path first](/docs/rules/process/design-note-path.md).
@@ -197,7 +199,7 @@ takes what the reply says, through the helper (NULL when unknown).
 | Writer | Statement | What established the object | Rule |
 |---|---|---|---|
 | `UpdateMatchingRow` (`UpsertInode`, a match) | `kSqlUpdateMatchingRow` (`kAttrAssignments`) | `FindMatchingRows` (P3) | keep |
-| `UpdateAttr` (`WriteAttrs`) | `kSqlUpdateAttr` (`kAttrAssignments`) | an identity-verified descriptor: `RefreshAttrs` and `RecordNewLink` through `StatNode` → `OpenNode` → `VerifyBackingIdentity`, `RefreshAttrsFromFd` and `FillHeldAttrs` on a descriptor verified when opened; `ReconcileAttrs` after `RecordChild`'s compare (P3) | keep |
+| `UpdateAttr` (`WriteAttrs`) | `kSqlUpdateAttr` (`kAttrAssignments`) | an identity-verified descriptor: `RefreshAttrs` and `RecordNewLink` through `StatNode` → `OpenNode` → `VerifyBackingIdentity`, `RefreshAttrsFromFd` and `FillHeldAttrs` on a descriptor verified when opened; `ReconcileAttrs` after `RecordChild`'s compare (P3); for the root row (`cache::kRootInode`), `OpenNode` → `OpenRoot`, which verifies nothing (the mount's root descriptor), the root having been established by the start's root check (P3) | keep |
 | `UpsertRoot` (`InitRoot`) | `kSqlUpdateRoot` (`kAttrAssignments`) | the start's root check (P3) | keep |
 | `InsertNewRow` (`UpsertInode`, no match) | `kSqlInsertNewRow` | a new row | the helper's value |
 | `ReinstateInode` (`RecordRelinked`) | `kSqlReinstateInode`, an INSERT | the held descriptor of a removed record | the helper's value |
@@ -244,7 +246,7 @@ Each has an id; section 4 names the tests of each, section 5 the cases.
 | B6 | Cache rows compatibility: v7 maps a v6 row's `btime_s = 0, btime_ns = 0` to NULL, in `inodes` and in `stubs`, and keeps a nonzero one; v7 code reads NULL as unknown and 0 as the epoch. | no: there is no v7 (`kSchemaVersion` is 6) |
 | B7 | FUSE replies: GETATTR, LOOKUP and READDIRPLUS carry no btime (the protocol has none). A FUSE_STATX reply (25.40) sets `STATX_BTIME` exactly when the row knows a btime, with the row's value (kept from the last report, R2), and never a dummy. | n/a until 25.40 |
 | B8 | Every identity compare of P3 (all four) uses one compare, `BtimesAgree`, the model's `Agree`: unknown on either side agrees, and two known values, the epoch included, agree when equal. | no: `RecordChild` compares raw values; the root check ignores btime; the others treat 0 as unknown |
-| B9 | The trace: `events::Probe`, both sides of `events::IdentityCheck` and the recorder's `Key` carry known-versus-unknown, so a known epoch differs from unknown; every `WriteAttrs` emits an event that the trace maps to the model's `Refresh`. | no: no flag on `Probe` or on `IdentityCheck`'s row side; `Key` and the row reads turn NULL into 0; no ident event for an attribute write |
+| B9 | The trace: `events::Probe`, both sides of `events::IdentityCheck` and the recorder's `Key` carry known-versus-unknown, so a known epoch differs from unknown, and the recorder's `IdentityResolved` computes its `"bt"` outcome from the flags; every committed `WriteAttrs` is reported after its commit, and the recorder writes an ident `"refresh"` line for it, which `formal/IdentTrace.tla` maps to the model's `Refresh`; every ident line carries the row's btime known flag. | no: no flag on `Probe` or on `IdentityCheck`'s row side; `Key`, the row reads and `IdentityResolved` turn NULL and 0 into one; no ident line for an attribute write |
 | B10 | The invariant checker accepts a valid row whose btime is NULL, and rejects a row with one of `btime_s`, `btime_ns` NULL and not the other. | no: `kAttrMissing` counts a NULL btime as a missing attribute |
 | B11 | A stub's btime is its boundary root's, from the last `SetRefused`, NULL when unknown (R6). | no: the columns are NOT NULL, and the raw field is stored |
 
@@ -293,6 +295,11 @@ btime.
   root the same btime or another one (another one only with `"btime"` in
   `Evidence`).
 
+`BtimeMayDrop` reaches the root's probes too, but only before the swap
+(section 3.2, "The root"): that constraint is what keeps the fixed spec
+of the root configurations true, and section 3.4 says why the case it
+leaves out needs no configuration of its own.
+
 ### 3.2 Operators and actions
 
 - **Known and agree.** `KnownBt(v) == v # 0 /\ ~("zero_unknown" \in
@@ -313,7 +320,8 @@ btime.
 - **Who probes.** `Lookup` (also a READDIRPLUS entry, so `RecordChild`'s
   path), `Create`, `ProbeStat` (into the probe, with `raw`, for
   `ProbeRead`'s `Record`), `DotLookup`'s new row, `Refuse`, `Refresh` and
-  the start's root probe draw from `Seen`. **`Resolve` stays
+  `Relink` draw from `Seen`; the start's root probe and `RefreshRoot` draw
+  from `RootSeen` (below). **`Resolve` stays
   deterministic**, with `IdentOf`: it is the ground truth that
   `HeldResolvesToItsObject` and the other properties read, and the
   start's `Confirmed` goes through it. A btime dropped at verify time is
@@ -332,12 +340,15 @@ btime.
   an object `x` (an identity-verified descriptor), statx of `x`:
   `rows'[r].bt = Written(rows[r].bt, i, "refresh_raw" \in BtimeBugs,
   "refresh_overwrite" \in BtimeBugs)` for some `i` in `Seen(x)`. It stands
-  for every `WriteAttrs` caller: `RefreshAttrs` (`StatNode`),
-  `RefreshAttrsFromFd`, `FillHeldAttrs` (a held descriptor, verified when
-  opened), `RecordNewLink` (`StatNode` on the link's source) and
-  `ReconcileAttrs` (after `RecordChild`'s compare, a write that the
-  model's `Upsert` match branch already is). With no drop it writes the
-  value already there, so it adds states only with `BtimeMayDrop`.
+  for every `WriteAttrs` caller on a file row: `RefreshAttrs`
+  (`StatNode`), `RefreshAttrsFromFd`, `FillHeldAttrs` (a held descriptor,
+  verified when opened), `RecordNewLink` (`StatNode` on the link's source)
+  and `ReconcileAttrs` (after `RecordChild`'s compare, a write that the
+  model's `Upsert` match branch already is). The root row's writes are
+  `RefreshRoot` (below). With no drop and a verified `Resolve` it writes
+  the value already there; under `BugSkipVerify`, whose `Resolve` may
+  reach another object, it can write that object's btime into the row, so
+  it adds states to the `BugSkipVerify` cells too.
 - **Stubs.** `StubRow` gains `bt` and a ghost `bobj`, the boundary
   object it was last refused for (checking only, as `obj`). `Refuse(n)`
   writes both for a new stub and, now, rewrites both for an existing one
@@ -347,23 +358,71 @@ btime.
   `"unknown_as_zero"`, else 0.
 - **`Relink(r, n)`**, a new action (the model has no LINK today): LINK of
   the object `rec[r]` that a removed record holds to a free name `n`
-  (`RecordRelinked` → `ReinstateInode`, an INSERT): a new file row whose
-  `bt` is `Written(0, i, "reinstate_raw" \in BtimeBugs, TRUE)` for some
-  `i` in `Seen(rec[r])`, and `bName'[n] = rec[r]`. It is the one writer
-  of a row for an object that has none, from a held descriptor
+  (`DirCacheFS::LinkRemoved` → `RecordRelinked` → `ReinstateInode`, an
+  INSERT), when `Up`, `Idle`, `Answering`, `rec[r] # None`, `~rows[r].ex`
+  and `bName[n] = None`. It writes `rows'[r] = [FileRow(rec[r], i,
+  kin[r].gen) EXCEPT !.bt = Written(0, i, "reinstate_raw" \in BtimeBugs,
+  TRUE)]` for some `i` in `Seen(rec[r])`; `bName'[n] =
+  rec[r]`; `rec'[r] = None`; `MarkDirty({r})`; `nextId` unchanged. It is
+  the one writer of a row for an object that has none, from a held
+  descriptor. Two choices, both the code's:
+  - **It keeps the nodeid's generation.** `LinkRemoved` passes the removed
+    record's `row.fuse_gen` to `RecordRelinked`, which binds it in
+    `ReinstateInode`, and replies `entry.generation = row.fuse_gen`. The
+    model's removed record keeps no row (`Unlink` sets `rows'[r] =
+    NoRow`), but a removed record exists only while the kernel holds the
+    nodeid (`Unlink` sets `rec` only where `kin[r].held`, and `Evict`
+    clears both), so `kin[r].gen` is that generation. A `Relink` that
+    minted a fresh one would make the fixed spec fail `ServedWhileLive`:
+    an NFS handle taken before the unlink carries the old generation, and
+    `DotAnswer` would answer the new one.
+  - **It clears `rec[r]`.** `LinkRemoved` erases the removed record
+    (`removed_.erase`) once `RecordRelinked` succeeds. This decides
+    whether C9c can fail: `Resolve(r)` answers `rec[r]` before it reads
+    the row, so while `rec[r]` stays the reinstated row's btime is never
+    compared, until `Evict`. With `rec[r]` cleared, the next `Resolve(r)`
+    goes through `SameObject` on the new row, and a dummy there is ESTALE
+    for a live object.
+
   **(unverified that the bounds of the btime configurations reach a
   removed record; `MC_ident_btime.cfg` may need `Unlink` with a held
   nodeid, which it has as long as `Ids` allows it)**.
 - **The root.** Variables `rootBt` (the backing root's btime, 0 without
   `"btime"`), `dbRootBt` (the root row's) and a ghost `dbRootOf` (the
-  `rootBt` that `dbRootBt` was last written from, as `bobj`). `Swap` sets
-  `rootBt' = rootBt + 1` when `SwapRootBt = "other"` and `"btime" \in
-  Evidence`. The start probes the root from `Seen`'s analogue for
-  `rootBt`: `Start` requires `BtAgree(dbRootBt, rootBt)` unless
-  `"root_no_btime" \in BtimeBugs`, and `StartRefused` takes the other case
-  as it takes another `sid`. Both write `dbRootBt` and `dbRootOf` from the
-  probe, as `Upsert`'s match branch writes `bt` (`StartRefused` as a new
-  row), under `"root_raw"` and `"root_overwrite"`; `Wipe` sets both to 0.
+  `rootBt` that `dbRootBt` was last written from, as `bobj`).
+  - **`Init`**: `rootBt = IF "btime" \in Evidence THEN Max({GenOf[o] : o
+    \in Objs}) + 1 ELSE 0` (a btime no file has), and `dbRootBt = dbRootOf
+    = rootBt`: the database is populated, as `Init`'s `dbSid = sid` says.
+    Starting `dbRootBt` at 0 would make the first `Start` agree with any
+    root, and C7's base configuration fail in the fixed spec.
+  - **`Swap`** sets `rootBt' = rootBt + 1` when `SwapRootBt = "other"`
+    and `"btime" \in Evidence`.
+  - **`RootSeen`**, the root probe's results: reported, `[bt |-> rootBt,
+    raw |-> rootBt]`; and, when `BtimeMayDrop`, `rootBt # 0` and `swaps
+    = 0`, also omitted (`bt = raw = 0`) and poisoned (`bt = 0`, `raw = d`
+    for each `d` in `{GenOf[o] : o \in Objs} \cup {rootBt + 1}`, less
+    `rootBt`). The drop is constrained to the backing before the swap
+    (the second review's first HIGH finding): a root probe after the
+    swap that omits btime leaves the start nothing but the handle and
+    the generation to tell the two roots apart, which is
+    `limitations/ident_net_same_identity`'s evidence (`NfsEvidence`), and
+    `HandlesResolveToTheirObject` fails there in the fixed spec too.
+    Section 3.4 says why that case needs no configuration of its own.
+  - **The start** probes the root from `RootSeen`: `Start` requires
+    `BtAgree(dbRootBt, p.bt)` for its probe `p` unless `"root_no_btime"
+    \in BtimeBugs`, and `StartRefused` takes the other case as it takes
+    another `sid`. Both write `dbRootBt` (`Start` as `Written(dbRootBt, p,
+    "root_raw" \in BtimeBugs, "root_overwrite" \in BtimeBugs)`,
+    `StartRefused` as `Written(0, p, "root_raw" \in BtimeBugs, TRUE)`, a
+    new database) and `dbRootOf' = rootBt`; `Wipe` sets both to 0.
+  - **`RefreshRoot`**, a new action (the second review's MED finding):
+    every `WriteAttrs` of the root row, which goes through `OpenRoot` and
+    no `VerifyBackingIdentity` (`RefreshAttrs` of `cache::kRootInode`, a
+    GETATTR of `/`). When `Up`, `Idle` and `Answering`, for some `p` in
+    `RootSeen`, `dbRootBt' = Written(dbRootBt, p, "refresh_raw" \in
+    BtimeBugs, "refresh_overwrite" \in BtimeBugs)` and `dbRootOf' =
+    rootBt`. The same members as `Refresh`, since both are
+    `cache::UpdateAttr` (`kSqlUpdateAttr`).
 - **A ghost for the listing's compare.** `cmpSplit` (history, as
   `badMade`): `Lookup` sets it when, for a row with the probe's inode
   number, the listing's btime compare (`row.bt = i.raw` under
@@ -375,7 +434,7 @@ btime.
 
 `ServedWhileLive` already catches a live object's lost nodeid, and
 `ReuseDetected` and `HeldResolvesToItsObject` keep holding with drops.
-Five new ones name the sites and the causes that the existing ones
+Six new ones name the sites and the causes that the existing ones
 cannot:
 
 - `LiveRowMatches` (the `FindMatchingRows` site): a live object's file
@@ -386,7 +445,17 @@ cannot:
   may rightly stop matching: the btime ones below. It is needed because
   under `"upsert_raw"` the reopen site (`ServedWhileLive`) fails first
   and TLC reports the shortest trace.
-- `CompareAgrees == ~cmpSplit` (the `RecordChild` site, B8).
+- `CompareAgrees == ~cmpSplit` (the `RecordChild` site, B8). It catches
+  the listing's compare only: whether `ReconcileAttrs` runs, which the
+  model has no state for (it models no out-of-band attribute change).
+  The dummy that a poisoned listing stores is not the compare's doing:
+  `RecordChild`'s `cache::UpsertInode` stores it, through `BindAttrs`
+  (`UpdateMatchingRow` or `InsertNewRow`), which is `"upsert_raw"`, so
+  `CompareAgrees` cannot fail for it. Its property is `KnownBtimeKept`
+  (the dummy written over the row's known btime by `Upsert`'s match
+  branch), or `LiveRowMatches` and `ServedWhileLive` at the next probe or
+  reopen; the model's `Lookup` stands for a READDIRPLUS entry too, so
+  C1a's and C1b's cells already reach it.
 - `KnownBtimeKept`, an action property (the third HIGH finding): within
   a run, a file row that keeps its object keeps a known btime,
   `[][(Up /\ Up') => \A r \in Ids : rows[r].ex /\ ~rows[r].stub /\
@@ -396,8 +465,19 @@ cannot:
 - `StubBtimeIsItsBoundarys`: `\A s \in StubIds : rows[s].ex =>
   rows[s].bt \in {0, Btime(rows[s].bobj)}`.
 - `RootBtimeIsTheRoots`: `dbRootBt \in {0, dbRootOf}` (the `UpsertRoot`
-  site: a dummy in the root row, which would refuse a later start of the
-  same backing).
+  and `RefreshRoot` sites: a dummy in the root row, which would refuse a
+  later start of the same backing).
+- `KnownRootBtimeKept`, an action property: a root row written from the
+  same root keeps a known btime, `[][(KnownBt(dbRootBt) /\ dbRootOf' =
+  dbRootOf) => dbRootBt' = dbRootBt]_vars`. `Wipe` (0) and
+  `StartRefused` (another root, after `SwapRootBt = "other"`) change
+  `dbRootOf`, so they are out of it; `Start` and `RefreshRoot` on the same
+  root are in it. That reading of `StartRefused` needs `SwapRootBt =
+  "other"` (a refused start then always meets another `rootBt`), so the
+  property is listed only in the root configurations, which set it. It
+  names the site of C9b and C9e, where
+  `HandlesResolveToTheirObject` shows only the consequence, at the next
+  start after a swap.
 
 The draft's `RowBtimeIsItsObjects` ("`bt` is 0 or its object's `Btime`")
 is dropped: zeroing cannot violate it, and the dummy it would catch is
@@ -409,10 +489,22 @@ caught at its sites by `LiveRowMatches` and `ServedWhileLive`.
 |---|---|---|
 | `MC_ident_btime_drop.cfg` | `MC_ident_btime.cfg`'s bounds with `Evidence <- AllEvidence` and `BtimeMayDrop = TRUE`, plus `LiveRowMatches`, `CompareAgrees` and the property `KnownBtimeKept` | every invariant and property holds **(unverified until run)** |
 | `MC_ident_stubs_btime_drop.cfg` | `MC_ident_stubs.cfg` with `BtimeMayDrop = TRUE`, plus `StubBtimeIsItsBoundarys` | holds **(unverified)** |
-| `MC_ident_net_root_btime.cfg` | `limitations/ident_net_same_identity.cfg`'s bounds with `Evidence = {"handle_gen", "btime"}` and `SwapRootBt = "other"`, plus `RootBtimeIsTheRoots` | `HandlesResolveToTheirObject` holds: the start refuses the swapped backing by its root's btime **(unverified)**; the root cells of section 5 add `BtimeMayDrop = TRUE` |
+| `MC_ident_net_root_btime.cfg` | `limitations/ident_net_same_identity.cfg`'s bounds with `Evidence = {"handle_gen", "btime"}` and `SwapRootBt = "other"`, plus `RootBtimeIsTheRoots` | `HandlesResolveToTheirObject` holds: the start refuses the swapped backing by its root's btime **(unverified)** |
+| `MC_ident_net_root_btime_drop.cfg` | `MC_ident_net_root_btime.cfg` with `BtimeMayDrop = TRUE` (so the root probes drop before the swap, `RootSeen`), plus `KnownRootBtimeKept` | `HandlesResolveToTheirObject`, `RootBtimeIsTheRoots` and `KnownRootBtimeKept` hold: a start or `RefreshRoot` before the swap that drops keeps the root row's btime, and the start after the swap, which reports, refuses **(unverified until run)** |
 | `MC_ident_btime.cfg` | gains `LiveRowMatches` and `CompareAgrees` | holds |
 | `limitations/ident_btime_only_drop.cfg` (`IDENT_LIMITATIONS`) | `MC_ident_btime.cfg` (btime the only evidence) with `BtimeMayDrop = TRUE` | `Invariant ReuseDetected is violated`: o1's first probe drops, so its row has `bt = 0`; o1 is unlinked and o3 created on inode number 1 behind dcfs's back; the next `Lookup` matches the row. The class of `limitations/ident_no_generations`: where btime is the only evidence, a btime the backing did not report tells nothing |
-| every existing identity configuration | gains `BtimeMayDrop = FALSE`, `ZeroBt = 0`, `BtimeBugs = {}`, `SwapRootBt = "same"` | state counts unchanged, except `MC_ident_stubs.cfg`, where `Refuse` now rewrites an existing stub's `bt` and `bobj` **(unverified until run)** |
+| every existing identity configuration | gains `BtimeMayDrop = FALSE`, `ZeroBt = 0`, `BtimeBugs = {}`, `SwapRootBt = "same"` | holds as today; S0a records each one's state count before and after (`Relink`, `RefreshRoot` and `Refuse`'s rewrite of an existing stub are new behaviour in every configuration, and `Refresh` adds states under `BugSkipVerify`), and runs every existing known-bug cell again to show its message unchanged |
+
+**The root probe after the swap.** `RootSeen` does not drop after the
+swap. A start whose root probe omits btime after the swap has the
+evidence of `limitations/ident_net_same_identity` (the same root handle,
+`NfsEvidence`: nothing tells the two roots apart), and accepts the
+swapped backing whatever dcfs does with btime; that limitation already
+records the class, so no limitation of its own is added. Letting
+`RootSeen` drop then would make `MC_ident_net_root_btime_drop.cfg` fail
+in the fixed spec by a shorter trace (Lookup `a`, `NfsTake`, `Stop`,
+`Swap`, a `Start` whose probe omits btime: o1's handle resolves to o4)
+than the `"root_overwrite"` one, so C9b's cell would not show C9b.
 
 The known-bug cells, one per case, are in section 5. As the existing
 ones do, each `known_bugs/<cell>.cfg` lists only the property it names,
@@ -422,26 +514,69 @@ message.
 
 ### 3.5 The trace spec
 
-R5 extends `formal/IdentTrace.tla`:
+What the trace spec sees today: an ident line carries no btime value and
+no known flag. `T_IdResolve` reads only the comparison outcomes
+(`"same"`, `"other"`, `"unknown"`) that the recorder's `IdentityResolved`
+computes, and `RowSide` and `FoundSide` turn them into abstract
+identities; `IdentTrace.tla` keeps no btime state. So C8 (the recorder
+treats a known epoch as unknown, in `IdentityResolved`'s `row_btime =
+check.row_btime_sec != 0 || check.row_btime_nsec != 0` and in `Key`) is a
+gap in the C++ that computes the outcomes and keys, not in the trace
+spec: a resolve line with `"bt":"other"` is valid today, and a fixed
+recorder writes the same strings. The probe's key that S2 changes
+(`Key`, `KeyOf`) is read by `formal/Trace.tla` (the `dcfs.tla` trace,
+whose keys are opaque strings, so it needs no change), not by
+`IdentTrace.tla`. The C8 evidence is therefore unit tests of the recorder
+(T21, T22, T28 in section 4), and the trace spec gains no flag for C8.
 
-- **Known flags.** The recorder's ident lines carry known-versus-unknown:
-  the probe's key, and both sides of the identity check. `RowSide` and
-  `FoundSide` read the flags; a line without them reads as today (0 is
-  unknown), so today's logs stay valid.
-- **`T_IdRefresh`**, the step for the model's `Refresh`, from a new ident
-  line `"refresh"`. Its event is emitted once in `WriteAttrs`, the funnel
-  of all five callers, and carries the btime written (known or not) and
-  whether the row was written. A new event, not `AttrsFilled`: that one
-  is emitted only by `FillAttrs`, which `RefreshAttrsFromFd`,
-  `FillHeldAttrs`, `RecordNewLink` and `ReconcileAttrs` do not go
-  through.
-- **A synthetic trace test** for C8 (section 5), hand-written as the lane
-  containment traces are (`trace_tests/testdata/`):
-  `ident_epoch_zero_mismatch`, a row with a known epoch-0 btime, a reopen
-  that reaches a known nonzero one, ESTALE. In today's line format (0
-  read as unknown) the replay rejects at
-  `"ev":"resolve","outcome":"mismatch"`: a correct run rejected. In the
-  format with flags (slice S2) the same run is valid.
+R5 extends `formal/IdentTrace.tla` with the one thing it lacks for the
+model's `Refresh`, a btime state and a step that constrains it:
+
+- **The row's btime, on every ident line.** `IdentLine` reads the row at
+  each line (`HasRow`, for `"st":{"row":...}`); it also writes
+  `"st":{..., "bt":"known"}` or `"unknown"` (NULL is unknown, a stored 0
+  known, after S4). `IdentTrace.tla` gains a variable `rowBt`, set from
+  each line's `st.bt` (left free on a line without it, so today's logs
+  stay valid).
+- **`T_IdRefresh`**, the step for the model's `Refresh` and
+  `RefreshRoot`, from a new ident line `"refresh"`: `~stale`, `row`, and
+  `rowBt = "known" => E.st.bt = "known"`: `KnownBtimeKept` (R2) in trace
+  form, between the line before and the refresh. A reply line (`T_IdReply`,
+  which follows any `Upsert` or `ReinstateInode` of the nodeid) and a run
+  line (`T_IdRun`, a start after a power loss rolls rows back) set
+  `rowBt` without the constraint, as `KnownBtimeKept` leaves out
+  `PowerLoss` and the model's `Relink` writes a new row **(unverified
+  that no other writer changes a row's btime between two lines of its
+  nodeid without a line of its own; `MarkAttrsUnknown` does not write
+  btime)**.
+- **Where the line comes from.** A committed attribute write is reported
+  after its commit, by each caller of `WriteAttrs`, since `WriteAttrs`
+  runs inside the caller's transaction (which may still roll back) and
+  is not reached when a write is skipped:
+  - `FillAttrs` (behind `RefreshAttrs` and `RefreshAttrsFromFd`) and
+    `FillHeldAttrs` already emit `AttrsFilled(ctx, id, recorded)` after
+    their commit; `FillHeldAttrs` also emits it with `recorded == false`
+    for a missing row and for its `SameAttrs` skip, and both for a
+    `CanFill` refusal. The recorder writes the ident `"refresh"` line
+    when `recorded` is true; a skipped write changes no row, so it has no
+    line.
+  - `ReconcileAttrs` already emits `OutOfBandChange` after its commit
+    ("Not a step of the model"); the recorder writes the line there too.
+  - `RecordNewLink` writes the link source's attributes inside its own
+    transaction and emits neither; it gains a new event, `AttrsWritten`,
+    after that commit, when it owned the source.
+
+  The first revision placed one new event in `WriteAttrs` and said that
+  `AttrsFilled` came only from `FillAttrs`; both were wrong (the second
+  review's AttrsFilled finding): `FillHeldAttrs` emits it itself, and an
+  event inside `WriteAttrs` could neither wait for the commit nor report
+  a skipped write.
+- **A synthetic trace test** of the step, hand-written as the lane
+  containment traces are (`formal/trace_tests/lane_*.log`):
+  `ident_refresh_lost_btime`, a reply whose row's btime is known, then a
+  `"refresh"` line whose row's btime is unknown, rejected at
+  `"ev":"refresh"`. It tests the spec, not today's code (which writes no
+  refresh line), and is no case's evidence.
 
 ## 4. Tests that fail first
 
@@ -482,6 +617,8 @@ reported value), reset in `TearDown`.
 | T24 `ReinstateInodeIgnoresAnUnreportedBirthTime` | C9c | B2 | P4: `cache::ReinstateInode` with a poisoned statx | `//dcfs:metadata_cache_test` | the dummy is stored | `ReinstateInode` binding the raw field |
 | T25 `SameAttrsLearnsAReportedBirthTime` | guard | B4 | P5: `SameAttrs` of a row with btime unknown and a reply with one | `//dcfs:metadata_cache_test` | passes today (a guard: the held fill must still learn a btime once `WithStatx` keeps) | `WithStatx` keeping the row's btime when the reply has one |
 | T26 `StatxBirthTimeMatchesTheBacking` | C10 | B3, B5, B7 | P1-P7 through FUSE_STATX | a `//test/qemu` guest test on ext4 (256-byte inodes), ext4 made with `-I 128` (no btime), btrfs and xfs; with 25.40 | dcfs never reports `STATX_BTIME` | the statx op setting `STATX_BTIME` always, or serving a raw field |
+| T27 `RootRefreshKeepsOnlyAReportedBirthTime` | C9d, C9e | B2, B4 | P1-P4: GETATTR of `/` (`RefreshAttrs` of `cache::kRootInode`, through `OpenRoot`, no `VerifyBackingIdentity`) with a reported btime, then poisoned, then without btime; after each, the root row's `btime_s`, `btime_ns` (through SQL) are the reported one | `//dcfs:backing_fault_test` | the dummy, then 0, is stored in the root row | `UpdateAttr` storing the raw field; the keep rule dropped from `kAttrAssignments` |
+| T28 `IdentityResolvedTellsAnEpochZeroRowFromAnother` | C8 | B9 | P6: a reopen of a row whose btime is a known 0 (`btime_s = 0`, `btime_ns = 0`, set through SQL; distinct from NULL once S4 has run), whose identity statx reports another known btime; asserts the recorded resolve line's `"bt"` is `"other"` | a test that records ident lines under the statx fault seam **(unverified: which target links the recorder and `--wrap=statx`; otherwise `//dcfs/testonly:trace_recorder_test` on a constructed `events::IdentityCheck`, which can only be written once S2 adds `row_btime_known`, so not red first)** | `IdentityResolved` writes `"unknown"` (and the reopen is served: C3) | `IdentityResolved` reading a 0 btime as unknown |
 
 T26's cases: statx through `/mnt` equals statx of the same path in `/src`
 (mask bit and value) for a new file, a renamed file, a file renamed over
@@ -500,39 +637,44 @@ stays fixed), and the message it goes in `IDENT_KNOWN_BUGS` with. Every
 cell is **(unverified until S0a runs it)**: S0a's merge shows each failing
 as named, or changes this table. "Red" is the test of section 4 that fails
 on today's code. "Fix" is the slice of section 6; every fix comes after
-S0a (or S0b) and its red-test slice. Base configurations: "drop" is
+S0a and its red-test slice. Base configurations: "drop" is
 `MC_ident_btime_drop.cfg`, "stubs drop" `MC_ident_stubs_btime_drop.cfg`,
-"btime" `MC_ident_btime.cfg`, "root" `MC_ident_net_root_btime.cfg`.
+"btime" `MC_ident_btime.cfg`, "root" `MC_ident_net_root_btime.cfg`, "root
+drop" `MC_ident_net_root_btime_drop.cfg`.
 
 | Case | What goes wrong today | Cell: base, member, expected message | Red | Fix |
 |---|---|---|---|---|
 | C1a | A dummy copied while `STATX_BTIME` is clear; `FindMatchingRows` then calls the live object's row another object's, and `UpsertInode` makes a new row | `ident_btime_unmasked_match`: drop, `"upsert_raw"`, `Invariant LiveRowMatches is violated` | T1 (S2r) | S2 |
 | C1b | The same dummy; `VerifyBackingIdentity` then replies ESTALE for the live object | `ident_btime_unmasked_verify`: drop, `"upsert_raw"`, `Invariant ServedWhileLive is violated` | T2 (S2r) | S2 |
-| C1c | `RecordChild` compares raw fields: a poisoned or unknown side reads as different, `ReconcileAttrs` is skipped, and the listing's `UpsertInode` stores the dummy (then C1b's loss) | `ident_record_child_raw`: drop, `"record_child_raw"`, `Invariant CompareAgrees is violated` | T3, T4 (S2r) | S2 |
+| C1c | `RecordChild` compares raw fields: a poisoned or unknown side reads as different, and `ReconcileAttrs` is skipped. Separately, the listing's `UpsertInode` stores the dummy (`BindAttrs`, not the compare), then C1b's loss | the compare: `ident_record_child_raw`: drop, `"record_child_raw"`, `Invariant CompareAgrees is violated`. The stored dummy: `ident_btime_unmasked_kept`: drop, `"upsert_raw"`, `Action property KnownBtimeKept is violated` (the model's `Lookup` is the READDIRPLUS entry too; `CompareAgrees` cannot fail for it, section 3.3) | T3 (the compare), T4 (the stored dummy) (S2r) | S2 |
 | C2a | A probe without btime overwrites the row's known btime (`UpsertInode`'s match) | `ident_btime_overwrite`: drop, `"upsert_overwrite"`, `Action property KnownBtimeKept is violated` | T5 (S2r) | S2 |
 | C2b | An attribute statx without btime overwrites it (`UpdateAttr`, and `SameAttrs` calling the rows different) | `ident_refresh_overwrite`: drop, `"refresh_overwrite"`, `Action property KnownBtimeKept is violated` | T6, T7 (S2r) | S2 |
 | C3 | A known epoch-0 btime is treated as unknown, so it tells no object from another | `ident_btime_zero_unknown`: btime with `ZeroBt = 1` (o1's), `"zero_unknown"`, `Invariant ReuseDetected is violated` (o1 unlinked, o3 on inode number 1, the row matches) | T8, T9 (S2r) | S2 |
-| C4 | `UpdateAttr` (`Refresh`, every `WriteAttrs` caller) stores a dummy; the next reopen replies ESTALE | `ident_refresh_unmasked`: drop, `"refresh_raw"`, `Invariant ServedWhileLive is violated` | T10, T11, T12 (S2r) | S2 |
+| C4 | `UpdateAttr` (`Refresh`, every `WriteAttrs` caller on a file row) stores a dummy; the next reopen replies ESTALE | `ident_refresh_unmasked`: drop, `"refresh_raw"`, `Invariant ServedWhileLive is violated` | T10, T11, T12 (S2r) | S2 |
 | C5a | `SetRefused` stores a dummy in the stub | `ident_stub_unmasked`: stubs drop, `"stub_raw"`, `Invariant StubBtimeIsItsBoundarys is violated` | T13 (S2r) | S2 |
 | C5b | `SetRefused` stores 0 for unknown (the columns are NOT NULL) | `ident_stub_unknown_as_zero`: stubs drop with `ZeroBt = 6` (no object's), `"unknown_as_zero"`, `Invariant StubBtimeIsItsBoundarys is violated` | T14 (S2r) | S2, after S4 |
 | C5c | A fix that kept a stub's btime would keep another root's when the filesystem mounted there changes (not today's code: a guard against a wrong fix) | `ident_stub_kept`: stubs drop, `"stub_keep"`, `Invariant StubBtimeIsItsBoundarys is violated` **(unverified that the stubs bounds remount another boundary at a name)** | T15 (S2r; red today only through C5b) | S2 |
 | C6a | Unknown is stored as 0, so v6 rows, and under v7 any row, read as a known epoch once 0 is real; the checker counts a NULL btime missing | `ident_unknown_as_zero`: drop with `ZeroBt = 6`, `"unknown_as_zero"`, `Invariant ServedWhileLive is violated` | T16, T18, T19 (S4r) | S4 |
 | C6b | Writers bind 0 for an unreported btime (B3's unsupported side) | the same cell as C6a: the model cannot tell a read of the stored 0 from its write | T17 (S2r) | S2 |
 | C7 | The start's root check ignores btime, so a backing swapped in with the same root inode number, generation and handle is accepted | `ident_root_no_btime`: root, `"root_no_btime"`, `Invariant HandlesResolveToTheirObject is violated` | T20 (S7r) | S7 |
-| C8 | The trace cannot tell a known epoch from unknown (`Key`, `Probe`, `IdentityCheck`'s row side) | the synthetic trace test `ident_epoch_zero_mismatch` (S0b, `IDENT_TRACE_TESTS`), rejected at `"ev":"resolve","outcome":"mismatch"` | T21, T22 (S2r) | S2 |
-| C9a | `UpsertRoot` stores a dummy in the root row | `ident_root_unmasked`: root with `BtimeMayDrop = TRUE`, `"root_raw"`, `Invariant RootBtimeIsTheRoots is violated` | T23 (S2r) | S2 |
-| C9b | `UpsertRoot` overwrites the root's known btime on omission, losing the F6 evidence for the next start | `ident_root_overwrite`: root with `BtimeMayDrop = TRUE` and `MaxCrashes = 2`, `"root_overwrite"`, `Invariant HandlesResolveToTheirObject is violated` **(unverified: the bound it needs)** | T23 (S2r) | S2 |
+| C8 | The recorder cannot tell a known epoch from unknown (`Key`, `Probe`, `IdentityCheck`'s row side, `IdentityResolved`'s `"bt"` outcome) | none: the gap is in the recorder's C++, which computes the outcomes and keys that `formal/IdentTrace.tla` and `formal/Trace.tla` take as given (section 3.5); no trace or configuration can show it (question QC) | T21, T22, T28 (S2r) | S2 |
+| C9a | `UpsertRoot` stores a dummy in the root row | `ident_root_unmasked`: root drop, `"root_raw"`, `Invariant RootBtimeIsTheRoots is violated` | T23 (S2r) | S2 |
+| C9b | `UpsertRoot` overwrites the root's known btime on omission, losing the F6 evidence for the next start | `ident_root_overwrite`: root drop, `"root_overwrite"`, `Invariant HandlesResolveToTheirObject is violated`: Lookup `a`, `NfsTake`, `Stop`, a `Start` whose root probe omits btime (`dbRootBt` 0), `Stop`, `Swap`, a `Start` that reports the other root's btime and agrees with 0; o1's handle resolves to o4. `Stop` has no bound, so no crash bound is needed | T23 (S2r) | S2 |
 | C9c | `ReinstateInode` (LINK of a removed record) stores a dummy | `ident_reinstate_unmasked`: drop, `"reinstate_raw"`, `Invariant ServedWhileLive is violated` | T24 (S2r) | S2 |
+| C9d | A `WriteAttrs` of the root row (`RefreshAttrs` of nodeid 1, through `OpenRoot`, no `VerifyBackingIdentity`) stores a dummy, which refuses the next start of the same backing once S7 compares btime | `ident_refresh_root_unmasked`: root drop, `"refresh_raw"`, `Invariant RootBtimeIsTheRoots is violated` | T27 (S2r) | S2 |
+| C9e | The same write without btime overwrites the root row's known btime (C9b's loss, by another writer) | `ident_refresh_root_overwrite`: root drop, `"refresh_overwrite"`, `Action property KnownRootBtimeKept is violated` | T27 (S2r) | S2 |
 | C10 | A statx through dcfs never reports `STATX_BTIME` (P7) | none in `formal/ident.tla`, which models no served attributes: 25.40 designs its cell under R7 | T26 (25.40) | S5 (25.40) |
 
 The guard T25 belongs to no case: it passes today and keeps S2's
 `WithStatx` change from losing a btime that a reply does report.
 
 The table is consistent with sections 3, 4 and 6: every member of
-`BtimeBugs` in section 3.1 is set by at least one cell (`"upsert_raw"` and
-`"unknown_as_zero"` by two each); every test of section 4 is in one
-case's row or is the guard; every red test's slice (S2r, S4r, S7r) comes
-before its fix slice in section 6, and S0a and S0b come before them all.
+`BtimeBugs` in section 3.1 is set by at least one cell (`"upsert_raw"` by
+three, `"unknown_as_zero"`, `"refresh_raw"` and `"refresh_overwrite"` by
+two each); every test of section 4 is in one case's row or is the guard;
+every red test's slice (S2r, S4r, S7r) comes before its fix slice in
+section 6, and S0a and S0b come before them all. Two cases have no cell:
+C8 (the recorder's, question QC) and C10 (25.40's).
 
 ## 6. Slices
 
@@ -545,7 +687,7 @@ it precedes, with an `r`: S4r before S4, S2r before S2, S7r before S7.
 | Fix | Its model slice | Its red-test slice | Cases |
 |---|---|---|---|
 | S4 | S0a | S4r | C6a |
-| S2 | S0a, S0b (C8) | S2r | C1a-C1c, C2a, C2b, C3, C4, C5a-C5c, C6b, C8, C9a-C9c |
+| S2 | S0a, S0b (the refresh line) | S2r | C1a-C1c, C2a, C2b, C3, C4, C5a-C5c, C6b, C8, C9a-C9e |
 | S7 | S0a | S7r | C7 |
 | S5 (25.40) | 25.40's | 25.40's (T26) | C10 |
 
@@ -560,8 +702,12 @@ it precedes, with an `r`: S4r before S4, S2r before S2, S7r before S7.
    in `formal/ident.tla` and `formal/MCident.tla`, the new
    configurations, the limitation, and every known-bug cell of section 5,
    each shown failing as named. It changes no code.
-3. **S0b. Trace spec** (P6): section 3.5, with the synthetic C8 trace
-   test expecting its rejection.
+3. **S0b. Trace spec** (P6): section 3.5's `rowBt` and `T_IdRefresh`
+   in `formal/IdentTrace.tla`, with the synthetic trace test
+   `ident_refresh_lost_btime` in `IDENT_TRACE_TESTS` expecting its
+   rejection at `"ev":"refresh"`. It precedes S2, whose recorder writes
+   `"refresh"` lines and `st.bt`, which today's `TraceNext` has no step
+   for. It shows no case: C8 has no trace evidence (section 3.5).
 4. **S1. Decide once** (P2): `std::optional<struct timespec>
    KnownBtime(const struct statx&)` beside `CachedAttr` in
    `dcfs/metadata_cache.h`, and `BtimesAgree`, the model's `BtAgree`, with
@@ -580,11 +726,11 @@ it precedes, with an `r`: S4r before S4, S2r before S2, S7r before S7.
    until S2. It comes before S2 (the fourth HIGH finding): once S2 writes
    NULL for an unknown btime, the checker as it is reports every such
    valid row.
-7. **S2r. Red tests for the semantics**: T1-T15, T17, T21-T24, and the
-   guard T25.
+7. **S2r. Red tests for the semantics**: T1-T15, T17, T21-T24, T27,
+   T28, and the guard T25.
 8. **S2. Store, compare and trace only what was reported** (P2-P6),
-   fixing C1-C5, C6b, C8 and C9: `BindAttrs` binds `KnownBtime`'s value
-   (NULL when unknown); the keep rule in `kAttrAssignments`; `SetRefused`,
+   fixing C1-C5, C6b, C8 and C9a-C9e: `BindAttrs` binds `KnownBtime`'s
+   value (NULL when unknown); the keep rule in `kAttrAssignments`; `SetRefused`,
    `InsertNewRow` and `ReinstateInode` write the helper's value;
    `WithStatx` keeps the row's known btime when the reply has none, so
    `SameAttrs` agrees with the writers; `FindMatchingRows`,
@@ -594,10 +740,12 @@ it precedes, with an `r`: S4r before S4, S2r before S2, S7r before S7.
    `ProbeOf` from the helper; `events::IdentityCheck` gains
    `row_btime_known`, and `found_btime_known` becomes P2's decision;
    `Key` encodes unknown apart from 0, and the recorder's row reads and
-   `IdentityResolved` read the flags; `WriteAttrs` emits the refresh
-   event. They merge together because S2 alone would make the recorder
-   (0 is unknown) mis-trace every known epoch, and the replay reject
-   correct runs. Also: the btime line of identity-match ("known" is
+   `IdentityResolved` read the flags; `IdentLine` writes `st.bt`; the
+   recorder writes the `"refresh"` line on `AttrsFilled` with `recorded`
+   and on `OutOfBandChange`, and `RecordNewLink` emits the new
+   `AttrsWritten` after its commit (section 3.5). They merge together
+   because S2 alone would make the recorder (0 is unknown) mis-trace
+   every known epoch, and the replay reject correct runs. Also: the btime line of identity-match ("known" is
    reported with `STATX_BTIME`, the epoch included) and the comments in
    `FindMatchingRows` and `IdentityCheck` that say "0 is unknown",
    regenerated with `rules_gen`.
@@ -631,13 +779,53 @@ named assertion fails, as `expect_violation` does for the model cells,
 which the QEMU test rules do not have. Recommendation: (a), which needs no
 tooling and keeps main green; (b) if this pattern is to stay.
 
+Under (a), what R7 calls "a failing test that shows it" is not a test
+that fails on main: the test on main passes, asserting today's outcome,
+and the failure lives in the red slice's commit message, quoted from the
+run of the right assertion on the unchanged code, as
+[test first](/docs/rules/style/test-first.md) asks. The fix slice's commit
+quotes the flipped test passing. Main is asked to confirm that this meets
+R7. Three tests fit it less well: T25 is a guard that passes today and
+has no failure to quote; T15 fails today only through C5b and guards
+C5c after S2; and T28, if it has to fall back to a constructed
+`events::IdentityCheck`, can only be written once S2 adds the field, so
+it has no failure on the unchanged code to quote (section 4).
+
 **QB. The root check in F332 or a row of its own.** C7 is the same rule
 (identity-match) at a fourth site, and B8 asks every compare to agree; its
-model is two variables and a constant (section 3.2), its seam one function
-(S7r), its fix one call. A row of its own would carry the same slices.
+model is three variables (one a ghost), a constant, `RootSeen` and one
+action, `RefreshRoot` (section 3.2), its seam one function (S7r), its fix
+one call. A row of its own would carry the same slices.
 Recommendation: in F332, as S7r and S7, after S2.
 
+**QC. C8 without a model cell.** R7 asks every case for a model
+configuration that shows the gap. C8's gap is in the recorder's C++
+(`Key`, `IdentityResolved`), which computes the keys and the comparison
+outcomes that `formal/Trace.tla` and `formal/IdentTrace.tla` take as
+given, so neither trace spec nor any configuration can show it (section
+3.5). Options: (a) C8's evidence is the recorder's unit tests (T21, T22,
+T28), an exception to R7 as C10's (no cell in `formal/ident.tla`) is;
+(b) give `IdentTrace.tla` raw known flags and values on the ident lines,
+so that it recomputes `"bt"` itself, which the second review offered;
+the flags would come from the same recorder, so a recorder that misreads
+0 writes wrong flags and the spec still accepts its run. Recommendation:
+(a).
+
+**QD. 0,0 rows written between S4 and S2** (the second review's
+suspect). From S4 to S2 the writers still bind the raw field, so a v7
+database made in that window stores 0,0 for every unreported btime,
+which reads as a known epoch once S2 lands. Options: (a) S4's writers
+bind NULL where they bind 0,0 today, invisible to identity (every site
+still reads both as unknown until S2), which moves C5b and C6b, with
+T14, T15 and T17, from S2r and S2 to S4r and S4; (b) no change: by R1
+dcfs never ran in production, every test makes its own database, and a
+developer's database from the window is deleted (always safe).
+Recommendation: (b); the note is written for (b) and changes as (a) says
+if Main rules (a).
+
 ## Appendix A. Review disposition
+
+### The first review
 
 The Opus review of the draft (2026-11-02), finding by finding, in its
 order; then the parts of the fix-round brief that were not findings.
@@ -665,9 +853,30 @@ order; then the parts of the fix-round brief that were not findings.
 | Brief: the C5c case cannot be red on today's code | Recorded: today `SetRefused` overwrites, which is right; T15 is red today only through C5b (0 for NULL) and after S2 guards against a keep rule put in `kSqlUpdateStubAttr`; its cell shows the gap in the model | 5, C5c |
 | Brief: C10 has no cell in `formal/ident.tla` | Recorded: the identity model has no served attributes; 25.40 designs its cell under R7 before S5's fix | 5, C10 |
 
-**Consistency.** Every finding above is changed in the note or carries
-its reason. Every case C1a-C10 has one row in section 5, one cell (C6b
-shares C6a's, C10's is 25.40's) and at least one red test of section 4;
-every test T1-T26 belongs to one case or is the guard T25; and every fix
-slice of section 6 (S4, S2, S7) comes after S0a (and S0b for C8) and its
-red-test slice (S4r, S2r, S7r), as the order table in section 6 shows.
+### The second review
+
+The second Opus review, of the revision above (2026-11-02), finding by
+finding, in its order; then the parts of its other checks that the fix
+round's brief named. Each finding was checked against the code and the
+model before it was disposed of; all of them held.
+
+| Finding | Disposition | Where |
+|---|---|---|
+| HIGH §5 C9b / §3.4 root: with `BtimeMayDrop`, the start's root probe can drop after the swap, `BtAgree(dbRootBt, 0)` holds, and the fixed spec fails `HandlesResolveToTheirObject` by a shorter trace than `"root_overwrite"`'s; `MaxCrashes = 2` is not needed | Changed: the root probe is constrained, not the configuration scoped: `RootSeen` drops only while `swaps = 0`. The case it leaves out (a root probe after the swap without btime) has `limitations/ident_net_same_identity`'s evidence and is recorded there, so it gets no configuration of its own. A fixed root-plus-drop configuration, `MC_ident_net_root_btime_drop.cfg`, is expected to hold, with the review's `KnownRootBtimeKept` added; C9a and C9b use it, C9b's trace is written out, and `MaxCrashes = 2` is gone | 3.1; 3.2, "The root"; 3.3; 3.4; 5, C9a, C9b |
+| HIGH §3.5 / §5 C8: ident lines carry no btime values or known flags, so the synthetic trace `ident_epoch_zero_mismatch` is rejected before and after S2 and never flips; the probe's key is `Trace.tla`'s; `T_IdRefresh` has no btime state to constrain | Changed, the brief's second option: the C8 evidence moves to recorder unit tests (T21, T22 and a new T28 on `IdentityResolved` and an epoch-0 row) and the synthetic C8 trace and the known-flags bullet are dropped; section 3.5 says why the gap is the recorder's C++ and that `Key` is read by `Trace.tla`. `T_IdRefresh` gets a btime state: every ident line's `st.bt` and a variable `rowBt`, with `KnownBtimeKept` in trace form, and its own synthetic spec test that claims no case. C8 now has no cell: question QC | 3.5; 4, T28; 5, C8; 6, S0b, S2; 7, QC |
+| MED §3.2 root / R5: root-row writes by `WriteAttrs` (`RefreshAttrs` of nodeid 1 through `OpenRoot`, no `VerifyBackingIdentity`) are not modelled | Changed: a new action `RefreshRoot` writes `dbRootBt` under `"refresh_raw"` and `"refresh_overwrite"`; new cases C9d (dummy: `RootBtimeIsTheRoots`) and C9e (overwrite: `KnownRootBtimeKept`), red test T27 (GETATTR of `/` under the fault seam), fixed by S2; the P4 table names `OpenRoot` | 1.1, P4; 3.2, "The root"; 4, T27; 5, C9d, C9e |
+| LOW/MED §3.2 Relink: must keep `fgen`; what it does to `rec[r]` decides whether C9c can fail | Changed: `Relink` keeps the nodeid's generation as `kin[r].gen` (`LinkRemoved` passes `row.fuse_gen`; a removed record exists only while the kernel holds the nodeid) and clears `rec[r]` (`removed_.erase`), so the next `Resolve` compares the reinstated row; both choices argued from the code | 3.2, `Relink` |
+| LOW §3.2 root: `Init` of `rootBt` and `dbRootBt` unspecified; `dbRootBt` at 0 makes C7's base fail in the fixed spec | Changed: `rootBt` starts at a btime no file has, and `dbRootBt = dbRootOf = rootBt` (a populated database, as `dbSid = sid`) | 3.2, "The root" |
+| LOW §3.5: the `AttrsFilled` reasoning is wrong (`FillAttrs` and `FillHeldAttrs` both emit it; an event in `WriteAttrs` cannot report "not written") | Changed: the line comes from each caller after its commit: `AttrsFilled` with `recorded` (`FillAttrs`, `FillHeldAttrs`, whose `SameAttrs` skip emits it with `false`), `OutOfBandChange` (`ReconcileAttrs`) and a new `AttrsWritten` (`RecordNewLink`); a skipped write has no line, since it changes no row; `WriteAttrs` runs inside the caller's transaction, so it could not wait for the commit | 2, B9; 3.5; 6, S2 |
+| LOW (suspect) §3.4: "state counts unchanged" is likely false | Changed: the claim is gone; S0a records every existing configuration's state count before and after (`Relink`, `RefreshRoot`, `Refuse`'s rewrite, and `Refresh` under `BugSkipVerify` add states) and runs every existing known-bug cell again; the `Refresh` bullet no longer says it adds states only with `BtimeMayDrop` | 3.2, `Refresh`; 3.4 |
+| LOW §3.3 `CompareAgrees`: the dummy stored at `RecordChild` comes from `"upsert_raw"`, so `CompareAgrees` cannot fail for it; its property is `KnownBtimeKept` | Changed: section 3.3 says what `CompareAgrees` catches and what it cannot; C1c's row splits the compare (`ident_record_child_raw`, `CompareAgrees`, T3) from the stored dummy (a new cell `ident_btime_unmasked_kept`, `"upsert_raw"`, `KnownBtimeKept`, T4) | 3.3; 5, C1c |
+| Check (5), QA caveat: under option (a) R7's failing test lives in the commit message; T25 is a guard, T15 red only through C5b | Recorded in QA: the failure is quoted from the unchanged code in the red slice's commit, the fix slice quotes the flip, and Main is asked to confirm this meets R7; T25, T15 and T28's fallback are named as the tests that fit it less well | 7, QA |
+| Check (5), suspect: v7 databases made between S4 and S2 may hold 0,0 rows that later read as a real epoch | Not changed: a question for Main, with the change option (a) would make | 7, QD |
+
+**Consistency.** Every finding of both reviews is changed in the note or
+carries its reason. Every case C1a-C10 has one row in section 5, and one
+cell or more (C6b shares C6a's, C1c has two, C8 has none, question QC,
+and C10's is 25.40's) and at least one red test of section 4; every test
+T1-T28 belongs to one case or is the guard T25; and every fix slice of
+section 6 (S4, S2, S7) comes after S0a (and S0b, for the refresh line) and
+its red-test slice (S4r, S2r, S7r), as the order table in section 6 shows.
