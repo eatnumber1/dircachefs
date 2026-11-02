@@ -2,6 +2,7 @@
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 
 # See README.md. The repository is @dcfs_llvm (llvm.bzl, MODULE.bazel).
 exports_files([
@@ -26,6 +27,47 @@ py_test(
     main = "extract_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":extract_lib"],
+)
+
+# The pinned llvm-project source is the toolchain's release, by tag, and the
+# overlay's dependency stubs are empty (README.md, "The source overlay").
+# Reads the workspace's stub directory through the real path of its README, so
+# it is `external` like //tools:repo_shape_test: never cached.
+py_test(
+    name = "source_overlay_test",
+    size = "small",
+    srcs = ["source_overlay_test.py"],
+    args = [
+        "module=$(location //:MODULE.bazel)",
+        "pins=$(location //tools/sbom:pins.json)",
+        "bazelrc=$(location //:.bazelrc)",
+        "stub=$(location stub/README.md)",
+        "support_test=$(location support_test.cc)",
+    ],
+    data = [
+        "stub/README.md",
+        "support_test.cc",
+        "//:.bazelrc",
+        "//:MODULE.bazel",
+        "//tools/sbom:pins.json",
+    ],
+    main = "source_overlay_test.py",
+    tags = ["external"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# The Support library built from that source links into a guest test and
+# works: the first thing the source-built LLVM is used for.
+qemu_cc_test(
+    name = "support_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["support_test.cc"],
+    deps = [
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@llvm-project//llvm:Support",
+    ],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).

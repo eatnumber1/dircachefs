@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MIT
+//
+// The Support library built from the pinned llvm-project source
+// (third_party/llvm/README.md, "The source overlay") links into a guest test
+// and works. StringRef is mostly header code, so the checks also call what
+// only lib/Support/StringRef.cpp defines (edit_distance, the integer
+// parsers): a link that left Support out would fail on them.
+
+#include <cstdint>
+#include <string>
+
+#include "gtest/gtest.h"
+#include "llvm/ADT/StringRef.h"
+#include "llvm/Config/llvm-config.h"
+
+namespace {
+
+TEST(LlvmSupportTest, ReportsTheVersionOfThePinnedSource) {
+  EXPECT_EQ(std::string(LLVM_VERSION_STRING), "22.1.8");
+}
+
+TEST(LlvmSupportTest, StringRefSplitsAtTheFirstSeparator) {
+  llvm::StringRef name = "alpha,beta,gamma";
+
+  auto [head, tail] = name.split(',');
+
+  EXPECT_EQ(head.str(), "alpha");
+  EXPECT_EQ(tail.str(), "beta,gamma");
+}
+
+TEST(LlvmSupportTest, StringRefEditDistanceIsDefinedInSupport) {
+  EXPECT_EQ(llvm::StringRef("kitten").edit_distance("sitting"), 3u);
+}
+
+TEST(LlvmSupportTest, StringRefParsesAnIntegerAndRefusesJunk) {
+  std::uint64_t value = 0;
+
+  EXPECT_FALSE(llvm::StringRef("1234").getAsInteger(10, value));
+  EXPECT_EQ(value, 1234u);
+  EXPECT_TRUE(llvm::StringRef("12x").getAsInteger(10, value));
+}
+
+}  // namespace

@@ -93,6 +93,17 @@ ONE_COPY_PINS = (
     '"kind": "tool", "version": "url:/tcl([0-9.]+)-src\\\\.tar\\\\.gz"}}}\n')
 
 
+# What the LLVM overlay adds to MODULE.bazel (third_party/llvm/README.md): the
+# call that configures it, and a stub for a repository it names.
+LLVM_OVERLAY_CALL = 'llvm_configure(name = "llvm-project", targets = ["X86"])\n'
+LLVM_STUB_CALL = (
+    'new_local_repository(\n    name = "llvm_zlib",\n'
+    '    path = "third_party/llvm/stub",\n    build_file_content = "",\n)\n')
+LLVM_OVERLAY_ROWS = (
+    "repository:llvm-project | - | outside | the overlay of the source\n"
+    "repository:llvm_zlib | - | outside | an empty stub\n")
+
+
 def one_copy_lock(*modules):
     """A MODULE.bazel.lock that selects each (name, version) of `modules`."""
     hashes = ", ".join(
@@ -2990,6 +3001,37 @@ class OneCopyOfEachLibraryTest(unittest.TestCase):
               "libc6-dev\tglibc\t2.41-12\t2.41-12\ttrixie\n")
         self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
 
+    def test_an_overlay_and_a_stub_are_pins_that_need_a_row(self):
+        # llvm_configure lays the overlay over the llvm-raw source, and
+        # new_local_repository makes a stub of a repository the overlay names:
+        # neither is an http_archive, but each is a repository that could
+        # carry a library.
+        for call, pin in (
+                (LLVM_OVERLAY_CALL, "repository:llvm-project"),
+                (LLVM_STUB_CALL, "repository:llvm_zlib")):
+            with self.subTest(pin=pin):
+                add_one_copy(self.root)
+                self.append("module", call)
+                self.only(LIBRARIES_LIST, pin + " has no row")
+
+    def test_an_overlay_and_a_stub_with_rows_are_clean(self):
+        self.append("module", LLVM_OVERLAY_CALL + LLVM_STUB_CALL)
+        self.append("libraries", LLVM_OVERLAY_ROWS)
+        self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
+
+    def test_an_overlay_or_a_stub_that_supplies_a_library_is_refused(self):
+        # Its sources are another pin's (the overlay) or nothing (a stub): a
+        # library it names would be a copy no pin of MODULE.bazel accounts for.
+        for call, pin, why in (
+                (LLVM_OVERLAY_CALL, "repository:llvm-project", "overlay"),
+                (LLVM_STUB_CALL, "repository:llvm_zlib", "stub")):
+            with self.subTest(pin=pin):
+                add_one_copy(self.root)
+                self.append("module", call)
+                self.append("libraries",
+                            "%s | zlib | outside | claims a library\n" % pin)
+                self.only(LIBRARIES_LIST, pin, "supplies no library", why)
+
     def test_a_pin_the_wildcard_covers_needs_no_row(self):
         self.change(debs="bash_5.2.15-2_amd64.deb 00\n"
                     "libc6_2.41-12_amd64.deb 00\n")
@@ -3137,6 +3179,26 @@ class RealOneCopyTest(unittest.TestCase):
             with self.subTest(library=library):
                 self.assertEqual(
                     providers, {p for p, _, _ in copies[library]})
+
+    def test_the_source_built_llvm_is_linked_beside_the_prebuilt_tools(self):
+        # Support is linked into a guest test (third_party/llvm/
+        # support_test.cc), so the rule applies to LLVM now (russ, 2026-10-24:
+        # "if we start linking against something that we already use without
+        # linking (LLVM is today's example), then the rule starts applying to
+        # the dependency"); the tarball's tools stay outside.
+        copies = repo_shape.library_copies(REAL["root"])
+        self.assertEqual(
+            {"repository:llvm-raw": "linked",
+             "toolchain:llvm-project": "outside"},
+            {p: u for p, _, u in copies["llvm-clang"]})
+
+    def test_the_overlay_and_its_stubs_supply_no_library(self):
+        rows = {provider: (library, universe)
+                for provider, library, universe, _ in self.rows(LIBRARIES_LIST)}
+        for provider in ("repository:llvm-project", "repository:llvm_zlib",
+                         "repository:llvm_zstd", "repository:pfm"):
+            with self.subTest(provider=provider):
+                self.assertEqual(("-", "outside"), rows.get(provider))
 
     def test_the_prebuilt_clang_tools_are_outside_until_linked(self):
         # russ, 2026-10-24: "Linked/loaded only" (F115's scope): the
