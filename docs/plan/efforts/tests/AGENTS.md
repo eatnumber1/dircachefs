@@ -44,7 +44,7 @@ workload, with edges (state, action, state') as the unit.
 ## Open rows
 
 F360 SQLite through dcfs, F361 closure, F362 CVE DEBIAN-CVE-2026-84243,
-F363 large-tier duty, F364 TCG rule, F410 foreman index, F390 clean-checkout
+F363 large-tier duty, F364 TCG rule, F410 foreman index, F398 clean-checkout
 usability, F411 pre-publication history check, F412 local CI through act,
 F366 citation slice 3, F367 review-findings ledger, F368 Yubaba check; also
 F149 F172 F173 F179 F188 F189 F192 F304 F15 F88 F279 F296 F317
@@ -66,7 +66,7 @@ F149 F172 F173 F179 F188 F189 F192 F304 F15 F88 F279 F296 F317
 then cron); 1c F410 foreman index; 2 `tcg-rule`; 3 citation slice 3 (F366);
 4 CVE F362; 5 closure report F361; 6 large-tier F363; F389 (mutation ENOSPC,
 branch `f389-disk`) before the repository goes public; 7 F296 rule; 8 doc
-fixes from the Y8-1 fact check; 9 the older rows; last, F390 and F411
+fixes from the Y8-1 fact check; 9 the older rows; last, F398 and F411
 (catalog only, fix nothing).
 
 ## Waiting on
