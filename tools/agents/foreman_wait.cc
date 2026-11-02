@@ -2,7 +2,6 @@
 #include "tools/agents/foreman_wait.h"
 
 #include <fcntl.h>
-#include <linux/limits.h>  // NAME_MAX
 // include-cleaner looks for POLLIN in <sys/poll.h>.
 // NOLINTBEGIN(modernize-deprecated-headers): poll.h / sys/poll.h defines
 // POLLIN.
@@ -35,14 +34,10 @@
 #include "google/protobuf/struct.pb.h"
 #include "tools/agents/foreman_children.h"
 #include "tools/agents/foreman_owner.h"
+#include "tools/agents/inotify_drain.h"
 
 namespace dcfs::foreman {
 namespace {
-
-// Room for one inotify event: inotify(7) gives
-// sizeof(struct inotify_event) + NAME_MAX + 1 as the buffer that always holds
-// one event.
-constexpr size_t kInotifyBuffer = sizeof(struct inotify_event) + NAME_MAX + 1;
 
 // Size of the buffer used for reading journal increments.
 constexpr size_t kReadChunk = 4096;
@@ -143,15 +138,6 @@ class JournalWatcher {
   std::string last_action_;
 };
 
-// read(2) of an inotify descriptor that poll(2) reported readable does not
-// block; inotify(7) lists EINVAL for a buffer too small for one event, which
-// kInotifyBuffer is not, so a failure here is not expected and ends the wait
-// rather than spinning on a descriptor that stays readable.
-absl::Status DrainInotify(const FileDescriptor &inotify) {
-  std::array<char, kInotifyBuffer> events{};
-  return backing::Read(inotify, events.data(), events.size()).status();
-}
-
 // The owner as the wait follows it: its pidfd while it is not known to be gone.
 struct Owner {
   FileDescriptor pidfd;
@@ -219,7 +205,7 @@ absl::StatusOr<WaitResult> EventLoop(std::string_view run_dir,
     RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
 
     if (entries[0].revents != 0) {
-      RETURN_IF_ERROR(DrainInotify(inotify));
+      RETURN_IF_ERROR(agents::DrainInotify(inotify));
       ASSIGN_OR_RETURN(bool owner_gone, FollowOwner(run_dir, pidfd));
       if (owner_gone) return CheckOwnerDead(watcher);
       ASSIGN_OR_RETURN(std::optional<std::string> outcome,

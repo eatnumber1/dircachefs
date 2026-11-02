@@ -109,3 +109,4 @@
 //tools/agents:foreman_wait
 //tools/agents:foreman_wait_test
 //tools/agents:foreman_wrapup
+//tools/agents:inotify_drain

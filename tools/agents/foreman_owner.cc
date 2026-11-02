@@ -12,10 +12,8 @@
 #include <sys/poll.h>
 #include <sys/types.h>
 // NOLINTEND(modernize-deprecated-headers)
-#include <linux/limits.h>  // NAME_MAX
 #include <unistd.h>
 
-#include <array>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -47,6 +45,7 @@
 #include "tools/agents/foreman_journal.h"
 #include "tools/agents/foreman_prompt.h"
 #include "tools/agents/foreman_wrapup.h"
+#include "tools/agents/inotify_drain.h"
 #include "tools/process_runner.h"
 
 namespace dcfs::foreman {
@@ -58,11 +57,6 @@ constexpr std::string_view kReviewer = "reviewer";
 
 // The mode of the logs: rw-r--r--, as the other files of a run.
 constexpr mode_t kLogMode = 0644;
-
-// Room for one inotify event with the longest name it can carry: inotify(7)
-// gives sizeof(struct inotify_event) + NAME_MAX + 1 as the buffer that always
-// holds one.
-constexpr size_t kInotifyBuffer = sizeof(struct inotify_event) + NAME_MAX + 1;
 
 // What a shell adds to the number of the signal that ended a child to make its
 // exit status (bash(1), EXIT STATUS: "128+n").
@@ -354,9 +348,7 @@ class Owner {
         }
       }
       if (entries[0].revents != 0) {
-        std::array<char, kInotifyBuffer> events{};
-        RETURN_IF_ERROR(
-            backing::Read(inotify_, events.data(), events.size()).status());
+        RETURN_IF_ERROR(agents::DrainInotify(inotify_));
         ASSIGN_OR_RETURN(bool stop, StopRequested());
         if (stop) return absl::OkStatus();
       }

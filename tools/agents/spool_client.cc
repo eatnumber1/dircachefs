@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/spool_client.h"
 
-#include <linux/limits.h>  // NAME_MAX
 // include-cleaner looks for POLLIN in <sys/poll.h>.
 // NOLINTBEGIN(modernize-deprecated-headers): poll.h / sys/poll.h defines
 // POLLIN.
@@ -11,8 +10,6 @@
 #include <sys/types.h>
 // NOLINTEND(modernize-deprecated-headers)
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -24,11 +21,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "tools/agents/atomic_file.h"
+#include "tools/agents/inotify_drain.h"
 #include "tools/agents/spool.pb.h"
 #include "tools/agents/spool_protocol.h"
 
@@ -39,11 +36,6 @@ namespace {
 // reads it; the client's group and the world do not write it.
 constexpr mode_t kRequestMode = 0644;
 
-// Room for one inotify event: inotify(7) gives
-// sizeof(struct inotify_event) + NAME_MAX + 1 as the buffer that always holds
-// one event.
-constexpr size_t kInotifyBuffer = sizeof(struct inotify_event) + NAME_MAX + 1;
-
 // The events of the wait: the answer appears by a rename (the runner's atomic
 // write) or, for a runner that writes in place, by a create.
 constexpr uint32_t kAnswerEvents = IN_MOVED_TO | IN_CREATE;
@@ -52,15 +44,6 @@ constexpr uint32_t kAnswerEvents = IN_MOVED_TO | IN_CREATE;
 // one taken, so the first Submit of a client is -0.
 std::string NextId(IdSource &ids, uint64_t counter) {
   return absl::StrCat(ids.UnixNanos(), "-", ids.Pid(), "-", counter);
-}
-
-// read(2) of an inotify descriptor that poll(2) reported readable does not
-// block; inotify(7) lists EINVAL for a buffer too small for one event, which
-// kInotifyBuffer is not, so a failure here is not expected and ends the wait
-// rather than spinning on a descriptor that stays readable.
-absl::Status DrainInotify(const FileDescriptor &inotify) {
-  std::array<char, kInotifyBuffer> events{};
-  return backing::Read(inotify, events.data(), events.size()).status();
 }
 
 }  // namespace
@@ -113,7 +96,7 @@ absl::StatusOr<SpoolAnswer> SpoolClient::Await(std::string_view id) const {
       }
       // No answer yet: wait for the event, read it away, and look again.
       RETURN_IF_ERROR(syscalls::poll(inotify, POLLIN, -1).status());
-      RETURN_IF_ERROR(DrainInotify(inotify));
+      RETURN_IF_ERROR(agents::DrainInotify(inotify));
       continue;
     }
     absl::StatusOr<SpoolAnswer> answer = ParseAnswer(*text);

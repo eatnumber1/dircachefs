@@ -1673,6 +1673,19 @@ qemu_cc_test(
     ],
 )
 
+# The buffer and the drain of an inotify descriptor that poll(2) reported
+# readable, shared by the waits of this directory (foreman_wait, foreman_owner,
+# spool_client).
+cc_library(
+    name = "inotify_drain",
+    hdrs = ["inotify_drain.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+    ],
+)
+
 # The client of the merge spool (spool_client.h): it writes the request to
 # incoming/ID.json and waits for the answer answers/ID.json by an event on
 # answers/, not a poll.
@@ -1682,9 +1695,9 @@ cc_library(
     hdrs = ["spool_client.h"],
     deps = [
         ":atomic_file",
+        ":inotify_drain",
         ":spool_cc_proto",
         ":spool_protocol",
-        "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/status",
@@ -1729,12 +1742,14 @@ cc_binary(
     deps = [
         ":spool_cc_proto",
         ":spool_client",
+        "@absl//absl/algorithm:container",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
+        "@absl//absl/types:span",
     ],
 )
 
@@ -1753,12 +1768,14 @@ cc_binary(
     deps = [
         ":spool_cc_proto",
         ":spool_client",
+        "@absl//absl/algorithm:container",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
+        "@absl//absl/types:span",
     ],
 )
 
@@ -1773,9 +1790,9 @@ qemu_cc_test(
     data = [":spool_request_static"],
     deps = [
         ":atomic_file",
+        ":inotify_drain",
         ":spool_cc_proto",
         ":spool_protocol",
-        "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -1849,6 +1866,7 @@ cc_library(
         ":foreman_journal",
         ":foreman_prompt",
         ":foreman_wrapup",
+        ":inotify_drain",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:subprocess",
@@ -2081,6 +2099,7 @@ cc_library(
     deps = [
         ":foreman_children",
         ":foreman_owner",
+        ":inotify_drain",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "@absl//absl/status",

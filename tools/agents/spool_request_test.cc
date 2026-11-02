@@ -6,7 +6,6 @@
 // guest like the other command tests of this directory.
 
 #include <fcntl.h>
-#include <linux/limits.h>  // NAME_MAX
 // include-cleaner looks for POLLIN in <sys/poll.h>.
 // NOLINTBEGIN(modernize-deprecated-headers): poll.h / sys/poll.h defines
 // POLLIN.
@@ -16,7 +15,6 @@
 #include <sys/wait.h>
 // NOLINTEND(modernize-deprecated-headers)
 
-#include <array>
 #include <atomic>
 #include <cstddef>
 #include <optional>
@@ -33,7 +31,6 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
@@ -42,6 +39,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/agents/atomic_file.h"
+#include "tools/agents/inotify_drain.h"
 #include "tools/agents/spool.pb.h"
 #include "tools/agents/spool_protocol.h"
 
@@ -50,6 +48,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Optional;
 using ::testing::SizeIs;
 
@@ -58,11 +57,6 @@ constexpr char kBinary[] = "/test/data/spool_request_static";
 
 constexpr mode_t kFileMode = 0644;
 constexpr mode_t kDirMode = 0755;
-
-// Room for one inotify event: inotify(7) gives
-// sizeof(struct inotify_event) + NAME_MAX + 1 as the buffer that always holds
-// one event.
-constexpr size_t kInotifyBuffer = sizeof(struct inotify_event) + NAME_MAX + 1;
 
 // The tree of one test: the spool (root) with its two directories.
 struct World {
@@ -180,9 +174,7 @@ absl::Status RunOnce(const World &world, std::string_view verdict,
     }
     // No request yet: wait for one, then look again.
     RETURN_IF_ERROR(syscalls::poll(inotify, POLLIN, -1).status());
-    std::array<char, kInotifyBuffer> events{};
-    RETURN_IF_ERROR(
-        backing::Read(inotify, events.data(), events.size()).status());
+    RETURN_IF_ERROR(agents::DrainInotify(inotify));
   }
 }
 
@@ -244,6 +236,51 @@ TEST(SpoolRequestTest, AMissingRequiredFlagIsAUsageError) {
         << "missing " << all[missing] << ": " << run.output;
     EXPECT_THAT(run.output, HasSubstr("spool_request --spool=DIR"));
   }
+}
+
+// A flag the command does not have, a flag with no value and a positional
+// argument are usage errors, exit 2: abseil's parser would exit 1 on the first
+// two (lane_sandbox_launcher_test.cc ThereIsNoRootfsFlag), the code of a
+// refusal here, so the foreman turn would read a typo as "refused". Nothing
+// reaches the spool.
+TEST(SpoolRequestTest, AnUnknownFlagAMissingValueAndAPositionalAreUsageErrors) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  // The bad argument comes last, after every required flag: the missing value
+  // is then at the end of argv.
+  for (std::string_view bad :
+       {"--knd=check", "--branch", "-nme=x", "--help", "extra"}) {
+    std::vector<std::string> flags = Flags(world);
+    flags.emplace_back(bad);
+    ASSERT_OK_AND_ASSIGN(ProgramRun run, Launch({}, flags));
+    EXPECT_THAT(ExitCode(run.wait_status), Optional(2))
+        << bad << ": " << run.output;
+    EXPECT_THAT(run.output, HasSubstr("spool_request --spool=DIR")) << bad;
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                         testonly::ListDirectory(world.incoming));
+    EXPECT_THAT(names, IsEmpty()) << bad;
+  }
+}
+
+// The forms abseil takes for a flag are all the command's: one dash or two,
+// and the value after `=` or as the next argument.
+TEST(SpoolRequestTest, TheDashAndSeparateValueFormsOfAFlagAreAccepted) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::atomic<bool> answered{false};
+  absl::Status runner_status;
+  auto *status_out = &runner_status;
+  std::thread runner([world, status_out, &answered] {
+    *status_out = RunOnce(world, "granted", "", "ok", answered);
+  });
+  absl::Cleanup join_runner([&runner] {
+    if (runner.joinable()) runner.join();
+  });
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       Launch({}, {"-spool", world.spool, "--kind", "check",
+                                   "-lane=1", "--branch=b"}));
+  EXPECT_THAT(ExitCode(run.wait_status), Optional(0)) << run.output;
+  runner.join();
+  EXPECT_TRUE(answered.load());
+  EXPECT_THAT(runner_status, IsOk());
 }
 
 // A spool directory that is not there is an I/O error: the submit cannot

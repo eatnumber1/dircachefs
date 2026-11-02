@@ -4,15 +4,20 @@
 // request and waits for the answer, and prints the answer's reason and output
 // tail, each non-empty one on its own line. Exit codes: 0 granted; 1 refused;
 // 2 usage or an I/O error.
+#include <array>
+#include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
+#include "absl/types/span.h"
 #include "tools/agents/spool.pb.h"
 #include "tools/agents/spool_client.h"
 
@@ -35,11 +40,44 @@ constexpr std::string_view kUsage =
 constexpr int kUsageExit = 2;
 constexpr int kRefusedExit = 1;
 
+// The flags this command has, by name.
+constexpr std::array<std::string_view, 5> kFlagNames = {"spool", "kind", "lane",
+                                                        "branch", "name"};
+
+// Whether `args`, the program's arguments with its name first, hold nothing but
+// this command's flags, each with its value: the checks abseil's parser would
+// make by exiting 1, which here is the code of a refusal (a typo like
+// --knd=check must read as a usage error, not as a merge refused). A flag has
+// one dash or two and its value after '=' or as the next argument, the forms
+// abseil takes; a positional argument is refused since the command takes none.
+// Abseil's own flags (--help among them) are not the command's.
+bool ArgumentsAreUsable(absl::Span<const std::string_view> args) {
+  for (size_t i = 1; i < args.size(); ++i) {
+    std::string_view arg = args[i];
+    if (!arg.starts_with('-')) return false;
+    arg.remove_prefix(arg.starts_with("--") ? 2 : 1);
+    size_t equals = arg.find('=');
+    if (!absl::c_linear_search(kFlagNames, arg.substr(0, equals))) {
+      return false;
+    }
+    if (equals == std::string_view::npos && ++i == args.size()) return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
   absl::SetProgramUsageMessage(kUsage);
+  std::vector<std::string_view> args;
+  for (std::string_view arg : absl::MakeConstSpan(argv, argc)) {
+    args.push_back(arg);
+  }
+  if (!ArgumentsAreUsable(args)) {
+    absl::FPrintF(stderr, "%s\n", kUsage);
+    return kUsageExit;
+  }
   absl::ParseCommandLine(argc, argv);
   std::string spool = absl::GetFlag(FLAGS_spool);
   std::string kind = absl::GetFlag(FLAGS_kind);
