@@ -3301,12 +3301,14 @@ def foreman_work(entry, state, now):
         if not workers:
             lines.append("%s: no live run" % name)
         for w in workers:
+            step = w.get("step", "")
             run = " ".join(
-                part for part in (w["step"], step_title(w["step"], state))
-                if part)
-            lines.append("%s: %s (%s, %s)" % (
-                name, run, worker_label(w),
-                ago(w["started"], now).removesuffix(" ago")))
+                part for part in (step, step_title(step, state)) if part)
+            how = worker_label(w)
+            if w.get("started"):
+                how += ", %s" % duration(now - base.parse_time(w["started"]))
+            lines.append("%s: %s" % (name, " ".join(
+                part for part in (run, "(%s)" % how) if part)))
     return lines
 
 

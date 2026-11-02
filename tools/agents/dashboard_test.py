@@ -2581,8 +2581,13 @@ class LivenessTest(Fixture):
                   "started": iso(5 * HOUR)}]},
             {"lane": "lane-3", "branch": "gpl", "step": "gpl",
              "state": "working", "workers": [
-                 {"kind": "agy", "step": "F500", "model": "gemini-flash",
-                  "started": iso(HOUR)},
+                 {"kind": "agy", "label": "agy", "model": "gemini-flash",
+                  "effort": "high"},
+                {"kind": "opencode", "agent": "build", "provider": "yubaba",
+                  "model": "qwen", "variant": "", "updated": iso(60),
+                  "title": "t"},
+                {"kind": "foreman", "step": "F501", "backend": "claude",
+                  "model": "opus", "started": None},
                  {"kind": "foreman", "step": "F419.lic",
                   "backend": "claude", "model": "sonnet",
                   "started": iso(90 * 60)}]},
@@ -2600,7 +2605,7 @@ class LivenessTest(Fixture):
     def test_a_foreman_row_names_the_step_title_run_and_age_from_data(self):
         panel = self.work_panel(["lane-9"])
         for text in ("25.94a", "Quota burn panel", "opencode",
-                     "yubaba/qwen3.8-27b#medium", "5 h"):
+                     "yubaba/qwen3.8-27b#medium", "5h00m"):
             self.assertIn(text, panel)
 
     def test_a_followup_step_takes_its_title_from_the_row(self):
@@ -2612,6 +2617,8 @@ class LivenessTest(Fixture):
     def test_an_agy_worker_without_a_backend_is_named_by_its_model(self):
         panel = self.work_panel(["lane-3"])
         self.assertIn("agy gemini-flash", panel)
+        self.assertIn("opencode yubaba/qwen", panel)
+        self.assertIn("F501", panel)
 
     def test_an_idle_lane_says_no_live_run(self):
         self.assertIn("no live run", self.work_panel(["lane-5"]))
