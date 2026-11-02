@@ -116,7 +116,8 @@ repository:xfstests | xfstests | linked | fsstress and fsx are built from it as 
 # libc++abi, libunwind and compiler-rt are static in every binary; the
 # prebuilt tools run during the build and carry their own copies of LLVM and
 # clang (clang-22, lld, clang-tidy, clang-query, clangd, ...), which become
-# linked when the Tooling libraries are built from source (25.160b to 25.160f).
+# linked when the Tooling libraries are built from source (the llvm-from-source
+# slices of docs/plan/phases/25-style-convergence.md).
 toolchain:llvm-project | c++-stdlib | linked | libc++ and libc++abi are static in every binary
 toolchain:llvm-project | unwinder | linked | LLVM's libunwind is static in every binary
 toolchain:llvm-project | compiler-rt | linked | the builtins are static in every binary
@@ -130,7 +131,8 @@ toolchain-deb:icu | icu | outside | loaded by libxml2 for the prebuilt lld
 toolchain-deb:libxml2 | libxml2 | outside | loaded by the prebuilt lld
 toolchain-deb:xz-utils | xz | outside | liblzma, loaded by libxml2 for the prebuilt lld
 toolchain-deb:zlib | zlib | outside | zlib1g, loaded by the prebuilt tools
-# Guest userlands and host tools stay outside until we link against them
-# (russ, 2026-10-24).
+# Guest userlands and host tools stay outside until linked or loaded (the
+# scope note of F115 in docs/plan/phases/25-style-convergence.md, which
+# paraphrases russ's "Linked/loaded only", 2026-10-24).
 rootfs-deb:* | - | outside | the Debian NFS rootfs is a guest userland
 alpine:* | - | outside | Alpine packages are guest userland and host tools

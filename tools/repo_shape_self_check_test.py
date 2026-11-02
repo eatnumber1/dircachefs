@@ -3088,7 +3088,7 @@ class OneCopyOfEachLibraryTest(unittest.TestCase):
 
 
 class OneCopyCliTest(CliFixture, unittest.TestCase):
-    """`python3 -I tools/repo_shape.py` runs the check (step 25.51)."""
+    """`python3 -I tools/repo_shape.py` runs the check."""
 
     def test_a_second_copy_fails_the_command_line(self):
         write(self.root, ONE_COPY_LIST, "# none\n")
@@ -3101,7 +3101,7 @@ class OneCopyCliTest(CliFixture, unittest.TestCase):
 
 class RealOneCopyTest(unittest.TestCase):
     """The real lists: every row has its reasons, and the inventory holds
-    the pairs the 25.160 survey found (docs/plan/notes/
+    the pairs the llvm-from-source survey found (docs/plan/notes/
     llvm-from-source-2026-10-24.md, section 4)."""
 
     def rows(self, path):
@@ -3139,9 +3139,8 @@ class RealOneCopyTest(unittest.TestCase):
                     providers, {p for p, _, _ in copies[library]})
 
     def test_the_prebuilt_clang_tools_are_outside_until_linked(self):
-        # russ, 2026-10-24: "Guest userlands and host tools remain outside
-        # until linked/loaded": the libraries of the prebuilt tools are
-        # outside, libc++ is linked.
+        # russ, 2026-10-24: "Linked/loaded only" (F115's scope): the
+        # libraries of the prebuilt tools are outside, libc++ is linked.
         copies = repo_shape.library_copies(REAL["root"])
         universe = {p: u for p, _, u in copies["c++-stdlib"]}
         self.assertEqual("linked", universe["toolchain:llvm-project"])
