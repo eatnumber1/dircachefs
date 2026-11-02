@@ -279,6 +279,9 @@ miss R3.
 
 ## 8. Slices, each naming its step of the path
 
+The slice ids and their state are in the table of
+`docs/plan/efforts/containment/AGENTS.md`; `S3c` there is 3c here.
+
 1. The model and trace spec of section 6, with known bugs and reach witnesses
    (step 4-5 of the path: the spool and the runner). Run first, per
    `design-from-intent.md`.
