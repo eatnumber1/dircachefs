@@ -1697,6 +1697,31 @@ qemu_cc_test(
     ],
 )
 
+# The runner's real Operations over real git repositories, in a guest: the
+# test unpacks Alpine's git (lane_sandbox_git.tar) into the guest's root.
+qemu_cc_test(
+    name = "spool_git_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["spool_git_test.cc"],
+    data = [":lane_sandbox_git.tar"],
+    deps = [
+        ":spool_cc_proto",
+        ":spool_git",
+        ":spool_runner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The buffer and the drain of an inotify descriptor that poll(2) reported
 # readable, shared by the waits of this directory (foreman_wait, foreman_owner,
 # spool_client).

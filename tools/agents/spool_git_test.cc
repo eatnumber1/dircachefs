@@ -1,0 +1,619 @@
+// SPDX-License-Identifier: MIT
+// The merge runner's real Operations (spool_git.h) over real git repositories
+// in a QEMU guest: a main checkout, a lane cloned from it with a step branch,
+// and the runner's own clone (plan note
+// docs/plan/notes/lane-containment-deploy-2026-10-31.md, section 8a). The
+// guest has no git of its own: the test unpacks Alpine's git and its closure
+// (//tools/agents:lane_sandbox_git.tar) into the guest's root once. merge_lane
+// is a stand-in that fetches the lane's branch into the directory it runs in
+// and fast-forwards it, as the real one does in the runner's checkout, and
+// refuses a branch whose name starts with "refused".
+
+#include "tools/agents/spool_git.h"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/agents/spool.pb.h"
+#include "tools/agents/spool_runner.h"
+
+namespace dcfs::spool {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::Not;
+
+// Where qemu_cc_test puts the test's data in the guest
+// (test/qemu/qemu_cc_test.bzl), and the guest's busybox
+// (tools/agents/testonly/lane_sandbox_guest.h, kGuestBusybox).
+constexpr std::string_view kGitArchive = "/test/data/lane_sandbox_git.tar";
+constexpr std::string_view kBusybox = "/bin/busybox";
+// Alpine's git, at its own path once the archive is unpacked into "/".
+constexpr std::string_view kGit = "/usr/bin/git";
+constexpr std::string_view kShell = "/bin/sh";
+constexpr mode_t kFileMode = 0644;
+
+// The stand-in for merge_lane, run as `sh -c SCRIPT merge_lane GIT LANES
+// [--check] --lane N --branch B` in the runner's checkout. It checks that
+// DCFS_MAIN_REPO names the directory it runs in, as the runner sets it.
+constexpr std::string_view kFakeMergeLane = R"(git=$1 lanes=$2
+shift 2
+check= lane= branch=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --check) check=1 ;;
+    --lane) lane=$2; shift ;;
+    --branch) branch=$2; shift ;;
+    *) echo "unknown argument $1"; exit 2 ;;
+  esac
+  shift
+done
+if [ "$DCFS_MAIN_REPO" != "$(pwd)" ]; then
+  echo "DCFS_MAIN_REPO is $DCFS_MAIN_REPO, not $(pwd)"
+  exit 2
+fi
+case $branch in
+  refused*) echo "gate: $branch refused"; exit 1 ;;
+esac
+if [ -n "$check" ]; then
+  echo "check passed: lane-$lane $branch"
+  exit 0
+fi
+"$git" fetch -q "$lanes/lane-$lane" "refs/heads/$branch" &&
+  "$git" merge -q --ff-only FETCH_HEAD &&
+  echo "merged: lane-$lane $branch"
+)";
+
+void WriteFile(const std::string &path, std::string_view text) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
+  ASSERT_THAT(backing::Write(fd, text.data(), text.size()), IsOk());
+  ASSERT_THAT(fd.Close(), IsOk());
+}
+
+SpoolRequest Request(std::string_view kind, std::string_view branch,
+                     std::string_view name = "") {
+  SpoolRequest request;
+  request.set_id("1730412345123456789-4242-3");
+  request.set_kind(std::string(kind));
+  request.set_lane("1");
+  request.set_branch(std::string(branch));
+  request.set_name(std::string(name));
+  return request;
+}
+
+class SpoolGitTest : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() {
+    absl::StatusOr<CommandResult> unpacked = RunCommand(
+        {.argv = {std::string(kBusybox), "tar", "-xf", std::string(kGitArchive),
+                  "-C", "/"}});
+    ASSERT_THAT(unpacked, IsOk());
+    ASSERT_EQ(unpacked->exit_code, 0) << unpacked->output;
+  }
+
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(root_, syscalls::mkdtemp("/tmp/spool_git_test.XXXXXX"));
+    main_ = root_ + "/main";
+    lanes_ = root_ + "/lanes";
+    lane_ = lanes_ + "/lane-1";
+    runner_ = lanes_ + "/runner";
+    ASSERT_THAT(syscalls::mkdir(main_, 0755), IsOk());
+    ASSERT_THAT(syscalls::mkdir(lanes_, 0755), IsOk());
+    Git(main_, {"init", "-q", "-b", "main"});
+    WriteFile(main_ + "/a.txt", "a\n");
+    Git(main_, {"add", "a.txt"});
+    Git(main_, {"commit", "-q", "-m", "base"});
+    Git(root_, {"clone", "-q", main_, lane_});
+    Git(lane_, {"checkout", "-q", "-b", "feature"});
+    WriteFile(lane_ + "/b.txt", "b\n");
+    Git(lane_, {"add", "b.txt"});
+    Git(lane_, {"commit", "-q", "-m", "feature"});
+    Git(lane_, {"branch", "refused-step", "feature"});
+    Git(root_, {"clone", "-q", main_, runner_});
+    feature_ = Git(lane_, {"rev-parse", "refs/heads/feature"});
+    base_ = Git(main_, {"rev-parse", "refs/heads/main"});
+  }
+
+  void TearDown() override { testonly::RemoveAll(root_); }
+
+  GitPaths Paths() const {
+    return {.git = std::string(kGit),
+            .main = main_,
+            .runner = runner_,
+            .lanes = lanes_,
+            .merge_lane = {std::string(kShell), "-c",
+                           std::string(kFakeMergeLane), "merge_lane",
+                           std::string(kGit), lanes_}};
+  }
+
+  // `git -C directory ARGS...`, which must exit 0: its output, trimmed.
+  static std::string Git(const std::string &directory,
+                         const std::vector<std::string> &args) {
+    absl::StatusOr<CommandResult> run = GitRun(directory, args);
+    EXPECT_THAT(run, IsOk());
+    if (!run.ok()) return "";
+    EXPECT_EQ(run->exit_code, 0) << absl::StrCat(args.front(), ": ")
+                                 << run->output;
+    return std::string(absl::StripTrailingAsciiWhitespace(run->output));
+  }
+
+  static absl::StatusOr<CommandResult> GitRun(
+      const std::string &directory, const std::vector<std::string> &args) {
+    Command command{.argv = {std::string(kGit), "-c", "user.name=Spool Test",
+                             "-c", "user.email=spool@example.invalid", "-C",
+                             directory}};
+    command.argv.insert(command.argv.end(), args.begin(), args.end());
+    return RunCommand(command);
+  }
+
+  // Every ref of main and its FETCH_HEAD, if any: what a refusal must leave as
+  // it was (R6 of the plan note).
+  std::string MainRefs() const {
+    std::string refs = Git(main_, {"for-each-ref"});
+    absl::StatusOr<std::string> fetch_head =
+        testonly::ReadFileToString(main_ + "/.git/FETCH_HEAD");
+    return absl::StrCat(refs, "\nFETCH_HEAD: ",
+                        fetch_head.ok() ? *fetch_head : "none");
+  }
+
+  // Commits a file in main, so that main moves past the lane's base.
+  void AdvanceMain() {
+    WriteFile(main_ + "/c.txt", "c\n");
+    Git(main_, {"add", "c.txt"});
+    Git(main_, {"commit", "-q", "-m", "main moves"});
+  }
+
+  std::string root_;
+  std::string main_;
+  std::string lanes_;
+  std::string lane_;
+  std::string runner_;
+  std::string feature_;
+  std::string base_;
+};
+
+TEST_F(SpoolGitTest, RunCommandRunsInTheDirectoryWithTheAddedEnvironment) {
+  ASSERT_OK_AND_ASSIGN(
+      CommandResult run,
+      RunCommand({.argv = {std::string(kShell), "-c",
+                           "pwd; echo \"$SPOOL_GIT_TEST\"; echo err >&2; exit "
+                           "3"},
+                  .directory = lane_,
+                  .environment = {"SPOOL_GIT_TEST=added"}}));
+  EXPECT_EQ(run.exit_code, 3);
+  EXPECT_EQ(run.output, absl::StrCat(lane_, "\nadded\nerr\n"));
+}
+
+TEST_F(SpoolGitTest, RunCommandReportsAProgramThatCannotStart) {
+  ASSERT_OK_AND_ASSIGN(CommandResult missing,
+                       RunCommand({.argv = {root_ + "/no-such-program"}}));
+  EXPECT_EQ(missing.exit_code, 127);
+  ASSERT_OK_AND_ASSIGN(
+      CommandResult no_directory,
+      RunCommand({.argv = {std::string(kShell), "-c", "exit 0"},
+                  .directory = root_ + "/no-such-directory"}));
+  EXPECT_EQ(no_directory.exit_code, 127);
+}
+
+TEST_F(SpoolGitTest, RunCommandReportsADeathBySignalAsAShellDoes) {
+  ASSERT_OK_AND_ASSIGN(
+      CommandResult killed,
+      RunCommand({.argv = {std::string(kShell), "-c", "kill -9 $$"}}));
+  // 128 plus SIGKILL (9), as bash(1), "Exit Status", reports it.
+  EXPECT_EQ(killed.exit_code, 128 + 9);
+}
+
+TEST_F(SpoolGitTest, RunCommandRefusesAnEmptyArgv) {
+  EXPECT_THAT(RunCommand({}), StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST_F(SpoolGitTest, ALaneIsACloneWithARepositoryOfItsOwn) {
+  GitOperations ops(Paths());
+  EXPECT_TRUE(ops.LaneIsClone(1));
+  // Absent; a plain directory; a worktree of main (its .git is a file and its
+  // objects are main's).
+  EXPECT_FALSE(ops.LaneIsClone(2));
+  ASSERT_THAT(syscalls::mkdir(lanes_ + "/lane-3", 0755), IsOk());
+  EXPECT_FALSE(ops.LaneIsClone(3));
+  Git(main_, {"worktree", "add", "-q", lanes_ + "/lane-4", "-b", "wt"});
+  EXPECT_FALSE(ops.LaneIsClone(4));
+}
+
+TEST_F(SpoolGitTest, BranchesAreLookedUpInTheirOwnRepository) {
+  GitOperations ops(Paths());
+  EXPECT_TRUE(ops.LaneHasBranch(1, "feature"));
+  EXPECT_FALSE(ops.LaneHasBranch(1, "absent"));
+  EXPECT_FALSE(ops.LaneHasBranch(2, "feature"));
+  EXPECT_TRUE(ops.MainHasBranch("main"));
+  EXPECT_FALSE(ops.MainHasBranch("feature"));
+}
+
+TEST_F(SpoolGitTest, ATipThatDescendsFromMainIsAFastForward) {
+  GitOperations ops(Paths());
+  EXPECT_TRUE(ops.IsFastForward(Request("merge", "feature")));
+  AdvanceMain();
+  EXPECT_FALSE(ops.IsFastForward(Request("merge", "feature")));
+  EXPECT_FALSE(ops.IsFastForward(Request("merge", "absent")));
+}
+
+TEST_F(SpoolGitTest, TheCheckRunsInTheRunnersCheckoutResetToMainsTip) {
+  // The runner's checkout is left with a stray commit, a changed file and an
+  // untracked one (a crash while it was being updated), and main has moved.
+  WriteFile(runner_ + "/stray.txt", "stray\n");
+  Git(runner_, {"add", "stray.txt"});
+  Git(runner_, {"commit", "-q", "-m", "stray"});
+  WriteFile(runner_ + "/a.txt", "changed\n");
+  WriteFile(runner_ + "/untracked.txt", "untracked\n");
+  AdvanceMain();
+  std::string before = MainRefs();
+  GitOperations ops(Paths());
+
+  Outcome outcome = ops.MergeLaneCheck(Request("check", "feature"));
+
+  EXPECT_TRUE(outcome.ok) << outcome.tail;
+  EXPECT_THAT(outcome.tail, HasSubstr("check passed: lane-1 feature"));
+  EXPECT_EQ(Git(runner_, {"rev-parse", "HEAD"}),
+            Git(main_, {"rev-parse", "refs/heads/main"}));
+  EXPECT_EQ(Git(runner_, {"symbolic-ref", "HEAD"}), "refs/heads/main");
+  EXPECT_THAT(Git(runner_, {"status", "--porcelain"}), IsEmpty());
+  EXPECT_EQ(MainRefs(), before);
+}
+
+TEST_F(SpoolGitTest, AFailedCheckIsRefusedWithTheGatesOutput) {
+  GitOperations ops(Paths());
+  Outcome outcome = ops.MergeLaneCheck(Request("check", "refused-step"));
+  EXPECT_FALSE(outcome.ok);
+  EXPECT_THAT(outcome.tail, HasSubstr("gate: refused-step refused"));
+}
+
+TEST_F(SpoolGitTest, ARunnerCheckoutThatCannotBeResetFailsTheCheck) {
+  testonly::RemoveAll(runner_);
+  GitOperations ops(Paths());
+  Outcome outcome = ops.MergeLaneCheck(Request("check", "feature"));
+  EXPECT_FALSE(outcome.ok);
+  EXPECT_THAT(outcome.tail, Not(HasSubstr("check passed")));
+}
+
+// A worktree of main shares main's object store, so merge_lane's fetch there
+// would write main (formal/lane_containment.tla, the comment above
+// RunnerCrash): the runner refuses to run in one.
+TEST_F(SpoolGitTest, ARunnerCheckoutThatIsAWorktreeOfMainIsRefused) {
+  testonly::RemoveAll(runner_);
+  Git(main_, {"worktree", "add", "-q", runner_, "-b", "runner"});
+  std::string objects_before = Git(main_, {"count-objects", "-v"});
+  GitOperations ops(Paths());
+
+  Outcome check = ops.MergeLaneCheck(Request("check", "feature"));
+
+  EXPECT_FALSE(check.ok);
+  EXPECT_THAT(check.tail, HasSubstr("shares the main repository"));
+  EXPECT_THAT(check.tail, Not(HasSubstr("check passed")));
+  EXPECT_EQ(Git(main_, {"count-objects", "-v"}), objects_before);
+}
+
+TEST_F(SpoolGitTest, TheMergeLandsInTheRunnersCheckoutAndLeavesMainAlone) {
+  std::string before = MainRefs();
+  GitOperations ops(Paths());
+  ASSERT_TRUE(ops.MergeLaneCheck(Request("merge", "feature")).ok);
+
+  Outcome merged = ops.MergeLaneMerge(Request("merge", "feature"));
+
+  EXPECT_TRUE(merged.ok) << merged.tail;
+  EXPECT_EQ(merged.commit, feature_);
+  EXPECT_THAT(merged.tail, HasSubstr("merged: lane-1 feature"));
+  EXPECT_EQ(Git(runner_, {"rev-parse", "refs/heads/main"}), feature_);
+  EXPECT_EQ(MainRefs(), before);
+  EXPECT_FALSE(ops.MainHasObjects(Request("merge", "feature"), feature_));
+}
+
+TEST_F(SpoolGitTest, AFailedMergeHasNoCommit) {
+  GitOperations ops(Paths());
+  Outcome merged = ops.MergeLaneMerge(Request("merge", "refused-step"));
+  EXPECT_FALSE(merged.ok);
+  EXPECT_THAT(merged.commit, IsEmpty());
+  EXPECT_THAT(merged.tail, HasSubstr("gate: refused-step refused"));
+}
+
+TEST_F(SpoolGitTest, PublishFetchesObjectsOnlyAndTheFastForwardMovesMain) {
+  GitOperations ops(Paths());
+  SpoolRequest request = Request("merge", "feature");
+  ASSERT_TRUE(ops.MergeLaneCheck(request).ok);
+  ASSERT_TRUE(ops.MergeLaneMerge(request).ok);
+
+  ASSERT_THAT(ops.PublishObjects(request, feature_), IsOk());
+
+  EXPECT_TRUE(ops.MainHasObjects(request, feature_));
+  EXPECT_FALSE(ops.MainAtCommit(request, feature_));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/.git/FETCH_HEAD"),
+              Not(IsOk()));
+
+  ASSERT_THAT(ops.FastForwardMain(request, feature_), IsOk());
+
+  EXPECT_TRUE(ops.MainAtCommit(request, feature_));
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/b.txt"), IsOk());
+  EXPECT_THAT(Git(main_, {"status", "--porcelain"}), IsEmpty());
+  // Retryable: a restart that runs it again after it landed changes nothing.
+  EXPECT_THAT(ops.FastForwardMain(request, feature_), IsOk());
+  EXPECT_TRUE(ops.MainAtCommit(request, feature_));
+}
+
+TEST_F(SpoolGitTest, PublishOfACommitTheRunnerDoesNotHaveFails) {
+  GitOperations ops(Paths());
+  SpoolRequest request = Request("merge", "feature");
+  // The runner's checkout is at main's tip: the lane's commit is not in it.
+  EXPECT_THAT(ops.PublishObjects(request, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_FALSE(ops.MainHasObjects(request, feature_));
+  testonly::RemoveAll(runner_);
+  EXPECT_THAT(ops.PublishObjects(request, feature_), Not(IsOk()));
+}
+
+class PublishedTest : public SpoolGitTest {
+ protected:
+  void SetUp() override {
+    SpoolGitTest::SetUp();
+    if (HasFatalFailure()) return;
+    ops_ = std::make_unique<GitOperations>(Paths());
+    ASSERT_TRUE(ops_->MergeLaneCheck(request_).ok);
+    ASSERT_TRUE(ops_->MergeLaneMerge(request_).ok);
+    ASSERT_THAT(ops_->PublishObjects(request_, feature_), IsOk());
+  }
+
+  SpoolRequest request_ = Request("merge", "feature");
+  std::unique_ptr<GitOperations> ops_;
+};
+
+TEST_F(PublishedTest, TheFastForwardRefusesAMainWithAChangedFile) {
+  WriteFile(main_ + "/a.txt", "changed in main\n");
+  EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("uncommitted change")));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/a.txt"),
+              IsOkAndHolds("changed in main\n"));
+}
+
+TEST_F(PublishedTest, TheFastForwardRefusesAnUntrackedFileInTheWay) {
+  WriteFile(main_ + "/b.txt", "untracked in main\n");
+  EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("untracked file b.txt")));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/b.txt"),
+              IsOkAndHolds("untracked in main\n"));
+}
+
+TEST_F(PublishedTest, AnUntrackedFileElsewhereDoesNotStopTheFastForward) {
+  WriteFile(main_ + "/notes.txt", "a note\n");
+  EXPECT_THAT(ops_->FastForwardMain(request_, feature_), IsOk());
+  EXPECT_TRUE(ops_->MainAtCommit(request_, feature_));
+}
+
+TEST_F(PublishedTest, TheFastForwardRefusesAMainOffItsBranch) {
+  Git(main_, {"checkout", "-q", "--detach"});
+  EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("not on refs/heads/main")));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+}
+
+TEST_F(PublishedTest, AFastForwardThatGitRefusesIsAnError) {
+  // main moved past the checked commit's base: no fast-forward exists.
+  AdvanceMain();
+  std::string moved = Git(main_, {"rev-parse", "refs/heads/main"});
+  EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("merge --ff-only")));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), moved);
+}
+
+TEST_F(SpoolGitTest, AKeepRefFetchesObjectsThenCreatesTheRefOnce) {
+  GitOperations ops(Paths());
+  SpoolRequest request = Request("keep_ref", "feature", "step-1");
+  std::string before = MainRefs();
+
+  ASSERT_OK_AND_ASSIGN(std::string commit, ops.KeepFetch(request));
+
+  EXPECT_EQ(commit, feature_);
+  EXPECT_EQ(MainRefs(), before);
+  EXPECT_TRUE(ops.MainHasObjects(request, commit));
+  EXPECT_FALSE(ops.MainHasKeepRef(request, commit));
+
+  ASSERT_THAT(ops.KeepRef(request, commit), IsOk());
+
+  EXPECT_TRUE(ops.MainHasKeepRef(request, commit));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/keep-step-1"}), feature_);
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+  // Create-only: a second KeepRef does not move it, even to another commit.
+  EXPECT_THAT(ops.KeepRef(request, base_),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/keep-step-1"}), feature_);
+  EXPECT_FALSE(ops.MainHasKeepRef(request, base_));
+}
+
+TEST_F(SpoolGitTest, AKeepFetchOfABranchTheLaneDoesNotHaveFails) {
+  GitOperations ops(Paths());
+  EXPECT_THAT(ops.KeepFetch(Request("keep_ref", "absent", "step-1")),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  testonly::RemoveAll(lane_ + "/.git/objects/pack");
+  EXPECT_THAT(ops.KeepFetch(Request("keep_ref", "feature", "step-1")),
+              Not(IsOk()));
+}
+
+TEST_F(SpoolGitTest, MainAtCommitIsFalseForACommitMainIsNotAt) {
+  GitOperations ops(Paths());
+  SpoolRequest request = Request("merge", "feature");
+  EXPECT_TRUE(ops.MainAtCommit(request, base_));
+  EXPECT_FALSE(ops.MainAtCommit(request, feature_));
+}
+
+// The runner end to end over these Operations: a merge request is granted and
+// main is at the lane's tip.
+class SpoolGitRunnerTest : public SpoolGitTest {
+ protected:
+  void SetUp() override {
+    SpoolGitTest::SetUp();
+    if (HasFatalFailure()) return;
+    spool_ = root_ + "/spool";
+    for (std::string_view dir : {"", "/incoming", "/work", "/answers"}) {
+      ASSERT_THAT(syscalls::mkdir(absl::StrCat(spool_, dir), 0700), IsOk());
+    }
+    WriteFile(absl::StrCat(spool_, "/incoming/", kId, ".json"),
+              absl::StrCat(R"({"id":")", kId,
+                           R"(","kind":"merge","lane":"1","branch":"feature"})"));
+  }
+
+  std::string Answer() const {
+    absl::StatusOr<std::string> answer = testonly::ReadFileToString(
+        absl::StrCat(spool_, "/answers/", kId, ".json"));
+    return answer.ok() ? *answer : "no answer";
+  }
+
+  static constexpr std::string_view kId = "1730412345123456789-4242-3";
+  std::string spool_;
+};
+
+TEST_F(SpoolGitRunnerTest, AMergeRequestIsGrantedAndMainIsAtTheLanesTip) {
+  GitOperations ops(Paths());
+  Runner runner(spool_, ops);
+  ASSERT_THAT(runner.RecoverAndRun(), IsOk());
+  EXPECT_THAT(Answer(), HasSubstr(R"("verdict":"granted")"));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), feature_);
+  EXPECT_THAT(Git(main_, {"status", "--porcelain"}), IsEmpty());
+}
+
+// A crash right after `published` is recorded, before the publish ran: the
+// restart finds no objects of the commit in main and refuses, main as it was.
+TEST_F(SpoolGitRunnerTest, ACrashBeforeThePublishIsRefusedOnRestart) {
+  GitOperations ops(Paths());
+  Runner first(spool_, ops, {.stop_after_stage = "published"});
+  EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
+  std::string before = MainRefs();
+  EXPECT_THAT(before, HasSubstr(base_));
+
+  Runner restarted(spool_, ops);
+  ASSERT_THAT(restarted.RecoverAndRun(), IsOk());
+
+  EXPECT_THAT(Answer(), HasSubstr(R"("verdict":"refused")"));
+  EXPECT_EQ(MainRefs(), before);
+}
+
+// Real git operations, except that the fast-forward of main fails as a crash
+// at that point would leave it: the commits published, the ref not moved.
+class CrashBeforeFastForward : public Operations {
+ public:
+  explicit CrashBeforeFastForward(Operations &real) : real_(real) {}
+
+  bool LaneIsClone(int lane) override { return real_.LaneIsClone(lane); }
+  bool LaneHasBranch(int lane, std::string_view branch) override {
+    return real_.LaneHasBranch(lane, branch);
+  }
+  bool MainHasBranch(std::string_view branch) override {
+    return real_.MainHasBranch(branch);
+  }
+  bool IsFastForward(const SpoolRequest &request) override {
+    return real_.IsFastForward(request);
+  }
+  Outcome MergeLaneCheck(const SpoolRequest &request) override {
+    return real_.MergeLaneCheck(request);
+  }
+  Outcome MergeLaneMerge(const SpoolRequest &request) override {
+    return real_.MergeLaneMerge(request);
+  }
+  absl::Status PublishObjects(const SpoolRequest &request,
+                              std::string_view commit) override {
+    return real_.PublishObjects(request, commit);
+  }
+  absl::Status FastForwardMain(const SpoolRequest & /*request*/,
+                               std::string_view /*commit*/) override {
+    return absl::AbortedError("crashed before the fast-forward");
+  }
+  absl::StatusOr<std::string> KeepFetch(const SpoolRequest &request) override {
+    return real_.KeepFetch(request);
+  }
+  absl::Status KeepRef(const SpoolRequest &request,
+                       std::string_view commit) override {
+    return real_.KeepRef(request, commit);
+  }
+  bool MainHasObjects(const SpoolRequest &request,
+                      std::string_view commit) override {
+    return real_.MainHasObjects(request, commit);
+  }
+  bool MainAtCommit(const SpoolRequest &request,
+                    std::string_view commit) override {
+    return real_.MainAtCommit(request, commit);
+  }
+  bool MainHasKeepRef(const SpoolRequest &request,
+                      std::string_view commit) override {
+    return real_.MainHasKeepRef(request, commit);
+  }
+
+ private:
+  Operations &real_;
+};
+
+// A crash after the publish fetched the commits into main, before the
+// fast-forward: the restart completes it from main's own state and grants
+// (the model's ReachRestartCompletedMerge).
+TEST_F(SpoolGitRunnerTest, ACrashAfterThePublishIsCompletedOnRestart) {
+  GitOperations ops(Paths());
+  CrashBeforeFastForward crashing(ops);
+  Runner first(spool_, crashing);
+  EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+  EXPECT_TRUE(ops.MainHasObjects(Request("merge", "feature"), feature_));
+
+  Runner restarted(spool_, ops);
+  ASSERT_THAT(restarted.RecoverAndRun(), IsOk());
+
+  EXPECT_THAT(Answer(), HasSubstr(R"("verdict":"granted")"));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), feature_);
+  EXPECT_THAT(Git(main_, {"status", "--porcelain"}), IsEmpty());
+}
+
+// A keep-ref whose ref was not yet created when the runner crashed: the
+// restart creates it from the recorded commit and grants.
+TEST_F(SpoolGitRunnerTest, ACrashBetweenAKeepFetchAndItsRefIsCompleted) {
+  testonly::RemoveAll(absl::StrCat(spool_, "/incoming/", kId, ".json"));
+  WriteFile(absl::StrCat(spool_, "/incoming/", kId, ".json"),
+            absl::StrCat(R"({"id":")", kId,
+                         R"(","kind":"keep_ref","lane":"1",)"
+                         R"("branch":"feature","name":"step-1"})"));
+  GitOperations ops(Paths());
+  Runner first(spool_, ops, {.stop_after_stage = "keep_fetched"});
+  EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
+  EXPECT_FALSE(ops.MainHasBranch("keep-step-1"));
+
+  Runner restarted(spool_, ops);
+  ASSERT_THAT(restarted.RecoverAndRun(), IsOk());
+
+  EXPECT_THAT(Answer(), HasSubstr(R"("verdict":"granted")"));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/keep-step-1"}), feature_);
+}
+
+}  // namespace
+}  // namespace dcfs::spool
