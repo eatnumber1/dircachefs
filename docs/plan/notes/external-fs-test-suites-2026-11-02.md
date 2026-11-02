@@ -41,18 +41,25 @@ The three test suites and methodologies worth adopting are ranked below:
 1. **Rank 1: NFS test suites (`cthon04` and `nfstest_cache`) against knfsd**
    **re-exporting dcfs**
    - *Primary sources:* `cthon04` (`https://github.com/linux-nfs/cthon04`,
-     historical Sun/Oracle Connectathon), `nfstest`
-     (`https://github.com/linux-nfs/nfstest`, version v3.2, NetApp / Jorge Mora).
-   - *Licences:* cthon04 historical Sun/Oracle permissive licence; nfstest
-     GPL-2.0-or-later (`SPDX-License-Identifier: GPL-2.0-or-later`). Both are
-     permitted for test-only execution inside QEMU guests
-     (`docs/licenses.md:inventory`).
+     historical Connectathon suite), `nfstest`
+     (`https://github.com/linux-nfs/nfstest`, tag `v3.2`, NetApp / Jorge Mora).
+   - *Licences:* cthon04 upstream `LICENSE.md`
+     (`https://raw.githubusercontent.com/linux-nfs/cthon04/master/LICENSE.md`)
+     proposes dual `BSD-2-Clause OR GPL-2.0-only`, but historical source files
+     carry no licence header (acknowledged licence risk; test-only execution is
+     permissible inside QEMU guests under `docs/licenses.md:inventory` and russ's
+     2026-10-17 ruling); nfstest carries a GPL-2+ header (from 2012, NetApp, no
+     SPDX line in `COPYING` or `nfstest/nfs_util.py`). Both are permitted for
+     test-only execution inside QEMU guests (`docs/licenses.md:inventory`).
    - *Class of bug caught:* **End-to-end identity contract violations, file
      handle instability, and multi-client attribute cache staleness.** Running
      against `knfsd` re-exporting dcfs tests:
      1. FUSE export support and handle decoding: kernel lookup of `"."` on cold
-        or evicted non-directory inodes (`fuse_get_dentry`) and `".."` on
-        subdirectories (`fuse_get_parent`, `backing::ParentOf`).
+        or evicted non-directory inodes (`fs/fuse/inode.c:fuse_get_dentry`, line
+        unverified for the pin; already supported in `dcfs/dir_cache_fs.cc:Lookup`
+        via `EntryFor`, so knfsd testing acts as regression protection) and
+        `".."` on subdirectories (`fs/fuse/inode.c:fuse_get_parent`, line
+        unverified for the pin; `backing::ParentOf`).
      2. File handle persistence across cache eviction and daemon restarts:
         verifying that handles decode reliably across `drop_caches` and dcfs
         bounces (`kill -TERM` followed by `exportfs -f`).
@@ -70,16 +77,16 @@ The three test suites and methodologies worth adopting are ranked below:
    - *Adoption path:* Extend `//test/qemu:nfs_test`
      (`test/qemu/guest/nfs.sh:require_commands`) in the Debian snapshot rootfs
      (`//third_party/debian:rootfs`): compile `cthon04` as static C test
-     binaries; configure dual loopback NFS mounts for `nfstest_cache`;
-     interleave
-     test executions with dcfs restarts and cache wipes.
+     binaries (accepting its licence risk under the test-only ruling); configure
+     dual loopback NFS mounts for `nfstest_cache`; interleave test executions
+     with dcfs restarts and cache wipes.
 
 2. **Rank 2: Targeted FUSE lifecycle and race tests from `libfuse`**
-   - *Primary source:* `~/Sources/libfuse/test` (libfuse v3.18.2 / v3.16.2,
-     `https://github.com/libfuse/libfuse`), specifically
-     `test/cases/examples/release-unlink-race.sh`,
+   - *Primary source:* libfuse test suite (`https://github.com/libfuse/libfuse`,
+     pinned version v3.18.2 in `MODULE.bazel`; local `~/Sources/libfuse` is
+     v3.19.0-rc0), specifically `test/cases/examples/release-unlink-race.sh`,
      `test/cases/mount/auto-unmount-daemon-killed.sh`, and `test/test_signals.c`.
-   - *Licence:* GPL-2.0-only (`~/Sources/libfuse/LICENSE`).
+   - *Licence:* GPL-2.0-only (`external/libfuse+/LICENSE`).
    - *Class of bug caught:* **Kernel-FUSE asynchronous races at descriptor or
      inode teardown and unmount synchronization.** In dcfs, `lifetime.tla`
      models nodeid reference counts and removed records, but our tests exercise
@@ -166,8 +173,8 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 
 ### 1.1 Connectathon NFS test suite (`cthon04`)
 
-- **Primary source:** `https://github.com/linux-nfs/cthon04` (git mirror of
-  historical Sun Microsystems Connectathon suite, maintained by Steve Dickson).
+- **Primary source:** `https://github.com/linux-nfs/cthon04` (git repository of
+  historical Connectathon suite, maintained by Steve Dickson).
 - **What it checks:** Connectathon 2004 is divided into four subdirectories:
   1. `basic/`: Ten test programs testing POSIX file and directory operations
      (`test1` through `test9` plus `test5b`: file creation, directory creation,
@@ -193,27 +200,56 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 - **QEMU / Bazel compatibility:** High. Written in plain C and shell. Builds
   statically against glibc with standard compiler toolchains. Runs inside QEMU
   guests against a loopback NFS export without external network access.
-- **Licence against `docs/licenses.md`:** Historical Sun Microsystems notice
-  ("Copyright (c) 1988-2004 Sun Microsystems, Inc."). Several files contain a
-  permissive grant ("Permission to use, copy, modify, and distribute this
-  software for any purpose and without fee is hereby granted..."), while others
-  lack an explicit licence header. Under `docs/licenses.md:pjdfstest` and
-  russ's 2026-10-17 ruling, test-only execution inside QEMU guests is
-  permissible.
-- **Cost to adopt:** Low. Compile C binaries into Bazel `cc_binary` targets and
-  invoke via a guest script.
+- **Licence against `docs/licenses.md`:** The upstream repository provides a
+  dual-licensing proposal in `LICENSE.md`
+  (`https://raw.githubusercontent.com/linux-nfs/cthon04/master/LICENSE.md`):
+  > "SPDX-License-Identifier: `BSD-2-Clause OR GPL-2.0-only`
+  >
+  > Unless a specific file contains a notice to the contrary, the source
+  > code in this repository is dual-licensed: a recipient may use it
+  > under the terms of **either** the BSD 2-Clause License (below) **or**
+  > the GNU General Public License, version 2 only...
+  >
+  > This is a proposal. Historical files in this tree carry SCCS tags
+  > identifying them as "Connectathon Testsuite" and, in older cases,
+  > "Lachman ONC Test Suite source", but there is currently no explicit
+  > license file. The intent of adding this LICENSE.md -- pending
+  > rightsholder approval -- is to give downstream consumers an
+  > unambiguous answer to the question "under what terms may I use,
+  > redistribute, or modify cthon04?"
+  > ...
+  > The source files currently in this tree carry Connectathon Testsuite
+  > and Lachman ONC Test Suite provenance notices but do **not** carry
+  > per-file SPDX identifiers."
+
+  Inspection of individual source files (`basic/test1.c`, `special/dupreq.c`)
+  confirms that they carry only SCCS provenance tags (such as
+  `@(#)test1.c 1.5 99/08/29 Connectathon Testsuite`,
+  `1.4 Lachman ONC Test Suite source`) and carry no licence header or
+  permission grant. A source without a licence header is an acknowledged licence
+  risk (all rights reserved by default, matching `sibylfs_test_suite` and
+  `ltp/fsx.c` in `docs/licenses.md:inventory`). Under `docs/licenses.md:inventory`
+  and russ's 2026-10-17 ruling, test-only execution inside QEMU guests is
+  permissible because test code is never linked, vendored, or distributed in
+  dcfs binaries.
+- **Cost to adopt:** Low-medium: compile C binaries into Bazel `cc_binary`
+  targets and invoke via a guest script; however, adopting cthon04 carries an
+  acknowledged licence risk due to the absence of per-file licence headers in
+  historical files.
 - **Verdict:** Low value when executed merely against a local mount as a POSIX
   conformance test (where `pjdfstest` already subsumes it). However, as shown in
   Section 7, when executed against `knfsd` re-exporting a dcfs mount, `cthon04`
   becomes part of the Rank 1 recommendation: its `basic/`, `general/`, and
   `special/` sub-suites thoroughly exercise FUSE export lookups (`.` and `..`),
-  handle persistence across server restarts, and silly-renames.
+  handle persistence across server restarts, and silly-renames, provided the
+  licence risk of unannotated historical headers is accepted for test-only use.
 
 ### 1.2 NFStest (`nfstest`, focusing on `nfstest_cache`)
 
-- **Primary source:** `https://github.com/linux-nfs/nfstest` (version v3.2),
-  `git://git.linux-nfs.org/projects/mora/nfstest.git` (Jorge Mora / NetApp).
-  Man pages: `nfstest_cache(1)`, `nfstest_posix(1)`, `nfstest_delegation(1)`.
+- **Primary source:** `https://github.com/linux-nfs/nfstest` (tag `v3.2`,
+  verified), `git://git.linux-nfs.org/projects/mora/nfstest.git` (Jorge Mora /
+  NetApp). Man pages: `nfstest_cache(1)`, `nfstest_posix(1)`,
+  `nfstest_delegation(1)`.
 - **What it checks:** NFStest is a Python-based test framework for NFS clients
   and servers. Key test sets:
   1. `nfstest_cache`: Specifically verifies client-side attribute and data
@@ -252,10 +288,13 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   Requires configuring loopback networking with two NFS mountpoints (e.g.
   `/mnt/nfs1` and `/mnt/nfs2`). Packet tracing can be disabled (`--tracedb` off)
   to avoid raw packet-capture dependencies.
-- **Licence against `docs/licenses.md`:** GPL-2.0-or-later
-  (`SPDX-License-Identifier: GPL-2.0-or-later`, Copyright NetApp, Inc., Jorge
-  Mora). Permitted as a test-only tool running in guest environments
-  (`docs/licenses.md:inventory`).
+- **Licence against `docs/licenses.md`:** GPL-2+ header (NetApp, Inc., Jorge
+  Mora, 2012). The raw `COPYING` file holds the GNU General Public License
+  version 2 text without an SPDX line. Source files (e.g. `nfstest/nfs_util.py`)
+  carry a GPL-2+ header ("GNU General Public License as published by the Free
+  Software Foundation; either version 2 of the License, or (at your option) any
+  later version") with no `SPDX-License-Identifier:` tag. Permitted as a test-only
+  tool running in guest environments (`docs/licenses.md:inventory`).
 - **Cost to adopt:** Medium. Requires setting up a dual-mount loopback harness
   inside the Debian guest rootfs and scripting test invocations.
 - **Verdict:** High value. Ranked #1 as part of the knfsd re-export suite (see
@@ -283,7 +322,12 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   XDR streams. The only interface dcfs exposes to NFS is the kernel's
   `export_operations` (`fh_to_dentry` and `lookup(nodeid, ".")`), which is
   exercised through VFS calls, not wire RPCs.
-- **Licence against `docs/licenses.md`:** GPL-2.0.
+- **Licence against `docs/licenses.md`:** GPL-2 (`COPYING` at
+  `https://raw.githubusercontent.com/linux-nfs/pynfs/master/COPYING`: "This project
+  as a whole is available under the terms of version 2 of the GNU General Public
+  License as published by the Free Software Foundation", plus bundled PLY under
+  LGPL-2.1+ and IETF .x files under simplified BSD, followed by the full text of
+  GPL version 2).
 - **Cost to adopt:** High effort, zero relevance to dcfs bugs.
 - **Assessment for knfsd re-export:** See Section 7.5 for a full assessment of
   why `pynfs` does not help test dcfs even in a knfsd re-export configuration.
@@ -327,12 +371,26 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 ### 2.3 LTP filesystem tests (`testcases/kernel/fs/`)
 
 - **Primary source:** `https://github.com/linux-test-project/ltp`
-  (`testcases/kernel/fs/`, `testcases/kernel/syscalls/`), GPL-2.0-or-later.
+  (`testcases/kernel/fs/`, `testcases/kernel/syscalls/`), raw `COPYING`
+  (`https://raw.githubusercontent.com/linux-test-project/ltp/master/COPYING`,
+  GNU General Public License Version 2).
 - **What it checks:**
-  1. Stress exercisers: `fsstress`, `fsx-linux`, `growfiles`, `doio`,
-     `fs_racer`.
-  2. Subsystem tests: `ftest` (concurrent I/O), `lftest` (large files), `inode`
-     (descriptor and link limits), `proc`, `quotas`.
+  1. Stress exercisers: `testcases/kernel/fs/fsstress/fsstress.c` (GPL-2.0 SGI
+     header, no SPDX), `testcases/kernel/fs/fsx-linux/fsx-linux.c`
+     (`SPDX-License-Identifier: GPL-2.0-or-later`),
+     `testcases/kernel/fs/doio/growfiles.c` (GPL-2.0 SGI header, no SPDX),
+     `testcases/kernel/fs/doio/doio.c` (GPL-2.0 SGI header, no SPDX),
+     `testcases/kernel/fs/racer/fs_racer.sh` (GPL-2.0+ Dan Carpenter header, no
+     SPDX).
+  2. Subsystem tests: `testcases/kernel/fs/ftest/ftest01.c` (GPL-2.0+ IBM / Cyril
+     Hrubis header, no SPDX), `testcases/kernel/fs/lftest/lftest.c`
+     (`SPDX-License-Identifier: GPL-2.0-or-later`),
+     `testcases/kernel/fs/inode/inode01.c`
+     (`SPDX-License-Identifier: GPL-2.0-or-later`),
+     `testcases/kernel/fs/proc/proc01.c` (GPL-2.0 Stephane Fillod / Red Hat
+     header, no SPDX),
+     `testcases/kernel/fs/quota_remount/quota_remount_test01.sh`
+     (`SPDX-License-Identifier: GPL-2.0-or-later`).
   3. System call regression tests (`testcases/kernel/syscalls/`) for `statx`,
      `openat2`, `renameat2`, `fallocate`, `copy_file_range`.
 - **Applicability to dcfs contracts:** Syscall tests directly verify the
@@ -348,9 +406,16 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 - **QEMU / Bazel compatibility:** Running the entire LTP framework is costly
   due to heavy autotools dependencies and dynamic test harnesses. Individual C
   tools (`growfiles`, `fs_racer`) can be extracted and built as static binaries.
-- **Licence against `docs/licenses.md`:** GPL-2.0-or-later. Permitted for
-  test-only use.
-- **Cost to adopt:** High for full LTP; low-medium for extracting `growfiles`.
+- **Licence against `docs/licenses.md`:** GPL-2.0 (`COPYING`). Per-file checks
+  show a mix of headers: modern and rewritten test cases (`fsx-linux.c`,
+  `lftest.c`, `inode01.c`, `quota_remount_test01.sh`) carry explicit
+  `SPDX-License-Identifier: GPL-2.0-or-later`, while historical files
+  (`growfiles.c`, `doio.c`, `fsstress.c`, `proc01.c`) carry GPL-2.0-only
+  comments without SPDX tags, and `fs_racer.sh` and `ftest01.c` carry
+  GPL-2.0-or-later comments without SPDX tags. Permitted for test-only use
+  (`docs/licenses.md:inventory`).
+- **Cost to adopt:** High for full LTP; low-medium for extracting `growfiles`
+  (`testcases/kernel/fs/doio/growfiles.c`).
 - **Verdict:** Low priority today. `growfiles` would become valuable once dcfs
   implements multi-threaded coroutines (Phase 24).
 
@@ -397,10 +462,13 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   consistency.
 - **Current status in dcfs:** dcfs already adopted ACE's bounded workloads
   (`fault_ace_a_test`, `fault_ace_b_test`, `fault_ace_fs_test_{xfs,btrfs}`,
-  `fault_ace_mixed_test_<fs>`). CrashMonkey's `cow_brd` kernel module was
-  deliberately rejected because it is unmaintained since 2022 and incompatible
-  with Linux 6.9+ (`docs/plan/notes/formal-prior-art-2026-10-07.md`). dcfs
-  substituted upstream `dm-log-writes` and `dm-flakey`.
+  `fault_ace_mixed_test_<fs>`). In CrashMonkey (`https://github.com/utsaslab/crashmonkey`),
+  the custom kernel module is `code/cow_brd.c`, an out-of-tree copy-on-write
+  RAM block device driver. It was deliberately rejected for dcfs because it is
+  unmaintained since 2022 and incompatible with modern Linux kernels
+  (`docs/plan/notes/formal-prior-art-2026-10-07.md:32`, which noted CrashMonkey
+  "needs a custom kernel module and old kernels... the last push was in
+  2022-10"). dcfs substituted upstream `dm-log-writes` and `dm-flakey`.
 - **What remains to catch:** Currently, `sqlite_durability_test` replays
   `dm-log-writes` write subsets and torn writes *only on the cache database
   disk*.
@@ -434,8 +502,8 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 
 ## 5. libfuse's own test suite
 
-- **Primary source:** `https://github.com/libfuse/libfuse` (version v3.18.2 /
-  v3.16.2 in `~/Sources/libfuse/test`).
+- **Primary source:** `https://github.com/libfuse/libfuse` (pinned version
+  v3.18.2 in `MODULE.bazel`; local `~/Sources/libfuse` is v3.19.0-rc0).
 - **What it checks:** `test/run-tests.py` runs tests across several categories:
   1. `cases/ctests/`: `deferred-reply-teardown.sh`, `kill-suidgid.sh`,
      `secctx-splice.sh`, `setattr.sh`, `signals.sh` (signal interruption
@@ -466,7 +534,7 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 - **QEMU / Bazel compatibility:** High. Standalone C test binaries
   (`release_unlink_race.c`, `test_signals.c`) compile statically against glibc.
 - **Licence against `docs/licenses.md`:** GPL-2.0-only for `test/`
-  (`~/Sources/libfuse/LICENSE`). Permitted for test-only use.
+  (`external/libfuse+/LICENSE`). Permitted for test-only use.
 - **Cost to adopt:** Low for cherry-picking specific C test binaries; high for
   importing the entire `run-tests.py` framework.
 - **Verdict:** Ranked #2.
@@ -478,7 +546,8 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 ### 6.1 Syzkaller FUSE descriptions (`sys/linux/fs_fuse.txt`)
 
 - **Primary source:** `https://github.com/google/syzkaller`
-  (`sys/linux/fs_fuse.txt`), Apache-2.0.
+  (`sys/linux/fs_fuse.txt`), Apache-2.0 (`LICENSE` is Apache License 2.0;
+  `sys/linux/fs_fuse.txt` header carries Apache 2 licence note).
 - **What it checks:** Fuzzes the Linux *kernel* FUSE driver (`/dev/fuse`) by
   issuing randomized control messages, ioctls, and syscalls to trigger kernel
   crashes or memory corruption.
@@ -646,18 +715,20 @@ specific requirements on both the userspace daemon and kernel FUSE driver.
 libfuse version 3.18.2 is pinned in `MODULE.bazel`
 (`bazel_dep(name = "libfuse", version = "3.18.2")`).
 Its export interface is governed by `include/fuse_common.h:206` (libfuse
-fuse-3.18.2), `lib/fuse_lowlevel.c:2697` and `lib/fuse_lowlevel.c:2861`
-(libfuse fuse-3.18.2, `fuse_lowlevel_init`), and documented in `~/Sources/libfuse/doc/README.NFS:1-44`
-(libfuse fuse-3.18.2, "Filesystem support"):
+v3.18.2), `lib/fuse_lowlevel.c:2697` and `lib/fuse_lowlevel.c:2861` (libfuse
+v3.18.2, `fuse_lowlevel_init`), and documented in `doc/README.NFS:1-44` (libfuse
+v3.18.2, "Filesystem support"). Note: in local `~/Sources/libfuse` (version
+3.19.0-rc0, unpinned), these moved to `include/fuse_common.h:224` and
+`lib/fuse_lowlevel.c:2916–2917, 3102–3103`.
 
 1. **Capability negotiation:** The daemon must set the capability flag
    `FUSE_CAP_EXPORT_SUPPORT` (`1UL << 4`, defined in `include/fuse_common.h:206`,
-   libfuse fuse-3.18.2) in `conn->want`. During session initialization
+   libfuse v3.18.2) in `conn->want`. During session initialization
    (`fuse_lowlevel_init`), libfuse passes `FUSE_EXPORT_SUPPORT` in `outargflags`
    to the kernel init reply.
 2. **Special lookup of `"."` on any inode:** The daemon must implement special
    lookups for the name `"."`. As emphasized in `doc/README.NFS:18-22` (libfuse
-   fuse-3.18.2):
+   v3.18.2):
    > "The former [`.`] may be requested on any inode, including
    > non-directories, while the latter [`..`] is only requested for
    > directories. Otherwise these special lookups should behave identically to
@@ -666,10 +737,9 @@ fuse-3.18.2), `lib/fuse_lowlevel.c:2697` and `lib/fuse_lowlevel.c:2861`
    `ENOTDIR`, knfsd file handle resolution fails immediately.
 3. **Special lookup of `".."` on directories:** For directories, the daemon must
    answer `LOOKUP(dir_nodeid, "..")` to reconnect disconnected directory
-   dentries
-   to their parent.
+   dentries to their parent.
 4. **Handling unknown nodeids without reuse:** `doc/README.NFS:24-34` (libfuse
-   fuse-3.18.2) specifies:
+   v3.18.2) specifies:
    > "setting FUSE_CAP_EXPORT_SUPPORT requires the file system to handle
    > node-ids (fuse_ino_t) that the file system may does not know about - e.g. a
    > fuse FORGET request might have been received or the node-id was used in a
@@ -687,31 +757,35 @@ fuse-3.18.2), `lib/fuse_lowlevel.c:2697` and `lib/fuse_lowlevel.c:2861`
 #### Linux kernel FUSE export operations (Linux series 6.18)
 
 The test kernel series pinned in `third_party/linux/README.md:series-not-version`
-is Linux series 6.18 (Alpine linux-virt v3.24, source inspected at `v6.18` in
-`~/Sources/linux/fs/fuse/inode.c`):
+is Linux series 6.18 (Alpine linux-virt v3.24, which is a precompiled binary
+package without source in the repository; local `~/Sources/linux` is 7.3).
+Because source for the pinned series 6.18 kernel is not in the repository,
+the kernel citations below are given by symbol with lines unverified for the
+pin:
 
-1. **Superblock export operations:** In `fs/fuse/inode.c:1706` (Linux v6.18,
-   `fuse_fill_super`), the kernel registers:
+1. **Superblock export operations:** In `fs/fuse/inode.c:fuse_fill_super` (line
+   unverified for the pin), the kernel registers:
    ```c
    sb->s_export_op = &fuse_export_operations;
    ```
-   where `fuse_export_operations` (`fs/fuse/inode.c:1210`, Linux v6.18) defines:
-   - `.fh_to_dentry = fuse_fh_to_dentry` (`fs/fuse/inode.c:1149`)
-   - `.fh_to_parent = fuse_fh_to_parent` (`fs/fuse/inode.c:1163`)
-   - `.encode_fh = fuse_encode_fh` (`fs/fuse/inode.c:1120`)
-   - `.get_parent = fuse_get_parent` (`fs/fuse/inode.c:1177`)
-2. **Export support flag:** In `fs/fuse/inode.c:1416` (Linux v6.18,
-   `process_init_reply`), the kernel checks:
+   where `fuse_export_operations` (`fs/fuse/inode.c:fuse_export_operations`, line
+   unverified for the pin) defines:
+   - `.fh_to_dentry = fuse_fh_to_dentry` (`fs/fuse/inode.c:fuse_fh_to_dentry`, line unverified for the pin)
+   - `.fh_to_parent = fuse_fh_to_parent` (`fs/fuse/inode.c:fuse_fh_to_parent`, line unverified for the pin)
+   - `.encode_fh = fuse_encode_fh` (`fs/fuse/inode.c:fuse_encode_fh`, line unverified for the pin)
+   - `.get_parent = fuse_get_parent` (`fs/fuse/inode.c:fuse_get_parent`, line unverified for the pin)
+2. **Export support flag:** In `fs/fuse/inode.c:process_init_reply` (line
+   unverified for the pin), the kernel checks:
    ```c
    if (arg->minor >= 9 && (flags & FUSE_EXPORT_SUPPORT))
        fc->export_support = 1;
    ```
-3. **Handle encoding (`fuse_encode_fh`, `fs/fuse/inode.c:1120`, Linux v6.18):**
+3. **Handle encoding (`fs/fuse/inode.c:fuse_encode_fh`, line unverified for the pin):**
    The kernel encodes a 64-bit FUSE nodeid (`fh[0]` high 32 bits, `fh[1]` low 32
    bits) and a 32-bit generation number (`fh[2]`). If parent encoding is
    requested (`FILEID_INO64_GEN_PARENT`), words `fh[3..5]` hold the parent's
    64-bit nodeid and 32-bit generation (length 6 words).
-4. **Handle decoding (`fuse_get_dentry`, `fs/fuse/inode.c:1070`, Linux v6.18):**
+4. **Handle decoding (`fs/fuse/inode.c:fuse_get_dentry`, line unverified for the pin):**
    When `knfsd` calls `fh_to_dentry` or `open_by_handle_at` resolves a handle:
    - It first searches the kernel's inode cache via
      `ilookup5(sb, handle->nodeid, fuse_inode_eq, &handle->nodeid)`.
@@ -727,7 +801,7 @@ is Linux series 6.18 (Alpine linux-virt v3.24, source inspected at `v6.18` in
      returns `-ESTALE`.
    - It obtains an alias dentry via `d_obtain_alias(inode)` and invalidates
      entry cache on non-root nodes (`fuse_invalidate_entry_cache`).
-5. **Parent lookup (`fuse_get_parent`, `fs/fuse/inode.c:1177`, Linux v6.18):**
+5. **Parent lookup (`fs/fuse/inode.c:fuse_get_parent`, line unverified for the pin):**
    When reconnecting a disconnected directory dentry to the root:
    - Checks `if (!fc->export_support) return ERR_PTR(-ESTALE);`.
    - Issues `fuse_lookup_name` for name `".."` on `child_inode`.
@@ -802,18 +876,20 @@ dcfs contracts that local POSIX tests (`pjdfstest`, `xfstests`) cannot reach:
 
 1. **Disconnected dentry resolution (`LOOKUP(".")` on non-directories):**
    When `knfsd` decodes an evicted or cold file handle, the kernel issues
-   `LOOKUP(nodeid, ".")` (`fs/fuse/inode.c:1070`, Linux v6.18). libfuse requires
-   this lookup to succeed on *any* inode (`doc/README.NFS:18-22`). If dcfs's
-   lookup handler assumes `.` only applies to directories and returns `ENOTDIR`
-   or `ENOENT`, `fuse_get_dentry` fails with `ESTALE`. Local POSIX tests never
-   issue `LOOKUP` of `.` on a regular file.
+   `LOOKUP(nodeid, ".")` (`fs/fuse/inode.c:fuse_get_dentry`, line unverified for
+   the pin). libfuse requires this lookup to succeed on *any* inode
+   (`doc/README.NFS:18-22`). In dcfs, `DirCacheFS::Lookup`
+   (`dcfs/dir_cache_fs.cc:EntryFor`) already answers `.` unconditionally for all
+   inodes via `EntryFor`, so this ENOTDIR risk is not present in the current
+   code; knfsd re-export testing provides regression protection ensuring this
+   contract is never broken.
 2. **Disconnected directory tree reconnection (`LOOKUP("..")`):**
    When `knfsd` accesses an evicted subdirectory by handle, `fuse_get_parent`
-   (`fs/fuse/inode.c:1177`, Linux v6.18) issues `LOOKUP(child_nodeid, "..")`.
-   This stresses dcfs's `backing::ParentOf` logic: dcfs must reopen the
-   directory by handle, open `..` relative to it, read its identity, and find
-   or insert its row. If parent lookup fails, directory reconnect returns
-   `ESTALE`.
+   (`fs/fuse/inode.c:fuse_get_parent`, line unverified for the pin) issues
+   `LOOKUP(child_nodeid, "..")`. This stresses dcfs's `backing::ParentOf` logic:
+   dcfs must reopen the directory by handle, open `..` relative to it, read its
+   identity, and find or insert its row. If parent lookup fails, directory
+   reconnect returns `ESTALE`.
 3. **Handle survival across dcache eviction and memory pressure:**
    Deep directory tree traversals in `cthon04` (`general/`) and `nfstest`
    exceed guest kernel dcache limits, evicting VFS dentries. Subsequent
@@ -874,13 +950,13 @@ Russ's addendum asked whether `pynfs` helps here:
 
 | Suite | Focus area | Overlap with dcfs tests | Applies to dcfs contracts | Runs in QEMU / Bazel | Licence | Recommendation |
 |---|---|---|---|---|---|---|
-| **knfsd re-export suite (`cthon04` + `nfstest_cache`)** | External identity, file handles, restart survival, close-to-open | Very low on dual-mount & export | Yes (export, identity, close-to-open) | Yes (Debian rootfs guest in `nfs_test`) | Permissive / GPL-2.0-or-later | **Adopt (Rank 1)** |
-| **cthon04 (standalone local)** | NFS basic/general/lock | High (`pjdfstest`, `nfs.sh`) | Yes (exported NFS) | Yes (C/shell) | Sun / Oracle (permissive) | Skip standalone; adopt with knfsd |
-| **nfstest_cache (standalone)** | NFS client cache / close-to-open | Very low | Yes (close-to-open parity) | Yes (Python 3 in Debian rootfs) | GPL-2.0-or-later | Adopt as part of Rank 1 |
-| **pynfs** | NFSv4 XDR wire protocol | None (tests `knfsd`) | No (dcfs is not an NFS server) | Difficult | GPL-2.0 | Skip |
+| **knfsd re-export suite (`cthon04` + `nfstest_cache`)** | External identity, file handles, restart survival, close-to-open | Very low on dual-mount & export | Yes (export, identity, close-to-open) | Yes (Debian rootfs guest in `nfs_test`) | Dual proposal (licence risk) / GPL-2+ | **Adopt (Rank 1)** |
+| **cthon04 (standalone local)** | NFS basic/general/lock | High (`pjdfstest`, `nfs.sh`) | Yes (exported NFS) | Yes (C/shell) | Dual proposal; no source headers (licence risk) | Skip standalone; adopt with knfsd |
+| **nfstest_cache (standalone)** | NFS client cache / close-to-open | Very low | Yes (close-to-open parity) | Yes (Python 3 in Debian rootfs) | GPL-2+ (NetApp 2012, no SPDX) | Adopt as part of Rank 1 |
+| **pynfs** | NFSv4 XDR wire protocol | None (tests `knfsd`) | No (dcfs is not an NFS server) | Difficult | GPL-2.0 (`COPYING`) | Skip |
 | **pjdfstest** | Single-syscall POSIX | 100% (already run) | Yes | Yes (already in QEMU) | BSD-2-Clause | Already complete |
 | **SibylFS** | POSIX call-return-tau sequences | 100% (already run) | Yes | Yes (already in QEMU) | ISC / unstated | Already complete |
-| **LTP fs** | POSIX / Linux syscalls & stress | High (`pjdfstest`, `xfstests`) | Yes | Partial (framework heavy) | GPL-2.0-or-later | Skip / extract `growfiles` later |
+| **LTP fs** | POSIX / Linux syscalls & stress | High (`pjdfstest`, `xfstests`) | Yes | Partial (framework heavy) | GPL-2.0 (`COPYING`); per-file GPL-2.0 or GPL-2.0+ | Skip / extract `growfiles` later |
 | **fsstress / fsx** | Multi-op pseudo-random stress | 100% (already run via xfstests) | Yes | Yes (already in QEMU) | GPL-2.0 / unstated | Already complete |
 | **CrashMonkey / ACE** | Bounded crash consistency | ACE adopted; backing reordering open | Yes (write-through crash safety) | Yes (dm-log-writes) | Apache-2.0 | **Adopt backing reorder (Rank 3)** |
 | **libfuse tests** | FUSE lifecycle & races | Low on release/teardown races | Yes (FUSE session & lifetime) | Yes (C binaries) | GPL-2.0-only | **Adopt selected (Rank 2)** |
