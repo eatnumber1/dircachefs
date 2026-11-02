@@ -6,7 +6,7 @@
 #include <sys/types.h>
 
 #include <cstddef>
-#include <ranges>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -170,48 +170,69 @@ absl::StatusOr<std::vector<std::string>> ListDirectory(
   return names;
 }
 
-// Every path below the directory `path`, each directory before its contents,
-// read top down with a stack instead of recursion: each directory is opened
-// without following a symlink, made writable (git leaves the checkout's
-// directories read-only to everyone but the owner), and listed, and its
-// subdirectories are pushed for a later pass. A directory that cannot be
-// opened or listed is kept for removal but not descended into.
-std::vector<std::string> CollectTree(const std::string &path) {
-  std::vector<std::string> stack = {path};
-  std::vector<std::string> all;
-  while (!stack.empty()) {
-    std::string dir = std::move(stack.back());
-    stack.pop_back();
-    absl::StatusOr<FileDescriptor> fd =
-        backing::Openat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-    if (!fd.ok()) continue;
-    backing::Fchmod(*fd, kRemovableDirMode).IgnoreError();
-    absl::StatusOr<std::vector<std::string>> listed = ListDirectory(*fd);
-    if (!listed.ok()) continue;
-    for (const std::string &name : *listed) {
-      std::string child = absl::StrCat(dir, "/", name);
-      all.push_back(child);
-      // lstat, not d_type: a filesystem may leave d_type unknown.
-      absl::StatusOr<struct stat> st = StatEntry(child);
-      if (st.ok() && S_ISDIR(st->st_mode)) stack.push_back(child);
-    }
-  }
-  return all;
+// A directory being emptied by RemoveTree: its open descriptor, the names in it
+// that are still to be removed, and its own name in its parent.
+struct OpenDirectory {
+  FileDescriptor fd;
+  std::vector<std::string> names;
+  std::string name;
+};
+
+// Opens the directory `name` of `parent` (the current directory when `parent`
+// is null) without following a symlink, makes it writable (git leaves the
+// checkout's directories read-only to everyone but the owner) and lists it.
+// Nothing when it cannot be opened; a directory that cannot be listed has no
+// names, so it is left as it is.
+std::optional<OpenDirectory> OpenForRemoval(DirFd parent,
+                                            const std::string &name) {
+  absl::StatusOr<FileDescriptor> fd =
+      backing::Openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  if (!fd.ok()) return std::nullopt;
+  backing::Fchmod(*fd, kRemovableDirMode).IgnoreError();
+  absl::StatusOr<std::vector<std::string>> names = ListDirectory(*fd);
+  return OpenDirectory{
+      .fd = *std::move(fd),
+      .names = names.ok() ? *std::move(names) : std::vector<std::string>{},
+      .name = name};
 }
 
 // Removes the tree at `path` if there is one, not following a symlink. Best
 // effort: a failure here never hides the error that led to it
-// (RemovePartialGate looks for the entry again). The paths are collected
-// first (CollectTree makes each directory writable), then removed, deepest
-// first.
+// (RemovePartialGate looks for the entry again). Each entry is removed by its
+// name in its open parent directory, never by a path joined from the names
+// above it, so the depth of the tree is bounded by the open files and not by
+// PATH_MAX; the walk is a stack of open directories instead of recursion.
 void RemoveTree(const std::string &path) {
-  std::vector<std::string> tree = CollectTree(path);
-  for (const std::string &entry : std::views::reverse(tree)) {
-    absl::StatusOr<struct stat> st = StatEntry(entry);
-    int flags = st.ok() && S_ISDIR(st->st_mode) ? AT_REMOVEDIR : 0;
-    backing::Unlinkat(DirFd::Cwd(), entry, flags).IgnoreError();
+  std::vector<OpenDirectory> open;
+  std::optional<OpenDirectory> root = OpenForRemoval(DirFd::Cwd(), path);
+  if (!root.has_value()) return;
+  open.push_back(*std::move(root));
+  while (!open.empty()) {
+    OpenDirectory &top = open.back();
+    if (top.names.empty()) {
+      // Emptied, or left as it is: remove it from its parent (or, for the
+      // tree itself, from where it is).
+      std::string name = std::move(top.name);
+      open.pop_back();
+      if (open.empty()) {
+        backing::Unlinkat(DirFd::Cwd(), path, AT_REMOVEDIR).IgnoreError();
+      } else {
+        backing::Unlinkat(open.back().fd, name, AT_REMOVEDIR).IgnoreError();
+      }
+      continue;
+    }
+    std::string name = std::move(top.names.back());
+    top.names.pop_back();
+    // lstat, not d_type: a filesystem may leave d_type unknown.
+    absl::StatusOr<struct stat> st =
+        backing::Fstatat(top.fd, name, AT_SYMLINK_NOFOLLOW);
+    if (st.ok() && S_ISDIR(st->st_mode)) {
+      std::optional<OpenDirectory> child = OpenForRemoval(top.fd, name);
+      if (child.has_value()) open.push_back(*std::move(child));
+    } else {
+      backing::Unlinkat(top.fd, name, 0).IgnoreError();
+    }
   }
-  backing::Unlinkat(DirFd::Cwd(), path, AT_REMOVEDIR).IgnoreError();
 }
 
 // Removes what a failed `worktree add` left at `gate`, if anything: a directory
