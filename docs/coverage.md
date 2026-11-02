@@ -104,6 +104,10 @@ add its row here.
 | `tools/agents/spool_git.cc` | `if (!output.ok()) channel.first.Close().IgnoreError();` | read(2) of the parent's end of a connected socket fails only with EINTR when a signal handler runs (none here) or on a fault; reading to the child's end of output is tested |
 | `tools/agents/spool_git.cc` | `RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status());` | waitpid(2) of the runner's own unreaped child fails only with EINTR, and the runner installs no signal handler |
 | `tools/agents/spool_git.cc` | `ASSIGN_OR_RETURN(result.output, std::move(output));` | the read error it returns cannot happen (the read row above) |
+| `tools/agents/spool_git.cc` | `if (!MainHasObjects(request, tip)) {` | the lane's branch moving between KeepFetch's read of it and its fetch: a race with the lane's own git; a test needs a stand-in git that moves the branch just before it fetches, which as a shell script the cpp-over-shell rule refuses, and the C++ stand-in is not written yet (F347, remaining) |
+| `tools/agents/spool_git.cc` | `return absl::FailedPreconditionError(` | the keep-fetch race above |
+| `tools/agents/spool_git.cc` | `absl::StrCat("lane-", request.lane(), "'s branch moved in the fetch"));` | the keep-fetch race above |
+| `tools/agents/spool_git.cc` | `}  // the keep-fetch race` | the keep-fetch race above |
 | `tools/agents/testonly/py_fake.cc` | `(no coverage record)` | the launcher of the fake programs written in Python (python_script.py) is run only by Python tests (python_script_test and the tests that install a fake: py_tests with HOST_ONLY_COMPATIBLE, which need the host's Python), and the coverage build skips host-only tests; it is testonly, so no shipped binary links it |
 
 ## Known coverage artifacts

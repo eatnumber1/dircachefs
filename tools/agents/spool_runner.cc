@@ -632,9 +632,12 @@ absl::Status Runner::WaitForRequest(absl::AnyInvocable<void()> before_read) {
   RETURN_IF_ERROR(syscalls::inotify_add_watch(inotify, incoming_dir_,
                                               IN_CREATE | IN_MOVED_TO)
                       .status());
-  ASSIGN_OR_RETURN(std::vector<std::string> entries,
-                   ListDirectory(incoming_dir_));
-  while (!HasRequest(entries)) {
+  // Ends at a request or an error: each pass lists incoming/, then blocks on
+  // its events (no timer).
+  for (;;) {
+    ASSIGN_OR_RETURN(std::vector<std::string> entries,
+                     ListDirectory(incoming_dir_));
+    if (HasRequest(entries)) return absl::OkStatus();
     before_read();
     // The events only say that incoming/ changed; the listing is what counts,
     // so they are read and dropped. The size reads "at least one event"
@@ -642,9 +645,7 @@ absl::Status Runner::WaitForRequest(absl::AnyInvocable<void()> before_read) {
     alignas(struct inotify_event) char
         events[sizeof(struct inotify_event) + NAME_MAX + 1];
     RETURN_IF_ERROR(backing::Read(inotify, events, sizeof(events)).status());
-    ASSIGN_OR_RETURN(entries, ListDirectory(incoming_dir_));
   }
-  return absl::OkStatus();
 }
 
 absl::Status Runner::WaitForRequest() {

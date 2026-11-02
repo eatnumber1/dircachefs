@@ -57,7 +57,6 @@ constexpr std::string_view kBusybox = "/bin/busybox";
 constexpr std::string_view kGit = "/usr/bin/git";
 constexpr std::string_view kShell = "/bin/sh";
 constexpr mode_t kFileMode = 0644;
-constexpr mode_t kExecutableMode = 0755;
 
 // The stand-in for merge_lane, run as `sh -c SCRIPT merge_lane GIT LANES
 // [--check] --lane N --branch B` in the runner's checkout. It checks that
@@ -395,10 +394,10 @@ TEST_F(SpoolGitTest, PublishOfACommitTheRunnerDoesNotHaveFails) {
 TEST_F(SpoolGitTest, AProgramThatCannotBeStartedIsAnError) {
   GitOperations ops(Paths());
   SpoolRequest request = Request("keep_ref", "feature", "step-1");
-  ASSERT_OK_AND_ASSIGN(int lowest, testonly::LowestFreeDescriptor());
   ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
+  // 0: no new descriptor can be opened (setrlimit(2), RLIMIT_NOFILE).
   struct rlimit tight = saved;
-  tight.rlim_cur = lowest;
+  tight.rlim_cur = 0;
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
   absl::StatusOr<CommandResult> run =
       RunCommand({.argv = {std::string(kShell), "-c", "exit 0"}});
@@ -592,32 +591,6 @@ TEST_F(SpoolGitTest, AKeepFetchThatGitCannotCompleteFails) {
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("git fetch failed")));
   EXPECT_EQ(MainRefs(), before);
-}
-
-// The lane's branch moves between KeepFetch's read of it and its fetch: a git
-// that moves it back to main's tip just before it fetches. The fetch brings
-// no object of the commit read first, and the keep-ref is refused rather than
-// naming objects main does not have.
-TEST_F(SpoolGitTest, AKeepFetchRefusesABranchThatMovedDuringIt) {
-  std::string git = root_ + "/git-that-moves-the-branch";
-  WriteFile(git,
-            absl::StrCat("#!/bin/sh\n"
-                         "case \" $* \" in\n"
-                         "  *\" fetch \"*) \"",
-                         kGit, "\" -C \"", lane_,
-                         "\" update-ref refs/heads/feature ", base_,
-                         " ;;\n"
-                         "esac\n"
-                         "exec \"",
-                         kGit, "\" \"$@\"\n"),
-            kExecutableMode);
-  GitPaths paths = Paths();
-  paths.git = git;
-  GitOperations ops(paths);
-  EXPECT_THAT(ops.KeepFetch(Request("keep_ref", "feature", "step-1")),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("branch moved in the fetch")));
-  EXPECT_EQ(Git(lane_, {"rev-parse", "refs/heads/feature"}), base_);
 }
 
 TEST_F(SpoolGitTest, MainAtCommitIsFalseForACommitMainIsNotAt) {

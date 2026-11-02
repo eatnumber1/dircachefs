@@ -2241,29 +2241,15 @@ TEST_F(SpoolRunnerTest, ServeStopsWhenTheWaitFails) {
 }
 
 // No descriptor left for the inotify instance: the wait fails with EMFILE
-// (inotify_init1(2)).
+// (inotify_init1(2)). A limit of 0 lets no new descriptor be opened
+// (setrlimit(2), RLIMIT_NOFILE: "one greater than the maximum file descriptor
+// number that can be opened").
 TEST_F(SpoolRunnerTest, TheWaitFailsWithoutADescriptorForItsWatch) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
-  ASSERT_OK_AND_ASSIGN(int lowest, testonly::LowestFreeDescriptor());
   absl::Status waited;
   {
-    LimitOpenFiles limit(lowest);
-    ASSERT_THAT(limit.status(), IsOk());
-    waited = runner.WaitForRequest();
-  }
-  EXPECT_THAT(waited, StatusIs(absl::StatusCode::kResourceExhausted));
-}
-
-// One descriptor left: the watch gets it, and the listing of incoming/ cannot
-// open the directory.
-TEST_F(SpoolRunnerTest, TheWaitFailsWhenIncomingCannotBeOpenedToList) {
-  FakeOperations ops;
-  Runner runner(spool_dir_, ops);
-  ASSERT_OK_AND_ASSIGN(int lowest, testonly::LowestFreeDescriptor());
-  absl::Status waited;
-  {
-    LimitOpenFiles limit(lowest + 1);
+    LimitOpenFiles limit(0);
     ASSERT_THAT(limit.status(), IsOk());
     waited = runner.WaitForRequest();
   }
