@@ -9,6 +9,7 @@ Usage: tclsh_test.py TCLSH LIBRARY/init.tcl
 """
 
 import os
+import struct
 import subprocess
 import sys
 import unittest
@@ -68,9 +69,17 @@ class TclshTest(unittest.TestCase):
             'puts [eval format "%d%03d%03d" [split 3.53.4 .]]'), "3053004")
 
     def test_static_executable_has_no_dynamic_loader_dependency(self):
-        out = subprocess.run(["file", "-L", TCLSH], capture_output=True,
-                             text=True).stdout
-        self.assertIn("statically linked", out)
+        # No PT_INTERP program header means no dynamic loader: read the ELF
+        # header instead of running the host's `file`.
+        with open(TCLSH, "rb") as f:
+            data = f.read(1 << 16)
+        self.assertEqual(data[:4], b"\x7fELF")
+        self.assertEqual(data[4], 2)  # ELFCLASS64
+        phoff, = struct.unpack_from("<Q", data, 32)
+        phentsize, phnum = struct.unpack_from("<HH", data, 54)
+        types = [struct.unpack_from("<I", data, phoff + i * phentsize)[0]
+                 for i in range(phnum)]
+        self.assertNotIn(3, types)  # PT_INTERP
 
 
 if __name__ == "__main__":

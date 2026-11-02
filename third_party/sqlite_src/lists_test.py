@@ -58,7 +58,7 @@ class ListsTest(unittest.TestCase):
         got = bzl_list(self.bzl, "SQLITE_SRC")
         generated = set(bzl_list(self.bzl, "GENERATED_SRC"))
         self.assertEqual([w for w in want if w not in generated], got)
-        # Every generated name main.mk lists is one gen_sources.sh makes.
+        # Every generated name main.mk lists is one gen_sources.py makes.
         self.assertEqual(generated & set(want), generated)
 
     def test_fixture_flags(self):

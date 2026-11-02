@@ -16,11 +16,11 @@ genrule(
     testonly = 1,
     srcs = ["manifest.uuid"],
     outs = ["unix/tclUuid.h"],
-    cmd = "(echo '#define TCL_VERSION_UUID \\\\'; cat $<; echo) > $@",
+    cmd = "(echo '#define TCL_VERSION_UUID \\'; cat $<; echo) > $@",
 )
 
 # Static glibc loads its NSS modules with dlopen at run time, which dies with
-# SIGFPE in this static tclsh (gdb: getpwuid_r from TclpGetPwUid at startup,
+# SIGSEGV in this static tclsh (gdb: getpwuid_r from TclpGetPwUid at startup,
 # for tcl_platform(user)). The passwd and group lookups answer "no such entry"
 # through the linker's --wrap (the same device dcfs's fault builds use); the
 # SQLite tests look up no user or group.

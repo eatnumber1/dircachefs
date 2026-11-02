@@ -2,7 +2,7 @@
 """The test fixture built from the pinned tree runs SQLite's own test files.
 
 On the host and in a scratch directory: it needs neither root nor a kernel.
-The dcfs runs are the guest's (test/qemu/guest/sqlite_tests.sh).
+The dcfs runs are the guest test of slice 2 (not yet written).
 
 Usage: testfixture_test.py TESTFIXTURE TCL_LIBRARY/init.tcl test/select1.test
 """

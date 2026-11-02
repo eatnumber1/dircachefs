@@ -2,7 +2,7 @@
 """SQLite 3.53.4's main.mk lists, for the test fixture (third_party/sqlite_src/README.md).
 
 SQLITE_SRC is main.mk's SRC without the files the build generates
-(GENERATED_SRC, made by gen_sources.sh); TESTSRC and TESTFIXTURE_FLAGS are
+(GENERATED_SRC, made by gen_sources.py); TESTSRC and TESTFIXTURE_FLAGS are
 main.mk's, as the Makefile expands them (an empty -DSQLITE_PRIVATE="" is
 -DSQLITE_PRIVATE=).
 //third_party/sqlite_src:lists_test compares all three with the pinned main.mk,
