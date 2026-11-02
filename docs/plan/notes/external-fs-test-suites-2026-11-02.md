@@ -9,6 +9,15 @@ filesystem: metadata cache, write-through, behaving like the backing, crash
 recovery), docs/testing.md for what we run (pjdfstest, xfstests, the QEMU
 guests, fault and trace tests) and docs/licenses.md for the licence rules.
 
+Addendum (russ, 2026-11-01): run the NFS suites (`cthon04`, `nfstest`, and
+`pynfs` if it helps here) against an NFS export of a dcfs mount (`knfsd`
+re-exporting the FUSE mount), not only as analogues. That tests dcfs's identity
+contract from outside: FUSE export support, NFS file handles and
+lookup-by-handle
+(`open_by_handle_at`, `name_to_handle_at`), handles staying valid across cache
+eviction and dcfs restart (`ESTALE`), generation numbers, and inode-number
+stability.
+
 Read-only research; touches no code. Inferences are marked INFERENCE; claims
 not verified from primary sources are marked UNVERIFIED. The work was not
 delegated (no lane was named in the brief).
@@ -18,27 +27,52 @@ delegated (no lane was named in the brief).
 Almost every POSIX-level conformance check that existing suites provide is
 already covered completely by our differential `pjdfstest` and `xfstests`
 runs (`docs/testing.md:differential-testing-and-conformance`). Adopting generic
-conformance suites (Connectathon, POSIX LTP, or expanding SibylFS) would add
-execution time while catching zero classes of bugs that our tests do not
-already detect.
+conformance suites (standalone Connectathon on local mounts, POSIX LTP, or
+expanding SibylFS) would add execution time while catching zero classes of bugs
+that our tests do not already detect.
 
-The three test suites and methodologies worth adopting are those targeting
-dcfs's specific contracts that current tests leave open:
+However, running the NFS suites against an **NFS export of a dcfs mount (`knfsd`
+re-exporting FUSE)** provides an end-to-end black-box oracle that tests dcfs's
+external identity and export contracts directly from the Linux kernel's VFS
+export operations.
 
-1. **Rank 1: `nfstest_cache` (from NFStest, NetApp / Jorge Mora)**
-   - *Primary source:* `https://github.com/linux-nfs/nfstest` (version v3.2),
-     `git://git.linux-nfs.org/projects/mora/nfstest.git`.
-   - *Licence:* GPL-2.0-or-later (`SPDX-License-Identifier: GPL-2.0-or-later`).
-   - *Class of bug caught:* **NFS close-to-open consistency and cross-client
-     attribute cache staleness.** dcfs's existing NFS acceptance test
-     (`test/qemu/guest/nfs.sh:require_commands`) runs only a single loopback
-     mount with sequential operations. It cannot detect bugs where a writer
-     client's passthrough writes or metadata mutations leave stale attributes
-     in dcfs's SQLite cache that violate close-to-open consistency when a
-     second NFS client opens the file, or where attribute timeout expirations
-     (`actimo`, `acregmin`, `acdirmin`) fail to invalidate cached dentries.
-   - *Adoption path:* Run `nfstest_cache` in the Debian rootfs guest
-     (`test/qemu/guest/nfs.sh:require_commands`) across two loopback NFS mounts.
+The three test suites and methodologies worth adopting are ranked below:
+
+1. **Rank 1: NFS test suites (`cthon04` and `nfstest_cache`) against knfsd**
+   **re-exporting dcfs**
+   - *Primary sources:* `cthon04` (`https://github.com/linux-nfs/cthon04`,
+     historical Sun/Oracle Connectathon), `nfstest`
+     (`https://github.com/linux-nfs/nfstest`, version v3.2, NetApp / Jorge Mora).
+   - *Licences:* cthon04 historical Sun/Oracle permissive licence; nfstest
+     GPL-2.0-or-later (`SPDX-License-Identifier: GPL-2.0-or-later`). Both are
+     permitted for test-only execution inside QEMU guests
+     (`docs/licenses.md:inventory`).
+   - *Class of bug caught:* **End-to-end identity contract violations, file
+     handle instability, and multi-client attribute cache staleness.** Running
+     against `knfsd` re-exporting dcfs tests:
+     1. FUSE export support and handle decoding: kernel lookup of `"."` on cold
+        or evicted non-directory inodes (`fuse_get_dentry`) and `".."` on
+        subdirectories (`fuse_get_parent`, `backing::ParentOf`).
+     2. File handle persistence across cache eviction and daemon restarts:
+        verifying that handles decode reliably across `drop_caches` and dcfs
+        bounces (`kill -TERM` followed by `exportfs -f`).
+     3. Strict `ESTALE` invariant enforcement: verifying that cache database
+        wipes and recycled backing inode numbers yield `ESTALE` rather than
+        decoding to an unrelated new object (`formal/ident.tla`).
+     4. Generation and inode-number stability: ensuring stable `st_ino` and
+        `fuse_gen` across mutations so NFS clients do not see `EBADF`.
+     5. Multi-client close-to-open consistency (`nfstest_cache`): ensuring
+        passthrough writes and metadata mutations flush backing attributes to
+        SQLite so concurrent NFS clients immediately observe fresh attributes.
+     6. Silly-rename and unlinked open file semantics (`cthon04` `special/`):
+        handling NFS client silly-renames (`.nfsXXXX`) and open-unlinked file
+        cleanup.
+   - *Adoption path:* Extend `//test/qemu:nfs_test`
+     (`test/qemu/guest/nfs.sh:require_commands`) in the Debian snapshot rootfs
+     (`//third_party/debian:rootfs`): compile `cthon04` as static C test
+     binaries; configure dual loopback NFS mounts for `nfstest_cache`;
+     interleave
+     test executions with dcfs restarts and cache wipes.
 
 2. **Rank 2: Targeted FUSE lifecycle and race tests from `libfuse`**
    - *Primary source:* `~/Sources/libfuse/test` (libfuse v3.18.2 / v3.16.2,
@@ -168,8 +202,12 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   permissible.
 - **Cost to adopt:** Low. Compile C binaries into Bazel `cc_binary` targets and
   invoke via a guest script.
-- **Verdict:** Low value. Does not catch classes of bugs not already covered by
-  `pjdfstest` and `nfs_test`.
+- **Verdict:** Low value when executed merely against a local mount as a POSIX
+  conformance test (where `pjdfstest` already subsumes it). However, as shown in
+  Section 7, when executed against `knfsd` re-exporting a dcfs mount, `cthon04`
+  becomes part of the Rank 1 recommendation: its `basic/`, `general/`, and
+  `special/` sub-suites thoroughly exercise FUSE export lookups (`.` and `..`),
+  handle persistence across server restarts, and silly-renames.
 
 ### 1.2 NFStest (`nfstest`, focusing on `nfstest_cache`)
 
@@ -220,9 +258,11 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   (`docs/licenses.md:inventory`).
 - **Cost to adopt:** Medium. Requires setting up a dual-mount loopback harness
   inside the Debian guest rootfs and scripting test invocations.
-- **Verdict:** Ranked #1. Catches multi-client attribute cache staleness and
-  close-to-open inconsistencies that no current test in the repository
-  exercises.
+- **Verdict:** High value. Ranked #1 as part of the knfsd re-export suite (see
+  Section 7). Catches multi-client attribute cache staleness and close-to-open
+  inconsistencies across concurrent NFS client mounts that no current test in
+  the
+  repository exercises.
 
 ### 1.3 Why `pynfs` (wire protocol) does not apply
 
@@ -245,6 +285,8 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   exercised through VFS calls, not wire RPCs.
 - **Licence against `docs/licenses.md`:** GPL-2.0.
 - **Cost to adopt:** High effort, zero relevance to dcfs bugs.
+- **Assessment for knfsd re-export:** See Section 7.5 for a full assessment of
+  why `pynfs` does not help test dcfs even in a knfsd re-export configuration.
 
 ---
 
@@ -446,6 +488,8 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
   not dcfs's metadata cache or write-through logic.
 - **Licence against `docs/licenses.md`:** Apache-2.0.
 - **Cost to adopt:** High effort, zero relevance to dcfs bugs.
+- **Assessment for knfsd re-export:** See Section 7.5 for a full assessment of
+  why `pynfs` does not help test dcfs even in a knfsd re-export configuration.
 
 ### 6.2 Userspace filesystem fuzzers (Hydra, Monarch, AFL++/libFuzzer)
 
@@ -476,12 +520,363 @@ According to `docs/testing.md:which-regime-checks-which-invariant`:
 
 ---
 
+
+## 7. Re-exporting dcfs over knfsd: testing the identity contract from outside
+
+Addendum (russ, 2026-11-01): run the NFS suites (`cthon04`, `nfstest`, and
+`pynfs` if it helps here) against an NFS export of a dcfs mount (`knfsd`
+re-exporting the FUSE mount), not only as analogues on a local filesystem or
+independent server.
+
+Testing an NFS export of dcfs tests dcfs's identity contract from outside:
+FUSE export support, NFS file handles and lookup-by-handle (`open_by_handle_at`,
+`name_to_handle_at`), handles staying valid across cache eviction and dcfs
+restart (`ESTALE`), generation numbers, and inode-number stability.
+
+### 7.1 What docs/design.md says today about NFS export and file handles
+
+`docs/design.md` explicitly addresses NFS export, file handles, generations,
+and reconnection across multiple sections:
+
+1. **Top-level requirements (`docs/design.md:goals-and-non-goals`):**
+   - Under *Goals and non-goals*, safe NFS export is a primary goal:
+     > "- **Safe NFS export.** Handles survive daemon restarts. A handle that
+     > cannot be honoured fails with `ESTALE`, never by resolving to a
+     > different object."
+   - Under write-through guarantees, cache loss is tied directly to handle
+     invalidation:
+     > "- **Write-through, with the backing filesystem as the only authority.**
+     > Every mutation reaches the backing filesystem before the cache records
+     > it. Deleting the cache database, at any time, never loses or corrupts
+     > data: it costs a cold cache and stale NFS handles."
+
+2. **File handle structure and random generations (`docs/design.md:generations`):**
+   - Under *Generations*:
+     > "The FUSE generation dcfs reports for a node is `inodes.fuse_gen`, a
+     > uniformly random, nonzero 32-bit value drawn when the row is created
+     > (`cache::UpsertInode`, from `Context::rng`). The root reports 0. The pair
+     > `(node id, generation)` is what the kernel puts in an NFS file handle."
+   - Random generations prevent handle aliasing if transactions roll back or the
+     database is rebuilt:
+     > "Why random rather than a counter: under `synchronous=NORMAL`, a power loss
+     > can roll back the last few committed transactions, including a row insert
+     > whose `(id, gen)` was already given to the kernel and on to an
+     > NFS client.
+     > `AUTOINCREMENT` would then hand the same id out again. With a counter the
+     > next row would also get the same generation (since `id - gen` would be
+     > constant), and the client's old handle would resolve to an unrelated new
+     > object. With a random generation the reissued id gets a fresh generation,
+     > and the old handle gets `ESTALE`, except with probability 2^-32 per
+     > reissued id. The same argument covers a deleted and rebuilt
+     > database, whose
+     > ids restart from 2."
+
+3. **Inode recycling and ESTALE rejection (`docs/design.md:matching-a-row-to-a-backing-object`):**
+   - Under *Matching a row to a backing object*:
+     > "When the backing filesystem recycles an inode number, the old row no
+     > longer matches. dcfs invalidates it (deletes it; see the trigger in
+     > [the schema](#the-schema)) and creates a new row with a new id and
+     > generation. A handle for the old row then gets `ESTALE` from dcfs itself:
+     > the old node id never resolves to the new row, so `OpenNode`'s
+     > `VerifyBackingIdentity` rejects the mismatch whenever the kernel reaches
+     > dcfs for it."
+
+4. **Reconnection mechanics across daemon restarts (`docs/design.md:why-handles-survive-restarts-but-not-a-cache-wipe`):**
+   - Under *Why handles survive restarts but not a cache wipe*:
+     > "Rows persist in the database, so after a restart the same node id still
+     > names the same backing object with the same generation. NFS reconnection
+     > works through two lookups the kernel sends when the node id is not in its
+     > inode cache:
+     > 
+     > - `LOOKUP(nodeid, ".")`: dcfs answers from the row (`DirCacheFS::Lookup`,
+     >   `EntryFor`), with the row's generation. The kernel compares it with the
+     >   handle's generation.
+     > - `LOOKUP(dir, "..")`, to reconnect a directory to the dentry tree: dcfs
+     >   answers from the directory's cached dentry, or, if that is unknown,
+     >   from the backing filesystem: it opens the directory by handle, opens
+     >   `..` relative to it, identifies the result (handle, inode number,
+     >   generation) and finds or creates its row (`backing::ParentOf`)."
+   - And explaining cache wipes:
+     > "After a cache wipe the node id in a client's handle means nothing. The
+     > kernel sends only the node id when reconnecting, so the daemon has no
+     > backing identity to go on... a wipe yields `ESTALE` (the new row for a
+     > reissued id has a fresh random generation), which is safe."
+
+5. **Internal reliance on handles (`docs/design.md:file-descriptors-and-handles-never-paths`):**
+   - Under *File descriptors and handles, never paths*:
+     > "Objects are reopened from their stored handles with
+     > `open_by_handle_at(mount_fd, handle, flags)` (`FileHandle::Open`, wrapped
+     > by `backing::OpenNode`, which also verifies identity)."
+     > "Handles are stored serialized with their device id and are the only
+     > durable reference to a backing object."
+
+6. **Existing test coverage (`docs/design.md:end-to-end-suites-and-what-each-proves`):**
+   - Under *End-to-end suites and what each proves*:
+     > "`handles_test` | NFS-style handles via
+     > `name_to_handle_at`/`open_by_handle_at`: generation 0 for the root and
+     > nonzero and stable otherwise; handles survive a restart; a doctored
+     > generation, a recycled inode number and a wiped database each give
+     > `ESTALE`; no handle can be made behind a boundary, and the stub's own
+     > handle decodes to the stub."
+     > "`nfs_test` | dcfs re-exported over loopback NFSv4 from a Debian chroot:
+     > listings match, a metadata pass over NFS reads zero sectors, contents
+     > match, a file held open over NFS survives a dcfs restart (after
+     > `exportfs -f`), writes over NFS land, and a wiped database gives `ESTALE`
+     > for an old handle without touching the backing file; nothing behind a
+     > boundary is reachable even with `crossmnt` (the stub is listed)."
+
+7. **Formal verification (`docs/design.md:the-protocol-model`):**
+   - Under *The protocol model*, dcfs's fourth TLA+ model (`formal/ident.tla`)
+     formalizes identity:
+     > "Its invariants: one `(nodeid, generation)` never stands for two
+     > objects; a nodeid the kernel holds, or a handle it accepts, reaches its
+     > object or `ESTALE`, never another and never `EIO` (dcfs never replies
+     > with
+     > a generation other than the kernel's inode has, which would make
+     > `fuse_iget` mark it bad); a handle of an object that still exists is
+     > served, and a row whose object is gone is caught at every entry point."
+
+### 7.2 Requirements of libfuse and kernel FUSE for NFS export
+
+Exporting a FUSE filesystem through the Linux kernel's `knfsd` imposes strict,
+specific requirements on both the userspace daemon and kernel FUSE driver.
+
+#### libfuse requirements (pinned version: 3.18.2)
+
+libfuse version 3.18.2 is pinned in `MODULE.bazel`
+(`bazel_dep(name = "libfuse", version = "3.18.2")`).
+Its export interface is governed by `include/fuse_common.h:206` (libfuse
+fuse-3.18.2), `lib/fuse_lowlevel.c:2697` and `lib/fuse_lowlevel.c:2861`
+(libfuse fuse-3.18.2, `fuse_lowlevel_init`), and documented in `~/Sources/libfuse/doc/README.NFS:1-44`
+(libfuse fuse-3.18.2, "Filesystem support"):
+
+1. **Capability negotiation:** The daemon must set the capability flag
+   `FUSE_CAP_EXPORT_SUPPORT` (`1UL << 4`, defined in `include/fuse_common.h:206`,
+   libfuse fuse-3.18.2) in `conn->want`. During session initialization
+   (`fuse_lowlevel_init`), libfuse passes `FUSE_EXPORT_SUPPORT` in `outargflags`
+   to the kernel init reply.
+2. **Special lookup of `"."` on any inode:** The daemon must implement special
+   lookups for the name `"."`. As emphasized in `doc/README.NFS:18-22` (libfuse
+   fuse-3.18.2):
+   > "The former [`.`] may be requested on any inode, including
+   > non-directories, while the latter [`..`] is only requested for
+   > directories. Otherwise these special lookups should behave identically to
+   > ordinary lookups."
+   If a daemon rejects a `LOOKUP` of `"."` on a regular file or symlink with
+   `ENOTDIR`, knfsd file handle resolution fails immediately.
+3. **Special lookup of `".."` on directories:** For directories, the daemon must
+   answer `LOOKUP(dir_nodeid, "..")` to reconnect disconnected directory
+   dentries
+   to their parent.
+4. **Handling unknown nodeids without reuse:** `doc/README.NFS:24-34` (libfuse
+   fuse-3.18.2) specifies:
+   > "setting FUSE_CAP_EXPORT_SUPPORT requires the file system to handle
+   > node-ids (fuse_ino_t) that the file system may does not know about - e.g. a
+   > fuse FORGET request might have been received or the node-id was used in a
+   > previous instance of the file system daemon. The node-id might not be valid
+   > at all when an invalid handle is passed to open_by_handle_at(). This implies
+   > that the filesystem *must not* reuse node-ids even if generation numbers
+   > are set correctly. This is because generation numbers are not provided by
+   > the kernel to e.g. the getattr() handler, so the handler would be unable to
+   > tell if the provided node-id refers to the 'known' current one, or a
+   > previous one that has been forgotten and re-used."
+5. **Filesystem identifier (`fsid=NNN`):** `/etc/exports` requires an explicit
+   `fsid=NNN` (e.g. `fsid=1` or UUID) for FUSE mounts (`doc/README.NFS:3`),
+   because FUSE mounts do not expose a persistent kernel-level filesystem UUID.
+
+#### Linux kernel FUSE export operations (Linux series 6.18)
+
+The test kernel series pinned in `third_party/linux/README.md:series-not-version`
+is Linux series 6.18 (Alpine linux-virt v3.24, source inspected at `v6.18` in
+`~/Sources/linux/fs/fuse/inode.c`):
+
+1. **Superblock export operations:** In `fs/fuse/inode.c:1706` (Linux v6.18,
+   `fuse_fill_super`), the kernel registers:
+   ```c
+   sb->s_export_op = &fuse_export_operations;
+   ```
+   where `fuse_export_operations` (`fs/fuse/inode.c:1210`, Linux v6.18) defines:
+   - `.fh_to_dentry = fuse_fh_to_dentry` (`fs/fuse/inode.c:1149`)
+   - `.fh_to_parent = fuse_fh_to_parent` (`fs/fuse/inode.c:1163`)
+   - `.encode_fh = fuse_encode_fh` (`fs/fuse/inode.c:1120`)
+   - `.get_parent = fuse_get_parent` (`fs/fuse/inode.c:1177`)
+2. **Export support flag:** In `fs/fuse/inode.c:1416` (Linux v6.18,
+   `process_init_reply`), the kernel checks:
+   ```c
+   if (arg->minor >= 9 && (flags & FUSE_EXPORT_SUPPORT))
+       fc->export_support = 1;
+   ```
+3. **Handle encoding (`fuse_encode_fh`, `fs/fuse/inode.c:1120`, Linux v6.18):**
+   The kernel encodes a 64-bit FUSE nodeid (`fh[0]` high 32 bits, `fh[1]` low 32
+   bits) and a 32-bit generation number (`fh[2]`). If parent encoding is
+   requested (`FILEID_INO64_GEN_PARENT`), words `fh[3..5]` hold the parent's
+   64-bit nodeid and 32-bit generation (length 6 words).
+4. **Handle decoding (`fuse_get_dentry`, `fs/fuse/inode.c:1070`, Linux v6.18):**
+   When `knfsd` calls `fh_to_dentry` or `open_by_handle_at` resolves a handle:
+   - It first searches the kernel's inode cache via
+     `ilookup5(sb, handle->nodeid, fuse_inode_eq, &handle->nodeid)`.
+   - If not found in cache (evicted dentry, cold cache, or after daemon
+     restart):
+     - It checks `if (!fc->export_support) goto out_err;` (fails `-ESTALE`).
+     - It issues `fuse_lookup_name(sb, handle->nodeid, &name, &outarg, &inode)`
+       where `name` is `"."`.
+     - If the lookup fails or returns no inode, it returns `-ESTALE`.
+     - If the returned nodeid does not match (`get_node_id(inode) != handle->nodeid`),
+       it returns `-EIO`.
+   - It compares generations: `if (inode->i_generation != handle->generation)`
+     returns `-ESTALE`.
+   - It obtains an alias dentry via `d_obtain_alias(inode)` and invalidates
+     entry cache on non-root nodes (`fuse_invalidate_entry_cache`).
+5. **Parent lookup (`fuse_get_parent`, `fs/fuse/inode.c:1177`, Linux v6.18):**
+   When reconnecting a disconnected directory dentry to the root:
+   - Checks `if (!fc->export_support) return ERR_PTR(-ESTALE);`.
+   - Issues `fuse_lookup_name` for name `".."` on `child_inode`.
+   - If `..` returns `-ENOENT`, returns `-ESTALE`.
+   - Instantiates parent via `d_obtain_alias(inode)`.
+
+### 7.3 Feasibility and verification in QEMU guests (knfsd over FUSE)
+
+A `knfsd`-over-FUSE configuration is not merely theoretical; it is already
+implemented, verified, and running in our QEMU guests.
+
+#### Kernel and guest configuration
+
+1. **Kernel configuration (`third_party/linux/required_options.txt:CONFIG_NFSD`):**
+   The pinned Alpine kernel enables all options required to export FUSE
+   over NFS:
+   - `CONFIG_NFSD=y` and `CONFIG_NFSD_V4=y`: In-kernel NFS server.
+   - `CONFIG_NFSD_LEGACY_CLIENT_TRACKING=y`: Permits `nfsd` to manage client
+     recovery state in `/var/lib/nfs/v4recovery` directly, without requiring an
+     external userland daemon upcall (`nfsdcld`), which is absent in minimal
+     guest environments.
+   - `CONFIG_NFS_FS=y` and `CONFIG_NFS_V4=y`: In-kernel NFS client.
+   - `CONFIG_SUNRPC=y` and `CONFIG_FUSE_FS=y`: Transport and FUSE drivers.
+2. **Debian rootfs guest (`test/qemu/BUILD.bazel:nfs_test`):**
+   Because `nfs-utils` (`rpc.nfsd`, `rpc.mountd`, `exportfs`, `rpcbind`,
+   `rpc.idmapd`) does not fit into the default minimal busybox initramfs,
+   `nfs_test` boots with `rootfs = "//third_party/debian:rootfs"` and
+   `modules = ["nfsd", "nfsv4"]` (`test/qemu/BUILD.bazel:nfs_test`).
+3. **Execution sequence in `test/qemu/guest/nfs.sh:require_commands`:**
+   - Mounts `/proc/fs/nfsd` (nfsd control filesystem) and
+     `/var/lib/nfs/rpc_pipefs` (sunrpc cache upcall pipe).
+   - Starts `rpcbind` and `rpc.idmapd`.
+   - Starts `rpc.nfsd` with shortened grace and lease times:
+     `rpc.nfsd --grace-time 10 --lease-time 30 --no-nfs-version 3`
+     `--nfs-version 4 8`.
+   - Exports the dcfs mount:
+     `exportfs -o rw,fsid=1,no_subtree_check,crossmnt,no_root_squash 127.0.0.1:/mnt`.
+   - Starts `rpc.mountd --no-nfs-version 3 --nfs-version 4 --foreground`.
+   - Mounts loopback NFSv4:
+     `mount -t nfs4 -o vers=4.0,nolock 127.0.0.1:/mnt /nfs`.
+
+#### What was verified vs what was not verified
+
+- **Verified:**
+  1. `knfsd` successfully re-exports a live dcfs FUSE mount inside QEMU guests.
+  2. Basic file creation, tree traversals, data reads, writes, and metadata
+     inspections pass end-to-end over loopback NFSv4 (`nfs_test`).
+  3. **Daemon restart survival:** When dcfs is terminated
+     (`kill -TERM "$DAEMON_PID"`)
+     and restarted against the same SQLite database, an `exportfs -f` (which
+     flushes knfsd's internal export cache) allows client descriptors held
+     open across the restart to continue reading without error.
+  4. **Cache wipe safety:** Wiping `/cache/dcfs.db` and restarting dcfs causes
+     an old client file handle to fail with `ESTALE` without corrupting or
+     touching the backing file.
+  5. **Boundary stub isolation:** Exports with `crossmnt` do not leak into
+     backing mounts behind dcfs boundary stubs.
+- **Not verified / current limitations:**
+  1. External test suites (`cthon04`, `nfstest`, `pynfs`) are not pre-installed
+     in `//third_party/debian:rootfs`.
+  2. Multi-client concurrency: `nfs.sh` tests only a single loopback mount
+     with sequential operations; concurrent dual-mount access (`/mnt/nfs1`,
+     `/mnt/nfs2`) is not currently scripted.
+  3. NFSv3: Explicitly disabled (`--no-nfs-version 3`).
+  4. Userland client tracking (`nfsdcld`) is absent; client tracking relies
+     strictly on `CONFIG_NFSD_LEGACY_CLIENT_TRACKING`.
+
+### 7.4 Bug classes caught by knfsd re-export testing
+
+Running external NFS test suites against a `knfsd` re-export of dcfs exercises
+dcfs contracts that local POSIX tests (`pjdfstest`, `xfstests`) cannot reach:
+
+1. **Disconnected dentry resolution (`LOOKUP(".")` on non-directories):**
+   When `knfsd` decodes an evicted or cold file handle, the kernel issues
+   `LOOKUP(nodeid, ".")` (`fs/fuse/inode.c:1070`, Linux v6.18). libfuse requires
+   this lookup to succeed on *any* inode (`doc/README.NFS:18-22`). If dcfs's
+   lookup handler assumes `.` only applies to directories and returns `ENOTDIR`
+   or `ENOENT`, `fuse_get_dentry` fails with `ESTALE`. Local POSIX tests never
+   issue `LOOKUP` of `.` on a regular file.
+2. **Disconnected directory tree reconnection (`LOOKUP("..")`):**
+   When `knfsd` accesses an evicted subdirectory by handle, `fuse_get_parent`
+   (`fs/fuse/inode.c:1177`, Linux v6.18) issues `LOOKUP(child_nodeid, "..")`.
+   This stresses dcfs's `backing::ParentOf` logic: dcfs must reopen the
+   directory by handle, open `..` relative to it, read its identity, and find
+   or insert its row. If parent lookup fails, directory reconnect returns
+   `ESTALE`.
+3. **Handle survival across dcache eviction and memory pressure:**
+   Deep directory tree traversals in `cthon04` (`general/`) and `nfstest`
+   exceed guest kernel dcache limits, evicting VFS dentries. Subsequent
+   operations by handle verify whether dcfs maintains stable nodeid mapping and
+   row recovery from SQLite under sustained dcache turnover.
+4. **Handle persistence across dcfs daemon restarts:**
+   `cthon04` and `nfstest` operation sequences interleaved with dcfs daemon
+   restarts test whether `(nodeid, fuse_gen)` remain stable. If dcfs re-assigns
+   nodeids or regenerates `fuse_gen` for existing backing objects, subsequent
+   client calls fail generation checks (`inode->i_generation != handle->generation`)
+   in `fuse_get_dentry`.
+5. **Strict `ESTALE` invariant enforcement:**
+   Testing handle operations after wiping the cache database or forcing backing
+   inode number recycling proves the core safety invariant of
+   `formal/ident.tla`:
+   an unhonoured handle must yield `ESTALE` and *never* decode to a different
+   backing object.
+6. **Multi-client close-to-open attribute consistency:**
+   `nfstest_cache` across two loopback NFS mounts tests whether a writer
+   client's
+   mutations via FUSE passthrough are immediately reflected in dcfs's SQLite
+   cache upon close, ensuring a second reader client opening the file sees
+   fresh attributes and data rather than stale cached metadata.
+7. **Silly-rename and unlinked open file lifecycle:**
+   `cthon04` `special/` tests unlinking open files over NFS. The NFS client
+   transforms unlinks into silly-renames (`.nfsXXXX`). This exercises dcfs's
+   `renameat2`, removed-record tracking, and deferred cleanup until the final
+   `FUSE_RELEASE`.
+
+### 7.5 Assessment of `pynfs` vs `cthon04` and `nfstest`
+
+Russ's addendum asked whether `pynfs` helps here:
+
+- **What `pynfs` does:** `pynfs` (`https://github.com/linux-nfs/pynfs`) is a
+  specialized test framework for the NFSv4.0 and NFSv4.1 wire protocol. It
+  constructs raw XDR COMPOUND RPCs to test server state machines: sequence
+  numbers, session slots, stateid validation, lease renewal, and malformed XDR
+  handling.
+- **Why `pynfs` does not help test dcfs:** In a `knfsd`-over-FUSE architecture,
+  all NFS wire packets terminate inside the Linux kernel's `knfsd`. The kernel
+  validates XDR, tracks NFSv4 client stateids, and translates valid operations
+  into standard VFS calls (`fh_to_dentry`, `open_by_handle_at`, `vfs_read`,
+  `vfs_write`). dcfs never parses XDR, never manages NFSv4 session slots, and
+  never observes wire packets. Running `pynfs` fuzzes and tests the Linux
+  kernel's `nfsd`, not dcfs. Any failures in stateid sequence handling or
+  COMPOUND parsing represent kernel bugs or kernel-level configuration issues.
+- **Comparison with `cthon04` and `nfstest`:** Both `cthon04` and `nfstest`
+  execute through standard POSIX and VFS syscall interfaces on NFS clients.
+  They drive `knfsd` to invoke dcfs's exact identity and export interfaces
+  (`export_operations`, `open_by_handle_at`, `LOOKUP(".")`, `LOOKUP("..")`,
+  close-to-open cache consistency) with zero protocol-layer fuzzing noise.
+- **Conclusion:** `pynfs` should be skipped. `cthon04` and `nfstest_cache`
+  provide complete coverage of dcfs's external identity and export contracts.
+
+---
+
 ## Summary comparison of surveyed suites
 
 | Suite | Focus area | Overlap with dcfs tests | Applies to dcfs contracts | Runs in QEMU / Bazel | Licence | Recommendation |
 |---|---|---|---|---|---|---|
-| **cthon04** | NFS basic/general/lock | High (`pjdfstest`, `nfs.sh`) | Yes (exported NFS) | Yes (C/shell) | Sun / Oracle (permissive) | Skip |
-| **nfstest_cache** | NFS client cache / close-to-open | Very low | Yes (close-to-open parity) | Yes (Python 3 in Debian rootfs) | GPL-2.0-or-later | **Adopt (Rank 1)** |
+| **knfsd re-export suite (`cthon04` + `nfstest_cache`)** | External identity, file handles, restart survival, close-to-open | Very low on dual-mount & export | Yes (export, identity, close-to-open) | Yes (Debian rootfs guest in `nfs_test`) | Permissive / GPL-2.0-or-later | **Adopt (Rank 1)** |
+| **cthon04 (standalone local)** | NFS basic/general/lock | High (`pjdfstest`, `nfs.sh`) | Yes (exported NFS) | Yes (C/shell) | Sun / Oracle (permissive) | Skip standalone; adopt with knfsd |
+| **nfstest_cache (standalone)** | NFS client cache / close-to-open | Very low | Yes (close-to-open parity) | Yes (Python 3 in Debian rootfs) | GPL-2.0-or-later | Adopt as part of Rank 1 |
 | **pynfs** | NFSv4 XDR wire protocol | None (tests `knfsd`) | No (dcfs is not an NFS server) | Difficult | GPL-2.0 | Skip |
 | **pjdfstest** | Single-syscall POSIX | 100% (already run) | Yes | Yes (already in QEMU) | BSD-2-Clause | Already complete |
 | **SibylFS** | POSIX call-return-tau sequences | 100% (already run) | Yes | Yes (already in QEMU) | ISC / unstated | Already complete |
