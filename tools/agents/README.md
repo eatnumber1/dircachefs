@@ -1048,7 +1048,15 @@ Each step prints its name when it starts and its duration when it ends
     land: step K (NAME) failed: WHY
 
 on stderr, with the last 20 lines of that step's log under it, and exits 1;
-later steps never run. Between step 2 and the merge the re-check of step 4
+later steps never run. When the check is refused as "is not main's" (F218,
+`docs/rules/process/merge-through-merge-lane.md`: the branch edited a
+gating tool, so the check ran from the branch's copy of the gate), the
+failure also prints the way past, naming this run's lane and branch:
+the presubmit already passed through land (the record exists), so from
+a checkout at main's tip (e.g. a spare lane detached at origin/main)
+run the check of step 3 with its log to `.review/merge-check.log`,
+then the same without `--check` for the merge. Between step 2 and the
+merge the re-check of step 4
 closes the window the presubmit opens: it is cheap because the fetch of
 step 1 is cached in the lane. The tests are `//tools/agents:land_test`, over
 fake repositories (`testonly/lane_fixture.py`, real git) with the lane's own

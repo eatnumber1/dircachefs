@@ -25,6 +25,11 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    (tools/agents/README.md, "The pre-merge record").
 3. check: the same through `bazel run //tools/agents:merge_lane -- --check
    --lane N --branch BRANCH`, every reason a merge would be refused.
+   When the branch edits a gating tool, merge_lane refuses as "is not
+   main's" (F218, docs/rules/process/merge-through-merge-lane.md) and
+   land adds the way past: the presubmit already passed (the record
+   exists), so the check and the merge are owed from a checkout at
+   main's tip, naming this run's lane and branch.
 4. merge: first the ancestor test of step 1 again, no fetch, so that a main
    that moved while the presubmit ran is refused here ("main moved: rebase
    and run land again"); then the merge command, the same without --check,
@@ -60,6 +65,10 @@ TAIL_LINES = 20
 REBASE_ADVICE = "rebase onto origin/main in the lane and run land again"
 # The re-check's refusal (step 4).
 MAIN_MOVED = "main moved: rebase and run land again"
+# The marker of the step-3 refusal that means the branch edited a gating
+# tool (F218, docs/rules/process/merge-through-merge-lane.md): the check
+# ran from the branch's copy of the gate, so its verdict is void.
+GATE_REFUSAL = "is not main's"
 
 ANCESTOR = "ancestor"
 PRESUBMIT = "presubmit"
@@ -248,6 +257,31 @@ def log_text(path):
     return ""
 
 
+def gate_refused(log_path):
+    """Whether a step's log carries the F218 refusal (GATE_REFUSAL): the
+    check ran from the branch's copy of the gate, so its verdict is void
+    (docs/rules/process/merge-through-merge-lane.md)."""
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as f:
+            return GATE_REFUSAL in f.read()
+    except OSError:
+        return False
+
+
+def gate_refusal_advice(lane, branch):
+    """The way past a step-3 F218 refusal, naming this run's lane and
+    branch: the presubmit already passed through land, so the record
+    exists, and only the check and the merge are owed, from a checkout
+    at main's tip (docs/rules/process/merge-through-merge-lane.md)."""
+    return ("presubmit already passed through land (the record exists); "
+            "now, from a checkout at main's tip (e.g. a spare lane: `cd "
+            "LANE && git switch --detach origin/main`):\n"
+            "python3 -I tools/agents/bazel_gate.py bazel run "
+            "//tools/agents:merge_lane -- --check --lane %s --branch %s "
+            ">| .review/merge-check.log 2>&1\n"
+            "then the same without --check for the merge." % (lane, branch))
+
+
 def land(env, lane, branch, stdout, stderr):
     """The four steps, once each, in order; 0, or 1 at the first failure."""
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
@@ -269,6 +303,8 @@ def land(env, lane, branch, stdout, stderr):
         tail = log_tail(failed.log)
         if tail:
             stderr.write(tail)
+        if failed.name == CHECK and failed.log and gate_refused(failed.log):
+            stderr.write(gate_refusal_advice(lane, branch))
         return 1
     merged = log_text(merge_log)
     if merged:
