@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: MIT
+// The differential oracle of
+// docs/plan/notes/p6-rename-tests-design-2026-10-31.md section 4 (T1, the errno
+// half): each case builds one fixture twice, in a new directory of the dcfs
+// mount and in a new directory of the backing filesystem that dcfs has never
+// been asked about, runs the same renameat2(2) on both, and requires the same
+// errno, the same names (type, mode, link count, size, owner, which object each
+// name is, the listing of every directory) and, with the caches dropped, the
+// same answer from dcfs again with the backing device read not at all: what
+// dcfs re-resolved after the failure is what the backing holds (model property
+// RenameErrorAtomic, formal/dcfs.tla). Inode numbers differ between the trees,
+// so objects are compared as the relation "this name names what that name
+// named".
+
+#include <fcntl.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
+#include <sys/stat.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/base/no_destructor.h"
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/strip.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+
+// guest/init made the mount point and the directory of the cache database.
+constexpr std::string_view kMnt = "/mnt";
+
+// The test's disk is vdb (BUILD.bazel).
+constexpr std::string_view kDevice = "vdb";
+
+// renameat2(2) flags (linux/fcntl.h), spelled out so a case reads as the man
+// page does.
+constexpr unsigned int kNoreplace = 1U << 0;
+constexpr unsigned int kExchange = 1U << 1;
+
+// NAME_MAX of the three backing filesystems (limits.h); ENAMETOOLONG is the
+// answer for one byte more.
+constexpr size_t kNameMax = 255;
+
+// The backing directory dcfs serves, and beside it the directory it never
+// sees: the twin's cases run on the same disk, so on the same filesystem.
+const std::string &Src() {
+  static const absl::NoDestructor<std::string> kSrc(
+      absl::StrCat(TestTmp(), "/src"));
+  return *kSrc;
+}
+const std::string &Twin() {
+  static const absl::NoDestructor<std::string> kTwin(
+      absl::StrCat(TestTmp(), "/twin"));
+  return *kTwin;
+}
+// Where a case's tree is bound read-only (EROFS), one per side.
+std::string ReadOnlyMount(std::string_view side) {
+  return absl::StrCat(TestTmp(), "/ro_", side);
+}
+
+std::string Path(std::string_view dir, std::string_view name) {
+  return absl::StrCat(dir, "/", name);
+}
+
+// "ok", or the errno's name.
+std::string Outcome(const absl::Status &status) {
+  if (status.ok()) return "ok";
+  return ErrnoToErrorName(StatusToErrno(status));
+}
+
+Identity Alice() {
+  return {
+      .uid = kAliceUid, .gid = kAliceGid, .groups = {kAliceGid, kSharedGroup}};
+}
+Identity Bob() { return {.uid = kBobUid, .gid = kBobGid, .groups = {kBobGid}}; }
+
+// One step of a fixture, in the order given.
+struct Item {
+  enum class Kind { kFile, kDir, kSymlink, kHardlink, kChmod, kChown };
+  Kind kind;
+  std::string path;
+  std::string arg;  // a symlink's target, or the path a hard link joins
+  mode_t mode = 0;
+  uid_t uid = 0;
+  gid_t gid = 0;
+};
+Item File(std::string path) {
+  return {.kind = Item::Kind::kFile, .path = std::move(path)};
+}
+Item Dir(std::string path) {
+  return {.kind = Item::Kind::kDir, .path = std::move(path)};
+}
+Item Symlink(std::string path, std::string target) {
+  return {.kind = Item::Kind::kSymlink,
+          .path = std::move(path),
+          .arg = std::move(target)};
+}
+Item Chmod(std::string path, mode_t mode) {
+  return {.kind = Item::Kind::kChmod, .path = std::move(path), .mode = mode};
+}
+Item Chown(std::string path, uid_t uid, gid_t gid) {
+  return {.kind = Item::Kind::kChown,
+          .path = std::move(path),
+          .uid = uid,
+          .gid = gid};
+}
+
+struct Case {
+  std::string name;
+  std::vector<Item> fixture;
+  std::string old_path;  // relative to the case's directory
+  std::string new_path;
+  unsigned int flags = 0;
+  std::optional<Identity> caller;  // root if empty
+  bool read_only = false;          // the call goes through a read-only bind
+  // What the backing answers, on each filesystem: a case that does not fail
+  // as it names compares nothing.
+  std::vector<std::string> errnos;
+};
+
+std::string LongName() {
+  std::string name(kNameMax + 1, 'n');
+  return name;
+}
+
+// Modes of the fixtures: a directory nobody may write, and one everybody may
+// write with the sticky bit (inode(7)).
+constexpr mode_t kNobodyWrites = 0555;
+constexpr mode_t kSticky = 01777;
+
+std::vector<Case> Cases() {
+  return {
+      {.name = "EACCES",
+       .fixture = {Dir("d"), File("d/a"), Chmod("d", kNobodyWrites)},
+       .old_path = "d/a",
+       .new_path = "d/b",
+       .caller = Alice(),
+       .errnos = {"EACCES"}},
+      {.name = "EPERM",
+       .fixture = {Dir("t"), File("t/f"), Chown("t/f", kAliceUid, kAliceGid),
+                   Chmod("t", kSticky)},
+       .old_path = "t/f",
+       .new_path = "t/g",
+       .caller = Bob(),
+       .errnos = {"EPERM"}},
+      {.name = "EEXIST",
+       .fixture = {File("a"), File("b")},
+       .old_path = "a",
+       .new_path = "b",
+       .flags = kNoreplace,
+       .errnos = {"EEXIST"}},
+      {.name = "EINVAL_ancestor",
+       .fixture = {Dir("p"), Dir("p/q")},
+       .old_path = "p",
+       .new_path = "p/q/r",
+       .errnos = {"EINVAL"}},
+      {.name = "EINVAL_flags",
+       .fixture = {File("a"), File("b")},
+       .old_path = "a",
+       .new_path = "b",
+       .flags = kNoreplace | kExchange,
+       .errnos = {"EINVAL"}},
+      {.name = "EISDIR",
+       .fixture = {File("f"), Dir("d")},
+       .old_path = "f",
+       .new_path = "d",
+       .errnos = {"EISDIR"}},
+      {.name = "ENOTDIR_dir_over_file",
+       .fixture = {Dir("d"), File("f")},
+       .old_path = "d",
+       .new_path = "f",
+       .errnos = {"ENOTDIR"}},
+      {.name = "ENOTDIR_trailing_slash",
+       .fixture = {File("f")},
+       .old_path = "f/",
+       .new_path = "g",
+       .errnos = {"ENOTDIR"}},
+      {.name = "ENOTEMPTY",
+       .fixture = {Dir("d1"), Dir("d2"), File("d2/x")},
+       .old_path = "d1",
+       .new_path = "d2",
+       // The native xfs answers EEXIST here (measured by this
+       // test; the xfs source was not traced to the line).
+       .errnos = {"ENOTEMPTY", "EEXIST"}},
+      {.name = "ENOENT_source",
+       .fixture = {File("b")},
+       .old_path = "missing",
+       .new_path = "b",
+       .errnos = {"ENOENT"}},
+      {.name = "ENOENT_exchange_destination",
+       .fixture = {File("a")},
+       .old_path = "a",
+       .new_path = "missing",
+       .flags = kExchange,
+       .errnos = {"ENOENT"}},
+      {.name = "ENAMETOOLONG",
+       .fixture = {File("a")},
+       .old_path = "a",
+       .new_path = LongName(),
+       .errnos = {"ENAMETOOLONG"}},
+      {.name = "ELOOP",
+       .fixture = {File("a"), Symlink("l1", "l2"), Symlink("l2", "l1")},
+       .old_path = "a",
+       .new_path = "l1/x",
+       .errnos = {"ELOOP"}},
+      {.name = "EROFS",
+       .fixture = {File("a")},
+       .old_path = "a",
+       .new_path = "b",
+       .read_only = true,
+       .errnos = {"EROFS"}},
+  };
+}
+
+absl::Status Build(std::string_view root, const std::vector<Item> &fixture) {
+  for (const Item &item : fixture) {
+    std::string path = Path(root, item.path);
+    switch (item.kind) {
+      case Item::Kind::kFile:
+        // The name in the contents makes every file's size its own.
+        RETURN_IF_ERROR(WriteFile(path, absl::StrCat("data of ", item.path)));
+        break;
+      case Item::Kind::kDir:
+        RETURN_IF_ERROR(Mkdir(path));
+        break;
+      case Item::Kind::kSymlink:
+        RETURN_IF_ERROR(syscalls::symlink(item.arg, path));
+        break;
+      case Item::Kind::kHardlink:
+        RETURN_IF_ERROR(backing::Linkat(DirFd::Cwd(), Path(root, item.arg),
+                                        DirFd::Cwd(), path, 0));
+        break;
+      case Item::Kind::kChmod:
+        RETURN_IF_ERROR(syscalls::chmod(path, item.mode));
+        break;
+      case Item::Kind::kChown:
+        RETURN_IF_ERROR(backing::Fchownat(DirFd::Cwd(), path, item.uid,
+                                          item.gid, AT_SYMLINK_NOFOLLOW));
+        break;
+    }
+  }
+  return absl::OkStatus();
+}
+
+// Every name the case's fixture or call mentions, once, without a trailing
+// slash, and "." for the case's directory. A name over NAME_MAX is left out:
+// no cache holds an ENAMETOOLONG, so dcfs asks the backing for it each time,
+// which reads the directory's inode from the disk once the caches are dropped
+// (measured: 56 sectors on ext4). Whether it was created shows in the listing
+// of ".".
+std::vector<std::string> ObservedNames(const Case &c) {
+  std::vector<std::string> names = {"."};
+  auto add = [&](std::string_view name) {
+    name = absl::StripSuffix(name, "/");
+    if (name.size() > kNameMax) return;
+    for (const std::string &seen : names) {
+      if (seen == name) return;
+    }
+    names.emplace_back(name);
+  };
+  for (const Item &item : c.fixture) add(item.path);
+  add(c.old_path);
+  add(c.new_path);
+  return names;
+}
+
+// A line for each of `names` under `root`: its errno, or its type and mode,
+// link count, size, owner, which earlier name names the same object, and for a
+// directory its listing. Names are numbered, not printed: one is 256 bytes.
+absl::StatusOr<std::vector<std::string>> Observe(
+    std::string_view root, const std::vector<std::string> &names) {
+  std::map<std::pair<dev_t, ino_t>, size_t> first_name;
+  std::vector<std::string> lines;
+  for (size_t i = 0; i < names.size(); ++i) {
+    std::string path = Path(root, names[i]);
+    absl::StatusOr<struct stat> st =
+        backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+    if (!st.ok()) {
+      lines.push_back(absl::StrFormat("#%d %s", i, Outcome(st.status())));
+      continue;
+    }
+    size_t same =
+        first_name.emplace(std::pair(st->st_dev, st->st_ino), i).first->second;
+    std::string line = absl::StrFormat(
+        "#%d mode=%07o links=%d size=%d owner=%d:%d object=#%d", i, st->st_mode,
+        st->st_nlink, st->st_size, st->st_uid, st->st_gid, same);
+    if (S_ISDIR(st->st_mode)) {
+      ASSIGN_OR_RETURN(std::vector<std::string> entries,
+                       testonly::ListDirectory(path));
+      absl::StrAppend(&line, " entries=[", absl::StrJoin(entries, ","), "]");
+    }
+    lines.push_back(std::move(line));
+  }
+  return lines;
+}
+
+// The renameat2 of `c` in the tree at `root`, as its caller, in a child: the
+// errno's name.
+std::string Rename(std::string_view root, const Case &c) {
+  absl::StatusOr<std::string> outcome = InChild(
+      [&]() -> absl::StatusOr<std::string> {
+        return Outcome(backing::Renameat2(DirFd::Cwd(), Path(root, c.old_path),
+                                          DirFd::Cwd(), Path(root, c.new_path),
+                                          c.flags));
+      },
+      c.caller);
+  return outcome.ok() ? *outcome : Outcome(outcome.status());
+}
+
+// Binds `root` onto `mountpoint` read-only.
+absl::Status BindReadOnly(std::string_view root, std::string_view mountpoint) {
+  RETURN_IF_ERROR(backing::Mount(std::string(root).c_str(), mountpoint, nullptr,
+                                 MS_BIND, nullptr));
+  absl::Status remounted = backing::Mount(
+      nullptr, mountpoint, nullptr, MS_BIND | MS_REMOUNT | MS_RDONLY, nullptr);
+  if (!remounted.ok()) {
+    RETURN_IF_ERROR(backing::Umount2(mountpoint, 0));
+  }
+  return remounted;
+}
+
+// The case's call on the tree at `root`, through a read-only bind of it if the
+// case asks, with the mount gone again afterwards.
+absl::StatusOr<std::string> Call(const Case &c, std::string_view root,
+                                 std::string_view side) {
+  if (!c.read_only) return Rename(root, c);
+  std::string mountpoint = ReadOnlyMount(side);
+  RETURN_IF_ERROR(BindReadOnly(root, mountpoint));
+  absl::Cleanup unbind = [&] {
+    EXPECT_THAT(backing::Umount2(mountpoint, 0), IsOk());
+  };
+  return Rename(mountpoint, c);
+}
+
+void CheckCase(const Case &c) {
+  std::vector<std::string> names = ObservedNames(c);
+  std::string native = Path(Twin(), c.name);
+  std::string served = Path(kMnt, c.name);
+  ASSERT_THAT(Mkdir(native), IsOk());
+  ASSERT_THAT(Mkdir(served), IsOk());
+  ASSERT_THAT(Build(native, c.fixture), IsOk());
+  ASSERT_THAT(Build(served, c.fixture), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> native_before,
+                       Observe(native, names));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> served_before,
+                       Observe(served, names));
+  ASSERT_EQ(served_before, native_before) << "the fixtures differ";
+
+  ASSERT_OK_AND_ASSIGN(std::string native_outcome, Call(c, native, "native"));
+  ASSERT_OK_AND_ASSIGN(std::string served_outcome, Call(c, served, "dcfs"));
+  EXPECT_THAT(c.errnos, ::testing::Contains(native_outcome)) << "the backing";
+  EXPECT_EQ(served_outcome, native_outcome) << "dcfs";
+
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> native_after,
+                       Observe(native, names));
+  // A failed call changes nothing.
+  EXPECT_EQ(native_after, native_before) << "the backing changed";
+
+  // What dcfs holds now is what the backing holds. dcfs is looked at for the
+  // first time since the call, and with the kernel's caches gone, so that what
+  // it answers is its own cache's: a name it left unknown after the failure
+  // would be read from the disk now, which the counter shows.
+  ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
+  // The case's directory is stat'ed outside the window. Phase 1 leaves the
+  // directory's own attributes unknown and a failed call does not restore them
+  // (ReresolveAfterFailure re-reads the names only), so on xfs and btrfs the
+  // first stat of it reads the disk (measured: 73 and 64 sectors in the
+  // ENOTEMPTY case; ext4 keeps the inode block in memory). That is a cost
+  // dcfs documents ("safe, not free"), not a wrong answer: it is reported, not
+  // pinned here.
+  ASSERT_THAT(syscalls::stat(served).status(), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t read_before, SectorsRead(kDevice));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> served_after,
+                       Observe(served, names));
+  ASSERT_OK_AND_ASSIGN(uint64_t read_after, SectorsRead(kDevice));
+  EXPECT_EQ(served_after, native_after) << "dcfs after the call";
+  EXPECT_EQ(read_after, read_before)
+      << "dcfs read the backing device to answer from a failed rename";
+}
+
+TEST(RenameDiffTest, DcfsAnswersAsTheBackingDoes) {
+  for (const Case &c : Cases()) {
+    SCOPED_TRACE(c.name);
+    ASSERT_NO_FATAL_FAILURE(CheckCase(c));
+  }
+}
+
+// RENAME_WHITEOUT is an open divergence, russ's question Q2 (the design note,
+// section 6): dcfs replies EINVAL (dcfs/dir_cache_fs.cc, the flag check at
+// the start of Rename) where the backing succeeds with CAP_MKNOD. The case is
+// neither expected nor red until he rules; it is listed so it is not lost.
+TEST(RenameDiffOpenDivergenceTest, Whiteout) {
+  GTEST_SKIP() << "russ question Q2 open: dcfs answers RENAME_WHITEOUT with "
+                  "EINVAL, the backing renames";
+}
+
+class RenameDiffEnvironment : public ::testing::Environment {
+ public:
+  void SetUp() override { ASSERT_THAT(Prepare(), IsOk()); }
+
+  void TearDown() override {
+    // SetUp may have failed before it mounted.
+    if (mount_ != nullptr) EXPECT_THAT(mount_->Unmount(), IsOk());
+  }
+
+ private:
+  absl::Status Prepare() {
+    RETURN_IF_ERROR(Mkdir(Src()));
+    RETURN_IF_ERROR(Mkdir(Twin()));
+    RETURN_IF_ERROR(Mkdir(ReadOnlyMount("native")));
+    RETURN_IF_ERROR(Mkdir(ReadOnlyMount("dcfs")));
+    ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = Src(),
+                                               .mountpoint = std::string(kMnt),
+                                               .cache_db = "/cache/dcfs.db"}));
+    return absl::OkStatus();
+  }
+
+  std::unique_ptr<DcfsMount> mount_;
+};
+
+::testing::Environment *const kEnvironment =
+    ::testing::AddGlobalTestEnvironment(new RenameDiffEnvironment);
+
+}  // namespace
+}  // namespace dcfs

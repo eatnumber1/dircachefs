@@ -2773,6 +2773,41 @@ qemu_cc_test(
     ],
 )
 
+# The differential oracle for rename errnos (guest/rename_diff_test.cc): each
+# case runs the same renameat2 in a tree of the mount and in a twin tree of
+# the backing filesystem and compares the errno, the names and, with the
+# caches dropped, dcfs's answer with zero sectors read. qemu_cc_test has no
+# matrix as qemu_test_matrix does, so the target is declared once per
+# filesystem; "rename_diff_test" is the ext4 one.
+[
+    qemu_cc_test(
+        name = "rename_diff_test" + ("" if fstype == "ext4" else "_" + fstype),
+        size = "small",
+        timeout = "moderate",
+        srcs = ["guest/rename_diff_test.cc"],
+        dcfs = True,
+        disks = [("vdb", fstype, "320M")],
+        deps = [
+            ":guest",
+            "//dcfs:backing_syscalls",
+            "//dcfs:status",
+            "//dcfs:syscalls",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "//dcfs/testonly:files",
+            "@absl//absl/base:no_destructor",
+            "@absl//absl/cleanup",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in ["ext4", "xfs", "btrfs"]
+]
+
 # The umount helper with real daemons (step 26.46): it returns only once the
 # cache database is free, also of a daemon killed by SIGKILL (the moment of a
 # dying daemon with one lock released and the database's still held, made to
