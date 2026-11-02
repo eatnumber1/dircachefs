@@ -52,7 +52,7 @@ _MACRO_USAGE_CONFIG = json.encode({
 
 _KINDS = ("cc_library", "cc_binary", "cc_test")
 
-def _flags(ctx, target, cc_toolchain, feature_configuration):
+def compile_flags(ctx, target, cc_toolchain, feature_configuration):
     """The compile action's flags, without the source and output files (the
     tools take the source as an argument of their own)."""
     cc_ctx = target[CcInfo].compilation_context
@@ -120,7 +120,7 @@ def _aspect_impl(target, ctx):
     tools = depset(
         [ctx.file._tidy, ctx.file._query] + ctx.files._runtime,
     )
-    flags = _flags(ctx, target, cc_toolchain, feature_configuration)
+    flags = compile_flags(ctx, target, cc_toolchain, feature_configuration)
     script = []
     for m in ctx.files._matchers:
         script += ["-f", m.path]

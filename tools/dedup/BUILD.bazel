@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
+load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load(":ir.bzl", "ir_dups_report")
 
 # Duplicate code by LLVM IR similarity, with the clang and
 # the llvm-sim of the one pinned @dcfs_llvm (one copy of each library).
@@ -9,6 +11,13 @@ py_library(
     name = "ir_sim_lib",
     srcs = ["ir_sim.py"],
     imports = ["."],
+)
+
+py_library(
+    name = "ir_groups_lib",
+    srcs = ["ir_groups.py"],
+    imports = ["."],
+    deps = [":ir_sim_lib"],
 )
 
 # llvm-sim finds the same logic written differently in optimized IR.
@@ -38,13 +47,23 @@ py_test(
     deps = [":ir_sim_lib"],
 )
 
-# Tests of the duplicate report (their libraries come in the next commit).
+# The pieces of the duplicate report that need no compiler.
 py_test(
     name = "ir_groups_test",
     size = "small",
     srcs = ["ir_groups_test.py"],
     main = "ir_groups_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":ir_groups_lib"],
+)
+
+# The action that prints the report from llvm-link's module, llvm-sim's JSON
+# and the per-file modules (ir.bzl, ir_dups_report).
+py_binary(
+    name = "ir_report",
+    srcs = ["ir_report.py"],
+    main = "ir_report.py",
+    visibility = ["//visibility:private"],
     deps = [":ir_groups_lib"],
 )
 
@@ -57,6 +76,15 @@ py_test(
     deps = [":ir_report"],
 )
 
+# Names the file in each local function before the link (ir.bzl).
+py_binary(
+    name = "ir_localize",
+    srcs = ["ir_localize.py"],
+    imports = ["."],
+    main = "ir_localize.py",
+    visibility = ["//visibility:private"],
+)
+
 py_test(
     name = "ir_localize_test",
     size = "small",
@@ -64,6 +92,24 @@ py_test(
     main = "ir_localize_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":ir_localize"],
+)
+
+# The entry point of `bazel run //tools/dedup:ir_dups -- --out FILE`. Its test
+# takes the library, not the binary, which has the whole tree's report as data.
+py_library(
+    name = "ir_dups_lib",
+    srcs = ["ir_dups.py"],
+    imports = ["."],
+)
+
+py_binary(
+    name = "ir_dups",
+    srcs = ["ir_dups.py"],
+    args = ["--report=$(rootpath :ir_dups_all)"],
+    data = [":ir_dups_all"],
+    testonly = True,
+    main = "ir_dups.py",
+    deps = [":ir_dups_lib"],
 )
 
 py_test(
@@ -75,6 +121,17 @@ py_test(
     deps = [":ir_dups_lib"],
 )
 
+# The report over the production code of //dcfs and //bench.
+ir_dups_report(
+    name = "ir_dups_all",
+    testonly = True,  # //bench is testonly (it links the test helpers)
+    modules = [
+        "//bench:ir_modules",
+        "//dcfs:ir_modules",
+    ],
+)
+
+# Two builds of the report over a small subset are the same bytes.
 py_test(
     name = "ir_subset_test",
     size = "small",
@@ -89,6 +146,16 @@ py_test(
     ],
     main = "ir_subset_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+ir_dups_report(
+    name = "ir_subset_first",
+    modules = ["//dcfs:ir_modules_subset"],
+)
+
+ir_dups_report(
+    name = "ir_subset_second",
+    modules = ["//dcfs:ir_modules_subset"],
 )
 
 # Every C++ source of this package, for //tools:approved_macros_test (the

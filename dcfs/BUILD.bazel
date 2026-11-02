@@ -3,6 +3,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/dedup:ir.bzl", "ir_modules", "ir_modules_here")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools/warnings:flags_test.bzl", "flags_test")
 
@@ -2559,6 +2560,19 @@ flags_test(
 )
 
 style_findings_here()
+
+# The IR of the production sources, for //tools/dedup:ir_dups (docs/plan/notes/ir-dups-2026-11-02.md).
+ir_modules_here()
+
+# A subset small enough for //tools/dedup:ir_subset_test.
+ir_modules(
+    name = "ir_modules_subset",
+    targets = [
+        ":syscalls",
+        ":syscalls_process",
+    ],
+    visibility = ["//tools/dedup:__pkg__"],
+)
 
 # Every C++ source of this package, for //tools:approved_macros_test (the
 # scan of macro definitions); tools/repo_shape.py checks that no package

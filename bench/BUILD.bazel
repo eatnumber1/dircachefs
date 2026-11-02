@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools/dedup:ir.bzl", "ir_modules")
 
 # Phase 10: the benchmark suite. One statically linked binary, installed in
 # the QEMU guest initramfs as /bin/dcfs_bench (see //test/qemu:initramfs and
@@ -64,6 +65,20 @@ filegroup(
 )
 
 style_findings_here()
+
+# The IR of the benchmark suite, for //tools/dedup:ir_dups
+# (docs/plan/notes/ir-dups-2026-11-02.md). The suite is `testonly` because it
+# links test helpers, but is production code for the report: this package's
+# only cc targets are these two, and neither is a test helper.
+ir_modules(
+    name = "ir_modules",
+    testonly = True,
+    targets = [
+        ":bench_lib",
+        ":dcfs_bench",
+    ],
+    visibility = ["//tools/dedup:__pkg__"],
+)
 
 # Every C++ source of this package, for //tools:approved_macros_test (the
 # scan of macro definitions); tools/repo_shape.py checks that no package
