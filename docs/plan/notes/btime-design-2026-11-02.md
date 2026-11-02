@@ -526,9 +526,9 @@ The guard T25 belongs to no case: it passes today and keeps S2's
 
 The table is consistent with sections 3, 4 and 6: every member of
 `BtimeBugs` in section 3.1 is set by at least one cell (`"upsert_raw"` and
-`"unknown_as_zero"` by two each); every test of section 4 is in one case's row or is the guard;
-every red test's slice (S2r, S4r, S7r) comes before its fix slice in
-section 6, and S0a and S0b come before them all.
+`"unknown_as_zero"` by two each); every test of section 4 is in one
+case's row or is the guard; every red test's slice (S2r, S4r, S7r) comes
+before its fix slice in section 6, and S0a and S0b come before them all.
 
 ## 6. Slices
 
@@ -632,3 +632,38 @@ tooling and keeps main green; (b) if this pattern is to stay.
 model is two variables and a constant (section 3.2), its seam one function
 (S7r), its fix one call. A row of its own would carry the same slices.
 Recommendation: in F332, as S7r and S7, after S2.
+
+## Appendix A. Review disposition
+
+The Opus review of the draft (2026-11-02), finding by finding, in its
+order; then the parts of the fix-round brief that were not findings.
+
+| Finding | Disposition | Where |
+|---|---|---|
+| HIGH §3: the known-bug cell compares the dummy, which the code does not | Changed: `Seen(o)` splits the probe result into `bt` (read by matching) and `raw` (read only by a writer or compare under a `"..._raw"` member), so a poisoned probe matches its row and the loss comes at the next probe or reopen | 3.2, "The probe result, split"; 5, C1a-C1c |
+| HIGH §3: `MC_ident_btime_drop.cfg` fails in the fixed spec with btime the only evidence | Changed: the drop configuration uses `AllEvidence`, and the btime-only case is `limitations/ident_btime_only_drop.cfg`, expecting `ReuseDetected` violated | 3.4 |
+| HIGH §3: `RowBtimeIsItsObjects` cannot be violated by zeroing | Changed: dropped; zeroing is caught by the action property `KnownBtimeKept` (the review's second option, chosen over a ghost `reported[r]` because it needs no new variable and states R2 directly), the dummy by `LiveRowMatches` and `ServedWhileLive`; the review's `ReuseDetected` fallback became C3's cell on `MC_ident_btime.cfg` | 3.3; 5, C2a, C2b, C3 |
+| HIGH §5 S2/S4: S2 cannot land before the checker change | Changed: S4 (v7, the checker's both-or-neither check, the stubs rebuild) comes before S2 and preserves behaviour; "only if Q1 picks NULL" and "needs no schema change" are gone | 6, S4 and S2 |
+| MED §2-§6: places to rewrite under NULL | Changed, each: B1, B6, T16 (was T7, now red), the rulings in place of Q1/Q6, `ZeroBt` for the one-to-one mapping, the stubs rebuild with its triggers and `CREATE`, the readers (`DecodeAttr`, `GetStub`, `kAttrNulls`, `FindMatchingRows`' nonzero test), `CachedAttr::btime` as `std::optional`, `WithStatx` keeping, `COALESCE(?, btime_s)`, and the identity-match and comment wording | 2; 3.1; 4, T16; 6, S4, S2 |
+| MED §2 B9 / T6 / S3: the trace cannot express a known epoch; T6's reason is backwards | Changed: flags on `Probe`, on `IdentityCheck`'s row side and in `Key`; S3 merged into S2, with the reason; T6 restated as T21 (the probe's btime on a poisoned statx) | 2, B9; 3.5; 4, T21, T22; 6, S2 |
+| MED §3 / Q5(b): no trace plan for `Refresh` | Changed: a new ident line `"refresh"` emitted once in `WriteAttrs` and the step `T_IdRefresh`; a new event rather than `AttrsFilled`, which only `FillAttrs` emits; the five callers named, and `Refresh` stated as the object of an identity-verified descriptor | 3.2, `Refresh`; 3.5 |
+| MED §3: nondeterminism reaches `Resolve`; callers missing | Changed: `Resolve` stays deterministic on `IdentOf`; `Seen` serves `Lookup`, `Create`, `ProbeStat` and `ProbeRead`'s `Record`, `DotLookup`, `Refuse`, `Refresh`, `Relink` and the root probe; a drop at verify time is noted harmless | 3.2, "Who probes" |
+| MED §2 B4 / Q2: "keep in every P4 writer" is too wide | Changed, with two differences from the suggestion, each argued in 1.1: `SetRefused` overwrites, `ReinstateInode` writes the helper's value (an INSERT, with no stored row to keep), but `UpsertRoot` keeps, because the root check establishes the root as `FindMatchingRows` does a row; so the keep rule is exactly `kAttrAssignments`' three users and no split is needed unless Main rules `UpsertRoot` overwrites. A correction to the scenario: `SetRefused`'s update is `kSqlUpdateStubAttr`, built from `kAttrValues`, so a COALESCE in `kAttrAssignments` would not reach it | 1.1, "P4, writer by writer"; 2, B4, B11 |
+| MED §0 / P3 / B8: the start's root check ignores btime | Changed: listed in 0, P3 and B8; case C7 with its cell, its seam (S7r, the check out of `dcfs/main.cc`) and red test T20, fixed by S7; kept in F332 rather than a followups row, for the reason in QB | 0; 1.1; 2, B8; 5, C7; 6, S7r, S7; 7, QB |
+| MED §1 / B7 / Q2: the keep rule contradicts "exactly when the backing did" | Changed: the intent and B7 say "the row's known btime, kept from the backing's last report"; the difference, and the kernel's own `FUSE_I_BTIME`, are in section 1, and S6 records it in `docs/design.md` | 1; 2, B7; 6, S6 |
+| MED §4: requirements left untested | Changed: `SameAttrs`/`WithStatx` both ways (T7, T12, T25), `SetRefused` (T13-T15), `UpsertRoot` (T23), `ReinstateInode` (T24), B3 before 25.40 (T17), the checker (T18, T19), the root check (T20). T6's mutation stays against `kAttrAssignments`: with `UpsertRoot` keeping, the fragment is shared by three statements that all keep, and T5, T6 and T23 each kill it | 4 |
+| LOW §4 T5: the unverified question can be answered | Changed: T3, a `backing_test` on a valid directory row with btime unknown and an out-of-band mtime change, asserting that the negative dentry inside is gone | 4, T3 |
+| LOW §5 S5: `HAVE_STATX` and 3.18.2 unread | Changed: S5's first task | 6, S5 |
+| MED (suspect) §0 / B1: NFS may set the bit with 0 | Verified real (`nfs_getattr`, `_nfs4_server_capabilities`, `nfsd4_encode_fattr4`); neither a divergence record nor a guard: dcfs follows the backing, which reports a known 0 consistently per object, and a guard could not tell that 0 from a real epoch; the residual risk is named | 0, "NFS reports a known btime of 0" |
+| Brief: a table of cases, cells, red tests and fixing slices (russ) | Added, with C1a-C1c (three sites), C2a-C2b (omission), C3 (epoch 0), C4 (Refresh), C5a-C5c (stubs), and the cases the review or the rewrite adds: C6a-C6b (representation), C7 (root check), C8 (trace), C9a-C9c (`UpsertRoot`, `ReinstateInode`), C10 (serving, 25.40) | 5 |
+| Brief: every fix after its model cell and its red test | Changed: S0a and S0b first, then S4r → S4, S2r → S2, S7r → S7; the order table in 6 | 6 |
+| Brief: cite the kernel by path and function | Changed: every kernel cite is a path and a function, the line numbers gone | 0; 1.1 |
+| Brief: the C5c case cannot be red on today's code | Recorded: today `SetRefused` overwrites, which is right; T15 is red today only through C5b (0 for NULL) and after S2 guards against a keep rule put in `kSqlUpdateStubAttr`; its cell shows the gap in the model | 5, C5c |
+| Brief: C10 has no cell in `formal/ident.tla` | Recorded: the identity model has no served attributes; 25.40 designs its cell under R7 before S5's fix | 5, C10 |
+
+**Consistency.** Every finding above is changed in the note or carries
+its reason. Every case C1a-C10 has one row in section 5, one cell (C6b
+shares C6a's, C10's is 25.40's) and at least one red test of section 4;
+every test T1-T26 belongs to one case or is the guard T25; and every fix
+slice of section 6 (S4, S2, S7) comes after S0a (and S0b for C8) and its
+red-test slice (S4r, S2r, S7r), as the order table in section 6 shows.
