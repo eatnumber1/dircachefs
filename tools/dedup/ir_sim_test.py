@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""llvm-sim finds the same logic written differently (F427, slice 1).
+"""llvm-sim finds the same logic written differently.
 
 The fixture holds `SumScaled` and `AccumulateWeighted` (the same logic, other
 names, locals and loop spelling) and the unrelated `Scramble`. The pinned clang

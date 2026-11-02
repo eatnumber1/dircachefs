@@ -3,8 +3,8 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
-# F427 (25.27a-IR): duplicate code by LLVM IR similarity, with the clang and
-# the llvm-sim of the one pinned @dcfs_llvm (F115: no second copy of LLVM).
+# Duplicate code by LLVM IR similarity, with the clang and
+# the llvm-sim of the one pinned @dcfs_llvm (one copy of each library).
 py_library(
     name = "ir_sim_lib",
     srcs = ["ir_sim.py"],

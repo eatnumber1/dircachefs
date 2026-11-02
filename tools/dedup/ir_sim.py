@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Duplicate code by LLVM IR similarity: clang, then llvm-sim (F427, 25.27a-IR).
+"""Duplicate code by LLVM IR similarity: clang, then llvm-sim.
 
 `run` compiles one C++ file to optimized IR with the pinned clang and gives
 the IR to the pinned llvm-sim; `function_groups` names the functions of each
