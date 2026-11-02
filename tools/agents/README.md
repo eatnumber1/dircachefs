@@ -2209,8 +2209,12 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   `claude --help` and the CLI reference); `agy --conversation ID` with
   `--input-format stream-json` and `-p=` (the ID is the `conversation_id` of
   the `init` event; see `agy --help`). A Claude coordinator has the
-  permissions of a `foreman.py` write job and an auto-compact window of
-  300k tokens (`claude_command`), an agy one
+  permissions of a `foreman.py` write job plus the cross-session tools
+  (SendMessage, ListAgents and ToolSearch, `CLAUDE_CROSS_SESSION_TOOLS`;
+  `foreman_session_test.py:test_claude_coordinator_allows_the_cross_session_tools`
+  shows them allowed on every turn), so it can message "Dircachefs Main"
+  (F391), and an auto-compact window of 300k tokens (`claude_command`),
+  an agy one
   `--dangerously-skip-permissions` (`agy_command`). `--claude-bin` and
   `--agy-bin` name the binaries.
 - A call queues MESSAGE in the coordinator's inbox and returns; its exit
@@ -2245,7 +2249,7 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   `wake_orchestrator.py` takes these routes, run in the lane) and
   `DCFS_DISPATCHER_STATE=STATE` in its environment, so the runs it starts
   name it as their launcher (above). Turn output is appended to
-  `STATE.turns.jsonl`.
+  `STATE.turns.jsonl`, the durable record of the session.
 - A call without MESSAGE is a sweep: it starts a drainer if messages wait
   and none runs (after a drainer died, say). Every call sweeps so.
 - `STATE.pending.jsonl`, the queue of the version before the inbox, is read

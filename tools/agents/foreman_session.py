@@ -77,6 +77,14 @@ MAY_REPEAT = ("may repeat one you already read; if you acted on it, do not "
 # handoff files and the repo (docs/plan/notes/
 # foreman-session-design-2026-11-01.md, 'Evidence').
 COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS = 300_000
+# The cross-session tools a claude coordinator needs to reach "Dircachefs
+# Main" (F391): SendMessage sends a message to a named session (its
+# tool_input.to), ListAgents lists the peers, and ToolSearch loads
+# SendMessage's schema, which the CLI defers until the tool is selected
+# (README, "wake_orchestrator"). `claude --help`: --allowedTools is "a comma
+# or space-separated list of tool names to allow"; repeating the flag is not
+# documented to accumulate, so Turn.command passes one comma-joined value.
+CLAUDE_CROSS_SESSION_TOOLS = ("SendMessage", "ListAgents", "ToolSearch")
 # include/uapi/linux/prctl.h (~/Sources/linux, v6.8).
 PR_SET_PDEATHSIG = 1
 # man 3 dlopen: a NULL filename's handle searches "the main program, followed
@@ -516,12 +524,18 @@ class Turn:
         # when stdin ends after the turn; foreman's own sessions write the
         # same lines (ClaudeSession.send, run_stream_session).
         if self.backend == "claude":
-            # The permission setup of a foreman write job.
-            return (foreman.claude_command(
+            # The permission setup of a foreman write job, plus the
+            # cross-session tools, so a turn can reach "Dircachefs Main"
+            # (F391); one comma-joined --allowedTools, not a second flag.
+            cmd = foreman.claude_command(
                 self.bins["claude"], self.state["model"], None, False,
                 auto_compact_tokens=COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS,
-                resume=session) + ["--replay-user-messages"],
-                foreman.claude_user_line(prompt))
+                resume=session)
+            idx = cmd.index("--allowedTools")
+            cmd[idx + 1] = (foreman.CLAUDE_WRITE_TOOLS + ","
+                            + ",".join(CLAUDE_CROSS_SESSION_TOOLS))
+            return (cmd + ["--replay-user-messages"],
+                    foreman.claude_user_line(prompt))
         if self.backend == "agy":
             return (foreman.agy_command(
                 self.bins["agy"], self.state["model"], conversation=session),
