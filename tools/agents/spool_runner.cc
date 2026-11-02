@@ -6,16 +6,20 @@
 #include <sys/types.h>
 
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/crc/crc32c.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/backing_syscalls.h"
@@ -51,30 +55,45 @@ constexpr size_t kMaxOutputTailBytes = 4096;
 // loop reads until EOF, so any buffer size yields the same entries.
 constexpr size_t kDirentBytes = 32768;
 
+// The stages recorded in work/ID.json before and after a commit SHA is known
+// (design note sections 6 and 8a).
+constexpr std::string_view kStagesWithoutCommit[] = {"taken", "checked"};
+constexpr std::string_view kStagesWithCommit[] = {
+    "fetched", "published", "merged", "answered", "keep_fetched"};
+
 // Returns the domain error message of `status`: exempted by
 // docs/style.md 1.6/1.7 for domain answers that the client reads.
 std::string_view StatusToString(const absl::Status &status) {
   return status.message();
 }
 
+bool IsCommitSha(std::string_view commit) {
+  return !commit.empty() && absl::c_all_of(commit, [](unsigned char c) {
+    return absl::ascii_isxdigit(c);
+  });
+}
+
 std::string BadEntryName(std::string_view name) {
   if (name.size() > kMaxBadStemBytes) {
-    name = name.substr(0, kMaxBadStemBytes);
+    uint32_t crc = static_cast<uint32_t>(absl::ComputeCrc32c(name));
+    return absl::StrCat("bad-", name.substr(0, kMaxBadStemBytes), "-",
+                        absl::Hex(crc, absl::kZeroPad8));
   }
   return absl::StrCat("bad-", name);
 }
 
-void MoveAsideToBad(std::string_view source_path, std::string_view name,
-                    std::string_view work_dir) {
+absl::Status MoveAsideToBad(std::string_view source_path, std::string_view name,
+                            std::string_view work_dir) {
   std::string bad_name = BadEntryName(name);
   std::string bad_path = absl::StrCat(work_dir, "/", bad_name);
-  absl::Status s = syscalls::rename(source_path, bad_path);
-  if (!s.ok()) {
-    if (syscalls::unlink(source_path).ok()) {
-      return;
-    }
-    syscalls::rmdir(source_path).IgnoreError();
+  if (backing::Renameat2(DirFd::Cwd(), source_path, DirFd::Cwd(), bad_path,
+                         RENAME_NOREPLACE)
+          .ok()) {
+    return absl::OkStatus();
   }
+  ASSIGN_OR_RETURN(std::string holder_dir,
+                   syscalls::mkdtemp(absl::StrCat(bad_path, "-XXXXXX")));
+  return syscalls::rename(source_path, absl::StrCat(holder_dir, "/entry"));
 }
 
 absl::StatusOr<std::string> ReadIncomingFile(std::string_view path) {
@@ -94,10 +113,6 @@ absl::StatusOr<std::string> ReadIncomingFile(std::string_view path) {
       break;
     }
     total_read += n;
-  }
-  if (total_read > kMaxRequestBytes) {
-    return InvalidArgumentErrorBuilder()
-           << "request exceeds maximum allowed size";
   }
   return std::string(buf, total_read);
 }
@@ -214,7 +229,11 @@ absl::StatusOr<ParsedWorkRecord> LoadWorkRecord(std::string_view work_path,
   ASSIGN_OR_RETURN(std::string work_contents,
                    agents::ReadFileContents(work_path));
   ASSIGN_OR_RETURN(ParsedWorkRecord record, ParseWorkRecord(work_contents, id));
-  if (record.stage.empty() || !record.has_request) {
+  bool valid_stage =
+      absl::c_linear_search(kStagesWithoutCommit, record.stage) ||
+      (absl::c_linear_search(kStagesWithCommit, record.stage) &&
+       IsCommitSha(record.commit));
+  if (!valid_stage || !record.has_request) {
     return absl::StatusBuilder(absl::StatusCode::kDataLoss)
            << "incomplete work record";
   }
@@ -312,7 +331,7 @@ absl::Status Runner::HandleMerge(const SpoolRequest &request,
   }
 
   Outcome merge_outcome = operations_.MergeLaneMerge(request);
-  if (!merge_outcome.ok) {
+  if (!merge_outcome.ok || !IsCommitSha(merge_outcome.commit)) {
     return WriteAnswerAndCleanup(request.id(), "refused",
                                  "merge_lane failed; main is untouched",
                                  merge_outcome.tail, filename);
@@ -348,7 +367,7 @@ absl::Status Runner::HandleMerge(const SpoolRequest &request,
 absl::Status Runner::HandleKeepRef(const SpoolRequest &request,
                                    std::string_view filename) {
   absl::StatusOr<std::string> fetch_outcome = operations_.KeepFetch(request);
-  if (!fetch_outcome.ok()) {
+  if (!fetch_outcome.ok() || !IsCommitSha(*fetch_outcome)) {
     return WriteAnswerAndCleanup(
         request.id(), "refused",
         absl::StrCat("KeepFetch failed: ",
@@ -379,22 +398,22 @@ absl::Status Runner::HandleIncomingRequest(std::string_view filename) {
     stem.remove_suffix(kJsonExtensionLength);
   }
   if (!filename.ends_with(".json") || !IsValidId(stem)) {
-    MoveAsideToBad(incoming_path, stem, work_dir_);
-    return absl::OkStatus();
+    return MoveAsideToBad(incoming_path, stem, work_dir_);
   }
 
   std::string answer_path = absl::StrCat(answers_dir_, "/", stem, ".json");
   if (syscalls::stat(answer_path).ok()) {
-    syscalls::unlink(incoming_path).IgnoreError();
     std::string work_path = absl::StrCat(work_dir_, "/", stem, ".json");
     syscalls::unlink(work_path).IgnoreError();
-    return absl::OkStatus();
+    if (syscalls::unlink(incoming_path).ok()) {
+      return absl::OkStatus();
+    }
+    return MoveAsideToBad(incoming_path, stem, work_dir_);
   }
 
   absl::StatusOr<std::string> contents = ReadIncomingFile(incoming_path);
   if (!contents.ok()) {
-    MoveAsideToBad(incoming_path, stem, work_dir_);
-    return absl::OkStatus();
+    return MoveAsideToBad(incoming_path, stem, work_dir_);
   }
 
   absl::StatusOr<SpoolRequest> parsed = ParseRequest(*contents);
@@ -441,40 +460,44 @@ absl::Status Runner::RecoverCheck(const SpoolRequest &request) {
 absl::Status Runner::RecoverKeepRef(const SpoolRequest &request,
                                     std::string_view stage,
                                     std::string_view commit) {
+  if (stage == "taken") {
+    return WriteAnswerAndCleanup(
+        request.id(), "refused",
+        "the runner restarted; main is unchanged; submit again",
+        /*output_tail=*/"", absl::StrCat(request.id(), ".json"));
+  }
   if (operations_.MainHasKeepRef(request, commit)) {
     return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
                                  /*output_tail=*/"",
                                  absl::StrCat(request.id(), ".json"));
   }
-  if (stage == "keep_fetched" || operations_.MainHasObjects(request, commit)) {
-    RETURN_IF_ERROR(operations_.KeepRef(request, commit));
-    return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
-                                 /*output_tail=*/"",
-                                 absl::StrCat(request.id(), ".json"));
-  }
-  return WriteAnswerAndCleanup(
-      request.id(), "refused",
-      "the runner restarted; main is unchanged; submit again",
-      /*output_tail=*/"", absl::StrCat(request.id(), ".json"));
+  RETURN_IF_ERROR(operations_.KeepRef(request, commit));
+  return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
+                               /*output_tail=*/"",
+                               absl::StrCat(request.id(), ".json"));
 }
 
 absl::Status Runner::RecoverMerge(const SpoolRequest &request,
                                   std::string_view stage,
                                   std::string_view commit) {
+  if (stage == "taken" || stage == "checked") {
+    return WriteAnswerAndCleanup(
+        request.id(), "refused",
+        "the runner restarted; main is unchanged; submit again",
+        /*output_tail=*/"", absl::StrCat(request.id(), ".json"));
+  }
   if (operations_.MainAtCommit(request, commit)) {
     RETURN_IF_ERROR(RecordStage(request, "merged", commit));
     return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
                                  /*output_tail=*/"",
                                  absl::StrCat(request.id(), ".json"));
   }
-  if (stage == "published") {
-    if (operations_.MainHasObjects(request, commit)) {
-      RETURN_IF_ERROR(operations_.FastForwardMain(request, commit));
-      RETURN_IF_ERROR(RecordStage(request, "merged", commit));
-      return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
-                                   /*output_tail=*/"",
-                                   absl::StrCat(request.id(), ".json"));
-    }
+  if (stage == "published" && operations_.MainHasObjects(request, commit)) {
+    RETURN_IF_ERROR(operations_.FastForwardMain(request, commit));
+    RETURN_IF_ERROR(RecordStage(request, "merged", commit));
+    return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
+                                 /*output_tail=*/"",
+                                 absl::StrCat(request.id(), ".json"));
   }
   return WriteAnswerAndCleanup(
       request.id(), "refused",
@@ -504,9 +527,9 @@ absl::Status Runner::RecoverWorkFile(std::string_view filename) {
 
   absl::StatusOr<ParsedWorkRecord> record = LoadWorkRecord(work_path, id);
   if (!record.ok()) {
-    MoveAsideToBad(work_path, stem, work_dir_);
-    return absl::DataLossError(
-        absl::StrCat("unreadable work record: ", filename));
+    MoveAsideToBad(work_path, stem, work_dir_).IgnoreError();
+    return absl::StatusBuilder(absl::StatusCode::kDataLoss)
+           << "unreadable work record: " << filename;
   }
 
   if (record->request.kind() == "check") {
@@ -515,12 +538,7 @@ absl::Status Runner::RecoverWorkFile(std::string_view filename) {
   if (record->request.kind() == "keep_ref") {
     return RecoverKeepRef(record->request, record->stage, record->commit);
   }
-  if (record->request.kind() == "merge") {
-    return RecoverMerge(record->request, record->stage, record->commit);
-  }
-
-  return InvalidArgumentErrorBuilder()
-         << "unknown kind in work record: " << record->request.kind();
+  return RecoverMerge(record->request, record->stage, record->commit);
 }
 
 absl::StatusOr<bool> Runner::RunOne() {
@@ -561,8 +579,9 @@ absl::Status Runner::Recover() {
   }
 
   if (!bad_records.empty()) {
-    return absl::DataLossError(absl::StrCat("unreadable work record(s) found: ",
-                                            absl::StrJoin(bad_records, ", ")));
+    return absl::StatusBuilder(absl::StatusCode::kDataLoss)
+           << "unreadable work record(s) found: "
+           << absl::StrJoin(bad_records, ", ");
   }
   return absl::OkStatus();
 }

@@ -190,8 +190,11 @@ Not a daemon design problem if the spool is durable: a request waits in
 `incoming/` while the runner is down. `EveryRequestAnswered` holds under
 fairness of the runner's steps (a crash may happen, a runner that is down for
 ever is an infrastructure failure the dashboard shows by the age of the oldest
-unanswered request; a requester gets a timeout answer from itself, not from the
-runner, and a timeout is not a verdict: it re-checks `answers/`). Starting
+unanswered request; a failure that will not clear on restart — a `FastForwardMain`
+or `KeepRef` that keeps failing because main became dirty — is fail-stop and
+stops the queue until a human acts, shown by the same oldest-request age; a
+requester gets a timeout answer from itself, not from the runner, and a timeout
+is not a verdict: it re-checks `answers/`). Starting
 it: a user systemd service (`Restart=on-failure`), not part of the repository's
 Bazel build.
 
@@ -369,7 +372,9 @@ Settled here so that the parts of slice 3 can be built apart.
   and that no untracked file of main is at a path the commits add; then a
   `git fetch` of the runner's checkout into main (objects), then
   `git merge --ff-only` of the checked commit in main. A restart that finds
-  `published` and main not at the commit runs the fast-forward again.
+  `published` and main not at the commit runs the fast-forward again; a
+  `FastForwardMain` or `KeepRef` failure that will not clear makes `Recover`
+  fail on every restart and stops the queue (fail-stop) until a human acts.
 - **A tip that is not a fast-forward of main** is refused when the request is
   taken, in seconds, naming main's tip: the lane rebases and asks again. The
   runner never rewrites a hash. The runner runs no presubmit and no test (russ,

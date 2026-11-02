@@ -1578,6 +1578,7 @@ cc_library(
         "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/algorithm:container",
+        "@absl//absl/crc:crc32c",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
