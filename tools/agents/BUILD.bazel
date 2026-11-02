@@ -1697,6 +1697,28 @@ qemu_cc_test(
     ],
 )
 
+# The merge runner's real Operations: git and merge_lane as child processes
+# (plan note docs/plan/notes/lane-containment-deploy-2026-10-31.md, section
+# 8a).
+cc_library(
+    name = "spool_git",
+    srcs = ["spool_git.cc"],
+    hdrs = ["spool_git.h"],
+    deps = [
+        ":spool_cc_proto",
+        ":spool_runner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # The runner's real Operations over real git repositories, in a guest: the
 # test unpacks Alpine's git (lane_sandbox_git.tar) into the guest's root.
 qemu_cc_test(

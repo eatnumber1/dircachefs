@@ -12,7 +12,10 @@
 #include "tools/agents/spool_git.h"
 
 #include <fcntl.h>
-#include <sys/stat.h>
+// include-cleaner looks for setenv(3) in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): it is defined there.
+#include <stdlib.h>
+#include <sys/types.h>
 
 #include <memory>
 #include <string>
@@ -57,7 +60,7 @@ constexpr mode_t kFileMode = 0644;
 // The stand-in for merge_lane, run as `sh -c SCRIPT merge_lane GIT LANES
 // [--check] --lane N --branch B` in the runner's checkout. It checks that
 // DCFS_MAIN_REPO names the directory it runs in, as the runner sets it.
-constexpr std::string_view kFakeMergeLane = R"(git=$1 lanes=$2
+constexpr std::string_view kFakeMergeLane = R"sh(git=$1 lanes=$2
 shift 2
 check= lane= branch=
 while [ $# -gt 0 ]; do
@@ -83,7 +86,7 @@ fi
 "$git" fetch -q "$lanes/lane-$lane" "refs/heads/$branch" &&
   "$git" merge -q --ff-only FETCH_HEAD &&
   echo "merged: lane-$lane $branch"
-)";
+)sh";
 
 void WriteFile(const std::string &path, std::string_view text) {
   ASSERT_OK_AND_ASSIGN(
@@ -106,16 +109,28 @@ SpoolRequest Request(std::string_view kind, std::string_view branch,
 
 class SpoolGitTest : public ::testing::Test {
  protected:
+  // Once per guest, not per fixture: a second copy does not fit in the
+  // guest's root.
   static void SetUpTestSuite() {
-    absl::StatusOr<CommandResult> unpacked = RunCommand(
-        {.argv = {std::string(kBusybox), "tar", "-xf", std::string(kGitArchive),
-                  "-C", "/"}});
+    // The identity of every reflog entry the runner's git writes. Without one,
+    // git takes "the fully qualified hostname" (git-commit(1), "COMMIT
+    // INFORMATION"), and each command that wrote a reflog took 5 s longer in
+    // the guest, which has no DNS.
+    // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread here.
+    ASSERT_EQ(setenv("GIT_COMMITTER_NAME", "Spool Test", 1), 0);
+    ASSERT_EQ(setenv("GIT_COMMITTER_EMAIL", "spool@example.invalid", 1), 0);
+    // NOLINTEND(concurrency-mt-unsafe)
+    if (syscalls::stat(kGit).ok()) return;
+    absl::StatusOr<CommandResult> unpacked =
+        RunCommand({.argv = {std::string(kBusybox), "tar", "-xf",
+                             std::string(kGitArchive), "-C", "/"}});
     ASSERT_THAT(unpacked, IsOk());
     ASSERT_EQ(unpacked->exit_code, 0) << unpacked->output;
   }
 
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(root_, syscalls::mkdtemp("/tmp/spool_git_test.XXXXXX"));
+    ASSERT_OK_AND_ASSIGN(root_,
+                         syscalls::mkdtemp("/tmp/spool_git_test.XXXXXX"));
     main_ = root_ + "/main";
     lanes_ = root_ + "/lanes";
     lane_ = lanes_ + "/lane-1";
@@ -140,13 +155,13 @@ class SpoolGitTest : public ::testing::Test {
   void TearDown() override { testonly::RemoveAll(root_); }
 
   GitPaths Paths() const {
-    return {.git = std::string(kGit),
-            .main = main_,
-            .runner = runner_,
-            .lanes = lanes_,
-            .merge_lane = {std::string(kShell), "-c",
-                           std::string(kFakeMergeLane), "merge_lane",
-                           std::string(kGit), lanes_}};
+    return {
+        .git = std::string(kGit),
+        .main = main_,
+        .runner = runner_,
+        .lanes = lanes_,
+        .merge_lane = {std::string(kShell), "-c", std::string(kFakeMergeLane),
+                       "merge_lane", std::string(kGit), lanes_}};
   }
 
   // `git -C directory ARGS...`, which must exit 0: its output, trimmed.
@@ -155,8 +170,8 @@ class SpoolGitTest : public ::testing::Test {
     absl::StatusOr<CommandResult> run = GitRun(directory, args);
     EXPECT_THAT(run, IsOk());
     if (!run.ok()) return "";
-    EXPECT_EQ(run->exit_code, 0) << absl::StrCat(args.front(), ": ")
-                                 << run->output;
+    EXPECT_EQ(run->exit_code, 0)
+        << absl::StrCat(args.front(), ": ") << run->output;
     return std::string(absl::StripTrailingAsciiWhitespace(run->output));
   }
 
@@ -175,8 +190,8 @@ class SpoolGitTest : public ::testing::Test {
     std::string refs = Git(main_, {"for-each-ref"});
     absl::StatusOr<std::string> fetch_head =
         testonly::ReadFileToString(main_ + "/.git/FETCH_HEAD");
-    return absl::StrCat(refs, "\nFETCH_HEAD: ",
-                        fetch_head.ok() ? *fetch_head : "none");
+    return absl::StrCat(
+        refs, "\nFETCH_HEAD: ", fetch_head.ok() ? *fetch_head : "none");
   }
 
   // Commits a file in main, so that main moves past the lane's base.
@@ -427,7 +442,7 @@ TEST_F(PublishedTest, AFastForwardThatGitRefusesIsAnError) {
   std::string moved = Git(main_, {"rev-parse", "refs/heads/main"});
   EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
               StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("merge --ff-only")));
+                       HasSubstr("git merge failed")));
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), moved);
 }
 
@@ -459,9 +474,23 @@ TEST_F(SpoolGitTest, AKeepFetchOfABranchTheLaneDoesNotHaveFails) {
   GitOperations ops(Paths());
   EXPECT_THAT(ops.KeepFetch(Request("keep_ref", "absent", "step-1")),
               StatusIs(absl::StatusCode::kFailedPrecondition));
-  testonly::RemoveAll(lane_ + "/.git/objects/pack");
+}
+
+// A lane whose branch names a commit it cannot send (a blob of it lost): the
+// fetch fails, and the keep-ref is refused with main's refs as they were.
+TEST_F(SpoolGitTest, AKeepFetchThatGitCannotCompleteFails) {
+  // The fixture's commits are loose objects: objects/XX/YYYY... by the hash.
+  std::string blob = Git(lane_, {"rev-parse", "feature:b.txt"});
+  ASSERT_THAT(
+      syscalls::unlink(absl::StrCat(lane_, "/.git/objects/", blob.substr(0, 2),
+                                    "/", blob.substr(2))),
+      IsOk());
+  std::string before = MainRefs();
+  GitOperations ops(Paths());
   EXPECT_THAT(ops.KeepFetch(Request("keep_ref", "feature", "step-1")),
-              Not(IsOk()));
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("git fetch failed")));
+  EXPECT_EQ(MainRefs(), before);
 }
 
 TEST_F(SpoolGitTest, MainAtCommitIsFalseForACommitMainIsNotAt) {
@@ -482,9 +511,10 @@ class SpoolGitRunnerTest : public SpoolGitTest {
     for (std::string_view dir : {"", "/incoming", "/work", "/answers"}) {
       ASSERT_THAT(syscalls::mkdir(absl::StrCat(spool_, dir), 0700), IsOk());
     }
-    WriteFile(absl::StrCat(spool_, "/incoming/", kId, ".json"),
-              absl::StrCat(R"({"id":")", kId,
-                           R"(","kind":"merge","lane":"1","branch":"feature"})"));
+    WriteFile(
+        absl::StrCat(spool_, "/incoming/", kId, ".json"),
+        absl::StrCat(R"({"id":")", kId,
+                     R"(","kind":"merge","lane":"1","branch":"feature"})"));
   }
 
   std::string Answer() const {
