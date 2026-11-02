@@ -38,13 +38,15 @@ using ::testing::IsEmpty;
 
 // The client id used in the tests, in the <unix ns>-<pid>-<counter> shape
 // (plan note docs/plan/notes/lane-containment-deploy-2026-10-31.md, section
-// 8a).
+// 8a), and the permissions and size bounds from spool_runner.cc / section 8a.
 constexpr std::string_view kId = "1730412345123456789-4242-3";
 constexpr std::string_view kSecondId = "1730412345123456789-4242-4";
 constexpr mode_t kFileMode = 0644;
 constexpr mode_t kDirMode = 0700;
 constexpr size_t kOversizeRequestBytes = 4097;
 constexpr size_t kMaxFilenameBytes = 255;
+constexpr size_t kMaxBadStemBytes = 64;
+constexpr size_t kMaxOutputTailBytes = 4096;
 constexpr size_t kOversizeTailBytes = 8192;
 
 std::string MakeRequestJson(std::string_view id, std::string_view kind,
@@ -692,22 +694,23 @@ TEST_F(SpoolRunnerTest, TableDrivenCrashRecovery) {
        .expected_verdict = "granted",
        .expected_reason_substring = "",
        .expected_calls = {"MainAtCommit"}},
-      // 5. Crash after taken: main unchanged -> refused
+      // 5. Crash after taken: main unchanged -> refused with no operation calls
       {.stop_after_stage = "taken",
        .main_at_commit = false,
        .main_has_objects = false,
        .expected_verdict = "refused",
        .expected_reason_substring =
            "the runner restarted; main is unchanged; submit again",
-       .expected_calls = {"MainAtCommit"}},
-      // 6. Crash after checked: main unchanged -> refused
+       .expected_calls = {}},
+      // 6. Crash after checked: main unchanged -> refused with no operation
+      // calls
       {.stop_after_stage = "checked",
        .main_at_commit = false,
        .main_has_objects = false,
        .expected_verdict = "refused",
        .expected_reason_substring =
            "the runner restarted; main is unchanged; submit again",
-       .expected_calls = {"MainAtCommit"}},
+       .expected_calls = {}},
       // 7. Crash after fetched with no objects in main -> refused
       {.stop_after_stage = "fetched",
        .main_at_commit = false,
@@ -913,7 +916,8 @@ TEST_F(SpoolRunnerTest, AnsweredRequestIsNotAnsweredTwice) {
               R"({"id":")" + std::string(kId) +
                   R"(","verdict":"granted","output_tail":"prior\n"})");
   WriteWork(absl::StrCat(kId, ".json"),
-            R"({"id":")" + std::string(kId) + R"(","stage":"answered"})");
+            R"({"id":")" + std::string(kId) +
+                R"(","stage":"answered","commit":"c0ffee0123456789"})");
 
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
@@ -1199,8 +1203,7 @@ TEST_F(SpoolRunnerTest, LoadWorkRecordUnknownKindInWorkReturnsError) {
   EXPECT_FALSE(runner.Recover().ok());
 }
 
-TEST_F(SpoolRunnerTest,
-       RecoverKeepRefWithStageTakenAndMainHasObjectsCompletes) {
+TEST_F(SpoolRunnerTest, RecoverKeepRefWithStageTakenRefusesWithoutKeepRef) {
   WriteWork(absl::StrCat(kId, ".json"),
             R"({"id":")" + std::string(kId) +
                 R"(","stage":"taken","kind":"keep_ref","lane":"1",)"
@@ -1212,16 +1215,19 @@ TEST_F(SpoolRunnerTest,
   Runner runner(spool_dir_, ops);
   ASSERT_THAT(runner.Recover(), IsOk());
 
-  EXPECT_TRUE(absl::c_linear_search(ops.calls, "KeepRef"));
+  EXPECT_FALSE(absl::c_linear_search(ops.calls, "KeepRef"));
+  EXPECT_THAT(ops.calls, IsEmpty());
   ASSERT_OK_AND_ASSIGN(std::string answer, ReadAnswer(kId));
-  EXPECT_TRUE(absl::StrContains(answer, "granted"));
+  EXPECT_TRUE(absl::StrContains(answer, "refused"));
+  EXPECT_TRUE(absl::StrContains(
+      answer, "the runner restarted; main is unchanged; submit again"));
 }
 
 TEST_F(SpoolRunnerTest, RecoverMergeWithStageFetchedAndMainHasObjectsRefuses) {
   WriteWork(
       absl::StrCat(kId, ".json"),
       R"({"id":")" + std::string(kId) +
-          R"(","stage":"fetched","kind":"merge","lane":"1","branch":"b"})");
+          R"(","stage":"fetched","commit":"c0ffee0123456789","kind":"merge","lane":"1","branch":"b"})");
 
   FakeOperations ops;
   ops.main_at_commit = false;
@@ -1240,7 +1246,7 @@ TEST_F(SpoolRunnerTest, RecoverMergeWithStageFetchedAndNoObjectsRefuses) {
   WriteWork(
       absl::StrCat(kId, ".json"),
       R"({"id":")" + std::string(kId) +
-          R"(","stage":"fetched","kind":"merge","lane":"1","branch":"b"})");
+          R"(","stage":"fetched","commit":"c0ffee0123456789","kind":"merge","lane":"1","branch":"b"})");
 
   FakeOperations ops;
   ops.main_at_commit = false;
@@ -1337,7 +1343,7 @@ TEST_F(SpoolRunnerTest, RecoverMergeWithStagePublishedAndNoObjectsRefuses) {
   WriteWork(
       absl::StrCat(kId, ".json"),
       R"({"id":")" + std::string(kId) +
-          R"(","stage":"published","kind":"merge","lane":"1","branch":"b"})");
+          R"(","stage":"published","commit":"c0ffee0123456789","kind":"merge","lane":"1","branch":"b"})");
 
   FakeOperations ops;
   ops.main_at_commit = false;
@@ -1357,7 +1363,7 @@ TEST_F(SpoolRunnerTest,
   WriteWork(
       absl::StrCat(kId, ".json"),
       R"({"id":")" + std::string(kId) +
-          R"(","stage":"published","kind":"merge","lane":"1","branch":"b"})");
+          R"(","stage":"published","commit":"c0ffee0123456789","kind":"merge","lane":"1","branch":"b"})");
 
   FakeOperations ops;
   ops.main_at_commit = true;
@@ -1445,7 +1451,7 @@ TEST_F(SpoolRunnerTest, IncomingSymlinkMovedToBadAndQueueContinues) {
   EXPECT_TRUE(WorkExists("bad-0000000000000000000-1-0"));
 }
 
-TEST_F(SpoolRunnerTest, IncomingOversizeFileMovedToBadAndQueueContinues) {
+TEST_F(SpoolRunnerTest, IncomingOversizeFileAnswersRefusedAndQueueContinues) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
   std::string big_content(kOversizeRequestBytes, ' ');
@@ -1455,8 +1461,13 @@ TEST_F(SpoolRunnerTest, IncomingOversizeFileMovedToBadAndQueueContinues) {
 
   EXPECT_THAT(runner.RunOne(), IsOkAndHolds(true));
   EXPECT_FALSE(IncomingExists("0000000000000000000-1-0.json"));
-  EXPECT_TRUE(WorkExists("bad-0000000000000000000-1-0"));
-  EXPECT_FALSE(AnswerExists("0000000000000000000-1-0"));
+  EXPECT_FALSE(WorkExists("bad-0000000000000000000-1-0"));
+  EXPECT_TRUE(AnswerExists("0000000000000000000-1-0"));
+  ASSERT_OK_AND_ASSIGN(std::string answer,
+                       ReadAnswer("0000000000000000000-1-0"));
+  EXPECT_TRUE(absl::StrContains(answer, "refused"));
+  EXPECT_TRUE(
+      absl::StrContains(answer, "the request text must be at most 4096 bytes"));
 
   EXPECT_THAT(runner.RunOne(), IsOkAndHolds(true));
   EXPECT_TRUE(AnswerExists(kId));
@@ -1554,7 +1565,9 @@ TEST_F(SpoolRunnerTest,
 TEST_F(SpoolRunnerTest,
        MergeLaneCheckRefusalReasonIsFixedSentenceAndOutputTailIsCapped) {
   FakeOperations ops;
-  std::string long_tail(kOversizeTailBytes, 'x');
+  std::string dropped_prefix(kOversizeTailBytes - kMaxOutputTailBytes, 'x');
+  std::string kept_suffix(kMaxOutputTailBytes, 'y');
+  std::string long_tail = absl::StrCat(dropped_prefix, kept_suffix);
   ops.merge_lane_check_outcome = {.ok = false, .tail = long_tail};
   Runner runner(spool_dir_, ops);
 
@@ -1569,6 +1582,177 @@ TEST_F(SpoolRunnerTest,
   EXPECT_TRUE(absl::StrContains(answer_json,
                                 R"("reason":"merge_lane --check failed")"));
   EXPECT_FALSE(absl::StrContains(answer_json, R"("reason":")" + long_tail));
+  EXPECT_TRUE(absl::StrContains(
+      answer_json, absl::StrCat(R"("output_tail":")", kept_suffix, R"(")")));
+  EXPECT_FALSE(absl::StrContains(answer_json, "x"));
+}
+
+TEST_F(SpoolRunnerTest,
+       PlantedIncomingDirectoryWhenAnswerExistsMovedToBadAndQueueContinues) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+
+  std::string answered_id = "0000000000000000000-1-0";
+  WriteAnswer(absl::StrCat(answered_id, ".json"),
+              R"({"id":"0000000000000000000-1-0","verdict":"granted"})");
+  ASSERT_THAT(
+      syscalls::mkdir(absl::StrCat(incoming_dir_, "/", answered_id, ".json"),
+                      kDirMode),
+      IsOk());
+  WriteIncoming(absl::StrCat(kId, ".json"),
+                MakeRequestJson(kId, "check", "1", "feature"));
+
+  EXPECT_THAT(runner.RunOne(), IsOkAndHolds(true));
+  EXPECT_FALSE(IncomingExists(absl::StrCat(answered_id, ".json")));
+  EXPECT_TRUE(WorkExists(absl::StrCat("bad-", answered_id)));
+
+  EXPECT_THAT(runner.RunOne(), IsOkAndHolds(true));
+  EXPECT_TRUE(AnswerExists(kId));
+}
+
+TEST_F(
+    SpoolRunnerTest,
+    IncomingNonEmptyDirectoryCollidingWithExistingBadEntryMovedAsideAndQueueContinues) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+
+  WriteWork("bad-0000-badentry", "existing bad evidence");
+  std::string incoming_bad_dir = absl::StrCat(incoming_dir_, "/0000-badentry");
+  ASSERT_THAT(syscalls::mkdir(incoming_bad_dir, kDirMode), IsOk());
+  WriteFile(absl::StrCat(incoming_bad_dir, "/nested"), "nested content");
+  WriteIncoming(absl::StrCat(kId, ".json"),
+                MakeRequestJson(kId, "check", "1", "feature"));
+
+  EXPECT_THAT(runner.RunOne(), IsOkAndHolds(true));
+  EXPECT_FALSE(IncomingExists("0000-badentry"));
+
+  EXPECT_THAT(runner.RunOne(), IsOkAndHolds(true));
+  EXPECT_TRUE(AnswerExists(kId));
+}
+
+TEST_F(SpoolRunnerTest,
+       MoveAsideToBadFailureWhenWorkDirIsFileReturnsErrorFromRunOne) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+
+  testonly::RemoveAll(work_dir_);
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      syscalls::open(work_dir_, O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
+  ASSERT_THAT(fd.Close(), IsOk());
+
+  std::string incoming_bad_dir = absl::StrCat(incoming_dir_, "/0000-badentry");
+  ASSERT_THAT(syscalls::mkdir(incoming_bad_dir, kDirMode), IsOk());
+  WriteFile(absl::StrCat(incoming_bad_dir, "/nested"), "nested content");
+
+  EXPECT_FALSE(runner.RunOne().ok());
+}
+
+TEST_F(SpoolRunnerTest,
+       WorkRecordStagesRequiringCommitWithoutValidCommitMoveToBad) {
+  struct StageCase {
+    std::string_view stage;
+    std::string_view kind;
+    std::string_view commit_field;
+  };
+  StageCase cases[] = {
+      {.stage = "fetched", .kind = "merge", .commit_field = ""},
+      {.stage = "published", .kind = "merge", .commit_field = ""},
+      {.stage = "merged", .kind = "merge", .commit_field = ""},
+      {.stage = "answered", .kind = "merge", .commit_field = ""},
+      {.stage = "keep_fetched", .kind = "keep_ref", .commit_field = ""},
+      {.stage = "published",
+       .kind = "merge",
+       .commit_field = R"(,"commit":"not-a-hex-sha")"},
+  };
+
+  for (size_t i = 0; i < std::size(cases); ++i) {
+    std::string case_id = absl::StrCat("1730000000000000000-9-", i);
+    std::string extra_name =
+        cases[i].kind == "keep_ref" ? R"(,"name":"n1")" : "";
+    WriteWork(absl::StrCat(case_id, ".json"),
+              absl::StrCat(R"({"id":")", case_id, R"(","stage":")",
+                           cases[i].stage, R"(","kind":")", cases[i].kind,
+                           R"(","lane":"1","branch":"b")", extra_name,
+                           cases[i].commit_field, "}"));
+
+    FakeOperations ops;
+    ops.main_at_commit = true;
+    ops.main_has_objects = true;
+    ops.main_has_keep_ref = true;
+    Runner runner(spool_dir_, ops);
+
+    EXPECT_FALSE(runner.Recover().ok());
+    EXPECT_THAT(ops.calls, IsEmpty());
+    EXPECT_FALSE(AnswerExists(case_id));
+    EXPECT_FALSE(WorkExists(absl::StrCat(case_id, ".json")));
+    EXPECT_TRUE(WorkExists(absl::StrCat("bad-", case_id)));
+  }
+}
+
+TEST_F(SpoolRunnerTest, MergeOutcomeWithEmptyCommitRefusesMainUntouched) {
+  FakeOperations ops;
+  ops.merge_lane_merge_outcome = {
+      .ok = true, .tail = "merge ok\n", .commit = ""};
+  Runner runner(spool_dir_, ops);
+
+  WriteIncoming(absl::StrCat(kId, ".json"),
+                MakeRequestJson(kId, "merge", "1", "feature"));
+
+  EXPECT_THAT(runner.RunOne(), IsOkAndHolds(true));
+  EXPECT_THAT(ops.calls,
+              ElementsAre("LaneIsClone", "LaneHasBranch", "IsFastForward",
+                          "MergeLaneCheck", "MergeLaneMerge"));
+  ASSERT_OK_AND_ASSIGN(std::string answer, ReadAnswer(kId));
+  EXPECT_TRUE(absl::StrContains(answer, R"("verdict":"refused")"));
+}
+
+TEST_F(SpoolRunnerTest, KeepFetchWithEmptyCommitRefusesMainUntouched) {
+  FakeOperations ops;
+  ops.keep_fetch_commit = "";
+  Runner runner(spool_dir_, ops);
+
+  WriteIncoming(absl::StrCat(kId, ".json"),
+                MakeRequestJson(kId, "keep_ref", "1", "feature", "myref"));
+
+  EXPECT_THAT(runner.RunOne(), IsOkAndHolds(true));
+  EXPECT_THAT(ops.calls, ElementsAre("LaneIsClone", "LaneHasBranch",
+                                     "MainHasBranch", "KeepFetch"));
+  ASSERT_OK_AND_ASSIGN(std::string answer, ReadAnswer(kId));
+  EXPECT_TRUE(absl::StrContains(answer, R"("verdict":"refused")"));
+}
+
+TEST_F(SpoolRunnerTest,
+       IncomingLongNamesSharing64BytePrefixDoNotOverwriteInWorkBad) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+
+  std::string prefix(kMaxBadStemBytes, 'a');
+  std::string name1 = absl::StrCat(prefix, "-first");
+  std::string name2 = absl::StrCat(prefix, "-second");
+  WriteIncoming(name1, "first-evidence");
+  WriteIncoming(name2, "second-evidence");
+
+  EXPECT_THAT(runner.RunOne(), IsOkAndHolds(true));
+  EXPECT_THAT(runner.RunOne(), IsOkAndHolds(true));
+  EXPECT_FALSE(IncomingExists(name1));
+  EXPECT_FALSE(IncomingExists(name2));
+
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> work_entries,
+                       testonly::ListDirectory(work_dir_));
+  ASSERT_EQ(work_entries.size(), 2u);
+  EXPECT_TRUE(work_entries[0].starts_with(absl::StrCat("bad-", prefix, "-")));
+  EXPECT_TRUE(work_entries[1].starts_with(absl::StrCat("bad-", prefix, "-")));
+  EXPECT_NE(work_entries[0], work_entries[1]);
+  ASSERT_OK_AND_ASSIGN(std::string content0,
+                       testonly::ReadFileToString(
+                           absl::StrCat(work_dir_, "/", work_entries[0])));
+  ASSERT_OK_AND_ASSIGN(std::string content1,
+                       testonly::ReadFileToString(
+                           absl::StrCat(work_dir_, "/", work_entries[1])));
+  EXPECT_THAT(
+      std::vector<std::string>({content0, content1}),
+      ::testing::UnorderedElementsAre("first-evidence", "second-evidence"));
 }
 
 TEST_F(SpoolRunnerTest, RecoverAndRunDrainsIncoming) {
