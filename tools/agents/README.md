@@ -1066,7 +1066,7 @@ three gated steps through it.
 ## review_verdict
 
 Records the verdict of each review round by the git tree it decided on, so
-that land can refuse a branch nobody reviewed (F430: twice a foreman merged a
+that land can refuse a branch nobody reviewed (F431: twice a foreman merged a
 "small fix" without the review that
 [step-review](../../docs/rules/process/step-review.md) requires, and the rule
 has no size exemption):
