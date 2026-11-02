@@ -1260,9 +1260,14 @@ RenamedNames(o, n, m, fl) ==
 \* RENAME_NOREPLACE; ENOTDIR or EISDIR if m exists and is not of n's type
 \* (a directory over a file, a file over a directory: rename(2); not for an
 \* exchange, which swaps any two); else n's object moves over m
-\* (RenamedNames: the two swap for an exchange). A rename across D and E
-\* changes E's attributes (its mtime, ctime and, for a directory, nlink)
-\* with D's.
+\* (RenamedNames: the two swap for an exchange). The kernel answers
+\* ENOTDIR and EISDIR itself, before the request reaches dcfs
+\* (vfs_rename's may_delete_dentry of the target, fs/namei.c:6134-6137 of
+\* Linux 7.3-rc7); here the backing does, after phase 1, and the request
+\* takes ENOENT's and EEXIST's failure path (R_fail): more than the code
+\* does, where the kernel's refusal reaches no phase 1. A rename across D
+\* and E changes E's attributes (its mtime, ctime and, for a directory,
+\* nlink) with D's.
 RenameTypeError(o, t) ==
     IF IsDir(o) /\ ~IsDir(t) THEN "ENOTDIR" ELSE "EISDIR"
 RSys(p) ==
