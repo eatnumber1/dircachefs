@@ -30,6 +30,11 @@ The P6 trial: rename tests, model first, then tests.
   concurrency or guard steps.
 - Prefer small merges. Never push.
 
+## Never end a turn idle with work queued
+Before a turn ends, one holds: (a) a run is in flight, whose completion
+wakes me; (b) one line says what blocks me (a review, a quota, russ,
+another foreman); or (c) the queue is empty (Main, 2026-11-01).
+
 ## Rules and routing
 [process index](/docs/rules/index-process.md),
 [spend-perishable-quota](/docs/rules/process/spend-perishable-quota.md),
@@ -46,4 +51,5 @@ F134 (folds into S3 and E), F318 (test timeouts).
 `step-P6-1` merged. S3 goes on a new `step-P6-3` from the current main.
 
 ## Waiting on
-Nothing active.
+S3a worker run (T4 unit cases) in lane-16; free routes hit 429 and
+free-limit, so the run is on Yubaba.
