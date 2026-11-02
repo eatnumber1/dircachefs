@@ -1055,10 +1055,11 @@ failure also prints the way past, naming this run's lane and branch:
 the presubmit already passed through land (the record exists), so from
 a checkout at main's tip (e.g. a spare lane detached at origin/main)
 run the check of step 3 with its log to `.review/merge-check.log`,
-then the same without `--check` for the merge. Between step 2 and the
-merge the re-check of step 4
-closes the window the presubmit opens: it is cheap because the fetch of
-step 1 is cached in the lane. The tests are `//tools/agents:land_test`, over
+then the same without `--check` for the merge.
+
+Between step 2 and the merge the re-check of step 4 closes the window the
+presubmit opens: it is cheap because the fetch of step 1 is cached in the
+lane. The tests are `//tools/agents:land_test`, over
 fake repositories (`testonly/lane_fixture.py`, real git) with the lane's own
 copy of `bazel_gate.py` in place of the gate, as production invokes all
 three gated steps through it.

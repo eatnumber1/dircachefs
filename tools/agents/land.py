@@ -279,7 +279,7 @@ def gate_refusal_advice(lane, branch):
             "python3 -I tools/agents/bazel_gate.py bazel run "
             "//tools/agents:merge_lane -- --check --lane %s --branch %s "
             ">| .review/merge-check.log 2>&1\n"
-            "then the same without --check for the merge." % (lane, branch))
+            "then the same without --check for the merge.\n" % (lane, branch))
 
 
 def land(env, lane, branch, stdout, stderr):
