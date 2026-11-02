@@ -937,6 +937,14 @@ py_test(
     ],
 )
 
+py_test(
+    name = "review_verdict_test",
+    size = "small",
+    srcs = ["review_verdict_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":lane_fixture"],
+)
+
 # Sets up a lane for an agent: main fetched, the step branch checked out.
 # See README.md in this directory.
 py_library(

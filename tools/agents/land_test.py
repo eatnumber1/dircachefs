@@ -4,19 +4,23 @@
 The presubmit and both merge_lane steps are not run: the lane's own copy of
 bazel_gate.py, the program land's commands name for all three, is a fake that
 records every invocation (argv, cwd) in a calls file and fails, prints lines
-or moves origin/main as the test asks. Step 1 is land's own git over the real
-repositories.
+or moves origin/main as the test asks. Steps 1 and 2 are land's own git over
+the real repositories; step 2 reads the review verdicts that review_verdict
+records in the dashboard directory, and each test records a MERGE for the
+tip's tree unless it says otherwise.
 """
 
 import io
 import json
 import os
+import shutil
 import unittest
 from unittest import mock
 
 import lane_fixture
 from lane_fixture import commit, git, write
 import land
+import review_verdict
 
 
 # The fake gate, written into the lane as tools/agents/bazel_gate.py and
@@ -84,6 +88,27 @@ class LandTest(LandFixture):
         super().setUp()
         self.calls = os.path.join(self.home, "calls.jsonl")
         write(self.calls, "")
+        self.review()
+
+    def review(self, verdict="MERGE", rev="HEAD", role="dcfs-reviewer",
+               round_number="1"):
+        """Records `verdict` for the tree of `rev` in the lane, as a
+        foreman does after a review round."""
+        out, err = io.StringIO(), io.StringIO()
+        code = review_verdict.main(
+            ["record", "--repo", self.lane,
+             "--commit", git(self.lane, "rev-parse", rev),
+             "--model", "claude-opus-5-5", "--role", role,
+             "--verdict", verdict, "--round", round_number],
+            environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+            stdout=out, stderr=err)
+        self.assertEqual(code, 0, err.getvalue())
+
+    def forget_reviews(self):
+        shutil.rmtree(os.path.join(self.dashboard, "review"))
+
+    def message(self, rev="HEAD"):
+        return git(self.lane, "log", "-1", "--format=%B", rev)
 
     def land(self, fail=None, move=False, lines=0, lane="3", gate=False):
         wanted = {"LAND_FAKE_CALLS": self.calls}
@@ -127,14 +152,14 @@ class LandTest(LandFixture):
         self.assertTrue(all(call["cwd"] == self.lane for call in self.ran()))
         merged_lines = [
             line for line in out.splitlines()
-            if not line.startswith("land: step ")
+            if not line.startswith("land: ")
         ]
         self.assertEqual(
             merged_lines,
             ["merged step-1 of lane-3 into main: aaaaaaaa..bbbbbbbb "
              "(2 commits)"])
-        for number, name in ((1, "ancestor"), (2, "presubmit"), (3, "check"),
-                             (4, "merge")):
+        for number, name in ((1, "ancestor"), (2, "review"), (3, "presubmit"),
+                             (4, "check"), (5, "merge")):
             self.assertIn("land: step %d (%s) started" % (number, name), out)
             self.assertIn("land: step %d (%s) done in " % (number, name), out)
         # Step 1 is land's own git: its log holds the fetch it ran.
@@ -233,26 +258,26 @@ class LandTest(LandFixture):
         code, out, err = self.land(fail="presubmit")
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 2 (presubmit) failed: exited with status 1",
+        self.assertIn("land: step 3 (presubmit) failed: exited with status 1",
                       err)
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT])
-        self.assertNotIn("land: step 3", out)
+        self.assertNotIn("land: step 4", out)
 
     def test_a_failing_check_stops_the_sequence(self):
         code, out, err = self.land(fail="check")
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 3 (check) failed: exited with status 1", err)
+        self.assertIn("land: step 4 (check) failed: exited with status 1", err)
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK])
-        self.assertNotIn("land: step 4", out)
+        self.assertNotIn("land: step 5", out)
 
     def test_a_check_refused_as_not_mains_names_the_way_past(self):
         code, out, err = self.land(fail="check", gate=True)
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 3 (check) failed: exited with status 1",
+        self.assertIn("land: step 4 (check) failed: exited with status 1",
                       err)
         self.assertIn("is not main's", err)
         self.assertIn(
@@ -264,16 +289,16 @@ class LandTest(LandFixture):
             "//tools/agents:merge_lane -- --check --lane 3 --branch "
             "step-1 >| .review/merge-check.log 2>&1", err)
         self.assertIn("then the same without --check for the merge.", err)
-        # The refusal stops at step 3: the merge never runs.
+        # The refusal stops at step 4: the merge never runs.
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK])
-        self.assertNotIn("land: step 4", out)
+        self.assertNotIn("land: step 5", out)
 
     def test_another_check_failure_does_not_name_the_way_past(self):
         code, out, err = self.land(fail="check")
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 3 (check) failed: exited with status 1",
+        self.assertIn("land: step 4 (check) failed: exited with status 1",
                       err)
         self.assertNotIn("presubmit already passed through land", err)
         self.assertNotIn("then the same without --check for the merge.", err)
@@ -282,7 +307,7 @@ class LandTest(LandFixture):
         code, out, err = self.land(fail="merge")
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 4 (merge) failed: exited with status 1", err)
+        self.assertIn("land: step 5 (merge) failed: exited with status 1", err)
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK, self.MERGE])
         self.assertNotIn("merged ", out)
@@ -291,7 +316,7 @@ class LandTest(LandFixture):
         code, out, err = self.land(move=True)
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 4 (merge) failed: main moved: rebase and "
+        self.assertIn("land: step 5 (merge) failed: main moved: rebase and "
                       "run land again", err)
         self.assertIn(
             "$ git merge-base --is-ancestor origin/main HEAD\n", err)
@@ -303,7 +328,7 @@ class LandTest(LandFixture):
         code, out, err = self.land(fail="presubmit", lines=30)
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 2 (presubmit) failed: ", err)
+        self.assertIn("land: step 3 (presubmit) failed: ", err)
         self.assertIn("presubmit line 11\n", err)
         self.assertIn("presubmit line 30\n", err)
         self.assertNotIn("presubmit line 10\n", err)
@@ -313,6 +338,126 @@ class LandTest(LandFixture):
         with open(os.path.join(self.lane, ".review/land-presubmit.log"),
                   encoding="utf-8") as f:
             self.assertIn("presubmit line 1\n", f.read())
+
+    def test_no_review_verdict_is_refused_at_step_2(self):
+        self.forget_reviews()
+        tip = git(self.lane, "rev-parse", "HEAD")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 2 (review) failed: no review verdict is "
+                      "recorded for tree ", err)
+        self.assertIn("docs/rules/process/step-review.md", err)
+        self.assertEqual(self.ran(), [])
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+
+    def test_a_fix_or_block_verdict_is_refused_at_step_2(self):
+        for verdict in ("FIX", "BLOCK"):
+            self.review(verdict=verdict)
+
+            code, out, err = self.land()
+
+            self.assertEqual(code, 1)
+            self.assertIn("land: step 2 (review) failed: ", err)
+            self.assertIn("is %s" % verdict, err)
+            self.assertEqual(self.ran(), [])
+
+    def test_a_commit_after_the_review_voids_the_verdict(self):
+        commit(self.lane, "1.2: a small fix after the review", name="fix")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 2 (review) failed: no review verdict is "
+                      "recorded for tree ", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_the_tip_gets_the_trailers_and_keeps_its_tree(self):
+        self.review(role="dcfs-style-reviewer")
+        before = git(self.lane, "log", "-1",
+                     "--format=%T %P %an %ae %ad %cn %ce", "HEAD")
+        subject_and_body = self.message()
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(git(self.lane, "log", "-1",
+                             "--format=%T %P %an %ae %ad %cn %ce", "HEAD"),
+                         before)
+        self.assertEqual(self.message(), subject_and_body + "\n\n"
+                         "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n"
+                         "Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, "
+                         "MERGE)")
+        self.assertIn("land: review: Reviewed-By: claude-opus-5-5 "
+                      "(dcfs-reviewer, MERGE)\n", out)
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK, self.MERGE])
+
+    def test_a_typed_trailer_on_the_tip_is_replaced_by_the_recorded_ones(self):
+        git(self.lane, "commit", "-q", "--amend", "-m",
+            "1.2: the fake gate\n\n"
+            "Reviewed-By: someone (dcfs-reviewer, MERGE)")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.message(), "1.2: the fake gate\n\n"
+                         "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)")
+
+    def test_landing_again_does_not_rewrite_the_tip(self):
+        self.assertEqual(self.land()[0], 0)
+        tip = git(self.lane, "rev-parse", "HEAD")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+
+    def test_a_typed_trailer_on_an_earlier_commit_is_refused(self):
+        git(self.lane, "commit", "-q", "--amend", "-m",
+            "1.2: the fake gate\n\n"
+            "Reviewed-By: someone (dcfs-reviewer, MERGE)")
+        typed = git(self.lane, "rev-parse", "HEAD")
+        commit(self.lane, "1.2: more", name="more")
+        self.review()
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 2 (review) failed: commit %s carries "
+                      "`Reviewed-By: someone (dcfs-reviewer, MERGE)`" %
+                      typed[:12], err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_recorded_trailer_on_an_earlier_commit_stands(self):
+        # A tip that land gave its trailers, with a commit on top since.
+        self.assertEqual(self.land()[0], 0)
+        commit(self.lane, "1.2: more", name="more")
+        self.review(verdict="FIX", round_number="2")
+        self.review(verdict="MERGE", round_number="3")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)",
+                      self.message("HEAD^"))
+        self.assertTrue(self.message().endswith(
+            "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, FIX)\n"
+            "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)"))
+
+    def test_a_branch_that_adds_nothing_is_refused_and_main_kept(self):
+        git(self.main, "fetch", "-q", self.lane, "step-1")
+        git(self.main, "merge", "-q", "--ff-only", "FETCH_HEAD")
+        main_tip = git(self.main, "rev-parse", "HEAD")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 2 (review) failed: the branch adds no "
+                      "commit to origin/main", err)
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), main_tip)
+        self.assertEqual(self.ran(), [])
 
     def test_docstring_does_not_claim_no_bazel(self):
         self.assertNotIn("no Bazel", land.__doc__)
