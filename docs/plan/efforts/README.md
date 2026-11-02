@@ -11,7 +11,7 @@ number is shown once, for the transition.
 | trial | Liskov (was foreman-7) |
 | tests | Hoare (was foreman-8) |
 | containment | Dijkstra (was foreman-9) |
-| tracing | Floyd (was foreman-10; paused, resumes after 2026-11-06) |
+| tracing | Floyd (was foreman-10) |
 | observability | Lamport (was foreman-11) |
 | dedup | Milner (was foreman-12; starts after 2026-11-06) |
 
