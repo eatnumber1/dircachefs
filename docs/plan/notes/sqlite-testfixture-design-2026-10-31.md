@@ -149,7 +149,7 @@ rename is covered by pjdfstest and xfstests.
 For each test file F on a backing B, two results: `native(B, F)` and
 `dcfs(B, F)`. A result is the testfixture's final counts and, if non-zero, the
 list of failed test names (`file-N.M`), read from its stdout (the lines
-`N errors out of M tests` and `Failures on these tests: ...`), plus the
+`N errors out of M tests` and `!Failures on these tests: ...`), plus the
 exit status.
 
 A verdict function takes the two results and returns one of:

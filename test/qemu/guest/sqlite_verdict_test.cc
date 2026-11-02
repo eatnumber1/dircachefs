@@ -3,10 +3,9 @@
 // sqlite-testfixture-design-2026-10-31.md, "What counts as a dcfs failure").
 // Each test names its input and the expected output. The output lines parsed
 // are the ones testfixture_test.py:test_runs_a_real_test_file_to_zero_errors
-// reads (`N errors out of M tests`); `Failures on these tests: a b ...` is
-// printed by finish_test in the pinned tree's test/tester.tcl, which this
-// lane could not open (the Bazel external tree may not be read from a shell),
-// so that line's format is the design note's.
+// reads (`N errors out of M tests`); `!Failures on these tests: a b ...` is
+// printed with `output2 -nonewline` by finish_test (SQLite 3.53.4,
+// test/tester.tcl:1304, names appended at :1305-1307; the summary is :1301).
 #include "test/qemu/guest/sqlite_verdict.h"
 
 #include <csignal>
@@ -46,7 +45,8 @@ std::string Output(int errors, int tests, const std::string &names = "") {
   std::string out = "select1-1.1... Ok\n";
   out += std::to_string(errors) + " errors out of " + std::to_string(tests) +
          " tests\n";
-  if (!names.empty()) out += "Failures on these tests: " + names + "\n";
+  // tester.tcl:1304 prints the line with `-nonewline`, so no "\n" ends it.
+  if (!names.empty()) out += "!Failures on these tests: " + names;
   return out;
 }
 
@@ -79,13 +79,37 @@ TEST(ParseTest, FailuresLineGivesSortedUniqueNames) {
   EXPECT_THAT(r.failed_names, ElementsAre("a-1.1", "a-1.2", "b-2.1"));
 }
 
+TEST(ParseTest, RealFailuresLineAfterOtherOutputWithoutTrailingNewline) {
+  TestfixtureResult r = Parse(
+      "select1-1.1... Ok\nselect1-1.2...\nExpected: [1]\n     Got: [2]\n"
+      "2 errors out of 9 tests on host linux\n"
+      "!Failures on these tests: select1-1.2 select1-1.5");
+  EXPECT_TRUE(r.has_summary);
+  EXPECT_EQ(r.errors, 2);
+  EXPECT_EQ(r.tests_run, 9);
+  EXPECT_THAT(r.failed_names, ElementsAre("select1-1.2", "select1-1.5"));
+}
+
+TEST(ParseTest, RealFailuresLineWithRepeatedNameAndDoubleSpaces) {
+  TestfixtureResult r = Parse(
+      "3 errors out of 9 tests\n"
+      "!Failures on these tests:  b-2.1  a-1.1 b-2.1");
+  EXPECT_THAT(r.failed_names, ElementsAre("a-1.1", "b-2.1"));
+}
+
+TEST(ParseTest, LineWithoutBangIsNotTheFailuresLine) {
+  TestfixtureResult r =
+      Parse("1 errors out of 9 tests\nFailures on these tests: a-1.1");
+  EXPECT_THAT(r.failed_names, IsEmpty());
+}
+
 TEST(ParseTest, TruncatedSummaryLineIsNoSummary) {
   EXPECT_FALSE(Parse("0 errors out of\n").has_summary);
   EXPECT_FALSE(Parse("x errors out of 5 tests\n").has_summary);
 }
 
 TEST(ParseTest, FailuresLineWithoutSummaryIsNoSummary) {
-  TestfixtureResult r = Parse("Failures on these tests: a-1.1\n");
+  TestfixtureResult r = Parse("!Failures on these tests: a-1.1");
   EXPECT_FALSE(r.has_summary);
 }
 
@@ -167,6 +191,12 @@ TEST(JudgeTest, ExtraFailedNameOnlyUnderDcfsStaysFailureWhenOthersAreKnown) {
   EXPECT_EQ(Judge(Parse(Output(1, 5, "a-1.1"), kFailedExit),
                   Parse(Output(2, 5, "a-1.1 a-1.2"), kFailedExit),
                   {"a-1.1", "a-1.2"}),
+            Verdict::kDcfsFailure);
+}
+
+TEST(JudgeTest, BothFailAndDcfsFailsOneMoreNameIsDcfsFailure) {
+  EXPECT_EQ(Judge(Parse(Output(1, 5, "a-1.1"), kFailedExit),
+                  Parse(Output(2, 5, "a-1.1 a-1.2"), kFailedExit), kNoKnown),
             Verdict::kDcfsFailure);
 }
 

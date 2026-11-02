@@ -23,12 +23,11 @@ namespace {
 
 // The lines the testfixture prints at the end of a run. Their shape is the one
 // third_party/sqlite_src/testfixture_test.py parses with
-// r"^(\d+) errors out of (\d+) tests"; `Failures on these tests: ` is
-// finish_test's other line in the pinned tree's test/tester.tcl (design note,
-// "What counts as a dcfs failure"). The tree under the Bazel external
-// directory was not readable from the lane's shell, so the second prefix is
-// the note's, not read from the source.
-constexpr std::string_view kFailuresPrefix = "Failures on these tests: ";
+// r"^(\d+) errors out of (\d+) tests"; `!Failures on these tests: ` is
+// finish_test's other line (printed with `output2 -nonewline`, hence the `!`;
+// SQLite 3.53.4, test/tester.tcl:1304-1307; design note, "What counts as a
+// dcfs failure").
+constexpr std::string_view kFailuresPrefix = "!Failures on these tests: ";
 
 constexpr std::string_view kSummaryMiddle = " errors out of ";
 constexpr std::string_view kSummaryEnd = "tests";

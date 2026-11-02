@@ -40,7 +40,7 @@ struct TestfixtureResult {
   bool has_summary = false;
   int64_t errors = 0;
   int64_t tests_run = 0;
-  // The names after `Failures on these tests:`, sorted and without
+  // The names after `!Failures on these tests:`, sorted and without
   // duplicates. Empty when the line is absent, as it is when errors is 0.
   std::vector<std::string> failed_names;
 
