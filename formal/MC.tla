@@ -53,6 +53,12 @@ AllRenameFlags == {"none", "noreplace", "exchange"}
 \* a file with a directory, and DotDotFollows has a `..` to follow.
 TwoDirENames == {"c"}
 TwoDirDirObjs == {"o1"}
+\* Renames alone: for the two-directory known bugs whose counterexample
+\* takes two whole renames across D and E (E's attributes are known only
+\* after a rename's refresh), deeper than the lookups and listings of
+\* MC_rename2_nolock.cfg let TLC reach in the known bugs' timeout.
+RenameOnlyRequests == {"rename"}
+PlainRenameOnly == {"none"}
 
 (***************************************************************************)
 (* View: what TLC uses to tell states apart (the VIEW in a .cfg). Two      *)

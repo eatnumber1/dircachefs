@@ -102,14 +102,21 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_readdirplus_unlocked_test": "small",  # 20,461
     "known_bug_recover_clears_dirty_first_test": "small",  # 453
     "known_bug_recovery_clears_dirty_test": "small",  # 804
+    "known_bug_rename_cross_fast_path_test": "default",  # 221,483
     "known_bug_rename_drops_dst_early_test": "small",  # 4,206
+    "known_bug_rename_e_fill_unguarded_test": "small",  # 96,181
+    "known_bug_rename_e_not_dirty_test": "small",  # 29,347
+    "known_bug_rename_end_keeps_e_test": "default",  # 270,460
+    "known_bug_rename_keeps_e_attrs_test": "small",  # 8,263
     "known_bug_rename_keeps_src_known_test": "small",  # 4,930
     "known_bug_rename_no_retry_progress_test": "small",  # 13,420
     "known_bug_rename_phase1_not_durable_test": "small",  # 1,249
     "known_bug_rename_phase3_before_syscall_test": "small",  # 4,948
+    "known_bug_rename_recover_keeps_e_test": "small",  # 29,347
     "known_bug_rename_reply_eagain_test": "small",  # 52,107
     "known_bug_rename_stale_source_test": "default",  # 1,168,560
     "known_bug_rename_sync_clears_dirty_test": "small",  # 3,385
+    "known_bug_rename_sync_clears_e_test": "small",  # 29,354
     "known_bug_reply_after_failed_syscall_test": "small",  # 63
     "known_bug_reply_unknown_as_negative_test": "small",  # 175
     "known_bug_reval_casefold_passed_through_test": "small",  # 2,727

@@ -531,6 +531,20 @@ KNOWN_BUGS = {
     "rename_no_retry_progress": "Temporal properties were violated",
     "rename_phase1_not_durable": "Invariant RenameCrashAtomic is violated",
     "rename_sync_clears_dirty": "Invariant RenameCrashAtomic is violated",
+    # P6-S7: what makes a rename between D and E safe (followups row
+    # F331), one cell per guard of E, in the bounds of MC_rename2.cfg or
+    # MC_rename2_nolock.cfg: phase 1's fast path, marks and dirty row; End;
+    # E's refresh; the sync point; recovery. Phase 3's test of E's guard
+    # (R3Owns) has none: every mutation of E is a rename that holds D's
+    # entries too, which phase 1 lets only one hold at a time, so it owns E
+    # whenever phase 3 runs (docs/plan/notes/p6-s7-evidence-2026-11-02.md).
+    "rename_cross_fast_path": "Invariant RenameCrashAtomic is violated",
+    "rename_keeps_e_attrs": "Invariant CacheNeverWrong is violated",
+    "rename_e_not_dirty": "Invariant CrashSafe is violated",
+    "rename_end_keeps_e": "Invariant GuardsBalanced is violated",
+    "rename_e_fill_unguarded": "Invariant CacheNeverWrong is violated",
+    "rename_sync_clears_e": "Action property ClearOnlyAfterSync is violated",
+    "rename_recover_keeps_e": "Invariant DotDotFollows is violated",
 }
 
 # Step 12.12a: R4's finding in MC_nolock_small's bounds (medium).
