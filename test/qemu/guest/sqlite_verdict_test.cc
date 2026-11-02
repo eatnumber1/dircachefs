@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: MIT
+// The verdict on a SQLite test file (docs/plan/notes/
+// sqlite-testfixture-design-2026-10-31.md, "What counts as a dcfs failure").
+// Each test names its input and the expected output. The output lines parsed
+// are the ones testfixture_test.py:test_runs_a_real_test_file_to_zero_errors
+// reads (`N errors out of M tests`); `Failures on these tests: a b ...` is
+// printed by finish_test in the pinned tree's test/tester.tcl, which this
+// lane could not open (the Bazel external tree may not be read from a shell),
+// so that line's format is the design note's.
+#include "test/qemu/guest/sqlite_verdict.h"
+
+#include <csignal>
+
+#include <optional>
+#include <string>
+
+#include "absl/container/flat_hash_set.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs {
+namespace {
+
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+
+using Exit = TestfixtureExit;
+
+constexpr Exit kClean = {.kind = Exit::Kind::kExited, .code = 0};
+constexpr Exit kFailedExit = {.kind = Exit::Kind::kExited, .code = 1};
+// chosen: SIGSEGV, the crash a testfixture would die of.
+constexpr Exit kCrash = {.kind = Exit::Kind::kSignaled, .code = SIGSEGV};
+constexpr Exit kTimeout = {.kind = Exit::Kind::kTimedOut, .code = 0};
+
+// chosen: sizes of a file's run in the parse tests; any distinct counts show
+// that both numbers of the summary line are read, not defaulted.
+constexpr int kManyTests = 120;
+constexpr int kSomeTests = 50;
+constexpr int kThreeErrors = 3;
+
+TestfixtureResult Parse(const std::string &text, Exit exit = kClean) {
+  return ParseTestfixtureOutput(text, exit);
+}
+
+// Output of a file that ran `tests` tests and failed `names`.
+std::string Output(int errors, int tests, const std::string &names = "") {
+  std::string out = "select1-1.1... Ok\n";
+  out += std::to_string(errors) + " errors out of " + std::to_string(tests) +
+         " tests\n";
+  if (!names.empty()) out += "Failures on these tests: " + names + "\n";
+  return out;
+}
+
+const absl::flat_hash_set<std::string> kNoKnown;
+
+// ---- ParseTestfixtureOutput -------------------------------------------------
+
+TEST(ParseTest, EmptyOutputHasNoSummary) {
+  TestfixtureResult r = Parse("");
+  EXPECT_FALSE(r.has_summary);
+  EXPECT_EQ(r.tests_run, 0);
+  EXPECT_EQ(r.errors, 0);
+  EXPECT_THAT(r.failed_names, IsEmpty());
+}
+
+TEST(ParseTest, ZeroErrorsOutOfManyTestsHasCountsAndNoNames) {
+  TestfixtureResult r = Parse(Output(0, kManyTests));
+  EXPECT_TRUE(r.has_summary);
+  EXPECT_EQ(r.tests_run, kManyTests);
+  EXPECT_EQ(r.errors, 0);
+  EXPECT_THAT(r.failed_names, IsEmpty());
+}
+
+TEST(ParseTest, FailuresLineGivesSortedUniqueNames) {
+  TestfixtureResult r = Parse(Output(kThreeErrors, kSomeTests, "b-2.1 a-1.2 a-1.1 a-1.2"));
+  EXPECT_TRUE(r.has_summary);
+  EXPECT_EQ(r.errors, kThreeErrors);
+  EXPECT_EQ(r.tests_run, kSomeTests);
+  EXPECT_THAT(r.failed_names, ElementsAre("a-1.1", "a-1.2", "b-2.1"));
+}
+
+TEST(ParseTest, TruncatedSummaryLineIsNoSummary) {
+  EXPECT_FALSE(Parse("0 errors out of\n").has_summary);
+  EXPECT_FALSE(Parse("x errors out of 5 tests\n").has_summary);
+}
+
+TEST(ParseTest, FailuresLineWithoutSummaryIsNoSummary) {
+  TestfixtureResult r = Parse("Failures on these tests: a-1.1\n");
+  EXPECT_FALSE(r.has_summary);
+}
+
+TEST(ParseTest, ExitIsKeptAsGiven) {
+  EXPECT_EQ(Parse("", kCrash).exit, kCrash);
+  EXPECT_EQ(Parse(Output(1, 2, "a-1.1"), kFailedExit).exit, kFailedExit);
+}
+
+// ---- Judge: no answer -------------------------------------------------------
+
+TEST(JudgeTest, NativeMissingIsNoAnswer) {
+  EXPECT_EQ(Judge(std::nullopt, Parse(Output(0, 5)), kNoKnown),
+            Verdict::kNoAnswer);
+}
+
+TEST(JudgeTest, BothMissingIsNoAnswerNotSame) {
+  EXPECT_EQ(Judge(std::nullopt, std::nullopt, kNoKnown), Verdict::kNoAnswer);
+}
+
+TEST(JudgeTest, DcfsMissingTheGuestNeverReachedTheFileIsNoAnswer) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), std::nullopt, kNoKnown),
+            Verdict::kNoAnswer);
+}
+
+TEST(JudgeTest, NativeEmptyOutputIsNoAnswerEvenWhenDcfsIsAlsoEmpty) {
+  EXPECT_EQ(Judge(Parse(""), Parse(""), kNoKnown), Verdict::kNoAnswer);
+}
+
+TEST(JudgeTest, NativeZeroTestsRunIsNoAnswerEvenWhenDcfsRunsZeroToo) {
+  EXPECT_EQ(Judge(Parse(Output(0, 0)), Parse(Output(0, 0)), kNoKnown),
+            Verdict::kNoAnswer);
+}
+
+TEST(JudgeTest, NativeMissingSummaryLineIsNoAnswer) {
+  EXPECT_EQ(Judge(Parse("select1-1.1... Ok\n"), Parse(Output(0, 5)), kNoKnown),
+            Verdict::kNoAnswer);
+}
+
+TEST(JudgeTest, NativeCrashBySignalIsNoAnswer) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5), kCrash), Parse(Output(0, 5)), kNoKnown),
+            Verdict::kNoAnswer);
+}
+
+TEST(JudgeTest, NativeTimeoutIsNoAnswerEvenWhenDcfsTimesOutToo) {
+  EXPECT_EQ(Judge(Parse("", kTimeout), Parse("", kTimeout), kNoKnown),
+            Verdict::kNoAnswer);
+}
+
+// ---- Judge: dcfs failure ----------------------------------------------------
+
+TEST(JudgeTest, DcfsCrashWhereNativeCompletedIsDcfsFailure) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 5), kCrash), kNoKnown),
+            Verdict::kDcfsFailure);
+}
+
+TEST(JudgeTest, DcfsTimeoutWhereNativeCompletedIsDcfsFailure) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse("", kTimeout), kNoKnown),
+            Verdict::kDcfsFailure);
+}
+
+TEST(JudgeTest, DcfsEmptyOutputWhereNativeCompletedIsDcfsFailure) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(""), kNoKnown),
+            Verdict::kDcfsFailure);
+}
+
+TEST(JudgeTest, DcfsNonZeroExitWhereNativeExitedZeroIsDcfsFailure) {
+  EXPECT_EQ(
+      Judge(Parse(Output(0, 5)), Parse(Output(0, 5), kFailedExit), kNoKnown),
+      Verdict::kDcfsFailure);
+}
+
+TEST(JudgeTest, ExtraFailedNameOnlyUnderDcfsIsDcfsFailure) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(1, 5, "a-1.2"), kFailedExit),
+                  kNoKnown),
+            Verdict::kDcfsFailure);
+}
+
+TEST(JudgeTest, ExtraFailedNameOnlyUnderDcfsStaysFailureWhenOthersAreKnown) {
+  EXPECT_EQ(Judge(Parse(Output(1, 5, "a-1.1"), kFailedExit),
+                  Parse(Output(2, 5, "a-1.1 a-1.2"), kFailedExit),
+                  {"a-1.1", "a-1.2"}),
+            Verdict::kDcfsFailure);
+}
+
+TEST(JudgeTest, FewerTestsUnderDcfsIsDcfsFailure) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 4)), kNoKnown),
+            Verdict::kDcfsFailure);
+}
+
+TEST(JudgeTest, MoreTestsUnderDcfsIsDcfsFailure) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 6)), kNoKnown),
+            Verdict::kDcfsFailure);
+}
+
+TEST(JudgeTest, DcfsZeroTestsWhereNativeRanSomeIsDcfsFailure) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 0)), kNoKnown),
+            Verdict::kDcfsFailure);
+}
+
+// ---- Judge: same ------------------------------------------------------------
+
+TEST(JudgeTest, ZeroErrorsOnBothSidesAndSameCountIsSame) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 5)), kNoKnown),
+            Verdict::kSame);
+}
+
+TEST(JudgeTest, SameFailureOnBothSidesAndListedIsSame) {
+  EXPECT_EQ(Judge(Parse(Output(1, 5, "a-1.1"), kFailedExit),
+                  Parse(Output(1, 5, "a-1.1"), kFailedExit), {"a-1.1"}),
+            Verdict::kSame);
+}
+
+TEST(JudgeTest, SameFailureOnBothSidesAndUnlistedIsSameUnlisted) {
+  EXPECT_EQ(Judge(Parse(Output(1, 5, "a-1.1"), kFailedExit),
+                  Parse(Output(1, 5, "a-1.1"), kFailedExit), kNoKnown),
+            Verdict::kSameUnlisted);
+}
+
+TEST(JudgeTest, OneOfTwoSharedFailuresUnlistedIsSameUnlisted) {
+  EXPECT_EQ(Judge(Parse(Output(2, 5, "a-1.1 a-1.2"), kFailedExit),
+                  Parse(Output(2, 5, "a-1.2 a-1.1"), kFailedExit), {"a-1.1"}),
+            Verdict::kSameUnlisted);
+}
+
+TEST(JudgeTest,
+     NameFailedOnlyNativelyIsNotADcfsFailureAndIsSameUnlistedForTriage) {
+  // dcfs passes what native failed: dcfs is not at fault, but native's
+  // failure is not a listed backing failure, so the caller triages it.
+  EXPECT_EQ(Judge(Parse(Output(1, 5, "a-1.1"), kFailedExit),
+                  Parse(Output(0, 5)), kNoKnown),
+            Verdict::kSameUnlisted);
+}
+
+TEST(JudgeTest, NameFailedOnlyNativelyAndListedIsSame) {
+  EXPECT_EQ(Judge(Parse(Output(1, 5, "a-1.1"), kFailedExit),
+                  Parse(Output(0, 5)), {"a-1.1"}),
+            Verdict::kSame);
+}
+
+TEST(JudgeTest, KnownListNamesNobodyFailedChangeNothing) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 5)), {"z-9.9"}),
+            Verdict::kSame);
+}
+
+}  // namespace
+}  // namespace dcfs

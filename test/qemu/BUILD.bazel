@@ -2715,6 +2715,35 @@ qemu_cc_test(
     ],
 )
 
+# The verdict on one SQLite test file run natively and through dcfs
+# (docs/plan/notes/sqlite-testfixture-design-2026-10-31.md, slice 2). Pure
+# logic, but tests run in guests (docs/rules/style/tests-in-qemu.md), so its
+# test is a qemu_cc_test like cpus_test.
+cc_library(
+    name = "sqlite_verdict",
+    testonly = 1,
+    srcs = ["guest/sqlite_verdict.cc"],
+    hdrs = ["guest/sqlite_verdict.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+    ],
+)
+
+qemu_cc_test(
+    name = "sqlite_verdict_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/sqlite_verdict_test.cc"],
+    deps = [
+        ":sqlite_verdict",
+        "@absl//absl/container:flat_hash_set",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Setuid, setgid and file capabilities where the answer turns on capabilities:
 # the daemon's (without CAP_SYS_PTRACE or CAP_FSETID, in a child user
 # namespace) and a namespaced caller's, natively and through dcfs
