@@ -152,8 +152,8 @@ absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir);
 // that differ, each marked with the side it is on.
 absl::Status CompareTrees(std::string_view a, std::string_view b);
 
-// The "sectors read" counter of the block device /dev/`device` (vdb), from
-// its sysfs stat file by the node's major and minor number
+// The "sectors read" counter of the block device `device` (vdb or /dev/vdb),
+// from its sysfs stat file by the node's major and minor number
 // (Documentation/admin-guide/iostats.rst, field 3; a RAM disk's name under
 // /sys/class/block is another device, guest/lib.sh `block_sysfs`).
 absl::StatusOr<uint64_t> SectorsRead(std::string_view device);

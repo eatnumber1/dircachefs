@@ -385,8 +385,10 @@ absl::Status CompareTrees(std::string_view a, std::string_view b) {
 }
 
 absl::StatusOr<uint64_t> SectorsRead(std::string_view device) {
-  ASSIGN_OR_RETURN(struct stat node,
-                   syscalls::stat(absl::StrCat("/dev/", device)));
+  std::string node_path = device.starts_with('/')
+                              ? std::string(device)
+                              : absl::StrCat("/dev/", device);
+  ASSIGN_OR_RETURN(struct stat node, syscalls::stat(node_path));
   ASSIGN_OR_RETURN(std::string stats,
                    testonly::ReadFileToString(absl::StrFormat(
                        "/sys/dev/block/%u:%u/stat", major(node.st_rdev),
@@ -419,6 +421,12 @@ absl::Status DropCaches(std::string_view backing_dir) {
 
 }  // namespace
 
+// Omits daemon quiescence (guest/lib.sh:quiesce_daemon): DropCachesQuiesced
+// operates on the backing directory without a daemon reference; lib.sh's
+// quiesce_daemon relies on a sleep-polling loop (sleep 0.1) watching
+// /proc/$PID/status context switches; under docs/rules/style/no-timers.md,
+// timers and sleep polling loops are banned in C++ helpers where the kernel
+// FUSE interface cannot signal completion of asynchronous FORGET requests.
 absl::Status DropCachesQuiesced(std::string_view backing_dir) {
   RETURN_IF_ERROR(DropCaches(backing_dir));
   ASSIGN_OR_RETURN(

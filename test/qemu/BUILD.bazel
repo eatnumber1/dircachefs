@@ -2783,7 +2783,7 @@ qemu_cc_test(
     qemu_cc_test(
         name = "rename_diff_test" + ("" if fstype == "ext4" else "_" + fstype),
         size = "small",
-        timeout = "moderate",
+        timeout = "short",
         srcs = ["guest/rename_diff_test.cc"],
         dcfs = True,
         disks = [("vdb", fstype, "320M")],

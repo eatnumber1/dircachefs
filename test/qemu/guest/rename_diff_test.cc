@@ -321,15 +321,14 @@ absl::StatusOr<std::vector<std::string>> Observe(
 
 // The renameat2 of `c` in the tree at `root`, as its caller, in a child: the
 // errno's name.
-std::string Rename(std::string_view root, const Case &c) {
-  absl::StatusOr<std::string> outcome = InChild(
+absl::StatusOr<std::string> Rename(std::string_view root, const Case &c) {
+  return InChild(
       [&]() -> absl::StatusOr<std::string> {
         return Outcome(backing::Renameat2(DirFd::Cwd(), Path(root, c.old_path),
                                           DirFd::Cwd(), Path(root, c.new_path),
                                           c.flags));
       },
       c.caller);
-  return outcome.ok() ? *outcome : Outcome(outcome.status());
 }
 
 // Binds `root` onto `mountpoint` read-only.
@@ -381,11 +380,6 @@ void CheckCase(const Case &c) {
   // A failed call changes nothing.
   EXPECT_EQ(native_after, native_before) << "the backing changed";
 
-  // What dcfs holds now is what the backing holds. dcfs is looked at for the
-  // first time since the call, and with the kernel's caches gone, so that what
-  // it answers is its own cache's: a name it left unknown after the failure
-  // would be read from the disk now, which the counter shows.
-  ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
   // The case's directory is stat'ed outside the window. Phase 1 leaves the
   // directory's own attributes unknown and a failed call does not restore them
   // (ReresolveAfterFailure re-reads the names only), so on xfs and btrfs the
@@ -394,6 +388,16 @@ void CheckCase(const Case &c) {
   // dcfs documents ("safe, not free"), not a wrong answer: it is reported, not
   // pinned here.
   ASSERT_THAT(syscalls::stat(served).status(), IsOk());
+
+  // What dcfs holds now is what the backing holds. dcfs is looked at for the
+  // first time since the call, and with the kernel's caches gone, so that what
+  // it answers is its own cache's: a name it left unknown after the failure
+  // would be read from the disk now, which the counter shows. Dropping caches
+  // after stat(served) ensures backing filesystem metadata pages warmed by the
+  // stat are evicted (critical on btrfs where directory items and inodes share
+  // metadata leaves), while dcfs retains served's attributes in its daemon
+  // cache.
+  ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
   ASSERT_OK_AND_ASSIGN(uint64_t read_before, SectorsRead(kDevice));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> served_after,
                        Observe(served, names));
@@ -410,13 +414,13 @@ TEST(RenameDiffTest, DcfsAnswersAsTheBackingDoes) {
   }
 }
 
-// RENAME_WHITEOUT is an open divergence, russ's question Q2 (the design note,
-// section 6): dcfs replies EINVAL (dcfs/dir_cache_fs.cc, the flag check at
-// the start of Rename) where the backing succeeds with CAP_MKNOD. The case is
-// neither expected nor red until he rules; it is listed so it is not lost.
+// RENAME_WHITEOUT is a bug (russ, 2026-10-31, on Q2 of the P6 rename design;
+// tracked in docs/plan/followups.tsv row F321, slice W): dcfs replies EINVAL
+// (dcfs/dir_cache_fs.cc, the flag check at the start of Rename) where the
+// backing succeeds with CAP_MKNOD. The case is skipped until slice W lands.
 TEST(RenameDiffOpenDivergenceTest, Whiteout) {
-  GTEST_SKIP() << "russ question Q2 open: dcfs answers RENAME_WHITEOUT with "
-                  "EINVAL, the backing renames";
+  GTEST_SKIP() << "F321: dcfs answers RENAME_WHITEOUT with EINVAL, the backing "
+                  "renames";
 }
 
 class RenameDiffEnvironment : public ::testing::Environment {
