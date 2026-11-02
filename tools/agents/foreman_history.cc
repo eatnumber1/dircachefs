@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/foreman_history.h"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,7 +23,6 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "third_party/debian/lane_rootfs_extract.h"
 #include "tools/test_first.h"
 
 namespace dcfs::foreman {
@@ -135,6 +136,81 @@ absl::StatusOr<struct stat> StatEntry(const std::string &path) {
   return backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
 }
 
+// A name in a directory and whether the filesystem says it is a directory
+// (getdents64's d_type).
+struct DirectoryEntry {
+  std::string name;
+  bool directory;
+};
+
+// The getdents64 buffer: a performance choice (the loop reads to the end, so
+// any size gives the same result).
+constexpr size_t kDirentBytes = 32768;
+
+// The entries of the open directory `dir` except "." and "..".
+absl::StatusOr<std::vector<DirectoryEntry>> ListDirectory(
+    const FileDescriptor &dir) {
+  std::vector<DirectoryEntry> entries;
+  std::vector<char> buf(kDirentBytes);
+  while (true) {
+    // getdents64(2) ERRORS: EBADF, EFAULT, EINVAL (a buffer this large) and
+    // ENOTDIR (an open directory) cannot happen; ENOENT is a directory removed
+    // while open, which only another process can do. All are returned as they
+    // are.
+    ASSIGN_OR_RETURN(ssize_t n,
+                     syscalls::getdents64(dir, buf.data(), buf.size()));
+    if (n == 0) break;
+    for (ssize_t pos = 0; pos < n;) {
+      const auto *entry =
+          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
+      pos += entry->d_reclen;
+      const std::string_view name(entry->d_name);
+      if (name == "." || name == "..") continue;
+      entries.push_back({std::string(name), entry->d_type == DT_DIR});
+    }
+  }
+  return entries;
+}
+
+absl::Status RemoveContents(const FileDescriptor &dir);
+
+// Removes the entry `entry` of the open directory `dir`, a directory with
+// everything below it, without following a symlink (openat O_NOFOLLOW).
+absl::Status RemoveEntry(const FileDescriptor &dir,
+                         const DirectoryEntry &entry) {
+  if (!entry.directory) return syscalls::unlinkat(dir, entry.name, 0);
+  // The d_type said directory a moment ago; openat(2) ERRORS: ENOTDIR, ELOOP
+  // and ENOENT need another process to have swapped the name since. All are
+  // returned as they are.
+  ASSIGN_OR_RETURN(
+      FileDescriptor child,
+      syscalls::openat(dir, entry.name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
+  RETURN_IF_ERROR(RemoveContents(child));
+  return syscalls::unlinkat(dir, entry.name, AT_REMOVEDIR);
+}
+
+// Removes what is below `dir`, an open directory, making it writable first
+// (git leaves the checkout's directories read-only to everyone but the owner).
+absl::Status RemoveContents(const FileDescriptor &dir) {
+  RETURN_IF_ERROR(syscalls::fchmod(dir, 0700));
+  ASSIGN_OR_RETURN(std::vector<DirectoryEntry> names, ListDirectory(dir));
+  for (const DirectoryEntry &entry : names) {
+    RETURN_IF_ERROR(RemoveEntry(dir, entry));
+  }
+  return absl::OkStatus();
+}
+
+// Removes the tree at `path` if there is one, making each directory writable
+// first and not following a symlink. Best effort: a failure here never hides
+// the error that led to it (RemovePartialGate looks for the entry again).
+void RemoveTree(const std::string &path) {
+  absl::StatusOr<FileDescriptor> dir =
+      syscalls::open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  if (!dir.ok()) return;
+  RemoveContents(*dir).IgnoreError();
+  syscalls::rmdir(path).IgnoreError();
+}
+
 // Removes what a failed `worktree add` left at `gate`, if anything: a directory
 // with no checkout in it, or a file or link (foreman.py prepare_gate_checkout
 // removes the same three). No Bazel ran there, so it is not the persistent
@@ -145,9 +221,9 @@ absl::Status RemovePartialGate(const std::string &gate) {
   if (absl::IsNotFound(left.status())) return absl::OkStatus();
   RETURN_IF_ERROR(left.status());
   if (S_ISDIR(left->st_mode)) {
-    // Best effort and silent (lane_rootfs::RemoveTree), so the entry is looked
-    // for again below.
-    lane_rootfs::RemoveTree(gate);
+    // Best effort and silent (RemoveTree), so the entry is looked for again
+    // below.
+    RemoveTree(gate);
   } else {
     RETURN_IF_ERROR(syscalls::unlink(gate));
   }
