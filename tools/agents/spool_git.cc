@@ -261,8 +261,9 @@ absl::Status GitOperations::PublishObjects(const SpoolRequest &request,
 }
 
 // The read-only checks of section 8a, "Publish into main", then the
-// fast-forward. A retry after the ref moved is "Already up to date" and exits
-// 0 (git-merge(1)).
+// fast-forward. A retry after the ref moved exits 0: "If all named commits
+// are already ancestors of HEAD, git merge will exit early with the message
+// 'Already up to date.'" (git-merge(1)).
 absl::Status GitOperations::FastForwardMain(const SpoolRequest & /*request*/,
                                             std::string_view commit) {
   absl::StatusOr<std::string> head =
@@ -277,9 +278,9 @@ absl::Status GitOperations::FastForwardMain(const SpoolRequest & /*request*/,
     return FailedPreconditionErrorBuilder()
            << "main has an uncommitted change: " << Trimmed(changed);
   }
-  // Every file the commits add must have no file of main's at its path: git
-  // overwrites an ignored one (gitignore(5)), and refuses an untracked one only
-  // as a whole.
+  // No file of main's, untracked or ignored, may be at a path the commits add
+  // (section 8a, "Publish into main"): the check names the path before git
+  // touches the tree.
   ASSIGN_OR_RETURN(std::string added,
                    GitStdout(paths_.main, {"diff", "--name-only",
                                            "--no-renames", "--diff-filter=A",
