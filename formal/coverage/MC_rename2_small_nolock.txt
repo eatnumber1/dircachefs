@@ -1,0 +1,104 @@
+# TLC's coverage of MC_rename2_small_nolock.cfg (P6-S7): each action of
+# dcfs.tla's Next and the states it generated (the second number of TLC's
+# `distinct:generated`), from //formal:rename2_small_nolock_coverage_test's
+# run (2026-11-02: 291,738 distinct states, 3 min 08 s with -coverage).
+# That test fails if an action listed here above 0 is no longer taken:
+# here the refresh of E after a rename across D and E (RenameStatE,
+# RenameFillE) with lookups of either directory overlapping it, and a
+# rename's failed syscall (RenameFailed, RenameFailed2: ENOTDIR, EISDIR,
+# EEXIST) and failed phase 3 (RenamePhase3Failed). Regenerate: copy the
+# test log's "tlc_test: coverage" block here.
+#
+# Taken by no step here, and why:
+#  - AttrChange*, Create*, Getattr*, Readdir*, Readdirplus*,
+#    SyncClearDirty, Unlink*: their requests are not in
+#    RenameLivenessRequests.
+#  - RenameWait: MaxMutations = 1, so no second rename can change D's
+#    entries while one resolves (MC_rename_nolock.txt has it).
+#  - CrashRecovering, CrashServing, CrashStopping: MaxCrashes = 0
+#    (MC_rename2_small.cfg has a crash).
+#  - AtimeExpiry, FRead, File*, WriteSyscall, WriteReply: F's requests are
+#    not in this configuration.
+#  - FsyncReply: the fsync requests are not in this configuration.
+#  - Interrupt, InterruptArrives: Interrupts = FALSE.
+#  - Prune: "prune" is not in RenameLivenessRequests.
+Arrive 218190
+AtimeExpiry 0
+AttrChangeFill 0
+AttrChangePhase3 0
+AttrChangeStat 0
+AttrChangeSyscall 0
+BeginShutdown 1365
+CacheDurable 186077
+CrashRecovering 0
+CrashServing 0
+CrashStopping 0
+CreateFailed 0
+CreateFill 0
+CreatePhase3 0
+CreateProbe 0
+CreateStat 0
+CreateSyscall 0
+FRead 0
+FileCreateFailed 0
+FileCreateMark 0
+FileCreatePhase3 0
+FileCreatePhase3Failed 0
+FileCreateProbe 0
+FileCreateSyscall 0
+FileGetattrFill 0
+FileGetattrStat 0
+FileLookupCommit 0
+FileRefreshFill 0
+FileRefreshStat 0
+FileReleaseFill 0
+FileReleaseStat 0
+FileSetEnd 0
+FileSetFill 0
+FileSetStat 0
+FileSetSyscall 0
+FsyncReply 0
+GetattrFill 0
+GetattrStat 0
+Init 8
+Interrupt 0
+InterruptArrives 0
+LookupStep 32104
+PopulateCommit 36220
+PopulateRead 23356
+ProbesDone 278
+Prune 0
+ReaddirStep 0
+ReaddirplusFill 0
+ReaddirplusStat 0
+Recover 574
+RenameFailed 1188
+RenameFailed2 1912
+RenameFill 10384
+RenameFillE 5072
+RenamePhase1 22380
+RenamePhase3 3420
+RenamePhase3Failed 3420
+RenameResolveDst 43380
+RenameStat 10384
+RenameStatE 5072
+RenameSyscall 3296
+RenameWait 0
+ResolveCommit 122382
+ResolveProbe 98834
+Restart 278
+StartRun 574
+StopCkpt 1337
+StopClear 1337
+StopFlag 438
+StopSync 1365
+SyncClearDirty 0
+UnlinkFailed 0
+UnlinkFill 0
+UnlinkPhase1 0
+UnlinkPhase3 0
+UnlinkStat 0
+UnlinkSyscall 0
+UnlinkWait 0
+WriteReply 0
+WriteSyscall 0

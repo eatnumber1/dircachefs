@@ -53,6 +53,14 @@ AllRenameFlags == {"none", "noreplace", "exchange"}
 \* a file with a directory, and DotDotFollows has a `..` to follow.
 TwoDirENames == {"c"}
 TwoDirDirObjs == {"o1"}
+\* MC_rename2.cfg (the kernel's lock, sync points, a crash): renames, the
+\* lookups that fill a name of either directory on its own guard, and the
+\* sync points; no listing, which MC_rename2_nolock.cfg has (with
+\* RenameRequests it passed 2,976,038 distinct states, its queue growing,
+\* at the 900 s timeout, 2026-11-02).
+RenameSyncRequests == {"lookup", "rename", "sync"}
+\* MC_rename2_small.cfg: renames and sync points alone.
+RenameSyncOnly == {"rename", "sync"}
 \* Renames alone: for the two-directory known bugs whose counterexample
 \* takes two whole renames across D and E (E's attributes are known only
 \* after a rename's refresh), deeper than the lookups and listings of

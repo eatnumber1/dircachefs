@@ -90,7 +90,11 @@ gap: dashboard_lanes_allocator | formal/allocator.tla has no *Trace.tla: a Pytho
 # has no code to trace: under the kernel's lock of the parent directory the
 # code's phase 1 always verifies (dcfs/dir_cache_fs.cc, "Phase 1 refuses
 # nothing"). The retry is a requirement on a multi-threaded dcfs that does
-# not rely on that lock, not a description of today's code.
+# not rely on that lock, not a description of today's code. Its second
+# directory E (P6-S7: a rename between D and E, MC_rename2*.cfg) is
+# outside Trace.tla, which follows one directory's trace: a recorded rename
+# across two directories ends at a cross-directory-rename cut
+# (formal/README.md, the trace cuts).
 dcfs_protocol | dcfs | formal/dcfs.tla | formal/Trace.tla
 dcfs_revalidation | dcfs | formal/reval.tla | formal/RevalTrace.tla
 dcfs_lifetime | dcfs | formal/lifetime.tla | formal/LifetimeTrace.tla

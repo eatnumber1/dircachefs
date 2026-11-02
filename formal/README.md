@@ -403,10 +403,11 @@ prints. A request's first step runs inside `Arrive`.
 | `UnlinkStat`, `UnlinkFill`, `UnlinkFailed` | As for create | | `backing::RefreshAttrs`, `ReresolveAfterFailure` |
 | `RenameResolveDst` | After resolving the source: `ENOENT`, or resolve the destination. A rename arrives with flags `fl` (`RenameFlags`: `"none"`, or in the rename configurations also `"noreplace"` and `"exchange"`) | | `DirCacheFS::Rename` |
 | `RenamePhase1` | A `RENAME_EXCHANGE` whose destination resolved absent replies `ENOENT`. Else both names and D's attributes unknown, D dirty (`RenameMarks`); an exchange keeps the destination (`dst`). Without the kernel's lock only, where `Phase1Verifies` fails, it waits (`R_wait`), as in `UnlinkPhase1` (`BugRenameStaleSource`: never) | Phase 1 | `cache::BeginRename`, `DirCacheFS::Rename` |
-| `RenameSyscall` | renameat2 on what the names hold now (`RenamedNames`): `ENOENT` if the source is gone, or the destination for an exchange; `EEXIST` if the destination exists for `RENAME_NOREPLACE`; with `RenameCanRefuse`, `"EREFUSED"` (every other error, changing nothing) | Phase 2 | `backing::RenameAt` |
-| `RenamePhase3` | If `Owns(D)`: destination -> the resolved (and verified) source, source name absent (an exchange: the resolved destination); `End` | Phase 3 | `Rename`'s phase-3 transaction |
+| `RenameSyscall` | renameat2 on what the names hold now (`RenamedNames`): `ENOENT` if the source is gone, or the destination for an exchange; `EEXIST` if the destination exists for `RENAME_NOREPLACE`; with `RenameCanRefuse`, `"EREFUSED"` (every other error, changing nothing). P6-S7: `ENOTDIR` or `EISDIR` if the destination exists and is not of the source's type (not for an exchange); the kernel answers those itself before FUSE (`vfs_rename`'s `may_delete_dentry`), here the backing does after phase 1, which is more than the code does. A rename across D and E changes E's attributes too | Phase 2 | `backing::RenameAt` |
+| `RenamePhase3` | If `Owns(D)`: destination -> the resolved (and verified) source, source name absent (an exchange: the resolved destination); `End`. P6-S7: each name on its own directory's guard (`R3Owns`: E's name on `OwnsE`), and `End` of E's guard too for a rename across D and E (`EndMutationOf`) | Phase 3 | `Rename`'s phase-3 transaction |
 | `RenamePhase3Failed` | With `Phase3CanFail`: phase 3's transaction fails; nothing is recorded, `End`, the refresh, and the reply is 0 | Phase 3 | `LogPhase3Failure` in `DirCacheFS::Rename` |
 | `RenameStat`, `RenameFill`, `RenameFailed`, `RenameFailed2` | As for create (a failure re-resolves both names) | | `RefreshAfterRename`, `ReresolveAfterFailure` |
+| `RenameStatE`, `RenameFillE` | P6-S7: after a rename across D and E, D's fill (`RenameFill`) takes E's fill snapshot (of E's own guard `ge`), then E's statx and E's attributes recorded if `CanFillE`, then the reply | Phase 3 (refreshes only) | `RefreshAfterRename` (`cache::BeginFill` of E, `backing::FillAttrs`) |
 | (sync, first step) | The periodic sync point: snapshot of the fill guards' clock, then syncfs: every backing write so far is durable (`SyncBarrier`) | Sync points | `backing::SyncBacking`, `cache::BeginSync` |
 | `SyncClearDirty` | Clear D's dirty row (normal durability) unless a mutation of D began or ended since the snapshot or is in flight; forget `dirty.durable` | Sync points | `cache::ClearDirty` |
 | `CacheDurable` | Step 25.28b: the periodic sync point's durable point of the cache (an fsync of its WAL): every commit so far is durable (`dbOpts` becomes `{dbCur}`). At any moment no request is between two syscalls, which covers where the code runs it: after the reply of the request whose start ran the sync point, before the next request is read | Sync points (the cache's durable point) | `DirCacheFS::MakeCacheDurable`, `FinishSyncPoint`, `sqlite3::Connection::MakeDurable` |
@@ -443,6 +444,7 @@ prints. A request's first step runs inside `Arrive`.
 | `RenameObservedAtomic` | action property (P6-S1) | At a rename's syscall, what other requests see of D's names (`Observed`) changes exactly as the backing's renameat2 changes them (`RenamedNames`: the swap for an exchange; nothing on failure); at any other step of an in-flight rename, its two names change only at another request's syscall. No partial rename is ever visible |
 | `RenameErrorAtomic` | action property (P6-S1) | From a rename's failed syscall to its reply, what other requests see of its two names is the backing's, and the reply is the syscall's error (`EINTR` if its re-resolve is interrupted) |
 | `RenameCrashAtomic` | invariant (P6-S1) | `CrashRefines` with equality on the names: whatever a power loss leaves, what dcfs serves of D's names after recovery is exactly what the backing was left with |
+| `DotDotFollows` | invariant (P6-S7) | The `..` of a moved directory: for every directory object the backing names, the cache holds at most one present row of it, and that row is in the directory (D or E) the backing has it in; while serving, and after any recovery of any state a crash may leave. It follows from `CacheNeverWrong` and `CrashSafe`; stated for what it says (`known_bugs/rename_recover_keeps_e` breaks it) |
 | `RenameReplies` | temporal (P6-S1; `MC_rename_liveness.cfg`) | `\A p \in Procs : ps[p].kind = "rename" ~> ps[p].pc = "idle"`: every rename replies, under `RequestFairness` (`MaxMutations` bounds the renames that can make it wait) |
 | `RecoveryTerminates` | temporal | `(mode # "up") ~> (mode = "up")`: after any crash or shutdown, the daemon gets back to serving (recovery always terminates) |
 | `InterruptBound` | invariant (over the ghost `nsys`, step 22.5) | After its interrupt arrives, a request takes at most `Run(kind)` more backing syscalls before it replies (2 for a create, 1 for another mutation past its syscall, a release and a readdirplus, 0 for the rest): `\A p \in Procs : ps[p].nsys <= Run(ps[p].kind)`. See [Timely interrupts](#timely-interrupts-step-225) |
@@ -825,6 +827,10 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_rename.cfg` | `rename_test` (medium) | P6-S1: the bounds of `MC_rename_nolock.cfg` with the kernel lock, sync points and 1 crash (`RenameRequests`); `CacheNeverWrong`, `CrashSafe`, `RenameCrashAtomic`, `RenameObservedAtomic`, `RenameErrorAtomic`, `RenameNeverRefused` and `NotRefusedUnderTheLock` | 208,736 | 44 s alone (2026-10-31) |
 | `MC_rename_liveness.cfg` | `rename_liveness_test` (small) | P6-S1: `FairSpec`, no VIEW; 2 names, 2 slots, 2 mutations, no crash, no kernel lock, renames without flags and lookups (`RenameLivenessRequests`), a syscall and phase 3 that do not fail, no periodic durable point (`CacheDurable <- NoCacheDurable`); `RenameReplies` | 15,556 (1,113,149 in 12 min with every flag, both failures and the durable point) | 15 s alone (2026-10-31) |
 | `MC_rename_fail_liveness.cfg` | `rename_fail_liveness_test` (medium) | P6-S1's mutation run: the bounds of `MC_rename_liveness.cfg` with creates (`RenameFailLivenessRequests`) and `RENAME_NOREPLACE` only (`NoReplaceOnly`), so that two names exist and a renameat2 fails with `EEXIST` (alone, renames never fail it: a phase 1 that verifies excludes every other change of D's names, and one object gives one name); `RenameReplies`. With every flag it timed out at the small tier's 60 s | 121,215 | 44 s alone (2026-11-01) |
+| `MC_rename2_nolock.cfg` | `rename2_nolock_test` (large, eternal) | P6-S7, the main two-directory configuration (followups row F331): D's names `a` and `b`, E's name `c` (`TwoDirENames`), `o1` a directory (`TwoDirDirObjs`); 2 slots, 2 mutations, no crash, no kernel lock; renames with every flag within D and across D and E, lookups and listings (`RenameNolockRequests`); the invariants and properties of `MC_rename_nolock.cfg` plus `GuardsBalanced` and `DotDotFollows`, without `EREFUSED` (with it, 3.0 million at the 900 s timeout) | 8,510,627, depth 56 | 31 min 30 s alone at load 12-17 (2026-11-02) |
+| `MC_rename2.cfg` | `rename2_test` (large, eternal) | P6-S7: the bounds of `MC_rename2_nolock.cfg` with the kernel lock, 1 crash, lookups and sync points but no listing (`RenameSyncRequests`: with `RenameRequests` it passed 2,976,038 at the 900 s timeout); `CrashSafe`, `RenameCrashAtomic`, `DotDotFollows`, the dirty-set invariants and properties (E's dirty row) and `NotRefusedUnderTheLock` | 5,488,887, depth 54 | 30 min 14 s alone (2026-11-02) |
+| `MC_rename2_small_nolock.cfg` | `rename2_small_nolock_test` (medium) | P6-S7: `MC_rename2_nolock.cfg` with 1 mutation, lookups and renames (`RenameLivenessRequests`), so that E's guards bite before the large tier; the mutation run's middle phase | 291,738, depth 39 (1.49 million at 9 min, growing, with 2 mutations) | 2 min 00 s (2026-11-02) |
+| `MC_rename2_small.cfg` | `rename2_small_test` (medium) | P6-S7: `MC_rename2.cfg` with 1 mutation, renames and sync points (`RenameSyncOnly`): E's dirty row, its sync point and its recovery (not the fast path, which needs a first mutation); the mutation run's middle phase | 48,981, depth 37 | 27 s (2026-11-02) |
 | `MC_interrupt.cfg` | `interrupt_test` (medium) | as small with `Interrupts`, 1 mutation; plus `GuardsBalanced` and `InterruptBound` (step 22.5) | 757,278 (547,645 before step 25.28b; 280,869 before step 22.5; 1,134,929 with arrival anywhere and round 1's interruption points) | ~2 min at load 2, 3.4 min at load 60 (2026-10-18) |
 | `MC_long_names.cfg` | `long_names_test` (medium) | as small with `LongNames = {"b"}`, 1 mutation | 535,805 (429,426 on the earlier base) | 1.8 min at load 19 (2026-10-18) |
 | `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 1,755,235 (892,708; 3,908,815 with arrival anywhere) | 18.9 min at load 65 (2026-10-18) |
@@ -845,11 +851,16 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 `-coverage` and fail if an action that the committed report in
 `coverage/` shows taken is taken by no step any more (`tlc_test`'s
 `coverage` attribute); `rename_nolock_coverage_test` (P6-S1, 2 min 56 s
-alone) does it for `MC_rename_nolock.cfg`, the one configuration where a
-rename's syscall fails (`RenameFailed`, `RenameFailed2`), its phase 3
-fails (`RenamePhase3Failed`) and its phase 1 waits (`RenameWait`;
-`UnlinkWait` is in `nolock_small`'s report). The reports list the actions
-taken by no step and why: F's actions, interrupts and crashes where the
+alone) does it for `MC_rename_nolock.cfg`, where a rename's syscall fails
+(`RenameFailed`, `RenameFailed2`), its phase 3 fails
+(`RenamePhase3Failed`) and its phase 1 waits (`RenameWait`; `UnlinkWait`
+is in `nolock_small`'s report). `rename2_small_nolock_coverage_test` and
+`rename2_small_coverage_test` (P6-S7, 3 min 08 s and 1 min 07 s alone)
+do it for the two small two-directory configurations: the refresh of E
+after a rename across D and E (`RenameStatE`, `RenameFillE`) and a
+rename's failures, with lookups overlapping it in the first and E's sync
+point and recovery in the second. The reports list the actions taken by
+no step and why: F's actions, interrupts and crashes where the
 configuration has none, and `RenameFailed`, `RenameFailed2` and
 `UnlinkFailed`, dead in every configuration (the first two but the rename
 ones, P6-S1).
@@ -1373,11 +1384,11 @@ categories:
 
 | Category | Why the model cannot follow | Allowed in |
 |---|---|---|
-| `cross-directory-rename` | the model's rename is within D | crash, rename |
+| `cross-directory-rename` | the model has a rename between D and E since P6-S7 (`MC_rename2*.cfg`), but `Trace.tla` follows one directory's trace, and the recorder writes each directory's trace alone: a rename across two needs the two traces merged into one, with E's attributes, which neither does yet | crash, rename |
 | `rename-flags` | the model's rename has flags 0, `RENAME_NOREPLACE` and `RENAME_EXCHANGE` (`RenameFlags`, P6-S1), not `RENAME_WHITEOUT` (an open question), and never renames a name onto itself | none |
-| `link` | the model's objects never get a second name (an unnamed `O_TMPFILE` file's first one is a linkcreate, not a cut) | crash, rename, create |
-| `dir-itself` | D named as an object (removed, moved) by a request that resolved one of its names to D (else `unexplained`). (`dir-attrs`, a change of D's own attributes, was a category until step 12.11 made it the model's attrchange) | crash, rename, create |
-| `boundary` | a refused mount or subvolume boundary is not modelled | rename, create |
+| `link` | the model's objects never get a second name (an unnamed `O_TMPFILE` file's first one is a linkcreate, not a cut); P6-S7's rename moves or swaps names and gives none a second | crash, rename, create |
+| `dir-itself` | D named as an object (removed, moved) by a request that resolved one of its names to D (else `unexplained`). P6-S7's directory objects (`DirObjs`) are D's and E's children, never D itself. (`dir-attrs`, a change of D's own attributes, was a category until step 12.11 made it the model's attrchange) | crash, rename, create |
+| `boundary` | a refused mount or subvolume boundary is not modelled: a rename never meets a stub in the model (P6-S7 reconsidered it: a stub is a refused name, not a directory a rename moves) | rename, create |
 | `out-of-band` | not modelled (`ReconcileAttrs`); also a create whose new name was gone before its probe (it replies `ENOENT` after its syscall succeeded, which the model's guards make unreachable and `ReplyObservable` rejects; only an out-of-band change can do it) | create |
 | `invalidated` | a forgotten inode's dentries became unknown (`InvalidateInode` after `ESTALE`) | none |
 | `failed` | a syscall error other than create's `EEXIST`, unlink's `ENOENT` and any of a rename's (`EREFUSED`, P6-S1), or a frame that returned an error: the model's syscalls fail only that way, and its requests always finish | crash, power, create |
@@ -1387,7 +1398,8 @@ The root traces: `power.sh`'s reaches the end of the run; `crash.sh`'s ends
 at its first cross-directory rename, `rename.sh`'s and `create.sh`'s at
 their first link. Following them further needs the model (or the
 projection) to have links and cross-directory renames (renames with flags
-and syscall failures it has since P6-S1).
+and syscall failures it has since P6-S1; the model checks a rename between
+two directories since P6-S7, but the trace does not follow one yet).
 
 ### The traces
 

@@ -125,6 +125,53 @@ tlc_test(
     srcs = ["dcfs.tla"],
 )
 
+# P6-S7: a rename between two directories (followups row F331; the design
+# note's section 3.5). rename2_nolock_test is the main configuration (no
+# kernel lock), rename2_test today's locking with sync points and a crash.
+# rename2_nolock_test: 8,510,627 distinct states, 31 min 30 s alone at load
+# 12-17 (2026-11-02), so large with the eternal timeout, as nolock_test;
+# rename2_test: 5,488,887, 30 min 14 s alone (2026-11-02), likewise.
+tlc_test(
+    name = "rename2_nolock_test",
+    resources = "largest",
+    size = "large",
+    timeout = "eternal",
+    config = "MC_rename2_nolock.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
+tlc_test(
+    name = "rename2_test",
+    resources = "largest",
+    size = "large",
+    timeout = "eternal",
+    config = "MC_rename2.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
+# The two above in smaller bounds, as nolock_small_test is to nolock_test:
+# E's guards and dirty row bite before the large tier, with one mutation:
+# 291,738 distinct states, 2 min 00 s, and 48,981, 27 s (2026-11-02).
+tlc_test(
+    name = "rename2_small_nolock_test",
+    resources = "default",
+    size = "medium",
+    config = "MC_rename2_small_nolock.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
+tlc_test(
+    name = "rename2_small_test",
+    resources = "small",
+    size = "medium",
+    config = "MC_rename2_small.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
 tlc_test(
     name = "recovery_test",
     resources = "small",
@@ -2748,11 +2795,14 @@ ORACLE_PREMISES = {
 # survey, lane-14/.review/survey-sizing/report.md), so large; MC_nolock_small
 # 139 to 168 s and MC_rename_nolock 176 s alone (coverage/MC_rename_nolock.txt
 # header), so medium, whose host test gets 2x at long
-# (docs/plan/notes/f304-sizing-2026-10-31.md).
+# (docs/plan/notes/f304-sizing-2026-10-31.md). P6-S7's two small
+# configurations, 188 s and 67 s (their reports' headers), likewise.
 COVERAGE_TIERS = {
     "small": ("large", "eternal"),
     "nolock_small": ("medium", "long"),
     "rename_nolock": ("medium", "long"),
+    "rename2_small_nolock": ("medium", "long"),
+    "rename2_small": ("medium", "long"),
 }
 
 [
@@ -2774,6 +2824,8 @@ COVERAGE_TIERS = {
         "small",
         "nolock_small",
         "rename_nolock",
+        "rename2_small_nolock",
+        "rename2_small",
     ]
 ]
 
