@@ -63,8 +63,7 @@ def load_config(path):
     # The values are never named: one of them is a secret.
     if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
         raise CloudflareMeterError(
-            "%s: token is missing or is not a cfat_ token (are token and "
-            "account_id swapped?)" % path)
+            "%s: token is missing or is not a cfat_ token" % path)
     if not isinstance(account, str) or not ACCOUNT_RE.fullmatch(account):
         raise CloudflareMeterError(
             "%s: account_id is missing or is not 32 hex digits" % path)

@@ -7,6 +7,7 @@ import json
 import os
 import tempfile
 import unittest
+import urllib.error
 
 import cloudflare_meter
 
@@ -111,7 +112,7 @@ class FailureTest(ConfigFile):
     def test_a_missing_file_is_an_error(self):
         self.fail("/nonexistent/cloudflare.toml", FakeOpener(body([])))
 
-    def test_a_swapped_file_is_refused_without_naming_the_values(self):
+    def test_a_token_that_is_not_a_token_is_refused_unnamed(self):
         path = self.write('token = "%s"\naccount_id = "%s"\n'
                           % (ACCOUNT, TOKEN))
         self.fail(path, FakeOpener(body([])))
@@ -135,6 +136,50 @@ class FailureTest(ConfigFile):
 
     def test_a_transport_failure_does_not_echo_the_request(self):
         self.fail(self.good(), FakeOpener(error=OSError(TOKEN)))
+
+
+class NothingSecretIsPrintedTest(ConfigFile):
+    """No output of the program holds the token or the account id."""
+
+    def run_main(self, config, opener):
+        out, err = io.StringIO(), io.StringIO()
+        code = cloudflare_meter.main(
+            [], config=config, now=NOW, opener=opener, stdout=out, stderr=err)
+        return code, out.getvalue() + err.getvalue()
+
+    def check(self, config, opener, code):
+        got, text = self.run_main(config, opener)
+        self.assertEqual(got, code)
+        self.assertNotIn(TOKEN, text)
+        self.assertNotIn(ACCOUNT, text)
+        self.assertNotIn("Bearer", text)
+
+    def test_success(self):
+        self.check(self.good(), FakeOpener(body([])), 0)
+
+    def test_graphql_errors_that_echo_the_token(self):
+        text = json.dumps({"data": None, "errors": [{"message": TOKEN}]})
+        self.check(self.good(), FakeOpener(text), 1)
+
+    def test_transport_errors_that_echo_the_token(self):
+        self.check(self.good(), FakeOpener(error=OSError(TOKEN)), 1)
+
+    def test_http_errors_whose_body_echoes_the_token(self):
+        error = urllib.error.HTTPError(
+            "https://x", 400, TOKEN, {}, io.BytesIO(TOKEN.encode()))
+        self.check(self.good(), FakeOpener(error=error), 1)
+
+    def test_a_reply_body_that_is_not_json_and_holds_the_token(self):
+        self.check(self.good(), FakeOpener("oops " + TOKEN), 1)
+
+    def test_a_bad_file_holding_the_token_under_the_wrong_key(self):
+        path = self.write('token = "%s"\naccount_id = "%s"\n'
+                          % (ACCOUNT, TOKEN))
+        self.check(path, FakeOpener(body([])), 1)
+
+    def test_the_request_is_not_visible_in_the_error(self):
+        opener = FakeOpener(error=ValueError("headers: Bearer " + TOKEN))
+        self.check(self.good(), opener, 1)
 
 
 class MainTest(ConfigFile):
