@@ -726,6 +726,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [No retry loops](/docs/rules/style/no-retry-loops.md)
 - [No statistics on the
   knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
+- [Measure, do not estimate](/docs/rules/style/measure-dont-estimate.md)
 - [Contention is a mutex or an unbounded
   retry](/docs/rules/style/bounded-retry-contention.md)
 - [A FUSE operation keeps the backing

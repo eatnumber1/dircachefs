@@ -65,6 +65,9 @@ indexes to read for which task.
 - No statistical methods on things which can be known definitively; a system
   with no documentation or source may be probed and backed off (russ,
   2026-10-23). [style 1.12](/docs/rules/style/no-statistics-on-the-knowable.md)
+- Do not estimate what can be measured directly; before saying a thing has no
+  meter, read the provider's documentation and try it (russ, 2026-11-01).
+  [style 1.12](/docs/rules/style/measure-dont-estimate.md)
 - Every branch names its reachable cause (russ, 2026-10-10).
   [style 1.10a](/docs/rules/style/reachable-cause.md)
 - One way to do each thing (russ, 2026-10-10).
