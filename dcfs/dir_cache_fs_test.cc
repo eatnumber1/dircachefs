@@ -2258,6 +2258,8 @@ TEST_F(DirCacheFSTest,
   EXPECT_EQ(Rename2(d, "a", d, "b", RENAME_NOREPLACE | RENAME_EXCHANGE).error,
             -EINVAL);
   counter_.Reset();
+  EXPECT_THAT(Id("a", d), IsOk());
+  EXPECT_THAT(Id("b", d), IsOk());
   EXPECT_EQ(Cached(d, "a"),
             std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
   EXPECT_EQ(Cached(d, "b"),
@@ -2292,6 +2294,8 @@ TEST_F(DirCacheFSTest, ARenameAcrossAStubIsRefused) {
   EXPECT_EQ(Rename(d, "mp", d, "mp2").error, -EXDEV);
   EXPECT_EQ(Rename(d, "f", d, "mp").error, -EXDEV);
   counter_.Reset();
+  EXPECT_THAT(Id("a", d), IsOk());
+  EXPECT_THAT(Id("f", d), IsOk());
   EXPECT_EQ(Cached(d, "a"),
             std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
   EXPECT_EQ(Cached(d, "f"),
@@ -2313,6 +2317,8 @@ TEST_F(DirCacheFSTest, ARenameOfAMissingSourceIsNoent) {
   StartTrace();
   EXPECT_EQ(Rename(d, "missing", d, "b").error, -ENOENT);
   counter_.Reset();
+  EXPECT_THAT(backing::LookupOrPopulate(ctx_, d, "missing"), IsOk());
+  EXPECT_THAT(Id("b", d), IsOk());
   EXPECT_EQ(Cached(d, "missing").first, LookupResult::Kind::kNegative);
   EXPECT_EQ(Cached(d, "b"),
             std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/b"))));
@@ -2333,6 +2339,8 @@ TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
   StartTrace();
   EXPECT_EQ(Rename2(d, "a", d, "missing", RENAME_EXCHANGE).error, -ENOENT);
   counter_.Reset();
+  EXPECT_THAT(Id("a", d), IsOk());
+  EXPECT_THAT(backing::LookupOrPopulate(ctx_, d, "missing"), IsOk());
   EXPECT_EQ(Cached(d, "a"),
             std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
   EXPECT_EQ(Cached(d, "missing").first, LookupResult::Kind::kNegative);
@@ -2357,6 +2365,8 @@ TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
   StartTrace();
   EXPECT_EQ(Rename2(d, "c", d, "b", 0, 1000, 1000).error, -EACCES);
   counter_.Reset();
+  EXPECT_THAT(Id("c", d), IsOk());
+  EXPECT_THAT(Id("b", d), IsOk());
   EXPECT_EQ(Cached(d, "c"),
             std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/c"))));
   EXPECT_EQ(Cached(d, "b"),
