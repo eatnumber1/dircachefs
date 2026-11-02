@@ -53,6 +53,8 @@ def main(argv):
     mksourceid = os.path.abspath(os.environ["MKSOURCEID"])
     mkkeywordhash = os.path.abspath(os.environ["MKKEYWORDHASH"])
     out = os.path.abspath(out)
+    # tclsh looks for init.tcl in TCL_LIBRARY from the work directory below.
+    os.environ["TCL_LIBRARY"] = os.path.abspath(os.environ["TCL_LIBRARY"])
 
     def tcl(script, *args, stdin=None, stdout=None):
         subprocess.run([tclsh, os.path.join(top, script), *args], check=True,
