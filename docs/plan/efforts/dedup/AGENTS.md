@@ -2,6 +2,20 @@
 
 An index of links, not copies: each rule is homed once in `docs/rules/`.
 
+## Slices
+
+| Slice | What it does | State | Row |
+|---|---|---|---|
+| F23 | Plan entries 25.27-emb for the embedding steps (a)-(f) | merged 1aa675b3 | F23 |
+| F132 survey | IR2Vec, ProGraML, Inst2Vec survey, fact-checked | merged dbc1aeeb | F132 |
+| F427 s1 | llvm-sim walking skeleton: test and driver | merged f2828e33 | F427 |
+| F427 s2 | Whole-tree duplicate-function report from IR (uses llvm-sim) | merged 4a752224 | F427 |
+| F427 s3 | Replace llvm-sim (deleted upstream) with our own suffix-array matcher over textual IR | queued | F427 |
+| F85 25.160a | One-copy-of-each-library check and baseline (lane-13) | running | F85 |
+| F85 25.160b | Pin llvm-project 22.1.8 and build Support from source | queued | F85 |
+| F428 | AST engine, in process over source-built Tooling libraries | queued behind F85 25.160e | F428 |
+| F57 | Embeddings against the IR and AST engines (use 0) | queued behind F427 s3 | F57 |
+
 ## Scope
 
 Code deduplication and embedding models (russ, 2026-11-01: "Yes I still want

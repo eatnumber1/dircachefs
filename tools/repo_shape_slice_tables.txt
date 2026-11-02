@@ -1,7 +1,6 @@
 # Efforts whose AGENTS.md has no slice table yet (the list only shrinks:
 # docs/rules/process/slice-table.md). The foreman adds the table and removes
 # the line.
-dedup
 observability
 tooling
 tracing

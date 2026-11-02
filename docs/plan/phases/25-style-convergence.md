@@ -1049,6 +1049,12 @@ LLVM 22 support, Bazel build and F115's one-copy rule. Measure on the
 same duplicate cases against deterministic IR similarity and 25.27-exp's
 text embeddings (F57); no runtime or weights without evidence of a win.
 
+Amendment (2026-11-02, Milner): upstream deleted `llvm-sim`,
+`IRSimilarityIdentifier` and the IROutliner in llvm-project commit 1cf3b70d
+(merged 2026-07-31; 22.x and 23.x still ship them, 24.x will not). The IR
+engine ends on our own matcher over textual IR (F427 slice 3); see
+`docs/plan/notes/dedup-plan-2026-11-02.md`.
+
 Owner: Gemini via foreman for 25.27-0; not assigned for a-d (the orchestrator
 chooses). Dependencies: 25.48 for 25.27-0. Not before the reset.
 Reassigned (russ, 2026-10-17: "Sure"): to Gemini through agy, in lane-8

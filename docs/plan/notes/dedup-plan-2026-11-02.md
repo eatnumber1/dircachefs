@@ -75,3 +75,26 @@ band around the threshold reports near scores rather than flapping.
   (Main launched me early; I assume yes.)
 - F23's step (a) already failed its margin once; list it as "conditional on a
   new measurement" rather than queued?
+
+## Update 2026-11-02: upstream deleted llvm-sim (russ via Main)
+
+Verified from the primary source. llvm-project commit
+`1cf3b70dab75e05516d97ce3d71d7a7495c7fcad` (PR #211971, "[IPO] Remove IR
+Outliner", merged 2026-07-31, Sam Elliott) removed the IROutliner pass, the
+IRSimilarity analysis and the `llvm-sim` executable: "The IR Outliner has
+major bugs and no active maintainer, and is disabled by default. The new LLVM
+Policy states the pass should be removed." Discussion: "IR Outliner
+Status/Interest" on discourse.llvm.org. `release/22.x` (our 22.1.8) and
+`release/23.x` (branched 2026-07-14) still ship all three; the first release
+without them will be 24.x, not yet branched. `llvm-ir2vec` and `IR2Vec.cpp`
+are alive on main (commits to 2026-10-31); no deprecation notice found.
+Evidence: `llvmsim-verify/report.md` of the agy job, and `gh api` on the
+commit and the release/23.x tree.
+
+F427 therefore ends on our own matcher: slice 3 replaces the `llvm-sim` call
+in `tools/dedup/ir_dups` with a suffix-array search for maximal repeated
+regions over normalized textual IR (opcode and abstracted operand types), in
+C++ or the repository's existing tool language, with no LLVM library. The
+compile-to-IR, `llvm-link`, range-to-function and group-collapsing parts of
+slices 1 and 2 stay. Slice 2 landed on `llvm-sim` because 22.1.8 still ships
+it; it is not a base for anything after 22.x.
