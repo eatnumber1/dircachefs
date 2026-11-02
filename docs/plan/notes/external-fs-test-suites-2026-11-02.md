@@ -1,6 +1,9 @@
 # External filesystem test suites for dcfs: survey and recommendations
 
 Researched by: agy/gemini-3.8-flash-high
+Fact-checked by: claude-haiku-5-5 (cross-family; two rounds, three slices;
+not reached: SibylFS blind-spot and 18% claims, CrashMonkey cow_brd, nfstest
+man page, Hydra, Monarch, FuzzSync, ALICE, BOB, Ferrite)
 
 Question (russ, 2026-11-01, tests effort): which existing filesystem test
 suites would catch dcfs bugs that our tests and xfstests do not? Read
