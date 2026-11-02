@@ -2496,6 +2496,32 @@ class LivenessTest(Fixture):
             dashboard.collect_liveness(self.env, {})
         self.assertIn("plan", str(ctx.exception))
 
+    def test_a_pool_without_a_plan_is_accepted(self):
+        doc = liveness_doc(pools=[
+            {"name": "Claude Max week", "used_pct": 60, "note": ""}])
+        self.write_liveness(doc)
+        self.assertEqual(dashboard.collect_liveness(self.env, {}), doc)
+
+    def test_a_pool_without_a_plan_or_a_reading_renders(self):
+        panel = self.liveness_panel(self.render(liveness_doc(pools=[
+            {"name": "Cloudflare daily", "note": "no reading"}])))
+        self.assertIn("Cloudflare daily", panel)
+
+    def test_a_refresh_over_a_planless_pool_is_fresh_not_stale(self):
+        doc = liveness_doc(pools=[
+            {"name": "Claude Max week", "used_pct": 60, "note": ""}])
+        self.write_liveness(doc)
+        state = dashboard.refresh(self.env)
+        self.assertEqual(state["liveness"], doc)
+        self.assertNotIn("liveness", state.get("stale", []))
+
+    def test_a_check_with_a_pst_offset_is_aged_by_the_instant(self):
+        when = (NOW - datetime.timedelta(hours=1)).astimezone(
+            datetime.timezone(datetime.timedelta(hours=-8)))
+        panel = self.liveness_panel(
+            self.render(liveness_doc(checked_at=when.isoformat())))
+        self.assertNotIn("STALE", panel)
+
     def test_a_fresh_check_renders_last_check_and_all_three_tables(self):
         panel = self.liveness_panel(self.render(liveness_doc()))
         self.assertIn("last check", panel)

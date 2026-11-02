@@ -1602,7 +1602,7 @@ def collect_liveness(env, state):
             raise CollectorError("foreman %s has unknown state %r"
                                  % (foreman.get("name"), foreman.get("state")))
     for pool in doc.get("pools", []):
-        if pool.get("plan") not in POOL_PLANS:
+        if pool.get("plan", "on") not in POOL_PLANS:
             raise CollectorError("pool %s has unknown plan %r"
                                  % (pool.get("name"), pool.get("plan")))
     return doc
@@ -3283,8 +3283,11 @@ def h_liveness(state, now):
              if rows else h_empty("no foremen"))
     rows = []
     for p in liveness.get("pools", []):
-        rows.append([esc(p["name"]), pct_text(p["used_pct"]) + "%",
-                     h_chip(p["plan"]), esc(p.get("note", ""))])
+        used = p.get("used_pct")
+        rows.append([esc(p["name"]),
+                     "" if used is None else pct_text(used) + "%",
+                     h_chip(p["plan"]) if "plan" in p else "",
+                     esc(p.get("note", ""))])
     body += (h_table(["pool", "used", "plan", "note"], rows)
              if rows else h_empty("no pools"))
     escalations = liveness.get("escalations", [])

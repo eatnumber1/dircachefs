@@ -1829,7 +1829,8 @@ liveness, merged and CI.
 - **Liveness** reads `liveness.json` from the dashboard directory, written by
   a scheduled check every 2 h. Its keys are `checked_at` (ISO UTC),
   `foremen` (each with `name`, `state` and `note`), `pools` (each with
-  `name`, `used_pct`, `plan` and `note`) and `escalations` (strings). A
+  `name`, `note`, and `used_pct` and `plan` when the pool has them) and
+  `escalations` (strings). A
   foreman's `state` is one of `alive`, `moving`, `quiet`, `paused`,
   `retired`; a pool's `plan` is `on` or `off`. The panel shows the last
   check's age (marked `STALE` when older than 3 h, the 2 h cadence plus 1 h
