@@ -10,7 +10,6 @@
 #include "test/qemu/guest/sqlite_verdict.h"
 
 #include <csignal>
-
 #include <optional>
 #include <string>
 
@@ -72,7 +71,8 @@ TEST(ParseTest, ZeroErrorsOutOfManyTestsHasCountsAndNoNames) {
 }
 
 TEST(ParseTest, FailuresLineGivesSortedUniqueNames) {
-  TestfixtureResult r = Parse(Output(kThreeErrors, kSomeTests, "b-2.1 a-1.2 a-1.1 a-1.2"));
+  TestfixtureResult r =
+      Parse(Output(kThreeErrors, kSomeTests, "b-2.1 a-1.2 a-1.1 a-1.2"));
   EXPECT_TRUE(r.has_summary);
   EXPECT_EQ(r.errors, kThreeErrors);
   EXPECT_EQ(r.tests_run, kSomeTests);
@@ -158,8 +158,8 @@ TEST(JudgeTest, DcfsNonZeroExitWhereNativeExitedZeroIsDcfsFailure) {
 }
 
 TEST(JudgeTest, ExtraFailedNameOnlyUnderDcfsIsDcfsFailure) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(1, 5, "a-1.2"), kFailedExit),
-                  kNoKnown),
+  EXPECT_EQ(Judge(Parse(Output(0, 5)),
+                  Parse(Output(1, 5, "a-1.2"), kFailedExit), kNoKnown),
             Verdict::kDcfsFailure);
 }
 

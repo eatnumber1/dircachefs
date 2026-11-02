@@ -2,8 +2,8 @@
 #include "test/qemu/guest/sqlite_verdict.h"
 
 #include <algorithm>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <ranges>
 #include <string>
