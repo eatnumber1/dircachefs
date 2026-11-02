@@ -2237,6 +2237,133 @@ TEST_F(DirCacheFSTest, RenameFlagsAndRefusalsMatchTheModel) {
               IsOkAndHolds(UnorderedElementsAre(".", "..", "b", "c", "e")));
 }
 
+// Every errno dcfs itself returns from a rename (the model's
+// RenameErrorAtomic: a refusal before the backing syscall) leaves the
+// cache's entries for both names equal to the backing's, and the check
+// reads nothing from the backing through the cache (backing_calls stays
+// 0). RENAME_WHITEOUT (overlayfs's) and any other unknown flag are refused
+// before any resolve (dir_cache_fs.cc:1354).
+TEST_F(DirCacheFSTest,
+       ARefusedRenameBeforeResolveLeavesBothNamesAsTheBackingHoldsThem) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/a"));
+  WriteFile(Path("d/b"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(Id("b", d), IsOk());
+
+  StartTrace();
+  EXPECT_EQ(Rename2(d, "a", d, "b", RENAME_WHITEOUT).error, -EINVAL);
+  EXPECT_EQ(Rename2(d, "a", d, "b", RENAME_NOREPLACE | RENAME_EXCHANGE).error,
+            -EINVAL);
+  counter_.Reset();
+  EXPECT_EQ(Cached(d, "a"),
+            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
+  EXPECT_EQ(Cached(d, "b"),
+            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/b"))));
+  EXPECT_EQ(counter_.counts().backing_calls, 0);
+}
+
+// A rename out of or into a stub, or across one, is EXDEV (the model's
+// RenameErrorAtomic at the boundary, dir_cache_fs.cc:1359-1361 and
+// :1387-1388 and :1399-1400): the parent or the new parent is a stub, or
+// the source or the destination is one. Each leaves the directory's
+// cacheable names equal to the backing's (the stub-side names are not
+// cacheable), and the check reads nothing from the backing through the
+// cache.
+TEST_F(DirCacheFSTest, ARenameAcrossAStubIsRefused) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+  WriteFile(Path("d/a"));
+  WriteFile(Path("d/f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  MountBelow("d/mp");  // After d's row, before its listing.
+  auto [lookup, entry] = Lookup(d, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId stub = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(Id("f", d), IsOk());
+
+  StartTrace();
+  EXPECT_EQ(Rename(stub, "inside", d, "f").error, -EXDEV);
+  EXPECT_EQ(Rename(d, "a", stub, "a").error, -EXDEV);
+  EXPECT_EQ(Rename(d, "mp", d, "mp2").error, -EXDEV);
+  EXPECT_EQ(Rename(d, "f", d, "mp").error, -EXDEV);
+  counter_.Reset();
+  EXPECT_EQ(Cached(d, "a"),
+            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
+  EXPECT_EQ(Cached(d, "f"),
+            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/f"))));
+  EXPECT_EQ(counter_.counts().backing_calls, 0);
+}
+
+// A rename of a source that is not there is ENOENT (the model's
+// RenameErrorAtomic, dir_cache_fs.cc:1383), before phase 1: the source's
+// negative dentry is recorded, the destination's is untouched, and the
+// check reads nothing from the backing through the cache.
+TEST_F(DirCacheFSTest, ARenameOfAMissingSourceIsNoent) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/b"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(Id("b", d), IsOk());  // Populates d.
+
+  StartTrace();
+  EXPECT_EQ(Rename(d, "missing", d, "b").error, -ENOENT);
+  counter_.Reset();
+  EXPECT_EQ(Cached(d, "missing").first, LookupResult::Kind::kNegative);
+  EXPECT_EQ(Cached(d, "b"),
+            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/b"))));
+  EXPECT_EQ(counter_.counts().backing_calls, 0);
+}
+
+// A RENAME_EXCHANGE with no destination is ENOENT (the model's
+// RenameErrorAtomic, dir_cache_fs.cc:1403), before phase 1: the source's
+// dentry is untouched, the destination's negative dentry is recorded, and
+// the check reads nothing from the backing through the cache.
+TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/a"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+
+  StartTrace();
+  EXPECT_EQ(Rename2(d, "a", d, "missing", RENAME_EXCHANGE).error, -ENOENT);
+  counter_.Reset();
+  EXPECT_EQ(Cached(d, "a"),
+            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
+  EXPECT_EQ(Cached(d, "missing").first, LookupResult::Kind::kNegative);
+  EXPECT_EQ(counter_.counts().backing_calls, 0);
+}
+
+// A rename the backing refuses (EACCES, a caller who may not write the
+// directory) is returned unchanged (the model's RenameCanRefuse), after a
+// best-effort re-resolve (dir_cache_fs.cc:1446-1447, ReresolveAfterFailure
+// at :1518) that restores both names: the cache's entries for both equal
+// the backing's, and the check reads nothing from the backing through the
+// cache.
+TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/b"));
+  WriteFile(Path("d/c"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(Id("b", d), IsOk());  // Populates d.
+  ASSERT_THAT(Id("c", d), IsOk());
+
+  StartTrace();
+  EXPECT_EQ(Rename2(d, "c", d, "b", 0, 1000, 1000).error, -EACCES);
+  counter_.Reset();
+  EXPECT_EQ(Cached(d, "c"),
+            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/c"))));
+  EXPECT_EQ(Cached(d, "b"),
+            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/b"))));
+  EXPECT_EQ(counter_.counts().backing_calls, 0);
+}
+
 // A getattr and a readdirplus of directories whose attributes are unknown
 // (left so by the setup): each refreshes them (its statx, then a fill).
 TEST_F(DirCacheFSTest, UnknownAttributesAreRefreshed) {
