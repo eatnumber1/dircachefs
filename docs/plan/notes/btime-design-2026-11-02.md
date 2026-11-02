@@ -327,7 +327,9 @@ leaves out needs no configuration of its own.
   harmless (`VerifyBackingIdentity` checks the mask, and unknown agrees),
   so no reopen needs a drop. `RowsOf` and `ReuseDetected` keep `IdentOf`.
 - **The writers.**
-  `Written(old, i, raw, over) == LET v == IF raw THEN i.raw ELSE i.bt IN IF ~over /\ ~KnownBt(v) THEN old ELSE IF ~KnownBt(v) /\ "unknown_as_zero" \in BtimeBugs THEN ZeroBt ELSE v`.
+  ```
+  Written(old, i, raw, over) == LET v == IF raw THEN i.raw ELSE i.bt IN IF ~over /\ ~KnownBt(v) THEN old ELSE IF ~KnownBt(v) /\ "unknown_as_zero" \in BtimeBugs THEN ZeroBt ELSE v
+  ```
   `FileRow` (a new row: `Upsert`'s insert, `DotLookup`) writes
   `Written(0, i, "upsert_raw" \in BtimeBugs, TRUE)`; `Upsert`'s match branch
   writes
@@ -337,7 +339,9 @@ leaves out needs no configuration of its own.
   NFS client holds, whose row is a file row and whose `Resolve(r)` reaches
   an object `x` (an identity-verified descriptor), statx of `x`:
 
-`rows'[r].bt = Written(rows[r].bt, i, "refresh_raw" \in BtimeBugs, "refresh_overwrite" \in BtimeBugs)`
+```
+rows'[r].bt = Written(rows[r].bt, i, "refresh_raw" \in BtimeBugs, "refresh_overwrite" \in BtimeBugs)
+```
 for some `i` in `Seen(x)`. It stands for every `WriteAttrs` caller on a file
 row: `RefreshAttrs` (`StatNode`), `RefreshAttrsFromFd`, `FillHeldAttrs` (a held
 descriptor, verified when opened), `RecordNewLink` (`StatNode` on the link's
@@ -359,17 +363,19 @@ it can write that object's btime into the row, so it adds states to the
   (`DirCacheFS::LinkRemoved` → `RecordRelinked` → `ReinstateInode`, an INSERT),
   when `Up`, `Idle`, `Answering`, `rec[r] # None`, `~rows[r].ex` and
   `bName[n] = None`. It writes
-  `rows'[r] = [FileRow(rec[r], i, kin[r].gen) EXCEPT !.bt = Written(0, i, "reinstate_raw" \in BtimeBugs, TRUE)]`
+  ```
+  rows'[r] = [FileRow(rec[r], i, kin[r].gen) EXCEPT !.bt = Written(0, i, "reinstate_raw" \in BtimeBugs, TRUE)]
+  ```
   for some `i` in `Seen(rec[r])`; `bName'[n] = rec[r]`; `rec'[r] = None`;
   `MarkDirty({r})`; `nextId` unchanged. It is the one writer of a row for an
   object that has none, from a held descriptor. Two choices, both the code's:
   - **It keeps the nodeid's generation.** `LinkRemoved` passes the removed
     record's `row.fuse_gen` to `RecordRelinked`, which binds it in
     `ReinstateInode`, and replies `entry.generation = row.fuse_gen`. The
-    model's removed record keeps no row (`Unlink` sets `rows'[r] =
-    NoRow`), but a removed record exists only while the kernel holds the
-    nodeid (`Unlink` sets `rec` only where `kin[r].held`, and `Evict`
-    clears both), so `kin[r].gen` is that generation. A `Relink` that
+    model's removed record keeps no row (`Unlink` sets
+    `rows'[r] = NoRow`), but a removed record exists only while the kernel
+    holds the nodeid (`Unlink` sets `rec` only where `kin[r].held`, and
+    `Evict` clears both), so `kin[r].gen` is that generation. A `Relink` that
     minted a fresh one would make the fixed spec fail `ServedWhileLive`:
     an NFS handle taken before the unlink carries the old generation, and
     `DotAnswer` would answer the new one.
@@ -388,7 +394,9 @@ it can write that object's btime into the row, so it adds states to the
   `"btime"`), `dbRootBt` (the root row's) and a ghost `dbRootOf` (the
   `rootBt` that `dbRootBt` was last written from, as `bobj`).
   - **`Init`**:
-    `rootBt = IF "btime" \in Evidence THEN Max({GenOf[o] : o \in Objs}) + 1 ELSE 0`
+    ```
+    rootBt = IF "btime" \in Evidence THEN Max({GenOf[o] : o \in Objs}) + 1 ELSE 0
+    ```
     (a btime no file has), and `dbRootBt = dbRootOf = rootBt`: the database is
     populated, as `Init`'s `dbSid = sid` says.
     Starting `dbRootBt` at 0 would make the first `Start` agree with any
@@ -407,19 +415,29 @@ it can write that object's btime into the row, so it adds states to the
     `HandlesResolveToTheirObject` fails there in the fixed spec too.
     Section 3.4 says why that case needs no configuration of its own.
   - **The start** probes the root from `RootSeen`: `Start` requires
-    `BtAgree(dbRootBt, p.bt)` for its probe `p` unless `"root_no_btime"
-    \in BtimeBugs`, and `StartRefused` takes the other case as it takes
-    another `sid`. Both write `dbRootBt` (`Start` as `Written(dbRootBt, p,
-    "root_raw" \in BtimeBugs, "root_overwrite" \in BtimeBugs)`,
-    `StartRefused` as `Written(0, p, "root_raw" \in BtimeBugs, TRUE)`, a
-    new database) and `dbRootOf' = rootBt`; `Wipe` sets both to 0.
+    `BtAgree(dbRootBt, p.bt)` for its probe `p` unless the bug
+    `"root_no_btime"` is on, and `StartRefused` takes the other case as it
+    takes another `sid`. Both write `dbRootBt` and `dbRootOf' = rootBt`;
+    `Start` writes
+    ```
+    dbRootBt' = Written(dbRootBt, p, "root_raw" \in BtimeBugs,
+                        "root_overwrite" \in BtimeBugs)
+    ```
+    and `StartRefused`, a new database, writes
+    ```
+    dbRootBt' = Written(0, p, "root_raw" \in BtimeBugs, TRUE)
+    ```
+    `Wipe` sets both to 0.
   - **`RefreshRoot`**, a new action (the second review's MED finding):
     every `WriteAttrs` of the root row, which goes through `OpenRoot` and
     no `VerifyBackingIdentity` (`RefreshAttrs` of `cache::kRootInode`, a
     GETATTR of `/`). When `Up`, `Idle` and `Answering`, for some `p` in
-    `RootSeen`, `dbRootBt' = Written(dbRootBt, p, "refresh_raw" \in
-    BtimeBugs, "refresh_overwrite" \in BtimeBugs)` and `dbRootOf' =
-    rootBt`. The same members as `Refresh`, since both are
+    `RootSeen`, it writes
+    ```
+    dbRootBt' = Written(dbRootBt, p, "refresh_raw" \in BtimeBugs,
+                        "refresh_overwrite" \in BtimeBugs)
+    ```
+    and `dbRootOf' = rootBt`. The same members as `Refresh`, since both are
     `cache::UpdateAttr` (`kSqlUpdateAttr`).
 - **A ghost for the listing's compare.** `cmpSplit` (history, as
   `badMade`): `Lookup` sets it when, for a row with the probe's inode
@@ -437,7 +455,9 @@ cannot:
 
 - `LiveRowMatches` (the `FindMatchingRows` site): a live object's file row
   matches the object's probe,
-  `\A r \in FileRowIds(rows) : bState[rows[r].obj] = "alive" => UpsertMatch(rows[r], IdentOf(rows[r].obj))`.
+  ```
+  \A r \in FileRowIds(rows) : bState[rows[r].obj] = "alive" => UpsertMatch(rows[r], IdentOf(rows[r].obj))
+  ```
   It is listed only in configurations without `ProbeByName`, `VolatileHandles`
   and `Swap`, where a live object's row may rightly stop matching: the btime
   ones below. It is needed because under `"upsert_raw"` the reopen site
@@ -456,7 +476,9 @@ cannot:
 - `KnownBtimeKept`, an action property (the third HIGH finding): within
   a run, a file row that keeps its object keeps a known btime,
 
-`[][(Up /\ Up') => \A r \in Ids : rows[r].ex /\ ~rows[r].stub /\ rows'[r].ex /\ rows'[r].obj = rows[r].obj /\ KnownBt(rows[r].bt) => rows'[r].bt = rows[r].bt]_vars`.
+```
+[][(Up /\ Up') => \A r \in Ids : rows[r].ex /\ ~rows[r].stub /\ rows'[r].ex /\ rows'[r].obj = rows[r].obj /\ KnownBt(rows[r].bt) => rows'[r].bt = rows[r].bt]_vars
+```
 `Up'` leaves out `PowerLoss`, which rolls rows back.
 - `StubBtimeIsItsBoundarys`:
 `\A s \in StubIds : rows[s].ex => rows[s].bt \in {0, Btime(rows[s].bobj)}`.
@@ -465,7 +487,9 @@ cannot:
   later start of the same backing).
 - `KnownRootBtimeKept`, an action property: a root row written from the same
   root keeps a known btime,
-  `[][(KnownBt(dbRootBt) /\ dbRootOf' = dbRootOf) => dbRootBt' = dbRootBt]_vars`.
+  ```
+  [][(KnownBt(dbRootBt) /\ dbRootOf' = dbRootOf) => dbRootBt' = dbRootBt]_vars
+  ```
   `Wipe` (0) and `StartRefused` (another root, after `SwapRootBt = "other"`)
   change `dbRootOf`, so they are out of it; `Start` and `RefreshRoot` on the
   same root are in it. That reading of `StartRefused` needs
