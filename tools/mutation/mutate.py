@@ -860,16 +860,25 @@ def cleanup(args, src, startup, scratch):
     rmtree_force(scratch)
 
 
-def run_phases(args, src, phases, timeout, startup=()):
+# A mutant's compiles and test images are one-off entries: written to the disk
+# cache they filled the CI runner's disk in about two hours (run
+# 41298435225), since Bazel enforces the cache's size limit only while its
+# server idles, which back-to-back mutants never let it do. The baseline
+# alone uses the disk cache (it warms the scratch tree from the restored one).
+MUTANT_FLAGS = ("--disk_cache=",)
+
+
+def run_phases(args, src, phases, timeout, startup=(), flags=()):
     """(exit status, output) of the killer phases in order, stopping at the
-    first that does not pass; a phase that times out is status 3 (a hang)."""
+    first that does not pass; a phase that times out is status 3 (a hang).
+    `flags` are Bazel options added to every phase."""
     rc, tail = 0, ""
     for killers in phases:
         try:
             p = subprocess.run(
                 bazel_command(args) + list(startup) + [
                     "test", "--notest_keep_going", "--test_output=errors",
-                    "--jobs=2", "--local_test_jobs=2"] + killers,
+                    "--jobs=2", "--local_test_jobs=2"] + list(flags) + killers,
                 cwd=src, capture_output=True, timeout=timeout)
             rc = p.returncode
             tail = (p.stdout + p.stderr).decode("utf-8", "replace")
@@ -880,14 +889,14 @@ def run_phases(args, src, phases, timeout, startup=()):
     return rc, tail
 
 
-def confirm_kill(args, src, startup, target, timeout):
+def confirm_kill(args, src, startup, target, timeout, flags=()):
     """True when `target` fails again with its cached result ignored: a
     test that failed once and passes now is flaky, not a kill."""
     try:
         p = subprocess.run(
             bazel_command(args) + list(startup) + [
                 "test", "--nocache_test_results", "--test_output=errors",
-                "--jobs=2", "--local_test_jobs=2", target],
+                "--jobs=2", "--local_test_jobs=2"] + list(flags) + [target],
             cwd=src, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return True
@@ -1054,12 +1063,12 @@ def run(args):
             t = time.time()
             try:
                 rc, tail = run_phases(args, src, phases, args.timeout,
-                                      startup)
+                                      startup, MUTANT_FLAGS)
                 status, killer = judge_one(rc, tail, m)
                 if (status == "killed" and killer
                         and needs_confirm(lang, tail)
                         and not confirm_kill(args, src, startup, killer,
-                                             args.timeout)):
+                                             args.timeout, MUTANT_FLAGS)):
                     status = "flaky"
             finally:
                 with open(path, "wb") as f:
