@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/foreman_history.h"
 
-#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
 #include <cstddef>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -136,21 +137,18 @@ absl::StatusOr<struct stat> StatEntry(const std::string &path) {
   return backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
 }
 
-// A name in a directory and whether the filesystem says it is a directory
-// (getdents64's d_type).
-struct DirectoryEntry {
-  std::string name;
-  bool directory;
-};
-
 // The getdents64 buffer: a performance choice (the loop reads to the end, so
 // any size gives the same result).
 constexpr size_t kDirentBytes = 32768;
 
-// The entries of the open directory `dir` except "." and "..".
-absl::StatusOr<std::vector<DirectoryEntry>> ListDirectory(
+// The mode a directory is given before its entries are removed: the owner may
+// list and change it (git leaves a checkout's directories read-only).
+constexpr mode_t kRemovableDirMode = 0700;
+
+// The names in the open directory `dir` except "." and "..".
+absl::StatusOr<std::vector<std::string>> ListDirectory(
     const FileDescriptor &dir) {
-  std::vector<DirectoryEntry> entries;
+  std::vector<std::string> names;
   std::vector<char> buf(kDirentBytes);
   while (true) {
     // getdents64(2) ERRORS: EBADF, EFAULT, EINVAL (a buffer this large) and
@@ -158,57 +156,62 @@ absl::StatusOr<std::vector<DirectoryEntry>> ListDirectory(
     // while open, which only another process can do. All are returned as they
     // are.
     ASSIGN_OR_RETURN(ssize_t n,
-                     syscalls::getdents64(dir, buf.data(), buf.size()));
+                     backing::Getdents64(dir, buf.data(), buf.size()));
     if (n == 0) break;
     for (ssize_t pos = 0; pos < n;) {
       const auto *entry =
           reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
       pos += entry->d_reclen;
-      const std::string_view name(entry->d_name);
+      std::string_view name(entry->d_name);
       if (name == "." || name == "..") continue;
-      entries.push_back({std::string(name), entry->d_type == DT_DIR});
+      names.emplace_back(name);
     }
   }
-  return entries;
+  return names;
 }
 
-absl::Status RemoveContents(const FileDescriptor &dir);
-
-// Removes the entry `entry` of the open directory `dir`, a directory with
-// everything below it, without following a symlink (openat O_NOFOLLOW).
-absl::Status RemoveEntry(const FileDescriptor &dir,
-                         const DirectoryEntry &entry) {
-  if (!entry.directory) return syscalls::unlinkat(dir, entry.name, 0);
-  // The d_type said directory a moment ago; openat(2) ERRORS: ENOTDIR, ELOOP
-  // and ENOENT need another process to have swapped the name since. All are
-  // returned as they are.
-  ASSIGN_OR_RETURN(
-      FileDescriptor child,
-      syscalls::openat(dir, entry.name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
-  RETURN_IF_ERROR(RemoveContents(child));
-  return syscalls::unlinkat(dir, entry.name, AT_REMOVEDIR);
-}
-
-// Removes what is below `dir`, an open directory, making it writable first
-// (git leaves the checkout's directories read-only to everyone but the owner).
-absl::Status RemoveContents(const FileDescriptor &dir) {
-  RETURN_IF_ERROR(syscalls::fchmod(dir, 0700));
-  ASSIGN_OR_RETURN(std::vector<DirectoryEntry> names, ListDirectory(dir));
-  for (const DirectoryEntry &entry : names) {
-    RETURN_IF_ERROR(RemoveEntry(dir, entry));
+// Every path below the directory `path`, each directory before its contents,
+// read top down with a stack instead of recursion: each directory is opened
+// without following a symlink, made writable (git leaves the checkout's
+// directories read-only to everyone but the owner), and listed, and its
+// subdirectories are pushed for a later pass. A directory that cannot be
+// opened or listed is kept for removal but not descended into.
+std::vector<std::string> CollectTree(const std::string &path) {
+  std::vector<std::string> stack = {path};
+  std::vector<std::string> all;
+  while (!stack.empty()) {
+    std::string dir = std::move(stack.back());
+    stack.pop_back();
+    absl::StatusOr<FileDescriptor> fd =
+        backing::Openat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (!fd.ok()) continue;
+    backing::Fchmod(*fd, kRemovableDirMode).IgnoreError();
+    absl::StatusOr<std::vector<std::string>> listed = ListDirectory(*fd);
+    if (!listed.ok()) continue;
+    for (const std::string &name : *listed) {
+      std::string child = absl::StrCat(dir, "/", name);
+      all.push_back(child);
+      // lstat, not d_type: a filesystem may leave d_type unknown.
+      absl::StatusOr<struct stat> st = StatEntry(child);
+      if (st.ok() && S_ISDIR(st->st_mode)) stack.push_back(child);
+    }
   }
-  return absl::OkStatus();
+  return all;
 }
 
-// Removes the tree at `path` if there is one, making each directory writable
-// first and not following a symlink. Best effort: a failure here never hides
-// the error that led to it (RemovePartialGate looks for the entry again).
+// Removes the tree at `path` if there is one, not following a symlink. Best
+// effort: a failure here never hides the error that led to it
+// (RemovePartialGate looks for the entry again). The paths are collected
+// first (CollectTree makes each directory writable), then removed, deepest
+// first.
 void RemoveTree(const std::string &path) {
-  absl::StatusOr<FileDescriptor> dir =
-      syscalls::open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-  if (!dir.ok()) return;
-  RemoveContents(*dir).IgnoreError();
-  syscalls::rmdir(path).IgnoreError();
+  std::vector<std::string> tree = CollectTree(path);
+  for (const std::string &entry : std::views::reverse(tree)) {
+    absl::StatusOr<struct stat> st = StatEntry(entry);
+    int flags = st.ok() && S_ISDIR(st->st_mode) ? AT_REMOVEDIR : 0;
+    backing::Unlinkat(DirFd::Cwd(), entry, flags).IgnoreError();
+  }
+  backing::Unlinkat(DirFd::Cwd(), path, AT_REMOVEDIR).IgnoreError();
 }
 
 // Removes what a failed `worktree add` left at `gate`, if anything: a directory
