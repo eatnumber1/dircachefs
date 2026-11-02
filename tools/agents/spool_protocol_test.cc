@@ -33,12 +33,15 @@ constexpr std::string_view kId = "1730412345123456789-4242-3";
 constexpr size_t kMaxRequestBytes = 4096;
 constexpr size_t kMaxBranchChars = 100;
 constexpr size_t kMaxNameChars = 60;
+// The size limit of the answer's text, in bytes (chosen: 64 KiB, as in
+// spool_protocol.cc).
+constexpr size_t kMaxAnswerBytes = 65536;
 
 // The request as the sandbox writes it: the fields in the proto's order,
 // compact, and the name only when it is set.
-std::string RequestJson(std::string_view id, std::string_view kind,
-                        std::string_view lane, std::string_view branch,
-                        std::string_view name = "") {
+std::string RequestJsonText(std::string_view id, std::string_view kind,
+                            std::string_view lane, std::string_view branch,
+                            std::string_view name = "") {
   std::string json =
       absl::StrCat(R"({"id":")", id, R"(","kind":")", kind, R"(","lane":")",
                    lane, R"(","branch":")", branch, "\"");
@@ -137,41 +140,42 @@ TEST(SpoolProtocolTest, ParseRequestRefusals) {
                "\"branch\":\"a\tb\"}",
        .message = "the request is not valid JSON"},
       // id: digits and '-'.
-      {.json = RequestJson("", "check", "1", "b"),
+      {.json = RequestJsonText("", "check", "1", "b"),
        .message = "id must match [0-9-]{1,64}"},
-      {.json = RequestJson("1-1-x", "check", "1", "b"),
+      {.json = RequestJsonText("1-1-x", "check", "1", "b"),
        .message = "id must match [0-9-]{1,64}"},
-      {.json = RequestJson("1 1", "check", "1", "b"),
+      {.json = RequestJsonText("1 1", "check", "1", "b"),
        .message = "id must match [0-9-]{1,64}"},
       // id: at most 64 bytes, the stem of the request's file name.
-      {.json = RequestJson(std::string(kIdLimit + 1, '7'), "check", "1", "b"),
+      {.json =
+           RequestJsonText(std::string(kIdLimit + 1, '7'), "check", "1", "b"),
        .message = "id must match [0-9-]{1,64}"},
       // kind: the closed set, exact.
-      {.json = RequestJson(kId, "rebase", "1", "b"),
+      {.json = RequestJsonText(kId, "rebase", "1", "b"),
        .message = "kind must be check, merge or keep_ref"},
-      {.json = RequestJson(kId, "", "1", "b"),
+      {.json = RequestJsonText(kId, "", "1", "b"),
        .message = "kind must be check, merge or keep_ref"},
-      {.json = RequestJson(kId, "CHECK", "1", "b"),
+      {.json = RequestJsonText(kId, "CHECK", "1", "b"),
        .message = "kind must be check, merge or keep_ref"},
       // lane: 1 to 3 digits, no leading zero unless it is exactly "0".
-      {.json = RequestJson(kId, "check", "1000", "b"),
+      {.json = RequestJsonText(kId, "check", "1000", "b"),
        .message = "lane must be 1 to 3 digits with no leading zero"},
-      {.json = RequestJson(kId, "check", "", "b"),
+      {.json = RequestJsonText(kId, "check", "", "b"),
        .message = "lane must be 1 to 3 digits with no leading zero"},
-      {.json = RequestJson(kId, "check", "1a", "b"),
+      {.json = RequestJsonText(kId, "check", "1a", "b"),
        .message = "lane must be 1 to 3 digits with no leading zero"},
-      {.json = RequestJson(kId, "check", "-1", "b"),
+      {.json = RequestJsonText(kId, "check", "-1", "b"),
        .message = "lane must be 1 to 3 digits with no leading zero"},
       // lane: no leading zero unless it is exactly "0" (the lane directory
       // is lanes/lane-N: a request spelled 007 is checked as lane-7 while
       // the request still says 007).
-      {.json = RequestJson(kId, "check", "007", "b"),
+      {.json = RequestJsonText(kId, "check", "007", "b"),
        .message = "lane must be 1 to 3 digits with no leading zero"},
-      {.json = RequestJson(kId, "check", "07", "b"),
+      {.json = RequestJsonText(kId, "check", "07", "b"),
        .message = "lane must be 1 to 3 digits with no leading zero"},
-      {.json = RequestJson(kId, "check", "00", "b"),
+      {.json = RequestJsonText(kId, "check", "00", "b"),
        .message = "lane must be 1 to 3 digits with no leading zero"},
-      {.json = RequestJson(kId, "check", "000", "b"),
+      {.json = RequestJsonText(kId, "check", "000", "b"),
        .message = "lane must be 1 to 3 digits with no leading zero"},
       // lane: a JSON string, not a number; the text is valid JSON, so the
       // refusal names the field, not the text.
@@ -206,32 +210,32 @@ TEST(SpoolProtocolTest, ParseRequestRefusals) {
            R"({"id":"1-1-1","kind":"merge","lane":"1","branch":"b","name":""})",
        .message = "name is only for the keep_ref kind"},
       // branch: [A-Za-z0-9._/-]{1,100}, no leading '-', no "..", not "main".
-      {.json = RequestJson(kId, "check", "1",
-                           std::string(kMaxBranchChars + 1, 'a')),
+      {.json = RequestJsonText(kId, "check", "1",
+                               std::string(kMaxBranchChars + 1, 'a')),
        .message = "branch must match [A-Za-z0-9._/-]{1,100}"},
-      {.json = RequestJson(kId, "check", "1", ""),
+      {.json = RequestJsonText(kId, "check", "1", ""),
        .message = "branch must match [A-Za-z0-9._/-]{1,100}"},
-      {.json = RequestJson(kId, "check", "1", "a b"),
+      {.json = RequestJsonText(kId, "check", "1", "a b"),
        .message = "branch must match [A-Za-z0-9._/-]{1,100}"},
-      {.json = RequestJson(kId, "check", "1", "-b"),
+      {.json = RequestJsonText(kId, "check", "1", "-b"),
        .message = "branch must not start with '-'"},
-      {.json = RequestJson(kId, "check", "1", "a..b"),
+      {.json = RequestJsonText(kId, "check", "1", "a..b"),
        .message = "branch must not contain \"..\""},
-      {.json = RequestJson(kId, "check", "1", "main"),
+      {.json = RequestJsonText(kId, "check", "1", "main"),
        .message = "branch must not be \"main\""},
       // name: for keep_ref only, [A-Za-z0-9._-]{1,60}, no leading '.' or '-'.
-      {.json = RequestJson(kId, "keep_ref", "1", "b",
-                           std::string(kMaxNameChars + 1, 'a')),
+      {.json = RequestJsonText(kId, "keep_ref", "1", "b",
+                               std::string(kMaxNameChars + 1, 'a')),
        .message = "name must match [A-Za-z0-9._-]{1,60}"},
-      {.json = RequestJson(kId, "keep_ref", "1", "b", "a/b"),
+      {.json = RequestJsonText(kId, "keep_ref", "1", "b", "a/b"),
        .message = "name must match [A-Za-z0-9._-]{1,60}"},
-      {.json = RequestJson(kId, "keep_ref", "1", "b", ".hidden"),
+      {.json = RequestJsonText(kId, "keep_ref", "1", "b", ".hidden"),
        .message = "name must not start with '.' or '-'"},
-      {.json = RequestJson(kId, "keep_ref", "1", "b", "-dash"),
+      {.json = RequestJsonText(kId, "keep_ref", "1", "b", "-dash"),
        .message = "name must not start with '.' or '-'"},
-      {.json = RequestJson(kId, "keep_ref", "1", "b"),
+      {.json = RequestJsonText(kId, "keep_ref", "1", "b"),
        .message = "name is required for the keep_ref kind"},
-      {.json = RequestJson(kId, "check", "1", "b", "x"),
+      {.json = RequestJsonText(kId, "check", "1", "b", "x"),
        .message = "name is only for the keep_ref kind"},
   };
   for (const ParseRefusal &refusal : refusals) {
@@ -245,26 +249,26 @@ TEST(SpoolProtocolTest, ParseRequestRefusals) {
 // the lane 0, a 100-character branch, a 60-character name.
 TEST(SpoolProtocolTest, ParseRequestAcceptsTheBoundaries) {
   EXPECT_THAT(ParseRequest(RequestOfExactSize(kMaxRequestBytes)), IsOk());
-  EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "999", "b")), IsOk());
-  EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "0", "b")), IsOk());
-  EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "7", "b")), IsOk());
-  EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "1",
-                                       std::string(kMaxBranchChars, 'a'))),
+  EXPECT_THAT(ParseRequest(RequestJsonText(kId, "check", "999", "b")), IsOk());
+  EXPECT_THAT(ParseRequest(RequestJsonText(kId, "check", "0", "b")), IsOk());
+  EXPECT_THAT(ParseRequest(RequestJsonText(kId, "check", "7", "b")), IsOk());
+  EXPECT_THAT(ParseRequest(RequestJsonText(kId, "check", "1",
+                                           std::string(kMaxBranchChars, 'a'))),
               IsOk());
-  EXPECT_THAT(ParseRequest(RequestJson(kId, "keep_ref", "1", "b",
-                                       std::string(kMaxNameChars, 'a'))),
+  EXPECT_THAT(ParseRequest(RequestJsonText(kId, "keep_ref", "1", "b",
+                                           std::string(kMaxNameChars, 'a'))),
               IsOk());
 }
 
 // Each kind parses to the exact field values the sandbox wrote.
 TEST(SpoolProtocolTest, ParseRequestRoundTripsEachKind) {
-  ExpectRequest(ParseRequest(RequestJson(kId, "check", "4", "feature/x")), kId,
-                "check", "4", "feature/x", "");
-  ExpectRequest(ParseRequest(RequestJson(kId, "merge", "4", "feature/x")), kId,
-                "merge", "4", "feature/x", "");
-  ExpectRequest(
-      ParseRequest(RequestJson(kId, "keep_ref", "4", "feature/x", "refname")),
-      kId, "keep_ref", "4", "feature/x", "refname");
+  ExpectRequest(ParseRequest(RequestJsonText(kId, "check", "4", "feature/x")),
+                kId, "check", "4", "feature/x", "");
+  ExpectRequest(ParseRequest(RequestJsonText(kId, "merge", "4", "feature/x")),
+                kId, "merge", "4", "feature/x", "");
+  ExpectRequest(ParseRequest(RequestJsonText(kId, "keep_ref", "4", "feature/x",
+                                             "refname")),
+                kId, "keep_ref", "4", "feature/x", "refname");
 }
 
 // The JSON of a request is the JSON of its object: the key order and the
@@ -273,6 +277,31 @@ TEST(SpoolProtocolTest, ParseRequestToleratesKeyOrderAndWhitespace) {
   ExpectRequest(ParseRequest(" { \"branch\" : \"b\" ,\n \"id\" : \"1-1-1\" , "
                              "\"lane\" : \"1\" , \"kind\" : \"check\" } "),
                 "1-1-1", "check", "1", "b", "");
+}
+
+// The JSON of a request is the JSON of its object: the fields in the proto's
+// order, compact, and the name only when it is set.
+TEST(SpoolProtocolTest, RequestJsonOfARequest) {
+  EXPECT_EQ(
+      RequestJson(MakeRequest(kId, "check", "4", "feature/x", "")),
+      R"({"id":"1730412345123456789-4242-3","kind":"check","lane":"4","branch":"feature/x"})");
+  EXPECT_EQ(
+      RequestJson(MakeRequest(kId, "keep_ref", "4", "feature/x", "refname")),
+      R"({"id":"1730412345123456789-4242-3","kind":"keep_ref","lane":"4","branch":"feature/x","name":"refname"})");
+}
+
+// The request's wire format round-trips: the JSON of a request parses back to
+// the fields the sandbox wrote, for every kind.
+TEST(SpoolProtocolTest, RequestJsonRoundTripsThroughParseRequest) {
+  ExpectRequest(ParseRequest(RequestJson(
+                    MakeRequest(kId, "check", "4", "feature/x", ""))),
+                kId, "check", "4", "feature/x", "");
+  ExpectRequest(ParseRequest(RequestJson(
+                    MakeRequest(kId, "merge", "4", "feature/x", ""))),
+                kId, "merge", "4", "feature/x", "");
+  ExpectRequest(ParseRequest(RequestJson(
+                    MakeRequest(kId, "keep_ref", "4", "feature/x", "refname"))),
+                kId, "keep_ref", "4", "feature/x", "refname");
 }
 
 // The answer is a wire format: its bytes are exact. The empty reason and
@@ -317,6 +346,174 @@ TEST(SpoolProtocolTest, AnswerJsonOfAnAnswerWithAnInvalidUtf8OutputTail) {
   EXPECT_EQ(*json,
             "{\"id\":\"1730412345123456789-4242-3\",\"verdict\":\"refused\","
             "\"reason\":\"lane-3 is not a clone\",\"output_tail\":\"a b\"}");
+}
+
+// The answer as the runner writes it: the fields in the proto's order,
+// compact, and the reason and output_tail only when they are set.
+std::string AnswerJsonText(std::string_view id, std::string_view verdict,
+                           std::string_view reason = "",
+                           std::string_view output_tail = "") {
+  std::string json =
+      absl::StrCat(R"({"id":")", id, R"(","verdict":")", verdict, "\"");
+  if (!reason.empty()) {
+    json += absl::StrCat(R"(,"reason":")", reason, "\"");
+  }
+  if (!output_tail.empty()) {
+    json += absl::StrCat(R"(,"output_tail":")", output_tail, "\"");
+  }
+  return json + "}";
+}
+
+// An answer that passes the field rules and whose JSON is exactly `size`
+// bytes: JSON allows trailing white space, which carries the padding (the
+// limit is measured in bytes, chosen: 64 KiB, as in spool_protocol.cc).
+std::string AnswerOfExactSize(size_t size) {
+  std::string json = R"({"id":"1-1-1","verdict":"granted"})";
+  json.append(size - json.size(), ' ');
+  return json;
+}
+
+SpoolAnswer MakeAnswer(std::string_view id, std::string_view verdict,
+                       std::string_view reason = "",
+                       std::string_view output_tail = "") {
+  SpoolAnswer answer;
+  answer.set_id(id);
+  answer.set_verdict(verdict);
+  answer.set_reason(reason);
+  answer.set_output_tail(output_tail);
+  return answer;
+}
+
+// The parsed answer must carry exactly the fields the runner wrote. A proto
+// message has no ==, so the round-trip is a per-field equality.
+void ExpectAnswer(const absl::StatusOr<SpoolAnswer> &parsed,
+                  std::string_view id, std::string_view verdict,
+                  std::string_view reason, std::string_view output_tail) {
+  ASSERT_THAT(parsed, IsOk());
+  const SpoolAnswer &answer = *parsed;
+  EXPECT_EQ(answer.id(), std::string(id));
+  EXPECT_EQ(answer.verdict(), std::string(verdict));
+  EXPECT_EQ(answer.reason(), std::string(reason));
+  EXPECT_EQ(answer.output_tail(), std::string(output_tail));
+}
+
+// One refusal of ParseAnswer: the minimal bad input and the message the
+// refusal must give, naming the field and the rule.
+struct AnswerRefusal {
+  std::string json;
+  std::string message;
+};
+
+// Every refusal of ParseAnswer, table-driven: each case varies one field of
+// an answer that otherwise passes the rules, at the boundary where the rule
+// turns. The checks run in the request's order (the size, the object shape,
+// the keys, the fields), so a refusal of a later rule needs the earlier ones
+// to pass.
+TEST(SpoolProtocolTest, ParseAnswerRefusals) {
+  AnswerRefusal refusals[] = {
+      // The size limit, in bytes (chosen: 64 KiB, as in spool_protocol.cc).
+      {.json = AnswerOfExactSize(kMaxAnswerBytes + 1),
+       .message = "the answer text must be at most 65536 bytes"},
+      // Not a JSON object.
+      {.json = "[1, 2, 3]", .message = "the answer must be a JSON object"},
+      {.json = R"("a string")", .message = "the answer must be a JSON object"},
+      {.json = "42", .message = "the answer must be a JSON object"},
+      {.json = "", .message = "the answer must be a JSON object"},
+      {.json = "garbage", .message = "the answer must be a JSON object"},
+      // An unknown key, short and long: the refusal names the rule, not the
+      // key (a refusal echoes none of the input).
+      {.json = R"({"id":"1-1-1","verdict":"granted","extra":"x"})",
+       .message =
+           "the answer has an unknown key; its fields are id, verdict, reason "
+           "and output_tail"},
+      {.json =
+           R"({"id":"1-1-1","verdict":"granted","a-key-that-is-much-longer-than-forty-bytes":"x"})",
+       .message =
+           "the answer has an unknown key; its fields are id, verdict, reason "
+           "and output_tail"},
+      // JSON that is an object but not an answer.
+      {.json = R"({"id":)", .message = "the answer is not valid JSON"},
+      // JSON the legacy parser accepts and the JSON spec refuses: a
+      // duplicate key with the last one winning, an unquoted key, a
+      // single-quoted string, a trailing comma and a raw control character
+      // inside a string. The legacy mode is off, so each is refused as the
+      // JSON it is not.
+      {.json = R"({"id":"1-1-1","verdict":"granted","id":"2-2-2"})",
+       .message = "the answer is not valid JSON"},
+      {.json = R"({id:"1-1-1","verdict":"granted"})",
+       .message = "the answer is not valid JSON"},
+      {.json = R"({'id':'1-1-1','verdict':'granted'})",
+       .message = "the answer is not valid JSON"},
+      {.json = R"({"id":"1-1-1","verdict":"granted",})",
+       .message = "the answer is not valid JSON"},
+      {.json = "{\"id\":\"1-1-1\",\"verdict\":\"gra\tnted\"}",
+       .message = "the answer is not valid JSON"},
+      // A present key that is not a JSON string, null included: protobuf
+      // consumes a null without setting the field, so the message's parse
+      // alone cannot see it.
+      {.json = R"({"id":4,"verdict":"granted"})",
+       .message = "id must be a JSON string"},
+      {.json = R"({"id":"1-1-1","verdict":4})",
+       .message = "verdict must be a JSON string"},
+      {.json = R"({"id":"1-1-1","verdict":"granted","reason":null})",
+       .message = "reason must be a JSON string"},
+      {.json = R"({"id":"1-1-1","verdict":"granted","output_tail":null})",
+       .message = "output_tail must be a JSON string"},
+      // id: digits and '-', at most 64 bytes.
+      {.json = AnswerJsonText("", "granted"),
+       .message = "id must match [0-9-]{1,64}"},
+      {.json = AnswerJsonText("1-1-x", "granted"),
+       .message = "id must match [0-9-]{1,64}"},
+      {.json = AnswerJsonText(std::string(kIdLimit + 1, '7'), "granted"),
+       .message = "id must match [0-9-]{1,64}"},
+      // verdict: the closed set, exact.
+      {.json = AnswerJsonText(kId, ""),
+       .message = "verdict must be granted or refused"},
+      {.json = AnswerJsonText(kId, "GRANTED"),
+       .message = "verdict must be granted or refused"},
+      {.json = AnswerJsonText(kId, "maybe"),
+       .message = "verdict must be granted or refused"},
+  };
+  for (const AnswerRefusal &refusal : refusals) {
+    EXPECT_THAT(ParseAnswer(refusal.json),
+                StatusIs(absl::StatusCode::kInvalidArgument, refusal.message))
+        << refusal.json;
+  }
+}
+
+// The boundaries the refusals turn on, accepted: 65536 bytes, a 64-byte id,
+// and a refused answer that carries its reason and its output tail.
+TEST(SpoolProtocolTest, ParseAnswerAcceptsTheBoundaries) {
+  EXPECT_THAT(ParseAnswer(AnswerOfExactSize(kMaxAnswerBytes)), IsOk());
+  EXPECT_THAT(
+      ParseAnswer(AnswerJsonText(std::string(kIdLimit, '7'), "granted")),
+      IsOk());
+  EXPECT_THAT(
+      ParseAnswer(AnswerJsonText(kId, "refused", "lane-3 is not a clone",
+                                 "fatal: not a git repository")),
+      IsOk());
+}
+
+// The answer's wire format round-trips: the JSON of an answer parses back to
+// the fields the runner wrote, for a granted and a refused answer.
+TEST(SpoolProtocolTest, ParseAnswerRoundTripsThroughAnswerJson) {
+  absl::StatusOr<std::string> granted =
+      AnswerJson(MakeAnswer(kId, "granted", "", ""));
+  ASSERT_THAT(granted, IsOk());
+  ExpectAnswer(ParseAnswer(*granted), kId, "granted", "", "");
+  absl::StatusOr<std::string> refused = AnswerJson(MakeAnswer(
+      kId, "refused", "lane-3 is not a clone", "fatal: not a git repository"));
+  ASSERT_THAT(refused, IsOk());
+  ExpectAnswer(ParseAnswer(*refused), kId, "refused", "lane-3 is not a clone",
+               "fatal: not a git repository");
+}
+
+// The JSON of an answer is the JSON of its object: the key order and the
+// whitespace are the writer's, not the rule's.
+TEST(SpoolProtocolTest, ParseAnswerToleratesKeyOrderAndWhitespace) {
+  ExpectAnswer(
+      ParseAnswer(" { \"verdict\" : \"granted\" ,\n \"id\" : \"1-1-1\" } "),
+      "1-1-1", "granted", "", "");
 }
 
 // The client's id: digits and '-', as in 1730412345123456789-4242-3.
@@ -515,13 +712,14 @@ TEST(SpoolProtocolTest, TheAlphabetsOfABranchAndOfAName) {
   std::string_view branch_ok = "azAZ09._/-";
   for (char c : branch_ok) {
     std::string branch = absl::StrCat("b", std::string(1, c));
-    EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "1", branch)), IsOk())
+    EXPECT_THAT(ParseRequest(RequestJsonText(kId, "check", "1", branch)),
+                IsOk())
         << branch;
   }
   std::string_view name_ok = "azAZ09._-";
   for (char c : name_ok) {
     std::string name = absl::StrCat("n", std::string(1, c));
-    EXPECT_THAT(ParseRequest(RequestJson(kId, "keep_ref", "1", "b", name)),
+    EXPECT_THAT(ParseRequest(RequestJsonText(kId, "keep_ref", "1", "b", name)),
                 IsOk())
         << name;
   }
@@ -529,16 +727,16 @@ TEST(SpoolProtocolTest, TheAlphabetsOfABranchAndOfAName) {
   std::string_view outside = "`{@[:  ";
   for (char c : outside) {
     std::string branch = absl::StrCat("b", std::string(1, c));
-    EXPECT_THAT(ParseRequest(RequestJson(kId, "check", "1", branch)),
+    EXPECT_THAT(ParseRequest(RequestJsonText(kId, "check", "1", branch)),
                 StatusIs(absl::StatusCode::kInvalidArgument))
         << branch;
     std::string name = absl::StrCat("n", std::string(1, c));
-    EXPECT_THAT(ParseRequest(RequestJson(kId, "keep_ref", "1", "b", name)),
+    EXPECT_THAT(ParseRequest(RequestJsonText(kId, "keep_ref", "1", "b", name)),
                 StatusIs(absl::StatusCode::kInvalidArgument))
         << name;
   }
   // '/' is a branch byte and not a name byte.
-  EXPECT_THAT(ParseRequest(RequestJson(kId, "keep_ref", "1", "b", "n/")),
+  EXPECT_THAT(ParseRequest(RequestJsonText(kId, "keep_ref", "1", "b", "n/")),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
@@ -546,9 +744,9 @@ TEST(SpoolProtocolTest, TheAlphabetsOfABranchAndOfAName) {
 // come before the object.
 TEST(SpoolProtocolTest, EachKindOfWhiteSpaceMayPrecedeTheObject) {
   for (std::string_view space : {" ", "\t", "\n", "\r"}) {
-    EXPECT_THAT(
-        ParseRequest(absl::StrCat(space, RequestJson(kId, "check", "1", "b"))),
-        IsOk());
+    EXPECT_THAT(ParseRequest(absl::StrCat(
+                    space, RequestJsonText(kId, "check", "1", "b"))),
+                IsOk());
   }
 }
 

@@ -64,7 +64,7 @@ inline absl::StatusOr<int> LowestFreeDescriptor() {
 inline absl::StatusOr<std::string> ReadFileToString(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    backing::Openat(DirFd::Cwd(), path, O_RDONLY));
-  return ReadAll(fd);
+  return testonly::ReadAll(fd);
 }
 
 // The names in the directory at `path` (without "." and ".."), sorted, read

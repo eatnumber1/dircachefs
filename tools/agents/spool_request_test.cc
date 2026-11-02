@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: MIT
+// spool_request as a program (spool_request_main.cc): its flags, its exit
+// codes, and that it submits a request and waits for the answer. The runner is
+// faked: a thread that watches incoming/ and answers the request, the way the
+// real one will (plan note section 8a). The binary is the static one, run in a
+// guest like the other command tests of this directory.
+
+#include <fcntl.h>
+#include <linux/limits.h>  // NAME_MAX
+// include-cleaner looks for POLLIN in <sys/poll.h>.
+// NOLINTBEGIN(modernize-deprecated-headers): poll.h / sys/poll.h defines
+// POLLIN.
+#include <poll.h>
+#include <sys/inotify.h>
+#include <sys/poll.h>
+#include <sys/wait.h>
+// NOLINTEND(modernize-deprecated-headers)
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/agents/atomic_file.h"
+#include "tools/agents/spool.pb.h"
+#include "tools/agents/spool_protocol.h"
+
+namespace dcfs::spool {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
+using ::testing::Optional;
+using ::testing::SizeIs;
+
+// The static binary the test runs, at its runfiles path in the guest.
+constexpr char kBinary[] = "/test/data/spool_request_static";
+
+constexpr mode_t kFileMode = 0644;
+constexpr mode_t kDirMode = 0755;
+
+// Room for one inotify event: inotify(7) gives
+// sizeof(struct inotify_event) + NAME_MAX + 1 as the buffer that always holds
+// one event.
+constexpr size_t kInotifyBuffer = sizeof(struct inotify_event) + NAME_MAX + 1;
+
+// The tree of one test: the spool (root) with its two directories.
+struct World {
+  std::string root;
+  std::string spool;     // the spool directory, the --spool flag
+  std::string incoming;  // the requests, incoming/ID.json
+  std::string answers;   // the answers, answers/ID.json
+};
+
+absl::StatusOr<World> MakeWorld() {
+  ASSIGN_OR_RETURN(std::string root,
+                   syscalls::mkdtemp("/tmp/spool_request.XXXXXX"));
+  World world{.root = root, .spool = root};
+  world.incoming = absl::StrCat(root, "/incoming");
+  world.answers = absl::StrCat(root, "/answers");
+  RETURN_IF_ERROR(syscalls::mkdir(world.incoming, kDirMode));
+  RETURN_IF_ERROR(syscalls::mkdir(world.answers, kDirMode));
+  return world;
+}
+
+// The flags every test passes: the spool, and a check of lane 1's branch b.
+std::vector<std::string> Flags(const World &world) {
+  return {absl::StrCat("--spool=", world.spool), "--kind=check", "--lane=1",
+          "--branch=b"};
+}
+
+// What `bazel coverage` has the guest collect the binary's profile
+// (test/qemu/README.md "Coverage"): the entries of an environment block (what
+// /proc/PID/environ holds, NUL-terminated NAME=VALUE) that a run has to be
+// given again, since `env -i` would drop them.
+std::vector<std::string> ProfileEntries(std::string_view block) {
+  std::vector<std::string> entries;
+  for (std::string_view entry :
+       absl::StrSplit(block, '\0', absl::SkipEmpty())) {
+    if (absl::StartsWith(entry, "LLVM_PROFILE_FILE=")) {
+      entries.emplace_back(entry);
+    }
+  }
+  return entries;
+}
+
+// This process's own, read from /proc/self/environ rather than getenv, which
+// style_checks refuses (char_pointer_string and concurrency-mt-unsafe).
+absl::StatusOr<std::vector<std::string>> ProfileEnvironment() {
+  ASSIGN_OR_RETURN(FileDescriptor environ_fd,
+                   syscalls::open("/proc/self/environ", O_RDONLY));
+  ASSIGN_OR_RETURN(std::string own, ReadAll(environ_fd));
+  return ProfileEntries(own);
+}
+
+// Runs the binary with exactly `profile` and `environment` (NAME=VALUE) and
+// `flags`. `env -i` is the way to give a child only that.
+absl::StatusOr<ProgramRun> LaunchWithProfile(
+    const std::vector<std::string> &profile,
+    const std::vector<std::string> &environment,
+    const std::vector<std::string> &flags) {
+  std::vector<std::string> argv = {"env", "-i"};
+  argv.insert(argv.end(), profile.begin(), profile.end());
+  argv.insert(argv.end(), environment.begin(), environment.end());
+  argv.emplace_back(kBinary);
+  argv.insert(argv.end(), flags.begin(), flags.end());
+  return RunProgram("/bin/env", argv, Capture::kOutput);
+}
+
+// LaunchWithProfile, given this process's own profile variable.
+absl::StatusOr<ProgramRun> Launch(const std::vector<std::string> &environment,
+                                  const std::vector<std::string> &flags) {
+  ASSIGN_OR_RETURN(std::vector<std::string> profile, ProfileEnvironment());
+  return LaunchWithProfile(profile, environment, flags);
+}
+
+// The exit code of a finished run, or nothing when a signal ended it: a
+// matcher on it shows the value where EXPECT_TRUE(WIFEXITED(...)) shows
+// "false".
+std::optional<int> ExitCode(int wait_status) {
+  if (!WIFEXITED(wait_status)) return std::nullopt;
+  return WEXITSTATUS(wait_status);
+}
+
+// The fake runner: it watches incoming/ for the request, answers it under the
+// same file name in answers/, and stops. The watch is set before the first
+// check, so a request that lands in between is seen by the check or by the
+// event, not lost (the child may submit before the runner's watch exists).
+absl::Status RunOnce(const World &world, std::string_view verdict,
+                     std::string_view reason, std::string_view output_tail,
+                     std::atomic<bool> &answered) {
+  ASSIGN_OR_RETURN(FileDescriptor inotify, syscalls::inotify_init1(0));
+  RETURN_IF_ERROR(syscalls::inotify_add_watch(inotify, world.incoming,
+                                              IN_MOVED_TO | IN_CREATE)
+                      .status());
+  while (true) {
+    // The request, if it is there: the one *.json in incoming/.
+    ASSIGN_OR_RETURN(std::vector<std::string> names,
+                     testonly::ListDirectory(world.incoming));
+    std::string request_name;
+    for (const std::string &name : names) {
+      if (absl::EndsWith(name, ".json")) request_name = name;
+    }
+    if (!request_name.empty()) {
+      ASSIGN_OR_RETURN(std::string json,
+                       agents::ReadFileContents(
+                           absl::StrCat(world.incoming, "/", request_name)));
+      ASSIGN_OR_RETURN(SpoolRequest request, ParseRequest(json));
+      std::string id = request.id();
+      SpoolAnswer answer;
+      answer.set_id(id);
+      answer.set_verdict(verdict);
+      answer.set_reason(reason);
+      answer.set_output_tail(output_tail);
+      ASSIGN_OR_RETURN(std::string answer_json, AnswerJson(answer));
+      RETURN_IF_ERROR(agents::WriteFileAtomically(world.answers, id + ".json",
+                                                  answer_json, kFileMode));
+      answered.store(true);
+      return absl::OkStatus();
+    }
+    // No request yet: wait for one, then look again.
+    RETURN_IF_ERROR(syscalls::poll(inotify, POLLIN, -1).status());
+    std::array<char, kInotifyBuffer> events{};
+    RETURN_IF_ERROR(
+        backing::Read(inotify, events.data(), events.size()).status());
+  }
+}
+
+// A granted answer is printed and the exit is 0: the reason is empty (omitted)
+// and the output tail is the only line.
+TEST(SpoolRequestTest, AGrantedAnswerIsPrintedAndTheExitIsZero) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::atomic<bool> answered{false};
+  absl::Status runner_status;
+  auto *status_out = &runner_status;
+  std::thread runner([world, status_out, &answered] {
+    *status_out = RunOnce(world, "granted", "", "merged into main", answered);
+  });
+  absl::Cleanup join_runner([&runner] {
+    if (runner.joinable()) runner.join();
+  });
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, Launch({}, Flags(world)));
+  EXPECT_THAT(ExitCode(run.wait_status), Optional(0)) << run.output;
+  EXPECT_EQ(run.output, "merged into main\n");
+  runner.join();
+  EXPECT_TRUE(answered.load());
+  EXPECT_THAT(runner_status, IsOk());
+}
+
+// A refused answer is printed and the exit is 1: the reason and the output
+// tail are on their own lines, the reason first.
+TEST(SpoolRequestTest, ARefusedAnswerIsPrintedAndTheExitIsOne) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::atomic<bool> answered{false};
+  absl::Status runner_status;
+  auto *status_out = &runner_status;
+  std::thread runner([world, status_out, &answered] {
+    *status_out = RunOnce(world, "refused", "lane-1 is not a clone",
+                          "fatal: not a git repository", answered);
+  });
+  absl::Cleanup join_runner([&runner] {
+    if (runner.joinable()) runner.join();
+  });
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, Launch({}, Flags(world)));
+  EXPECT_THAT(ExitCode(run.wait_status), Optional(1)) << run.output;
+  EXPECT_EQ(run.output, "lane-1 is not a clone\nfatal: not a git repository\n");
+  runner.join();
+  EXPECT_TRUE(answered.load());
+  EXPECT_THAT(runner_status, IsOk());
+}
+
+// A missing required flag is a usage error: the child prints the usage and
+// exits 2 before it touches the spool, so no runner is started.
+TEST(SpoolRequestTest, AMissingRequiredFlagIsAUsageError) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::vector<std::string> all = Flags(world);
+  for (size_t missing = 0; missing < all.size(); ++missing) {
+    std::vector<std::string> flags;
+    for (size_t i = 0; i < all.size(); ++i) {
+      if (i != missing) flags.push_back(all[i]);
+    }
+    ASSERT_OK_AND_ASSIGN(ProgramRun run, Launch({}, flags));
+    EXPECT_THAT(ExitCode(run.wait_status), Optional(2))
+        << "missing " << all[missing] << ": " << run.output;
+    EXPECT_THAT(run.output, HasSubstr("spool_request --spool=DIR"));
+  }
+}
+
+// A spool directory that is not there is an I/O error: the submit cannot
+// write into it, and the child exits 2 with its own name on the line.
+TEST(SpoolRequestTest, AMissingSpoolDirectoryIsAnError) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::vector<std::string> flags = Flags(world);
+  flags.front() = absl::StrCat("--spool=", world.root, "/missing");
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, Launch({}, flags));
+  EXPECT_THAT(ExitCode(run.wait_status), Optional(2)) << run.output;
+  EXPECT_THAT(run.output, HasSubstr("spool_request"));
+}
+
+// A spool without answers/ is an I/O error: the request is submitted (the
+// file is there after the run), but the wait cannot watch answers/.
+TEST(SpoolRequestTest, AMissingAnswersDirectoryIsAnError) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  ASSERT_THAT(syscalls::rmdir(world.answers), IsOk());
+  ASSERT_OK_AND_ASSIGN(ProgramRun run, Launch({}, Flags(world)));
+  EXPECT_THAT(ExitCode(run.wait_status), Optional(2)) << run.output;
+  EXPECT_THAT(run.output, HasSubstr("spool_request"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(world.incoming));
+  EXPECT_THAT(names, SizeIs(1));
+}
+
+}  // namespace
+}  // namespace dcfs::spool

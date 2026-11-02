@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: MIT
+// The client of the merge spool (spool_client.h): it writes the request to
+// incoming/ID.json and waits for the answer answers/ID.json. The runner is
+// faked: a thread that writes the answer with WriteFileAtomically, the way the
+// real one will (plan note section 8a).
+
+#include "tools/agents/spool_client.h"
+
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/agents/atomic_file.h"
+#include "tools/agents/spool.pb.h"
+#include "tools/agents/spool_protocol.h"
+
+namespace dcfs::spool {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+
+// The facts of the IdSource the tests use: the id of a Submit is
+// <unix ns>-<pid>-<counter>, and the tests want it exact, whatever the machine
+// says.
+constexpr uint64_t kUnixNanos = 1730412345123456789;
+constexpr int kPid = 4242;
+// The ids of the first two Submits of a client, from the constants above.
+constexpr std::string_view kId = "1730412345123456789-4242-0";
+constexpr std::string_view kOtherId = "1730412345123456789-4242-1";
+
+constexpr mode_t kFileMode = 0644;
+constexpr mode_t kDirMode = 0755;
+// open(2) masks the mode of a created file with the process's umask (umask(2)),
+// so the test that checks the mode fixes the umask and puts the old one back.
+constexpr mode_t kTestUmask = 0022;
+constexpr mode_t kModeBits = 07777;
+
+// The IdSource of the tests: the constants above, whatever the machine says.
+class FakeIdSource final : public IdSource {
+ public:
+  uint64_t UnixNanos() override { return kUnixNanos; }
+  int Pid() override { return kPid; }
+};
+
+// The request the tests submit: a check of lane 1's branch b, the id unset
+// (Submit stamps it).
+SpoolRequest MakeRequest() {
+  SpoolRequest request;
+  request.set_kind("check");
+  request.set_lane("1");
+  request.set_branch("b");
+  return request;
+}
+
+// The answer the tests write: the fields the runner would have written.
+SpoolAnswer MakeAnswer(std::string_view id, std::string_view verdict,
+                       std::string_view reason = "",
+                       std::string_view output_tail = "") {
+  SpoolAnswer answer;
+  answer.set_id(id);
+  answer.set_verdict(verdict);
+  answer.set_reason(reason);
+  answer.set_output_tail(output_tail);
+  return answer;
+}
+
+class SpoolClientTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(root_, syscalls::mkdtemp("/tmp/spool_client.XXXXXX"));
+    // The spool's two directories: the client uses them but does not make
+    // them, so the test does (the tests that need them missing remove them).
+    ASSERT_THAT(syscalls::mkdir(absl::StrCat(root_, "/incoming"), kDirMode),
+                IsOk());
+    ASSERT_THAT(syscalls::mkdir(absl::StrCat(root_, "/answers"), kDirMode),
+                IsOk());
+  }
+
+  void TearDown() override { testonly::RemoveAll(root_); }
+
+  // A path under the temporary root.
+  std::string Path(std::string_view name) const {
+    return absl::StrCat(root_, "/", name);
+  }
+
+  // The request and the answer files, by id: incoming/ID.json, answers/ID.json.
+  std::string Incoming(std::string_view id) const {
+    return absl::StrCat(root_, "/incoming/", id, ".json");
+  }
+  std::string Answer(std::string_view id) const {
+    return absl::StrCat(root_, "/answers/", id, ".json");
+  }
+
+  // The answer the runner would have written for `id`: its JSON, the file
+  // answers/ID.json, the way the real runner writes it.
+  absl::Status WriteAnswer(std::string_view id, std::string_view verdict,
+                           std::string_view reason = "",
+                           std::string_view output_tail = "") {
+    absl::StatusOr<std::string> json =
+        AnswerJson(MakeAnswer(id, verdict, reason, output_tail));
+    if (!json.ok()) return json.status();
+    return agents::WriteFileAtomically(
+        Path("answers"), std::string(id) + ".json", *json, kFileMode);
+  }
+
+  std::string root_;
+};
+
+// Submit writes the request as incoming/ID.json, the file the runner takes:
+// the id the client chose (not the one the request claimed), the mode the
+// reader expects, and no temp file left behind.
+TEST_F(SpoolClientTest, SubmitWritesTheRequestFile) {
+  mode_t old_umask = syscalls::umask(kTestUmask);
+  absl::Cleanup restore = [old_umask] { syscalls::umask(old_umask); };
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+
+  // The caller's id is not the client's: Submit stamps its own, so the file
+  // the request goes to is the one the client named, whatever it claimed.
+  SpoolRequest request = MakeRequest();
+  request.set_id("9-9-9");
+
+  ASSERT_THAT(client.Submit(request), IsOkAndHolds(std::string(kId)));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(Path("incoming")));
+  EXPECT_THAT(names, ElementsAre(std::string(kId) + ".json"));
+  // The file's contents parse back to the fields the client sent, with the
+  // client's id, not the one the request claimed.
+  ASSERT_OK_AND_ASSIGN(std::string json,
+                       agents::ReadFileContents(Incoming(kId)));
+  absl::StatusOr<SpoolRequest> parsed = ParseRequest(json);
+  ASSERT_THAT(parsed, IsOk());
+  EXPECT_EQ(parsed->id(), std::string(kId));
+  EXPECT_EQ(parsed->kind(), "check");
+  EXPECT_EQ(parsed->lane(), "1");
+  EXPECT_EQ(parsed->branch(), "b");
+  ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::stat(Incoming(kId)));
+  EXPECT_EQ(st.st_mode & kModeBits, kFileMode);
+  // The wait's directory is untouched by a Submit.
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> answers,
+                       testonly::ListDirectory(Path("answers")));
+  EXPECT_THAT(answers, IsEmpty());
+}
+
+// The counter of a client starts at 0 and counts one per Submit: the ids of
+// three Submits are <ns>-<pid>-0, -1 and -2, in that order.
+TEST_F(SpoolClientTest, TheIdsOfASubmitCountFromZero) {
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  SpoolRequest request = MakeRequest();
+  EXPECT_THAT(client.Submit(request), IsOkAndHolds(std::string(kId)));
+  EXPECT_THAT(client.Submit(request),
+              IsOkAndHolds(absl::StrCat(kUnixNanos, "-", kPid, "-1")));
+  EXPECT_THAT(client.Submit(request),
+              IsOkAndHolds(absl::StrCat(kUnixNanos, "-", kPid, "-2")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(Path("incoming")));
+  EXPECT_THAT(names,
+              ElementsAre(std::string(kId) + ".json",
+                          absl::StrCat(kUnixNanos, "-", kPid, "-1", ".json"),
+                          absl::StrCat(kUnixNanos, "-", kPid, "-2", ".json")));
+}
+
+// A request that fails its rules is refused before anything is written: the
+// id is stamped, but the kind and the branch are the caller's to name, and a
+// refusal of either leaves incoming/ as it was.
+TEST_F(SpoolClientTest, SubmitRefusesAnInvalidRequestWithoutWriting) {
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+
+  // An empty request fails the kind's rule (the stamped id is always valid).
+  EXPECT_THAT(client.Submit(SpoolRequest()),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  // A branch that fails its rule: the refusal names the field.
+  SpoolRequest bad_branch = MakeRequest();
+  bad_branch.set_branch("a b");
+  EXPECT_THAT(
+      client.Submit(bad_branch),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("branch")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(Path("incoming")));
+  EXPECT_THAT(names, IsEmpty());
+}
+
+// The client does not make the spool's directories: a missing incoming/ is
+// the error the write gives, NotFound.
+TEST_F(SpoolClientTest, SubmitOfAMissingIncomingDirectoryIsNotFound) {
+  ASSERT_THAT(syscalls::rmdir(Path("incoming")), IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  EXPECT_THAT(client.Submit(MakeRequest()),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// An answer that is there when Await starts is returned: the wait is for the
+// file, not for an event.
+TEST_F(SpoolClientTest, AwaitReturnsAnAnswerThatIsAlreadyThere) {
+  ASSERT_THAT(WriteAnswer(kId, "granted", "", "merged into main"), IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  absl::StatusOr<SpoolAnswer> answer = client.Await(kId);
+  ASSERT_THAT(answer, IsOk());
+  EXPECT_EQ(answer->id(), std::string(kId));
+  EXPECT_EQ(answer->verdict(), "granted");
+  EXPECT_EQ(answer->reason(), "");
+  EXPECT_EQ(answer->output_tail(), "merged into main");
+}
+
+// The wait ends when the answer is written, not when it is checked: a runner
+// that writes it while Await waits is seen, whatever the order the two threads
+// take. The watch is set before the first check, so no event is lost and the
+// result does not depend on the timing.
+TEST_F(SpoolClientTest, AwaitReturnsAnAnswerWrittenWhileItWaits) {
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+
+  std::atomic<bool> written{false};
+  std::thread runner([&] {
+    if (WriteAnswer(kId, "refused", "lane-1 is not a clone",
+                    "fatal: not a git repository")
+            .ok()) {
+      written.store(true);
+    }
+  });
+  // The thread is joined on every path out of the scope: a joinable thread at
+  // scope exit would terminate the test binary.
+  auto join = absl::Cleanup([&] {
+    if (runner.joinable()) runner.join();
+  });
+
+  absl::StatusOr<SpoolAnswer> answer = client.Await(kId);
+  ASSERT_THAT(answer, IsOk());
+  EXPECT_EQ(answer->id(), std::string(kId));
+  EXPECT_EQ(answer->verdict(), "refused");
+  EXPECT_EQ(answer->reason(), "lane-1 is not a clone");
+  EXPECT_EQ(answer->output_tail(), "fatal: not a git repository");
+  // The join orders the runner's stores before this read: a file read alone
+  // does not, so the flag is checked only after the runner has finished.
+  runner.join();
+  EXPECT_TRUE(written.load());
+}
+
+// The file name is not the id: the answer's own id field is, and an answer
+// that names another id is not the answer awaited, though the file is the one
+// awaited.
+TEST_F(SpoolClientTest, AwaitRefusesAnAnswerWithAnotherId) {
+  // The file is answers/kId.json, but the answer inside names kOtherId: the
+  // runner wrote the wrong answer to the right file.
+  absl::StatusOr<std::string> json =
+      AnswerJson(MakeAnswer(kOtherId, "granted"));
+  ASSERT_THAT(json, IsOk());
+  ASSERT_THAT(
+      agents::WriteFileAtomically(Path("answers"), std::string(kId) + ".json",
+                                  *json, kFileMode),
+      IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  EXPECT_THAT(client.Await(kId),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("id must be the id awaited")));
+}
+
+// A file that is not the answer's JSON is refused with the parse error, not
+// waited past: the runner's file is the answer, and not something else.
+TEST_F(SpoolClientTest, AwaitRefusesAnAnswerThatIsNotTheAnswersJson) {
+  ASSERT_THAT(
+      agents::WriteFileAtomically(Path("answers"), std::string(kId) + ".json",
+                                  "not an answer", kFileMode),
+      IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  EXPECT_THAT(client.Await(kId),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("the answer must be a JSON object")));
+}
+
+// A read of the answer's file that fails for a reason other than a missing
+// file keeps its status: a directory at the answer's name is EISDIR, which is
+// FailedPrecondition, as the read layer reports it.
+TEST_F(SpoolClientTest, AwaitKeepsTheStatusOfAReadThatFailed) {
+  ASSERT_THAT(syscalls::mkdir(Answer(kId), kDirMode), IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  EXPECT_THAT(client.Await(kId),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+}
+
+// The client does not make the spool's directories: a missing answers/ is the
+// error the watch gives, NotFound.
+TEST_F(SpoolClientTest, AwaitOfAMissingAnswersDirectoryIsNotFound) {
+  ASSERT_THAT(syscalls::rmdir(Path("answers")), IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  EXPECT_THAT(client.Await(kId), StatusIs(absl::StatusCode::kNotFound));
+}
+
+// An IdSource is used through its base (the client holds one), so its
+// destructor is virtual: destroying a FakeIdSource through the base is well
+// defined.
+TEST_F(SpoolClientTest, AnIdSourceIsDestroyedThroughItsBase) {
+  std::unique_ptr<IdSource> ids = std::make_unique<FakeIdSource>();
+  SpoolClient client(root_, *ids);
+  EXPECT_THAT(client.Submit(MakeRequest()), IsOk());
+}
+
+}  // namespace
+}  // namespace dcfs::spool
