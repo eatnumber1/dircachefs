@@ -2,7 +2,14 @@
 
 By Milner (foreman-12) for Main. A plan, before any code.
 
-## Finding: F57 and F132 are blocked, F23 is not
+## Update (Main, 2026-11-02): the engines are mine
+
+No other foreman owns the AST and IR engines, so they are dedup tooling:
+F427 (IR engine, first: llvm-sim ships in the pinned toolchain) and F428 (AST
+engine, needs F85's clang headers). Step 3 below is therefore F427, not a
+wait; F57 follows it. Step (a) is listed as conditional on a new measurement.
+
+## Finding (original): F57 and F132 were blocked, F23 was not
 
 Neither engine is on main: `tools/` has no 25.27a (AST) or 25.27a-IR code, and
 F57's trigger is "both on main"; F132's is "25.27a-IR dispatched". F61 puts

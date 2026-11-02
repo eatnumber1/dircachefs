@@ -1062,6 +1062,44 @@ from the Gemini survey and the 25.53 review), for this step to fold in:
 `dcfs/testonly/files.h` (a third `ReadAll`), `bench/process.cc`,
 `test/qemu/guest/guest.cc` and `fork_split.h`.
 
+### 25.27-emb Embedding-model line (russ, 2026-10-21; F23; dedup effort)
+
+russ, 2026-10-21: "let's also include embedding models as a consideration. A
+small, CPU-only model could be run under Blaze in CI." And: "In general, I
+want mechanical gates that are deterministic, but am also open to embedding
+models that are AI. In certain circumstances, they can even be made
+deterministic :)". russ, 2026-11-01: "Yes I still want it". Plan, and the
+evidence so far (`docs/plan/notes/embeddings-benchmark-2026-10-24/`): no
+model has earned a runtime (F65). Owner: Milner (dedup). Order in
+`docs/plan/notes/dedup-plan-2026-11-02.md`.
+
+- **25.27-det Deterministic embedding gate.** Only if a measurement below wins.
+  A small CPU-only model as a Bazel test: weights pinned by sha256 as a
+  hermetic external, one inference thread, CPU dispatch pinned, int8 or
+  rounded embeddings, a margin band around the threshold, a golden of known
+  pairs, one Bazel action per source file (content caching). Ranking: (1)
+  integer-only inference (I-BERT style), with a test that the scalar and SIMD
+  paths agree byte for byte; (2) strict scalar float (`-ffp-contract=off`,
+  fixed summation order, own exp and tanh); (3) QEMU TCG (10 to 50 times
+  slower; russ: "if it's not too slow, then maybe ok?"). Not a gate until
+  byte-identical score bytes are shown across runs and on two different CPUs.
+- **25.27-F57 Duplicate code against the engines.** Re-run use 0 against the
+  AST engine (25.27a) and the IR engine (25.27a-IR). Margin: precision@20 of
+  50% or more on pairs both engines miss. F132 adds the IR-specific models
+  (IR2Vec, ProGraML, Inst2Vec) to the same comparison.
+- **(a) Rule retrieval per hunk.** Embed each anchored rule and each changed
+  hunk and pick the applicable rules, so decomposed reviews for small models
+  are generated. Conditional on a new measurement: the benchmark's best model
+  gave recall@30 +7.3 points against the margin of 10 (use a).
+- **(b) Clustering `review-findings.tsv`** to find recurring finding classes,
+  the best candidates for new gates. Needs a model that earns a place.
+- **(c)** The "rule is homed once" check catching paraphrased restatements
+  (use c). **(d)** Stale comments flagged as a reviewer hint. **(e)**
+  Near-duplicate plan steps when the clerk adds one. **(f)** Clustering CI
+  failure output. All lower; each waits on a model that earns a place.
+
+Steps (a) to (f) were agreed 2026-10-21 (`opencode-pending-2026-10-21.md`).
+
 ## 25.28 Periodic SQLite WAL checkpoints tied to sync_interval (russ, 2026-10-12)
 
 Under continuous read loads, WAL checkpoint starvation can occur because
