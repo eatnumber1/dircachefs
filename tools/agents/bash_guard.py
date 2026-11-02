@@ -559,7 +559,7 @@ def check_bazel_cache(simple, cwd, home, in_pipeline=False):
                 (name, word),
                 "read it with the Read or Grep tool; to keep a test log, "
                 "capture it at test time with `bazel test --test_output="
-                "errors TARGET >| .review/NAME.log 2>&1`.")
+                "errors TARGET > .review/NAME.log 2>&1`.")
     return None
 
 

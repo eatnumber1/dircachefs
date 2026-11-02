@@ -612,7 +612,7 @@ The lane's pre-merge tier is one command, with no hand-picked targets
 ```
 cd ~/Sources/dircachefs/lanes/lane-N
 python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit //... \
-    >| .review/presubmit.log 2>&1
+    > .review/presubmit.log 2>&1
 ```
 
 It runs every small and medium test (`test:presubmit` in `.bazelrc`) that a
@@ -1028,7 +1028,7 @@ names, not in the working directory the tool happens to have: under
 `bazel run` that is the runfiles tree, as merge_lane's `runfiles_dir`
 records. Each step's commands write both streams to
 `.review/land-NAME.log` in the lane, truncated at the step's first
-command, as `>| .review/land-NAME.log 2>&1` writes; that is the evidence
+command, as `> .review/land-NAME.log 2>&1` writes; that is the evidence
 a failure quotes. The runner is dumb on purpose: no model calls, no
 polling, no loops, one attempt per step, and it never pushes, rebases or
 resets -- the merge itself is merge_lane's, which never pushes either.
@@ -2428,7 +2428,7 @@ CLI is how it is spent.
   single mode on all three backends, carries `EVIDENCE_INSTRUCTION` (in the
   preamble, which follows the lane's read boundary and scratch home): capture
   test evidence with
-  `bazel test --test_output=errors TARGET >| .review/NAME.log 2>&1`. The
+  `bazel test --test_output=errors TARGET > .review/NAME.log 2>&1`. The
   sentence that anything under `~/.cache/bazel` or `bazel-testlogs` is read only
   with Read or Grep is not in this block: it is `rule-no-bash-bazel-cache`'s
   summary, in the shell-rules block (`BASH_RULES_INSTRUCTION`).

@@ -4,7 +4,7 @@
 # Index of process rules
 
 Read this when you dispatch, review, merge or do plan bookkeeping, or run
-commands on russ's machine (Bazel and KVM, lanes, Docker, polling loops, zsh):
+commands on russ's machine (Bazel and KVM, lanes, Docker, polling loops):
 how agents and the orchestrator work, quota, review and what never to do. Each
 line is a ratified rule, in russ's words, or marked as an orchestrator ruling,
 with the date where there is one and a link to the section that holds its
@@ -107,8 +107,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   `pkill -f` of a pattern in your own command line.
   [AGENTS.md](/docs/rules/agents/no-polling-loops.md),
   [AGENTS.md](/docs/rules/agents/no-pkill-self.md)
-- zsh has `noclobber`: overwrite with `>|`; `make` and `diff` are broken
-  functions. [process](/docs/rules/process/zsh-noclobber.md)
 - Plan notes live in the repository; commit to `main` at sensible points (russ,
   2026-10-05). [AGENTS.md](/docs/rules/agents/repo-is-the-notebook.md),
   [AGENTS.md](/docs/rules/agents/commit-to-main.md)

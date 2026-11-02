@@ -2182,9 +2182,7 @@ spaces."). A tab-indented file is converted, in one commit, by
   full port of the guest scripts is a later phase, timed at the
   orchestrator's choice.
 - A comment right after the shebang says what the script does and how it
-  runs (63 of 63 scripts). Check names are lower case with hyphens. The zsh
-  caveats belong in `docs/plan/process.md` ('zsh with noclobber'), not
-  scripts.
+  runs (63 of 63 scripts). Check names are lower case with hyphens.
 - **A guest script converts to `shfmt -i 2` in its own style** (orchestrator
   ruling, 2026-10-18): the conversion is committed before new lines are added
   to the script, and no new line is tab-indented. The conversion is a

@@ -691,7 +691,7 @@ A test that outgrows its allowance fails visibly instead of hanging:
 `bazel test --test_env=DCFS_MEM=<MiB> ...` overrides every guest's allowance
 (to measure a test with room to spare, or to see how one fails). To
 re-measure after a change: run the tier with `--test_output=all` into a log
-(`>| .review/NAME.log 2>&1`; or read `bazel-testlogs/**/test.log` with Read
+(`> .review/NAME.log 2>&1`; or read `bazel-testlogs/**/test.log` with Read
 or Grep) and compare the `MEM` lines with the table.
 
 ## CI

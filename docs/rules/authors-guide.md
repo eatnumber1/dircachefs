@@ -440,7 +440,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Every Bazel client goes through the
   gate](/docs/rules/process/every-bazel-client-through-the-gate.md)
 - [Agent runs style checks](/docs/rules/process/agent-runs-style-checks.md)
-- [Zsh noclobber](/docs/rules/process/zsh-noclobber.md)
 
 ## Standing instructions from russ (as of 2026-10-05)
 

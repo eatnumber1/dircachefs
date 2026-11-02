@@ -662,9 +662,6 @@ from the orchestrator on 2026-10-31).
   in a lane after it rebases onto 7.1b (and again onto 7.1c, whose sysroot change re-extracts it) is `bazel fetch --repo=@dcfs_llvm`
   run as a background command (the Bash tool's `run_in_background`, not a
   polling loop), and nothing else runs in that lane until it returns.
-- zsh with `noclobber`: overwrite files with `>|`. `make` and `diff` are
-  broken shell functions on the command line: use `command make`,
-  `command diff` (scripts with a shebang are unaffected).
 - Until Phase 3 lands, the test kernel is built from `~/Sources/linux`
   into `~/.cache/dcfs/kernel-build`; afterwards Bazel fetches and builds
   the pinned release.
