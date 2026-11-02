@@ -5,22 +5,19 @@ Index of links, not copies. Foreman: Dijkstra (was foreman-9).
 ## Slices
 
 The ids are those of the deploy design's section 8 (`S3c` is its 3c).
-"Done" means merged to main.
 
-| Id | What it does, in plain words | State | Row |
+| Slice | What it does | State | Row |
 |---|---|---|---|
-| S1 | The formal model and trace spec of the containment design | done | |
-| S2 | The launcher can mount main read-only (`--ro_dirs`, `--rw_dirs`) | done | |
-| S2a | `dashboard.py` stops fetching into main | done | |
-| S3a | The atomic-write library (`atomic_file`) | done | |
-| S3b | The spool request and answer format (`spool_protocol`) | done | |
-| S3d | The runner's state machine over a fake git (`spool_runner`) | done | |
-| S3c | The client: submit a request, wait for the answer, `spool_request` | in flight (lane 4) | F347 |
-| S3e | The real git and bazel operations, the runner's main and service unit, trace events, acceptance | in flight (lane 10) | F347 |
-| S4 | Every dispatched worker and foreman turn runs inside the sandbox; then flip the default and lift the lane cap | in flight (lane 7) | F348 |
-| S5 | `merge_lane` and keep-ref go through `spool_request`; rule text | after S3c | F347 |
-| S6 | Real traces from the runner; the registry row | last | F347 |
-| G | Guard parity across claude, opencode and agy | paused behind S4 | F350 |
+| S1-S2a | The formal model, the launcher's read-only mounts (`--ro_dirs`, `--rw_dirs`), `dashboard.py` no longer fetching into main | merged | F347 |
+| S3a | The atomic-write library (`atomic_file`) | merged | F347 |
+| S3b | The spool request and answer format (`spool_protocol`) | merged | F347 |
+| S3d | The runner's state machine over a fake git (`spool_runner`) | merged (9adc749a) | F347 |
+| S3c | The client: submit a request, wait for the answer, `spool_request` | running (lane 4) | F347 |
+| S3e | The real git and bazel operations, the runner's main and service unit, trace events, acceptance | running (lane 10) | F347 |
+| S4 | Every dispatched worker and foreman turn runs inside the sandbox; then flip the default and lift the lane cap | running (lane 7) | F348 |
+| S5 | `merge_lane` and keep-ref go through `spool_request`; rule text | queued, after S3c | F347 |
+| S6 | Real traces from the runner; the registry row | queued, last | F347 |
+| G | Guard parity across claude, opencode and agy | queued behind S4 | F350 |
 
 Order (Main, 2026-11-02): S4, flip the default, lift the cap, with S3c, S3e
 and S5 beside it. Landing and merging stay on the host.
