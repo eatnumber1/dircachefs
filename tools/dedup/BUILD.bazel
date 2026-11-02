@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+load("@rules_python//python:py_test.bzl", "py_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+
+# llvm-sim finds the same logic written differently in optimized IR
+# (F427, 25.27a-IR). Host-side: it needs neither root nor a kernel.
+py_test(
+    name = "ir_sim_test",
+    size = "small",
+    srcs = ["ir_sim_test.py"],
+    args = [
+        "$(rootpath @dcfs_llvm//:bin/clang)",
+        "$(rootpath @dcfs_llvm//:bin/llvm-sim)",
+        "$(rootpath testdata/ir_sim_fixture.cc)",
+    ],
+    data = [
+        "testdata/ir_sim_fixture.cc",
+        "@dcfs_llvm//:bin/clang",
+        "@dcfs_llvm//:bin/llvm-sim",
+    ],
+    main = "ir_sim_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":ir_sim_lib"],
+)
