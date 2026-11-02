@@ -40,6 +40,14 @@ int __wrap_getpwuid_r(uid_t uid, struct passwd *pwd, char *buf, size_t len,
   return 0;
 }
 
+struct passwd *__wrap_getpwuid(uid_t uid) { return NULL; }
+
+struct passwd *__wrap_getpwnam(const char *name) { return NULL; }
+
+struct group *__wrap_getgrgid(gid_t gid) { return NULL; }
+
+struct group *__wrap_getgrnam(const char *name) { return NULL; }
+
 int __wrap_getpwnam_r(const char *name, struct passwd *pwd, char *buf,
                       size_t len, struct passwd **result) {
   *result = NULL;
@@ -141,6 +149,10 @@ cc_library(
         "-lm",
         "-Wl,--wrap=getpwuid_r",
         "-Wl,--wrap=getpwnam_r",
+        "-Wl,--wrap=getpwuid",
+        "-Wl,--wrap=getpwnam",
+        "-Wl,--wrap=getgrgid",
+        "-Wl,--wrap=getgrnam",
         "-Wl,--wrap=getgrgid_r",
         "-Wl,--wrap=getgrnam_r",
     ],

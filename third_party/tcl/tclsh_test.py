@@ -39,8 +39,9 @@ class TclshTest(unittest.TestCase):
         self.assertEqual(tcl("puts [zlib crc32 hello]"), "907060870")
 
     def test_script_library_is_found(self):
-        self.assertEqual(tcl("puts [lindex [lsort [info commands parray]] 0]"),
-                         "parray")
+        # parray is autoloaded from the script library's tclIndex, so it is
+        # not among the commands until auto_load defines it.
+        self.assertEqual(tcl("puts [auto_load parray]"), "1")
 
     # What SQLite's generator scripts (tool/mksqlite3h.tcl and the others) do
     # with Tcl: one test each, so a crash names the operation.
