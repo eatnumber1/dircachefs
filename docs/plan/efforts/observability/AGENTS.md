@@ -26,6 +26,12 @@ last check, not a recent turn; a foreman idle for over an hour with work
 queued gets one inbox message, and that includes Lamport. The rule is in
 [spend perishable quota](/docs/rules/process/spend-perishable-quota.md).
 
+Never end a turn idle with work queued (Main, 2026-11-01). Before a turn
+ends, one holds: (a) a run is in flight and its completion notice will wake
+you; (b) one line says what blocks you (a review, a quota, russ, another
+foreman); (c) the queue is empty. The dashboard flag and the nudge are only
+a backstop.
+
 Rulings: free first (free > Yubaba > agy > Max); the DeepSeek credit pool is
 last in every chain; no `anthropic/*` through OpenCode; Max is for foreman
 sessions, Main, then deciding reviews on protocol work.
