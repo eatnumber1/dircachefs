@@ -405,6 +405,20 @@ class LandTest(LandFixture):
         self.assertEqual(self.message(), "1.2: the fake gate\n\n"
                          "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)")
 
+    def test_the_co_authored_by_trailer_stays_last(self):
+        # docs/rules/style/commit-body.md: the body ends with it.
+        git(self.lane, "commit", "-q", "--amend", "-m",
+            "1.2: the fake gate\n\nWhy.\n\n"
+            "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.message(), "1.2: the fake gate\n\nWhy.\n\n"
+                         "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n"
+                         "Co-Authored-By: Claude Opus 5.5 "
+                         "<noreply@anthropic.com>")
+
     def test_landing_again_does_not_rewrite_the_tip(self):
         self.assertEqual(self.land()[0], 0)
         tip = git(self.lane, "rev-parse", "HEAD")
@@ -445,6 +459,27 @@ class LandTest(LandFixture):
         self.assertTrue(self.message().endswith(
             "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, FIX)\n"
             "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)"))
+
+    def test_an_unreadable_record_of_an_earlier_tree_is_no_answer(self):
+        # Not "reword the commit": the trailer may be land's own, and the
+        # record that backs it is what cannot be read
+        # (docs/rules/process/fail-no-answer.md).
+        self.assertEqual(self.land()[0], 0)
+        earlier = git(self.lane, "rev-parse", "HEAD^{tree}")
+        commit(self.lane, "1.2: more", name="more")
+        self.review()
+        write(os.path.join(self.dashboard, "review", earlier,
+                           "dcfs-reviewer-1.json"), "not json")
+        write(self.calls, "")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 2 (review) failed: the verdict record ",
+                      err)
+        self.assertIn("cannot be read", err)
+        self.assertNotIn("reword", err)
+        self.assertEqual(self.ran(), [])
 
     def test_a_branch_that_adds_nothing_is_refused_and_main_kept(self):
         git(self.main, "fetch", "-q", self.lane, "step-1")

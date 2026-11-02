@@ -211,22 +211,39 @@ class JudgeTest(Repo):
             problem, _ = self.judge()
             self.assertIn("cannot be read", problem, field)
 
+    def test_backed_trailers_of_an_unreadable_record_is_no_answer(self):
+        # Not "backs none": that would blame a typed trailer for what is a
+        # broken record (docs/rules/process/fail-no-answer.md).
+        self.record()
+        write(os.path.join(self.dashboard, "review", self.tree,
+                           "dcfs-reviewer-1.json"), "not json")
+
+        with self.assertRaisesRegex(review_verdict.RecordError,
+                                    "cannot be read"):
+            review_verdict.backed_trailers(self.dashboard, self.tree)
+
 
 class TrailersTest(Repo):
 
     def test_trailers_join_the_trailer_block_and_replace_old_ones(self):
+        # The body ends with the model's Co-Authored-By trailer
+        # (docs/rules/style/commit-body.md), so the new ones go before it.
         message = ("1.2: second\n\nWhy it changed.\n\n"
                    "Reviewed-By: typed-by-hand (dcfs-reviewer, MERGE)\n"
                    "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n")
 
         new = review_verdict.with_trailers(
             self.repo, message,
-            ["Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)"])
+            ["Reviewed-By: claude-opus-5-5 (dcfs-reviewer, FIX)",
+             "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)",
+             "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)"])
 
         self.assertEqual(new, (
             "1.2: second\n\nWhy it changed.\n\n"
-            "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n"
-            "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n"))
+            "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, FIX)\n"
+            "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n"
+            "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n"
+            "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n"))
 
     def test_a_message_without_trailers_gets_a_block(self):
         new = review_verdict.with_trailers(
