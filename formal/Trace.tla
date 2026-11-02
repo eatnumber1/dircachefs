@@ -216,8 +216,8 @@ TraceInit ==
               /\ (v = "none" /\ HDB.complete) => x \notin present
          /\ bCur = [names |-> [x \in Names |-> IF x \in present
                                                 THEN InitObj(x) ELSE NoObj],
-                    ver |-> 0, f |-> 0, fs |-> 0, fn |-> FInitExists,
-                    data |-> InitData]
+                    ver |-> 0, ever |-> 0, f |-> 0, fs |-> 0,
+                    fn |-> FInitExists, data |-> InitData]
     /\ bSeq = <<bCur>>
     /\ dbCur = [dent |-> [x \in Names |->
                             LET v == ObsVal(HDB, x) IN
@@ -232,7 +232,9 @@ TraceInit ==
                 \* directory's: it exists, with a row nothing is known of,
                 \* and no traced request reaches it.
                 fRow |-> FInitExists, fDent |-> "unknown",
-                fValid |-> FALSE, fAttr |-> 0, fDirty |-> "no"]
+                fValid |-> FALSE, fAttr |-> 0, fDirty |-> "no",
+                \* No directory E either (P6-S7: ENames = {}).
+                eattrValid |-> FALSE, eattr |-> 0, edirty |-> FALSE]
     /\ dbOpts = {dbCur}
     /\ okey = [o \in {InitObj(x) : x \in {y \in Names : IsKey(ObsVal(HDB, y))}}
                  |-> ObsVal(HDB, CHOOSE x \in Names : InitObj(x) = o)]
@@ -246,6 +248,7 @@ TraceInit ==
     \* and empties Context::dirty.durable.
     /\ seq = (IF InSync THEN 1 ELSE 0)
     /\ inflight = 0 /\ eseq = 0 /\ durableD = HDB.durable /\ running = None
+    /\ ge = NoE
     /\ ps = [p \in Procs |->
                IF InSync /\ p = Header.sync_p
                THEN NewReq("sync", None, None, "S2", None, None, FALSE)
@@ -328,8 +331,8 @@ GetattrWhole ==
     /\ IF inflight = 0
        THEN Commit([dbCur EXCEPT !.attrValid = TRUE, !.attr = bCur.ver], FALSE)
        ELSE UnchangedDB
-    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, fm, running,
-                   ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge, fm,
+                   running, ps, servedWrong, stamp, muts, crashes>>
 
 -----------------------------------------------------------------------------
 (* One action per kind of event (and model action it can be), named T_<the *)

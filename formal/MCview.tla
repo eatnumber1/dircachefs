@@ -20,7 +20,7 @@ ViewNoFSnap == <<bCur, bSeq,
           {CrashImage(s) : s \in dbOpts},
           mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> IdleView(ps[q])], servedWrong,
-          fm, stamp, muts, crashes>>
+          fm, stamp, muts, crashes, ge>>
 
 \* FSnapView, but F's guard clock itself kept (not zeroed).
 ViewFSnapRawSeq == <<bCur, bSeq,
@@ -28,7 +28,7 @@ ViewFSnapRawSeq == <<bCur, bSeq,
           {CrashImage(s) : s \in dbOpts},
           mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> IdleView(FSnapView(ps[q]))], servedWrong,
-          fm, stamp, muts, crashes>>
+          fm, stamp, muts, crashes, ge>>
 
 \* Without IdleView: idle slots keep their last reply.
 ViewNoIdle == <<bCur, bSeq,
@@ -36,17 +36,17 @@ ViewNoIdle == <<bCur, bSeq,
           {CrashImage(s) : s \in dbOpts},
           mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> FSnapView(ps[q])], servedWrong,
-          [fm EXCEPT !.seq = 0], stamp, muts, crashes>>
+          [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge>>
 
 \* Only FSnapView and the zeroed clock: no IdleView, no CrashImage.
 ViewOnlyFSnap == <<bCur, bSeq, dbCur, dbOpts,
           mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> FSnapView(ps[q])], servedWrong,
-          [fm EXCEPT !.seq = 0], stamp, muts, crashes>>
+          [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge>>
 
 \* Without CrashImage: the database states as they are.
 ViewNoImage == <<bCur, bSeq, dbCur, dbOpts,
           mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> IdleView(FSnapView(ps[q]))], servedWrong,
-          [fm EXCEPT !.seq = 0], stamp, muts, crashes>>
+          [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge>>
 =============================================================================

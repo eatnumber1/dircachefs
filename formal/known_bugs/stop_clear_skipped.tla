@@ -13,5 +13,5 @@ StopClearSkipped ==
     /\ durableD' = FALSE /\ mode' = "stop_ckpt"
     /\ fm' = [fm EXCEPT !.durable = FALSE]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, running, ps,
-                   servedWrong, stamp, muts, crashes>>
+                   servedWrong, stamp, muts, crashes, ge>>
 =============================================================================

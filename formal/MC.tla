@@ -46,6 +46,13 @@ NoReplaceOnly == {"noreplace"}
 \* Every flag of a rename within D the model has (RenameFlags); not
 \* RENAME_WHITEOUT, which dcfs refuses with EINVAL (an open question).
 AllRenameFlags == {"none", "noreplace", "exchange"}
+\* The two-directory configurations (P6-S7, followups row F331): D's names
+\* a and b, E's name c, so that a rename moves or exchanges between D and
+\* E as well as within D; o1 (the first name's object at the start) is a
+\* directory, so that a rename meets ENOTDIR and EISDIR, an exchange swaps
+\* a file with a directory, and DotDotFollows has a `..` to follow.
+TwoDirENames == {"c"}
+TwoDirDirObjs == {"o1"}
 
 (***************************************************************************)
 (* View: what TLC uses to tell states apart (the VIEW in a .cfg). Two      *)
@@ -60,14 +67,17 @@ AllRenameFlags == {"none", "noreplace", "exchange"}
 CrashImageD(s) ==
     IF s.dirty THEN [RecoverD(s) EXCEPT !.dirty = TRUE, !.epoch = s.epoch]
     ELSE s
+\* E's (P6-S7) likewise, when its row is dirty.
+CrashImageE(s) ==
+    IF s.edirty THEN [RecoverE(s) EXCEPT !.edirty = TRUE] ELSE s
 \* F's attributes likewise, when its row is dirty (whatever the reason,
 \* which is kept: PowerLoss and the invariants read it).
 CrashImage(s) ==
+    LET s2 == CrashImageE(CrashImageD(s)) IN
     IF s.fDirty # "no"
-    THEN [CrashImageD(s) EXCEPT !.fValid = FALSE, !.fAttr = 0,
-                                !.fDent = IF @ = "present" THEN "unknown"
-                                          ELSE @]
-    ELSE CrashImageD(s)
+    THEN [s2 EXCEPT !.fValid = FALSE, !.fAttr = 0,
+                    !.fDent = IF @ = "present" THEN "unknown" ELSE @]
+    ELSE s2
 
 \* F's guard clock (step 23.8) is compared only with the snapshots the
 \* slots took of it (CanFillF, S2), and a snapshot is never above it, so
@@ -139,5 +149,5 @@ View == <<bCur, bSeq,
           {CrashImage(s) : s \in dbOpts},
           mode, seq, inflight, eseq, durableD, running,
           [q \in Procs |-> IdleView(FSnapView(ps[q]))], servedWrong,
-          [fm EXCEPT !.seq = 0], stamp, muts, crashes>>
+          [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge>>
 =============================================================================

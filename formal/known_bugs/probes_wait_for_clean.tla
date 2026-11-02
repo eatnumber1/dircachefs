@@ -18,6 +18,6 @@ ProbesDoneWaits ==
        THEN /\ mode' = "up"
             /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq,
                            durableD, fm, running, ps, servedWrong, stamp, muts,
-                           crashes>>
+                           crashes, ge>>
        ELSE UNCHANGED vars
 =============================================================================
