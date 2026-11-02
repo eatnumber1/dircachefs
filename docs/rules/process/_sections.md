@@ -343,3 +343,4 @@ first.
 ## Foremen and Main (Main, 2026-11-02)
 
 <!-- rules: escalate-to-main -->
+<!-- rules: slice-table -->

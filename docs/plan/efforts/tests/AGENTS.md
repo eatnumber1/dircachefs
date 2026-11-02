@@ -3,6 +3,20 @@
 An index of links, not copies: rules are homed once. The owner's running log
 of machine state is local and not in the repository.
 
+## Slices
+
+| Slice | What it does | State | Row |
+|---|---|---|---|
+| 1 | Tcl and SQLite testfixture built from pinned source | merged | F360 |
+| 2a | Verdict: judge a dcfs run against the native run | fixing a finding | F360 |
+| 2b | Guest test: run the files native and through dcfs | queued | F360 |
+| 2c | Group list of file-touching tests, known failures | queued | F360 |
+| 3 | Tier, shards, CI job, coverage note | queued | F360 |
+| F419 | Test that fails if GPL is linked, and its rule | running | F419 |
+| F420 | cthon04, nfstest vs knfsd re-exporting dcfs | queued | F420 |
+| F421 | libfuse race tests built from the pinned libfuse | queued | F421 |
+| F422 | dm-log-writes replay on the backing disk | queued | F422 |
+
 ## Scope (russ, 2026-10-31)
 
 "I want SQLite's tests running through dcfs as part of our testing regime. But

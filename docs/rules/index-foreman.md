@@ -15,3 +15,6 @@ task.
   confirm; find the owner and the rule first; foremen reach each other through
   the inbox (Main, 2026-11-02).
   [process](/docs/rules/process/escalate-to-main.md)
+- Every effort's AGENTS.md starts with a table of its current and next slices,
+  each with the id foremen use, a plain line, its state and its row (russ,
+  2026-11-02). [process](/docs/rules/process/slice-table.md)

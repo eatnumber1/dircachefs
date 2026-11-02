@@ -2076,6 +2076,76 @@ class FollowupsShapeTest(unittest.TestCase):
         self.assertIn("header", problems[0])
 
 
+class SliceTablesTest(unittest.TestCase):
+    """Every docs/plan/efforts/NAME/AGENTS.md has the slice table, unless the
+    effort is in tools/repo_shape_slice_tables.txt, a list that only shrinks
+    (russ asked what "Slice 4 for Dijkstra" means and nothing answered)."""
+
+    HEADER = "| Slice | What it does | State | Row |\n|---|---|---|---|\n"
+    LIST = "tools/repo_shape_slice_tables.txt"
+    RULE = "docs/rules/process/slice-table.md"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = self.dir.name
+        good_tree(self.root)
+
+    def effort(self, name, text, listed=False):
+        write(self.root, "docs/plan/efforts/%s/AGENTS.md" % name, text)
+        if listed:
+            with open(os.path.join(self.root, self.LIST), "a",
+                      encoding="utf-8") as f:
+                f.write(name + "\n")
+
+    def test_a_tree_with_no_efforts_is_clean(self):
+        self.assertEqual([], repo_shape.slice_tables(self.root))
+
+    def test_an_effort_with_the_table_is_clean(self):
+        self.effort("a", "# Effort a\n\n" + self.HEADER +
+                    "| 1 | builds the thing | merged | F1 |\n")
+        self.assertEqual([], repo_shape.slice_tables(self.root))
+
+    def test_an_effort_without_the_table_is_one_problem(self):
+        self.effort("a", "# Effort a\n\nno table\n")
+        problems = repo_shape.slice_tables(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith(
+            "docs/plan/efforts/a/AGENTS.md: "), problems[0])
+        self.assertIn("slice table", problems[0])
+        self.assertIn("; fix: ", problems[0])
+        self.assertTrue(problems[0].endswith("; see " + self.RULE),
+                        problems[0])
+
+    def test_a_listed_effort_without_the_table_is_clean(self):
+        self.effort("a", "# Effort a\n", listed=True)
+        self.assertEqual([], repo_shape.slice_tables(self.root))
+
+    def test_a_listed_effort_that_has_the_table_must_leave_the_list(self):
+        self.effort("a", "# Effort a\n\n" + self.HEADER, listed=True)
+        problems = repo_shape.slice_tables(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("remove", problems[0])
+
+    def test_a_listed_effort_that_does_not_exist_is_a_problem(self):
+        write(self.root, self.LIST, "gone\n")
+        problems = repo_shape.slice_tables(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("gone", problems[0])
+
+    def test_a_row_without_a_followups_id_is_a_problem(self):
+        self.effort("a", "# Effort a\n\n" + self.HEADER +
+                    "| 1 | builds the thing | merged | none |\n")
+        problems = repo_shape.slice_tables(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("row", problems[0])
+
+    def test_a_row_with_the_wrong_number_of_cells_is_a_problem(self):
+        self.effort("a", "# Effort a\n\n" + self.HEADER +
+                    "| 1 | builds the thing | F1 |\n")
+        self.assertEqual(1, len(repo_shape.slice_tables(self.root)))
+
+
 def row(name, sources, model, trace):
     return " | ".join((name, sources, model, trace))
 
@@ -3095,6 +3165,8 @@ MUTATIONS = {
         root, "docs/plan/notes/q.md", "Researched by: claude-opus-5-5\n"),
 
 
+    "slice_tables": lambda root: write(
+        root, "docs/plan/efforts/x/AGENTS.md", "# Effort x\n"),
     "followups_shape": lambda root: write(
         root, "docs/plan/followups.tsv",
         "id\tdate\towner\ttrigger\twhat\tstatus\nF1\tonly five\n"),

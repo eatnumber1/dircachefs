@@ -2986,6 +2986,76 @@ def followups_shape(root):
         for what in found]
 
 
+SLICE_TABLES_LIST = "tools/repo_shape_slice_tables.txt"
+SLICE_TABLES_RULE = "docs/rules/process/slice-table.md"
+SLICE_HEADER = re.compile(
+    r"^\|\s*Slice\s*\|\s*What it does\s*\|\s*State\s*\|\s*Row\s*\|\s*$")
+SLICE_ROW_IDS = re.compile(r"^F\d+(\s*,\s*F\d+)*$")
+
+
+def slice_table_rows(text):
+    """(header_found, [row lines]) of the first slice table of `text`: the
+    header, the separator line, then the lines that start with `|`."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if SLICE_HEADER.match(line):
+            rows = []
+            for row in lines[i + 2:]:
+                if not row.startswith("|"):
+                    break
+                rows.append(row)
+            return True, rows
+    return False, []
+
+
+def slice_tables(root):
+    """Every docs/plan/efforts/NAME/AGENTS.md starts with a slice table (its
+    header `| Slice | What it does | State | Row |`), each row with four
+    cells and a followups id in the last, unless NAME is listed in
+    tools/repo_shape_slice_tables.txt. The list only shrinks: an effort that
+    has the table, or no longer exists, must leave it."""
+    efforts_dir = os.path.join(root, "docs", "plan", "efforts")
+    names = []
+    if os.path.isdir(efforts_dir):
+        names = sorted(n for n in os.listdir(efforts_dir) if os.path.isfile(
+            os.path.join(efforts_dir, n, "AGENTS.md")))
+    listed = set()
+    list_path = os.path.join(root, SLICE_TABLES_LIST)
+    if os.path.exists(list_path):
+        listed = {line.split("#", 1)[0].strip()
+                  for line in read(root, SLICE_TABLES_LIST).splitlines()}
+        listed.discard("")
+    problems = []
+    for name in sorted(listed - set(names)):
+        problems.append(problem(
+            SLICE_TABLES_LIST, "lists %s, which is not an effort" % name,
+            "remove the line", SLICE_TABLES_RULE))
+    for name in names:
+        path = "docs/plan/efforts/%s/AGENTS.md" % name
+        found, rows = slice_table_rows(read(root, path))
+        if name in listed:
+            if found:
+                problems.append(problem(
+                    SLICE_TABLES_LIST, "lists %s, which has its slice table"
+                    % name, "remove the line", SLICE_TABLES_RULE))
+            continue
+        if not found:
+            problems.append(problem(
+                path, "has no slice table",
+                "add one that starts with `| Slice | What it does | State | "
+                "Row |`", SLICE_TABLES_RULE))
+            continue
+        for row in rows:
+            cells = [c.strip() for c in row.strip().strip("|").split("|")]
+            if len(cells) != 4 or not SLICE_ROW_IDS.match(cells[3]):
+                problems.append(problem(
+                    path, "has a slice row without four cells and a "
+                    "followups id (F123) in the last: %s" % row,
+                    "write the slice, one line of what it does, its state "
+                    "and its row", SLICE_TABLES_RULE))
+    return problems
+
+
 MODELS_LIST = ("tools", "repo_shape_models.txt")
 MODELS_LIST_PATH = "/".join(MODELS_LIST)
 MODELS_RULE = "docs/rules/process/formal-model-everything.md"
@@ -3453,7 +3523,7 @@ CHECKS = (
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
     research_notes_fact_checked, followups_shape, xfstests_slow_shards,
-    formal_model_registry, bazel_through_the_gate)
+    formal_model_registry, bazel_through_the_gate, slice_tables)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change
