@@ -3091,10 +3091,6 @@ svg.chart .cross { fill: var(--panel); stroke: var(--ink); stroke-width: 2; }
 svg.chart .busy-bar { fill: var(--ink-2); }
 svg.chart .idle-bar { fill: var(--muted); }
 svg.chart text { fill: var(--ink-2); font-size: 10px; }
-#product { display: none; }
-#product:target { display: block; }
-body:has(#product:target) #ops { display: none; }
-@media print { #product { display: block; } }
 """
 
 # Works out the reading ages once, when the page loads: no timer, no fetch.
@@ -3128,15 +3124,12 @@ PAGE = string.Template("""<!DOCTYPE html>
 <main>
 <header>
 <h1>Mission Control</h1>
-<nav><a href="#ops">Ops</a><a href="#product">Product</a></nav>
+<nav><a href="#ops">Ops</a></nav>
 <span class="muted">generated <time datetime="$iso">$generated</time></span>
 </header>
 $errors
 <section id="ops">
 $ops
-</section>
-<section id="product">
-$product
 </section>
 </main>
 <script>$script</script>
@@ -3180,24 +3173,8 @@ def h_table(header, rows, numeric=()):
     return "<table>\n<tr>%s</tr>\n%s</table>" % (head, body)
 
 
-def h_step(state, ref):
-    """A step's number and title; its full plan heading is the hover title."""
-    label, heading = step_label(state.get("titles", {}), ref)
-    if not heading:
-        return esc(label)
-    return '<span title="%s">%s</span>' % (esc(heading), esc(label))
-
-
-def h_steps(state, refs, separator):
-    return separator.join(h_step(state, ref) for ref in refs)
-
-
 def h_empty(text="nothing"):
     return '<p class="muted">(%s)</p>' % esc(text)
-
-
-def h_notes(notes):
-    return "".join('<p class="note">note: %s</p>' % esc(n) for n in notes)
 
 
 def pct_text(value):
@@ -3266,17 +3243,6 @@ def h_pools(state, now, tz):
                  "resets", "reading", ""], rows) if rows else h_empty("none"))
 
 
-def h_credit(state, now, tz):
-    rows = h_pool_rows(state, now, tz, credit=True)
-    return h_panel(
-        "Paid credit", state, "pools",
-        h_table(["credit", "kind", "status; spent (|) against time",
-                 "spent", "period ends", "reading", ""], rows)
-        if rows else h_empty("none")) + '\n' + h_panel(
-            'OpenRouter', state, 'openrouter',
-            '<p>%s</p>' % esc(openrouter_line(state)))
-
-
 def h_followups(state, now, tz):
     section = state.get("followups", EMPTY_FOLLOWUPS)
     today = now.astimezone(tz).date()
@@ -3304,56 +3270,6 @@ def h_waiting(state):
     return h_panel("Waiting on russ", state, "waiting", body)
 
 
-def h_worker(w, now):
-    text = esc(worker_line(w, now))
-    if w["kind"] == "foreman" and w.get("last_activity"):
-        # worker_line words the activity age itself; the script rewrites it.
-        head = text.rsplit(", active ", 1)[0]
-        return head + " " + h_age(w["last_activity"], now, "active")
-    return text
-
-
-def h_lanes(state, now):
-    rows = []
-    for lane in state.get("lanes", []):
-        counts = []
-        if lane.get("ahead"):
-            counts.append("+%d" % lane["ahead"])
-        elif lane.get("ahead") is None and lane["state"] != "idle":
-            counts.append(ahead_unknown(lane))
-        if lane.get("dirty"):
-            counts.append("dirty")
-        workers = "<br>".join(h_worker(w, now) for w in lane.get("workers", []))
-        rows.append([esc(lane["lane"]), h_step(state, lane["step"]),
-                     esc(lane["state"]), esc(" ".join(counts)), workers])
-    return h_panel("Lanes", state, "lanes",
-                   h_table(["lane", "step", "state", "", "workers"], rows)
-                   if rows else h_empty("none"))
-
-
-def h_foremen(state, now):
-    rows = []
-    for r in state.get("foremen", []):
-        week = ""
-        if r.get("week_before") is not None and r.get(
-                "week_after") is not None:
-            week = "Claude week %d%% &rarr; %d%%" % (r["week_before"],
-                                                    r["week_after"])
-        duration_text = ("%.0f min" % (r["duration_s"] / 60)
-                         if r.get("duration_s") is not None else "")
-        rows.append([
-            esc(r["run"]), esc(r["state"]), h_step(state, r.get("step", "")),
-            esc(money(r["cost_usd"]) if r.get("cost_usd") is not None
-                else ""),
-            duration_text, week,
-            h_age(r["last_activity"], now, "active")
-            if r.get("last_activity") else ""])
-    return h_panel("Foremen", state, "foremen",
-                   h_table(["run", "state", "step", "cost", "duration",
-                            "meter", "last activity"], rows)
-                   if rows else h_empty("none in the last day"))
-
-
 def h_liveness(state, now):
     liveness = state.get("liveness", EMPTY_LIVENESS)
     checked_at = liveness.get("checked_at")
@@ -3377,176 +3293,10 @@ def h_liveness(state, now):
     return h_panel("Liveness", state, "liveness", body)
 
 
-def h_servers(state, now):
-    rows = []
-    for s in state.get("servers", []):
-        if s["busy"]:
-            status = '<span class="busy">busy</span>'
-            detail = "for %s, %d in flight" % (
-                duration(now - base.parse_time(s["since"])),
-                s["sessions_in_flight"])
-        elif s["since"]:
-            status, detail = "idle", "for %s" % duration(
-                now - base.parse_time(s["since"]))
-        else:
-            status, detail = "idle", "no session on the newest page"
-        if s.get("stale_open"):
-            detail += "; %d open but silent over %d min" % (
-                s["stale_open"], SESSION_SILENT.total_seconds() // 60)
-        rows.append([esc(s["name"]), status, esc(detail),
-                     h_age(s.get("read_at"), now)])
-    return h_panel("Servers", state, "servers",
-                   h_table(["server", "state", "", "reading"], rows)
-                   if rows else h_empty("none"))
-
-
 def h_merged(state, now):
     body = "".join("<p>%s</p>" % esc(line.strip())
                    for line in merged_lines(state, now))
     return h_panel("Merged and CI", state, "ci", body)
-
-
-def h_findings(state):
-    findings = state.get("findings", {})
-    steps = sorted(findings.get("by_step", {}).items(),
-                   key=lambda kv: (-sum(kv[1].values()), kv[0]))
-    rows = [[esc(step), esc(", ".join("%s %d" % kv
-                                      for kv in sorted(counts.items())))]
-            for step, counts in steps[:FINDINGS_STEPS_SHOWN]]
-    body = "<p>%s</p>" % esc(findings_lines(state)[0].strip())
-    if rows:
-        body += h_table(["step", "open by severity"], rows)
-    if len(steps) > FINDINGS_STEPS_SHOWN:
-        body += h_empty("+%d more steps" % (len(steps) - FINDINGS_STEPS_SHOWN))
-    return h_panel("Findings", state, "findings", body,
-                   ["docs/plan/review-findings.tsv"])
-
-
-def h_ledger(state):
-    ledger = state.get("ledger", {"rows": 0, "anomalies": []})
-    rows = [[esc(a["id"]), esc(a["step"]), esc(a["kind"]), esc(a["text"])]
-            for a in ledger["anomalies"][-ANOMALIES_SHOWN:]]
-    body = "<p>%s</p>" % esc(ledger_lines(state)[0].strip())
-    if rows:
-        body += h_table(["id", "step", "kind", ""], rows)
-    return h_panel("Ledger anomalies", state, "ledger", body,
-                   [base.LEDGER_SOURCE])
-
-
-def h_chains(state):
-    rows = []
-    for c in state.get("chains", []):
-        lead = esc(c["first"])
-        if c["first"] != c["first_available"]:
-            lead += " &rarr; %s" % esc(c["first_available"]
-                                       or "nothing available")
-        rows.append([esc(c["role"]), lead, esc(c["warning"])])
-    return h_panel("Chains", state, "chains",
-                   h_table(["role", "leads with", "warning"], rows)
-                   if rows else h_empty("none"))
-
-
-def h_fit(state):
-    fit = state.get("fit", {"sources": [], "models": [], "trials": []})
-    rows = [[esc(m["model"]), str(m["total"]),
-             esc(", ".join("%s %d" % kv
-                           for kv in sorted(m["raised"].items()))),
-             str(m["fixed"]), str(m["rejected"]), str(m["decided"]),
-             str(m["open"])] for m in fit["models"]]
-    body = (h_table(["reviewer model", "raised", "by severity", "fixed",
-                     "rejected", "decided", "open"], rows,
-                    numeric={1, 3, 4, 5, 6})
-            if rows else h_empty("no findings"))
-    for t in fit["trials"]:
-        body += '<h2>%s%s</h2><p class="sources">from %s</p>%s' % (
-            esc(t["title"]),
-            ' <span class="chip">draft</span>' if t["draft"] else "",
-            esc(t["source"]),
-            h_table(t["header"], [[esc(c) for c in row] for row in t["rows"]]))
-    return h_panel("Which model is fit for what", state, "fit",
-                   body + h_notes(fit.get("notes", [])), fit["sources"])
-
-
-def week_rate_text(window):
-    """A week's percent per million tokens, or why there is none."""
-    if window["pct_per_mtok"] is not None:
-        return "%.1f" % window["pct_per_mtok"]
-    return "" if window["peak_pct"] is None else "no tokens logged"
-
-
-def h_cost(state):
-    cost = state.get("cost", {"sources": [], "steps": [], "groups": []})
-    week = cost.get("week", NO_WEEK)
-    steps = [[h_step(state, st["step"]),
-              "" if st["rounds"] is None else str(st["rounds"]),
-              esc(money(st["cost_usd"])),
-              "%.1f" % st["week_pct"] if st["week_pct"] is not None
-              else esc(week_text(st)), esc(", ".join(st["models"]))]
-             for st in cost["steps"]]
-    windows = [[esc(w["resets"]),
-                "" if w["peak_pct"] is None else str(w["peak_pct"]),
-                str(w["tokens"]),
-                week_rate_text(w)]
-               for w in week["windows"]]
-    groups = [[esc(g["model"]), esc(g["role"]), str(g["steps"]),
-               esc(money(g["cost_usd"])),
-               esc(money(g["cost_per_step"])
-                   if g["cost_per_step"] is not None else ""),
-               "" if g["rounds_per_step"] is None
-               else "%.1f" % g["rounds_per_step"]] for g in cost["groups"]]
-    body = (h_table(["step", "rounds", "cost", "% of week", "models / roles"],
-                    steps, numeric={1, 2, 3})
-            if steps else h_empty("no merged step"))
-    body += "<p>%s</p>" % esc(week_per_step_text(week))
-    if windows:
-        body += h_table(["week to", "peak %", "tokens logged", "% per million"],
-                        windows, numeric={1, 2, 3})
-    if groups:
-        body += h_table(["model", "role", "steps", "cost", "per step",
-                         "rounds/step"], groups, numeric={2, 3, 4, 5})
-    return h_panel("Cost per merged step", state, "cost",
-                   body + h_notes(cost.get("notes", [])), cost["sources"])
-
-
-def h_share_bar(week, widest):
-    """The week's mean against the pool's widest, or why there is none."""
-    if week["mean_pct"] is None:
-        return esc("unmeasured" if week["peak_pct"] is None
-                   else "no merged step measured")
-    mean = quota_share.number_text(week["mean_pct"])
-    return ('<div class="bar" role="img" aria-label="%s%% mean per merged '
-            'step"><span class="used" style="width:%.0f%%"></span></div>%s'
-            % (mean, 100 * week["mean_pct"] / widest, mean))
-
-
-def h_share(state):
-    share = state.get("share", {"sources": [], "pools": [], "steps": []})
-    weeks = []
-    for pool in share["pools"]:
-        widest = max([w["mean_pct"] or 0 for w in pool["weeks"]] + [1e-9])
-        for week in pool["weeks"]:
-            weeks.append([
-                esc(pool["pool"]), esc(week["resets"]),
-                h_share_bar(week, widest), str(week["measured"]),
-                str(week["unmeasured"]),
-                "" if week["peak_pct"] is None else str(week["peak_pct"]),
-                str(week["tokens"]), week_rate_text(week)])
-    names = [p["pool"] for p in share["pools"]
-             if p["weeks"] or any(p["pool"] in st["pools"]
-                                  for st in share["steps"])]
-    steps = [[h_step(state, st["step"])] + [
-        esc(quota_share.cell_text(st["pools"][pool])) if pool in st["pools"]
-        else "" for pool in names] for st in share["steps"]]
-    body = (h_table(["pool", "week to", "mean % per measured step (bar: "
-                     "against the pool's widest week)", "measured",
-                     "unmeasured", "peak %", "tokens logged",
-                     "% per million"], weeks, numeric={3, 4, 5, 6, 7})
-            if weeks else h_empty("no ledger rows"))
-    if steps:
-        body += h_table(["step"] + names, steps,
-                        numeric=set(range(1, len(names) + 1)))
-    return h_panel("Quota per merged step", state, "share",
-                   body + h_notes(share.get("notes", [])), share["sources"])
 
 
 # The cost-model charts are drawn in the SVG's own units and scale to their
@@ -3735,139 +3485,18 @@ def h_free_pools(free_pools):
                                 numeric={1, 2})))
 
 
-def reserve_cell(reserve):
-    """What the reserve is for, and why it is not kept or the gate not open."""
-    basis = reserve_basis(reserve)
-    text = ("deciding reviews until the reset: %s (%s)" % basis if basis
-            else "no reserve is kept: " + reserve["review"]["why"])
-    if reserve["state"] != "open":
-        text += "; " + reserve["why"]
-    return esc(text)
-
-
-def h_plan(state):
+def h_burn(state, now, tz):
+    """The weekly pools' points remaining and price, falling to zero at
+    the reset, and the free pools' busy hours: charts only."""
     plan = state.get("plan", EMPTY_PLAN)
-    rows = []
-    for p in weekly_pools(plan):
-        reserve = p["reserve"]
-        if reserve["reserve_pct"] is None:
-            rows.append([esc(p["pool"]), h_chip(reserve["state"]), "", "", "",
-                         "", "", esc(reserve["why"])])
-            continue
-        rows.append([
-            esc(p["pool"]), h_chip(reserve["state"]),
-            pct_text(reserve["remaining_pct"]),
-            pct_text(reserve["reserve_pct"]), pct_text(reserve["free_pct"]),
-            "%.1f" % reserve["days_to_reset"],
-            "" if p["price"] is None else "%.2f" % p["price"],
-            reserve_cell(reserve)])
-    body = ('<p class="note">A pool that resets unspent is lost, so it is '
-            'spent fully and in bursts. What must not happen is running out '
-            'of what only it can do: the deciding reviewer is of another '
-            'family than the author. So each pool keeps a reserve for '
-            'deciding reviews until its reset, and the rest is free. The '
-            'chart is the points remaining (solid) against that reserve '
-            '(dashed), which falls to 0 at the reset; the dotted line carries '
-            'the spend rate of the last hours on, to where it would cross '
-            'the reserve. The second chart is the pool\'s price falling to '
-            'zero at the reset, if nothing more is spent.</p>')
+    body = ('<p class="note">Each pool\'s points remaining against the '
+            'reserve kept for deciding reviews, which falls to 0 at the '
+            'reset; the second chart is the pool\'s price falling to zero '
+            'there.</p>')
     charts = "".join(h_pool_charts(p) for p in weekly_pools(plan))
     body += '<div class="charts">%s</div>' % charts if charts else ""
-    body += (h_table(["pool", "gate", "remaining %", "reserve %", "free %",
-                      "reset in (days)", "price", "reserve for"], rows,
-                     numeric=set(range(2, 7)))
-             if rows else h_empty("no weekly pool"))
     body += h_free_pools(plan["free_pools"])
-    return h_panel(PLAN_TITLE, state, "plan",
-                   body + h_notes(plan["notes"]), plan["sources"])
-
-
-def h_picks(state):
-    plan = state.get("plan", EMPTY_PLAN)
-    rows = []
-    for pick in plan["picks"]:
-        why = esc(pick["why"]) + "".join(
-            "<br>skipped %s (%s)" % (esc(k["model"]), esc(k["why"]))
-            for k in pick["skipped"]) + "".join(
-            "<br>%s" % esc(pick_cost.row_text(row))
-            for row in pick.get("candidates", []))
-        rows.append([esc(pick["role"]), esc(pick["model"] or "no model"),
-                     esc(pick["pool"] or ""),
-                     esc(price_text(pick["price"], pick["unit"])
-                         if pick["pool"] else ""), why])
-    body = ('<p class="note">The pick is the choice <code>model_chain.py '
-            'pick</code> makes by expected cost: the cheapest total of the '
-            'pool\'s price times the cost of a merged step there, plus a '
-            'penalty for each tier below the best, among the models no mark '
-            'or paused pool blocks. A role that declares no tiers goes by '
-            'chain order. Figures are in pool points.</p>')
-    body += (h_table(["role", "model", "pool", "price", "why"], rows)
-             if rows else h_empty("no role has a chain"))
-    return h_panel("Cost model: which pool each role draws", state, "plan",
-                   body)
-
-
-def h_working(state):
-    rows = [[esc(w["lane"]), h_step(state, w["step"]),
-             esc(w["state"] + (", " + ", ".join(w["workers"])
-                               if w["workers"] else ""))]
-            for w in state.get("working", [])]
-    return h_panel("Being worked on", state, "working",
-                   h_table(["lane", "step", ""], rows)
-                   if rows else h_empty("no lane has work"))
-
-
-def h_next(state):
-    upcoming = state.get("next", {})
-    body = ""
-    if upcoming.get("milestone"):
-        body += "<p>Milestone %s still has:</p><ul>%s</ul>" % (
-            esc(upcoming["milestone"]), "".join(
-                '<li title="%s">%s</li>' % (esc(e), h_steps(
-                    state, base.entry_steps(e), "<br>") or esc(e[:100]))
-                for e in upcoming.get("entries", [])))
-    queue = [[esc(q["id"]), esc(q["state"]),
-              h_steps(state, base.queue_steps(q["text"]), "<br>")
-              or esc(q["text"][:90])]
-             for q in upcoming.get("queue", [])]
-    body += "<p>Queue (README order, not done):</p>" + (
-        h_table(["id", "state", ""], queue) if queue else h_empty())
-    return h_panel("Next", state, "next",
-                   body + h_notes(upcoming.get("notes", [])))
-
-
-def h_landed(state, tz):
-    landed = state.get("landed", {})
-    groups = landed.get("groups", [])
-    rows = []
-    for g in groups[:LANDED_STEPS_SHOWN]:
-        commits = "<br>".join(
-            esc("%s %s" % (c["hash"], c["subject"][:90]))
-            for c in g["commits"][:LANDED_COMMITS_SHOWN])
-        if len(g["commits"]) > LANDED_COMMITS_SHOWN:
-            commits += "<br>(+%d more)" % (len(g["commits"])
-                                           - LANDED_COMMITS_SHOWN)
-        rows.append([h_step(state, g["step"]), str(len(g["commits"])),
-                     esc(local(g["newest"], tz)), commits])
-    body = (h_table(["step", "commits", "newest", ""], rows, numeric={1})
-            if rows else h_empty("no step landed"))
-    if len(groups) > LANDED_STEPS_SHOWN:
-        body += h_empty("+%d more steps" % (len(groups) - LANDED_STEPS_SHOWN))
-    if landed.get("bookkeeping"):
-        body += '<p class="muted">%s commits not listed</p>' % esc(
-            ", ".join("%d %s" % (n, name) for name, n in sorted(
-                landed["bookkeeping"].items(), key=lambda kv: -kv[1])))
-    return h_panel("Landed in the last 7 days", state, "landed", body)
-
-
-def h_milestones(state):
-    milestones = state.get("milestones", {})
-    rows = [[esc(m["id"]), esc(m["name"]), "%d/%d" % (m["done"], m["total"]),
-             esc(m["gate"])] for m in milestones.get("rows", [])]
-    body = (h_table(["", "milestone", "done", "done when"], rows, numeric={2})
-            if rows else h_empty("none"))
-    return h_panel("Milestones", state, "milestones",
-                   body + h_notes(milestones.get("notes", [])))
+    return h_panel("Quota burn rate", state, "plan", body)
 
 
 def render_html(state, tz):
@@ -3877,18 +3506,11 @@ def render_html(state, tz):
                      for e in state.get("errors", []))
     ops = "\n".join([
         h_followups(state, now, tz), h_pools(state, now, tz),
-        h_waiting(state),
-        h_lanes(state, now),
-        h_foremen(state, now), h_liveness(state, now),
-        h_servers(state, now), h_credit(state, now, tz),
-        h_merged(state, now), h_findings(state), h_ledger(state),
-        h_chains(state), h_fit(state), h_cost(state),
-        h_share(state), h_plan(state), h_picks(state)])
-    product = "\n".join([h_working(state), h_next(state), h_landed(state, tz),
-                         h_milestones(state)])
+        h_burn(state, now, tz), h_waiting(state),
+        h_liveness(state, now), h_merged(state, now)])
     return PAGE.substitute(
         css=PAGE_CSS, script=PAGE_SCRIPT, errors=errors, ops=ops,
-        product=product, iso=esc(state["generated"]),
+        iso=esc(state["generated"]),
         generated=esc(local(state["generated"], tz)))
 
 

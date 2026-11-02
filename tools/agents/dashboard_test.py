@@ -3282,8 +3282,6 @@ class WeekSpendTest(Fixture):
         self.assertIsNone(window["pct_per_mtok"])
         text = "\n".join(dashboard.cost_lines({"cost": cost}))
         self.assertIn("no tokens logged", text)
-        state = dict(sample_state(), cost=cost)
-        self.assertIn("no tokens logged", dashboard.render_html(state, UTC))
 
     def test_a_step_with_no_claude_row_has_no_week_percent(self):
         self.budget(("2026-10-16T08:00:00Z", 0), ("2026-10-22T00:00:00Z", 10))
@@ -4641,8 +4639,6 @@ class RenderTest(unittest.TestCase):
         self.assertRegex(self.text(state), r"week to 2026-10-23T08:00:00Z: "
                          r"no merged step measured \(0 measured, 0 unmeasured"
                          r"\); 40% over 2000000 tokens")
-        self.assertIn("no merged step measured",
-                      dashboard.render_html(state, UTC))
 
     def test_a_week_with_a_peak_and_no_tokens_says_so(self):
         state = sample_state()
@@ -4721,8 +4717,6 @@ class RenderTest(unittest.TestCase):
                        kind="monthly")
         state["plan"]["pools"].append(monthly)
         self.assertNotRegex(self.text(state), r"(?m)^  OpenCode Go {2,}")
-        self.assertNotIn("<td>OpenCode Go</td>",
-                         dashboard.render_html(state, UTC))
 
     def test_a_pool_with_no_spend_rate_says_so(self):
         state = sample_state()
@@ -4812,7 +4806,6 @@ class RenderTest(unittest.TestCase):
         self.assertRegex(text, r"12\.25 write-through soak\s+rounds unknown\s+"
                          r"cost unknown")
         self.assertNotIn("None", text)
-        self.assertNotIn("None", dashboard.render_html(state, UTC))
 
     def test_times_are_in_the_given_zone(self):
         pacific = datetime.timezone(datetime.timedelta(hours=-7), "PDT")
@@ -4876,14 +4869,6 @@ class RenderHtmlTest(unittest.TestCase):
         self.assertIn("data-read", script)
         self.assertIn("Date", script)
 
-    def test_ops_and_product_are_two_sections_with_an_anchor_switch(self):
-        page = self.html()
-        self.assertIn('<section id="ops">', page)
-        self.assertIn('<section id="product">', page)
-        self.assertIn('href="#ops"', page)
-        self.assertIn('href="#product"', page)
-        self.assertLess(page.index('id="ops"'), page.index('id="product"'))
-
     def test_every_pool_has_a_status_class_and_a_label(self):
         state = sample_state()
         statuses = ["on track", "under", "over", "cannot finish",
@@ -4926,32 +4911,6 @@ class RenderHtmlTest(unittest.TestCase):
         page = self.html(state)
         self.assertNotIn("<script>alert(1)", page)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt; &amp; more", page)
-        self.assertIn("Haiku &lt;5.5&gt;", page)
-
-    def test_a_step_on_the_page_has_its_full_heading_as_the_hover_title(self):
-        page = self.html()
-        self.assertIn('<span title="25.94 Mission Control (russ)">'
-                      '25.94a Mission Control</span>', page)
-        self.assertIn('<span title="25.93 foreman: kill sessions '
-                      '(russ, 2026-10-22)">25.93 foreman: kill sessions</span>',
-                      page)
-
-    def test_a_step_with_no_entry_on_the_page_has_no_hover_title(self):
-        page = self.html()
-        self.assertIn("99.9 (no plan entry)", page)
-        self.assertNotIn('title=""', page)
-
-    def test_next_on_the_page_names_each_member_of_a_range(self):
-        state = sample_state()
-        state["titles"]["25.72"] = "25.72 Quota (russ)"
-        state["titles"]["25.73"] = "25.73 Lanes (russ)"
-        state["next"]["entries"] = ["25.72 to 25.73"]
-        page = self.html(state)
-        self.assertIn(">25.72 Quota</span>", page)
-        self.assertIn(">25.73 Lanes</span>", page)
-
-    def test_the_cost_panel_names_its_steps_on_the_page(self):
-        self.assertIn(">25.93 foreman: kill sessions</span>", self.html())
 
     def test_reading_ages_have_a_server_rendered_fallback(self):
         page = self.html()
@@ -4959,50 +4918,25 @@ class RenderHtmlTest(unittest.TestCase):
 
     def test_every_panel_is_on_the_page(self):
         page = self.html()
-        for panel in ("Pools on track", "Waiting on russ", "Lanes", "Foremen",
-                      "Servers", "Paid credit", "Merged and CI", "Findings",
-                      "Ledger anomalies", "Chains",
-                      "Which model is fit for what", "Cost per merged step",
-                      "Cost model: reserve and free to spend",
-                      "Cost model: which pool each role draws",
-                      "Liveness", "Being worked on", "Next",
-                      "Landed in the last 7 days",
-                      "Milestones"):
+        for panel in ("Open follow-ups", "Pools on track", "Quota burn rate",
+                      "Waiting on russ", "Merged and CI", "Liveness"):
             self.assertIn(panel, page)
 
-    def test_the_two_added_panels_name_their_source_files(self):
+    def test_the_deleted_panels_are_not_on_the_page(self):
         page = self.html()
-        self.assertIn("docs/plan/review-findings.tsv", page)
-        self.assertIn("docs/plan/notes/model-trial-2026-10-21/t1-scores.md",
-                      page)
-        self.assertIn("~/.cache/dcfs-trial/dec-scores-draft.md", page)
-        self.assertIn("~/.cache/dcfs-dashboard/dispatch_ledger.tsv", page)
-        self.assertIn("~/.cache/dcfs/foreman-runs/*/tokens.json", page)
+        for title in ("Foremen", "Lanes", "Servers", "Paid credit",
+                      "OpenRouter", "Findings", "Ledger anomalies", "Chains",
+                      "Which model is fit for what", "Cost per merged step",
+                      "Quota per merged step", dashboard.PLAN_TITLE,
+                      "Cost model: which pool each role draws",
+                      "Being worked on", "Next",
+                      "Landed in the last 7 days", "Milestones"):
+            self.assertNotIn("<h2>%s" % title, page)
 
-    def test_the_cost_panel_shows_the_week_share_and_its_readings(self):
+    def test_the_quota_burn_rate_panel_has_charts(self):
         page = self.html()
-        self.assertIn("% of week", page)
-        self.assertIn('<td class="num">4.5</td>', page)
-        self.assertIn("mean 4.5% of week per merged step (1 step)", page)
-        self.assertIn("2026-10-23T08:00:00Z", page)
-        self.assertIn("2000000", page)
-
-    def test_the_share_panel_charts_each_pools_weeks(self):
-        page = self.html()
-        self.assertIn("<h2>Quota per merged step", page)
-        self.assertIn("~/.cache/dcfs-dashboard/budget.json", page)
-        # The bar is the week's mean against the pool's largest week shown.
-        self.assertIn('<div class="bar" role="img" aria-label="9.0% mean per '
-                      'merged step"><span class="used" style="width:100%">',
-                      page)
-        self.assertIn('aria-label="4.5% mean per merged step"><span '
-                      'class="used" style="width:50%">', page)
-
-    def test_the_share_panel_marks_an_unmeasured_week_and_step(self):
-        page = self.html()
-        self.assertIn("<td>unmeasured</td>", page)
-        self.assertIn('<td class="num">4.5</td>', page)
-        self.assertIn("ledger rows carry no cost", page)
+        self.assertIn("<h2>Quota burn rate", page)
+        self.assertIn('<svg class="chart', page)
 
     def svg(self, pool, kind, state=None):
         found = [svg for svg in re.findall(
@@ -5028,21 +4962,13 @@ class RenderHtmlTest(unittest.TestCase):
             dashboard.CHART_BOTTOM - dashboard.CHART_TOP)
         return "%.1f,%.1f" % (x, y)
 
-    def test_the_cost_model_panels_are_on_the_page(self):
-        page = self.html()
-        self.assertIn("<h2>Cost model: reserve and free to spend", page)
-        self.assertNotIn("against the line", page)
-        self.assertIn("<h2>Cost model: which pool each role draws", page)
-        self.assertIn("docs/plan/README.md", page)
-
     def test_each_pool_with_a_reading_has_a_reserve_chart_and_a_price_chart(
             self):
         page = self.html()
         self.assertEqual(page.count('<svg class="chart reserve"'), 3)
         self.assertEqual(page.count('<svg class="chart price"'), 3)
-        # No reading: no chart, and the table says why.
+        # No reading: no chart.
         self.assertNotIn('data-pool="Gemini week"', page)
-        self.assertIn("no reading of the pool", page)
 
     def test_there_is_no_target_line(self):
         svg = self.svg("Claude week", "reserve")
@@ -5096,7 +5022,6 @@ class RenderHtmlTest(unittest.TestCase):
         page = self.html(state)
         self.assertNotIn('class="chart reserve" data-pool="Claude week"',
                          page)
-        self.assertIn("the reading is of a window that has ended", page)
         self.assertEqual(page.count('<svg class="chart reserve"'), 2)
 
     def test_a_pool_with_no_window_draws_no_reserve_chart(self):
@@ -5166,14 +5091,6 @@ class RenderHtmlTest(unittest.TestCase):
         for rule in rules:
             self.assertNotIn("#", rule)
 
-    def test_the_table_view_has_the_numbers_each_chart_draws(self):
-        page = self.html()
-        for cell in ("60", "12", "48", "6.8", "0.48", "50", "10.8", "39.2",
-                     "2.5"):
-            self.assertIn('<td class="num">%s</td>' % cell, page)
-        self.assertRegex(page, r"Claude week</td><td><span class=\"chip "
-                         r"status-open\">open</span>")
-
     def test_the_gate_state_is_a_chip_open_reviews_only_or_closed(self):
         state = sample_state()
         state["plan"]["pools"][3]["reserve"].update(
@@ -5184,14 +5101,6 @@ class RenderHtmlTest(unittest.TestCase):
             self.assertIn('<span class="chip status-%s">%s</span>'
                           % (css, word), page)
             self.assertIn(".status-%s" % css, dashboard.PAGE_CSS)
-
-    def test_the_table_says_what_the_reserve_is_for(self):
-        page = self.html()
-        self.assertIn("deciding reviews until the reset: 3.0 expected "
-                      "merges x 4 points per review (measured on 4 reviews)",
-                      page)
-        self.assertIn("the default: only 0 measured", page)
-        self.assertIn("the pool is used up", page)
 
     def test_the_free_pools_have_a_chart_of_jobs_per_hour(self):
         page = self.html()
@@ -5226,83 +5135,30 @@ class RenderHtmlTest(unittest.TestCase):
         self.assertRegex(page, r"nvidia</td><td class=\"num\">6</td>"
                          r"<td class=\"num\">21</td>")
 
-    def test_the_picks_table_names_the_pool_the_price_and_the_reason(self):
-        page = self.html()
-        self.assertIn("opencode-go/claude-haiku-5-5", page)
-        self.assertIn("OpenCode Go week", page)
-        self.assertIn("pool Anthropic credit is paused", page)
-        self.assertIn("every model in the chain is blocked", page)
-        self.assertIn("unpooled", page)
-
-    def test_the_page_says_the_pick_is_by_expected_cost(self):
-        page = self.html().replace("&#x27;", "'")
-        self.assertIn("by expected cost", page)
-        self.assertNotIn("today's chain order", page)
-        self.assertNotIn("later slice", page)
-
-    def test_the_picks_table_shows_each_candidates_total(self):
-        page = self.html()
-        self.assertIn("total 3.00", page)
-        self.assertIn("max/claude-haiku-5-5#low", page)
-        self.assertIn("penalty 2.00", page)
-
-    def test_the_page_renders_a_pick_without_candidates(self):
-        state = sample_state()
-        for pick in state["plan"]["picks"]:
-            pick.pop("candidates", None)
-        self.assertIn("dcfs-mechanical", self.html(state))
-
-    def test_text_in_the_plan_is_escaped(self):
-        state = sample_state()
-        state["plan"]["picks"][0]["skipped"][0]["why"] = "<b>x</b> & y"
-        page = self.html(state)
-        self.assertNotIn("<b>x</b>", page)
-        self.assertIn("&lt;b&gt;x&lt;/b&gt; &amp; y", page)
-
     def test_a_state_without_a_plan_still_renders_the_page(self):
         state = sample_state()
         del state["plan"]
         page = self.html(state)
-        self.assertIn("Cost model", page)
+        self.assertIn("Quota burn rate", page)
         self.assertNotIn('<svg class="chart', page)
 
-    def test_the_draft_trial_is_marked_draft(self):
-        self.assertIn("draft", self.html())
-        self.assertRegex(self.html(), r"Decomposed trial.*draft")
-
     def test_stale_sections_errors_and_notes_show(self):
-        page = self.html()
+        state = sample_state()
+        state["stale"] = ["pools"]
+        page = self.html(state)
         self.assertIn("lanes: boom", page)
-        self.assertIn("stale", page)
-        self.assertIn("queue statuses are free text", page)
+        self.assertIn('class="stale"', page)
+        self.assertIn("idle hours here are lost for good", page)
 
-    def test_an_empty_state_still_renders_both_sections(self):
+    def test_an_empty_state_still_renders_the_page(self):
         page = dashboard.render_html(
             {"generated": NOW_ISO, "errors": [], "stale": [], "pools": []},
             UTC)
         self.assertIn('id="ops"', page)
-        self.assertIn('id="product"', page)
 
     def test_times_are_in_the_given_zone(self):
         pacific = datetime.timezone(datetime.timedelta(hours=-7), "PDT")
         self.assertIn("PDT", dashboard.render_html(sample_state(), pacific))
-
-    def test_the_credit_shows_dollars_against_the_ceiling(self):
-        page = self.html()
-        self.assertIn("$188.29", page)
-        self.assertIn("$195", page)
-
-    def test_servers_show_busy_or_idle_and_for_how_long(self):
-        page = self.html()
-        self.assertRegex(page, r"yubaba.*busy.*2 in flight")
-        self.assertRegex(page, r"totoro.*idle")
-
-    def test_a_lane_that_cannot_count_shows_the_reason_on_the_page(self):
-        state = sample_state()
-        state["lanes"][1].update(branch="step-1.1", ahead=None,
-                                 state="unknown",
-                                 ahead_error="not a git repository")
-        self.assertIn("ahead ? (not a git repository)", self.html(state))
 
 
 class MainTest(Fixture):
@@ -5365,10 +5221,11 @@ class MainTest(Fixture):
         self.assertIn(NOW_ISO, page)
 
     def test_a_kept_section_in_an_older_shape_does_not_kill_the_refresh(self):
-        # The OpenCode sessions cannot be read, so `servers` is kept as an
-        # earlier slice wrote it.
+        # followups.tsv is not in the tree, so the collector fails and
+        # `followups` is kept as an earlier slice wrote it, in a shape this
+        # renderer no longer reads.
         self.write(os.path.join(self.dash, "state.json"), json.dumps({
-            "servers": [{"name": "yubaba"}]}))
+            "followups": {"open": [{"id": "F1"}]}}))
         code, _, err = self.run_main("refresh")
         self.assertEqual(code, 0)
         self.assertIn("index.html", err)

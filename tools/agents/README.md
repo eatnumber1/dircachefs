@@ -1691,10 +1691,10 @@ Tests: `//tools/agents:bash_guard_test`.
 ## dashboard
 
 Mission Control, the second dashboard (step 25.94). It replaces the claude.ai
-artifact for the OpenCode setup, which has no hooks to upload from. Two views,
-**Ops** and **Product**, are collected into one state file, printed as text and
-written as one static page. `dashboard_lanes.py` and
-its upload code stay as they are; `dashboard.py` imports its meter parsers,
+artifact for the OpenCode setup, which has no hooks to upload from. It
+collects the **Ops** and **Product** views into one state file and prints
+them as text; the page shows the **Ops** view. `dashboard_lanes.py` and its
+upload code stay as they are; `dashboard.py` imports its meter parsers,
 `lane_branch` and file helpers.
 
 ```bash
@@ -1727,19 +1727,17 @@ python3 -I tools/agents/dashboard.py show
 
 **The page**, `~/.cache/dcfs-dashboard/index.html`, is one self-contained
 file made with `string.Template`: inline CSS, no network fetch, no
-`<meta refresh>`, no timer. Bookmark it as a `file://` URL and reload it. Ops
-and Product are two sections behind the `Ops` and `Product` links at the top
-(a `#product` anchor, in CSS only). Each pool is a chip (a shape and the
-status in words: on track, under, over, cannot finish, exhausted, paused, ...)
-over a bar: the coloured part is what is used, the black tick is how much of
-the window's time has gone, so a bar ahead of its tick is running fast. The
-page's one script rewrites each "read N min ago" once, when the page loads,
-so an old page does not claim to be fresh. The panels added by 25.94b name
-their source files under their titles.
+`<meta refresh>`, no timer. Bookmark it as a `file://` URL and reload it. It
+is the **Ops** view. Each pool is a chip (a shape and the status in words:
+on track, under, over, cannot finish, exhausted, paused, ...) over a bar: the
+coloured part is what is used, the black tick is how much of the window's
+time has gone, so a bar ahead of its tick is running fast. The page's one
+script rewrites each "read N min ago" once, when the page loads, so an old
+page does not claim to be fresh. The panels added by 25.94b name their source
+files under their titles.
 
-**Ops**: open follow-ups, pools on track, waiting on russ, lanes, foremen,
-liveness, servers, paid credit, merged and CI, findings, ledger anomalies,
-chains, which model is fit for what, cost per merged step.
+**Ops**: open follow-ups, pools on track, quota burn rate, waiting on russ,
+liveness, merged and CI.
 
 - **Open follow-ups** is the first Ops panel: the open rows of
   `docs/plan/followups.tsv` (`followups.is_open`: the status word is empty
