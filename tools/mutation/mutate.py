@@ -860,11 +860,12 @@ def cleanup(args, src, startup, scratch):
     rmtree_force(scratch)
 
 
-# A mutant's compiles and test images are one-off entries: written to the disk
-# cache they filled the CI runner's disk in about two hours (run
-# 41298435225), since Bazel enforces the cache's size limit only while its
-# server idles, which back-to-back mutants never let it do. The baseline
-# alone uses the disk cache (it warms the scratch tree from the restored one).
+# Run 41298435225 died with ENOSPC (F389). The suspected cause, not measured:
+# a mutant's compiles and test images are one-off entries in the disk cache,
+# and Bazel enforces the cache's size limit only while its server idles, which
+# back-to-back mutants never let it do. So mutants use no disk cache (they
+# rely on the scratch output base, which costs more per mutant); the baseline
+# alone uses it, to warm the scratch tree from the restored one.
 MUTANT_FLAGS = ("--disk_cache=",)
 
 

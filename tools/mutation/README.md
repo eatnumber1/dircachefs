@@ -114,8 +114,11 @@ runs and must be named `bazel` or `bazelisk`.
 `generate` takes about two minutes (three AST dumps of 150, 60 and 110 MB).
 `run` copies the tree (`git ls-files`, plus `user.bazelrc`) to a scratch
 directory with its own Bazel output base inside it (`--output_base`); the
-shared disk cache means only the mutated file's compile, the links and the
-tests cost anything. The output base is `bazel clean --expunge`d and the
+baseline uses the shared disk cache; the mutants run with `--disk_cache=`
+(F389: a suspected, unmeasured cause of the ENOSPC of run 41298435225), so
+each mutant relies on the scratch output base's incremental state and costs
+more than it did, and only the mutated file's compile, the links and the
+tests are redone. The output base is `bazel clean --expunge`d and the
 scratch directory removed when `run` ends, also on an error or SIGTERM (which
 becomes an exit); only `kill -9` leaves them behind (`/tmp/dcfs-mutate.*`).
 It first runs the killers on the unmutated tree (the baseline: a failing tree

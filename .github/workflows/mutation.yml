@@ -8,8 +8,9 @@
 # tier, 311 s more for the quarter that survives it, under load). They are
 # split into six contiguous id ranges, one runner each: about 57 mutants, 2.7
 # hours of mutants and half an hour of cold build per shard, under the 6-hour
-# job limit. Survivors are findings for the orchestrator to file, not
-# failures: a job fails only on a tooling error (tools/mutation/mutate.py
+# job limit. (Measured before F389: mutants no longer use the disk cache, so
+# re-measure on the next run.) Survivors are findings for the orchestrator
+# to file, not failures: a job fails only on a tooling error (tools/mutation/mutate.py
 # exits 2: a mutant run that was neither killed, survived nor invalid, or the
 # generator failing). The `report` job merges the shards' results into the job
 # summary (killed, survived, invalid and suppressed per operator, mutants per

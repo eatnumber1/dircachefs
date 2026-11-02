@@ -590,12 +590,12 @@ class RunEndToEndTest(unittest.TestCase):
         self.assertEqual(read_lines(self.gate_log), ran)
 
     def test_mutants_do_not_write_the_disk_cache_but_the_baseline_may(self):
-        # Run 41298435225: every shard filled the 72 GB runner disk after
-        # about two hours (OSError 28). Each mutant's compiles and test
-        # images are one-off entries in the disk cache, whose size limit
-        # Bazel enforces only while its server idles, which a run of
-        # back-to-back mutants never does. Only the baseline (it warms the
-        # scratch tree from the restored cache) uses the disk cache.
+        # Run 41298435225 died with ENOSPC (F389). Suspected cause, not
+        # measured: each mutant's compiles and test images are one-off
+        # entries in the disk cache, whose size limit Bazel enforces only
+        # while its server idles, which back-to-back mutants never let it
+        # do. Only the baseline (it warms the scratch tree from the restored
+        # cache) uses the disk cache.
         self.write_mutants(["KILL", "ok", "FLAKY"])
         self.run_tool()
         tests = [line for line in read_lines(self.log)
