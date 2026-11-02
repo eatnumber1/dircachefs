@@ -3273,6 +3273,43 @@ def h_waiting(state):
     return h_panel("Waiting on russ", state, "waiting", body)
 
 
+def step_title(step, state):
+    """A step's plan heading, or the text of the follow-up row it names."""
+    heading = heading_for(step, state.get("titles", {}))
+    if heading:
+        return heading
+    row_id = re.match(r"F\d+", step)
+    if row_id:
+        followups = state.get("followups", {})
+        for row in followups.get("open", []) + followups.get("fired", []):
+            if row["id"] == row_id.group(0):
+                return row["what"][:80]
+    return ""
+
+
+def foreman_work(entry, state, now):
+    """What a foreman's lanes are running, from the lanes' live workers.
+
+    A liveness entry names only its lanes; the step, its title, the run
+    (backend and model) and its age come from the lanes and the plan, never
+    from the check's own words.
+    """
+    by_lane = {lane["lane"]: lane for lane in state.get("lanes", [])}
+    lines = []
+    for name in entry.get("lanes", []):
+        workers = by_lane.get(name, {}).get("workers", [])
+        if not workers:
+            lines.append("%s: no live run" % name)
+        for w in workers:
+            run = " ".join(
+                part for part in (w["step"], step_title(w["step"], state))
+                if part)
+            lines.append("%s: %s (%s, %s)" % (
+                name, run, worker_label(w),
+                ago(w["started"], now).removesuffix(" ago")))
+    return lines
+
+
 def h_liveness(state, now):
     liveness = state.get("liveness", EMPTY_LIVENESS)
     checked_at = liveness.get("checked_at")
@@ -3280,9 +3317,11 @@ def h_liveness(state, now):
     if checked_at and now - base.parse_time(checked_at) > LIVENESS_STALE:
         stale = ' <span class="stale">STALE</span>'
     body = '<p>last check %s%s</p>' % (h_age(checked_at, now), stale)
-    rows = [[esc(f["name"]), h_chip(f["state"]), esc(f.get("note", ""))]
+    rows = [[esc(f["name"]), h_chip(f["state"]),
+             "<br>".join(esc(t) for t in foreman_work(f, state, now)),
+             esc(f.get("note", ""))]
             for f in liveness.get("foremen", [])]
-    body += (h_table(["foreman", "state", "note"], rows)
+    body += (h_table(["foreman", "state", "work", "note"], rows)
              if rows else h_empty("no foremen"))
     rows = []
     for p in liveness.get("pools", []):

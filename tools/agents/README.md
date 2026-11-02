@@ -1828,7 +1828,10 @@ liveness, merged and CI.
   or `dead` (neither), with cost and the Claude week before and after.
 - **Liveness** reads `liveness.json` from the dashboard directory, written by
   a scheduled check every 2 h. Its keys are `checked_at` (ISO UTC),
-  `foremen` (each with `name`, `state` and `note`), `pools` (each with
+  `foremen` (each with `name`, `state`, `note` and `lanes`, the lanes it
+  works in; the panel fills the work column from those lanes' live workers:
+  step id, its plan or follow-up title, backend, model and age, or "no live
+  run"), `pools` (each with
   `name`, `note`, and `used_pct` and `plan` when the pool has them) and
   `escalations` (strings). A
   foreman's `state` is one of `alive`, `moving`, `quiet`, `paused`,

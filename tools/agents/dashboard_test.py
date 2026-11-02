@@ -2567,6 +2567,60 @@ class LivenessTest(Fixture):
             self.render(liveness_doc(checked_at=iso(3 * HOUR))))
         self.assertNotIn("STALE", panel)
 
+    def work_state(self):
+        state = sample_state()
+        state["titles"] = {"25.94": "25.94 Quota burn panel"}
+        row = dict(state["followups"]["open"][0], id="F419",
+                   what="Licence sweep of the vendored trees")
+        state["followups"]["open"].append(row)
+        state["lanes"] = [
+            {"lane": "lane-9", "branch": "step-25.94a", "step": "25.94a",
+             "state": "working", "workers": [
+                 {"kind": "foreman", "step": "25.94a", "backend": "opencode",
+                  "model": "yubaba/qwen3.8-27b#medium",
+                  "started": iso(5 * HOUR)}]},
+            {"lane": "lane-3", "branch": "gpl", "step": "gpl",
+             "state": "working", "workers": [
+                 {"kind": "agy", "step": "F500", "model": "gemini-flash",
+                  "started": iso(HOUR)},
+                 {"kind": "foreman", "step": "F419.lic",
+                  "backend": "claude", "model": "sonnet",
+                  "started": iso(90 * 60)}]},
+            {"lane": "lane-5", "branch": "old", "step": "old",
+             "state": "idle", "workers": []}]
+        return state
+
+    def work_panel(self, lanes):
+        state = self.work_state()
+        state["liveness"] = liveness_doc(foremen=[
+            {"name": "Hopper", "state": "moving", "lanes": lanes,
+             "note": "prose"}])
+        return self.liveness_panel(dashboard.render_html(state, UTC))
+
+    def test_a_foreman_row_names_the_step_title_run_and_age_from_data(self):
+        panel = self.work_panel(["lane-9"])
+        for text in ("25.94a", "Quota burn panel", "opencode",
+                     "yubaba/qwen3.8-27b#medium", "5 h"):
+            self.assertIn(text, panel)
+
+    def test_a_followup_step_takes_its_title_from_the_row(self):
+        panel = self.work_panel(["lane-3"])
+        self.assertIn("F419.lic", panel)
+        self.assertIn("Licence sweep of the vendored trees", panel)
+        self.assertIn("claude/sonnet", panel)
+
+    def test_an_agy_worker_without_a_backend_is_named_by_its_model(self):
+        panel = self.work_panel(["lane-3"])
+        self.assertIn("agy gemini-flash", panel)
+
+    def test_an_idle_lane_says_no_live_run(self):
+        self.assertIn("no live run", self.work_panel(["lane-5"]))
+
+    def test_a_foreman_with_no_lane_keeps_its_note_only(self):
+        panel = self.work_panel([])
+        self.assertIn("prose", panel)
+        self.assertNotIn("no live run", panel)
+
     def test_a_note_on_the_page_is_escaped(self):
         doc = liveness_doc(foremen=[
             {"name": "foreman-11", "state": "alive",
