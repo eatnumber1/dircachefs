@@ -26,6 +26,13 @@ last check, not a recent turn; a foreman idle for over an hour with work
 queued gets one inbox message, and that includes Lamport. The rule is in
 [spend perishable quota](/docs/rules/process/spend-perishable-quota.md).
 
+CI health is part of knowing how the project is doing (russ, 2026-11-01).
+Each scheduled check reads the latest GitHub Actions runs of every workflow,
+scheduled ones included (mutation testing, sweeps), with `gh run list` from
+the main checkout. A red job goes to its owning foreman (tests and mutation:
+Hoare; tooling: Hopper; and so on) with a followups row; Main hears only of a
+failure with no owner or one that blocks merges.
+
 Never end a turn idle with work queued (Main, 2026-11-01). Before a turn
 ends, one holds: (a) a run is in flight and its completion notice will wake
 you; (b) one line says what blocks you (a review, a quota, russ, another
