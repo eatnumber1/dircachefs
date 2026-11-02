@@ -9,6 +9,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 #include "tools/agents/spool.pb.h"
 #include "tools/agents/spool_protocol.h"
 
@@ -88,6 +89,12 @@ struct RunnerOptions {
 absl::Status MoveAsideToBad(std::string_view source_path, std::string_view name,
                             std::string_view work_dir);
 
+// Takes the spool's lock, spool.lock in `spool_dir`, with flock(2) LOCK_EX |
+// LOCK_NB: one runner per spool (section 8a), held while the returned
+// descriptor is open and released by the kernel when its holder dies.
+// FailedPrecondition when another runner holds it.
+absl::StatusOr<FileDescriptor> LockSpool(std::string_view spool_dir);
+
 // The core state machine of the merge runner over the spool directory
 // (plan note docs/plan/notes/lane-containment-deploy-2026-10-31.md, sections 5,
 // 6, 8a).
@@ -119,7 +126,23 @@ class Runner {
   // Recovers unfinished work and runs all incoming requests until empty.
   absl::Status RecoverAndRun();
 
+  // Blocks until incoming/ holds a name that does not start with '.'. The
+  // inotify(7) watch on incoming/ is set before it is listed, so a request
+  // that arrives in between wakes the wait: an event, not a polling loop
+  // (section 8a). `before_read`, a test's, runs each time just before it
+  // blocks.
+  absl::Status WaitForRequest(absl::AnyInvocable<void()> before_read = nullptr);
+
+  // The runner's service (section 5.5): RecoverAndRun, then, for as long as
+  // `keep_serving` says so, waits for a request and runs every one waiting.
+  // An error stops it and is returned (fail-stop: the queue waits in
+  // incoming/ for a human).
+  absl::Status Serve(absl::AnyInvocable<bool()> keep_serving);
+
  private:
+  // Runs incoming requests until incoming/ is empty.
+  absl::Status RunAll();
+
   absl::Status RecordStage(const SpoolRequest &request, std::string_view stage,
                            std::string_view commit = "");
   absl::Status WriteAnswerAndCleanup(std::string_view id,

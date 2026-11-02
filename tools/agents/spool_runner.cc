@@ -2,7 +2,11 @@
 #include "tools/agents/spool_runner.h"
 
 #include <fcntl.h>
-#include <linux/fs.h>  // RENAME_NOREPLACE
+#include <linux/fs.h>      // RENAME_NOREPLACE
+#include <linux/limits.h>  // NAME_MAX
+#include <sys/file.h>      // LOCK_EX, LOCK_NB
+#include <sys/inotify.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cstddef>
@@ -15,6 +19,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/crc/crc32c.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
@@ -25,6 +30,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_flock.h"
 #include "google/protobuf/json/json.h"
 #include "google/protobuf/struct.pb.h"
 #include "tools/agents/atomic_file.h"
@@ -163,6 +169,14 @@ absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view path) {
   } while (n > 0);
   absl::c_sort(entries);
   return entries;
+}
+
+// Whether incoming/'s `entries` hold a request: a name that does not start
+// with '.', which a client's temporary file does (section 5.3).
+bool HasRequest(const std::vector<std::string> &entries) {
+  return absl::c_any_of(entries, [](const std::string &entry) {
+    return !entry.starts_with('.');
+  });
 }
 
 std::string WorkJson(const SpoolRequest &request, std::string_view stage,
@@ -597,13 +611,65 @@ absl::Status Runner::Recover() {
   return absl::OkStatus();
 }
 
-absl::Status Runner::RecoverAndRun() {
-  RETURN_IF_ERROR(Recover());
+absl::Status Runner::RunAll() {
   bool ran = true;
   while (ran) {
     ASSIGN_OR_RETURN(ran, RunOne());
   }
   return absl::OkStatus();
+}
+
+absl::Status Runner::RecoverAndRun() {
+  RETURN_IF_ERROR(Recover());
+  return RunAll();
+}
+
+absl::Status Runner::WaitForRequest(absl::AnyInvocable<void()> before_read) {
+  ASSIGN_OR_RETURN(FileDescriptor inotify, syscalls::inotify_init1(0));
+  // A client renames its request into place (IN_MOVED_TO); IN_CREATE wakes the
+  // wait for a file written in place too. A watch the kernel removes (incoming/
+  // deleted) sends IN_IGNORED, and the listing that follows fails.
+  RETURN_IF_ERROR(syscalls::inotify_add_watch(inotify, incoming_dir_,
+                                              IN_CREATE | IN_MOVED_TO)
+                      .status());
+  ASSIGN_OR_RETURN(std::vector<std::string> entries,
+                   ListDirectory(incoming_dir_));
+  while (!HasRequest(entries)) {
+    if (before_read) before_read();
+    // The events only say that incoming/ changed; the listing is what counts,
+    // so they are read and dropped. The size reads "at least one event"
+    // (inotify(7)); the read blocks until there is one.
+    alignas(struct inotify_event) char
+        events[sizeof(struct inotify_event) + NAME_MAX + 1];
+    RETURN_IF_ERROR(backing::Read(inotify, events, sizeof(events)).status());
+    ASSIGN_OR_RETURN(entries, ListDirectory(incoming_dir_));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status Runner::Serve(absl::AnyInvocable<bool()> keep_serving) {
+  RETURN_IF_ERROR(RecoverAndRun());
+  while (keep_serving()) {
+    RETURN_IF_ERROR(WaitForRequest());
+    RETURN_IF_ERROR(RunAll());
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<FileDescriptor> LockSpool(std::string_view spool_dir) {
+  std::string path = absl::StrCat(spool_dir, "/spool.lock");
+  // O_CLOEXEC: the git and merge_lane children do not inherit the lock.
+  ASSIGN_OR_RETURN(
+      FileDescriptor lock,
+      syscalls::open(path, O_RDWR | O_CREAT | O_CLOEXEC, kFileMode));
+  // LOCK_NB: flock(2) fails with EWOULDBLOCK, the refusal, instead of
+  // waiting for the other runner.
+  absl::Status locked = syscalls::flock(lock, LOCK_EX | LOCK_NB);
+  if (!locked.ok()) {
+    return FailedPreconditionErrorBuilder()
+           << "another runner holds " << path << ": " << locked;
+  }
+  return lock;
 }
 
 }  // namespace dcfs::spool

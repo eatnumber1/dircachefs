@@ -2101,9 +2101,10 @@ TEST_F(SpoolRunnerTest, TheWaitReturnsAtOnceWhenARequestIsWaiting) {
   WriteIncoming(absl::StrCat(kId, ".json"), "{}");
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
-  int reads = 0;
-  EXPECT_THAT(runner.WaitForRequest([&] { ++reads; }), IsOk());
-  EXPECT_EQ(reads, 0);
+  std::vector<std::string> reads;
+  EXPECT_THAT(runner.WaitForRequest([&] { reads.emplace_back("read"); }),
+              IsOk());
+  EXPECT_THAT(reads, IsEmpty());
 }
 
 // The client writes .tmp-ID and renames it to ID.json (section 5.3): the
@@ -2114,19 +2115,19 @@ TEST_F(SpoolRunnerTest, TheWaitSleepsThroughATempFileAndWakesOnItsRename) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
   std::string temp = absl::StrCat(incoming_dir_, "/.tmp-", kId);
-  int reads = 0;
-  EXPECT_THAT(runner.WaitForRequest([&] {
-    ++reads;
-    if (reads == 1) {
+  std::string request = absl::StrCat(incoming_dir_, "/", kId, ".json");
+  std::vector<std::string> steps;
+  auto before_read = [&] {
+    if (steps.empty()) {
       WriteFile(temp, MakeRequestJson(kId, "check", "1", "feature"));
+      steps.emplace_back("wrote the temporary file");
     } else {
-      ASSERT_THAT(syscalls::rename(temp, absl::StrCat(incoming_dir_, "/", kId,
-                                                      ".json")),
-                  IsOk());
+      steps.emplace_back(syscalls::rename(temp, request).ok() ? "renamed"
+                                                              : "no rename");
     }
-  }),
-              IsOk());
-  EXPECT_EQ(reads, 2);
+  };
+  EXPECT_THAT(runner.WaitForRequest(before_read), IsOk());
+  EXPECT_THAT(steps, ElementsAre("wrote the temporary file", "renamed"));
 }
 
 TEST_F(SpoolRunnerTest, TheWaitFailsWithoutIncoming) {
@@ -2154,19 +2155,16 @@ TEST_F(SpoolRunnerTest, ServeAnswersWhatWaitsThenEachNewRequest) {
                 MakeRequestJson(kId, "check", "1", "feature"));
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
-  int rounds = 0;
-  EXPECT_THAT(runner.Serve([&] {
-    ++rounds;
-    if (rounds == 1) {
-      EXPECT_TRUE(AnswerExists(kId));
-      WriteIncoming(absl::StrCat(kSecondId, ".json"),
-                    MakeRequestJson(kSecondId, "check", "1", "feature"));
-      return true;
-    }
-    return false;
-  }),
-              IsOk());
-  EXPECT_EQ(rounds, 2);
+  std::vector<std::string> rounds;
+  auto keep_serving = [&] {
+    if (!rounds.empty()) return false;
+    rounds.emplace_back(AnswerExists(kId) ? "first answered" : "unanswered");
+    WriteIncoming(absl::StrCat(kSecondId, ".json"),
+                  MakeRequestJson(kSecondId, "check", "1", "feature"));
+    return true;
+  };
+  EXPECT_THAT(runner.Serve(keep_serving), IsOk());
+  EXPECT_THAT(rounds, ElementsAre("first answered"));
   EXPECT_TRUE(AnswerExists(kSecondId));
 }
 
@@ -2174,13 +2172,14 @@ TEST_F(SpoolRunnerTest, ServeStopsAtAnUnreadableWorkRecord) {
   WriteWork(absl::StrCat(kId, ".json"), "not json");
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
-  int rounds = 0;
-  EXPECT_THAT(runner.Serve([&] {
-    ++rounds;
+  std::vector<std::string> rounds;
+  auto keep_serving = [&] {
+    rounds.emplace_back("asked");
     return true;
-  }),
+  };
+  EXPECT_THAT(runner.Serve(keep_serving),
               StatusIs(absl::StatusCode::kDataLoss));
-  EXPECT_EQ(rounds, 0);
+  EXPECT_THAT(rounds, IsEmpty());
 }
 
 // Fail-stop (section 8a): a fast-forward that fails stops the queue; the next
@@ -2202,10 +2201,11 @@ TEST_F(SpoolRunnerTest, ServeStopsAtAFailedFastForward) {
 TEST_F(SpoolRunnerTest, ServeStopsWhenTheWaitFails) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
-  EXPECT_THAT(runner.Serve([&] {
+  auto keep_serving = [&] {
     testonly::RemoveAll(incoming_dir_);
     return true;
-  }),
+  };
+  EXPECT_THAT(runner.Serve(keep_serving),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
