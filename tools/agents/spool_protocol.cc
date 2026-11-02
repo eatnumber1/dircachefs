@@ -20,6 +20,9 @@
 namespace dcfs::spool {
 namespace {
 
+// The size limit of the answer's text, in bytes (chosen: 64 KiB, far above the
+// runner's 4096-byte output_tail, and a bound on what the client reads).
+constexpr size_t kMaxAnswerBytes = 65536;
 // The length limits of the branch and the name, in characters (section 8a).
 constexpr size_t kMaxBranchChars = 100;
 constexpr size_t kMaxNameChars = 60;
@@ -89,6 +92,20 @@ std::string_view WrongTypedField(const google::protobuf::Struct &object) {
   return {};
 }
 
+// The known field of `object` whose value is not a JSON string, in the
+// answer's field order, or the empty view when there is none: a null
+// counts, since a null is not a string.
+std::string_view WrongTypedAnswerField(const google::protobuf::Struct &object) {
+  for (std::string_view field : {"id", "verdict", "reason", "output_tail"}) {
+    auto it = object.fields().find(std::string(field));
+    if (it != object.fields().end() &&
+        it->second.kind_case() != google::protobuf::Value::kStringValue) {
+      return field;
+    }
+  }
+  return {};
+}
+
 // The branch's rules (section 8a): [A-Za-z0-9._/-]{1,100}, no leading '-',
 // no "..", not "main".
 absl::Status CheckBranch(std::string_view branch) {
@@ -130,6 +147,22 @@ absl::Status CheckName(std::string_view name, bool keep_ref) {
   if (name.starts_with('.') || name.starts_with('-')) {
     return InvalidArgumentErrorBuilder()
            << "name must not start with '.' or '-'";
+  }
+  return absl::OkStatus();
+}
+
+// The fields' rules of an answer (section 8a): the id is a client id
+// (IsValidId) and the verdict is the closed set. There is no rule between the
+// fields: a granted answer may carry a reason, and a refused one may not
+// carry an output tail; the client prints whatever is there.
+absl::Status CheckAnswerFields(const SpoolAnswer &answer) {
+  if (!IsValidId(answer.id())) {
+    return InvalidArgumentErrorBuilder()
+           << absl::StrCat("id must match [0-9-]{1,", kMaxIdBytes, "}");
+  }
+  if (answer.verdict() != "granted" && answer.verdict() != "refused") {
+    return InvalidArgumentErrorBuilder()
+           << "verdict must be granted or refused";
   }
   return absl::OkStatus();
 }
@@ -230,6 +263,18 @@ absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json) {
   return request;
 }
 
+std::string RequestJson(const SpoolRequest &request) {
+  std::string json;
+  // The default PrintOptions are compact and omit the empty fields, as the
+  // request's wire format wants; the pinned protobuf writes the bytes and
+  // turns an invalid UTF-8 sequence into a space, so a non-UTF-8 field still
+  // yields valid JSON. The message holds only strings, so the call cannot
+  // fail.
+  static_cast<void>(
+      google::protobuf::json::MessageToJsonString(request, &json));
+  return json;
+}
+
 absl::StatusOr<std::string> AnswerJson(const SpoolAnswer &answer) {
   std::string json;
   // The default PrintOptions are compact and omit the empty fields, as the
@@ -238,6 +283,45 @@ absl::StatusOr<std::string> AnswerJson(const SpoolAnswer &answer) {
   // yields valid JSON (the test pins the bytes).
   RETURN_IF_ERROR(google::protobuf::json::MessageToJsonString(answer, &json));
   return json;
+}
+
+absl::StatusOr<SpoolAnswer> ParseAnswer(std::string_view json) {
+  if (json.size() > kMaxAnswerBytes) {
+    return InvalidArgumentErrorBuilder() << absl::StrCat(
+               "the answer text must be at most ", kMaxAnswerBytes, " bytes");
+  }
+  // An answer is a JSON object: its first non-whitespace byte is '{'.
+  size_t first = FirstNonSpace(json);
+  if (first == json.size() || json[first] != '{') {
+    return InvalidArgumentErrorBuilder() << "the answer must be a JSON object";
+  }
+  // The keys' rules over the text, through a Struct, which takes any valid
+  // object (section 8a: every field is a JSON string): the same pass as
+  // ParseRequest's, and the same refusals.
+  google::protobuf::Struct object;
+  absl::Status keys = google::protobuf::json::JsonStringToMessage(
+      json, &object, JsonParseOptions());
+  if (!keys.ok()) {
+    return InvalidArgumentErrorBuilder() << "the answer is not valid JSON";
+  }
+  std::string_view field = WrongTypedAnswerField(object);
+  if (!field.empty()) {
+    return InvalidArgumentErrorBuilder() << field << " must be a JSON string";
+  }
+  SpoolAnswer answer;
+  absl::Status parse = google::protobuf::json::JsonStringToMessage(
+      json, &answer, JsonParseOptions());
+  if (!parse.ok()) {
+    // The keys' pass above parses the same text into a Struct, which takes
+    // any key and any value: it refused the malformed texts, the duplicates
+    // and the known fields of the wrong kind, and left the unknown key as
+    // the only refusal the parse can add.
+    return InvalidArgumentErrorBuilder()
+           << "the answer has an unknown key; its fields are id, verdict, "
+              "reason and output_tail";
+  }
+  RETURN_IF_ERROR(CheckAnswerFields(answer));
+  return answer;
 }
 
 absl::Status CheckAgainstRepos(const SpoolRequest &request, RepoView &view) {

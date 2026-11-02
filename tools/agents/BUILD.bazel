@@ -1673,6 +1673,28 @@ qemu_cc_test(
     ],
 )
 
+# The client of the merge spool (spool_client.h): it writes the request to
+# incoming/ID.json and waits for the answer answers/ID.json by an event on
+# answers/, not a poll.
+cc_library(
+    name = "spool_client",
+    srcs = ["spool_client.cc"],
+    hdrs = ["spool_client.h"],
+    deps = [
+        ":atomic_file",
+        ":spool_cc_proto",
+        ":spool_protocol",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+    ],
+)
+
 # In a guest, like the other tests of this directory that need no host
 # program: the coverage run collects its lines (a host-only test has no
 # coverage record).
@@ -1696,6 +1718,47 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+# Asks the merge spool for one operation and prints the answer (spool_client):
+# exit 0 granted, 1 refused, 2 usage or an I/O error.
+cc_binary(
+    name = "spool_request",
+    srcs = ["spool_request_main.cc"],
+    deps = [
+        ":spool_cc_proto",
+        ":spool_client",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The request linked statically, for the test that runs it in a guest that has
+# no dynamic loader (same select() as //tools:test_first_tool_static).
+cc_binary(
+    name = "spool_request_static",
+    testonly = 1,
+    srcs = ["spool_request_main.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":spool_cc_proto",
+        ":spool_client",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
     ],
 )
 

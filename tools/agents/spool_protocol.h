@@ -30,9 +30,20 @@ absl::StatusOr<SpoolRequest> ParseRequest(std::string_view json);
 // (design note section 8a).
 absl::Status CheckFields(const SpoolRequest &request);
 
+// The JSON of the request incoming/ID.json for `request`: the fields in the
+// proto's order, compact, the empty ones omitted (the name, for the kinds
+// without it). The text is the wire format ParseRequest takes.
+std::string RequestJson(const SpoolRequest &request);
+
 // The JSON of the answer answers/ID.json for `answer`: the fields in the
 // proto's order, compact, the empty ones omitted.
 absl::StatusOr<std::string> AnswerJson(const SpoolAnswer &answer);
+
+// The answer of answers/ID.json: the text must be a JSON object of at most
+// 65536 bytes with no unknown key, and every field must pass its rule (the
+// id is a client id, the verdict granted or refused). A refusal is
+// InvalidArgument and echoes none of the input, as ParseRequest's is.
+absl::StatusOr<SpoolAnswer> ParseAnswer(std::string_view json);
 
 // Whether `id` is a client id, 1 to 64 digits and '-', as in
 // 1730412345123456789-4242-3 (the client's <unix ns>-<pid>-<counter>).
