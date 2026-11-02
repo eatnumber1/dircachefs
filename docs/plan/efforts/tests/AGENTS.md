@@ -46,7 +46,8 @@ workload, with edges (state, action, state') as the unit.
 F360 SQLite through dcfs, F361 closure, F362 CVE DEBIAN-CVE-2026-84243,
 F363 large-tier duty, F364 TCG rule, F410 foreman index, F398 clean-checkout
 usability, F411 pre-publication history check, F412 local CI through act,
-F419 licence rule and no-GPL-link test, F420-F422 suite slices, F366 citation slice 3, F367 review-findings ledger, F368 Yubaba check; also
+F419 licence rule and no-GPL-link test, F420-F422 suite slices, F366
+citation slice 3, F367 review-findings ledger, F368 Yubaba check; also
 F149 F172 F173 F179 F188 F189 F192 F304 F15 F88 F279 F296 F317
 (`docs/plan/followups.tsv`).
 
