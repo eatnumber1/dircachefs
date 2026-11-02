@@ -322,6 +322,25 @@ py_test(
     deps = [":opencode_go_lib"],
 )
 
+# The Cloudflare Workers AI neuron meter (GraphQL Analytics), read by
+# quota_reading and dashboard_lanes through its command line. Its test uses a
+# fake opener; nothing in Bazel reaches the network.
+py_library(
+    name = "cloudflare_meter_lib",
+    srcs = ["cloudflare_meter.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "cloudflare_meter_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cloudflare_meter_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":cloudflare_meter_lib"],
+)
+
 # OpenRouter's provider-side balance and pricing, also used by foreman.
 py_library(
     name = "openrouter_meter_lib",
