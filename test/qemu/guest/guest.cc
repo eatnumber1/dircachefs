@@ -2,6 +2,7 @@
 #include "test/qemu/guest/guest.h"
 
 #include <fcntl.h>
+#include <linux/fs.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
@@ -14,10 +15,12 @@
 #include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <unistd.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -36,9 +39,11 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/strings/substitute.h"
 #include "absl/time/time.h"
@@ -377,6 +382,54 @@ absl::Status CompareTrees(std::string_view a, std::string_view b) {
          << "The trees differ ('<' only in " << a << ", '>' only in " << b
          << "):\n< " << absl::StrJoin(only_left, "\n< ") << "\n> "
          << absl::StrJoin(only_right, "\n> ");
+}
+
+absl::StatusOr<uint64_t> SectorsRead(std::string_view device) {
+  ASSIGN_OR_RETURN(struct stat node,
+                   syscalls::stat(absl::StrCat("/dev/", device)));
+  ASSIGN_OR_RETURN(std::string stats,
+                   testonly::ReadFileToString(absl::StrFormat(
+                       "/sys/dev/block/%u:%u/stat", major(node.st_rdev),
+                       minor(node.st_rdev))));
+  std::vector<std::string_view> fields =
+      absl::StrSplit(stats, absl::ByAsciiWhitespace(), absl::SkipEmpty());
+  // The third field of the stat file, counting from one.
+  constexpr size_t kSectorsReadIndex = 2;
+  uint64_t sectors = 0;
+  if (fields.size() <= kSectorsReadIndex ||
+      !absl::SimpleAtoi(fields[kSectorsReadIndex], &sectors)) {
+    return InternalErrorBuilder() << "No sectors-read field in the stat of "
+                                  << device << ": '" << stats << "'";
+  }
+  return sectors;
+}
+
+namespace {
+
+absl::Status DropCaches(std::string_view backing_dir) {
+  ASSIGN_OR_RETURN(
+      FileDescriptor dir,
+      backing::Openat(DirFd::Cwd(), backing_dir, O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(backing::Syncfs(dir));
+  ASSIGN_OR_RETURN(
+      FileDescriptor caches,
+      backing::Openat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY));
+  return backing::Write(caches, "3", 1).status();
+}
+
+}  // namespace
+
+absl::Status DropCachesQuiesced(std::string_view backing_dir) {
+  RETURN_IF_ERROR(DropCaches(backing_dir));
+  ASSIGN_OR_RETURN(
+      FileDescriptor dir,
+      backing::Openat(DirFd::Cwd(), backing_dir, O_RDONLY | O_DIRECTORY));
+  // A filesystem that cannot freeze (the shell ignores the same) has no
+  // deferred work to drain; one that froze must thaw.
+  if (backing::Ioctl(dir, FIFREEZE, 0).ok()) {
+    RETURN_IF_ERROR(backing::Ioctl(dir, FITHAW, 0).status());
+  }
+  return DropCaches(backing_dir);
 }
 
 void ExpectSameAsBacking(std::string_view backing, std::string_view served) {

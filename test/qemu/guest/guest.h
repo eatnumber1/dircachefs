@@ -11,6 +11,7 @@
 
 #include <sys/types.h>
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -150,6 +151,20 @@ absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir);
 // OK if the trees at `a` and `b` have the same Snapshot; otherwise the lines
 // that differ, each marked with the side it is on.
 absl::Status CompareTrees(std::string_view a, std::string_view b);
+
+// The "sectors read" counter of the block device /dev/`device` (vdb), from
+// its sysfs stat file by the node's major and minor number
+// (Documentation/admin-guide/iostats.rst, field 3; a RAM disk's name under
+// /sys/class/block is another device, guest/lib.sh `block_sysfs`).
+absl::StatusOr<uint64_t> SectorsRead(std::string_view device);
+
+// What guest/lib.sh `drop_caches_quiesced` does for the filesystem holding
+// `backing_dir`: sync, drop the kernel's caches, freeze and thaw the
+// filesystem (xfs finishes its deferred inode inactivation then, which would
+// read the device inside a measured window), drop the caches again. The
+// shell version also waits for the daemon to go quiet; this one does not,
+// since nothing here may wait for a time.
+absl::Status DropCachesQuiesced(std::string_view backing_dir);
 
 // The shared check of a scenario compared with the backing filesystem's own
 // answer: a gtest failure that shows the backing's value and dcfs's.
