@@ -27,6 +27,7 @@ TEST_ROOT_PACKAGES = [
     "tools",
     "tools/agents",
     "tools/badges",
+    "tools/dedup",
     "tools/diff_coverage",
     "tools/embeddings",
     "tools/mutation",

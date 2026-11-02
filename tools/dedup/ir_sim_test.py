@@ -2,7 +2,7 @@
 """llvm-sim finds the same logic written differently (F427, slice 1).
 
 The fixture holds `SumScaled` and `AccumulateWeighted` (the same logic, other
-names, locals and loop spelling) and the unrelated `Classify`. The pinned clang
+names, locals and loop spelling) and the unrelated `Scramble`. The pinned clang
 compiles it to optimized IR and the pinned llvm-sim groups the similar
 sections; the test names the functions of each group.
 """
@@ -12,7 +12,7 @@ import sys
 import tempfile
 import unittest
 
-from tools.dedup import ir_sim
+import ir_sim
 
 CLANG = None
 LLVM_SIM = None
@@ -29,11 +29,11 @@ class IrSimTest(unittest.TestCase):
             result = self.run_once(workdir)
         groups = ir_sim.function_groups(result.ir, result.sim_json)
         self.assertEqual(
-            [g for g in groups if "Classify" in g], [],
-            msg=f"groups: {groups}")
+            [g for g in groups if "Scramble" in g], [],
+            msg=f"groups: {sorted(set(groups))}")
         self.assertIn(
             frozenset({"SumScaled", "AccumulateWeighted"}),
-            [frozenset(g) for g in groups], msg=f"groups: {groups}")
+            [frozenset(g) for g in groups], msg=f"groups: {sorted(set(groups))}")
 
     def test_two_runs_give_identical_bytes(self):
         with tempfile.TemporaryDirectory() as first:

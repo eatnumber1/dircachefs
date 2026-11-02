@@ -22,17 +22,9 @@ extern "C" long AccumulateWeighted(const int *items, long n, int weight) {
   return acc;
 }
 
-extern "C" unsigned Classify(unsigned code) {
-  switch (code % 5) {
-    case 0:
-      return code * 7;
-    case 1:
-      return code ^ 0xffu;
-    case 2:
-      return code >> 3;
-    case 3:
-      return (code << 11) | (code >> 21);
-    default:
-      return ~code;
-  }
+extern "C" unsigned Scramble(unsigned a, unsigned b) {
+  a ^= a >> 16;
+  a *= 0x45d9f3bu;
+  b = (b << 7) | (b >> 25);
+  return a - b;
 }

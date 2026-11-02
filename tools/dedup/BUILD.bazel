@@ -1,9 +1,18 @@
 # SPDX-License-Identifier: MIT
+load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
-# llvm-sim finds the same logic written differently in optimized IR
-# (F427, 25.27a-IR). Host-side: it needs neither root nor a kernel.
+# F427 (25.27a-IR): duplicate code by LLVM IR similarity, with the clang and
+# the llvm-sim of the one pinned @dcfs_llvm (F115: no second copy of LLVM).
+py_library(
+    name = "ir_sim_lib",
+    srcs = ["ir_sim.py"],
+    imports = ["."],
+)
+
+# llvm-sim finds the same logic written differently in optimized IR.
+# Host-side: it needs neither root nor a kernel.
 py_test(
     name = "ir_sim_test",
     size = "small",
@@ -16,9 +25,30 @@ py_test(
     data = [
         "testdata/ir_sim_fixture.cc",
         "@dcfs_llvm//:bin/clang",
+        "@dcfs_llvm//:bin/clang++.cfg",
+        "@dcfs_llvm//:bin/clang.cfg",
         "@dcfs_llvm//:bin/llvm-sim",
+        "@dcfs_llvm//:lib/libgcc_s.so.1",
+        "@dcfs_llvm//:lib/libstdc++.so.6",
+        "@dcfs_llvm//:lib/libz.so.1",
+        "@dcfs_llvm//sysroot",
     ],
     main = "ir_sim_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":ir_sim_lib"],
+)
+
+# Every C++ source of this package, for //tools:approved_macros_test (the
+# scan of macro definitions); tools/repo_shape.py checks that no package
+# with C++ lacks this group.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob(["**/*.cc"]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    visibility = ["//tools:__pkg__"],
 )
