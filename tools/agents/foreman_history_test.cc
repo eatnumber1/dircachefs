@@ -388,7 +388,7 @@ TEST_F(HistoryTest, AGateDirectoryNestedPastPathMaxIsReplaced) {
   ASSERT_THAT(syscalls::mkdir(gate_, 0755), IsOk());
   // chosen: 50 bytes a level and 100 levels, 5100 bytes of path, past the
   // 4096 of PATH_MAX (limits.h) with room to spare.
-  const std::string level(50, 'n');
+  std::string level(50, 'n');
   constexpr int kLevels = 100;
   ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
                        backing::Openat(DirFd::Cwd(), gate_, O_RDONLY));
@@ -401,8 +401,9 @@ TEST_F(HistoryTest, AGateDirectoryNestedPastPathMaxIsReplaced) {
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
   EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
-  EXPECT_FALSE(syscalls::stat(gate_ + "/" + level).ok());
-  EXPECT_TRUE(syscalls::stat(gate_ + "/.git").ok());
+  EXPECT_THAT(syscalls::stat(gate_ + "/" + level),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(syscalls::stat(gate_ + "/.git"), IsOk());
 }
 
 // What a failed `worktree add` leaves can be a link too; the link is removed,
