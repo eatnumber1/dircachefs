@@ -404,6 +404,28 @@ TEST_F(HistoryTest, AFileAtTheGatePathIsReplaced) {
   EXPECT_TRUE(syscalls::stat(gate_ + "/.git").ok());
 }
 
+// A lane named with a trailing slash names the same gate as without one: the
+// gate is <lane>.gate with the trailing slashes stripped, as os.path.abspath
+// does in prepare_gate_checkout (foreman.py); "/" alone is kept.
+TEST_F(HistoryTest, ATrailingSlashOnTheLaneNamesTheSameGate) {
+  EXPECT_EQ(GatePath("/a/b/lane"), "/a/b/lane.gate");
+  EXPECT_EQ(GatePath("/a/b/lane/"), "/a/b/lane.gate");
+  EXPECT_EQ(GatePath("/a/b/lane//"), "/a/b/lane.gate");
+  EXPECT_EQ(GatePath("/"), "/.gate");
+
+  Commit("1.1: code", "a.cc");
+  HistoryOptions options = Options();
+  options.lane = lane_ + "/";
+
+  ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome,
+                       RunHistoryChecks(runner_, options));
+
+  // The checkout is at <lane>.gate (the slash stripped), not <lane>/.gate.
+  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_TRUE(syscalls::stat(gate_ + "/.git").ok());
+  EXPECT_THAT(BazelLog(), HasSubstr("cwd=" + gate_ + " args=run"));
+}
+
 // The directory is emptied, but a directory that may not be changed keeps the
 // name, and the checkout cannot be made over it. A process with the right to
 // change any directory (root) is not stopped by the mode.

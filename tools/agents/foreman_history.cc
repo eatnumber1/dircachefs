@@ -370,8 +370,14 @@ absl::StatusOr<HistoryOutcome> RunHistoryChecks(
   return outcome;
 }
 
+// The gate checkout of a lane (RunHistoryChecks makes it). A trailing slash
+// on the lane's name is stripped, as os.path.abspath does in
+// prepare_gate_checkout (foreman.py), so a lane and the same lane with a
+// slash name one gate; a lone "/" is kept, as abspath keeps it.
 std::string GatePath(std::string_view lane) {
-  return absl::StrCat(lane, ".gate");
+  size_t end = lane.size();
+  while (end > 1 && lane[end - 1] == '/') --end;
+  return absl::StrCat(lane.substr(0, end), ".gate");
 }
 
 std::string DescribeHistory(const HistoryOutcome &outcome) {
