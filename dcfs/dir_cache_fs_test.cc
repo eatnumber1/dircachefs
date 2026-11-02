@@ -2242,7 +2242,7 @@ TEST_F(DirCacheFSTest, RenameFlagsAndRefusalsMatchTheModel) {
 // cache's entries for both names equal to the backing's, and the check
 // reads nothing from the backing through the cache (backing_calls stays
 // 0). RENAME_WHITEOUT (overlayfs's) and any other unknown flag are refused
-// before any resolve (dir_cache_fs.cc:1354).
+// before any resolve (DirCacheFS::Rename's flags check).
 TEST_F(DirCacheFSTest,
        ARefusedRenameBeforeResolveLeavesBothNamesAsTheBackingHoldsThem) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
@@ -2268,9 +2268,9 @@ TEST_F(DirCacheFSTest,
 }
 
 // A rename out of or into a stub, or across one, is EXDEV (the model's
-// RenameErrorAtomic at the boundary, dir_cache_fs.cc:1359-1361 and
-// :1387-1388 and :1399-1400): the parent or the new parent is a stub, or
-// the source or the destination is one. Each leaves the directory's
+// RenameErrorAtomic at the boundary, DirCacheFS::Rename's RefuseStub
+// calls): the parent or the new parent is a stub, or the source or the
+// destination is one. Each leaves the directory's
 // cacheable names equal to the backing's (the stub-side names are not
 // cacheable), and the check reads nothing from the backing through the
 // cache.
@@ -2300,11 +2300,13 @@ TEST_F(DirCacheFSTest, ARenameAcrossAStubIsRefused) {
             std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
   EXPECT_EQ(Cached(d, "f"),
             std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/f"))));
+  EXPECT_EQ(Cached(d, "mp").first, LookupResult::Kind::kRefused);
   EXPECT_EQ(counter_.counts().backing_calls, 0);
 }
 
 // A rename of a source that is not there is ENOENT (the model's
-// RenameErrorAtomic, dir_cache_fs.cc:1383), before phase 1: the source's
+// RenameErrorAtomic, the missing-source check of
+// DirCacheFS::Rename), before phase 1: the source's
 // negative dentry is recorded, the destination's is untouched, and the
 // check reads nothing from the backing through the cache.
 TEST_F(DirCacheFSTest, ARenameOfAMissingSourceIsNoent) {
@@ -2326,7 +2328,8 @@ TEST_F(DirCacheFSTest, ARenameOfAMissingSourceIsNoent) {
 }
 
 // A RENAME_EXCHANGE with no destination is ENOENT (the model's
-// RenameErrorAtomic, dir_cache_fs.cc:1403), before phase 1: the source's
+// RenameErrorAtomic, the exchange check of
+// DirCacheFS::Rename), before phase 1: the source's
 // dentry is untouched, the destination's negative dentry is recorded, and
 // the check reads nothing from the backing through the cache.
 TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
@@ -2348,9 +2351,9 @@ TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
 }
 
 // A rename the backing refuses (EACCES, a caller who may not write the
-// directory) is returned unchanged (the model's RenameCanRefuse), after a
-// best-effort re-resolve (dir_cache_fs.cc:1446-1447, ReresolveAfterFailure
-// at :1518) that restores both names: the cache's entries for both equal
+// directory) is returned unchanged (the model's RenameErrorAtomic with
+// RenameCanRefuse on), after a best-effort re-resolve (ReresolveAfterFailure)
+// that restores both names: the cache's entries for both equal
 // the backing's, and the check reads nothing from the backing through the
 // cache.
 TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
