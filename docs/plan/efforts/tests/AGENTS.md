@@ -8,7 +8,7 @@ of machine state is local and not in the repository.
 | Slice | What it does | State | Row |
 |---|---|---|---|
 | 1 | Tcl and SQLite testfixture built from pinned source | merged | F360 |
-| 2a | Verdict: judge a dcfs run against the native run | fixing a finding | F360 |
+| 2a | Verdict: judge a dcfs run against the native run | merged | F360 |
 | 2b | Guest test: run the files native and through dcfs | queued | F360 |
 | 2c | Group list of file-touching tests, known failures | queued | F360 |
 | 3 | Tier, shards, CI job, coverage note | queued | F360 |

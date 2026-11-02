@@ -376,3 +376,4 @@ F347	2026-11-01	Dijkstra (containment)	now	slices S1 to S6 of the lane-containme
 F348	2026-11-01	Dijkstra (containment)	now	slice S4: wrap foreman.py start_child and foreman_session turns in lane_sandbox, flip the default, lift the lane cap (Main, 2026-11-02: S4, flip, lift)	open
 F349	2026-11-01	Dijkstra (containment)	now	guard parity design note, research and rule (guards-for-every-cli)	done: merged
 F350	2026-11-01	Dijkstra (containment)	after F348	guard parity code: per-CLI adapters over one bash_guard.py, launchers, run-level checks (docs/plan/notes/guard-parity-design-2026-11-01.md section 7)	open
+F429	2026-11-02	Hoare	now	Rule: every effort index starts with a slice table (russ asked what Dijkstra slice 4 means; Main 2026-11-02): docs/rules/process/slice-table.md, checked by repo_shape slice_tables	done: merged 15531541
