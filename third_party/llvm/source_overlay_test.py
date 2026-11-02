@@ -7,7 +7,7 @@ are empty stubs: a second zlib, zstd or libpfm in the link would be a second
 copy of a library (docs/rules/style/one-copy-of-each-library.md).
 
 argv: module=<MODULE.bazel> pins=<tools/sbom/pins.json> bazelrc=<.bazelrc>
-stub=<stub/README.md> support_test=<support_test.cc>
+overlay=<overlay.bzl> stub=<stub/README.md> support_test=<support_test.cc>
 """
 
 import ast
@@ -32,15 +32,15 @@ STUBS = {
     "pfm": ["pfm_external", "pfm_system"],
 }
 
-# The flags that make the overlay pick the empty branches, as .bazelrc spells
-# them (llvm/BUILD.bazel: "Usage: `--@llvm-project//llvm:pfm=<disable|
-# external|system>`"; third-party/BUILD.bazel: the bool_flags
-# `llvm_enable_zstd` and `llvm_enable_zlib`).
-OVERLAY_FLAGS = [
-    "build --@llvm-project//third-party:llvm_enable_zlib=false",
-    "build --@llvm-project//third-party:llvm_enable_zstd=false",
-    "build --@llvm-project//llvm:pfm=disable",
-]
+# What the overlay's llvm_library transition (overlay.bzl) sets so that the
+# overlay picks the empty branches (llvm/BUILD.bazel: "Usage:
+# `--@llvm-project//llvm:pfm=<disable|external|system>`"; third-party/
+# BUILD.bazel: the bool_flags `llvm_enable_zstd` and `llvm_enable_zlib`).
+OVERLAY_SETTINGS = {
+    "@llvm-project//third-party:llvm_enable_zlib": False,
+    "@llvm-project//third-party:llvm_enable_zstd": False,
+    "@llvm-project//llvm:pfm": "disable",
+}
 
 STUB_PATH = "third_party/llvm/stub"
 RULES_CC = "@rules_cc//cc:defs.bzl"
@@ -161,10 +161,20 @@ class OverlayConfigTest(unittest.TestCase):
         self.assertEqual(["X86"], configure["targets"])
 
     def test_the_overlays_optional_dependencies_are_switched_off(self):
-        lines = read("bazelrc").splitlines()
-        for flag in OVERLAY_FLAGS:
-            with self.subTest(flag=flag):
-                self.assertIn(flag, lines)
+        settings = None
+        for node in ast.parse(read("overlay")).body:
+            if (isinstance(node, ast.Assign)
+                    and [t.id for t in node.targets] == ["_SETTINGS"]):
+                settings = ast.literal_eval(node.value)
+        self.assertEqual(OVERLAY_SETTINGS, settings)
+
+    def test_no_flag_of_the_overlay_is_global(self):
+        # A flag named in .bazelrc makes Bazel load @llvm-project (fetch the
+        # source, run llvm_configure, evaluate the globs of llvm/BUILD.bazel)
+        # at the start of every command, measured at 90 to 137 seconds for a
+        # build of a target that has nothing to do with LLVM. The transition
+        # of overlay.bzl applies them to the targets that use the overlay.
+        self.assertNotIn("@llvm-project", read("bazelrc"))
 
 
 class StubTest(unittest.TestCase):
@@ -205,7 +215,7 @@ def main():
     rest = []
     for arg in sys.argv[1:]:
         key, sep, value = arg.partition("=")
-        if sep and key in ("module", "pins", "bazelrc", "stub",
+        if sep and key in ("module", "pins", "bazelrc", "overlay", "stub",
                            "support_test"):
             FILES[key] = value
         else:

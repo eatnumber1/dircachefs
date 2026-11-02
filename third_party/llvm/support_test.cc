@@ -12,6 +12,7 @@
 #include "gtest/gtest.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Config/llvm-config.h"
+#include "llvm/Support/Compression.h"
 
 namespace {
 
@@ -38,6 +39,13 @@ TEST(LlvmSupportTest, StringRefParsesAnIntegerAndRefusesJunk) {
   EXPECT_FALSE(llvm::StringRef("1234").getAsInteger(10, value));
   EXPECT_EQ(value, 1234u);
   EXPECT_TRUE(llvm::StringRef("12x").getAsInteger(10, value));
+}
+
+TEST(LlvmSupportTest, CompressionLibrariesAreNotLinked) {
+  // The repository has one copy of zlib and one of zstd; the overlay's own
+  // (zlib-ng, zstd) are switched off, so Support reports them unavailable.
+  EXPECT_FALSE(llvm::compression::zlib::isAvailable());
+  EXPECT_FALSE(llvm::compression::zstd::isAvailable());
 }
 
 }  // namespace
