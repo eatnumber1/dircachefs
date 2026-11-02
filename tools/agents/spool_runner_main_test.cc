@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+// The spool_runner program in a guest: its usage, its lock, and one pass over
+// a spool with --once. GitOperations and the Runner are spool_git_test's and
+// spool_runner_test's; this is the program around them.
+
+#include <fcntl.h>
+#include <sys/types.h>
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/agents/spool_git.h"
+#include "tools/agents/spool_runner.h"
+
+namespace dcfs::spool {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::HasSubstr;
+
+// Where qemu_cc_test puts the test's data in the guest
+// (test/qemu/qemu_cc_test.bzl).
+constexpr std::string_view kProgram = "/test/data/spool_runner_main";
+constexpr std::string_view kId = "1730412345123456789-4242-3";
+constexpr mode_t kDirMode = 0700;
+constexpr mode_t kFileMode = 0644;
+
+class SpoolRunnerMainTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(root_,
+                         syscalls::mkdtemp("/tmp/spool_runner_main.XXXXXX"));
+    spool_ = root_ + "/spool";
+    ASSERT_THAT(syscalls::mkdir(spool_, kDirMode), IsOk());
+  }
+
+  void TearDown() override { testonly::RemoveAll(root_); }
+
+  static CommandResult Run(std::vector<std::string> args) {
+    Command command{.argv = {std::string(kProgram)}};
+    command.argv.insert(command.argv.end(), args.begin(), args.end());
+    absl::StatusOr<CommandResult> run = RunCommand(command);
+    EXPECT_THAT(run, IsOk());
+    return run.ok() ? *run : CommandResult{.exit_code = -1};
+  }
+
+  // The flags of a runner over this spool, then `more`; the repositories are
+  // not there, so a request is refused at its validation and no git runs.
+  std::vector<std::string> Flags(std::vector<std::string> more = {}) const {
+    std::vector<std::string> flags = {"--spool=" + spool_,
+                                      "--main_checkout=" + root_ + "/main",
+                                      "--runner_checkout=" + root_ + "/runner",
+                                      "--lanes=" + root_ + "/lanes", "--once"};
+    flags.insert(flags.end(), more.begin(), more.end());
+    return flags;
+  }
+
+  std::string root_;
+  std::string spool_;
+};
+
+TEST_F(SpoolRunnerMainTest, AMissingDirectoryIsAUsageError) {
+  CommandResult run = Run({"--spool=" + spool_, "--once"});
+  EXPECT_EQ(run.exit_code, 2);
+  EXPECT_THAT(run.output, HasSubstr("usage: spool_runner --spool=DIR"));
+  CommandResult extra = Run(Flags({"stray-argument"}));
+  EXPECT_EQ(extra.exit_code, 2);
+}
+
+TEST_F(SpoolRunnerMainTest, OnceAnswersWhatWaitsAndExits) {
+  ASSERT_THAT(syscalls::mkdir(spool_ + "/incoming", kDirMode), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor request,
+      syscalls::open(absl::StrCat(spool_, "/incoming/", kId, ".json"),
+                     O_WRONLY | O_CREAT | O_EXCL, kFileMode));
+  std::string text = absl::StrCat(
+      R"({"id":")", kId, R"(","kind":"check","lane":"1","branch":"f"})");
+  ASSERT_THAT(backing::Write(request, text.data(), text.size()), IsOk());
+  ASSERT_THAT(request.Close(), IsOk());
+
+  CommandResult run = Run(Flags());
+
+  EXPECT_EQ(run.exit_code, 0) << run.output;
+  EXPECT_THAT(testonly::ReadFileToString(
+                  absl::StrCat(spool_, "/answers/", kId, ".json")),
+              IsOkAndHolds(HasSubstr(R"("reason":"lane-1 is not a clone")")));
+}
+
+TEST_F(SpoolRunnerMainTest, ASecondRunnerIsRefused) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor lock, LockSpool(spool_));
+  CommandResult run = Run(Flags());
+  EXPECT_EQ(run.exit_code, 1);
+  EXPECT_THAT(run.output, HasSubstr("another runner holds"));
+}
+
+TEST_F(SpoolRunnerMainTest, ASpoolThatIsNotThereIsAnError) {
+  testonly::RemoveAll(spool_);
+  CommandResult run = Run(Flags());
+  EXPECT_EQ(run.exit_code, 1);
+  EXPECT_THAT(run.output, HasSubstr("spool.lock"));
+}
+
+}  // namespace
+}  // namespace dcfs::spool

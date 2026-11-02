@@ -1720,6 +1720,36 @@ cc_library(
     ],
 )
 
+# The spool_runner program in a guest. cov_objects: the binary's lines are in
+# the coverage report only if it is named here (test/qemu/coverage.bzl). It is
+# static, so a sanitizer build (dynamic) has no guest to run it in.
+qemu_cc_test(
+    name = "spool_runner_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["spool_runner_main_test.cc"],
+    cov_objects = [":spool_runner_main"],
+    data = [":spool_runner_main"],
+    target_compatible_with = select({
+        "//test/qemu:asan_build": ["@platforms//:incompatible"],
+        "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":spool_git",
+        ":spool_runner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The runner's real Operations over real git repositories, in a guest: the
 # test unpacks Alpine's git (lane_sandbox_git.tar) into the guest's root.
 qemu_cc_test(
