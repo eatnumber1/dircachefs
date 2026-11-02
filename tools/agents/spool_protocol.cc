@@ -20,8 +20,9 @@
 namespace dcfs::spool {
 namespace {
 
-// The size limit of the answer's text, in bytes (chosen: 64 KiB, far above the
-// runner's 4096-byte output_tail, and a bound on what the client reads).
+// The size limit of the answer's text, in bytes (design note section 8a: at
+// most 64 KiB). It bounds what ParseAnswer accepts; the client has read the
+// whole file by then.
 constexpr size_t kMaxAnswerBytes = 65536;
 // The length limits of the branch and the name, in characters (section 8a).
 constexpr size_t kMaxBranchChars = 100;
@@ -270,8 +271,7 @@ std::string RequestJson(const SpoolRequest &request) {
   // turns an invalid UTF-8 sequence into a space, so a non-UTF-8 field still
   // yields valid JSON. The message holds only strings, so the call cannot
   // fail.
-  static_cast<void>(
-      google::protobuf::json::MessageToJsonString(request, &json));
+  google::protobuf::json::MessageToJsonString(request, &json).IgnoreError();
   return json;
 }
 

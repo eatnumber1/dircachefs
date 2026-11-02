@@ -33,8 +33,8 @@ constexpr std::string_view kId = "1730412345123456789-4242-3";
 constexpr size_t kMaxRequestBytes = 4096;
 constexpr size_t kMaxBranchChars = 100;
 constexpr size_t kMaxNameChars = 60;
-// The size limit of the answer's text, in bytes (chosen: 64 KiB, as in
-// spool_protocol.cc).
+// The size limit of the answer's text, in bytes (design note section
+// 8a: at most 64 KiB).
 constexpr size_t kMaxAnswerBytes = 65536;
 
 // The request as the sandbox writes it: the fields in the proto's order,
@@ -366,7 +366,7 @@ std::string AnswerJsonText(std::string_view id, std::string_view verdict,
 
 // An answer that passes the field rules and whose JSON is exactly `size`
 // bytes: JSON allows trailing white space, which carries the padding (the
-// limit is measured in bytes, chosen: 64 KiB, as in spool_protocol.cc).
+// limit is measured in bytes, design note section 8a: at most 64 KiB).
 std::string AnswerOfExactSize(size_t size) {
   std::string json = R"({"id":"1-1-1","verdict":"granted"})";
   json.append(size - json.size(), ' ');
@@ -411,7 +411,7 @@ struct AnswerRefusal {
 // to pass.
 TEST(SpoolProtocolTest, ParseAnswerRefusals) {
   AnswerRefusal refusals[] = {
-      // The size limit, in bytes (chosen: 64 KiB, as in spool_protocol.cc).
+      // The size limit, in bytes (design note section 8a: at most 64 KiB).
       {.json = AnswerOfExactSize(kMaxAnswerBytes + 1),
        .message = "the answer text must be at most 65536 bytes"},
       // Not a JSON object.

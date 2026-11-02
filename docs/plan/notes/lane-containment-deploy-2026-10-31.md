@@ -346,9 +346,12 @@ Settled here so that the parts of slice 3 can be built apart.
   `-`. The runner checks that the id is the stem of the file it came from
   (`CheckIdMatchesStem`), so a request cannot claim another client's answer
   file. Requests are taken in the order of their names; one at a time.
-- **Answer**, `answers/ID.json`: `id`, `verdict` (`granted` or `refused`),
-  `reason` and `output_tail`. The client waits for it by inotify on `answers/`
-  (an event; no polling loop, and the same for the runner on `incoming/`).
+- **Answer**, `answers/ID.json`, at most 64 KiB, no unknown key: `id`,
+  `verdict` (`granted` or `refused`), `reason` and `output_tail` (the runner
+  cuts it to 4 KiB, so a runner's answer is far below the limit; the client
+  refuses a larger text, `ParseAnswer`). The client waits for it by inotify on
+  `answers/` (an event; no polling loop, and the same for the runner on
+  `incoming/`).
 - **Validation** (a refusal is answered with its reason and runs nothing):
   kind in the closed set; `lane` is 1 to 3 digits and `lanes/lane-N` is a git
   clone; `branch` matches `[A-Za-z0-9._/-]{1,100}`, does not start with `-`,
