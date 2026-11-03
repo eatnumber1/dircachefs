@@ -4660,6 +4660,31 @@ class LaneSandboxTest(unittest.TestCase):
         self.assertFalse(os.path.exists(out_dir))
         self.assertFalse(self._agy_ran())
 
+    def test_a_detached_run_is_started_with_the_sandbox_flags(self):
+        # F8: --detach re-executes foreman with the arguments it was given,
+        # minus --detach; the child must wrap its CLIs as the parent was
+        # asked to (the detached child is the one that runs them).
+        prompt = os.path.join(self.root, "prompt.txt")
+        with open(prompt, "w", encoding="utf-8") as f:
+            f.write("task\n")
+        environ = fake_environ(DCFS_FOREMAN_DIR=os.path.join(self.root, "d"))
+        for name in ("DCFS_DISPATCHER_STATE", "DCFS_LANE_SANDBOX_LAUNCHER"):
+            environ.pop(name, None)
+        argv = ["LS1", self.lane, "b", prompt, "--single", "--detach",
+                "--lane-sandbox", "on", "--lane-sandbox-launcher", "/l"]
+        with mock.patch.object(foreman, "launch_detached",
+                               return_value=4242) as launch, \
+                mock.patch.object(foreman, "check_git_branch"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main_with_model(argv, environ), 0)
+        command = launch.call_args.args[0]
+        self.assertNotIn("--detach", command)
+        self.assertIn("--detached-run", command)
+        at = command.index("--lane-sandbox")
+        self.assertEqual(command[at:at + 2], ["--lane-sandbox", "on"])
+        at = command.index("--lane-sandbox-launcher")
+        self.assertEqual(command[at:at + 2], ["--lane-sandbox-launcher", "/l"])
+
     def test_the_flag_turns_the_wrap_on_and_names_the_launcher(self):
         prompt = os.path.join(self.root, "prompt.txt")
         with open(prompt, "w", encoding="utf-8") as f:
@@ -5572,6 +5597,54 @@ class ClaudeBackendTest(unittest.TestCase):
                          ["/usr/bin/env", "-C", os.path.realpath(own_main)])
         binds = [launch for launch in launches_of(launcher)][0]
         self.assertIn(os.path.realpath(own_main), flag_list(binds, "ro_dirs"))
+
+    def test_every_cli_of_an_orchestrated_claude_run_starts_in_the_launcher(
+            self):
+        # F8: the held-open worker, each review and (through the worker's
+        # session) the fix round. A wrap cleared after the worker leaves the
+        # reviews unwrapped, and the count of launches falls short of the
+        # CLI's own log of starts.
+        launcher = fake_launcher(self.root)
+        self.assertEqual(self._orchestrate(
+            env=self._defects(), lane_sandbox_launcher=launcher), 0)
+        starts = self._session_calls()
+        self.assertEqual(len(starts), 3, "worker, review1 and review2")
+        launches = launches_of(launcher)
+        self.assertEqual(len(launches), len(starts), launches)
+        for launch, start in zip(launches, starts):
+            self.assertEqual(command_of(launch)[-len(start) - 1:],
+                             [self.fake_claude] + start)
+
+    def test_a_single_claude_worker_starts_in_the_launcher(self):
+        # F8: ClaudeSession is the one start that does not go through the
+        # review or the stream functions.
+        launcher = fake_launcher(self.root)
+        self.assertEqual(self._run(lane_sandbox_launcher=launcher), 0)
+        launches = launches_of(launcher)
+        self.assertEqual(len(launches), 1, launches)
+        command = command_of(launches[0])
+        self.assertEqual(command[0], self.fake_claude)
+        self.assertIn("--input-format", command)
+        self.assertIn(f"--lane={self.lane}", launches[0])
+
+    def test_a_gemini_review_of_a_claude_worker_starts_in_the_launcher(self):
+        # F8: the agy review is its own start (run_review); the usage reads
+        # before and after are the listed exemptions and are not launched.
+        launcher = fake_launcher(self.root)
+        agy_log = os.path.join(self.root, "agy.log")
+        fake_agy = self._script("fake_agy.py", FAKE_AGY_SCRIPT)
+        self.assertEqual(self._run(
+            single=False, review_backend="agy",
+            review_model="gemini-3.8-flash-medium", agy_bin=fake_agy,
+            lane_sandbox_launcher=launcher, env={"FAKE_AGY_LOG": agy_log}), 0)
+        with open(agy_log, "r", encoding="utf-8") as f:
+            agy_calls = [json.loads(line) for line in f]
+        reviews = [c for c in agy_calls if "plan" in c]
+        usage = [c for c in agy_calls if "/usage" in c]
+        self.assertEqual((len(reviews), len(usage)), (1, 2))
+        launched = [command_of(launch) for launch in launches_of(launcher)
+                    if command_of(launch)[0] == fake_agy]
+        self.assertEqual(launched, [[fake_agy] + reviews[0]])
 
     def test_orchestrator_mode_runs_a_claude_worker_and_a_clean_review(self):
         self.assertEqual(self._orchestrate(), 0)
@@ -7539,6 +7612,20 @@ class OpencodeBackendTest(unittest.TestCase):
                 self.assertIn(self.lane + "/.review/", prompt)
                 self.assertIn("download, log or scratch file", prompt)
                 self.assertEqual(prompt.count(EVIDENCE_INSTRUCTION), 1)
+
+    def test_an_opencode_turn_starts_in_the_launcher(self):
+        # F8: run_opencode is its own start. The export of the finished
+        # session (read_opencode_export) is a listed exemption, not launched.
+        launcher = fake_launcher(self.root)
+        self.assertEqual(self._run(lane_sandbox_launcher=launcher), 0)
+        turns = self._runs()
+        self.assertEqual(len(turns), 1)
+        launches = launches_of(launcher)
+        self.assertEqual(len(launches), 1, launches)
+        command = command_of(launches[0])
+        self.assertEqual(command[0], self.fake_opencode)
+        self.assertEqual(command[1:], turns[0]["args"])
+        self.assertIn(f"--lane={self.lane}", launches[0])
 
     def test_openrouter_balance_daily_and_price_refuse_before_cli(self):
         cases = [(9.99, 0, '0', False), (20, 5.01, '0', False),
