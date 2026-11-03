@@ -478,7 +478,7 @@ dcfs/status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/status_test.cc|TEST|misc-include-cleaner|2
 dcfs/status_test.cc|const struct {|const_local_value|1
 dcfs/subprocess.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/subprocess.cc|RunProgram|cppcoreguidelines-avoid-magic-numbers|2
+dcfs/subprocess.cc|RunProgram|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/subprocess_test.cc|RunSh|const_local_value|1
 dcfs/subprocess_test.cc|TEST|const_local_value|3
 dcfs/syscalls.cc|capget|cppcoreguidelines-avoid-magic-numbers|1

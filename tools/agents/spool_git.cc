@@ -2,13 +2,6 @@
 #include "tools/agents/spool_git.h"
 
 #include <fcntl.h>  // AT_SYMLINK_NOFOLLOW
-// WIFSIGNALED, WTERMSIG and WEXITSTATUS, and setenv(3): misc-include-cleaner
-// attributes them to this C header (docs/style.md, "A POSIX macro").
-// NOLINTNEXTLINE(modernize-deprecated-headers): they are defined here.
-#include <stdlib.h>
-#include <sys/socket.h>
-#include <sys/types.h>
-#include <unistd.h>
 
 #include <iterator>
 #include <string>
@@ -26,101 +19,41 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
 #include "tools/agents/spool.pb.h"
 #include "tools/agents/spool_runner.h"
 
 namespace dcfs::spool {
 namespace {
 
-// What the child exits with when it cannot get to the program: sh(1)'s
-// convention (126: found but could not be run, 127: not found), as RunProgram
-// (dcfs/subprocess.h) does.
-constexpr int kRedirectFailed = 126;
-constexpr int kNotStarted = 127;
-// As a shell reports a death by signal: 128 plus the signal (bash(1), "Exit
-// Status").
-constexpr int kSignalStatusBase = 128;
-
-// In the child: standard output, and standard error if `with_stderr`,
-// become `fd`.
-absl::Status Redirect(bool with_stderr, const FileDescriptor &fd) {
-  RETURN_IF_ERROR(syscalls::dup2(fd, STDOUT_FILENO));
-  if (with_stderr) RETURN_IF_ERROR(syscalls::dup2(fd, STDERR_FILENO));
-  return absl::OkStatus();
-}
-
-// In the child, after the fork: adds `environment` to the environment that
-// execv(2) hands on (execve(2) is not allowed here, tools/banned_symbols.txt).
-void AddEnvironment(
-    const std::vector<std::pair<std::string, std::string>> &environment) {
-  // NOLINTBEGIN(concurrency-mt-unsafe): the runner has one thread, and this is
-  // the child of its fork: nothing else reads the environment.
-  for (const auto &[name, value] : environment) {
-    setenv(name.c_str(), value.c_str(), 1);
-  }
-  // NOLINTEND(concurrency-mt-unsafe)
-}
-
 std::string Trimmed(std::string_view text) {
   return std::string(absl::StripTrailingAsciiWhitespace(text));
 }
 
-}  // namespace
+// Whether the program exited with status 0: the wait status "shall be 0 if
+// and only if the status returned is from a terminated child process" that
+// returned 0 from main or called exit with 0 (POSIX.1-2017, wait()).
+bool ExitedZero(const ProgramRun &run) { return run.wait_status == 0; }
 
-absl::StatusOr<CommandResult> RunCommand(const Command &command) {
-  if (command.argv.empty()) {
-    return InvalidArgumentErrorBuilder() << "no program";
-  }
-  ASSIGN_OR_RETURN(auto channel, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  ASSIGN_OR_RETURN(pid_t child, syscalls::fork());
-  if (child == 0) {
-    bool redirected = Redirect(command.with_stderr, channel.second).ok();
-    if (!redirected) syscalls::_exit(kRedirectFailed);
-    if (!command.directory.empty() &&
-        !syscalls::chdir(command.directory).ok()) {
-      syscalls::_exit(kNotStarted);
-    }
-    AddEnvironment(command.environment);
-    syscalls::execv(command.argv.front(), command.argv).IgnoreError();
-    syscalls::_exit(kNotStarted);
-  }
-  channel.second.Close().IgnoreError();
-  absl::StatusOr<std::string> output = ReadAll(channel.first);
-  // A child with output pending is blocked writing it; after a failed read it
-  // ends only when nobody can read it any more (EPIPE).
-  if (!output.ok()) channel.first.Close().IgnoreError();
-  // A child that was started is always waited for.
-  int wait_status = 0;
-  RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status());
-  CommandResult result;
-  ASSIGN_OR_RETURN(result.output, std::move(output));
-  result.exit_code = WIFSIGNALED(wait_status)
-                         ? kSignalStatusBase + WTERMSIG(wait_status)
-                         : WEXITSTATUS(wait_status);
-  return result;
-}
+}  // namespace
 
 std::string GitOperations::LanePath(std::string_view lane) const {
   return absl::StrCat(paths_.lanes, "/lane-", lane);
 }
 
-absl::StatusOr<CommandResult> GitOperations::Git(std::string_view directory,
-                                                 std::vector<std::string> args,
-                                                 bool with_stderr) const {
-  Command command{.argv = {paths_.git, "-C", std::string(directory)},
-                  .with_stderr = with_stderr};
-  command.argv.insert(command.argv.end(), std::make_move_iterator(args.begin()),
-                      std::make_move_iterator(args.end()));
-  return RunCommand(command);
+absl::StatusOr<ProgramRun> GitOperations::Git(std::string_view directory,
+                                              std::vector<std::string> args,
+                                              Capture capture) const {
+  std::vector<std::string> argv = {paths_.git, "-C", std::string(directory)};
+  argv.insert(argv.end(), std::make_move_iterator(args.begin()),
+              std::make_move_iterator(args.end()));
+  return RunProgram(paths_.git, argv, capture);
 }
 
 absl::Status GitOperations::GitSucceeds(std::string_view directory,
                                         std::vector<std::string> args) const {
   std::string name = args.front();
-  ASSIGN_OR_RETURN(CommandResult run, Git(directory, std::move(args)));
-  if (run.exit_code != 0) {
+  ASSIGN_OR_RETURN(ProgramRun run, Git(directory, std::move(args)));
+  if (!ExitedZero(run)) {
     return FailedPreconditionErrorBuilder()
            << "git " << name << " failed in " << directory << ": "
            << Trimmed(run.output);
@@ -131,9 +64,9 @@ absl::Status GitOperations::GitSucceeds(std::string_view directory,
 absl::StatusOr<std::string> GitOperations::GitStdout(
     std::string_view directory, std::vector<std::string> args) const {
   std::string name = args.front();
-  ASSIGN_OR_RETURN(CommandResult run,
-                   Git(directory, std::move(args), /*with_stderr=*/false));
-  if (run.exit_code != 0) {
+  ASSIGN_OR_RETURN(ProgramRun run,
+                   Git(directory, std::move(args), Capture::kStdout));
+  if (!ExitedZero(run)) {
     return FailedPreconditionErrorBuilder()
            << "git " << name << " failed in " << directory;
   }
@@ -204,21 +137,25 @@ absl::Status GitOperations::ResetRunnerCheckout() const {
 
 Outcome GitOperations::MergeLane(const SpoolRequest &request,
                                  bool check) const {
-  Command command{.argv = paths_.merge_lane,
-                  .directory = paths_.runner,
-                  .environment = {{"DCFS_MAIN_REPO", paths_.runner}}};
-  if (check) command.argv.emplace_back("--check");
+  std::vector<std::string> argv = paths_.merge_lane;
+  if (check) argv.emplace_back("--check");
   for (std::string_view arg :
        {std::string_view("--lane"), std::string_view(request.lane()),
         std::string_view("--branch"), std::string_view(request.branch())}) {
-    command.argv.emplace_back(arg);
+    argv.emplace_back(arg);
   }
-  absl::StatusOr<CommandResult> run = RunCommand(command);
+  std::vector<std::pair<std::string, std::string>> environment = {
+      {"DCFS_MAIN_REPO", paths_.runner}};
+  // The runner has one thread, as an environment for the child requires
+  // (dcfs/subprocess.h).
+  absl::StatusOr<ProgramRun> run =
+      RunProgram(argv.front(), argv, Capture::kOutput,
+                 {.directory = paths_.runner, .environment = environment});
   if (!run.ok()) {
     return {.ok = false,
             .tail = absl::StrCat("running merge_lane: ", run.status())};
   }
-  return {.ok = run->exit_code == 0, .tail = std::move(run->output)};
+  return {.ok = ExitedZero(*run), .tail = std::move(run->output)};
 }
 
 Outcome GitOperations::MergeLaneCheck(const SpoolRequest &request) {
@@ -309,8 +246,8 @@ absl::StatusOr<std::string> GitOperations::KeepFetch(
   // another commit's objects, and a keep ref at `tip` would name objects main
   // may not have. A race with the lane's own git, refused here.
   if (!MainHasObjects(request, tip)) {
-    return absl::FailedPreconditionError(
-        absl::StrCat("lane-", request.lane(), "'s branch moved in the fetch"));
+    return FailedPreconditionErrorBuilder()  // the keep-fetch race
+           << "lane-" << request.lane() << "'s branch moved in the fetch";
   }  // the keep-fetch race
   return tip;
 }

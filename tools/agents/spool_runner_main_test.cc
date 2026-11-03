@@ -4,10 +4,14 @@
 // spool_runner_test's; this is the program around them.
 
 #include <fcntl.h>
-#include <sys/types.h>
+// WIFEXITED and WEXITSTATUS: misc-include-cleaner attributes the POSIX macros
+// to this C header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdlib.h>
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
@@ -15,12 +19,12 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/agents/spool_git.h"
 #include "tools/agents/spool_runner.h"
 
 namespace dcfs::spool {
@@ -48,12 +52,22 @@ class SpoolRunnerMainTest : public ::testing::Test {
 
   void TearDown() override { testonly::RemoveAll(root_); }
 
-  static CommandResult Run(std::vector<std::string> args) {
-    Command command{.argv = {std::string(kProgram)}};
-    command.argv.insert(command.argv.end(), args.begin(), args.end());
-    absl::StatusOr<CommandResult> run = RunCommand(command);
+  // The program's exit status and its output, both streams.
+  struct Exit {
+    int code = -1;
+    std::string output;
+  };
+
+  static Exit Run(std::vector<std::string> args) {
+    std::vector<std::string> argv = {std::string(kProgram)};
+    argv.insert(argv.end(), args.begin(), args.end());
+    absl::StatusOr<ProgramRun> run =
+        RunProgram(kProgram, argv, Capture::kOutput);
     EXPECT_THAT(run, IsOk());
-    return run.ok() ? *run : CommandResult{.exit_code = -1};
+    if (!run.ok()) return {};
+    EXPECT_TRUE(WIFEXITED(run->wait_status));
+    return {.code = WEXITSTATUS(run->wait_status),
+            .output = std::move(run->output)};
   }
 
   // The flags of a runner over this spool, then `more`. The repositories are
@@ -73,11 +87,11 @@ class SpoolRunnerMainTest : public ::testing::Test {
 };
 
 TEST_F(SpoolRunnerMainTest, AMissingDirectoryIsAUsageError) {
-  CommandResult run = Run({"--spool=" + spool_, "--once"});
-  EXPECT_EQ(run.exit_code, 2);
+  Exit run = Run({"--spool=" + spool_, "--once"});
+  EXPECT_EQ(run.code, 2);
   EXPECT_THAT(run.output, HasSubstr("usage: spool_runner --spool=DIR"));
-  CommandResult extra = Run(Flags({"stray-argument"}));
-  EXPECT_EQ(extra.exit_code, 2);
+  Exit extra = Run(Flags({"stray-argument"}));
+  EXPECT_EQ(extra.code, 2);
 }
 
 TEST_F(SpoolRunnerMainTest, OnceAnswersWhatWaitsAndExits) {
@@ -91,9 +105,9 @@ TEST_F(SpoolRunnerMainTest, OnceAnswersWhatWaitsAndExits) {
   ASSERT_THAT(backing::Write(request, text.data(), text.size()), IsOk());
   ASSERT_THAT(request.Close(), IsOk());
 
-  CommandResult run = Run(Flags());
+  Exit run = Run(Flags());
 
-  EXPECT_EQ(run.exit_code, 0) << run.output;
+  EXPECT_EQ(run.code, 0) << run.output;
   EXPECT_THAT(testonly::ReadFileToString(
                   absl::StrCat(spool_, "/answers/", kId, ".json")),
               IsOkAndHolds(HasSubstr(R"(branch must not be \"main\")")));
@@ -101,15 +115,15 @@ TEST_F(SpoolRunnerMainTest, OnceAnswersWhatWaitsAndExits) {
 
 TEST_F(SpoolRunnerMainTest, ASecondRunnerIsRefused) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor lock, LockSpool(spool_));
-  CommandResult run = Run(Flags());
-  EXPECT_EQ(run.exit_code, 1);
+  Exit run = Run(Flags());
+  EXPECT_EQ(run.code, 1);
   EXPECT_THAT(run.output, HasSubstr("another runner holds"));
 }
 
 TEST_F(SpoolRunnerMainTest, ASpoolThatIsNotThereIsAnError) {
   testonly::RemoveAll(spool_);
-  CommandResult run = Run(Flags());
-  EXPECT_EQ(run.exit_code, 1);
+  Exit run = Run(Flags());
+  EXPECT_EQ(run.code, 1);
   EXPECT_THAT(run.output, HasSubstr("spool.lock"));
 }
 

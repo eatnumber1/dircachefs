@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
@@ -27,14 +28,28 @@ struct ProgramRun {
   std::string output;   // what `capture` asked for
 };
 
+// Where the child starts, beyond the caller's own state.
+struct ProgramSetting {
+  // The directory it starts in; empty for the caller's.
+  std::string_view directory;
+  // Variables (name, value) added to, or replacing in, the caller's
+  // environment. The child sets them with setenv(3), which is not
+  // async-signal-safe: "After a fork() in a multithreaded program, the child
+  // can safely call only async-signal-safe functions" (fork(2)). A caller
+  // that passes any has one thread when it calls RunProgram.
+  std::span<const std::pair<std::string, std::string>> environment;
+};
+
 // Runs the program at `path` with `argv` (argv[0] is the name it sees for
 // itself; `path` is not searched for) and waits for it. A program that cannot
-// be executed exits 127 (126 when its output could not be redirected). The
-// error is that of starting the child, reading its output or waiting for it; a
-// child that was started is always waited for.
+// be executed, or whose directory cannot be entered, exits 127 (126 when its
+// output could not be redirected). The error is that of starting the child,
+// reading its output or waiting for it; a child that was started is always
+// waited for.
 absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                                       std::span<const std::string> argv,
-                                      Capture capture);
+                                      Capture capture,
+                                      const ProgramSetting &setting = {});
 
 }  // namespace dcfs
 

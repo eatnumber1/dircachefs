@@ -13,35 +13,11 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/subprocess.h"
 #include "tools/agents/spool.pb.h"
 #include "tools/agents/spool_runner.h"
 
 namespace dcfs::spool {
-
-// A program to run: argv[0] is its path (not searched for in PATH).
-struct Command {
-  std::vector<std::string> argv;
-  // The directory it starts in; empty for the caller's own.
-  std::string directory;
-  // Variables (name, value) added to (or replacing in) the caller's
-  // environment.
-  std::vector<std::pair<std::string, std::string>> environment;
-  // Whether standard error comes back with standard output; when false it
-  // goes where the caller's goes.
-  bool with_stderr = true;
-};
-
-struct CommandResult {
-  // The exit status, or 128 plus the signal that ended the program, as a
-  // shell reports it; 127 for a program that could not be started.
-  int exit_code = 0;
-  // Its standard output, and its standard error if `with_stderr`.
-  std::string output;
-};
-
-// Runs `command` to its end with fork and exec. The error is that of starting
-// it, reading its output or waiting for it; a program that fails is a result.
-absl::StatusOr<CommandResult> RunCommand(const Command &command);
 
 // Where the runner finds its programs and repositories.
 struct GitPaths {
@@ -50,7 +26,8 @@ struct GitPaths {
   std::string runner;  // the runner's own clone of main (lanes/runner)
   std::string lanes;   // the directory that holds lane-N
   // The merge_lane command, run in the runner's checkout with DCFS_MAIN_REPO
-  // naming it; [--check] --lane N --branch B are appended.
+  // naming it; [--check] --lane N --branch B are appended. Its first word is
+  // the program's path, not searched for in PATH.
   std::vector<std::string> merge_lane;
 };
 
@@ -83,10 +60,11 @@ class GitOperations : public Operations {
 
  private:
   std::string LanePath(std::string_view lane) const;
-  // `git -C directory ARGS...`: its exit code and its output.
-  absl::StatusOr<CommandResult> Git(std::string_view directory,
-                                    std::vector<std::string> args,
-                                    bool with_stderr = true) const;
+  // `git -C directory ARGS...` (RunProgram, dcfs/subprocess.h): its wait
+  // status and its output, `capture`'s streams.
+  absl::StatusOr<ProgramRun> Git(std::string_view directory,
+                                 std::vector<std::string> args,
+                                 Capture capture = Capture::kOutput) const;
   // `git -C directory ARGS...` to its end: an error, with git's output, unless
   // it exited 0.
   absl::Status GitSucceeds(std::string_view directory,

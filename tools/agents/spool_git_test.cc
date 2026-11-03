@@ -30,6 +30,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -123,11 +124,12 @@ class SpoolGitTest : public ::testing::Test {
     ASSERT_EQ(setenv("GIT_COMMITTER_EMAIL", "spool@example.invalid", 1), 0);
     // NOLINTEND(concurrency-mt-unsafe)
     if (syscalls::stat(kGit).ok()) return;
-    absl::StatusOr<CommandResult> unpacked =
-        RunCommand({.argv = {std::string(kBusybox), "tar", "-xf",
-                             std::string(kGitArchive), "-C", "/"}});
+    std::vector<std::string> tar = {
+        "busybox", "tar", "-xf", std::string(kGitArchive), "-C", "/"};
+    absl::StatusOr<ProgramRun> unpacked =
+        RunProgram(kBusybox, tar, Capture::kOutput);
     ASSERT_THAT(unpacked, IsOk());
-    ASSERT_EQ(unpacked->exit_code, 0) << unpacked->output;
+    ASSERT_EQ(unpacked->wait_status, 0) << unpacked->output;
   }
 
   void SetUp() override {
@@ -169,21 +171,25 @@ class SpoolGitTest : public ::testing::Test {
   // `git -C directory ARGS...`, which must exit 0: its output, trimmed.
   static std::string Git(const std::string &directory,
                          const std::vector<std::string> &args) {
-    absl::StatusOr<CommandResult> run = GitRun(directory, args);
+    absl::StatusOr<ProgramRun> run = GitRun(directory, args);
     EXPECT_THAT(run, IsOk());
     if (!run.ok()) return "";
-    EXPECT_EQ(run->exit_code, 0)
+    EXPECT_EQ(run->wait_status, 0)
         << absl::StrCat(args.front(), ": ") << run->output;
     return std::string(absl::StripTrailingAsciiWhitespace(run->output));
   }
 
-  static absl::StatusOr<CommandResult> GitRun(
+  static absl::StatusOr<ProgramRun> GitRun(
       const std::string &directory, const std::vector<std::string> &args) {
-    Command command{.argv = {std::string(kGit), "-c", "user.name=Spool Test",
-                             "-c", "user.email=spool@example.invalid", "-C",
-                             directory}};
-    command.argv.insert(command.argv.end(), args.begin(), args.end());
-    return RunCommand(command);
+    std::vector<std::string> argv = {std::string(kGit),
+                                     "-c",
+                                     "user.name=Spool Test",
+                                     "-c",
+                                     "user.email=spool@example.invalid",
+                                     "-C",
+                                     directory};
+    argv.insert(argv.end(), args.begin(), args.end());
+    return RunProgram(kGit, argv, Capture::kOutput);
   }
 
   // Every ref of main and its FETCH_HEAD, if any: what a refusal must leave as
@@ -211,41 +217,6 @@ class SpoolGitTest : public ::testing::Test {
   std::string feature_;
   std::string base_;
 };
-
-TEST_F(SpoolGitTest, RunCommandRunsInTheDirectoryWithTheAddedEnvironment) {
-  ASSERT_OK_AND_ASSIGN(
-      CommandResult run,
-      RunCommand({.argv = {std::string(kShell), "-c",
-                           "pwd; echo \"$SPOOL_GIT_TEST\"; echo err >&2; exit "
-                           "3"},
-                  .directory = lane_,
-                  .environment = {{"SPOOL_GIT_TEST", "added"}}}));
-  EXPECT_EQ(run.exit_code, 3);
-  EXPECT_EQ(run.output, absl::StrCat(lane_, "\nadded\nerr\n"));
-}
-
-TEST_F(SpoolGitTest, RunCommandReportsAProgramThatCannotStart) {
-  ASSERT_OK_AND_ASSIGN(CommandResult missing,
-                       RunCommand({.argv = {root_ + "/no-such-program"}}));
-  EXPECT_EQ(missing.exit_code, 127);
-  ASSERT_OK_AND_ASSIGN(
-      CommandResult no_directory,
-      RunCommand({.argv = {std::string(kShell), "-c", "exit 0"},
-                  .directory = root_ + "/no-such-directory"}));
-  EXPECT_EQ(no_directory.exit_code, 127);
-}
-
-TEST_F(SpoolGitTest, RunCommandReportsADeathBySignalAsAShellDoes) {
-  ASSERT_OK_AND_ASSIGN(
-      CommandResult killed,
-      RunCommand({.argv = {std::string(kShell), "-c", "kill -9 $$"}}));
-  // 128 plus SIGKILL (9), as bash(1), "Exit Status", reports it.
-  EXPECT_EQ(killed.exit_code, 128 + 9);
-}
-
-TEST_F(SpoolGitTest, RunCommandRefusesAnEmptyArgv) {
-  EXPECT_THAT(RunCommand({}), StatusIs(absl::StatusCode::kInvalidArgument));
-}
 
 TEST_F(SpoolGitTest, ALaneIsACloneWithARepositoryOfItsOwn) {
   GitOperations ops(Paths());
@@ -389,7 +360,7 @@ TEST_F(SpoolGitTest, PublishOfACommitTheRunnerDoesNotHaveFails) {
   EXPECT_THAT(ops.PublishObjects(request, feature_), Not(IsOk()));
 }
 
-// No descriptor left: neither a program nor git can be started, which is an
+// No descriptor left: neither git nor merge_lane can be started, which is an
 // error (EMFILE, socketpair(2)), not a result.
 TEST_F(SpoolGitTest, AProgramThatCannotBeStartedIsAnError) {
   GitOperations ops(Paths());
@@ -399,13 +370,10 @@ TEST_F(SpoolGitTest, AProgramThatCannotBeStartedIsAnError) {
   struct rlimit tight = saved;
   tight.rlim_cur = 0;
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
-  absl::StatusOr<CommandResult> run =
-      RunCommand({.argv = {std::string(kShell), "-c", "exit 0"}});
   absl::Status keep_ref = ops.KeepRef(request, base_);
   bool has_branch = ops.MainHasBranch("main");
   Outcome merged = ops.MergeLaneMerge(Request("merge", "feature"));
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved), IsOk());
-  EXPECT_THAT(run, StatusIs(absl::StatusCode::kResourceExhausted));
   EXPECT_THAT(keep_ref, StatusIs(absl::StatusCode::kResourceExhausted));
   EXPECT_FALSE(has_branch);
   EXPECT_FALSE(merged.ok);

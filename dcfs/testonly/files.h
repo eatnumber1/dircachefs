@@ -64,6 +64,8 @@ inline absl::StatusOr<int> LowestFreeDescriptor() {
 inline absl::StatusOr<std::string> ReadFileToString(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    backing::Openat(DirFd::Cwd(), path, O_RDONLY));
+  // Qualified: argument-dependent lookup would also find dcfs::ReadAll
+  // (dcfs/subprocess.h) in a test that includes both.
   return testonly::ReadAll(fd);
 }
 

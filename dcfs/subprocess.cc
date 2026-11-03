@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/subprocess.h"
 
+// setenv(3): misc-include-cleaner attributes it to this C header.
+// NOLINTNEXTLINE(modernize-deprecated-headers): it is defined here.
+#include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -44,11 +47,38 @@ absl::Status Redirect(Capture capture, const FileDescriptor &fd) {
   return absl::OkStatus();
 }
 
+// In the child: adds `environment` to the environment that execv(2) hands on
+// (execve(2) is banned, tools/banned_symbols.txt).
+void AddEnvironment(
+    std::span<const std::pair<std::string, std::string>> environment) {
+  // NOLINTBEGIN(concurrency-mt-unsafe): the child has one thread, and a caller
+  // that passes an environment had one when it forked (subprocess.h).
+  for (const auto &[name, value] : environment) {
+    setenv(name.c_str(), value.c_str(), 1);
+  }
+  // NOLINTEND(concurrency-mt-unsafe)
+}
+
+// In the child, its output redirected: enters `setting`'s directory, adds its
+// environment and executes the program; exits 127 when one of them fails.
+[[noreturn]] void Exec(std::string_view path, std::span<const std::string> argv,
+                       const ProgramSetting &setting) {
+  // The status subprocess.h gives a program that cannot be executed.
+  constexpr int kNotExecuted = 127;
+  if (!setting.directory.empty() && !syscalls::chdir(setting.directory).ok()) {
+    syscalls::_exit(kNotExecuted);
+  }
+  AddEnvironment(setting.environment);
+  syscalls::execv(path, argv).IgnoreError();
+  syscalls::_exit(kNotExecuted);
+}
+
 }  // namespace
 
 absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                                       std::span<const std::string> argv,
-                                      Capture capture) {
+                                      Capture capture,
+                                      const ProgramSetting &setting) {
   std::pair<FileDescriptor, FileDescriptor> pipe;
   if (capture != Capture::kNothing) {
     ASSIGN_OR_RETURN(pipe, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
@@ -58,8 +88,7 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
     // dup2 can fail even for open descriptors (EBUSY, racing an open of the
     // new one, on Linux): the program does not run, as the doc says.
     if (!Redirect(capture, pipe.second).ok()) syscalls::_exit(126);
-    syscalls::execv(path, argv).IgnoreError();
-    syscalls::_exit(127);
+    Exec(path, argv, setting);
   }
   ProgramRun run;
   absl::Status read = absl::OkStatus();
