@@ -789,6 +789,13 @@ PREMISES = {
     # known through a rename (the mutation run's survivor of the clause
     # dropped: the cell itself stops at CacheNeverWrong).
     "tristate_e": ("rename_keeps_e_attrs", "Invariant TriState is violated"),
+    # P6-S7: DurableSetSound's clause for E, on the bug that leaves E clean
+    # through a rename (the mutation run's survivor of the clause dropped:
+    # the cell itself stops at CrashSafe).
+    "durable_set_sound_e": (
+        "rename_e_not_dirty",
+        "Invariant DurableSetSound is violated",
+    ),
 }
 
 [
