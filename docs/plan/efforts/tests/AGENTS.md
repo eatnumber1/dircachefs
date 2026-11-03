@@ -18,6 +18,10 @@ of machine state is local and not in the repository.
 | F422 | dm-log-writes replay on the backing disk | queued | F422 |
 | F431 | One-copy rule: add russ's ABI words | queued | F431 |
 | F432 | Check that fails on a prebuilt or mixed-ABI link | queued | F432 |
+| F437 | Widen F419: licence in every Bazel rule, no LGPL in static | queued | F437 |
+| F438 | Replace glibc in the static build | waits on Milner | F438 |
+| F439 | Replace libnuma with our own syscalls | queued | F439 |
+| F440 | libfuse: link dynamically or speak FUSE ourselves | russ decides | F440 |
 
 ## Scope (russ, 2026-10-31)
 
