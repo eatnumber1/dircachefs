@@ -32,7 +32,9 @@ enum class Existing { kReplace, kRefuse };
 // included (the temp files are `.NAME.tmp`, and the hidden files readers
 // skip start with '.'). A failure after the temp file exists removes it
 // (best effort) and returns the first error; a failure of the last fsync
-// has already renamed the file into place.
+// has already renamed the file into place. With Existing::kRefuse the rename is
+// renameat2(2) RENAME_NOREPLACE: a name that is taken is AlreadyExists, the
+// file there untouched and the temp file removed.
 absl::Status WriteFileAtomically(std::string_view directory,
                                  std::string_view name, std::string_view data,
                                  mode_t mode,

@@ -79,8 +79,12 @@ absl::StatusOr<std::string> SpoolClient::Submit(const SpoolRequest &request) {
   // The client's own rules over its own text: a request that fails them is
   // refused before anything is written.
   RETURN_IF_ERROR(ParseRequest(json).status());
-  RETURN_IF_ERROR(agents::WriteFileAtomically(
-      spool_dir_ + "/incoming", id + ".json", json, kRequestMode));
+  // A request never replaces another: two clients that made the same id (the
+  // clock is all that tells them apart across the sandboxes' pid spaces) make
+  // the second Submit an error, not the first request lost.
+  RETURN_IF_ERROR(agents::WriteFileAtomically(spool_dir_ + "/incoming",
+                                              id + ".json", json, kRequestMode,
+                                              agents::Existing::kRefuse));
   return id;
 }
 

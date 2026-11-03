@@ -2,6 +2,7 @@
 #include "tools/agents/atomic_file.h"
 
 #include <fcntl.h>
+#include <linux/fs.h>  // RENAME_NOREPLACE
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -61,7 +62,6 @@ absl::Status WriteDurably(const std::string &path, std::string_view data,
 absl::Status WriteFileAtomically(std::string_view directory,
                                  std::string_view name, std::string_view data,
                                  mode_t mode, Existing existing) {
-  static_cast<void>(existing);
   if (!IsOneComponent(name)) {
     // The name itself is not printed: file names are bytes (dcfs/escape.h),
     // and the caller has it.
@@ -75,8 +75,17 @@ absl::Status WriteFileAtomically(std::string_view directory,
   // rename(2): "If newpath already exists, it will be atomically replaced, so
   // that there is no point at which another process attempting to access
   // newpath will find it missing."
+  //
+  // renameat2(2) RENAME_NOREPLACE: "Don't overwrite newpath of the rename.
+  // Return an error if newpath already exists." The error is EEXIST,
+  // AlreadyExists.
   absl::Status written = WriteDurably(temp_path, data, mode);
-  if (written.ok()) written = syscalls::rename(temp_path, final_path);
+  if (written.ok()) {
+    written = existing == Existing::kRefuse
+                  ? backing::Renameat2(DirFd::Cwd(), temp_path, DirFd::Cwd(),
+                                       final_path, RENAME_NOREPLACE)
+                  : syscalls::rename(temp_path, final_path);
+  }
   if (!written.ok()) {
     // A failure from the temp file on removes it (best effort) and returns
     // the first error; the rename is the commit.
