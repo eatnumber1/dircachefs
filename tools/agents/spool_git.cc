@@ -45,7 +45,8 @@ bool ExitedZero(const ProgramRun &run) { return run.wait_status == 0; }
 // (GIT_ALTERNATE_OBJECT_DIRECTORIES); then no system-wide configuration
 // (GIT_CONFIG_NOSYSTEM), messages in the C locale, and the identity of the
 // reflog entries it writes (GIT_COMMITTER_NAME is used "when writing
-// reflogs").
+// reflogs"). GIT_EXEC_PATH is stripped with every GIT_* so child git commands
+// cannot be redirected to foreign helper binaries.
 std::vector<std::pair<std::string, std::string>> GitEnvironment() {
   std::vector<std::pair<std::string, std::string>> environment;
   for (std::string_view variable : syscalls::environment()) {
@@ -226,13 +227,15 @@ Outcome GitOperations::MergeLane(const SpoolRequest &request,
         std::string_view("--branch"), std::string_view(request.branch())}) {
     argv.emplace_back(arg);
   }
-  std::vector<std::pair<std::string, std::string>> environment = {
-      {"DCFS_MAIN_REPO", paths_.runner}};
+  std::vector<std::pair<std::string, std::string>> environment = environment_;
+  environment.emplace_back("DCFS_MAIN_REPO", paths_.runner);
   // The runner has one thread, as an environment for the child requires
   // (dcfs/subprocess.h).
   absl::StatusOr<ProgramRun> run =
       RunProgram(argv.front(), argv, Capture::kOutput,
-                 {.directory = paths_.runner, .environment = environment});
+                 {.directory = paths_.runner,
+                  .environment = environment,
+                  .replace_environment = true});
   if (!run.ok()) {
     return {.ok = false,
             .tail = absl::StrCat("running merge_lane: ", run.status())};
