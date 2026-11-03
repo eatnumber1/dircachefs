@@ -1263,9 +1263,9 @@ clean absolute paths to existing directories, neither HOME nor above it
 (including through symbolic links). Empty elements and duplicate directories,
 within or across the two lists, are refused. So is an `--rw_dirs` directory that
 holds an `--ro_dirs` one (its writable bind comes after and would cover it) or
-lies in one outside the lane (it would be writable over the read-only bind; F2 of
-the slice 4 review: an `--out` in main or in another lane), but one in the lane
-is allowed (`lane_sandbox_argv_test`,
+lies in one outside the lane (it would be writable over the read-only bind; F2
+of the slice 4 review: an `--out` in main or in another lane), but one in the
+lane is allowed (`lane_sandbox_argv_test`,
 `RefusesAWritableDirectoryInOrAboveAReadOnlyOne`). Bind sources are resolved
 paths; destinations are the paths given.
 

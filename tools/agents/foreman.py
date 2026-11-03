@@ -2297,8 +2297,8 @@ LANE_SANDBOX_RO_HOME_FILES = (
 # read_claude_usage (claude_usage.py, claude's /usage panel) and
 # read_opencode_export (`opencode session export`). Each reads a meter or a
 # finished session and runs no model turn, so none edits a file of the lane.
-# foreman_test's LaneSandboxTest scans the source and fails on an agent CLI run this way that is not
-# listed here.
+# foreman_test's LaneSandboxTest scans the source and fails on an agent CLI run
+# this way that is not listed here.
 LANE_SANDBOX_UNWRAPPED_QUERIES = (
     "read_usage", "read_claude_usage", "read_opencode_export")
 # The variables a CLI is given inside, by name or prefix. The launcher clears

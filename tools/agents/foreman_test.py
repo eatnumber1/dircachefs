@@ -4765,7 +4765,7 @@ class LaneSandboxTest(unittest.TestCase):
             path = os.path.join(root, build)
             os.makedirs(os.path.dirname(path))
             with open(path, "w", encoding="utf-8") as f:
-                f.write("#!/bin/sh\n")
+                f.write("a built launcher\n")
             found[name] = path
         resolve = foreman.resolve_lane_sandbox_launcher
         with mock.patch.object(foreman, "SCRIPT_CHECKOUT", script_root):
