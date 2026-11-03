@@ -1877,8 +1877,8 @@ TEST_F(DirCacheFSTest, AForgetCarriesThePublishedUnique) {
               ::testing::ElementsAre(kForgetUnique, kBatchForgetUnique));
 }
 
-// A BATCH_FORGET naming no inode still carries the published unique, with no
-// inode to name (libfuse hands the op a count of 0).
+// A BATCH_FORGET naming no inode (libfuse hands the op a count of 0) still
+// carries the published unique.
 TEST_F(DirCacheFSTest, AnEmptyBatchForgetCarriesThePublishedUnique) {
   Start();
   UniqueRecorder recorder;
