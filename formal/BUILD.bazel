@@ -810,6 +810,14 @@ PREMISES = {
         "rename_e_not_dirty",
         "Invariant DurableSetSound is violated",
     ),
+    # P6-S7: GuardsBalanced's clause for E, on the bug whose end keeps E's
+    # guard raised, in slim bounds (the mutation run's survivors 1142 and
+    # 1151, the clauses joined by \/ and E's dropped: in the cell's own
+    # bounds a run of them goes past the timeout with no error).
+    "guards_balanced_e": (
+        "rename_end_keeps_e",
+        "Invariant GuardsBalanced is violated",
+    ),
     # P6-S7: DotDotFollows's clause of the count, within D alone, where the
     # clause of the directory always holds (the mutation run's survivors
     # 1289, 1290 and 1294: the clauses joined by \/, the count dropped or

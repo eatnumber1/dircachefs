@@ -180,6 +180,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_durable_set_sound_test": "small",  # 398
     "premise_forget_known_test": "small",  # 2
     "premise_gone_is_stale_test": "small",  # 665
+    "premise_guards_balanced_e_test": "small",  # 850
     "premise_handles_resolve_to_their_object_test": "small",  # 437
     "premise_held_flags_legit_test": "small",  # 9,459
     "premise_held_mode_legit_test": "small",  # 7,327
