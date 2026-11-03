@@ -570,7 +570,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // request sees its own FUSE_INTERRUPT (dcfs/session_loop.h). The wrapper
   // waiting for this daemon is told when the kernel's FUSE_INIT has been
   // answered: from then on dcfs is serving.
-  SessionLoop loop(session, &ctx.request_unique);
+  SessionLoop loop(session, ctx.request_unique);
   loop.SetOnInit([&request, &last_error] {
     last_error.reset();
     request.reporter.Ready();

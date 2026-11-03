@@ -37,23 +37,19 @@ struct fuse_in_header HeaderOf(const struct fuse_buf &buf) {
 }
 
 // libfuse runs the op handler inside this call, on this thread: the handler
-// reads the request's unique from `*unique_out` (when non-null). An
-// interrupt drained inside a handler restores the handler's own value.
+// reads the request's unique from `unique_out`. An interrupt drained inside
+// a handler restores the handler's own value.
 void Process(struct fuse_session *se, struct fuse_buf *buf,
-             uint64_t *unique_out) {
-  if (unique_out == nullptr) {
-    fuse_session_process_buf(se, buf);
-    return;
-  }
-  uint64_t outer = *unique_out;
-  *unique_out = HeaderOf(*buf).unique;
+             uint64_t &unique_out) {
+  uint64_t outer = unique_out;
+  unique_out = HeaderOf(*buf).unique;
   fuse_session_process_buf(se, buf);
-  *unique_out = outer;
+  unique_out = outer;
 }
 
 }  // namespace
 
-SessionLoop::SessionLoop(struct fuse_session *se, uint64_t *unique_out)
+SessionLoop::SessionLoop(struct fuse_session *se, uint64_t &unique_out)
     : se_(se), unique_out_(unique_out) {}
 
 SessionLoop::~SessionLoop() {

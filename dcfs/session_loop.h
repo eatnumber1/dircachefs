@@ -40,10 +40,10 @@ namespace dcfs {
 class SessionLoop final : public Interrupts {
  public:
   // `se` and `unique_out` are not owned and must outlive this. While
-  // libfuse runs a request's handler, `*unique_out` (when non-null) holds
-  // that request's unique (Context::request_unique), and the value it held
-  // before afterwards (0 outside a request).
-  explicit SessionLoop(struct fuse_session *se, uint64_t *unique_out = nullptr);
+  // libfuse runs a request's handler, `unique_out` holds that request's
+  // unique (Context::request_unique), and the value it held before
+  // afterwards (0 outside a request).
+  SessionLoop(struct fuse_session *se, uint64_t &unique_out);
   ~SessionLoop() override;
   SessionLoop(const SessionLoop &) = delete;
   SessionLoop &operator=(const SessionLoop &) = delete;
@@ -79,7 +79,7 @@ class SessionLoop final : public Interrupts {
   void Drain();
 
   struct fuse_session *se_;
-  uint64_t *unique_out_;
+  uint64_t &unique_out_;
   absl::AnyInvocable<void()> on_init_;
   // The requests being served, innermost last (one at a time in the
   // blocking loop; Begin and End pair like a stack).

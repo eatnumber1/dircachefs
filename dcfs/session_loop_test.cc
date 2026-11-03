@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Step 15.2: SessionLoop's FUSE_INIT callback, which tells the waiting
-// mount.dcfs wrapper that dcfs is serving. A libfuse session with custom io
+// SessionLoop's FUSE_INIT callback, which tells the waiting mount.dcfs
+// wrapper that dcfs is serving, and the request unique it publishes around
+// each handler. A libfuse session with custom io
 // (as fuse_request_channel_test.cc) whose read() hands out forged requests:
 // the callback runs once, after the INIT reply was written, and never when
 // the INIT is refused.
@@ -140,7 +141,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   if (before.poisoned) PoisonBacking();
   absl::Status served;
   {
-    SessionLoop loop(se, &script.slot);
+    SessionLoop loop(se, script.slot);
     if (set_callback) {
       loop.SetOnInit([&script] { script.events.emplace_back("on_init"); });
     }

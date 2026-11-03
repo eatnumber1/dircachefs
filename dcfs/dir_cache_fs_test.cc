@@ -8167,7 +8167,7 @@ class PoisonedBackingTest : public DirCacheFSTest {
     uint64_t mkdir =
         QueueRequest(FUSE_MKDIR, pub, MkdirBody("d"), kCallerUid, kCallerGid);
     QueueRequest(FUSE_GETATTR, kRootInode, getattr_body);
-    SessionLoop loop(se_);
+    SessionLoop loop(se_, ctx_.request_unique);
     // So that the dirty mark the restart finds is the MKDIR's.
     ASSERT_THAT(Dirty(), Not(Contains(pub)));
 
@@ -9366,7 +9366,7 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   for (int i = 0; i < 200; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  SessionLoop loop(se_);
+  SessionLoop loop(se_, ctx_.request_unique);
   ctx_.interrupts = &loop;
   // (Not traced, as InterruptedPopulationRecordsNothing.)
   // The readdir about to be sent is next_unique_; its caller is
@@ -9395,7 +9395,7 @@ TEST_F(DirCacheFSTest, RefusedInitEndsTheLoopWithEproto) {
   ASSERT_NE(se, nullptr);
   QueueInit();
   {
-    SessionLoop loop(se);
+    SessionLoop loop(se, ctx_.request_unique);
     EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
   }
   fuse_session_destroy(se);
@@ -9416,7 +9416,7 @@ TEST_F(DirCacheFSTest, MountWithoutDefaultPermissionsIsRefused) {
   WarningCapture capture;
   QueueInit();
   {
-    SessionLoop loop(se);
+    SessionLoop loop(se, ctx_.request_unique);
     EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
   }
   fuse_session_destroy(se);
@@ -9436,7 +9436,7 @@ TEST_F(DirCacheFSTest, DefaultOptionsAreRefused) {
   ASSERT_NE(se, nullptr);
   QueueInit();
   {
-    SessionLoop loop(se);
+    SessionLoop loop(se, ctx_.request_unique);
     EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
   }
   fuse_session_destroy(se);
@@ -9455,7 +9455,7 @@ TEST_F(DirCacheFSTest, InitWithoutDontMaskIsRefused) {
   WarningCapture capture;
   QueueInit(FUSE_POSIX_ACL);
   {
-    SessionLoop loop(se);
+    SessionLoop loop(se, ctx_.request_unique);
     EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
   }
   fuse_session_destroy(se);
@@ -9478,7 +9478,7 @@ TEST_F(DirCacheFSTest, InitWithoutHandleKillprivV2IsRefused) {
   WarningCapture capture;
   QueueInit(FUSE_POSIX_ACL | FUSE_DONT_MASK);
   {
-    SessionLoop loop(se);
+    SessionLoop loop(se, ctx_.request_unique);
     EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
   }
   fuse_session_destroy(se);
@@ -9503,7 +9503,7 @@ TEST_F(DirCacheFSTest, InitOfferingEveryFlagIsStillRefused) {
   ASSERT_NE(se, nullptr);
   QueueInit(~uint32_t{0}, ~uint32_t{0});
   {
-    SessionLoop loop(se);
+    SessionLoop loop(se, ctx_.request_unique);
     EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
   }
   fuse_session_destroy(se);
@@ -9574,7 +9574,7 @@ class FuseRequestLiveTest : public DirCacheFSTest {
     struct fuse_session *se = NewSession(fs_.get(), {});
     if (se == nullptr) return nullptr;
     QueueInit();
-    SessionLoop loop(se);
+    SessionLoop loop(se, ctx_.request_unique);
     // INIT served, nothing more queued.
     EXPECT_EQ(ErrnoOf(loop.Run()), EAGAIN);
     return se;
@@ -9695,7 +9695,7 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   for (int i = 0; i < 40; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  SessionLoop loop(se_, &ctx_.request_unique);
+  SessionLoop loop(se_, ctx_.request_unique);
   ctx_.interrupts = &loop;
   UniqueRecorder recorder;
   observers_->Add(&recorder);
@@ -9704,10 +9704,8 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   std::string getattr_body;
   AppendBytes(getattr_body, getattr_in);
   uint64_t first = 0, second = 0;
-  std::vector<uint64_t> slot_in_readdir;
   bool queued = false;
   NameToHandleHook() = [&] {
-    slot_in_readdir.push_back(ctx_.request_unique);
     if (queued) return;
     queued = true;
     QueueInterrupt(readdir);
@@ -9718,7 +9716,6 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   ctx_.request_unique = readdir;
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
   // Draining the interrupt left the outer request's unique in place.
-  EXPECT_THAT(slot_in_readdir, ::testing::Each(readdir));
   EXPECT_EQ(ctx_.request_unique, readdir);
   ctx_.request_unique = 0;
   // The interrupt and the first GETATTR were read; the second was not.

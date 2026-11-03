@@ -46,7 +46,6 @@ dcfs/mounts_below.h 1
 dcfs/mounts_below_test.cc 1
 dcfs/proc_status.h 1
 dcfs/protocol_events.h 10
-dcfs/session_loop_test.cc 1
 dcfs/sqlite.h 1
 dcfs/sqlite_test.cc 2
 dcfs/startup_channel_fault_test.cc 2
