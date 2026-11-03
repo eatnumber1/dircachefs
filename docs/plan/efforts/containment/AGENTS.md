@@ -23,7 +23,8 @@ The ids are those of the deploy design's section 8 (`S3c` is its 3c).
 
 Order (Main, 2026-11-02): S4, flip the default, lift the cap, with S3c, S3e
 and S5 beside it. The cap covers dispatched workers and reviews (Main,
-2026-11-03); S7 and S8 follow the flip and do not block it. Landing and merging stay on the host.
+2026-11-03); S7 and S8 follow the flip and do not block it. Landing and
+merging stay on the host.
 
 ## Scope
 
