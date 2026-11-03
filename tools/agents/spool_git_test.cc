@@ -627,6 +627,30 @@ TEST_F(ReplacedPathTest,
               IsOkAndHolds("swapped\n"));
 }
 
+// An untracked file below the path the commit adds: main's tracked directory d
+// becomes the file d, and an untracked d/y is in its way (the directory cannot
+// be removed with it in).
+TEST_F(ReplacedPathTest, AnUntrackedFileBelowAnAddedPathIsInTheWay) {
+  PublishSwap("d/x", "d");
+  WriteFile(main_ + "/d/y", "untracked in main\n");
+  EXPECT_THAT(ops_->FastForwardMain(request_, swap_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("in the way of d,")));
+  EXPECT_THAT(ops_->MainAtCommit(request_, swap_), IsOkAndHolds(false));
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/d/y"),
+              IsOkAndHolds("untracked in main\n"));
+}
+
+// A git killed while it lists main's untracked files: the fast-forward fails
+// without a guess, and main is as it was.
+TEST_F(PublishedTest, AGitKilledWhileItListsUntrackedFilesStopsTheFastForward) {
+  std::unique_ptr<GitOperations> killed = OperationsWithGitKilledBy("ls-files");
+  EXPECT_THAT(killed->FastForwardMain(request_, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("git ls-files failed")));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+}
+
 // Main's hooks do not run for the runner's git: the real main sets
 // core.hooksPath to a tracked directory, so a lane's commit could add one
 // (githooks(5): post-merge "is invoked by git-merge(1)", and
