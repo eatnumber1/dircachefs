@@ -36,9 +36,11 @@ namespace {
 // reads it; the client's group and the world do not write it.
 constexpr mode_t kRequestMode = 0644;
 
-// The events of the wait: the answer appears by a rename (the runner's atomic
-// write) or, for a runner that writes in place, by a create.
-constexpr uint32_t kAnswerEvents = IN_MOVED_TO | IN_CREATE;
+// The event of the wait: the answer appears by a rename, the runner's atomic
+// write (WriteFileAtomically), and the rename is the protocol. A create in
+// place is not an event of it: a file the runner is still writing is not an
+// answer, so a runner that wrote in place would not be waited for.
+constexpr uint32_t kAnswerEvents = IN_MOVED_TO;
 
 // The next id of the client: <unix ns>-<pid>-<counter>, `counter` being the
 // one taken, so the first Submit of a client is -0.
