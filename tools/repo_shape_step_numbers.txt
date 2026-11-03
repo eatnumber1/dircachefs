@@ -63,7 +63,7 @@ formal/BUILD.bazel 53
 formal/trace_validate.sh 1
 man/BUILD.bazel 3
 man/flags_consistency_test.py 1
-test/qemu/BUILD.bazel 115
+test/qemu/BUILD.bazel 114
 test/qemu/cost_report_test.sh 1
 test/qemu/coverage_pipeline_test.sh 2
 test/qemu/crash_states.c 1
@@ -102,7 +102,6 @@ test/qemu/guest/memory.sh 1
 test/qemu/guest/mount_dcfs.sh 7
 test/qemu/guest/mount_dcfs_systemd.sh 5
 test/qemu/guest/nfs.sh 6
-test/qemu/guest/nfs_backing.sh 1
 test/qemu/guest/noisy_kernel.sh 1
 test/qemu/guest/passthrough.sh 4
 test/qemu/guest/pjdfstest.sh 7

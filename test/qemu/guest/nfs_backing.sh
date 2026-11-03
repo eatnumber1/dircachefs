@@ -1,15 +1,15 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Step 14.10's evidence: what an NFS client mount offers dcfs as a backing
+# The evidence for what an NFS client mount offers dcfs as a backing
 # filesystem, measured on the guest's own kernel (no dcfs runs here). The
 # design in docs/design.md ("Backings without a filesystem UUID") rests on
 # these facts, so each is a check: a kernel that changes one fails this test
 # before the design silently stops holding. Every measured value is also
 # printed as a "FACT <name> <value>" line.
 #
-# The server is the guest's own knfsd exporting ext4 on vdb (and, for the
-# identity checks, vdc), the client a loopback NFSv4.2 mount, chrooted into
-# the Debian tree as nfs.sh is (nfs-utils does not fit in the busybox
+# The server is the guest's own knfsd exporting ext4 on sda (and, for the
+# two-filesystem checks, sdb), the client a loopback NFSv4.2 mount, chrooted
+# into the Debian tree as nfs.sh is (nfs-utils does not fit in the busybox
 # initramfs). Handles are taken and opened with testutil's handle-save and
 # handle-stat (statically linked; fhtest is not, and does not run in the
 # chroot). Checks:
@@ -157,11 +157,11 @@ mount_nfs() {
 # --- the server -------------------------------------------------------------
 
 mkdir -p "$EXP" "$EXP2" "$OTHER" "$H"
-mount /dev/vdb "$EXP"
+mount /dev/dcfs-scsi/sda "$EXP"
 echo "dcfs_nfs_backing_a" >"$EXP/a.txt"
 mkdir "$EXP/d"
 dd if=/dev/urandom of="$EXP/content.bin" bs=1M count=4 2>/dev/null
-mount /dev/vdc "$OTHER"
+mount /dev/dcfs-scsi/sdb "$OTHER"
 echo "other filesystem" >"$OTHER/a.txt"
 sync
 
@@ -308,7 +308,7 @@ if umount "$EXP"; then
 else
 	fail server-restart-unmounts-export "umount $EXP failed"
 fi
-mount /dev/vdb "$EXP"
+mount /dev/dcfs-scsi/sda "$EXP"
 exportfs -o "$OPTS,fsid=1" 127.0.0.1:"$EXP"
 # shellcheck disable=SC2086 # NFSD_ARGS is a list of flags
 rpc.nfsd $NFSD_ARGS
@@ -327,7 +327,7 @@ expect restart-held-descriptor-reads \
 
 exportfs -ua
 umount "$EXP"
-mount /dev/vdb "$EXP2"
+mount /dev/dcfs-scsi/sda "$EXP2"
 exportfs -o "$OPTS,fsid=1" 127.0.0.1:"$EXP2"
 drop_caches
 got=$(reopen "$NFS" a)
