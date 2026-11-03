@@ -406,10 +406,14 @@ absl::StatusOr<bool> GitOperations::MainHasObjects(
   ASSIGN_OR_RETURN(
       std::string listed,
       GitStdout(paths_.main,
-                {"rev-list", "--objects", "--missing=print",
-                 std::string(commit), "--not", "refs/heads/main"}));
-  // The first line is the commit, which cat-file found, so a missing object is
-  // never at the start of the output.
+                {"rev-list", "--objects", "--no-object-names",
+                 "--missing=print", std::string(commit), "--not",
+                 "refs/heads/main"}));
+  // Only the object IDs are read: --no-object-names "does not print the names
+  // of the object IDs that are found" (git-rev-list(1)), so no tracked path
+  // name reaches the output, whatever characters it holds. The first line is
+  // the commit, which cat-file found, so a missing object is never at the
+  // start of the output.
   return !absl::StrContains(listed, "\n?");
 }
 
