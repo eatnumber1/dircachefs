@@ -107,7 +107,9 @@ std::string DirectoryIfPresent(std::string_view path);
 // one of the other directories would show HOME, a credential file is not a
 // regular file below HOME, a device is not a character device below /dev, a
 // passed name is empty, has an '=' or is not in `host_environment`, `command`
-// is empty, or ro_dirs/rw_dirs repeat a directory. Checks follow realpath(3):
+// is empty, ro_dirs/rw_dirs repeat a directory, or an rw_dir holds an ro_dir or
+// lies in one outside the lane (the writable bind, made after, would undo the
+// read-only one). Checks follow realpath(3):
 // the resolved path is the bind source, the given one the destination. The
 // note's section 3 has the limit: the checks and the mounts are not one atomic
 // step.
