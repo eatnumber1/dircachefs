@@ -12,10 +12,12 @@ of machine state is local and not in the repository.
 | 2b | Guest test: run the files native and through dcfs | queued | F360 |
 | 2c | Group list of file-touching tests, known failures | queued | F360 |
 | 3 | Tier, shards, CI job, coverage note | queued | F360 |
-| F419 | Test that fails if GPL is linked, and its rule | running | F419 |
+| F419 | Test that fails if GPL is linked, and its rule | fixing review findings | F419 |
 | F420 | cthon04, nfstest vs knfsd re-exporting dcfs | queued | F420 |
 | F421 | libfuse race tests built from the pinned libfuse | queued | F421 |
 | F422 | dm-log-writes replay on the backing disk | queued | F422 |
+| F431 | One-copy rule: add russ's ABI words | queued | F431 |
+| F432 | Check that fails on a prebuilt or mixed-ABI link | queued | F432 |
 
 ## Scope (russ, 2026-10-31)
 
