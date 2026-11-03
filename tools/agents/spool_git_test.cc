@@ -866,6 +866,20 @@ TEST_F(SpoolGitTest, AGitKilledWhileItLooksForMainsTipIsNotAnAnswer) {
                        AllOf(HasSubstr("could not tell"), HasSubstr(killed))));
 }
 
+// Git killed while it reads main's HEAD: the error says so, not "main is not
+// on refs/heads/main", which is the answer only of an exit status of 1 (a
+// detached HEAD, git-symbolic-ref(1), -q).
+TEST_F(SpoolGitTest, AGitKilledWhileItReadsMainsHeadIsNotADetachedHead) {
+  std::unique_ptr<GitOperations> ops = OperationsWithGitKilledBy("symbolic-ref");
+  std::string killed =
+      absl::StrCat("(wait status ", W_EXITCODE(0, SIGKILL), ")");
+  EXPECT_THAT(
+      ops->FastForwardMain(Request("merge", "feature"), feature_),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               AllOf(HasSubstr("git symbolic-ref could not tell"),
+                     HasSubstr(killed), Not(HasSubstr("not on refs/heads")))));
+}
+
 // A branch the lane does not have: git cannot name it, which is an error, not
 // "not a fast-forward" (the runner has checked the branch's presence before).
 TEST_F(SpoolGitTest, AnAbsentBranchIsNotAnAnswerToIsFastForward) {
