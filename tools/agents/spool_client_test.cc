@@ -16,13 +16,12 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
@@ -132,11 +131,10 @@ class SpoolClientTest : public ::testing::Test {
   absl::Status WriteAnswer(std::string_view id, std::string_view verdict,
                            std::string_view reason = "",
                            std::string_view output_tail = "") {
-    absl::StatusOr<std::string> json =
-        AnswerJson(MakeAnswer(id, verdict, reason, output_tail));
-    if (!json.ok()) return json.status();
+    ASSIGN_OR_RETURN(std::string json,
+                     AnswerJson(MakeAnswer(id, verdict, reason, output_tail)));
     return agents::WriteFileAtomically(
-        Path("answers"), std::string(id) + ".json", *json, kFileMode);
+        Path("answers"), std::string(id) + ".json", json, kFileMode);
   }
 
   std::string root_;
@@ -273,18 +271,11 @@ TEST_F(SpoolClientTest, AwaitReturnsAnAnswerWrittenWhileItWaits) {
   FakeIdSource ids;
   SpoolClient client(root_, ids);
 
-  std::atomic<bool> written{false};
-  std::thread runner([&] {
-    if (WriteAnswer(kId, "refused", "lane-1 is not a clone",
-                    "fatal: not a git repository")
-            .ok()) {
-      written.store(true);
-    }
-  });
-  // The thread is joined on every path out of the scope: a joinable thread at
-  // scope exit would terminate the test binary.
-  auto join = absl::Cleanup([&] {
-    if (runner.joinable()) runner.join();
+  // The future's destructor waits for the thread on every path out of the
+  // scope: a joinable std::thread at scope exit would terminate the binary.
+  std::future<absl::Status> written = std::async(std::launch::async, [this] {
+    return WriteAnswer(kId, "refused", "lane-1 is not a clone",
+                       "fatal: not a git repository");
   });
 
   absl::StatusOr<SpoolAnswer> answer = client.Await(kId);
@@ -293,17 +284,16 @@ TEST_F(SpoolClientTest, AwaitReturnsAnAnswerWrittenWhileItWaits) {
   EXPECT_EQ(answer->verdict(), "refused");
   EXPECT_EQ(answer->reason(), "lane-1 is not a clone");
   EXPECT_EQ(answer->output_tail(), "fatal: not a git repository");
-  // The join orders the runner's stores before this read: a file read alone
-  // does not, so the flag is checked only after the runner has finished.
-  runner.join();
-  EXPECT_TRUE(written.load());
+  // get() orders the runner's stores before this read: a file read alone does
+  // not, so the status is checked only after the runner has finished.
+  EXPECT_THAT(written.get(), IsOk());
 }
 
 // The answer comes by the runner's rename (spool_runner.cc writes it with
 // WriteFileAtomically), and only the rename is an event of the watch: a file
 // created in place in answers/ is not an answer, so it does not wake the wait.
-// poll with no timeout reads what the watch holds now, which the create and the
-// rename have already put there.
+// poll with a zero timeout does not wait: it reads what the watch holds now,
+// which the create and the rename have already put there.
 TEST_F(SpoolClientTest, TheWatchTakesTheRenameAndNotTheCreate) {
   FakeIdSource ids;
   SpoolClient client(root_, ids);
@@ -347,13 +337,15 @@ TEST_F(SpoolClientTest, AwaitOnReturnsAnErrorWhenAnswersIsMoved) {
 
 // The kernel's limit on the events a new inotify instance queues before it
 // queues IN_Q_OVERFLOW instead (inotify(7): /proc/sys/fs/inotify/
-// max_queued_events, read when the instance is made), set to `limit` for a
-// test that needs a real overflow of two events and not 16384 (inotify(7):
-// "Events in excess of this limit are dropped, but an IN_Q_OVERFLOW event is
-// always generated"). Returns the old value for the caller to put back.
+// max_queued_events, read when the instance is made); SetMaxQueuedEvents lowers
+// it for a test that needs a real overflow of two events and not 16384
+// (inotify(7): "Events in excess of this limit are dropped, but an
+// IN_Q_OVERFLOW event is always generated").
 constexpr std::string_view kMaxQueuedEvents =
     "/proc/sys/fs/inotify/max_queued_events";
 
+// Sets max_queued_events to `limit`; returns the old value for the caller to
+// put back.
 absl::StatusOr<std::string> SetMaxQueuedEvents(std::string_view limit) {
   ASSIGN_OR_RETURN(std::string old, agents::ReadFileContents(kMaxQueuedEvents));
   ASSIGN_OR_RETURN(FileDescriptor fd,
@@ -431,15 +423,17 @@ TEST_F(SpoolClientTest, AwaitOnGoesOnWhenQueueOverflowsAndAnswersStaysPut) {
   ASSERT_OK_AND_ASSIGN(AnswersWatch watch, client.WatchAnswers());
   ASSERT_THAT(OverflowTheWatch(root_), IsOk());
 
-  std::atomic<bool> written{false};
-  std::thread runner([&] { written.store(WriteAnswer(kId, "granted").ok()); });
+  std::future<absl::Status> written = std::async(
+      std::launch::async, [this] { return WriteAnswer(kId, "granted"); });
   absl::StatusOr<SpoolAnswer> answer = client.AwaitOn(watch, kId);
-  runner.join();
-  ASSERT_TRUE(written.load());
+  EXPECT_THAT(written.get(), IsOk());
   ASSERT_THAT(answer, IsOk());
   EXPECT_EQ(answer->id(), std::string(kId));
 }
 
+// WatchAnswers is the call Await makes first; its error is pinned here without
+// a wait, where AwaitOfAMissingAnswersDirectoryIsNotFound pins what Await
+// returns of it.
 TEST_F(SpoolClientTest, WatchAnswersFailsWhenAnswersDirMissing) {
   FakeIdSource ids;
   SpoolClient client(Path("nonexistent_spool"), ids);
