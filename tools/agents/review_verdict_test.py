@@ -454,9 +454,23 @@ class RebasedTest(Repo):
         code, _, err = self.carry(new=changed)
 
         self.assertEqual(code, 1)
-        self.assertIn("git patch-id --stable", err)
+        self.assertIn("git patch-id --verbatim", err)
         self.assertFalse(os.path.exists(os.path.join(
             self.dashboard, "review", self.tree_of(changed))))
+
+    def test_a_patch_changed_only_in_whitespace_is_refused(self):
+        # Indentation is code in Python, YAML and Makefiles: no reviewer read
+        # the indented line.
+        write(os.path.join(self.repo, "file"), "    2\n")
+        git(self.repo, "commit", "-q", "-a", "--amend", "--no-edit")
+        indented = git(self.repo, "rev-parse", "HEAD")
+
+        code, _, err = self.carry(new=indented)
+
+        self.assertEqual(code, 1)
+        self.assertIn("git patch-id --verbatim", err)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.dashboard, "review", self.tree_of(indented))))
 
     def test_a_commit_whose_tree_may_not_merge_is_refused(self):
         self.recorded(verdict="FIX", round_number="2")
@@ -496,7 +510,7 @@ class RebasedTest(Repo):
              "--commit", self.rebased, "--rebased-from", self.second])
 
         self.assertEqual(code, 1)
-        self.assertIn("git patch-id --stable: None, None", err)
+        self.assertIn("git patch-id --verbatim: None, None", err)
 
     def test_judge_refuses_when_the_old_trees_verdicts_are_gone(self):
         self.assertEqual(self.carry()[0], 0)
