@@ -70,6 +70,11 @@ bazel_gate | tools/agents/bazel_gate.py | formal/gate.tla | formal/GateTrace.tla
 premerge | tools/agents/premerge.py | - | -
 gap: premerge | no model: no formal/ file mentions premerge, and MergeTrace.tla replays merge_lane.py runs, not the records premerge.py writes
 
+# review_verdict.py: one review record per tree, role and round, judged by
+# land and by merge_lane's gate.
+review_verdict | tools/agents/review_verdict.py | - | -
+gap: review_verdict | no model: no formal/ file models the review records, which several foremen may write at once; the gate judges them in merge_lane.py, whose model has no review action
+
 # test_first: the red-then-green verdict over a commit range, its cache of
 # results and the test selection.
 test_first | tools/test_first* | - | -
