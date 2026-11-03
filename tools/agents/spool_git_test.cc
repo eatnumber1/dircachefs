@@ -773,7 +773,7 @@ TEST_F(SpoolGitTest, MainHasObjectsFailsWhenMainRepositoryIsCorrupt) {
 }
 
 // A lane that cannot be looked at is no answer of its own: only an absent lane
-// or an absent .git (ENOENT) is "no". Here lanes/ is a file, and lane-5 a file
+// or an absent .git (ENOENT) is "no". Here lanes/ is a file, and lane-2 a file
 // where the lane's directory belongs; each stat fails with ENOTDIR.
 TEST_F(SpoolGitTest, ALaneThatCannotBeLookedAtIsAnErrorNotNo) {
   std::string file = root_ + "/lanes-file";
@@ -788,9 +788,9 @@ TEST_F(SpoolGitTest, ALaneThatCannotBeLookedAtIsAnErrorNotNo) {
   ASSERT_FALSE(has_branch.ok());
   EXPECT_EQ(StatusToErrno(has_branch.status()), ENOTDIR);
 
-  WriteFile(lanes_ + "/lane-5", "a file, not a lane\n");
+  WriteFile(lanes_ + "/lane-2", "a file, not a lane\n");
   GitOperations ops(Paths());
-  absl::StatusOr<bool> file_clone = ops.LaneIsClone(5);
+  absl::StatusOr<bool> file_clone = ops.LaneIsClone(2);
   ASSERT_FALSE(file_clone.ok());
   EXPECT_EQ(StatusToErrno(file_clone.status()), ENOTDIR);
 }
