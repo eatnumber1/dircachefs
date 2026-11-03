@@ -13,7 +13,10 @@
 #include "tools/agents/spool_git.h"
 
 #include <fcntl.h>
+// NOLINTNEXTLINE(modernize-deprecated-headers): SIGKILL is defined here.
+#include <signal.h>
 #include <sys/resource.h>
+#include <sys/wait.h>  // W_EXITCODE
 // include-cleaner looks for setenv(3) in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): it is defined there.
 #include <stdlib.h>
@@ -691,9 +694,12 @@ TEST_F(SpoolGitTest, AGitKilledWhileItListsObjectsAnswersNoCheck) {
   SpoolRequest request = Request("merge", "feature");
   ASSERT_TRUE(ops.MergeLaneMerge(request).ok);
 
+  // W_EXITCODE (<sys/wait.h>): the wait status of a death by SIGKILL.
+  std::string killed =
+      absl::StrCat("(wait status ", W_EXITCODE(0, SIGKILL), ")");
   EXPECT_THAT(ops.MainHasObjects(request, feature_),
               StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("could not tell")));
+                       AllOf(HasSubstr("could not tell"), HasSubstr(killed))));
   EXPECT_THAT(ops.PublishObjects(request, feature_),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("could not tell")));

@@ -31,11 +31,11 @@ constexpr int kFailed = 2;
 int main(int argc, char **argv) {
   std::vector<std::string> args(argv, argv + argc);
   if (absl::c_linear_search(args, "rev-list")) {
-    // A signal a process sends itself is delivered before kill returns
-    // (POSIX.1-2017, kill(): "at least one pending unblocked signal shall be
-    // delivered to the sending thread before kill() returns"), and SIGKILL
-    // cannot be blocked: only a failed kill gets past it.
+    // SIGKILL "cannot be caught, blocked, or ignored" (signal(7)), and pause(2)
+    // sleeps "until a signal is delivered that either terminates the process"
+    // or is caught: once the kill is sent, the process ends by it.
     absl::Status killed = syscalls::kill(syscalls::getpid(), SIGKILL);
+    if (killed.ok()) killed = syscalls::pause();
     absl::FPrintF(stderr, "dying_git: %s\n", killed.ToString());
     return kFailed;
   }
