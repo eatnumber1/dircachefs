@@ -256,10 +256,22 @@ in `tools/agents/bazel_gate.py` for a free slot, which is not Bazel's time):
 | after `bazel clean`, disk cache on and populated | 32 s | 0.6 s in children |
 
 The cold row's wall time includes Bazel's loading and analysis of the
-`@llvm-project//llvm` package. Disk: not measured. This worker may not run
-`du` on Bazel's directories, and the free space of the shared host moves by
-gigabytes for other reasons; the survey's figures (2.4 GB source, 89 MB cache
-for Support) are not repeated here. The cold figures are one run each.
+`@llvm-project//llvm` package. The cold figures are one run each.
+
+Disk, from `df -B1 --output=used,avail /dev/loop1`, the xfs filesystem that
+is mounted at the Bazel cache directory (it holds the output bases of all
+lanes, which other builds write to). After `bazel clean`, `df` read 171 224 125 440 bytes used; after
+`bazel build --disk_cache= //third_party/llvm:support` (cold, the same
+invocation as the cold row above) it read 171 314 507 776. The difference,
+90 382 336 bytes (about 86 MiB), is the disk the built Support and its 211
+actions' outputs took, if nothing else wrote to that filesystem meanwhile,
+which was not checked: it is one reading, not a measurement with a
+noise estimate. `bazel clean` itself freed 915 877 888 bytes, but that is this
+lane's outputs of every earlier target, not Support's. The fetched source
+(`@llvm-raw`, `@llvm-project`) is not measured: it was on disk before this
+reading, and a `df` bracket of the fetch earlier showed about 725 MB of free
+space gone, with the same shared-filesystem caveat; a `du` of the repository
+directory is barred for workers (no command may name Bazel's directories).
 
 ## Upstream issue worth filing
 

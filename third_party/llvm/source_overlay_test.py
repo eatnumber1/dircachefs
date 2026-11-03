@@ -129,7 +129,8 @@ class SourcePinTest(unittest.TestCase):
              "llvm-raw strip_prefix": "llvm-project-%s.src" % version,
              "dcfs_llvm tag": version, "dcfs_llvm file": version,
              "toolchains_llvm llvm_version": version,
-             "pins.json version": version, "pins.json tag": "llvmorg-" + version},
+             "pins.json version": version,
+             "pins.json tag": "llvmorg-" + version},
             found)
 
     def test_the_archive_is_pinned_by_sha256(self):
@@ -152,8 +153,8 @@ class SourcePinTest(unittest.TestCase):
         for name, number in (("MAJOR", major), ("MINOR", minor),
                              ("PATCH", patch)):
             with self.subTest(macro=name):
-                self.assertIn("EXPECT_EQ(LLVM_VERSION_%s, %s);" % (name, number),
-                              read("support_test"))
+                expected = "EXPECT_EQ(LLVM_VERSION_%s, %s);" % (name, number)
+                self.assertIn(expected, read("support_test"))
 
 
 class OverlayConfigTest(unittest.TestCase):

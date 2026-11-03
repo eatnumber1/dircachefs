@@ -108,10 +108,10 @@ repository:debian_cloud_image | - | outside | a guest image
 repository:google_styleguide | - | outside | the pinned style guides, data
 repository:llvm-project | - | outside | the LLVM overlay (llvm_configure) laid over repository:llvm-raw: the same source, no other copy
 repository:llvm-raw | llvm-clang | linked | LLVM's source, built from the overlay with our libc++; Support links into a guest test
-repository:llvm_zlib | - | outside | an empty stub for the zlib-ng the LLVM overlay names; .bazelrc switches it off
-repository:llvm_zstd | - | outside | an empty stub for the zstd the LLVM overlay names; .bazelrc switches it off
+repository:llvm_zlib | - | outside | an empty stub for the zlib-ng the LLVM overlay names; the llvm_library transition switches it off
+repository:llvm_zstd | - | outside | an empty stub for the zstd the LLVM overlay names; the llvm_library transition switches it off
 repository:pandoc | - | outside | a host tool
-repository:pfm | - | outside | an empty stub for the libpfm the LLVM overlay names; .bazelrc switches it off
+repository:pfm | - | outside | an empty stub for the libpfm the LLVM overlay names; the llvm_library transition switches it off
 repository:pjdfstest | - | outside | a test suite that runs in the guests
 repository:sibylfs_checker | - | outside | a host tool
 repository:sibylfs_test_suite | - | outside | test scripts for the guests

@@ -635,13 +635,13 @@ llvm_configure(
     targets = ["X86"],
 )
 
-# The overlay's select() branches name three repositories that the flags in
-# .bazelrc switch off: zlib-ng, zstd and libpfm (llvm/BUILD.bazel,
-# third-party/BUILD.bazel). Bazel resolves the labels of every branch when it
-# loads a package, so each exists here as an empty library, never a second
-# copy of a library the repository links (docs/rules/style/
-# one-copy-of-each-library.md). //third_party/llvm:source_overlay_test fails
-# if one is not empty.
+# The overlay's select() branches name three repositories that the
+# llvm_library transition (third_party/llvm/overlay.bzl) switches off: zlib-ng,
+# zstd and libpfm (llvm/BUILD.bazel, third-party/BUILD.bazel). Bazel resolves
+# the labels of every branch when it loads a package, so each exists here as an
+# empty library, never a second copy of a library the repository links
+# (docs/rules/style/one-copy-of-each-library.md).
+# //third_party/llvm:source_overlay_test fails if one is not empty.
 new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
 
 new_local_repository(
