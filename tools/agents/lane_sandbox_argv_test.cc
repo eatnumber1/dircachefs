@@ -826,11 +826,13 @@ TEST(BuildBwrapArgvTest, DirectoryListsOverlayHomeBeforeLaneAndBeforeSlots) {
 TEST(BuildBwrapArgvTest, DirectoryListSourcesAreResolvedAndDestinationsGiven) {
   for (const DirectoryList &list : kDirectoryLists) {
     ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+    // Not the lane: a lane that is a read-only directory is refused.
+    std::string target = absl::StrCat(fixture.root, "/target");
+    ASSERT_THAT(syscalls::mkdir(target, 0755), IsOk());
     std::string link = absl::StrCat(fixture.root, "/alias");
-    ASSERT_THAT(syscalls::symlink(fixture.config.lane, link), IsOk());
+    ASSERT_THAT(syscalls::symlink(target, link), IsOk());
     fixture.config.*list.field = {link};
-    EXPECT_GE(IndexOf(Options(fixture), list.bind, fixture.config.lane, link),
-              0);
+    EXPECT_GE(IndexOf(Options(fixture), list.bind, target, link), 0);
   }
 }
 
@@ -934,6 +936,52 @@ TEST(BuildBwrapArgvTest, AWritableDirectoryInTheLaneIsAllowedInAReadOnlyOne) {
   std::vector<std::string> options = Options(fixture);
   EXPECT_GT(IndexOf(options, "--bind", output, output),
             IndexOf(options, "--bind", config.lane, config.lane));
+}
+
+// Finding A of the slice 4 decision review. The lane is bound read-write after
+// the ro_dirs, so a lane that is a read-only directory, or holds one, makes it
+// writable: a lane equal to the main checkout gets a writable main. Both the
+// destinations as named and the directories they lead to are checked. A lane
+// that lies in a read-only directory (its lanes/) is the layout, and allowed.
+TEST(BuildBwrapArgvTest, RefusesALaneThatIsOrHoldsAReadOnlyDirectory) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  std::string lane = fixture.config.lane;
+  std::string inside = absl::StrCat(lane, "/main");
+  std::string lane_link = absl::StrCat(fixture.root, "/lane-link");
+  std::string inside_link = absl::StrCat(fixture.root, "/main-link");
+  // Named in the lane, leading out of it: the lane's bind covers the
+  // destination.
+  std::string outside = absl::StrCat(fixture.root, "/outside");
+  std::string link_in_lane = absl::StrCat(lane, "/outside-link");
+  ASSERT_THAT(syscalls::mkdir(inside, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(outside, 0755), IsOk());
+  ASSERT_THAT(syscalls::symlink(lane, lane_link), IsOk());
+  ASSERT_THAT(syscalls::symlink(inside, inside_link), IsOk());
+  ASSERT_THAT(syscalls::symlink(outside, link_in_lane), IsOk());
+  struct Case {
+    std::string lane;
+    std::vector<std::string> ro_dirs;
+  };
+  for (const Case &c : {
+           Case{.lane = lane, .ro_dirs = {lane}},
+           Case{.lane = lane, .ro_dirs = {inside}},
+           Case{.lane = lane_link, .ro_dirs = {lane}},
+           Case{.lane = lane_link, .ro_dirs = {inside}},
+           Case{.lane = lane, .ro_dirs = {inside_link}},
+           Case{.lane = lane, .ro_dirs = {link_in_lane}},
+       }) {
+    Config config = fixture.config;
+    config.lane = c.lane;
+    config.ro_dirs = c.ro_dirs;
+    EXPECT_THAT(BuildBwrapArgv(config, fixture.command),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         AllOf(HasSubstr(absl::StrCat("lane '", c.lane, "'")),
+                               HasSubstr("read-only directory"))))
+        << c.lane << " " << c.ro_dirs[0];
+  }
+  Config config = fixture.config;
+  config.ro_dirs = {absl::StrCat(fixture.root, "/lanes")};
+  EXPECT_THAT(BuildBwrapArgv(config, fixture.command), IsOk());
 }
 
 TEST(BuildBwrapArgvTest,

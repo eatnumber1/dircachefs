@@ -4370,6 +4370,34 @@ class LaneSandboxTest(unittest.TestCase):
                     foreman.lane_sandbox_flags(
                         self.lane, home, self.main, [rw])
 
+    def test_a_lane_that_is_or_holds_main_is_refused(self):
+        # Finding A of the slice 4 decision review: the lane is bound
+        # read-write after main's read-only bind, so a lane that is main, or
+        # holds it, makes main writable; and every writable directory in main
+        # then "lies in the lane". A link to main is main.
+        home = self._home()
+        link = os.path.join(self.root, "main-link")
+        os.symlink(self.main, link)
+        for lane in (self.main, os.path.dirname(self.main), link):
+            with self.subTest(lane=lane):
+                with self.assertRaisesRegex(ValueError,
+                                            "is or holds the main checkout"):
+                    foreman.lane_sandbox_flags(lane, home, self.main, [])
+
+    def test_a_run_on_the_main_checkout_is_refused_and_leaves_it_alone(self):
+        # LANE = the main checkout: main_checkout_of finds no main above it,
+        # so the sandbox's main is $DCFS_MAIN_REPO, the lane itself.
+        launcher = self._launcher()
+        before = self._lane_state(self.main)
+        code, stderr, out_dir = self._run(lane=self.main,
+                                          lane_sandbox_launcher=launcher)
+        self.assertEqual(code, 2, stderr)
+        self.assertIn("is or holds the main checkout", stderr)
+        self.assertEqual(self._lane_state(self.main), before)
+        self.assertFalse(os.path.exists(out_dir))
+        self.assertFalse(self._agy_ran())
+        self.assertEqual(self._launches(launcher), [])
+
     def _lane_state(self, lane):
         """What setup_git_branch would change in `lane`: its refs, the branch
         HEAD names (the fixture's lane has no commit yet) and the status."""
