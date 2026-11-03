@@ -524,7 +524,7 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
     can write the shared `~/.cache/bazel` output base and the disk cache, as
     before the sandbox; a worker could poison the action cache the runner uses
     for `bazel run //tools/agents:merge_lane`. The runner gets its own output
-    base and disk cache when the spool slice lands. The foreman rows it.
+    base and disk cache when the spool slice lands. Follow-up F454.
 
 ### Slice 4, fix round 3 (2026-11-03, after the deciding review)
 
@@ -557,6 +557,19 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
     `lane_sandbox_flags` runs with the other refusals, before
     `setup_git_branch`; its ValueError is an exit-2 refusal, not a crash with
     the run's branch already made.
+17. **Booked: the pre-merge records (finding D, F452).** The dashboard
+    directory is read-write in every sandbox (the table of section 8 says
+    so) and holds the `premerge/` records that `merge_lane` trusts, so a
+    worker could forge a passing record for its own tree once the spool
+    lets a sandbox ask for merges. The runner's records move where no
+    sandbox writes, with the spool slice.
+18. **Booked: a residual race (finding F, F453).** The launcher checks each
+    destination on the host, by path (`RefuseLaneOverReadOnly`,
+    `RefuseWritableDirectoryOverReadOnly`), and bubblewrap resolves it again
+    at mount time, inside; something writing the lane in between could swap
+    a component of a destination for a link into main. Nothing of the lane
+    runs then (the previous run's processes die with its namespace), so it
+    is not reachable today.
 
 ## 8a. Slice 3: decisions before the code (foreman-9, 2026-11-01)
 
