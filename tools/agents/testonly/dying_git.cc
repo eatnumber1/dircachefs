@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
-// A git for spool_git_test that is killed while it lists objects. Run as the
-// runner's git, it sends itself SIGKILL when its arguments hold `rev-list`, as
-// an out-of-memory kill would; any other command runs the real git with its
-// arguments. The real git is Alpine's, where the test unpacks it.
+// A git for spool_git_test that is killed while it checks or lists objects. Run
+// as the runner's git, it sends itself SIGKILL when its arguments hold
+// `rev-list` or `cat-file`, as an out-of-memory kill would; any other command
+// runs the real git with its arguments. The real git is Alpine's, where the
+// test unpacks it.
 
 // NOLINTNEXTLINE(modernize-deprecated-headers): SIGKILL is defined here.
 #include <signal.h>
@@ -30,7 +31,8 @@ constexpr int kFailed = 2;
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
   std::vector<std::string> args(argv, argv + argc);
-  if (absl::c_linear_search(args, "rev-list")) {
+  if (absl::c_linear_search(args, "rev-list") ||
+      absl::c_linear_search(args, "cat-file")) {
     // SIGKILL "cannot be caught, blocked, or ignored" (signal(7)), and pause(2)
     // sleeps "until a signal is delivered that either terminates the process"
     // or is caught: once the kill is sent, the process ends by it.

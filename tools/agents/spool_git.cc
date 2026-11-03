@@ -339,22 +339,36 @@ absl::StatusOr<std::string> GitOperations::RefCommit(
 }
 
 // Every object the commit reaches is in main: a fetch that stopped part way
-// may have left some of them out. With --missing=error rev-list "stop[s] with
-// an error if a missing object is encountered" (git-rev-list(1)), with 128,
-// the status of git's fatal errors, which the manual does not name: the tests
-// of a missing commit and of a missing blob measure it. A main git cannot
-// read fails the same way; on a restart, MainAtCommit has read main just
-// before.
+// may have left some of them out. rev-list --objects --missing=print prints
+// reachable objects, prefixing any missing object with '?' (git-rev-list(1)),
+// and exits 0 on a clean traversal: any non-zero exit (such as 128 on
+// repository corruption or bad revisions) is an error, so the runner fail-stops
+// rather than treating corruption as missing objects (R9). cat-file -e checks
+// the commit object itself first, which exits 1 (kMissingObject) when missing.
 absl::StatusOr<bool> GitOperations::MainHasObjects(
     const SpoolRequest & /*request*/, std::string_view commit) {
-  constexpr int kMissing = 128;
+  constexpr int kMissingObject = 1;
   ASSIGN_OR_RETURN(
-      std::optional<std::string> listed,
-      GitAnswer(paths_.main,
-                {"rev-list", "--quiet", "--objects", "--missing=error",
-                 std::string(commit), "--not", "refs/heads/main"},
-                kMissing));
-  return listed.has_value();
+      std::optional<std::string> commit_exists,
+      GitAnswer(paths_.main, {"cat-file", "-e", std::string(commit)},
+                kMissingObject));
+  if (!commit_exists.has_value()) return false;
+
+  ASSIGN_OR_RETURN(ProgramRun run,
+                   Git(paths_.main,
+                       {"rev-list", "--objects", "--missing=print",
+                        std::string(commit), "--not", "refs/heads/main"},
+                       Capture::kStdout));
+  if (!ExitedZero(run)) {
+    return FailedPreconditionErrorBuilder()
+           << "git rev-list could not tell in " << paths_.main
+           << " (wait status " << run.wait_status << ")";
+  }
+  if (run.output.starts_with('?') ||
+      run.output.find("\n?") != std::string::npos) {
+    return false;
+  }
+  return true;
 }
 
 absl::StatusOr<bool> GitOperations::MainAtCommit(
