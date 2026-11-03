@@ -2070,7 +2070,8 @@ class ForemanInteropTest(unittest.TestCase):
 
     def parsed(self, entry):
         """Returns the run_foreman keywords foreman.main reads from entry."""
-        argv = ["step", "/lane", "branch", "/prompt", *self.flags(entry)]
+        argv = ["step", "/lane", "branch", "/prompt", "--lane-sandbox", "off",
+                *self.flags(entry)]
         with mock.patch.object(
             foreman, "run_foreman", return_value=0
         ) as run, mock.patch.object(
@@ -2115,7 +2116,8 @@ class ForemanInteropTest(unittest.TestCase):
             stdout=out, stderr=io.StringIO(),
         )
         self.assertEqual(code, 0)
-        argv = ["step", "/lane", "branch", "/prompt", *out.getvalue().split()]
+        argv = ["step", "/lane", "branch", "/prompt", "--lane-sandbox", "off",
+                *out.getvalue().split()]
         with mock.patch.object(
             foreman, "run_foreman", return_value=0
         ) as run, mock.patch.object(

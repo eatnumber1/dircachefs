@@ -147,6 +147,10 @@ def main_with_model(argv, environ=os.environ):
     if (not any(a == "--model" or a.startswith("--model=") for a in argv)
             and "--deciding-review" not in argv):
         argv = list(argv) + ["--model", TEST_MODEL]
+    # The sandbox is on by default and needs a built launcher: the tests of
+    # everything else run unwrapped, and the ones of the wrap name the flag.
+    if not any(a.startswith("--lane-sandbox") for a in argv):
+        argv = list(argv) + ["--lane-sandbox", "off"]
     return foreman.main(argv, environ)
 
 REVIEWER_CHECKLIST = (
@@ -1492,6 +1496,7 @@ else:
             "25.96", self.lane, self.prompt_file, "--single",
             "--read-only", "--detach", "--out",
             os.path.join(base, "out"), "--model", TEST_MODEL,
+            "--lane-sandbox", "off",
             "--agy-bin", self.fake_agy_path,
             "--git-bin", os.path.join(base, "no-such-git"),
             "--dashboard-cmd", write_fake_dashboard(base)]
@@ -2689,7 +2694,7 @@ else:
         stopped = subprocess.Popen(
             [sys.executable, "-I", foreman_py, "25.172", self.lane,
              "step-25.172", self.prompt_file, "--single",
-             "--model", TEST_MODEL,
+             "--model", TEST_MODEL, "--lane-sandbox", "off",
              "--agy-bin", self.fake_agy_path,
              "--out", os.path.join(self.root, "out")],
             pass_fds=(exit_write,),
@@ -3022,7 +3027,7 @@ else:
         stopped = subprocess.Popen(
             [sys.executable, "-I", foreman_py, "25.172", self.lane,
              "step-25.172", self.prompt_file, "--single",
-             "--model", TEST_MODEL,
+             "--model", TEST_MODEL, "--lane-sandbox", "off",
              "--agy-bin", os.path.join(self.root, "no-such-agy"),
              "--out", os.path.join(self.root, "out"),
              # The refusal still runs the end-of-run refresh; a command
@@ -3290,7 +3295,7 @@ else:
             ret = foreman.main([
                 "25.96", self.lane, self.prompt_file, "--single",
                 "--read-only", "--out", self.out_dir,
-                "--agy-bin", self.fake_agy_path,
+                "--agy-bin", self.fake_agy_path, "--lane-sandbox", "off",
             ] + model_flags,
                 fake_environ(DCFS_MAIN_REPO=self.main_repo,
                              DCFS_DASHBOARD_DIR=self.dashboard))
@@ -4967,7 +4972,6 @@ class LaneSandboxTest(unittest.TestCase):
             f.write("task\n")
         argv = ["LS1", self.lane, "b", prompt, "--single"]
         for extra, env, launcher in (
-                ([], {}, None),
                 (["--lane-sandbox", "off"], {}, None),
                 (["--lane-sandbox", "on", "--lane-sandbox-launcher", "/l"], {},
                  "/l"),
@@ -4985,6 +4989,35 @@ class LaneSandboxTest(unittest.TestCase):
                     self.assertEqual(main_with_model(argv + extra, environ), 0)
                 self.assertEqual(
                     run.call_args.kwargs["lane_sandbox_launcher"], launcher)
+
+    def test_a_run_wraps_by_default_and_off_still_turns_it_off(self):
+        # The default flip, in its own commit (the note's section 10): no
+        # flag wraps, with the launcher the install step left below HOME
+        # (resolve_lane_sandbox_launcher), and the run is not noted
+        # unwrapped; --lane-sandbox off does not wrap, and says so.
+        prompt = os.path.join(self.root, "prompt.txt")
+        with open(prompt, "w", encoding="utf-8") as f:
+            f.write("task\n")
+        home = self._home()
+        installed, _ = self._installed(home)
+        argv = ["LS1", self.lane, "b", prompt, "--single"]
+        for extra, launcher, reason in (
+                ([], installed, None),
+                (["--lane-sandbox", "off"], None, "--lane-sandbox off")):
+            with self.subTest(extra=extra):
+                environ = fake_environ()
+                environ["HOME"] = home
+                for name in ("DCFS_DISPATCHER_STATE",
+                             "DCFS_LANE_SANDBOX_LAUNCHER"):
+                    environ.pop(name, None)
+                with mock.patch.object(foreman, "run_foreman",
+                                       return_value=0) as run, \
+                        mock.patch.object(foreman, "finish"):
+                    self.assertEqual(foreman.main(
+                        argv + extra + ["--model", TEST_MODEL], environ), 0)
+                kwargs = run.call_args.kwargs
+                self.assertEqual(kwargs["lane_sandbox_launcher"], launcher)
+                self.assertEqual(kwargs["unwrapped_reason"], reason)
 
     def test_the_wrap_on_without_a_launcher_is_a_usage_error(self):
         # Never a run outside the sandbox that was asked for.

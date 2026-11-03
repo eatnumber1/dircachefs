@@ -3018,15 +3018,16 @@ elsewhere has none, and none of the three checks below runs for it.
   orchestrator has uncommitted work in the main checkout, and a run fails if
   the orchestrator changes the main checkout while it goes.
 
-### The lane sandbox (`--lane-sandbox on`)
+### The lane sandbox (`--lane-sandbox`, on by default)
 
-Off by default until the rollout flips it
+On by default since the rollout flipped it, in its own commit
 (`docs/plan/notes/lane-containment-deploy-2026-10-31.md`, sections 8 and
-10). With `--lane-sandbox on` and the launcher, every worker, fix and review
-CLI of the run is started by `start_child` through `lane_sandbox_launcher`
-(see that section): the lane writable, the main checkout (its `.git` and the
-other lanes with it) read-only, a private `/tmp` and PID namespace. The F293
-checks above stay, as the alarm for a sandbox defect.
+10); `--lane-sandbox off` turns it off, loudly. With the sandbox on and the
+launcher, every worker, fix and review CLI of the run is started by
+`start_child` through `lane_sandbox_launcher` (see that section): the lane
+writable, the main checkout (its `.git` and the other lanes with it)
+read-only, a private `/tmp` and PID namespace. The F293 checks above stay,
+as the alarm for a sandbox defect.
 
 The launcher is `--lane-sandbox-launcher PATH`, else
 `$DCFS_LANE_SANDBOX_LAUNCHER`, else

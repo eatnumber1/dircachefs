@@ -5325,12 +5325,13 @@ def main(argv, environ=os.environ):
     parser.add_argument(
         "--lane-sandbox",
         choices=("on", "off"),
-        default="off",
+        default="on",
         help="on: run every worker and review CLI in the lane's sandbox "
         "(lane_sandbox_launcher: main and the other lanes read-only, a "
         "private /tmp and PID namespace); a launcher that refuses fails the "
-        "run, which never runs unwrapped. Inside a sandbox already "
-        f"(${IN_LANE_SANDBOX}) the CLIs run in it. Default off",
+        "run, which never runs unwrapped. off: run them unwrapped, with a "
+        "notice and an \"unwrapped\" note in the ledger rows. Inside a "
+        f"sandbox already (${IN_LANE_SANDBOX}) the CLIs run in it. Default on",
     )
     parser.add_argument(
         "--lane-sandbox-launcher",
