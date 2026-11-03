@@ -117,9 +117,9 @@ void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
 // The control of the above: the same payload given SIGTERM itself, from
 // outside, runs its handler (creates `marker`) and exits 0, the launcher
 // after it, so a missing `marker` above is the payload not having been told.
-void ExpectSigtermOfThePayloadRunsItsHandler(
-    Started started, const std::string &ran_marker,
-    const std::string &term_marker);
+void ExpectSigtermOfThePayloadRunsItsHandler(Started started,
+                                             const std::string &ran_marker,
+                                             const std::string &term_marker);
 
 }  // namespace dcfs::testonly
 

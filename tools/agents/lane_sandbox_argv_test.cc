@@ -974,17 +974,15 @@ TEST(BuildBwrapArgvTest,
 
   Config d_config = config;
   d_config.disk_cache = cache_in_ro;
-  EXPECT_THAT(
-      BuildBwrapArgv(d_config, fixture.command),
-      StatusIs(absl::StatusCode::kInvalidArgument,
-               AllOf(HasSubstr("disk_cache"), HasSubstr("read-only"))));
+  EXPECT_THAT(BuildBwrapArgv(d_config, fixture.command),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("disk_cache"), HasSubstr("read-only"))));
 
   Config g_config = config;
   g_config.gate_slots = cache_in_ro;
-  EXPECT_THAT(
-      BuildBwrapArgv(g_config, fixture.command),
-      StatusIs(absl::StatusCode::kInvalidArgument,
-               AllOf(HasSubstr("gate_slots"), HasSubstr("read-only"))));
+  EXPECT_THAT(BuildBwrapArgv(g_config, fixture.command),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("gate_slots"), HasSubstr("read-only"))));
 }
 
 TEST(BuildBwrapArgvTest, RefusesAWritableDirectoryInOrAboveTheSpoolRoot) {
@@ -999,11 +997,10 @@ TEST(BuildBwrapArgvTest, RefusesAWritableDirectoryInOrAboveTheSpoolRoot) {
   config.spool_root = spool;
   for (const std::string &rw : {spool, inside, data}) {
     config.rw_dirs = {rw};
-    EXPECT_THAT(
-        BuildBwrapArgv(config, fixture.command),
-        StatusIs(absl::StatusCode::kInvalidArgument,
-                 AllOf(HasSubstr(absl::StrCat("rw_dirs '", rw, "'")),
-                       HasSubstr("spool"))))
+    EXPECT_THAT(BuildBwrapArgv(config, fixture.command),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         AllOf(HasSubstr(absl::StrCat("rw_dirs '", rw, "'")),
+                               HasSubstr("spool"))))
         << rw;
   }
 }

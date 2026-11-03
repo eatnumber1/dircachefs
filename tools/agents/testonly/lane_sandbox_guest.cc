@@ -3,6 +3,7 @@
 #include "tools/agents/testonly/lane_sandbox_guest.h"
 
 #include <fcntl.h>
+#include <linux/prctl.h>
 #include <poll.h>
 #include <sched.h>
 // include-cleaner looks for SIGKILL in <signal.h> and WIFEXITED in <stdlib.h>,
@@ -15,7 +16,6 @@
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/types.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cstddef>
@@ -409,7 +409,8 @@ void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
     const std::string &term_marker) {
   ASSERT_EQ(::prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0), 0);
   absl::Cleanup reset_subreaper = [] {
-    while (syscalls::waitpid(-1, nullptr, WNOHANG).ok()) {}
+    while (syscalls::waitpid(-1, nullptr, WNOHANG).ok()) {
+    }
     ::prctl(PR_SET_CHILD_SUBREAPER, 0, 0, 0, 0);
   };
   pid_t launcher = started.pid;
@@ -444,8 +445,7 @@ void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
                        syscalls::waitpid(-1, &child_status, 0));
   // The subreaper reaps bubblewrap's namespace init (reparented on monitor
   // exit), which died by SIGKILL (--die-with-parent / PR_SET_PDEATHSIG).
-  EXPECT_TRUE(WIFSIGNALED(child_status) &&
-              WTERMSIG(child_status) == SIGKILL)
+  EXPECT_TRUE(WIFSIGNALED(child_status) && WTERMSIG(child_status) == SIGKILL)
       << "child " << reaped_child << " status " << child_status;
   ExpectEveryProcessDead(pidfds);
   // The payload was killed (--die-with-parent, the PID namespace's init), not

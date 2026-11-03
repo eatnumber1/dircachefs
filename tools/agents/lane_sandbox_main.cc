@@ -103,25 +103,9 @@ bool HasGateSlots(const dcfs::lane_sandbox::Config &config) {
   return false;
 }
 
-}  // namespace
-
-// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
-int main(int argc, char **argv, char **envp) {
-  absl::SetProgramUsageMessage(kUsage);
-  // The program's name, then the arguments the flags left.
-  std::vector<std::string> rest;
-  for (std::string_view arg : absl::ParseCommandLine(argc, argv)) {
-    rest.emplace_back(arg);
-  }
-
-  dcfs::lane_sandbox::Config config;
-  for (size_t i = 0; envp[i] != nullptr; ++i) {
-    std::string_view text = envp[i];
-    size_t equals = text.find('=');
-    if (equals == std::string_view::npos) continue;
-    config.host_environment.emplace(text.substr(0, equals),
-                                    text.substr(equals + 1));
-  }
+// Sets default values for configuration options that were not explicitly set.
+void PopulateConfigDefaults(dcfs::lane_sandbox::Config &config,
+                            std::string_view argv0) {
   config.lane = absl::GetFlag(FLAGS_lane);
   config.ro_dirs = absl::GetFlag(FLAGS_ro_dirs);
   config.rw_dirs = absl::GetFlag(FLAGS_rw_dirs);
@@ -155,7 +139,7 @@ int main(int argc, char **argv, char **envp) {
   }
   config.bwrap = absl::GetFlag(FLAGS_bwrap);
   if (config.bwrap.empty()) {
-    config.bwrap = dcfs::lane_sandbox::PinnedBwrap(argv[0]);
+    config.bwrap = dcfs::lane_sandbox::PinnedBwrap(std::string(argv0));
   }
   config.credential_files = absl::GetFlag(FLAGS_credential_files);
   config.devices = absl::GetFlag(FLAGS_devices);
@@ -164,6 +148,28 @@ int main(int argc, char **argv, char **envp) {
   if (config.spool_root.empty()) {
     config.spool_root = absl::StrCat(config.home, "/.cache/dcfs/merge-spool");
   }
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
+int main(int argc, char **argv, char **envp) {
+  absl::SetProgramUsageMessage(kUsage);
+  // The program's name, then the arguments the flags left.
+  std::vector<std::string> rest;
+  for (std::string_view arg : absl::ParseCommandLine(argc, argv)) {
+    rest.emplace_back(arg);
+  }
+
+  dcfs::lane_sandbox::Config config;
+  for (size_t i = 0; envp[i] != nullptr; ++i) {
+    std::string_view text = envp[i];
+    size_t equals = text.find('=');
+    if (equals == std::string_view::npos) continue;
+    config.host_environment.emplace(text.substr(0, equals),
+                                    text.substr(equals + 1));
+  }
+  PopulateConfigDefaults(config, argv[0]);
 
   if (config.lane.empty() || rest.size() < 2) {
     absl::FPrintF(stderr, "%s\n", kUsage);

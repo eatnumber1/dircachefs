@@ -1031,10 +1031,9 @@ TEST_F(LaneSandboxGuestTest,
        SigtermOfTheLauncherIsAHardKillThePayloadNeverHears) {
   std::string ran_marker = absl::StrCat(kLane, "/ran");
   std::string term_marker = absl::StrCat(kLane, "/term_seen");
-  ASSERT_OK_AND_ASSIGN(
-      Started started,
-      Start(host_, Argv({std::string(kProbe), "catch-term", ran_marker,
-                         term_marker})));
+  ASSERT_OK_AND_ASSIGN(Started started,
+                       Start(host_, Argv({std::string(kProbe), "catch-term",
+                                          ran_marker, term_marker})));
   testonly::ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
       std::move(started), Outside(ran_marker), Outside(term_marker));
 }
@@ -1044,10 +1043,9 @@ TEST_F(LaneSandboxGuestTest,
 TEST_F(LaneSandboxGuestTest, ThePayloadThatIsGivenSigtermItselfRunsItsHandler) {
   std::string ran_marker = absl::StrCat(kLane, "/ran");
   std::string term_marker = absl::StrCat(kLane, "/term_seen");
-  ASSERT_OK_AND_ASSIGN(
-      Started started,
-      Start(host_, Argv({std::string(kProbe), "catch-term", ran_marker,
-                         term_marker})));
+  ASSERT_OK_AND_ASSIGN(Started started,
+                       Start(host_, Argv({std::string(kProbe), "catch-term",
+                                          ran_marker, term_marker})));
   testonly::ExpectSigtermOfThePayloadRunsItsHandler(
       std::move(started), Outside(ran_marker), Outside(term_marker));
 }

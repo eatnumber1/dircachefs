@@ -282,12 +282,15 @@ absl::Status Dispatch(const std::vector<std::string_view> &args) {
 // that takes the raw arguments (the handler keeps it), so it is chosen before
 // Dispatch.
 constexpr int kCatchTermArguments = 4;
+constexpr size_t kCatchTermRunMarkerIndex = 2;
+constexpr size_t kCatchTermTermMarkerIndex = 3;
 
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
   absl::Status status =
       (argc == kCatchTermArguments && std::string_view(argv[1]) == "catch-term")
-          ? CatchTerm(argv[2], argv[3])
+          ? CatchTerm(argv[kCatchTermRunMarkerIndex],
+                      argv[kCatchTermTermMarkerIndex])
           : Dispatch(std::vector<std::string_view>(argv + 1, argv + argc));
   if (std::fflush(stdout) != 0 && status.ok()) {
     status = absl::InternalError("fflush failed");
