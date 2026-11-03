@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Unit tests for foreman.py (Gemini lane foreman)."""
 
+import ast
 import contextlib
 import datetime
 import fnmatch
@@ -4473,6 +4474,51 @@ class LaneSandboxTest(unittest.TestCase):
         for at in popens:
             owners.append(re.findall(r"\ndef (\w+)\(", source[:at])[-1])
         self.assertEqual(owners, ["start_child", "launch_detached"])
+
+    @staticmethod
+    def _unwrapped_agent_queries(source):
+        """The functions of `source` that run an agent CLI through
+        subprocess (run, check_output, ...) rather than start_child, found by
+        a function that both calls subprocess and names an agent program
+        (agy_bin, opencode_bin, claude_bin, a usage_cmd)."""
+        agent = ("agy_bin", "opencode_bin", "claude_bin", "usage_cmd")
+        tree = ast.parse(source)
+        found = set()
+        for function in tree.body:
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            text = ast.get_source_segment(source, function)
+            calls = [node for node in ast.walk(function)
+                     if isinstance(node, ast.Call)
+                     and isinstance(node.func, ast.Attribute)
+                     and isinstance(node.func.value, ast.Name)
+                     and node.func.value.id == "subprocess"
+                     and node.func.attr in ("run", "check_output",
+                                            "check_call", "call")]
+            if calls and any(name in text for name in agent):
+                found.add(function.name)
+        return found
+
+    def test_the_agent_clis_outside_the_wrap_are_the_listed_exemptions(self):
+        # F5: start_child wraps every worker, fix and review turn, but the
+        # usage queries and the opencode export run an agent CLI through
+        # subprocess.run, unwrapped on purpose (read-only queries, no turn);
+        # foreman.LANE_SANDBOX_UNWRAPPED_QUERIES names them, and a new one
+        # that is not listed fails here.
+        self.assertEqual(
+            self._unwrapped_agent_queries(inspect.getsource(foreman)),
+            set(foreman.LANE_SANDBOX_UNWRAPPED_QUERIES))
+
+    def test_the_scan_for_unwrapped_agent_clis_finds_a_new_one(self):
+        source = (
+            "import subprocess\n"
+            "def read_new(agy_bin, lane):\n"
+            "    return subprocess.run([agy_bin, '-p', 'x'], cwd=lane)\n"
+            "def git_only(git_bin):\n"
+            "    return subprocess.run([git_bin, 'status'])\n"
+            "def wrapped(claude_bin):\n"
+            "    return start_child([claude_bin])\n")
+        self.assertEqual(self._unwrapped_agent_queries(source), {"read_new"})
 
     def test_a_wrapped_run_starts_its_worker_in_the_launcher(self):
         launcher = self._launcher()
