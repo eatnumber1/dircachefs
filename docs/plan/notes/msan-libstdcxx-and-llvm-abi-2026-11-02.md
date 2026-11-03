@@ -327,12 +327,13 @@ leaves the door open for standard MSan execution via `toolchains_llvm`'s
 
 A cross-family fact check (yubaba/qwen3.8-27b, read-only, no web access) found:
 
-- Question 1: every external claim (LLVM MSan docs, Debian packages, GCC and
-  libstdc++ build options, `toolchains_llvm` `libcxx_url`, Chromium) is
-  UNVERIFIED: the checker could not fetch the primary sources and the note's
-  researcher did not quote them verifiably. Treat the answer as the likely
-  one, not a confirmed one. The local facts (the Debian `libstdc++6` pin at
-  `MODULE.bazel:550`, the generated toolchain using libc++) are supported.
+- Question 1 (superseded by the primary-source check in Answers): every external
+  claim (LLVM MSan docs, Debian packages, GCC and libstdc++ build options,
+  `toolchains_llvm` `libcxx_url`, Chromium) is UNVERIFIED: the checker could not
+  fetch the primary sources and the note's researcher did not quote them
+  verifiably. Treat the answer as the likely one, not a confirmed one. The local
+  facts (the Debian `libstdc++6` pin at `MODULE.bazel:550`, the generated
+  toolchain using libc++) are supported.
 - Question 2: nothing was measured on the release libraries. The archives
   and headers are not extracted (`extract.py` SKIP, confirmed), and Grep
   could not read the binaries. A measurement needs a Bazel action that
