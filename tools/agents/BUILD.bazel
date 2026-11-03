@@ -1833,6 +1833,27 @@ cc_binary(
     ],
 )
 
+# A git that is killed by a signal when it lists objects, for spool_git_test's
+# check that a killed git is no answer.
+cc_binary(
+    name = "dying_git",
+    testonly = True,
+    srcs = ["testonly/dying_git.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 cc_binary(
     name = "racing_git",
     testonly = True,
@@ -1890,6 +1911,7 @@ qemu_cc_test(
     data = [
         ":lane_sandbox_git.tar",
         ":merge_lane_fake",
+        ":dying_git",
         ":racing_git",
         ":recording_hook",
     ],

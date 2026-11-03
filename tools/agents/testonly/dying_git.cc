@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MIT
+// A git for spool_git_test that is killed while it lists objects. Run as the
+// runner's git, it sends itself SIGKILL when its arguments hold `rev-list`, as
+// an out-of-memory kill would; any other command runs the real git with its
+// arguments. The real git is Alpine's, where the test unpacks it.
+
+// NOLINTNEXTLINE(modernize-deprecated-headers): SIGKILL is defined here.
+#include <signal.h>
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/status/status.h"
+#include "absl/strings/str_format.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
+
+namespace {
+
+namespace syscalls = dcfs::syscalls;
+
+constexpr std::string_view kGit = "/usr/bin/git";
+// What the stand-in exits with when it cannot die or run git.
+constexpr int kFailed = 2;
+
+}  // namespace
+
+// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
+int main(int argc, char **argv) {
+  std::vector<std::string> args(argv, argv + argc);
+  if (absl::c_linear_search(args, "rev-list")) {
+    // A signal a process sends itself is delivered before kill returns
+    // (POSIX.1-2017, kill(): "at least one pending unblocked signal shall be
+    // delivered to the sending thread before kill() returns"), and SIGKILL
+    // cannot be blocked: only a failed kill gets past it.
+    absl::Status killed = syscalls::kill(syscalls::getpid(), SIGKILL);
+    absl::FPrintF(stderr, "dying_git: %s\n", killed.ToString());
+    return kFailed;
+  }
+  // The real git's own name first; execve(2) takes an empty argv.
+  if (args.empty()) args.emplace_back();
+  args.front() = kGit;
+  absl::Status run = syscalls::execv(kGit, args);
+  absl::FPrintF(stderr, "dying_git: %s\n", run.ToString());
+  return kFailed;
+}

@@ -60,6 +60,7 @@ constexpr std::string_view kBusybox = "/bin/busybox";
 constexpr std::string_view kGit = "/usr/bin/git";
 // The test's programs, in its data (BUILD.bazel).
 constexpr std::string_view kMergeLaneFake = "/test/data/merge_lane_fake";
+constexpr std::string_view kDyingGit = "/test/data/dying_git";
 constexpr std::string_view kRacingGit = "/test/data/racing_git";
 constexpr std::string_view kRecordingHook = "/test/data/recording_hook";
 constexpr mode_t kFileMode = 0644;
@@ -678,6 +679,27 @@ TEST_F(SpoolGitTest, AGitThatCannotRunAnswersNoCheck) {
               StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(ops.MainHasKeepRef(request, base_),
               StatusIs(absl::StatusCode::kFailedPrecondition));
+}
+
+// A git killed by a signal while it lists objects (dying_git) is no answer:
+// MainHasObjects is an error, and so are the publish and the keep fetch that
+// ask it once their fetch has run.
+TEST_F(SpoolGitTest, AGitKilledWhileItListsObjectsAnswersNoCheck) {
+  GitPaths paths = Paths();
+  paths.git = std::string(kDyingGit);
+  GitOperations ops(paths);
+  SpoolRequest request = Request("merge", "feature");
+  ASSERT_TRUE(ops.MergeLaneMerge(request).ok);
+
+  EXPECT_THAT(ops.MainHasObjects(request, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("could not tell")));
+  EXPECT_THAT(ops.PublishObjects(request, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("could not tell")));
+  EXPECT_THAT(ops.KeepFetch(Request("keep_ref", "feature", "step-1")),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("could not tell")));
 }
 
 TEST_F(SpoolGitTest, MainAtCommitIsFalseForACommitMainIsNotAt) {
