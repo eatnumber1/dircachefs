@@ -39,6 +39,7 @@ constexpr std::string_view kUsage =
     "[--name=NAME]: asks the merge spool for one operation and prints the "
     "answer.";
 constexpr int kUsageExit = 2;
+constexpr int kGrantedExit = 0;
 constexpr int kRefusedExit = 1;
 
 // The flags this command has, by name.
@@ -117,5 +118,5 @@ int main(int argc, char **argv) {
   for (std::string_view field : {answer->reason(), answer->output_tail()}) {
     if (!field.empty()) absl::FPrintF(stdout, "%s\n", field);
   }
-  return answer->verdict() == "granted" ? 0 : kRefusedExit;
+  return answer->verdict() == "granted" ? kGrantedExit : kRefusedExit;
 }

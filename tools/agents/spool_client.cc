@@ -82,8 +82,7 @@ absl::Status WaitForAnswerEvent(const AnswersWatch &watch,
 }  // namespace
 
 uint64_t SystemIdSource::UnixNanos() {
-  // The wall clock in nanoseconds since the epoch, the id's <unix ns>: the
-  // same clock foreman_launch's run id reads, in seconds.
+  // The wall clock in nanoseconds since the epoch, the id's <unix ns>.
   return absl::ToUnixNanos(absl::Now());
 }
 
@@ -93,9 +92,8 @@ SpoolClient::SpoolClient(std::string spool_dir, IdSource &ids)
     : spool_dir_(std::move(spool_dir)), ids_(ids) {}
 
 absl::StatusOr<std::string> SpoolClient::Submit(const SpoolRequest &request) {
-  // The counter counts the client's Submits, refused ones included: an id is
-  // the client's, and a refused Submit leaves its id unused, the way the
-  // counter says the next one is new.
+  // The counter counts the client's Submits, refused ones included. A refused
+  // Submit still takes its counter value, so ids are never reused.
   uint64_t counter = counter_.fetch_add(1);
   std::string id = NextId(ids_, counter);
   SpoolRequest stamped = request;
@@ -152,14 +150,13 @@ absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const AnswersWatch &watch,
       RETURN_IF_ERROR(WaitForAnswerEvent(watch, answers_dir));
       continue;
     }
-    absl::StatusOr<SpoolAnswer> answer = ParseAnswer(*text);
-    if (!answer.ok()) return answer.status();
+    ASSIGN_OR_RETURN(SpoolAnswer answer, ParseAnswer(*text));
     // The file name is not the id: the answer's own id field is, and an
     // answer that names another id is not the answer awaited.
-    if (answer->id() != id) {
+    if (answer.id() != id) {
       return InvalidArgumentErrorBuilder() << "id must be the id awaited";
     }
-    return *answer;
+    return answer;
   }
 }
 
