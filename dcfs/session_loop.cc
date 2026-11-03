@@ -30,7 +30,7 @@ namespace {
 // refuses a read shorter than one, and DirCacheFS::Init turns spliced reads
 // off, so every buffer is in memory.
 struct fuse_in_header HeaderOf(const struct fuse_buf &buf) {
-  struct fuse_in_header hdr;
+  struct fuse_in_header hdr{};
   std::memcpy(&hdr, buf.mem, sizeof(hdr));
   return hdr;
 }
