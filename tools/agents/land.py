@@ -20,8 +20,9 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    "rebase onto origin/main in the lane and run land again" -- land NEVER
    rebases; a rebase is the foreman's decision.
 2. review: the branch adds a commit to origin/main, and the review verdicts
-   recorded for the tree of HEAD pass (review_verdict.judge; a step merges
-   after its review, docs/rules/process/step-review.md); a Reviewed-By
+   recorded for the tree of HEAD pass (review_verdict.judge, which merge_lane
+   runs again in steps 4 and 5; a step merges after its review,
+   docs/rules/process/step-review.md); a Reviewed-By
    trailer of an earlier commit of the branch is one a record of that
    commit's tree gives. Then the tip is rewritten with the trailers of the
    records, its tree, parents, author and committer kept, unless it already
@@ -272,16 +273,20 @@ def run_review(number, name, lane_dir, log_path, branch, dashboard, stdout):
         raise StepFailed(number, name, "the branch adds no commit to "
                          "origin/main: there is nothing to review or land",
                          log_path)
-    tree = git_out(number, name, lane_dir, log_path, "rev-parse",
-                   "HEAD^{tree}").strip()
-    problem, trailers = review_verdict.judge(dashboard, tree)
+    head, tree = git_out(number, name, lane_dir, log_path, "rev-parse",
+                         "HEAD", "HEAD^{tree}").split()
+    problem, trailers = review_verdict.judge(lane_dir, dashboard, head,
+                                             "origin/main")
     if problem is not None:
         raise StepFailed(number, name, problem, log_path)
     check_earlier_trailers(number, name, lane_dir, log_path, dashboard)
     raw = git_out(number, name, lane_dir, log_path, "cat-file", "commit",
                   "HEAD")
     message = raw.partition("\n\n")[2]
-    wanted = review_verdict.with_trailers(lane_dir, message, trailers)
+    try:
+        wanted = review_verdict.with_trailers(lane_dir, message, trailers)
+    except review_verdict.RecordError as error:
+        raise StepFailed(number, name, str(error), log_path)
     for line in trailers:
         stdout.write("land: review: %s\n" % line)
     if wanted == message:

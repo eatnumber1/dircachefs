@@ -30,6 +30,11 @@ C++ also needs the diff-coverage part of that record, taken on this tree,
 which says the check found every changed line and branch covered. merge_lane
 never runs the tests.
 
+A merge is refused unless the review verdicts recorded for the tip's tree
+let it merge (tools/agents/review_verdict.py, judge; a step merges after its
+review, docs/rules/process/step-review.md): land judges them first, and a
+direct run of merge_lane judges them too.
+
 A merge is refused, naming the target, why and what clears it, when a red
 target is among the tests the changed files reach (the data-dependency graph
 of //tools:test_graph, Bazel's rdeps) or when the merge changes a global
@@ -48,9 +53,10 @@ copy cannot read is a reason too: the check errs towards refusing.
 
 `--check` and a merge run main's gate, never a branch's own (F218,
 docs/rules/process/merge-through-merge-lane.md): they refuse unless
-merge_lane.py and premerge.py, as this process loaded them, have the content
-of `refs/heads/main:tools/agents/` (check_gate_source; --mark-red, --clear-red
-and --list-red are exempt). Run it from a lane checked out at main's tip.
+merge_lane.py, premerge.py and review_verdict.py, as this process loaded
+them, have the content of `refs/heads/main:tools/agents/` (gate_sources,
+check_gate_source; --mark-red, --clear-red and --list-red are exempt). Run
+it from a lane checked out at main's tip.
 
 repo_shape.py reads the pinned Google guides, and the main checkout has no
 bazel-* symlink to find them by: `bazel run` gives merge_lane their directory
@@ -78,6 +84,7 @@ import xml.etree.ElementTree as ElementTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import premerge  # noqa: E402
+import review_verdict  # noqa: E402
 
 SUBJECT_GATE = os.path.join(".github", "ci", "commit_subjects.sh")
 REPO_SHAPE = os.path.join("tools", "repo_shape.py")
@@ -215,6 +222,21 @@ def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
         "pre-merge run and writes none." % (
             branch, tree[:12], premerge.record_path(env.dashboard_dir, tree),
             why, lane_dir, premerge.COMMAND))
+
+
+def check_review(env, lane_dir, branch, old, tip):
+    """Refuses a merge whose tip may not merge by its review verdicts
+    (review_verdict.judge), the gate land runs in its step 2, run here too so
+    that a direct merge_lane run does not skip it. Judged in the lane, which
+    has every commit a record names (a rebase leaves the commit the verdicts
+    were carried from out of the branch main fetches), against `old`, main's
+    commit that the tip fast-forwards. Like the pre-merge record, no trace
+    event: formal/mergegate*.tla model the red-main gate and the evidence
+    check, and a merge refused here never reaches either."""
+    problem, _ = review_verdict.judge(lane_dir, env.dashboard_dir, tip, old)
+    if problem is not None:
+        raise Refusal("%s may not merge by its review verdicts: %s" % (
+            branch, problem))
 
 
 class TestGraph:
@@ -661,6 +683,7 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     if not gate.run(fast_forward):
         return old, tip, None
     gate.run(untracked_in_the_way, main, old, tip)
+    gate.run(check_review, env, lane_dir, branch, old, tip)
     landing = gate.run(check_red_main, env, main, branch, old, tip, graph,
                        graph_files, trace)
     gate.run(check_premerge, env, main, lane_dir, branch, old, tip,
@@ -675,11 +698,12 @@ def refuse(message):
 
 
 def gate_sources():
-    """The files of the gate itself, by name in GATE_SOURCE_DIR: merge_lane.py
-    and premerge.py, the code of its verdicts, each as the file this process
-    loaded it from, not a path it was told to read. Under `bazel run` that is
-    the runfiles copy, whose content is the source's."""
-    return {"merge_lane.py": __file__, "premerge.py": premerge.__file__}
+    """The files of the gate itself, by name in GATE_SOURCE_DIR: merge_lane.py,
+    premerge.py and review_verdict.py, the code of its verdicts, each as the
+    file this process loaded it from, not a path it was told to read. Under
+    `bazel run` that is the runfiles copy, whose content is the source's."""
+    return {"merge_lane.py": __file__, "premerge.py": premerge.__file__,
+            "review_verdict.py": review_verdict.__file__}
 
 
 def check_gate_source(env):

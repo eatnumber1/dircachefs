@@ -1012,9 +1012,12 @@ Its one write to the branch is the tip's message in step 2.
    "rebase onto origin/main in the lane and run land again": land NEVER
    rebases, a rebase is the foreman's decision.
 2. **review**: the branch adds a commit to origin/main, and the review
-   verdicts recorded for the tree of HEAD pass (`review_verdict`, below: no
-   record, or a role whose deciding round is `FIX` or `BLOCK`, refuses, and a
-   record that cannot be read is no answer). A `Reviewed-By` trailer on an
+   verdicts recorded for the tree of HEAD pass against origin/main
+   (`review_verdict`, below: no record, no `dcfs-style-reviewer` verdict, or
+   a role whose deciding round is `FIX` or `BLOCK`, refuses, and a record
+   that cannot be read is no answer; merge_lane judges the same again in
+   steps 4 and 5, so a direct merge_lane run cannot skip the review). A
+   `Reviewed-By` trailer on an
    earlier commit of the branch must be one that a record of that commit's
    tree gives, else the step names the commit. Then land writes the tip's
    `Reviewed-By` trailers from the records and from nothing else, replacing
@@ -1066,15 +1069,17 @@ three gated steps through it.
 ## review_verdict
 
 Records the verdict of each review round by the git tree it decided on, so
-that land can refuse a branch nobody reviewed (F431: twice a foreman merged a
-"small fix" without the review that
+that land and merge_lane can refuse a branch nobody reviewed (F443: twice a
+foreman merged a "small fix" without the review that
 [step-review](../../docs/rules/process/step-review.md) requires, and the rule
 has no size exemption):
 
 ```
 python3 -I tools/agents/review_verdict.py record --commit ID --model MODEL \
     --role ROLE --verdict VERDICT --round N [--reviewed ID]
-python3 -I tools/agents/review_verdict.py show --commit REV
+python3 -I tools/agents/review_verdict.py record --commit ID \
+    --rebased-from ID [--main REV]
+python3 -I tools/agents/review_verdict.py show --commit REV [--main REV]
 ```
 
 `record` writes `review/<tree>/<role>-<round>.json` in the dashboard
@@ -1082,24 +1087,50 @@ directory (`DCFS_DASHBOARD_DIR`, default `~/.cache/dcfs-dashboard`), beside
 `premerge/<tree>.json` and keyed the same way (`premerge.record_path`): the
 tree of `--commit`, as `git rev-parse ID^{tree}` gives it in the checkout
 (`--repo`, default the current one). The record names the tree, the commit,
-the commit the reviewer read (`reviewed`), the model, the role, the verdict,
-the round and the date. One file per role and round, written whole or not
-at all (`premerge.write_json`: a temporary file, `fsync`, `rename`): two
-reviewers of one tree never write the same file, and recording a role's
-round again replaces it. `show`
-prints what land would make of a commit (any ref): the trailers, exit 0, or
-the refusal, exit 1.
+the commit the reviewer read (`reviewed`), the commit a rebase carried it
+from (`rebased_from`, else null), the model, the role, the verdict, the
+round and the date. One file per role and round, written whole or not at
+all (`premerge.write_json`: a temporary file, `fsync`, `rename`): two
+reviewers of one tree never write the same file. Recording a role's round
+again with the same verdict replaces it; with another verdict it is
+refused, as a round's verdict is never rewritten: a new verdict is a new
+round. `show` prints what land would make of a commit (any ref) merged
+into `--main` (default `origin/main`): the trailers, exit 0, or the
+refusal, exit 1.
+
+**Roles.** `--role` is one of the reviewer roles as `.claude/agents/` names
+them: `dcfs-reviewer`, `dcfs-style-reviewer` and `dcfs-fact-checker`. A
+tree merges only with a `dcfs-style-reviewer` verdict among its records:
+step-review has every step's full diff reviewed by `dcfs-style-reviewer`
+before it merges. The rule's other parts (the Opus `dcfs-reviewer` for
+protocol, identity and oracle steps, the orchestrator's checks) depend on
+what the step is, which no record says, so the tool does not require them.
 
 **Verdicts.** `MERGE`, `NITS-FIXED`, `FIX` and `BLOCK`. `NITS-FIXED` is a
 round that said MERGE with nits, recorded on the commit with the nits fixed;
 `--reviewed` names the commit the reviewer read, which must be an ancestor
-of it. Each role's highest round decides for that role. land lets a tree
-merge when it has at least one record and every role's deciding verdict is
-`MERGE` or `NITS-FIXED`; a `FIX` or `BLOCK` refuses until a later round of
-that role on the same tree passes. A commit after the review makes a new
-tree, which has no record: the verdict is void, as the pre-merge record is.
-A rebase onto a moved main is such a commit too, so it needs the round
-recorded again on the new tree.
+of it. Each role's highest round decides for that role. A tree merges when
+every role's deciding verdict is `MERGE` or `NITS-FIXED`, the style
+reviewer's among them; a `FIX` or `BLOCK` refuses until a later round of
+that role on the same tree passes. A deciding `NITS-FIXED` passes only when
+the commit it names is an ancestor of the commit judged and not on main,
+and that commit's tree has a deciding `MERGE` of the same role: a `FIX`
+whose findings were fixed is a new round on the new tree, never a
+`NITS-FIXED`. These are checked when land and merge_lane judge, not only
+when the record is written.
+
+A commit after the review makes a new tree, which has no record: the
+verdict is void, as the pre-merge record is. A rebase onto a moved main
+makes a new tree too, but one nobody needs to read again when it keeps the
+patch: `record --commit NEW --rebased-from OLD` carries every record of
+OLD's tree to NEW's, each marked `rebased_from: OLD`, when OLD's tree may
+merge and the change of NEW over its merge base with `--main` is the
+change of OLD over its own, as `git patch-id --stable` of the two diffs
+says (git-patch-id(1): the ID of a patch, with line numbers and whitespace
+ignored). A rebase that had to change the patch (a conflict resolved) is
+refused, and the new tree needs a review. land and merge_lane check the
+patch and OLD's verdicts again when they judge, in the lane, which keeps
+OLD after the rebase.
 
 **Who records, and why a tool.** The foreman (or the orchestrator) that ran
 the round, right after the reviewer's report, with the commit id the review
@@ -1112,17 +1143,29 @@ reviewer's verdict passes. What keeps a record from being wrong by accident:
 - `--commit` is an id (7 to 64 hex digits), never a ref such as `HEAD`, which
   may have moved since the reviewer read the branch; it must be a commit of
   the checkout, and the tree is resolved from it, never typed;
-- the verdict is one of the four, the round a number from 1, the model and
-  role words a trailer can hold (no space, comma or parenthesis), and the
-  trailer within 72 columns, which `.github/ci/commit_subjects.sh` holds a
-  body line to;
-- land reads every file of the tree and refuses one it cannot read, whose
-  fields disagree with its place (its tree, role or round), or whose
-  verdict is none of the four: no answer, never a pass
+- the verdict is one of the four, the round a number from 1, the role one of
+  the three, the model a word a trailer can hold (no space, comma or
+  parenthesis), and the trailer within 72 columns, which
+  `.github/ci/commit_subjects.sh` holds a body line to;
+- land and merge_lane read every file of the tree and refuse one they cannot
+  read, whose fields disagree with its place (its tree, role or round), whose
+  ids, date or verdict are malformed, whose `reviewed` is not its commit
+  (or, for a `NITS-FIXED`, is), or whose trailer is over 72 columns: no
+  answer, never a pass
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
 
 Like the pre-merge record this is self-attestation, not proof: a record
 written by hand for a review that never ran is deliberate, and out of scope.
+
+**The gate.** land judges the verdicts in its step 2, against origin/main,
+and merge_lane judges them again as one of its gates (`check_review`),
+against main's commit that the tip fast-forwards, so that a direct
+merge_lane run cannot skip the review. `review_verdict.py` is one of
+merge_lane's gate sources (`gate_sources`, F218): a branch that edits it is
+checked and merged from a checkout at main's tip. The merge-gate models
+(`formal/mergegate*.tla`) model the red-main gate and the evidence check; a
+merge the review gate refuses reaches neither and writes no trace event, as
+one that is no fast-forward does.
 
 **The trailers.** land writes, in step 2, one trailer per review round: for
 each role its first round and its deciding one (one trailer when they are the
@@ -1138,13 +1181,19 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ```
 
 They are built from the records of the final tree only, never from text a
-foreman types: land removes every `Reviewed-By` line of the tip's message
-(the key matched without regard to case, as git-interpret-trailers(1) does)
-and adds the built ones, in order, at the start of its trailer block with
+foreman types: land removes every `Reviewed-By` trailer of the tip's
+trailer block (the key matched without regard to case, as
+git-interpret-trailers(1) does) and adds the built ones, in order, at the
+start of the block with
 `git interpret-trailers --no-divider --if-exists add`, the first trailer
 `--where start` and each next one `--where after` (just after the last
-`Reviewed-By`), so the trailers that were there stay after them. A round on
-an earlier tree (a FIX whose findings were then fixed) is void with that tree
+`Reviewed-By`), so the trailers that were there stay after them. The
+trailer block is the message's last paragraph when every line of it is a
+trailer or continues one, and it is not the subject: a
+subject or a body paragraph that starts with `Reviewed-By:` is text, and
+stays. When git places the trailers elsewhere than that block, step 2
+refuses rather than write trailers it would not read back. A round on an
+earlier tree (a FIX whose findings were then fixed) is void with that tree
 and gives no trailer on the tip.
 
 land merges fast-forward only (merge_lane), so there is no merge commit to
@@ -1159,17 +1208,16 @@ alone, so a second land run makes no new commit. The pre-merge record, the
 diff-coverage part and merge_lane read the tree and the merge base, which
 the rewrite keeps; the commit id of the tip is the one thing that changes,
 before the presubmit runs, and only the tip's: the `.git-blame-ignore-revs`
-entries name commits below it. The merge-gate models
-(`formal/mergegate*.tla`) judge evidence by tree too, so neither they nor
-merge_lane change.
+entries name commits below it.
 
 A `Reviewed-By` on a commit below the tip (a tip land rewrote, with a
 commit on top since) stands when a record of that commit's tree gives it;
 any other is refused, naming the commit. A record of that tree that cannot be
 read refuses too, naming the file: no answer, not a trailer to reword.
 
-The tests are `//tools/agents:review_verdict_test` and, for land's step 2,
-`//tools/agents:land_test`.
+The tests are `//tools/agents:review_verdict_test`, for land's step 2
+`//tools/agents:land_test`, and for the gate `ReviewGateTest` and
+`GateSourceTest` in `//tools/agents:merge_lane_test`.
 
 ## lane_sandbox_launcher
 

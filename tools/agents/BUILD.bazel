@@ -824,6 +824,7 @@ py_library(
     deps = [
         ":dashboard_lanes_lib",
         ":premerge_lib",
+        ":review_verdict_lib",
     ],
 )
 

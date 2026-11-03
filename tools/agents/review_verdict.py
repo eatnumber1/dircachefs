@@ -4,15 +4,19 @@
 
     python3 -I tools/agents/review_verdict.py record --commit ID \\
         --model MODEL --role ROLE --verdict MERGE --round N [--reviewed ID]
-    python3 -I tools/agents/review_verdict.py show --commit REV
+    python3 -I tools/agents/review_verdict.py record --commit ID \\
+        --rebased-from ID [--main REV]
+    python3 -I tools/agents/review_verdict.py show --commit REV [--main REV]
 
 A step merges after its review (docs/rules/process/step-review.md). A
 foreman records each review round's verdict here, by the git tree of the
 commit the round decided on, beside the pre-merge record of that tree
-(premerge.record_path); land refuses a branch whose final tree has none that
-passes (judge) and writes the Reviewed-By trailers of the records, never of
-text a foreman types, on the branch's tip (with_trailers). A later commit
-changes the tree, so it voids the verdict as it voids the pre-merge record.
+(premerge.record_path); land and merge_lane refuse a branch whose final tree
+has none that passes (judge), and land writes the Reviewed-By trailers of
+the records, never of text a foreman types, on the branch's tip
+(with_trailers). A later commit changes the tree, so it voids the verdict as
+it voids the pre-merge record; a rebase that keeps the patch carries it
+(--rebased-from).
 """
 
 import argparse
@@ -37,22 +41,35 @@ RECORD_DIR = "review"
 VERDICTS = ("MERGE", "NITS-FIXED", "FIX", "BLOCK")
 PASSING = ("MERGE", "NITS-FIXED")
 NITS_FIXED = "NITS-FIXED"
+MERGE = "MERGE"
 TRAILER_KEY = "Reviewed-By"
 TRAILER = TRAILER_KEY + ": %s (%s, %s)"
 # .github/ci/commit_subjects.sh holds a body line that is no Co-Authored-By
 # trailer to 72 columns, a Reviewed-By trailer too.
 MAX_COLUMNS = 72
-# What a trailer's parts may hold: no space, comma or parenthesis, which
-# would make the trailer ambiguous to read back.
+# What a model may hold: no space, comma or parenthesis, which would make
+# the trailer ambiguous to read back.
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-ROLE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# The reviewer roles, as .claude/agents/ names them: the correctness
+# reviewer, the style reviewer every step has (STYLE_ROLE) and the fact
+# checker of a document.
+ROLES = ("dcfs-reviewer", "dcfs-style-reviewer", "dcfs-fact-checker")
+STYLE_ROLE = "dcfs-style-reviewer"
+# A trailer line: a key of letters, digits and `-`, then the separator
+# (git-interpret-trailers(1): no whitespace before or inside the key, any
+# spaces and tabs after it). A line that starts with whitespace continues
+# the trailer above it.
+TRAILER_LINE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*[ \t]*:")
 # A commit named by its id (abbreviated or full), not by a ref: a ref such
 # as HEAD may have moved since the reviewer read the branch.
 COMMIT_ID = re.compile(r"^[0-9a-f]{7,64}$")
 OBJECT_ID = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 STEP_REVIEW = "docs/rules/process/step-review.md"
-FIELDS = ("tree", "commit", "reviewed", "model", "role", "verdict", "round",
-          "date")
+FIELDS = ("tree", "commit", "reviewed", "rebased_from", "model", "role",
+          "verdict", "round", "date")
+# The branch a record is judged against when none is named: land's, which
+# fetches origin before it judges.
+DEFAULT_MAIN = "origin/main"
 
 
 class RecordError(Exception):
@@ -87,11 +104,58 @@ def resolve(repo, rev, kind):
 
 
 def write_entry(directory, entry):
-    """Writes `entry` whole or not at all (premerge.write_json); a second
-    record of the same role and round replaces the first."""
-    return premerge.write_json(
-        os.path.join(record_dir(directory, entry["tree"]),
-                     entry_name(entry["role"], entry["round"])), entry)
+    """Writes `entry` whole or not at all (premerge.write_json). A record of
+    the same role and round is replaced only when it has the same verdict:
+    a verdict that changed is a new round, and a record that cannot be read
+    is no answer (RecordError either way)."""
+    path = os.path.join(record_dir(directory, entry["tree"]),
+                        entry_name(entry["role"], entry["round"]))
+    try:
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+    except FileNotFoundError:
+        old = None
+    except (OSError, ValueError) as error:
+        raise RecordError("the verdict record %s cannot be read: %s (no "
+                          "answer, %s)" % (path, error, premerge.NO_ANSWER))
+    if old is not None:
+        verdict = old.get("verdict") if isinstance(old, dict) else None
+        if verdict != entry["verdict"]:
+            raise RecordError(
+                "round %d of %s on tree %s is recorded as %s (%s): a round's "
+                "verdict is never rewritten; record the new one as a new "
+                "round (--round %d)" % (entry["round"], entry["role"],
+                                        entry["tree"][:12], verdict, path,
+                                        entry["round"] + 1))
+    return premerge.write_json(path, entry)
+
+
+def patch_id(repo, main, commit):
+    """`git patch-id --stable` of the change `commit` makes over its merge
+    base with `main` (git-patch-id(1): the ID of a diff, line numbers and
+    whitespace ignored), or None when the change is empty or git fails."""
+    status, base = git(repo, "merge-base", main, commit)
+    if status != 0:
+        return None
+    status, diff = git(repo, "diff", "--no-color", "--no-ext-diff",
+                       "--no-renames", "--full-index", "--binary", base,
+                       commit)
+    if status != 0 or not diff:
+        return None
+    status, out = git(repo, "patch-id", "--stable", stdin=diff + "\n")
+    return out.split()[0] if status == 0 and out else None
+
+
+def same_patch_problem(repo, main, old, new):
+    """Why `new` is no rebase of `old` onto `main` that keeps its patch, or
+    None."""
+    before, after = patch_id(repo, main, old), patch_id(repo, main, new)
+    if before is None or before != after:
+        return ("the change of %s over its merge base with %s is not that of "
+                "%s (git patch-id --stable: %s, %s): a rebase that changed "
+                "the patch needs a review of the new tree" % (
+                    new[:12], main, old[:12], after, before))
+    return None
 
 
 def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
@@ -108,9 +172,9 @@ def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
     if not MODEL.match(model):
         raise RecordError("--model %r: letters, digits, `.`, `_` and `-` "
                           "only" % model)
-    if not ROLE.match(role):
-        raise RecordError("--role %r: lower-case letters, digits and `-` "
-                          "only, e.g. dcfs-reviewer" % role)
+    if role not in ROLES:
+        raise RecordError("--role %r: one of the reviewer roles, %s" % (
+            role, ", ".join(ROLES)))
     if not round_number.isdigit() or int(round_number) < 1:
         raise RecordError("--round %r: a round is a number from 1" %
                           round_number)
@@ -136,14 +200,42 @@ def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
     else:
         seen = full
     entry = {"tree": resolve(repo, full, "tree"), "commit": full,
-             "reviewed": seen, "model": model, "role": role,
-             "verdict": verdict, "round": int(round_number), "date": date}
+             "reviewed": seen, "rebased_from": None, "model": model,
+             "role": role, "verdict": verdict, "round": int(round_number),
+             "date": date}
     if len(trailer(entry)) > MAX_COLUMNS:
         raise RecordError(
             "the trailer `%s` is over %d columns, which "
             ".github/ci/commit_subjects.sh refuses: name the model or the "
             "role shorter" % (trailer(entry), MAX_COLUMNS))
     return entry
+
+
+def rebased_entries(repo, directory, commit, old, main, date):
+    """The records of `old`'s tree carried to `commit`'s, a rebase of `old`
+    onto `main` that keeps its patch, each marked `rebased_from`; RecordError
+    when `old`'s tree may not merge or the patch differs."""
+    ids = []
+    for flag, rev in (("--commit", commit), ("--rebased-from", old)):
+        if not COMMIT_ID.match(rev):
+            raise RecordError("%s %s: name the commit by its id" % (flag, rev))
+        full = resolve(repo, rev, "commit")
+        if full is None:
+            raise RecordError("%s %s is no commit of %s" % (flag, rev, repo))
+        ids.append(full)
+    new, old = ids
+    tree, old_tree = resolve(repo, new, "tree"), resolve(repo, old, "tree")
+    if tree == old_tree:
+        raise RecordError(
+            "--rebased-from %s has the tree of --commit %s, whose records "
+            "are that tree's already" % (old[:12], new[:12]))
+    problem = same_patch_problem(repo, main, old, new)
+    if problem is None:
+        problem, _ = judge(repo, directory, old, main)
+    if problem is not None:
+        raise RecordError("--rebased-from %s: %s" % (old[:12], problem))
+    return [dict(entry, tree=tree, commit=new, rebased_from=old, date=date)
+            for entry in read_entries(directory, old_tree)]
 
 
 def entry_defect(entry, tree, name):
@@ -156,22 +248,39 @@ def entry_defect(entry, tree, name):
     if entry["tree"] != tree:
         return "it is of tree %r, and is filed under %s" % (entry["tree"],
                                                            tree)
-    for field in ("commit", "reviewed"):
-        if not isinstance(entry[field], str) or not OBJECT_ID.match(
-                entry[field]):
+    for field in ("commit", "reviewed", "rebased_from"):
+        value = entry[field]
+        if field == "rebased_from" and value is None:
+            continue
+        if not isinstance(value, str) or not OBJECT_ID.match(value):
             return "its %s is no commit id" % field
     if entry["verdict"] not in VERDICTS:
         return "its verdict %r is none of %s" % (entry["verdict"],
                                                  ", ".join(VERDICTS))
-    for field, pattern in (("model", MODEL), ("role", ROLE)):
-        if not isinstance(entry[field], str) or not pattern.match(
-                entry[field]):
-            return "its %s %r cannot be a trailer's" % (field, entry[field])
+    if not isinstance(entry["model"], str) or not MODEL.match(entry["model"]):
+        return "its model %r cannot be a trailer's" % (entry["model"],)
+    if entry["role"] not in ROLES:
+        return "its role %r is none of %s" % (entry["role"], ", ".join(ROLES))
     number = entry["round"]
     if type(number) is not int or number < 1:
         return "its round %r is no round" % (number,)
     if name != entry_name(entry["role"], number):
         return "its role and round are not its name's"
+    if not isinstance(entry["date"], str):
+        return "its date %r is no date" % (entry["date"],)
+    if entry["rebased_from"] == entry["commit"]:
+        return "it is rebased from its own commit"
+    # A rebased record keeps the reviewed commit of the record it carries.
+    if entry["rebased_from"] is None:
+        if entry["verdict"] == NITS_FIXED and (
+                entry["reviewed"] == entry["commit"]):
+            return "it is a NITS-FIXED of the commit the reviewer read"
+        if entry["verdict"] != NITS_FIXED and (
+                entry["reviewed"] != entry["commit"]):
+            return "it is a %s of a commit the reviewer did not read" % (
+                entry["verdict"],)
+    if len(trailer(entry)) > MAX_COLUMNS:
+        return "its trailer is over %d columns" % MAX_COLUMNS
     return None
 
 
@@ -215,31 +324,66 @@ def rounds_by_role(entries):
     return roles
 
 
-def judge(directory, tree):
-    """(why `tree` may not merge, or None; the trailers land writes).
+def is_ancestor(repo, ancestor, commit):
+    """git-merge-base(1), --is-ancestor: exit status 0 is yes, 1 no, any
+    other an error, which is no answer (None)."""
+    status, _ = git(repo, "merge-base", "--is-ancestor", ancestor, commit)
+    return {0: True, 1: False}.get(status)
 
-    Each role's last round decides for it. The tree merges when at least one
-    role recorded a verdict and every role's deciding verdict passes
-    (PASSING); its trailers are each role's first round and its deciding
-    one, by round and then role.
+
+def nits_fixed_problem(repo, directory, entry, commit, main):
+    """Why the NITS-FIXED `entry` does not pass for `commit`, or None: the
+    commit the reviewer read is in `commit` and not on `main`, and its tree
+    has a deciding MERGE of the same role, which is what NITS-FIXED stands
+    for (a FIX of it is no MERGE whose nits were fixed)."""
+    reviewed, role = entry["reviewed"], entry["role"]
+    on_main = is_ancestor(repo, reviewed, main)
+    contained = is_ancestor(repo, reviewed, commit)
+    if on_main is None or contained is None:
+        return ("the NITS-FIXED of %s names %s, whose place in the history "
+                "of %s and %s git cannot tell, which is no answer (%s)" % (
+                    role, reviewed[:12], commit[:12], main,
+                    premerge.NO_ANSWER))
+    if on_main:
+        return ("the NITS-FIXED of %s names %s, which is on main: it is no "
+                "review of the step" % (role, reviewed[:12]))
+    if not contained or reviewed == commit:
+        return ("the NITS-FIXED of %s names %s, which is not an ancestor of "
+                "%s" % (role, reviewed[:12], commit[:12]))
+    rounds = rounds_by_role(read_entries(
+        directory, resolve(repo, reviewed, "tree"))).get(role)
+    if not rounds or rounds[-1]["verdict"] != MERGE:
+        return ("the NITS-FIXED of %s names %s, whose tree has no MERGE of "
+                "%s as its deciding verdict: a FIX is fixed by a new round "
+                "on the new tree" % (role, reviewed[:12], role))
+    return None
+
+
+def judge(repo, directory, commit, main, seen=frozenset()):
+    """(why `commit` may not merge onto `main`, or None; the trailers land
+    writes). `repo` holds both and every commit a record names.
+
+    The verdicts are those of `commit`'s tree. Each role's last round
+    decides for it. The tree merges when every role's deciding verdict
+    passes (PASSING), the style reviewer's among them (step-review.md: every
+    step's diff is reviewed by dcfs-style-reviewer), every deciding
+    NITS-FIXED stands (nits_fixed_problem) and every record carried by a
+    rebase still has the patch of a commit whose tree merges. Its trailers
+    are each role's first round and its deciding one, by round and then
+    role. `seen`: the commits judged already, for the rebases.
     """
+    tree = resolve(repo, commit, "tree")
+    if tree is None:
+        return "%s is no commit of %s" % (commit, repo), []
     try:
         entries = read_entries(directory, tree)
+        problem = verdicts_problem(repo, directory, commit, main, tree,
+                                   entries, seen | {commit})
     except RecordError as error:
         return str(error), []
-    if not entries:
-        return ("no review verdict is recorded for tree %s: a step merges "
-                "after its review (%s); record the deciding round with "
-                "`review_verdict.py record` (tools/agents/README.md, "
-                "\"review_verdict\")" % (tree, STEP_REVIEW)), []
+    if problem is not None:
+        return problem, []
     roles = rounds_by_role(entries)
-    for role, rounds in sorted(roles.items()):
-        last = rounds[-1]
-        if last["verdict"] not in PASSING:
-            return ("the deciding verdict of %s (round %d, %s) on tree %s is "
-                    "%s: fix the findings, then review the new tree" % (
-                        role, last["round"], last["model"], tree,
-                        last["verdict"])), []
     chosen = []
     for rounds in roles.values():
         chosen.append(rounds[0])
@@ -247,6 +391,44 @@ def judge(directory, tree):
             chosen.append(rounds[-1])
     chosen.sort(key=lambda entry: (entry["round"], entry["role"]))
     return None, [trailer(entry) for entry in chosen]
+
+
+def verdicts_problem(repo, directory, commit, main, tree, entries, seen):
+    """judge's refusals, in order; None when `entries` let `commit` merge."""
+    if not entries:
+        return ("no review verdict is recorded for tree %s: a step merges "
+                "after its review (%s); record the deciding round with "
+                "`review_verdict.py record` (tools/agents/README.md, "
+                "\"review_verdict\")" % (tree, STEP_REVIEW))
+    roles = rounds_by_role(entries)
+    for role, rounds in sorted(roles.items()):
+        last = rounds[-1]
+        if last["verdict"] not in PASSING:
+            return ("the deciding verdict of %s (round %d, %s) on tree %s is "
+                    "%s: fix the findings, then review the new tree" % (
+                        role, last["round"], last["model"], tree,
+                        last["verdict"]))
+    if STYLE_ROLE not in roles:
+        return ("no %s verdict is recorded for tree %s: every step's diff is "
+                "reviewed by %s before it merges (%s)" % (
+                    STYLE_ROLE, tree, STYLE_ROLE, STEP_REVIEW))
+    for role, rounds in sorted(roles.items()):
+        last = rounds[-1]
+        if last["verdict"] == NITS_FIXED and last["rebased_from"] is None:
+            problem = nits_fixed_problem(repo, directory, last, commit, main)
+            if problem is not None:
+                return problem
+    for old in sorted({entry["rebased_from"] for entry in entries
+                       if entry["rebased_from"] is not None}):
+        problem = (("the verdicts rebased from %s come back to it" %
+                    old[:12]) if old in seen else
+                   same_patch_problem(repo, main, old, commit))
+        if problem is None:
+            problem, _ = judge(repo, directory, old, main, seen)
+        if problem is not None:
+            return ("the verdicts of tree %s rebased from %s do not stand: "
+                    "%s" % (tree, old[:12], problem))
+    return None
 
 
 def backed_trailers(directory, tree):
@@ -263,38 +445,98 @@ def is_reviewed_by(line):
     return bool(colon) and key.strip().lower() == TRAILER_KEY.lower()
 
 
+def split_trailer_block(message):
+    """(the lines of `message` before its trailer block, the block's lines).
+
+    The block is the last paragraph when every line of it is a trailer or
+    continues one (git-interpret-trailers(1): a group that "is all
+    trailers", preceded by an empty line), and the paragraph is not the
+    subject. Its other rule, a group of at least 25% trailers with one
+    Git-generated, is not taken: land's tips end with trailers only."""
+    lines = message.rstrip("\n").split("\n")
+    start = len(lines)
+    while start > 0 and lines[start - 1].strip():
+        start -= 1
+    block = lines[start:]
+    if start == 0 or not block or not TRAILER_LINE.match(block[0]) or any(
+            not TRAILER_LINE.match(line) and not line[:1].isspace()
+            for line in block):
+        return lines, []
+    return lines[:start], block
+
+
 def reviewed_by(message):
-    """The Reviewed-By lines of `message`, with the key spelled as land
-    writes it."""
+    """The Reviewed-By trailers of `message`'s trailer block, with the key
+    spelled as land writes it."""
     return [TRAILER_KEY + ":" + line.partition(":")[2]
-            for line in message.splitlines() if is_reviewed_by(line)]
+            for line in split_trailer_block(message)[1]
+            if is_reviewed_by(line)]
 
 
 def with_trailers(repo, message, trailers):
-    """`message` without its Reviewed-By lines and with `trailers`, in
-    order, at the start of its trailer block, so that a Co-Authored-By
-    stays last (docs/rules/style/commit-body.md). By
+    """`message` without the Reviewed-By trailers of its trailer block
+    (split_trailer_block; the subject and the body are text, whatever they
+    say) and with `trailers`, in order, at the start of the block, so that a
+    Co-Authored-By stays last (docs/rules/style/commit-body.md). By
     git-interpret-trailers(1): `--where start` puts a trailer at the start
     of the block and `--where after` just after the last one of its key,
     `--if-exists add` keeps two rounds whose trailers read the same,
     `--no-divider` reads the whole message (a `---` line in it is text).
     A failure of git raises subprocess.CalledProcessError: no input is
-    known to make it fail."""
-    kept = "\n".join(line for line in message.rstrip("\n").split("\n")
-                     if not is_reviewed_by(line)).rstrip("\n") + "\n"
+    known to make it fail. RecordError when git placed them elsewhere than
+    the block split_trailer_block reads, so land never writes trailers it
+    would not read back."""
+    head, block = split_trailer_block(message)
+    kept_block, dropping = [], False
+    for line in block:
+        if line[:1].isspace() and dropping:
+            continue
+        dropping = is_reviewed_by(line)
+        if not dropping:
+            kept_block.append(line)
+    kept = "\n".join(head + kept_block).rstrip("\n") + "\n"
     command = ["git", "-C", repo, "interpret-trailers", "--no-divider",
                "--if-exists", "add"]
     for index, line in enumerate(trailers):
         command += ["--where", "after" if index else "start",
                     "--trailer", line]
     out = subprocess.run(command, input=kept, capture_output=True, text=True,
-                         check=True).stdout
-    return out.rstrip("\n") + "\n"
+                         check=True).stdout.rstrip("\n") + "\n"
+    if reviewed_by(out) != list(trailers):
+        raise RecordError(
+            "git interpret-trailers did not put the Reviewed-By trailers in "
+            "the message's last paragraph of trailers; end the message with "
+            "its trailers alone (a Co-Authored-By line)")
+    return out
 
 
 def repo_of(path):
     status, out = git(path or ".", "rev-parse", "--show-toplevel")
     return out if status == 0 else None
+
+
+# The options of a round's record, which a rebased record takes from the
+# records it carries.
+ROUND_OPTIONS = ("model", "role", "verdict", "round", "reviewed")
+
+
+def entries_to_record(repo, args, directory, now):
+    """The records `record` writes; RecordError says why there are none."""
+    given = ["--" + name for name in ROUND_OPTIONS
+             if getattr(args, name) is not None]
+    if args.rebased_from is not None:
+        if given:
+            raise RecordError(
+                "--rebased-from carries the recorded rounds of the commit "
+                "it names; give none of %s with it" % ", ".join(given))
+        return rebased_entries(repo, directory, args.commit,
+                               args.rebased_from, args.main, now())
+    missing = ["--" + name for name in ROUND_OPTIONS[:4]
+               if getattr(args, name) is None]
+    if missing:
+        raise RecordError("a round's record needs %s" % ", ".join(missing))
+    return [make_entry(repo, args.commit, args.model, args.role,
+                       args.verdict, args.round, args.reviewed, now())]
 
 
 def cmd_record(args, environ, stdout, stderr, now):
@@ -303,31 +545,36 @@ def cmd_record(args, environ, stdout, stderr, now):
         stderr.write("review_verdict: %s is no git checkout\n" %
                      (args.repo or os.getcwd()))
         return 1
+    directory = premerge.dashboard_dir(environ)
     try:
-        entry = make_entry(repo, args.commit, args.model, args.role,
-                           args.verdict, args.round, args.reviewed, now())
+        entries = entries_to_record(repo, args, directory, now)
+        for entry in entries:
+            path = write_entry(directory, entry)
+            stdout.write("recorded %s: round %d of tree %s, commit %s%s\n" % (
+                path, entry["round"], entry["tree"][:12],
+                entry["commit"][:12],
+                "" if entry["rebased_from"] is None else
+                ", rebased from %s" % entry["rebased_from"][:12]))
     except RecordError as error:
         stderr.write("review_verdict: %s\n" % error)
         return 1
-    path = write_entry(premerge.dashboard_dir(environ), entry)
-    stdout.write("recorded %s: round %d of tree %s, commit %s\n" % (
-        path, entry["round"], entry["tree"][:12], entry["commit"][:12]))
     return 0
 
 
 def cmd_show(args, environ, stdout, stderr):
     repo = repo_of(args.repo)
-    tree = resolve(repo, args.commit, "tree") if repo else None
-    if tree is None:
+    commit = resolve(repo, args.commit, "commit") if repo else None
+    if commit is None:
         stderr.write("review_verdict: %s is no commit of %s\n" %
                      (args.commit, repo or args.repo or os.getcwd()))
         return 1
-    problem, trailers = judge(premerge.dashboard_dir(environ), tree)
+    problem, trailers = judge(repo, premerge.dashboard_dir(environ), commit,
+                              args.main)
     if problem is not None:
         stderr.write("review_verdict: %s\n" % problem)
         return 1
     stdout.write("tree %s may merge; land writes:\n%s\n" % (
-        tree, "\n".join(trailers)))
+        resolve(repo, commit, "tree"), "\n".join(trailers)))
     return 0
 
 
@@ -339,22 +586,27 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
     record = commands.add_parser("record", help="record one round's verdict")
     record.add_argument("--commit", required=True,
                         help="the id of the commit the round decided on")
-    record.add_argument("--model", required=True,
+    record.add_argument("--model",
                         help="the reviewer's model, e.g. claude-opus-5-5")
-    record.add_argument("--role", required=True,
-                        help="the reviewer's role, e.g. dcfs-reviewer")
-    record.add_argument("--verdict", required=True, choices=VERDICTS)
-    record.add_argument("--round", required=True,
-                        help="the review round, from 1")
+    record.add_argument("--role", help="the reviewer's role: one of " +
+                        ", ".join(ROLES))
+    record.add_argument("--verdict", choices=VERDICTS)
+    record.add_argument("--round", help="the review round, from 1")
     record.add_argument("--reviewed", default=None,
                         help="NITS-FIXED only: the id of the commit the "
                         "reviewer read")
-    record.add_argument("--repo", default=None,
-                        help="the checkout (default: the current one)")
+    record.add_argument("--rebased-from", default=None,
+                        help="instead of a round: the id of the commit "
+                        "--commit rebases, keeping its patch, whose "
+                        "records are carried")
     show = commands.add_parser("show", help="what land makes of a commit")
     show.add_argument("--commit", required=True, help="a commit or ref")
-    show.add_argument("--repo", default=None,
-                      help="the checkout (default: the current one)")
+    for command in (record, show):
+        command.add_argument("--repo", default=None,
+                             help="the checkout (default: the current one)")
+        command.add_argument("--main", default=DEFAULT_MAIN,
+                             help="the branch the step merges into "
+                             "(default: %s)" % DEFAULT_MAIN)
     args = parser.parse_args(argv)
     if args.command == "record":
         return cmd_record(args, environ, stdout, stderr, now)

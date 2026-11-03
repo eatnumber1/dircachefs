@@ -418,6 +418,17 @@ class RebasedTest(Repo):
         self.assertEqual(code, 1)
         self.assertIn("--rebased-from", err)
 
+    def test_a_commit_with_the_same_tree_is_refused(self):
+        # Its records are the tree's already; a copy would point at itself.
+        self.assertEqual(self.carry()[0], 0)
+        git(self.repo, "commit", "-q", "--amend", "-m", "1.2: reworded")
+
+        code, _, err = self.carry(new=git(self.repo, "rev-parse", "HEAD"),
+                                  old=self.rebased)
+
+        self.assertEqual(code, 1)
+        self.assertIn("has the tree of --commit", err)
+
     def test_judge_refuses_when_the_old_trees_verdicts_are_gone(self):
         self.assertEqual(self.carry()[0], 0)
         for name in os.listdir(os.path.join(self.dashboard, "review",
