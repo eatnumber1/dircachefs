@@ -35,9 +35,10 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    pre-merge record for the lane's tree is main's (F417; tools/agents/README.md,
    "The pre-merge record").
 4. check: GATE is first moved to origin/main (git only, detached, forced).
-   Bazel builds //tools:test_graph, //tools:test_list and the pinned Google
-   guides in the lane, through GATE's bazel_gate.py (the lane's warm base;
-   Bazel never runs in GATE), then `python3 -I GATE/tools/agents/merge_lane.py
+   Bazel builds //tools/agents:merge_lane in the lane, through GATE's
+   bazel_gate.py (the lane's warm base; Bazel never runs in GATE), and the
+   test graph, test list and pinned Google guide are read from that binary's
+   runfiles tree, then `python3 -I GATE/tools/agents/merge_lane.py
    --check --lane N --branch BRANCH --test-graph ... --test-list ...
    --pinned-file ...` runs in GATE, every reason a merge would be refused.
    The lane is never switched to another commit.
@@ -138,11 +139,17 @@ def presubmit_command(lane_dir):
                         "--test_output=errors")
 
 
-# What merge_lane needs from Bazel (`bazel run` gives it these as runfiles):
-# the test graph and list, genquery outputs in bazel-bin/tools, and the pinned
-# Google guides, files of an external repository.
-INPUTS = ("//tools:test_graph", "//tools:test_list",
-          "@google_styleguide//:cppguide.html")
+# What merge_lane needs from Bazel, as `bazel run //tools/agents:merge_lane`
+# gives it: the binary's runfiles tree (BUILD.bazel: its data and its
+# `--test-graph`, `--test-list` and `--pinned-file` arguments, which are
+# rlocation paths in that tree), built here and read in place.
+MERGE_LANE_TARGET = "//tools/agents:merge_lane"
+PINNED_GUIDE = "@google_styleguide//:cppguide.html"
+# The runfiles tree beside the binary in bazel-bin, and the paths in it of the
+# test graph and list (the main repository is `_main`).
+RUNFILES = "tools/agents/merge_lane.runfiles"
+TEST_GRAPH = "_main/tools/test_graph"
+TEST_LIST = "_main/tools/test_list"
 
 
 def merge_lane_command(lane_dir, lane, branch, check, graph, tests, pinned):
@@ -193,22 +200,23 @@ def toplevel_and_common_dir(directory, log_path):
     result = run_git(directory, log_path, "a", "rev-parse",
                      "--path-format=absolute", "--show-toplevel",
                      "--git-common-dir")
-    lines = result.stdout.split("\n")
-    if result.returncode != 0 or len(lines) < 2:
+    if result.returncode != 0:
         return None
-    return os.path.realpath(lines[0]), os.path.realpath(lines[1])
+    toplevel, common_dir = result.stdout.split("\n")[:2]
+    return os.path.realpath(toplevel), os.path.realpath(common_dir)
 
 
 def own_worktree_problem(lane_dir, log_path):
     """Why `<lane>.gate` is not a worktree of the lane's own repository, or
-    None when it is: its top level is itself and its common git directory is
-    the lane's. A `.git` of another repository, or a directory inside some
-    other repository, is not ours to check out into."""
+    None when it is: a directory whose top level is itself and whose common
+    git directory is the lane's. A file or a dangling symlink, a `.git` of
+    another repository, or a directory inside some other repository, is not
+    ours to check out into."""
     gate = gate_dir(lane_dir)
+    if not os.path.isdir(gate):
+        return "%s is not a directory" % gate
     ours = toplevel_and_common_dir(lane_dir, log_path)
     theirs = toplevel_and_common_dir(gate, log_path)
-    if ours is None:
-        return "git cannot tell which repository %s is" % lane_dir
     if theirs is None or theirs[0] != os.path.realpath(gate) or (
             theirs[1] != ours[1]):
         return "%s is not a worktree of %s's repository %s" % (
@@ -272,23 +280,25 @@ def lane_answer(number, name, lane_dir, log_path, *args):
 
 
 def merge_lane_inputs(number, name, lane_dir, log_path):
-    """(test graph, test list, pinned guide) paths: Bazel builds them in the
-    lane, as `bazel run //tools/agents:merge_lane` would, and says where they
-    are (`bazel info bazel-bin`, `bazel info execution_root`, `bazel cquery
-    --output=files`). A path that is no file is no answer."""
-    status, _ = lane_bazel(lane_dir, log_path, "build", *INPUTS)
+    """(test graph, test list, pinned guide) paths in the runfiles tree of the
+    merge_lane binary that Bazel builds in the lane (`bazel build`, `bazel info
+    bazel-bin`): the tree `bazel run` would start it in. The pinned guide is
+    the `bazel cquery --output=files` answer of its repository without its
+    `external/` (an rlocation path), joined with the runfiles tree and not
+    with the execution root, whose symlink forest need not hold external
+    repositories. A path that is no file is no answer."""
+    status, _ = lane_bazel(lane_dir, log_path, "build", MERGE_LANE_TARGET)
     if status != 0:
         raise StepFailed(number, name, "building merge_lane's inputs: %s"
                          % status_why(status), log_path)
     bazel_bin = lane_answer(number, name, lane_dir, log_path, "info",
                             "bazel-bin")
-    relative = lane_answer(number, name, lane_dir, log_path, "cquery",
-                           "--output=files", INPUTS[2])
-    execroot = lane_answer(number, name, lane_dir, log_path, "info",
-                           "execution_root")
-    paths = (os.path.join(bazel_bin, "tools/test_graph"),
-             os.path.join(bazel_bin, "tools/test_list"),
-             os.path.join(execroot, relative))
+    external = lane_answer(number, name, lane_dir, log_path, "cquery",
+                           "--output=files", PINNED_GUIDE)
+    runfiles = os.path.join(bazel_bin, RUNFILES)
+    paths = (os.path.join(runfiles, TEST_GRAPH),
+             os.path.join(runfiles, TEST_LIST),
+             os.path.join(runfiles, external[len("external/"):]))
     for path in paths:
         if not os.path.isfile(path):
             raise StepFailed(number, name, "building merge_lane's inputs "

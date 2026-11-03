@@ -380,15 +380,18 @@ main): `merge_lane --check` and a merge refuse unless `merge_lane.py` and
 `tools/agents/` files, and a source they cannot compare is no answer
 ([fail-no-answer](/docs/rules/process/fail-no-answer.md)); `land` runs the
 check and the merge from the lane's gate checkout `<lane>.gate` (a detached
-worktree moved to origin/main that runs no Bazel: Bazel builds the test graph
-and the pinned guides in the branch's lane), never from the branch and never
+worktree moved to origin/main in which land runs no Bazel: Bazel builds
+`//tools/agents:merge_lane` in the branch's lane, and land hands merge_lane the
+test graph, the test list and the pinned guide from that binary's runfiles
+tree), never from the branch and never
 by switching a working lane, since the first `--check` of
 a step that deleted a bound ran the branch's own gate and did not show the
 bound; a refusal of the gate has no way past that land names (russ,
 2026-11-02: "Why does land give instructions on how to bypass land?").
 `repo_shape.py` reads the pinned Google
-guides, which `bazel run` gives merge_lane as data and merge_lane hands on as
-`--pinned-guides=DIR`: the main checkout has no `bazel-*` symlink to find them
+guides, which merge_lane gets as data (`--pinned-file`, from the runfiles of
+the built `//tools/agents:merge_lane`, the way `bazel run` gives it) and hands
+on as `--pinned-guides=DIR`: the main checkout has no `bazel-*` symlink to find them
 by, and a path that is missing or holds no guide is no answer and refuses.
 The check covers those two files only: it
 does not cover `dashboard_lanes.py`, `commit_subjects.sh` (read from main's
