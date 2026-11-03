@@ -1543,6 +1543,7 @@ cc_library(
         "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:syscalls",
+        "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",

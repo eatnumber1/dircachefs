@@ -13,30 +13,25 @@
 
 namespace dcfs::agents {
 
-// Writes `data` to `directory/name` so that a reader of the final name sees
-// the old file or the whole new one, never part, and a crash leaves one of
-// the two: the bytes go to `directory/.NAME.tmp` (open(2) O_WRONLY|O_CREAT|
-// O_TRUNC with `mode`, so with Existing::kReplace a crashed write's stale temp
-// is overwritten), the file is fsync(2)ed and closed, rename(2) puts the temp
-// over the final name atomically, and the directory is fsync(2)ed for the new
-// name's durability. The man-page citations are at the lines in
-// atomic_file.cc.
-
 // What WriteFileAtomically does when `directory/name` exists: replace it (the
 // outbox and the runner's records, which rewrite their files) or refuse (a
 // name that is the writer's alone to make: a second writer of the same name is
-// an error, not a lost file).
+// an error, not a lost file). kRefuse opens the temp with O_EXCL and renames
+// with renameat2(2) RENAME_NOREPLACE: a taken name or temp is AlreadyExists,
+// the file there untouched. A writer that crashes before its rename leaves
+// `.NAME.tmp`, which refuses every later kRefuse write of NAME (F459 books a
+// sweep).
 enum class Existing { kReplace, kRefuse };
 
+// Writes `data` to `directory/name`: a reader of the final name sees the old
+// file or the whole new one, never part, and a crash leaves one of the two.
+// The bytes go to `directory/.NAME.tmp`, are fsync(2)ed, rename(2) puts the
+// temp over the final name, and the directory is fsync(2)ed (man pages cited
+// at the lines in atomic_file.cc).
 // `name` must be one path component: refused (InvalidArgument, nothing
-// created) when empty, carrying '/' or starting with '.', "." and ".."
-// included (the temp is `.NAME.tmp`; readers skip names that start with '.').
-// A failure after this call created the temp removes it and returns the first
-// error; a failure of the last fsync has already renamed the file into place.
-// With kRefuse the temp is opened with O_EXCL and the rename is renameat2(2)
-// RENAME_NOREPLACE: a taken name or temp is AlreadyExists, the file there
-// untouched. A writer that crashes before its rename leaves `.NAME.tmp`, which
-// refuses every later kRefuse write of NAME (F459 books a sweep).
+// created) when empty, with a '/' or a leading '.' (readers skip those). A
+// failure after the temp was created removes it and returns the first error;
+// a failure of the last fsync has already renamed the file into place.
 absl::Status WriteFileAtomically(std::string_view directory,
                                  std::string_view name, std::string_view data,
                                  mode_t mode,

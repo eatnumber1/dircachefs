@@ -14,6 +14,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -80,25 +81,25 @@ absl::Status WriteFileAtomically(std::string_view directory,
                                       : O_WRONLY | O_CREAT | O_TRUNC,
                                   mode));
 
-  // rename(2): "If newpath already exists, it will be atomically replaced, so
-  // that there is no point at which another process attempting to access
-  // newpath will find it missing."
-  //
-  // renameat2(2) RENAME_NOREPLACE: an existing newpath is an error, EEXIST,
-  // AlreadyExists (spool_runner.cc MoveAsideToBad uses it the same way).
-  absl::Status written = WriteAndSync(fd, data);
-  if (written.ok()) {
-    written = existing == Existing::kRefuse
-                  ? backing::Renameat2(DirFd::Cwd(), temp_path, DirFd::Cwd(),
-                                       final_path, RENAME_NOREPLACE)
-                  : syscalls::rename(temp_path, final_path);
-  }
-  if (!written.ok()) {
-    // A failure from here on removes the temp file this call created (best
-    // effort) and returns the first error; the rename is the commit.
+  // A failure from here on removes the temp file this call created (best
+  // effort) and returns the first error; the rename is the commit.
+  absl::Cleanup remove_temp = [&temp_path] {
     syscalls::unlink(temp_path).IgnoreError();
-    return written;
-  }
+  };
+  RETURN_IF_ERROR(WriteAndSync(fd, data));
+  RETURN_IF_ERROR(existing == Existing::kRefuse
+                      // renameat2(2) RENAME_NOREPLACE: an existing newpath is
+                      // an error, EEXIST, AlreadyExists (spool_runner.cc
+                      // MoveAsideToBad uses it the same way).
+                      ? backing::Renameat2(DirFd::Cwd(), temp_path,
+                                           DirFd::Cwd(), final_path,
+                                           RENAME_NOREPLACE)
+                      // rename(2): "If newpath already exists, it will be
+                      // atomically replaced, so that there is no point at
+                      // which another process attempting to access newpath
+                      // will find it missing."
+                      : syscalls::rename(temp_path, final_path));
+  std::move(remove_temp).Cancel();
 
   // fsync(2) of the directory: a file's fsync "does not necessarily ensure
   // that the entry in the directory containing the file has also reached
