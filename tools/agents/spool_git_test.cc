@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <sys/types.h>
 
+#include <cerrno>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -34,6 +35,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -168,6 +170,22 @@ class SpoolGitTest : public ::testing::Test {
                                      directory};
     argv.insert(argv.end(), args.begin(), args.end());
     return RunProgram(kGit, argv, Capture::kOutput);
+  }
+
+  // A GitOperations whose git is dying_git, which sends itself SIGKILL when
+  // one of its arguments equals `match`. dying_git reads the variable from the
+  // environment the operations hold, copied when it is constructed, so the
+  // variable is unset again before this returns.
+  std::unique_ptr<GitOperations> OperationsWithGitKilledBy(
+      std::string_view match) const {
+    // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
+    EXPECT_EQ(setenv("DYING_GIT_MATCH", std::string(match).c_str(), 1), 0);
+    GitPaths paths = Paths();
+    paths.git = std::string(kDyingGit);
+    auto operations = std::make_unique<GitOperations>(paths);
+    EXPECT_EQ(unsetenv("DYING_GIT_MATCH"), 0);
+    // NOLINTEND(concurrency-mt-unsafe)
+    return operations;
   }
 
   // Every ref of main and its FETCH_HEAD, if any: what a refusal must leave as
@@ -754,6 +772,50 @@ TEST_F(SpoolGitTest, MainHasObjectsFailsWhenMainRepositoryIsCorrupt) {
               StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
+// A lane that cannot be looked at is no answer of its own: only an absent lane
+// or an absent .git (ENOENT) is "no". Here lanes/ is a file, and lane-5 a file
+// where the lane's directory belongs; each stat fails with ENOTDIR.
+TEST_F(SpoolGitTest, ALaneThatCannotBeLookedAtIsAnErrorNotNo) {
+  std::string file = root_ + "/lanes-file";
+  WriteFile(file, "not a directory\n");
+  GitPaths paths = Paths();
+  paths.lanes = file;
+  GitOperations under_a_file(paths);
+  absl::StatusOr<bool> clone = under_a_file.LaneIsClone(1);
+  ASSERT_FALSE(clone.ok());
+  EXPECT_EQ(StatusToErrno(clone.status()), ENOTDIR);
+  absl::StatusOr<bool> has_branch = under_a_file.LaneHasBranch(1, "feature");
+  ASSERT_FALSE(has_branch.ok());
+  EXPECT_EQ(StatusToErrno(has_branch.status()), ENOTDIR);
+
+  WriteFile(lanes_ + "/lane-5", "a file, not a lane\n");
+  GitOperations ops(Paths());
+  absl::StatusOr<bool> file_clone = ops.LaneIsClone(5);
+  ASSERT_FALSE(file_clone.ok());
+  EXPECT_EQ(StatusToErrno(file_clone.status()), ENOTDIR);
+}
+
+// The lane's git killed while it looks for main's tip (the argument is the
+// tip's name): no answer, not "not a fast-forward".
+TEST_F(SpoolGitTest, AGitKilledWhileItLooksForMainsTipIsNotAnAnswer) {
+  std::unique_ptr<GitOperations> ops = OperationsWithGitKilledBy(base_);
+  // W_EXITCODE (<sys/wait.h>): the wait status of a death by SIGKILL.
+  std::string killed =
+      absl::StrCat("(wait status ", W_EXITCODE(0, SIGKILL), ")");
+  EXPECT_THAT(ops->IsFastForward(Request("merge", "feature")),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       AllOf(HasSubstr("could not tell"), HasSubstr(killed))));
+}
+
+// A branch the lane does not have: git cannot name it, which is an error, not
+// "not a fast-forward" (the runner has checked the branch's presence before).
+TEST_F(SpoolGitTest, AnAbsentBranchIsNotAnAnswerToIsFastForward) {
+  GitOperations ops(Paths());
+  EXPECT_THAT(ops.IsFastForward(Request("merge", "absent")),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("could not tell")));
+}
+
 // The runner end to end over these Operations: a merge request is granted and
 // main is at the lane's tip.
 class SpoolGitRunnerTest : public SpoolGitTest {
@@ -1084,6 +1146,25 @@ TEST_F(SpoolGitRunnerTest, AFailingGitInIsFastForwardLeavesRecordUnanswered) {
   EXPECT_THAT(runner.RunOne(), Not(IsOk()));
   EXPECT_EQ(unsetenv("DYING_GIT_MATCH"), 0);
   // NOLINTEND(concurrency-mt-unsafe)
+  EXPECT_EQ(Answer(), "no answer");
+  EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
+              IsOk());
+}
+
+// A check request is held to the same rule as a merge request: a git killed
+// while it asks whether the tip is a fast-forward leaves the record in place,
+// unanswered.
+TEST_F(SpoolGitRunnerTest, AFailingGitInACheckLeavesRecordUnanswered) {
+  testonly::RemoveAll(absl::StrCat(spool_, "/incoming/", kId, ".json"));
+  WriteFile(absl::StrCat(spool_, "/incoming/", kId, ".json"),
+            absl::StrCat(R"({"id":")", kId,
+                         R"(","kind":"check","lane":"1","branch":"feature"})"));
+  std::unique_ptr<GitOperations> broken =
+      OperationsWithGitKilledBy("merge-base");
+  Runner runner(spool_, *broken);
+
+  EXPECT_THAT(runner.RunOne(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                        HasSubstr("could not tell")));
   EXPECT_EQ(Answer(), "no answer");
   EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
               IsOk());
