@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Tests for land, over fake repositories (lane_fixture).
 
-The presubmit and both merge_lane steps are not run: the lane's own copy of
-bazel_gate.py, the program land's commands name for all three, is a fake that
-records every invocation (argv, cwd) in a calls file and fails, prints lines
-or moves origin/main as the test asks. Steps 1 and 2 are land's own git over
-the real repositories; step 2 reads the review verdicts that review_verdict
-records in the dashboard directory, and each test records a MERGE of
-dcfs-reviewer and of dcfs-style-reviewer for the tip's tree unless it says
-otherwise.
+The presubmit and both merge_lane steps are not run: the copy of
+bazel_gate.py at the gate checkout (<lane>.gate, the worktree land puts at
+origin/main and runs every tool from, F417) is a fake that records every
+invocation (argv, cwd) in a calls file and fails, prints lines or moves
+origin/main as the test asks. Steps 1 and 2 are land's own git over the real
+repositories; step 2 reads the review verdicts that review_verdict records in
+the dashboard directory, and each test records a MERGE of dcfs-reviewer and
+of dcfs-style-reviewer for the tip's tree unless it says otherwise.
 """
 
 import io
@@ -28,10 +28,11 @@ STYLE = "dcfs-style-reviewer"
 TRAILERS = ("Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n"
             "Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)")
 
-# The fake gate, written into the lane as tools/agents/bazel_gate.py and
-# committed, so that the tree stays clean for step 1. It is run exactly as
-# production runs it: `python3 -I tools/agents/bazel_gate.py ...` from the
-# lane, so its sys.argv[1:] is the step's command after the gate's name.
+# The fake gate, written into the gate checkout as
+# <lane.gate>/tools/agents/bazel_gate.py and, on the branch, into the lane,
+# so that the tree stays clean for step 1. It is run exactly as production
+# runs it: `python3 -I tools/agents/bazel_gate.py ...` from the gate
+# checkout, so its sys.argv[1:] is the step's command after the gate's name.
 FAKE_GATE = """import json, os, subprocess, sys
 
 argv = sys.argv[1:]
@@ -44,10 +45,17 @@ else:
     step = "check" if "--check" in argv else "merge"
 for i in range(1, int(os.environ.get("LAND_FAKE_LINES", "0")) + 1):
     print("%s line %d" % (step, i))
-if os.environ.get("LAND_FAKE_GATE") and step == "check":
+# merge_lane's F218 refusal as production has it: a run of the branch's own
+# copy of a gate source (here, from a tree that is not a gate checkout and
+# whose merge_lane.py is not origin/main's) is refused.
+own_copy = step != "presubmit" and not os.getcwd().endswith(".gate") and (
+    subprocess.run(["git", "diff", "--quiet", "origin/main", "HEAD", "--",
+                    "tools/agents/merge_lane.py"]).returncode != 0)
+if own_copy or (os.environ.get("LAND_FAKE_GATE") and step == "check"):
     print("merge_lane.py is not main's: a gating check runs from main's "
           "code, never from the branch's (F218, "
           "docs/rules/process/merge-through-merge-lane.md)")
+    sys.exit(1)
 if os.environ.get("LAND_FAKE_MOVE") and step == "presubmit":
     identity = dict(os.environ, GIT_AUTHOR_NAME="t",
                     GIT_AUTHOR_EMAIL="t@example.com",
@@ -75,8 +83,9 @@ sys.exit(1 if os.environ.get("LAND_FAKE_FAIL") == step else 0)
 
 
 class LandFixture(lane_fixture.LaneFixture):
-    """A lane on step-1 whose tree carries the fake gate, and whose .review
-    is ignored, as the real checkout's .gitignore does."""
+    """A lane on step-1 whose checkout keeps the fake gate for cleanliness,
+    and whose persistent gate checkout (<lane>.gate, the worktree the foreman
+    makes and land runs every tool from) carries it for land's gated steps."""
 
     def setUp(self):
         super().setUp()
@@ -85,6 +94,13 @@ class LandFixture(lane_fixture.LaneFixture):
         write(os.path.join(self.lane, ".gitignore"), "/.review/\n")
         git(self.lane, "add", "-A")
         git(self.lane, "commit", "-q", "-m", "1.2: the fake gate")
+        # foreman.py prepare_gate_checkout makes the checkout; the fake, the
+        # copy land's commands name, goes beside it.
+        self.gate = self.lane + ".gate"
+        git(self.lane, "worktree", "add", "-q", "--detach", self.gate,
+            "origin/main")
+        write(os.path.join(self.gate, "tools/agents/bazel_gate.py"),
+              FAKE_GATE)
 
 
 class LandTest(LandFixture):
@@ -142,7 +158,10 @@ class LandTest(LandFixture):
             return [json.loads(line) for line in f]
 
     # The steps' commands, as the land spec spells them (the fake sees them
-    # without the `python3 -I tools/agents/bazel_gate.py` in front).
+    # without the `python3 -I <lane>.gate/tools/agents/bazel_gate.py` in
+    # front), with the directory of the tree each runs in: the lane's warm
+    # Bazel base for the presubmit, the gate checkout (main's tip) for the
+    # merge_lane steps.
     PRESUBMIT = ["bazel", "test", "--config=presubmit", "//...",
                  "--ui_event_filters=+info,+stdout,+stderr,+fail",
                  "--test_output=errors"]
@@ -158,7 +177,16 @@ class LandTest(LandFixture):
         self.assertEqual(err, "")
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK, self.MERGE])
-        self.assertTrue(all(call["cwd"] == self.lane for call in self.ran()))
+        self.assertEqual([call["cwd"] for call in self.ran()],
+                         [self.lane, self.gate, self.gate])
+        # Each command's line names the gate checkout's copy of the harness,
+        # so nothing land runs is the branch's own (F417).
+        for name in ("presubmit", "check", "merge"):
+            with open(os.path.join(
+                    self.lane, ".review", "land-%s.log" % name),
+                      encoding="utf-8") as f:
+                self.assertIn("$ python3 -I %s/tools/agents/bazel_gate.py"
+                              % self.gate, f.read())
         merged_lines = [
             line for line in out.splitlines()
             if not line.startswith("land: ")
@@ -282,22 +310,69 @@ class LandTest(LandFixture):
                          [self.PRESUBMIT, self.CHECK])
         self.assertNotIn("land: step 5", out)
 
-    def test_a_check_refused_as_not_mains_names_the_way_past(self):
+    def test_a_branch_that_edits_a_gate_source_lands(self):
+        # The gating tools of steps 4 and 5 come from the gate checkout at
+        # origin/main, never the branch's, so its own edit of one changes
+        # nothing a check would refuse as the branch's copy did (F218, F417).
+        commit(self.lane, "tools: agents: merge_lane: the branch's own edit",
+               name="tools/agents/merge_lane.py")
+        self.review_both()
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("is not main's", err)
+        self.assertNotIn("presubmit already passed through land", err)
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK, self.MERGE])
+
+    def test_gate_steps_leave_the_lane_checked_out_and_untouched(self):
+        # The gate checkout is a worktree of its own: land runs the tools
+        # there (refreshing it with git only) and never changes the working
+        # lane's branch, whose warm Bazel output base a `git switch` would
+        # invalidate. The first land rewrites the tip's message only; a
+        # second one (the tip already carries the trailers) moves nothing.
+        self.assertEqual(self.land()[0], 0)
+        branch = git(self.lane, "symbolic-ref", "--short", "HEAD")
+        tip = git(self.lane, "rev-parse", "HEAD")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(git(self.lane, "symbolic-ref", "--short", "HEAD"),
+                         branch)
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+
+    def test_land_never_detaches_the_lane(self):
+        code, out, err = self.land()
+
+        self.assertEqual(code, 0, err)
+        # The lane stays checked out on its step branch; only the gate
+        # checkout is detached, at origin/main.
+        self.assertEqual(
+            git(self.lane, "symbolic-ref", "--short", "HEAD"), "step-1")
+        self.assertEqual(git(self.gate, "rev-parse", "HEAD"),
+                         git(self.lane, "rev-parse", "origin/main"))
+
+    def test_the_old_way_past_is_gone(self):
+        # A refusal of the gate itself is no bypass instruction: land repeats
+        # what the check said and gives no way past it (russ, 2026-11-02:
+        # "Why does land give instructions on how to bypass land?"). The
+        # check runs main's copy of the gate from <lane>.gate, so a branch
+        # that edits a gate source is checked by main's content and no way
+        # past is for anybody to name.
         code, out, err = self.land(fail="check", gate=True)
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 4 (check) failed: exited with status 1",
-                      err)
+        self.assertIn("land: step 4 (check) failed: exited with status 1", err)
         self.assertIn("is not main's", err)
-        self.assertIn(
-            "presubmit already passed through land (the record exists); "
-            "now, from a checkout at main's tip (e.g. a spare lane: `cd "
-            "LANE && git switch --detach origin/main`):", err)
-        self.assertIn(
-            "python3 -I tools/agents/bazel_gate.py bazel run "
-            "//tools/agents:merge_lane -- --check --lane 3 --branch "
-            "step-1 >| .review/merge-check.log 2>&1", err)
-        self.assertIn("then the same without --check for the merge.", err)
+        for past in ("presubmit already passed through land",
+                     "a spare lane", "git switch --detach origin/main",
+                     "then the same without --check for the merge",
+                     "merge-check.log"):
+            self.assertNotIn(past, err)
+        for symbol in ("GATE_REFUSAL", "gate_refused", "gate_refusal_advice"):
+            self.assertFalse(hasattr(land, symbol))
         # The refusal stops at step 4: the merge never runs.
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK])
