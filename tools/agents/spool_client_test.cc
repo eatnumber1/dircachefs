@@ -22,6 +22,8 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -50,6 +52,8 @@ constexpr int kPid = 4242;
 constexpr std::string_view kId = "1730412345123456789-4242-0";
 constexpr std::string_view kOtherId = "1730412345123456789-4242-1";
 
+// The largest answer the protocol takes, 64 KiB (design note section 8a).
+constexpr size_t kAnswerBound = 65536;
 constexpr mode_t kFileMode = 0644;
 constexpr mode_t kDirMode = 0755;
 // open(2) masks the mode of a created file with the process's umask (umask(2)),
@@ -296,15 +300,60 @@ TEST_F(SpoolClientTest, AwaitRefusesAnAnswerThatIsNotTheAnswersJson) {
                        HasSubstr("the answer must be a JSON object")));
 }
 
-// A read of the answer's file that fails for a reason other than a missing
-// file keeps its status: a directory at the answer's name is EISDIR, which is
-// FailedPrecondition, as the read layer reports it.
-TEST_F(SpoolClientTest, AwaitKeepsTheStatusOfAReadThatFailed) {
+// A file at the answer's name that is not a regular file is refused, not read:
+// a directory is the first of them (the read of it would be EISDIR).
+TEST_F(SpoolClientTest, AwaitRefusesADirectoryAtTheAnswersName) {
   ASSERT_THAT(syscalls::mkdir(Answer(kId), kDirMode), IsOk());
   FakeIdSource ids;
   SpoolClient client(root_, ids);
   EXPECT_THAT(client.Await(kId),
-              StatusIs(absl::StatusCode::kFailedPrecondition));
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("not a regular file")));
+}
+
+// A FIFO at the answer's name, with no writer, would block an open(2) for
+// ever: the wait refuses it and returns. Only the runner writes answers/, and
+// the client trusts no more of what it finds there than it must.
+TEST_F(SpoolClientTest, AwaitRefusesAFifoAtTheAnswersNameWithoutBlocking) {
+  ASSERT_THAT(backing::Mknodat(DirFd::Cwd(), Answer(kId), S_IFIFO | kFileMode,
+                               0),
+              IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  EXPECT_THAT(client.Await(kId),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("not a regular file")));
+}
+
+// A symlink at the answer's name is not followed: a link to a valid answer
+// elsewhere is refused (a link to a file that never ends would be read without
+// end).
+TEST_F(SpoolClientTest, AwaitDoesNotFollowASymlinkAtTheAnswersName) {
+  absl::StatusOr<std::string> json = AnswerJson(MakeAnswer(kId, "granted"));
+  ASSERT_THAT(json, IsOk());
+  ASSERT_THAT(agents::WriteFileAtomically(root_, "elsewhere.json", *json,
+                                          kFileMode),
+              IsOk());
+  ASSERT_THAT(syscalls::symlink(Path("elsewhere.json"), Answer(kId)), IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  EXPECT_THAT(client.Await(kId),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("not a regular file")));
+}
+
+// An answer past the bound is refused by its size, whatever is in it: the
+// bound is the answer's (design note section 8a, at most 64 KiB).
+TEST_F(SpoolClientTest, AwaitRefusesAnAnswerPastTheBound) {
+  ASSERT_THAT(agents::WriteFileAtomically(
+                  Path("answers"), std::string(kId) + ".json",
+                  std::string(kAnswerBound + 1, ' '), kFileMode),
+              IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  EXPECT_THAT(client.Await(kId),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("at most")));
 }
 
 // The client does not make the spool's directories: a missing answers/ is the

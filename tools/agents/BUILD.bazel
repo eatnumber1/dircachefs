@@ -1561,6 +1561,7 @@ qemu_cc_test(
     deps = [
         ":atomic_file",
         ":foreman_io",
+        "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
@@ -1721,6 +1722,7 @@ qemu_cc_test(
         ":spool_cc_proto",
         ":spool_client",
         ":spool_protocol",
+        "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",

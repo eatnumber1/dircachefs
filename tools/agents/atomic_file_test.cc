@@ -19,6 +19,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -40,11 +41,15 @@ constexpr size_t kOneMiB = size_t{1} << 20;
 // The file size limit of the failed-write test, and a write past it.
 constexpr rlim_t kFileSizeLimit = 1024;
 constexpr size_t kPastTheLimit = 4096;
+// The bound of the bounded-read tests: smaller than a read chunk, so that the
+// byte past it is in the first read.
+constexpr size_t kBound = 10;
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AnyOf;
+using ::testing::HasSubstr;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -205,6 +210,62 @@ TEST_F(AtomicFileTest, AFailedRenameRemovesTheTempFile) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> taken_names,
                        testonly::ListDirectory(Path("taken")));
   EXPECT_THAT(taken_names, ElementsAre("inside"));
+}
+
+// The bounded read of what another party writes (ReadBoundedRegularFile): a
+// regular file is read whole up to the bound, and one byte past it when the
+// file is larger, so the caller's parser sees the excess and refuses it.
+TEST_F(AtomicFileTest, ABoundedReadReturnsAFileWithinTheBoundWhole) {
+  ASSERT_THAT(WriteFileAtomically(root_, "small", "0123456789", kFileMode),
+              IsOk());
+  ASSERT_THAT(WriteFileAtomically(root_, "empty", "", kFileMode), IsOk());
+  EXPECT_THAT(ReadBoundedRegularFile(Path("small"), kBound),
+              IsOkAndHolds(std::string("0123456789")));
+  EXPECT_THAT(ReadBoundedRegularFile(Path("empty"), kBound),
+              IsOkAndHolds(std::string()));
+}
+
+TEST_F(AtomicFileTest, ABoundedReadStopsOneByteAfterTheBound) {
+  ASSERT_THAT(WriteFileAtomically(root_, "big", std::string(kOneMiB, 'x'),
+                                  kFileMode),
+              IsOk());
+  EXPECT_THAT(ReadBoundedRegularFile(Path("big"), kBound),
+              IsOkAndHolds(std::string(kBound + 1, 'x')));
+}
+
+TEST_F(AtomicFileTest, ABoundedReadOfAMissingFileIsNotFound) {
+  EXPECT_THAT(ReadBoundedRegularFile(Path("absent"), kBound),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A FIFO with no writer blocks an open(2) without O_NONBLOCK for ever
+// (fifo(7)): the bounded read refuses it, and the test returns only because the
+// open does not block.
+TEST_F(AtomicFileTest, ABoundedReadRefusesAFifoWithoutBlocking) {
+  ASSERT_THAT(backing::Mknodat(DirFd::Cwd(), Path("fifo"), S_IFIFO | kFileMode,
+                               0),
+              IsOk());
+  EXPECT_THAT(ReadBoundedRegularFile(Path("fifo"), kBound),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("not a regular file")));
+}
+
+TEST_F(AtomicFileTest, ABoundedReadRefusesADirectory) {
+  EXPECT_THAT(ReadBoundedRegularFile(root_, kBound),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("not a regular file")));
+}
+
+// A symlink is not followed (O_NOFOLLOW): a link to a regular file is refused
+// as not a regular file, not reported as a missing file (a reader that waits
+// for a missing file would wait for ever).
+TEST_F(AtomicFileTest, ABoundedReadDoesNotFollowASymlink) {
+  ASSERT_THAT(WriteFileAtomically(root_, "target", "contents", kFileMode),
+              IsOk());
+  ASSERT_THAT(syscalls::symlink(Path("target"), Path("link")), IsOk());
+  EXPECT_THAT(ReadBoundedRegularFile(Path("link"), kBound),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("not a regular file")));
 }
 
 // The size of the two contents of the alternation test: 64 KiB, more than one

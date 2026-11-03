@@ -4,6 +4,7 @@
 
 #include <sys/types.h>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -33,6 +34,15 @@ absl::Status WriteFileAtomically(std::string_view directory,
 // The whole contents of the file at `path`, read in chunks until EOF. A
 // missing file is NotFound, as the syscall layer reports it.
 absl::StatusOr<std::string> ReadFileContents(std::string_view path);
+
+// The file at `path` for a reader of what another party writes: opened with
+// O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC, which must be a regular file (a FIFO, a
+// directory, a device or a symlink is InvalidArgument, "not a regular file";
+// the open of a FIFO does not block) and read to at most `max_bytes` + 1
+// bytes. A result longer than `max_bytes` means the file is larger, and the
+// caller's parser refuses it by its size.
+absl::StatusOr<std::string> ReadBoundedRegularFile(std::string_view path,
+                                                   size_t max_bytes);
 
 }  // namespace dcfs::agents
 

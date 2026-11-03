@@ -97,4 +97,11 @@ absl::StatusOr<std::string> ReadFileContents(std::string_view path) {
   return contents;
 }
 
+absl::StatusOr<std::string> ReadBoundedRegularFile(std::string_view path,
+                                                   size_t max_bytes) {
+  static_cast<void>(path);
+  static_cast<void>(max_bytes);
+  return absl::UnimplementedError("ReadBoundedRegularFile");
+}
+
 }  // namespace dcfs::agents
