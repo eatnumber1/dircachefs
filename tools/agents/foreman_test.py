@@ -4092,8 +4092,8 @@ class MainCheckoutContainmentTest(unittest.TestCase):
                 step=f"F293-{number}", lane=self.lane,
                 branch=None if read_only else f"step-F293-{number}",
                 prompt_file=prompt_file, out_dir=out_dir,
-                agy_bin=self.fake_agy, single=True, read_only=read_only,
-                environ=environ, **kwargs)
+                agy_bin=self.fake_agy, read_only=read_only,
+                environ=environ, **dict({"single": True}, **kwargs))
         return code, stderr.getvalue(), out_dir
 
     def _agy_ran(self):
@@ -4227,6 +4227,14 @@ class LaneSandboxTest(unittest.TestCase):
                 f.write("{}\n")
         os.makedirs(home, exist_ok=True)
         return home
+
+    @staticmethod
+    def _main_read_only():
+        """Inside the sandbox main is a read-only mount (the launcher's
+        --ro-bind): the proof that DCFS_IN_LANE_SANDBOX is the launcher's.
+        The tests' main is an ordinary directory, so the probe is patched."""
+        return mock.patch.object(foreman, "mount_is_read_only",
+                                 return_value=True)
 
     def _launcher(self):
         path = os.path.join(self.root, "launcher", "lane_sandbox_launcher")
@@ -4501,8 +4509,9 @@ class LaneSandboxTest(unittest.TestCase):
 
     def test_a_run_inside_a_sandbox_is_not_wrapped_again(self):
         launcher = self._launcher()
-        code, stderr, _ = self._run(lane_sandbox_launcher=launcher,
-                                    env={"DCFS_IN_LANE_SANDBOX": "1"})
+        with self._main_read_only():
+            code, stderr, _ = self._run(lane_sandbox_launcher=launcher,
+                                        env={"DCFS_IN_LANE_SANDBOX": "1"})
         self.assertEqual(code, 0, stderr)
         self.assertTrue(self._agy_ran())
         self.assertEqual(self._launches(launcher), [])
@@ -4527,13 +4536,63 @@ class LaneSandboxTest(unittest.TestCase):
         os.chmod(self.lane, 0o555)
         self.addCleanup(os.chmod, self.lane, 0o755)
         for read_only in (False, True):
-            with self.subTest(read_only=read_only):
+            with self.subTest(read_only=read_only), self._main_read_only():
                 code, stderr, out_dir = self._run(
                     env={"DCFS_IN_LANE_SANDBOX": "1"}, read_only=read_only)
                 self.assertEqual(code, 2, stderr)
                 self.assertIn("not writable", stderr)
                 self.assertFalse(os.path.exists(out_dir))
                 self.assertFalse(self._agy_ran())
+
+    def test_the_mark_with_a_writable_main_is_not_a_sandbox(self):
+        # F3: the mark is only an environment variable, which a host shell
+        # may export or a harness copy; the launcher's sandbox has main
+        # read-only. Taken for a sandbox on its word, the run would start its
+        # CLIs unwrapped, with main writable.
+        launcher = self._launcher()
+        code, stderr, out_dir = self._run(
+            lane_sandbox_launcher=launcher, env={"DCFS_IN_LANE_SANDBOX": "1"})
+        self.assertEqual(code, 2, stderr)
+        self.assertIn("not read-only", stderr)
+        self.assertIn(self.main, stderr)
+        self.assertFalse(os.path.exists(out_dir))
+        self.assertFalse(self._agy_ran())
+        self.assertEqual(self._launches(launcher), [])
+
+    def test_the_mark_in_a_lane_without_a_main_checkout_is_refused(self):
+        # Nothing to prove it by: no answer is a refusal.
+        with mock.patch.object(foreman, "main_checkout_of",
+                               return_value=None):
+            code, stderr, _ = self._run(env={"DCFS_IN_LANE_SANDBOX": "1"})
+        self.assertEqual(code, 2, stderr)
+        self.assertIn("no main checkout", stderr)
+        self.assertFalse(self._agy_ran())
+
+    def test_a_mount_is_read_only_when_statvfs_says_so(self):
+        # statvfs(3): f_flag has ST_RDONLY for a mount mounted read-only; a
+        # read-only bind (bubblewrap's --ro-bind) sets it on the bind.
+        for flag, expected in ((os.ST_RDONLY, True), (os.ST_NOSUID, False),
+                               (0, False)):
+            with mock.patch.object(
+                    foreman.os, "statvfs",
+                    return_value=mock.Mock(f_flag=flag)) as statvfs:
+                self.assertIs(foreman.mount_is_read_only("/m"), expected)
+            statvfs.assert_called_once_with("/m")
+
+    def test_an_orchestrator_run_inside_a_sandbox_is_refused_up_front(self):
+        # F4: its history check needs main's tip checked out at <lane>.gate,
+        # a sibling of the lane in lanes/, which is read-only inside. Refused
+        # before the worker spends its budget; --single, --read-only and
+        # --no-history-check need no gate.
+        with self._main_read_only():
+            code, stderr, out_dir = self._run(
+                single=False, review_backend="agy", review_model="m",
+                env={"DCFS_IN_LANE_SANDBOX": "1"})
+        self.assertEqual(code, 2, stderr)
+        self.assertIn(os.path.basename(self.lane) + ".gate", stderr)
+        self.assertIn("--no-history-check", stderr)
+        self.assertFalse(os.path.exists(out_dir))
+        self.assertFalse(self._agy_ran())
 
     def test_the_flag_turns_the_wrap_on_and_names_the_launcher(self):
         prompt = os.path.join(self.root, "prompt.txt")
