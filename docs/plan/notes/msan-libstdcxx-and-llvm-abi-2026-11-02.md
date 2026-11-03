@@ -1,4 +1,4 @@
-# MemorySanitizer with libstdc++ and the LLVM Release ABI
+# MemorySanitizer with libstdc++ and the LLVM release ABI
 
 Researched by: agy/gemini-3.8-flash-high
 Fact-checked by: yubaba/qwen3.8-27b (cross-family; limits in the last section)
@@ -166,18 +166,18 @@ five areas.
   we adopted that infrastructure for C libraries, Chromium's own design confirms
   that MSan in production C++ projects relies on `libc++`, not `libstdc++`.
 
-## 2. LLVM Prebuilt 22.1.8 Release Runtime and ABI
+## 2. LLVM prebuilt 22.1.8 release runtime and ABI
 
-### 2.1 Tarball Location and Extraction Filter
+### 2.1 Tarball location and extraction filter
 
-- **Tarball Pin:** `MODULE.bazel:541-581` pins the upstream release asset
+- **Tarball pin:** `MODULE.bazel:541-581` pins the upstream release asset
   `LLVM-22.1.8-Linux-X64.tar.xz` (sha256 in `third_party/llvm/README.md:pin`).
-- **Extraction in Bazel External Directory:** The repository rule
+- **Extraction in the Bazel external directory:** The repository rule
   `third_party/llvm/llvm.bzl:llvm_distribution` extracts the tarball into
   the Bazel external directory under
   `external/+llvm_distribution+dcfs_llvm` (located inside the execution root at
   `execroot/_main/external/+llvm_distribution+dcfs_llvm`).
-- **Omission of Static Libraries and Headers:**
+- **Omission of static libraries and headers:**
   The repository extraction helper `third_party/llvm/extract.py:extract_llvm`
   enforces a strict skip regex `third_party/llvm/extract.py:SKIP` to reduce the
   unpacked footprint from 12 GB to 1.9 GB. Specifically:
@@ -197,9 +197,9 @@ five areas.
     `@dcfs_llvm//lib/x86_64-unknown-linux-gnu/`, plus `libarcher_static.a`,
     `liborc_rt.a` and `libflang_rt.runtime.a` (found by the fact check).
 
-### 2.2 What Could and Could Not Be Measured
+### 2.2 What could and could not be measured
 
-- **Archive Symbol Counts:**
+- **Archive symbol counts:**
   Because `extract.py` deliberately skips `lib/libLLVM*.a` and
   `lib/libclang*.a`, no such archive files exist under `@dcfs_llvm`.
   Furthermore:
@@ -214,7 +214,7 @@ five areas.
   - Consequently, direct symbol counts of `std::__cxx11` versus `std::__1` in
     prebuilt static archives were *not directly measurable* within this
     checkout's constrained environment.
-- **Runtime Libraries and ABI of Prebuilt Binaries:**
+- **Runtime libraries and ABI of prebuilt binaries:**
   While the static archives are skipped, the prebuilt LLVM 22.1.8 binaries
   (`clang-22`, `lld`, `clang-tidy`, `clangd`, `clang-query`, `llvm-config`,
   etc.) are extracted into `@dcfs_llvm//bin/`. As established in
@@ -230,9 +230,9 @@ five areas.
   - `third_party/llvm/README.md:101` gives `GLIBCXX_3.4.30` as the reason for
     that pin. It is a stated purpose, NOT a measured minimum symbol version.
 
-### 2.3 LLVM_ENABLE_ABI_BREAKING_CHECKS in Headers
+### 2.3 LLVM_ENABLE_ABI_BREAKING_CHECKS in headers
 
-- **Overlay Headers:**
+- **Overlay headers:**
   In the Bazel source overlay `@llvm-project`
   (`external/+llvm_configure+llvm-project`, configured from `llvm-raw`
   `llvm-project-22.1.8.src`):
@@ -247,7 +247,7 @@ five areas.
     `abi-breaking.h.cmake`:
     `"#cmakedefine01 LLVM_ENABLE_ABI_BREAKING_CHECKS": "#define LLVM_ENABLE_ABI_BREAKING_CHECKS 0"`.
     The setting is therefore explicitly `0`.
-- **Shipped Release Tarball Convention:**
+- **Shipped release tarball convention:**
   In LLVM's upstream CMake build configuration (`HandleLLVMOptions.cmake`),
   `LLVM_ENABLE_ABI_BREAKING_CHECKS` defaults to `1` (ON) when assertions are
   enabled (`LLVM_ENABLE_ASSERTIONS=ON`) and `0` (OFF) for release builds where
@@ -258,36 +258,34 @@ five areas.
   extracted), so the value for the release libraries is not known.
 
 ## Answers
-
 The likely answer, unverified against the primary sources (see the last
-section): there is no supported or maintained way to run MemorySanitizer
-with GNU `libstdc++`. MSan requires complete instrumentation of all memory-manipulating
-code; because it lacks interceptors for C++ standard library structures, linking
-uninstrumented `libstdc++` causes immediate false positives. Debian provides no
-MSan-instrumented `libstdc++` package; LLVM's own documentation explicitly notes
-that MSan bootstrapping replaces `libstdc++` with a self-built `libc++`; GCC
-does not implement `-fsanitize=memory` and does not support compiling
-`libstdc++-v3` under Clang; Bazel's `toolchains_llvm` supports MSan exclusively
-by downloading an instrumented `libc++` archive (`libcxx_url`); and Chromium's
-instrumented library build compiles system C libraries only, having migrated
-its entire C++ codebase to hermetic `libc++` over a decade ago.
+section): there is no supported or maintained way to run MemorySanitizer with
+GNU `libstdc++`. MSan requires complete instrumentation of all
+memory-manipulating code; because it lacks interceptors for C++ standard library
+structures, linking uninstrumented `libstdc++` causes immediate false positives.
+Debian provides no MSan-instrumented `libstdc++` package; LLVM's own
+documentation explicitly notes that MSan bootstrapping replaces `libstdc++` with
+a self-built `libc++`; GCC does not implement `-fsanitize=memory` and does not
+support compiling `libstdc++-v3` under Clang; Bazel's `toolchains_llvm` supports
+MSan exclusively by downloading an instrumented `libc++` archive (`libcxx_url`);
+and Chromium's instrumented library build compiles system C libraries only,
+having migrated its entire C++ codebase to hermetic `libc++` over a decade ago.
 
-What the sources support, not measured on the release libraries (see the
-last section): the README says the prebuilt LLVM 22.1.8 release binaries
-(`bin/clang-22`, `clang-tidy`, `lld`, etc.) link GNU `libstdc++`. That they
-use the GCC C++11 ABI (`std::__cxx11`) is inferred, and `GLIBCXX_3.4.30` is
-the stated reason for pinning Debian bookworm's `libstdc++6`
-12.2.0-14+deb12u1 (`MODULE.bazel:550`), not a measured minimum. In the extracted Bazel
-external tree (`@dcfs_llvm`), static library archives (`lib/libLLVM*.a`,
-`libclang*.a`) and compiler headers (`llvm-config.h`, `abi-breaking.h`) are not
-present because `third_party/llvm/extract.py:SKIP` skips them to conserve disk
-space; direct archive symbol counts could not be measured on disk due to this
-omission, binary tool constraints, and
-`docs/rules/process/no-bash-bazel-cache.md:refused`. In LLVM's configuration
-headers (measured in the source overlay `@llvm-project`),
+What the sources support, not measured on the release libraries (see the last
+section): the README says the prebuilt LLVM 22.1.8 release binaries
+(`bin/clang-22`, `clang-tidy`, `lld`, etc.) link GNU `libstdc++`. That they use
+the GCC C++11 ABI (`std::__cxx11`) is inferred, and `GLIBCXX_3.4.30` is the
+stated reason for pinning Debian bookworm's `libstdc++6` 12.2.0-14+deb12u1
+(`MODULE.bazel:550`), not a measured minimum. In the extracted Bazel external
+tree (`@dcfs_llvm`), static library archives (`lib/libLLVM*.a`, `libclang*.a`)
+and compiler headers (`llvm-config.h`, `abi-breaking.h`) are not present because
+`third_party/llvm/extract.py:SKIP` skips them to conserve disk space; direct
+archive symbol counts could not be measured on disk due to this omission, binary
+tool constraints, and `docs/rules/process/no-bash-bazel-cache.md:refused`. In
+LLVM's configuration headers (measured in the source overlay `@llvm-project`),
 `LLVM_ENABLE_ABI_BREAKING_CHECKS` is not present in `llvm-config.h` and is
-defined as `0` in `abi-breaking.h` (`llvm/BUILD.bazel:150`). That is the
-Bazel overlay's value, not a reading of the release tarball.
+defined as `0` in `abi-breaking.h` (`llvm/BUILD.bazel:150`). That is the Bazel
+overlay's value, not a reading of the release tarball.
 
 **Costs for us:**
 Under `docs/rules/style/one-copy-of-each-library.md:one_copy_of_each_library`,
