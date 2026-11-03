@@ -172,6 +172,7 @@ py_test(
     timeout = "long",
     srcs = ["foreman_test.py"],
     data = glob(["testdata/*"]) + [
+        "foreman_opencode.cc",
         "//:.claude/settings.json",
         "//:.opencode/opencode.jsonc",
     ],
@@ -199,6 +200,7 @@ py_binary(
     srcs = ["foreman_test.py"],
     main = "foreman_test.py",
     data = glob(["testdata/*"]) + [
+        "foreman_opencode.cc",
         "//:.claude/settings.json",
         "//:.opencode/opencode.jsonc",
     ],

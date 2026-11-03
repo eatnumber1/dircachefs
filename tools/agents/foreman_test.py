@@ -7591,7 +7591,11 @@ class OpencodeBackendTest(unittest.TestCase):
             self.assertEqual(perm[tool], "allow", tool)
         self.assertEqual(perm["edit"]["*"], "allow")
         self.assertEqual(perm["external_directory"]["*"], "deny")
-        for tool in ("webfetch", "websearch", "task", "execute"):
+        # Web access is allowed where the claude backend allows it (russ,
+        # 2026-10-24); shell-like and subagent tools stay denied.
+        for tool in ("webfetch", "websearch"):
+            self.assertEqual(perm[tool], "allow", tool)
+        for tool in ("task", "execute", "question", "skill", "todowrite"):
             self.assertEqual(perm[tool], "deny", tool)
 
     def test_write_runs_read_approved_external_trees_but_never_edit(self):
@@ -7698,10 +7702,90 @@ class OpencodeBackendTest(unittest.TestCase):
         perm = json.loads(foreman.opencode_config(True, GO_HAIKU))[
             "permission"]
         self.assertEqual(perm["*"], "ask")
-        for tool in ("read", "grep", "glob", "external_directory"):
+        for tool in ("read", "grep", "glob", "external_directory",
+                     "webfetch", "websearch"):
             self.assertEqual(perm[tool], "allow", tool)
-        for tool in ("edit", "bash", "execute", "task", "webfetch"):
+        for tool in ("edit", "bash", "execute", "task", "question", "skill",
+                     "todowrite"):
             self.assertEqual(perm[tool], "deny", tool)
+
+    # Which capability each Claude tool gives, and which OpenCode permission
+    # keys give it. They are written here, apart from foreman's table, so a
+    # wrong entry there is caught instead of copied.
+    CLAUDE_TOOL_CAPABILITY = {
+        "Bash": "shell", "Monitor": "shell", "Read": "read",
+        "Edit": "edit", "Write": "edit", "NotebookEdit": "edit",
+        "Glob": "search", "Grep": "search",
+        "WebFetch": "web", "WebSearch": "web"}
+    OPENCODE_CAPABILITY_KEYS = {
+        "read": ("read",), "search": ("grep", "glob", "list"),
+        "web": ("webfetch", "websearch"), "edit": ("edit",),
+        "shell": ("bash",)}
+
+    def claude_capabilities(self, tools):
+        tools = tools.split(",")
+        for tool in tools:
+            self.assertIn(tool, self.CLAUDE_TOOL_CAPABILITY)
+        return {self.CLAUDE_TOOL_CAPABILITY[tool] for tool in tools}
+
+    def opencode_capabilities(self, perm):
+        """The capabilities whose every permission key allows something."""
+        allowed = set()
+        for capability, keys in self.OPENCODE_CAPABILITY_KEYS.items():
+            rules = [perm[key] if isinstance(perm[key], str)
+                     else perm[key]["*"] for key in keys]
+            self.assertEqual(len(set(rules)), 1,
+                             f"{capability} is half allowed: {rules}")
+            if rules[0] == "allow":
+                allowed.add(capability)
+        return allowed
+
+    def test_opencode_allows_what_the_claude_backend_allows(self):
+        # F464: the claude lists gained WebFetch and WebSearch on 2026-10-24
+        # and OpenCode's denied list was never updated. Each role's
+        # capabilities must be the same set on both backends.
+        for read_only, tools in ((False, foreman.CLAUDE_WRITE_TOOLS),
+                                 (True, foreman.CLAUDE_READ_ONLY_TOOLS)):
+            with self.subTest(read_only=read_only):
+                perm = json.loads(foreman.opencode_config(
+                    read_only, GO_HAIKU))["permission"]
+                claude = self.claude_capabilities(tools)
+                opencode = self.opencode_capabilities(perm)
+                self.assertIn("web", claude)
+                self.assertIn("web", opencode)
+                self.assertEqual(claude, opencode)
+
+    def test_opencode_denies_the_tools_no_role_gets(self):
+        for read_only in (False, True):
+            perm = json.loads(foreman.opencode_config(read_only, GO_HAIKU))[
+                "permission"]
+            self.assertEqual(
+                sorted(tool for tool, rule in perm.items() if rule == "deny"
+                       and tool not in ("edit", "bash")),
+                ["execute", "question", "skill", "task", "todowrite"],
+                read_only)
+
+    def test_the_cpp_backend_denies_and_allows_the_same_tools(self):
+        # foreman_opencode.cc keeps its own copy of the lists; it is pinned to
+        # the Python config here (its own test pins the C++ config).
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "foreman_opencode.cc")
+        with open(path, encoding="utf-8") as f:
+            source = f.read()
+
+        def listed(name):
+            match = re.search(name + r" = \{([^}]*)\}", source)
+            self.assertIsNotNone(match, name)
+            return re.findall(r'"([^"]+)"', match.group(1))
+
+        perm = json.loads(foreman.opencode_config(True, GO_HAIKU))[
+            "permission"]
+        denied = sorted(tool for tool, rule in perm.items()
+                        if rule == "deny" and tool not in ("edit", "bash"))
+        self.assertEqual(sorted(listed("kDeniedTools")), denied)
+        self.assertEqual(listed("kWebTools"), ["webfetch", "websearch"])
+        for tool in listed("kWebTools"):
+            self.assertEqual(perm[tool], "allow", tool)
 
     def test_the_refused_providers_are_disabled_in_the_config(self):
         # https://opencode.ai/docs/config/: "You can disable providers that
