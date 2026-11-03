@@ -107,6 +107,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_rename_e_fill_unguarded_test": "small",  # 96,181
     "known_bug_rename_e_not_dirty_test": "small",  # 29,347
     "known_bug_rename_end_keeps_e_test": "default",  # 270,460
+    "known_bug_rename_end_releases_e_test": "small",  # 952
     "known_bug_rename_keeps_e_attrs_test": "small",  # 8,263
     "known_bug_rename_keeps_src_known_test": "small",  # 4,930
     "known_bug_rename_no_retry_progress_test": "small",  # 13,420

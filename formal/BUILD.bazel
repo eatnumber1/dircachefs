@@ -589,6 +589,8 @@ KNOWN_BUGS = {
     "rename_keeps_e_attrs": "Invariant CacheNeverWrong is violated",
     "rename_e_not_dirty": "Invariant CrashSafe is violated",
     "rename_end_keeps_e": "Invariant GuardsBalanced is violated",
+    # E's guard's type (TypeOK's `ge` conjunct, the S7 mutation run).
+    "rename_end_releases_e": "Invariant TypeOK is violated",
     "rename_e_fill_unguarded": "Invariant CacheNeverWrong is violated",
     "rename_sync_clears_e": "Action property ClearOnlyAfterSync is violated",
     "rename_recover_keeps_e": "Invariant DotDotFollows is violated",
