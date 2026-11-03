@@ -103,6 +103,12 @@ absl::StatusOr<SpoolAnswer> SpoolClient::Await(std::string_view id) const {
 
 absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const FileDescriptor &inotify,
                                                  std::string_view id) const {
+  // The path is made from the id, so the id is checked first: an id with a '/'
+  // or a ".." would reach outside answers/.
+  if (!IsValidId(id)) {
+    return InvalidArgumentErrorBuilder()
+           << "the id awaited must be a client id";
+  }
   std::string answer_path = absl::StrCat(spool_dir_, "/answers/", id, ".json");
   while (true) {
     // The answer, if it is there: the wait is for the file, not for an event,
