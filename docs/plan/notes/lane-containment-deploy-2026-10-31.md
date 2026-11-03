@@ -1,7 +1,10 @@
 # Deploying lane containment (P2): the launcher, one writer of main
 
-Author: foreman-9, 2026-10-31. Status: slices 1 (model) and 2a (dashboard)
-built; later slices not yet. Order of work: this note to Main, then the model
+Author: foreman-9, 2026-10-31. Status (2026-11-02): slices 1 (model), 2a
+(dashboard) and the runner core of slice 3 (3a `atomic_file`, 3b
+`spool_protocol`, 3d `spool_runner`; the 3c client is not in the tree) merged;
+slice 4 (the wrap) built, behind `--lane-sandbox off` until its last commit
+flips the default; 3e, 5 and 6 not yet. Order of work: this note to Main, then the model
 (section 6), then red tests, then code. It extends
 [lane-containment-model-2026-10-30.md](lane-containment-model-2026-10-30.md),
 which designed the sandbox (the launcher, `lane_sandbox.cc`, exists and is
@@ -39,7 +42,8 @@ fetches the branch into main before its gates (`merge_lane.py:541-544`), so it
 cannot be run against main itself (section 5.4).
 R7. What the agent CLIs need stays writable: their config and session dirs, the
 run's `--out` dir, the dashboard directory (ledger and lane state, outside
-main), `~/.cache/dcfs`.
+main). Not `~/.cache/dcfs` as a whole: it holds the merge spool (section 8,
+item 7).
 R8. The existing detection (F293) stays: a sandbox defect then shows as an
 alarm, not as dirt.
 R9. A check that cannot decide gives no answer
@@ -465,6 +469,62 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
    launcher change for its own slice. It is also a candidate for item 5's
    host-side start, if russ wants a hole there rather than a spool.
 
+### Slice 4, the fix round (2026-11-02, after the review of 7050f9ea6)
+
+7. **`~/.cache/dcfs` is not bound, the spool least of all (review F1).**
+   Bound read-write it gave every worker `merge-spool/answers/` (the model's
+   `answers_writable`, breaking `AnswersWrittenOnlyByRunner`), `work/` (a
+   forged `published` record makes the restart fast-forward main) and
+   foreman's state. Now `lane_sandbox_flags` binds `foreman-prompts` below it
+   read-only and a run's own `--out` by itself, and refuses (ValueError) a
+   writable directory that is, holds or lies in `~/.cache/dcfs/merge-spool`.
+   The foreman asked for `EROFS` on the spool in the guest; with no bind HOME's
+   tmpfs hides it, so the worker gets `ENOENT` and nothing reaches the host
+   (`lane_sandbox_guest_test`, `ForemansFlagsMakeMainReadOnly...`, red against
+   the previous `foreman.py`: the forged write said "ok"). The foreman's
+   profile (section 4) will bind `incoming/` read-write and `answers/`
+   read-only itself.
+8. **A writable bind never lies in a read-only one (F2).** The rw binds come
+   after main's, so an `--out`, `DCFS_DASHBOARD_DIR` or `DCFS_FOREMAN_DIR` in
+   main or in another lane was writable over it, and a writable parent of main
+   covered it. `lane_sandbox_flags` refuses both unless the directory lies in
+   the lane; the launcher refuses an `--rw_dirs` that holds an `--ro_dirs`
+   directory or lies in one outside the lane (`RefuseWritableOverReadOnly`,
+   exit 125).
+9. **The mark needs proof (F3), and a gate run is refused inside (F4).**
+   `DCFS_IN_LANE_SANDBOX=1` is believed only when main is a read-only mount
+   (`statvfs` `ST_RDONLY`); a host shell that exports it is refused, exit 2.
+   Inside, an orchestrator-mode run with the history check needs
+   `<lane>.gate` beside the lane in the read-only `lanes/`: refused up front,
+   exit 2 (`--single`, `--read-only` and `--no-history-check` need none).
+10. **Deliberate exemptions (F5).** `read_usage` (`agy -p /usage`),
+    `read_claude_usage` and `read_opencode_export` run an agent CLI through
+    `subprocess.run`, outside the sandbox: they read a meter or a finished
+    session and run no model turn. `LANE_SANDBOX_UNWRAPPED_QUERIES` lists them
+    and a source scan in `foreman_test` fails on any other. Routing them
+    through the launcher was the alternative; it adds a bwrap start to every
+    meter read and contains no model turn.
+11. **A wrapped stop is a hard kill (F6).** `killpg(SIGTERM)` reaches the
+    launcher, bubblewrap's monitor; the payload sits in the namespace below and
+    is killed with it (`--die-with-parent`), never told. Measured in the guest
+    (`SigtermOfTheLauncherIsAHardKillThePayloadNeverHears`; control: the
+    payload given SIGTERM itself runs its handler). A CLI that flushes on
+    SIGTERM loses the flush. `foreman.py` never resumes a worker session after
+    a stop (a rerun starts a new CLI session, `--continue-branch` carries the
+    commits); the only `--resume` is `foreman_session.py`'s coordinator turns
+    (not wrapped yet). Forwarding the signal needs an init of our own in the
+    namespace; not built.
+12. **Rollout (F9).** `--lane-sandbox off` prints a notice and notes
+    "unwrapped" in the run's ledger rows; `--detach` inside a sandbox is
+    refused, exit 2; the launcher is found from the flag, the variable, or
+    `bazel-bin` of the checkout `foreman.py` is in or of the lane (foreman
+    builds nothing).
+13. **Booked for the spool slice (review F11), not a regression.** Every worker
+    can write the shared `~/.cache/bazel` output base and the disk cache, as
+    before the sandbox; a worker could poison the action cache the runner uses
+    for `bazel run //tools/agents:merge_lane`. The runner gets its own output
+    base and disk cache when the spool slice lands. The foreman rows it.
+
 ## 8a. Slice 3: decisions before the code (foreman-9, 2026-11-01)
 
 Settled here so that the parts of slice 3 can be built apart.
@@ -557,8 +617,8 @@ references for slices 2 and 6; read them before the launcher slice.
 ## 10. Rollout
 
 A new foreman flag `--lane-sandbox=on|off`, default `on` once slice 4 lands.
-`off` is not a silent fallback: it prints the refusal text and a ledger row
-saying the run was unwrapped, and `main_checkout_dirt` stays. Any launcher
+`off` is not a silent fallback: it prints a notice and notes "unwrapped" in the
+run's ledger rows (built, section 8 item 12), and `main_checkout_dirt` stays. Any launcher
 refusal (no gate slots, a bind missing) fails the run; it never runs unwrapped
 (`fail-no-answer`). A live run keeps the process it has; the next dispatch is
 wrapped. The wrap lands behind `off` first, with the guest tests, then the
