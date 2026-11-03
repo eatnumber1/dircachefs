@@ -236,32 +236,63 @@ absl::StatusOr<std::vector<std::string>> ResolveDirectoryList(
   return sources;
 }
 
-// Whether the rw_dirs, bound after the ro_dirs and the lane, would undo a
-// read-only bind (F2 of the slice 4 review): one that lies in a read-only
-// directory is writable over it, except in the lane, which is writable anyway,
-// and one that holds a read-only directory covers it with a writable mount.
-// `given` are the rw_dirs as named, `rw` and `ro` the resolved lists.
-absl::Status RefuseWritableOverReadOnly(const std::vector<std::string> &given,
-                                        const std::vector<std::string> &rw,
-                                        const std::vector<std::string> &ro,
-                                        std::string_view lane) {
-  for (size_t i = 0; i < rw.size(); ++i) {
-    for (const std::string &dir : ro) {
-      if (IsOrContains(rw[i], dir)) {
+// Whether a writable directory, bound after the ro_dirs and the lane, would
+// undo a read-only bind (F2 of the slice 4 review, Defect 1): one that lies in
+// a read-only directory is writable over it, except in the lane, which is
+// writable anyway, and one that holds a read-only directory covers it with a
+// writable mount. Both the destination as named (`given`) and its resolved form
+// (`resolved`) are checked against `ro`.
+absl::Status RefuseWritableDirectoryOverReadOnly(
+    std::string_view what, std::string_view given, std::string_view resolved,
+    const std::vector<std::string> &ro, std::string_view lane,
+    std::string_view config_lane) {
+  for (const std::string &dir : ro) {
+    if (IsOrContains(resolved, dir)) {
+      return InvalidArgumentErrorBuilder()
+             << what << " '" << given << "' leads to '" << resolved
+             << "', which holds the read-only directory '" << dir
+             << "': the writable bind comes after it and would cover it";
+    }
+    if (IsOrContains(dir, resolved) && !IsOrContains(lane, resolved) &&
+        !IsOrContains(config_lane, resolved)) {
+      return InvalidArgumentErrorBuilder()
+             << what << " '" << given << "' leads to '" << resolved
+             << "', which lies in the read-only directory '" << dir
+             << "' and not in the lane '" << lane
+             << "': the writable bind comes after it and would make it "
+             << "writable";
+    }
+    if (given != resolved) {
+      if (IsOrContains(given, dir)) {
         return InvalidArgumentErrorBuilder()
-               << "--rw_dirs '" << given[i] << "' leads to '" << rw[i]
-               << "', which holds the read-only directory '" << dir
+               << what << " '" << given
+               << "' holds the read-only directory '" << dir
                << "': the writable bind comes after it and would cover it";
       }
-      if (IsOrContains(dir, rw[i]) && !IsOrContains(lane, rw[i])) {
+      if (IsOrContains(dir, given) && !IsOrContains(lane, given) &&
+          !IsOrContains(config_lane, given)) {
         return InvalidArgumentErrorBuilder()
-               << "--rw_dirs '" << given[i] << "' leads to '" << rw[i]
-               << "', which lies in the read-only directory '" << dir
+               << what << " '" << given
+               << "' lies in the read-only directory '" << dir
                << "' and not in the lane '" << lane
                << "': the writable bind comes after it and would make it "
                << "writable";
       }
     }
+  }
+  return absl::OkStatus();
+}
+
+// Whether the rw_dirs, bound after the ro_dirs and the lane, would undo a
+// read-only bind: checks each directory's destination (as named and resolved).
+absl::Status RefuseWritableOverReadOnly(const std::vector<std::string> &given,
+                                        const std::vector<std::string> &rw,
+                                        const std::vector<std::string> &ro,
+                                        std::string_view lane,
+                                        std::string_view config_lane) {
+  for (size_t i = 0; i < rw.size(); ++i) {
+    RETURN_IF_ERROR(RefuseWritableDirectoryOverReadOnly(
+        "--rw_dirs", given[i], rw[i], ro, lane, config_lane));
   }
   return absl::OkStatus();
 }
@@ -308,8 +339,20 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   ASSIGN_OR_RETURN(
       std::string gate_slots,
       ResolveOptionalBoundDirectory("gate_slots", config.gate_slots, home));
-  RETURN_IF_ERROR(
-      RefuseWritableOverReadOnly(config.rw_dirs, rw_dirs, ro_dirs, lane));
+  RETURN_IF_ERROR(RefuseWritableOverReadOnly(config.rw_dirs, rw_dirs, ro_dirs,
+                                             lane, config.lane));
+  RETURN_IF_ERROR(RefuseWritableDirectoryOverReadOnly(
+      "bazel_cache", config.bazel_cache, cache, ro_dirs, lane, config.lane));
+  if (!disk_cache.empty()) {
+    RETURN_IF_ERROR(RefuseWritableDirectoryOverReadOnly(
+        "disk_cache", config.disk_cache, disk_cache, ro_dirs, lane,
+        config.lane));
+  }
+  if (!gate_slots.empty()) {
+    RETURN_IF_ERROR(RefuseWritableDirectoryOverReadOnly(
+        "gate_slots", config.gate_slots, gate_slots, ro_dirs, lane,
+        config.lane));
+  }
   std::vector<std::string> credentials;
   for (const std::string &file : config.credential_files) {
     ASSIGN_OR_RETURN(std::string resolved, ResolveCredentialFile(file, home));

@@ -787,10 +787,12 @@ TEST(BuildBwrapArgvTest, DirectoryListsOverlayHomeBeforeLaneAndBeforeSlots) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
   Config &config = fixture.config;
   std::string parent = absl::StrCat(fixture.root, "/lanes");
+  std::string ro_home = absl::StrCat(config.home, "/.config");
+  ASSERT_THAT(syscalls::mkdir(ro_home, 0755), IsOk());
   std::string credential = absl::StrCat(config.home, "/token");
   ASSERT_THAT(MakeFile(credential), IsOk());
   config.credential_files = {credential};
-  config.ro_dirs = {parent, config.home + "/.cache"};
+  config.ro_dirs = {parent, ro_home};
   config.rw_dirs = {absl::StrCat(fixture.root, "/sessions"),
                     absl::StrCat(fixture.root, "/output")};
   for (const std::string &dir : config.rw_dirs) {
