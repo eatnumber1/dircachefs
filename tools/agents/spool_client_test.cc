@@ -7,12 +7,14 @@
 #include "tools/agents/spool_client.h"
 
 #include <fcntl.h>
+#include <sys/inotify.h>
 // include-cleaner looks for POLLIN in <sys/poll.h>.
 // NOLINTBEGIN(modernize-deprecated-headers): poll.h / sys/poll.h defines
 // POLLIN.
 #include <poll.h>
 #include <sys/poll.h>
 // NOLINTEND(modernize-deprecated-headers)
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -339,6 +341,30 @@ TEST_F(SpoolClientTest, AwaitOnReturnsAnErrorWhenAnswersIsMoved) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor watch, client.WatchAnswers());
   ASSERT_THAT(syscalls::rename(Path("answers"), Path("moved")), IsOk());
   EXPECT_THAT(client.AwaitOn(watch, kId),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("answers/ was removed or moved")));
+}
+
+// Inotify drops events on queue overflow (IN_Q_OVERFLOW): if answers/ was
+// removed or moved during the overflow, the deletion event never arrived.
+// The wait must check that the directory is still valid and return the same
+// error instead of blocking forever in poll(2).
+TEST_F(SpoolClientTest,
+       AwaitOnReturnsAnErrorWhenQueueOverflowsAndAnswersIsRemoved) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  auto &[reader, writer] = pair;
+
+  struct inotify_event event{};
+  event.wd = -1;
+  event.mask = IN_Q_OVERFLOW;
+  ASSERT_THAT(backing::Write(writer, &event, sizeof(event)), IsOk());
+
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  ASSERT_THAT(syscalls::rmdir(Path("answers")), IsOk());
+
+  EXPECT_THAT(client.AwaitOn(reader, kId),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("answers/ was removed or moved")));
 }
