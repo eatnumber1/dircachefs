@@ -20,8 +20,11 @@
 //   daemon           `ready app=PID daemon=PID` (pids as this process sees
 //                    them) once a daemonized grandchild is running; then waits
 //                    for a signal
-//   catch-term PATH  `ready`, then waits; on SIGTERM it creates PATH and exits
-//                    0: a file is what a payload that saw the signal leaves
+//   catch-term RUN_MARKER TERM_MARKER
+//                    creates RUN_MARKER, prints `ready`, then waits; on
+//                    SIGTERM it creates TERM_MARKER and exits 0: a file is
+//                    what a payload that saw the signal leaves
+//   statvfs PATH     statvfs(3) on PATH: `statvfs ro` or `statvfs rw`
 // The BUILD rule links it with fully_static_link (except under a sanitizer):
 // the sandbox shows it /usr, and no dynamic loader or library of the guest.
 
@@ -31,8 +34,10 @@
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/sysmacros.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -129,6 +134,15 @@ absl::Status Owner(std::string_view path) {
   return absl::OkStatus();
 }
 
+absl::Status Statvfs(std::string_view path) {
+  struct statvfs st = {};
+  if (statvfs(std::string(path).c_str(), &st) != 0) {
+    return dcfs::ErrnoToStatus(errno, "statvfs");
+  }
+  absl::PrintF("statvfs %s\n", (st.f_flag & ST_RDONLY) != 0 ? "ro" : "rw");
+  return absl::OkStatus();
+}
+
 // UID, GID and the program, at least.
 constexpr size_t kRunAsMinimumArguments = 3;
 
@@ -200,9 +214,12 @@ void OnTerm(int /*signal*/) {
   syscalls::_exit(0);
 }
 
-// Waits with a SIGTERM handler that leaves a file at `path`.
-absl::Status CatchTerm(std::string_view path) {
-  g_term_marker = path;
+// Waits with a SIGTERM handler that leaves a file at `term_marker`.
+absl::Status CatchTerm(std::string_view run_marker,
+                       std::string_view term_marker) {
+  RETURN_IF_ERROR(
+      syscalls::open(run_marker, O_WRONLY | O_CREAT, kCreatedMode).status());
+  g_term_marker = term_marker;
   struct sigaction action = {};
   action.sa_handler = OnTerm;
   if (sigaction(SIGTERM, &action, nullptr) != 0) {
@@ -253,20 +270,24 @@ absl::Status Dispatch(const std::vector<std::string_view> &args) {
   if (command == "readlink") {
     return Readlink(rest[0]);
   }
+  if (command == "statvfs") {
+    return Statvfs(rest[0]);
+  }
   return absl::InvalidArgumentError("usage: see the file header");
 }
 
 }  // namespace
 
-// `catch-term PATH` and its program name: the one subcommand that takes the
-// raw argument (the handler keeps it), so it is chosen before Dispatch.
-constexpr int kCatchTermArguments = 3;
+// `catch-term RUN_MARKER TERM_MARKER` and its program name: the one subcommand
+// that takes the raw arguments (the handler keeps it), so it is chosen before
+// Dispatch.
+constexpr int kCatchTermArguments = 4;
 
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
   absl::Status status =
       (argc == kCatchTermArguments && std::string_view(argv[1]) == "catch-term")
-          ? CatchTerm(argv[2])
+          ? CatchTerm(argv[2], argv[3])
           : Dispatch(std::vector<std::string_view>(argv + 1, argv + argc));
   if (std::fflush(stdout) != 0 && status.ok()) {
     status = absl::InternalError("fflush failed");

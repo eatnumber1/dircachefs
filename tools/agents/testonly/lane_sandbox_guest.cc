@@ -12,8 +12,10 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
 #include <sys/poll.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cstddef>
@@ -405,6 +407,11 @@ void ExpectSigkillOfTheLauncherEndsEveryProcessInside(Started started) {
 void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
     Started started, const std::string &ran_marker,
     const std::string &term_marker) {
+  ASSERT_EQ(::prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0), 0);
+  absl::Cleanup reset_subreaper = [] {
+    while (syscalls::waitpid(-1, nullptr, WNOHANG).ok()) {}
+    ::prctl(PR_SET_CHILD_SUBREAPER, 0, 0, 0, 0);
+  };
   pid_t launcher = started.pid;
   bool reaped = false;
   absl::Cleanup stop_launcher = [&] {
@@ -415,6 +422,7 @@ void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
   ASSERT_OK_AND_ASSIGN(std::string said, ReadFirstLine(started.output));
   ASSERT_EQ(said, "ready\n");
   EXPECT_THAT(syscalls::stat(ran_marker), IsOk());
+  ASSERT_THAT(PayloadPid(launcher), IsOk());
   std::vector<ProcStat> watched = Descendants(AllProcesses(), launcher);
   // bwrap's init (inside pid 1) and the payload (2) at least.
   ASSERT_THAT(watched.size(), Gt(1u));
@@ -431,6 +439,14 @@ void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
   reaped = true;
   // The launcher is bubblewrap's monitor: SIGTERM ends it by default.
   EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM) << status;
+  int child_status = 0;
+  ASSERT_OK_AND_ASSIGN(pid_t reaped_child,
+                       syscalls::waitpid(-1, &child_status, 0));
+  // The subreaper reaps bubblewrap's namespace init (reparented on monitor
+  // exit), which died by SIGKILL (--die-with-parent / PR_SET_PDEATHSIG).
+  EXPECT_TRUE(WIFSIGNALED(child_status) &&
+              WTERMSIG(child_status) == SIGKILL)
+      << "child " << reaped_child << " status " << child_status;
   ExpectEveryProcessDead(pidfds);
   // The payload was killed (--die-with-parent, the PID namespace's init), not
   // told: its handler did not run.
