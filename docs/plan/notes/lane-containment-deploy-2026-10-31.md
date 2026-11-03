@@ -629,8 +629,8 @@ Settled here so that the parts of slice 3 can be built apart.
   after): read-only checks that main is on `main`, has no uncommitted change
   and that no untracked or ignored file of main is at a path the commits add
   or where such a path needs a directory (a tracked file or directory the
-  commits replace is not in the way: `git merge` replaces it); then a `git fetch` of the runner's
-  checkout into main (objects), then
+  commits replace is not in the way: `git merge` replaces it); then a
+  `git fetch` of the runner's checkout into main (objects), then
   `git merge --ff-only --no-overwrite-ignore` of the checked commit in main.
   A restart that finds `published` and main not at the commit runs the
   fast-forward again; a `FastForwardMain` or `KeepRef` failure that will not

@@ -16,6 +16,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -56,11 +57,11 @@ bool SetEnvironment(const ProgramSetting &setting) {
   // NOLINTBEGIN(concurrency-mt-unsafe): the child has one thread, and a caller
   // that passes an environment had one when it forked (subprocess.h).
   if (setting.replace_environment) clearenv();
-  for (const auto &[name, value] : setting.environment) {
-    if (setenv(name.c_str(), value.c_str(), 1) != 0) return false;
-  }
+  // all_of stops at the first variable that fails, in order.
+  return absl::c_all_of(setting.environment, [](const auto &variable) {
+    return setenv(variable.first.c_str(), variable.second.c_str(), 1) == 0;
+  });
   // NOLINTEND(concurrency-mt-unsafe)
-  return true;
 }
 
 // In the child, its output redirected: enters `setting`'s directory, adds its
