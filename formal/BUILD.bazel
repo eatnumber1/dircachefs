@@ -803,6 +803,20 @@ PREMISES = {
         "rename_recover_keeps_e",
         "Invariant RecoveryForgetsDirty is violated",
     ),
+    # P6-S7: DotDotFollows's clause of the count, within D alone, where the
+    # clause of the directory always holds (the mutation run's survivors
+    # 1289, 1290 and 1294: the clauses joined by \/, the count dropped or
+    # weakened).
+    "dot_dot_follows_d": (
+        "rename_stale_source",
+        "Invariant DotDotFollows is violated",
+    ),
+    # P6-S7: DotDotFollows's clause of recovery with no crash, where the
+    # clause of serving always holds (survivors 1295, 1298 and 1302).
+    "dot_dot_follows_recovery": (
+        "rename_recover_keeps_e",
+        "Invariant DotDotFollows is violated",
+    ),
 }
 
 [

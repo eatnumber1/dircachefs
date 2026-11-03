@@ -173,6 +173,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_crash_refines_test": "small",  # 1,557
     "premise_dirty_before_change_file_test": "small",  # 80
     "premise_dirty_before_change_test": "small",  # 295
+    "premise_dot_dot_follows_d_test": "default",  # 126,121
+    "premise_dot_dot_follows_recovery_test": "small",  # 1,623
     "premise_durable_set_sound_e_test": "small",  # 14,756
     "premise_durable_set_sound_test": "small",  # 398
     "premise_forget_known_test": "small",  # 2
