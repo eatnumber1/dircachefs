@@ -2,8 +2,6 @@
 #ifndef DCFS_TOOLS_AGENTS_SPOOL_CLIENT_H_
 #define DCFS_TOOLS_AGENTS_SPOOL_CLIENT_H_
 
-#include <sys/stat.h>
-
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -40,6 +38,14 @@ class SystemIdSource final : public IdSource {
   int Pid() override;
 };
 
+// An inotify instance with its one watch, on answers/: `wd` is the descriptor
+// inotify_add_watch(2) gave for answers/, which tells the watch of answers/
+// from the watch of a directory that has taken its place.
+struct AnswersWatch {
+  FileDescriptor inotify;
+  int wd;
+};
+
 // The client of the merge spool (section 8a): it writes the request to
 // incoming/ID.json and waits for the answer answers/ID.json. The client uses
 // the spool's directories but does not make them: a missing one is the error
@@ -71,12 +77,11 @@ class SpoolClient {
   // wait is FailedPrecondition; another read failure keeps its status.
   absl::StatusOr<SpoolAnswer> Await(std::string_view id) const;
 
-  // The two halves of Await, apart so that a test can set the watch itself:
-  // WatchAnswers returns an inotify descriptor with the watch on answers/,
-  // and AwaitOn waits on a descriptor so made, with Await's reads and
-  // refusals. The caller sets the watch before AwaitOn's first read.
-  absl::StatusOr<FileDescriptor> WatchAnswers() const;
-  absl::StatusOr<SpoolAnswer> AwaitOn(const FileDescriptor &inotify,
+  // The two halves of Await: WatchAnswers places the watch on answers/, and
+  // AwaitOn reads and waits with a watch so placed. The watch comes before
+  // the first read, so the caller of AwaitOn places it first.
+  absl::StatusOr<AnswersWatch> WatchAnswers() const;
+  absl::StatusOr<SpoolAnswer> AwaitOn(const AnswersWatch &watch,
                                       std::string_view id) const;
 
  private:
@@ -85,16 +90,6 @@ class SpoolClient {
   // The counter of the client's ids, per client, from 0.
   std::atomic<uint64_t> counter_{0};
 };
-
-// Whether answers/ is still the directory the watch was placed on: false if it
-// was removed, replaced with a non-directory, or replaced with a new directory.
-bool IsWatchedDirectoryValid(std::string_view answers_dir,
-                             const absl::StatusOr<struct stat> &watch_st);
-
-// Waits for an inotify event on answers/ and checks for directory removal.
-absl::Status WaitForAnswerEvent(const FileDescriptor &inotify,
-                                std::string_view answers_dir,
-                                const absl::StatusOr<struct stat> &watch_st);
 
 }  // namespace dcfs::spool
 

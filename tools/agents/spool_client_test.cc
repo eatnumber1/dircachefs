@@ -28,8 +28,8 @@
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
-#include "absl/status/status_matchers.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
@@ -308,16 +308,16 @@ TEST_F(SpoolClientTest, AwaitReturnsAnAnswerWrittenWhileItWaits) {
 TEST_F(SpoolClientTest, TheWatchTakesTheRenameAndNotTheCreate) {
   FakeIdSource ids;
   SpoolClient client(root_, ids);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor watch, client.WatchAnswers());
+  ASSERT_OK_AND_ASSIGN(AnswersWatch watch, client.WatchAnswers());
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor created,
       syscalls::open(Path("answers/.tmp"), O_WRONLY | O_CREAT, kFileMode));
   ASSERT_THAT(created.Close(), IsOk());
-  EXPECT_THAT(syscalls::poll(watch, POLLIN, 0), IsOkAndHolds(0));
+  EXPECT_THAT(syscalls::poll(watch.inotify, POLLIN, 0), IsOkAndHolds(0));
 
   ASSERT_THAT(syscalls::rename(Path("answers/.tmp"), Answer(kId)), IsOk());
-  EXPECT_THAT(syscalls::poll(watch, POLLIN, 0), IsOkAndHolds(POLLIN));
+  EXPECT_THAT(syscalls::poll(watch.inotify, POLLIN, 0), IsOkAndHolds(POLLIN));
 }
 
 // The kernel drops the watch when answers/ is removed (inotify(7) IN_IGNORED),
@@ -327,7 +327,7 @@ TEST_F(SpoolClientTest, TheWatchTakesTheRenameAndNotTheCreate) {
 TEST_F(SpoolClientTest, AwaitOnReturnsAnErrorWhenAnswersIsRemoved) {
   FakeIdSource ids;
   SpoolClient client(root_, ids);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor watch, client.WatchAnswers());
+  ASSERT_OK_AND_ASSIGN(AnswersWatch watch, client.WatchAnswers());
   ASSERT_THAT(syscalls::rmdir(Path("answers")), IsOk());
   EXPECT_THAT(client.AwaitOn(watch, kId),
               StatusIs(absl::StatusCode::kFailedPrecondition,
@@ -339,33 +339,9 @@ TEST_F(SpoolClientTest, AwaitOnReturnsAnErrorWhenAnswersIsRemoved) {
 TEST_F(SpoolClientTest, AwaitOnReturnsAnErrorWhenAnswersIsMoved) {
   FakeIdSource ids;
   SpoolClient client(root_, ids);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor watch, client.WatchAnswers());
+  ASSERT_OK_AND_ASSIGN(AnswersWatch watch, client.WatchAnswers());
   ASSERT_THAT(syscalls::rename(Path("answers"), Path("moved")), IsOk());
   EXPECT_THAT(client.AwaitOn(watch, kId),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("answers/ was removed or moved")));
-}
-
-// Inotify drops events on queue overflow (IN_Q_OVERFLOW): if answers/ was
-// removed or moved during the overflow, the deletion event never arrived.
-// The wait must check that the directory is still valid and return the same
-// error instead of blocking forever in poll(2).
-TEST_F(SpoolClientTest,
-       AwaitOnReturnsAnErrorWhenQueueOverflowsAndAnswersIsRemoved) {
-  ASSERT_OK_AND_ASSIGN(auto pair,
-                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  auto &[reader, writer] = pair;
-
-  struct inotify_event event{};
-  event.wd = -1;
-  event.mask = IN_Q_OVERFLOW;
-  ASSERT_THAT(backing::Write(writer, &event, sizeof(event)), IsOk());
-
-  FakeIdSource ids;
-  SpoolClient client(root_, ids);
-  ASSERT_THAT(syscalls::rmdir(Path("answers")), IsOk());
-
-  EXPECT_THAT(client.AwaitOn(reader, kId),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("answers/ was removed or moved")));
 }
@@ -373,8 +349,9 @@ TEST_F(SpoolClientTest,
 // The kernel's limit on the events a new inotify instance queues before it
 // queues IN_Q_OVERFLOW instead (inotify(7): /proc/sys/fs/inotify/
 // max_queued_events, read when the instance is made), set to `limit` for a
-// test that needs a real overflow of two events and not 16384. Returns the old
-// value for the caller to put back.
+// test that needs a real overflow of two events and not 16384 (inotify(7):
+// "Events in excess of this limit are dropped, but an IN_Q_OVERFLOW event is
+// always generated"). Returns the old value for the caller to put back.
 constexpr std::string_view kMaxQueuedEvents =
     "/proc/sys/fs/inotify/max_queued_events";
 
@@ -387,12 +364,10 @@ absl::StatusOr<std::string> SetMaxQueuedEvents(std::string_view limit) {
   return old;
 }
 
-// Makes the watch of `client` overflow: with the limit at 1 the first rename
-// into answers/ queues IN_MOVED_TO and the second queues IN_Q_OVERFLOW, after
-// which the kernel queues nothing more until the queue is read (inotify(7):
-// "the kernel generates an IN_Q_OVERFLOW event", wd -1). The events that follow,
-// such as the removal of answers/, are therefore lost: the case an overflow
-// check is for.
+// Overflows the watch of answers/ (made with the limit at 1): the first
+// rename into answers/ queues IN_MOVED_TO and the second is in excess of the
+// limit, so IN_Q_OVERFLOW is queued in its place. Events that follow, such as
+// the removal of answers/, are dropped: the case an overflow check is for.
 absl::Status OverflowTheWatch(const std::string &root) {
   for (std::string_view name : {"a.json", "b.json"}) {
     RETURN_IF_ERROR(agents::WriteFileAtomically(root, name, "{}", kFileMode));
@@ -414,7 +389,7 @@ TEST_F(SpoolClientTest,
 
   FakeIdSource ids;
   SpoolClient client(root_, ids);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor watch, client.WatchAnswers());
+  ASSERT_OK_AND_ASSIGN(AnswersWatch watch, client.WatchAnswers());
   ASSERT_THAT(OverflowTheWatch(root_), IsOk());
   ASSERT_THAT(syscalls::rename(Path("answers"), Path("moved")), IsOk());
   ASSERT_THAT(syscalls::mkdir(Path("answers"), kDirMode), IsOk());
@@ -424,74 +399,46 @@ TEST_F(SpoolClientTest,
                        HasSubstr("answers/ was removed or moved")));
 }
 
-TEST_F(SpoolClientTest, IsWatchedDirectoryValidChecksInodeAndFileType) {
-  ASSERT_OK_AND_ASSIGN(struct stat initial_st, syscalls::stat(Path("answers")));
-  EXPECT_TRUE(IsWatchedDirectoryValid(Path("answers"), initial_st));
+// The same overflow with answers/ moved away and nothing in its place: the
+// path is gone, so the watch is lost.
+TEST_F(SpoolClientTest,
+       AwaitOnReturnsAnErrorWhenQueueOverflowsAndAnswersIsMoved) {
+  ASSERT_OK_AND_ASSIGN(std::string old_limit, SetMaxQueuedEvents("1"));
+  absl::Cleanup restore = [&] { SetMaxQueuedEvents(old_limit).IgnoreError(); };
 
-  // A missing directory is not valid.
-  ASSERT_THAT(syscalls::rmdir(Path("answers")), IsOk());
-  EXPECT_FALSE(IsWatchedDirectoryValid(Path("answers"), initial_st));
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  ASSERT_OK_AND_ASSIGN(AnswersWatch watch, client.WatchAnswers());
+  ASSERT_THAT(OverflowTheWatch(root_), IsOk());
+  ASSERT_THAT(syscalls::rename(Path("answers"), Path("moved")), IsOk());
 
-  // A regular file in place of the directory is not valid.
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor f,
-      syscalls::open(Path("answers"), O_WRONLY | O_CREAT, kFileMode));
-  ASSERT_THAT(f.Close(), IsOk());
-  EXPECT_FALSE(IsWatchedDirectoryValid(Path("answers"), initial_st));
-  ASSERT_THAT(syscalls::unlink(Path("answers")), IsOk());
-
-  // A newly created directory has a different inode, so it is not the watched
-  // directory.
-  ASSERT_THAT(syscalls::mkdir(Path("answers"), kDirMode), IsOk());
-  EXPECT_FALSE(IsWatchedDirectoryValid(Path("answers"), initial_st));
-
-  // A directory with the same inode but a different device number is not valid.
-  ASSERT_OK_AND_ASSIGN(struct stat current_st, syscalls::stat(Path("answers")));
-  struct stat forged_dev = current_st;
-  forged_dev.st_dev++;
-  EXPECT_FALSE(IsWatchedDirectoryValid(Path("answers"), forged_dev));
-
-  // If there was no initial stat (watch_st not OK), an existing directory is
-  // accepted as valid.
-  EXPECT_TRUE(
-      IsWatchedDirectoryValid(Path("answers"), absl::NotFoundError("no stat")));
+  EXPECT_THAT(client.AwaitOn(watch, kId),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("answers/ was removed or moved")));
 }
 
-TEST_F(SpoolClientTest, WaitForAnswerEventHandlesMasks) {
-  ASSERT_OK_AND_ASSIGN(struct stat watch_st, syscalls::stat(Path("answers")));
+// An overflow that left answers/ where it was is not an error: the wait goes
+// on and reads the directory again, where the answer is. The thread writes the
+// answer while AwaitOn runs, so the test does not force the order of the
+// thread and the first read (as AwaitReturnsAnAnswerWrittenWhileItWaits does
+// not, F460); when the thread is first, the overflow is never looked at and the
+// test only checks the answer.
+TEST_F(SpoolClientTest, AwaitOnGoesOnWhenQueueOverflowsAndAnswersStaysPut) {
+  ASSERT_OK_AND_ASSIGN(std::string old_limit, SetMaxQueuedEvents("1"));
+  absl::Cleanup restore = [&] { SetMaxQueuedEvents(old_limit).IgnoreError(); };
 
-  // Normal answer event: IN_MOVED_TO returns OK.
-  {
-    ASSERT_OK_AND_ASSIGN(auto pair,
-                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-    struct inotify_event event{};
-    event.mask = IN_MOVED_TO;
-    ASSERT_THAT(backing::Write(pair.second, &event, sizeof(event)), IsOk());
-    EXPECT_THAT(WaitForAnswerEvent(pair.first, Path("answers"), watch_st),
-                IsOk());
-  }
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  ASSERT_OK_AND_ASSIGN(AnswersWatch watch, client.WatchAnswers());
+  ASSERT_THAT(OverflowTheWatch(root_), IsOk());
 
-  // Removal event: IN_DELETE_SELF returns FailedPrecondition.
-  {
-    ASSERT_OK_AND_ASSIGN(auto pair,
-                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-    struct inotify_event event{};
-    event.mask = IN_DELETE_SELF;
-    ASSERT_THAT(backing::Write(pair.second, &event, sizeof(event)), IsOk());
-    EXPECT_THAT(WaitForAnswerEvent(pair.first, Path("answers"), watch_st),
-                StatusIs(absl::StatusCode::kFailedPrecondition));
-  }
-
-  // Overflow event when answers/ is valid returns OK.
-  {
-    ASSERT_OK_AND_ASSIGN(auto pair,
-                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-    struct inotify_event event{};
-    event.mask = IN_Q_OVERFLOW;
-    ASSERT_THAT(backing::Write(pair.second, &event, sizeof(event)), IsOk());
-    EXPECT_THAT(WaitForAnswerEvent(pair.first, Path("answers"), watch_st),
-                IsOk());
-  }
+  std::atomic<bool> written{false};
+  std::thread runner([&] { written = WriteAnswer(kId, "granted").ok(); });
+  absl::StatusOr<SpoolAnswer> answer = client.AwaitOn(watch, kId);
+  runner.join();
+  ASSERT_TRUE(written.load());
+  ASSERT_THAT(answer, IsOk());
+  EXPECT_EQ(answer->id(), std::string(kId));
 }
 
 TEST_F(SpoolClientTest, WatchAnswersFailsWhenAnswersDirMissing) {

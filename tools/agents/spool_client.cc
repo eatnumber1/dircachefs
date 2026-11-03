@@ -7,7 +7,6 @@
 #include <poll.h>
 #include <sys/inotify.h>
 #include <sys/poll.h>
-#include <sys/stat.h>
 // NOLINTEND(modernize-deprecated-headers)
 
 #include <cstdint>
@@ -53,40 +52,38 @@ std::string NextId(IdSource &ids, uint64_t counter) {
   return absl::StrCat(ids.UnixNanos(), "-", ids.Pid(), "-", counter);
 }
 
-}  // namespace
-
-// Whether answers/ is still the directory the watch was placed on: false if it
-// was removed, replaced with a non-directory, or replaced with a new directory.
-bool IsWatchedDirectoryValid(std::string_view answers_dir,
-                             const absl::StatusOr<struct stat> &watch_st) {
-  absl::StatusOr<struct stat> current_st = syscalls::stat(answers_dir);
-  if (!current_st.ok() || !S_ISDIR(current_st->st_mode)) {
-    return false;
-  }
-  if (!watch_st.ok()) {
-    return true;
-  }
-  return current_st->st_ino == watch_st->st_ino &&
-         current_st->st_dev == watch_st->st_dev;
+// Whether the queue overflowed and left the watch not on answers/: the events
+// of an overflow are dropped (inotify(7), /proc/sys/fs/inotify/
+// max_queued_events: "Events in excess of this limit are dropped, but an
+// IN_Q_OVERFLOW event is always generated"), the removal or move of answers/
+// among them, and a new answers/ may stand at the path. inotify_add_watch(2)
+// on the path "returns a unique watch descriptor ... for the filesystem object
+// (inode)", and "If the filesystem object was already being watched ... the
+// descriptor for the existing watch is returned", so the descriptor of the
+// watch placed first comes back if and only if the path is still its inode;
+// another descriptor, or a failure (the path is gone), means the watch is not
+// on answers/ and no answer will come to it.
+bool IsWatchLost(const AnswersWatch &watch, std::string_view answers_dir) {
+  absl::StatusOr<int> wd =
+      syscalls::inotify_add_watch(watch.inotify, answers_dir, kAnswerEvents);
+  return !wd.ok() || *wd != watch.wd;
 }
 
-// Waits for an inotify event on answers/ and checks for directory removal.
-absl::Status WaitForAnswerEvent(const FileDescriptor &inotify,
-                                std::string_view answers_dir,
-                                const absl::StatusOr<struct stat> &watch_st) {
-  RETURN_IF_ERROR(syscalls::poll(inotify, POLLIN, -1).status());
-  ASSIGN_OR_RETURN(uint32_t seen, agents::DrainInotifyMasks(inotify));
-  if ((seen & kAnswersGone) != 0) {
-    return FailedPreconditionErrorBuilder()
-           << "answers/ was removed or moved during the wait";
-  }
-  if ((seen & IN_Q_OVERFLOW) != 0 &&
-      !IsWatchedDirectoryValid(answers_dir, watch_st)) {
+// Waits for an event on the watch of answers/ and reads it away. An error if
+// the watch cannot see an answer any more.
+absl::Status WaitForAnswerEvent(const AnswersWatch &watch,
+                                std::string_view answers_dir) {
+  RETURN_IF_ERROR(syscalls::poll(watch.inotify, POLLIN, -1).status());
+  ASSIGN_OR_RETURN(uint32_t seen, agents::DrainInotifyMasks(watch.inotify));
+  if ((seen & kAnswersGone) != 0 ||
+      ((seen & IN_Q_OVERFLOW) != 0 && IsWatchLost(watch, answers_dir))) {
     return FailedPreconditionErrorBuilder()
            << "answers/ was removed or moved during the wait";
   }
   return absl::OkStatus();
 }
+
+}  // namespace
 
 uint64_t SystemIdSource::UnixNanos() {
   // The wall clock in nanoseconds since the epoch, the id's <unix ns>: the
@@ -120,24 +117,23 @@ absl::StatusOr<std::string> SpoolClient::Submit(const SpoolRequest &request) {
   return id;
 }
 
-absl::StatusOr<FileDescriptor> SpoolClient::WatchAnswers() const {
+absl::StatusOr<AnswersWatch> SpoolClient::WatchAnswers() const {
   ASSIGN_OR_RETURN(FileDescriptor inotify, syscalls::inotify_init1(0));
-  RETURN_IF_ERROR(
-      syscalls::inotify_add_watch(inotify, absl::StrCat(spool_dir_, "/answers"),
-                                  kAnswerEvents)
-          .status());
-  return inotify;
+  ASSIGN_OR_RETURN(int wd, syscalls::inotify_add_watch(
+                               inotify, absl::StrCat(spool_dir_, "/answers"),
+                               kAnswerEvents));
+  return AnswersWatch{.inotify = std::move(inotify), .wd = wd};
 }
 
 absl::StatusOr<SpoolAnswer> SpoolClient::Await(std::string_view id) const {
   // The watch before the first read: an answer written in between is seen by
   // the read or by the event, not lost (the runner's atomic write is a rename,
   // the IN_MOVED_TO the watch takes).
-  ASSIGN_OR_RETURN(FileDescriptor inotify, WatchAnswers());
-  return AwaitOn(inotify, id);
+  ASSIGN_OR_RETURN(AnswersWatch watch, WatchAnswers());
+  return AwaitOn(watch, id);
 }
 
-absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const FileDescriptor &inotify,
+absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const AnswersWatch &watch,
                                                  std::string_view id) const {
   // The path is made from the id, so the id is checked first: an id with a '/'
   // or a ".." would reach outside answers/.
@@ -146,7 +142,6 @@ absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const FileDescriptor &inotify,
            << "the id awaited must be a client id";
   }
   std::string answers_dir = absl::StrCat(spool_dir_, "/answers");
-  absl::StatusOr<struct stat> watch_st = syscalls::stat(answers_dir);
   std::string answer_path = absl::StrCat(answers_dir, "/", id, ".json");
   while (true) {
     // The answer, if it is there: the wait is for the file, not for an event,
@@ -158,7 +153,7 @@ absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const FileDescriptor &inotify,
         return text.status();
       }
       // No answer yet: wait for the event, read it away, and look again.
-      RETURN_IF_ERROR(WaitForAnswerEvent(inotify, answers_dir, watch_st));
+      RETURN_IF_ERROR(WaitForAnswerEvent(watch, answers_dir));
       continue;
     }
     absl::StatusOr<SpoolAnswer> answer = ParseAnswer(*text);
