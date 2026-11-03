@@ -20,7 +20,7 @@ of machine state is local and not in the repository.
 | F432 | Check that fails on a prebuilt or mixed-ABI link | queued | F432 |
 | F437 | Widen F419: licence in every Bazel rule, no LGPL in static | queued | F437 |
 | F438 | Replace glibc in the static build | waits on Milner | F438 |
-| F439 | Replace libnuma with our own syscalls | queued | F439 |
+| F439 | libnuma comes in only through libfuse's io_uring module: goes with F440 | russ decides | F439 |
 | F440 | libfuse: link dynamically or speak FUSE ourselves | russ decides | F440 |
 
 ## Scope (russ, 2026-10-31)
