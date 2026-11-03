@@ -2,11 +2,14 @@
 #ifndef DCFS_TOOLS_AGENTS_SPOOL_CLIENT_H_
 #define DCFS_TOOLS_AGENTS_SPOOL_CLIENT_H_
 
+#include <sys/stat.h>
+
 #include <atomic>
 #include <cstdint>
 #include <string>
 #include <string_view>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
 #include "tools/agents/spool.pb.h"
@@ -82,6 +85,16 @@ class SpoolClient {
   // The counter of the client's ids, per client, from 0.
   std::atomic<uint64_t> counter_{0};
 };
+
+// Whether answers/ is still the directory the watch was placed on: false if it
+// was removed, replaced with a non-directory, or replaced with a new directory.
+bool IsWatchedDirectoryValid(std::string_view answers_dir,
+                             const absl::StatusOr<struct stat> &watch_st);
+
+// Waits for an inotify event on answers/ and checks for directory removal.
+absl::Status WaitForAnswerEvent(const FileDescriptor &inotify,
+                                std::string_view answers_dir,
+                                const absl::StatusOr<struct stat> &watch_st);
 
 }  // namespace dcfs::spool
 

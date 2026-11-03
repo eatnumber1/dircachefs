@@ -16,7 +16,6 @@
 // NOLINTEND(modernize-deprecated-headers)
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/types.h>
 
 #include <atomic>
 #include <cstddef>
@@ -367,6 +366,82 @@ TEST_F(SpoolClientTest,
   EXPECT_THAT(client.AwaitOn(reader, kId),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("answers/ was removed or moved")));
+}
+
+TEST_F(SpoolClientTest, IsWatchedDirectoryValidChecksInodeAndFileType) {
+  ASSERT_OK_AND_ASSIGN(struct stat initial_st, syscalls::stat(Path("answers")));
+  EXPECT_TRUE(IsWatchedDirectoryValid(Path("answers"), initial_st));
+
+  // A missing directory is not valid.
+  ASSERT_THAT(syscalls::rmdir(Path("answers")), IsOk());
+  EXPECT_FALSE(IsWatchedDirectoryValid(Path("answers"), initial_st));
+
+  // A regular file in place of the directory is not valid.
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor f,
+      syscalls::open(Path("answers"), O_WRONLY | O_CREAT, kFileMode));
+  ASSERT_THAT(f.Close(), IsOk());
+  EXPECT_FALSE(IsWatchedDirectoryValid(Path("answers"), initial_st));
+  ASSERT_THAT(syscalls::unlink(Path("answers")), IsOk());
+
+  // A newly created directory has a different inode, so it is not the watched
+  // directory.
+  ASSERT_THAT(syscalls::mkdir(Path("answers"), kDirMode), IsOk());
+  EXPECT_FALSE(IsWatchedDirectoryValid(Path("answers"), initial_st));
+
+  // A directory with the same inode but a different device number is not valid.
+  ASSERT_OK_AND_ASSIGN(struct stat current_st, syscalls::stat(Path("answers")));
+  struct stat forged_dev = current_st;
+  forged_dev.st_dev++;
+  EXPECT_FALSE(IsWatchedDirectoryValid(Path("answers"), forged_dev));
+
+  // If there was no initial stat (watch_st not OK), an existing directory is
+  // accepted as valid.
+  EXPECT_TRUE(
+      IsWatchedDirectoryValid(Path("answers"), absl::NotFoundError("no stat")));
+}
+
+TEST_F(SpoolClientTest, WaitForAnswerEventHandlesMasks) {
+  ASSERT_OK_AND_ASSIGN(struct stat watch_st, syscalls::stat(Path("answers")));
+
+  // Normal answer event: IN_MOVED_TO returns OK.
+  {
+    ASSERT_OK_AND_ASSIGN(auto pair,
+                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    struct inotify_event event{};
+    event.mask = IN_MOVED_TO;
+    ASSERT_THAT(backing::Write(pair.second, &event, sizeof(event)), IsOk());
+    EXPECT_THAT(WaitForAnswerEvent(pair.first, Path("answers"), watch_st),
+                IsOk());
+  }
+
+  // Removal event: IN_DELETE_SELF returns FailedPrecondition.
+  {
+    ASSERT_OK_AND_ASSIGN(auto pair,
+                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    struct inotify_event event{};
+    event.mask = IN_DELETE_SELF;
+    ASSERT_THAT(backing::Write(pair.second, &event, sizeof(event)), IsOk());
+    EXPECT_THAT(WaitForAnswerEvent(pair.first, Path("answers"), watch_st),
+                StatusIs(absl::StatusCode::kFailedPrecondition));
+  }
+
+  // Overflow event when answers/ is valid returns OK.
+  {
+    ASSERT_OK_AND_ASSIGN(auto pair,
+                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    struct inotify_event event{};
+    event.mask = IN_Q_OVERFLOW;
+    ASSERT_THAT(backing::Write(pair.second, &event, sizeof(event)), IsOk());
+    EXPECT_THAT(WaitForAnswerEvent(pair.first, Path("answers"), watch_st),
+                IsOk());
+  }
+}
+
+TEST_F(SpoolClientTest, WatchAnswersFailsWhenAnswersDirMissing) {
+  FakeIdSource ids;
+  SpoolClient client(Path("nonexistent_spool"), ids);
+  EXPECT_THAT(client.WatchAnswers(), StatusIs(absl::StatusCode::kNotFound));
 }
 
 // Await builds the answer's path from the id, so an id that is not a client id

@@ -8,7 +8,6 @@
 #include <sys/inotify.h>
 #include <sys/poll.h>
 #include <sys/stat.h>
-#include <sys/types.h>
 // NOLINTEND(modernize-deprecated-headers)
 
 #include <cstdint>
@@ -54,6 +53,8 @@ std::string NextId(IdSource &ids, uint64_t counter) {
   return absl::StrCat(ids.UnixNanos(), "-", ids.Pid(), "-", counter);
 }
 
+}  // namespace
+
 // Whether answers/ is still the directory the watch was placed on: false if it
 // was removed, replaced with a non-directory, or replaced with a new directory.
 bool IsWatchedDirectoryValid(std::string_view answers_dir,
@@ -62,11 +63,11 @@ bool IsWatchedDirectoryValid(std::string_view answers_dir,
   if (!current_st.ok() || !S_ISDIR(current_st->st_mode)) {
     return false;
   }
-  if (watch_st.ok() && (current_st->st_ino != watch_st->st_ino ||
-                        current_st->st_dev != watch_st->st_dev)) {
-    return false;
+  if (!watch_st.ok()) {
+    return true;
   }
-  return true;
+  return current_st->st_ino == watch_st->st_ino &&
+         current_st->st_dev == watch_st->st_dev;
 }
 
 // Waits for an inotify event on answers/ and checks for directory removal.
@@ -75,16 +76,17 @@ absl::Status WaitForAnswerEvent(const FileDescriptor &inotify,
                                 const absl::StatusOr<struct stat> &watch_st) {
   RETURN_IF_ERROR(syscalls::poll(inotify, POLLIN, -1).status());
   ASSIGN_OR_RETURN(uint32_t seen, agents::DrainInotifyMasks(inotify));
-  if ((seen & kAnswersGone) != 0 ||
-      ((seen & IN_Q_OVERFLOW) != 0 &&
-       !IsWatchedDirectoryValid(answers_dir, watch_st))) {
+  if ((seen & kAnswersGone) != 0) {
+    return FailedPreconditionErrorBuilder()
+           << "answers/ was removed or moved during the wait";
+  }
+  if ((seen & IN_Q_OVERFLOW) != 0 &&
+      !IsWatchedDirectoryValid(answers_dir, watch_st)) {
     return FailedPreconditionErrorBuilder()
            << "answers/ was removed or moved during the wait";
   }
   return absl::OkStatus();
 }
-
-}  // namespace
 
 uint64_t SystemIdSource::UnixNanos() {
   // The wall clock in nanoseconds since the epoch, the id's <unix ns>: the
