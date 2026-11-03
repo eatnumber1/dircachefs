@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/spool_git.h"
 
-#include <fcntl.h>  // AT_SYMLINK_NOFOLLOW
-#include <sys/stat.h>
+#include <fcntl.h>     // AT_SYMLINK_NOFOLLOW
 #include <sys/wait.h>  // W_EXITCODE
-#include <unistd.h>    // environ
 
 #include <cerrno>
 #include <iterator>
@@ -24,6 +22,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/syscalls_process.h"
 #include "tools/agents/spool.pb.h"
 #include "tools/agents/spool_runner.h"
 
@@ -49,8 +48,7 @@ bool ExitedZero(const ProgramRun &run) { return run.wait_status == 0; }
 // reflogs").
 std::vector<std::pair<std::string, std::string>> GitEnvironment() {
   std::vector<std::pair<std::string, std::string>> environment;
-  for (char **entry = environ; *entry != nullptr; ++entry) {
-    std::string_view variable(*entry);
+  for (std::string_view variable : syscalls::environment()) {
     if (variable.starts_with("GIT_")) continue;
     environment.push_back(absl::StrSplit(variable, absl::MaxSplits('=', 1)));
   }

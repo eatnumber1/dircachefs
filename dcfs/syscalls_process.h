@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -44,6 +45,9 @@ absl::Status pause();  // returns (EINTR) once a signal handler ran
 // (0 for the calling thread).
 absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask);
 [[noreturn]] void _exit(int status);
+// The process's environment as it is now, after any setenv(3): environ(7)'s
+// entries, each "name=value". The caller has one thread, as for setenv.
+std::vector<std::string> environment();
 
 }  // namespace dcfs::syscalls
 

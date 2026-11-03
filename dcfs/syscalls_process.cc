@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
@@ -89,5 +90,15 @@ absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask) {
 }
 
 void _exit(int status) { ::_exit(status); }
+
+std::vector<std::string> environment() {
+  // environ(7): "an array of pointers to strings", whose "last pointer in
+  // this array has the value NULL".
+  std::vector<std::string> entries;
+  for (char **entry = environ; *entry != nullptr; ++entry) {
+    entries.emplace_back(*entry);
+  }
+  return entries;
+}
 
 }  // namespace dcfs::syscalls
