@@ -333,6 +333,17 @@ void ExpectEveryProcessDead(
   }
 }
 
+// The payload below `launcher`: the process that calls itself pid 2,
+// bubblewrap's init being pid 1.
+constexpr pid_t kPayloadInnerPid = 2;
+
+absl::StatusOr<pid_t> PayloadPid(pid_t launcher) {
+  for (const ProcStat &stat : Descendants(AllProcesses(), launcher)) {
+    if (InnermostPid(stat.pid) == kPayloadInnerPid) return stat.pid;
+  }
+  return absl::NotFoundError("no process below the launcher is pid 2");
+}
+
 }  // namespace
 
 absl::StatusOr<pid_t> WaitForDaemon(const Started &started) {
@@ -435,13 +446,8 @@ void ExpectSigtermOfThePayloadRunsItsHandler(Started started,
   };
   ASSERT_OK_AND_ASSIGN(std::string said, ReadFirstLine(started.output));
   ASSERT_EQ(said, "ready\n");
-  // The payload is pid 2 of the namespace, bubblewrap's init being pid 1.
-  std::optional<pid_t> payload;
-  for (const ProcStat &stat : Descendants(AllProcesses(), launcher)) {
-    if (InnermostPid(stat.pid) == 2) payload = stat.pid;
-  }
-  ASSERT_TRUE(payload.has_value());
-  ASSERT_THAT(syscalls::kill(*payload, SIGTERM), IsOk());
+  ASSERT_OK_AND_ASSIGN(pid_t payload, PayloadPid(launcher));
+  ASSERT_THAT(syscalls::kill(payload, SIGTERM), IsOk());
   int status = 0;
   ASSERT_THAT(syscalls::waitpid(launcher, &status, 0), IsOk());
   reaped = true;

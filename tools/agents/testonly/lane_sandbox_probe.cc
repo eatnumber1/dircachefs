@@ -26,6 +26,8 @@
 // the sandbox shows it /usr, and no dynamic loader or library of the guest.
 
 #include <fcntl.h>
+// include-cleaner looks for sigaction and SIGTERM in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -190,7 +192,7 @@ absl::Status Daemon() {
 // The path catch-term's handler creates: argv's own string, set before the
 // handler is installed and read only by it.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-const char *g_term_marker = nullptr;
+std::string_view g_term_marker;
 
 // Creates the marker and ends: the one thing the payload does with a SIGTERM.
 void OnTerm(int /*signal*/) {
@@ -199,7 +201,7 @@ void OnTerm(int /*signal*/) {
 }
 
 // Waits with a SIGTERM handler that leaves a file at `path`.
-absl::Status CatchTerm(const char *path) {
+absl::Status CatchTerm(std::string_view path) {
   g_term_marker = path;
   struct sigaction action = {};
   action.sa_handler = OnTerm;
@@ -256,10 +258,14 @@ absl::Status Dispatch(const std::vector<std::string_view> &args) {
 
 }  // namespace
 
+// `catch-term PATH` and its program name: the one subcommand that takes the
+// raw argument (the handler keeps it), so it is chosen before Dispatch.
+constexpr int kCatchTermArguments = 3;
+
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
   absl::Status status =
-      (argc == 3 && std::string_view(argv[1]) == "catch-term")
+      (argc == kCatchTermArguments && std::string_view(argv[1]) == "catch-term")
           ? CatchTerm(argv[2])
           : Dispatch(std::vector<std::string_view>(argv + 1, argv + argc));
   if (std::fflush(stdout) != 0 && status.ok()) {
