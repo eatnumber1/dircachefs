@@ -4814,37 +4814,150 @@ class LaneSandboxTest(unittest.TestCase):
         self.assertIn("--detach", err.getvalue())
         launch.assert_not_called()
 
-    def test_the_launcher_is_found_without_a_flag_or_the_variable(self):
+    def _resolve_environ(self, **extra):
+        """The environment resolve_lane_sandbox_launcher reads: a HOME, the
+        dashboard and foreman's runs below the test's root."""
+        return dict({"HOME": self._home(),
+                     "DCFS_MAIN_REPO": self.main,
+                     "DCFS_DASHBOARD_DIR": os.path.join(self.root, "dash"),
+                     "DCFS_FOREMAN_DIR": os.path.join(self.root, "runs")},
+                    **extra)
+
+    @staticmethod
+    def _write(path, text="a launcher\n"):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def _installed(self, home):
+        """The launcher and bwrap the install step would leave in `home`."""
+        installed = os.path.join(home, foreman.LANE_SANDBOX_INSTALL_DIR)
+        return (self._write(os.path.join(installed, "lane_sandbox_launcher")),
+                self._write(os.path.join(installed, "bwrap"), "a bwrap\n"))
+
+    def test_the_launcher_is_the_flag_the_variable_or_the_installed_one(self):
         # F9: a default that flips the wrap on must resolve the launcher
-        # itself. The order: the flag, $DCFS_LANE_SANDBOX_LAUNCHER, then the
-        # Bazel output of the checkout foreman.py is in, then of the lane.
-        build = os.path.join("bazel-bin", "tools", "agents",
-                             "lane_sandbox_launcher")
-        script_root = os.path.join(self.root, "script-checkout")
-        found = {}
-        for name, root in (("script", script_root), ("lane", self.lane)):
-            path = os.path.join(root, build)
-            os.makedirs(os.path.dirname(path))
-            with open(path, "w", encoding="utf-8") as f:
-                f.write("a built launcher\n")
-            found[name] = path
+        # itself; finding B of the slice 4 decision review: from a place no
+        # sandbox can write, the install step's directory below HOME, which
+        # no sandbox binds. Its bubblewrap is the `bwrap` beside it as named.
+        environ = self._resolve_environ()
+        out = os.path.join(self.root, "runs", "S1")
         resolve = foreman.resolve_lane_sandbox_launcher
-        with mock.patch.object(foreman, "SCRIPT_CHECKOUT", script_root):
-            self.assertEqual(
-                resolve("/flag", {"DCFS_LANE_SANDBOX_LAUNCHER": "/env"},
-                        self.lane)[0], "/flag")
-            self.assertEqual(
-                resolve(None, {"DCFS_LANE_SANDBOX_LAUNCHER": "/env"},
-                        self.lane)[0], "/env")
-            self.assertEqual(resolve(None, {}, self.lane)[0],
-                             found["script"])
-            os.unlink(found["script"])
-            self.assertEqual(resolve(None, {}, self.lane)[0], found["lane"])
-            os.unlink(found["lane"])
-            path, searched = resolve(None, {}, self.lane)
-        self.assertIsNone(path)
-        self.assertEqual(searched, [os.path.join(script_root, build),
-                                    os.path.join(self.lane, build)])
+        self.assertEqual(
+            resolve("/flag/l", dict(environ, DCFS_LANE_SANDBOX_LAUNCHER="/e/l"),
+                    self.lane, out),
+            ("/flag/l", "/flag/bwrap", None))
+        self.assertEqual(
+            resolve(None, dict(environ, DCFS_LANE_SANDBOX_LAUNCHER="/e/l"),
+                    self.lane, out),
+            ("/e/l", "/e/bwrap", None))
+        launcher, why = resolve(None, environ, self.lane, out)[::2]
+        self.assertIsNone(launcher)
+        self.assertIn("bazel run //tools/agents:install_lane_sandbox", why)
+        installed, bwrap = self._installed(environ["HOME"])
+        self.assertEqual(resolve(None, environ, self.lane, out),
+                         (installed, bwrap, None))
+
+    def test_a_launcher_a_lane_sandbox_can_write_is_refused(self):
+        # Finding B: a worker that can write the launcher or its bwrap can
+        # put a stub there that runs every later run unwrapped, while the run
+        # is recorded as wrapped. bazel-bin is in the shared output base
+        # (~/.cache/bazel, writable in every sandbox); the lane's bazel-bin is
+        # a link the lane's worker can repoint.
+        environ = self._resolve_environ()
+        home = environ["HOME"]
+        out = os.path.join(self.root, "runs", "S1")
+        output_base = os.path.join(home, ".cache", "bazel", "_bazel_u", "x",
+                                   "bin")
+        built = self._write(os.path.join(output_base, "tools", "agents",
+                                         "lane_sandbox_launcher"))
+        checkout = os.path.join(self.root, "checkout")
+        os.makedirs(checkout)
+        os.symlink(output_base, os.path.join(checkout, "bazel-bin"))
+        safe = os.path.join(self.root, "safe-bin")
+        safe_launcher = self._write(os.path.join(
+            safe, "tools", "agents", "lane_sandbox_launcher"))
+        self._write(os.path.join(safe, "tools", "agents", "bwrap"))
+        os.symlink(safe, os.path.join(self.lane, "bazel-bin"))
+        for path in (
+                built,
+                os.path.join(checkout, "bazel-bin", "tools", "agents",
+                             "lane_sandbox_launcher"),
+                os.path.join(self.lane, "bazel-bin", "tools", "agents",
+                             "lane_sandbox_launcher"),
+                self._write(os.path.join(self.other_lane, "l")),
+                self._write(os.path.join(home, ".claude", "l")),
+                self._write(os.path.join(home, ".cache", "bazel-disk-cache",
+                                         "l")),
+                self._write(os.path.join(self.root, "dash", "l")),
+                self._write(os.path.join(self.root, "runs", "S0", "l")),
+                self._write(os.path.join(out, "l"))):
+            with self.subTest(path=path):
+                launcher, bwrap, why = foreman.resolve_lane_sandbox_launcher(
+                    path, environ, self.lane, out)
+                self.assertIsNone(launcher)
+                self.assertIsNone(bwrap)
+                self.assertIn("a lane sandbox can write", why)
+        # The same file by the link outside the lane is accepted: what is
+        # refused above is the link in the lane.
+        self.assertEqual(
+            foreman.resolve_lane_sandbox_launcher(safe_launcher, environ,
+                                                  self.lane, out)[2], None)
+
+    def test_the_lanes_bazel_bin_is_never_the_default(self):
+        # The lane's bazel-bin, and any checkout's, is no longer looked at:
+        # with nothing installed, there is no launcher.
+        environ = self._resolve_environ()
+        self._write(os.path.join(self.lane, "bazel-bin", "tools", "agents",
+                                 "lane_sandbox_launcher"))
+        with mock.patch.object(foreman, "SCRIPT_CHECKOUT", self.lane,
+                               create=True):
+            launcher, _, why = foreman.resolve_lane_sandbox_launcher(
+                None, environ, self.lane, os.path.join(self.root, "o"))
+        self.assertIsNone(launcher)
+        self.assertIn("install_lane_sandbox", why)
+
+    def test_an_installed_launcher_whose_bwrap_a_sandbox_can_write_is_refused(
+            self):
+        environ = self._resolve_environ()
+        installed, bwrap = self._installed(environ["HOME"])
+        os.unlink(bwrap)
+        cached = self._write(os.path.join(environ["HOME"], ".cache", "bazel",
+                                          "bwrap.static"))
+        os.symlink(cached, bwrap)
+        launcher, _, why = foreman.resolve_lane_sandbox_launcher(
+            None, environ, self.lane, os.path.join(self.root, "o"))
+        self.assertIsNone(launcher)
+        self.assertIn(bwrap, why)
+        self.assertIn("a lane sandbox can write", why)
+
+    def test_a_launcher_a_sandbox_can_write_is_a_usage_error(self):
+        # Never an unwrapped run: main refuses it, exit 2.
+        environ = fake_environ()
+        environ.pop("DCFS_DISPATCHER_STATE", None)
+        cached = self._write(os.path.join(environ["HOME"], ".cache", "bazel",
+                                          "l"))
+        with mock.patch.object(foreman, "run_foreman") as run, \
+                contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertRaises(SystemExit) as exit_:
+            main_with_model(["LS1", self.lane, "b", "p", "--single",
+                             "--lane-sandbox", "on",
+                             "--lane-sandbox-launcher", cached], environ)
+        self.assertEqual(exit_.exception.code, 2)
+        self.assertIn("a lane sandbox can write", err.getvalue())
+        run.assert_not_called()
+
+    def test_a_wrapped_run_names_the_bwrap_beside_the_launcher(self):
+        # The installed launcher has no runfiles to find its pinned bubblewrap
+        # in, and one it found there would be in the output base: foreman
+        # names the one beside it.
+        launcher = self._launcher()
+        code, stderr, _ = self._run(lane_sandbox_launcher=launcher)
+        self.assertEqual(code, 0, stderr)
+        (launch,) = self._launches(launcher)
+        bwrap = os.path.join(os.path.dirname(launcher), "bwrap")
+        self.assertIn(f"--bwrap={bwrap}", launch[:launch.index("--")])
 
     def test_the_flag_turns_the_wrap_on_and_names_the_launcher(self):
         prompt = os.path.join(self.root, "prompt.txt")
