@@ -566,6 +566,65 @@ TEST_F(SpoolGitTest, TheFastForwardRefusesAnIgnoredFileAtAParentOfAnAddedPath) {
               IsOkAndHolds("ignored in main\n"));
 }
 
+// What the commit replaces is not in the way of what it adds: main's own
+// tracked path `d` is a file and the commit makes it a directory, or the
+// reverse. Git's fast-forward replaces it (section 8a, "Publish into main":
+// only untracked and ignored files are in the way).
+class ReplacedPathTest : public SpoolGitTest {
+ protected:
+  // Main commits `before`, which the lane's branch "swap" replaces with
+  // `after`; the branch is merged and published, not forwarded. Each is a path
+  // of one or two components.
+  void PublishSwap(const std::string &before, const std::string &after) {
+    Commit(main_, before, "main tracks " + before);
+    Git(lane_, {"fetch", "-q", "origin", "main"});
+    Git(lane_, {"checkout", "-q", "-b", "swap", "FETCH_HEAD"});
+    Git(lane_, {"rm", "-q", "-r", before});
+    testonly::RemoveAll(lane_ + "/" + before);
+    Commit(lane_, after, "swap");
+    swap_ = Git(lane_, {"rev-parse", "HEAD"});
+    ops_ = std::make_unique<GitOperations>(Paths());
+    ASSERT_THAT(ops_->MergeLaneCheck(request_), IsOk());
+    ASSERT_TRUE(ops_->MergeLaneMerge(request_).ok);
+    ASSERT_THAT(ops_->PublishObjects(request_, swap_), IsOk());
+  }
+
+  SpoolRequest request_ = Request("merge", "swap");
+  std::unique_ptr<GitOperations> ops_;
+  std::string swap_;
+
+ private:
+  // Commits the file `path` in `repository`, and its directory if it has one.
+  static void Commit(const std::string &repository, const std::string &path,
+                     const std::string &message) {
+    size_t slash = path.find('/');
+    if (slash != std::string::npos) {
+      ASSERT_THAT(
+          syscalls::mkdir(repository + "/" + path.substr(0, slash), 0755),
+          IsOk());
+    }
+    WriteFile(repository + "/" + path, "swapped\n");
+    Git(repository, {"add", path});
+    Git(repository, {"commit", "-q", "-m", message});
+  }
+};
+
+TEST_F(ReplacedPathTest, ATrackedFileThatTheCommitMakesADirectoryIsNotInTheWay) {
+  PublishSwap("d", "d/x");
+  EXPECT_THAT(ops_->FastForwardMain(request_, swap_), IsOk());
+  EXPECT_THAT(ops_->MainAtCommit(request_, swap_), IsOkAndHolds(true));
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/d/x"),
+              IsOkAndHolds("swapped\n"));
+}
+
+TEST_F(ReplacedPathTest, ATrackedDirectoryThatTheCommitMakesAFileIsNotInTheWay) {
+  PublishSwap("d/x", "d");
+  EXPECT_THAT(ops_->FastForwardMain(request_, swap_), IsOk());
+  EXPECT_THAT(ops_->MainAtCommit(request_, swap_), IsOkAndHolds(true));
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/d"),
+              IsOkAndHolds("swapped\n"));
+}
+
 // Main's hooks do not run for the runner's git: the real main sets
 // core.hooksPath to a tracked directory, so a lane's commit could add one
 // (githooks(5): post-merge "is invoked by git-merge(1)", and
