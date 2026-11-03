@@ -8,10 +8,8 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cerrno>
 #include <cstddef>
-#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,10 +33,6 @@ namespace {
 // same choice).
 constexpr size_t kReadChunkBytes = 4096;
 
-// A process-wide counter for writers that refuse collision, so that concurrent
-// writes of the same name do not share or truncate each other's temporary file.
-std::atomic<uint64_t> g_temp_counter{0};
-
 // A name one path component long: the temp files are `.NAME.tmp` and the
 // hidden files readers skip start with '.', so a name of the spool may not
 // be empty, carry a '/' (it would leave `directory`) or start with '.' ("."
@@ -48,13 +42,8 @@ bool IsOneComponent(std::string_view name) {
          !name.starts_with('.');
 }
 
-// Writes `data` to the new file `path` and makes it durable.
-absl::Status WriteDurably(const std::string &path, std::string_view data,
-                          mode_t mode) {
-  // open(2), O_CLOEXEC added; O_TRUNC overwrites the stale temp of a crashed
-  // write.
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, mode));
+// Writes `data` to the open file `fd` and makes it durable.
+absl::Status WriteAndSync(FileDescriptor &fd, std::string_view data) {
   RETURN_IF_ERROR(foreman::WriteAll(fd, data));
   // fsync(2) of the file: its "modified in-core data" must reach the storage
   // device "so that all changed information can be retrieved even if the
@@ -75,12 +64,21 @@ absl::Status WriteFileAtomically(std::string_view directory,
            << "the name must be one path component: not empty, with no '/' "
               "and no leading '.'";
   }
-  std::string temp_path =
-      existing == Existing::kRefuse
-          ? absl::StrCat(directory, "/.", name, ".", syscalls::getpid(), "-",
-                         g_temp_counter.fetch_add(1), ".tmp")
-          : absl::StrCat(directory, "/.", name, ".tmp");
+  std::string temp_path = absl::StrCat(directory, "/.", name, ".tmp");
   std::string final_path = absl::StrCat(directory, "/", name);
+
+  // open(2), O_CLOEXEC added. kReplace: O_TRUNC overwrites the stale temp of
+  // a crashed write. kRefuse: O_EXCL "Ensure that this call creates the file:
+  // if this flag is specified in conjunction with O_CREAT, and pathname
+  // already exists, then open() fails with the error EEXIST" (AlreadyExists),
+  // so a temp that another writer holds is neither truncated nor shared, and
+  // the failure comes before this call has created anything to remove.
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(temp_path,
+                                  existing == Existing::kRefuse
+                                      ? O_WRONLY | O_CREAT | O_EXCL
+                                      : O_WRONLY | O_CREAT | O_TRUNC,
+                                  mode));
 
   // rename(2): "If newpath already exists, it will be atomically replaced, so
   // that there is no point at which another process attempting to access
@@ -88,7 +86,7 @@ absl::Status WriteFileAtomically(std::string_view directory,
   //
   // renameat2(2) RENAME_NOREPLACE: an existing newpath is an error, EEXIST,
   // AlreadyExists (spool_runner.cc MoveAsideToBad uses it the same way).
-  absl::Status written = WriteDurably(temp_path, data, mode);
+  absl::Status written = WriteAndSync(fd, data);
   if (written.ok()) {
     written = existing == Existing::kRefuse
                   ? backing::Renameat2(DirFd::Cwd(), temp_path, DirFd::Cwd(),
@@ -96,8 +94,8 @@ absl::Status WriteFileAtomically(std::string_view directory,
                   : syscalls::rename(temp_path, final_path);
   }
   if (!written.ok()) {
-    // A failure from the temp file on removes it (best effort) and returns
-    // the first error; the rename is the commit.
+    // A failure from here on removes the temp file this call created (best
+    // effort) and returns the first error; the rename is the commit.
     syscalls::unlink(temp_path).IgnoreError();
     return written;
   }
@@ -122,11 +120,11 @@ absl::StatusOr<std::string> ReadFileContents(std::string_view path) {
 
 absl::StatusOr<std::string> ReadBoundedRegularFile(std::string_view path,
                                                    size_t max_bytes) {
-  // open(2) and fifo(7): a read-only open of a FIFO with no writer blocks
-  // unless O_NONBLOCK is given, so a FIFO is opened here and refused below;
-  // O_NOFOLLOW makes the open of a symlink fail with ELOOP. (The runner's own
-  // read of incoming/ used these flags before this function; the man pages
-  // were not re-read for this change.)
+  // fifo(7): "Normally, opening the FIFO blocks until the other end is opened
+  // also", but with O_NONBLOCK "opening for read-only succeeds even if no one
+  // has opened on the write side yet", so a FIFO is opened here and refused
+  // below. open(2) O_NOFOLLOW: "If the trailing component (i.e., basename) of
+  // pathname is a symbolic link, then the open fails, with the error ELOOP".
   absl::StatusOr<FileDescriptor> opened =
       syscalls::open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
   if (!opened.ok()) {
