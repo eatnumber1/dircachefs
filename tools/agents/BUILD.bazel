@@ -1747,14 +1747,22 @@ cc_binary(
 
 # The spool_runner program in a guest. cov_objects: the binary's lines are in
 # the coverage report only if it is named here (test/qemu/coverage.bzl). It is
-# static, so a sanitizer build (dynamic) has no guest to run it in.
+# static, so a sanitizer build (dynamic) has no guest to run it in. The test
+# that kills the program mid-merge unpacks Alpine's git into the guest's root,
+# so the guest has spool_git_test's memory (its comment has the measurement).
 qemu_cc_test(
     name = "spool_runner_main_test",
     size = "small",
     timeout = "short",
     srcs = ["spool_runner_main_test.cc"],
     cov_objects = [":spool_runner_main"],
-    data = [":spool_runner_main"],
+    data = [
+        ":killing_git",
+        ":lane_sandbox_git.tar",
+        ":merge_lane_fake",
+        ":spool_runner_main",
+    ],
+    mem = 320,
     target_compatible_with = select({
         "//test/qemu:asan_build": ["@platforms//:incompatible"],
         "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
@@ -1821,6 +1829,30 @@ cc_binary(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# A git that kills the runner right after it moved main, for
+# spool_runner_main_test's crash of the program.
+cc_binary(
+    name = "killing_git",
+    testonly = True,
+    srcs = ["testonly/killing_git.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls_process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
     ],
 )

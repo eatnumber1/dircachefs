@@ -868,6 +868,33 @@ TEST_F(SpoolGitRunnerTest, AMergeKilledInMainIsLeftToTheOperator) {
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
 }
 
+// A fetch killed part way through: a pack sends the commit first, so main can
+// have the commit and not every blob it reaches. The publish fetched fewer
+// objects than fetch.unpackLimit, so they are loose (git-config(1): "below
+// this limit, then the objects will be unpacked into loose object files"),
+// and one blob's file is removed. Main does not have the commit's objects,
+// and the restart from `published` refuses with main as it was.
+TEST_F(SpoolGitRunnerTest, ARestartWithABlobMissingFromMainRefuses) {
+  GitOperations ops(Paths());
+  CrashBeforeFastForward crashing(ops);
+  Runner first(spool_, crashing);
+  EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
+  std::string blob = Git(main_, {"rev-parse", feature_ + ":b.txt"});
+  ASSERT_THAT(
+      syscalls::unlink(absl::StrCat(main_, "/.git/objects/", blob.substr(0, 2),
+                                    "/", blob.substr(2))),
+      IsOk());
+  EXPECT_EQ(Git(main_, {"cat-file", "-t", feature_}), "commit");
+  EXPECT_THAT(ops.MainHasObjects(Request("merge", "feature"), feature_),
+              IsOkAndHolds(false));
+
+  Runner restarted(spool_, ops);
+  ASSERT_THAT(restarted.RecoverAndRun(), IsOk());
+
+  EXPECT_THAT(Answer(), HasSubstr(R"("verdict":"refused")"));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+}
+
 // A keep-ref whose ref was not yet created when the runner crashed: the
 // restart creates it from the recorded commit and grants.
 TEST_F(SpoolGitRunnerTest, ACrashBetweenAKeepFetchAndItsRefIsCompleted) {
