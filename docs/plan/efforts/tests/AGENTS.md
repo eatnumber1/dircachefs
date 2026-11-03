@@ -12,7 +12,7 @@ of machine state is local and not in the repository.
 | 2b | Guest test: run the files native and through dcfs | queued | F360 |
 | 2c | Group list of file-touching tests, known failures | queued | F360 |
 | 3 | Tier, shards, CI job, coverage note | queued | F360 |
-| F419 | Test that fails if GPL is linked, and its rule | fixing review findings | F419 |
+| F419 | Test that fails if GPL is linked, and its rule | merged | F419 |
 | F420 | cthon04, nfstest vs knfsd re-exporting dcfs | queued | F420 |
 | F421 | libfuse race tests built from the pinned libfuse | queued | F421 |
 | F422 | dm-log-writes replay on the backing disk | queued | F422 |
@@ -22,6 +22,9 @@ of machine state is local and not in the repository.
 | F438 | Replace glibc in the static build | waits on Milner | F438 |
 | F439 | libnuma comes in only through libfuse's io_uring module: goes with F440 | russ decides | F439 |
 | F440 | libfuse: link dynamically or speak FUSE ourselves | russ decides | F440 |
+| F444 | Check: no crontab, config or handoff names a scratch executable | queued | F444 |
+| F445 | Port or delete cf_daily.sh and wake-orchestrator.sh | Main places | F445 |
+| F446 | Port or delete Lamport's pool_lines.py | Lamport | F446 |
 
 ## Scope (russ, 2026-10-31)
 

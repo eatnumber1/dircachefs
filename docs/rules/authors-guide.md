@@ -721,6 +721,8 @@ text on one page is [docs/style.md](/docs/style.md).
 - [No timers](/docs/rules/style/no-timers.md)
 - [While working, anything
   goes](/docs/rules/style/anything-goes-while-working.md)
+- [Scratch becomes a tool when anything depends on
+  it](/docs/rules/style/scratch-becomes-a-tool.md)
 - [Host-side tools get no timer
   exemption](/docs/rules/style/timers-host-tools.md)
 

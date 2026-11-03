@@ -58,6 +58,9 @@ indexes to read for which task.
   brittle."): wait on the event. [style 1.11](/docs/rules/style/no-timers.md)
 - While working anything goes, but what is submitted obeys the rules (russ,
   2026-10-11). [style 1.11](/docs/rules/style/anything-goes-while-working.md)
+- Scratch is temporary only while it serves the one task that made it; once
+  anything durable depends on it, it is a tool under tools/ (russ, 2026-11-02).
+  [style 1.11](/docs/rules/style/scratch-becomes-a-tool.md)
 - Host-side tools get no blanket exemption from the timer rule (orchestrator
   ruling, 2026-10-16). [style 1.11](/docs/rules/style/timers-host-tools.md)
 - No retry loops (russ, 2026-10-10: "if you think one is necessary, come to
