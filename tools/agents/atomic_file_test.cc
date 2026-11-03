@@ -49,8 +49,8 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AnyOf;
-using ::testing::HasSubstr;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 
@@ -226,9 +226,9 @@ TEST_F(AtomicFileTest, ABoundedReadReturnsAFileWithinTheBoundWhole) {
 }
 
 TEST_F(AtomicFileTest, ABoundedReadStopsOneByteAfterTheBound) {
-  ASSERT_THAT(WriteFileAtomically(root_, "big", std::string(kOneMiB, 'x'),
-                                  kFileMode),
-              IsOk());
+  ASSERT_THAT(
+      WriteFileAtomically(root_, "big", std::string(kOneMiB, 'x'), kFileMode),
+      IsOk());
   EXPECT_THAT(ReadBoundedRegularFile(Path("big"), kBound),
               IsOkAndHolds(std::string(kBound + 1, 'x')));
 }
@@ -242,9 +242,9 @@ TEST_F(AtomicFileTest, ABoundedReadOfAMissingFileIsNotFound) {
 // (fifo(7)): the bounded read refuses it, and the test returns only because the
 // open does not block.
 TEST_F(AtomicFileTest, ABoundedReadRefusesAFifoWithoutBlocking) {
-  ASSERT_THAT(backing::Mknodat(DirFd::Cwd(), Path("fifo"), S_IFIFO | kFileMode,
-                               0),
-              IsOk());
+  ASSERT_THAT(
+      backing::Mknodat(DirFd::Cwd(), Path("fifo"), S_IFIFO | kFileMode, 0),
+      IsOk());
   EXPECT_THAT(ReadBoundedRegularFile(Path("fifo"), kBound),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("not a regular file")));

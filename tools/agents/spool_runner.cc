@@ -128,27 +128,6 @@ absl::Status MoveAsideToBad(std::string_view source_path, std::string_view name,
 
 namespace {
 
-absl::StatusOr<std::string> ReadIncomingFile(std::string_view path) {
-  ASSIGN_OR_RETURN(
-      FileDescriptor fd,
-      syscalls::open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
-  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(fd));
-  if (!S_ISREG(st.st_mode)) {
-    return InvalidArgumentErrorBuilder() << "not a regular file";
-  }
-  char buf[kMaxRequestBytes + 1];
-  size_t total_read = 0;
-  while (total_read < sizeof(buf)) {
-    ASSIGN_OR_RETURN(size_t n, backing::Read(fd, buf + total_read,
-                                             sizeof(buf) - total_read));
-    if (n == 0) {
-      break;
-    }
-    total_read += n;
-  }
-  return std::string(buf, total_read);
-}
-
 absl::Status EnsureSpoolDirectories(std::string_view spool_dir,
                                     std::string_view incoming_dir,
                                     std::string_view work_dir,
@@ -444,7 +423,8 @@ absl::Status Runner::HandleIncomingRequest(std::string_view filename) {
     return MoveAsideToBad(incoming_path, stem, work_dir_);
   }
 
-  absl::StatusOr<std::string> contents = ReadIncomingFile(incoming_path);
+  absl::StatusOr<std::string> contents =
+      agents::ReadBoundedRegularFile(incoming_path, kMaxRequestBytes);
   if (!contents.ok()) {
     return MoveAsideToBad(incoming_path, stem, work_dir_);
   }

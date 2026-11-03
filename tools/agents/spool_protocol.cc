@@ -20,10 +20,6 @@
 namespace dcfs::spool {
 namespace {
 
-// The size limit of the answer's text, in bytes (design note section 8a: at
-// most 64 KiB). It bounds what ParseAnswer accepts; the client has read the
-// whole file by then.
-constexpr size_t kMaxAnswerBytes = 65536;
 // The length limits of the branch and the name, in characters (section 8a).
 constexpr size_t kMaxBranchChars = 100;
 constexpr size_t kMaxNameChars = 60;

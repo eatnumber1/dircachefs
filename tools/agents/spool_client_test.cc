@@ -306,23 +306,21 @@ TEST_F(SpoolClientTest, AwaitRefusesADirectoryAtTheAnswersName) {
   ASSERT_THAT(syscalls::mkdir(Answer(kId), kDirMode), IsOk());
   FakeIdSource ids;
   SpoolClient client(root_, ids);
-  EXPECT_THAT(client.Await(kId),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("not a regular file")));
+  EXPECT_THAT(client.Await(kId), StatusIs(absl::StatusCode::kInvalidArgument,
+                                          HasSubstr("not a regular file")));
 }
 
 // A FIFO at the answer's name, with no writer, would block an open(2) for
 // ever: the wait refuses it and returns. Only the runner writes answers/, and
 // the client trusts no more of what it finds there than it must.
 TEST_F(SpoolClientTest, AwaitRefusesAFifoAtTheAnswersNameWithoutBlocking) {
-  ASSERT_THAT(backing::Mknodat(DirFd::Cwd(), Answer(kId), S_IFIFO | kFileMode,
-                               0),
-              IsOk());
+  ASSERT_THAT(
+      backing::Mknodat(DirFd::Cwd(), Answer(kId), S_IFIFO | kFileMode, 0),
+      IsOk());
   FakeIdSource ids;
   SpoolClient client(root_, ids);
-  EXPECT_THAT(client.Await(kId),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("not a regular file")));
+  EXPECT_THAT(client.Await(kId), StatusIs(absl::StatusCode::kInvalidArgument,
+                                          HasSubstr("not a regular file")));
 }
 
 // A symlink at the answer's name is not followed: a link to a valid answer
@@ -331,15 +329,14 @@ TEST_F(SpoolClientTest, AwaitRefusesAFifoAtTheAnswersNameWithoutBlocking) {
 TEST_F(SpoolClientTest, AwaitDoesNotFollowASymlinkAtTheAnswersName) {
   absl::StatusOr<std::string> json = AnswerJson(MakeAnswer(kId, "granted"));
   ASSERT_THAT(json, IsOk());
-  ASSERT_THAT(agents::WriteFileAtomically(root_, "elsewhere.json", *json,
-                                          kFileMode),
-              IsOk());
+  ASSERT_THAT(
+      agents::WriteFileAtomically(root_, "elsewhere.json", *json, kFileMode),
+      IsOk());
   ASSERT_THAT(syscalls::symlink(Path("elsewhere.json"), Answer(kId)), IsOk());
   FakeIdSource ids;
   SpoolClient client(root_, ids);
-  EXPECT_THAT(client.Await(kId),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("not a regular file")));
+  EXPECT_THAT(client.Await(kId), StatusIs(absl::StatusCode::kInvalidArgument,
+                                          HasSubstr("not a regular file")));
 }
 
 // An answer past the bound is refused by its size, whatever is in it: the
@@ -351,9 +348,8 @@ TEST_F(SpoolClientTest, AwaitRefusesAnAnswerPastTheBound) {
               IsOk());
   FakeIdSource ids;
   SpoolClient client(root_, ids);
-  EXPECT_THAT(client.Await(kId),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("at most")));
+  EXPECT_THAT(client.Await(kId), StatusIs(absl::StatusCode::kInvalidArgument,
+                                          HasSubstr("at most")));
 }
 
 // The client does not make the spool's directories: a missing answers/ is the

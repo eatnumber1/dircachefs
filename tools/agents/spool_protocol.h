@@ -19,6 +19,11 @@ namespace dcfs::spool {
 // The largest allowed request text, 4096 bytes (design note section 8a).
 constexpr size_t kMaxRequestBytes = 4096;
 
+// The largest allowed answer text, 65536 bytes (design note section 8a: at
+// most 64 KiB). ParseAnswer refuses a longer text, and the client reads no
+// more than one byte past it.
+constexpr size_t kMaxAnswerBytes = 65536;
+
 // The request of incoming/ID.json: the text must be a JSON object of at most
 // 4096 bytes with no unknown key, and every field must pass its rule. A
 // refusal is InvalidArgument and echoes none of the input; a refusal of a

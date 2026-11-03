@@ -99,7 +99,8 @@ absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const FileDescriptor &inotify,
   while (true) {
     // The answer, if it is there: the wait is for the file, not for an event,
     // so a file that is there when the wait starts is returned.
-    absl::StatusOr<std::string> text = agents::ReadFileContents(answer_path);
+    absl::StatusOr<std::string> text =
+        agents::ReadBoundedRegularFile(answer_path, kMaxAnswerBytes);
     if (!text.ok()) {
       if (text.status().code() != absl::StatusCode::kNotFound) {
         return text.status();

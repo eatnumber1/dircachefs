@@ -2,12 +2,16 @@
 #include "tools/agents/atomic_file.h"
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
+#include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -99,9 +103,34 @@ absl::StatusOr<std::string> ReadFileContents(std::string_view path) {
 
 absl::StatusOr<std::string> ReadBoundedRegularFile(std::string_view path,
                                                    size_t max_bytes) {
-  static_cast<void>(path);
-  static_cast<void>(max_bytes);
-  return absl::UnimplementedError("ReadBoundedRegularFile");
+  // open(2): "O_NONBLOCK: when possible, the file is opened in nonblocking
+  // mode", and fifo(7): a read-only open of a FIFO "blocks until the other end
+  // is also opened" unless O_NONBLOCK is given, so a FIFO is opened here and
+  // refused below. O_NOFOLLOW: if the last component "is a symbolic link, then
+  // the open fails, with the error ELOOP".
+  absl::StatusOr<FileDescriptor> opened =
+      syscalls::open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+  if (!opened.ok()) {
+    absl::StatusOr<int> error = GetErrnoFromStatus(opened.status());
+    if (error.ok() && *error == ELOOP) {
+      return InvalidArgumentErrorBuilder() << "not a regular file";
+    }
+    return opened.status();
+  }
+  FileDescriptor fd = *std::move(opened);
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(fd));
+  if (!S_ISREG(st.st_mode)) {
+    return InvalidArgumentErrorBuilder() << "not a regular file";
+  }
+  std::string contents;
+  std::array<char, kReadChunkBytes> chunk{};
+  while (contents.size() <= max_bytes) {
+    size_t want = std::min(chunk.size(), max_bytes + 1 - contents.size());
+    ASSIGN_OR_RETURN(size_t n, backing::Read(fd, chunk.data(), want));
+    if (n == 0) break;  // read(2): 0 means end of file
+    contents.append(chunk.data(), n);
+  }
+  return contents;
 }
 
 }  // namespace dcfs::agents
