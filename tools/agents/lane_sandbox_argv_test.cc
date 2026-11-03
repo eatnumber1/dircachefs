@@ -919,5 +919,56 @@ TEST(BuildBwrapArgvTest, AWritableDirectoryInTheLaneIsAllowedInAReadOnlyOne) {
             IndexOf(options, "--bind", config.lane, config.lane));
 }
 
+TEST(BuildBwrapArgvTest,
+     RefusesSymlinkedWritableDirectoryWhoseDestinationLiesInReadOnlyOne) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  Config &config = fixture.config;
+  std::string checkout = absl::StrCat(fixture.root, "/checkout");
+  std::string outside = absl::StrCat(fixture.root, "/outside");
+  std::string symlink_in_ro = absl::StrCat(checkout, "/link");
+  ASSERT_THAT(syscalls::mkdir(checkout, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(outside, 0755), IsOk());
+  ASSERT_THAT(syscalls::symlink(outside, symlink_in_ro), IsOk());
+  config.ro_dirs = {checkout};
+  config.rw_dirs = {symlink_in_ro};
+  EXPECT_THAT(
+      BuildBwrapArgv(config, fixture.command),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               AllOf(HasSubstr(absl::StrCat("rw_dirs '", symlink_in_ro, "'")),
+                     HasSubstr("read-only"))));
+}
+
+TEST(BuildBwrapArgvTest,
+     RefusesBazelCacheDiskCacheAndGateSlotsInReadOnlyDirectory) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  Config &config = fixture.config;
+  std::string checkout = absl::StrCat(fixture.root, "/checkout");
+  std::string cache_in_ro = absl::StrCat(checkout, "/cache");
+  ASSERT_THAT(syscalls::mkdir(checkout, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(cache_in_ro, 0755), IsOk());
+  config.ro_dirs = {checkout};
+
+  Config b_config = config;
+  b_config.bazel_cache = cache_in_ro;
+  EXPECT_THAT(
+      BuildBwrapArgv(b_config, fixture.command),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               AllOf(HasSubstr("bazel_cache"), HasSubstr("read-only"))));
+
+  Config d_config = config;
+  d_config.disk_cache = cache_in_ro;
+  EXPECT_THAT(
+      BuildBwrapArgv(d_config, fixture.command),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               AllOf(HasSubstr("disk_cache"), HasSubstr("read-only"))));
+
+  Config g_config = config;
+  g_config.gate_slots = cache_in_ro;
+  EXPECT_THAT(
+      BuildBwrapArgv(g_config, fixture.command),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               AllOf(HasSubstr("gate_slots"), HasSubstr("read-only"))));
+}
+
 }  // namespace
 }  // namespace dcfs::lane_sandbox
