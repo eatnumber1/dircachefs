@@ -172,7 +172,8 @@ class FakeOperations : public Operations {
     return main_has_branch;
   }
 
-  absl::StatusOr<bool> IsFastForward(const SpoolRequest & /*request*/) override {
+  absl::StatusOr<bool> IsFastForward(
+      const SpoolRequest & /*request*/) override {
     calls.emplace_back("IsFastForward");
     return is_fast_forward;
   }

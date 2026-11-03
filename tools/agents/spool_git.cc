@@ -154,9 +154,8 @@ absl::StatusOr<bool> GitOperations::LaneHasBranch(int lane,
     if (StatusToErrno(dir_st.status()) == ENOENT) return false;
     return dir_st.status();
   }
-  ASSIGN_OR_RETURN(
-      std::string sha,
-      RefCommit(path, absl::StrCat("refs/heads/", branch)));
+  ASSIGN_OR_RETURN(std::string sha,
+                   RefCommit(path, absl::StrCat("refs/heads/", branch)));
   return !sha.empty();
 }
 
@@ -178,21 +177,19 @@ absl::StatusOr<bool> GitOperations::IsFastForward(const SpoolRequest &request) {
       GitAnswer(lane, {"cat-file", "-e", main_tip}, kMissingObject));
   if (!tip_exists.has_value()) return false;
 
-  ASSIGN_OR_RETURN(
-      std::optional<std::string> branch_exists,
-      GitAnswer(lane,
-                {"cat-file", "-e",
-                 absl::StrCat("refs/heads/", request.branch())},
-                kMissingObject));
+  ASSIGN_OR_RETURN(std::optional<std::string> branch_exists,
+                   GitAnswer(lane,
+                             {"cat-file", "-e",
+                              absl::StrCat("refs/heads/", request.branch())},
+                             kMissingObject));
   if (!branch_exists.has_value()) return false;
 
   constexpr int kNotAncestor = 1;
-  ASSIGN_OR_RETURN(
-      std::optional<std::string> is_ancestor,
-      GitAnswer(lane,
-                {"merge-base", "--is-ancestor", main_tip,
-                 absl::StrCat("refs/heads/", request.branch())},
-                kNotAncestor));
+  ASSIGN_OR_RETURN(std::optional<std::string> is_ancestor,
+                   GitAnswer(lane,
+                             {"merge-base", "--is-ancestor", main_tip,
+                              absl::StrCat("refs/heads/", request.branch())},
+                             kNotAncestor));
   return is_ancestor.has_value();
 }
 

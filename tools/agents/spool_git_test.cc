@@ -745,8 +745,8 @@ TEST_F(SpoolGitTest, MainHasObjectsFailsWhenMainRepositoryIsCorrupt) {
   ASSERT_THAT(ops.PublishObjects(request, feature_), IsOk());
 
   std::string tree = Git(main_, {"rev-parse", feature_ + "^{tree}"});
-  std::string obj_file = absl::StrCat(
-      main_, "/.git/objects/", tree.substr(0, 2), "/", tree.substr(2));
+  std::string obj_file = absl::StrCat(main_, "/.git/objects/",
+                                      tree.substr(0, 2), "/", tree.substr(2));
   ASSERT_THAT(syscalls::chmod(obj_file, 0644), IsOk());
   WriteFile(obj_file, "corrupted garbage");
 
@@ -979,8 +979,8 @@ TEST_F(SpoolGitRunnerTest, ARestartWithACorruptMainRepoAnswersNothing) {
   Runner first(spool_, crashing);
   EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
   std::string tree = Git(main_, {"rev-parse", feature_ + "^{tree}"});
-  std::string obj_file = absl::StrCat(
-      main_, "/.git/objects/", tree.substr(0, 2), "/", tree.substr(2));
+  std::string obj_file = absl::StrCat(main_, "/.git/objects/",
+                                      tree.substr(0, 2), "/", tree.substr(2));
   ASSERT_THAT(syscalls::chmod(obj_file, 0644), IsOk());
   WriteFile(obj_file, "corrupted garbage");
 
@@ -1028,9 +1028,9 @@ TEST_F(SpoolGitRunnerTest, AFailingGitInLaneIsCloneLeavesRecordUnanswered) {
               IsOk());
 }
 
-// Defect C: a failing git during LaneHasBranch must leave the incoming record in
-// place and unanswered, not treat it as false ("lane-1 has no branch ...") and
-// unlink it.
+// Defect C: a failing git during LaneHasBranch must leave the incoming record
+// in place and unanswered, not treat it as false ("lane-1 has no branch ...")
+// and unlink it.
 TEST_F(SpoolGitRunnerTest, AFailingGitInLaneHasBranchLeavesRecordUnanswered) {
   // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
   ASSERT_EQ(setenv("DYING_GIT_MATCH", "refs/heads/feature^{commit}", 1), 0);
@@ -1047,8 +1047,8 @@ TEST_F(SpoolGitRunnerTest, AFailingGitInLaneHasBranchLeavesRecordUnanswered) {
               IsOk());
 }
 
-// Defect C: a failing git during MainHasBranch must leave the incoming record in
-// place and unanswered, not treat it as false and unlink it.
+// Defect C: a failing git during MainHasBranch must leave the incoming record
+// in place and unanswered, not treat it as false and unlink it.
 TEST_F(SpoolGitRunnerTest, AFailingGitInMainHasBranchLeavesRecordUnanswered) {
   testonly::RemoveAll(absl::StrCat(spool_, "/incoming/", kId, ".json"));
   WriteFile(absl::StrCat(spool_, "/incoming/", kId, ".json"),
