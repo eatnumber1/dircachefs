@@ -357,36 +357,31 @@ TEST_F(AtomicFileTest, AConcurrentReaderSeesOnlyWholeContents) {
 }
 
 // Two writers that refuse replacement (Existing::kRefuse) of the same name
-// must not share a temporary path: one writer finding another writer's temp
-// file present must not truncate or replace it, and the final file must not
-// be corrupted by the other writer's operations.
-TEST_F(AtomicFileTest, ARefusedWriteDoesNotShareItsTempPathWithAnotherWriter) {
+// share one temp name, `.NAME.tmp`, created with O_EXCL: the second writer is
+// refused (AlreadyExists), and neither truncates, removes nor renames the
+// first writer's temp file. (Dropping O_EXCL from the open, with O_TRUNC
+// back, lets the second write succeed and fails this test.)
+TEST_F(AtomicFileTest, ASecondRefusingWriterIsRefusedAndLeavesTheFirstsTemp) {
   std::string first = "first writer's in-progress temp";
-  std::string second = "second writer's complete content";
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor w1,
                        syscalls::open(Path(".data.tmp"),
-                                      O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
+                                      O_WRONLY | O_CREAT | O_EXCL, kFileMode));
   ASSERT_THAT(foreman::WriteAll(w1, first), IsOk());
 
-  // A concurrent writer of the same name with Existing::kRefuse must use its
-  // own per-writer temp file, not truncate or rename the other writer's temp.
-  ASSERT_THAT(
-      WriteFileAtomically(root_, "data", second, kFileMode, Existing::kRefuse),
-      IsOk());
+  EXPECT_THAT(WriteFileAtomically(root_, "data", "second writer's content",
+                                  kFileMode, Existing::kRefuse),
+              StatusIs(absl::StatusCode::kAlreadyExists));
 
-  // Writer 1 writes more data to its in-progress descriptor. If the second
-  // writer shared the temp path, this write would corrupt the final file.
+  // Writer 1 goes on writing to its descriptor: its file must still be the
+  // one at `.data.tmp`, and there is no `data`.
   ASSERT_THAT(foreman::WriteAll(w1, " extra bytes"), IsOk());
   ASSERT_THAT(w1.Close(), IsOk());
-
-  // The final file must be the second writer's content, whole and uncorrupted.
-  EXPECT_THAT(ReadFileContents(Path("data")), IsOkAndHolds(second));
-
-  // The second writer finding the first's temp did not replace or remove it;
-  // the first writer's temp is still in place with its full content.
   EXPECT_THAT(ReadFileContents(Path(".data.tmp")),
               IsOkAndHolds(absl::StrCat(first, " extra bytes")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(root_));
+  EXPECT_THAT(names, ElementsAre(".data.tmp"));
 }
 
 }  // namespace
