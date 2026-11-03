@@ -1313,6 +1313,13 @@ def under(path, root):
     return path == root or path.startswith(root + os.sep)
 
 
+def mount_is_read_only(path):
+    """Whether `path` is on a read-only mount: statvfs(3), "ST_RDONLY: Mount
+    read-only", which a read-only bind (the launcher's --ro-bind of main) sets
+    on the bind. The proof that DCFS_IN_LANE_SANDBOX is the launcher's."""
+    return bool(os.statvfs(path).f_flag & os.ST_RDONLY)
+
+
 def main_checkout_of(lane):
     """Returns <main> when lane is <main>/lanes/lane-N, else None.
 
@@ -3675,6 +3682,41 @@ def skipped_check(name, why):
             "output": why}
 
 
+def gate_path(lane):
+    """The gate checkout of a lane (prepare_gate_checkout)."""
+    return os.path.abspath(lane) + ".gate"
+
+
+def inside_sandbox_refusal(lane, main, mode, history_check, lane_writable):
+    """Why a run whose environment has the launcher's mark cannot go on, else
+    None.
+
+    The mark is an environment variable, which a host shell may export, so it
+    is believed only when main, which the launcher binds read-only, is a
+    read-only mount (F3 of the slice 4 review); with no main checkout there
+    is nothing to prove it by. Every lane but the sandbox's own is read-only
+    inside, so a lane it cannot write is refused, and so is an orchestrator
+    run with the history check, which needs main's tip checked out at
+    <lane>.gate, beside the lane in the read-only lanes/ (F4).
+    """
+    if not main:
+        return (f"{IN_LANE_SANDBOX} is set but the lane {lane} has no main "
+                "checkout to prove a lane sandbox by")
+    if not mount_is_read_only(main):
+        return (f"{IN_LANE_SANDBOX} is set but the main checkout {main} is "
+                "not read-only, so this is not the lane sandbox (a variable "
+                "of the host?)")
+    if not lane_writable:
+        return (f"the lane {lane} is not writable in this lane sandbox (only "
+                "the sandbox's own lane is)")
+    if mode == "orchestrator" and history_check:
+        return (f"the history check needs the gate checkout {gate_path(lane)}"
+                ", which this lane sandbox cannot make (lanes/ is read-only "
+                "in it); run with --single or --read-only, or with "
+                "--no-history-check")
+    return None
+
+
 def prepare_gate_checkout(lane, main_repo, git_bin="git",
                           environ=os.environ):
     """Checks out main's tip beside the lane; returns (path, error).
@@ -4119,10 +4161,12 @@ def run_foreman(
     With lane_sandbox_launcher, the path of lane_sandbox_launcher, every CLI
     the run starts runs in the lane's sandbox (LaneSandbox,
     lane_sandbox_flags); a launcher that refuses fails the CLI, which never
-    runs another way. A run inside a sandbox already (IN_LANE_SANDBOX)
-    starts its CLIs in the sandbox it is in, and is refused, exit 2, when it
-    cannot write the lane: every lane but the sandbox's own is read-only
-    there.
+    runs another way. A run inside a sandbox already (IN_LANE_SANDBOX, proved
+    by main being a read-only mount) starts its CLIs in the sandbox it is in,
+    and is refused, exit 2 (inside_sandbox_refusal), when the mark has no
+    proof, when it cannot write the lane (every lane but the sandbox's own is
+    read-only there), or when it is an orchestrator run with the history
+    check, which needs <lane>.gate.
     """
     backend = choose_backend(backend, model)
     claude = backend == "claude"
@@ -4196,11 +4240,12 @@ def run_foreman(
     # The launcher's only value (lane_sandbox.cc, AppendEnvironment): another
     # is the host's own variable, and the run is wrapped.
     inside = environ.get(IN_LANE_SANDBOX) == "1"
-    if inside and not os.access(lane, os.W_OK):
-        why = (f"the lane {lane} is not writable in this lane sandbox (only "
-               "the sandbox's own lane is); not starting")
-        print(f"foreman: {why}", file=sys.stderr)
-        return end(2, f"refused: {why}")
+    if inside:
+        why = inside_sandbox_refusal(
+            lane, main, mode, history_check, os.access(lane, os.W_OK))
+        if why:
+            print(f"foreman: {why}; not starting", file=sys.stderr)
+            return end(2, f"refused: {why}")
 
     opencode_models = []
     if opencode:
