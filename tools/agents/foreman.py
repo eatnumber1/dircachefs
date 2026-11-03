@@ -4744,7 +4744,7 @@ def run_foreman(
                 worker_prompt=worker_prompt,
                 out_review_path=out_review,
                 lane=lane,
-                review_cwd=default_main_repo(environ),
+                review_cwd=review_cwd,
                 environ=environ,
                 git_bin=git_bin,
             )
@@ -4880,6 +4880,13 @@ def run_foreman(
             return f"history check failed after the last fix round: {names}"
         return None
 
+    # The main repository the claude review runs in and the sandbox binds
+    # read-only are one value: the lane's own main, else $DCFS_MAIN_REPO. A
+    # cwd the sandbox does not show makes env -C fail with the launcher's
+    # refusal code (F7 of the slice 4 review).
+    sandbox_main = main or default_main_repo(environ)
+    review_cwd = sandbox_main if lane_sandbox_launcher and not inside \
+        else default_main_repo(environ)
     sandbox = None
     if lane_sandbox_launcher and not inside:
         home = environ.get("HOME", os.path.expanduser("~"))
@@ -4891,7 +4898,7 @@ def run_foreman(
         sandbox = LaneSandbox(
             launcher=lane_sandbox_launcher, lane=os.path.abspath(lane),
             flags=lane_sandbox_flags(
-                lane, home, main or default_main_repo(environ),
+                lane, home, sandbox_main,
                 [os.path.abspath(out_dir), dashboard_dir]))
     global _journal, _lane_sandbox
     journal = _journal = RunJournal(os.path.join(out_dir, JOURNAL_FILE))
