@@ -4448,6 +4448,16 @@ class LaneSandboxTest(unittest.TestCase):
         self.assertTrue(self._agy_ran())
         self.assertEqual(self._launches(launcher), [])
 
+    def test_a_mark_the_launcher_never_sets_does_not_skip_the_wrap(self):
+        # The launcher sets the mark to "1" only (lane_sandbox.cc,
+        # AppendEnvironment); any other value is a host's own variable, and a
+        # run that took it for a sandbox would start its CLIs unwrapped.
+        launcher = self._launcher()
+        code, stderr, _ = self._run(lane_sandbox_launcher=launcher,
+                                    env={"DCFS_IN_LANE_SANDBOX": "0"})
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(len(self._launches(launcher)), 1)
+
     def test_inside_a_sandbox_a_lane_it_cannot_write_is_refused(self):
         # Inside a sandbox every lane but its own is read-only, and a nested
         # launcher cannot make one writable: a worker there could not commit,
