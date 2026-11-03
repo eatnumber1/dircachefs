@@ -1797,6 +1797,7 @@ qemu_cc_test(
         ":inotify_drain",
         ":spool_cc_proto",
         ":spool_protocol",
+        "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",

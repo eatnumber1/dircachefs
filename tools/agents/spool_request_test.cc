@@ -17,6 +17,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,6 +32,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
@@ -49,6 +51,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::Optional;
 using ::testing::SizeIs;
 
@@ -112,20 +115,38 @@ absl::StatusOr<std::vector<std::string>> ProfileEnvironment() {
 absl::StatusOr<ProgramRun> LaunchWithProfile(
     const std::vector<std::string> &profile,
     const std::vector<std::string> &environment,
-    const std::vector<std::string> &flags) {
+    const std::vector<std::string> &flags, Capture capture) {
   std::vector<std::string> argv = {"env", "-i"};
   argv.insert(argv.end(), profile.begin(), profile.end());
   argv.insert(argv.end(), environment.begin(), environment.end());
   argv.emplace_back(kBinary);
   argv.insert(argv.end(), flags.begin(), flags.end());
-  return RunProgram("/bin/env", argv, Capture::kOutput);
+  return RunProgram("/bin/env", argv, capture);
 }
 
-// LaunchWithProfile, given this process's own profile variable.
+// LaunchWithProfile, given this process's own profile variable. `capture` is
+// what of the child's output the run returns: the answer is printed on its
+// standard output and the usage on its standard error.
 absl::StatusOr<ProgramRun> Launch(const std::vector<std::string> &environment,
-                                  const std::vector<std::string> &flags) {
+                                  const std::vector<std::string> &flags,
+                                  Capture capture = Capture::kOutput) {
   ASSIGN_OR_RETURN(std::vector<std::string> profile, ProfileEnvironment());
-  return LaunchWithProfile(profile, environment, flags);
+  return LaunchWithProfile(profile, environment, flags, capture);
+}
+
+// The run of Launch with the child's standard error in `stderr_path` (a file
+// the caller made), so that a test can read it while the child runs; the run
+// returns the standard output. The shell only redirects and execs.
+absl::StatusOr<ProgramRun> LaunchWithStderrIn(
+    std::string_view stderr_path, const std::vector<std::string> &flags) {
+  ASSIGN_OR_RETURN(std::vector<std::string> profile, ProfileEnvironment());
+  std::vector<std::string> argv = {
+      "sh", "-c", R"(err=$1; shift; exec env -i "$@" 2>"$err")", "sh",
+      std::string(stderr_path)};
+  argv.insert(argv.end(), profile.begin(), profile.end());
+  argv.emplace_back(kBinary);
+  argv.insert(argv.end(), flags.begin(), flags.end());
+  return RunProgram("/bin/sh", argv, Capture::kStdout);
 }
 
 // The exit code of a finished run, or nothing when a signal ended it: a
@@ -140,9 +161,14 @@ std::optional<int> ExitCode(int wait_status) {
 // same file name in answers/, and stops. The watch is set before the first
 // check, so a request that lands in between is seen by the check or by the
 // event, not lost (the child may submit before the runner's watch exists).
+//
+// `before_answer`, if given, runs with the request's id before the answer is
+// written: a test that looks at the child while it waits for the answer.
 absl::Status RunOnce(const World &world, std::string_view verdict,
                      std::string_view reason, std::string_view output_tail,
-                     std::atomic<bool> &answered) {
+                     std::atomic<bool> &answered,
+                     const std::function<absl::Status(std::string_view)>
+                         &before_answer = nullptr) {
   ASSIGN_OR_RETURN(FileDescriptor inotify, syscalls::inotify_init1(0));
   RETURN_IF_ERROR(syscalls::inotify_add_watch(inotify, world.incoming,
                                               IN_MOVED_TO | IN_CREATE)
@@ -161,6 +187,7 @@ absl::Status RunOnce(const World &world, std::string_view verdict,
                            absl::StrCat(world.incoming, "/", request_name)));
       ASSIGN_OR_RETURN(SpoolRequest request, ParseRequest(json));
       std::string id = request.id();
+      if (before_answer) RETURN_IF_ERROR(before_answer(id));
       SpoolAnswer answer;
       answer.set_id(id);
       answer.set_verdict(verdict);
@@ -191,7 +218,8 @@ TEST(SpoolRequestTest, AGrantedAnswerIsPrintedAndTheExitIsZero) {
   absl::Cleanup join_runner([&runner] {
     if (runner.joinable()) runner.join();
   });
-  ASSERT_OK_AND_ASSIGN(ProgramRun run, Launch({}, Flags(world)));
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       Launch({}, Flags(world), Capture::kStdout));
   EXPECT_THAT(ExitCode(run.wait_status), Optional(0)) << run.output;
   EXPECT_EQ(run.output, "merged into main\n");
   runner.join();
@@ -213,12 +241,81 @@ TEST(SpoolRequestTest, ARefusedAnswerIsPrintedAndTheExitIsOne) {
   absl::Cleanup join_runner([&runner] {
     if (runner.joinable()) runner.join();
   });
-  ASSERT_OK_AND_ASSIGN(ProgramRun run, Launch({}, Flags(world)));
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       Launch({}, Flags(world), Capture::kStdout));
   EXPECT_THAT(ExitCode(run.wait_status), Optional(1)) << run.output;
   EXPECT_EQ(run.output, "lane-1 is not a clone\nfatal: not a git repository\n");
   runner.join();
   EXPECT_TRUE(answered.load());
   EXPECT_THAT(runner_status, IsOk());
+}
+
+// Waits until the file at `path` is not empty and returns what it holds: the
+// watch is set before the first read, so a write in between is seen by the read
+// or by the event, not lost.
+absl::StatusOr<std::string> WaitForContents(const std::string &path) {
+  ASSIGN_OR_RETURN(FileDescriptor inotify, syscalls::inotify_init1(0));
+  RETURN_IF_ERROR(
+      syscalls::inotify_add_watch(inotify, path, IN_MODIFY).status());
+  while (true) {
+    ASSIGN_OR_RETURN(std::string contents, agents::ReadFileContents(path));
+    if (!contents.empty()) return contents;
+    RETURN_IF_ERROR(syscalls::poll(inotify, POLLIN, -1).status());
+    RETURN_IF_ERROR(agents::DrainInotify(inotify));
+  }
+}
+
+// The command prints the id it submitted on its standard error, and does it
+// before it waits for the answer: a requester that is killed during the wait
+// (the environment case of design note section 6) can still ask for its
+// answer by that id. The fake runner holds its answer until the child's
+// standard error has the id, so a command that printed it only after the wait
+// would never get its answer and the test would hang (the child waits for the
+// runner, the runner for the child). The id is the stem of the request's file
+// name.
+TEST(SpoolRequestTest, TheSubmittedIdIsPrintedOnStderrBeforeTheWait) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string stderr_path = absl::StrCat(world.root, "/stderr.txt");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor created,
+      syscalls::open(stderr_path, O_WRONLY | O_CREAT, kFileMode));
+  ASSERT_THAT(created.Close(), IsOk());
+
+  std::atomic<bool> answered{false};
+  absl::Status runner_status;
+  std::string id_submitted;
+  std::string stderr_before_answer;
+  std::thread runner([&] {
+    runner_status = RunOnce(world, "granted", "", "ok", answered,
+                            [&](std::string_view id) -> absl::Status {
+                              id_submitted = id;
+                              ASSIGN_OR_RETURN(stderr_before_answer,
+                                               WaitForContents(stderr_path));
+                              return absl::OkStatus();
+                            });
+  });
+  absl::Cleanup join_runner([&runner] {
+    if (runner.joinable()) runner.join();
+  });
+
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       LaunchWithStderrIn(stderr_path, Flags(world)));
+  // The child is gone, whatever it printed: a line appended now wakes a runner
+  // that the child never gave its id (a failure of the command), and comes
+  // after the runner's read when the command did print it.
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor appender,
+      syscalls::open(stderr_path, O_WRONLY | O_APPEND, kFileMode));
+  ASSERT_THAT(backing::Write(appender, "child gone\n", 11), IsOk());
+  runner.join();
+
+  EXPECT_THAT(ExitCode(run.wait_status), Optional(0)) << run.output;
+  EXPECT_EQ(run.output, "ok\n");
+  EXPECT_THAT(runner_status, IsOk());
+  ASSERT_THAT(id_submitted, Not(IsEmpty()));
+  EXPECT_EQ(stderr_before_answer,
+            absl::StrCat("spool_request: submitted ", id_submitted, "\n"));
+  EXPECT_TRUE(answered.load());
 }
 
 // A missing required flag is a usage error: the child prints the usage and
