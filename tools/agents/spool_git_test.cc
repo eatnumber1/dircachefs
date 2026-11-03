@@ -609,7 +609,8 @@ class ReplacedPathTest : public SpoolGitTest {
   }
 };
 
-TEST_F(ReplacedPathTest, ATrackedFileThatTheCommitMakesADirectoryIsNotInTheWay) {
+TEST_F(ReplacedPathTest,
+       ATrackedFileThatTheCommitMakesADirectoryIsNotInTheWay) {
   PublishSwap("d", "d/x");
   EXPECT_THAT(ops_->FastForwardMain(request_, swap_), IsOk());
   EXPECT_THAT(ops_->MainAtCommit(request_, swap_), IsOkAndHolds(true));
@@ -617,7 +618,8 @@ TEST_F(ReplacedPathTest, ATrackedFileThatTheCommitMakesADirectoryIsNotInTheWay) 
               IsOkAndHolds("swapped\n"));
 }
 
-TEST_F(ReplacedPathTest, ATrackedDirectoryThatTheCommitMakesAFileIsNotInTheWay) {
+TEST_F(ReplacedPathTest,
+       ATrackedDirectoryThatTheCommitMakesAFileIsNotInTheWay) {
   PublishSwap("d/x", "d");
   EXPECT_THAT(ops_->FastForwardMain(request_, swap_), IsOk());
   EXPECT_THAT(ops_->MainAtCommit(request_, swap_), IsOkAndHolds(true));
@@ -870,7 +872,8 @@ TEST_F(SpoolGitTest, AGitKilledWhileItLooksForMainsTipIsNotAnAnswer) {
 // on refs/heads/main", which is the answer only of an exit status of 1 (a
 // detached HEAD, git-symbolic-ref(1), -q).
 TEST_F(SpoolGitTest, AGitKilledWhileItReadsMainsHeadIsNotADetachedHead) {
-  std::unique_ptr<GitOperations> ops = OperationsWithGitKilledBy("symbolic-ref");
+  std::unique_ptr<GitOperations> ops =
+      OperationsWithGitKilledBy("symbolic-ref");
   std::string killed =
       absl::StrCat("(wait status ", W_EXITCODE(0, SIGKILL), ")");
   EXPECT_THAT(
@@ -1144,81 +1147,61 @@ TEST_F(SpoolGitRunnerTest, ACrashBetweenAKeepFetchAndItsRefIsCompleted) {
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/keep-step-1"}), feature_);
 }
 
-// Defect C: a failing git during LaneIsClone must leave the incoming record in
-// place and unanswered, not treat it as false ("lane-1 is not a clone") and
-// unlink it.
+// A git killed while it looks at the lane's repository leaves the incoming
+// record in place and unanswered: it is not "lane-1 is not a clone", which
+// would answer and unlink the record.
 TEST_F(SpoolGitRunnerTest, AFailingGitInLaneIsCloneLeavesRecordUnanswered) {
-  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
-  ASSERT_EQ(setenv("DYING_GIT_MATCH", "--git-dir", 1), 0);
-  GitPaths paths = Paths();
-  paths.git = std::string(kDyingGit);
-  GitOperations broken(paths);
-  Runner runner(spool_, broken);
+  std::unique_ptr<GitOperations> broken =
+      OperationsWithGitKilledBy("--git-dir");
+  Runner runner(spool_, *broken);
 
   EXPECT_THAT(runner.RunOne(), Not(IsOk()));
-  EXPECT_EQ(unsetenv("DYING_GIT_MATCH"), 0);
-  // NOLINTEND(concurrency-mt-unsafe)
   EXPECT_EQ(Answer(), "no answer");
   EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
               IsOk());
 }
 
-// Defect C: a failing git during LaneHasBranch must leave the incoming record
-// in place and unanswered, not treat it as false ("lane-1 has no branch ...")
-// and unlink it.
+// A git killed while it looks for the lane's branch leaves the incoming record
+// in place and unanswered: it is not "lane-1 has no branch ...".
 TEST_F(SpoolGitRunnerTest, AFailingGitInLaneHasBranchLeavesRecordUnanswered) {
-  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
-  ASSERT_EQ(setenv("DYING_GIT_MATCH", "refs/heads/feature^{commit}", 1), 0);
-  GitPaths paths = Paths();
-  paths.git = std::string(kDyingGit);
-  GitOperations broken(paths);
-  Runner runner(spool_, broken);
+  std::unique_ptr<GitOperations> broken =
+      OperationsWithGitKilledBy("refs/heads/feature^{commit}");
+  Runner runner(spool_, *broken);
 
   EXPECT_THAT(runner.RunOne(), Not(IsOk()));
-  EXPECT_EQ(unsetenv("DYING_GIT_MATCH"), 0);
-  // NOLINTEND(concurrency-mt-unsafe)
   EXPECT_EQ(Answer(), "no answer");
   EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
               IsOk());
 }
 
-// Defect C: a failing git during MainHasBranch must leave the incoming record
-// in place and unanswered, not treat it as false and unlink it.
+// A git killed while it looks for the keep ref in main leaves the incoming
+// record in place and unanswered: it is not "the ref is absent", which would
+// grant the request and create the ref.
 TEST_F(SpoolGitRunnerTest, AFailingGitInMainHasBranchLeavesRecordUnanswered) {
   testonly::RemoveAll(absl::StrCat(spool_, "/incoming/", kId, ".json"));
   WriteFile(absl::StrCat(spool_, "/incoming/", kId, ".json"),
             absl::StrCat(R"({"id":")", kId,
                          R"(","kind":"keep_ref","lane":"1",)"
                          R"("branch":"feature","name":"step-1"})"));
-  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
-  ASSERT_EQ(setenv("DYING_GIT_MATCH", "refs/heads/keep-step-1^{commit}", 1), 0);
-  GitPaths paths = Paths();
-  paths.git = std::string(kDyingGit);
-  GitOperations broken(paths);
-  Runner runner(spool_, broken);
+  std::unique_ptr<GitOperations> broken =
+      OperationsWithGitKilledBy("refs/heads/keep-step-1^{commit}");
+  Runner runner(spool_, *broken);
 
   EXPECT_THAT(runner.RunOne(), Not(IsOk()));
-  EXPECT_EQ(unsetenv("DYING_GIT_MATCH"), 0);
-  // NOLINTEND(concurrency-mt-unsafe)
   EXPECT_EQ(Answer(), "no answer");
   EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
               IsOk());
 }
 
-// Defect C: a failing git during IsFastForward must leave the incoming record
-// in place and unanswered, not treat it as false ("tip is not a fast-forward")
-// and unlink it.
+// A git killed while it asks whether the tip is a fast-forward leaves the
+// incoming record in place and unanswered: it is not "tip is not a
+// fast-forward of main".
 TEST_F(SpoolGitRunnerTest, AFailingGitInIsFastForwardLeavesRecordUnanswered) {
-  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
-  ASSERT_EQ(setenv("DYING_GIT_MATCH", "merge-base", 1), 0);
-  GitPaths paths = Paths();
-  paths.git = std::string(kDyingGit);
-  GitOperations broken(paths);
-  Runner runner(spool_, broken);
+  std::unique_ptr<GitOperations> broken =
+      OperationsWithGitKilledBy("merge-base");
+  Runner runner(spool_, *broken);
 
   EXPECT_THAT(runner.RunOne(), Not(IsOk()));
-  EXPECT_EQ(unsetenv("DYING_GIT_MATCH"), 0);
-  // NOLINTEND(concurrency-mt-unsafe)
   EXPECT_EQ(Answer(), "no answer");
   EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
               IsOk());
