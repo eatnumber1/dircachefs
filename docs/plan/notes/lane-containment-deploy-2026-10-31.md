@@ -639,6 +639,10 @@ Settled here so that the parts of slice 3 can be built apart.
   A runner killed inside `git merge` in main is one: main's files are part
   way to the commit, and the error tells the operator to finish or undo that
   merge in main (section 6).
+  A restart that finds `merged` or `answered` and main not at the commit
+  fails stop as well: the record says the fast-forward happened, so "main is
+  unchanged" would be a guess (R9; `spool_runner_test.cc`,
+  `ARestartAfterTheMergeWithMainNotAtTheCommitFailsStop`).
 - **A tip that is not a fast-forward of main** is refused when the request is
   taken, in seconds, naming main's tip: the lane rebases and asks again. The
   runner never rewrites a hash. The runner runs no presubmit and no test (russ,
