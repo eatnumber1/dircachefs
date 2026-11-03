@@ -2285,6 +2285,16 @@ LANE_SANDBOX_RW_HOME_DIRS = (
 # inside has the identity git guesses from the host's name.
 LANE_SANDBOX_RO_HOME_FILES = (
     ".claude.json", ".gitconfig", ".gitconfig.local", ".gitignore.global")
+# The functions that run an agent CLI through subprocess.run or check_output,
+# not start_child, so outside the sandbox on purpose (F5 of the slice 4 review;
+# README "Containment of a run"): read_usage (`agy -p /usage`),
+# read_claude_usage (claude_usage.py, claude's /usage panel) and
+# read_opencode_export (`opencode session export`). Each reads a meter or a
+# finished session and runs no model turn, so none edits a file of the lane.
+# foreman_test's LaneSandboxTest scans the source and fails on an agent CLI run this way that is not
+# listed here.
+LANE_SANDBOX_UNWRAPPED_QUERIES = (
+    "read_usage", "read_claude_usage", "read_opencode_export")
 # The variables a CLI is given inside, by name or prefix. The launcher clears
 # the rest, and a passed value is in bubblewrap's argv, which every local user
 # may read (lane_sandbox.h, pass_environment), so the list names no secret:

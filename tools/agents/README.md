@@ -3035,11 +3035,23 @@ defect. foreman binds, when present:
 |---|---|---|
 | `<main>` (or `$DCFS_MAIN_REPO`) | read-only | reads of main; writes fail with `EROFS` |
 | the approved read trees (`~/Sources/linux` and the rest) | read-only | the worker preamble's list |
-| `~/.local/bin`, `~/.local/share/claude`, `~/.npm-packages`, `~/.config/opencode` | read-only | the CLIs' programs and opencode's global config |
-| `~/.claude`, `~/.cache/claude-cli-nodejs`, `~/.local/state/claude`, `~/.gemini`, `~/.local/share/opencode`, `~/.local/state/opencode`, `~/.cache/opencode`, `~/.cache/dcfs` | read-write | what each CLI writes; foreman's own runs |
+| `~/.local/bin`, `~/.local/share/claude`, `~/.npm-packages`, `~/.config/opencode`, `~/.cache/dcfs/foreman-prompts` | read-only | the CLIs' programs, opencode's global config, the briefs a worker is told to read |
+| `~/.claude`, `~/.cache/claude-cli-nodejs`, `~/.local/state/claude`, `~/.gemini`, `~/.local/share/opencode`, `~/.local/state/opencode`, `~/.cache/opencode` | read-write | what each CLI writes |
 | `~/.claude.json` | read-only (a file) | claude renames a temporary file over it, which a bind cannot take; the write is lost, the turn goes on |
 | `~/.gitconfig`, `~/.gitconfig.local`, `~/.gitignore.global` | read-only (files) | git's identity and excludes; without them a commit inside has the identity git guesses from the host's name |
 | the run's `--out` and the dashboard directory | read-write | logs, summary, ledger |
+
+Not bound: `~/.cache/dcfs` as a whole. It holds the merge spool
+(`~/.cache/dcfs/merge-spool`, whose `answers/` and `work/` only the runner may
+write), foreman's coordinator sessions, the pool marks and the other runs'
+output, none of it a worker's to write (F1 of the slice 4 review); the HOME
+tmpfs hides it, and `lane_sandbox_guest_test`'s
+`ForemansFlagsMakeMainReadOnlyAndTheLaneWritable` shows a forged answer gets
+`ENOENT`. `lane_sandbox_flags` also refuses (ValueError, the run does not
+start) a writable directory that is, holds or lies in the spool, or that is,
+holds or lies in the main checkout without lying in the lane (an `--out` or
+`$DCFS_FOREMAN_DIR` in main or in another lane would be writable over the
+read-only bind; F2), and the launcher refuses the same for any `--rw_dirs`.
 
 The binds are the same for every backend. The environment inside is an
 allow-list (PATH, the locale, TERM, USER and the like, `DCFS_*`, `OPENCODE_*`,
@@ -3051,8 +3063,38 @@ line (abseil's own). A launcher that
 refuses (exit 125, the reason on the CLI's stderr) fails the session; nothing
 runs unwrapped. A run inside a sandbox (`DCFS_IN_LANE_SANDBOX=1`, which the
 launcher sets; another value is the host's, and wrapped) is not wrapped
-again; it is refused, exit 2, when it cannot write its lane, since every lane
-but the sandbox's own is read-only there.
+again, but the mark is believed only with proof: the main checkout must be a
+read-only mount (`statvfs` `ST_RDONLY`, `mount_is_read_only`), or the run is
+refused, exit 2 (F3: a host shell can export the variable). It is also refused
+when it cannot write its lane, since every lane but the sandbox's own is
+read-only there, and, in orchestrator mode with the history check, because
+that needs `<lane>.gate` beside the lane in the read-only `lanes/` (F4; use
+`--single`, `--read-only` or `--no-history-check`).
+
+**Exemptions.** Three functions run an agent CLI through `subprocess.run`, not
+`start_child`, and so outside the sandbox on purpose
+(`LANE_SANDBOX_UNWRAPPED_QUERIES`): `read_usage` (`agy -p /usage`),
+`read_claude_usage` (`claude_usage.py`, claude's `/usage` panel) and
+`read_opencode_export` (`opencode session export`). They read a meter or a
+finished session, run no model turn and edit no file of the lane. The test
+`LaneSandboxTest.test_the_agent_clis_outside_the_wrap_are_the_listed_exemptions`
+scans the source and fails on any other agent CLI run that way.
+
+**A wrapped stop is a hard kill.** A stop of foreman sends SIGTERM to the
+child's process group (`stop_running_children`); under the sandbox the child
+is the launcher, which became bubblewrap's monitor, and the payload runs in
+the namespace below it, so the CLI never sees SIGTERM: it is killed when the
+monitor dies (`--die-with-parent`, the PID namespace's init). A CLI that
+flushes its transcript on SIGTERM loses that flush. Measured:
+`lane_sandbox_guest_test`'s `SigtermOfTheLauncherIsAHardKillThePayloadNeverHears`
+(the launcher dies of SIGTERM, the payload's handler does not run, every
+process below it is gone) and, as its control, the payload given SIGTERM
+itself runs its handler. Forwarding the signal would need an init of our own in
+the namespace; not built. The consequence for a resume: `foreman.py` never
+resumes a worker session after a stop (a rerun starts a new CLI session, on the
+branch's commits with `--continue-branch`); `--resume` is used only by
+`foreman_session.py`'s coordinator turns (`claude_command(resume=...)`), which
+are not wrapped yet.
 
 Not wrapped yet: `foreman_session.py`'s turns. A detached run does not outlive
 the sandbox it started in (the PID namespace ends with the payload), so a
