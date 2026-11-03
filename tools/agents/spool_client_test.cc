@@ -6,6 +6,13 @@
 
 #include "tools/agents/spool_client.h"
 
+#include <fcntl.h>
+// include-cleaner looks for POLLIN in <sys/poll.h>.
+// NOLINTBEGIN(modernize-deprecated-headers): poll.h / sys/poll.h defines
+// POLLIN.
+#include <poll.h>
+#include <sys/poll.h>
+// NOLINTEND(modernize-deprecated-headers)
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -264,6 +271,26 @@ TEST_F(SpoolClientTest, AwaitReturnsAnAnswerWrittenWhileItWaits) {
   // does not, so the flag is checked only after the runner has finished.
   runner.join();
   EXPECT_TRUE(written.load());
+}
+
+// The answer comes by the runner's rename (spool_runner.cc writes it with
+// WriteFileAtomically), and only the rename is an event of the watch: a file
+// created in place in answers/ is not an answer, so it does not wake the wait.
+// poll with no timeout reads what the watch holds now, which the create and the
+// rename have already put there.
+TEST_F(SpoolClientTest, TheWatchTakesTheRenameAndNotTheCreate) {
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor watch, client.WatchAnswers());
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor created,
+      syscalls::open(Path("answers/.tmp"), O_WRONLY | O_CREAT, kFileMode));
+  ASSERT_THAT(created.Close(), IsOk());
+  EXPECT_THAT(syscalls::poll(watch, POLLIN, 0), IsOkAndHolds(0));
+
+  ASSERT_THAT(syscalls::rename(Path("answers/.tmp"), Answer(kId)), IsOk());
+  EXPECT_THAT(syscalls::poll(watch, POLLIN, 0), IsOkAndHolds(POLLIN));
 }
 
 // The file name is not the id: the answer's own id field is, and an answer
