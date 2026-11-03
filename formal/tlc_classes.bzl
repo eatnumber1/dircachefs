@@ -189,6 +189,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_open_exact_test": "small",  # 9,465
     "premise_open_mode_exact_test": "small",  # 3,864
     "premise_quiet_steps_uncounted_test": "small",  # 135
+    "premise_recovery_forgets_dirty_e_test": "small",  # 29,347
     "premise_recovery_forgets_dirty_test": "small",  # 209
     "premise_recovery_terminates_test": "small",  # 3,693
     "premise_tristate_e_test": "small",  # 7,320

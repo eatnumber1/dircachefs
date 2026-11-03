@@ -796,6 +796,13 @@ PREMISES = {
         "rename_e_not_dirty",
         "Invariant DurableSetSound is violated",
     ),
+    # P6-S7: RecoveryForgetsDirty's clause for E, on the bug whose recovery
+    # keeps a dirty E's rows (the mutation run's survivors of the clause
+    # dropped and weakened: the cell itself stops at DotDotFollows).
+    "recovery_forgets_dirty_e": (
+        "rename_recover_keeps_e",
+        "Invariant RecoveryForgetsDirty is violated",
+    ),
 }
 
 [
