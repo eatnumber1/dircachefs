@@ -1822,9 +1822,9 @@ class RetryCounter final : public ProtocolEvents {
   int populations = 0;
 };
 
-constexpr uint64_t kUniqueA = 4242;
-constexpr uint64_t kUniqueB = 4243;
-constexpr uint64_t kUniqueC = 4244;
+constexpr uint64_t kGetattrUnique = 4242;
+constexpr uint64_t kForgetUnique = 4243;
+constexpr uint64_t kBatchForgetUnique = 4244;
 
 // Records the `unique` each request began with.
 class UniqueRecorder final : public ProtocolEvents {
@@ -1847,12 +1847,12 @@ TEST_F(DirCacheFSTest, ARequestCarriesThePublishedUnique) {
   Start();
   UniqueRecorder recorder;
   observers_->Add(&recorder);
-  ctx_.request_unique = kUniqueA;
+  ctx_.request_unique = kGetattrUnique;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   ctx_.request_unique = 0;
   observers_->Remove(&recorder);
-  EXPECT_THAT(recorder.begun, ::testing::Contains(kUniqueA));
-  EXPECT_THAT(recorder.checked, ::testing::Contains(kUniqueA));
+  EXPECT_THAT(recorder.begun, ::testing::Contains(kGetattrUnique));
+  EXPECT_THAT(recorder.checked, ::testing::Contains(kGetattrUnique));
 }
 
 // Likewise for FORGET and BATCH_FORGET, which begin no protocol-event frame.
@@ -1861,18 +1861,20 @@ TEST_F(DirCacheFSTest, AForgetCarriesThePublishedUnique) {
   Start();
   auto [first, entry] = Lookup(kRootInode, "a");
   ASSERT_EQ(first.error, 0);
+  // A second lookup: each forget below spends one.
   ASSERT_EQ(Lookup(kRootInode, "a").first.error, 0);
   InodeId id = static_cast<InodeId>(entry.nodeid);
   UniqueRecorder recorder;
   observers_->Add(&recorder);
-  ctx_.request_unique = kUniqueB;
+  ctx_.request_unique = kForgetUnique;
   Forget(id, 1);
-  ctx_.request_unique = kUniqueC;
+  ctx_.request_unique = kBatchForgetUnique;
   BatchForget({{id, 1}});
   ctx_.request_unique = 0;
   observers_->Remove(&recorder);
   // Neither is a protocol-event frame: only the invariant checks see them.
-  EXPECT_THAT(recorder.checked, ::testing::ElementsAre(kUniqueB, kUniqueC));
+  EXPECT_THAT(recorder.checked,
+              ::testing::ElementsAre(kForgetUnique, kBatchForgetUnique));
 }
 
 // --- Phase 1 refuses nothing ----------------------------------------------
@@ -9704,10 +9706,7 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   std::string getattr_body;
   AppendBytes(getattr_body, getattr_in);
   uint64_t first = 0, second = 0;
-  bool queued = false;
   NameToHandleHook() = [&] {
-    if (queued) return;
-    queued = true;
     QueueInterrupt(readdir);
     first = QueueRequest(FUSE_GETATTR, kRootInode, getattr_body);
     second = QueueRequest(FUSE_GETATTR, static_cast<uint64_t>(d), getattr_body);
