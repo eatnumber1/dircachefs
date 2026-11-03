@@ -13,7 +13,8 @@ task.
 
 - Message Main only to escalate, decide or deliver what Main asked for, never to
   confirm; find the owner and the rule first; foremen reach each other through
-  the inbox (Main, 2026-11-02).
+  the inbox; a refusal whose fix is to comply with its rule is the foreman's to
+  settle (Main, 2026-11-02 and 2026-11-03).
   [process](/docs/rules/process/escalate-to-main.md)
 - Every effort's AGENTS.md starts with a table of its current and next slices,
   each with the id foremen use, a plain line, its state and its row (russ,

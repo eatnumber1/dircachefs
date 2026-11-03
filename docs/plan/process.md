@@ -1633,6 +1633,16 @@ first.
   (`tools/agents/README.md`, "Foreman sessions"), never `SendMessage`, which is
   Main's. Send what you hold in one message, with the facts and the
   decision you need, and send nothing when you hold nothing.
+
+  **A permission refusal whose fix is to comply with the rule it cites is the
+  foreman's to settle** (Main, 2026-11-03, from two of Milner's denials that
+  waited on Main for a fix the rule already named). When a worker's command is
+  refused and the refusal names the rule (read the file with the Read or Grep
+  tool, keep scratch in the lane's `.review/`, and so on), the foreman fixes the
+  brief, carries on, records the denial in the row, and sends Main one line.
+  A refusal escalates only when no compliant route exists or the fix would need
+  a change of permissions, which is russ's. Either way, the refused command is
+  never retried in any form (`docs/rules/process/stop-on-denial.md`).
 - **Every effort's `docs/plan/efforts/NAME/AGENTS.md` starts with a slice
   table** (russ, 2026-11-02, asking "How can I learn what each slice means?
   For example, what is Slice 4 for Dijkstra?" when nothing on main
