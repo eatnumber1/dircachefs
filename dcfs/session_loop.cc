@@ -40,8 +40,15 @@ struct fuse_in_header HeaderOf(const struct fuse_buf &buf) {
 // reads the request's unique from `*unique_out` (when non-null). An
 // interrupt drained inside a handler restores the handler's own value.
 void Process(struct fuse_session *se, struct fuse_buf *buf,
-             [[maybe_unused]] uint64_t *unique_out) {
+             uint64_t *unique_out) {
+  if (unique_out == nullptr) {
+    fuse_session_process_buf(se, buf);
+    return;
+  }
+  uint64_t outer = *unique_out;
+  *unique_out = HeaderOf(*buf).unique;
   fuse_session_process_buf(se, buf);
+  *unique_out = outer;
 }
 
 }  // namespace
