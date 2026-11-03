@@ -4685,6 +4685,106 @@ class LaneSandboxTest(unittest.TestCase):
         at = command.index("--lane-sandbox-launcher")
         self.assertEqual(command[at:at + 2], ["--lane-sandbox-launcher", "/l"])
 
+    def _ledger_notes(self):
+        path = os.path.join(self.root, "dash", "dispatch_ledger.tsv")
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        header = lines[0].split("\t")
+        return [dict(zip(header, line.split("\t")))["notes"]
+                for line in lines[1:]]
+
+    def test_an_unwrapped_run_says_so_on_stderr_and_in_its_ledger_row(self):
+        # The note's section 10, F9 of the slice 4 review: `off` is not a
+        # silent fallback. The notice names what is lost and what stays.
+        code, stderr, _ = self._run(unwrapped_reason="--lane-sandbox off")
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("--lane-sandbox off", stderr)
+        self.assertIn("not in the lane sandbox", stderr)
+        self.assertIn("main_checkout_dirt", stderr)
+        (notes,) = self._ledger_notes()
+        self.assertIn("unwrapped", notes)
+
+    def test_a_wrapped_run_has_neither_the_notice_nor_the_ledger_note(self):
+        launcher = self._launcher()
+        code, stderr, _ = self._run(lane_sandbox_launcher=launcher,
+                                    unwrapped_reason=None)
+        self.assertEqual(code, 0, stderr)
+        self.assertNotIn("not in the lane sandbox", stderr)
+        (notes,) = self._ledger_notes()
+        self.assertNotIn("unwrapped", notes)
+
+    def test_main_says_unwrapped_for_off_and_only_for_off(self):
+        prompt = os.path.join(self.root, "prompt.txt")
+        with open(prompt, "w", encoding="utf-8") as f:
+            f.write("task\n")
+        argv = ["LS1", self.lane, "b", prompt, "--single"]
+        for extra, reason in (
+                (["--lane-sandbox", "off"], "--lane-sandbox off"),
+                (["--lane-sandbox", "on", "--lane-sandbox-launcher", "/l"],
+                 None)):
+            with self.subTest(extra=extra):
+                environ = fake_environ()
+                environ.pop("DCFS_DISPATCHER_STATE", None)
+                with mock.patch.object(foreman, "run_foreman",
+                                       return_value=0) as run, \
+                        mock.patch.object(foreman, "finish"):
+                    self.assertEqual(
+                        main_with_model(argv + extra, environ), 0)
+                self.assertEqual(
+                    run.call_args.kwargs["unwrapped_reason"], reason)
+
+    def test_detach_inside_a_sandbox_is_refused(self):
+        # F9: the detached run dies with the PID namespace of the worker that
+        # started it (the note's section 8, item 5), so it is not started.
+        prompt = os.path.join(self.root, "prompt.txt")
+        with open(prompt, "w", encoding="utf-8") as f:
+            f.write("task\n")
+        environ = fake_environ(DCFS_IN_LANE_SANDBOX="1")
+        environ.pop("DCFS_DISPATCHER_STATE", None)
+        with mock.patch.object(foreman, "launch_detached") as launch, \
+                mock.patch.object(foreman, "check_git_branch"), \
+                mock.patch.object(foreman, "finish"), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            code = main_with_model(
+                ["LS1", self.lane, "b", prompt, "--single", "--detach"],
+                environ)
+        self.assertEqual(code, 2)
+        self.assertIn("--detach", err.getvalue())
+        launch.assert_not_called()
+
+    def test_the_launcher_is_found_without_a_flag_or_the_variable(self):
+        # F9: a default that flips the wrap on must resolve the launcher
+        # itself. The order: the flag, $DCFS_LANE_SANDBOX_LAUNCHER, then the
+        # Bazel output of the checkout foreman.py is in, then of the lane.
+        build = os.path.join("bazel-bin", "tools", "agents",
+                             "lane_sandbox_launcher")
+        script_root = os.path.join(self.root, "script-checkout")
+        found = {}
+        for name, root in (("script", script_root), ("lane", self.lane)):
+            path = os.path.join(root, build)
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\n")
+            found[name] = path
+        resolve = foreman.resolve_lane_sandbox_launcher
+        with mock.patch.object(foreman, "SCRIPT_CHECKOUT", script_root):
+            self.assertEqual(
+                resolve("/flag", {"DCFS_LANE_SANDBOX_LAUNCHER": "/env"},
+                        self.lane)[0], "/flag")
+            self.assertEqual(
+                resolve(None, {"DCFS_LANE_SANDBOX_LAUNCHER": "/env"},
+                        self.lane)[0], "/env")
+            self.assertEqual(resolve(None, {}, self.lane)[0],
+                             found["script"])
+            os.unlink(found["script"])
+            self.assertEqual(resolve(None, {}, self.lane)[0], found["lane"])
+            os.unlink(found["lane"])
+            path, searched = resolve(None, {}, self.lane)
+        self.assertIsNone(path)
+        self.assertEqual(searched, [os.path.join(script_root, build),
+                                    os.path.join(self.lane, build)])
+
     def test_the_flag_turns_the_wrap_on_and_names_the_launcher(self):
         prompt = os.path.join(self.root, "prompt.txt")
         with open(prompt, "w", encoding="utf-8") as f:
