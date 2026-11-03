@@ -364,16 +364,16 @@ TEST_F(AtomicFileTest, ARefusedWriteDoesNotShareItsTempPathWithAnotherWriter) {
   std::string first = "first writer's in-progress temp";
   std::string second = "second writer's complete content";
 
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor w1,
-      syscalls::open(Path(".data.tmp"), O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor w1,
+                       syscalls::open(Path(".data.tmp"),
+                                      O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
   ASSERT_THAT(foreman::WriteAll(w1, first), IsOk());
 
   // A concurrent writer of the same name with Existing::kRefuse must use its
   // own per-writer temp file, not truncate or rename the other writer's temp.
-  ASSERT_THAT(WriteFileAtomically(root_, "data", second, kFileMode,
-                                  Existing::kRefuse),
-              IsOk());
+  ASSERT_THAT(
+      WriteFileAtomically(root_, "data", second, kFileMode, Existing::kRefuse),
+      IsOk());
 
   // Writer 1 writes more data to its in-progress descriptor. If the second
   // writer shared the temp path, this write would corrupt the final file.
