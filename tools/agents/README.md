@@ -936,10 +936,12 @@ again just before it runs, since an agent can start in between:
   never deleted.
 
 Nothing outside `~/Sources/dircachefs` and `/tmp/opencode` is touched, and
-Docker never. The run writes `~/.cache/dcfs/sweeps/DATE-SET/summary.md`, adds
-one clerk-queue item per sweep with findings
-(`dashboard_lanes.py clerk-queue add`), and ends with
-`~/.config/dcfs/wake-orchestrator.sh "sweeps SET finished: SUMMARY"`.
+Docker never. The run writes `~/.cache/dcfs/sweeps/DATE-SET/summary.md`,
+adds one clerk-queue item per sweep with findings
+(`dashboard_lanes.py clerk-queue add`), and ends with one line to
+Lamport's (foreman-11's) inbox: `foreman_session.py` on
+`~/.cache/dcfs/foreman-11.session.json`, "SET: N findings, summary SUMMARY".
+Main hears only exceptions.
 What is left only because something is busy is listed under "Left because
 busy" and is neither a `FINDING:` line nor queued; what the script is unsure of
 or failed to do is a `FINDING:` line and is queued whether or not the foreman
@@ -947,8 +949,8 @@ job ran. `--dry-run` lists the jobs and actions, and takes none (it fetches
 main's objects into a lane or clone to prove it merged; no ref moves, and the
 main checkout is not touched). The
 crontab lines are the orchestrator's (follow-up F59). The tests are
-`//tools/agents:sweeps_test`, with fake foreman, process table and wake
-script over real git repositories and directories.
+`//tools/agents:sweeps_test`, with fake foreman, process table and
+foreman session over real git repositories and directories.
 
 ## setup_lane
 
@@ -2320,7 +2322,7 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
 A run can end long after the session that started it, and that session may be
 gone (follow-up F44: 25.110's foreman finished and sat an hour unnoticed). So
 every run, single, read-only and orchestrator mode alike, ends by calling the
-wake script, as `sweeps` does (the `wake_orchestrator` tool, below):
+wake script (the `wake_orchestrator` tool, below):
 
 ```
 ~/.config/dcfs/wake-orchestrator.sh "STEP finished: VERDICT; summary PATH"

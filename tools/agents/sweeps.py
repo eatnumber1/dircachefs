@@ -19,8 +19,8 @@ Each is a `foreman --single --read-only` job on the pool that
 `model_chain.py pick survey` names, never on Claude Max. The jobs only read
 and report. This script itself, not a model, acts in stale-state, and only on
 what it proves finished (`stale_state`); everything uncertain goes into the
-report. A job's findings go into summary.md and the clerk queue, and the
-orchestrator is woken with the summary's path.
+report. A job's findings go into summary.md and the clerk queue, and Lamport
+(foreman-11) is told with the summary's path.
 
 --dry-run lists what would run and be done, and takes no action. (Proving a
 branch in a lane or a clone is merged fetches main's objects into it, without
@@ -124,7 +124,9 @@ class Config:
     foreman_runs: str
     scratchpads: list
     out_root: str
-    wake_script: str
+    # Lamport's (foreman-11's) session state: the run ends with one line to
+    # his inbox (foreman_session.py); Main hears only exceptions.
+    lamport_state: str
     today: str
     env: object = None  # dashboard_lanes.Env: running.json and the lanes
 
@@ -140,8 +142,8 @@ class Config:
                 "/tmp/claude-1000/-home-russ-Sources-dircachefs",
                 "4cb5bd53-9fd3-4845-aa05-5c5668254104", "scratchpad")],
             out_root=os.path.join(home, ".cache", "dcfs", "sweeps"),
-            wake_script=os.path.join(home, ".config", "dcfs",
-                                     "wake-orchestrator.sh"),
+            lamport_state=os.path.join(home, ".cache", "dcfs",
+                                       "foreman-11.session.json"),
             today=today or datetime.date.today().isoformat(),
             env=dashboard_lanes.Env.from_environ(os.environ),
         )
@@ -670,6 +672,7 @@ def run_set(config, host, which, dry_run, out):
                    or "- nothing"))
 
     lines = ["# Sweeps %s %s" % (which, config.today), "", "Pool: " + pool, ""]
+    total = 0
     for name in names:
         lines.append("## " + name)
         failed, status, found = (
@@ -682,6 +685,7 @@ def run_set(config, host, which, dry_run, out):
                       + ["Left because busy (the next sweep looks again):"]
                       + ["- " + b for b in busy] + [""])
         lines += ["Job: " + status, ""] + found + mine + [""]
+        total += len(found) + len(mine)
         # The script's own findings do not depend on the job having run.
         if found or mine:
             host.run(["python3", "-I", os.path.join(HERE, "dashboard_lanes.py"),
@@ -691,7 +695,11 @@ def run_set(config, host, which, dry_run, out):
     summary = os.path.join(run_dir, "summary.md")
     write_file(summary, "\n".join(lines))
     out.write("summary: %s\n" % summary)
-    host.run([config.wake_script, "sweeps %s finished: %s" % (which, summary)])
+    # One line to Lamport's (foreman-11's) inbox at the run's end; Main
+    # hears only exceptions.
+    host.run(["python3", "-I", os.path.join(HERE, "foreman_session.py"),
+              config.lamport_state,
+              "%s: %d findings, summary %s" % (which, total, summary)])
 
 
 def parse_args(argv):

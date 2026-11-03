@@ -102,7 +102,9 @@ class SweepsTest(lane_fixture.LaneFixture):
             opencode_dir=self.opencode, foreman_runs=self.runs,
             scratchpads=[self.scratch],
             out_root=os.path.join(self.home, ".cache", "dcfs", "sweeps"),
-            wake_script="/wake.sh", today="2026-10-24")
+            lamport_state=os.path.join(self.home, ".cache", "dcfs",
+                                       "foreman-11.session.json"),
+            today="2026-10-24")
         self.config.env = self.env
 
     def sweep(self, which, dry_run=False):
@@ -323,14 +325,22 @@ class SweepsTest(lane_fixture.LaneFixture):
 
         self.assertEqual(self.summary("daily").count("step-9.9"), 1)
 
-    def test_wakes_the_orchestrator_with_the_summary_path(self):
+    def test_tells_lamport_with_the_count_and_the_summary_path(self):
         self.sweep("weekly")
 
-        wake = self.host.commands("/wake.sh")[0][0]
+        calls = self.host.commands("foreman_session.py")
+        self.assertEqual(len(calls), 1)
         path = os.path.join(self.config.out_root, "2026-10-24-weekly",
                             "summary.md")
-        self.assertEqual(wake, ["/wake.sh",
-                                "sweeps weekly finished: " + path])
+        self.assertEqual(calls[0][0],
+                         ["python3", "-I",
+                          os.path.join(os.path.dirname(
+                              os.path.abspath(sweeps.__file__)),
+                              "foreman_session.py"),
+                          os.path.join(self.home, ".cache", "dcfs",
+                                       "foreman-11.session.json"),
+                          "weekly: 5 findings, summary " + path])
+        self.assertEqual(self.host.commands("/wake.sh"), [])
 
     def test_dry_run_lists_actions_and_takes_none(self):
         lane_fixture.git(self.main, "branch", "step-1.1")
@@ -826,7 +836,7 @@ class SweepsTest(lane_fixture.LaneFixture):
             self.assertIn("failed: rmtree", text)
             self.assertNotIn("- remove clone", text)
         self.assertEqual(len(self.foremen()), 1)
-        self.assertEqual(len(self.host.commands("/wake.sh")), 1)
+        self.assertEqual(len(self.host.commands("foreman_session.py")), 1)
 
     def test_reports_old_foreman_runs_and_the_scratchpad_without_deleting(self):
         old = os.path.join(self.runs, "12.25")
