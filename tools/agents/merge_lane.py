@@ -56,7 +56,8 @@ docs/rules/process/merge-through-merge-lane.md): they refuse unless
 merge_lane.py, premerge.py and review_verdict.py, as this process loaded
 them, have the content of `refs/heads/main:tools/agents/` (gate_sources,
 check_gate_source; --mark-red, --clear-red and --list-red are exempt). Run
-it from a lane checked out at main's tip.
+it from main's tip: land does, in the gate checkout `<lane>.gate`
+(tools/agents/README.md, "land").
 
 repo_shape.py reads the pinned Google guides, and the main checkout has no
 bazel-* symlink to find them by: `bazel run` gives merge_lane their directory
@@ -740,8 +741,9 @@ def check_gate_source(env):
 
 
 def how_to_run():
-    return (". Run `bazel run //tools/agents:merge_lane` from a lane checked "
-            "out at main's tip (the main checkout is not used for Bazel)")
+    return (". merge_lane runs from main's tip: land runs it from the gate "
+            "checkout `<lane>.gate`, moved to origin/main (the main checkout "
+            "is not used for Bazel)")
 
 
 def check_repo_shape(env, directory):

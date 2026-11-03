@@ -2002,7 +2002,8 @@ class GateSourceTest(lane_fixture.LaneFixture):
     def assertRefusedNamingTheRule(self, status, out, err, *parts):
         self.assertEqual((status, out), (1, ""))
         for part in ("F218", merge_lane.MERGE_RULE,
-                     "bazel run //tools/agents:merge_lane", *parts):
+                     "land runs it from the gate checkout `<lane>.gate`",
+                     *parts):
             self.assertIn(part, err)
 
     def test_a_merge_with_a_merge_lane_that_is_not_mains_is_refused(self):

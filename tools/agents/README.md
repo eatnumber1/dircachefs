@@ -449,14 +449,15 @@ refuses, naming why on stderr and exiting 1, when:
   `--check` and for a merge; `--mark-red`, `--clear-red` and `--list-red` are
   exempt. A source it cannot compare (no `main` ref, no file at that path in
   `main`, a file it cannot read) is no answer and refuses
-  ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)). Run it from a
-  lane checked out at main's tip (`bazel run //tools/agents:merge_lane`; the
-  main checkout is not used for Bazel). Not covered: `dashboard_lanes.py` (the
-  lock, the lane state and the paths, no verdict), the files the gates run
-  (`commit_subjects.sh` runs from `main`'s tree, `repo_shape.py` from the
-  branch's tree in a check and after the fast-forward in a merge), and a caller
-  that imports `merge_lane()` or `check_lane()` as a library instead of
-  `main()`.
+  ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)). land runs
+  it from the gate checkout `<lane>.gate` at origin/main
+  (`bazel run //tools/agents:merge_lane` there, on that checkout's own Bazel
+  output base; the main checkout is not used for Bazel). Not covered:
+  `dashboard_lanes.py` (the lock, the lane state and the paths, no verdict),
+  the files the gates run (`commit_subjects.sh` runs from `main`'s tree,
+  `repo_shape.py` from the branch's tree in a check and after the
+  fast-forward in a merge), and a caller that imports `merge_lane()` or
+  `check_lane()` as a library instead of `main()`.
 
 On success it prints the old and new tip and the commit count, and clears the
 lane's state in the dashboard (`lane-state lane-N clear`, under the dashboard
@@ -1025,24 +1026,51 @@ Its one write to the branch is the tip's message in step 2.
    `Reviewed-By` trailers from the records and from nothing else, replacing
    any the tip had, and prints them (`land: review: ...`). See "The
    trailers" under `review_verdict` for how.
-3. **presubmit**: the pre-merge run with its events shown, whose gate writes
-   the pre-merge record ("The pre-merge record", below) -- the command of
-   that record plus `--ui_event_filters=+info,+stdout,+stderr,+fail` and
+3. **presubmit**: the gate checkout is first moved to origin/main (below),
+   then the pre-merge run with its events shown, run in the lane with the
+   gate checkout's harness, whose gate writes the pre-merge record ("The
+   pre-merge record", below) -- the command of that record plus
+   `--ui_event_filters=+info,+stdout,+stderr,+fail` and
    `--test_output=errors`, both among the flags the record's command
    matching lets through (premerge's `VALUED_FLAGS`), so the run stays the
-   pre-merge run.
+   pre-merge run. The record names the lane-relative command
+   (`premerge.COMMAND`), whatever path the harness ran from, so a harness
+   from the gate checkout writes the same record; the tree it records is
+   the working directory's, the lane's.
 4. **check**: merge_lane's gates as a check, every reason a merge would be
-   refused: the command of step 5 with `--check` first.
+   refused: the command of step 5 with `--check` first, run in the gate
+   checkout.
 5. **merge**: first the ancestor test of step 1 again, no fetch (the lane's
    origin/main is whatever the last fetch in it left, so a main that moved
    while the presubmit ran is refused here, with the merge not attempted:
-   "main moved: rebase and run land again"); then the merge itself, whose
-   merged line land prints on success. Steps 4 and 5 run merge_lane through
-   the gate:
+   "main moved: rebase and run land again"); then the gate checkout is moved
+   to origin/main again and the merge itself runs in it, whose merged line
+   land prints on success.
+
+**Every tool land runs is main's (F417).** Steps 3 to 5 run
+`<lane>.gate/tools/agents/bazel_gate.py` (`<lane>.gate` is the persistent
+detached worktree beside the lane that the foreman makes, `foreman.py`
+`prepare_gate_checkout`): the harness, premerge and merge_lane are origin/main's
+content, so a branch that edits `merge_lane.py`, `premerge.py` or
+`review_verdict.py` is checked by main's copy and merge_lane's "is not
+main's" refusal (F218) cannot happen; land prints no way past a gate, there
+is none. Before steps 3, 4 and 5 land moves the gate checkout with git only
+(`git checkout -q --force --detach origin/main` in it, `git worktree add`
+when it is missing) and never switches the working lane: a `git switch` there
+would invalidate its warm Bazel output base. The presubmit runs in the lane,
+on the lane's warm output base. merge_lane needs Bazel (the pinned Google
+guides and the test graph are Bazel runfiles), so steps 4 and 5 are
+`bazel run //tools/agents:merge_lane` in the gate checkout, which keeps one
+persistent Bazel output base of its own (Bazel keys the output base by
+workspace path). The cost: that output base (a Bazel server, the external
+repositories, a build of merge_lane and the test graph) beside the lane's;
+the disk and repository caches of `.bazelrc` are shared, so after the first
+run it is mostly cache hits. The one gate land runs from the branch is
+step 2's `review_verdict` (land.py imports the branch's copy).
 
 ```
-python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:merge_lane -- --check --lane N --branch BRANCH
-python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:merge_lane -- --lane N --branch BRANCH
+python3 -I LANE.gate/tools/agents/bazel_gate.py bazel run //tools/agents:merge_lane -- --check --lane N --branch BRANCH
+python3 -I LANE.gate/tools/agents/bazel_gate.py bazel run //tools/agents:merge_lane -- --lane N --branch BRANCH
 ```
 
 Each step prints its name when it starts and its duration when it ends
@@ -1051,22 +1079,15 @@ Each step prints its name when it starts and its duration when it ends
     land: step K (NAME) failed: WHY
 
 on stderr, with the last 20 lines of that step's log under it, and exits 1;
-later steps never run. When the check is refused as "is not main's" (F218,
-`docs/rules/process/merge-through-merge-lane.md`: the branch edited a
-gating tool, so the check ran from the branch's copy of the gate), the
-failure also prints the way past, naming this run's lane and branch:
-the presubmit already passed through land (the record exists), so from
-a checkout at main's tip (e.g. a spare lane detached at origin/main)
-run the check of step 4 with its log to `.review/merge-check.log`,
-then the same without `--check` for the merge. That way past runs after
-step 2, so the branch it merges was reviewed and carries its trailers.
+later steps never run. A refusal of the check is repeated as merge_lane
+printed it; land adds nothing to it.
 
 Between step 3 and the merge the re-check of step 5 closes the window the
 presubmit opens: it is cheap because the fetch of step 1 is cached in the
 lane. The tests are `//tools/agents:land_test`, over
-fake repositories (`testonly/lane_fixture.py`, real git) with the lane's own
-copy of `bazel_gate.py` in place of the gate, as production invokes all
-three gated steps through it.
+fake repositories (`testonly/lane_fixture.py`, real git) with a fake
+`bazel_gate.py` in the gate checkout in place of the gate, as production
+invokes all three gated steps through it.
 
 ## review_verdict
 
@@ -1168,8 +1189,8 @@ and merge_lane judges them again as one of its gates (`check_review`),
 against main's commit that the tip fast-forwards, so that a direct
 merge_lane run cannot skip the review. `review_verdict.py` is one of
 merge_lane's gate sources (`gate_sources`, F218): a branch that edits it is
-checked and merged from a checkout at main's tip. The merge-gate models
-(`formal/mergegate*.tla`) model the red-main gate and the evidence check; a
+checked and merged by land from the gate checkout at origin/main. The
+merge-gate models (`formal/mergegate*.tla`) model the red-main gate and the evidence check; a
 merge the review gate refuses reaches neither and writes no trace event, as
 one that is no fast-forward does.
 

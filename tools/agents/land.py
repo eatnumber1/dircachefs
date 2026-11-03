@@ -27,21 +27,25 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    commit's tree gives. Then the tip is rewritten with the trailers of the
    records, its tree, parents, author and committer kept, unless it already
    carries exactly those (tools/agents/README.md, "review_verdict").
-3. presubmit: `python3 -I tools/agents/bazel_gate.py bazel test
-   --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail
-   --test_output=errors`; the gate writes the pre-merge record
-   (tools/agents/README.md, "The pre-merge record").
-4. check: the same through `bazel run //tools/agents:merge_lane -- --check
-   --lane N --branch BRANCH`, every reason a merge would be refused.
-   When the branch edits a gating tool, merge_lane refuses as "is not
-   main's" (F218, docs/rules/process/merge-through-merge-lane.md) and
-   land adds the way past: the presubmit already passed (the record
-   exists), so the check and the merge are owed from a checkout at
-   main's tip, naming this run's lane and branch.
+3. presubmit: GATE is first moved to origin/main, as in step 4; then
+   `python3 -I GATE/tools/agents/bazel_gate.py bazel test --config=presubmit
+   //... --ui_event_filters=+info,+stdout,+stderr,+fail
+   --test_output=errors` runs in the lane (its warm Bazel output base),
+   where GATE is `lanes/lane-N.gate`: every tool land runs is main's, never
+   the branch's (F417). The gate writes the pre-merge record for the lane's
+   tree (tools/agents/README.md, "The pre-merge record").
+4. check: GATE is first moved to origin/main (git only, detached, forced),
+   then the same harness runs `bazel run //tools/agents:merge_lane --
+   --check --lane N --branch BRANCH` in GATE, every reason a merge would be
+   refused. The lane is never switched to another commit.
 5. merge: first the ancestor test of step 1 again, no fetch, so that a main
    that moved while the presubmit ran is refused here ("main moved: rebase
    and run land again"); then the merge command, the same without --check,
-   and land prints merge_lane's `merged BRANCH ... a..b` line and exits 0.
+   run in GATE after moving it to origin/main again, and land prints
+   merge_lane's `merged BRANCH ... a..b` line and exits 0.
+
+Only step 2 runs the branch's own code (review_verdict, imported by this
+land.py): the review is the one gate land runs from the branch.
 
 Each step prints its name when it starts and its duration when it ends
 (time.monotonic, for the human; no timeout anywhere). The runner is dumb on
@@ -75,11 +79,6 @@ TAIL_LINES = 20
 REBASE_ADVICE = "rebase onto origin/main in the lane and run land again"
 # The re-check's refusal (step 5).
 MAIN_MOVED = "main moved: rebase and run land again"
-# The marker of the step-4 refusal that means the branch edited a gating
-# tool (F218, docs/rules/process/merge-through-merge-lane.md): the check
-# ran from the branch's copy of the gate, so its verdict is void.
-GATE_REFUSAL = "is not main's"
-
 ANCESTOR = "ancestor"
 REVIEW = "review"
 PRESUBMIT = "presubmit"
@@ -100,26 +99,37 @@ class StepFailed(Exception):
         self.log = log
 
 
-def gate_command(*args):
-    """The gate as the docs invoke it, from the lane: `python3 -I
-    tools/agents/bazel_gate.py ...` names the lane's own copy of the gate,
-    the shape premerge.COMMAND records."""
-    return ["python3", "-I", "tools/agents/bazel_gate.py", *args]
+def gate_dir(lane_dir):
+    """The persistent gate checkout beside the lane, `<lane>.gate`: main's
+    tip, where every tool land runs lives (F417; foreman.py,
+    prepare_gate_checkout, makes it)."""
+    return lane_dir + ".gate"
 
 
-def presubmit_command():
+def gate_command(lane_dir, *args):
+    """The gate as the docs invoke it, but main's copy: `python3 -I
+    <lane>.gate/tools/agents/bazel_gate.py ...`. The pre-merge record names
+    the lane-relative command (premerge.COMMAND), not the path run, so the
+    record is the same."""
+    return ["python3", "-I", os.path.join(
+        gate_dir(lane_dir), "tools/agents/bazel_gate.py"), *args]
+
+
+def presubmit_command(lane_dir):
     """Step 3: the pre-merge run with its events shown; the gate writes the
-    pre-merge record on the tree it leaves (tools/agents/README.md, "The
-    pre-merge record")."""
-    return gate_command("bazel", "test", "--config=presubmit", "//...",
+    pre-merge record on the tree it leaves, the lane's, which is the working
+    directory (tools/agents/README.md, "The pre-merge record")."""
+    return gate_command(lane_dir, "bazel", "test", "--config=presubmit",
+                        "//...",
                         "--ui_event_filters=+info,+stdout,+stderr,+fail",
                         "--test_output=errors")
 
 
-def merge_lane_command(lane, branch, check):
-    """Steps 4 and 5: merge_lane's gates, as a check or as the merge."""
-    return gate_command("bazel", "run", "//tools/agents:merge_lane", "--",
-                        *(["--check"] if check else []),
+def merge_lane_command(lane_dir, lane, branch, check):
+    """Steps 4 and 5: merge_lane's gates, as a check or as the merge, run in
+    the gate checkout."""
+    return gate_command(lane_dir, "bazel", "run", "//tools/agents:merge_lane",
+                        "--", *(["--check"] if check else []),
                         "--lane", lane, "--branch", branch)
 
 
@@ -143,14 +153,35 @@ def run_git(lane_dir, log_path, mode, *args):
     return result
 
 
-def run_step_command(lane_dir, log_path, mode, command):
-    """A step's command, in the lane, both streams into the step's log as
+def run_step_command(cwd, log_path, mode, command):
+    """A step's command, in `cwd`, both streams into the step's log as
     the command runs (the shell's `>| ... 2>&1`)."""
     with open(log_path, mode, encoding="utf-8") as log:
         log.write("$ %s\n" % " ".join(command))
         log.flush()
-        return subprocess.run(command, cwd=lane_dir, stdout=log,
+        return subprocess.run(command, cwd=cwd, stdout=log,
                               stderr=subprocess.STDOUT, check=False)
+
+
+def refresh_gate(number, name, lane_dir, log_path, mode):
+    """Moves `<lane>.gate` to origin/main, detached and forced, with git
+    only (git-worktree(1), git-checkout(1)); makes the worktree when it is
+    missing. The lane's own HEAD, branch and files are never touched: a switch
+    there would invalidate its warm Bazel output base. A checkout that cannot
+    be moved is no answer and fails the step."""
+    gate = gate_dir(lane_dir)
+    result = run_git(lane_dir, log_path, mode, "worktree", "prune")
+    if result.returncode == 0:
+        if os.path.exists(os.path.join(gate, ".git")):
+            result = run_git(gate, log_path, "a", "checkout", "-q", "--force",
+                             "--detach", "origin/main")
+        else:
+            result = run_git(lane_dir, log_path, "a", "worktree", "add", "-q",
+                             "--detach", gate, "origin/main")
+    if result.returncode != 0:
+        raise StepFailed(number, name, "cannot move %s to origin/main: %s" % (
+            gate, result.stderr.strip() or status_why(result.returncode)),
+            log_path)
 
 
 def run_ancestor(number, name, lane_dir, log_path, branch):
@@ -297,10 +328,25 @@ def run_review(number, name, lane_dir, log_path, branch, dashboard, stdout):
         new[:12], old[:12], tree[:12]))
 
 
-def run_command(number, name, lane_dir, log_path, command):
-    """Steps 3 and 4: one command, whose status other than 0 fails the
-    step; its log carries the reason."""
-    result = run_step_command(lane_dir, log_path, "w", command)
+def run_presubmit(number, name, lane_dir, log_path):
+    """Step 3: the gate checkout at origin/main, then the presubmit in the
+    lane with that checkout's harness; a status other than 0 fails the step,
+    and its log carries the reason."""
+    refresh_gate(number, name, lane_dir, log_path, "w")
+    result = run_step_command(lane_dir, log_path, "a",
+                              presubmit_command(lane_dir))
+    if result.returncode != 0:
+        raise StepFailed(number, name, status_why(result.returncode),
+                         log_path)
+
+
+def run_check(number, name, lane_dir, log_path, lane, branch):
+    """Step 4: the gate checkout at origin/main, then merge_lane --check
+    there."""
+    refresh_gate(number, name, lane_dir, log_path, "w")
+    result = run_step_command(gate_dir(lane_dir), log_path, "a",
+                              merge_lane_command(lane_dir, lane, branch,
+                                                 check=True))
     if result.returncode != 0:
         raise StepFailed(number, name, status_why(result.returncode),
                          log_path)
@@ -310,7 +356,7 @@ def run_merge(number, name, lane_dir, log_path, lane, branch):
     """Step 5: the ancestor test of step 1 again, no fetch -- the lane's
     origin/main is whatever the last fetch in it left, so a main that moved
     while the presubmit ran is refused here, with the merge not attempted --
-    then the merge itself."""
+    then the gate checkout at origin/main again and the merge there."""
     result = run_git(lane_dir, log_path, "w", "merge-base", "--is-ancestor",
                      "origin/main", "HEAD")
     if result.returncode == 1:
@@ -319,8 +365,9 @@ def run_merge(number, name, lane_dir, log_path, lane, branch):
         why = result.stderr.strip() or status_why(result.returncode)
         raise StepFailed(number, name, "git merge-base failed: %s"
                          % why, log_path)
-    command = merge_lane_command(lane, branch, check=False)
-    result = run_step_command(lane_dir, log_path, "a", command)
+    refresh_gate(number, name, lane_dir, log_path, "a")
+    command = merge_lane_command(lane_dir, lane, branch, check=False)
+    result = run_step_command(gate_dir(lane_dir), log_path, "a", command)
     if result.returncode != 0:
         raise StepFailed(number, name, status_why(result.returncode),
                          log_path)
@@ -368,31 +415,6 @@ def log_text(path):
     return ""
 
 
-def gate_refused(log_path):
-    """Whether a step's log carries the F218 refusal (GATE_REFUSAL): the
-    check ran from the branch's copy of the gate, so its verdict is void
-    (docs/rules/process/merge-through-merge-lane.md)."""
-    try:
-        with open(log_path, encoding="utf-8", errors="replace") as f:
-            return GATE_REFUSAL in f.read()
-    except OSError:
-        return False
-
-
-def gate_refusal_advice(lane, branch):
-    """The way past a step-4 F218 refusal, naming this run's lane and
-    branch: the presubmit already passed through land, so the record
-    exists, and only the check and the merge are owed, from a checkout
-    at main's tip (docs/rules/process/merge-through-merge-lane.md)."""
-    return ("presubmit already passed through land (the record exists); "
-            "now, from a checkout at main's tip (e.g. a spare lane: `cd "
-            "LANE && git switch --detach origin/main`):\n"
-            "python3 -I tools/agents/bazel_gate.py bazel run "
-            "//tools/agents:merge_lane -- --check --lane %s --branch %s "
-            ">| .review/merge-check.log 2>&1\n"
-            "then the same without --check for the merge.\n" % (lane, branch))
-
-
 def land(env, lane, branch, stdout, stderr):
     """The five steps, once each, in order; 0, or 1 at the first failure."""
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
@@ -406,10 +428,8 @@ def land(env, lane, branch, stdout, stderr):
              branch)
         step(2, REVIEW, run_review, stdout, lane_dir, review_log, branch,
              env.dashboard_dir, stdout)
-        step(3, PRESUBMIT, run_command, stdout, lane_dir, presubmit_log,
-             presubmit_command())
-        step(4, CHECK, run_command, stdout, lane_dir, check_log,
-             merge_lane_command(lane, branch, check=True))
+        step(3, PRESUBMIT, run_presubmit, stdout, lane_dir, presubmit_log)
+        step(4, CHECK, run_check, stdout, lane_dir, check_log, lane, branch)
         step(5, MERGE, run_merge, stdout, lane_dir, merge_log, lane, branch)
     except StepFailed as failed:
         stderr.write("land: step %d (%s) failed: %s\n"
@@ -417,8 +437,6 @@ def land(env, lane, branch, stdout, stderr):
         tail = log_tail(failed.log)
         if tail:
             stderr.write(tail)
-        if failed.name == CHECK and failed.log and gate_refused(failed.log):
-            stderr.write(gate_refusal_advice(lane, branch))
         return 1
     merged = log_text(merge_log)
     if merged:

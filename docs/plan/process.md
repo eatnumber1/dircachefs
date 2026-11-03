@@ -378,10 +378,14 @@ that gating checks run from
 main): `merge_lane --check` and a merge refuse unless `merge_lane.py` and
 `premerge.py`, as the process loaded them, have the content of main's
 `tools/agents/` files, and a source they cannot compare is no answer
-([fail-no-answer](/docs/rules/process/fail-no-answer.md)); run it with
-`bazel run //tools/agents:merge_lane` from a lane checked out at main's tip,
-since the first `--check` of a step that deleted a bound ran the branch's own
-gate and did not show the bound. `repo_shape.py` reads the pinned Google
+([fail-no-answer](/docs/rules/process/fail-no-answer.md)); `land` runs the
+check and the merge from the lane's gate checkout `<lane>.gate` (a detached
+worktree moved to origin/main, with its own Bazel output base), never from
+the branch and never by switching a working lane, since the first `--check` of
+a step that deleted a bound ran the branch's own gate and did not show the
+bound; a refusal of the gate has no way past that land names (russ,
+2026-11-02: "Why does land give instructions on how to bypass land?").
+`repo_shape.py` reads the pinned Google
 guides, which `bazel run` gives merge_lane as data and merge_lane hands on as
 `--pinned-guides=DIR`: the main checkout has no `bazel-*` symlink to find them
 by, and a path that is missing or holds no guide is no answer and refuses.
