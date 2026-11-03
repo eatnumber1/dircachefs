@@ -3022,8 +3022,11 @@ elsewhere has none, and none of the three checks below runs for it.
 
 Off by default until the rollout flips it
 (`docs/plan/notes/lane-containment-deploy-2026-10-31.md`, sections 8 and
-10). With `--lane-sandbox on` and the launcher's path
-(`--lane-sandbox-launcher PATH` or `$DCFS_LANE_SANDBOX_LAUNCHER`; build it with
+10). With `--lane-sandbox on` and the launcher (`--lane-sandbox-launcher PATH`,
+else `$DCFS_LANE_SANDBOX_LAUNCHER`, else `bazel-bin/tools/agents/
+lane_sandbox_launcher` of the checkout `foreman.py` is in, else of the lane:
+`resolve_lane_sandbox_launcher`; foreman builds nothing, and a launcher not
+built is a usage error, exit 2, that says how to build it with
 `bazel build //tools/agents:lane_sandbox_launcher`), every worker, fix and
 review CLI of the run is started by `start_child` through
 `lane_sandbox_launcher` (see that section): the lane writable, the main
@@ -3070,6 +3073,12 @@ when it cannot write its lane, since every lane but the sandbox's own is
 read-only there, and, in orchestrator mode with the history check, because
 that needs `<lane>.gate` beside the lane in the read-only `lanes/` (F4; use
 `--single`, `--read-only` or `--no-history-check`).
+
+`--lane-sandbox off` is not a silent fallback (the note's section 10, F9): the
+run prints a notice that its CLIs are not in the sandbox and what still guards
+main, and its ledger rows' notes say `unwrapped`. `--detach` inside a sandbox is
+refused, exit 2: the detached run would end with the sandbox's PID namespace,
+so a worker runs its sub-runs attached.
 
 **Exemptions.** Three functions run an agent CLI through `subprocess.run`, not
 `start_child`, and so outside the sandbox on purpose

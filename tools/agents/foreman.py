@@ -1211,8 +1211,12 @@ def record_ledger_row(
     backend="agy", effort=None, requested=None,
     deciding_review=False,
     cost_source=None,
+    unwrapped=False,
 ):
     """Adds this run's dispatch-ledger row through dashboard_lanes.py.
+
+    unwrapped is noted when the run's CLIs ran outside the lane sandbox on
+    purpose (--lane-sandbox off; the note's section 10).
 
     A count that is unknown (a claude session the CLI never reported on) is
     left empty, never written as 0; model is what answered, requested what
@@ -1240,6 +1244,8 @@ def record_ledger_row(
     notes = f"foreman mode={mode}; "
     if deciding_review:
         notes += "deciding-review; "
+    if unwrapped:
+        notes += "unwrapped; "
     if parent:
         notes += f"parent={parent}; "
     notes += breakdown
@@ -3697,6 +3703,36 @@ def gate_path(lane):
     return os.path.abspath(lane) + ".gate"
 
 
+# The checkout this foreman.py is in: <checkout>/tools/agents/foreman.py.
+SCRIPT_CHECKOUT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+# Where `bazel build //tools/agents:lane_sandbox_launcher` leaves the launcher,
+# below a checkout (`bazel info bazel-bin`: the bazel-bin symlink of its root).
+LANE_SANDBOX_LAUNCHER_BUILD = os.path.join(
+    "bazel-bin", "tools", "agents", "lane_sandbox_launcher")
+
+
+def resolve_lane_sandbox_launcher(flag, environ, lane):
+    """Returns (launcher, searched): the flag, else
+    $DCFS_LANE_SANDBOX_LAUNCHER, else the Bazel build of the checkout
+    foreman.py is in, else that of the lane; None when there is none, with
+    `searched` the build paths looked at.
+
+    A run that is wrapped by default (F9 of the slice 4 review) cannot need
+    the variable. It builds nothing: a launcher not built is a refusal that
+    says how to build it, never a run outside the sandbox.
+    """
+    explicit = flag or environ.get("DCFS_LANE_SANDBOX_LAUNCHER")
+    if explicit:
+        return explicit, []
+    searched = [os.path.join(root, LANE_SANDBOX_LAUNCHER_BUILD)
+                for root in (SCRIPT_CHECKOUT, os.path.abspath(lane))]
+    for path in searched:
+        if os.path.isfile(path):
+            return path, searched
+    return None, searched
+
+
 def inside_sandbox_refusal(lane, main, mode, history_check, lane_writable):
     """Why a run whose environment has the launcher's mark cannot go on, else
     None.
@@ -4091,6 +4127,7 @@ def run_foreman(
     continue_branch=False,
     codex_meter=None,
     lane_sandbox_launcher=None,
+    unwrapped_reason=None,
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -4176,7 +4213,10 @@ def run_foreman(
     and is refused, exit 2 (inside_sandbox_refusal), when the mark has no
     proof, when it cannot write the lane (every lane but the sandbox's own is
     read-only there), or when it is an orchestrator run with the history
-    check, which needs <lane>.gate.
+    check, which needs <lane>.gate. unwrapped_reason, when given (main passes
+    "--lane-sandbox off"), says the run is unwrapped on purpose: foreman prints
+    a notice and the run's ledger rows note "unwrapped" (the note's section
+    10: `off` is not a silent fallback).
     """
     backend = choose_backend(backend, model)
     claude = backend == "claude"
@@ -4256,6 +4296,12 @@ def run_foreman(
         if why:
             print(f"foreman: {why}; not starting", file=sys.stderr)
             return end(2, f"refused: {why}")
+    if unwrapped_reason and not inside:
+        print(f"foreman: this run's CLIs are not in the lane sandbox "
+              f"({unwrapped_reason}): the main checkout and the other lanes "
+              "are writable to them; only F293's checks of main before and "
+              "after the run and the CLIs' edit rules guard them",
+              file=sys.stderr)
 
     opencode_models = []
     if opencode:
@@ -4596,6 +4642,7 @@ def run_foreman(
                 effort=effort if worker_side else None,
                 requested=row_requested,
                 deciding_review=deciding_review,
+                unwrapped=unwrapped_reason is not None,
                 cost_source=("openrouter balance delta; overlapping runs "
                              "include shared spending"
                              if router_group
@@ -5198,16 +5245,27 @@ def main(argv, environ=os.environ):
         metavar="PATH",
         help="lane_sandbox_launcher, built by `bazel build "
         "//tools/agents:lane_sandbox_launcher` (default: "
-        "$DCFS_LANE_SANDBOX_LAUNCHER); needed with --lane-sandbox on",
+        "$DCFS_LANE_SANDBOX_LAUNCHER, else bazel-bin/tools/agents/"
+        "lane_sandbox_launcher of the checkout foreman.py is in, else of "
+        "the lane); needed with --lane-sandbox on outside a sandbox",
     )
     args = parser.parse_args(argv)
     launcher = None
-    if args.lane_sandbox == "on":
-        launcher = (args.lane_sandbox_launcher
-                    or environ.get("DCFS_LANE_SANDBOX_LAUNCHER"))
+    unwrapped_reason = None
+    in_sandbox = environ.get(IN_LANE_SANDBOX) == "1"
+    if args.lane_sandbox == "off":
+        unwrapped_reason = "--lane-sandbox off"
+    elif not in_sandbox:
+        # Inside a sandbox the CLIs run in it and need no launcher.
+        launcher, searched = resolve_lane_sandbox_launcher(
+            args.lane_sandbox_launcher, environ, args.lane)
         if not launcher:
-            parser.error("--lane-sandbox on needs --lane-sandbox-launcher "
-                         "PATH or $DCFS_LANE_SANDBOX_LAUNCHER")
+            parser.error(
+                "--lane-sandbox on needs the launcher: pass "
+                "--lane-sandbox-launcher PATH or set "
+                "$DCFS_LANE_SANDBOX_LAUNCHER, or build it with `bazel build "
+                "//tools/agents:lane_sandbox_launcher` (looked for "
+                + ", ".join(searched) + ")")
         # Popen runs it with the child's cwd (the lane, or a review's cwd in
         # the main checkout), so a relative path would name another file.
         launcher = os.path.abspath(launcher)
@@ -5271,6 +5329,13 @@ def main(argv, environ=os.environ):
         # for the whole turn, so an attached run would wait for itself.
         parser.error("a foreman session must start runs with --detach: an "
                      "attached run would wait for the turn that started it")
+    if args.detach and in_sandbox:
+        # The detached run would die with the PID namespace of the worker
+        # that started it (the note's section 8, item 5).
+        print("foreman: --detach inside a lane sandbox is refused: the "
+              "detached run would end with the sandbox's PID namespace; run "
+              "attached", file=sys.stderr)
+        return 2
     if args.detach:
         out_dir = os.path.abspath(
             args.out or default_out_dir(args.step, environ))
@@ -5329,6 +5394,7 @@ def main(argv, environ=os.environ):
             continue_branch=args.continue_branch,
             environ=environ,
             lane_sandbox_launcher=launcher,
+            unwrapped_reason=unwrapped_reason,
         )
     except Exception as e:
         reason = " ".join(f"{type(e).__name__}: {e}".split())

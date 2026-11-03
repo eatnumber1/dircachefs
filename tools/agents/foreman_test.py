@@ -4700,7 +4700,7 @@ class LaneSandboxTest(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         self.assertIn("--lane-sandbox off", stderr)
         self.assertIn("not in the lane sandbox", stderr)
-        self.assertIn("main_checkout_dirt", stderr)
+        self.assertIn("F293", stderr)
         (notes,) = self._ledger_notes()
         self.assertIn("unwrapped", notes)
 
