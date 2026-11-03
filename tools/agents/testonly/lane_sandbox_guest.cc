@@ -51,6 +51,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::testing::Gt;
 using ::testing::HasSubstr;
+using ::testing::Not;
 
 constexpr mode_t kDirectoryMode = 0755;
 constexpr mode_t kExecutableMode = 0755;
@@ -388,6 +389,64 @@ void ExpectSigkillOfTheLauncherEndsEveryProcessInside(Started started) {
   reaped = true;
   EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
   ExpectEveryProcessDead(pidfds);
+}
+
+void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
+    Started started, const std::string &marker) {
+  pid_t launcher = started.pid;
+  bool reaped = false;
+  absl::Cleanup stop_launcher = [&] {
+    if (reaped) return;
+    syscalls::kill(launcher, SIGKILL).IgnoreError();
+    syscalls::waitpid(launcher, nullptr, 0).status().IgnoreError();
+  };
+  ASSERT_OK_AND_ASSIGN(std::string said, ReadFirstLine(started.output));
+  ASSERT_EQ(said, "ready\n");
+  std::vector<ProcStat> watched = Descendants(AllProcesses(), launcher);
+  // bwrap's init (inside pid 1) and the payload (2) at least.
+  ASSERT_THAT(watched.size(), Gt(1u));
+  ASSERT_OK_AND_ASSIGN(auto pidfds, OpenPidfds(watched));
+  absl::Cleanup kill_survivors = [&] {
+    for (const auto &[stat, fd] : pidfds) {
+      if (IsAlive(stat)) syscalls::kill(stat.pid, SIGKILL).IgnoreError();
+    }
+  };
+
+  ASSERT_THAT(syscalls::kill(launcher, SIGTERM), IsOk());
+  int status = 0;
+  ASSERT_THAT(syscalls::waitpid(launcher, &status, 0), IsOk());
+  reaped = true;
+  // The launcher is bubblewrap's monitor: SIGTERM ends it by default.
+  EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM) << status;
+  ExpectEveryProcessDead(pidfds);
+  // The payload was killed (--die-with-parent, the PID namespace's init), not
+  // told: its handler did not run.
+  EXPECT_THAT(syscalls::stat(marker), Not(IsOk()));
+}
+
+void ExpectSigtermOfThePayloadRunsItsHandler(Started started,
+                                             const std::string &marker) {
+  pid_t launcher = started.pid;
+  bool reaped = false;
+  absl::Cleanup stop_launcher = [&] {
+    if (reaped) return;
+    syscalls::kill(launcher, SIGKILL).IgnoreError();
+    syscalls::waitpid(launcher, nullptr, 0).status().IgnoreError();
+  };
+  ASSERT_OK_AND_ASSIGN(std::string said, ReadFirstLine(started.output));
+  ASSERT_EQ(said, "ready\n");
+  // The payload is pid 2 of the namespace, bubblewrap's init being pid 1.
+  std::optional<pid_t> payload;
+  for (const ProcStat &stat : Descendants(AllProcesses(), launcher)) {
+    if (InnermostPid(stat.pid) == 2) payload = stat.pid;
+  }
+  ASSERT_TRUE(payload.has_value());
+  ASSERT_THAT(syscalls::kill(*payload, SIGTERM), IsOk());
+  int status = 0;
+  ASSERT_THAT(syscalls::waitpid(launcher, &status, 0), IsOk());
+  reaped = true;
+  EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0) << status;
+  EXPECT_THAT(syscalls::stat(marker), IsOk());
 }
 
 }  // namespace dcfs::testonly

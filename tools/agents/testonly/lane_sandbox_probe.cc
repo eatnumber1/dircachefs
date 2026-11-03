@@ -20,10 +20,13 @@
 //   daemon           `ready app=PID daemon=PID` (pids as this process sees
 //                    them) once a daemonized grandchild is running; then waits
 //                    for a signal
+//   catch-term PATH  `ready`, then waits; on SIGTERM it creates PATH and exits
+//                    0: a file is what a payload that saw the signal leaves
 // The BUILD rule links it with fully_static_link (except under a sanitizer):
 // the sandbox shows it /usr, and no dynamic loader or library of the guest.
 
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -184,6 +187,30 @@ absl::Status Daemon() {
   while (true) syscalls::pause().IgnoreError();
 }
 
+// The path catch-term's handler creates: argv's own string, set before the
+// handler is installed and read only by it.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+const char *g_term_marker = nullptr;
+
+// Creates the marker and ends: the one thing the payload does with a SIGTERM.
+void OnTerm(int /*signal*/) {
+  syscalls::open(g_term_marker, O_WRONLY | O_CREAT, kCreatedMode).IgnoreError();
+  syscalls::_exit(0);
+}
+
+// Waits with a SIGTERM handler that leaves a file at `path`.
+absl::Status CatchTerm(const char *path) {
+  g_term_marker = path;
+  struct sigaction action = {};
+  action.sa_handler = OnTerm;
+  if (sigaction(SIGTERM, &action, nullptr) != 0) {
+    return absl::InternalError("sigaction failed");
+  }
+  absl::PrintF("ready\n");
+  if (std::fflush(stdout) != 0) return absl::InternalError("fflush failed");
+  while (true) syscalls::pause().IgnoreError();
+}
+
 // The answer of the subcommand `args[0]` with the arguments after it.
 absl::Status Dispatch(const std::vector<std::string_view> &args) {
   if (args.empty()) {
@@ -232,7 +259,9 @@ absl::Status Dispatch(const std::vector<std::string_view> &args) {
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
   absl::Status status =
-      Dispatch(std::vector<std::string_view>(argv + 1, argv + argc));
+      (argc == 3 && std::string_view(argv[1]) == "catch-term")
+          ? CatchTerm(argv[2])
+          : Dispatch(std::vector<std::string_view>(argv + 1, argv + argc));
   if (std::fflush(stdout) != 0 && status.ok()) {
     status = absl::InternalError("fflush failed");
   }

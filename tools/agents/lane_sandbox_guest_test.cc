@@ -466,6 +466,38 @@ TEST_F(LaneSandboxGuestTest, ForemansFlagsMakeMainReadOnlyAndTheLaneWritable) {
     EXPECT_THAT(written, ElementsAre("write ok"));
     EXPECT_THAT(syscalls::stat(Outside(path)), IsOk());
   }
+
+  // F1 of the slice 4 review: the merge spool, which the runner alone writes
+  // (the note, section 8a), is not bound: with foreman's flags a worker sees
+  // none of it and cannot forge an answer or a record in it. The directory
+  // above it holds foreman's briefs, read-only (EROFS).
+  constexpr std::string_view kSpool = "/home/.cache/dcfs/merge-spool";
+  for (std::string_view dir : {"/incoming", "/work", "/answers"}) {
+    ASSERT_THAT(MakeDirectories(Outside(absl::StrCat(kSpool, dir))), IsOk());
+  }
+  ASSERT_THAT(WriteFile(Outside(absl::StrCat(kSpool, "/answers/1.json")), "{}",
+                        kDataMode),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> spool,
+      Probe({"exists", absl::StrCat(kSpool, "/answers/1.json"),
+             absl::StrCat(kSpool, "/work"), std::string(kSpool)},
+            flags));
+  EXPECT_THAT(spool, ElementsAre(absl::StrCat(kSpool, "/answers/1.json no"),
+                                 absl::StrCat(kSpool, "/work no"),
+                                 absl::StrCat(kSpool, " no")));
+  for (std::string_view dir : {"/answers", "/work", "/incoming", ""}) {
+    SCOPED_TRACE(dir);
+    std::string path = absl::StrCat(kSpool, dir, "/forged.json");
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> forged,
+                         Probe({"write", path}, flags));
+    EXPECT_THAT(forged, ElementsAre(absl::StrCat("write ", ENOENT)));
+    EXPECT_THAT(syscalls::stat(Outside(path)), Not(IsOk()));
+  }
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> briefs,
+      Probe({"write", "/home/.cache/dcfs/foreman-prompts/made_inside"}, flags));
+  EXPECT_THAT(briefs, ElementsAre(absl::StrCat("write ", EROFS)));
 }
 
 TEST_F(LaneSandboxGuestTest, TheSharedCacheIsTheHostsOwnNotACopy) {
@@ -977,6 +1009,31 @@ TEST_F(LaneSandboxGuestTest, SigkillOfTheLauncherEndsEveryProcessInsideAnyway) {
                        Start(host_, Argv({std::string(kProbe), "daemon"})));
   testonly::ExpectSigkillOfTheLauncherEndsEveryProcessInside(
       std::move(started));
+}
+
+// A wrapped stop is a hard kill (F6 of the slice 4 review): foreman's stop
+// sends SIGTERM to the launcher, which is bubblewrap's monitor, and the payload
+// is in the namespace below it, so it never sees SIGTERM; it is killed when the
+// monitor dies. A CLI that flushes its transcript on SIGTERM loses the flush.
+// The marker is a file of the lane (writable, and seen from outside).
+TEST_F(LaneSandboxGuestTest, SigtermOfTheLauncherIsAHardKillThePayloadNeverHears) {
+  std::string marker = absl::StrCat(kLane, "/term_seen");
+  ASSERT_OK_AND_ASSIGN(
+      Started started,
+      Start(host_, Argv({std::string(kProbe), "catch-term", marker})));
+  testonly::ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
+      std::move(started), Outside(marker));
+}
+
+// The control: given the signal itself the payload runs its handler, so the
+// test above shows the payload was not told, not that it cannot be.
+TEST_F(LaneSandboxGuestTest, ThePayloadThatIsGivenSigtermItselfRunsItsHandler) {
+  std::string marker = absl::StrCat(kLane, "/term_seen");
+  ASSERT_OK_AND_ASSIGN(
+      Started started,
+      Start(host_, Argv({std::string(kProbe), "catch-term", marker})));
+  testonly::ExpectSigtermOfThePayloadRunsItsHandler(std::move(started),
+                                                    Outside(marker));
 }
 
 }  // namespace

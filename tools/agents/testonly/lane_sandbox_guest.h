@@ -104,6 +104,21 @@ absl::StatusOr<pid_t> WaitForDaemon(const Started &started);
 // behind in its own session included, to be dead. Fatal failures of gtest.
 void ExpectSigkillOfTheLauncherEndsEveryProcessInside(Started started);
 
+// The launcher `started` runs the probe's `catch-term MARKER`, whose SIGTERM
+// handler creates the file `marker` (a path the test sees). Sends SIGTERM to
+// the LAUNCHER, as foreman's stop does (stop_running_children): the launcher
+// dies of it, the payload is killed without its handler having run (no
+// `marker`), and every process below it is dead. A wrapped stop is a hard
+// kill: the payload never sees SIGTERM. Fatal failures of gtest.
+void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(Started started,
+                                                       const std::string &marker);
+
+// The control of the above: the same payload given SIGTERM itself, from
+// outside, runs its handler (creates `marker`) and exits 0, the launcher
+// after it, so a missing `marker` above is the payload not having been told.
+void ExpectSigtermOfThePayloadRunsItsHandler(Started started,
+                                             const std::string &marker);
+
 }  // namespace dcfs::testonly
 
 #endif  // TOOLS_AGENTS_TESTONLY_LANE_SANDBOX_GUEST_H_
