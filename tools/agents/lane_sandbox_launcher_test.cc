@@ -822,6 +822,35 @@ TEST(LaneSandboxLauncherTest, OverlappingDirectoryListsRefuse) {
   EXPECT_THAT(overlap.parent, IsEmpty());
 }
 
+// F2 of the slice 4 review: a writable directory in a read-only one (another
+// lane below the read-only lanes/, main's files) is refused, and nothing runs.
+TEST(LaneSandboxLauncherTest, AWritableDirectoryInAReadOnlyOneRefusesUnlessInTheLane) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string other_lane = world.root + "/lanes/lane-2";
+  std::string output = world.lane + "/.review";
+  ASSERT_THAT(MakeDirectories(other_lane), IsOk());
+  ASSERT_THAT(MakeDirectories(output), IsOk());
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.push_back("--ro_dirs=" + world.root + "/lanes");
+  std::vector<std::string> refused = flags;
+  refused.push_back("--rw_dirs=" + other_lane);
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({absl::StrCat("HOME=", world.home)}, refused, Command()));
+  EXPECT_THAT(ExitCode(launched.run.wait_status), Optional(125))
+      << launched.run.output;
+  EXPECT_THAT(launched.run.output,
+              AllOf(HasSubstr("rw_dirs '"), HasSubstr("read-only")));
+  EXPECT_THAT(launched.parent, IsEmpty());
+  std::vector<std::string> allowed = flags;
+  allowed.push_back("--rw_dirs=" + output);
+  ASSERT_OK_AND_ASSIGN(
+      Launched in_lane,
+      Launch({absl::StrCat("HOME=", world.home)}, allowed, Command()));
+  EXPECT_THAT(ExitCode(in_lane.run.wait_status), Optional(0))
+      << in_lane.run.output;
+}
+
 // A caller with many flags (foreman, an agent's shell) writes them one per line
 // and names the file: abseil's --flagfile (absl/flags/parse.cc,
 // ReadFromFlagfile: a line is a flag, a '#' line or an empty one is skipped,

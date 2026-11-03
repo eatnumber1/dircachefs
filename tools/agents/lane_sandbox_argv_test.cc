@@ -880,5 +880,44 @@ TEST(BuildBwrapArgvTest, DuplicateDirectoriesAndResolvedAliasesAreRefused) {
   }
 }
 
+// F2 of the slice 4 review. The rw_dirs are bound after the ro_dirs, so a
+// writable directory in a read-only one would be writable over it, and one
+// that holds a read-only one would cover it. The lane is bound between them
+// and is writable, so a writable directory in the lane (a run's .review) is
+// the one exception.
+TEST(BuildBwrapArgvTest, RefusesAWritableDirectoryInOrAboveAReadOnlyOne) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  Config &config = fixture.config;
+  std::string data = absl::StrCat(fixture.root, "/data");
+  std::string checkout = absl::StrCat(data, "/checkout");
+  std::string below = absl::StrCat(checkout, "/out");
+  std::string other_lane = absl::StrCat(fixture.root, "/lanes/lane-2");
+  for (const std::string &dir : {data, checkout, below, other_lane}) {
+    ASSERT_THAT(syscalls::mkdir(dir, 0755), IsOk());
+  }
+  config.ro_dirs = {checkout, absl::StrCat(fixture.root, "/lanes")};
+  for (const std::string &writable : {below, other_lane, data}) {
+    config.rw_dirs = {writable};
+    EXPECT_THAT(
+        BuildBwrapArgv(config, fixture.command),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 AllOf(HasSubstr(absl::StrCat("rw_dirs '", writable, "'")),
+                       HasSubstr("read-only"))))
+        << writable;
+  }
+}
+
+TEST(BuildBwrapArgvTest, AWritableDirectoryInTheLaneIsAllowedInAReadOnlyOne) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  Config &config = fixture.config;
+  std::string output = absl::StrCat(config.lane, "/.review");
+  ASSERT_THAT(syscalls::mkdir(output, 0755), IsOk());
+  config.ro_dirs = {absl::StrCat(fixture.root, "/lanes")};
+  config.rw_dirs = {output};
+  std::vector<std::string> options = Options(fixture);
+  EXPECT_GT(IndexOf(options, "--bind", output, output),
+            IndexOf(options, "--bind", config.lane, config.lane));
+}
+
 }  // namespace
 }  // namespace dcfs::lane_sandbox
