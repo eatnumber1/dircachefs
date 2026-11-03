@@ -163,6 +163,30 @@ tlc_test(
     srcs = ["dcfs.tla"],
 )
 
+# Two plain renames, in slimmer shapes than the two large configurations
+# (the S7 mutation run's survivors): one slot with sync points and a
+# crash, phase 1's fast path across D and E; two slots with lookups, a
+# lookup of E against D's guard clock. 35,382 distinct states, 7 s, and
+# 587,254, 3 min 28 s (2026-11-03).
+tlc_test(
+    name = "rename2_twice_test",
+    resources = "default",
+    size = "medium",
+    config = "MC_rename2_twice.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
+tlc_test(
+    name = "rename2_twice_nolock_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_rename2_twice_nolock.cfg",
+    spec = "MC.tla",
+    srcs = ["dcfs.tla"],
+)
+
 tlc_test(
     name = "rename2_small_test",
     resources = "small",
