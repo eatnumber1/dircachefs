@@ -418,6 +418,7 @@ SHIPPED_BINARIES = [
     "//tools/agents:lane_sandbox_launcher",
     "//tools/agents:lane_sandbox_launcher_static",
     "//tools/agents:spool_request",
+    "//tools/agents:spool_runner_main",
     "//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper",
     "//tools/kernel_bugs/ext4_casefold_tune:casefold_helper",
 ]
