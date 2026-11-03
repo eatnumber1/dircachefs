@@ -15,11 +15,13 @@ class NoBoundOnCodeMergesTest(lane_fixture.LaneFixture):
 
     def setUp(self):
         super().setUp()
-        # The merges need no pre-merge record (PremergeTest in
-        # merge_lane_test.py is the test of that gate).
-        patch = mock.patch.object(merge_lane, "check_premerge")
-        patch.start()
-        self.addCleanup(patch.stop)
+        # The merges need no pre-merge record and no review verdict
+        # (PremergeTest and ReviewGateTest in merge_lane_test.py are the
+        # tests of those gates).
+        for gate in ("check_premerge", "check_review"):
+            patch = mock.patch.object(merge_lane, gate)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def stage(self, name):
         git(self.lane, "fetch", "-q", self.main, "main")

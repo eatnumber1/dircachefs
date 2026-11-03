@@ -6,8 +6,9 @@ bazel_gate.py, the program land's commands name for all three, is a fake that
 records every invocation (argv, cwd) in a calls file and fails, prints lines
 or moves origin/main as the test asks. Steps 1 and 2 are land's own git over
 the real repositories; step 2 reads the review verdicts that review_verdict
-records in the dashboard directory, and each test records a MERGE for the
-tip's tree unless it says otherwise.
+records in the dashboard directory, and each test records a MERGE of
+dcfs-reviewer and of dcfs-style-reviewer for the tip's tree unless it says
+otherwise.
 """
 
 import io
@@ -22,6 +23,10 @@ from lane_fixture import commit, git, write
 import land
 import review_verdict
 
+STYLE = "dcfs-style-reviewer"
+# The trailers of the two MERGEs each test records.
+TRAILERS = ("Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n"
+            "Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)")
 
 # The fake gate, written into the lane as tools/agents/bazel_gate.py and
 # committed, so that the tree stays clean for step 1. It is run exactly as
@@ -88,7 +93,7 @@ class LandTest(LandFixture):
         super().setUp()
         self.calls = os.path.join(self.home, "calls.jsonl")
         write(self.calls, "")
-        self.review()
+        self.review_both()
 
     def review(self, verdict="MERGE", rev="HEAD", role="dcfs-reviewer",
                round_number="1"):
@@ -103,6 +108,10 @@ class LandTest(LandFixture):
             environ={"DCFS_DASHBOARD_DIR": self.dashboard},
             stdout=out, stderr=err)
         self.assertEqual(code, 0, err.getvalue())
+
+    def review_both(self):
+        self.review()
+        self.review(role=STYLE)
 
     def forget_reviews(self):
         shutil.rmtree(os.path.join(self.dashboard, "review"))
@@ -303,7 +312,7 @@ class LandTest(LandFixture):
         self.assertNotIn("presubmit already passed through land", err)
         self.assertNotIn("then the same without --check for the merge.", err)
 
-    def test_a_failing_merge_stops_at_step_4(self):
+    def test_a_failing_merge_stops_at_step_5(self):
         code, out, err = self.land(fail="merge")
 
         self.assertEqual(code, 1)
@@ -312,7 +321,7 @@ class LandTest(LandFixture):
                          [self.PRESUBMIT, self.CHECK, self.MERGE])
         self.assertNotIn("merged ", out)
 
-    def test_main_moving_during_the_presubmit_is_refused_at_step_4(self):
+    def test_main_moving_during_the_presubmit_is_refused_at_step_5(self):
         code, out, err = self.land(move=True)
 
         self.assertEqual(code, 1)
@@ -353,8 +362,8 @@ class LandTest(LandFixture):
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
 
     def test_a_fix_or_block_verdict_is_refused_at_step_2(self):
-        for verdict in ("FIX", "BLOCK"):
-            self.review(verdict=verdict)
+        for number, verdict in enumerate(("FIX", "BLOCK"), 2):
+            self.review(verdict=verdict, round_number=str(number))
 
             code, out, err = self.land()
 
@@ -362,6 +371,19 @@ class LandTest(LandFixture):
             self.assertIn("land: step 2 (review) failed: ", err)
             self.assertIn("is %s" % verdict, err)
             self.assertEqual(self.ran(), [])
+
+    def test_no_style_review_is_refused_at_step_2(self):
+        # docs/rules/process/step-review.md: every step's diff is reviewed
+        # by dcfs-style-reviewer before it merges.
+        self.forget_reviews()
+        self.review()
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 2 (review) failed: no dcfs-style-reviewer "
+                      "verdict", err)
+        self.assertEqual(self.ran(), [])
 
     def test_a_commit_after_the_review_voids_the_verdict(self):
         commit(self.lane, "1.2: a small fix after the review", name="fix")
@@ -374,7 +396,6 @@ class LandTest(LandFixture):
         self.assertEqual(self.ran(), [])
 
     def test_the_tip_gets_the_trailers_and_keeps_its_tree(self):
-        self.review(role="dcfs-style-reviewer")
         before = git(self.lane, "log", "-1",
                      "--format=%T %P %an %ae %ad %cn %ce", "HEAD")
         subject_and_body = self.message()
@@ -385,10 +406,7 @@ class LandTest(LandFixture):
         self.assertEqual(git(self.lane, "log", "-1",
                              "--format=%T %P %an %ae %ad %cn %ce", "HEAD"),
                          before)
-        self.assertEqual(self.message(), subject_and_body + "\n\n"
-                         "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n"
-                         "Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, "
-                         "MERGE)")
+        self.assertEqual(self.message(), subject_and_body + "\n\n" + TRAILERS)
         self.assertIn("land: review: Reviewed-By: claude-opus-5-5 "
                       "(dcfs-reviewer, MERGE)\n", out)
         self.assertEqual([call["argv"] for call in self.ran()],
@@ -402,8 +420,8 @@ class LandTest(LandFixture):
         code, out, err = self.land()
 
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(self.message(), "1.2: the fake gate\n\n"
-                         "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)")
+        self.assertEqual(self.message(),
+                         "1.2: the fake gate\n\n" + TRAILERS)
 
     def test_the_co_authored_by_trailer_stays_last(self):
         # docs/rules/style/commit-body.md: the body ends with it.
@@ -415,8 +433,7 @@ class LandTest(LandFixture):
 
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.message(), "1.2: the fake gate\n\nWhy.\n\n"
-                         "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n"
-                         "Co-Authored-By: Claude Opus 5.5 "
+                         + TRAILERS + "\nCo-Authored-By: Claude Opus 5.5 "
                          "<noreply@anthropic.com>")
 
     def test_landing_again_does_not_rewrite_the_tip(self):
@@ -434,7 +451,7 @@ class LandTest(LandFixture):
             "Reviewed-By: someone (dcfs-reviewer, MERGE)")
         typed = git(self.lane, "rev-parse", "HEAD")
         commit(self.lane, "1.2: more", name="more")
-        self.review()
+        self.review_both()
 
         code, out, err = self.land()
 
@@ -448,6 +465,7 @@ class LandTest(LandFixture):
         # A tip that land gave its trailers, with a commit on top since.
         self.assertEqual(self.land()[0], 0)
         commit(self.lane, "1.2: more", name="more")
+        self.review(role=STYLE)
         self.review(verdict="FIX", round_number="2")
         self.review(verdict="MERGE", round_number="3")
 
@@ -467,7 +485,7 @@ class LandTest(LandFixture):
         self.assertEqual(self.land()[0], 0)
         earlier = git(self.lane, "rev-parse", "HEAD^{tree}")
         commit(self.lane, "1.2: more", name="more")
-        self.review()
+        self.review_both()
         write(os.path.join(self.dashboard, "review", earlier,
                            "dcfs-reviewer-1.json"), "not json")
         write(self.calls, "")

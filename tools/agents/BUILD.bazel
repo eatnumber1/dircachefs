@@ -871,6 +871,7 @@ py_test(
     deps = [
         ":lane_fixture",
         ":merge_lane_lib",
+        ":review_verdict_lib",
     ],
 )
 

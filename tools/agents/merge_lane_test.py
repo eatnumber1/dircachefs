@@ -13,6 +13,7 @@ import lane_fixture
 from lane_fixture import commit, git, write
 import merge_lane
 import premerge
+import review_verdict
 
 
 # The file the evidence check appends its events to, and the rule its refusals
@@ -35,13 +36,14 @@ def trace_for(test_id):
 
 
 class MergeFixture(lane_fixture.LaneFixture):
-    """A lane whose merges need no pre-merge record, so that the tests of the
-    other gates need not write one (PremergeTest is the one that does), and
-    that runs from any source (GateSourceTest is the one that checks it)."""
+    """A lane whose merges need no pre-merge record and no review verdict, so
+    that the tests of the other gates need not write them (PremergeTest and
+    ReviewGateTest are the ones that do), and that runs from any source
+    (GateSourceTest is the one that checks it)."""
 
     def setUp(self):
         super().setUp()
-        for gate in ("check_premerge", "check_gate_source"):
+        for gate in ("check_premerge", "check_review", "check_gate_source"):
             patch = mock.patch.object(merge_lane, gate)
             patch.start()
             self.addCleanup(patch.stop)
@@ -1226,6 +1228,10 @@ class PremergeTest(lane_fixture.LaneFixture):
     def setUp(self):
         super().setUp()
         git(self.lane, "checkout", "-q", "-b", "step-1")
+        # ReviewGateTest is the test of the review verdict's gate.
+        patch = mock.patch.object(merge_lane, "check_review")
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def merge(self):
         return merge_lane.merge_lane(self.env, "3", "step-1")
@@ -1859,19 +1865,106 @@ class PremergeTest(lane_fixture.LaneFixture):
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
 
 
-class GateSourceTest(lane_fixture.LaneFixture):
-    """`--check` and a merge run main's merge_lane.py and premerge.py,
-    never a branch's, so a branch cannot delete or loosen its own gate. The
-    running files are the ones the modules were loaded from (`__file__`); main
-    has them in tools/agents/ at refs/heads/main."""
+class ReviewGateTest(lane_fixture.LaneFixture):
+    """A merge needs a passing review verdict for the tree it lands
+    (review_verdict.judge), however merge_lane is run: land checks it too,
+    but a direct merge_lane run must not skip it."""
 
     def setUp(self):
         super().setUp()
         patch = mock.patch.object(merge_lane, "check_premerge")
         patch.start()
         self.addCleanup(patch.stop)
+        git(self.lane, "checkout", "-q", "-b", "step-1")
+        self.tip = commit(self.lane, "1.2: lane work")
+
+    def review(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        code = review_verdict.main(
+            ["record", "--repo", self.lane, *argv],
+            environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+            stdout=out, stderr=err)
+        self.assertEqual(code, 0, err.getvalue())
+
+    def review_both(self, rev):
+        for role in ("dcfs-reviewer", "dcfs-style-reviewer"):
+            self.review("--commit", rev, "--model", "claude-opus-5-5",
+                        "--role", role, "--verdict", "MERGE", "--round", "1")
+
+    def merge(self):
+        return merge_lane.merge_lane(self.env, "3", "step-1")
+
+    def head(self):
+        return git(self.main, "rev-parse", "HEAD")
+
+    def test_a_merge_without_a_review_verdict_is_refused(self):
+        before = self.head()
+
+        with self.assertRaises(merge_lane.Refusal) as caught:
+            self.merge()
+
+        self.assertIn("no review verdict is recorded for tree", str(
+            caught.exception))
+        self.assertIn("docs/rules/process/step-review.md", str(
+            caught.exception))
+        self.assertEqual(self.head(), before)
+
+    def test_a_check_reports_a_missing_review_verdict(self):
+        reasons = merge_lane.check_lane(self.env, "3", "step-1")
+
+        self.assertTrue(any("no review verdict" in reason
+                            for reason in reasons), reasons)
+
+    def test_a_fix_verdict_is_refused(self):
+        self.review_both(self.tip)
+        self.review("--commit", self.tip, "--model", "claude-opus-5-5",
+                    "--role", "dcfs-reviewer", "--verdict", "FIX",
+                    "--round", "2")
+
+        with self.assertRaisesRegex(merge_lane.Refusal, "is FIX"):
+            self.merge()
+
+    def test_a_reviewed_branch_merges(self):
+        self.review_both(self.tip)
+
+        self.merge()
+
+        self.assertEqual(self.head(), self.tip)
+
+    def test_a_rebased_verdict_is_judged_with_the_lanes_commits(self):
+        # The reviewed commit is in the lane only: a rebase left it out of
+        # the branch that main fetches.
+        self.review_both(self.tip)
+        commit(self.main, "1.3: main moves", name="other")
+        git(self.lane, "fetch", "-q", "origin", "main")
+        git(self.lane, "rebase", "-q", "origin/main")
+        rebased = git(self.lane, "rev-parse", "HEAD")
+        self.review("--main", "origin/main", "--commit", rebased,
+                    "--rebased-from", self.tip)
+
+        self.merge()
+
+        self.assertEqual(self.head(), rebased)
+
+    def test_review_verdict_is_a_gate_source(self):
+        self.assertEqual(merge_lane.gate_sources()["review_verdict.py"],
+                         review_verdict.__file__)
+
+
+class GateSourceTest(lane_fixture.LaneFixture):
+    """`--check` and a merge run main's merge_lane.py, premerge.py and
+    review_verdict.py, never a branch's, so a branch cannot delete or loosen
+    its own gate. The running files are the ones the modules were loaded from
+    (`__file__`); main has them in tools/agents/ at refs/heads/main."""
+
+    def setUp(self):
+        super().setUp()
+        for gate in ("check_premerge", "check_review"):
+            patch = mock.patch.object(merge_lane, gate)
+            patch.start()
+            self.addCleanup(patch.stop)
         os.makedirs(os.path.join(self.main, "tools/agents"))
-        for module in (merge_lane, premerge):
+        for module in (merge_lane, premerge, review_verdict):
             shutil.copyfile(module.__file__, os.path.join(
                 self.main, "tools/agents", os.path.basename(module.__file__)))
         git(self.main, "add", "tools")
@@ -1935,6 +2028,15 @@ class GateSourceTest(lane_fixture.LaneFixture):
         status, out, err = self.merge()
 
         self.assertRefusedNamingTheRule(status, out, err, "premerge.py")
+        self.assertEqual(self.head(), before)
+
+    def test_a_review_verdict_that_is_not_mains_is_refused(self):
+        before = self.head()
+        self.edited(review_verdict)
+
+        status, out, err = self.merge()
+
+        self.assertRefusedNamingTheRule(status, out, err, "review_verdict.py")
         self.assertEqual(self.head(), before)
 
     def test_sources_that_are_mains_merge_as_before(self):

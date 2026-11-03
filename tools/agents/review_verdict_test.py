@@ -11,9 +11,15 @@ import unittest
 from lane_fixture import commit, git, write
 import review_verdict
 
+OPUS = "claude-opus-5-5"
+SONNET = "claude-sonnet-5-5"
+REVIEWER = "dcfs-reviewer"
+STYLE = "dcfs-style-reviewer"
+
 
 class Repo(unittest.TestCase):
-    """A git repository with two commits and a dashboard directory."""
+    """A git repository whose main has one commit and whose step branch, checked
+    out, adds two; and a dashboard directory."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -22,24 +28,51 @@ class Repo(unittest.TestCase):
         self.dashboard = os.path.join(tmp.name, "dashboard")
         os.makedirs(self.repo)
         git(self.repo, "init", "-q", "-b", "main")
-        self.first = commit(self.repo, "1.1: first", text="1\n")
+        self.base = commit(self.repo, "1.1: base", name="base", text="b\n")
+        git(self.repo, "checkout", "-q", "-b", "step")
+        self.first = commit(self.repo, "1.2: first", text="1\n")
         self.second = commit(self.repo, "1.2: second", text="2\n")
-        self.tree = git(self.repo, "rev-parse", self.second + "^{tree}")
+        self.tree = self.tree_of(self.second)
 
-    def record(self, *extra, commit_id=None, model="claude-opus-5-5",
-               role="dcfs-reviewer", verdict="MERGE", round_number="1"):
+    def tree_of(self, rev):
+        return git(self.repo, "rev-parse", rev + "^{tree}")
+
+    def run_main(self, argv):
         out, err = io.StringIO(), io.StringIO()
         code = review_verdict.main(
-            ["record", "--repo", self.repo,
-             "--commit", commit_id or self.second, "--model", model,
-             "--role", role, "--verdict", verdict, "--round", round_number,
-             *extra],
-            environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+            argv, environ={"DCFS_DASHBOARD_DIR": self.dashboard},
             stdout=out, stderr=err, now=lambda: "2026-11-02T12:00:00Z")
         return code, out.getvalue(), err.getvalue()
 
-    def judge(self, tree=None):
-        return review_verdict.judge(self.dashboard, tree or self.tree)
+    def record(self, *extra, commit_id=None, model=OPUS, role=REVIEWER,
+               verdict="MERGE", round_number="1"):
+        return self.run_main(
+            ["record", "--repo", self.repo,
+             "--commit", commit_id or self.second, "--model", model,
+             "--role", role, "--verdict", verdict, "--round", round_number,
+             *extra])
+
+    def recorded(self, *extra, **kwargs):
+        code, _, err = self.record(*extra, **kwargs)
+        self.assertEqual((code, err), (0, ""))
+
+    def style(self, commit_id=None, verdict="MERGE", round_number="1"):
+        """The style review every step has (step-review.md)."""
+        self.recorded(commit_id=commit_id, model=SONNET, role=STYLE,
+                      verdict=verdict, round_number=round_number)
+
+    def judge(self, commit_id=None):
+        return review_verdict.judge(self.repo, self.dashboard,
+                                    commit_id or self.second, "main")
+
+    def entry_path(self, tree=None, role=REVIEWER, round_number=1):
+        return os.path.join(self.dashboard, "review", tree or self.tree,
+                            "%s-%d.json" % (role, round_number))
+
+    def read_entry(self, tree=None, role=REVIEWER, round_number=1):
+        with open(self.entry_path(tree, role, round_number),
+                  encoding="utf-8") as f:
+            return json.load(f)
 
 
 class RecordTest(Repo):
@@ -48,22 +81,20 @@ class RecordTest(Repo):
         code, out, err = self.record()
 
         self.assertEqual((code, err), (0, ""))
-        path = os.path.join(self.dashboard, "review", self.tree,
-                            "dcfs-reviewer-1.json")
-        self.assertIn(path, out)
-        with open(path, encoding="utf-8") as f:
-            self.assertEqual(json.load(f), {
-                "tree": self.tree, "commit": self.second,
-                "reviewed": self.second, "model": "claude-opus-5-5",
-                "role": "dcfs-reviewer", "verdict": "MERGE", "round": 1,
-                "date": "2026-11-02T12:00:00Z"})
+        self.assertIn(self.entry_path(), out)
+        self.assertEqual(self.read_entry(), {
+            "tree": self.tree, "commit": self.second,
+            "reviewed": self.second, "rebased_from": None, "model": OPUS,
+            "role": REVIEWER, "verdict": "MERGE", "round": 1,
+            "date": "2026-11-02T12:00:00Z"})
 
     def test_a_short_commit_id_is_resolved_to_the_full_one(self):
-        code, _, err = self.record(commit_id=self.second[:12])
+        self.recorded(commit_id=self.second[:12])
+        self.style()
 
-        self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.judge(), (None, [
-            "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)"]))
+            "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)",
+            "Reviewed-By: claude-sonnet-5-5 (dcfs-style-reviewer, MERGE)"]))
 
     def test_a_symbolic_name_is_refused(self):
         # HEAD may have moved since the reviewer read the branch.
@@ -87,17 +118,26 @@ class RecordTest(Repo):
             self.assertIn("--round", err)
         self.assertFalse(os.path.exists(self.dashboard))
 
-    def test_a_model_or_role_that_would_break_the_trailer_is_refused(self):
-        for model, role in (("claude (opus)", "dcfs-reviewer"),
-                            ("claude-opus-5-5", "Style, Reviewer"),
-                            ("claude-opus-5-5", "")):
-            code, _, err = self.record(model=model, role=role)
-            self.assertEqual(code, 1, (model, role))
+    def test_a_model_that_would_break_the_trailer_is_refused(self):
+        code, _, err = self.record(model="claude (opus)")
+
+        self.assertEqual(code, 1)
+        self.assertIn("--model", err)
         self.assertFalse(os.path.exists(self.dashboard))
 
+    def test_a_role_that_is_no_reviewer_role_is_refused(self):
+        for role in ("Style, Reviewer", "", "my-reviewer", "dcfs-implementer"):
+            code, _, err = self.record(role=role)
+            self.assertEqual(code, 1, role)
+            self.assertIn("dcfs-reviewer, dcfs-style-reviewer, "
+                          "dcfs-fact-checker", err)
+        self.assertFalse(os.path.exists(self.dashboard))
+
+    def test_the_fact_checker_is_a_reviewer_role(self):
+        self.recorded(role="dcfs-fact-checker")
+
     def test_a_trailer_over_72_columns_is_refused(self):
-        code, _, err = self.record(model="m" * 50,
-                                   role="dcfs-style-reviewer")
+        code, _, err = self.record(model="m" * 50, role=STYLE)
 
         self.assertEqual(code, 1)
         self.assertIn("72 columns", err)
@@ -107,14 +147,9 @@ class RecordTest(Repo):
             self.record(verdict="APPROVE")
 
     def test_nits_fixed_names_the_reviewed_ancestor(self):
-        code, _, err = self.record("--reviewed", self.first,
-                                   verdict="NITS-FIXED")
+        self.recorded("--reviewed", self.first, verdict="NITS-FIXED")
 
-        self.assertEqual((code, err), (0, ""))
-        path = os.path.join(self.dashboard, "review", self.tree,
-                            "dcfs-reviewer-1.json")
-        with open(path, encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["reviewed"], self.first)
+        self.assertEqual(self.read_entry()["reviewed"], self.first)
 
     def test_nits_fixed_without_the_reviewed_commit_is_refused(self):
         code, _, err = self.record(verdict="NITS-FIXED")
@@ -136,6 +171,24 @@ class RecordTest(Repo):
         self.assertEqual(code, 1)
         self.assertIn("--reviewed is for NITS-FIXED", err)
 
+    def test_another_verdict_for_a_recorded_round_is_refused(self):
+        # A later verdict is a new round, never a rewrite of an earlier one.
+        self.recorded(verdict="FIX")
+
+        code, _, err = self.record(verdict="MERGE")
+
+        self.assertEqual(code, 1)
+        self.assertIn("is recorded as FIX", err)
+        self.assertIn("--round 2", err)
+        self.assertEqual(self.read_entry()["verdict"], "FIX")
+
+    def test_the_same_verdict_for_a_recorded_round_is_recorded_again(self):
+        self.recorded(verdict="FIX")
+
+        self.recorded(verdict="FIX")
+
+        self.assertEqual(self.read_entry()["verdict"], "FIX")
+
 
 class JudgeTest(Repo):
 
@@ -147,31 +200,45 @@ class JudgeTest(Repo):
         self.assertEqual(trailers, [])
 
     def test_a_record_of_another_tree_does_not_count(self):
-        self.record(commit_id=self.first)
+        self.recorded(commit_id=self.first)
 
         problem, _ = self.judge()
 
         self.assertIn("no review verdict is recorded for tree", problem)
 
     def test_fix_and_block_refuse(self):
-        for verdict in ("FIX", "BLOCK"):
-            self.record(verdict=verdict)
+        self.style()
+        for number, verdict in enumerate(("FIX", "BLOCK"), 1):
+            self.recorded(verdict=verdict, round_number=str(number))
             problem, trailers = self.judge()
             self.assertIn("is %s" % verdict, problem)
             self.assertEqual(trailers, [])
 
+    def test_without_a_style_review_the_tree_may_not_merge(self):
+        # step-review.md: every step's diff is reviewed by
+        # dcfs-style-reviewer before it merges.
+        self.recorded()
+
+        problem, trailers = self.judge()
+
+        self.assertIn("no dcfs-style-reviewer verdict", problem)
+        self.assertIn("docs/rules/process/step-review.md", problem)
+        self.assertEqual(trailers, [])
+
     def test_a_later_round_decides_and_the_first_is_a_trailer_too(self):
-        self.record(verdict="FIX", round_number="1")
-        self.record(verdict="FIX", round_number="2")
-        self.record(verdict="MERGE", round_number="3")
+        self.style()
+        self.recorded(verdict="FIX", round_number="1")
+        self.recorded(verdict="FIX", round_number="2")
+        self.recorded(verdict="MERGE", round_number="3")
 
         self.assertEqual(self.judge(), (None, [
             "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, FIX)",
+            "Reviewed-By: claude-sonnet-5-5 (dcfs-style-reviewer, MERGE)",
             "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)"]))
 
     def test_every_role_must_pass(self):
-        self.record(role="dcfs-style-reviewer", verdict="MERGE")
-        self.record(role="dcfs-reviewer", verdict="BLOCK")
+        self.style()
+        self.recorded(verdict="BLOCK")
 
         problem, _ = self.judge()
 
@@ -179,48 +246,187 @@ class JudgeTest(Repo):
         self.assertIn("is BLOCK", problem)
 
     def test_two_roles_give_a_trailer_each_by_round_then_role(self):
-        self.record(role="dcfs-style-reviewer", model="claude-sonnet-5-5")
-        self.record("--reviewed", self.first, role="dcfs-reviewer",
-                    verdict="NITS-FIXED")
+        self.style()
+        self.recorded(commit_id=self.first)
+        self.recorded("--reviewed", self.first, verdict="NITS-FIXED")
 
         self.assertEqual(self.judge(), (None, [
             "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, NITS-FIXED)",
             "Reviewed-By: claude-sonnet-5-5 (dcfs-style-reviewer, MERGE)"]))
 
+    def test_nits_fixed_after_a_fix_of_the_reviewed_tree_refuses(self):
+        # NITS-FIXED is a MERGE whose nits were fixed after it: a FIX of the
+        # reviewed commit's tree is no MERGE, and fixing it needs a round.
+        self.style()
+        self.recorded(commit_id=self.first, verdict="FIX")
+        self.recorded("--reviewed", self.first, verdict="NITS-FIXED")
+
+        problem, trailers = self.judge()
+
+        self.assertIn("NITS-FIXED", problem)
+        self.assertIn("no MERGE of dcfs-reviewer", problem)
+        self.assertEqual(trailers, [])
+
+    def test_nits_fixed_without_a_record_of_the_reviewed_tree_refuses(self):
+        self.style()
+        self.recorded("--reviewed", self.first, verdict="NITS-FIXED")
+
+        problem, _ = self.judge()
+
+        self.assertIn("no MERGE of dcfs-reviewer", problem)
+
+    def test_nits_fixed_of_a_commit_on_main_refuses(self):
+        # main's commit is no review of the step.
+        self.style()
+        self.recorded(commit_id=self.base)
+        self.recorded("--reviewed", self.base, verdict="NITS-FIXED")
+
+        problem, _ = self.judge()
+
+        self.assertIn("is on main", problem)
+
+    def test_nits_fixed_of_a_commit_the_judged_one_does_not_contain(self):
+        # Another commit with the same tree, whose history lacks the commit
+        # the reviewer read.
+        self.style()
+        self.recorded(commit_id=self.first)
+        self.recorded("--reviewed", self.first, verdict="NITS-FIXED")
+        other = git(self.repo, "commit-tree", self.tree, "-p", self.base,
+                    "-m", "1.2: same tree")
+
+        problem, _ = self.judge(other)
+
+        self.assertIn("is not an ancestor of", problem)
+
     def test_an_unreadable_record_is_no_answer(self):
-        self.record()
-        path = os.path.join(self.dashboard, "review", self.tree,
-                            "dcfs-reviewer-1.json")
+        self.recorded()
         for text in ("not json", "[]", json.dumps({"tree": self.tree})):
-            write(path, text)
+            write(self.entry_path(), text)
             problem, trailers = self.judge()
             self.assertIn("cannot be read", problem, text)
             self.assertIn("docs/rules/process/fail-no-answer.md", problem)
             self.assertEqual(trailers, [])
 
+    def test_a_record_path_that_is_no_directory_is_no_answer(self):
+        write(os.path.join(self.dashboard, "review", self.tree), "a file\n")
+
+        problem, trailers = self.judge()
+
+        self.assertIn("cannot be read", problem)
+        self.assertEqual(trailers, [])
+
+    def assert_no_record(self, entry, why):
+        write(self.entry_path(), json.dumps(entry))
+        problem, _ = self.judge()
+        self.assertIn("cannot be read", problem, why)
+
     def test_a_record_whose_fields_disagree_with_its_place_is_no_answer(self):
-        self.record()
-        path = os.path.join(self.dashboard, "review", self.tree,
-                            "dcfs-reviewer-1.json")
-        with open(path, encoding="utf-8") as f:
-            entry = json.load(f)
+        self.recorded()
+        entry = self.read_entry()
         for field, value in (("tree", "0" * 40), ("round", 2),
                              ("role", "other"), ("verdict", "APPROVE"),
                              ("round", True)):
-            write(path, json.dumps(dict(entry, **{field: value})))
-            problem, _ = self.judge()
-            self.assertIn("cannot be read", problem, field)
+            self.assert_no_record(dict(entry, **{field: value}), field)
+
+    def test_a_record_with_a_malformed_field_is_no_answer(self):
+        self.recorded()
+        entry = self.read_entry()
+        for field, value in (("commit", "HEAD"), ("commit", 5),
+                             ("reviewed", "not-an-id"),
+                             ("rebased_from", "zz"), ("date", 5),
+                             ("date", None), ("model", "m" * 60)):
+            self.assert_no_record(dict(entry, **{field: value}),
+                                  (field, value))
+
+    def test_a_merge_that_names_another_reviewed_commit_is_no_answer(self):
+        self.recorded()
+        self.assert_no_record(dict(self.read_entry(), reviewed=self.first),
+                              "reviewed")
+
+    def test_a_nits_fixed_that_reviewed_its_own_commit_is_no_answer(self):
+        self.recorded("--reviewed", self.first, verdict="NITS-FIXED")
+        self.assert_no_record(dict(self.read_entry(), reviewed=self.second),
+                              "reviewed")
 
     def test_backed_trailers_of_an_unreadable_record_is_no_answer(self):
         # Not "backs none": that would blame a typed trailer for what is a
         # broken record (docs/rules/process/fail-no-answer.md).
-        self.record()
-        write(os.path.join(self.dashboard, "review", self.tree,
-                           "dcfs-reviewer-1.json"), "not json")
+        self.recorded()
+        write(self.entry_path(), "not json")
 
         with self.assertRaisesRegex(review_verdict.RecordError,
                                     "cannot be read"):
             review_verdict.backed_trailers(self.dashboard, self.tree)
+
+
+class RebasedTest(Repo):
+    """A rebase onto a moved main makes a new tree; its verdicts are those of
+    the reviewed commit when the patch is the same."""
+
+    def setUp(self):
+        super().setUp()
+        self.recorded()
+        self.style()
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, "1.3: main moves", name="other", text="o\n")
+        git(self.repo, "checkout", "-q", "step")
+        git(self.repo, "rebase", "-q", "main")
+        self.rebased = git(self.repo, "rev-parse", "HEAD")
+
+    def carry(self, *extra, new=None, old=None):
+        return self.run_main(
+            ["record", "--repo", self.repo, "--main", "main",
+             "--commit", new or self.rebased,
+             "--rebased-from", old or self.second, *extra])
+
+    def test_the_same_patch_carries_the_verdicts_as_rebased(self):
+        code, _, err = self.carry()
+
+        self.assertEqual((code, err), (0, ""))
+        new_tree = self.tree_of(self.rebased)
+        entry = self.read_entry(tree=new_tree)
+        self.assertEqual(
+            (entry["commit"], entry["rebased_from"], entry["verdict"]),
+            (self.rebased, self.second, "MERGE"))
+        self.assertEqual(self.judge(self.rebased), (None, [
+            "Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)",
+            "Reviewed-By: claude-sonnet-5-5 (dcfs-style-reviewer, MERGE)"]))
+
+    def test_another_patch_is_refused(self):
+        write(os.path.join(self.repo, "file"), "changed in the rebase\n")
+        git(self.repo, "commit", "-q", "-a", "--amend", "--no-edit")
+        changed = git(self.repo, "rev-parse", "HEAD")
+
+        code, _, err = self.carry(new=changed)
+
+        self.assertEqual(code, 1)
+        self.assertIn("git patch-id --stable", err)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.dashboard, "review", self.tree_of(changed))))
+
+    def test_a_commit_whose_tree_may_not_merge_is_refused(self):
+        self.recorded(verdict="FIX", round_number="2")
+
+        code, _, err = self.carry()
+
+        self.assertEqual(code, 1)
+        self.assertIn("is FIX", err)
+
+    def test_a_verdict_given_with_rebased_from_is_refused(self):
+        code, _, err = self.carry("--verdict", "MERGE")
+
+        self.assertEqual(code, 1)
+        self.assertIn("--rebased-from", err)
+
+    def test_judge_refuses_when_the_old_trees_verdicts_are_gone(self):
+        self.assertEqual(self.carry()[0], 0)
+        for name in os.listdir(os.path.join(self.dashboard, "review",
+                                            self.tree)):
+            os.remove(os.path.join(self.dashboard, "review", self.tree, name))
+
+        problem, _ = self.judge(self.rebased)
+
+        self.assertIn("rebased from %s" % self.second[:12], problem)
 
 
 class TrailersTest(Repo):
@@ -266,19 +472,38 @@ class TrailersTest(Repo):
             "Co-Authored-By: x\n"),
             ["Reviewed-By: a (r, FIX)", "Reviewed-By: b (r, MERGE)"])
 
+    # A subject and a body paragraph that start like the trailer: text, not
+    # trailers, for they are not the trailer block at the end of the message
+    # (git-interpret-trailers(1)).
+    TEXT = ("Reviewed-By: says who\n\n"
+            "Reviewed-By: in a body paragraph\nis text.\n\n")
+
+    def test_reviewed_by_text_outside_the_trailer_block_stays(self):
+        new = review_verdict.with_trailers(
+            self.repo, self.TEXT + "Reviewed-By: typed (r, MERGE)\n"
+            "Co-Authored-By: x\n", ["Reviewed-By: a (r, MERGE)"])
+
+        self.assertEqual(new, self.TEXT + "Reviewed-By: a (r, MERGE)\n"
+                         "Co-Authored-By: x\n")
+
+    def test_reviewed_by_reads_the_trailer_block_only(self):
+        self.assertEqual(review_verdict.reviewed_by(
+            self.TEXT + "Co-Authored-By: x\n"), [])
+
 
 class ShowTest(Repo):
 
     def show(self, rev):
         out, err = io.StringIO(), io.StringIO()
         code = review_verdict.main(
-            ["show", "--repo", self.repo, "--commit", rev],
+            ["show", "--repo", self.repo, "--main", "main", "--commit", rev],
             environ={"DCFS_DASHBOARD_DIR": self.dashboard},
             stdout=out, stderr=err)
         return code, out.getvalue(), err.getvalue()
 
     def test_show_prints_the_trailers_land_would_write(self):
-        self.record()
+        self.recorded()
+        self.style()
 
         code, out, _ = self.show("HEAD")
 
