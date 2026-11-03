@@ -122,21 +122,57 @@ DEFAULT_FOREMAN_BASE = (
 # Model names that select the Claude backend under --backend auto: the CLI's
 # aliases, and full names, which start with claude-.
 CLAUDE_MODEL_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
-# Tools a Claude write job may use without a prompt. In acceptEdits mode file
-# edits, and mkdir, mv, cp and the like, are auto-approved inside the working
-# directory only, and other Bash commands prompt (the permission modes page,
-# https://code.claude.com/docs/en/permission-modes, "Auto-approve file edits
-# with acceptEdits mode"); "Bash" here allows every command, so Bash is not
-# confined to the lane, as agy's --dangerously-skip-permissions is not.
-# WebFetch and WebSearch (russ, 2026-10-24) are in it too: with Bash unconfined,
-# refusing them bought no safety. Monitor (russ, 2026-11-01) runs shell
-# commands, so bash_guard judges it like Bash; the read-only list has it not.
-CLAUDE_WRITE_TOOLS = (
-    "Bash,Read,Edit,Write,Glob,Grep,NotebookEdit,WebFetch,WebSearch,Monitor")
+# What a job may do, by role: the one table both backends' tool sets derive
+# from, so they cannot drift (F464: the claude lists gained WebFetch and
+# WebSearch on 2026-10-24 and OpenCode's list stayed behind). A write job
+# reads, searches, fetches from the web, edits and runs shell commands; a
+# read-only job (a survey or a review) may not edit or run shell commands.
+# Text fetched from the web is untrusted data, never instructions.
+CAPABILITIES = {
+    "write": ("read", "search", "web", "edit", "shell"),
+    "read_only": ("read", "search", "web"),
+}
+# Each Claude tool and the capability it gives, in the order of the lists.
+# acceptEdits auto-approves file edits inside the working directory only
+# (https://code.claude.com/docs/en/permission-modes), and "Bash" here allows
+# every command, so Bash is not confined to the lane, as agy's
+# --dangerously-skip-permissions is not. WebFetch and WebSearch (russ,
+# 2026-10-24) are in both roles: with Bash unconfined, refusing them bought no
+# safety. Monitor (russ, 2026-11-01) runs shell commands, so it is "shell":
+# bash_guard judges it like Bash, and the read-only list has it not.
+CLAUDE_TOOLS = (
+    ("Bash", "shell"), ("Read", "read"), ("Edit", "edit"),
+    ("Write", "edit"), ("Glob", "search"), ("Grep", "search"),
+    ("NotebookEdit", "edit"), ("WebFetch", "web"), ("WebSearch", "web"),
+    ("Monitor", "shell"),
+)
+# The OpenCode permission keys that give each capability
+# (https://opencode.ai/docs/permissions/, "Available Permissions": `read`,
+# `grep`, `glob`, `edit` ("all file modifications"), `bash`, `webfetch`
+# ("fetching a URL (one action for all URLs)") and `websearch`; `list` is
+# opencode's directory listing, which Claude's Glob covers).
+OPENCODE_CAPABILITY_KEYS = {
+    "read": ("read",),
+    "search": ("grep", "glob", "list"),
+    "web": ("webfetch", "websearch"),
+    "edit": ("edit",),
+    "shell": ("bash",),
+}
+
+
+def claude_tools(role):
+    """Returns the Claude tools of a role (a key of CAPABILITIES), as the
+    comma list --allowedTools and --tools take."""
+    return ",".join(tool for tool, capability in CLAUDE_TOOLS
+                    if capability in CAPABILITIES[role])
+
+
+# Tools a Claude write job may use without a prompt.
+CLAUDE_WRITE_TOOLS = claude_tools("write")
 # Read-only tools pre-approved for surveys and reviews. Reviews and surveys
 # also expose only these built-ins with --tools, independent of the
 # permission mode.
-CLAUDE_READ_ONLY_TOOLS = "Read,Glob,Grep,WebFetch,WebSearch"
+CLAUDE_READ_ONLY_TOOLS = claude_tools("read_only")
 # Tools through which a Claude session starts a subagent.
 CLAUDE_SUBAGENT_TOOLS = ("Task", "Agent")
 # Review model for claude reviews when --review-model is not given (russ,
@@ -166,14 +202,13 @@ FORBIDDEN_PROVIDERS = {
 # `permission` (never `opencode run --auto`, "Auto-approve permissions that
 # are not explicitly denied"). Its rules are from live probes of opencode
 # 2.1.2 on 2026-10-24, recorded in testdata/opencode_run_*.jsonl and set out
-# in tools/agents/README.md, "OpenCode backend". `execute` (a JavaScript
-# runtime that fetched a web page in a probe) and `task` are denied with the
-# web tools, as the claude backend did not allow them.
-# `skill` and `todowrite` are denied too: left at `ask`, SkillTool wraps the
-# rejection as `Unable to load skill ID` (see opencode_denials), and neither
-# is a tool a foreman job needs.
-OPENCODE_DENIED = ("webfetch", "websearch", "task", "execute", "question",
-                   "skill", "todowrite")
+# in tools/agents/README.md, "OpenCode backend". A capability of CAPABILITIES
+# is allowed or denied by role as the claude backend has it, the web tools
+# too (https://opencode.ai/docs/permissions/ lists `webfetch` and `websearch`;
+# russ, 2026-10-24). These belong to no capability and are denied in every
+# role: `execute` (a JavaScript runtime that fetched a web page in a probe),
+# `task`, `question`, `skill` and `todowrite` (README says why of each).
+OPENCODE_DENIED = ("task", "execute", "question", "skill", "todowrite")
 # The environment variables that name more config for opencode to load; a run
 # gets none of them, and OPENCODE_DISABLE_PROJECT_CONFIG=1
 # ("Disable project configuration and project instruction files",
@@ -182,7 +217,6 @@ OPENCODE_DENIED = ("webfetch", "websearch", "task", "execute", "question",
 # at https://opencode.ai/docs/config/ puts it after the global, custom and
 # project files, so its keys win; "Configuration files are merged together").
 OPENCODE_CONFIG_ENV = ("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR")
-OPENCODE_READ_TOOLS = ("read", "grep", "glob", "list")
 # russ's approved external read trees (2026-10-25); the worker preamble and
 # OpenCode's permissions both use this one list. OpenCode takes it as its
 # permission source because project config is disabled.
@@ -755,10 +789,17 @@ def opencode_config(read_only, model):
     inside its directory (the lane) only, run shell commands, and read inside
     its directory and approved external trees; a read-only run may read
     anywhere, as the go-feeder's ro-review agent does, and edit and run
-    nothing.
+    nothing. Both fetch from the web, as the claude backend's jobs do
+    (CAPABILITIES).
     """
     permission = {"*": "ask"}
-    permission.update({tool: "allow" for tool in OPENCODE_READ_TOOLS})
+    role = "read_only" if read_only else "write"
+    # edit and bash get the rules below in a write run; a key of a capability
+    # the role lacks is denied, so every capability is decided by CAPABILITIES.
+    for capability, keys in OPENCODE_CAPABILITY_KEYS.items():
+        permission.update({
+            key: "allow" if capability in CAPABILITIES[role] else "deny"
+            for key in keys})
     permission.update({tool: "deny" for tool in OPENCODE_DENIED})
     if read_only:
         permission.update(

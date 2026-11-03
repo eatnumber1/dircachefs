@@ -2836,9 +2836,22 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   checks each project edit deny is denied by it);
   a read-only run reads anywhere, as the
   go-feeder's `ro-review` agent does, and has `edit` and `bash` denied.
-  `webfetch`, `websearch`, `task`, `execute` (a JavaScript runtime that
-  fetched a web page in a probe), `question`, `skill` and `todowrite` are
-  denied in both. The config also names the run's own model as
+  `webfetch` and `websearch` are allowed in both, as `WebFetch` and
+  `WebSearch` are on the claude backend (russ, 2026-10-24; F464): one table,
+  `CAPABILITIES` in `foreman.py` (read, search, web, edit and shell per
+  role), gives the claude tool lists and these permissions, and
+  `foreman_test` fails when a role's capabilities differ between the two.
+  `task`, `execute`, `question`, `skill` and `todowrite` are denied in
+  both, as no capability of the table: `execute` is a JavaScript runtime
+  that fetched a web page in a probe and runs code outside the `bash` and
+  `edit` rules, and the claude backend has no tool like it; `task` starts a
+  subagent, which the claude backend does not give either
+  (`CLAUDE_SUBAGENT_TOOLS`); `skill` and `todowrite`, left at `ask`, are
+  wrapped as `Unable to load skill ID` by SkillTool (see `opencode_denials`)
+  and no foreman job needs them; `question` has nobody to answer it. The
+  C++ backend keeps its own copy of the lists in `foreman_opencode.cc` (it
+  already allowed the web tools), pinned to the Python config by
+  `foreman_test`. The config also names the run's own model as
   `small_model` (the docs: "a separate model for lightweight tasks like
   title generation"), allows only the run's provider with
   `enabled_providers`, and sets `disabled_providers` to the refused
