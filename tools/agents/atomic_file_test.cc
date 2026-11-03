@@ -356,5 +356,38 @@ TEST_F(AtomicFileTest, AConcurrentReaderSeesOnlyWholeContents) {
   EXPECT_EQ(failed_writes.load(), 0);
 }
 
+// Two writers that refuse replacement (Existing::kRefuse) of the same name
+// must not share a temporary path: one writer finding another writer's temp
+// file present must not truncate or replace it, and the final file must not
+// be corrupted by the other writer's operations.
+TEST_F(AtomicFileTest, ARefusedWriteDoesNotShareItsTempPathWithAnotherWriter) {
+  std::string first = "first writer's in-progress temp";
+  std::string second = "second writer's complete content";
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor w1,
+      syscalls::open(Path(".data.tmp"), O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
+  ASSERT_THAT(foreman::WriteAll(w1, first), IsOk());
+
+  // A concurrent writer of the same name with Existing::kRefuse must use its
+  // own per-writer temp file, not truncate or rename the other writer's temp.
+  ASSERT_THAT(WriteFileAtomically(root_, "data", second, kFileMode,
+                                  Existing::kRefuse),
+              IsOk());
+
+  // Writer 1 writes more data to its in-progress descriptor. If the second
+  // writer shared the temp path, this write would corrupt the final file.
+  ASSERT_THAT(foreman::WriteAll(w1, " extra bytes"), IsOk());
+  ASSERT_THAT(w1.Close(), IsOk());
+
+  // The final file must be the second writer's content, whole and uncorrupted.
+  EXPECT_THAT(ReadFileContents(Path("data")), IsOkAndHolds(second));
+
+  // The second writer finding the first's temp did not replace or remove it;
+  // the first writer's temp is still in place with its full content.
+  EXPECT_THAT(ReadFileContents(Path(".data.tmp")),
+              IsOkAndHolds(absl::StrCat(first, " extra bytes")));
+}
+
 }  // namespace
 }  // namespace dcfs::agents
