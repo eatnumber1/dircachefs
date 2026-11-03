@@ -436,6 +436,21 @@ class LandTest(LandFixture):
                          + TRAILERS + "\nCo-Authored-By: Claude Opus 5.5 "
                          "<noreply@anthropic.com>")
 
+    def test_a_tip_whose_trailers_git_misplaces_is_refused_at_step_2(self):
+        # A last paragraph of text and a Signed-off-by is git's trailer
+        # block, not land's (review_verdict.split_trailer_block).
+        git(self.lane, "commit", "-q", "--amend", "-m",
+            "1.2: the fake gate\n\nWhy.\nSigned-off-by: t <t@example.com>")
+        tip = git(self.lane, "rev-parse", "HEAD")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 2 (review) failed: git interpret-trailers "
+                      "did not put the Reviewed-By trailers", err)
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+        self.assertEqual(self.ran(), [])
+
     def test_landing_again_does_not_rewrite_the_tip(self):
         self.assertEqual(self.land()[0], 0)
         tip = git(self.lane, "rev-parse", "HEAD")

@@ -182,6 +182,24 @@ class RecordTest(Repo):
         self.assertIn("--round 2", err)
         self.assertEqual(self.read_entry()["verdict"], "FIX")
 
+    def test_a_round_without_its_options_is_refused(self):
+        code, _, err = self.run_main(["record", "--repo", self.repo,
+                                      "--commit", self.second])
+
+        self.assertEqual(code, 1)
+        self.assertIn("needs --model, --role, --verdict, --round", err)
+        self.assertFalse(os.path.exists(self.dashboard))
+
+    def test_a_round_over_a_record_that_cannot_be_read_is_refused(self):
+        write(self.entry_path(), "not json")
+
+        code, _, err = self.record()
+
+        self.assertEqual(code, 1)
+        self.assertIn("cannot be read", err)
+        with open(self.entry_path(), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "not json")
+
     def test_the_same_verdict_for_a_recorded_round_is_recorded_again(self):
         self.recorded(verdict="FIX")
 
@@ -338,6 +356,42 @@ class JudgeTest(Repo):
             self.assert_no_record(dict(entry, **{field: value}),
                                   (field, value))
 
+    def test_a_record_rebased_from_its_own_commit_is_no_answer(self):
+        self.recorded()
+        self.assert_no_record(dict(self.read_entry(),
+                                   rebased_from=self.second), "rebased_from")
+
+    def test_a_commit_the_repo_lacks_may_not_merge(self):
+        problem, trailers = self.judge("0" * 40)
+
+        self.assertIn("is no commit of", problem)
+        self.assertEqual(trailers, [])
+
+    def test_a_nits_fixed_naming_a_commit_the_repo_lacks_is_no_answer(self):
+        self.style()
+        self.recorded("--reviewed", self.first, verdict="NITS-FIXED")
+        write(self.entry_path(), json.dumps(dict(self.read_entry(),
+                                                 reviewed="0" * 40)))
+
+        problem, _ = self.judge()
+
+        self.assertIn("git cannot tell, which is no answer", problem)
+
+    def test_rebased_records_that_come_back_to_their_commit_refuse(self):
+        # Records by hand: `record --rebased-from` refuses a commit of the
+        # same tree, which is what makes the loop.
+        other = git(self.repo, "commit-tree", self.tree, "-p", self.first,
+                    "-m", "1.2: same tree")
+        for role in (REVIEWER, STYLE):
+            write(self.entry_path(role=role), json.dumps({
+                "tree": self.tree, "commit": other, "reviewed": other,
+                "rebased_from": self.second, "model": OPUS, "role": role,
+                "verdict": "MERGE", "round": 1, "date": "2026-11-02"}))
+
+        problem, _ = self.judge()
+
+        self.assertIn("come back to it", problem)
+
     def test_a_merge_that_names_another_reviewed_commit_is_no_answer(self):
         self.recorded()
         self.assert_no_record(dict(self.read_entry(), reviewed=self.first),
@@ -429,6 +483,21 @@ class RebasedTest(Repo):
         self.assertEqual(code, 1)
         self.assertIn("has the tree of --commit", err)
 
+    def test_a_rebase_named_by_a_ref_or_an_unknown_id_is_refused(self):
+        for old, why in (("HEAD", "name the commit by its id"),
+                         ("0123456789abcdef", "is no commit of")):
+            code, _, err = self.carry(old=old)
+            self.assertEqual(code, 1, old)
+            self.assertIn(why, err)
+
+    def test_a_main_git_cannot_read_is_refused(self):
+        code, _, err = self.run_main(
+            ["record", "--repo", self.repo, "--main", "no-such-branch",
+             "--commit", self.rebased, "--rebased-from", self.second])
+
+        self.assertEqual(code, 1)
+        self.assertIn("git patch-id --stable: None, None", err)
+
     def test_judge_refuses_when_the_old_trees_verdicts_are_gone(self):
         self.assertEqual(self.carry()[0], 0)
         for name in os.listdir(os.path.join(self.dashboard, "review",
@@ -496,6 +565,15 @@ class TrailersTest(Repo):
 
         self.assertEqual(new, self.TEXT + "Reviewed-By: a (r, MERGE)\n"
                          "Co-Authored-By: x\n")
+
+    def test_trailers_git_puts_outside_the_block_read_back_are_refused(self):
+        # git-interpret-trailers(1) takes a paragraph of 25% trailers with a
+        # Git-generated one as the block; split_trailer_block does not.
+        with self.assertRaisesRegex(review_verdict.RecordError,
+                                    "did not put the Reviewed-By"):
+            review_verdict.with_trailers(
+                self.repo, "s\n\nWhy.\nSigned-off-by: x <x@example.com>\n",
+                ["Reviewed-By: a (r, MERGE)"])
 
     def test_reviewed_by_reads_the_trailer_block_only(self):
         self.assertEqual(review_verdict.reviewed_by(
