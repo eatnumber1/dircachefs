@@ -237,7 +237,7 @@ absl::StatusOr<std::vector<std::string>> ResolveDirectoryList(
 }
 
 // Whether a writable directory, bound after the ro_dirs and the lane, would
-// undo a read-only bind (F2 of the slice 4 review, Defect 1): one that lies in
+// undo a read-only bind (deploy note, item 8): one that lies in
 // a read-only directory is writable over it, except in the lane, which is
 // writable anyway, and one that holds a read-only directory covers it with a
 // writable mount. Both the destination as named (`given`) and its resolved form
@@ -283,7 +283,7 @@ absl::Status RefuseWritableDirectoryOverReadOnly(
 }
 
 // Whether the lane, bound read-write after the ro_dirs, would undo a read-only
-// bind (finding A of the slice 4 decision review): a lane that is or holds a
+// bind (deploy note, item 14): a lane that is or holds a
 // read-only directory makes it writable, a lane equal to the main checkout
 // all of main. The destinations as named and the directories they lead to are
 // both checked; a lane that lies in a read-only directory is the layout.
@@ -316,13 +316,13 @@ absl::Status RefuseWritableOverReadOnly(const std::vector<std::string> &given,
                                         std::string_view config_lane) {
   for (size_t i = 0; i < rw.size(); ++i) {
     RETURN_IF_ERROR(RefuseWritableDirectoryOverReadOnly(
-        "--rw_dirs", given[i], rw[i], ro, lane, config_lane));
+        "rw_dirs", given[i], rw[i], ro, lane, config_lane));
   }
   return absl::OkStatus();
 }
 
-// Whether a writable directory equals, holds or lies in the merge spool (F1 of
-// the slice 4 review, Defect 2): no worker inside the sandbox may write any
+// Whether a writable directory equals, holds or lies in the merge spool
+// (deploy note, item 7): no worker inside the sandbox may write any
 // part of the spool.
 absl::Status RefuseWritableOverSpool(std::string_view what,
                                      std::string_view given,
@@ -366,7 +366,7 @@ absl::Status RefuseAllWritableOverSpool(const Config &config,
   std::string spool = resolved.ok() ? *std::move(resolved) : config.spool_root;
   for (size_t i = 0; i < rw_dirs.size(); ++i) {
     RETURN_IF_ERROR(RefuseWritableOverSpool(
-        "--rw_dirs", config.rw_dirs[i], rw_dirs[i], spool, config.spool_root));
+        "rw_dirs", config.rw_dirs[i], rw_dirs[i], spool, config.spool_root));
   }
   RETURN_IF_ERROR(RefuseWritableOverSpool("bazel_cache", config.bazel_cache,
                                           cache, spool, config.spool_root));
@@ -397,10 +397,10 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   absl::flat_hash_set<std::string> directories;
   ASSIGN_OR_RETURN(
       std::vector<std::string> ro_dirs,
-      ResolveDirectoryList("--ro_dirs", config.ro_dirs, home, directories));
+      ResolveDirectoryList("ro_dirs", config.ro_dirs, home, directories));
   ASSIGN_OR_RETURN(
       std::vector<std::string> rw_dirs,
-      ResolveDirectoryList("--rw_dirs", config.rw_dirs, home, directories));
+      ResolveDirectoryList("rw_dirs", config.rw_dirs, home, directories));
   ASSIGN_OR_RETURN(std::string lane,
                    ResolveBoundDirectory("lane", config.lane, home));
   ASSIGN_OR_RETURN(

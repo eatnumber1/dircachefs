@@ -105,7 +105,8 @@ constexpr std::string_view kCache = "/home/.cache/bazel";
 constexpr std::string_view kDiskCache = "/home/.cache/bazel-disk-cache";
 constexpr std::string_view kBazelisk = "/home/.cache/bazelisk";
 // The gate's directory is below /tmp; the tests name another one, so that the
-// default (the gate's own, tools/agents/bazel_gate.py:47) is a test of its own.
+// default (the gate's own, tools/agents/bazel_gate.py, LOCK_DIRECTORY) is a
+// test of its own.
 constexpr std::string_view kSlots = "/tmp/slots";
 constexpr std::string_view kDefaultSlots = "/tmp/opencode/dcfs-bazel-slots";
 constexpr std::string_view kMain = "/main";
@@ -457,7 +458,7 @@ TEST_F(LaneSandboxGuestTest, ForemansFlagsMakeMainReadOnlyAndTheLaneWritable) {
                          Probe({"write", path}, flags));
     EXPECT_THAT(refused, ElementsAre(absl::StrCat("write ", EROFS)));
   }
-  // Defect 4a: statvfs proof against real read-only and read-write mounts.
+  // The statvfs proof against real read-only and read-write mounts.
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> ro_mount,
                        Probe({"statvfs", checkout}, flags));
   EXPECT_THAT(ro_mount, ElementsAre("statvfs ro"));
@@ -475,7 +476,7 @@ TEST_F(LaneSandboxGuestTest, ForemansFlagsMakeMainReadOnlyAndTheLaneWritable) {
     EXPECT_THAT(syscalls::stat(Outside(path)), IsOk());
   }
 
-  // F1 of the slice 4 review (Defect 2; finding C of the deciding review):
+  // Deploy note, item 7 (the spool):
   // foreman binds no part of the spool, so with its own flags HOME's tmpfs
   // hides the host's. A payload that makes answers/ (or work/) and writes a
   // forged record there writes into that tmpfs ("write ok": the write did
@@ -510,8 +511,8 @@ TEST_F(LaneSandboxGuestTest, TheSharedCacheIsTheHostsOwnNotACopy) {
               IsOk());
 }
 
-// The disk cache (.bazelrc:35) is written by a nested Bazel and shared; the
-// bazelisk download is read, never written.
+// The disk cache (--disk_cache in .bazelrc) is written by a nested Bazel and
+// shared; the bazelisk download is read, never written.
 TEST_F(LaneSandboxGuestTest, TheDiskCacheIsWritableAndBazeliskIsReadOnly) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> disk,
                        Probe({"read", absl::StrCat(kDiskCache, "/from_host")}));
@@ -1010,7 +1011,7 @@ TEST_F(LaneSandboxGuestTest, SigkillOfTheLauncherEndsEveryProcessInsideAnyway) {
       std::move(started));
 }
 
-// A wrapped stop is a hard kill (F6 of the slice 4 review): foreman's stop
+// A wrapped stop is a hard kill (deploy note, item 11): foreman's stop
 // sends SIGTERM to the launcher, which is bubblewrap's monitor, and the payload
 // is in the namespace below it, so it never sees SIGTERM; it is killed when the
 // monitor dies. A CLI that flushes its transcript on SIGTERM loses the flush.

@@ -624,9 +624,10 @@ TEST(BuildBwrapArgvTest, ACredentialLinkWithinHomeIsBoundByTheFileItLeadsTo) {
 }
 
 // --- The declared binds of the containment model besides the lane and the
-// Bazel cache: the disk cache of .bazelrc:35 (read-write), the bazelisk
-// download (read-only) and the host's gate slots (read-write), each at its own
-// path (docs/plan/notes/lane-containment-model-2026-10-30.md, section 13) -----
+// Bazel cache: the disk cache of .bazelrc's --disk_cache (read-write), the
+// bazelisk download (read-only) and the host's gate slots (read-write), each at
+// its own path (docs/plan/notes/lane-containment-model-2026-10-30.md, section
+// 13) -----
 
 // One of the three directories a Config may name besides the Bazel cache: the
 // Config field (which is also the flag and the word in a refusal) and the bind
@@ -877,14 +878,14 @@ TEST(BuildBwrapArgvTest, DuplicateDirectoriesAndResolvedAliasesAreRefused) {
     Config config = fixture.config;
     config.ro_dirs = {dir};
     config.rw_dirs = {other};
-    EXPECT_THAT(
-        BuildBwrapArgv(config, fixture.command),
-        StatusIs(absl::StatusCode::kInvalidArgument,
-                 AllOf(HasSubstr("rw_dirs '"), HasSubstr("duplicate"))));
+    EXPECT_THAT(BuildBwrapArgv(config, fixture.command),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         AllOf(HasSubstr("rw_dirs '"), HasSubstr("duplicate"),
+                               Not(HasSubstr("--rw_dirs")))));
   }
 }
 
-// F2 of the slice 4 review. The rw_dirs are bound after the ro_dirs, so a
+// Deploy note, item 8. The rw_dirs are bound after the ro_dirs, so a
 // writable directory in a read-only one would be writable over it, and one
 // that holds a read-only one would cover it. The lane is bound between them
 // and is writable, so a writable directory in the lane (a run's .review) is
@@ -938,7 +939,7 @@ TEST(BuildBwrapArgvTest, AWritableDirectoryInTheLaneIsAllowedInAReadOnlyOne) {
             IndexOf(options, "--bind", config.lane, config.lane));
 }
 
-// Finding A of the slice 4 decision review. The lane is bound read-write after
+// Deploy note, item 14. The lane is bound read-write after
 // the ro_dirs, so a lane that is a read-only directory, or holds one, makes it
 // writable: a lane equal to the main checkout gets a writable main. Both the
 // destinations as named and the directories they lead to are checked. A lane

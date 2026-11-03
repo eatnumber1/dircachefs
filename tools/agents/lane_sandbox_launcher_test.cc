@@ -83,7 +83,7 @@ struct World {
   std::string bwrap;
 };
 
-// The gate's own directory (tools/agents/bazel_gate.py:47, LOCK_DIRECTORY), the
+// The gate's own directory (tools/agents/bazel_gate.py, LOCK_DIRECTORY), the
 // launcher's default of --gate_slots.
 constexpr char kDefaultSlots[] = "/tmp/opencode/dcfs-bazel-slots";
 
@@ -801,7 +801,7 @@ TEST(LaneSandboxLauncherTest,
       EXPECT_THAT(ExitCode(launched.run.wait_status), Optional(125))
           << launched.run.output;
       EXPECT_THAT(launched.run.output,
-                  HasSubstr(flag.substr(0, flag.size() - 1)));
+                  HasSubstr(flag.substr(2, flag.size() - 3)));
       EXPECT_THAT(launched.parent, IsEmpty());
     }
   }
@@ -822,7 +822,7 @@ TEST(LaneSandboxLauncherTest, OverlappingDirectoryListsRefuse) {
   EXPECT_THAT(overlap.parent, IsEmpty());
 }
 
-// F2 of the slice 4 review: a writable directory in a read-only one (another
+// Deploy note, item 8: a writable directory in a read-only one (another
 // lane below the read-only lanes/, main's files) is refused, and nothing runs.
 TEST(LaneSandboxLauncherTest,
      AWritableDirectoryInAReadOnlyOneRefusesUnlessInTheLane) {
