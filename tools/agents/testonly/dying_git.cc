@@ -8,6 +8,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): SIGKILL is defined here.
 #include <signal.h>
 
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,8 +32,15 @@ constexpr int kFailed = 2;
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
   std::vector<std::string> args(argv, argv + argc);
-  if (absl::c_linear_search(args, "rev-list") ||
-      absl::c_linear_search(args, "cat-file")) {
+  const char *match = std::getenv("DYING_GIT_MATCH");
+  bool should_die = false;
+  if (match != nullptr && match[0] != '\0') {
+    should_die = absl::c_linear_search(args, match);
+  } else {
+    should_die = absl::c_linear_search(args, "rev-list") ||
+                 absl::c_linear_search(args, "cat-file");
+  }
+  if (should_die) {
     // SIGKILL "cannot be caught, blocked, or ignored" (signal(7)), and pause(2)
     // sleeps "until a signal is delivered that either terminates the process"
     // or is caught: once the kill is sent, the process ends by it.

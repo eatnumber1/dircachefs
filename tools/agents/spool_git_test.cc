@@ -986,5 +986,85 @@ TEST_F(SpoolGitRunnerTest, ACrashBetweenAKeepFetchAndItsRefIsCompleted) {
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/keep-step-1"}), feature_);
 }
 
+// Defect C: a failing git during LaneIsClone must leave the incoming record in
+// place and unanswered, not treat it as false ("lane-1 is not a clone") and
+// unlink it.
+TEST_F(SpoolGitRunnerTest, AFailingGitInLaneIsCloneLeavesRecordUnanswered) {
+  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
+  ASSERT_EQ(setenv("DYING_GIT_MATCH", "--git-dir", 1), 0);
+  GitPaths paths = Paths();
+  paths.git = std::string(kDyingGit);
+  GitOperations broken(paths);
+  Runner runner(spool_, broken);
+
+  EXPECT_THAT(runner.RunOne(), Not(IsOk()));
+  EXPECT_EQ(unsetenv("DYING_GIT_MATCH"), 0);
+  // NOLINTEND(concurrency-mt-unsafe)
+  EXPECT_EQ(Answer(), "no answer");
+  EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
+              IsOk());
+}
+
+// Defect C: a failing git during LaneHasBranch must leave the incoming record in
+// place and unanswered, not treat it as false ("lane-1 has no branch ...") and
+// unlink it.
+TEST_F(SpoolGitRunnerTest, AFailingGitInLaneHasBranchLeavesRecordUnanswered) {
+  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
+  ASSERT_EQ(setenv("DYING_GIT_MATCH", "refs/heads/feature^{commit}", 1), 0);
+  GitPaths paths = Paths();
+  paths.git = std::string(kDyingGit);
+  GitOperations broken(paths);
+  Runner runner(spool_, broken);
+
+  EXPECT_THAT(runner.RunOne(), Not(IsOk()));
+  EXPECT_EQ(unsetenv("DYING_GIT_MATCH"), 0);
+  // NOLINTEND(concurrency-mt-unsafe)
+  EXPECT_EQ(Answer(), "no answer");
+  EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
+              IsOk());
+}
+
+// Defect C: a failing git during MainHasBranch must leave the incoming record in
+// place and unanswered, not treat it as false and unlink it.
+TEST_F(SpoolGitRunnerTest, AFailingGitInMainHasBranchLeavesRecordUnanswered) {
+  testonly::RemoveAll(absl::StrCat(spool_, "/incoming/", kId, ".json"));
+  WriteFile(absl::StrCat(spool_, "/incoming/", kId, ".json"),
+            absl::StrCat(R"({"id":")", kId,
+                         R"(","kind":"keep_ref","lane":"1",)"
+                         R"("branch":"feature","name":"step-1"})"));
+  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
+  ASSERT_EQ(setenv("DYING_GIT_MATCH", "refs/heads/keep-step-1^{commit}", 1), 0);
+  GitPaths paths = Paths();
+  paths.git = std::string(kDyingGit);
+  GitOperations broken(paths);
+  Runner runner(spool_, broken);
+
+  EXPECT_THAT(runner.RunOne(), Not(IsOk()));
+  EXPECT_EQ(unsetenv("DYING_GIT_MATCH"), 0);
+  // NOLINTEND(concurrency-mt-unsafe)
+  EXPECT_EQ(Answer(), "no answer");
+  EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
+              IsOk());
+}
+
+// Defect C: a failing git during IsFastForward must leave the incoming record
+// in place and unanswered, not treat it as false ("tip is not a fast-forward")
+// and unlink it.
+TEST_F(SpoolGitRunnerTest, AFailingGitInIsFastForwardLeavesRecordUnanswered) {
+  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
+  ASSERT_EQ(setenv("DYING_GIT_MATCH", "merge-base", 1), 0);
+  GitPaths paths = Paths();
+  paths.git = std::string(kDyingGit);
+  GitOperations broken(paths);
+  Runner runner(spool_, broken);
+
+  EXPECT_THAT(runner.RunOne(), Not(IsOk()));
+  EXPECT_EQ(unsetenv("DYING_GIT_MATCH"), 0);
+  // NOLINTEND(concurrency-mt-unsafe)
+  EXPECT_EQ(Answer(), "no answer");
+  EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
+              IsOk());
+}
+
 }  // namespace
 }  // namespace dcfs::spool
