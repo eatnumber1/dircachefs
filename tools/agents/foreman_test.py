@@ -4334,10 +4334,19 @@ class LaneSandboxTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "merge spool"):
                     foreman.lane_sandbox_flags(
                         self.lane, home, self.main, [rw])
+        with self.assertRaisesRegex(ValueError, "holds the merge spool"):
+            foreman.lane_sandbox_flags(self.lane, home, self.main, [home])
+        with self.assertRaisesRegex(ValueError, "holds the merge spool"):
+            foreman.lane_sandbox_flags(
+                self.lane, home, self.main, [os.path.join(home, ".cache")])
+        with self.assertRaisesRegex(ValueError, "lies in the merge spool"):
+            foreman.lane_sandbox_flags(
+                self.lane, home, self.main, [os.path.join(spool, "answers")])
         runs = os.path.join(home, ".cache", "dcfs", "foreman-runs", "S1")
         os.makedirs(runs)
         flags = foreman.lane_sandbox_flags(self.lane, home, self.main, [runs])
         self.assertIn(runs, flag_list(flags, "rw_dirs"))
+        self.assertIn(f"--spool_root={spool}", flags)
         for flag in ("rw_dirs", "ro_dirs"):
             self.assertNotIn(spool, flag_list(flags, flag))
 

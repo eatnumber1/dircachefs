@@ -972,5 +972,24 @@ TEST(BuildBwrapArgvTest,
                AllOf(HasSubstr("gate_slots"), HasSubstr("read-only"))));
 }
 
+TEST(BuildBwrapArgvTest, RefusesAWritableDirectoryInOrAboveTheSpoolRoot) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  Config &config = fixture.config;
+  std::string spool = absl::StrCat(fixture.root, "/spool");
+  std::string inside = absl::StrCat(spool, "/answers");
+  ASSERT_THAT(syscalls::mkdir(spool, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(inside, 0755), IsOk());
+  config.spool_root = spool;
+  for (const std::string &rw : {spool, inside, fixture.root}) {
+    config.rw_dirs = {rw};
+    EXPECT_THAT(
+        BuildBwrapArgv(config, fixture.command),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 AllOf(HasSubstr(absl::StrCat("rw_dirs '", rw, "'")),
+                       HasSubstr("spool"))))
+        << rw;
+  }
+}
+
 }  // namespace
 }  // namespace dcfs::lane_sandbox

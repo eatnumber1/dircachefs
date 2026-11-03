@@ -85,6 +85,9 @@ struct Config {
   std::vector<std::string> pass_environment;
   // The caller's environment, to take those from.
   absl::flat_hash_map<std::string, std::string> host_environment;
+  // The merge spool root; any rw_dir that equals, holds or lies in it is
+  // refused. Default in launcher: HOME/.cache/dcfs/merge-spool.
+  std::string spool_root;
 };
 
 // The variable, set to "1", that every command inside has: a foreman.py run

@@ -69,6 +69,9 @@ ABSL_FLAG(std::optional<int>, json_status_fd, std::nullopt,
           "its JSON status to: a child-pid object once the sandbox is being "
           "set up and an exit-code object when the command exits; a stream "
           "without exit-code is a sandbox that failed to set up.");
+ABSL_FLAG(std::string, spool_root, "",
+          "the merge spool root; default: HOME/.cache/dcfs/merge-spool; any "
+          "rw_dir that equals, holds or lies in it is refused.");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -157,6 +160,10 @@ int main(int argc, char **argv, char **envp) {
   config.credential_files = absl::GetFlag(FLAGS_credential_files);
   config.devices = absl::GetFlag(FLAGS_devices);
   config.pass_environment = absl::GetFlag(FLAGS_pass_env);
+  config.spool_root = absl::GetFlag(FLAGS_spool_root);
+  if (config.spool_root.empty()) {
+    config.spool_root = absl::StrCat(config.home, "/.cache/dcfs/merge-spool");
+  }
 
   if (config.lane.empty() || rest.size() < 2) {
     absl::FPrintF(stderr, "%s\n", kUsage);
