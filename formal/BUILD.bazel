@@ -785,6 +785,10 @@ PREMISES = {
         "atime_sync_clears_held",
         "Action property ClearOnlyAfterSync is violated",
     ),
+    # P6-S7: TriState's clause for E, on the bug that keeps E's attributes
+    # known through a rename (the mutation run's survivor of the clause
+    # dropped: the cell itself stops at CacheNeverWrong).
+    "tristate_e": ("rename_keeps_e_attrs", "Invariant TriState is violated"),
 }
 
 [
