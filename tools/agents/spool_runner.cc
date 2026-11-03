@@ -523,7 +523,14 @@ absl::Status Runner::RecoverMerge(const SpoolRequest &request,
     ASSIGN_OR_RETURN(bool has_objects,
                      operations_.MainHasObjects(request, commit));
     if (has_objects) {
-      RETURN_IF_ERROR(operations_.FastForwardMain(request, commit));
+      // A runner killed inside `git merge` in main leaves main's index and
+      // files part way to the commit, the ref not moved: the check for
+      // uncommitted changes refuses that on every restart (section 8a).
+      RETURN_IF_ERROR(operations_.FastForwardMain(request, commit))
+          << "the restart cannot finish the fast-forward of main to " << commit
+          << ": if a runner was killed inside git merge there, main's files "
+             "are part way to it, and the operator must finish or undo that "
+             "merge in main, then restart the runner";
       RETURN_IF_ERROR(RecordStage(request, "merged", commit));
       return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
                                    /*output_tail=*/"",
@@ -611,7 +618,7 @@ absl::Status Runner::Recover() {
 
   if (!bad_records.empty()) {
     return absl::StatusBuilder(absl::StatusCode::kDataLoss)
-           << "unreadable work record(s) found: "
+           << "work record(s) not recovered: "
            << absl::StrJoin(bad_records, ", ");
   }
   return absl::OkStatus();

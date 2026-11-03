@@ -192,7 +192,8 @@ runner's checkout into main, and fast-forwards main's branch and tree. A
 refused request therefore leaves main byte for byte as it was. A crash between
 the fetch and the fast-forward leaves objects in main with no ref moved; the
 restart completes the fast-forward (the gates passed), the model's
-`ReachRestartCompletedMerge`. `merge_lane`'s dashboard state is the dashboard
+`ReachRestartCompletedMerge`. A crash inside the fast-forward's `git merge`
+is not completed: it needs the operator (section 6). `merge_lane`'s dashboard state is the dashboard
 directory, outside main.
 
 ### 5.5 Keeping the runner alive
@@ -240,10 +241,17 @@ cleared by the runner, which removes nothing it did not make: it stops the
 queue (fail-stop) with the request unanswered, and the operator clears it.
 More claims, each with a red test in slice 3: the runner's checkout is a
 separate clone, never a `git worktree` of main; the fast-forward of main is
-retryable after a crash (no partly updated tree, no `index.lock` left); and the
-restart decides that a request was published from a durable record in `work/`,
-not from objects in main (a keep-ref of the same branch puts the same objects
-there).
+retryable after a crash before or after `git merge` ran in main, not after a
+kill inside it: the fast-forward brings main's files and index to the commit
+before it moves the ref, so a kill in between can leave main's tree part way
+to the commit (or an `index.lock`), which the check for uncommitted changes
+(or git itself) refuses on every restart
+(`AMergeKilledInMainIsLeftToTheOperator` builds that state with
+`git read-tree -m -u`). That is a fail-stop that needs the operator, who
+finishes or undoes the merge in main, and the runner's error says so; the
+runner writes no recovery of its own for it. And the restart decides that a
+request was published from a durable record in `work/`, not from objects in
+main (a keep-ref of the same branch puts the same objects there).
 
 Strict R6 (Main, 2026-10-31): the runner does the fetch and every gate in its
 own checkout and writes the main repository once. The model has `RunnerFetch`
@@ -626,6 +634,9 @@ Settled here so that the parts of slice 3 can be built apart.
   `published` and main not at the commit runs the fast-forward again; a
   `FastForwardMain` or `KeepRef` failure that will not clear makes `Recover`
   fail on every restart and stops the queue (fail-stop) until a human acts.
+  A runner killed inside `git merge` in main is one: main's files are part
+  way to the commit, and the error tells the operator to finish or undo that
+  merge in main (section 6).
 - **A tip that is not a fast-forward of main** is refused when the request is
   taken, in seconds, naming main's tip: the lane rebases and asks again. The
   runner never rewrites a hash. The runner runs no presubmit and no test (russ,
