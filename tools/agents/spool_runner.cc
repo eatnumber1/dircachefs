@@ -3,7 +3,6 @@
 
 #include <fcntl.h>
 #include <linux/fs.h>  // RENAME_NOREPLACE
-#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cstddef>
@@ -25,7 +24,6 @@
 #include "absl/strings/str_join.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "google/protobuf/json/json.h"
 #include "google/protobuf/struct.pb.h"

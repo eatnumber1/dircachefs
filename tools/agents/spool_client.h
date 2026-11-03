@@ -59,16 +59,13 @@ class SpoolClient {
 
   // Waits for the answer answers/ID.json of `id` and returns it. The wait is
   // an event on answers/ (inotify), not a poll: the watch is set before the
-  // first read, so an answer written in between is seen by the read or by the
-  // event, not lost. There is no deadline: the wait ends only on the answer
-  // or an error, and the caller bounds it (design note section 5.3); a caller
-  // that gave up reads answers/ID.json by the id Submit returned. An `id` that
-  // is not a client id (IsValidId) is InvalidArgument. The answer's file must
-  // be a regular file of at most kMaxAnswerBytes (read bounded, no symlink, no
-  // FIFO): another is refused, not waited on. An answer whose id field is not
-  // `id` is refused, as is a file that is not the JSON ParseAnswer takes; a
-  // read that fails for another reason keeps its status. answers/ removed or
-  // moved during the wait is FailedPrecondition.
+  // first read, so an answer written in between is not lost. There is no
+  // deadline: the caller bounds it (design note section 5.3), and one that
+  // gave up reads answers/ID.json by the id Submit returned. InvalidArgument:
+  // an `id` that is not a client id, an answer that is not a regular file of
+  // at most kMaxAnswerBytes (no symlink, no FIFO), one that names another id,
+  // or not the JSON ParseAnswer takes. answers/ removed or moved during the
+  // wait is FailedPrecondition; another read failure keeps its status.
   absl::StatusOr<SpoolAnswer> Await(std::string_view id) const;
 
   // The two halves of Await, apart so that a test can set the watch itself:

@@ -17,7 +17,6 @@
 
 #include <atomic>
 #include <cstddef>
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,6 +24,7 @@
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -162,13 +162,12 @@ std::optional<int> ExitCode(int wait_status) {
 // check, so a request that lands in between is seen by the check or by the
 // event, not lost (the child may submit before the runner's watch exists).
 //
-// `before_answer`, if given, runs with the request's id before the answer is
-// written: a test that looks at the child while it waits for the answer.
-absl::Status RunOnce(const World &world, std::string_view verdict,
-                     std::string_view reason, std::string_view output_tail,
-                     std::atomic<bool> &answered,
-                     const std::function<absl::Status(std::string_view)>
-                         &before_answer = nullptr) {
+// `before_answer` runs with the request's id before the answer is written: a
+// test that looks at the child while it waits for the answer.
+absl::Status RunOnceBeforeAnswering(
+    const World &world, std::string_view verdict, std::string_view reason,
+    std::string_view output_tail, std::atomic<bool> &answered,
+    absl::FunctionRef<absl::Status(std::string_view)> before_answer) {
   ASSIGN_OR_RETURN(FileDescriptor inotify, syscalls::inotify_init1(0));
   RETURN_IF_ERROR(syscalls::inotify_add_watch(inotify, world.incoming,
                                               IN_MOVED_TO | IN_CREATE)
@@ -187,7 +186,7 @@ absl::Status RunOnce(const World &world, std::string_view verdict,
                            absl::StrCat(world.incoming, "/", request_name)));
       ASSIGN_OR_RETURN(SpoolRequest request, ParseRequest(json));
       std::string id = request.id();
-      if (before_answer) RETURN_IF_ERROR(before_answer(id));
+      RETURN_IF_ERROR(before_answer(id));
       SpoolAnswer answer;
       answer.set_id(id);
       answer.set_verdict(verdict);
@@ -203,6 +202,15 @@ absl::Status RunOnce(const World &world, std::string_view verdict,
     RETURN_IF_ERROR(syscalls::poll(inotify, POLLIN, -1).status());
     RETURN_IF_ERROR(agents::DrainInotify(inotify));
   }
+}
+
+// RunOnceBeforeAnswering with nothing to do before the answer.
+absl::Status RunOnce(const World &world, std::string_view verdict,
+                     std::string_view reason, std::string_view output_tail,
+                     std::atomic<bool> &answered) {
+  return RunOnceBeforeAnswering(
+      world, verdict, reason, output_tail, answered,
+      [](std::string_view) { return absl::OkStatus(); });
 }
 
 // A granted answer is printed and the exit is 0: the reason is empty (omitted)
@@ -283,16 +291,23 @@ TEST(SpoolRequestTest, TheSubmittedIdIsPrintedOnStderrBeforeTheWait) {
 
   std::atomic<bool> answered{false};
   absl::Status runner_status;
-  std::string id_submitted;
-  std::string stderr_before_answer;
-  std::thread runner([&] {
-    runner_status = RunOnce(world, "granted", "", "ok", answered,
-                            [&](std::string_view id) -> absl::Status {
-                              id_submitted = id;
-                              ASSIGN_OR_RETURN(stderr_before_answer,
-                                               WaitForContents(stderr_path));
-                              return absl::OkStatus();
-                            });
+  auto *status_out = &runner_status;
+  // What the runner saw: the request's id and the child's standard error when
+  // the id was there.
+  struct Seen {
+    std::string id;
+    std::string stderr_text;
+  };
+  Seen seen;
+  auto *seen_out = &seen;
+  std::thread runner([world, status_out, seen_out, stderr_path, &answered] {
+    *status_out = RunOnceBeforeAnswering(
+        world, "granted", "", "ok", answered,
+        [seen_out, stderr_path](std::string_view id) -> absl::Status {
+          seen_out->id = id;
+          ASSIGN_OR_RETURN(seen_out->stderr_text, WaitForContents(stderr_path));
+          return absl::OkStatus();
+        });
   });
   absl::Cleanup join_runner([&runner] {
     if (runner.joinable()) runner.join();
@@ -312,9 +327,9 @@ TEST(SpoolRequestTest, TheSubmittedIdIsPrintedOnStderrBeforeTheWait) {
   EXPECT_THAT(ExitCode(run.wait_status), Optional(0)) << run.output;
   EXPECT_EQ(run.output, "ok\n");
   EXPECT_THAT(runner_status, IsOk());
-  ASSERT_THAT(id_submitted, Not(IsEmpty()));
-  EXPECT_EQ(stderr_before_answer,
-            absl::StrCat("spool_request: submitted ", id_submitted, "\n"));
+  ASSERT_THAT(seen.id, Not(IsEmpty()));
+  EXPECT_EQ(seen.stderr_text,
+            absl::StrCat("spool_request: submitted ", seen.id, "\n"));
   EXPECT_TRUE(answered.load());
 }
 
