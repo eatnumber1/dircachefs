@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/spool_git.h"
 
-#include <fcntl.h>   // AT_SYMLINK_NOFOLLOW
+#include <fcntl.h>  // AT_SYMLINK_NOFOLLOW
+#include <sys/stat.h>
 #include <unistd.h>  // environ
 
+#include <cerrno>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -253,23 +255,28 @@ absl::Status GitOperations::FastForwardMain(const SpoolRequest & /*request*/,
            << "main has an uncommitted change: " << Trimmed(changed);
   }
   // No file of main's, untracked or ignored, may be at a path the commits add
-  // (section 8a, "Publish into main"): the check names the path before git
-  // touches the tree.
+  // or above it (section 8a, "Publish into main"): the check names the path
+  // before git touches the tree. Only ENOENT says that nothing is there:
+  // ENOTDIR is a file where the path needs a directory, and any other error
+  // leaves it unknown.
   ASSIGN_OR_RETURN(std::string added,
                    GitStdout(paths_.main, {"diff", "--name-only",
                                            "--no-renames", "--diff-filter=A",
                                            "-z", "HEAD", std::string(commit)}));
   for (std::string_view path : absl::StrSplit(added, '\0', absl::SkipEmpty())) {
-    if (backing::Fstatat(DirFd::Cwd(), absl::StrCat(paths_.main, "/", path),
-                         AT_SYMLINK_NOFOLLOW)
-            .ok()) {
+    absl::StatusOr<struct stat> found = backing::Fstatat(
+        DirFd::Cwd(), absl::StrCat(paths_.main, "/", path), AT_SYMLINK_NOFOLLOW);
+    if (StatusToErrno(found.status()) != ENOENT) {
       return FailedPreconditionErrorBuilder()
-             << "main has an untracked file " << path
-             << " where the commits add one";
+             << "main has an untracked or ignored file in the way of " << path
+             << ", which the commits add";
     }
   }
-  return GitSucceeds(paths_.main,
-                     {"merge", "-q", "--ff-only", std::string(commit)});
+  // --no-overwrite-ignore: an ignored file that comes in the way after the
+  // check stops the merge, which would otherwise "Silently overwrite ignored
+  // files from the merge result" (git-merge(1)).
+  return GitSucceeds(paths_.main, {"merge", "-q", "--ff-only",
+                                   "--no-overwrite-ignore", std::string(commit)});
 }
 
 absl::StatusOr<std::string> GitOperations::KeepFetch(

@@ -616,9 +616,10 @@ Settled here so that the parts of slice 3 can be built apart.
 - **Publish into main** (the runner's own git, after `merge_lane` succeeded in
   its checkout, recording `published` in `work/ID.json` before and `merged`
   after): read-only checks that main is on `main`, has no uncommitted change
-  and that no untracked file of main is at a path the commits add; then a
-  `git fetch` of the runner's checkout into main (objects), then
-  `git merge --ff-only` of the checked commit in main. A restart that finds
+  and that no untracked or ignored file of main is at a path the commits add
+  or where such a path needs a directory; then a `git fetch` of the runner's
+  checkout into main (objects), then `git merge --ff-only
+  --no-overwrite-ignore` of the checked commit in main. A restart that finds
   `published` and main not at the commit runs the fast-forward again; a
   `FastForwardMain` or `KeepRef` failure that will not clear makes `Recover`
   fail on every restart and stops the queue (fail-stop) until a human acts.

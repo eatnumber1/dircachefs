@@ -436,7 +436,7 @@ TEST_F(PublishedTest, TheFastForwardRefusesAnUntrackedFileInTheWay) {
   WriteFile(main_ + "/b.txt", "untracked in main\n");
   EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
               StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("untracked file b.txt")));
+                       HasSubstr("in the way of b.txt")));
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
   EXPECT_THAT(testonly::ReadFileToString(main_ + "/b.txt"),
               IsOkAndHolds("untracked in main\n"));
