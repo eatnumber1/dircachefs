@@ -4217,7 +4217,8 @@ def run_foreman(
     With lane_sandbox_launcher, the path of lane_sandbox_launcher, every CLI
     the run starts runs in the lane's sandbox (LaneSandbox,
     lane_sandbox_flags); a launcher that refuses fails the CLI, which never
-    runs another way. A run inside a sandbox already (IN_LANE_SANDBOX, proved
+    runs another way, and a bind lane_sandbox_flags refuses is a refusal,
+    exit 2, before the lane is touched. A run inside a sandbox already (IN_LANE_SANDBOX, proved
     by main being a read-only mount) starts its CLIs in the sandbox it is in,
     and is refused, exit 2 (inside_sandbox_refusal), when the mark has no
     proof, when it cannot write the lane (every lane but the sandbox's own is
@@ -4311,6 +4312,30 @@ def run_foreman(
               "are writable to them; only F293's checks of main before and "
               "after the run and the CLIs' edit rules guard them",
               file=sys.stderr)
+    # The main repository the claude review runs in and the sandbox binds
+    # read-only are one value: the lane's own main, else $DCFS_MAIN_REPO. A
+    # cwd the sandbox does not show makes env -C fail with the launcher's
+    # refusal code (F7 of the slice 4 review).
+    sandbox_main = main or default_main_repo(environ)
+    # The sandbox's flags come here, with the refusals above, so that one of
+    # lane_sandbox_flags's refusals is a refusal before setup_git_branch
+    # touches the lane, not a crash after it (finding E of the slice 4
+    # decision review). The run's output and the dashboard are made below,
+    # before any CLI starts, so they count as present now.
+    sandbox_flags = None
+    if lane_sandbox_launcher and not inside:
+        dashboard_dir = premerge.dashboard_dir(environ)
+        made = {os.path.normpath(os.path.abspath(path))
+                for path in (out_dir, dashboard_dir)}
+        try:
+            sandbox_flags = lane_sandbox_flags(
+                lane, environ.get("HOME", os.path.expanduser("~")),
+                sandbox_main, [os.path.abspath(out_dir), dashboard_dir],
+                is_dir=lambda path: path in made or os.path.isdir(path))
+        except ValueError as e:
+            why = f"the lane sandbox cannot bind this run: {e}"
+            print(f"foreman: {why}; not starting", file=sys.stderr)
+            return end(2, f"refused: {why}")
 
     opencode_models = []
     if opencode:
@@ -4936,26 +4961,18 @@ def run_foreman(
             return f"history check failed after the last fix round: {names}"
         return None
 
-    # The main repository the claude review runs in and the sandbox binds
-    # read-only are one value: the lane's own main, else $DCFS_MAIN_REPO. A
-    # cwd the sandbox does not show makes env -C fail with the launcher's
-    # refusal code (F7 of the slice 4 review).
-    sandbox_main = main or default_main_repo(environ)
+    # The claude review's cwd is the main the sandbox binds (sandbox_main).
     review_cwd = sandbox_main if lane_sandbox_launcher and not inside \
         else default_main_repo(environ)
     sandbox = None
-    if lane_sandbox_launcher and not inside:
-        home = environ.get("HOME", os.path.expanduser("~"))
-        dashboard_dir = premerge.dashboard_dir(environ)
+    if sandbox_flags is not None:
         # The launcher refuses a lane without the host's gate slots, which
         # the first gate of a boot makes (bazel_gate.py, acquire).
         os.makedirs(bazel_gate.LOCK_DIRECTORY, exist_ok=True)
         os.makedirs(dashboard_dir, exist_ok=True)
         sandbox = LaneSandbox(
             launcher=lane_sandbox_launcher, lane=os.path.abspath(lane),
-            flags=lane_sandbox_flags(
-                lane, home, sandbox_main,
-                [os.path.abspath(out_dir), dashboard_dir]))
+            flags=sandbox_flags)
     global _journal, _lane_sandbox
     journal = _journal = RunJournal(os.path.join(out_dir, JOURNAL_FILE))
     _lane_sandbox = sandbox
