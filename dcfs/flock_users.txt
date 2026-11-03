@@ -12,6 +12,9 @@
 # the foreman's lane claim: flock on <lane>/.foreman.lock, held by the run owner (a lane, never a cache database)
 //tools/agents:foreman_claim
 
+# the merge runner's spool lock: flock on <spool>/spool.lock, one runner per spool (LockSpool in tools/agents/spool_runner.h; a spool directory, never a cache database)
+//tools/agents:spool_runner
+
 # tests: the wrapper itself, the lock files, and kernel_facts_test's flock facts (the kernel's, not dcfs's), and foreman_launch_test's wait on the run's lock file
 //dcfs:syscalls_tcg_test_bin
 //dcfs:syscalls_test_bin

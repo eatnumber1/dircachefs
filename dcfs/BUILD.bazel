@@ -385,7 +385,8 @@ cc_library(
     ],
 )
 
-# Runs a program and reads its output (fsck.dcfs, tools/process_runner).
+# Runs a program and reads its output (fsck.dcfs, tools/process_runner, the
+# merge runner's git and merge_lane in tools/agents/spool_git).
 cc_library(
     name = "subprocess",
     srcs = ["subprocess.cc"],
@@ -2451,9 +2452,9 @@ test_suite(
 # Who links a library, for the goldens below: its direct dependents in the
 # transitive closure of every test of dcfs's packages and of the guest tests
 # (//test/qemu:every_test; the manual kernel_facts tests through their
-# library), the daemon variants, the benchmark library and the C++ foreman of
-# tools/agents (its binary and its tests; it takes a flock and makes
-# syscalls).
+# library), the daemon variants, the benchmark library, and the C++ foreman
+# and the merge runner of tools/agents (their programs and their tests; each
+# takes a flock and makes syscalls).
 USERS_UNIVERSE = [
     "//dcfs:every_test",
     "//dcfs:main",
@@ -2471,6 +2472,10 @@ USERS_UNIVERSE = [
     "//tools/agents:foreman_outbox_test",
     "//tools/agents:foreman_preflight_test",
     "//tools/agents:foreman_wait_test",
+    "//tools/agents:spool_git_test",
+    "//tools/agents:spool_runner_main",
+    "//tools/agents:spool_runner_main_test",
+    "//tools/agents:spool_runner_test",
 ]
 
 USERS_QUERY = (

@@ -112,3 +112,11 @@
 //tools/agents:foreman_wait_test
 //tools/agents:foreman_wrapup
 //tools/agents:inotify_drain
+
+# the merge runner of the spool (plan note docs/plan/notes/lane-containment-deploy-2026-10-31.md, section 8a): atomic_file's fsyncs and reads of its records and answers, the runner's listing (getdents64), fstat and reads of the spool and of its inotify descriptor, spool_git's fstatat of a path in main; its tests write and read the spool and the repositories
+//tools/agents:atomic_file
+//tools/agents:spool_git
+//tools/agents:spool_git_test_bin
+//tools/agents:spool_runner
+//tools/agents:spool_runner_main_test_bin
+//tools/agents:spool_runner_test_bin
