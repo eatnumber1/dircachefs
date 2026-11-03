@@ -2268,7 +2268,7 @@ class RunJournal:
 IN_LANE_SANDBOX = "DCFS_IN_LANE_SANDBOX"
 # The merge spool (the note's section 8a), below HOME: the runner writes its
 # answers/ and work/, and no worker may write any of it. No writable bind
-# holds, is or lies in it (lane_sandbox_flags, F1 of the slice 4 review).
+# holds, is or lies in it (lane_sandbox_flags; deploy note, item 7).
 MERGE_SPOOL = ".cache/dcfs/merge-spool"
 # Below HOME, which the launcher hides: bound read-only when present, the
 # CLIs' programs (~/.local/bin/claude and agy, claude's versions, opencode's
@@ -2292,7 +2292,7 @@ LANE_SANDBOX_RW_HOME_DIRS = (
 LANE_SANDBOX_RO_HOME_FILES = (
     ".claude.json", ".gitconfig", ".gitconfig.local", ".gitignore.global")
 # The functions that run an agent CLI through subprocess.run or check_output,
-# not start_child, so outside the sandbox on purpose (F5 of the slice 4 review;
+# not start_child, so outside the sandbox on purpose (deploy note, item 10;
 # README "Containment of a run"): read_usage (`agy -p /usage`),
 # read_claude_usage (claude_usage.py, claude's /usage panel) and
 # read_opencode_export (`opencode session export`). Each reads a meter or a
@@ -2331,7 +2331,7 @@ def refuse_unsafe_writable_dirs(rw, lane, home, main, resolve):
     lane = resolve(lane)
     main = resolve(main) if main else None
     if main and under(main, lane):
-        # Finding A of the slice 4 decision review: the lane's writable bind
+        # Deploy note, item 14: the lane's writable bind
         # comes after main's read-only one, so it would make main writable.
         raise ValueError(f"the lane {lane!r} is or holds the main checkout "
                          f"{main!r}: its writable bind comes after main's "
@@ -2366,10 +2366,10 @@ def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
     that resolves to it: the launcher refuses one named twice, also through
     a link. Raises ValueError for a path with a comma, which the launcher's
     comma lists cannot hold, for a writable directory that is, holds or lies
-    in the merge spool (F1), for one that is, holds or lies in `main`
-    without lying in the lane (F2), and for a lane that is or holds `main`
-    (finding A): the writable binds come after main's read-only one, so such
-    a directory would be writable over it.
+    in the merge spool (deploy note, item 7), for one that is, holds or lies
+    in `main` without lying in the lane (item 8), and for a lane that is or
+    holds `main` (item 14): the writable binds come after main's read-only
+    one, so such a directory would be writable over it.
     """
     ro = [main] if main else []
     # ~/.cache/bazel is the launcher's own writable bind.
@@ -3719,7 +3719,7 @@ def gate_path(lane):
 
 
 # Where `bazel run //tools/agents:install_lane_sandbox` puts the launcher and
-# its bubblewrap, below HOME (finding B of the slice 4 decision review): the
+# its bubblewrap, below HOME (deploy note, item 15): the
 # launcher hides HOME and lane_sandbox_flags binds nothing that is or holds
 # this directory, so no sandbox sees or writes it. Not bazel-bin: that is in
 # the shared output base, which every sandbox writes.
@@ -3758,9 +3758,9 @@ def sandbox_writable_refusal(path, roots):
     """Why `path` is not to be trusted, else None: it lies, as named or where
     it leads, in one of `roots` (each as named or resolved), so a worker in
     some sandbox could replace it."""
-    for named in {os.path.abspath(path), os.path.realpath(path)}:
+    for named in (os.path.abspath(path), os.path.realpath(path)):
         for root in roots:
-            for where in {os.path.abspath(root), os.path.realpath(root)}:
+            for where in (os.path.abspath(root), os.path.realpath(root)):
                 if under(named, where):
                     return (f"{path} lies in {root}, which a lane sandbox can "
                             "write, so a worker could replace it with one "
@@ -3775,9 +3775,9 @@ def resolve_lane_sandbox_launcher(flag, environ, lane, out_dir):
     The launcher is the flag, else $DCFS_LANE_SANDBOX_LAUNCHER, else the one
     the install step left in HOME/LANE_SANDBOX_INSTALL_DIR; its bubblewrap is
     lane_sandbox_bwrap's. Neither may lie, as named or resolved, where a
-    sandbox can write (lane_sandbox_writable_roots; finding B of the slice 4
-    decision review), so no Bazel output and no lane's bazel-bin link is
-    trusted. A run that is wrapped by default (F9 of the slice 4 review)
+    sandbox can write (lane_sandbox_writable_roots; deploy note,
+    item 15), so no Bazel output and no lane's bazel-bin link is
+    trusted. A run that is wrapped by default (deploy note, item 12)
     cannot need the variable. It builds and installs nothing: a launcher
     not installed is a refusal that says how to install it, never a run
     outside the sandbox.
@@ -3811,13 +3811,13 @@ def inside_sandbox_refusal(lane, main, mode, history_check, lane_writable):
 
     The mark is an environment variable, which a host shell may export, so it
     is believed only when main, which the launcher binds read-only, is a
-    read-only mount (F3 of the slice 4 review); with no main checkout there
+    read-only mount (deploy note, item 9); with no main checkout there
     is nothing to prove it by. An exported mark on a host with a read-only main
-    is a deliberate act (Defect 3 of the verification review): foreman honors
-    the mark when main is read-only. Every lane but the sandbox's own is
-    read-only inside, so a lane it cannot write is refused, and so is an
-    orchestrator run with the history check, which needs main's tip checked out
-    at <lane>.gate, beside the lane in the read-only lanes/ (F4).
+    is a deliberate act: foreman honors the mark when main is read-only.
+    Every lane but the sandbox's own is read-only inside, so a lane it cannot
+    write is refused, and so is an orchestrator run with the history check,
+    which needs main's tip checked out at <lane>.gate, beside the lane in the
+    read-only lanes/ (deploy note, item 9).
     """
     if not main:
         return (f"{IN_LANE_SANDBOX} is set but the lane {lane} has no main "
@@ -4381,13 +4381,13 @@ def run_foreman(
     # The main repository the claude review runs in and the sandbox binds
     # read-only are one value: the lane's own main, else $DCFS_MAIN_REPO. A
     # cwd the sandbox does not show makes env -C fail with the launcher's
-    # refusal code (F7 of the slice 4 review).
+    # refusal code.
     sandbox_main = main or default_main_repo(environ)
     # The sandbox's flags come here, with the refusals above, so that one of
     # lane_sandbox_flags's refusals is a refusal before setup_git_branch
-    # touches the lane, not a crash after it (finding E of the slice 4
-    # decision review). The run's output and the dashboard are made below,
-    # before any CLI starts, so they count as present now.
+    # touches the lane, not a crash after it (deploy note, item 16). The
+    # run's output and the dashboard are made below, before any CLI starts,
+    # so they count as present now.
     sandbox_flags = None
     if lane_sandbox_launcher and not inside:
         dashboard_dir = premerge.dashboard_dir(environ)

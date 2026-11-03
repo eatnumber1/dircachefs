@@ -4288,8 +4288,8 @@ class LaneSandboxTest(unittest.TestCase):
                     ".local/share/opencode", ".local/state/opencode",
                     ".cache/opencode", ".local/state/claude")
         # ~/.cache/dcfs holds the merge spool, foreman's state and the other
-        # runs' output, none of it a worker's to write (F1 of the slice 4
-        # review): it is present, and bound at most below itself and
+        # runs' output, none of it a worker's to write (deploy note,
+        # item 7): it is present, and bound at most below itself and
         # read-only (foreman-prompts, the briefs).
         readable = (".local/bin", ".local/share/claude", ".npm-packages",
                     ".config/opencode", "Sources/linux", "Sources/qemu",
@@ -4371,7 +4371,7 @@ class LaneSandboxTest(unittest.TestCase):
                         self.lane, home, self.main, [rw])
 
     def test_a_lane_that_is_or_holds_main_is_refused(self):
-        # Finding A of the slice 4 decision review: the lane is bound
+        # Deploy note, item 14: the lane is bound
         # read-write after main's read-only bind, so a lane that is main, or
         # holds it, makes main writable; and every writable directory in main
         # then "lies in the lane". A link to main is main.
@@ -4408,7 +4408,7 @@ class LaneSandboxTest(unittest.TestCase):
                 git("status", "--porcelain"))
 
     def test_a_refused_writable_dir_leaves_the_lane_untouched(self):
-        # Finding E of the slice 4 decision review: lane_sandbox_flags's
+        # Deploy note, item 16: lane_sandbox_flags's
         # refusals (a writable directory in the spool, or in main outside the
         # lane) are refusals before anything changes, exit 2, not an
         # exception after setup_git_branch has made the run's branch.
@@ -4755,7 +4755,7 @@ class LaneSandboxTest(unittest.TestCase):
                 for line in lines[1:]]
 
     def test_an_unwrapped_run_says_so_on_stderr_and_in_its_ledger_row(self):
-        # The note's section 10, F9 of the slice 4 review: `off` is not a
+        # The note's section 10 and item 12: `off` is not a
         # silent fallback. The notice names what is lost and what stays.
         code, stderr, _ = self._run(unwrapped_reason="--lane-sandbox off")
         self.assertEqual(code, 0, stderr)
@@ -4837,8 +4837,8 @@ class LaneSandboxTest(unittest.TestCase):
                 self._write(os.path.join(installed, "bwrap"), "a bwrap\n"))
 
     def test_the_launcher_is_the_flag_the_variable_or_the_installed_one(self):
-        # F9: a default that flips the wrap on must resolve the launcher
-        # itself; finding B of the slice 4 decision review: from a place no
+        # Deploy note, items 12 and 15: a default that flips the wrap on must
+        # resolve the launcher itself, from a place no
         # sandbox can write, the install step's directory below HOME, which
         # no sandbox binds. Its bubblewrap is the `bwrap` beside it as named.
         environ = self._resolve_environ()
@@ -4860,11 +4860,11 @@ class LaneSandboxTest(unittest.TestCase):
                          (installed, bwrap, None))
 
     def test_a_launcher_a_lane_sandbox_can_write_is_refused(self):
-        # Finding B: a worker that can write the launcher or its bwrap can
-        # put a stub there that runs every later run unwrapped, while the run
-        # is recorded as wrapped. bazel-bin is in the shared output base
-        # (~/.cache/bazel, writable in every sandbox); the lane's bazel-bin is
-        # a link the lane's worker can repoint.
+        # Deploy note, item 15: a worker that can write the launcher or its
+        # bwrap can put a stub there that runs every later run unwrapped,
+        # while the run is recorded as wrapped. bazel-bin is in the shared
+        # output base (~/.cache/bazel, writable in every sandbox); the lane's
+        # bazel-bin is a link the lane's worker can repoint.
         environ = self._resolve_environ()
         home = environ["HOME"]
         out = os.path.join(self.root, "runs", "S1")
@@ -5849,7 +5849,7 @@ class ClaudeBackendTest(unittest.TestCase):
         return {"FAKE_CLAUDE_DEFECTS_FILE": path}
 
     def test_a_wrapped_claude_review_enters_the_main_the_sandbox_binds(self):
-        # F7 of the slice 4 review: the review runs in a directory claude
+        # The review runs in a directory claude
         # trusts, the main repository, which the sandbox must bind read-only
         # for `env -C` to enter it. The binds come from the lane's own main
         # (<main>/lanes/lane-N); the cwd came from $DCFS_MAIN_REPO, and where

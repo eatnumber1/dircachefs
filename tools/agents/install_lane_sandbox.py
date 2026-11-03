@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Installs lane_sandbox_launcher and its pinned bubblewrap where no lane
-sandbox can write, for foreman.py's default wrap (finding B of the slice 4
-decision review): HOME/foreman.LANE_SANDBOX_INSTALL_DIR, which the launcher
-hides and no sandbox binds. A launcher in bazel-bin, or a bubblewrap in its
+sandbox can write, for foreman.py's default wrap (deploy note, item 15: a
+launcher a sandbox can write runs later runs unwrapped):
+HOME/foreman.LANE_SANDBOX_INSTALL_DIR, which the launcher hides and no
+sandbox binds. A launcher in bazel-bin, or a bubblewrap in its
 runfiles, lies in the shared output base, which every sandbox writes, so a
 worker could replace it with one that runs unwrapped.
 
