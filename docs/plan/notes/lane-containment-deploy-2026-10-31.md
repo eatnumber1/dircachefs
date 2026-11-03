@@ -145,9 +145,12 @@ the known keys; unknown kind refused. Requests are processed in name order, one
 at a time.
 
 Answer: `answers/ID.json` `{id, verdict: granted|refused, reason, output_tail}`,
-written by temp file, fsync, rename. The requester waits by `inotifywait`-free
-bounded retries of `stat` (an agent may poll; the runner must not leave
-loops behind).
+written by temp file, fsync, rename. The requester waits by an inotify watch
+on `answers/`, set before its first read so that no answer is lost (an event,
+not a polling loop: the runner must not leave loops behind). The wait has no
+deadline of its own: the caller bounds it. `spool_request` prints the id it
+submitted on standard error before it waits, so a requester that gave up or was
+killed reads `answers/ID.json` by that id and does not submit again.
 
 Runner state is the spool: on restart it first answers every `work/` entry
 (a request it had taken and did not finish) from main's own state and its
@@ -193,8 +196,9 @@ ever is an infrastructure failure the dashboard shows by the age of the oldest
 unanswered request; a failure that will not clear on restart (a
 `FastForwardMain` or `KeepRef` that keeps failing because main became dirty)
 is fail-stop and stops the queue until a human acts, shown by the same
-oldest-request age; a requester gets a timeout answer from itself, not
-from the runner, and a timeout is not a verdict: it re-checks `answers/`).
+oldest-request age; a requester's wait has no deadline of its own, the
+caller bounds it, and a timeout is not a verdict: the caller re-checks
+`answers/ID.json` by the id `spool_request` printed before it waited).
 Starting it: a user systemd service (`Restart=on-failure`), not part of the repository's
 Bazel build.
 

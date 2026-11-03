@@ -2,8 +2,9 @@
 // spool_request --spool=DIR --kind=KIND --lane=N --branch=B [--name=NAME]
 // Asks the merge spool for one operation (spool_client.h): it submits the
 // request and waits for the answer, and prints the answer's reason and output
-// tail, each non-empty one on its own line. Exit codes: 0 granted; 1 refused;
-// 2 usage or an I/O error.
+// tail, each non-empty one on its own line. The id it submitted is printed on
+// standard error first, before the wait, which has no deadline. Exit codes:
+// 0 granted; 1 refused; 2 usage or an I/O error.
 #include <array>
 #include <cstddef>
 #include <string>
@@ -101,6 +102,11 @@ int main(int argc, char **argv) {
     absl::FPrintF(stderr, "spool_request: %s\n", submitted.status().ToString());
     return kUsageExit;
   }
+  // The id before the wait, which has no deadline (the caller bounds it): a
+  // requester that is stopped during the wait, or gives up, can read
+  // the answer of this request, answers/ID.json, by the id, and need not
+  // submit a second one.
+  absl::FPrintF(stderr, "spool_request: submitted %s\n", *submitted);
   absl::StatusOr<dcfs::spool::SpoolAnswer> answer = client.Await(*submitted);
   if (!answer.ok()) {
     absl::FPrintF(stderr, "spool_request: %s\n", answer.status().ToString());
