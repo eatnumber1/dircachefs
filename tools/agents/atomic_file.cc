@@ -121,8 +121,8 @@ absl::StatusOr<std::string> ReadBoundedRegularFile(std::string_view path,
   absl::StatusOr<FileDescriptor> opened =
       syscalls::open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
   if (!opened.ok()) {
-    absl::StatusOr<int> error = GetErrnoFromStatus(opened.status());
-    if (error.ok() && *error == ELOOP) {
+    // Every status of the syscall layer carries its errno; 0 is no errno.
+    if (GetErrnoFromStatus(opened.status()).value_or(0) == ELOOP) {
       return InvalidArgumentErrorBuilder() << "not a regular file";
     }
     return opened.status();
