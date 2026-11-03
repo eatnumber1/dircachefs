@@ -30,6 +30,14 @@ class GplLinkTest(unittest.TestCase):
         with open(ARGS["labels"], encoding="utf-8") as f:
             self.labels = [line for line in f.read().splitlines()
                            if line.strip()]
+        # A genquery that returned nothing (an empty SHIPPED_BINARIES, a
+        # broken labels= argument) must not pass the walk vacuously: a check
+        # that ran on nothing gives no answer.
+        self.assertTrue(self.labels, "no link inputs were queried")
+        # The known shipped binaries must appear: the walk runs on the
+        # binaries, not on a subset of their inputs.
+        self.assertIn("@@//dcfs:main", self.labels)
+        self.assertIn("@@//dcfs:main_static", self.labels)
 
     def test_the_shipped_binaries_list_matches_the_tree(self):
         build = [gpl_link.canonical(b)

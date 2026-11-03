@@ -31,10 +31,20 @@ class GplLinkSelfCheckTest(unittest.TestCase):
             self.decl, self.exempt = gpl_link.load_table(f.read())
 
     def test_every_gpl_or_agpl_declaration_fails_the_walk(self):
-        for prefix, spdx in sorted(self.decl.items()):
-            if not (spdx.startswith("GPL") or spdx.startswith("AGPL")):
-                continue
-            label = prefix + "synthetic"
+        gpl_or_agpl = sorted(
+            (prefix, spdx) for prefix, spdx in self.decl.items()
+            if spdx.startswith("GPL") or spdx.startswith("AGPL"))
+        # The loop below is vacuous if the table declares no GPL or AGPL id:
+        # the table must still be able to fail on a linked GPL.
+        self.assertTrue(
+            gpl_or_agpl,
+            "the table declares no GPL or AGPL id: the walk could not fail "
+            "on a linked GPL")
+        for prefix, spdx in gpl_or_agpl:
+            # /synthetic, not synthetic: a prefix that ends in a name
+            # character names the target or file itself, not a longer name
+            # that begins with it (the boundary of resolve).
+            label = prefix + "/synthetic"
             status, value = gpl_link.resolve(label, self.decl, self.exempt)
             self.assertEqual(
                 ("declared", spdx), (status, value),
@@ -77,6 +87,52 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         status, value = gpl_link.resolve(
             "@@libfuse+//:include/fuse.h", self.decl, self.exempt)
         self.assertEqual(("declared", "LGPL-2.1-only"), (status, value))
+
+    def test_the_xfstests_repo_is_declared_under_its_canonical_name(self):
+        # F419 review, finding 2: xfstests is fetched with
+        # http_archive(name = "xfstests"), so its canonical labels are
+        # @@+http_archive+xfstests//..., not @@xfstests//...; the table must
+        # declare the canonical name, or the walk reports a linked xfstests
+        # label undeclared instead of its declared GPL-2.0.
+        status, value = gpl_link.resolve(
+            "@@+http_archive+xfstests//:fsstress", self.decl, self.exempt)
+        self.assertEqual(("declared", "GPL-2.0"), (status, value))
+
+    def test_a_permissive_prefix_cannot_mask_a_longer_name(self):
+        # The boundary (F419 review, finding 1): a prefix that ends in a
+        # name character names the target or file itself, not a longer name
+        # that begins with it, so a permissive prefix cannot mask a GPL file
+        # that is undeclared (the @@numactl+//:numa case: numactl.c,
+        # numademo.c, memhog.c, migratepages.c are GPL-2.0 in the pinned
+        # source) or one that is declared GPL (the declaration must win and
+        # fail the walk).
+        decl = {"@@r+//:lib": "LGPL-2.1-only"}
+        label = "@@r+//:libtool.c"
+        status, value = gpl_link.resolve(label, decl, {})
+        self.assertEqual(
+            ("undeclared", None), (status, value),
+            "the permissive prefix must not mask a longer name")
+        problems = "\n".join(gpl_link.walk([label], decl, {}))
+        self.assertIn(label, problems)
+        self.assertIn("declare it", problems)
+        decl["@@r+//:libtool.c"] = "GPL-2.0-only"
+        status, value = gpl_link.resolve(label, decl, {})
+        self.assertEqual(("declared", "GPL-2.0-only"), (status, value))
+        problems = "\n".join(gpl_link.walk([label], decl, {}))
+        self.assertIn(label, problems)
+        self.assertIn("GPL-2.0-only", problems)
+
+    def test_an_exempt_and_decl_tie_goes_to_decl(self):
+        # The same prefix in decl and exempt: the tie goes to decl, the safe
+        # direction (a label that is code is treated as code, so a GPL
+        # declaration cannot be silenced by an exempt entry of equal
+        # length).
+        decl = {"@@r+//:lib": "GPL-2.0-only"}
+        exempt = {"@@r+//:lib": "a label with no linked code"}
+        status, value = gpl_link.resolve("@@r+//:lib", decl, exempt)
+        self.assertEqual(("declared", "GPL-2.0-only"), (status, value))
+        problems = "\n".join(gpl_link.walk(["@@r+//:lib"], decl, exempt))
+        self.assertIn("GPL-2.0-only", problems)
 
     def test_undeclared_is_a_failure(self):
         label = "@@nosuchrepo+//:synthetic.c"

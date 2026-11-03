@@ -424,17 +424,25 @@ SHIPPED_BINARIES = [
 # conservative superset of the link inputs (it includes the binaries
 # themselves and the headers and sources of the libraries that link).
 #
-# //tools:test_first_tool alone would drag in the whole test universe: its
-# data carries the :test_graph and :test_list genqueries, and a genquery's
-# scope targets are its dependencies, so deps() of the tool reaches every
-# test of the test roots. The parenthesised set difference removes that
-# from the tool's term only: subtracting from the whole union would also
-# drop the shared external deps (the test roots include //dcfs).
+# //tools:test_first_tool is expanded to its deps explicitly instead of
+# deps(//tools:test_first_tool): the tool's data carries the :test_graph and
+# :test_list genqueries, whose scope targets are the tool's dependencies, so
+# deps() of the tool reaches every test of the test universe; subtracting the
+# genqueries out would also drop a real link input (//tools:test_first_cli
+# is one). The list is the tool's deps attribute, so the two cannot drift.
+_TEST_FIRST_TOOL_LINK_DEPS = [
+    "//tools:process_runner",
+    "//tools:test_first_cli",
+    "@absl//absl/flags:flag",
+    "@absl//absl/flags:parse",
+    "@absl//absl/flags:usage",
+    "@absl//absl/strings",
+    "@absl//absl/strings:str_format",
+]
+
 _SHIPPED_LINK_INPUTS_EXPR = " + ".join([
-    (
-        "(deps(%s) - deps(//tools:test_graph) - deps(//tools:test_list))" % b
-        if b == "//tools:test_first_tool" else "deps(%s)" % b
-    )
+    " + ".join(["deps(%s)" % dep for dep in _TEST_FIRST_TOOL_LINK_DEPS])
+    if b == "//tools:test_first_tool" else "deps(%s)" % b
     for b in SHIPPED_BINARIES
 ])
 
@@ -446,10 +454,7 @@ genquery(
         "--noimplicit_deps",
         "--consistent_labels",
     ],
-    scope = SHIPPED_BINARIES + [
-        "//tools:test_graph",
-        "//tools:test_list",
-    ],
+    scope = SHIPPED_BINARIES + _TEST_FIRST_TOOL_LINK_DEPS,
 )
 
 # The walk: every label of :shipped_link_inputs resolves to a declared
@@ -460,6 +465,7 @@ genquery(
 py_test(
     name = "gpl_link_test",
     size = "small",
+    timeout = "short",
     srcs = ["gpl_link_test.py"],
     args = [
         "table=$(location //tools:licenses.json)",
@@ -482,6 +488,7 @@ py_test(
 py_test(
     name = "gpl_link_self_check_test",
     size = "small",
+    timeout = "short",
     srcs = ["gpl_link_self_check_test.py"],
     args = [
         "table=$(location //tools:licenses.json)",
@@ -1678,15 +1685,7 @@ cc_binary(
         "//tools/agents:bazel_gate.py",
         "//tools/agents:premerge.py",
     ],
-    deps = [
-        ":process_runner",
-        ":test_first_cli",
-        "@absl//absl/flags:flag",
-        "@absl//absl/flags:parse",
-        "@absl//absl/flags:usage",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
+    deps = _TEST_FIRST_TOOL_LINK_DEPS,
 )
 
 # What the command does with its flags' values (tools/test_first_cli.h).

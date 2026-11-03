@@ -1,5 +1,5 @@
 {
-  "_comment": "Maps every Bazel label the walk of the shipped binaries' link inputs sees (//tools:shipped_link_inputs: deps() of every cc_binary that is not testonly, a conservative superset of the link inputs) to the licence of the code it carries. 'decl' maps a label prefix to the SPDX id of the licence, read exactly as docs/licenses.md reads it; the longest matching prefix wins, so a repository that mixes licences is declared per target or per file (libfuse lib/ and include/ are LGPL-2.1-only while fuse_kernel.h is BSD-2-Clause and util/ and test/ are GPL-2.0-only; numactl's libnuma is declared per file so a future GPL tool file is undeclared, not masked). 'exempt' maps a label prefix to the reason the label carries no linked code (build configuration, generated pure-#define headers, or a data dependency that is exec'd at runtime, not linked). A label that matches neither prefix is a failure: declare it. //tools:gpl_link_test walks the labels and fails on any GPL or AGPL id (GPL-2.0 WITH Linux-syscall-note, the kernel UAPI headers, is the only allowed GPL id) and on any undeclared label; docs/rules/licenses/gpl-no-linking.md is the rule. xfstests and gawk are declared although nothing of them is linked today (test-only guest software and a build tool): the walk must not pass on the silence of the table. glibc (LGPL-2.1-or-later), the LLVM runtime (Apache-2.0 WITH LLVM-exception) and the Linux UAPI headers are sysroot and toolchain inputs with no Bazel label, so they are outside the label walk; docs/licenses.md inventories them. nfstest and cthon04 are not in the tree yet (F420 adds them); when they land they get declared here and the same walk covers them.",
+  "_comment": "Maps every Bazel label the walk of the shipped binaries' link inputs sees (//tools:shipped_link_inputs: deps() of every cc_binary that is not testonly, a conservative superset of the link inputs) to the licence of the code it carries. 'decl' maps a label prefix to the SPDX id of the licence, read exactly as docs/licenses.md reads it; the longest matching prefix wins, with a boundary: a prefix that ends in a name character names the target or file itself, not a longer name that begins with it (so @@numactl+//:numa does not mask a future @@numactl+//:numactl.c), and a prefix that ends in / names everything below it; a repository that mixes licences is declared per target or per file (libfuse lib/ and include/ are LGPL-2.1-only while fuse_kernel.h is BSD-2-Clause and util/ and test/ are GPL-2.0-only with test/test_signals.c LGPL-2.0-only; numactl's libnuma is declared per file so a future GPL tool file is undeclared, not masked). 'exempt' maps a label prefix to the reason the label carries no linked code (build configuration, generated pure-#define headers, or a data dependency that is exec'd at runtime, not linked). A label that matches neither prefix is a failure: declare it. //tools:gpl_link_test walks the labels and fails on any GPL or AGPL id (GPL-2.0 WITH Linux-syscall-note, the kernel UAPI headers, is the only allowed GPL id) and on any undeclared label; docs/rules/licenses/gpl-no-linking.md is the rule. xfstests and gawk are declared although nothing of them is linked today (test-only guest software and a build tool): the walk must not pass on the silence of the table. glibc (LGPL-2.1-or-later), the LLVM runtime (Apache-2.0 WITH LLVM-exception) and the Linux UAPI headers are sysroot and toolchain inputs with no Bazel label, so they are outside the label walk; docs/licenses.md inventories them. nfstest and cthon04 are not in the tree yet (F420 adds them); when they land they get declared here and the same walk covers them.",
   "decl": {
     "@@//": "MIT",
     "@@abseil-cpp+": "Apache-2.0",
@@ -14,7 +14,7 @@
     "@@libfuse+//:include/fuse_kernel.h": "BSD-2-Clause",
     "@@libfuse+//:util/": "GPL-2.0-only",
     "@@libfuse+//:test/": "GPL-2.0-only",
-    "@@libfuse+//:test/test_signals.c": "LGPL-2.1-only",
+    "@@libfuse+//:test/test_signals.c": "LGPL-2.0-only",
     "@@numactl+//:numa": "LGPL-2.1-only",
     "@@numactl+//:affinity.c": "LGPL-2.1-only",
     "@@numactl+//:distance.c": "LGPL-2.1-only",
@@ -34,7 +34,7 @@
     "@@numactl+//:stream_lib.h": "LGPL-2.1-only",
     "@@numactl+//:sysfs.h": "LGPL-2.1-only",
     "@@numactl+//:util.h": "LGPL-2.1-only",
-    "@@xfstests": "GPL-2.0",
+    "@@+http_archive+xfstests": "GPL-2.0",
     "@@gawk+": "GPL-3.0-or-later"
   },
   "exempt": {

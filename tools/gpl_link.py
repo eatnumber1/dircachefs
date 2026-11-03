@@ -4,10 +4,13 @@
 The table (tools/licenses.json) maps a label prefix to the SPDX id of the
 licence of the code the label carries, read exactly as docs/licenses.md reads
 it; the longest matching prefix wins, so a repository that mixes licences is
-declared per target or per file. A label that matches no prefix is
-undeclared and a failure. The allowed ids are the permissive licences plus
-LGPL-2.1 and the kernel UAPI id GPL-2.0 WITH Linux-syscall-note; every other
-GPL and AGPL id is forbidden in a link input. The shipped binaries are the
+declared per target or per file. A prefix that ends in a name character
+names the target or file itself, not a longer name that begins with it
+(_prefix_matches), so a permissive prefix cannot mask a GPL file. A label
+that matches no prefix is undeclared and a failure. The allowed ids are the
+permissive licences plus LGPL-2.1 and the kernel UAPI id GPL-2.0 WITH
+Linux-syscall-note; every other GPL and AGPL id is forbidden in a link input.
+The shipped binaries are the
 cc_binary rules that are not testonly, found by a walk of the BUILD files
 (find_shipped_binaries); //tools:gpl_link_test checks them against the
 SHIPPED_BINARIES list of tools/BUILD.bazel. glibc (LGPL-2.1-or-later), the
@@ -24,6 +27,8 @@ import re
 # is the kernel UAPI headers (docs/licenses.md): the only GPL id that is
 # allowed, because the syscall note is what makes including them fine.
 # blessing is public domain, as docs/licenses.md reads SQLite.
+# LGPL-2.0-only is libfuse's test/test_signals.c, whose header grants "GNU
+# LGPLv2" (docs/licenses.md): linkable like the rest of the LGPL set.
 ALLOWED = frozenset((
     "MIT",
     "Apache-2.0",
@@ -31,6 +36,7 @@ ALLOWED = frozenset((
     "ISC",
     "zlib",
     "blessing",
+    "LGPL-2.0-only",
     "LGPL-2.1-only",
     "LGPL-2.1-or-later",
 ))
@@ -48,18 +54,32 @@ def load_table(text):
     return table["decl"], table["exempt"]
 
 
+def _prefix_matches(prefix, label):
+    """Whether a table prefix names a label: the label equals the prefix or
+    continues it past a separator (/ or :). A prefix that ends in a name
+    character (a target or a file) does not name a longer name that begins
+    with it (@@numactl+//:numa does not name @@numactl+//:numactl.c, so a
+    permissive prefix cannot mask a GPL file); a prefix that ends in / names
+    everything below it."""
+    if not label.startswith(prefix):
+        return False
+    rest = label[len(prefix):]
+    return not rest or prefix.endswith("/") or rest[0] in "/:"
+
+
 def resolve(label, decl, exempt):
     """The licence of a label: ("exempt", reason), ("declared", spdx) or
     ("undeclared", None). The longest matching prefix of decl and exempt
     combined wins, so a per-target or per-file declaration beats the one of
-    its directory or repository."""
+    its directory or repository; a tie of equal length goes to decl, the
+    safe direction (a label that is code is treated as code)."""
     label = canonical(label)
     best_prefix = None
     best_table = None
     best_value = None
     for table in (decl, exempt):
         for prefix, value in table.items():
-            if label.startswith(prefix) and (
+            if _prefix_matches(prefix, label) and (
                     best_prefix is None
                     or len(prefix) > len(best_prefix)):
                 best_prefix = prefix
