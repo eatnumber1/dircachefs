@@ -630,33 +630,44 @@ absl::Status Runner::RecoverAndRun() {
   return RunAll();
 }
 
-absl::Status Runner::WaitForRequest(absl::AnyInvocable<void()> before_read) {
+absl::Status Runner::WaitForRequest(WaitHooks hooks) {
   ASSIGN_OR_RETURN(FileDescriptor inotify, syscalls::inotify_init1(0));
   // A client renames its request into place (IN_MOVED_TO); IN_CREATE wakes the
   // wait for a file written in place too. A watch the kernel removes (incoming/
-  // deleted) sends IN_IGNORED, and the listing that follows fails.
-  RETURN_IF_ERROR(syscalls::inotify_add_watch(inotify, incoming_dir_,
-                                              IN_CREATE | IN_MOVED_TO)
+  // deleted) sends IN_IGNORED, and the listing that follows fails. incoming/
+  // renamed sends IN_MOVE_SELF ("Watched file/directory was itself moved").
+  RETURN_IF_ERROR(syscalls::inotify_add_watch(
+                      inotify, incoming_dir_,
+                      IN_CREATE | IN_MOVED_TO | IN_MOVE_SELF)
                       .status());
   // Ends at a request or an error: each pass lists incoming/, then blocks on
   // its events (no timer).
   for (;;) {
     ASSIGN_OR_RETURN(std::vector<std::string> entries,
                      ListDirectory(incoming_dir_));
+    hooks.after_listing();
     if (HasRequest(entries)) return absl::OkStatus();
-    before_read();
+    hooks.before_read();
     // The events only say that incoming/ changed; the listing is what counts,
-    // so they are read and dropped. The size reads "at least one event"
-    // (inotify(7)); the read blocks until there is one.
+    // so they are dropped, but for a move of incoming/ itself. The size reads
+    // "at least one event" (inotify(7)); the read blocks until there is one,
+    // and returns whole events, each followed by its `len` bytes of name.
     alignas(struct inotify_event) char
         events[sizeof(struct inotify_event) + NAME_MAX + 1];
-    RETURN_IF_ERROR(backing::Read(inotify, events, sizeof(events)).status());
+    ASSIGN_OR_RETURN(size_t n, backing::Read(inotify, events, sizeof(events)));
+    for (size_t pos = 0; pos < n;) {
+      const auto *event =
+          reinterpret_cast<const struct inotify_event *>(events + pos);
+      if ((event->mask & IN_MOVE_SELF) != 0) {
+        return FailedPreconditionErrorBuilder()
+               << "incoming/ was moved away from " << incoming_dir_;
+      }
+      pos += sizeof(struct inotify_event) + event->len;
+    }
   }
 }
 
-absl::Status Runner::WaitForRequest() {
-  return WaitForRequest([] {});
-}
+absl::Status Runner::WaitForRequest() { return WaitForRequest(WaitHooks{}); }
 
 absl::Status Runner::Serve(absl::AnyInvocable<bool()> keep_serving) {
   RETURN_IF_ERROR(RecoverAndRun());

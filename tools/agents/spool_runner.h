@@ -128,12 +128,20 @@ class Runner {
   // Recovers unfinished work and runs all incoming requests until empty.
   absl::Status RecoverAndRun();
 
+  // A test's steps inside WaitForRequest.
+  struct WaitHooks {
+    // Runs right after each listing of incoming/, before it is looked at.
+    absl::AnyInvocable<void()> after_listing = [] {};
+    // Runs each time just before the wait blocks.
+    absl::AnyInvocable<void()> before_read = [] {};
+  };
+
   // Blocks until incoming/ holds a name that does not start with '.'. The
   // inotify(7) watch on incoming/ is set before it is listed, so a request
   // that arrives in between wakes the wait: an event, not a polling loop
-  // (section 8a). `before_read`, a test's, runs each time just before it
-  // blocks.
-  absl::Status WaitForRequest(absl::AnyInvocable<void()> before_read);
+  // (section 8a). incoming/ moved away fails it (FailedPrecondition): the
+  // watch would follow the directory, not the name.
+  absl::Status WaitForRequest(WaitHooks hooks);
   absl::Status WaitForRequest();
 
   // The runner's service (section 5.5): RecoverAndRun, then, for as long as

@@ -2215,7 +2215,8 @@ TEST_F(SpoolRunnerTest, TheWaitReturnsAtOnceWhenARequestIsWaiting) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
   std::vector<std::string> reads;
-  EXPECT_THAT(runner.WaitForRequest([&] { reads.emplace_back("read"); }),
+  EXPECT_THAT(runner.WaitForRequest(
+                  {.before_read = [&] { reads.emplace_back("read"); }}),
               IsOk());
   EXPECT_THAT(reads, IsEmpty());
 }
@@ -2239,7 +2240,7 @@ TEST_F(SpoolRunnerTest, TheWaitSleepsThroughATempFileAndWakesOnItsRename) {
                                                               : "no rename");
     }
   };
-  EXPECT_THAT(runner.WaitForRequest(before_read), IsOk());
+  EXPECT_THAT(runner.WaitForRequest({.before_read = before_read}), IsOk());
   EXPECT_THAT(steps, ElementsAre("wrote the temporary file", "renamed"));
 }
 
@@ -2273,7 +2274,8 @@ TEST_F(SpoolRunnerTest, TheWaitFailsWhenIncomingGoesWhileItWaits) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
   EXPECT_THAT(
-      runner.WaitForRequest([&] { testonly::RemoveAll(incoming_dir_); }),
+      runner.WaitForRequest(
+          {.before_read = [&] { testonly::RemoveAll(incoming_dir_); }}),
       StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -2286,10 +2288,10 @@ TEST_F(SpoolRunnerTest, TheWaitFailsWhenIncomingIsMovedAway) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
   std::string moved = absl::StrCat(spool_dir_, "/moved");
-  EXPECT_THAT(runner.WaitForRequest([&] {
+  EXPECT_THAT(runner.WaitForRequest({.before_read = [&] {
     ASSERT_THAT(syscalls::rename(incoming_dir_, moved), IsOk());
     WriteFile(absl::StrCat(moved, "/.tmp-1"), "partial");
-  }),
+  }}),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("incoming/ was moved")));
 }
