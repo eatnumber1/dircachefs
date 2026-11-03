@@ -743,7 +743,8 @@ def check_gate_source(env):
 def how_to_run():
     return (". merge_lane runs from main's tip: land runs it from the gate "
             "checkout `<lane>.gate`, moved to origin/main (the main checkout "
-            "is not used for Bazel)")
+            "is not used for Bazel). If main moved since land fetched, "
+            "rebase the branch onto the new origin/main and run land again")
 
 
 def check_repo_shape(env, directory):

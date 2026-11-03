@@ -31,21 +31,29 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    `python3 -I GATE/tools/agents/bazel_gate.py bazel test --config=presubmit
    //... --ui_event_filters=+info,+stdout,+stderr,+fail
    --test_output=errors` runs in the lane (its warm Bazel output base),
-   where GATE is `lanes/lane-N.gate`: every tool land runs is main's, never
-   the branch's (F417). The gate writes the pre-merge record for the lane's
-   tree (tools/agents/README.md, "The pre-merge record").
-4. check: GATE is first moved to origin/main (git only, detached, forced),
-   then the same harness runs `bazel run //tools/agents:merge_lane --
-   --check --lane N --branch BRANCH` in GATE, every reason a merge would be
-   refused. The lane is never switched to another commit.
+   where GATE is `lanes/lane-N.gate`, main's tip: the harness that writes the
+   pre-merge record for the lane's tree is main's (F417; tools/agents/README.md,
+   "The pre-merge record").
+4. check: GATE is first moved to origin/main (git only, detached, forced).
+   Bazel builds //tools:test_graph, //tools:test_list and the pinned Google
+   guides in the lane, through GATE's bazel_gate.py (the lane's warm base;
+   Bazel never runs in GATE), then `python3 -I GATE/tools/agents/merge_lane.py
+   --check --lane N --branch BRANCH --test-graph ... --test-list ...
+   --pinned-file ...` runs in GATE, every reason a merge would be refused.
+   The lane is never switched to another commit.
 5. merge: first the ancestor test of step 1 again, no fetch, so that a main
    that moved while the presubmit ran is refused here ("main moved: rebase
-   and run land again"); then the merge command, the same without --check,
-   run in GATE after moving it to origin/main again, and land prints
-   merge_lane's `merged BRANCH ... a..b` line and exits 0.
+   and run land again"); then the inputs and the merge command, the same
+   without --check, run as in step 4 after GATE is moved to origin/main
+   again, and land prints merge_lane's `merged BRANCH ... a..b` line and
+   exits 0.
 
-Only step 2 runs the branch's own code (review_verdict, imported by this
-land.py): the review is the one gate land runs from the branch.
+What is main's and what is the branch's: land.py itself (and the
+bazel_gate.py that starts it), step 2's review_verdict (imported here), the
+presubmit's own steps (//tools/diff_coverage:check, .github/ci/filter_lcov.sh,
+the test graph and the branch's `.bazelrc` --config=presubmit) are the
+branch's. The harness of steps 3 to 5 (bazel_gate.py, premerge.py) and
+merge_lane.py (with the review_verdict.py it loads) are main's, from GATE.
 
 Each step prints its name when it starts and its duration when it ends
 (time.monotonic, for the human; no timeout anywhere). The runner is dumb on
@@ -111,8 +119,13 @@ def gate_command(lane_dir, *args):
     <lane>.gate/tools/agents/bazel_gate.py ...`. The pre-merge record names
     the lane-relative command (premerge.COMMAND), not the path run, so the
     record is the same."""
+    return tool_command(lane_dir, "bazel_gate.py", *args)
+
+
+def tool_command(lane_dir, tool, *args):
+    """`python3 -I <lane>.gate/tools/agents/TOOL ...`: main's copy of a tool."""
     return ["python3", "-I", os.path.join(
-        gate_dir(lane_dir), "tools/agents/bazel_gate.py"), *args]
+        gate_dir(lane_dir), "tools/agents", tool), *args]
 
 
 def presubmit_command(lane_dir):
@@ -125,12 +138,22 @@ def presubmit_command(lane_dir):
                         "--test_output=errors")
 
 
-def merge_lane_command(lane_dir, lane, branch, check):
-    """Steps 4 and 5: merge_lane's gates, as a check or as the merge, run in
-    the gate checkout."""
-    return gate_command(lane_dir, "bazel", "run", "//tools/agents:merge_lane",
-                        "--", *(["--check"] if check else []),
-                        "--lane", lane, "--branch", branch)
+# What merge_lane needs from Bazel (`bazel run` gives it these as runfiles):
+# the test graph and list, genquery outputs in bazel-bin/tools, and the pinned
+# Google guides, files of an external repository.
+INPUTS = ("//tools:test_graph", "//tools:test_list",
+          "@google_styleguide//:cppguide.html")
+
+
+def merge_lane_command(lane_dir, lane, branch, check, graph, tests, pinned):
+    """Steps 4 and 5: merge_lane's gates, as a check or as the merge, run as
+    plain Python from the gate checkout (main's tip), with the flags that
+    `bazel run //tools/agents:merge_lane` would give it."""
+    return tool_command(lane_dir, "merge_lane.py",
+                        *(["--check"] if check else []),
+                        "--lane", lane, "--branch", branch,
+                        "--test-graph", graph, "--test-list", tests,
+                        "--pinned-file", pinned)
 
 
 def status_why(returncode):
@@ -163,16 +186,54 @@ def run_step_command(cwd, log_path, mode, command):
                               stderr=subprocess.STDOUT, check=False)
 
 
+def toplevel_and_common_dir(directory, log_path):
+    """(the top level, the common git directory) of the repository that
+    `directory` is in, as absolute real paths, or None when git says it is in
+    none (git-rev-parse(1): --show-toplevel, --git-common-dir)."""
+    result = run_git(directory, log_path, "a", "rev-parse",
+                     "--path-format=absolute", "--show-toplevel",
+                     "--git-common-dir")
+    lines = result.stdout.split("\n")
+    if result.returncode != 0 or len(lines) < 2:
+        return None
+    return os.path.realpath(lines[0]), os.path.realpath(lines[1])
+
+
+def own_worktree_problem(lane_dir, log_path):
+    """Why `<lane>.gate` is not a worktree of the lane's own repository, or
+    None when it is: its top level is itself and its common git directory is
+    the lane's. A `.git` of another repository, or a directory inside some
+    other repository, is not ours to check out into."""
+    gate = gate_dir(lane_dir)
+    ours = toplevel_and_common_dir(lane_dir, log_path)
+    theirs = toplevel_and_common_dir(gate, log_path)
+    if ours is None:
+        return "git cannot tell which repository %s is" % lane_dir
+    if theirs is None or theirs[0] != os.path.realpath(gate) or (
+            theirs[1] != ours[1]):
+        return "%s is not a worktree of %s's repository %s" % (
+            gate, lane_dir, ours[1])
+    return None
+
+
 def refresh_gate(number, name, lane_dir, log_path, mode):
     """Moves `<lane>.gate` to origin/main, detached and forced, with git
     only (git-worktree(1), git-checkout(1)); makes the worktree when it is
-    missing. The lane's own HEAD, branch and files are never touched: a switch
-    there would invalidate its warm Bazel output base. A checkout that cannot
-    be moved is no answer and fails the step."""
+    missing, and refuses one that is not a worktree of the lane's repository.
+    The lane's own HEAD, branch and files are never touched: a switch there
+    would invalidate its warm Bazel output base. A checkout that cannot be
+    moved is no answer and fails the step. (foreman.py,
+    prepare_gate_checkout, is a second mover of the same directory.)"""
     gate = gate_dir(lane_dir)
     result = run_git(lane_dir, log_path, mode, "worktree", "prune")
     if result.returncode == 0:
-        if os.path.exists(os.path.join(gate, ".git")):
+        if os.path.lexists(gate) and not (
+                os.path.isdir(gate) and not os.listdir(gate)):
+            problem = own_worktree_problem(lane_dir, log_path)
+            if problem is not None:
+                raise StepFailed(number, name, "cannot move %s to "
+                                 "origin/main: %s" % (gate, problem),
+                                 log_path)
             result = run_git(gate, log_path, "a", "checkout", "-q", "--force",
                              "--detach", "origin/main")
         else:
@@ -182,6 +243,57 @@ def refresh_gate(number, name, lane_dir, log_path, mode):
         raise StepFailed(number, name, "cannot move %s to origin/main: %s" % (
             gate, result.stderr.strip() or status_why(result.returncode)),
             log_path)
+
+
+def lane_bazel(lane_dir, log_path, *args, capture=False):
+    """One Bazel command in the lane (its warm output base), through main's
+    bazel_gate.py: (exit status, stdout when `capture`). Stderr goes to the
+    step's log; stdout does too unless captured, since `info` and `cquery`
+    print the answer there."""
+    command = gate_command(lane_dir, "bazel", *args)
+    with open(log_path, "a", encoding="utf-8") as log:
+        log.write("$ %s\n" % " ".join(command))
+        log.flush()
+        result = subprocess.run(
+            command, cwd=lane_dir, stdout=subprocess.PIPE if capture else log,
+            stderr=log, text=True, check=False)
+    return result.returncode, (result.stdout or "")
+
+
+def lane_answer(number, name, lane_dir, log_path, *args):
+    """The one line that `bazel ARGS` prints, run in the lane; no line, or a
+    failure, is no answer."""
+    status, out = lane_bazel(lane_dir, log_path, *args, capture=True)
+    if status != 0 or not out.strip():
+        raise StepFailed(number, name, "bazel %s: %s" % (
+            " ".join(args), status_why(status) if status != 0
+            else "printed nothing"), log_path)
+    return out.strip().splitlines()[-1]
+
+
+def merge_lane_inputs(number, name, lane_dir, log_path):
+    """(test graph, test list, pinned guide) paths: Bazel builds them in the
+    lane, as `bazel run //tools/agents:merge_lane` would, and says where they
+    are (`bazel info bazel-bin`, `bazel info execution_root`, `bazel cquery
+    --output=files`). A path that is no file is no answer."""
+    status, _ = lane_bazel(lane_dir, log_path, "build", *INPUTS)
+    if status != 0:
+        raise StepFailed(number, name, "building merge_lane's inputs: %s"
+                         % status_why(status), log_path)
+    bazel_bin = lane_answer(number, name, lane_dir, log_path, "info",
+                            "bazel-bin")
+    relative = lane_answer(number, name, lane_dir, log_path, "cquery",
+                           "--output=files", INPUTS[2])
+    execroot = lane_answer(number, name, lane_dir, log_path, "info",
+                           "execution_root")
+    paths = (os.path.join(bazel_bin, "tools/test_graph"),
+             os.path.join(bazel_bin, "tools/test_list"),
+             os.path.join(execroot, relative))
+    for path in paths:
+        if not os.path.isfile(path):
+            raise StepFailed(number, name, "building merge_lane's inputs "
+                             "left no file at %s" % path, log_path)
+    return paths
 
 
 def run_ancestor(number, name, lane_dir, log_path, branch):
@@ -340,23 +452,30 @@ def run_presubmit(number, name, lane_dir, log_path):
                          log_path)
 
 
-def run_check(number, name, lane_dir, log_path, lane, branch):
-    """Step 4: the gate checkout at origin/main, then merge_lane --check
-    there."""
-    refresh_gate(number, name, lane_dir, log_path, "w")
-    result = run_step_command(gate_dir(lane_dir), log_path, "a",
-                              merge_lane_command(lane_dir, lane, branch,
-                                                 check=True))
+def run_merge_lane(number, name, lane_dir, log_path, lane, branch, check):
+    """merge_lane from the gate checkout, as plain Python, on the inputs that
+    Bazel built in the lane. Its stdout and stderr go to the step's log."""
+    graph, tests, pinned = merge_lane_inputs(number, name, lane_dir, log_path)
+    command = merge_lane_command(lane_dir, lane, branch, check, graph, tests,
+                                 pinned)
+    result = run_step_command(gate_dir(lane_dir), log_path, "a", command)
     if result.returncode != 0:
         raise StepFailed(number, name, status_why(result.returncode),
                          log_path)
+
+
+def run_check(number, name, lane_dir, log_path, lane, branch):
+    """Step 4: the gate checkout at origin/main, then merge_lane --check
+    from it."""
+    refresh_gate(number, name, lane_dir, log_path, "w")
+    run_merge_lane(number, name, lane_dir, log_path, lane, branch, True)
 
 
 def run_merge(number, name, lane_dir, log_path, lane, branch):
     """Step 5: the ancestor test of step 1 again, no fetch -- the lane's
     origin/main is whatever the last fetch in it left, so a main that moved
     while the presubmit ran is refused here, with the merge not attempted --
-    then the gate checkout at origin/main again and the merge there."""
+    then the gate checkout at origin/main again and the merge from it."""
     result = run_git(lane_dir, log_path, "w", "merge-base", "--is-ancestor",
                      "origin/main", "HEAD")
     if result.returncode == 1:
@@ -366,11 +485,7 @@ def run_merge(number, name, lane_dir, log_path, lane, branch):
         raise StepFailed(number, name, "git merge-base failed: %s"
                          % why, log_path)
     refresh_gate(number, name, lane_dir, log_path, "a")
-    command = merge_lane_command(lane_dir, lane, branch, check=False)
-    result = run_step_command(gate_dir(lane_dir), log_path, "a", command)
-    if result.returncode != 0:
-        raise StepFailed(number, name, status_why(result.returncode),
-                         log_path)
+    run_merge_lane(number, name, lane_dir, log_path, lane, branch, False)
 
 
 def step(number, name, body, stdout, *args):
