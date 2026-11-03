@@ -163,6 +163,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "no_stronger_than_metaprefix_fsync_dir_loses_data_test": "small",  # 373
     "premise_born_dirty_fill_test": "small",  # 610
     "premise_born_dirty_test": "small",  # 172
+    "premise_cache_learns_at_commit_e_test": "small",  # 1,733
     "premise_cache_learns_at_commit_test": "default",  # 296,414
     "premise_cached_mode_current_test": "small",  # 992
     "premise_clean_means_no_dirty_test": "small",  # 1,586

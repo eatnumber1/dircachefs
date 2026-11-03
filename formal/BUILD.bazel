@@ -2730,6 +2730,13 @@ ORACLE_PREMISES = {
         MODEL,
         "Action property CacheLearnsAtCommit is violated",
     ),
+    # P6-S7: its clause for E's attributes, on a new variant (no bug of E
+    # learns outside a commit; the mutation run's survivor 1283).
+    "cache_learns_at_commit_e": (
+        "known_bugs/rename_phase1_learns_e_attrs.tla",
+        MODEL,
+        "Action property CacheLearnsAtCommit is violated",
+    ),
     "open_exact": (
         "known_bugs/reval_no_recheck.tla",
         REVAL,

@@ -981,6 +981,7 @@ test checks another property first; four needed a new variant.
 | `TriState` (its clause for E) | dcfs | `rename_keeps_e_attrs` (P6-S7's mutation run: with the clause dropped every cell still failed first on another property; `premise_tristate_e_test`, 7,320 states, 6 s) |
 | `DurableSetSound` (its clause for E) | dcfs | `rename_e_not_dirty` (P6-S7's mutation run, likewise: the cell stops at `CrashSafe`; `premise_durable_set_sound_e_test`, 14,756 states, 8 s) |
 | `RecoveryForgetsDirty` (its clause for E) | dcfs | `rename_recover_keeps_e` (P6-S7's mutation run, likewise: the cell stops at `DotDotFollows`; `premise_recovery_forgets_dirty_e_test`, 29,347 states, 9 s) |
+| `CacheLearnsAtCommit` (its clause for E's attributes) | dcfs | new `rename_phase1_learns_e_attrs` (P6-S7's mutation run: phase 1 of a rename across D and E records E's attributes as the backing has them instead of making them unknown, `MarkUnknownE <- MarkLearnsE`; no bug of E learns outside a commit; `premise_cache_learns_at_commit_e_test`, 1,733 states, 2 s) |
 
 Step 22.5's properties bite on their own known bugs or premises, each of
 which checks that property alone (`InterruptPrompt` on `interrupt_ignored`,
