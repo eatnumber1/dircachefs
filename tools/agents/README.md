@@ -1129,9 +1129,12 @@ change of OLD over its own, as `git patch-id --verbatim` of the two diffs
 says (git-patch-id(1): the ID of a patch, with line numbers ignored and no
 whitespace stripped, since indentation is code in Python, YAML and
 Makefiles). A rebase that had to change the patch (a conflict resolved, a
-line re-indented) is refused, and the new tree needs a review. land and
-merge_lane check the patch and OLD's verdicts again when they judge, in the
-lane, which keeps OLD after the rebase.
+line re-indented) is refused, and the new tree needs a review. Every
+carried record is checked against NEW's records before any is written, so a
+carry refused at one record (NEW holds its role and round with another
+verdict) writes none. land and merge_lane check the patch and OLD's
+verdicts again when they judge, in the lane, which keeps OLD after the
+rebase.
 
 **Who records, and why a tool.** The foreman (or the orchestrator) that ran
 the round, right after the reviewer's report, with the commit id the review

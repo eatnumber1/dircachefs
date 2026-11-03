@@ -104,10 +104,16 @@ def resolve(repo, rev, kind):
 
 
 def write_entry(directory, entry):
-    """Writes `entry` whole or not at all (premerge.write_json). A record of
-    the same role and round is replaced only when it has the same verdict:
-    a verdict that changed is a new round, and a record that cannot be read
-    is no answer (RecordError either way)."""
+    """Writes `entry` whole or not at all (premerge.write_json), when
+    writable_path allows it."""
+    return premerge.write_json(writable_path(directory, entry), entry)
+
+
+def writable_path(directory, entry):
+    """Where write_entry writes `entry`. A record of the same role and round
+    is replaced only when it has the same verdict: a verdict that changed is
+    a new round, and a record that cannot be read is no answer (RecordError
+    either way)."""
     path = os.path.join(record_dir(directory, entry["tree"]),
                         entry_name(entry["role"], entry["round"]))
     try:
@@ -127,16 +133,17 @@ def write_entry(directory, entry):
                 "round (--round %d)" % (entry["round"], entry["role"],
                                         entry["tree"][:12], verdict, path,
                                         entry["round"] + 1))
-    return premerge.write_json(path, entry)
+    return path
 
 
 def patch_id(repo, main, commit):
     """`git patch-id --verbatim` of the change `commit` makes over its merge
     base with `main`, or None when the change is empty or git fails.
-    git-patch-id(1): `--stable` ignores all whitespace in the patch and
-    `--verbatim` strips none; git 2.43 refuses the two together, and
-    `--verbatim` alone gives one ID for the file diffs in either order (tried
-    in a scratch repository). The ID ignores line numbers only, because
+    git-patch-id(1): `--verbatim` does "not strip any whitespace" and
+    "Implies --stable and forbids --unstable" (the git 2.43 page installed
+    here lacks that sentence; its synopsis lists `--stable | --unstable |
+    --verbatim` as alternatives), and `--stable` is the sum that the order of
+    the file diffs does not change. The ID ignores line numbers only, because
     indentation is code in Python, YAML and Makefiles."""
     status, base = git(repo, "merge-base", main, commit)
     if status != 0:
@@ -444,7 +451,10 @@ def backed_trailers(directory, tree):
 
 def is_reviewed_by(line):
     # git-interpret-trailers(1): a trailer's key is matched without regard
-    # to case.
+    # to case, and a line that starts with whitespace continues the trailer
+    # above it, so it is part of that value and starts no trailer.
+    if line[:1].isspace():
+        return False
     key, colon, _ = line.partition(":")
     return bool(colon) and key.strip().lower() == TRAILER_KEY.lower()
 
@@ -493,7 +503,10 @@ def with_trailers(repo, message, trailers):
     head, block = split_trailer_block(message)
     kept_block, dropping = [], False
     for line in block:
-        if line[:1].isspace() and dropping:
+        if line[:1].isspace():
+            # A continuation goes with the trailer it continues.
+            if not dropping:
+                kept_block.append(line)
             continue
         dropping = is_reviewed_by(line)
         if not dropping:
@@ -552,6 +565,10 @@ def cmd_record(args, environ, stdout, stderr, now):
     directory = premerge.dashboard_dir(environ)
     try:
         entries = entries_to_record(repo, args, directory, now)
+        # A carry (--rebased-from) has several records: each is checked
+        # before any is written, so that a refusal writes none of them.
+        for entry in entries:
+            writable_path(directory, entry)
         for entry in entries:
             path = write_entry(directory, entry)
             stdout.write("recorded %s: round %d of tree %s, commit %s%s\n" % (
