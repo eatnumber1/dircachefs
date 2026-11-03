@@ -14,13 +14,16 @@ The ids are those of the deploy design's section 8 (`S3c` is its 3c).
 | S3d | The runner's state machine over a fake git (`spool_runner`) | merged (9adc749a) | F347 |
 | S3c | The client: submit a request, wait for the answer, `spool_request` | running (lane 4) | F347 |
 | S3e | The real git and bazel operations, the runner's main and service unit, trace events, acceptance | running (lane 10) | F347 |
-| S4 | Every dispatched worker and foreman turn runs inside the sandbox; then flip the default and lift the lane cap | running (lane 7) | F348 |
+| S4 | Every dispatched worker and review runs inside the sandbox; then flip the default and lift the lane cap | wrap done (lane 7), in review; flip next | F348 |
 | S5 | `merge_lane` and keep-ref go through `spool_request`; rule text | queued, after S3c | F347 |
 | S6 | Real traces from the runner; the registry row | queued, last | F347 |
+| S7 | Foreman turns run in the sandbox too, through host-side dispatch | queued, after the S4 flip | F441 |
+| S8 | Hide `/run/user/UID` (cross-session sockets, user systemd) in the sandbox | queued, after the S4 flip | F442 |
 | G | Guard parity across claude, opencode and agy | queued behind S4 | F350 |
 
 Order (Main, 2026-11-02): S4, flip the default, lift the cap, with S3c, S3e
-and S5 beside it. Landing and merging stay on the host.
+and S5 beside it. The cap covers dispatched workers and reviews (Main,
+2026-11-03); S7 and S8 follow the flip and do not block it. Landing and merging stay on the host.
 
 ## Scope
 
