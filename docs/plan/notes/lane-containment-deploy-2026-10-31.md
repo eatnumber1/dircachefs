@@ -123,10 +123,14 @@ rw (to submit) and `answers/` ro (to read). Bubblewrap binds each directory
 separately. Only the runner writes `answers/`, so an agent cannot forge an
 answer and a request cannot be overwritten by another.
 
-Submit: write `incoming/.tmp-ID`, fsync, rename to `incoming/ID.json`, fsync the
-directory (the C++ foreman's inbox pattern: temp file, fsync, rename; to be
-confirmed with foreman-5, section 9). ID is unique per request
-(lane, pid, counter).
+Submit: create `incoming/.ID.json.tmp` (`O_CREAT|O_EXCL`: a temp that exists is
+another writer's and is left alone), write it, fsync, rename it to
+`incoming/ID.json` with `RENAME_NOREPLACE` (a request that exists is not
+replaced), fsync the directory (the C++ foreman's inbox pattern: temp file,
+fsync, rename; to be confirmed with foreman-5, section 9). ID is the client's
+`<unix ns>-<pid>-<counter>` (section 8a), unique per request; a second Submit of
+the same ID is an error, not a lost request. A client that crashes before the
+rename leaves `.ID.json.tmp`, which nothing sweeps yet (F459).
 
 Request kinds, a closed set:
 
