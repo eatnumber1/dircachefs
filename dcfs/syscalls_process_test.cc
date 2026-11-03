@@ -30,7 +30,9 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
+using ::testing::Contains;
 using ::testing::Field;
+using ::testing::Not;
 
 TEST(SyscallsProcessTest, ForkWaitpidReportsTheChildsExitStatus) {
   absl::StatusOr<pid_t> pid = syscalls::fork();
@@ -75,6 +77,19 @@ TEST(SyscallsProcessTest, ExecvRunsTheProgramWithTheGivenArguments) {
   ASSERT_THAT(syscalls::waitpid(*pid, &status, 0), IsOk());
   EXPECT_TRUE(WIFEXITED(status));
   EXPECT_EQ(WEXITSTATUS(status), 5);
+}
+
+// The environment as setenv(3) left it: a variable set in this process is
+// there, its value whole even with an '=' in it.
+TEST(SyscallsProcessTest, TheEnvironmentHoldsWhatSetenvSet) {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
+  ASSERT_EQ(setenv("DCFS_SYSCALLS_PROCESS_TEST", "a=b", 1), 0);
+  std::vector<std::string> environment = syscalls::environment();
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
+  ASSERT_EQ(unsetenv("DCFS_SYSCALLS_PROCESS_TEST"), 0);
+  EXPECT_THAT(environment, Contains("DCFS_SYSCALLS_PROCESS_TEST=a=b"));
+  EXPECT_THAT(syscalls::environment(),
+              Not(Contains("DCFS_SYSCALLS_PROCESS_TEST=a=b")));
 }
 
 TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
