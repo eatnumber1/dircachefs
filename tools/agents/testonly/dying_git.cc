@@ -8,7 +8,6 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): SIGKILL is defined here.
 #include <signal.h>
 
-#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,6 +15,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/strip.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 
@@ -27,14 +27,23 @@ constexpr std::string_view kGit = "/usr/bin/git";
 // What the stand-in exits with when it cannot die or run git.
 constexpr int kFailed = 2;
 
+std::string MatchPattern() {
+  for (std::string_view entry : syscalls::environment()) {
+    if (absl::ConsumePrefix(&entry, "DYING_GIT_MATCH=")) {
+      return std::string(entry);
+    }
+  }
+  return "";
+}
+
 }  // namespace
 
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
   std::vector<std::string> args(argv, argv + argc);
-  const char *match = std::getenv("DYING_GIT_MATCH");
+  std::string match = MatchPattern();
   bool should_die = false;
-  if (match != nullptr && match[0] != '\0') {
+  if (!match.empty()) {
     should_die = absl::c_linear_search(args, match);
   } else {
     should_die = absl::c_linear_search(args, "rev-list") ||
