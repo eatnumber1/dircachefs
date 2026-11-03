@@ -1345,6 +1345,42 @@ TEST_F(SpoolRunnerTest, MergeStopsAfterStageAnswered) {
   EXPECT_FALSE(IncomingExists(absl::StrCat(kId, ".json")));
 }
 
+// A record at "merged" or "answered" says the fast-forward happened, and main
+// is not at the commit: something else moved main while the runner was down,
+// or its ref update was lost. "main is unchanged" would be a guess, and the
+// refusal would say it to the lane: the restart stops (fail-stop, R9) with the
+// record kept, for the operator.
+TEST_F(SpoolRunnerTest, ARestartAfterTheMergeWithMainNotAtTheCommitFailsStop) {
+  for (std::string_view stage : {"merged", "answered"}) {
+    std::string id = absl::StrCat("1730000000000000000-5-", stage.size());
+    FakeOperations ops1;
+    Runner runner1(spool_dir_, ops1, {.stop_after_stage = std::string(stage)});
+    WriteIncoming(absl::StrCat(id, ".json"),
+                  MakeRequestJson(id, "merge", "1", "feature"));
+    ASSERT_THAT(runner1.RunOne(), StatusIs(absl::StatusCode::kAborted));
+
+    FakeOperations ops2;
+    ops2.main_at_commit = false;
+    Runner runner2(spool_dir_, ops2);
+    EXPECT_THAT(runner2.Recover(),
+                StatusIs(absl::StatusCode::kDataLoss, HasSubstr(stage)))
+        << stage;
+
+    EXPECT_THAT(ops2.calls, ElementsAre("MainAtCommit")) << stage;
+    EXPECT_FALSE(AnswerExists(id)) << stage;
+    EXPECT_TRUE(WorkExists(absl::StrCat(id, ".json"))) << stage;
+    // The next restart stops the same way: the record is still there.
+    FakeOperations ops3;
+    Runner runner3(spool_dir_, ops3);
+    EXPECT_THAT(runner3.Recover(), StatusIs(absl::StatusCode::kDataLoss))
+        << stage;
+    // The operator's: remove the record, as the next test iteration needs.
+    syscalls::unlink(absl::StrCat(work_dir_, "/", id, ".json")).IgnoreError();
+    syscalls::unlink(absl::StrCat(incoming_dir_, "/", id, ".json"))
+        .IgnoreError();
+  }
+}
+
 TEST_F(SpoolRunnerTest, KeepRefStopsAfterStageAnswered) {
   FakeOperations ops1;
   RunnerOptions opts1{.stop_after_stage = "answered"};
