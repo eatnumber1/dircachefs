@@ -483,6 +483,102 @@ TEST_F(PublishedTest, AFastForwardThatGitRefusesIsAnError) {
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), moved);
 }
 
+// An ignored file at a path the commits add: git's merge would overwrite it
+// (git-merge(1), --overwrite-ignore: "Silently overwrite ignored files from
+// the merge result. This is the default behavior."). The fast-forward refuses
+// and keeps it.
+TEST_F(PublishedTest, TheFastForwardRefusesAnIgnoredFileInTheWay) {
+  WriteFile(main_ + "/.gitignore", "b.txt\n");
+  WriteFile(main_ + "/b.txt", "ignored in main\n");
+  EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("in the way of b.txt")));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/b.txt"),
+              IsOkAndHolds("ignored in main\n"));
+}
+
+// An ignored file d where the commits add d/e.txt: the look at d/e.txt fails
+// with ENOTDIR, not ENOENT, and d is in the way all the same.
+TEST_F(SpoolGitTest, TheFastForwardRefusesAnIgnoredFileAtAParentOfAnAddedPath) {
+  Git(lane_, {"checkout", "-q", "-b", "nested", "feature"});
+  ASSERT_THAT(syscalls::mkdir(lane_ + "/d", 0755), IsOk());
+  WriteFile(lane_ + "/d/e.txt", "e\n");
+  Git(lane_, {"add", "d/e.txt"});
+  Git(lane_, {"commit", "-q", "-m", "nested"});
+  std::string nested = Git(lane_, {"rev-parse", "HEAD"});
+  GitOperations ops(Paths());
+  SpoolRequest request = Request("merge", "nested");
+  ASSERT_TRUE(ops.MergeLaneMerge(request).ok);
+  ASSERT_THAT(ops.PublishObjects(request, nested), IsOk());
+  WriteFile(main_ + "/.gitignore", "d\n");
+  WriteFile(main_ + "/d", "ignored in main\n");
+
+  EXPECT_THAT(ops.FastForwardMain(request, nested),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("in the way of d/e.txt")));
+
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/d"),
+              IsOkAndHolds("ignored in main\n"));
+}
+
+// Main's hooks do not run for the runner's git: the real main sets
+// core.hooksPath to a tracked directory, so a lane's commit could add one
+// (githooks(5): post-merge "is invoked by git-merge(1)", and
+// reference-transaction "by any Git command that performs reference
+// updates"). The test's own git, run after, shows that they would.
+TEST_F(PublishedTest, MainsHooksDoNotRunForTheRunnersGit) {
+  std::string hooks = root_ + "/hooks";
+  std::string ran = root_ + "/hooks-ran";
+  ASSERT_THAT(syscalls::mkdir(hooks, 0755), IsOk());
+  for (std::string_view hook : {"post-merge", "reference-transaction"}) {
+    WriteFile(absl::StrCat(hooks, "/", hook),
+              absl::StrCat("#!/bin/sh\necho ", hook, " >> ", ran, "\n"), 0755);
+  }
+  Git(main_, {"config", "core.hooksPath", hooks});
+
+  ASSERT_THAT(ops_->FastForwardMain(request_, feature_), IsOk());
+  ASSERT_THAT(ops_->KeepRef(Request("keep_ref", "feature", "step-1"), feature_),
+              IsOk());
+
+  EXPECT_THAT(testonly::ReadFileToString(ran),
+              StatusIs(absl::StatusCode::kNotFound));
+  Git(main_, {"update-ref", "refs/heads/probe", base_});
+  EXPECT_THAT(testonly::ReadFileToString(ran),
+              IsOkAndHolds(HasSubstr("reference-transaction")));
+}
+
+// The runner's git takes none of its caller's GIT_* variables. GIT_DIR "specifies
+// a path to use instead of the default .git" (git(1)): set to the lane's, it
+// would answer for the lane instead of main.
+TEST_F(SpoolGitTest, AnInheritedGitDirDoesNotRedirectTheRunnersGit) {
+  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
+  EXPECT_EQ(setenv("GIT_DIR", (lane_ + "/.git").c_str(), 1), 0);
+  GitOperations ops(Paths());
+  bool has_feature = ops.MainHasBranch("feature");
+  EXPECT_EQ(unsetenv("GIT_DIR"), 0);
+  // NOLINTEND(concurrency-mt-unsafe)
+  EXPECT_FALSE(has_feature);
+}
+
+// GIT_ALTERNATE_OBJECT_DIRECTORIES names "Git object directories which can be
+// used to search for Git objects" (git(1)): set to the lane's, it would lend
+// main the commit's objects, and main would move to a commit it does not have.
+TEST_F(SpoolGitTest, InheritedAlternatesDoNotLendMainObjects) {
+  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
+  EXPECT_EQ(setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                   (lane_ + "/.git/objects").c_str(), 1),
+            0);
+  GitOperations ops(Paths());
+  absl::Status forwarded =
+      ops.FastForwardMain(Request("merge", "feature"), feature_);
+  EXPECT_EQ(unsetenv("GIT_ALTERNATE_OBJECT_DIRECTORIES"), 0);
+  // NOLINTEND(concurrency-mt-unsafe)
+  EXPECT_THAT(forwarded, Not(IsOk()));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+}
+
 TEST_F(SpoolGitTest, AKeepRefFetchesObjectsThenCreatesTheRefOnce) {
   GitOperations ops(Paths());
   SpoolRequest request = Request("keep_ref", "feature", "step-1");
