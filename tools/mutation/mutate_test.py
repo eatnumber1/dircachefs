@@ -237,6 +237,23 @@ class EquivalentTest(unittest.TestCase):
         self.assertIsNone(
             mutate.suppression(dict(m, replacement="x"), entries))
 
+    def test_a_deletion_is_matched_by_its_empty_after(self):
+        # A TLA drop-step deletes its text: its replacement is "", and an
+        # entry must be able to name it (P6-S7's CoverPartD and CoverPartE).
+        entries = mutate.parse_equivalent(
+            self.entry(op="drop-step", before=", b.fn", after=""))
+        m = mutant(op="drop-step", before=", b.fn", after="")
+        self.assertEqual(mutate.suppression(m, entries), "why")
+        self.assertIsNone(
+            mutate.suppression(dict(m, replacement="x"), entries))
+
+    def test_an_entry_without_an_after_or_a_before_is_rejected(self):
+        for bad in ('{"file": "a", "function": "f", "op": "o", '
+                    '"before": "b", "reason": "r"}',
+                    self.entry(after=None), self.entry(before="")):
+            with self.assertRaises(mutate.EquivalentError):
+                mutate.parse_equivalent(bad)
+
     def test_nth_names_one_of_several_identical_mutants(self):
         entries = mutate.parse_equivalent(self.entry(nth=2))
         m = mutant(op="delete-call End", before="m.End()", after="(void)0")

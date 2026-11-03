@@ -383,8 +383,9 @@ REQUIRED = ("file", "function", "op", "before", "after", "reason")
 
 def parse_equivalent(text):
     """The entries of equivalent.txt: one JSON object per line (a `#` line
-    is a comment) with file, function, op, before, after and a reason, and
-    optionally `nth` (which of several identical mutants of the function)."""
+    is a comment) with file, function, op, before, after (empty for a
+    deletion) and a reason, and optionally `nth` (which of several identical
+    mutants of the function)."""
     entries = []
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.lstrip().startswith("#"):
@@ -394,11 +395,15 @@ def parse_equivalent(text):
         except ValueError as e:
             raise EquivalentError("equivalent.txt:%d: %s" % (number, e))
         for field in REQUIRED:
-            if not isinstance(entry.get(field), str) or not entry[
-                    field].strip():
+            # `after` may be empty: a deletion (TLA's drop-step) replaces
+            # its text with nothing.
+            if not isinstance(entry.get(field), str) or (
+                    field != "after" and not entry[field].strip()):
                 raise EquivalentError(
-                    "equivalent.txt:%d: %r needs a non-empty `%s`"
-                    % (number, line[:60], field))
+                    "equivalent.txt:%d: %r needs a %s`%s`"
+                    % (number, line[:60],
+                       "string " if field == "after" else "non-empty ",
+                       field))
         entries.append(entry)
     return entries
 
