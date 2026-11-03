@@ -17,6 +17,4 @@ index_text: Commit subjects start with the plan step; the body says why and ends
 copy_file_range, the ioctl allowlist and O_TMPFILE`); `plan:`, `notes:`
 and `agents:` for orchestrator edits, notes and agent instructions, and
 `style:` for a mechanical reformat (1.1). No trailing period; about
-72 columns (62 of 323 are longer). The `Reviewed-By:` trailers of a step's
-tip are land's, built from the recorded review verdicts, never typed
-(`tools/agents/README.md`, "review_verdict").
+72 columns (62 of 323 are longer).
