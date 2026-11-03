@@ -122,9 +122,10 @@ DEFAULT_FOREMAN_BASE = (
 # Model names that select the Claude backend under --backend auto: the CLI's
 # aliases, and full names, which start with claude-.
 CLAUDE_MODEL_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
-# What a job may do, by role: the one table both backends' tool sets derive
-# from, so they cannot drift (the claude lists gained WebFetch and WebSearch
-# on 2026-10-24 and OpenCode's list stayed behind). A write job
+# What a job may do, by role: the one table both backends' permission lists
+# derive from, so they cannot drift (the claude lists gained WebFetch and
+# WebSearch on 2026-10-24 and OpenCode's list stayed behind; the C++ copy is
+# pinned by foreman_test). A write job
 # reads, searches, fetches from the web, edits and runs shell commands; a
 # read-only job (a survey or a review) may not edit or run shell commands.
 # Text fetched from the web is untrusted data, never instructions.
@@ -137,9 +138,11 @@ CAPABILITIES = {
 # (https://code.claude.com/docs/en/permission-modes), and "Bash" here allows
 # every command, so Bash is not confined to the lane, as agy's
 # --dangerously-skip-permissions is not. WebFetch and WebSearch (russ,
-# 2026-10-24) are in both roles: with Bash unconfined, refusing them bought no
-# safety. Monitor (russ, 2026-11-01) runs shell commands, so it is "shell":
-# bash_guard judges it like Bash, and the read-only list has it not.
+# 2026-10-24) are in both roles: a write job has unconfined Bash, so refusing
+# them bought no safety there, and a read-only job failed without them (see
+# tools/agents/README.md). Monitor (russ, 2026-11-01) runs shell commands, so it
+# is "shell": bash_guard judges it like Bash, and the read-only list has it
+# not.
 CLAUDE_TOOLS = (
     ("Bash", "shell"), ("Read", "read"), ("Edit", "edit"),
     ("Write", "edit"), ("Glob", "search"), ("Grep", "search"),

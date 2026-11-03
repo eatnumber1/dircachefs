@@ -2846,8 +2846,9 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   that fetched a web page in a probe (the rest is inferred: it may run code
   outside the `bash` and `edit` rules, and the claude backend has no tool
   like it); `task` starts a
-  subagent, which the claude backend does not give either
-  (`CLAUDE_SUBAGENT_TOOLS`); `skill` and `todowrite`, left at `ask`, are
+  subagent, which foreman gives an OpenCode run none of (a claude write
+  run can start one through `Agent`, which needs no permission, and
+  `CLAUDE_SUBAGENT_TOOLS` counts them); `skill` and `todowrite`, left at `ask`, are
   wrapped as `Unable to load skill ID` by SkillTool (see `opencode_denials`)
   and no foreman job needs them; `question` has nobody to answer it. The
   C++ backend keeps its own copy of the lists in `foreman_opencode.cc` (it
