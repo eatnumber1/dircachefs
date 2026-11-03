@@ -141,7 +141,9 @@ this toolchain; see their READMEs.
 
 LLVM: change `url`, `sha256` and `strip_prefix` of `llvm_distribution` in
 `MODULE.bazel`, `llvm_version` of the `toolchains_llvm` tag and
-`llvm_major_version`; the version must be one `toolchains_llvm` lists for
+`llvm_major_version`, and the `llvm-raw` source archive (below: its URL,
+sha256 and `strip_prefix`; `source_overlay_test` fails unless its tag is the
+toolchain's); the version must be one `toolchains_llvm` lists for
 Linux x86_64 (take the sha256 from its `github.jsonc`). Run `ldd` on the
 unpacked `bin/ld.lld` to see what else it needs. After a new LLVM or a new
 `toolchains_llvm`, check the skip list: `bazel test
@@ -173,6 +175,91 @@ Then add a row for every new binary package to `tools/sbom/debian_sources.tsv`
 names a release other than bookworm), or `//tools/sbom:sbom_test` fails.
 Changing any pin refetches the whole repository (see "What triggers a
 refetch").
+
+## The source overlay
+
+`MODULE.bazel` also pins llvm-project's source and the Bazel overlay that
+ships in it (`utils/bazel`), to build clang's libraries against our libc++
+(the one-copy effort, `docs/plan/notes/llvm-from-source-2026-10-24.md`).
+Nothing in the tools is built from it yet: the only target is
+`//third_party/llvm:support`, LLVM's Support library, which
+`//third_party/llvm:support_test` links into a guest test and runs.
+
+- `llvm-raw`: `llvm-project-22.1.8.src.tar.xz` from
+  `https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/`,
+  sha256
+  `922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888`
+  (160 MB; the unpacked tree is 2.4 GB according to the survey). The sha256
+  is the one the survey computed on its download (2026-10-24); Bazel checked
+  this step's fetch (2026-11-02) against it. The release's `.sig` was not
+  verified. It is an asset of the same tag as `LLVM-22.1.8-Linux-X64.tar.xz`,
+  so `pins.json` keeps its one `llvm-project` pin
+  (`toolchain_runtime`, tag and commit) and lists `llvm-raw` under
+  `repository` with the same purl; `source_overlay_test` checks that the
+  source URL, `strip_prefix`, `dcfs_llvm`'s URL, `llvm_version` and
+  `pins.json` name one version.
+- `llvm-project`: the overlay, made by `llvm_configure` from
+  `@llvm-raw//utils/bazel:configure.bzl` with `targets = ["X86"]` (the
+  attribute defaults to all 20 backends, `configure.bzl` `DEFAULT_TARGETS`).
+  The overlay's own `MODULE.bazel` cannot be a dependency (it creates
+  `llvm-raw` only as the root module, `extensions.bzl`), so this follows its
+  README, "Usage in Downstream Projects": import LLVM, then call the
+  configuration rule. Read at `llvmorg-22.1.8`: `utils/bazel/README.md`,
+  `configure.bzl`, `extensions.bzl`, `MODULE.bazel`, `.bazelrc`,
+  `llvm-project-overlay/llvm/BUILD.bazel` and `third-party/BUILD.bazel`.
+  The overlay is used unchanged: no patch (russ, 2026-10-24: "In general I'd
+  prefer leaving our third-party dependencies unmodified."), and flags are
+  not patches.
+- The overlay's `select()`s name `@llvm_zlib//:zlib-ng`, `@llvm_zstd//:zstd`
+  and `@pfm//:pfm_external` / `:pfm_system`, and Bazel resolves the labels of
+  every branch when it loads the package. Each is an empty `cc_library` in a
+  `new_local_repository` stub of `MODULE.bazel` (all three point at the empty
+  `stub/` directory), never a second zlib, zstd or libpfm
+  (`docs/rules/style/one-copy-of-each-library.md`);
+  `tools/repo_shape_libraries.txt` lists each as supplying no library, and
+  `source_overlay_test` fails if a stub is not empty or `stub/` holds more
+  than its README.
+- `overlay.bzl`'s `llvm_library` carries the switches that make the overlay
+  take the empty branches (`llvm_enable_zlib=false`, `llvm_enable_zstd=false`,
+  `pfm=disable`) in an outgoing transition. Flags in `.bazelrc` would do the
+  same, but any flag that names `@llvm-project` makes every Bazel command
+  load that repository first, so a command that has nothing to do with LLVM
+  would fetch the source and run `llvm_configure` in an output base that has
+  not (below, the timings). Depend on `//third_party/llvm:support`, not on
+  `@llvm-project//llvm:Support`, which would try to link the defaults. The
+  guest test checks `llvm::compression::zlib::isAvailable()` and
+  `zstd::isAvailable()` are false. Not yet checked: that the settings reach a
+  tool built in the exec configuration (tablegen), which Support does not
+  need; 25.160c has to.
+- `LLVM_VERSION_STRING` of the overlay's `llvm-config.h` is `22.1.8None`, not
+  `22.1.8`: `configure.bzl` does not parse the empty `LLVM_VERSION_SUFFIX` of
+  `cmake/Modules/LLVMVersion.cmake` and joins `None`. The guest test compares
+  `LLVM_VERSION_MAJOR`, `_MINOR` and `_PATCH`.
+- Everything is compiled by `@dcfs_llvm`'s clang against its libc++, like any
+  target. `--per_file_copt` excludes `external/`, so `-Werror` does not reach
+  LLVM's sources.
+
+Measured 2026-11-02 on this host (8 cores, other lanes running; load average
+7 to 15), lane limits `--jobs=4 --local_resources=cpu=4`, Bazel 9.2.0.
+`//third_party/llvm:support` is 211 actions, 187 of them `CppCompile`
+(`bazel aquery 'deps(//third_party/llvm:support)'`). CPU is the growth of
+`cutime + cstime` of the Bazel server in `/proc/<pid>/stat`; the times are
+Bazel's own, from `--profile` (wall clock of the command, without the wait
+in `tools/agents/bazel_gate.py` for a free slot, which is not Bazel's time):
+
+| What | Wall | CPU |
+|---|---:|---:|
+| fetch `@llvm-raw` and `@llvm-project` (`bazel fetch --repo=`), source not yet on disk | 120 s | 100 s, in the server |
+| `llvm_configure` alone (`bazel fetch --force --repo=@llvm-project`) | 90 s | not read |
+| `//third_party/llvm:support`, cold (`bazel clean`, `--disk_cache=` off) | 253 s | 426 s in children, 82 s in the server |
+| the same again (nothing changed) | 1.1 s | 0 |
+| after `bazel clean`, disk cache on and populated | 32 s | 0.6 s in children |
+
+The cold row's wall time includes Bazel's loading and analysis of the
+`@llvm-project//llvm` package. Disk: not measured. This worker may not run
+`du` on Bazel's directories, and the free space of the shared host moves by
+gigabytes for other reasons; the survey's figures (2.4 GB source, 89 MB cache
+for Support) are not repeated here. The cold figures are one run each.
 
 ## Upstream issue worth filing
 

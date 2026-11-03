@@ -7,7 +7,6 @@
 // parsers): a link that left Support out would fail on them.
 
 #include <cstdint>
-#include <string>
 
 #include "gtest/gtest.h"
 #include "llvm/ADT/StringRef.h"
@@ -17,7 +16,12 @@
 namespace {
 
 TEST(LlvmSupportTest, ReportsTheVersionOfThePinnedSource) {
-  EXPECT_EQ(std::string(LLVM_VERSION_STRING), "22.1.8");
+  // Not LLVM_VERSION_STRING: the overlay's configure.bzl does not parse the
+  // empty LLVM_VERSION_SUFFIX of cmake/Modules/LLVMVersion.cmake and joins
+  // "None", so that macro is "22.1.8None".
+  EXPECT_EQ(LLVM_VERSION_MAJOR, 22);
+  EXPECT_EQ(LLVM_VERSION_MINOR, 1);
+  EXPECT_EQ(LLVM_VERSION_PATCH, 8);
 }
 
 TEST(LlvmSupportTest, StringRefSplitsAtTheFirstSeparator) {

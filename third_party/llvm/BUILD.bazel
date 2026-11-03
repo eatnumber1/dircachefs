@@ -3,11 +3,13 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load(":overlay.bzl", "llvm_library")
 
 # See README.md. The repository is @dcfs_llvm (llvm.bzl, MODULE.bazel).
 exports_files([
     "extract.py",
     "llvm.bzl",
+    "overlay.bzl",
 ])
 
 py_library(
@@ -56,6 +58,15 @@ py_test(
     main = "source_overlay_test.py",
     tags = ["external"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# LLVM's Support library, from the source above, without zlib, zstd or
+# libpfm (overlay.bzl). Depend on this and not on @llvm-project//llvm:Support:
+# that one would try to link the overlay's defaults.
+llvm_library(
+    name = "support",
+    dep = "@llvm-project//llvm:Support",
+    visibility = ["//visibility:public"],
 )
 
 # The Support library built from that source links into a guest test and

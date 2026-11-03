@@ -146,9 +146,14 @@ class SourcePinTest(unittest.TestCase):
             "pkg:github/llvm/llvm-project")
 
     def test_the_guest_test_names_the_pinned_version(self):
-        # support_test.cc compares LLVM_VERSION_STRING with a literal.
-        version = self.versions()["dcfs_llvm tag"]
-        self.assertIn('"%s"' % version, read("support_test"))
+        # support_test.cc compares the version macros of the built source with
+        # literals.
+        major, minor, patch = self.versions()["dcfs_llvm tag"].split(".")
+        for name, number in (("MAJOR", major), ("MINOR", minor),
+                             ("PATCH", patch)):
+            with self.subTest(macro=name):
+                self.assertIn("EXPECT_EQ(LLVM_VERSION_%s, %s);" % (name, number),
+                              read("support_test"))
 
 
 class OverlayConfigTest(unittest.TestCase):
@@ -169,11 +174,11 @@ class OverlayConfigTest(unittest.TestCase):
         self.assertEqual(OVERLAY_SETTINGS, settings)
 
     def test_no_flag_of_the_overlay_is_global(self):
-        # A flag named in .bazelrc makes Bazel load @llvm-project (fetch the
-        # source, run llvm_configure, evaluate the globs of llvm/BUILD.bazel)
-        # at the start of every command, measured at 90 to 137 seconds for a
-        # build of a target that has nothing to do with LLVM. The transition
-        # of overlay.bzl applies them to the targets that use the overlay.
+        # A flag named in .bazelrc makes every command load @llvm-project
+        # first: in an output base that has not fetched it, a command that
+        # has nothing to do with LLVM fetches the source and runs
+        # llvm_configure. The transition of overlay.bzl applies the settings
+        # to the targets that use the overlay.
         self.assertNotIn("@llvm-project", read("bazelrc"))
 
 

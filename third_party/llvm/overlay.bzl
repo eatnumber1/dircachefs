@@ -1,2 +1,62 @@
 # SPDX-License-Identifier: MIT
-"""A dependency on the LLVM overlay with its optional dependencies off."""
+"""llvm_library(name, dep): a dependency on a library of the LLVM overlay
+(@llvm-project, MODULE.bazel `llvm_configure`) built with the overlay's
+optional dependencies switched off.
+
+The overlay would link zlib-ng, zstd and libpfm by default; the repository
+has one copy of each library (docs/rules/style/one-copy-of-each-library.md),
+so these settings turn them off. They are set by an outgoing transition and
+not by flags in .bazelrc: a flag that names @llvm-project makes every command
+load that repository first, so a command with nothing to do with LLVM would
+fetch the source and run llvm_configure in an output base that has not done
+so (third_party/llvm/README.md, "The source overlay").
+
+The settings are the ones the overlay's BUILD files document, read at
+llvmorg-22.1.8 (utils/bazel/llvm-project-overlay): `llvm_enable_zlib` and
+`llvm_enable_zstd`, bool_flags of third-party/BUILD.bazel, and `pfm`,
+llvm/BUILD.bazel's string_flag ("Usage: `--@llvm-project//llvm:pfm=<disable|
+external|system>`").
+
+How a transition is written is from https://bazel.build/extending/config
+("User-defined transitions": `transition(implementation, inputs, outputs)`
+attached to an attribute's `cfg`; "`ctx.attr` is forced to be a list" on a
+transitioned attribute, hence `ctx.attr.dep[0]`).
+"""
+
+load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+
+_SETTINGS = {
+    "@llvm-project//third-party:llvm_enable_zlib": False,
+    "@llvm-project//third-party:llvm_enable_zstd": False,
+    "@llvm-project//llvm:pfm": "disable",
+}
+
+def _without_optional_dependencies_impl(settings, attr):
+    _ignore = (settings, attr)
+    return _SETTINGS
+
+_without_optional_dependencies = transition(
+    implementation = _without_optional_dependencies_impl,
+    inputs = [],
+    outputs = _SETTINGS.keys(),
+)
+
+def _llvm_library_impl(ctx):
+    dep = ctx.attr.dep[0]
+    return [dep[CcInfo], DefaultInfo(files = dep[DefaultInfo].files)]
+
+llvm_library = rule(
+    implementation = _llvm_library_impl,
+    attrs = {
+        "dep": attr.label(
+            cfg = _without_optional_dependencies,
+            mandatory = True,
+            providers = [CcInfo],
+        ),
+        "_allowlist_function_transition": attr.label(
+            default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
+        ),
+    },
+    doc = "The cc library `dep` of @llvm-project, without zlib, zstd or libpfm.",
+    provides = [CcInfo],
+)
