@@ -85,9 +85,8 @@ absl::StatusOr<ProgramRun> GitOperations::Git(std::string_view directory,
               std::make_move_iterator(args.end()));
   // The runner has one thread, as an environment for the child requires
   // (dcfs/subprocess.h).
-  return RunProgram(
-      paths_.git, argv, capture,
-      {.environment = environment_, .replace_environment = true});
+  return RunProgram(paths_.git, argv, capture,
+                    {.environment = environment_, .replace_environment = true});
 }
 
 absl::Status GitOperations::GitSucceeds(std::string_view directory,
@@ -268,8 +267,9 @@ absl::Status GitOperations::FastForwardMain(const SpoolRequest & /*request*/,
                                            "--no-renames", "--diff-filter=A",
                                            "-z", "HEAD", std::string(commit)}));
   for (std::string_view path : absl::StrSplit(added, '\0', absl::SkipEmpty())) {
-    absl::StatusOr<struct stat> found = backing::Fstatat(
-        DirFd::Cwd(), absl::StrCat(paths_.main, "/", path), AT_SYMLINK_NOFOLLOW);
+    absl::StatusOr<struct stat> found =
+        backing::Fstatat(DirFd::Cwd(), absl::StrCat(paths_.main, "/", path),
+                         AT_SYMLINK_NOFOLLOW);
     if (StatusToErrno(found.status()) != ENOENT) {
       return FailedPreconditionErrorBuilder()
              << "main has an untracked or ignored file in the way of " << path
@@ -279,8 +279,9 @@ absl::Status GitOperations::FastForwardMain(const SpoolRequest & /*request*/,
   // --no-overwrite-ignore: an ignored file that comes in the way after the
   // check stops the merge, which would otherwise "Silently overwrite ignored
   // files from the merge result" (git-merge(1)).
-  return GitSucceeds(paths_.main, {"merge", "-q", "--ff-only",
-                                   "--no-overwrite-ignore", std::string(commit)});
+  return GitSucceeds(paths_.main,
+                     {"merge", "-q", "--ff-only", "--no-overwrite-ignore",
+                      std::string(commit)});
 }
 
 absl::StatusOr<std::string> GitOperations::KeepFetch(
@@ -366,9 +367,9 @@ absl::StatusOr<bool> GitOperations::MainAtCommit(
 
 absl::StatusOr<bool> GitOperations::MainHasKeepRef(const SpoolRequest &request,
                                                    std::string_view commit) {
-  ASSIGN_OR_RETURN(std::string keep,
-                   RefCommit(paths_.main,
-                             absl::StrCat("refs/heads/keep-", request.name())));
+  ASSIGN_OR_RETURN(
+      std::string keep,
+      RefCommit(paths_.main, absl::StrCat("refs/heads/keep-", request.name())));
   return keep == commit;
 }
 

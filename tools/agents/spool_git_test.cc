@@ -291,7 +291,8 @@ TEST_F(SpoolGitTest, TheMergeLandsInTheRunnersCheckoutAndLeavesMainAlone) {
   EXPECT_THAT(merged.tail, HasSubstr("merged: lane-1 feature"));
   EXPECT_EQ(Git(runner_, {"rev-parse", "refs/heads/main"}), feature_);
   EXPECT_EQ(MainRefs(), before);
-  EXPECT_THAT(ops.MainHasObjects(Request("merge", "feature"), feature_), IsOkAndHolds(false));
+  EXPECT_THAT(ops.MainHasObjects(Request("merge", "feature"), feature_),
+              IsOkAndHolds(false));
 }
 
 TEST_F(SpoolGitTest, AFailedMergeHasNoCommit) {
@@ -379,10 +380,10 @@ TEST_F(SpoolGitTest, AMainWithoutItsBranchRefusesEverything) {
 TEST_F(SpoolGitTest, AMainThatIsNoRepositoryFailsTheCheck) {
   testonly::RemoveAll(main_ + "/.git");
   GitOperations ops(Paths());
-  EXPECT_THAT(ops.MergeLaneCheck(Request("check", "feature")),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr(absl::StrCat("git rev-parse failed in ",
-                                              main_))));
+  EXPECT_THAT(
+      ops.MergeLaneCheck(Request("check", "feature")),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               HasSubstr(absl::StrCat("git rev-parse failed in ", main_))));
 }
 
 // A lock left in the runner's checkout (a crashed git): the reset's checkout
@@ -390,7 +391,8 @@ TEST_F(SpoolGitTest, AMainThatIsNoRepositoryFailsTheCheck) {
 TEST_F(SpoolGitTest, ALockedRunnerIndexFailsTheCheck) {
   WriteFile(runner_ + "/.git/index.lock", "");
   GitOperations ops(Paths());
-  absl::StatusOr<Outcome> check = ops.MergeLaneCheck(Request("check", "feature"));
+  absl::StatusOr<Outcome> check =
+      ops.MergeLaneCheck(Request("check", "feature"));
   EXPECT_THAT(check, StatusIs(absl::StatusCode::kFailedPrecondition,
                               HasSubstr("git checkout failed")));
   EXPECT_THAT(check.status().message(), HasSubstr("index.lock"));
@@ -563,9 +565,9 @@ TEST_F(PublishedTest, MainsHooksDoNotRunForTheRunnersGit) {
               IsOkAndHolds(HasSubstr("reference-transaction")));
 }
 
-// The runner's git takes none of its caller's GIT_* variables. GIT_DIR "specifies
-// a path to use instead of the default .git" (git(1)): set to the lane's, it
-// would answer for the lane instead of main.
+// The runner's git takes none of its caller's GIT_* variables. GIT_DIR
+// "specifies a path to use instead of the default .git" (git(1)): set to the
+// lane's, it would answer for the lane instead of main.
 TEST_F(SpoolGitTest, AnInheritedGitDirDoesNotRedirectTheRunnersGit) {
   // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
   EXPECT_EQ(setenv("GIT_DIR", (lane_ + "/.git").c_str(), 1), 0);
@@ -655,7 +657,8 @@ TEST_F(SpoolGitTest, AKeepFetchWhoseBranchMovesInTheFetchIsRefused) {
 
   EXPECT_EQ(Git(lane_, {"rev-parse", "refs/heads/feature"}), base_);
   EXPECT_EQ(MainRefs(), before);
-  EXPECT_THAT(ops.MainHasObjects(Request("keep_ref", "feature"), feature_), IsOkAndHolds(false));
+  EXPECT_THAT(ops.MainHasObjects(Request("keep_ref", "feature"), feature_),
+              IsOkAndHolds(false));
 }
 
 // A git that cannot be executed exits 127 (subprocess.h), which is no answer
@@ -749,8 +752,7 @@ class CrashBeforeFastForward : public Operations {
   bool IsFastForward(const SpoolRequest &request) override {
     return real_.IsFastForward(request);
   }
-  absl::StatusOr<Outcome> MergeLaneCheck(
-      const SpoolRequest &request) override {
+  absl::StatusOr<Outcome> MergeLaneCheck(const SpoolRequest &request) override {
     return real_.MergeLaneCheck(request);
   }
   Outcome MergeLaneMerge(const SpoolRequest &request) override {
@@ -797,7 +799,8 @@ TEST_F(SpoolGitRunnerTest, ACrashAfterThePublishIsCompletedOnRestart) {
   Runner first(spool_, crashing);
   EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
-  EXPECT_THAT(ops.MainHasObjects(Request("merge", "feature"), feature_), IsOkAndHolds(true));
+  EXPECT_THAT(ops.MainHasObjects(Request("merge", "feature"), feature_),
+              IsOkAndHolds(true));
 
   Runner restarted(spool_, ops);
   ASSERT_THAT(restarted.RecoverAndRun(), IsOk());
@@ -838,9 +841,9 @@ TEST_F(SpoolGitRunnerTest, ALockLeftInTheRunnersCloneStopsTheQueue) {
   GitOperations ops(Paths());
   Runner runner(spool_, ops);
 
-  EXPECT_THAT(runner.RecoverAndRun(),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("index.lock")));
+  EXPECT_THAT(
+      runner.RecoverAndRun(),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("index.lock")));
 
   EXPECT_EQ(Answer(), "no answer");
   EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),

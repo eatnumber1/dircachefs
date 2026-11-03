@@ -929,9 +929,8 @@ TEST_F(SpoolRunnerTest, AFailedResetOfTheRunnersCheckoutStopsTheRunner) {
     ops.merge_lane_check_status =
         absl::FailedPreconditionError("index.lock exists");
     Runner runner(spool_dir_, ops);
-    EXPECT_THAT(runner.RunOne(),
-                StatusIs(absl::StatusCode::kFailedPrecondition,
-                         HasSubstr("index.lock exists")))
+    EXPECT_THAT(runner.RunOne(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                          HasSubstr("index.lock exists")))
         << kind;
     EXPECT_FALSE(AnswerExists(kId));
     EXPECT_TRUE(IncomingExists(absl::StrCat(kId, ".json")));
@@ -966,9 +965,8 @@ TEST_F(SpoolRunnerTest, ARestartCheckThatCannotTellAnswersNothing) {
     FakeOperations ops;
     ops.cannot_tell = absl::FailedPreconditionError("git could not tell");
     Runner runner(spool_dir_, ops);
-    EXPECT_THAT(runner.Recover(),
-                StatusIs(absl::StatusCode::kDataLoss,
-                         HasSubstr("git could not tell")))
+    EXPECT_THAT(runner.Recover(), StatusIs(absl::StatusCode::kDataLoss,
+                                           HasSubstr("git could not tell")))
         << tc.record;
     EXPECT_THAT(ops.calls, ::testing::ElementsAreArray(tc.calls));
     EXPECT_FALSE(AnswerExists(kId));
@@ -997,7 +995,8 @@ TEST_F(SpoolRunnerTest, ARestartThatCannotTellWhetherMainHasTheObjectsStops) {
 // A fast-forward that a restart cannot finish (a runner killed inside `git
 // merge` leaves main's files part way to the commit): the error says who must
 // act, and nothing is answered.
-TEST_F(SpoolRunnerTest, ARestartThatCannotFinishTheFastForwardNamesTheOperator) {
+TEST_F(SpoolRunnerTest,
+       ARestartThatCannotFinishTheFastForwardNamesTheOperator) {
   FakeOperations ops;
   ops.main_has_objects = true;
   ops.fast_forward_main_status =
@@ -2297,10 +2296,9 @@ TEST_F(SpoolRunnerTest, TheWaitFailsWithoutIncoming) {
 TEST_F(SpoolRunnerTest, TheWaitFailsWhenIncomingGoesWhileItWaits) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
-  EXPECT_THAT(
-      runner.WaitForRequest(
-          {.before_read = [&] { testonly::RemoveAll(incoming_dir_); }}),
-      StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(runner.WaitForRequest(
+                  {.before_read = [&] { testonly::RemoveAll(incoming_dir_); }}),
+              StatusIs(absl::StatusCode::kNotFound));
 }
 
 // incoming/ renamed away while the wait watches it: the watch follows the
@@ -2312,10 +2310,13 @@ TEST_F(SpoolRunnerTest, TheWaitFailsWhenIncomingIsMovedAway) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
   std::string moved = absl::StrCat(spool_dir_, "/moved");
-  EXPECT_THAT(runner.WaitForRequest({.before_read = [&] {
-    ASSERT_THAT(syscalls::rename(incoming_dir_, moved), IsOk());
-    WriteFile(absl::StrCat(moved, "/.tmp-1"), "partial");
-  }}),
+  EXPECT_THAT(runner.WaitForRequest(
+                  {.before_read =
+                       [&] {
+                         ASSERT_THAT(syscalls::rename(incoming_dir_, moved),
+                                     IsOk());
+                         WriteFile(absl::StrCat(moved, "/.tmp-1"), "partial");
+                       }}),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("incoming/ was moved")));
 }

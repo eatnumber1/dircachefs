@@ -151,7 +151,8 @@ TEST(RunProgramTest, TheChildGetsTheVariablesGivenAndTheCallerDoesNot) {
 TEST(RunProgramTest, AReplacedEnvironmentIsOnlyTheVariablesGiven) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
   ASSERT_EQ(setenv("DCFS_SUBPROCESS_CALLERS", "the caller's", 1), 0);
-  std::string script = "echo \"$DCFS_SUBPROCESS_CALLERS|$DCFS_SUBPROCESS_TEST\"";
+  std::string script =
+      "echo \"$DCFS_SUBPROCESS_CALLERS|$DCFS_SUBPROCESS_TEST\"";
   std::vector<std::string> argv = {"sh", "-c", script};
   std::vector<std::pair<std::string, std::string>> environment = {
       {"DCFS_SUBPROCESS_TEST", "given"}};

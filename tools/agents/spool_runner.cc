@@ -644,10 +644,10 @@ absl::Status Runner::WaitForRequest(WaitHooks hooks) {
   // wait for a file written in place too. A watch the kernel removes (incoming/
   // deleted) sends IN_IGNORED, and the listing that follows fails. incoming/
   // renamed sends IN_MOVE_SELF ("Watched file/directory was itself moved").
-  RETURN_IF_ERROR(syscalls::inotify_add_watch(
-                      inotify, incoming_dir_,
-                      IN_CREATE | IN_MOVED_TO | IN_MOVE_SELF)
-                      .status());
+  RETURN_IF_ERROR(
+      syscalls::inotify_add_watch(inotify, incoming_dir_,
+                                  IN_CREATE | IN_MOVED_TO | IN_MOVE_SELF)
+          .status());
   // Ends at a request or an error: each pass lists incoming/, then blocks on
   // its events (no timer).
   for (;;) {

@@ -188,21 +188,22 @@ class SpoolRunnerMainGitTest : public SpoolRunnerMainTest {
     base_ = Git(main_, {"rev-parse", "HEAD"});
     feature_ = Git(lane, {"rev-parse", "HEAD"});
     ASSERT_THAT(syscalls::mkdir(spool_ + "/incoming", kDirMode), IsOk());
-    WriteFile(absl::StrCat(spool_, "/incoming/", kId, ".json"),
-              absl::StrCat(R"({"id":")", kId,
-                           R"(","kind":"merge","lane":"1","branch":"feature"})"));
+    WriteFile(
+        absl::StrCat(spool_, "/incoming/", kId, ".json"),
+        absl::StrCat(R"({"id":")", kId,
+                     R"(","kind":"merge","lane":"1","branch":"feature"})"));
   }
 
   // The flags of a runner over these repositories, with `git` as its git.
   std::vector<std::string> GitFlags(std::string_view git) const {
-    return {"--spool=" + spool_,
-            "--main_checkout=" + main_,
-            "--runner_checkout=" + lanes_ + "/runner",
-            "--lanes=" + lanes_,
-            absl::StrCat("--git=", git),
-            absl::StrCat("--merge_lane=", kMergeLaneFake, ",", kGit, ",",
-                         lanes_),
-            "--once"};
+    return {
+        "--spool=" + spool_,
+        "--main_checkout=" + main_,
+        "--runner_checkout=" + lanes_ + "/runner",
+        "--lanes=" + lanes_,
+        absl::StrCat("--git=", git),
+        absl::StrCat("--merge_lane=", kMergeLaneFake, ",", kGit, ",", lanes_),
+        "--once"};
   }
 
   // `git -C directory ARGS...`, which must exit 0: its output, trimmed.
@@ -250,9 +251,9 @@ TEST_F(SpoolRunnerMainGitTest, AProgramKilledMidMergeGrantsWhenItRestarts) {
   EXPECT_EQ(WTERMSIG(killed.wait_status), SIGKILL);
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), feature_);
   EXPECT_THAT(testonly::ReadFileToString(answer), Not(IsOk()));
-  EXPECT_THAT(testonly::ReadFileToString(
-                  absl::StrCat(spool_, "/work/", kId, ".json")),
-              IsOkAndHolds(HasSubstr(R"("stage":"published")")));
+  EXPECT_THAT(
+      testonly::ReadFileToString(absl::StrCat(spool_, "/work/", kId, ".json")),
+      IsOkAndHolds(HasSubstr(R"("stage":"published")")));
 
   Exit restarted = Run(GitFlags(kGit));
 

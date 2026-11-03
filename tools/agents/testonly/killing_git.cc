@@ -36,9 +36,8 @@ constexpr int kFailed = 2;
 
 // The commit HEAD of `repository` names.
 absl::StatusOr<std::string> Head(std::string_view repository) {
-  std::vector<std::string> argv = {std::string(kGit), "-C",
-                                   std::string(repository), "rev-parse",
-                                   "HEAD"};
+  std::vector<std::string> argv = {
+      std::string(kGit), "-C", std::string(repository), "rev-parse", "HEAD"};
   ASSIGN_OR_RETURN(dcfs::ProgramRun run,
                    dcfs::RunProgram(kGit, argv, dcfs::Capture::kStdout));
   if (run.wait_status != 0) {
