@@ -287,18 +287,17 @@ absl::Status RefuseWritableDirectoryOverReadOnly(
 // read-only directory makes it writable, a lane equal to the main checkout
 // all of main. The destinations as named and the directories they lead to are
 // both checked; a lane that lies in a read-only directory is the layout.
-absl::Status RefuseLaneOverReadOnly(const Config &config,
-                                    std::string_view lane,
+absl::Status RefuseLaneOverReadOnly(const Config &config, std::string_view lane,
                                     const std::vector<std::string> &ro) {
   for (size_t i = 0; i < ro.size(); ++i) {
     for (std::string_view lane_path : {std::string_view(config.lane), lane}) {
-      for (std::string_view dir : {std::string_view(config.ro_dirs[i]),
-                                   std::string_view(ro[i])}) {
-        if (IsOrContains(lane_path, dir)) {
+      for (std::string_view ro_path :
+           {std::string_view(config.ro_dirs[i]), std::string_view(ro[i])}) {
+        if (IsOrContains(lane_path, ro_path)) {
           return InvalidArgumentErrorBuilder()
                  << "lane '" << config.lane << "' (" << lane_path
                  << ") is or holds the read-only directory '"
-                 << config.ro_dirs[i] << "' (" << dir
+                 << config.ro_dirs[i] << "' (" << ro_path
                  << "): the lane's writable bind comes after it and would "
                  << "make it writable";
         }

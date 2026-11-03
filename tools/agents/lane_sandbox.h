@@ -112,8 +112,9 @@ std::string DirectoryIfPresent(std::string_view path);
 // passed name is empty, has an '=' or is not in `host_environment`, `command`
 // is empty, ro_dirs/rw_dirs repeat a directory, the lane is or holds an ro_dir,
 // or an rw_dir holds an ro_dir or lies in one outside the lane (the later
-// writable bind would undo the read-only one). Checks follow realpath(3): the resolved path is the bind source, the
-// given one the destination; the note's section 3 has the limit.
+// writable bind would undo the read-only one). Checks follow realpath(3): the
+// resolved path is the bind source, the given one the destination; the note's
+// section 3 has the limit.
 absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     const Config &config, std::span<const std::string> command);
 

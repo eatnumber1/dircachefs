@@ -3031,8 +3031,8 @@ checks above stay, as the alarm for a sandbox defect.
 The launcher is `--lane-sandbox-launcher PATH`, else
 `$DCFS_LANE_SANDBOX_LAUNCHER`, else
 `~/.local/libexec/dcfs/lane_sandbox_launcher` (`resolve_lane_sandbox_launcher`),
-and its bubblewrap is the `bwrap` beside it, which foreman passes as `--bwrap`. Install the two there, once and after every
-change to the launcher, with
+and its bubblewrap is the `bwrap` beside it, which foreman passes as `--bwrap`.
+Install the two there, once and after every change to the launcher, with
 
 ```sh
 bazel run //tools/agents:install_lane_sandbox
