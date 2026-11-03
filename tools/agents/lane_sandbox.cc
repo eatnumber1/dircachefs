@@ -297,6 +297,30 @@ absl::Status RefuseWritableOverReadOnly(const std::vector<std::string> &given,
   return absl::OkStatus();
 }
 
+// Whether a writable directory equals, holds or lies in the merge spool (F1 of
+// the slice 4 review, Defect 2): no worker inside the sandbox may write any
+// part of the spool.
+absl::Status RefuseWritableOverSpool(std::string_view what,
+                                    std::string_view given,
+                                    std::string_view resolved,
+                                    std::string_view spool,
+                                    std::string_view config_spool) {
+  for (std::string_view s : {spool, config_spool}) {
+    if (s.empty()) continue;
+    if (IsOrContains(resolved, s) || IsOrContains(given, s)) {
+      return InvalidArgumentErrorBuilder()
+             << what << " '" << given << "' equals or holds the merge spool '"
+             << s << "', which no worker may write";
+    }
+    if (IsOrContains(s, resolved) || IsOrContains(s, given)) {
+      return InvalidArgumentErrorBuilder()
+             << what << " '" << given << "' lies in the merge spool '" << s
+             << "', which no worker may write";
+    }
+  }
+  return absl::OkStatus();
+}
+
 void AppendDirectoryBinds(std::vector<std::string> &argv, std::string_view flag,
                           const std::vector<std::string> &sources,
                           const std::vector<std::string> &destinations) {
@@ -352,6 +376,29 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
     RETURN_IF_ERROR(RefuseWritableDirectoryOverReadOnly(
         "gate_slots", config.gate_slots, gate_slots, ro_dirs, lane,
         config.lane));
+  }
+  if (!config.spool_root.empty()) {
+    RETURN_IF_ERROR(RequireCleanAbsolute("spool_root", config.spool_root));
+    absl::StatusOr<std::string> resolved =
+        syscalls::realpath(config.spool_root);
+    std::string spool = resolved.ok() ? *std::move(resolved) : config.spool_root;
+    for (size_t i = 0; i < rw_dirs.size(); ++i) {
+      RETURN_IF_ERROR(RefuseWritableOverSpool(
+          "--rw_dirs", config.rw_dirs[i], rw_dirs[i], spool,
+          config.spool_root));
+    }
+    RETURN_IF_ERROR(RefuseWritableOverSpool("bazel_cache", config.bazel_cache,
+                                           cache, spool, config.spool_root));
+    if (!disk_cache.empty()) {
+      RETURN_IF_ERROR(RefuseWritableOverSpool(
+          "disk_cache", config.disk_cache, disk_cache, spool,
+          config.spool_root));
+    }
+    if (!gate_slots.empty()) {
+      RETURN_IF_ERROR(RefuseWritableOverSpool(
+          "gate_slots", config.gate_slots, gate_slots, spool,
+          config.spool_root));
+    }
   }
   std::vector<std::string> credentials;
   for (const std::string &file : config.credential_files) {

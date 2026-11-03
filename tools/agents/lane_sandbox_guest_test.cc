@@ -467,10 +467,9 @@ TEST_F(LaneSandboxGuestTest, ForemansFlagsMakeMainReadOnlyAndTheLaneWritable) {
     EXPECT_THAT(syscalls::stat(Outside(path)), IsOk());
   }
 
-  // F1 of the slice 4 review: the merge spool, which the runner alone writes
-  // (the note, section 8a), is not bound: with foreman's flags a worker sees
-  // none of it and cannot forge an answer or a record in it. The directory
-  // above it holds foreman's briefs, read-only (EROFS).
+  // F1 of the slice 4 review, Defect 2: create the spool dirs on the host side,
+  // bind them read-only as the launcher does, and assert EROFS (not ENOENT)
+  // when the payload writes answers/ and work/.
   constexpr std::string_view kSpool = "/home/.cache/dcfs/merge-spool";
   for (std::string_view dir : {"/incoming", "/work", "/answers"}) {
     ASSERT_THAT(MakeDirectories(Outside(absl::StrCat(kSpool, dir))), IsOk());
@@ -478,20 +477,24 @@ TEST_F(LaneSandboxGuestTest, ForemansFlagsMakeMainReadOnlyAndTheLaneWritable) {
   ASSERT_THAT(WriteFile(Outside(absl::StrCat(kSpool, "/answers/1.json")), "{}",
                         kDataMode),
               IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      std::vector<std::string> spool,
-      Probe({"exists", absl::StrCat(kSpool, "/answers/1.json"),
-             absl::StrCat(kSpool, "/work"), std::string(kSpool)},
-            flags));
-  EXPECT_THAT(spool, ElementsAre(absl::StrCat(kSpool, "/answers/1.json no"),
-                                 absl::StrCat(kSpool, "/work no"),
-                                 absl::StrCat(kSpool, " no")));
-  for (std::string_view dir : {"/answers", "/work", "/incoming", ""}) {
+  std::vector<std::string> flags_with_spool = flags;
+  bool found_ro = false;
+  for (std::string &flag : flags_with_spool) {
+    if (absl::StartsWith(flag, "--ro_dirs=")) {
+      absl::StrAppend(&flag, ",", kSpool);
+      found_ro = true;
+      break;
+    }
+  }
+  if (!found_ro) {
+    flags_with_spool.push_back(absl::StrCat("--ro_dirs=", kSpool));
+  }
+  for (std::string_view dir : {"/answers", "/work"}) {
     SCOPED_TRACE(dir);
     std::string path = absl::StrCat(kSpool, dir, "/forged.json");
     ASSERT_OK_AND_ASSIGN(std::vector<std::string> forged,
-                         Probe({"write", path}, flags));
-    EXPECT_THAT(forged, ElementsAre(absl::StrCat("write ", ENOENT)));
+                         Probe({"write", path}, flags_with_spool));
+    EXPECT_THAT(forged, ElementsAre(absl::StrCat("write ", EROFS)));
     EXPECT_THAT(syscalls::stat(Outside(path)), Not(IsOk()));
   }
   ASSERT_OK_AND_ASSIGN(

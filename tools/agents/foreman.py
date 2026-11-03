@@ -2331,8 +2331,14 @@ def refuse_unsafe_writable_dirs(rw, lane, home, main, resolve):
     main = resolve(main) if main else None
     for path in rw:
         path = resolve(os.path.normpath(os.path.abspath(path)))
-        if under(path, spool) or under(spool, path):
-            raise ValueError(f"{path!r} is, holds or lies in the merge spool "
+        if path == spool:
+            raise ValueError(f"{path!r} is the merge spool "
+                             f"{spool!r}, which no worker may write")
+        if under(path, spool):
+            raise ValueError(f"{path!r} lies in the merge spool "
+                             f"{spool!r}, which no worker may write")
+        if under(spool, path):
+            raise ValueError(f"{path!r} holds the merge spool "
                              f"{spool!r}, which no worker may write")
         if (main and not under(path, lane)
                 and (under(path, main) or under(main, path))):
@@ -2379,7 +2385,8 @@ def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
                 kept.append(path)
         return kept
 
-    flags = [f"--lane={os.path.abspath(lane)}"]
+    flags = [f"--lane={os.path.abspath(lane)}",
+             f"--spool_root={os.path.abspath(os.path.join(home, MERGE_SPOOL))}"]
     for flag, paths, exists in (
             ("ro_dirs", ro, is_dir), ("rw_dirs", rw, is_dir),
             ("credential_files",
@@ -3740,10 +3747,12 @@ def inside_sandbox_refusal(lane, main, mode, history_check, lane_writable):
     The mark is an environment variable, which a host shell may export, so it
     is believed only when main, which the launcher binds read-only, is a
     read-only mount (F3 of the slice 4 review); with no main checkout there
-    is nothing to prove it by. Every lane but the sandbox's own is read-only
-    inside, so a lane it cannot write is refused, and so is an orchestrator
-    run with the history check, which needs main's tip checked out at
-    <lane>.gate, beside the lane in the read-only lanes/ (F4).
+    is nothing to prove it by. An exported mark on a host with a read-only main
+    is a deliberate act (Defect 3 of the verification review): foreman honors
+    the mark when main is read-only. Every lane but the sandbox's own is
+    read-only inside, so a lane it cannot write is refused, and so is an
+    orchestrator run with the history check, which needs main's tip checked out
+    at <lane>.gate, beside the lane in the read-only lanes/ (F4).
     """
     if not main:
         return (f"{IN_LANE_SANDBOX} is set but the lane {lane} has no main "

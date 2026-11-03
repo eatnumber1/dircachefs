@@ -975,12 +975,14 @@ TEST(BuildBwrapArgvTest,
 TEST(BuildBwrapArgvTest, RefusesAWritableDirectoryInOrAboveTheSpoolRoot) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
   Config &config = fixture.config;
-  std::string spool = absl::StrCat(fixture.root, "/spool");
+  std::string data = absl::StrCat(fixture.root, "/data");
+  std::string spool = absl::StrCat(data, "/spool");
   std::string inside = absl::StrCat(spool, "/answers");
+  ASSERT_THAT(syscalls::mkdir(data, 0755), IsOk());
   ASSERT_THAT(syscalls::mkdir(spool, 0755), IsOk());
   ASSERT_THAT(syscalls::mkdir(inside, 0755), IsOk());
   config.spool_root = spool;
-  for (const std::string &rw : {spool, inside, fixture.root}) {
+  for (const std::string &rw : {spool, inside, data}) {
     config.rw_dirs = {rw};
     EXPECT_THAT(
         BuildBwrapArgv(config, fixture.command),
