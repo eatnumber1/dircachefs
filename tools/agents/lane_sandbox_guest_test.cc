@@ -457,6 +457,14 @@ TEST_F(LaneSandboxGuestTest, ForemansFlagsMakeMainReadOnlyAndTheLaneWritable) {
                          Probe({"write", path}, flags));
     EXPECT_THAT(refused, ElementsAre(absl::StrCat("write ", EROFS)));
   }
+  // Defect 4a: statvfs proof against real read-only and read-write mounts.
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> ro_mount,
+                       Probe({"statvfs", checkout}, flags));
+  EXPECT_THAT(ro_mount, ElementsAre("statvfs ro"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> rw_mount,
+                       Probe({"statvfs", lane}, flags));
+  EXPECT_THAT(rw_mount, ElementsAre("statvfs rw"));
+
   writable.push_back(lane);
   for (const std::string &dir : writable) {
     SCOPED_TRACE(dir);
@@ -1021,23 +1029,27 @@ TEST_F(LaneSandboxGuestTest, SigkillOfTheLauncherEndsEveryProcessInsideAnyway) {
 // The marker is a file of the lane (writable, and seen from outside).
 TEST_F(LaneSandboxGuestTest,
        SigtermOfTheLauncherIsAHardKillThePayloadNeverHears) {
-  std::string marker = absl::StrCat(kLane, "/term_seen");
+  std::string ran_marker = absl::StrCat(kLane, "/ran");
+  std::string term_marker = absl::StrCat(kLane, "/term_seen");
   ASSERT_OK_AND_ASSIGN(
       Started started,
-      Start(host_, Argv({std::string(kProbe), "catch-term", marker})));
+      Start(host_, Argv({std::string(kProbe), "catch-term", ran_marker,
+                         term_marker})));
   testonly::ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
-      std::move(started), Outside(marker));
+      std::move(started), Outside(ran_marker), Outside(term_marker));
 }
 
 // The control: given the signal itself the payload runs its handler, so the
 // test above shows the payload was not told, not that it cannot be.
 TEST_F(LaneSandboxGuestTest, ThePayloadThatIsGivenSigtermItselfRunsItsHandler) {
-  std::string marker = absl::StrCat(kLane, "/term_seen");
+  std::string ran_marker = absl::StrCat(kLane, "/ran");
+  std::string term_marker = absl::StrCat(kLane, "/term_seen");
   ASSERT_OK_AND_ASSIGN(
       Started started,
-      Start(host_, Argv({std::string(kProbe), "catch-term", marker})));
-  testonly::ExpectSigtermOfThePayloadRunsItsHandler(std::move(started),
-                                                    Outside(marker));
+      Start(host_, Argv({std::string(kProbe), "catch-term", ran_marker,
+                         term_marker})));
+  testonly::ExpectSigtermOfThePayloadRunsItsHandler(
+      std::move(started), Outside(ran_marker), Outside(term_marker));
 }
 
 }  // namespace

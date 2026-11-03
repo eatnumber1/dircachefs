@@ -4643,17 +4643,6 @@ class LaneSandboxTest(unittest.TestCase):
         self.assertIn("no main checkout", stderr)
         self.assertFalse(self._agy_ran())
 
-    def test_a_mount_is_read_only_when_statvfs_says_so(self):
-        # statvfs(3): f_flag has ST_RDONLY for a mount mounted read-only; a
-        # read-only bind (bubblewrap's --ro-bind) sets it on the bind.
-        for flag, expected in ((os.ST_RDONLY, True), (os.ST_NOSUID, False),
-                               (0, False)):
-            with mock.patch.object(
-                    foreman.os, "statvfs",
-                    return_value=mock.Mock(f_flag=flag)) as statvfs:
-                self.assertIs(foreman.mount_is_read_only("/m"), expected)
-            statvfs.assert_called_once_with("/m")
-
     def test_an_orchestrator_run_inside_a_sandbox_is_refused_up_front(self):
         # F4: its history check needs main's tip checked out at <lane>.gate,
         # a sibling of the lane in lanes/, which is read-only inside. Refused

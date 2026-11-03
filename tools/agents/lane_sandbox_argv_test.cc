@@ -913,9 +913,24 @@ TEST(BuildBwrapArgvTest, AWritableDirectoryInTheLaneIsAllowedInAReadOnlyOne) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
   Config &config = fixture.config;
   std::string output = absl::StrCat(config.lane, "/.review");
+  std::string other_lane = absl::StrCat(fixture.root, "/lanes/lane-2");
+  std::string outside_output = absl::StrCat(other_lane, "/.review");
   ASSERT_THAT(syscalls::mkdir(output, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(other_lane, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(outside_output, 0755), IsOk());
   config.ro_dirs = {absl::StrCat(fixture.root, "/lanes")};
+
+  // Outside the lane: refused because it lies in read-only /lanes.
+  config.rw_dirs = {outside_output};
+  EXPECT_THAT(
+      BuildBwrapArgv(config, fixture.command),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               AllOf(HasSubstr(absl::StrCat("rw_dirs '", outside_output, "'")),
+                     HasSubstr("read-only"))));
+
+  // In the lane: allowed despite lying in read-only /lanes.
   config.rw_dirs = {output};
+  EXPECT_THAT(BuildBwrapArgv(config, fixture.command), IsOk());
   std::vector<std::string> options = Options(fixture);
   EXPECT_GT(IndexOf(options, "--bind", output, output),
             IndexOf(options, "--bind", config.lane, config.lane));

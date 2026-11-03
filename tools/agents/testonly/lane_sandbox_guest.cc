@@ -403,7 +403,8 @@ void ExpectSigkillOfTheLauncherEndsEveryProcessInside(Started started) {
 }
 
 void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
-    Started started, const std::string &marker) {
+    Started started, const std::string &ran_marker,
+    const std::string &term_marker) {
   pid_t launcher = started.pid;
   bool reaped = false;
   absl::Cleanup stop_launcher = [&] {
@@ -413,6 +414,7 @@ void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
   };
   ASSERT_OK_AND_ASSIGN(std::string said, ReadFirstLine(started.output));
   ASSERT_EQ(said, "ready\n");
+  EXPECT_THAT(syscalls::stat(ran_marker), IsOk());
   std::vector<ProcStat> watched = Descendants(AllProcesses(), launcher);
   // bwrap's init (inside pid 1) and the payload (2) at least.
   ASSERT_THAT(watched.size(), Gt(1u));
@@ -432,11 +434,12 @@ void ExpectSigtermOfTheLauncherIsAHardKillOfThePayload(
   ExpectEveryProcessDead(pidfds);
   // The payload was killed (--die-with-parent, the PID namespace's init), not
   // told: its handler did not run.
-  EXPECT_THAT(syscalls::stat(marker), Not(IsOk()));
+  EXPECT_THAT(syscalls::stat(term_marker), Not(IsOk()));
 }
 
 void ExpectSigtermOfThePayloadRunsItsHandler(Started started,
-                                             const std::string &marker) {
+                                             const std::string &ran_marker,
+                                             const std::string &term_marker) {
   pid_t launcher = started.pid;
   bool reaped = false;
   absl::Cleanup stop_launcher = [&] {
@@ -446,13 +449,14 @@ void ExpectSigtermOfThePayloadRunsItsHandler(Started started,
   };
   ASSERT_OK_AND_ASSIGN(std::string said, ReadFirstLine(started.output));
   ASSERT_EQ(said, "ready\n");
+  EXPECT_THAT(syscalls::stat(ran_marker), IsOk());
   ASSERT_OK_AND_ASSIGN(pid_t payload, PayloadPid(launcher));
   ASSERT_THAT(syscalls::kill(payload, SIGTERM), IsOk());
   int status = 0;
   ASSERT_THAT(syscalls::waitpid(launcher, &status, 0), IsOk());
   reaped = true;
   EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0) << status;
-  EXPECT_THAT(syscalls::stat(marker), IsOk());
+  EXPECT_THAT(syscalls::stat(term_marker), IsOk());
 }
 
 }  // namespace dcfs::testonly
