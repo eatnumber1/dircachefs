@@ -1367,6 +1367,7 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":lane_fixture",
+        ":model_chain_lib",
         ":sweeps_lib",
     ],
 )

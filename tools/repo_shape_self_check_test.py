@@ -2445,7 +2445,7 @@ class RealModelRegistryTest(unittest.TestCase):
 # The shrink-only lists of the comment rules.
 NEW_LISTS = ("repo_shape_step_numbers.txt", "repo_shape_comment_blocks.txt",
              "repo_shape_first_person.txt", "repo_shape_shell_files.txt",
-             "repo_shape_shell_shebangs.txt")
+             "repo_shape_shell_shebangs.txt", "repo_shape_model_ids.txt")
 
 
 class CliFixture:
@@ -2881,6 +2881,61 @@ class RealBazelClientsTest(unittest.TestCase):
         for path, reason in rows:
             with self.subTest(path=path):
                 self.assertGreaterEqual(len(reason.split()), 4, reason)
+
+
+class ModelIdsTest(unittest.TestCase):
+    """repo_shape.model_ids: a top-level tools/agents source (not a test,
+    not the chain data or the meters) names no model id: the route a job
+    runs on is the one model_chain.py pick names
+    (docs/rules/process/route-before-dispatch.md), except the known ones
+    counted per file in tools/repo_shape_model_ids.txt, a list that only
+    shrinks."""
+
+    LIST = "tools/repo_shape_model_ids.txt"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def problems(self, files, allow=""):
+        write(self.root, self.LIST, "# known\n" + allow)
+        for path, text in files.items():
+            write(self.root, path, text)
+        return repo_shape.model_ids(self.root, tracked=sorted(files))
+
+    def test_a_clean_file_passes(self):
+        self.assertEqual(
+            [], self.problems({"tools/agents/x.py": "import model_chain\n"}))
+
+    def test_a_named_model_id_fails(self):
+        problems = self.problems(
+            {"tools/agents/x.py": 'MODEL = "gemini-3.8-flash-medium"\n'})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/agents/x.py: has 1 model id(s), 0 known",
+                      problems[0])
+        self.assertIn(self.LIST, problems[0])
+        self.assertIn("; fix: ", problems[0])
+        self.assertIn("docs/rules/process/route-before-dispatch.md",
+                      problems[0])
+
+    def test_an_allowlisted_file_passes(self):
+        self.assertEqual(
+            [], self.problems(
+                {"tools/agents/x.py": 'MODEL = "gemini-3.8-flash-medium"\n'},
+                allow="tools/agents/x.py 1 | the name is the test's subject\n"
+            ))
+
+    def test_an_allowlist_count_above_the_actual_fails(self):
+        problems = self.problems(
+            {"tools/agents/x.py": "import model_chain\n"},
+            allow="tools/agents/x.py 1 | it named one once\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/repo_shape_model_ids.txt: lists 1 for "
+                      "tools/agents/x.py, which has 0 (the list only "
+                      "shrinks)", problems[0])
 
 
 class OneCopyOfEachLibraryTest(unittest.TestCase):
@@ -3511,7 +3566,8 @@ TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans",
                      "carried_copies", "step_numbers_in_comments",
                      "long_comment_blocks", "first_person_in_docs",
                      "rule_anchor_links", "waiting_loops",
-                     "bazel_through_the_gate", "shell_in_the_tree"})
+                     "bazel_through_the_gate", "shell_in_the_tree",
+                     "model_ids"})
 EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
@@ -3520,6 +3576,8 @@ MUTATIONS = {
         root, ONE_COPY_LIST, "# known\n"),
     "bazel_through_the_gate": lambda root: write(
         root, "tools/x.sh", "#!/bin/bash\nbazel test //x\n"),
+    "model_ids": lambda root: write(
+        root, "tools/agents/new_tool.py", 'MODEL = "gemini-3.8-flash"\n'),
     "formal_model_registry": lambda root: write(
         root, MODELS_LIST, "# known\ngadget | widget/main | - | -\n"),
     "xfstests_slow_shards": lambda root: write(

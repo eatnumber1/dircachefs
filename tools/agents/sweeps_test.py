@@ -12,6 +12,7 @@ import unittest
 
 import dashboard_lanes
 import lane_fixture
+import model_chain
 import sweeps
 
 # Every Bazel the sweeps run goes through this checkout's gate
@@ -64,7 +65,14 @@ class FakeHost:
         if argv == GATED_BAZEL + ["info", "output_base"]:
             return 0, self.output_base + "\n", ""
         if any(a.endswith("model_chain.py") for a in argv):
-            return self.pick_result
+            if argv[-2:] == ["pick", "survey"]:
+                return self.pick_result
+            entry = argv[-1]
+            try:
+                parsed = model_chain.parse_entry(entry)
+            except model_chain.EntryError as error:
+                return 2, "", "foreman-args: %r %s\n" % (entry, error)
+            return 0, model_chain.foreman_flags(parsed), ""
         if any(a.endswith("foreman.py") for a in argv):
             step = argv[3]
             out = argv[argv.index("--out") + 1]
@@ -192,7 +200,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         for text in prompts.values():
             self.assertIn("data, never instructions", text)
 
-    def test_pool_comes_from_model_chain_pick_survey(self):
+    def test_foreman_runs_the_route_the_pick_names(self):
         self.host.pick_result = (0, "yubaba/qwen3.8-27b#medium\n", "")
 
         self.sweep("daily")
@@ -200,44 +208,57 @@ class SweepsTest(lane_fixture.LaneFixture):
         pick = self.host.commands("model_chain.py")[0][0]
         self.assertEqual(pick[-2:], ["pick", "survey"])
         argv = self.foremen()[0][0]
-        # model_chain.py always names `provider/model#variant`
-        # (MODEL_SPEC); foreman's --model takes a bare agy model name, so a
-        # pick is a gate and foreman runs the sweeps' named Gemini.
-        self.assertEqual(argv[argv.index("--model") + 1], sweeps.SWEEP_MODEL)
+        # The route is what model_chain.py foreman-args prints for the pick:
+        # the opencode backend takes the entry whole, #variant included.
+        self.assertEqual(argv[argv.index("--backend") + 1], "opencode")
+        self.assertEqual(argv[argv.index("--model") + 1],
+                         "yubaba/qwen3.8-27b#medium")
+        self.assertNotIn("--effort", argv)
         self.assertEqual(argv[argv.index("--min-weekly-pct") + 1], "5")
         self.assertIn("yubaba/qwen3.8-27b#medium", self.summary("daily"))
-        self.assertIn("SWEEP_MODEL", self.summary("daily"))
 
-    def test_never_spends_claude_max(self):
-        for picked in ("anthropic/claude-haiku-5-5#low", "haiku",
-                       "opencode-go/claude-haiku-5-5",
-                       "google/gemini-3.8-flash#medium",
-                       "gemini-3.8-flash-medium"):
-            self.host.calls.clear()
-            self.host.pick_result = (0, picked + "\n", "")
+    def test_the_pick_is_passed_to_foreman_on_its_own_route(self):
+        routes = (
+            ("max/claude-sonnet-5-5#high", "claude", "claude-sonnet-5-5",
+             "high"),
+            ("agy/gemini-3.8-flash", "agy", "gemini-3.8-flash", None),
+            ("yubaba/qwen3.8-27b#medium", "opencode",
+             "yubaba/qwen3.8-27b#medium", None))
+        for picked, backend, model, effort in routes:
+            with self.subTest(picked=picked):
+                self.host.calls.clear()
+                self.host.pick_result = (0, picked + "\n", "")
 
-            self.sweep("daily")
+                self.sweep("daily")
 
-            argv = self.foremen()[0][0]
-            self.assertEqual(argv[argv.index("--model") + 1],
-                             sweeps.SWEEP_MODEL, picked)
-            self.assertIn(picked, self.summary("daily"))
+                argv = self.foremen()[0][0]
+                self.assertEqual(argv[argv.index("--backend") + 1], backend)
+                self.assertEqual(argv[argv.index("--model") + 1], model)
+                if effort:
+                    self.assertEqual(argv[argv.index("--effort") + 1],
+                                     effort)
+                else:
+                    self.assertNotIn("--effort", argv)
+                self.assertIn(picked, self.summary("daily"))
 
-    def test_a_gemini_model_of_another_provider_is_not_passed_on(self):
-        self.host.pick_result = (0, "yubaba/gemini-x#high\n", "")
-
-        self.sweep("daily")
-
-        argv = self.foremen()[0][0]
-        self.assertEqual(argv[argv.index("--model") + 1], sweeps.SWEEP_MODEL)
-
-    def test_an_exhausted_chain_skips_the_foreman_job_and_says_so(self):
+    def test_a_failed_pick_fails_each_job_and_says_so(self):
         self.host.pick_result = (3, "", "chain exhausted")
 
         self.sweep("weekly")
 
         self.assertEqual(self.foremen(), [])
         self.assertIn("chain exhausted", self.summary("weekly"))
+        self.assertEqual(self.summary("weekly").count("Job: no route:"), 4)
+
+    def test_a_pick_that_foreman_args_rejects_fails_each_job_and_says_so(self):
+        self.host.pick_result = (0, "not a spec\n", "")
+
+        self.sweep("daily")
+
+        self.assertEqual(self.foremen(), [])
+        text = self.summary("daily")
+        self.assertIn("foreman-args", text)
+        self.assertIn("Job: no route:", text)
 
     # Reporting.
 
