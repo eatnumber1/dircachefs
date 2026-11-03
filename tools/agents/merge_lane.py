@@ -230,7 +230,7 @@ def check_review(env, lane_dir, branch, old, tip):
     that a direct merge_lane run does not skip it. Judged in the lane, which
     has every commit a record names (a rebase leaves the commit the verdicts
     were carried from out of the branch main fetches), against `old`, main's
-    commit that the tip fast-forwards. Like the pre-merge record, no trace
+    commit that the tip fast-forwards. Unlike the pre-merge record, no trace
     event: formal/mergegate*.tla model the red-main gate and the evidence
     check, and a merge refused here never reaches either."""
     problem, _ = review_verdict.judge(lane_dir, env.dashboard_dir, tip, old)

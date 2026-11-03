@@ -1125,12 +1125,13 @@ makes a new tree too, but one nobody needs to read again when it keeps the
 patch: `record --commit NEW --rebased-from OLD` carries every record of
 OLD's tree to NEW's, each marked `rebased_from: OLD`, when OLD's tree may
 merge and the change of NEW over its merge base with `--main` is the
-change of OLD over its own, as `git patch-id --stable` of the two diffs
-says (git-patch-id(1): the ID of a patch, with line numbers and whitespace
-ignored). A rebase that had to change the patch (a conflict resolved) is
-refused, and the new tree needs a review. land and merge_lane check the
-patch and OLD's verdicts again when they judge, in the lane, which keeps
-OLD after the rebase.
+change of OLD over its own, as `git patch-id --verbatim` of the two diffs
+says (git-patch-id(1): the ID of a patch, with line numbers ignored and no
+whitespace stripped, since indentation is code in Python, YAML and
+Makefiles). A rebase that had to change the patch (a conflict resolved, a
+line re-indented) is refused, and the new tree needs a review. land and
+merge_lane check the patch and OLD's verdicts again when they judge, in the
+lane, which keeps OLD after the rebase.
 
 **Who records, and why a tool.** The foreman (or the orchestrator) that ran
 the round, right after the reviewer's report, with the commit id the review

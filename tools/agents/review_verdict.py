@@ -131,9 +131,13 @@ def write_entry(directory, entry):
 
 
 def patch_id(repo, main, commit):
-    """`git patch-id --stable` of the change `commit` makes over its merge
-    base with `main` (git-patch-id(1): the ID of a diff, line numbers and
-    whitespace ignored), or None when the change is empty or git fails."""
+    """`git patch-id --verbatim` of the change `commit` makes over its merge
+    base with `main`, or None when the change is empty or git fails.
+    git-patch-id(1): `--stable` ignores all whitespace in the patch and
+    `--verbatim` strips none; git 2.43 refuses the two together, and
+    `--verbatim` alone gives one ID for the file diffs in either order (tried
+    in a scratch repository). The ID ignores line numbers only, because
+    indentation is code in Python, YAML and Makefiles."""
     status, base = git(repo, "merge-base", main, commit)
     if status != 0:
         return None
@@ -142,7 +146,7 @@ def patch_id(repo, main, commit):
                        commit)
     if status != 0 or not diff:
         return None
-    status, out = git(repo, "patch-id", "--stable", stdin=diff + "\n")
+    status, out = git(repo, "patch-id", "--verbatim", stdin=diff + "\n")
     return out.split()[0] if status == 0 and out else None
 
 
@@ -152,7 +156,7 @@ def same_patch_problem(repo, main, old, new):
     before, after = patch_id(repo, main, old), patch_id(repo, main, new)
     if before is None or before != after:
         return ("the change of %s over its merge base with %s is not that of "
-                "%s (git patch-id --stable: %s, %s): a rebase that changed "
+                "%s (git patch-id --verbatim: %s, %s): a rebase that changed "
                 "the patch needs a review of the new tree" % (
                     new[:12], main, old[:12], after, before))
     return None
