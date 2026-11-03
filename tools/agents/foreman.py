@@ -4163,7 +4163,9 @@ def run_foreman(
     if dirt:
         print(f"foreman: {dirt}; not starting.", file=sys.stderr)
         return end(2, f"refused: {dirt}")
-    inside = bool(environ.get(IN_LANE_SANDBOX))
+    # The launcher's only value (lane_sandbox.cc, AppendEnvironment): another
+    # is the host's own variable, and the run is wrapped.
+    inside = environ.get(IN_LANE_SANDBOX) == "1"
     if inside and not os.access(lane, os.W_OK):
         why = (f"the lane {lane} is not writable in this lane sandbox (only "
                "the sandbox's own lane is); not starting")
@@ -5114,7 +5116,8 @@ def main(argv, environ=os.environ):
         if not launcher:
             parser.error("--lane-sandbox on needs --lane-sandbox-launcher "
                          "PATH or $DCFS_LANE_SANDBOX_LAUNCHER")
-        # Popen runs it with the CLI's cwd, the lane.
+        # Popen runs it with the child's cwd (the lane, or a review's cwd in
+        # the main checkout), so a relative path would name another file.
         launcher = os.path.abspath(launcher)
     if args.deciding_review and not args.read_only:
         parser.error("--deciding-review needs --read-only")

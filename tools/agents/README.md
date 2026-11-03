@@ -3044,9 +3044,10 @@ agents' shell variables (`AGENT_SHELL_ENVIRONMENT`: `SHELL=/bin/bash` so far).
 The launcher reads flags from a file too: `--flagfile=FILE`, one flag per
 line (abseil's own). A launcher that
 refuses (exit 125, the reason on the CLI's stderr) fails the session; nothing
-runs unwrapped. A run inside a sandbox (`DCFS_IN_LANE_SANDBOX`, which the
-launcher sets) is not wrapped again; it is refused, exit 2, when it cannot
-write its lane, since every lane but the sandbox's own is read-only there.
+runs unwrapped. A run inside a sandbox (`DCFS_IN_LANE_SANDBOX=1`, which the
+launcher sets; another value is the host's, and wrapped) is not wrapped
+again; it is refused, exit 2, when it cannot write its lane, since every lane
+but the sandbox's own is read-only there.
 
 Not wrapped yet: `foreman_session.py`'s turns. A detached run does not outlive
 the sandbox it started in (the PID namespace ends with the payload), so a

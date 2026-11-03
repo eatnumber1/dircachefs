@@ -2,8 +2,9 @@
 // lane_sandbox_launcher [flags] -- COMMAND [ARGS...]
 // Runs COMMAND in one lane's sandbox (lane_sandbox.h): the process becomes
 // bubblewrap, so its exit status is the command's and killing it kills
-// everything inside. Exit codes: the command's (128+N for signal N); 2 usage;
-// 125 refused or failed to start, with the command not run. The flags may come
+// everything inside. Exit codes: the command's (128+N for signal N); 1 abseil
+// refused the flags (a bad --flagfile among them); 2 usage; 125 refused or
+// failed to start; on 1, 2 and 125 the command has not run. The flags may come
 // from a file, one per line, by abseil's --flagfile=FILE (absl/flags/parse.cc,
 // ReadFromFlagfile; lane_sandbox_launcher_test, AFlagsFileGivesTheFlags...).
 #include <cstddef>
