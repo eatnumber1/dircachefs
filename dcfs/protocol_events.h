@@ -241,6 +241,7 @@ struct Request {
   unsigned int flags = 0;  // rename flags; an ioctl's command; setattr's to_set
   int64_t offset = 0;      // readdir offset
   int ioctl_arg = 0;       // an FS_IOC_SETFLAGS's flags (FUSE sends an int)
+  uint64_t unique = 0;     // the FUSE header's unique; 0 outside a request
 
   template <typename Sink>
   friend void AbslStringify(Sink &sink, const Request &request) {

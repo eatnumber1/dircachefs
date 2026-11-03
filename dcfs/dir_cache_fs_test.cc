@@ -1822,6 +1822,59 @@ class RetryCounter final : public ProtocolEvents {
   int populations = 0;
 };
 
+constexpr uint64_t kUniqueA = 4242;
+constexpr uint64_t kUniqueB = 4243;
+constexpr uint64_t kUniqueC = 4244;
+
+// Records the `unique` each request began with.
+class UniqueRecorder final : public ProtocolEvents {
+ public:
+  void RequestBegin(Context &, const events::Request &request) override {
+    begun.push_back(request.unique);
+  }
+  void CheckRequestBegin(Context &, const events::Bookkeeping &,
+                         const events::Request &request) override {
+    checked.push_back(request.unique);
+  }
+  std::vector<uint64_t> begun;
+  std::vector<uint64_t> checked;
+};
+
+// The unique in ctx_.request_unique (where SessionLoop publishes it) reaches
+// the request a served operation begins with (the join key of the kernel's
+// trace): the request-begin observers see it.
+TEST_F(DirCacheFSTest, ARequestCarriesThePublishedUnique) {
+  Start();
+  UniqueRecorder recorder;
+  observers_->Add(&recorder);
+  ctx_.request_unique = kUniqueA;
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  ctx_.request_unique = 0;
+  observers_->Remove(&recorder);
+  EXPECT_THAT(recorder.begun, ::testing::Contains(kUniqueA));
+  EXPECT_THAT(recorder.checked, ::testing::Contains(kUniqueA));
+}
+
+// Likewise for FORGET and BATCH_FORGET, which begin no protocol-event frame.
+TEST_F(DirCacheFSTest, AForgetCarriesThePublishedUnique) {
+  WriteFile(Path("a"));
+  Start();
+  auto [first, entry] = Lookup(kRootInode, "a");
+  ASSERT_EQ(first.error, 0);
+  ASSERT_EQ(Lookup(kRootInode, "a").first.error, 0);
+  InodeId id = static_cast<InodeId>(entry.nodeid);
+  UniqueRecorder recorder;
+  observers_->Add(&recorder);
+  ctx_.request_unique = kUniqueB;
+  Forget(id, 1);
+  ctx_.request_unique = kUniqueC;
+  BatchForget({{id, 1}});
+  ctx_.request_unique = 0;
+  observers_->Remove(&recorder);
+  // Neither is a protocol-event frame: only the invariant checks see them.
+  EXPECT_THAT(recorder.checked, ::testing::ElementsAre(kUniqueB, kUniqueC));
+}
+
 // --- Phase 1 refuses nothing ----------------------------------------------
 //
 // An unlink or a rename acts on what its name holds, and only a change of
@@ -9642,19 +9695,32 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   for (int i = 0; i < 40; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  SessionLoop loop(se_);
+  SessionLoop loop(se_, &ctx_.request_unique);
   ctx_.interrupts = &loop;
+  UniqueRecorder recorder;
+  observers_->Add(&recorder);
   const uint64_t readdir = NextUnique();
   struct fuse_getattr_in getattr_in = {};
   std::string getattr_body;
   AppendBytes(getattr_body, getattr_in);
   uint64_t first = 0, second = 0;
+  std::vector<uint64_t> slot_in_readdir;
+  bool queued = false;
   NameToHandleHook() = [&] {
+    slot_in_readdir.push_back(ctx_.request_unique);
+    if (queued) return;
+    queued = true;
     QueueInterrupt(readdir);
     first = QueueRequest(FUSE_GETATTR, kRootInode, getattr_body);
     second = QueueRequest(FUSE_GETATTR, static_cast<uint64_t>(d), getattr_body);
   };
+  // The readdir is the outer request, served under its unique.
+  ctx_.request_unique = readdir;
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+  // Draining the interrupt left the outer request's unique in place.
+  EXPECT_THAT(slot_in_readdir, ::testing::Each(readdir));
+  EXPECT_EQ(ctx_.request_unique, readdir);
+  ctx_.request_unique = 0;
   // The interrupt and the first GETATTR were read; the second was not.
   EXPECT_EQ(KernelReadsLeft(), 1u);
   EXPECT_EQ(TakeReply(first).error, -EIO);  // not served yet
@@ -9662,6 +9728,10 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   EXPECT_EQ(ErrnoOf(loop.Run()), EAGAIN);  // nothing more to read
   EXPECT_EQ(TakeReply(first).error, 0);
   EXPECT_EQ(TakeReply(second).error, 0);
+  // Each queued request began under its own unique, and none is left over.
+  EXPECT_THAT(recorder.begun, ::testing::IsSupersetOf({first, second}));
+  EXPECT_EQ(ctx_.request_unique, 0);
+  observers_->Remove(&recorder);
   ctx_.interrupts = &NoInterrupts();
 }
 

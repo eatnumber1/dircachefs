@@ -67,10 +67,13 @@ void LogRequest(DirCacheFS &fs, const events::Request &request,
 // (ProtocolEvents::CheckRequestBegin), around the protocol-event frame: its end
 // comes after the reply has been sent.
 template <typename Handler>
-void Serve(fuse_req_t req, const events::Request &request, Handler handler) {
+void Serve(fuse_req_t req, const events::Request &unnumbered, Handler handler) {
   FuseRequest fr(req);
   DirCacheFS &fs = GetFS(req);
   Context &ctx = fs.context();
+  // SessionLoop published the request's unique before libfuse ran this.
+  events::Request request = unnumbered;
+  request.unique = ctx.request_unique;
   const uint64_t backing_before = ctx.backing_calls;
   ctx.first_backing_call = {};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
@@ -127,7 +130,8 @@ void Forget(fuse_req_t req, fuse_ino_t ino, uint64_t nlookup) {
   FuseRequest fr(req);
   DirCacheFS &fs = GetFS(req);
   Context &ctx = fs.context();
-  const events::Request request{.op = events::Op::kForget, .ino = Ino(ino)};
+  const events::Request request{
+      .op = events::Op::kForget, .ino = Ino(ino), .unique = ctx.request_unique};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   ctx.events->CheckForgetting(ctx, fs.bookkeeping(), ino, nlookup);
   fs.Forget(fr, ino, nlookup);
@@ -141,7 +145,8 @@ void ForgetMulti(fuse_req_t req, size_t count, fuse_forget_data *forgets) {
   DirCacheFS &fs = GetFS(req);
   Context &ctx = fs.context();
   const events::Request request{.op = events::Op::kBatchForget,
-                                .ino = count > 0 ? Ino(forgets[0].ino) : 0};
+                                .ino = count > 0 ? Ino(forgets[0].ino) : 0,
+                                .unique = ctx.request_unique};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   for (size_t i = 0; i < count; ++i) {
     ctx.events->CheckForgetting(ctx, fs.bookkeeping(), forgets[i].ino,

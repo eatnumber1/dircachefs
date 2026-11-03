@@ -47,6 +47,10 @@ using ::testing::ElementsAre;
 struct Script {
   std::deque<std::string> requests;  // handed out by read(), then EOF
   std::vector<std::string> events;
+  // The slot SessionLoop publishes the request's unique in
+  // (Context::request_unique), and what it held as each op ran.
+  uint64_t slot = 0;
+  std::vector<uint64_t> uniques;
   bool refuse_init = false;
 };
 
@@ -75,6 +79,7 @@ ssize_t FakeWritev(int, struct iovec *iov, int count, void *userdata) {
 void FakeInit(void *userdata, struct fuse_conn_info *conn) {
   auto *script = static_cast<Script *>(userdata);
   script->events.emplace_back("init");
+  script->uniques.push_back(script->slot);
   // The way fuse_ops.cc's Init refuses: a wanted flag libfuse did not offer.
   if (script->refuse_init) {
     conn->want_ext |= std::bit_floor(~conn->capable_ext);
@@ -86,13 +91,16 @@ void Append(std::string &out, const T &value) {
   out.append(reinterpret_cast<const char *>(&value), sizeof(value));
 }
 
+// The unique of InitRequest().
+constexpr uint64_t kInitUnique = 1;
+
 std::string InitRequest() {
   struct fuse_in_header hdr = {};
   struct fuse_init_in in = {};
   in.major = FUSE_KERNEL_VERSION;
   in.minor = FUSE_KERNEL_MINOR_VERSION;
   hdr.opcode = FUSE_INIT;
-  hdr.unique = 1;
+  hdr.unique = kInitUnique;
   hdr.len = static_cast<uint32_t>(sizeof(hdr) + sizeof(in));
   std::string out;
   Append(out, hdr);
@@ -132,7 +140,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   if (before.poisoned) PoisonBacking();
   absl::Status served;
   {
-    SessionLoop loop(se);
+    SessionLoop loop(se, &script.slot);
     if (set_callback) {
       loop.SetOnInit([&script] { script.events.emplace_back("on_init"); });
     }
@@ -147,6 +155,15 @@ TEST(SessionLoopOnInitTest, RunsOnceAfterTheInitReplyWasWritten) {
   script.requests = {InitRequest()};
   EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
+}
+
+// Fails if Process() does not publish: the slot would hold 0 in the op.
+TEST(SessionLoopUniqueTest, AnOpRunsUnderItsRequestsUnique) {
+  Script script;
+  script.requests = {InitRequest()};
+  EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
+  EXPECT_THAT(script.uniques, ElementsAre(kInitUnique));
+  EXPECT_EQ(script.slot, 0);
 }
 
 TEST(SessionLoopOnInitTest, NeverRunsForARefusedInit) {

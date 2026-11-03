@@ -156,6 +156,14 @@ struct Context {
   // SessionLoop in the daemon, never in unit tests unless they set one.
   // Never null; not owned.
   Interrupts *interrupts = &NoInterrupts();
+  // The `unique` of the FUSE request being served, 0 outside one (the join
+  // key of the kernel's trace: docs/plan/notes/kernel-tracing-2026-10-31.md,
+  // "The join: dcfs's events carry `unique`, nodeid and names"). libfuse 3
+  // has no public accessor for it, so SessionLoop, which reads every
+  // request's header, writes it around fuse_session_process_buf, and
+  // fuse_ops.cc's Serve, Forget and ForgetMulti all read it into the
+  // request they begin.
+  uint64_t request_unique = 0;
   // The clock every time-based decision reads (the periodic sync point,
   // relatime at a listing or readlink): the real clock in production, an
   // absl::SimulatedClock in tests. Never null; not owned. Production code

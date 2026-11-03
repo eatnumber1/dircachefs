@@ -26,20 +26,28 @@
 namespace dcfs {
 namespace {
 
-// The opcode of `buf` (read into memory), or 0.
-uint32_t OpcodeOf(const struct fuse_buf &buf) {
-  if ((buf.flags & FUSE_BUF_IS_FD) != 0 ||
-      buf.size < sizeof(struct fuse_in_header)) {
-    return 0;
-  }
+// The header of `buf` (read into memory); all zero if it has none.
+struct fuse_in_header HeaderOf(const struct fuse_buf &buf) {
   struct fuse_in_header hdr{};
-  std::memcpy(&hdr, buf.mem, sizeof(hdr));
-  return hdr.opcode;
+  if ((buf.flags & FUSE_BUF_IS_FD) == 0 &&
+      buf.size >= sizeof(struct fuse_in_header)) {
+    std::memcpy(&hdr, buf.mem, sizeof(hdr));
+  }
+  return hdr;
+}
+
+// libfuse runs the op handler inside this call, on this thread: the handler
+// reads the request's unique from `*unique_out` (when non-null). An
+// interrupt drained inside a handler restores the handler's own value.
+void Process(struct fuse_session *se, struct fuse_buf *buf,
+             [[maybe_unused]] uint64_t *unique_out) {
+  fuse_session_process_buf(se, buf);
 }
 
 }  // namespace
 
-SessionLoop::SessionLoop(struct fuse_session *se) : se_(se) {}
+SessionLoop::SessionLoop(struct fuse_session *se, uint64_t *unique_out)
+    : se_(se), unique_out_(unique_out) {}
 
 SessionLoop::~SessionLoop() {
   for (struct fuse_buf &buf : queued_) std::free(buf.mem);
@@ -62,7 +70,7 @@ absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {
   if (!queued_.empty()) {
     struct fuse_buf next = queued_.front();
     queued_.pop_front();
-    fuse_session_process_buf(se_, &next);
+    Process(se_, &next, unique_out_);
     std::free(next.mem);
     return true;
   }
@@ -70,8 +78,8 @@ absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {
   if (res == -EINTR) return true;
   if (res == 0) return false;
   if (res < 0) return ErrnoToStatus(-res, "fuse_session_receive_buf");
-  const uint32_t opcode = OpcodeOf(fbuf);
-  fuse_session_process_buf(se_, &fbuf);
+  const uint32_t opcode = HeaderOf(fbuf).opcode;
+  Process(se_, &fbuf, unique_out_);
   if (opcode != FUSE_INIT) return true;
   // A refused FUSE_INIT ends the session (libfuse's do_init sets its private
   // se->error to -EPROTO, which fuse_session_loop returns): the only way an
@@ -116,10 +124,10 @@ void SessionLoop::Drain() {
       std::free(buf.mem);
       return;
     }
-    if (OpcodeOf(buf) == FUSE_INTERRUPT) {
+    if (HeaderOf(buf).opcode == FUSE_INTERRUPT) {
       // libfuse's do_interrupt: marks the request it names (or keeps it
       // for one not read yet), and replies nothing.
-      fuse_session_process_buf(se_, &buf);
+      Process(se_, &buf, unique_out_);
       std::free(buf.mem);
       continue;
     }
