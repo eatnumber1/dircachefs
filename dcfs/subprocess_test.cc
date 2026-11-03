@@ -52,6 +52,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
 using ::testing::Not;
 
 absl::StatusOr<ProgramRun> RunSh(const std::string &script, Capture capture) {
@@ -109,6 +110,40 @@ TEST(RunProgramTest, AProgramThatCannotBeExecutedExits127) {
                        RunProgram("/etc/passwd", argv, Capture::kNothing));
   ASSERT_TRUE(WIFEXITED(run.wait_status));
   EXPECT_EQ(WEXITSTATUS(run.wait_status), 127);
+}
+
+TEST(RunProgramTest, TheChildStartsInTheDirectoryGiven) {
+  std::vector<std::string> argv = {"sh", "-c", "pwd"};
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.directory = "/proc"}));
+  EXPECT_EQ(run.output, "/proc\n");
+}
+
+TEST(RunProgramTest, ADirectoryThatCannotBeEnteredExits127) {
+  std::vector<std::string> argv = {"sh", "-c", "exit 0"};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram("/bin/sh", argv, Capture::kNothing,
+                                  {.directory = "/no-such-directory"}));
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 127);
+}
+
+// The variables reach the child, a new one and HOME (replaced, if the caller
+// has it), and the caller's own environment is as it was: the next child sees
+// neither value.
+TEST(RunProgramTest, TheChildGetsTheVariablesGivenAndTheCallerDoesNot) {
+  std::string script = "echo \"$DCFS_SUBPROCESS_TEST $HOME\"";
+  std::vector<std::string> argv = {"sh", "-c", script};
+  std::vector<std::pair<std::string, std::string>> environment = {
+      {"DCFS_SUBPROCESS_TEST", "added"}, {"HOME", "/replaced"}};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram("/bin/sh", argv, Capture::kStdout,
+                                  {.environment = environment}));
+  EXPECT_EQ(run.output, "added /replaced\n");
+  ASSERT_OK_AND_ASSIGN(ProgramRun next, RunSh(script, Capture::kStdout));
+  EXPECT_THAT(next.output, Not(HasSubstr("added")));
+  EXPECT_THAT(next.output, Not(HasSubstr("/replaced")));
 }
 
 // The child has far more output than a socket holds, so it blocks writing it;
