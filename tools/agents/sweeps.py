@@ -20,7 +20,7 @@ Each is a `foreman --single --read-only` job on the pool that
 and report. This script itself, not a model, acts in stale-state, and only on
 what it proves finished (`stale_state`); everything uncertain goes into the
 report. A job's findings go into summary.md and the clerk queue, and Lamport
-(foreman-11) is told with the summary's path.
+(foreman-11) is told the finding count and the summary's path.
 
 --dry-run lists what would run and be done, and takes no action. (Proving a
 branch in a lane or a clone is merged fetches main's objects into it, without
@@ -124,8 +124,7 @@ class Config:
     foreman_runs: str
     scratchpads: list
     out_root: str
-    # Lamport's (foreman-11's) session state: the run ends with one line to
-    # his inbox (foreman_session.py); Main hears only exceptions.
+    # foreman_session.py's state file for Lamport (foreman-11).
     lamport_state: str
     today: str
     env: object = None  # dashboard_lanes.Env: running.json and the lanes
