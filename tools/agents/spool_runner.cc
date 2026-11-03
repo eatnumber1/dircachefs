@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -692,12 +693,14 @@ absl::StatusOr<FileDescriptor> LockSpool(std::string_view spool_dir) {
       FileDescriptor lock,
       syscalls::open(path, O_RDWR | O_CREAT | O_CLOEXEC, kFileMode));
   // LOCK_NB: flock(2) fails with EWOULDBLOCK, the refusal, instead of
-  // waiting for the other runner.
+  // waiting for the other runner. Any other error (flock(2): EINTR, EINVAL,
+  // ENOLCK) is no other runner, and is passed on as it is.
   absl::Status locked = syscalls::flock(lock, LOCK_EX | LOCK_NB);
-  if (!locked.ok()) {
+  if (StatusToErrno(locked) == EWOULDBLOCK) {
     return FailedPreconditionErrorBuilder()
            << "another runner holds " << path << ": " << locked;
   }
+  RETURN_IF_ERROR(locked);
   return lock;
 }
 
