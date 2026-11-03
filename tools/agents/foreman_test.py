@@ -4076,13 +4076,14 @@ class MainCheckoutContainmentTest(unittest.TestCase):
         subprocess.run(["git"] + args, cwd=cwd, check=True, capture_output=True)
 
     def _run(self, brief="Test task prompt\n", env=None, read_only=False,
-             **kwargs):
-        """Runs foreman on the lane; returns (exit code, stderr, out_dir)."""
+             lane=None, out_dir=None, **kwargs):
+        """Runs foreman on `lane` (default the lane); returns (exit code,
+        stderr, out_dir)."""
         number = next(self._runs)
         prompt_file = os.path.join(self.root, f"prompt{number}.txt")
         with open(prompt_file, "w", encoding="utf-8") as f:
             f.write(brief)
-        out_dir = os.path.join(self.root, f"out{number}")
+        out_dir = out_dir or os.path.join(self.root, f"out{number}")
         environ = {"DCFS_MAIN_REPO": self.main,
                    "DCFS_DASHBOARD_DIR": os.path.join(self.root, "dash"),
                    "FAKE_AGY_LOG": self.agy_log}
@@ -4090,7 +4091,7 @@ class MainCheckoutContainmentTest(unittest.TestCase):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             code = run_foreman_with_model(
-                step=f"F293-{number}", lane=self.lane,
+                step=f"F293-{number}", lane=lane or self.lane,
                 branch=None if read_only else f"step-F293-{number}",
                 prompt_file=prompt_file, out_dir=out_dir,
                 agy_bin=self.fake_agy, read_only=read_only,
@@ -4368,6 +4369,40 @@ class LaneSandboxTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "main"):
                     foreman.lane_sandbox_flags(
                         self.lane, home, self.main, [rw])
+
+    def _lane_state(self, lane):
+        """What setup_git_branch would change in `lane`: its refs, the branch
+        HEAD names (the fixture's lane has no commit yet) and the status."""
+        def git(*args):
+            return subprocess.run(["git", "-C", lane, *args], check=True,
+                                  capture_output=True, text=True).stdout
+        return (git("for-each-ref"), git("symbolic-ref", "HEAD"),
+                git("status", "--porcelain"))
+
+    def test_a_refused_writable_dir_leaves_the_lane_untouched(self):
+        # Finding E of the slice 4 decision review: lane_sandbox_flags's
+        # refusals (a writable directory in the spool, or in main outside the
+        # lane) are refusals before anything changes, exit 2, not an
+        # exception after setup_git_branch has made the run's branch.
+        launcher = self._launcher()
+        home = self._home()
+        spool = os.path.join(home, ".cache", "dcfs", "merge-spool")
+        # The spool first: a run that made its output in main before it was
+        # refused would leave main dirty for the next.
+        for out, why in ((os.path.join(spool, "answers"), "merge spool"),
+                         (os.path.join(self.main, "out"), "main checkout")):
+            with self.subTest(out=out):
+                before = self._lane_state(self.lane)
+                code, stderr, out_dir = self._run(
+                    out_dir=out, lane_sandbox_launcher=launcher,
+                    env={"HOME": home})
+                self.assertEqual(code, 2, stderr)
+                self.assertIn(why, stderr)
+                self.assertIn("not starting", stderr)
+                self.assertEqual(self._lane_state(self.lane), before)
+                self.assertFalse(os.path.exists(out_dir))
+                self.assertFalse(self._agy_ran())
+                self.assertEqual(self._launches(launcher), [])
 
     def test_a_writable_dir_in_the_lane_is_allowed(self):
         # The run's own output may be in the lane (.review), under main.
