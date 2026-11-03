@@ -4911,6 +4911,8 @@ class LaneSandboxTest(unittest.TestCase):
         environ = self._resolve_environ()
         self._write(os.path.join(self.lane, "bazel-bin", "tools", "agents",
                                  "lane_sandbox_launcher"))
+        # The removed search began at SCRIPT_CHECKOUT, foreman.py's own
+        # checkout; were it back, pointing it at the lane fails this test.
         with mock.patch.object(foreman, "SCRIPT_CHECKOUT", self.lane,
                                create=True):
             launcher, _, why = foreman.resolve_lane_sandbox_launcher(
