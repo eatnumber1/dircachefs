@@ -1877,6 +1877,19 @@ TEST_F(DirCacheFSTest, AForgetCarriesThePublishedUnique) {
               ::testing::ElementsAre(kForgetUnique, kBatchForgetUnique));
 }
 
+// A BATCH_FORGET naming no inode still carries the published unique, with no
+// inode to name (libfuse hands the op a count of 0).
+TEST_F(DirCacheFSTest, AnEmptyBatchForgetCarriesThePublishedUnique) {
+  Start();
+  UniqueRecorder recorder;
+  observers_->Add(&recorder);
+  ctx_.request_unique = kBatchForgetUnique;
+  BatchForget({});
+  ctx_.request_unique = 0;
+  observers_->Remove(&recorder);
+  EXPECT_THAT(recorder.checked, ::testing::ElementsAre(kBatchForgetUnique));
+}
+
 // --- Phase 1 refuses nothing ----------------------------------------------
 //
 // An unlink or a rename acts on what its name holds, and only a change of

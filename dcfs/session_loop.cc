@@ -26,13 +26,11 @@
 namespace dcfs {
 namespace {
 
-// The header of `buf` (read into memory); all zero if it has none.
+// The header of `buf`: libfuse's receive refuses a read shorter than one, and
+// DirCacheFS::Init turns spliced reads off, so every buffer is in memory.
 struct fuse_in_header HeaderOf(const struct fuse_buf &buf) {
-  struct fuse_in_header hdr{};
-  if ((buf.flags & FUSE_BUF_IS_FD) == 0 &&
-      buf.size >= sizeof(struct fuse_in_header)) {
-    std::memcpy(&hdr, buf.mem, sizeof(hdr));
-  }
+  struct fuse_in_header hdr;
+  std::memcpy(&hdr, buf.mem, sizeof(hdr));
   return hdr;
 }
 
