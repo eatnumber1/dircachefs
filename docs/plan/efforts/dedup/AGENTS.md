@@ -10,9 +10,10 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 | F132 survey | IR2Vec, ProGraML, Inst2Vec survey, fact-checked | merged dbc1aeeb | F132 |
 | F427 s1 | llvm-sim walking skeleton: test and driver | merged f2828e33 | F427 |
 | F427 s2 | Whole-tree duplicate-function report from IR (uses llvm-sim) | merged 4a752224 | F427 |
-| F427 s3 | Replace llvm-sim (deleted upstream) with our own suffix-array matcher over textual IR | queued | F427 |
-| F85 25.160a | One-copy-of-each-library check and baseline (lane-13) | running | F85 |
-| F85 25.160b | Pin llvm-project 22.1.8 and build Support from source | queued | F85 |
+| F427 s3 | Replace llvm-sim (deleted upstream) with our own suffix-array matcher over textual IR | paused (WIP on step-F427c); resumes on Lamport's go | F427 |
+| F85 25.160a | One-copy-of-each-library check and baseline | merged 6b759405 | F85 |
+| F85 25.160b | Pin llvm-project 22.1.8 and build Support from source | merged 39db0fb0 | F85 |
+| F85 25.160c | Static source-built clang-tidy | held: russ's build-budget answer (via Main) | F85 |
 | F428 | AST engine, in process over source-built Tooling libraries | queued behind F85 25.160e | F428 |
 | F57 | Embeddings against the IR and AST engines (use 0) | queued behind F427 s3 | F57 |
 
