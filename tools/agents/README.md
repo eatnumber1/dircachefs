@@ -1038,39 +1038,63 @@ Its one write to the branch is the tip's message in step 2.
    from the gate checkout writes the same record; the tree it records is
    the working directory's, the lane's.
 4. **check**: merge_lane's gates as a check, every reason a merge would be
-   refused: the command of step 5 with `--check` first, run in the gate
-   checkout.
+   refused. The gate checkout is moved to origin/main first; Bazel builds
+   `//tools:test_graph`, `//tools:test_list` and the pinned Google guides in
+   the lane, through the gate checkout's `bazel_gate.py` (`bazel build`, then
+   `bazel info bazel-bin`, `bazel cquery --output=files` and
+   `bazel info execution_root` say where the files are; a failing build, a
+   missing file or an empty answer fails the step); then the gate checkout's
+   `merge_lane.py` runs as `python3 -I`, in the gate checkout, with the flags
+   `--check`, `--lane`, `--branch`, `--test-graph`, `--test-list` and
+   `--pinned-file`, those `bazel run //tools/agents:merge_lane` gives it.
 5. **merge**: first the ancestor test of step 1 again, no fetch (the lane's
    origin/main is whatever the last fetch in it left, so a main that moved
    while the presubmit ran is refused here, with the merge not attempted:
    "main moved: rebase and run land again"); then the gate checkout is moved
-   to origin/main again and the merge itself runs in it, whose merged line
-   land prints on success.
+   to origin/main again, the inputs are built again (cache hits) and the
+   merge itself runs as in step 4 without `--check`, whose merged line land
+   prints on success.
 
-**Every tool land runs is main's (F417).** Steps 3 to 5 run
-`<lane>.gate/tools/agents/bazel_gate.py` (`<lane>.gate` is the persistent
-detached worktree beside the lane that the foreman makes, `foreman.py`
-`prepare_gate_checkout`): the harness, premerge and merge_lane are origin/main's
-content, so a branch that edits `merge_lane.py`, `premerge.py` or
-`review_verdict.py` is checked by main's copy and merge_lane's "is not
-main's" refusal (F218) cannot happen; land prints no way past a gate, there
-is none. Before steps 3, 4 and 5 land moves the gate checkout with git only
+**What is main's and what is the branch's (F417).** `<lane>.gate` is the
+persistent detached worktree beside the lane, at origin/main. Main's copies
+(from `<lane>.gate`): the harness of steps 3 to 5 (`bazel_gate.py`, and the
+`premerge.py` it imports) and `merge_lane.py` with the `review_verdict.py` it
+loads, so a branch that edits them is checked by main's copy and merge_lane's
+"is not main's" refusal (F218) cannot happen for a branch that is up to date
+with main; land prints no way past a gate. The branch's, not main's: `land.py`
+itself and the outer `bazel_gate.py` that starts it, step 2's
+`review_verdict` (land.py imports the branch's copy), and, inside the
+presubmit, `//tools/diff_coverage:check`, `.github/ci/filter_lcov.sh`, the
+test graph and the branch's `.bazelrc` `--config=presubmit`. They are the
+branch's because the presubmit judges the branch's tree with its own
+targets. One hole stays (F450): the pre-merge record names no harness, and
+`bazel_gate.py` and `premerge.py`, the writers of the record, are not among
+merge_lane's gate sources, so merge_lane cannot tell which copy wrote it.
+
+"is not main's" can still print when main moved after step 1 (land does not
+fetch before steps 4 and 5; the lane's origin/main is the step 1 fetch's),
+and the move changed a gate source: the gate checkout is at the older
+origin/main, while merge_lane compares with the main checkout's
+`refs/heads/main`, which has moved. The refusal says to rebase the branch onto
+the new origin/main and run land again.
+
+Before steps 3, 4 and 5 land moves the gate checkout with git only
 (`git checkout -q --force --detach origin/main` in it, `git worktree add`
-when it is missing) and never switches the working lane: a `git switch` there
-would invalidate its warm Bazel output base. The presubmit runs in the lane,
-on the lane's warm output base. merge_lane needs Bazel (the pinned Google
-guides and the test graph are Bazel runfiles), so steps 4 and 5 are
-`bazel run //tools/agents:merge_lane` in the gate checkout, which keeps one
-persistent Bazel output base of its own (Bazel keys the output base by
-workspace path). The cost: that output base (a Bazel server, the external
-repositories, a build of merge_lane and the test graph) beside the lane's;
-the disk and repository caches of `.bazelrc` are shared, so after the first
-run it is mostly cache hits. The one gate land runs from the branch is
-step 2's `review_verdict` (land.py imports the branch's copy).
+when it is missing) and never switches the working lane: a `git switch`
+there would invalidate its warm Bazel output base. It first checks that
+`<lane>.gate` is its own worktree: `git rev-parse --git-common-dir` equals
+the lane's and `--show-toplevel` is `<lane>.gate` itself, else the step
+fails naming the path (a directory with other content, or the checkout of
+another repository, is never overwritten). There are two movers of that
+directory, `foreman.py` `prepare_gate_checkout` (the foreman's) and land's
+`refresh_gate`; F448 and F108 unify them. Bazel never runs in the gate
+checkout: every Bazel command of land runs in the lane, on its warm output
+base, and the only builds beside the presubmit are the three inputs of
+merge_lane (cache hits after the presubmit).
 
 ```
-python3 -I LANE.gate/tools/agents/bazel_gate.py bazel run //tools/agents:merge_lane -- --check --lane N --branch BRANCH
-python3 -I LANE.gate/tools/agents/bazel_gate.py bazel run //tools/agents:merge_lane -- --lane N --branch BRANCH
+python3 -I LANE.gate/tools/agents/merge_lane.py --check --lane N --branch BRANCH --test-graph G --test-list L --pinned-file P
+python3 -I LANE.gate/tools/agents/merge_lane.py --lane N --branch BRANCH --test-graph G --test-list L --pinned-file P
 ```
 
 Each step prints its name when it starts and its duration when it ends

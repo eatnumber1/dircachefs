@@ -35,8 +35,9 @@ main): `merge_lane --check` and a merge refuse unless `merge_lane.py` and
 `tools/agents/` files, and a source they cannot compare is no answer
 ([fail-no-answer](/docs/rules/process/fail-no-answer.md)); `land` runs the
 check and the merge from the lane's gate checkout `<lane>.gate` (a detached
-worktree moved to origin/main, with its own Bazel output base), never from
-the branch and never by switching a working lane, since the first `--check` of
+worktree moved to origin/main that runs no Bazel: Bazel builds the test graph
+and the pinned guides in the branch's lane), never from the branch and never
+by switching a working lane, since the first `--check` of
 a step that deleted a bound ran the branch's own gate and did not show the
 bound; a refusal of the gate has no way past that land names (russ,
 2026-11-02: "Why does land give instructions on how to bypass land?").
