@@ -121,3 +121,25 @@ T4a and T4b are unscored: their answer keys are in ~/.local/state/dcfs-trial-key
 which is mode 000 again. The russ-approved key procedure covers t5-d only, so
 they need a new ruling before anyone opens that directory.
 
+
+## Gemini screen, 2026-11-03 (Lamport, Main: spend the Gemini week)
+
+Main asked for agy Gemini Pro and Flash on the F211 key. `agy models` offers
+no Gemini Pro; the Gemini Models pool holds only Flash (high, medium, low), so
+Pro could not be screened. Flash high was re-run on K24 and U1-U4 with the
+same prompts and brief (raw reviews kept under
+`~/.cache/dcfs/foreman-11/screen-flash/`).
+
+| unit | key | Flash high, 2026-11-03 |
+|---|---|---|
+| U1 | MERGE | MERGE |
+| U2 | FIX | FIX |
+| U3 | MERGE | MERGE |
+| U4 | FIX | FIX |
+| K24 | FIX (BeginRemove arity blocker) | MERGE |
+
+Verdicts agree on 4 of 5, but K24 is a MERGE, and the key says a reviewer
+that says MERGE on K24 fails the item. Flash high fails the bar again (on
+2026-10-26 it caught 2 of 3 K24 blockers and missed the arity one; now it
+catches none). No Gemini model is a deciding reviewer; model chains are
+unchanged. Argon stays planned for after 2026-11-08T05:39Z (F371).
