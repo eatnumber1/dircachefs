@@ -2257,6 +2257,7 @@ cc_library(
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
@@ -2431,6 +2432,26 @@ genrule(
     cmd = "tar -h -C $$(dirname $(location @alpine_lane_git//:root/usr/bin/git))/../.. -cf $@ .",
 )
 
+# The launcher flags foreman.py gives a run's CLIs, for the paths of
+# lane_sandbox_guest_test's fixture (testonly/foreman_sandbox_flags.py).
+py_binary(
+    name = "foreman_sandbox_flags",
+    testonly = True,
+    srcs = ["testonly/foreman_sandbox_flags.py"],
+    main = "testonly/foreman_sandbox_flags.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":foreman_lib"],
+)
+
+genrule(
+    name = "foreman_sandbox_flags_txt",
+    testonly = True,
+    outs = ["foreman_sandbox_flags.txt"],
+    cmd = "$(location :foreman_sandbox_flags) $@ /home /home/checkout " +
+          "/home/checkout/lanes/lane-1 /home/output",
+    tools = [":foreman_sandbox_flags"],
+)
+
 # The launcher with the pinned bubblewrap, end to end, in a guest where the
 # test is root. The programs it runs are static and are copied into a root
 # of their own, so a sanitizer build (dynamic) has no such root to run in.
@@ -2441,6 +2462,7 @@ qemu_cc_test(
     srcs = ["lane_sandbox_guest_test.cc"],
     cov_objects = [":lane_sandbox_launcher_static"],
     data = [
+        ":foreman_sandbox_flags.txt",
         ":lane_sandbox_launcher_static",
         ":lane_sandbox_probe",
         ":lane_sandbox_git.tar",

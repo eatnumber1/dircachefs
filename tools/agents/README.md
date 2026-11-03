@@ -3013,6 +3013,46 @@ elsewhere has none, and none of the three checks below runs for it.
   orchestrator has uncommitted work in the main checkout, and a run fails if
   the orchestrator changes the main checkout while it goes.
 
+### The lane sandbox (`--lane-sandbox on`)
+
+Off by default until the rollout flips it
+(`docs/plan/notes/lane-containment-deploy-2026-10-31.md`, sections 8 and
+10). With `--lane-sandbox on` and the launcher's path
+(`--lane-sandbox-launcher PATH` or `$DCFS_LANE_SANDBOX_LAUNCHER`; build it with
+`bazel build //tools/agents:lane_sandbox_launcher`), every worker, fix and
+review CLI of the run is started by `start_child` through
+`lane_sandbox_launcher` (see that section): the lane writable, the main
+checkout (its `.git` and the other lanes with it) read-only, a private `/tmp`
+and PID namespace. The F293 checks above stay, as the alarm for a sandbox
+defect. foreman binds, when present:
+
+| Bind | Mode | Why |
+|---|---|---|
+| `<main>` (or `$DCFS_MAIN_REPO`) | read-only | reads of main; writes fail with `EROFS` |
+| the approved read trees (`~/Sources/linux` and the rest) | read-only | the worker preamble's list |
+| `~/.local/bin`, `~/.local/share/claude`, `~/.npm-packages`, `~/.config/opencode` | read-only | the CLIs' programs and opencode's global config |
+| `~/.claude`, `~/.cache/claude-cli-nodejs`, `~/.local/state/claude`, `~/.gemini`, `~/.local/share/opencode`, `~/.local/state/opencode`, `~/.cache/opencode`, `~/.cache/dcfs` | read-write | what each CLI writes; foreman's own runs |
+| `~/.claude.json` | read-only (a file) | claude renames a temporary file over it, which a bind cannot take; the write is lost, the turn goes on |
+| `~/.gitconfig`, `~/.gitconfig.local`, `~/.gitignore.global` | read-only (files) | git's identity and excludes; without them a commit inside has the identity git guesses from the host's name |
+| the run's `--out` and the dashboard directory | read-write | logs, summary, ledger |
+
+The binds are the same for every backend. The environment inside is an
+allow-list (PATH, the locale, TERM, USER and the like, `DCFS_*`, `OPENCODE_*`,
+and TMPDIR when it is in the lane): a passed value is in bubblewrap's argv,
+which every local user may read, so no secret is passed. Over it go the
+agents' shell variables (`AGENT_SHELL_ENVIRONMENT`: `SHELL=/bin/bash` so far).
+The launcher reads flags from a file too: `--flagfile=FILE`, one flag per
+line (abseil's own). A launcher that
+refuses (exit 125, the reason on the CLI's stderr) fails the session; nothing
+runs unwrapped. A run inside a sandbox (`DCFS_IN_LANE_SANDBOX`, which the
+launcher sets) is not wrapped again; it is refused, exit 2, when it cannot
+write its lane, since every lane but the sandbox's own is read-only there.
+
+Not wrapped yet: `foreman_session.py`'s turns. A detached run does not outlive
+the sandbox it started in (the PID namespace ends with the payload), so a
+wrapped turn would kill every `--detach` run it started; the note's section 8,
+"Risks: findings", item 5.
+
 ### Compaction
 
 `--compact-above PERCENT` (claude worker; default 20; `--no-compact` turns it

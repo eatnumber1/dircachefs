@@ -339,6 +339,132 @@ read-only HOME and reading the failing path, after reading each CLI's docs;
 (3) a Bazel server per sandboxed run (the server dies with the PID namespace;
 the output base stays warm, startup is slower).
 
+### Risks: findings (slice 4's author, 2026-11-02)
+
+Measured on russ's machine (kernel 6.8.0-146-generic, no
+`kernel.apparmor_restrict_unprivileged_userns`, `user.max_user_namespaces`
+256888), with `bazel run //tools/agents:lane_sandbox_launcher` and the pinned
+bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
+
+1. Nested bubblewrap works: inside the launcher,
+   `/usr/bin/bwrap --unshare-user --unshare-pid` and a second launcher
+   (`bazel run` of it, from inside) both run their command. So a nested
+   foreman could wrap
+   again, but gains nothing: a lane that is read-only outside stays read-only
+   in the nested bind (a bind keeps its source mount's read-only flag, which
+   the user namespace cannot clear). The rule is therefore the note's
+   fallback: a foreman inside a sandbox (`DCFS_IN_LANE_SANDBOX`, now set by
+   the launcher) runs its CLIs in the sandbox it is in, and refuses a lane it
+   cannot write (`access(2)`, `W_OK`), a read-only survey too (`worker_env`
+   makes `.review/tmp`). A worker that delegates into another lane, as the
+   foreman skill asks, is refused: that needs a launch outside (item 5).
+2. Bazel inside the user namespace builds (`bazel_gate.py bazel build`,
+   38 s with server start and analysis; `bazel run` of the launcher, 3 s).
+   The client cannot see the host's server of the same output base (another
+   PID namespace), so it starts its own; the host's server exits, and the
+   next host command starts a new one (`bazel info server_pid`: 886145, then
+   10 inside, then 890875). The output base's lock serializes the two, so the
+   cost is a server start and a cold analysis cache per side switch, not a
+   corrupt output base.
+3. The directories each CLI writes, from `strace -f -Z` of `--help` and of
+   one turn under `bwrap --ro-bind $HOME $HOME` (EROFS lines), checked
+   against the docs:
+   - claude 2.1.316: `~/.claude/` (projects, sessions, plugins;
+     `.credentials.json` is there, settings docs: "On Linux, credentials are
+     stored in `~/.claude/.credentials.json`"), `~/.cache/claude-cli-nodejs/`
+     (MCP logs) and `~/.claude.json`, which it rewrites by a temporary file
+     in HOME renamed over it, with a `~/.claude.json.lock` directory beside
+     it (the docs: "a fifth file, `~/.claude.json`, that it writes for
+     itself"). A bind of one file cannot take a rename over it, so the file
+     is bound read-only (`--credential_files`) and claude's write of it is
+     lost; the turn still succeeded with every write refused. `--help`
+     writes nothing.
+   - opencode 2.1.2: `~/.local/share/opencode/` even for `--help` (its log;
+     troubleshooting docs: "`~/.local/share/opencode/log/opencode.log`",
+     `opencode.db`, `auth.json`); with that writable a turn wrote nothing
+     else (it ended at the Go plan's monthly limit, after its files). Bound
+     writable also: `~/.local/state/opencode` and `~/.cache/opencode` (the
+     docs' cache of provider packages); `~/.config/opencode` read-only.
+   - agy 1.4.12: `~/.gemini/antigravity-cli/` (conversations, brain,
+     annotations, cache, log, presence locks); the turn answered even so.
+     It also tried `~/.local/bin/.update_test*`, its self-update probe:
+     `~/.local/bin` stays read-only, so no update from inside a lane.
+   - The programs are below HOME (`~/.local/bin/claude` ->
+     `~/.local/share/claude/versions/2.1.316`, `~/.local/bin/agy`,
+     `~/.npm-packages/bin/opencode`): those three directories are bound
+     read-only, the command's program is named by its path, and the user's
+     PATH is passed (the launcher's default is `/usr/bin:/bin`).
+
+   The binds above were then measured in the launcher itself: one one-word
+   turn of each CLI with foreman's own flags (`lane_sandbox_flags`, given
+   by `--flagfile`, one flag per line), each under
+   `strace -f -qq -Z -e trace=%file,%desc`
+   (`.review/live-strace-{claude,agy,opencode}.txt`, not kept). `-Z` keeps only the calls that failed, so the writes that
+   succeeded were read from the files of the writable binds newer than the
+   runs' start (`find -newer`; other sessions' writes to `~/.claude` set
+   apart by lane and session).
+   - claude (`-p --model haiku`, answered "ok") wrote `~/.claude/`
+     (`projects/<lane>/<session>.jsonl`, `sessions/`, `shell-snapshots/`,
+     `backups/.claude.json.backup.*`, `plugins/` and `skills/synced/`),
+     `~/.cache/claude-cli-nodejs/<lane>/mcp-logs-*` and `$TMPDIR` (the
+     lane's `.review/tmp/claude-1000`, `cc-socks`). Refused: three opens of
+     `~/.claude.json` for writing (EROFS) and three renames of
+     `~/.claude.json.tmp.*` over it (EBUSY: the target is a bind; the
+     temporary files were on HOME's tmpfs, lost at exit). Hidden:
+     `mkdir ~/.local/state/claude/locks` failed with ENOENT, though the host
+     has the directory and `locks/` in it; it is now bound writable.
+   - agy (`-p ... --mode plan`, "ok") wrote `~/.gemini/antigravity-cli/`
+     only (`brain/`, `conversations/`, `implicit/`, `annotations/`,
+     `cache/`, `log/`, `presence/` locks, `conversation_summaries.db`).
+     Refused: `~/.local/bin/.update_test*` (EROFS), its self-update probe,
+     read-only on purpose.
+   - opencode (`run --standalone`, `OPENCODE_DISABLE_PROJECT_CONFIG=1`)
+     wrote `~/.local/share/opencode/` (`log/`, `opencode.db` and its WAL,
+     `shell/`, `repos/`, and `snapshot/`, a git repository of the lane's
+     files) and `$TMPDIR/opencode`; its `mkdir` of `~/.cache/opencode/bin`,
+     `~/.local/state/opencode` and `~/.config/opencode` met EEXIST, and the
+     last, read-only, was not written. Nothing refused. The turn ended
+     "Error: Go usage limit exceeded" (exit 1), the Go plan's monthly limit,
+     after the provider call; not the sandbox.
+   - git, under all three: `~/.gitconfig` is hidden (20 to 74 failed opens a
+     turn). Inside, `git var GIT_COMMITTER_IDENT` gave
+     `Russell Harmon <russ@zeniba.har.mn>`, git's guess from GECOS and the
+     host name, where
+     the host's config says `russ@har.mn`: a worker's commit would carry the
+     wrong address and no error. `~/.gitconfig` and the two files it names
+     on this machine (`include.path` `.gitconfig.local`,
+     `core.excludesfile` `~/.gitignore.global`; its other include,
+     `.gitconfig.google`, is absent) are now bound read-only, when present.
+   - Hidden and left so: `~/bin` and `~/.cargo/bin`, on PATH, from which no
+     CLI ran anything (`bazel`, `git`, `node`, `python3` and `bash` are in
+     `/usr/bin`).
+4. The environment: the launcher clears it and a passed value is in
+   bubblewrap's argv, readable by every local user. This machine's
+   environment has `CLAUDE_CODE_MESSAGING_TOKEN`, so foreman passes an
+   allow-list (PATH, the locale, TERM, USER and the like, `DCFS_*`,
+   `OPENCODE_*`, and TMPDIR only when it is in the lane). Over it goes the
+   agents' shell environment, `AGENT_SHELL_ENVIRONMENT` in `foreman.py`:
+   so far `SHELL=/bin/bash` (russ, 2026-11-02, relayed: all agents on
+   bash), from which each CLI takes its shell; the rest of that definition
+   is not settled yet, and drops in there.
+5. A detached process does not outlive the sandbox: `setsid sleep 3; touch F`
+   started in the background by the payload never made F (the PID
+   namespace's init exits with the payload and the kernel kills the rest,
+   pid_namespaces(7)). A foreman session's turn starts its runs with
+   `foreman.py --detach` and ends; wrapped, it would kill every run it
+   started. So `foreman_session.py`'s turn is not wrapped yet: it needs runs
+   started outside the turn's sandbox, a request to a host-side launcher like
+   the merge spool's (a `dispatch` kind, or a second spool), which is also
+   what item 1's delegation into another lane needs.
+6. Not containment, found on the way: `/run/user/UID` is visible read-only,
+   and `connect(2)` to a socket needs no write to the mount, so a process
+   inside that sets `XDG_RUNTIME_DIR` reaches the user's systemd:
+   `systemd-run --user --wait /bin/true` from inside exited 0 (without the
+   variable: "Failed to connect to bus"). foreman does not pass the
+   variable; hiding `/run/user/UID` (a tmpfs over it in the launcher) is a
+   launcher change for its own slice. It is also a candidate for item 5's
+   host-side start, if russ wants a hole there rather than a spool.
+
 ## 8a. Slice 3: decisions before the code (foreman-9, 2026-11-01)
 
 Settled here so that the parts of slice 3 can be built apart.

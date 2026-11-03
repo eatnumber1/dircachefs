@@ -3,7 +3,9 @@
 // Runs COMMAND in one lane's sandbox (lane_sandbox.h): the process becomes
 // bubblewrap, so its exit status is the command's and killing it kills
 // everything inside. Exit codes: the command's (128+N for signal N); 2 usage;
-// 125 refused or failed to start, with the command not run.
+// 125 refused or failed to start, with the command not run. The flags may come
+// from a file, one per line, by abseil's --flagfile=FILE (absl/flags/parse.cc,
+// ReadFromFlagfile; lane_sandbox_launcher_test, AFlagsFileGivesTheFlags...).
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -72,7 +74,8 @@ namespace {
 
 constexpr std::string_view kUsage =
     "lane_sandbox_launcher --lane=DIR [flags] -- COMMAND [ARGS...]: runs "
-    "COMMAND in the sandbox of one lane.";
+    "COMMAND in the sandbox of one lane. --flagfile=FILE reads flags from "
+    "FILE, one per line.";
 constexpr int kUsageExit = 2;
 constexpr int kRefusedExit = 125;
 

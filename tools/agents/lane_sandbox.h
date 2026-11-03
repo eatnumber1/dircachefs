@@ -74,17 +74,22 @@ struct Config {
   // killed (docs/plan/notes/lane-sandbox-2026-10-27.md, section 8). The
   // launcher keeps `execv`, so it cannot read the stream itself.
   std::optional<int> json_status_fd;
-  // The names, of `host_environment`, the command is given besides HOME and
-  // PATH. The values are NOT SECRET: each is an element of bubblewrap's argv,
-  // which a local user reads from /proc/PID/cmdline unless /proc is mounted
-  // with hidepid=1 or more (proc(5): hidepid=0 is the default when the option
-  // is not given, and then everybody may see all /proc/PID directories). A
-  // credential is a file in
-  // `credential_files`. A name that is empty or has an '=' is refused.
+  // The names, of `host_environment`, the command is given besides HOME,
+  // PATH and kInLaneSandbox; PATH among them replaces the default
+  // /usr/bin:/bin. The values are NOT SECRET: each is an element of
+  // bubblewrap's argv, which a local user reads from /proc/PID/cmdline unless
+  // /proc is mounted with hidepid=1 or more (proc(5): hidepid=0 is the default
+  // when the option is not given, and then everybody may see all /proc/PID
+  // directories). A credential is a file in `credential_files`. A name that is
+  // empty or has an '=' is refused.
   std::vector<std::string> pass_environment;
   // The caller's environment, to take those from.
   absl::flat_hash_map<std::string, std::string> host_environment;
 };
+
+// The variable, set to "1", that every command inside has: a foreman.py run
+// inside a lane reads it and runs its CLIs in the sandbox it is in.
+inline constexpr std::string_view kInLaneSandbox = "DCFS_IN_LANE_SANDBOX";
 
 // Where the host's Bazel gates keep their slots (tools/agents/bazel_gate.py:47,
 // LOCK_DIRECTORY): the launcher's default of Config::gate_slots.

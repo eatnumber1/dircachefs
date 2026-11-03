@@ -86,11 +86,13 @@ import time
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bash_guard  # noqa: E402
+import bazel_gate  # noqa: E402
 import codex_meter as plus_meter  # noqa: E402
 import cost_reserve  # noqa: E402
 import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
 import openrouter_meter as router  # noqa: E402
+import premerge  # noqa: E402
 
 # Refuse to start only when the Gemini weekly pool is effectively empty (a
 # 429 mid-run hangs foreman). The pools are meant to be spent down, so
@@ -2243,6 +2245,148 @@ class RunJournal:
             self._write("complete")
 
 
+# The lane sandbox (P2; docs/plan/notes/lane-containment-deploy-2026-10-31.md,
+# slice 4, and its section 8 "Risks: findings", where each directory below was
+# measured). With --lane-sandbox on, every CLI a run starts goes through
+# lane_sandbox_launcher (tools/agents/lane_sandbox.h): main, its .git and the
+# other lanes read-only, the lane and the binds below writable, a private /tmp
+# and PID namespace. The launcher marks every command inside with this
+# variable.
+IN_LANE_SANDBOX = "DCFS_IN_LANE_SANDBOX"
+# Below HOME, which the launcher hides: bound read-only when present, the
+# CLIs' programs (~/.local/bin/claude and agy, claude's versions, opencode's
+# npm prefix) and opencode's global config; the approved read trees join them.
+LANE_SANDBOX_RO_HOME_DIRS = (
+    ".local/bin", ".local/share/claude", ".npm-packages", ".config/opencode")
+# Bound read-write when present: what claude, agy and opencode write (sessions,
+# credentials they refresh, logs), and ~/.cache/dcfs, foreman's own runs and
+# coordinators. The same for every backend (guard parity, russ 2026-11-01).
+LANE_SANDBOX_RW_HOME_DIRS = (
+    ".claude", ".cache/claude-cli-nodejs", ".local/state/claude", ".gemini",
+    ".local/share/opencode", ".local/state/opencode", ".cache/opencode",
+    ".cache/dcfs")
+# Bound read-only: claude rewrites ~/.claude.json by renaming a temporary file
+# of HOME over it, which a bind of the file cannot take; its turn goes on
+# without the write. git's config, ~/.gitconfig and the two files this
+# machine's names (include.path, core.excludesfile): without them a commit
+# inside has the identity git guesses from the host's name.
+LANE_SANDBOX_RO_HOME_FILES = (
+    ".claude.json", ".gitconfig", ".gitconfig.local", ".gitignore.global")
+# The variables a CLI is given inside, by name or prefix. The launcher clears
+# the rest, and a passed value is in bubblewrap's argv, which every local user
+# may read (lane_sandbox.h, pass_environment), so the list names no secret:
+# claude's CLAUDE_CODE_MESSAGING_TOKEN stays out. XDG_RUNTIME_DIR stays out too:
+# with it a process inside reaches the user's systemd (the note's finding 6).
+LANE_SANDBOX_ENV_NAMES = (
+    "PATH", "LANG", "LANGUAGE", "TERM", "COLORTERM", "USER", "LOGNAME",
+    "SHELL", "TZ")
+LANE_SANDBOX_ENV_PREFIXES = ("LC_", "DCFS_", "OPENCODE_")
+# The agents' shell environment, set over the host's in every wrapped CLI:
+# all agents on bash (russ, 2026-11-02, relayed by Main), and a CLI takes its
+# shell from SHELL. The rest of the definition goes here; each name is passed
+# in. Nothing secret: the values are in bubblewrap's argv too.
+AGENT_SHELL_ENVIRONMENT = {"SHELL": "/bin/bash"}
+
+
+def agent_shell_environment(env):
+    """`env` with AGENT_SHELL_ENVIRONMENT set over it."""
+    return dict(env, **AGENT_SHELL_ENVIRONMENT)
+
+
+def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
+                       is_file=os.path.isfile, resolve=os.path.realpath):
+    """The launcher's flags for a run in `lane`: main read-only, the binds of
+    the LANE_SANDBOX_* lists below `home`, and `rw_dirs` (the run's output,
+    the dashboard) read-write.
+
+    A directory or file that is not there is left out (the launcher refuses
+    one it cannot bind), and a directory is named once, by the first path
+    that resolves to it: the launcher refuses one named twice, also through
+    a link. Raises ValueError for a path with a comma, which the launcher's
+    comma lists cannot hold.
+    """
+    ro = [main] if main else []
+    # ~/.cache/bazel is the launcher's own writable bind.
+    ro += [tree.replace("~", home, 1) for tree in APPROVED_READ_TREES
+           if tree != "~/.cache/bazel"]
+    ro += [os.path.join(home, d) for d in LANE_SANDBOX_RO_HOME_DIRS]
+    rw = [os.path.join(home, d) for d in LANE_SANDBOX_RW_HOME_DIRS]
+    rw += list(rw_dirs)
+    seen = set()
+
+    def present(paths, exists):
+        kept = []
+        for path in paths:
+            path = os.path.normpath(os.path.abspath(path))
+            if "," in path:
+                raise ValueError(f"{path!r} has a comma, which the "
+                                 "launcher's comma lists cannot hold")
+            if exists(path) and resolve(path) not in seen:
+                seen.add(resolve(path))
+                kept.append(path)
+        return kept
+
+    flags = [f"--lane={os.path.abspath(lane)}"]
+    for flag, paths, exists in (
+            ("ro_dirs", ro, is_dir), ("rw_dirs", rw, is_dir),
+            ("credential_files",
+             [os.path.join(home, f) for f in LANE_SANDBOX_RO_HOME_FILES],
+             is_file)):
+        kept = present(paths, exists)
+        if kept:
+            flags.append(f"--{flag}={','.join(kept)}")
+    return flags
+
+
+def lane_sandbox_env_names(env, lane):
+    """The names of `env` the launcher passes in: LANE_SANDBOX_ENV_NAMES,
+    _PREFIXES and AGENT_SHELL_ENVIRONMENT's, but not the launcher's own mark,
+    and TMPDIR only when it is in the lane (a TMPDIR elsewhere is read-only
+    inside; the sandbox's own /tmp is used instead)."""
+    names = [name for name in env
+             if (name in LANE_SANDBOX_ENV_NAMES
+                 or name in AGENT_SHELL_ENVIRONMENT
+                 or name.startswith(LANE_SANDBOX_ENV_PREFIXES))
+             and name != IN_LANE_SANDBOX]
+    tmpdir = env.get("TMPDIR")
+    if tmpdir and under(os.path.realpath(tmpdir), os.path.realpath(lane)):
+        names.append("TMPDIR")
+    return sorted(names)
+
+
+@dataclasses.dataclass(frozen=True)
+class LaneSandbox:
+    """The wrap of a run's CLIs: the launcher and its flags for the lane."""
+
+    launcher: str
+    lane: str
+    flags: list
+
+    def argv(self, cmd, cwd, env):
+        """The launcher's argv that runs `cmd` in the lane with `env`.
+
+        The program is named by its path, found in env's PATH: bubblewrap
+        looks a bare name up in the PATH it was given. The launcher starts the
+        command in the lane; a child with another cwd (a claude review, in
+        the main checkout) enters it with env -C (`env --help`: "-C,
+        --chdir=DIR change working directory to DIR").
+        """
+        names = lane_sandbox_env_names(env, self.lane)
+        program = shutil.which(cmd[0], path=env.get("PATH")) or cmd[0]
+        command = [program] + list(cmd[1:])
+        if cwd and os.path.realpath(cwd) != os.path.realpath(self.lane):
+            command = ["/usr/bin/env", "-C", cwd] + command
+        flags = list(self.flags)
+        if names:
+            flags.append(f"--pass_env={','.join(names)}")
+        return [self.launcher] + flags + ["--"] + command
+
+
+# The wrap of the run in progress, set by run_foreman for a run with
+# --lane-sandbox on outside a sandbox; start_child reads it, as it does
+# _journal.
+_lane_sandbox = None
+
 # The journal of the run in progress, set by run_foreman: module state like
 # _running_children below, since the stop handler is a signal handler and
 # takes no arguments.
@@ -2263,8 +2407,14 @@ _starting_child = False
 _deferred_stops = []
 
 
-def start_child(*popen_args, **popen_kwargs):
+def start_child(cmd, **popen_kwargs):
     """Runs subprocess.Popen for a child CLI, in a process group of its own.
+
+    While a run is wrapped (_lane_sandbox), the child is the launcher that
+    runs `cmd` in the lane's sandbox, with the agents' shell environment
+    (agent_shell_environment): the launcher execs bubblewrap, so the
+    child's pid is still the monitor that killpg and the journal reach
+    (lane_sandbox.h, Exec).
 
     start_new_session (the subprocess documentation: "If start_new_session
     is true the setsid() system call will be called in the child process
@@ -2288,6 +2438,10 @@ def start_child(*popen_args, **popen_kwargs):
     run with SIGTERM blocked and the group stop could never reach it.
     """
     global _starting_child
+    if _lane_sandbox:
+        env = agent_shell_environment(popen_kwargs.get("env") or os.environ)
+        popen_kwargs["env"] = env
+        cmd = _lane_sandbox.argv(cmd, popen_kwargs.get("cwd"), env)
     _starting_child = True
     try:
         # After the flag: a stop that lands between the reserve record and
@@ -2295,8 +2449,7 @@ def start_child(*popen_args, **popen_kwargs):
         # its spawn.
         if _journal:
             _journal.reserve()
-        proc = subprocess.Popen(
-            *popen_args, start_new_session=True, **popen_kwargs)
+        proc = subprocess.Popen(cmd, start_new_session=True, **popen_kwargs)
         _running_children.append(proc)
         if _journal:
             _journal.spawn(proc)
@@ -3855,6 +4008,7 @@ def run_foreman(
     allow_expensive=False,
     continue_branch=False,
     codex_meter=None,
+    lane_sandbox_launcher=None,
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -3931,6 +4085,14 @@ def run_foreman(
     findings, and a history still failing after the last fix round fails
     the run. Single and read-only runs never check. The gate checkout stays
     after the run, for the next one on the lane to move to main's tip.
+
+    With lane_sandbox_launcher, the path of lane_sandbox_launcher, every CLI
+    the run starts runs in the lane's sandbox (LaneSandbox,
+    lane_sandbox_flags); a launcher that refuses fails the CLI, which never
+    runs another way. A run inside a sandbox already (IN_LANE_SANDBOX)
+    starts its CLIs in the sandbox it is in, and is refused, exit 2, when it
+    cannot write the lane: every lane but the sandbox's own is read-only
+    there.
     """
     backend = choose_backend(backend, model)
     claude = backend == "claude"
@@ -4001,6 +4163,12 @@ def run_foreman(
     if dirt:
         print(f"foreman: {dirt}; not starting.", file=sys.stderr)
         return end(2, f"refused: {dirt}")
+    inside = bool(environ.get(IN_LANE_SANDBOX))
+    if inside and not os.access(lane, os.W_OK):
+        why = (f"the lane {lane} is not writable in this lane sandbox (only "
+               "the sandbox's own lane is); not starting")
+        print(f"foreman: {why}", file=sys.stderr)
+        return end(2, f"refused: {why}")
 
     opencode_models = []
     if opencode:
@@ -4625,8 +4793,22 @@ def run_foreman(
             return f"history check failed after the last fix round: {names}"
         return None
 
-    global _journal
+    sandbox = None
+    if lane_sandbox_launcher and not inside:
+        home = environ.get("HOME", os.path.expanduser("~"))
+        dashboard_dir = premerge.dashboard_dir(environ)
+        # The launcher refuses a lane without the host's gate slots, which
+        # the first gate of a boot makes (bazel_gate.py, acquire).
+        os.makedirs(bazel_gate.LOCK_DIRECTORY, exist_ok=True)
+        os.makedirs(dashboard_dir, exist_ok=True)
+        sandbox = LaneSandbox(
+            launcher=lane_sandbox_launcher, lane=os.path.abspath(lane),
+            flags=lane_sandbox_flags(
+                lane, home, main or default_main_repo(environ),
+                [os.path.abspath(out_dir), dashboard_dir]))
+    global _journal, _lane_sandbox
     journal = _journal = RunJournal(os.path.join(out_dir, JOURNAL_FILE))
+    _lane_sandbox = sandbox
     try:
         # The lane is set up (setup_git_branch) and the checks passed.
         journal.record("admit")
@@ -4665,6 +4847,7 @@ def run_foreman(
         return code
     finally:
         _journal = None
+        _lane_sandbox = None
         journal.close()
 
 
@@ -4905,7 +5088,34 @@ def main(argv, environ=os.environ):
         "the worker and after each fix round (for jobs that are not plan "
         "steps)",
     )
+    parser.add_argument(
+        "--lane-sandbox",
+        choices=("on", "off"),
+        default="off",
+        help="on: run every worker and review CLI in the lane's sandbox "
+        "(lane_sandbox_launcher: main and the other lanes read-only, a "
+        "private /tmp and PID namespace); a launcher that refuses fails the "
+        "run, which never runs unwrapped. Inside a sandbox already "
+        f"(${IN_LANE_SANDBOX}) the CLIs run in it. Default off",
+    )
+    parser.add_argument(
+        "--lane-sandbox-launcher",
+        default=None,
+        metavar="PATH",
+        help="lane_sandbox_launcher, built by `bazel build "
+        "//tools/agents:lane_sandbox_launcher` (default: "
+        "$DCFS_LANE_SANDBOX_LAUNCHER); needed with --lane-sandbox on",
+    )
     args = parser.parse_args(argv)
+    launcher = None
+    if args.lane_sandbox == "on":
+        launcher = (args.lane_sandbox_launcher
+                    or environ.get("DCFS_LANE_SANDBOX_LAUNCHER"))
+        if not launcher:
+            parser.error("--lane-sandbox on needs --lane-sandbox-launcher "
+                         "PATH or $DCFS_LANE_SANDBOX_LAUNCHER")
+        # Popen runs it with the CLI's cwd, the lane.
+        launcher = os.path.abspath(launcher)
     if args.deciding_review and not args.read_only:
         parser.error("--deciding-review needs --read-only")
     if args.deciding_review:
@@ -5023,6 +5233,7 @@ def main(argv, environ=os.environ):
             allow_expensive=args.allow_expensive,
             continue_branch=args.continue_branch,
             environ=environ,
+            lane_sandbox_launcher=launcher,
         )
     except Exception as e:
         reason = " ".join(f"{type(e).__name__}: {e}".split())

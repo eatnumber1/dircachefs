@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
@@ -160,10 +161,16 @@ absl::Status ValidateJsonStatusFd(const Config &config) {
   return absl::OkStatus();
 }
 
-// HOME and PATH, and the names of `host_environment` the caller passes.
+// HOME, PATH (kPath unless the caller passes its own), the names of
+// `host_environment` the caller passes, and the mark kInLaneSandbox last:
+// bubblewrap sets its --setenv options in order, so a passed one cannot
+// change it (lane_sandbox_guest_test, TheEnvironmentIsHomePathPwdAnd...).
 absl::Status AppendEnvironment(std::vector<std::string> &argv,
                                const Config &config) {
-  Append(argv, {"--setenv", "HOME", config.home, "--setenv", "PATH", kPath});
+  Append(argv, {"--setenv", "HOME", config.home});
+  if (!absl::c_linear_search(config.pass_environment, "PATH")) {
+    Append(argv, {"--setenv", "PATH", kPath});
+  }
   for (const std::string &name : config.pass_environment) {
     // environ(7): an entry is NAME=VALUE, so a name with an '=' or without
     // characters is not one `--setenv` could set.
@@ -178,6 +185,7 @@ absl::Status AppendEnvironment(std::vector<std::string> &argv,
     }
     Append(argv, {"--setenv", name, value->second});
   }
+  Append(argv, {"--setenv", kInLaneSandbox, "1"});
   return absl::OkStatus();
 }
 

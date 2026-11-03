@@ -47,6 +47,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -396,6 +397,74 @@ TEST_F(LaneSandboxGuestTest,
     ASSERT_OK_AND_ASSIGN(Outcome outcome, Run(command, flags));
     EXPECT_NE(outcome.exit_status, 0) << outcome.output;
     EXPECT_THAT(outcome.output, HasSubstr("Read-only file system"));
+  }
+}
+
+// The flags foreman.py gives the launcher for a run's CLIs
+// (foreman.lane_sandbox_flags), written at build time for this fixture's paths
+// (testonly/foreman_sandbox_flags.py): HOME /home, the main checkout below it,
+// the lane in its lanes/, the run's output. With them a worker cannot write the
+// main checkout, its .git or another lane (EROFS), and writes its lane, the
+// run's output and every directory foreman binds for the CLIs.
+TEST_F(LaneSandboxGuestTest, ForemansFlagsMakeMainReadOnlyAndTheLaneWritable) {
+  ASSERT_OK_AND_ASSIGN(
+      std::string text,
+      testonly::ReadFileToString("/test/data/foreman_sandbox_flags.txt"));
+  std::vector<std::string> flags =
+      absl::StrSplit(text, '\n', absl::SkipEmpty());
+  std::vector<std::string> writable;
+  // The files foreman binds read-only (claude's, git's config).
+  std::vector<std::string> files;
+  for (const std::string &flag : flags) {
+    for (std::string_view list :
+         {"--ro_dirs=", "--rw_dirs=", "--credential_files="}) {
+      if (!absl::StartsWith(flag, list)) continue;
+      for (std::string_view path :
+           absl::StrSplit(std::string_view(flag).substr(list.size()), ',')) {
+        if (list == "--credential_files=") {
+          // SetUp made claude's; the others are made here.
+          if (path != credential_) {
+            ASSERT_THAT(WriteFile(Outside(path), "{}", kDataMode), IsOk());
+          }
+          files.emplace_back(path);
+          continue;
+        }
+        ASSERT_THAT(MakeDirectories(Outside(path)), IsOk());
+        if (list == "--rw_dirs=") writable.emplace_back(path);
+      }
+    }
+  }
+  ASSERT_THAT(files, Contains(credential_));
+  std::string checkout = "/home/checkout";
+  std::string lane = checkout + "/lanes/lane-1";
+  ASSERT_THAT(flags, Contains("--lane=" + lane));
+  ASSERT_THAT(writable, Contains("/home/output"));
+  for (std::string_view dir : {"/.git", "/lanes/lane-1", "/lanes/lane-2"}) {
+    ASSERT_THAT(MakeDirectories(Outside(absl::StrCat(checkout, dir))), IsOk());
+  }
+  ASSERT_THAT(WriteFile(Outside(checkout + "/AGENTS.md"), "main", kDataMode),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> read,
+                       Probe({"read", checkout + "/AGENTS.md"}, flags));
+  EXPECT_THAT(read, ElementsAre("main"));
+  std::vector<std::string> refused_paths = {
+      checkout + "/made_inside", checkout + "/.git/made_inside",
+      checkout + "/lanes/lane-2/made_inside", checkout + "/lanes/made_inside"};
+  refused_paths.insert(refused_paths.end(), files.begin(), files.end());
+  for (const std::string &path : refused_paths) {
+    SCOPED_TRACE(path);
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> refused,
+                         Probe({"write", path}, flags));
+    EXPECT_THAT(refused, ElementsAre(absl::StrCat("write ", EROFS)));
+  }
+  writable.push_back(lane);
+  for (const std::string &dir : writable) {
+    SCOPED_TRACE(dir);
+    std::string path = dir + "/made_inside";
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> written,
+                         Probe({"write", path}, flags));
+    EXPECT_THAT(written, ElementsAre("write ok"));
+    EXPECT_THAT(syscalls::stat(Outside(path)), IsOk());
   }
 }
 
