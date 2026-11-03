@@ -320,6 +320,30 @@ TEST_F(SpoolClientTest, AwaitOnReturnsAnErrorWhenAnswersIsMoved) {
                        HasSubstr("answers/ was removed or moved")));
 }
 
+// Await builds the answer's path from the id, so an id that is not a client id
+// (IsValidId) is refused before any path is made: "../x" would read outside
+// answers/, and "a/b" inside a subdirectory of it. A valid answer for kId
+// stands at each path the id would reach, so that a client that read them
+// would have an answer to return.
+TEST_F(SpoolClientTest, AwaitRefusesAnIdThatIsNotAClientId) {
+  absl::StatusOr<std::string> json = AnswerJson(MakeAnswer(kId, "granted"));
+  ASSERT_THAT(json, IsOk());
+  ASSERT_THAT(agents::WriteFileAtomically(root_, "x.json", *json, kFileMode),
+              IsOk());
+  ASSERT_THAT(syscalls::mkdir(Path("answers/a"), kDirMode), IsOk());
+  ASSERT_THAT(agents::WriteFileAtomically(Path("answers/a"), "b.json", *json,
+                                          kFileMode),
+              IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  for (std::string_view id : {"../x", "a/b"}) {
+    EXPECT_THAT(client.Await(id),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("the id awaited must be a client id")))
+        << id;
+  }
+}
+
 // The file name is not the id: the answer's own id field is, and an answer
 // that names another id is not the answer awaited, though the file is the one
 // awaited.
