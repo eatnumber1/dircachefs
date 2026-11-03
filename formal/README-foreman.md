@@ -83,9 +83,10 @@ and `NoticeRouting` all go through `Owner(n)`, the routing function. Until F447
 that function sent the completion to the one `Launcher`, so the model assumed
 the launcher is the owner, as `foreman.py` does: it wakes the session named by
 `DCFS_DISPATCHER_STATE`, the process that launched the run
-(`tools/agents/foreman.py:default_wake_cmd`). A wrong routing function makes those
-properties wrong with it; `foreman_launcherHears_unseen.cfg` pins that the
-`launcherHears` bug passes all of them, and only `OwnerHearsCompletion` fails.
+(`tools/agents/foreman.py:default_wake_cmd`). A wrong routing function
+makes those properties wrong with it; `foreman_launcherHears_unseen.cfg`
+pins that the `launcherHears` bug passes all of them, and only
+`OwnerHearsCompletion` fails.
 The owner hears in a turn: `Deliver` is the receiver's acknowledgment, and
 `foreman_inbox.tla` models the turn.
 
@@ -197,7 +198,7 @@ discovered failures of the detached-run implementation.
 
 Observed full passing search: 952,456 generated / 202,008 distinct states,
 depth 29, with all invariants and temporal properties checked (F447); the
-owner scope, `foreman_owner_test`, 3,274 generated / 892 distinct. This is
+owner scope (`foreman_owner_test`) generated 3,274 states, 892 distinct. This is
 finite model checking, not an unbounded proof.
 
 ## Trace validation and missing production events
