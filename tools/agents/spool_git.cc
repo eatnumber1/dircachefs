@@ -313,9 +313,9 @@ absl::Status GitOperations::FastForwardMain(const SpoolRequest & /*request*/,
                    GitStdout(paths_.main, {"diff", "--name-only",
                                            "--no-renames", "--diff-filter=A",
                                            "-z", "HEAD", std::string(commit)}));
-  ASSIGN_OR_RETURN(std::string others,
-                   GitStdout(paths_.main, {"ls-files", "-z", "--others",
-                                           "--directory"}));
+  ASSIGN_OR_RETURN(
+      std::string others,
+      GitStdout(paths_.main, {"ls-files", "-z", "--others", "--directory"}));
   for (std::string_view path : absl::StrSplit(added, '\0', absl::SkipEmpty())) {
     for (std::string_view other :
          absl::StrSplit(others, '\0', absl::SkipEmpty())) {
@@ -410,10 +410,9 @@ absl::StatusOr<bool> GitOperations::MainHasObjects(
 
   ASSIGN_OR_RETURN(
       std::string listed,
-      GitStdout(paths_.main,
-                {"rev-list", "--objects", "--no-object-names",
-                 "--missing=print", std::string(commit), "--not",
-                 "refs/heads/main"}));
+      GitStdout(paths_.main, {"rev-list", "--objects", "--no-object-names",
+                              "--missing=print", std::string(commit), "--not",
+                              "refs/heads/main"}));
   // Only the object IDs are read: --no-object-names "does not print the names
   // of the object IDs that are found" (git-rev-list(1)), so no tracked path
   // name reaches the output, whatever characters it holds. The first line is
