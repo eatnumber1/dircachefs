@@ -48,8 +48,9 @@ struct Config {
   // (lane_sandbox_main.cc: the disk cache and the download when they exist, the
   // slots always, and it refuses to start a lane without the slots).
   //
-  // Bazel's disk cache (.bazelrc:35, ~/.cache/bazel-disk-cache), read-write:
-  // performance only, shared by every lane.
+  // Bazel's disk cache (`build --disk_cache` in .bazelrc,
+  // ~/.cache/bazel-disk-cache), read-write: performance only, shared by every
+  // lane.
   std::string disk_cache;
   // The bazelisk download (~/.cache/bazelisk), read-only: the lane uses what
   // the host fetched and never writes it.
@@ -94,7 +95,7 @@ struct Config {
 // inside a lane reads it and runs its CLIs in the sandbox it is in.
 inline constexpr std::string_view kInLaneSandbox = "DCFS_IN_LANE_SANDBOX";
 
-// Where the host's Bazel gates keep their slots (tools/agents/bazel_gate.py:47,
+// Where the host's Bazel gates keep their slots (tools/agents/bazel_gate.py,
 // LOCK_DIRECTORY): the launcher's default of Config::gate_slots.
 inline constexpr std::string_view kHostGateSlots =
     "/tmp/opencode/dcfs-bazel-slots";

@@ -39,7 +39,8 @@ ABSL_FLAG(std::string, bazel_cache, "",
           "the shared Bazel cache, read-write inside; default: "
           "HOME/.cache/bazel.");
 ABSL_FLAG(std::string, disk_cache, "",
-          "Bazel's disk cache (.bazelrc:35), read-write inside at its own "
+          "Bazel's disk cache (build --disk_cache in .bazelrc), read-write "
+          "inside at its own "
           "path; default: HOME/.cache/bazel-disk-cache, bound only if it "
           "exists (it is performance only). A directory named here that is "
           "not there is refused.");
