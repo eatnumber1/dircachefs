@@ -770,6 +770,13 @@ PREMISES = {
         "crash_f1_phase1_not_durable",
         "Action property DirtyBeforeChange is violated",
     ),
+    # P6-S7: the complete listing's "absent" (the mutation run's survivor
+    # 107: ReadState answers unknown instead; the F4 cell, in its bounds,
+    # then runs past its timeout with no error).
+    "tristate_absent_from_complete": (
+        "tristate_f4_restore_complete",
+        "Invariant TriState is violated",
+    ),
     "clear_only_after_sync": (
         "sync_during_mutation",
         "Action property ClearOnlyAfterSync is violated",

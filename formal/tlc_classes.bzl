@@ -197,6 +197,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_recovery_forgets_dirty_e_names_test": "small",  # 850
     "premise_recovery_forgets_dirty_test": "small",  # 209
     "premise_recovery_terminates_test": "small",  # 3,693
+    "premise_tristate_absent_from_complete_test": "small",  # 945
     "premise_tristate_e_test": "small",  # 7,320
     "premise_writes_use_a_writable_fd_test": "small",  # 4,358
 }
