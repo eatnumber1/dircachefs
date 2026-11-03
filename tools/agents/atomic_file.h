@@ -29,11 +29,12 @@ enum class Existing { kReplace, kRefuse };
 
 // `name` must be one path component: refused (InvalidArgument, nothing
 // created) when empty, carrying '/' or starting with '.', "." and ".."
-// included (the temp files are `.NAME.tmp`, and the hidden files readers
-// skip start with '.'). A failure after the temp file exists removes it
-// (best effort) and returns the first error; a failure of the last fsync
-// has already renamed the file into place. With Existing::kRefuse the rename is
-// renameat2(2) RENAME_NOREPLACE: a name that is taken is AlreadyExists, the
+// included (the temp files are `.NAME.tmp` or `.NAME.PID-SEQ.tmp`, and the
+// hidden files readers skip start with '.'). A failure after the temp file
+// exists removes it (best effort) and returns the first error; a failure of
+// the last fsync has already renamed the file into place. With
+// Existing::kRefuse the temp file gets a per-writer unique name and the rename
+// is renameat2(2) RENAME_NOREPLACE: a name that is taken is AlreadyExists, the
 // file there untouched and the temp file removed.
 absl::Status WriteFileAtomically(std::string_view directory,
                                  std::string_view name, std::string_view data,

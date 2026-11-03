@@ -8,8 +8,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -32,6 +34,10 @@ namespace {
 // contents read do not depend on it, as dcfs/testonly/files.h says of the
 // same choice).
 constexpr size_t kReadChunkBytes = 4096;
+
+// A process-wide counter for writers that refuse collision, so that concurrent
+// writes of the same name do not share or truncate each other's temporary file.
+std::atomic<uint64_t> g_temp_counter{0};
 
 // A name one path component long: the temp files are `.NAME.tmp` and the
 // hidden files readers skip start with '.', so a name of the spool may not
@@ -69,7 +75,11 @@ absl::Status WriteFileAtomically(std::string_view directory,
            << "the name must be one path component: not empty, with no '/' "
               "and no leading '.'";
   }
-  std::string temp_path = absl::StrCat(directory, "/.", name, ".tmp");
+  std::string temp_path =
+      existing == Existing::kRefuse
+          ? absl::StrCat(directory, "/.", name, ".", syscalls::getpid(), "-",
+                         g_temp_counter.fetch_add(1), ".tmp")
+          : absl::StrCat(directory, "/.", name, ".tmp");
   std::string final_path = absl::StrCat(directory, "/", name);
 
   // rename(2): "If newpath already exists, it will be atomically replaced, so
