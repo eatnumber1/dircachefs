@@ -49,15 +49,18 @@ absl::Status Redirect(Capture capture, const FileDescriptor &fd) {
 }
 
 // In the child: adds `setting`'s environment to the one that execv(2) hands on
-// (execve(2) is banned, tools/banned_symbols.txt), or makes it that.
-void SetEnvironment(const ProgramSetting &setting) {
+// (execve(2) is banned, tools/banned_symbols.txt), or makes it that. False when
+// a variable could not be set (setenv(3): ENOMEM, or EINVAL for a name that is
+// empty or has '='): the program must not run with part of its environment.
+bool SetEnvironment(const ProgramSetting &setting) {
   // NOLINTBEGIN(concurrency-mt-unsafe): the child has one thread, and a caller
   // that passes an environment had one when it forked (subprocess.h).
   if (setting.replace_environment) clearenv();
   for (const auto &[name, value] : setting.environment) {
-    setenv(name.c_str(), value.c_str(), 1);
+    if (setenv(name.c_str(), value.c_str(), 1) != 0) return false;
   }
   // NOLINTEND(concurrency-mt-unsafe)
+  return true;
 }
 
 // In the child, its output redirected: enters `setting`'s directory, adds its
@@ -69,7 +72,7 @@ void SetEnvironment(const ProgramSetting &setting) {
   if (!setting.directory.empty() && !syscalls::chdir(setting.directory).ok()) {
     syscalls::_exit(kNotExecuted);
   }
-  SetEnvironment(setting);
+  if (!SetEnvironment(setting)) syscalls::_exit(kNotExecuted);
   syscalls::execv(path, argv).IgnoreError();
   syscalls::_exit(kNotExecuted);
 }

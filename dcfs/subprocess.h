@@ -46,10 +46,10 @@ struct ProgramSetting {
 
 // Runs the program at `path` with `argv` (argv[0] is the name it sees for
 // itself; `path` is not searched for) and waits for it. A program that cannot
-// be executed, or whose directory cannot be entered, exits 127 (126 when its
-// output could not be redirected). The error is that of starting the child,
-// reading its output or waiting for it; a child that was started is always
-// waited for.
+// be executed, whose directory cannot be entered or whose environment cannot
+// be set (a name that setenv(3) refuses) exits 127 (126 when its output could
+// not be redirected). The error is that of starting the child, reading its
+// output or waiting for it; a child that was started is always waited for.
 absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                                       std::span<const std::string> argv,
                                       Capture capture,
