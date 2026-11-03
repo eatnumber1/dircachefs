@@ -23,6 +23,9 @@ the whole guide on one page.
   guides, then Abseil's Tips of the Week as guidance (russ, 2026-10-09).
   [style](/docs/rules/style/precedence-abseil-tips.md),
   [style 1.2](/docs/rules/style/reach-for-abseil.md)
+- gloop is the project's standard helper library: where it has a helper, use it
+  rather than writing a helper (russ, 2026-11-03).
+  [style 1.2](/docs/rules/style/reach-for-gloop.md)
 - Google's style rulings, when unambiguous and not overruled by our style guide,
   are law; judgement only where the guides are ambiguous (obvious cases you
   settle, otherwise ask russ) (russ, 2026-10-19).

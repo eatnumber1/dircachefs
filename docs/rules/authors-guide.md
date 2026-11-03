@@ -575,6 +575,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Abseil time types](/docs/rules/style/absl-time.md)
 - [Reach for Abseil before writing a
   helper](/docs/rules/style/reach-for-abseil.md)
+- [Where gloop has a helper, use it](/docs/rules/style/reach-for-gloop.md)
 - [Abseil container algorithms](/docs/rules/style/absl-container-algorithms.md)
 - [absl::FixedArray for a buffer sized once](/docs/rules/style/fixed-arrays.md)
 - [ADL hooks are hidden friends](/docs/rules/style/adl-hooks-hidden-friends.md)
