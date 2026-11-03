@@ -376,6 +376,33 @@ TEST(BuildBwrapArgvTest, APassedValueIsInTheArgvSoItMustNotBeASecret) {
   EXPECT_THAT(Options(fixture), Contains("value-seen-in-cmdline"));
 }
 
+// Every command inside has DCFS_IN_LANE_SANDBOX=1, so that a foreman.py run
+// inside a lane knows it is (it runs its workers in the sandbox it is in), and
+// a caller cannot pass another value: the mark comes after the passed names,
+// and bubblewrap applies its --setenv options in order (the last one wins).
+TEST(BuildBwrapArgvTest, TheCommandIsMarkedAsInsideALaneSandbox) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  EXPECT_GE(IndexOf(Options(fixture), "--setenv", "DCFS_IN_LANE_SANDBOX", "1"),
+            0);
+  fixture.config.pass_environment = {"DCFS_IN_LANE_SANDBOX"};
+  fixture.config.host_environment = {{"DCFS_IN_LANE_SANDBOX", "0"}};
+  std::vector<std::string> options = Options(fixture);
+  EXPECT_GT(IndexOf(options, "--setenv", "DCFS_IN_LANE_SANDBOX", "1"),
+            IndexOf(options, "--setenv", "DCFS_IN_LANE_SANDBOX", "0"));
+}
+
+// A caller that passes PATH gives the command its own PATH instead of
+// /usr/bin:/bin (foreman passes the user's, whose CLI directories it binds),
+// and PATH is set once.
+TEST(BuildBwrapArgvTest, APassedPathReplacesTheDefaultPath) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  fixture.config.pass_environment = {"PATH"};
+  fixture.config.host_environment = {{"PATH", "/opt/cli/bin:/usr/bin"}};
+  std::vector<std::string> options = Options(fixture);
+  EXPECT_GE(IndexOf(options, "--setenv", "PATH", "/opt/cli/bin:/usr/bin"), 0);
+  EXPECT_EQ(absl::c_count(options, "PATH"), 1);
+}
+
 TEST(BuildBwrapArgvTest, RefusesAnEnvironmentNameTheCallerLacks) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
   fixture.config.pass_environment = {"MISSING"};

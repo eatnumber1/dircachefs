@@ -822,5 +822,57 @@ TEST(LaneSandboxLauncherTest, OverlappingDirectoryListsRefuse) {
   EXPECT_THAT(overlap.parent, IsEmpty());
 }
 
+// A caller with many flags (foreman, an agent's shell) writes them one per line
+// and names the file: abseil's --flagfile (absl/flags/parse.cc,
+// ReadFromFlagfile: a line is a flag, a '#' line or an empty one is skipped,
+// and "--" is refused), so the command alone goes on the command line.
+TEST(LaneSandboxLauncherTest, AFlagsFileGivesTheFlagsOnePerLine) {
+  ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
+  std::string netrc = absl::StrCat(world.home, "/.netrc");
+  ASSERT_THAT(WriteFile(netrc, "", kDataMode), IsOk());
+  std::string lines = "# the launcher's flags\n\n";
+  std::vector<std::string> flags = BaseFlags(world);
+  flags.emplace_back(absl::StrCat("--credential_files=", netrc));
+  flags.emplace_back("--pass_env=FIRST");
+  for (const std::string &flag : flags) absl::StrAppend(&lines, flag, "\n");
+  std::string file = absl::StrCat(world.root, "/flags");
+  ASSERT_THAT(WriteFile(file, lines, kDataMode), IsOk());
+  ASSERT_OK_AND_ASSIGN(Launched launched,
+                       Launch({absl::StrCat("HOME=", world.home), "FIRST=1"},
+                              {absl::StrCat("--flagfile=", file)}, Command()));
+  EXPECT_THAT(ExitCode(launched.run.wait_status), Optional(0))
+      << launched.run.output;
+  Config config = ConfigOf(world);
+  config.credential_files = {netrc};
+  config.pass_environment = {"FIRST"};
+  config.host_environment = {{"FIRST", "1"}};
+  EXPECT_THAT(launched.args, ElementsAreArray(ExpectedArgs(config)));
+  EXPECT_TRUE(HasSetenv(launched.args, "FIRST", "1")) << "FIRST not set";
+
+  // The command cannot hide in the file: a "--" line is abseil's usage error,
+  // exit 1, and nothing runs; so is a file that is not there.
+  std::string with_command = absl::StrCat(world.root, "/with-command");
+  ASSERT_THAT(WriteFile(with_command, absl::StrCat(lines, "--\n/bin/true\n"),
+                        kDataMode),
+              IsOk());
+  for (const std::string &bad :
+       {with_command, absl::StrCat(world.root, "/missing")}) {
+    ASSERT_OK_AND_ASSIGN(Launched refused,
+                         Launch({absl::StrCat("HOME=", world.home)},
+                                {absl::StrCat("--flagfile=", bad)}, Command()));
+    EXPECT_THAT(ExitCode(refused.run.wait_status), Optional(1))
+        << bad << ": " << refused.run.output;
+    EXPECT_THAT(refused.parent, IsEmpty()) << bad;
+  }
+
+  // The usage names the way, so a caller finds it without reading abseil.
+  ASSERT_OK_AND_ASSIGN(
+      Launched usage,
+      Launch({absl::StrCat("HOME=", world.home)},
+             {absl::StrCat("--bwrap=", world.bwrap)}, Command()));
+  EXPECT_THAT(ExitCode(usage.run.wait_status), Optional(2));
+  EXPECT_THAT(usage.run.output, HasSubstr("--flagfile=FILE reads flags"));
+}
+
 }  // namespace
 }  // namespace dcfs::lane_sandbox

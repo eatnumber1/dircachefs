@@ -619,17 +619,24 @@ TEST_F(LaneSandboxGuestTest, ADeviceThatIsNotThereIsRefusedNotSkipped) {
 
 TEST_F(LaneSandboxGuestTest, TheEnvironmentIsHomePathPwdAndTheNamesAskedFor) {
   ASSERT_EQ(setenv("LANE_SANDBOX_GUEST_PASS", "value", 1), 0);
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> env,
-                       Probe({"env"}, {"--pass_env=LANE_SANDBOX_GUEST_PASS"}));
+  // A passed mark does not change it: bubblewrap sets the --setenv options in
+  // order, and the launcher's own is the last.
+  ASSERT_EQ(setenv("DCFS_IN_LANE_SANDBOX", "0", 1), 0);
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> env,
+      Probe({"env"},
+            {"--pass_env=LANE_SANDBOX_GUEST_PASS,DCFS_IN_LANE_SANDBOX"}));
   std::set<std::string> names;
   for (const std::string &line : env) {
     names.insert(line.substr(0, line.find('=')));
   }
   // PWD is bubblewrap's own, set to the --chdir directory (docs/plan/notes/
   // lane-sandbox-2026-10-27.md, the "environment" row; the PWD= check below
-  // shows the value).
-  EXPECT_THAT(names, UnorderedElementsAre("HOME", "PATH", "PWD",
-                                          "LANE_SANDBOX_GUEST_PASS"));
+  // shows the value). DCFS_IN_LANE_SANDBOX is the launcher's mark.
+  EXPECT_THAT(
+      names, UnorderedElementsAre("HOME", "PATH", "PWD", "DCFS_IN_LANE_SANDBOX",
+                                  "LANE_SANDBOX_GUEST_PASS"));
+  EXPECT_THAT(env, Contains("DCFS_IN_LANE_SANDBOX=1"));
   EXPECT_THAT(env, Contains("LANE_SANDBOX_GUEST_PASS=value"));
   EXPECT_THAT(env, Contains(absl::StrCat("HOME=", kHome)));
   EXPECT_THAT(env, Contains(absl::StrCat("PWD=", kLane)));

@@ -4184,6 +4184,328 @@ class MainCheckoutContainmentTest(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
 
 
+# A stand-in for lane_sandbox_launcher: logs its argv as one JSON line to
+# NAME.log, then runs the command after `--` with the environment it was
+# given (the real launcher passes only the --pass_env names, and marks it).
+FAKE_LAUNCHER = """import json, os, sys
+with open(sys.argv[0][:-len(".py")] + ".log", "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+command = sys.argv[sys.argv.index("--") + 1:]
+os.execvpe(command[0], command, dict(os.environ, DCFS_IN_LANE_SANDBOX="1"))
+"""
+
+
+def flag_list(flags, name):
+    """The comma list of flag `--name=` in flags, or []."""
+    prefix = f"--{name}="
+    values = [f[len(prefix):] for f in flags if f.startswith(prefix)]
+    return values[-1].split(",") if values else []
+
+
+class LaneSandboxTest(unittest.TestCase):
+    """Every worker and review CLI of a run starts inside lane_sandbox_launcher
+    (docs/plan/notes/lane-containment-deploy-2026-10-31.md, slice 4): main
+    and the other lanes read-only, the lane, the run's output and the CLIs'
+    own directories writable. A run already inside a sandbox (the launcher's
+    DCFS_IN_LANE_SANDBOX) is not wrapped again."""
+
+    _runs = itertools.count()
+    setUp = MainCheckoutContainmentTest.setUp
+    _git = MainCheckoutContainmentTest._git
+    _run = MainCheckoutContainmentTest._run
+    _agy_ran = MainCheckoutContainmentTest._agy_ran
+
+    def _home(self, dirs=(), files=()):
+        """A HOME below the test's root with `dirs` and `files` in it."""
+        home = os.path.join(self.root, "home")
+        for name in dirs:
+            os.makedirs(os.path.join(home, name), exist_ok=True)
+        for name in files:
+            os.makedirs(os.path.dirname(os.path.join(home, name)),
+                        exist_ok=True)
+            with open(os.path.join(home, name), "w", encoding="utf-8") as f:
+                f.write("{}\n")
+        os.makedirs(home, exist_ok=True)
+        return home
+
+    def _launcher(self):
+        path = os.path.join(self.root, "launcher", "lane_sandbox_launcher")
+        return python_script.write_python_script(path, FAKE_LAUNCHER)
+
+    def _launches(self, launcher):
+        try:
+            with open(launcher + ".log", encoding="utf-8") as f:
+                return [json.loads(line) for line in f]
+        except FileNotFoundError:
+            return []
+
+    def test_main_its_git_and_the_other_lanes_are_read_only(self):
+        home = self._home()
+        flags = foreman.lane_sandbox_flags(self.lane, home, self.main, [])
+        self.assertEqual(flags[0], f"--lane={self.lane}")
+        # main holds its .git and lanes/, so one read-only bind covers all
+        # three; the lane's own bind comes after it (lane_sandbox.h).
+        self.assertIn(self.main, flag_list(flags, "ro_dirs"))
+        self.assertNotIn(self.main, flag_list(flags, "rw_dirs"))
+        self.assertNotIn(self.lane, flag_list(flags, "ro_dirs"))
+
+    def test_the_clis_own_directories_are_bound_when_present(self):
+        # What each CLI wrote under a read-only HOME (the note, section 8,
+        # "Risks: findings"); the binary directories are read-only.
+        # claude makes its locks in ~/.local/state/claude (hidden, its mkdir
+        # failed with ENOENT: the note, section 8, item 3).
+        writable = (".claude", ".cache/claude-cli-nodejs", ".gemini",
+                    ".local/share/opencode", ".local/state/opencode",
+                    ".cache/opencode", ".cache/dcfs", ".local/state/claude")
+        readable = (".local/bin", ".local/share/claude", ".npm-packages",
+                    ".config/opencode", "Sources/linux", "Sources/qemu")
+        # git's own config: hidden, a worker's commit had the identity git
+        # guesses from the host name (measured, the same item).
+        git_files = (".gitconfig", ".gitconfig.local", ".gitignore.global")
+        home = self._home(dirs=writable + readable,
+                          files=(".claude.json",) + git_files)
+        out = os.path.join(self.root, "out")
+        os.makedirs(out)
+        flags = foreman.lane_sandbox_flags(self.lane, home, self.main, [out])
+        self.assertEqual(
+            sorted(flag_list(flags, "rw_dirs")),
+            sorted([os.path.join(home, d) for d in writable] + [out]))
+        self.assertEqual(
+            sorted(flag_list(flags, "ro_dirs")),
+            sorted([os.path.join(home, d) for d in readable] + [self.main]))
+        # claude rewrites ~/.claude.json by a temporary file renamed over it
+        # in HOME, which a writable bind of the file cannot take: it is read
+        # only, and claude's turn goes on without the write (measured).
+        self.assertEqual(
+            flag_list(flags, "credential_files"),
+            [os.path.join(home, f) for f in (".claude.json",) + git_files])
+
+    def test_a_directory_that_is_not_there_is_not_bound(self):
+        home = self._home(dirs=(".claude",))
+        flags = foreman.lane_sandbox_flags(
+            self.lane, home, self.main, [os.path.join(self.root, "nothing")])
+        self.assertEqual(flag_list(flags, "rw_dirs"),
+                         [os.path.join(home, ".claude")])
+        self.assertEqual(flag_list(flags, "credential_files"), [])
+
+    def test_the_same_directory_is_bound_once(self):
+        # The launcher refuses a directory named twice (lane_sandbox.h).
+        home = self._home(dirs=(".cache/dcfs",))
+        dcfs = os.path.join(home, ".cache", "dcfs")
+        flags = foreman.lane_sandbox_flags(
+            self.lane, home, self.main, [dcfs, dcfs + "/"])
+        self.assertEqual(flag_list(flags, "rw_dirs"), [dcfs])
+
+    def test_a_path_with_a_comma_is_refused(self):
+        # The launcher's lists are comma lists.
+        odd = os.path.join(self.root, "a,b")
+        os.makedirs(odd)
+        with self.assertRaisesRegex(ValueError, "comma"):
+            foreman.lane_sandbox_flags(self.lane, self._home(), self.main,
+                                       [odd])
+
+    def test_only_named_variables_pass_and_never_a_secret(self):
+        # A passed value is in bubblewrap's argv, which every local user may
+        # read (lane_sandbox.h, pass_environment); the token is the claude
+        # session's own (CLAUDE_CODE_MESSAGING_TOKEN, seen in this machine's
+        # environment).
+        env = {"PATH": "/usr/bin", "LANG": "C.UTF-8", "LC_ALL": "C",
+               "DCFS_DISPATCHER": "claude x", "OPENCODE_CONFIG_CONTENT": "{}",
+               "CLAUDE_CODE_MESSAGING_TOKEN": "secret", "GH_TOKEN": "secret",
+               "XDG_RUNTIME_DIR": "/run/user/1000", "HOME": "/home/u",
+               "DCFS_IN_LANE_SANDBOX": "1",
+               "TMPDIR": os.path.join(self.lane, ".review", "tmp")}
+        self.assertEqual(
+            foreman.lane_sandbox_env_names(env, self.lane),
+            ["DCFS_DISPATCHER", "LANG", "LC_ALL", "OPENCODE_CONFIG_CONTENT",
+             "PATH", "TMPDIR"])
+        # A TMPDIR outside the lane is read-only inside: /tmp, the sandbox's
+        # own, is used instead.
+        env["TMPDIR"] = "/home/u/elsewhere"
+        self.assertNotIn("TMPDIR", foreman.lane_sandbox_env_names(
+            env, self.lane))
+
+    def test_the_agents_shell_environment_is_set_over_the_hosts(self):
+        # russ, 2026-11-02 (relayed by Main): all agents on bash. The CLIs
+        # take their shell from SHELL, whatever the host's login shell is.
+        self.assertEqual(
+            foreman.agent_shell_environment({"SHELL": "/bin/zsh", "X": "1"}),
+            {"SHELL": "/bin/bash", "X": "1"})
+        # The rest of the definition drops into AGENT_SHELL_ENVIRONMENT: each
+        # of its names is passed in, allow-listed or not.
+        with mock.patch.object(foreman, "AGENT_SHELL_ENVIRONMENT",
+                               {"SHELL": "/bin/bash", "BASH_ENV": "/b/env"}):
+            env = foreman.agent_shell_environment({"PATH": "/usr/bin"})
+            self.assertEqual(env["BASH_ENV"], "/b/env")
+            self.assertEqual(foreman.lane_sandbox_env_names(env, self.lane),
+                             ["BASH_ENV", "PATH", "SHELL"])
+
+    def test_a_wrapped_child_has_the_agents_shell(self):
+        launcher = self._launcher()
+        sandbox = foreman.LaneSandbox(
+            launcher=launcher, lane=self.lane, flags=[f"--lane={self.lane}"])
+        with mock.patch.object(foreman, "_lane_sandbox", sandbox):
+            proc = foreman.start_child(
+                ["/usr/bin/printenv", "SHELL"], cwd=self.lane,
+                env=dict(os.environ, SHELL="/bin/zsh"),
+                stdout=subprocess.PIPE, text=True)
+            out, _ = proc.communicate()
+        foreman._running_children.remove(proc)
+        self.assertEqual(out, "/bin/bash\n")
+        self.assertIn("SHELL", flag_list(self._launches(launcher)[0],
+                                         "pass_env"))
+
+    def test_the_argv_is_the_launcher_its_flags_and_the_resolved_command(self):
+        sandbox = foreman.LaneSandbox(
+            launcher="/l/launcher", lane=self.lane, flags=["--lane=L"])
+        bin_dir = os.path.join(self.root, "bin")
+        os.makedirs(bin_dir)
+        cli = os.path.join(bin_dir, "cli")
+        shutil.copy("/bin/true", cli)
+        argv = sandbox.argv(["cli", "-p"], self.lane,
+                            {"PATH": bin_dir, "LANG": "C"})
+        # bubblewrap looks the command up in the PATH it was given, so the
+        # program is named by its path.
+        self.assertEqual(argv, ["/l/launcher", "--lane=L", "--pass_env=LANG,PATH",
+                                "--", cli, "-p"])
+
+    def test_a_child_whose_cwd_is_not_the_lane_enters_its_cwd_inside(self):
+        # The launcher starts the command in the lane; a claude review runs in
+        # the main checkout (run_claude_review), read-only inside.
+        sandbox = foreman.LaneSandbox(
+            launcher="/l/launcher", lane=self.lane, flags=[])
+        argv = sandbox.argv(["/bin/true"], self.main, {})
+        self.assertEqual(argv, ["/l/launcher", "--", "/usr/bin/env", "-C",
+                                self.main, "/bin/true"])
+
+    def test_start_child_runs_through_the_launcher_while_a_run_is_wrapped(self):
+        launcher = self._launcher()
+        sandbox = foreman.LaneSandbox(
+            launcher=launcher, lane=self.lane, flags=[f"--lane={self.lane}"])
+        with mock.patch.object(foreman, "_lane_sandbox", sandbox):
+            proc = foreman.start_child(
+                ["/bin/echo", "inside"], cwd=self.lane, env=dict(os.environ),
+                stdout=subprocess.PIPE, text=True)
+            out, _ = proc.communicate()
+        foreman._running_children.remove(proc)
+        self.assertEqual(out, "inside\n")
+        launches = self._launches(launcher)
+        self.assertEqual(len(launches), 1)
+        self.assertEqual(launches[0][0], f"--lane={self.lane}")
+        self.assertEqual(launches[0][-2:], ["/bin/echo", "inside"])
+
+    def test_every_cli_child_is_started_by_start_child(self):
+        # start_child is where the wrap is, so a CLI started by another Popen
+        # would run outside the sandbox. The two Popen calls of foreman.py are
+        # start_child's own and launch_detached's, which starts foreman
+        # itself (whose children are wrapped in turn).
+        source = inspect.getsource(foreman)
+        popens = [m.start() for m in re.finditer(r"subprocess\.Popen\(",
+                                                 source)]
+        owners = []
+        for at in popens:
+            owners.append(re.findall(r"\ndef (\w+)\(", source[:at])[-1])
+        self.assertEqual(owners, ["start_child", "launch_detached"])
+
+    def test_a_wrapped_run_starts_its_worker_in_the_launcher(self):
+        launcher = self._launcher()
+        code, stderr, out_dir = self._run(lane_sandbox_launcher=launcher)
+        self.assertEqual(code, 0, stderr)
+        self.assertTrue(self._agy_ran())
+        launches = self._launches(launcher)
+        self.assertEqual(len(launches), 1, launches)
+        flags = launches[0][:launches[0].index("--")]
+        self.assertIn(f"--lane={self.lane}", flags)
+        self.assertIn(self.main, flag_list(flags, "ro_dirs"))
+        self.assertIn(out_dir, flag_list(flags, "rw_dirs"))
+        self.assertIn(os.path.join(self.root, "dash"),
+                      flag_list(flags, "rw_dirs"))
+        self.assertEqual(launches[0][len(flags) + 1], self.fake_agy)
+        # The wrap ends with the run.
+        self.assertIsNone(foreman._lane_sandbox)
+
+    def test_the_dashboard_bound_is_the_one_the_dashboard_names(self):
+        # The default has one owner (premerge.dashboard_dir, that of
+        # dashboard_lanes.Env.from_environ): a copy that drifted would bind
+        # one directory while the ledger goes to another, in the sandbox's
+        # empty HOME, and is lost.
+        launcher = self._launcher()
+        moved = os.path.join(self.root, "moved-dash")
+        with mock.patch.object(foreman.premerge, "dashboard_dir",
+                               return_value=moved):
+            code, stderr, _ = self._run(lane_sandbox_launcher=launcher)
+        self.assertEqual(code, 0, stderr)
+        launches = self._launches(launcher)
+        self.assertEqual(len(launches), 1, launches)
+        flags = launches[0][:launches[0].index("--")]
+        self.assertIn(moved, flag_list(flags, "rw_dirs"))
+
+    def test_a_run_inside_a_sandbox_is_not_wrapped_again(self):
+        launcher = self._launcher()
+        code, stderr, _ = self._run(lane_sandbox_launcher=launcher,
+                                    env={"DCFS_IN_LANE_SANDBOX": "1"})
+        self.assertEqual(code, 0, stderr)
+        self.assertTrue(self._agy_ran())
+        self.assertEqual(self._launches(launcher), [])
+
+    def test_inside_a_sandbox_a_lane_it_cannot_write_is_refused(self):
+        # Inside a sandbox every lane but its own is read-only, and a nested
+        # launcher cannot make one writable: a worker there could not commit,
+        # and even a read-only survey makes the lane's .review/tmp
+        # (worker_env). The run is refused before it starts.
+        if os.geteuid() == 0:
+            self.skipTest("root writes a directory of mode 0555")
+        os.chmod(self.lane, 0o555)
+        self.addCleanup(os.chmod, self.lane, 0o755)
+        for read_only in (False, True):
+            with self.subTest(read_only=read_only):
+                code, stderr, out_dir = self._run(
+                    env={"DCFS_IN_LANE_SANDBOX": "1"}, read_only=read_only)
+                self.assertEqual(code, 2, stderr)
+                self.assertIn("not writable", stderr)
+                self.assertFalse(os.path.exists(out_dir))
+                self.assertFalse(self._agy_ran())
+
+    def test_the_flag_turns_the_wrap_on_and_names_the_launcher(self):
+        prompt = os.path.join(self.root, "prompt.txt")
+        with open(prompt, "w", encoding="utf-8") as f:
+            f.write("task\n")
+        argv = ["LS1", self.lane, "b", prompt, "--single"]
+        for extra, env, launcher in (
+                ([], {}, None),
+                (["--lane-sandbox", "off"], {}, None),
+                (["--lane-sandbox", "on", "--lane-sandbox-launcher", "/l"], {},
+                 "/l"),
+                (["--lane-sandbox", "on"],
+                 {"DCFS_LANE_SANDBOX_LAUNCHER": "/e"}, "/e")):
+            with self.subTest(extra=extra, env=env):
+                environ = fake_environ(**env)
+                for name in ("DCFS_DISPATCHER_STATE",
+                             "DCFS_LANE_SANDBOX_LAUNCHER"):
+                    if name not in env:
+                        environ.pop(name, None)
+                with mock.patch.object(foreman, "run_foreman",
+                                       return_value=0) as run, \
+                        mock.patch.object(foreman, "finish"):
+                    self.assertEqual(main_with_model(argv + extra, environ), 0)
+                self.assertEqual(
+                    run.call_args.kwargs["lane_sandbox_launcher"], launcher)
+
+    def test_the_wrap_on_without_a_launcher_is_a_usage_error(self):
+        # Never a run outside the sandbox that was asked for.
+        environ = fake_environ()
+        for name in ("DCFS_DISPATCHER_STATE", "DCFS_LANE_SANDBOX_LAUNCHER"):
+            environ.pop(name, None)
+        with mock.patch.object(foreman, "run_foreman") as run, \
+                contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertRaises(SystemExit) as exit_:
+            main_with_model(["LS1", self.lane, "b", "p", "--single",
+                             "--lane-sandbox", "on"], environ)
+        self.assertEqual(exit_.exception.code, 2)
+        self.assertIn("--lane-sandbox-launcher", err.getvalue())
+        run.assert_not_called()
+
+
 class ClaudeBackendTest(unittest.TestCase):
 
     def test_worker_tmpdir_and_path_preamble(self):
