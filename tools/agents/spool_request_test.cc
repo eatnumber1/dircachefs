@@ -315,13 +315,6 @@ TEST(SpoolRequestTest, TheSubmittedIdIsPrintedOnStderrBeforeTheWait) {
 
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        LaunchWithStderrIn(stderr_path, Flags(world)));
-  // The child is gone, whatever it printed: a line appended now wakes a runner
-  // that the child never gave its id (a failure of the command), and comes
-  // after the runner's read when the command did print it.
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor appender,
-      syscalls::open(stderr_path, O_WRONLY | O_APPEND, kFileMode));
-  ASSERT_THAT(backing::Write(appender, "child gone\n", 11), IsOk());
   runner.join();
 
   EXPECT_THAT(ExitCode(run.wait_status), Optional(0)) << run.output;
