@@ -589,6 +589,22 @@ TEST_F(SpoolGitTest, AnInheritedGitDirDoesNotRedirectTheRunnersGit) {
   EXPECT_THAT(has_feature, IsOkAndHolds(false));
 }
 
+// MergeLane's child process takes none of its caller's GIT_* variables:
+// set to a foreign repository, it would merge there instead of lanes/runner.
+TEST_F(SpoolGitTest, AnInheritedGitDirDoesNotRedirectMergeLane) {
+  std::string foreign = root_ + "/foreign";
+  ASSERT_THAT(syscalls::mkdir(foreign, 0755), IsOk());
+  Git(foreign, {"init", "-q", "-b", "main"});
+  // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
+  EXPECT_EQ(setenv("GIT_DIR", (foreign + "/.git").c_str(), 1), 0);
+  GitOperations ops(Paths());
+  Outcome merged = ops.MergeLaneMerge(Request("merge", "feature"));
+  EXPECT_EQ(unsetenv("GIT_DIR"), 0);
+  // NOLINTEND(concurrency-mt-unsafe)
+  EXPECT_TRUE(merged.ok) << merged.tail;
+  EXPECT_EQ(Git(runner_, {"rev-parse", "refs/heads/main"}), feature_);
+}
+
 // GIT_ALTERNATE_OBJECT_DIRECTORIES names "Git object directories which can be
 // used to search for Git objects" (git(1)): set to the lane's, it would lend
 // main the commit's objects, and main would move to a commit it does not have.
