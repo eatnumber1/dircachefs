@@ -668,9 +668,9 @@ A new foreman flag `--lane-sandbox=on|off`, default `on` once slice 4 lands.
 `off` is not a silent fallback: it prints a notice and notes "unwrapped" in the
 run's ledger rows (built, section 8 item 12), and `main_checkout_dirt` stays.
 Any launcher refusal (no gate slots, a bind missing) fails the run; it never
-runs unwrapped (`fail-no-answer`). A live run keeps the process it has; the next dispatch is
-wrapped. The wrap lands behind `off` first, with the guest tests, then the
-default flips in its own commit.
+runs unwrapped (`fail-no-answer`). A live run keeps the process it has; the
+next dispatch is wrapped. The wrap lands behind `off` first, with the guest
+tests, then the default flips in its own commit.
 
 ## 11. Questions
 
