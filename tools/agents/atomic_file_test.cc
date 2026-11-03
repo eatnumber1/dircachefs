@@ -103,6 +103,30 @@ TEST_F(AtomicFileTest, ReplacesAnExistingFileWhole) {
   EXPECT_THAT(names, ElementsAre("data"));
 }
 
+// A write that must not replace (Existing::kRefuse) onto a name that is taken
+// is AlreadyExists, the file there is untouched and the temp file is gone; onto
+// a free name it writes as usual.
+TEST_F(AtomicFileTest, ARefusedReplacementLeavesTheExistingFileAlone) {
+  ASSERT_THAT(WriteFileAtomically(root_, "data", "old", kFileMode), IsOk());
+  EXPECT_THAT(
+      WriteFileAtomically(root_, "data", "new", kFileMode, Existing::kRefuse),
+      StatusIs(absl::StatusCode::kAlreadyExists));
+  EXPECT_THAT(ReadFileContents(Path("data")), IsOkAndHolds(std::string("old")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(root_));
+  EXPECT_THAT(names, ElementsAre("data"));
+}
+
+TEST_F(AtomicFileTest, AWriteThatRefusesReplacementWritesAFreeName) {
+  EXPECT_THAT(
+      WriteFileAtomically(root_, "data", "new", kFileMode, Existing::kRefuse),
+      IsOk());
+  EXPECT_THAT(ReadFileContents(Path("data")), IsOkAndHolds(std::string("new")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(root_));
+  EXPECT_THAT(names, ElementsAre("data"));
+}
+
 TEST_F(AtomicFileTest, OverwritesAStaleTempFile) {
   // A crashed write leaves its temp file behind; the next write starts from
   // that name (O_TRUNC), so the stale bytes never reach the final file.

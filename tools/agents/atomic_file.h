@@ -21,6 +21,12 @@ namespace dcfs::agents {
 // atomically, and the directory is fsync(2)ed for the new name's durability.
 // The man-page citations are at the lines in atomic_file.cc.
 
+// What WriteFileAtomically does when `directory/name` exists: replace it (the
+// outbox and the runner's records, which rewrite their files) or refuse (a
+// name that is the writer's alone to make: a second writer of the same name is
+// an error, not a lost file).
+enum class Existing { kReplace, kRefuse };
+
 // `name` must be one path component: refused (InvalidArgument, nothing
 // created) when empty, carrying '/' or starting with '.', "." and ".."
 // included (the temp files are `.NAME.tmp`, and the hidden files readers
@@ -29,7 +35,8 @@ namespace dcfs::agents {
 // has already renamed the file into place.
 absl::Status WriteFileAtomically(std::string_view directory,
                                  std::string_view name, std::string_view data,
-                                 mode_t mode);
+                                 mode_t mode,
+                                 Existing existing = Existing::kReplace);
 
 // The whole contents of the file at `path`, read in chunks until EOF. A
 // missing file is NotFound, as the syscall layer reports it.

@@ -60,7 +60,8 @@ absl::Status WriteDurably(const std::string &path, std::string_view data,
 
 absl::Status WriteFileAtomically(std::string_view directory,
                                  std::string_view name, std::string_view data,
-                                 mode_t mode) {
+                                 mode_t mode, Existing existing) {
+  static_cast<void>(existing);
   if (!IsOneComponent(name)) {
     // The name itself is not printed: file names are bytes (dcfs/escape.h),
     // and the caller has it.

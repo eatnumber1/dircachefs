@@ -215,6 +215,25 @@ TEST_F(SpoolClientTest, SubmitRefusesAnInvalidRequestWithoutWriting) {
   EXPECT_THAT(names, IsEmpty());
 }
 
+// Two clients that made the same id (the pids repeat across sandboxes, and the
+// clock is then all that tells the ids apart) must not lose a request: the
+// second Submit is an error, and the first request is as it was.
+TEST_F(SpoolClientTest, SubmitOfAnIdThatIsTakenIsAnErrorAndLosesNothing) {
+  ASSERT_THAT(
+      agents::WriteFileAtomically(Path("incoming"), std::string(kId) + ".json",
+                                  "the other client's request", kFileMode),
+      IsOk());
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  EXPECT_THAT(client.Submit(MakeRequest()),
+              StatusIs(absl::StatusCode::kAlreadyExists));
+  EXPECT_THAT(agents::ReadFileContents(Incoming(kId)),
+              IsOkAndHolds(std::string("the other client's request")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       testonly::ListDirectory(Path("incoming")));
+  EXPECT_THAT(names, ElementsAre(std::string(kId) + ".json"));
+}
+
 // The client does not make the spool's directories: a missing incoming/ is
 // the error the write gives, NotFound.
 TEST_F(SpoolClientTest, SubmitOfAMissingIncomingDirectoryIsNotFound) {
