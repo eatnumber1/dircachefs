@@ -30,18 +30,13 @@ enum class Existing { kReplace, kRefuse };
 
 // `name` must be one path component: refused (InvalidArgument, nothing
 // created) when empty, carrying '/' or starting with '.', "." and ".."
-// included (the temp file is `.NAME.tmp` and the hidden files readers skip
-// start with '.'). A failure after the temp file exists removes it (best
-// effort) and returns the first error; a failure of the last fsync has
-// already renamed the file into place. With Existing::kRefuse the temp file is
-// opened with O_EXCL and the rename is renameat2(2) RENAME_NOREPLACE: a name
-// that is taken is AlreadyExists, the file there untouched and the temp file
-// removed; a temp name that is taken (another writer of the same name is
-// between its open and its rename) is AlreadyExists too, and that writer's
-// temp file is left alone. A writer that crashes before its rename leaves
-// `.NAME.tmp` behind: nothing removes it, and every later kRefuse write of
-// that NAME is refused while it stays (a new NAME is unaffected; a sweep of
-// old temps is booked as a follow-up in docs/plan/followups.tsv).
+// included (the temp is `.NAME.tmp`; readers skip names that start with '.').
+// A failure after this call created the temp removes it and returns the first
+// error; a failure of the last fsync has already renamed the file into place.
+// With kRefuse the temp is opened with O_EXCL and the rename is renameat2(2)
+// RENAME_NOREPLACE: a taken name or temp is AlreadyExists, the file there
+// untouched. A writer that crashes before its rename leaves `.NAME.tmp`, which
+// refuses every later kRefuse write of NAME (F459 books a sweep).
 absl::Status WriteFileAtomically(std::string_view directory,
                                  std::string_view name, std::string_view data,
                                  mode_t mode,

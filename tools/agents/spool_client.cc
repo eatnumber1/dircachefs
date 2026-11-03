@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <sys/inotify.h>
 #include <sys/poll.h>
+#include <sys/types.h>
 // NOLINTEND(modernize-deprecated-headers)
 
 #include <cstdint>
@@ -52,17 +53,12 @@ std::string NextId(IdSource &ids, uint64_t counter) {
   return absl::StrCat(ids.UnixNanos(), "-", ids.Pid(), "-", counter);
 }
 
-// Whether the queue overflowed and left the watch not on answers/: the events
-// of an overflow are dropped (inotify(7), /proc/sys/fs/inotify/
-// max_queued_events: "Events in excess of this limit are dropped, but an
-// IN_Q_OVERFLOW event is always generated"), the removal or move of answers/
-// among them, and a new answers/ may stand at the path. inotify_add_watch(2)
-// on the path "returns a unique watch descriptor ... for the filesystem object
-// (inode)", and "If the filesystem object was already being watched ... the
-// descriptor for the existing watch is returned", so the descriptor of the
-// watch placed first comes back if and only if the path is still its inode;
-// another descriptor, or a failure (the path is gone), means the watch is not
-// on answers/ and no answer will come to it.
+// Whether the watch is no longer on answers/ after an IN_Q_OVERFLOW, which
+// dropped events, a removal or move of answers/ among them.
+// inotify_add_watch(2) returns "the descriptor for the existing watch" for an
+// inode already watched and a new one for another, so the first descriptor
+// comes back if and only if the path is still its inode; another descriptor, or
+// a failure, means no answer will come to the watch.
 bool IsWatchLost(const AnswersWatch &watch, std::string_view answers_dir) {
   absl::StatusOr<int> wd =
       syscalls::inotify_add_watch(watch.inotify, answers_dir, kAnswerEvents);

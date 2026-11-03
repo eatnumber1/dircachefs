@@ -7,15 +7,14 @@
 #include "tools/agents/spool_client.h"
 
 #include <fcntl.h>
-#include <sys/inotify.h>
 // include-cleaner looks for POLLIN in <sys/poll.h>.
 // NOLINTBEGIN(modernize-deprecated-headers): poll.h / sys/poll.h defines
 // POLLIN.
 #include <poll.h>
 #include <sys/poll.h>
 // NOLINTEND(modernize-deprecated-headers)
-#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
 #include <atomic>
 #include <cstddef>
@@ -433,7 +432,7 @@ TEST_F(SpoolClientTest, AwaitOnGoesOnWhenQueueOverflowsAndAnswersStaysPut) {
   ASSERT_THAT(OverflowTheWatch(root_), IsOk());
 
   std::atomic<bool> written{false};
-  std::thread runner([&] { written = WriteAnswer(kId, "granted").ok(); });
+  std::thread runner([&] { written.store(WriteAnswer(kId, "granted").ok()); });
   absl::StatusOr<SpoolAnswer> answer = client.AwaitOn(watch, kId);
   runner.join();
   ASSERT_TRUE(written.load());
