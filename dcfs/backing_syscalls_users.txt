@@ -120,3 +120,6 @@
 //tools/agents:spool_runner
 //tools/agents:spool_runner_main_test_bin
 //tools/agents:spool_runner_test_bin
+
+# a git hook of spool_git_test's (testonly): it appends its name to a file of the test's repository
+//tools/agents:recording_hook

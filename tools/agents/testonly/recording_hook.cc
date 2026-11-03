@@ -30,9 +30,9 @@ constexpr mode_t kFileMode = 0644;
 absl::Status Record(std::string_view path) {
   // The part after the last '/': all of it when there is none (npos + 1 is 0).
   std::string line = absl::StrCat(path.substr(path.rfind('/') + 1), "\n");
-  ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
-                   syscalls::open("hooks-ran", O_WRONLY | O_CREAT | O_APPEND,
-                                  kFileMode));
+  ASSIGN_OR_RETURN(
+      dcfs::FileDescriptor fd,
+      syscalls::open("hooks-ran", O_WRONLY | O_CREAT | O_APPEND, kFileMode));
   RETURN_IF_ERROR(dcfs::backing::Write(fd, line.data(), line.size()).status());
   return fd.Close();
 }
