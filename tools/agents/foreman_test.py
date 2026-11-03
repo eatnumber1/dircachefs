@@ -4315,8 +4315,12 @@ class LaneSandboxTest(unittest.TestCase):
     def test_a_writable_dir_in_main_or_another_lane_is_refused(self):
         # F2: the rw binds come after main's read-only bind, so one in main or
         # in another lane would be writable over it; one that holds main, too,
-        # because it is bound after main's.
-        home = self._home()
+        # because it is bound after main's. The HOME is apart from the
+        # checkout, or the directory above main would hold the spool too.
+        apart = tempfile.TemporaryDirectory()
+        self.addCleanup(apart.cleanup)
+        home = os.path.join(apart.name, "home")
+        os.makedirs(home)
         for rw in (os.path.join(self.main, "out"),
                    os.path.join(self.other_lane, "out"),
                    os.path.join(self.main, "lanes"), self.main,

@@ -2253,18 +2253,24 @@ class RunJournal:
 # and PID namespace. The launcher marks every command inside with this
 # variable.
 IN_LANE_SANDBOX = "DCFS_IN_LANE_SANDBOX"
+# The merge spool (the note's section 8a), below HOME: the runner writes its
+# answers/ and work/, and no worker may write any of it. No writable bind
+# holds, is or lies in it (lane_sandbox_flags, F1 of the slice 4 review).
+MERGE_SPOOL = ".cache/dcfs/merge-spool"
 # Below HOME, which the launcher hides: bound read-only when present, the
 # CLIs' programs (~/.local/bin/claude and agy, claude's versions, opencode's
-# npm prefix) and opencode's global config; the approved read trees join them.
+# npm prefix) and opencode's global config, and the briefs a worker may be
+# told to read; the approved read trees join them.
 LANE_SANDBOX_RO_HOME_DIRS = (
-    ".local/bin", ".local/share/claude", ".npm-packages", ".config/opencode")
+    ".local/bin", ".local/share/claude", ".npm-packages", ".config/opencode",
+    ".cache/dcfs/foreman-prompts")
 # Bound read-write when present: what claude, agy and opencode write (sessions,
-# credentials they refresh, logs), and ~/.cache/dcfs, foreman's own runs and
-# coordinators. The same for every backend (guard parity, russ 2026-11-01).
+# credentials they refresh, logs). The same for every backend (guard parity,
+# russ 2026-11-01). Not ~/.cache/dcfs, which holds the spool and foreman's
+# state: a run's own output directory is bound by itself (rw_dirs).
 LANE_SANDBOX_RW_HOME_DIRS = (
     ".claude", ".cache/claude-cli-nodejs", ".local/state/claude", ".gemini",
-    ".local/share/opencode", ".local/state/opencode", ".cache/opencode",
-    ".cache/dcfs")
+    ".local/share/opencode", ".local/state/opencode", ".cache/opencode")
 # Bound read-only: claude rewrites ~/.claude.json by renaming a temporary file
 # of HOME over it, which a bind of the file cannot take; its turn goes on
 # without the write. git's config, ~/.gitconfig and the two files this
@@ -2293,6 +2299,26 @@ def agent_shell_environment(env):
     return dict(env, **AGENT_SHELL_ENVIRONMENT)
 
 
+def refuse_unsafe_writable_dirs(rw, lane, home, main, resolve):
+    """Raises ValueError for a writable directory of `rw` that is, holds or
+    lies in the merge spool, or that is, holds or lies in `main` without
+    lying in `lane`, all after `resolve` (a link leads where it points)."""
+    spool = resolve(os.path.join(home, MERGE_SPOOL))
+    lane = resolve(lane)
+    main = resolve(main) if main else None
+    for path in rw:
+        path = resolve(os.path.normpath(os.path.abspath(path)))
+        if under(path, spool) or under(spool, path):
+            raise ValueError(f"{path!r} is, holds or lies in the merge spool "
+                             f"{spool!r}, which no worker may write")
+        if (main and not under(path, lane)
+                and (under(path, main) or under(main, path))):
+            raise ValueError(f"{path!r} is, holds or lies in the main "
+                             f"checkout {main!r} without lying in the lane "
+                             f"{lane!r}: the writable binds come after "
+                             "main's read-only one")
+
+
 def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
                        is_file=os.path.isfile, resolve=os.path.realpath):
     """The launcher's flags for a run in `lane`: main read-only, the binds of
@@ -2303,7 +2329,10 @@ def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
     one it cannot bind), and a directory is named once, by the first path
     that resolves to it: the launcher refuses one named twice, also through
     a link. Raises ValueError for a path with a comma, which the launcher's
-    comma lists cannot hold.
+    comma lists cannot hold, for a writable directory that is, holds or lies
+    in the merge spool (F1), and for one that is, holds or lies in `main`
+    without lying in the lane (F2): the writable binds come after main's
+    read-only one, so such a directory would be writable over it.
     """
     ro = [main] if main else []
     # ~/.cache/bazel is the launcher's own writable bind.
@@ -2312,6 +2341,7 @@ def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
     ro += [os.path.join(home, d) for d in LANE_SANDBOX_RO_HOME_DIRS]
     rw = [os.path.join(home, d) for d in LANE_SANDBOX_RW_HOME_DIRS]
     rw += list(rw_dirs)
+    refuse_unsafe_writable_dirs(rw, lane, home, main, resolve)
     seen = set()
 
     def present(paths, exists):
