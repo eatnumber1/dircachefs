@@ -179,13 +179,8 @@ absl::StatusOr<bool> GitOperations::IsFastForward(const SpoolRequest &request) {
       GitAnswer(lane, {"cat-file", "-e", main_tip}, kMissingObject));
   if (!tip_exists.has_value()) return false;
 
-  ASSIGN_OR_RETURN(std::optional<std::string> branch_exists,
-                   GitAnswer(lane,
-                             {"cat-file", "-e",
-                              absl::StrCat("refs/heads/", request.branch())},
-                             kMissingObject));
-  if (!branch_exists.has_value()) return false;
-
+  // The lane's branch is not asked for first: git cannot name an absent one,
+  // so merge-base exits with its error status, not 1.
   constexpr int kNotAncestor = 1;
   ASSIGN_OR_RETURN(std::optional<std::string> is_ancestor,
                    GitAnswer(lane,
@@ -400,20 +395,14 @@ absl::StatusOr<bool> GitOperations::MainHasObjects(
                 kMissingObject));
   if (!commit_exists.has_value()) return false;
 
-  ASSIGN_OR_RETURN(ProgramRun run,
-                   Git(paths_.main,
-                       {"rev-list", "--objects", "--missing=print",
-                        std::string(commit), "--not", "refs/heads/main"},
-                       Capture::kStdout));
-  if (!ExitedZero(run)) {
-    return FailedPreconditionErrorBuilder()
-           << "git rev-list could not tell in " << paths_.main
-           << " (wait status " << run.wait_status << ")";
-  }
-  if (run.output.starts_with('?') || absl::StrContains(run.output, "\n?")) {
-    return false;
-  }
-  return true;
+  ASSIGN_OR_RETURN(
+      std::string listed,
+      GitStdout(paths_.main,
+                {"rev-list", "--objects", "--missing=print",
+                 std::string(commit), "--not", "refs/heads/main"}));
+  // The first line is the commit, which cat-file found, so a missing object is
+  // never at the start of the output.
+  return !absl::StrContains(listed, "\n?");
 }
 
 absl::StatusOr<bool> GitOperations::MainAtCommit(

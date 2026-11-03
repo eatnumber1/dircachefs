@@ -469,9 +469,11 @@ absl::Status Runner::HandleIncomingRequest(std::string_view filename) {
   }
 
   absl::Status repo_status = CheckAgainstRepos(request, operations_);
-  if (absl::IsInvalidArgument(repo_status) ||
-      (absl::IsFailedPrecondition(repo_status) &&
-       IsRepositoryRefusal(repo_status))) {
+  // The fields were checked when the request was parsed, so CheckAgainstRepos
+  // refuses only by a FailedPrecondition; any other status is an error of the
+  // repositories' view.
+  if (absl::IsFailedPrecondition(repo_status) &&
+      IsRepositoryRefusal(repo_status)) {
     return WriteAnswerAndCleanup(request.id(), "refused",
                                  StatusToString(repo_status),
                                  /*output_tail=*/"", filename);
