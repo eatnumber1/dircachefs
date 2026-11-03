@@ -7,8 +7,12 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 
@@ -24,11 +28,28 @@ inline constexpr size_t kInotifyBuffer =
 // readable: the read does not block; inotify(7) lists EINVAL for a buffer too
 // small for one event, which kInotifyBuffer is not, so a failure here is not
 // expected and ends the wait rather than spinning on a descriptor that stays
-// readable. The events themselves are not looked at: every waiter that calls
-// it looks at its file again.
-inline absl::Status DrainInotify(const FileDescriptor &inotify) {
+// readable. Returns the union of the masks of the events read (the events of
+// inotify(7) pack back to back, each sizeof(struct inotify_event) + `len`
+// bytes), for a waiter that looks at what happened to its watch.
+inline absl::StatusOr<uint32_t> DrainInotifyMasks(
+    const FileDescriptor &inotify) {
   std::array<char, kInotifyBuffer> events{};
-  return backing::Read(inotify, events.data(), events.size()).status();
+  ASSIGN_OR_RETURN(size_t read,
+                   backing::Read(inotify, events.data(), events.size()));
+  uint32_t seen = 0;
+  for (size_t pos = 0; pos + sizeof(struct inotify_event) <= read;) {
+    struct inotify_event event{};
+    std::memcpy(&event, events.data() + pos, sizeof(event));
+    seen |= event.mask;
+    pos += sizeof(event) + event.len;
+  }
+  return seen;
+}
+
+// DrainInotifyMasks for a waiter that looks at its file again whatever the
+// events were.
+inline absl::Status DrainInotify(const FileDescriptor &inotify) {
+  return DrainInotifyMasks(inotify).status();
 }
 
 }  // namespace dcfs::agents

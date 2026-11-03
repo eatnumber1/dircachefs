@@ -1684,6 +1684,8 @@ cc_library(
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
     ],
 )
 

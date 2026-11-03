@@ -40,7 +40,13 @@ constexpr mode_t kRequestMode = 0644;
 // write (WriteFileAtomically), and the rename is the protocol. A create in
 // place is not an event of it: a file the runner is still writing is not an
 // answer, so a runner that wrote in place would not be waited for.
-constexpr uint32_t kAnswerEvents = IN_MOVED_TO;
+constexpr uint32_t kAnswerEvents = IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF;
+
+// The events after which no answer can come to the watch: answers/ was removed
+// (inotify(7): IN_DELETE_SELF, then IN_IGNORED, which the kernel sends when
+// it drops the watch) or moved (IN_MOVE_SELF: the watch follows the directory
+// to its new name).
+constexpr uint32_t kAnswersGone = IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED;
 
 // The next id of the client: <unix ns>-<pid>-<counter>, `counter` being the
 // one taken, so the first Submit of a client is -0.
@@ -109,7 +115,11 @@ absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const FileDescriptor &inotify,
       }
       // No answer yet: wait for the event, read it away, and look again.
       RETURN_IF_ERROR(syscalls::poll(inotify, POLLIN, -1).status());
-      RETURN_IF_ERROR(agents::DrainInotify(inotify));
+      ASSIGN_OR_RETURN(uint32_t seen, agents::DrainInotifyMasks(inotify));
+      if ((seen & kAnswersGone) != 0) {
+        return FailedPreconditionErrorBuilder()
+               << "answers/ was removed or moved during the wait";
+      }
       continue;
     }
     absl::StatusOr<SpoolAnswer> answer = ParseAnswer(*text);
