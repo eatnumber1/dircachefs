@@ -2003,7 +2003,8 @@ class GateSourceTest(lane_fixture.LaneFixture):
         self.assertEqual((status, out), (1, ""))
         for part in ("F218", merge_lane.MERGE_RULE,
                      "land runs it from the gate checkout `<lane>.gate`",
-                     *parts):
+                     "rebase the branch onto the new origin/main and run "
+                     "land again", *parts):
             self.assertIn(part, err)
 
     def test_a_merge_with_a_merge_lane_that_is_not_mains_is_refused(self):
