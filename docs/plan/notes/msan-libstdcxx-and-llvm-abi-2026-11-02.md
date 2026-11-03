@@ -258,6 +258,26 @@ five areas.
   extracted), so the value for the release libraries is not known.
 
 ## Answers
+
+**Question 1 is verified (Main, 2026-11-03, from the primary sources).** The
+Clang MemorySanitizer documentation, "Handling external code"
+(https://clang.llvm.org/docs/MemorySanitizer.html), says: "MemorySanitizer
+requires that all program code is instrumented. This also includes any
+libraries that the program depends on, even libc." and that its authors
+bootstrapped with a "self-built instrumented libc++ (as a replacement for
+libstdc++)". The google/sanitizers wiki page MemorySanitizerLibcxxHowTo says:
+"We recommend to use libc++ for that purpose" (the page says it is outdated; its
+recipe is `LLVM_USE_SANITIZER=MemoryWithOrigins`). The only libstdc++ recipe is
+the wiki's MemorySanitizerInstrumentingLibstdcxx, from 2015, for the google
+branch of gcc 4.8. So there is no supported, maintained way to run MSan with
+`libstdc++`.
+
+**Question 2 is moot.** russ decided that without a supported MSan route for
+`libstdc++` dcfs stays on `libc++` built from source, so the ABI of the prebuilt
+LLVM libraries no longer matters and the measurement is not made (F449 closed).
+The paragraphs below are the researcher's answers as fact-checked on a route
+with no web access, kept as written.
+
 The likely answer, unverified against the primary sources (see the last
 section): there is no supported or maintained way to run MemorySanitizer with
 GNU `libstdc++`. MSan requires complete instrumentation of all

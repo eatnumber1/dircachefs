@@ -38,6 +38,11 @@ claim with no citation is `not supported`. It lands only after
 
 The fact-checker starts after `research_check.py` has passed, so it checks what
 a program cannot: whether the cited page or lines say what the claim says. A
+fact-checker of a note that cites the web runs on a route that can fetch pages
+(`agy`, or a Claude worker with WebFetch); on a route with no web access it
+marks every external claim `cannot tell`, and the note is not marked verified
+(note F449, whose first fact check ran on a route with no web access and had
+to be redone by the orchestrator from the primary sources). A
 fact-checker of the researcher's own model family (the `Researched by:` line
 names it) says so and stops.
 
