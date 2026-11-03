@@ -258,10 +258,14 @@ TEST_F(SpoolClientTest, AwaitReturnsAnAnswerThatIsAlreadyThere) {
   EXPECT_EQ(answer->output_tail(), "merged into main");
 }
 
-// The wait ends when the answer is written, not when it is checked: a runner
-// that writes it while Await waits is seen, whatever the order the two threads
-// take. The watch is set before the first check, so no event is lost and the
-// result does not depend on the timing.
+// An answer written by a thread while Await runs is returned, whichever of the
+// two gets there first: the thread may write before Await's first read (the
+// answer is then simply there) or after Await has blocked (the wait is
+// exercised). The test does not force the second order, and it does not pin
+// the ordering of the watch before the first read either: that ordering (the
+// watch is set in WatchAnswers, and AwaitOn takes the watch it is given) is
+// pinned by the code's structure, and by reading. No sleep is used to make the
+// second order likely.
 TEST_F(SpoolClientTest, AwaitReturnsAnAnswerWrittenWhileItWaits) {
   FakeIdSource ids;
   SpoolClient client(root_, ids);
