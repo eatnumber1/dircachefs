@@ -19,6 +19,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -298,21 +299,28 @@ absl::Status GitOperations::FastForwardMain(const SpoolRequest & /*request*/,
   }
   // No file of main's, untracked or ignored, may be at a path the commits add
   // or above it (section 8a, "Publish into main"): the check names the path
-  // before git touches the tree. Only ENOENT says that nothing is there:
-  // ENOTDIR is a file where the path needs a directory, and any other error
-  // leaves it unknown.
+  // before git touches the tree. A tracked file or directory there does not
+  // count: the status check passed, so it is as HEAD has it, and the commits
+  // replace it. git-ls-files(1) lists the untracked files, ignored ones too
+  // with no exclude option, "just its name (with a trailing slash)" for a
+  // directory of them (--directory).
   ASSIGN_OR_RETURN(std::string added,
                    GitStdout(paths_.main, {"diff", "--name-only",
                                            "--no-renames", "--diff-filter=A",
                                            "-z", "HEAD", std::string(commit)}));
+  ASSIGN_OR_RETURN(std::string others,
+                   GitStdout(paths_.main, {"ls-files", "-z", "--others",
+                                           "--directory"}));
   for (std::string_view path : absl::StrSplit(added, '\0', absl::SkipEmpty())) {
-    absl::StatusOr<struct stat> found =
-        backing::Fstatat(DirFd::Cwd(), absl::StrCat(paths_.main, "/", path),
-                         AT_SYMLINK_NOFOLLOW);
-    if (StatusToErrno(found.status()) != ENOENT) {
-      return FailedPreconditionErrorBuilder()
-             << "main has an untracked or ignored file in the way of " << path
-             << ", which the commits add";
+    for (std::string_view other :
+         absl::StrSplit(others, '\0', absl::SkipEmpty())) {
+      other = absl::StripSuffix(other, "/");
+      if (other == path || absl::StartsWith(path, absl::StrCat(other, "/")) ||
+          absl::StartsWith(other, absl::StrCat(path, "/"))) {
+        return FailedPreconditionErrorBuilder()
+               << "main has an untracked or ignored file in the way of " << path
+               << ", which the commits add";
+      }
     }
   }
   // --no-overwrite-ignore: an ignored file that comes in the way after the
