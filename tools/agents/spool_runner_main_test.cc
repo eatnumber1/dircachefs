@@ -5,13 +5,14 @@
 // this is the program around them.
 
 #include <fcntl.h>
+// NOLINTNEXTLINE(modernize-deprecated-headers): SIGKILL is defined here.
+#include <signal.h>
 // WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG and setenv(3):
 // misc-include-cleaner attributes them to this C header (docs/style.md, "A
 // POSIX macro").
 // NOLINTNEXTLINE(modernize-deprecated-headers): they are defined here.
 #include <stdlib.h>
 
-#include <csignal>
 #include <string>
 #include <string_view>
 #include <utility>

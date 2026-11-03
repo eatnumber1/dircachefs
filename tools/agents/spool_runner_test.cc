@@ -37,6 +37,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -228,6 +229,7 @@ class FakeOperations : public Operations {
     last_commit_checked = commit;
     if (on_main_has_objects) on_main_has_objects();
     if (!cannot_tell.ok()) return cannot_tell;
+    if (!main_has_objects_status.ok()) return main_has_objects_status;
     return main_has_objects;
   }
 
@@ -287,6 +289,8 @@ class FakeOperations : public Operations {
   bool main_has_keep_ref = false;
   // The error of every restart check: git could not tell.
   absl::Status cannot_tell = absl::OkStatus();
+  // The error of MainHasObjects alone.
+  absl::Status main_has_objects_status = absl::OkStatus();
 };
 
 class SpoolRunnerTest : public ::testing::Test {
@@ -982,9 +986,8 @@ TEST_F(SpoolRunnerTest, ARestartThatCannotTellWhetherMainHasTheObjectsStops) {
       absl::StrCat(R"({"id":")", kId, R"(","stage":"published","commit":")",
                    kCommitSha, R"(","kind":"merge","lane":"1","branch":"b"})"));
   FakeOperations ops;
-  ops.on_main_has_objects = [&] {
-    ops.cannot_tell = absl::FailedPreconditionError("git could not tell");
-  };
+  ops.main_has_objects_status =
+      absl::FailedPreconditionError("git could not tell");
   Runner runner(spool_dir_, ops);
   EXPECT_THAT(runner.Recover(), StatusIs(absl::StatusCode::kDataLoss,
                                          HasSubstr("git could not tell")));
@@ -1007,10 +1010,10 @@ TEST_F(SpoolRunnerTest,
                    kCommitSha, R"(","kind":"merge","lane":"1","branch":"b"})"));
   Runner runner(spool_dir_, ops);
 
-  absl::Status recovered = runner.Recover();
-
-  EXPECT_THAT(recovered.message(), HasSubstr("the operator must"));
-  EXPECT_THAT(recovered.message(), HasSubstr("uncommitted change: M a.txt"));
+  EXPECT_THAT(runner.Recover(),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       AllOf(HasSubstr("the operator must"),
+                             HasSubstr("uncommitted change: M a.txt"))));
   EXPECT_FALSE(AnswerExists(kId));
 }
 
@@ -2273,14 +2276,15 @@ TEST_F(SpoolRunnerTest, TheWaitSleepsThroughATempFileAndWakesOnItsRename) {
 TEST_F(SpoolRunnerTest, TheWaitWakesForARequestRightAfterTheListing) {
   FakeOperations ops;
   Runner runner(spool_dir_, ops);
-  int listings = 0;
+  std::vector<std::string> listings;
   auto after_listing = [&] {
-    if (listings++ == 0) {
+    if (listings.empty()) {
       WriteIncoming(absl::StrCat(kId, ".json"), "{}");
     }
+    listings.emplace_back("listed");
   };
   EXPECT_THAT(runner.WaitForRequest({.after_listing = after_listing}), IsOk());
-  EXPECT_EQ(listings, 2);
+  EXPECT_THAT(listings, ElementsAre("listed", "listed"));
 }
 
 TEST_F(SpoolRunnerTest, TheWaitFailsWithoutIncoming) {

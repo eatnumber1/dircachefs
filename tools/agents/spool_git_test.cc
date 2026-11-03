@@ -46,6 +46,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -60,6 +61,7 @@ constexpr std::string_view kGit = "/usr/bin/git";
 // The test's programs, in its data (BUILD.bazel).
 constexpr std::string_view kMergeLaneFake = "/test/data/merge_lane_fake";
 constexpr std::string_view kRacingGit = "/test/data/racing_git";
+constexpr std::string_view kRecordingHook = "/test/data/recording_hook";
 constexpr mode_t kFileMode = 0644;
 
 void WriteFile(const std::string &path, std::string_view text,
@@ -391,11 +393,10 @@ TEST_F(SpoolGitTest, AMainThatIsNoRepositoryFailsTheCheck) {
 TEST_F(SpoolGitTest, ALockedRunnerIndexFailsTheCheck) {
   WriteFile(runner_ + "/.git/index.lock", "");
   GitOperations ops(Paths());
-  absl::StatusOr<Outcome> check =
-      ops.MergeLaneCheck(Request("check", "feature"));
-  EXPECT_THAT(check, StatusIs(absl::StatusCode::kFailedPrecondition,
-                              HasSubstr("git checkout failed")));
-  EXPECT_THAT(check.status().message(), HasSubstr("index.lock"));
+  EXPECT_THAT(ops.MergeLaneCheck(Request("check", "feature")),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       AllOf(HasSubstr("git checkout failed"),
+                             HasSubstr("index.lock"))));
   EXPECT_THAT(syscalls::stat(runner_ + "/.git/index.lock"), IsOk());
 }
 
@@ -543,14 +544,16 @@ TEST_F(SpoolGitTest, TheFastForwardRefusesAnIgnoredFileAtAParentOfAnAddedPath) {
 // core.hooksPath to a tracked directory, so a lane's commit could add one
 // (githooks(5): post-merge "is invoked by git-merge(1)", and
 // reference-transaction "by any Git command that performs reference
-// updates"). The test's own git, run after, shows that they would.
+// updates"). Each hook is recording_hook, which notes its name in
+// main/hooks-ran; the test's own git, run after, shows that they would run.
 TEST_F(PublishedTest, MainsHooksDoNotRunForTheRunnersGit) {
   std::string hooks = root_ + "/hooks";
-  std::string ran = root_ + "/hooks-ran";
+  std::string ran = main_ + "/hooks-ran";
   ASSERT_THAT(syscalls::mkdir(hooks, 0755), IsOk());
   for (std::string_view hook : {"post-merge", "reference-transaction"}) {
-    WriteFile(absl::StrCat(hooks, "/", hook),
-              absl::StrCat("#!/bin/sh\necho ", hook, " >> ", ran, "\n"), 0755);
+    ASSERT_THAT(
+        syscalls::symlink(kRecordingHook, absl::StrCat(hooks, "/", hook)),
+        IsOk());
   }
   Git(main_, {"config", "core.hooksPath", hooks});
 
@@ -864,9 +867,8 @@ TEST_F(SpoolGitRunnerTest, AMergeKilledInMainIsLeftToTheOperator) {
   Git(main_, {"read-tree", "-m", "-u", "HEAD", feature_});
 
   Runner restarted(spool_, ops);
-  absl::Status recovered = restarted.Recover();
-
-  EXPECT_THAT(recovered.message(), HasSubstr("the operator must"));
+  EXPECT_THAT(restarted.Recover(), StatusIs(absl::StatusCode::kDataLoss,
+                                            HasSubstr("the operator must")));
   EXPECT_EQ(Answer(), "no answer");
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
 }

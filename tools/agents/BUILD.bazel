@@ -1811,6 +1811,28 @@ cc_binary(
     ],
 )
 
+# A git hook that notes its name in hooks-ran, for spool_git_test's check
+# that main's hooks do not run for the runner's git.
+cc_binary(
+    name = "recording_hook",
+    testonly = True,
+    srcs = ["testonly/recording_hook.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 cc_binary(
     name = "racing_git",
     testonly = True,
@@ -1869,6 +1891,7 @@ qemu_cc_test(
         ":lane_sandbox_git.tar",
         ":merge_lane_fake",
         ":racing_git",
+        ":recording_hook",
     ],
     # The guest's root holds the initramfs and the git unpacked from the tar,
     # in a tmpfs capped at half the RAM: at the default 192 MiB, with the two

@@ -8,10 +8,11 @@
 // it. A merge that moves nothing (a retry) kills nothing. The real git is
 // Alpine's, where the test unpacks it.
 
+// NOLINTNEXTLINE(modernize-deprecated-headers): SIGKILL is defined here.
+#include <signal.h>
 #include <sys/wait.h>  // WIFEXITED, WEXITSTATUS
 #include <unistd.h>    // getppid
 
-#include <csignal>
 #include <string>
 #include <string_view>
 #include <utility>

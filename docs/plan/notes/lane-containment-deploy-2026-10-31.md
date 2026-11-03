@@ -193,8 +193,8 @@ refused request therefore leaves main byte for byte as it was. A crash between
 the fetch and the fast-forward leaves objects in main with no ref moved; the
 restart completes the fast-forward (the gates passed), the model's
 `ReachRestartCompletedMerge`. A crash inside the fast-forward's `git merge`
-is not completed: it needs the operator (section 6). `merge_lane`'s dashboard state is the dashboard
-directory, outside main.
+is not completed: it needs the operator (section 6). `merge_lane`'s
+dashboard state is the dashboard directory, outside main.
 
 ### 5.5 Keeping the runner alive
 
@@ -629,11 +629,12 @@ Settled here so that the parts of slice 3 can be built apart.
   after): read-only checks that main is on `main`, has no uncommitted change
   and that no untracked or ignored file of main is at a path the commits add
   or where such a path needs a directory; then a `git fetch` of the runner's
-  checkout into main (objects), then `git merge --ff-only
-  --no-overwrite-ignore` of the checked commit in main. A restart that finds
-  `published` and main not at the commit runs the fast-forward again; a
-  `FastForwardMain` or `KeepRef` failure that will not clear makes `Recover`
-  fail on every restart and stops the queue (fail-stop) until a human acts.
+  checkout into main (objects), then
+  `git merge --ff-only --no-overwrite-ignore` of the checked commit in main.
+  A restart that finds `published` and main not at the commit runs the
+  fast-forward again; a `FastForwardMain` or `KeepRef` failure that will not
+  clear makes `Recover` fail on every restart and stops the queue
+  (fail-stop) until a human acts.
   A runner killed inside `git merge` in main is one: main's files are part
   way to the commit, and the error tells the operator to finish or undo that
   merge in main (section 6).
