@@ -2845,14 +2845,14 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   both, as no capability of the table: `execute` is a JavaScript runtime
   that fetched a web page in a probe (the rest is inferred: it may run code
   outside the `bash` and `edit` rules, and the claude backend has no tool
-  like it); `task` starts a
-  subagent, which foreman gives an OpenCode run none of (a claude write
-  run can start one through `Agent`, which needs no permission, and
-  `CLAUDE_SUBAGENT_TOOLS` counts them); `skill` and `todowrite`, left at `ask`, are
-  wrapped as `Unable to load skill ID` by SkillTool (see `opencode_denials`)
-  and no foreman job needs them; `question` has nobody to answer it. The
-  C++ backend keeps its own copy of the lists in `foreman_opencode.cc` (it
-  already allowed the web tools), pinned to the Python config by
+  like it); `task` starts a subagent, which foreman gives an OpenCode run
+  none of (a claude write run can start one through `Agent`, which needs
+  no permission, and `CLAUDE_SUBAGENT_TOOLS` counts them); `skill` and
+  `todowrite`, left at `ask`, are wrapped as `Unable to load skill ID` by
+  SkillTool (see `opencode_denials`) and no foreman job needs them;
+  `question` has nobody to answer it. The C++ backend keeps its own copy
+  of the lists in `foreman_opencode.cc` (it already allowed the web
+  tools), pinned to the Python config by
   `foreman_test`. The config also names the run's own model as
   `small_model` (the docs: "a separate model for lightweight tasks like
   title generation"), allows only the run's provider with
