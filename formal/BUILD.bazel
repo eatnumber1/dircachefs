@@ -2790,6 +2790,30 @@ tlc_test(
     for outcome, title in [("step", "Step"), ("clerk", "Clerk")]
 ]
 
+# The owner scope (MCforeman.tla, OwnerSpec): foreman B starts foreman A's
+# held run, and the completion must reach A (README-foreman.md).
+tlc_test(
+    name = "foreman_owner_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_foreman_owner.cfg",
+    spec = "MCforeman.tla",
+    srcs = ["foreman.tla"],
+)
+
+# The launcherHears bug with the properties that route by Owner(n), which
+# it passes: the routing function was the launcher, so they could not see it.
+tlc_test(
+    name = "foreman_launcherHears_unseen_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_launcherHears_unseen.cfg",
+    spec = "MCforeman.tla",
+    srcs = ["foreman.tla"],
+)
+
 tlc_test(
     name = "foreman_claim_test",
     resources = "small",
@@ -2888,6 +2912,8 @@ tlc_test(
         ("_routing", True),
         ("_error_reset", False),
         ("_early_resume", True),
+        ("_third_party", False),
+        ("_launcher_hears", True),
     ]
 ]
 
@@ -3119,6 +3145,7 @@ test_suite(
         "step",
         "release",
         "completion",
+        "launcherHears",
         "clerk",
         "stops",
         "standDown",

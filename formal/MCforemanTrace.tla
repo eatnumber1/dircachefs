@@ -48,4 +48,25 @@ EarlyResume == <<
     <<"spawn", 1, "worker", "">>, <<"limit", 1, "error", 1>>,
     <<"resume", 1, "", "">>
 >>
+(***************************************************************************)
+(* S2a (2026-11-03): foreman A holds its run and B, a third party, starts *)
+(* it. ThirdPartyStart delivers the completion to A, the owner; in        *)
+(* LauncherHears B hears it, as foreman.py woke the launcher, and the     *)
+(* model rejects it. Both need TwoForemen.                                 *)
+(***************************************************************************)
+TwoForemen == {"A", "B"}
+ThirdPartyStart == <<
+    <<"hold", 1, "", "">>, <<"start", 1, "", "B">>,
+    <<"reserve", 1, "worker", "">>, <<"spawn", 1, "worker", "">>,
+    <<"exit", 1, "worker", "">>,
+    <<"reserve", 1, "reviewer", "">>, <<"spawn", 1, "reviewer", "">>,
+    <<"exit", 1, "reviewer", "">>, <<"complete", 1, "", "">>,
+    <<"wakeable", 0, "", "">>,
+    <<"wait", 0, "", "Main">>, <<"wait", 0, "", "A">>,
+    <<"deliver", 1, "ready", "Main">>,
+    <<"deliver", 1, "complete", "A">>,
+    <<"deliver", 1, "finished", "Main">>
+>>
+LauncherHears ==
+    [ThirdPartyStart EXCEPT ![14] = <<"deliver", 1, "complete", "B">>]
 =============================================================================

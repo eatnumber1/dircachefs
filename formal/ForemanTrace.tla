@@ -5,6 +5,9 @@
 (* not supply these events: see README-foreman.md. No hidden Next steps are*)
 (* allowed between events. This checks fixtures, not production telemetry. *)
 (* Events: <<action, run, role-or-notice, recipient>>; unused fields are "".*)
+(* A start's fourth field is the foreman that starts the held run.        *)
+(* Journals name the completion's recipient "Launcher": no journal records *)
+(* a hold or a start, so a journal's launcher is the owner, foreman A.     *)
 (***************************************************************************)
 EXTENDS foreman, Sequences
 CONSTANT Events
@@ -13,8 +16,11 @@ traceVars == <<x, l>>
 TraceInit == Init /\ l = 1
              /\ \A lane \in Lanes : ~x.private[lane] /\ ~x.dirty[lane]
 E == Events[l]
+Named(name) == IF name = "Launcher" THEN "A" ELSE name
 Action ==
     CASE E[1] = "admit" -> Admit(E[2])
+      [] E[1] = "hold" -> Hold(E[2])
+      [] E[1] = "start" -> Start(E[2], E[4])
       [] E[1] = "refuse" -> Refuse(E[2])
       [] E[1] = "reserve" -> Reserve(E[2], E[3])
       [] E[1] = "spawn" -> Spawn(<<E[2], E[3]>>)
@@ -27,12 +33,12 @@ Action ==
       [] E[1] = "escalate" -> Escalate(E[2])
       [] E[1] = "deliver" ->
           /\ Deliver(<<E[2], E[3]>>)
-          /\ <<<<E[2], E[3]>>, E[4]>> \in x'.heard
+          /\ <<<<E[2], E[3]>>, Named(E[4])>> \in x'.heard
       [] E[1] = "standDown" -> StandDown
       [] E[1] = "crash" -> Crash
       [] E[1] = "restart" -> Restart
       [] E[1] = "wakeable" -> Wakeable
-      [] E[1] = "wait" -> Wait(E[4])
+      [] E[1] = "wait" -> Wait(Named(E[4]))
       [] E[1] = "limit" -> Limit(E[2], E[3], E[4])
       [] E[1] = "reset" -> ProviderReset
       [] E[1] = "resume" -> Resume(E[2])

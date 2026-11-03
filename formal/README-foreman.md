@@ -3,7 +3,8 @@
 `foreman.tla` specifies the requested lifecycle, **not a proof that today's
 Python implements it**. `MCforeman.tla` supplies finite scopes. The original
 acceptance configurations preceded the model; the added liveness requirements
-also failed before their definitions existed. Tooling and conventions follow
+also failed before their definitions existed, and so did the owner scope
+(F447, below). Tooling and conventions follow
 [`README.md`](README.md#changing-the-model), `gate.tla`, `GateTrace.tla`, and
 `third_party/tlaplus/tlc.bzl`. No Python implementation is changed here.
 
@@ -11,14 +12,22 @@ also failed before their definitions existed. Tooling and conventions follow
 
 - User and Main: `StandDown` atomically represents the user's request arriving
   at Main and Main recording it durably. `Honor(r)` passes it to each run.
-- Launcher: the sub-orchestrator that launched the runs. `dispatcher` may die
-  once and restart independently of detached run owners.
+- Foremen: `Foremen` is the foremen that launch runs, and `WorkOwner(r)` is the
+  foreman whose work run `r` is, always `A`. A foreman launches a run of its
+  own with `Admit`; or it defers it with `Hold` (a quota hold) and some
+  foreman, the owner or a third party, starts the held run with
+  `Start(r, by)`. `launcher[r]` records who launched `r`: the owner after
+  `Admit`, `by` after `Start`. The full lifecycle has `A` alone, so there the
+  launcher is the owner; the owner scope below adds `B`, the third party.
+  `dispatcher` may die once and restart independently of detached run
+  owners; it is one dispatcher, not one per foreman.
 - Run owners: `status[r]`, `claims`, and `durable`; each run owns recorded
   `(run, role)` child identities, including registration in flight.
 - Worker and reviewer: `Reserve`, `Spawn`, `ChildExit`. Both must have been
   launched and exited for normal completion. This is not a review-round model.
-- Receivers: Main hears ready, finished and escalation notices; only Launcher
-  hears completion. `Wait` registers a blocking channel consumer, with no
+- Receivers: Main hears ready, finished and escalation notices; only the run's
+  owner, `WorkOwner(r)`, hears its completion, whoever launched it. `Wait`
+  registers a blocking channel consumer, with no
   timer. `Deliver` is **receiver acknowledgment**, not successful submission.
 - Provider: `Limit` supplies a reset time from a reading when available,
   otherwise from its error. The source parameter represents that availability,
@@ -27,9 +36,16 @@ also failed before their definitions existed. Tooling and conventions follow
 - Merge and clerk services: a dispatched step merges or becomes blocked and
   reported to Main. A queued clerk item lands or is reported to Main.
 
-One full lifecycle and two contenders sharing one lane are checked separately.
-The latter uses `ClaimSpec`: it explores both admission orders, including busy
-refusal, without multiplying unrelated child states. Branch values 0 and 1
+One full lifecycle, two contenders sharing one lane, and one run of `A`'s
+with `B` as a third party are checked separately. The second uses
+`ClaimSpec`: it explores both admission orders, including busy refusal,
+without multiplying unrelated child states. The third uses `OwnerSpec`
+(`MCforeman.tla`, `Foremen <- TwoForemen`): admit, hold, start, refuse, the
+two children, completion, delivery, waits and the wake, without stops, quota,
+crashes, stand-down or the merge and clerk services. The full lifecycle has
+`Hold` and `Start` too, with `A` alone, so a held run meets stops, crashes and
+stand-down there (192 more states); with both foremen it passed 263,000
+distinct states at depth 16 and hit its 900 s timeout. Branch values 0 and 1
 mean fetched main and a tip containing privately reachable commits. Dirty is
 an abstract uncommitted change that Git could carry on checkout. Times 1 and 2
 witness immediate-next and later resets; these are scope choices, not seconds
@@ -56,8 +72,21 @@ All these temporal properties are checked under `FairSpec`:
 | `QuotaEventuallyResumes` | a blocked run self-resumes after reset, or an explicit stop cancels it | `foreman_quota.cfg` |
 | `EveryStepEnds` | dispatched becomes merged, or blocked and acknowledged by Main | `foreman_step.cfg` |
 | `EveryClaimReleased` | every claim is eventually relinquished | `foreman_release.cfg` |
-| `EveryCompletionAcknowledged` | completion reaches Launcher | `foreman_completion.cfg` |
+| `EveryCompletionAcknowledged` | completion reaches the recipient `Owner(n)` names | `foreman_completion.cfg` |
+| `OwnerHearsCompletion` | completion reaches the run's owner, `WorkOwner(r)`, even when another foreman started the run (`MC_foreman_owner.cfg`) | `foreman_launcherHears.cfg` |
 | `EveryClerkItemEnds` | queued becomes landed, or reported and acknowledged by Main | `foreman_clerk.cfg` |
+
+`OwnerHearsCompletion` names the owner of the work directly, where
+`EveryCompletionAcknowledged`, `NoticesEventuallyHeard`, `WaitingReceiverReads`
+and `NoticeRouting` all go through `Owner(n)`, the routing function. Until F447
+that function sent the completion to the one `Launcher`, so the model assumed
+the launcher is the owner, as `foreman.py` does: it wakes the session named by
+`DCFS_DISPATCHER_STATE`, the process that launched the run (`default_wake_cmd`,
+`tools/agents/foreman.py:1755-1776`). A wrong routing function makes those
+properties wrong with it; `foreman_launcherHears_unseen.cfg` pins that the
+`launcherHears` bug passes all of them, and only `OwnerHearsCompletion` fails.
+The owner hears in a turn: `Deliver` is the receiver's acknowledgment, and
+`foreman_inbox.tla` models the turn.
 
 Fairness is per run, child identity and message, not just on an aggregate
 scheduler, which could starve one identity. Each named WF assumption has an
@@ -73,6 +102,15 @@ external or scheduling obligation:
   registration finishes, signals are sent and cooperative children exit.
 - `Admit` or `Refuse`, `Honor`, `EndStop` and `Complete`: runnable local work
   is scheduled, including admission decisions and persisted stand-down.
+- `Admit`, `Refuse` or some `Start(r, by)` are one fairness condition for the
+  three, so a hold ends. A held run is eventually started, by
+  its owner or a third party (the quota it waited on returns, or another
+  foreman releases it), or refused. `Hold` itself has no fairness: like a
+  quota event, it need not happen. `OwnerHearsCompletion` then needs only
+  `WF` on `Wait(A)` and on `Deliver` of the completion: the owner, once
+  available, takes a turn that reads its channel. No SF: `OwnerSpec` has no
+  crash, so a waiting owner stays waiting and the delivery stays enabled; in
+  the full lifecycle the paragraph below holds for `Start` as for `Admit`.
 - `Merge`, `Report`, `Clerk` and `Release`: downstream services finish or
   report failure and clean up ownership.
 
@@ -150,14 +188,16 @@ recorded production executions.
 | `unacked` | admit ready; Main waits; wakeable; delivery erases pending and records heard while `acked={}`; `DeliveredOnlyAcknowledged` fails | `wake_orchestrator.py:108-111,180-182` treats OpenCode exit 0 as success and clears the queue; `foreman_session.py:136` clears it after successful CLI execution, not a message-id ack. |
 | `quota` | worker starts; `Limit(reset=2)`; worker exits; provider advances to 2; infinite stuttering with `quota=blocked` | `foreman.py` reads quota and errors but `foreman_session.py:117-137` returns after failure. No autonomous reset subscription/resume is implemented there. The mutant specifies that missing mechanism, not a reproduction of an actual provider log. |
 | `noRedrive` | a generated notice remains pending forever although scheduling is fair | `wake_orchestrator.py:154-156` replays saved notices on the **next** notice. Eventual replay of the last notice needs an external event. |
+| `launcherHears` | `A` waits; `Hold`: `held`; `Start(1, "B")`: `launcher=B`; both children run and exit; `Complete`; `Deliver`: `heard` has the completion with `B`; stuttering, `A` never hears; `OwnerHearsCompletion` fails | The S2a release (2026-11-03 03:09Z): Lamport started Floyd's held deciding review from his own session, the completion woke Lamport and Floyd idled 7 hours. `foreman.py`'s `default_wake_cmd` (`tools/agents/foreman.py:1755-1776`) wakes the launcher's session; F448 passes the owner instead. |
 
 The orphan, routing, lost-notice and volatile-state variants reinstate the
 incident classes in the brief; they are regression mutations, not newly
 discovered failures of the detached-run implementation.
 
-Observed full passing search: 771,014 generated / 163,176 distinct states,
-depth 28, with all invariants and temporal properties checked. This is finite
-model checking, not an unbounded proof.
+Observed full passing search: 952,456 generated / 202,008 distinct states,
+depth 29, with all invariants and temporal properties checked (F447); the
+owner scope, `foreman_owner_test`, 3,274 generated / 892 distinct. This is
+finite model checking, not an unbounded proof.
 
 ## Trace validation and missing production events
 
@@ -167,15 +207,27 @@ hidden lifecycle actions** between records. `MCforemanTrace.tla` has synthetic
 fixtures; the `trace_foreman*` tests check a complete lifecycle, error-derived
 quota reset, and rejection of another run's child signal, a misrouted notice
 and resume before reset. Deadlock at a fixture position is rejection.
+`trace_foreman_third_party_test` replays the S2a release with the completion
+heard by the owner `A` (`start`'s fourth field is the foreman that starts it,
+`B`); `trace_foreman_launcher_hears_test`, the same events with the completion
+heard by the launcher `B`, as `foreman.py` delivered it, is rejected. Both set
+`Foremen <- TwoForemen`.
 
-Covered actions: admit, refuse, reserve, spawn, stop, honor, signal, exit,
-stopped, complete, escalate, deliver/ack, standDown, crash, restart, wakeable,
-wait, limit, reset, resume, release, merge, report and clerk (landed outcome).
-The explicit stop occurs in the rejected wrong-id fixture; normal cleanup
-uses Main's stand-down. The exhaustive model also explores clerk reporting.
-External branch writes and recycled ids are limitation actions, not recorder
-events. Refusal of dirty/private initial states is checked exhaustively,
-not reconstructed by the clean-start trace fixtures.
+Journals and the older fixtures name the completion's recipient `Launcher`
+(the C++ outbox writes it so, `foreman_outbox_test` and the `_misrouted`
+journal). `ForemanTrace.tla` reads that name as `A` (`Named`): no journal
+records a `hold` or a `start`, so a journal's launcher is its owner. A journal
+with a third-party start needs the recorder to write the owner's name and the
+`start` event; F448 records them, and until then this mapping is a gap.
+
+Covered actions: admit, hold, start, refuse, reserve, spawn, stop, honor,
+signal, exit, stopped, complete, escalate, deliver/ack, standDown, crash,
+restart, wakeable, wait, limit, reset, resume, release, merge, report and clerk
+(landed outcome). The explicit stop occurs in the rejected wrong-id fixture;
+normal cleanup uses Main's stand-down. The exhaustive model also explores clerk
+reporting. External branch writes and recycled ids are limitation actions, not
+recorder events. Refusal of dirty/private initial states is checked
+exhaustively, not reconstructed by the clean-start trace fixtures.
 
 The run's other records are **not sufficient to reconstruct these traces**:
 
@@ -340,9 +392,10 @@ behaviors instead.
 Added targets are `foreman_test`, `foreman_claim_test`,
 `foreman_admission_test`,
 `foreman_{alias,fresh}_{step,clerk}_report_test`,
-`known_bug_foreman_{checkout,claim,dirty,orphan,routing,lost,volatile,refusal,ack,quota,step,release,completion,clerk,stops,standDown,notices,unacked,waiter}_test`,
+`foreman_owner_test`, `foreman_launcherHears_unseen_test`,
+`known_bug_foreman_{checkout,claim,dirty,orphan,routing,lost,volatile,refusal,ack,quota,step,release,completion,launcherHears,clerk,stops,standDown,notices,unacked,waiter}_test`,
 `limitation_foreman_{disk,externalGit,reusedId,uncooperative,ignored,noRestart,noWake,noRedrive,noReset,unfair}_test`, and
-`trace_foreman{,_wrong_id,_routing,_error_reset,_early_resume}_test` and
+`trace_foreman{,_wrong_id,_routing,_error_reset,_early_resume,_third_party,_launcher_hears}_test` and
 `trace_foreman_journal{,_stop,_no_reserve}_test`, and the
 `trace_foreman_cc_journal*_test` and `trace_foreman_outbox_journal*_test`
 targets above.
@@ -355,6 +408,9 @@ SIGKILL or machine power loss; arbitrary descendants escaping their recorded
 process group; PID reuse without a stable handle; model output correctness;
 actual merge/clerk filesystem transactions; channel duplicates, ordering or
 exactly-once processing; or a synchronous product with Bazel admission.
-The launcher and Main each have one fixed identity; distinct launchers and
-route reconfiguration require a larger model. Unmodeled events must not be
+Main has one fixed identity and every run one owner, `A`; a launcher other than
+the owner exists only in `OwnerSpec`, which leaves out stops, quota, crashes,
+stand-down and the services, so a third-party start is not explored with
+those. Route reconfiguration and one dispatcher per foreman require a larger
+model. Unmodeled events must not be
 silently accepted as stuttering by any future production validator.

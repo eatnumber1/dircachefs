@@ -2,8 +2,11 @@
 ------------------------------ MODULE foreman ------------------------------
 (***************************************************************************)
 (* Lifecycle contract, not a refinement proof. Main receives the user's   *)
-(* stand-down; Launcher is the sub-orchestrator whose dispatcher may die  *)
+(* stand-down; a foreman launches runs, and the dispatcher may die       *)
 (* independently of detached runs. README-foreman.md states the premises. *)
+(* Every run's work is foreman A's. MCforeman's OwnerSpec configurations  *)
+(* override Foremen with A and B, a third party that may start A's held   *)
+(* run; the two are symmetric, so one owner of the work suffices.         *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 CONSTANTS Bug, Premise, LaneMap
@@ -11,7 +14,9 @@ Runs == DOMAIN LaneMap
 Lanes == {LaneMap[r] : r \in Runs}
 Roles == {"worker", "reviewer"}
 Ids == Runs \X Roles
-Recipients == {"Main", "Launcher"}
+Foremen == {"A"}
+WorkOwner(r) == "A"
+Recipients == {"Main"} \cup Foremen
 Notices == Runs \X {"complete", "ready", "finished", "escalation",
                    "step-report", "clerk-report"}
 Finals == {"done", "stopped", "refused"}
@@ -20,7 +25,9 @@ VARIABLE x
 vars == <<x>>
 Kids(r) == {id \in x.children : id[1] = r}
 Starting(r) == {id \in x.starting : id[1] = r}
-Owner(n) == IF n[2] = "complete" THEN "Launcher" ELSE "Main"
+Owner(n) == CASE n[2] # "complete" -> "Main"
+              [] Bug = "launcherHears" -> x.launcher[n[1]]
+              [] OTHER -> WorkOwner(n[1])
 ReportId(r, kind) == IF Bug = "reportAlias" THEN <<r, "escalation">>
                     ELSE <<r, kind>>
 Acknowledged(n) == n \in x.acked /\ <<n, Owner(n)>> \in x.heard
@@ -28,7 +35,8 @@ Busy(r) == \E s \in Runs : LaneMap[s] = LaneMap[r]
                            /\ (s \in x.claims \/ x.status[s] \in LiveStates)
 Unsafe(r) == x.private[LaneMap[r]] \/ x.dirty[LaneMap[r]]
 Init ==
-    /\ x \in [status : [Runs -> {"new"}], branch : [Lanes -> {0, 1}],
+    /\ x \in [status : [Runs -> {"new"}], launcher : [Runs -> {"none"}],
+              branch : [Lanes -> {0, 1}],
               private : [Lanes -> BOOLEAN], dirty : [Lanes -> BOOLEAN],
               fetched : [Lanes -> {FALSE}],
               carried : {FALSE}, children : {{}}, starting : {{}},
@@ -41,7 +49,8 @@ Init ==
               reset : [Runs -> {0}], source : [Runs -> {"none"}], now : {0}]
     /\ \A l \in Lanes : x.branch[l] = IF x.private[l] THEN 1 ELSE 0
 TypeOK ==
-    /\ x.status \in [Runs -> {"new", "active", "stopping"} \cup Finals]
+    /\ x.status \in [Runs -> {"new", "held", "active", "stopping"} \cup Finals]
+    /\ x.launcher \in [Runs -> Foremen \cup {"none"}]
     /\ x.branch \in [Lanes -> {0, 1}]
     /\ x.private \in [Lanes -> BOOLEAN] /\ x.dirty \in [Lanes -> BOOLEAN]
     /\ x.fetched \in [Lanes -> BOOLEAN]
@@ -64,20 +73,29 @@ TypeOK ==
 (* branch=1 abstracts a commit reachable only through the target branch.  *)
 (* checkout reinstates unconditional checkout -B; dirty isolates the absent*)
 (* dirty-tree preflight from the already implemented private-commit guard.*)
+(* Launch(r, by) is foreman by launching r: Admit is the owner launching  *)
+(* its own run; Hold is the owner deferring it (a quota hold); Start(r, by)*)
+(* is any foreman starting the held run, the owner or a third party.      *)
 (***************************************************************************)
-Admit(r) ==
-    /\ x.status[r] = "new" /\ x.dispatcher /\ ~x.standDown
+Launch(r, by) ==
+    /\ x.dispatcher /\ ~x.standDown
     /\ (~Busy(r) \/ Bug = "claim")
     /\ (~Unsafe(r) \/ Bug = "checkout"
         \/ (Bug = "dirty" /\ ~x.private[LaneMap[r]]))
-    /\ x' = [x EXCEPT !.status[r] = "active", !.branch[LaneMap[r]] = 0,
+    /\ x' = [x EXCEPT !.status[r] = "active", !.launcher[r] = by,
+                      !.branch[LaneMap[r]] = 0,
                       !.claims = @ \cup {r}, !.step[r] = "dispatched",
                       !.carried = @ \/ x.dirty[LaneMap[r]],
                       !.durable = @ \cup {r},
                       !.pending = @ \cup {<<r, "ready">>},
                       !.generated = @ \cup {<<r, "ready">>}]
+Admit(r) == x.status[r] = "new" /\ Launch(r, WorkOwner(r))
+Hold(r) ==
+    /\ x.status[r] = "new" /\ x.dispatcher /\ ~x.standDown
+    /\ x' = [x EXCEPT !.status[r] = "held"]
+Start(r, by) == x.status[r] = "held" /\ by \in Foremen /\ Launch(r, by)
 Refuse(r) ==
-    /\ x.status[r] = "new" /\ x.dispatcher
+    /\ x.status[r] \in {"new", "held"} /\ x.dispatcher
     /\ x.standDown \/ Busy(r) \/ Unsafe(r)
     /\ x' = [x EXCEPT !.status[r] = "refused",
                       !.fetched[LaneMap[r]] = @ \/ Bug = "refusal"]
@@ -203,7 +221,8 @@ ReusedId ==
     /\ \E id \in Ids : id \notin x.children /\ id \notin x.signaled
         /\ x' = [x EXCEPT !.signaled = @ \cup {id}]
 RunStep(r) ==
-    Admit(r) \/ Refuse(r) \/ RequestStop(r) \/ Honor(r) \/ EndStop(r)
+    Admit(r) \/ Hold(r) \/ (\E by \in Foremen : Start(r, by))
+    \/ Refuse(r) \/ RequestStop(r) \/ Honor(r) \/ EndStop(r)
     \/ Complete(r) \/ Escalate(r) \/ (\E role \in Roles : Reserve(r, role))
     \/ Resume(r) \/ Release(r) \/ Merge(r) \/ Report(r)
     \/ (\E source \in {"reading", "error"}, reset \in 1..2 : Limit(r, source, reset))
@@ -232,7 +251,8 @@ FairSpec ==
     /\ WF_vars(ProviderReset)
     /\ \A recipient \in Recipients : WF_vars(Wait(recipient))
     /\ \A r \in Runs :
-           WF_vars(Admit(r) \/ Refuse(r)) /\ WF_vars(Honor(r))
+           WF_vars(Admit(r) \/ Refuse(r) \/ \E by \in Foremen : Start(r, by))
+           /\ WF_vars(Honor(r))
            /\ WF_vars(EndStop(r)) /\ WF_vars(Complete(r))
            /\ WF_vars(Resume(r)) /\ WF_vars(Release(r))
            /\ WF_vars(Merge(r)) /\ WF_vars(Report(r))
@@ -253,7 +273,7 @@ NoticeRetained == x.generated = x.pending \cup {e[1] : e \in x.heard}
 HandoffDurable == \A r \in Runs :
                      x.status[r] \in LiveStates => r \in x.durable
 RefusalUnchanged == [] [\A r \in Runs :
-    (x.status[r] = "new" /\ x'.status[r] = "refused") =>
+    (x.status[r] \in {"new", "held"} /\ x'.status[r] = "refused") =>
        x' = [x EXCEPT !.status[r] = "refused"]]_vars
 StopExact == [] [\A id \in x'.signaled \ x.signaled :
                     id \in x.children /\ x.status[id[1]] = "stopping"]_vars
@@ -278,7 +298,10 @@ EveryStepEnds == \A r \in Runs :
 EveryClaimReleased == \A r \in Runs : (r \in x.claims) ~> (r \notin x.claims)
 EveryCompletionAcknowledged == \A r \in Runs :
     (<<r, "complete">> \in x.generated) ~>
-       (<<<<r, "complete">>, "Launcher">> \in x.heard)
+       (<<<<r, "complete">>, Owner(<<r, "complete">>)>> \in x.heard)
+OwnerHearsCompletion == \A r \in Runs :
+    (<<r, "complete">> \in x.generated) ~>
+       (<<<<r, "complete">>, WorkOwner(r)>> \in x.heard)
 EveryClerkItemEnds == \A r \in Runs : (x.clerk[r] = "queued") ~>
     (x.clerk[r] = "landed" \/ (x.clerk[r] = "reported"
                                /\ Acknowledged(<<r, "clerk-report">>)))
