@@ -5474,7 +5474,8 @@ example), then the rule starts applying to the dependency." Guest
 userlands and host tools remain outside until linked/loaded. russ chose
 "Ok to your option A for now" (tools only), and "In general I'd prefer
 leaving our third-party dependencies unmodified." No carried overlay
-patches. The first full-build budget (25.160c) still needs his answer.
+patches. The full-build budget question (25.160c) is closed: russ, 2026-11-02,
+asked "Do we need a build budget?" and the answer is no.
 
 ## 25.160a One-copy check and baseline (Q, open)
 
@@ -5497,7 +5498,11 @@ warm build measurements. No compiler replacement or overlay patches.
 
 ## 25.160c Static source-built clang-tidy (Q, open)
 
-After b, and russ's still-unanswered full-build budget approval. First
+After b. No build budget (russ, 2026-11-02: CPU is not a perishable
+resource and the builds are needed whatever they cost): every build runs
+through `bazel_gate.py`, which schedules Bazel against the lanes' presubmits;
+report the measured cold and warm times and the disk the output base uses, and
+raise it with Main only if disk use threatens the machine. First
 test version 22.1.8 and a statically registered Transformer fixture's
 diagnostic and fix-it. Build tools optimized through a target transition,
 not a global opt build; measure real cold/warm costs. No user swap yet.
