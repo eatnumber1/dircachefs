@@ -1,9 +1,7 @@
 # MemorySanitizer with libstdc++ and the LLVM Release ABI
 
 Researched by: agy/gemini-3.8-flash-high
-Fact-checked by: yubaba/qwen3.8-27b (cross-family, read-only, no web access:
-Question 1's external claims not reached; Question 2 not measured; see the
-last section)
+Fact-checked by: yubaba/qwen3.8-27b (cross-family; limits in the last section)
 
 Research note written 2026-11-02 in lane-18 on branch `msan-libstdcxx`.
 Follow-up F449. Touch no other file.
@@ -187,7 +185,8 @@ five areas.
     and Clang (including `lib/libLLVM*.a` and `lib/libclang*.a`).
   - `SKIP` excludes compiler headers via the pattern
     `include/(llvm|llvm-c|clang|clang-c|mlir|flang|lld|...)(/.*)?`, dropping
-    `include/llvm/Config/llvm-config.h` and `include/llvm/Config/abi-breaking.h`.
+    `include/llvm/Config/llvm-config.h` and
+    `include/llvm/Config/abi-breaking.h`.
   - As verified by
     `bazel query 'kind("source file", deps(@dcfs_llvm//:lib_archives))'`,
     the target `@dcfs_llvm//:lib_archives` is empty. No `libLLVM*.a` and no
@@ -244,7 +243,8 @@ five areas.
   - In `external/+llvm_configure+llvm-project/llvm/include/llvm/Config/abi-breaking.h.cmake`
     (line 19), CMake specifies `#cmakedefine01 LLVM_ENABLE_ABI_BREAKING_CHECKS`.
   - In `external/+llvm_configure+llvm-project/llvm/BUILD.bazel:145-156`,
-    the rule `abi_breaking_h_gen` runs `expand_template` on `abi-breaking.h.cmake`:
+    the rule `abi_breaking_h_gen` runs `expand_template` on
+    `abi-breaking.h.cmake`:
     `"#cmakedefine01 LLVM_ENABLE_ABI_BREAKING_CHECKS": "#define LLVM_ENABLE_ABI_BREAKING_CHECKS 0"`.
     The setting is therefore explicitly `0`.
 - **Shipped Release Tarball Convention:**
@@ -259,8 +259,9 @@ five areas.
 
 ## Answers
 
-There is no supported or maintained way to run MemorySanitizer with GNU
-`libstdc++`. MSan requires complete instrumentation of all memory-manipulating
+The likely answer, unverified against the primary sources (see the last
+section): there is no supported or maintained way to run MemorySanitizer
+with GNU `libstdc++`. MSan requires complete instrumentation of all memory-manipulating
 code; because it lacks interceptors for C++ standard library structures, linking
 uninstrumented `libstdc++` causes immediate false positives. Debian provides no
 MSan-instrumented `libstdc++` package; LLVM's own documentation explicitly notes
@@ -271,10 +272,12 @@ by downloading an instrumented `libc++` archive (`libcxx_url`); and Chromium's
 instrumented library build compiles system C libraries only, having migrated
 its entire C++ codebase to hermetic `libc++` over a decade ago.
 
-The prebuilt LLVM 22.1.8 release binaries (`bin/clang-22`, `clang-tidy`,
-`ld.lld`, etc.) are built against GNU `libstdc++` using the GCC C++11 ABI
-(`std::__cxx11`), requiring `GLIBCXX_3.4.30` provided by Debian bookworm's
-`libstdc++6` 12.2.0-14+deb12u1 (`MODULE.bazel:550`). In the extracted Bazel
+What the sources support, not measured on the release libraries (see the
+last section): the README says the prebuilt LLVM 22.1.8 release binaries
+(`bin/clang-22`, `clang-tidy`, `lld`, etc.) link GNU `libstdc++`. That they
+use the GCC C++11 ABI (`std::__cxx11`) is inferred, and `GLIBCXX_3.4.30` is
+the stated reason for pinning Debian bookworm's `libstdc++6`
+12.2.0-14+deb12u1 (`MODULE.bazel:550`), not a measured minimum. In the extracted Bazel
 external tree (`@dcfs_llvm`), static library archives (`lib/libLLVM*.a`,
 `libclang*.a`) and compiler headers (`llvm-config.h`, `abi-breaking.h`) are not
 present because `third_party/llvm/extract.py:SKIP` skips them to conserve disk
@@ -297,7 +300,8 @@ the sources (not confirmed against them; see below), unsupported, and would
 require maintaining custom GCC source builds and custom Bazel toolchains.
 Conversely, building Clang's Tooling libraries from source against our existing
 static `libc++` (as surveyed in
-`docs/plan/notes/llvm-from-source-2026-10-24.md`) preserves the one-copy rule, unifies all C++ targets on a single runtime, and
+`docs/plan/notes/llvm-from-source-2026-10-24.md`) preserves the one-copy
+rule, unifies all C++ targets on a single runtime, and
 leaves the door open for standard MSan execution via `toolchains_llvm`'s
 `libcxx_url` mechanism.
 
