@@ -165,6 +165,20 @@ TEST(RunProgramTest, AReplacedEnvironmentIsOnlyTheVariablesGiven) {
   EXPECT_EQ(run->output, "|given\n");
 }
 
+// setenv(3) fails with EINVAL for a name that contains '=': the child must not
+// run the program with part of its environment, so it exits 127 like any
+// other program that cannot be executed.
+TEST(RunProgramTest, AnEnvironmentThatCannotBeSetExits127) {
+  std::vector<std::string> argv = {"sh", "-c", "exit 0"};
+  std::vector<std::pair<std::string, std::string>> environment = {
+      {"DCFS_SUBPROCESS_TEST", "given"}, {"NAME=WITH-EQUALS", "value"}};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram("/bin/sh", argv, Capture::kNothing,
+                                  {.environment = environment}));
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 127);
+}
+
 // The child has far more output than a socket holds, so it blocks writing it;
 // once the read has failed nobody reads, and the child must be told (EPIPE)
 // rather than waited for. Without that the wait never ends.
