@@ -715,6 +715,25 @@ TEST_F(SpoolGitTest, MainAtCommitIsFalseForACommitMainIsNotAt) {
   EXPECT_THAT(ops.MainAtCommit(request, feature_), IsOkAndHolds(false));
 }
 
+// A corrupted main repository is no answer of git's: MainHasObjects returns an
+// error status, not false, so a restart fail-stops rather than guessing main
+// was never published (R9).
+TEST_F(SpoolGitTest, MainHasObjectsFailsWhenMainRepositoryIsCorrupt) {
+  GitOperations ops(Paths());
+  SpoolRequest request = Request("merge", "feature");
+  ASSERT_TRUE(ops.MergeLaneMerge(request).ok);
+  ASSERT_THAT(ops.PublishObjects(request, feature_), IsOk());
+
+  std::string tree = Git(main_, {"rev-parse", feature_ + "^{tree}"});
+  std::string obj_file = absl::StrCat(
+      main_, "/.git/objects/", tree.substr(0, 2), "/", tree.substr(2));
+  ASSERT_THAT(syscalls::chmod(obj_file, 0644), IsOk());
+  WriteFile(obj_file, "corrupted garbage");
+
+  EXPECT_THAT(ops.MainHasObjects(request, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+}
+
 // The runner end to end over these Operations: a merge request is granted and
 // main is at the lane's tip.
 class SpoolGitRunnerTest : public SpoolGitTest {
@@ -926,6 +945,25 @@ TEST_F(SpoolGitRunnerTest, ARestartWithABlobMissingFromMainRefuses) {
 
   EXPECT_THAT(Answer(), HasSubstr(R"("verdict":"refused")"));
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+}
+
+// When main's repository is corrupt on a restart after stage `published`,
+// the restart fails (fail-stop) with the request unanswered, rather than
+// treating git's fatal error as "main is unchanged" and refusing it (R9).
+TEST_F(SpoolGitRunnerTest, ARestartWithACorruptMainRepoAnswersNothing) {
+  GitOperations ops(Paths());
+  CrashBeforeFastForward crashing(ops);
+  Runner first(spool_, crashing);
+  EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
+  std::string tree = Git(main_, {"rev-parse", feature_ + "^{tree}"});
+  std::string obj_file = absl::StrCat(
+      main_, "/.git/objects/", tree.substr(0, 2), "/", tree.substr(2));
+  ASSERT_THAT(syscalls::chmod(obj_file, 0644), IsOk());
+  WriteFile(obj_file, "corrupted garbage");
+
+  Runner restarted(spool_, ops);
+  EXPECT_THAT(restarted.RecoverAndRun(), Not(IsOk()));
+  EXPECT_EQ(Answer(), "no answer");
 }
 
 // A keep-ref whose ref was not yet created when the runner crashed: the
