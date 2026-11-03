@@ -776,6 +776,67 @@ TEST_F(SpoolGitRunnerTest, ACrashAfterThePublishIsCompletedOnRestart) {
   EXPECT_THAT(Git(main_, {"status", "--porcelain"}), IsEmpty());
 }
 
+// A restart whose git cannot run cannot tell whether the merge landed: it
+// fails and answers nothing, never "main is unchanged" (R9). Here the merge
+// did land; once git runs again, the restart grants it.
+TEST_F(SpoolGitRunnerTest, ARestartThatCannotRunGitAnswersNothing) {
+  GitOperations ops(Paths());
+  Runner first(spool_, ops, {.stop_after_stage = "merged"});
+  EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
+  ASSERT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), feature_);
+  GitPaths no_git = Paths();
+  // Not there: the child cannot execute it and exits 127 (subprocess.h).
+  no_git.git = root_ + "/no-git";
+  GitOperations broken(no_git);
+
+  Runner restarted(spool_, broken);
+  EXPECT_THAT(restarted.Recover(), Not(IsOk()));
+  EXPECT_EQ(Answer(), "no answer");
+
+  Runner healed(spool_, ops);
+  ASSERT_THAT(healed.Recover(), IsOk());
+  EXPECT_THAT(Answer(), HasSubstr(R"("verdict":"granted")"));
+}
+
+// A lock left in the runner's own clone (a git killed there) does not clear
+// on a retry: the reset fails, and that stops the queue (fail-stop) with the
+// request unanswered, instead of refusing it and every later one. The lock is
+// the operator's to remove.
+TEST_F(SpoolGitRunnerTest, ALockLeftInTheRunnersCloneStopsTheQueue) {
+  WriteFile(runner_ + "/.git/index.lock", "");
+  GitOperations ops(Paths());
+  Runner runner(spool_, ops);
+
+  EXPECT_THAT(runner.RecoverAndRun(),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("index.lock")));
+
+  EXPECT_EQ(Answer(), "no answer");
+  EXPECT_THAT(syscalls::stat(absl::StrCat(spool_, "/incoming/", kId, ".json")),
+              IsOk());
+  EXPECT_THAT(syscalls::stat(runner_ + "/.git/index.lock"), IsOk());
+}
+
+// A runner killed inside `git merge` in main: git had brought main's index and
+// files to the commit and not yet moved the ref, as `read-tree -m -u` does
+// here ("Two Tree Merge", git-read-tree(1): "The user wants to fast-forward
+// to $M"). A restart cannot finish that: it stops, answers nothing, and says
+// that the operator must.
+TEST_F(SpoolGitRunnerTest, AMergeKilledInMainIsLeftToTheOperator) {
+  GitOperations ops(Paths());
+  CrashBeforeFastForward crashing(ops);
+  Runner first(spool_, crashing);
+  EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
+  Git(main_, {"read-tree", "-m", "-u", "HEAD", feature_});
+
+  Runner restarted(spool_, ops);
+  absl::Status recovered = restarted.Recover();
+
+  EXPECT_THAT(recovered.message(), HasSubstr("the operator must"));
+  EXPECT_EQ(Answer(), "no answer");
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+}
+
 // A keep-ref whose ref was not yet created when the runner crashed: the
 // restart creates it from the recorded commit and grants.
 TEST_F(SpoolGitRunnerTest, ACrashBetweenAKeepFetchAndItsRefIsCompleted) {

@@ -909,6 +909,27 @@ TEST_F(SpoolRunnerTest,
   EXPECT_TRUE(WorkExists(absl::StrCat(kId, ".json")));
 }
 
+// A fast-forward that a restart cannot finish (a runner killed inside `git
+// merge` leaves main's files part way to the commit): the error says who must
+// act, and nothing is answered.
+TEST_F(SpoolRunnerTest, ARestartThatCannotFinishTheFastForwardNamesTheOperator) {
+  FakeOperations ops;
+  ops.main_has_objects = true;
+  ops.fast_forward_main_status =
+      absl::FailedPreconditionError("main has an uncommitted change: M a.txt");
+  WriteWork(
+      absl::StrCat(kId, ".json"),
+      absl::StrCat(R"({"id":")", kId, R"(","stage":"published","commit":")",
+                   kCommitSha, R"(","kind":"merge","lane":"1","branch":"b"})"));
+  Runner runner(spool_dir_, ops);
+
+  absl::Status recovered = runner.Recover();
+
+  EXPECT_THAT(recovered.message(), HasSubstr("the operator must"));
+  EXPECT_THAT(recovered.message(), HasSubstr("uncommitted change: M a.txt"));
+  EXPECT_FALSE(AnswerExists(kId));
+}
+
 TEST_F(SpoolRunnerTest, CrashRecoveryCheckKindRefuses) {
   FakeOperations ops1;
   RunnerOptions opts1{.stop_after_stage = "taken"};
@@ -2177,6 +2198,23 @@ TEST_F(SpoolRunnerTest, TheWaitFailsWhenIncomingGoesWhileItWaits) {
   EXPECT_THAT(
       runner.WaitForRequest([&] { testonly::RemoveAll(incoming_dir_); }),
       StatusIs(absl::StatusCode::kNotFound));
+}
+
+// incoming/ renamed away while the wait watches it: the watch follows the
+// directory, not its name, so the wait would sleep on the old directory for
+// ever. IN_MOVE_SELF ("Watched file/directory was itself moved", inotify(7))
+// fails it. The temporary file written into the moved directory wakes a wait
+// that ignores the move, so that it fails rather than hangs.
+TEST_F(SpoolRunnerTest, TheWaitFailsWhenIncomingIsMovedAway) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  std::string moved = absl::StrCat(spool_dir_, "/moved");
+  EXPECT_THAT(runner.WaitForRequest([&] {
+    ASSERT_THAT(syscalls::rename(incoming_dir_, moved), IsOk());
+    WriteFile(absl::StrCat(moved, "/.tmp-1"), "partial");
+  }),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("incoming/ was moved")));
 }
 
 // Serve answers what waits, then waits for each new request and answers it;
