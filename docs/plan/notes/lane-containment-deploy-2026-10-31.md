@@ -546,7 +546,9 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
     wrapped. Now `bazel run //tools/agents:install_lane_sandbox` copies the
     static launcher and the pinned bubblewrap-static to
     `~/.local/libexec/dcfs`, below the hidden HOME and bound by no sandbox
-    (seen from inside: `ls ~/.local/libexec` is ENOENT); foreman takes the
+    (seen from inside: `ls ~/.local/libexec` is ENOENT; no sandbox writes it
+    directly, but a deliberate worker still reaches the host by other paths,
+    booked as F456 to F458); foreman takes the
     launcher from there by default, passes the `bwrap` beside it as
     `--bwrap`, and refuses (exit 2) a launcher or bubblewrap that lies, as
     named or resolved, in a lane, the output base, the disk cache, the gate

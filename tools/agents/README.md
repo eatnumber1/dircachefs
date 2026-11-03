@@ -3041,7 +3041,9 @@ bazel run //tools/agents:install_lane_sandbox
 which copies the statically linked launcher and the pinned Alpine
 bubblewrap-static out of the output base (`install_lane_sandbox.py`). The
 directory is below HOME, which the launcher hides, and no sandbox binds it, so
-no worker can see or replace them. foreman builds and installs nothing: a
+no worker can write them directly (a deliberate worker can still reach
+the host through the lane's git config and the user-level CLI config:
+F456, F457, F458). foreman builds and installs nothing: a
 launcher not installed is a usage error, exit 2, that names the install step.
 A launcher or bubblewrap that lies, as named or where a link leads, where some
 lane sandbox can write is refused the same way (finding B of the slice 4
