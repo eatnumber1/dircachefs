@@ -46,8 +46,9 @@ bool ExitedZero(const ProgramRun &run) { return run.wait_status == 0; }
 // (GIT_ALTERNATE_OBJECT_DIRECTORIES); then no system-wide configuration
 // (GIT_CONFIG_NOSYSTEM), messages in the C locale, and the identity of the
 // reflog entries it writes (GIT_COMMITTER_NAME is used "when writing
-// reflogs"). GIT_EXEC_PATH is stripped with every GIT_* so child git commands
-// cannot be redirected to foreign helper binaries.
+// reflogs"). GIT_EXEC_PATH is not passed on: paths_.git names the git program,
+// which finds its own helpers (git(1), --exec-path), and an inherited value
+// would point it at others.
 std::vector<std::pair<std::string, std::string>> GitEnvironment() {
   std::vector<std::pair<std::string, std::string>> environment;
   for (std::string_view variable : syscalls::environment()) {
