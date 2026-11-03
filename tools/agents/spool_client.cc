@@ -76,15 +76,25 @@ absl::StatusOr<std::string> SpoolClient::Submit(const SpoolRequest &request) {
   return id;
 }
 
-absl::StatusOr<SpoolAnswer> SpoolClient::Await(std::string_view id) const {
+absl::StatusOr<FileDescriptor> SpoolClient::WatchAnswers() const {
   ASSIGN_OR_RETURN(FileDescriptor inotify, syscalls::inotify_init1(0));
-  // The watch before the first read: an answer written in between is seen by
-  // the read or by the event, not lost (the runner's atomic write is a rename,
-  // the IN_MOVED_TO the watch takes).
   RETURN_IF_ERROR(
       syscalls::inotify_add_watch(inotify, absl::StrCat(spool_dir_, "/answers"),
                                   kAnswerEvents)
           .status());
+  return inotify;
+}
+
+absl::StatusOr<SpoolAnswer> SpoolClient::Await(std::string_view id) const {
+  // The watch before the first read: an answer written in between is seen by
+  // the read or by the event, not lost (the runner's atomic write is a rename,
+  // the IN_MOVED_TO the watch takes).
+  ASSIGN_OR_RETURN(FileDescriptor inotify, WatchAnswers());
+  return AwaitOn(inotify, id);
+}
+
+absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const FileDescriptor &inotify,
+                                                 std::string_view id) const {
   std::string answer_path = absl::StrCat(spool_dir_, "/answers/", id, ".json");
   while (true) {
     // The answer, if it is there: the wait is for the file, not for an event,

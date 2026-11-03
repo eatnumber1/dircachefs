@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 #include "tools/agents/spool.pb.h"
 
 namespace dcfs::spool {
@@ -63,6 +64,14 @@ class SpoolClient {
   // the JSON ParseAnswer takes; a read that fails for another reason keeps
   // its status.
   absl::StatusOr<SpoolAnswer> Await(std::string_view id) const;
+
+  // The two halves of Await, apart so that a test can set the watch itself:
+  // WatchAnswers returns an inotify descriptor with the watch on answers/,
+  // and AwaitOn waits on a descriptor so made, with Await's reads and
+  // refusals. The caller sets the watch before AwaitOn's first read.
+  absl::StatusOr<FileDescriptor> WatchAnswers() const;
+  absl::StatusOr<SpoolAnswer> AwaitOn(const FileDescriptor &inotify,
+                                      std::string_view id) const;
 
  private:
   std::string spool_dir_;
