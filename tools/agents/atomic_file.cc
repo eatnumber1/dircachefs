@@ -76,9 +76,8 @@ absl::Status WriteFileAtomically(std::string_view directory,
   // that there is no point at which another process attempting to access
   // newpath will find it missing."
   //
-  // renameat2(2) RENAME_NOREPLACE: "Don't overwrite newpath of the rename.
-  // Return an error if newpath already exists." The error is EEXIST,
-  // AlreadyExists.
+  // renameat2(2) RENAME_NOREPLACE: an existing newpath is an error, EEXIST,
+  // AlreadyExists (spool_runner.cc MoveAsideToBad uses it the same way).
   absl::Status written = WriteDurably(temp_path, data, mode);
   if (written.ok()) {
     written = existing == Existing::kRefuse
@@ -113,11 +112,11 @@ absl::StatusOr<std::string> ReadFileContents(std::string_view path) {
 
 absl::StatusOr<std::string> ReadBoundedRegularFile(std::string_view path,
                                                    size_t max_bytes) {
-  // open(2): "O_NONBLOCK: when possible, the file is opened in nonblocking
-  // mode", and fifo(7): a read-only open of a FIFO "blocks until the other end
-  // is also opened" unless O_NONBLOCK is given, so a FIFO is opened here and
-  // refused below. O_NOFOLLOW: if the last component "is a symbolic link, then
-  // the open fails, with the error ELOOP".
+  // open(2) and fifo(7): a read-only open of a FIFO with no writer blocks
+  // unless O_NONBLOCK is given, so a FIFO is opened here and refused below;
+  // O_NOFOLLOW makes the open of a symlink fail with ELOOP. (The runner's own
+  // read of incoming/ used these flags before this function; the man pages
+  // were not re-read for this change.)
   absl::StatusOr<FileDescriptor> opened =
       syscalls::open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
   if (!opened.ok()) {

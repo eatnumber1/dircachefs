@@ -317,10 +317,9 @@ TEST_F(SpoolClientTest, TheWatchTakesTheRenameAndNotTheCreate) {
   EXPECT_THAT(syscalls::poll(watch, POLLIN, 0), IsOkAndHolds(POLLIN));
 }
 
-// The kernel drops the watch when answers/ is removed (inotify(7), IN_IGNORED:
-// "watch was removed ... explicitly or automatically, as when the file is
-// deleted"), and no event could come after it: the wait returns an error and
-// does not wait for ever. The watch is the test's, set before the removal, so
+// The kernel drops the watch when answers/ is removed (inotify(7) IN_IGNORED),
+// and no event could come after it: the wait returns an error and does not
+// wait for ever. The watch is the test's, set before the removal, so
 // the event is in the queue when the wait starts.
 TEST_F(SpoolClientTest, AwaitOnReturnsAnErrorWhenAnswersIsRemoved) {
   FakeIdSource ids;

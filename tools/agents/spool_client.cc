@@ -43,9 +43,8 @@ constexpr mode_t kRequestMode = 0644;
 constexpr uint32_t kAnswerEvents = IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF;
 
 // The events after which no answer can come to the watch: answers/ was removed
-// (inotify(7): IN_DELETE_SELF, then IN_IGNORED, which the kernel sends when
-// it drops the watch) or moved (IN_MOVE_SELF: the watch follows the directory
-// to its new name).
+// (IN_DELETE_SELF, and IN_IGNORED when the kernel drops the watch) or moved
+// (IN_MOVE_SELF: the watch follows the directory to its new name); inotify(7).
 constexpr uint32_t kAnswersGone = IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED;
 
 // The next id of the client: <unix ns>-<pid>-<counter>, `counter` being the
