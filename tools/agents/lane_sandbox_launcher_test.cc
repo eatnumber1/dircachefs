@@ -824,7 +824,8 @@ TEST(LaneSandboxLauncherTest, OverlappingDirectoryListsRefuse) {
 
 // F2 of the slice 4 review: a writable directory in a read-only one (another
 // lane below the read-only lanes/, main's files) is refused, and nothing runs.
-TEST(LaneSandboxLauncherTest, AWritableDirectoryInAReadOnlyOneRefusesUnlessInTheLane) {
+TEST(LaneSandboxLauncherTest,
+     AWritableDirectoryInAReadOnlyOneRefusesUnlessInTheLane) {
   ASSERT_OK_AND_ASSIGN(World world, MakeWorld());
   std::string other_lane = world.root + "/lanes/lane-2";
   std::string output = world.lane + "/.review";

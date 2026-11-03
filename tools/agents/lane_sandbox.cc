@@ -308,8 +308,8 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   ASSIGN_OR_RETURN(
       std::string gate_slots,
       ResolveOptionalBoundDirectory("gate_slots", config.gate_slots, home));
-  RETURN_IF_ERROR(RefuseWritableOverReadOnly(config.rw_dirs, rw_dirs, ro_dirs,
-                                             lane));
+  RETURN_IF_ERROR(
+      RefuseWritableOverReadOnly(config.rw_dirs, rw_dirs, ro_dirs, lane));
   std::vector<std::string> credentials;
   for (const std::string &file : config.credential_files) {
     ASSIGN_OR_RETURN(std::string resolved, ResolveCredentialFile(file, home));

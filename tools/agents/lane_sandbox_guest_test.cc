@@ -1016,7 +1016,8 @@ TEST_F(LaneSandboxGuestTest, SigkillOfTheLauncherEndsEveryProcessInsideAnyway) {
 // is in the namespace below it, so it never sees SIGTERM; it is killed when the
 // monitor dies. A CLI that flushes its transcript on SIGTERM loses the flush.
 // The marker is a file of the lane (writable, and seen from outside).
-TEST_F(LaneSandboxGuestTest, SigtermOfTheLauncherIsAHardKillThePayloadNeverHears) {
+TEST_F(LaneSandboxGuestTest,
+       SigtermOfTheLauncherIsAHardKillThePayloadNeverHears) {
   std::string marker = absl::StrCat(kLane, "/term_seen");
   ASSERT_OK_AND_ASSIGN(
       Started started,
