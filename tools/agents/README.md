@@ -2843,8 +2843,9 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   `foreman_test` fails when a role's capabilities differ between the two.
   `task`, `execute`, `question`, `skill` and `todowrite` are denied in
   both, as no capability of the table: `execute` is a JavaScript runtime
-  that fetched a web page in a probe and runs code outside the `bash` and
-  `edit` rules, and the claude backend has no tool like it; `task` starts a
+  that fetched a web page in a probe (the rest is inferred: it may run code
+  outside the `bash` and `edit` rules, and the claude backend has no tool
+  like it); `task` starts a
   subagent, which the claude backend does not give either
   (`CLAUDE_SUBAGENT_TOOLS`); `skill` and `todowrite`, left at `ask`, are
   wrapped as `Unable to load skill ID` by SkillTool (see `opencode_denials`)

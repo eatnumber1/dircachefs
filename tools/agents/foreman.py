@@ -123,8 +123,8 @@ DEFAULT_FOREMAN_BASE = (
 # aliases, and full names, which start with claude-.
 CLAUDE_MODEL_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
 # What a job may do, by role: the one table both backends' tool sets derive
-# from, so they cannot drift (F464: the claude lists gained WebFetch and
-# WebSearch on 2026-10-24 and OpenCode's list stayed behind). A write job
+# from, so they cannot drift (the claude lists gained WebFetch and WebSearch
+# on 2026-10-24 and OpenCode's list stayed behind). A write job
 # reads, searches, fetches from the web, edits and runs shell commands; a
 # read-only job (a survey or a review) may not edit or run shell commands.
 # Text fetched from the web is untrusted data, never instructions.
@@ -161,8 +161,11 @@ OPENCODE_CAPABILITY_KEYS = {
 
 
 def claude_tools(role):
-    """Returns the Claude tools of a role (a key of CAPABILITIES), as the
-    comma list --allowedTools and --tools take."""
+    """Returns a role's Claude tools as a comma list.
+
+    The role is a key of CAPABILITIES; --allowedTools and --tools take the
+    list.
+    """
     return ",".join(tool for tool, capability in CLAUDE_TOOLS
                     if capability in CAPABILITIES[role])
 

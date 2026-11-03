@@ -7741,8 +7741,8 @@ class OpencodeBackendTest(unittest.TestCase):
         return allowed
 
     def test_opencode_allows_what_the_claude_backend_allows(self):
-        # F464: the claude lists gained WebFetch and WebSearch on 2026-10-24
-        # and OpenCode's denied list was never updated. Each role's
+        # The claude lists gained WebFetch and WebSearch on 2026-10-24 and
+        # OpenCode's denied list was never updated. Each role's
         # capabilities must be the same set on both backends.
         for read_only, tools in ((False, foreman.CLAUDE_WRITE_TOOLS),
                                  (True, foreman.CLAUDE_READ_ONLY_TOOLS)):
@@ -7754,6 +7754,18 @@ class OpencodeBackendTest(unittest.TestCase):
                 self.assertIn("web", claude)
                 self.assertIn("web", opencode)
                 self.assertEqual(claude, opencode)
+
+    def test_opencode_allows_only_the_mapped_keys(self):
+        # A key outside the table (a new tool left allowed) must fail here.
+        mapped = {key for keys in self.OPENCODE_CAPABILITY_KEYS.values()
+                  for key in keys}
+        for read_only in (False, True):
+            perm = json.loads(foreman.opencode_config(read_only, GO_HAIKU))[
+                "permission"]
+            allowed = {tool for tool, rule in perm.items()
+                       if rule != "deny" and tool != "*"}
+            self.assertEqual(allowed - mapped, {"external_directory"},
+                             read_only)
 
     def test_opencode_denies_the_tools_no_role_gets(self):
         for read_only in (False, True):
@@ -7774,6 +7786,8 @@ class OpencodeBackendTest(unittest.TestCase):
             source = f.read()
 
         def listed(name):
+            # The regex is deliberate: the .cc has no other reader here, and
+            # a reformatted declaration should fail this test, not slip by.
             match = re.search(name + r" = \{([^}]*)\}", source)
             self.assertIsNotNone(match, name)
             return re.findall(r'"([^"]+)"', match.group(1))
@@ -7784,6 +7798,9 @@ class OpencodeBackendTest(unittest.TestCase):
                         if rule == "deny" and tool not in ("edit", "bash"))
         self.assertEqual(sorted(listed("kDeniedTools")), denied)
         self.assertEqual(listed("kWebTools"), ["webfetch", "websearch"])
+        self.assertEqual(
+            listed("kReadTools"),
+            ["read", "grep", "glob", "list"])
         for tool in listed("kWebTools"):
             self.assertEqual(perm[tool], "allow", tool)
 
