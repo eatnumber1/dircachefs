@@ -5,9 +5,10 @@
 // docs/plan/notes/lane-containment-deploy-2026-10-31.md, section 8a). The
 // guest has no git of its own: the test unpacks Alpine's git and its closure
 // (//tools/agents:lane_sandbox_git.tar) into the guest's root once. merge_lane
-// is a stand-in that fetches the lane's branch into the directory it runs in
-// and fast-forwards it, as the real one does in the runner's checkout, and
-// refuses a branch whose name starts with "refused".
+// is a stand-in (testonly/merge_lane_fake.cc) that fetches the lane's branch
+// into the directory it runs in and fast-forwards it, as the real one does in
+// the runner's checkout, and refuses a branch whose name starts with
+// "refused".
 
 #include "tools/agents/spool_git.h"
 
@@ -56,39 +57,10 @@ constexpr std::string_view kGitArchive = "/test/data/lane_sandbox_git.tar";
 constexpr std::string_view kBusybox = "/bin/busybox";
 // Alpine's git, at its own path once the archive is unpacked into "/".
 constexpr std::string_view kGit = "/usr/bin/git";
-constexpr std::string_view kShell = "/bin/sh";
+// The test's programs, in its data (BUILD.bazel).
+constexpr std::string_view kMergeLaneFake = "/test/data/merge_lane_fake";
+constexpr std::string_view kRacingGit = "/test/data/racing_git";
 constexpr mode_t kFileMode = 0644;
-
-// The stand-in for merge_lane, run as `sh -c SCRIPT merge_lane GIT LANES
-// [--check] --lane N --branch B` in the runner's checkout. It checks that
-// DCFS_MAIN_REPO names the directory it runs in, as the runner sets it.
-constexpr std::string_view kFakeMergeLane = R"sh(git=$1 lanes=$2
-shift 2
-check= lane= branch=
-while [ $# -gt 0 ]; do
-  case $1 in
-    --check) check=1 ;;
-    --lane) lane=$2; shift ;;
-    --branch) branch=$2; shift ;;
-    *) echo "unknown argument $1"; exit 2 ;;
-  esac
-  shift
-done
-if [ "$DCFS_MAIN_REPO" != "$(pwd)" ]; then
-  echo "DCFS_MAIN_REPO is $DCFS_MAIN_REPO, not $(pwd)"
-  exit 2
-fi
-case $branch in
-  refused*) echo "gate: $branch refused"; exit 1 ;;
-esac
-if [ -n "$check" ]; then
-  echo "check passed: lane-$lane $branch"
-  exit 0
-fi
-"$git" fetch -q "$lanes/lane-$lane" "refs/heads/$branch" &&
-  "$git" merge -q --ff-only FETCH_HEAD &&
-  echo "merged: lane-$lane $branch"
-)sh";
 
 void WriteFile(const std::string &path, std::string_view text,
                mode_t mode = kFileMode) {
@@ -164,8 +136,8 @@ class SpoolGitTest : public ::testing::Test {
         .main = main_,
         .runner = runner_,
         .lanes = lanes_,
-        .merge_lane = {std::string(kShell), "-c", std::string(kFakeMergeLane),
-                       "merge_lane", std::string(kGit), lanes_}};
+        .merge_lane = {std::string(kMergeLaneFake), std::string(kGit),
+                       lanes_}};
   }
 
   // `git -C directory ARGS...`, which must exit 0: its output, trimmed.
@@ -417,9 +389,7 @@ TEST_F(SpoolGitTest, ALockedRunnerIndexFailsTheCheck) {
 // commit is reported, so nothing is published.
 TEST_F(SpoolGitTest, AMergeLaneThatLeavesNoMainHasNoCommit) {
   GitPaths paths = Paths();
-  paths.merge_lane = {std::string(kShell), "-c",
-                      R"("$0" update-ref -d refs/heads/main)",
-                      std::string(kGit)};
+  paths.merge_lane.emplace_back("--delete-main");
   GitOperations ops(paths);
   Outcome merged = ops.MergeLaneMerge(Request("merge", "feature"));
   EXPECT_FALSE(merged.ok);
@@ -559,6 +529,24 @@ TEST_F(SpoolGitTest, AKeepFetchThatGitCannotCompleteFails) {
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("git fetch failed")));
   EXPECT_EQ(MainRefs(), before);
+}
+
+// The lane's git moves its branch back between the runner's read of it and
+// the fetch: the fetch brings no object of the commit read, and the keep-ref
+// is refused with main's refs as they were.
+TEST_F(SpoolGitTest, AKeepFetchWhoseBranchMovesInTheFetchIsRefused) {
+  GitPaths paths = Paths();
+  paths.git = std::string(kRacingGit);
+  GitOperations ops(paths);
+  std::string before = MainRefs();
+
+  EXPECT_THAT(ops.KeepFetch(Request("keep_ref", "feature", "step-1")),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("lane-1's branch moved in the fetch")));
+
+  EXPECT_EQ(Git(lane_, {"rev-parse", "refs/heads/feature"}), base_);
+  EXPECT_EQ(MainRefs(), before);
+  EXPECT_FALSE(ops.MainHasObjects(Request("keep_ref", "feature"), feature_));
 }
 
 TEST_F(SpoolGitTest, MainAtCommitIsFalseForACommitMainIsNotAt) {

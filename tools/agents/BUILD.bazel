@@ -1775,6 +1775,56 @@ qemu_cc_test(
     ],
 )
 
+# The stand-ins spool_git_test runs in its guest: merge_lane, and a git that
+# moves a lane's branch as the runner fetches it. Static but for a sanitizer
+# build, as the test binary is (qemu_cc_test.bzl); mkinitramfs.sh copies the
+# libraries of a dynamic one into the guest.
+cc_binary(
+    name = "merge_lane_fake",
+    testonly = True,
+    srcs = ["testonly/merge_lane_fake.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "racing_git",
+    testonly = True,
+    srcs = ["testonly/racing_git.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls_process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # The runner's real Operations over real git repositories, in a guest: the
 # test unpacks Alpine's git (lane_sandbox_git.tar) into the guest's root.
 qemu_cc_test(
@@ -1782,7 +1832,18 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["spool_git_test.cc"],
-    data = [":lane_sandbox_git.tar"],
+    data = [
+        ":lane_sandbox_git.tar",
+        ":merge_lane_fake",
+        ":racing_git",
+    ],
+    # The guest's root holds the initramfs and the git unpacked from the tar,
+    # in a tmpfs capped at half the RAM: at the default 192 MiB, with the two
+    # stand-ins, the unpacking ran out of space (peak_shmem 65,444 KiB of a
+    # 152 MiB MemTotal, 2026-11-02). At -m 256 it peaks at 101 MiB in use
+    # (MemTotal 216, reclaim_scans=0); with the kernel's 40 MiB, 141 + 128
+    # rounds up to 320 (test/qemu/README.md, "Guest memory").
+    mem = 320,
     deps = [
         ":spool_cc_proto",
         ":spool_git",

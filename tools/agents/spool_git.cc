@@ -246,9 +246,9 @@ absl::StatusOr<std::string> GitOperations::KeepFetch(
   // another commit's objects, and a keep ref at `tip` would name objects main
   // may not have. A race with the lane's own git, refused here.
   if (!MainHasObjects(request, tip)) {
-    return FailedPreconditionErrorBuilder()  // the keep-fetch race
+    return FailedPreconditionErrorBuilder()
            << "lane-" << request.lane() << "'s branch moved in the fetch";
-  }  // the keep-fetch race
+  }
   return tip;
 }
 

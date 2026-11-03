@@ -96,10 +96,6 @@ add its row here.
 | `tools/agents/spool_runner.cc` | `ASSIGN_OR_RETURN(struct stat st, backing::Fstat(fd));` | fstat(2) on an open file descriptor cannot fail without fault injection; non-regular files and directory types are tested |
 | `tools/agents/spool_runner.cc` | `ASSIGN_OR_RETURN(size_t n, backing::Read(fd, buf + total_read,` | read(2) on an open regular file descriptor fails only on an I/O error or fault injection; bounded reads and EOF are tested |
 | `tools/agents/spool_runner.cc` | `RETURN_IF_ERROR(backing::Read(inotify, events, sizeof(events)).status());` | read(2) of an inotify descriptor fails with EINVAL only for a buffer smaller than one event (this one holds sizeof(struct inotify_event) + NAME_MAX + 1, inotify(7)) and with EINTR only when a signal handler runs, and the runner installs none; the reads that return events are tested (TheWaitSleepsThroughATempFileAndWakesOnItsRename) |
-| `tools/agents/spool_git.cc` | `if (!MainHasObjects(request, tip)) {` | the lane's branch moving between KeepFetch's read of it and its fetch: a race with the lane's own git; a test needs a stand-in git that moves the branch just before it fetches, which as a shell script the cpp-over-shell rule refuses, and the C++ stand-in is not written yet (F347, remaining) |
-| `tools/agents/spool_git.cc` | `return FailedPreconditionErrorBuilder()  // the keep-fetch race` | the keep-fetch race above |
-| `tools/agents/spool_git.cc` | `<< "lane-" << request.lane() << "'s branch moved in the fetch";` | the keep-fetch race above |
-| `tools/agents/spool_git.cc` | `}  // the keep-fetch race` | the keep-fetch race above |
 | `tools/agents/testonly/py_fake.cc` | `(no coverage record)` | the launcher of the fake programs written in Python (python_script.py) is run only by Python tests (python_script_test and the tests that install a fake: py_tests with HOST_ONLY_COMPATIBLE, which need the host's Python), and the coverage build skips host-only tests; it is testonly, so no shipped binary links it |
 
 ## Known coverage artifacts
