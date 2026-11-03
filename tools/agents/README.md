@@ -3022,17 +3022,39 @@ elsewhere has none, and none of the three checks below runs for it.
 
 Off by default until the rollout flips it
 (`docs/plan/notes/lane-containment-deploy-2026-10-31.md`, sections 8 and
-10). With `--lane-sandbox on` and the launcher (`--lane-sandbox-launcher PATH`,
-else `$DCFS_LANE_SANDBOX_LAUNCHER`, else `bazel-bin/tools/agents/
-lane_sandbox_launcher` of the checkout `foreman.py` is in, else of the lane:
-`resolve_lane_sandbox_launcher`; foreman builds nothing, and a launcher not
-built is a usage error, exit 2, that says how to build it with
-`bazel build //tools/agents:lane_sandbox_launcher`), every worker, fix and
-review CLI of the run is started by `start_child` through
-`lane_sandbox_launcher` (see that section): the lane writable, the main
-checkout (its `.git` and the other lanes with it) read-only, a private `/tmp`
-and PID namespace. The F293 checks above stay, as the alarm for a sandbox
-defect. foreman binds, when present:
+10). With `--lane-sandbox on` and the launcher, every worker, fix and review
+CLI of the run is started by `start_child` through `lane_sandbox_launcher`
+(see that section): the lane writable, the main checkout (its `.git` and the
+other lanes with it) read-only, a private `/tmp` and PID namespace. The F293
+checks above stay, as the alarm for a sandbox defect.
+
+The launcher is `--lane-sandbox-launcher PATH`, else
+`$DCFS_LANE_SANDBOX_LAUNCHER`, else
+`~/.local/libexec/dcfs/lane_sandbox_launcher` (`resolve_lane_sandbox_launcher`),
+and its bubblewrap is the `bwrap` beside it, which foreman passes as `--bwrap`. Install the two there, once and after every
+change to the launcher, with
+
+```sh
+bazel run //tools/agents:install_lane_sandbox
+```
+
+which copies the statically linked launcher and the pinned Alpine
+bubblewrap-static out of the output base (`install_lane_sandbox.py`). The
+directory is below HOME, which the launcher hides, and no sandbox binds it, so
+no worker can see or replace them. foreman builds and installs nothing: a
+launcher not installed is a usage error, exit 2, that names the install step.
+A launcher or bubblewrap that lies, as named or where a link leads, where some
+lane sandbox can write is refused the same way (finding B of the slice 4
+decision review): every lane (so a lane's `bazel-bin` link), the shared Bazel
+output base and disk cache (so any `bazel-bin`), the gate slots, the CLIs'
+directories below, the dashboard, foreman's runs and the run's `--out`
+(`lane_sandbox_writable_roots`). A run cannot be recorded as wrapped by a stub a
+worker left there. The run's lane may not be, or hold, the main checkout
+(finding A): the lane's writable bind would cover main's read-only one;
+`lane_sandbox_flags` refuses it, and the launcher refuses a lane that is or
+holds any `--ro_dirs` directory.
+
+foreman binds, when present:
 
 | Bind | Mode | Why |
 |---|---|---|

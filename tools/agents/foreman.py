@@ -3718,34 +3718,91 @@ def gate_path(lane):
     return os.path.abspath(lane) + ".gate"
 
 
-# The checkout this foreman.py is in: <checkout>/tools/agents/foreman.py.
-SCRIPT_CHECKOUT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-# Where `bazel build //tools/agents:lane_sandbox_launcher` leaves the launcher,
-# below a checkout (`bazel info bazel-bin`: the bazel-bin symlink of its root).
-LANE_SANDBOX_LAUNCHER_BUILD = os.path.join(
-    "bazel-bin", "tools", "agents", "lane_sandbox_launcher")
+# Where `bazel run //tools/agents:install_lane_sandbox` puts the launcher and
+# its bubblewrap, below HOME (finding B of the slice 4 decision review): the
+# launcher hides HOME and lane_sandbox_flags binds nothing that is or holds
+# this directory, so no sandbox sees or writes it. Not bazel-bin: that is in
+# the shared output base, which every sandbox writes.
+LANE_SANDBOX_INSTALL_DIR = os.path.join(".local", "libexec", "dcfs")
+LANE_SANDBOX_LAUNCHER_NAME = "lane_sandbox_launcher"
+# The launcher's bubblewrap is the file of this name beside it (as named):
+# foreman passes it as --bwrap, since a copied launcher has no runfiles, and
+# a bubblewrap found in them would be in the output base.
+LANE_SANDBOX_BWRAP_NAME = "bwrap"
 
 
-def resolve_lane_sandbox_launcher(flag, environ, lane):
-    """Returns (launcher, searched): the flag, else
-    $DCFS_LANE_SANDBOX_LAUNCHER, else the Bazel build of the checkout
-    foreman.py is in, else that of the lane; None when there is none, with
-    `searched` the build paths looked at.
+def lane_sandbox_bwrap(launcher):
+    """The bubblewrap of `launcher`: LANE_SANDBOX_BWRAP_NAME beside it."""
+    return os.path.join(os.path.dirname(os.path.abspath(launcher)),
+                        LANE_SANDBOX_BWRAP_NAME)
 
-    A run that is wrapped by default (F9 of the slice 4 review) cannot need
-    the variable. It builds nothing: a launcher not built is a refusal that
-    says how to build it, never a run outside the sandbox.
+
+def lane_sandbox_writable_roots(lane, environ, out_dir):
+    """The directories some lane sandbox can write: every lane's checkout
+    (main holds lanes/, and the lane may lie elsewhere), the launcher's own
+    writable binds (the shared Bazel cache and disk cache at the defaults of
+    lane_sandbox_main.cc's PopulateConfigDefaults, the gate slots),
+    lane_sandbox_flags's (the CLIs' directories, the dashboard) and the
+    runs' output: foreman's runs directory and this run's --out. An --out
+    another run named elsewhere is not known here."""
+    home = environ.get("HOME", os.path.expanduser("~"))
+    return [lane, main_checkout_of(lane) or default_main_repo(environ),
+            os.path.join(home, ".cache", "bazel"),
+            os.path.join(home, ".cache", "bazel-disk-cache"),
+            str(bazel_gate.LOCK_DIRECTORY), premerge.dashboard_dir(environ),
+            os.path.dirname(default_out_dir("-", environ)), out_dir] + [
+                os.path.join(home, d) for d in LANE_SANDBOX_RW_HOME_DIRS]
+
+
+def sandbox_writable_refusal(path, roots):
+    """Why `path` is not to be trusted, else None: it lies, as named or where
+    it leads, in one of `roots` (each as named or resolved), so a worker in
+    some sandbox could replace it."""
+    for named in {os.path.abspath(path), os.path.realpath(path)}:
+        for root in roots:
+            for where in {os.path.abspath(root), os.path.realpath(root)}:
+                if under(named, where):
+                    return (f"{path} lies in {root}, which a lane sandbox can "
+                            "write, so a worker could replace it with one "
+                            "that runs unwrapped")
+    return None
+
+
+def resolve_lane_sandbox_launcher(flag, environ, lane, out_dir):
+    """Returns (launcher, bwrap, None), or (None, None, why) when there is
+    no launcher to trust.
+
+    The launcher is the flag, else $DCFS_LANE_SANDBOX_LAUNCHER, else the one
+    the install step left in HOME/LANE_SANDBOX_INSTALL_DIR; its bubblewrap is
+    lane_sandbox_bwrap's. Neither may lie, as named or resolved, where a
+    sandbox can write (lane_sandbox_writable_roots; finding B of the slice 4
+    decision review), so no Bazel output and no lane's bazel-bin link is
+    trusted. A run that is wrapped by default (F9 of the slice 4 review)
+    cannot need the variable. It builds and installs nothing: a launcher
+    not installed is a refusal that says how to install it, never a run
+    outside the sandbox.
     """
-    explicit = flag or environ.get("DCFS_LANE_SANDBOX_LAUNCHER")
-    if explicit:
-        return explicit, []
-    searched = [os.path.join(root, LANE_SANDBOX_LAUNCHER_BUILD)
-                for root in (SCRIPT_CHECKOUT, os.path.abspath(lane))]
-    for path in searched:
-        if os.path.isfile(path):
-            return path, searched
-    return None, searched
+    launcher = flag or environ.get("DCFS_LANE_SANDBOX_LAUNCHER")
+    if not launcher:
+        launcher = os.path.join(
+            environ.get("HOME", os.path.expanduser("~")),
+            LANE_SANDBOX_INSTALL_DIR, LANE_SANDBOX_LAUNCHER_NAME)
+        if not os.path.isfile(launcher):
+            return None, None, (
+                f"no launcher is installed at {launcher}: install it with "
+                "`bazel run //tools/agents:install_lane_sandbox`, or pass "
+                "--lane-sandbox-launcher PATH or set "
+                "$DCFS_LANE_SANDBOX_LAUNCHER")
+    # Popen runs it with the child's cwd (the lane, or a review's cwd in the
+    # main checkout), so a relative path would name another file.
+    launcher = os.path.abspath(launcher)
+    bwrap = lane_sandbox_bwrap(launcher)
+    roots = lane_sandbox_writable_roots(lane, environ, out_dir)
+    for path in (launcher, bwrap):
+        why = sandbox_writable_refusal(path, roots)
+        if why:
+            return None, None, why
+    return launcher, bwrap, None
 
 
 def inside_sandbox_refusal(lane, main, mode, history_check, lane_writable):
@@ -4224,7 +4281,7 @@ def run_foreman(
 
     With lane_sandbox_launcher, the path of lane_sandbox_launcher, every CLI
     the run starts runs in the lane's sandbox (LaneSandbox,
-    lane_sandbox_flags); a launcher that refuses fails the CLI, which never
+    lane_sandbox_flags, and --bwrap naming lane_sandbox_bwrap's); a launcher that refuses fails the CLI, which never
     runs another way, and a bind lane_sandbox_flags refuses is a refusal,
     exit 2, before the lane is touched. A run inside a sandbox already (IN_LANE_SANDBOX, proved
     by main being a read-only mount) starts its CLIs in the sandbox it is in,
@@ -4980,7 +5037,8 @@ def run_foreman(
         os.makedirs(dashboard_dir, exist_ok=True)
         sandbox = LaneSandbox(
             launcher=lane_sandbox_launcher, lane=os.path.abspath(lane),
-            flags=sandbox_flags)
+            flags=[f"--bwrap={lane_sandbox_bwrap(lane_sandbox_launcher)}"]
+            + sandbox_flags)
     global _journal, _lane_sandbox
     journal = _journal = RunJournal(os.path.join(out_dir, JOURNAL_FILE))
     _lane_sandbox = sandbox
@@ -5277,11 +5335,12 @@ def main(argv, environ=os.environ):
         "--lane-sandbox-launcher",
         default=None,
         metavar="PATH",
-        help="lane_sandbox_launcher, built by `bazel build "
-        "//tools/agents:lane_sandbox_launcher` (default: "
-        "$DCFS_LANE_SANDBOX_LAUNCHER, else bazel-bin/tools/agents/"
-        "lane_sandbox_launcher of the checkout foreman.py is in, else of "
-        "the lane); needed with --lane-sandbox on outside a sandbox",
+        help="lane_sandbox_launcher, with its bubblewrap beside it as "
+        f"`{LANE_SANDBOX_BWRAP_NAME}` (default: $DCFS_LANE_SANDBOX_LAUNCHER, "
+        f"else ~/{LANE_SANDBOX_INSTALL_DIR}/{LANE_SANDBOX_LAUNCHER_NAME}, "
+        "which `bazel run //tools/agents:install_lane_sandbox` installs); "
+        "one where a lane sandbox can write, a Bazel output among them, is "
+        "refused; needed with --lane-sandbox on outside a sandbox",
     )
     args = parser.parse_args(argv)
     launcher = None
@@ -5291,18 +5350,11 @@ def main(argv, environ=os.environ):
         unwrapped_reason = "--lane-sandbox off"
     elif not in_sandbox:
         # Inside a sandbox the CLIs run in it and need no launcher.
-        launcher, searched = resolve_lane_sandbox_launcher(
-            args.lane_sandbox_launcher, environ, args.lane)
+        launcher, _, why = resolve_lane_sandbox_launcher(
+            args.lane_sandbox_launcher, environ, args.lane,
+            os.path.abspath(args.out or default_out_dir(args.step, environ)))
         if not launcher:
-            parser.error(
-                "--lane-sandbox on needs the launcher: pass "
-                "--lane-sandbox-launcher PATH or set "
-                "$DCFS_LANE_SANDBOX_LAUNCHER, or build it with `bazel build "
-                "//tools/agents:lane_sandbox_launcher` (looked for "
-                + ", ".join(searched) + ")")
-        # Popen runs it with the child's cwd (the lane, or a review's cwd in
-        # the main checkout), so a relative path would name another file.
-        launcher = os.path.abspath(launcher)
+            parser.error(f"--lane-sandbox on needs a launcher to trust: {why}")
     if args.deciding_review and not args.read_only:
         parser.error("--deciding-review needs --read-only")
     if args.deciding_review:

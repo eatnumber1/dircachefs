@@ -2301,10 +2301,11 @@ cc_binary(
 )
 
 # The launcher linked statically, for the tests that run it in a guest that has
-# no dynamic loader (same select() as //tools:test_first_tool_static).
+# no dynamic loader (same select() as //tools:test_first_tool_static), and the
+# one install_lane_sandbox copies out of the output base: a copy needs no
+# library there.
 cc_binary(
     name = "lane_sandbox_launcher_static",
-    testonly = 1,
     srcs = ["lane_sandbox_main.cc"],
     features = select({
         "//test/qemu:asan_build": [],
@@ -2321,6 +2322,46 @@ cc_binary(
         "@absl//absl/status",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+    ],
+)
+
+# `bazel run //tools/agents:install_lane_sandbox`: installs the static
+# launcher and the pinned bubblewrap where no lane sandbox can write, where
+# foreman.py looks for them (install_lane_sandbox.py).
+py_library(
+    name = "install_lane_sandbox_lib",
+    srcs = ["install_lane_sandbox.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":foreman_lib"],
+)
+
+py_binary(
+    name = "install_lane_sandbox",
+    srcs = ["install_lane_sandbox.py"],
+    args = [
+        "$(rootpath :lane_sandbox_launcher_static)",
+        "$(rootpath @alpine_bubblewrap//:root/usr/bin/bwrap.static)",
+    ],
+    data = [
+        ":lane_sandbox_launcher_static",
+        "@alpine_bubblewrap//:root/usr/bin/bwrap.static",
+    ],
+    main = "install_lane_sandbox.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":install_lane_sandbox_lib"],
+)
+
+py_test(
+    name = "install_lane_sandbox_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["install_lane_sandbox_test.py"],
+    main = "install_lane_sandbox_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":foreman_lib",
+        ":install_lane_sandbox_lib",
     ],
 )
 

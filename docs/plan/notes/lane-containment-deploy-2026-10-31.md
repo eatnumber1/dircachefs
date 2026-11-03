@@ -517,13 +517,45 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
 12. **Rollout (F9).** `--lane-sandbox off` prints a notice and notes
     "unwrapped" in the run's ledger rows; `--detach` inside a sandbox is
     refused, exit 2; the launcher is found from the flag, the variable, or
-    `bazel-bin` of the checkout `foreman.py` is in or of the lane (foreman
-    builds nothing).
+    the install step's `~/.local/libexec/dcfs` (foreman builds and installs
+    nothing; item 15 has why not `bazel-bin`).
 13. **Booked for the spool slice (review F11), not a regression.** Every worker
     can write the shared `~/.cache/bazel` output base and the disk cache, as
     before the sandbox; a worker could poison the action cache the runner uses
     for `bazel run //tools/agents:merge_lane`. The runner gets its own output
     base and disk cache when the spool slice lands. The foreman rows it.
+
+### Slice 4, fix round 3 (2026-11-03, after the deciding review)
+
+14. **A lane is never, nor holds, a read-only directory (finding A).** The
+    lane is bound read-write after the `--ro_dirs`, so LANE = the main
+    checkout (whose `main_checkout_of` is None, so the sandbox's main fell
+    back to `$DCFS_MAIN_REPO`, the lane itself) got a writable main, and a
+    lane holding main the same. The launcher refuses a lane that is or holds
+    any ro dir, by the names given and by where they lead
+    (`RefuseLaneOverReadOnly`, exit 125; `lane_sandbox_argv_test`,
+    `RefusesALaneThatIsOrHoldsAReadOnlyDirectory`); `lane_sandbox_flags`
+    refuses a lane that is or holds main (`foreman_test`,
+    `test_a_run_on_the_main_checkout_is_refused_and_leaves_it_alone`).
+15. **The launcher comes from where no sandbox writes (finding B).**
+    `bazel-bin` is in the shared output base, which every sandbox binds
+    read-write, and the launcher's bubblewrap came from its runfiles there;
+    a lane's own `bazel-bin` is a link its worker can repoint. A worker
+    could have left a stub that runs every later run unwrapped, recorded as
+    wrapped. Now `bazel run //tools/agents:install_lane_sandbox` copies the
+    static launcher and the pinned bubblewrap-static to
+    `~/.local/libexec/dcfs`, below the hidden HOME and bound by no sandbox
+    (seen from inside: `ls ~/.local/libexec` is ENOENT); foreman takes the
+    launcher from there by default, passes the `bwrap` beside it as
+    `--bwrap`, and refuses (exit 2) a launcher or bubblewrap that lies, as
+    named or resolved, in a lane, the output base, the disk cache, the gate
+    slots, a CLI's writable directory, the dashboard or a run's output
+    (`resolve_lane_sandbox_launcher`). An `--out` another run named outside
+    foreman's runs directory is not known to the check.
+16. **A refused bind is refused before the lane is touched (finding E).**
+    `lane_sandbox_flags` runs with the other refusals, before
+    `setup_git_branch`; its ValueError is an exit-2 refusal, not a crash with
+    the run's branch already made.
 
 ## 8a. Slice 3: decisions before the code (foreman-9, 2026-11-01)
 
