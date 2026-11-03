@@ -152,25 +152,27 @@ class FakeOperations : public Operations {
   FakeOperations &operator=(FakeOperations &&) = delete;
   ~FakeOperations() override = default;
 
-  bool LaneIsClone(int /*lane*/) override {
+  absl::StatusOr<bool> LaneIsClone(int /*lane*/) override {
     calls.emplace_back("LaneIsClone");
     return lane_is_clone;
   }
 
-  bool LaneHasBranch(int /*lane*/, std::string_view /*branch*/) override {
+  absl::StatusOr<bool> LaneHasBranch(int /*lane*/,
+                                     std::string_view /*branch*/) override {
     calls.emplace_back("LaneHasBranch");
     return lane_has_branch;
   }
 
-  bool MainHasBranch(std::string_view branch) override {
+  absl::StatusOr<bool> MainHasBranch(std::string_view branch) override {
     calls.emplace_back("MainHasBranch");
+    if (!main_has_branch.ok()) return main_has_branch;
     if (branch == absl::StrCat("keep-", keep_branch_in_main)) {
       return true;
     }
     return main_has_branch;
   }
 
-  bool IsFastForward(const SpoolRequest & /*request*/) override {
+  absl::StatusOr<bool> IsFastForward(const SpoolRequest & /*request*/) override {
     calls.emplace_back("IsFastForward");
     return is_fast_forward;
   }
@@ -267,12 +269,12 @@ class FakeOperations : public Operations {
   std::string last_commit_keep_ref;
   std::string last_commit_checked;
 
-  bool lane_is_clone = true;
-  bool lane_has_branch = true;
-  bool main_has_branch = false;
+  absl::StatusOr<bool> lane_is_clone = true;
+  absl::StatusOr<bool> lane_has_branch = true;
+  absl::StatusOr<bool> main_has_branch = false;
   std::string keep_branch_in_main;
 
-  bool is_fast_forward = true;
+  absl::StatusOr<bool> is_fast_forward = true;
   Outcome merge_lane_check_outcome = {.ok = true, .tail = "check ok\n"};
   // The reset of the runner's checkout failed: no outcome.
   absl::Status merge_lane_check_status = absl::OkStatus();

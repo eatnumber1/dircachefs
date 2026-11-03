@@ -38,11 +38,12 @@ class GitOperations : public Operations {
   // constructed, without the caller's GIT_* variables, and runs no hook.
   explicit GitOperations(GitPaths paths);
 
-  bool LaneIsClone(int lane) override;
-  bool LaneHasBranch(int lane, std::string_view branch) override;
-  bool MainHasBranch(std::string_view branch) override;
+  absl::StatusOr<bool> LaneIsClone(int lane) override;
+  absl::StatusOr<bool> LaneHasBranch(int lane,
+                                     std::string_view branch) override;
+  absl::StatusOr<bool> MainHasBranch(std::string_view branch) override;
 
-  bool IsFastForward(const SpoolRequest &request) override;
+  absl::StatusOr<bool> IsFastForward(const SpoolRequest &request) override;
   // Resets the runner's checkout to main's tip first (fetch main, checkout -B
   // main, clean -fd); a checkout that shares main's repository is an error.
   absl::StatusOr<Outcome> MergeLaneCheck(const SpoolRequest &request) override;

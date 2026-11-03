@@ -123,32 +123,76 @@ absl::StatusOr<std::string> GitOperations::Commit(
 // prints ".git" (git-rev-parse(1), --git-dir: "The path shown, when relative,
 // is relative to the current working directory"). A worktree's .git is a file
 // naming main's repository, and a directory below main finds main's .git: both
-// print another path.
-bool GitOperations::LaneIsClone(int lane) {
-  absl::StatusOr<std::string> git_dir =
-      GitStdout(LanePath(absl::StrCat(lane)), {"rev-parse", "--git-dir"});
-  return git_dir.ok() && Trimmed(*git_dir) == ".git";
+// print another path. A lane that is absent or has no .git returns false; git
+// failing to start, killed or erroring is an error.
+absl::StatusOr<bool> GitOperations::LaneIsClone(int lane) {
+  std::string path = LanePath(absl::StrCat(lane));
+  absl::StatusOr<struct stat> dir_st =
+      backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+  if (!dir_st.ok()) {
+    if (StatusToErrno(dir_st.status()) == ENOENT) return false;
+    return dir_st.status();
+  }
+  absl::StatusOr<struct stat> git_st = backing::Fstatat(
+      DirFd::Cwd(), absl::StrCat(path, "/.git"), AT_SYMLINK_NOFOLLOW);
+  if (!git_st.ok()) {
+    if (StatusToErrno(git_st.status()) == ENOENT) return false;
+    return git_st.status();
+  }
+  ASSIGN_OR_RETURN(std::string git_dir,
+                   GitStdout(path, {"rev-parse", "--git-dir"}));
+  return Trimmed(git_dir) == ".git";
 }
 
-bool GitOperations::LaneHasBranch(int lane, std::string_view branch) {
-  return Commit(LanePath(absl::StrCat(lane)),
-                absl::StrCat("refs/heads/", branch))
-      .ok();
+absl::StatusOr<bool> GitOperations::LaneHasBranch(int lane,
+                                                  std::string_view branch) {
+  std::string path = LanePath(absl::StrCat(lane));
+  absl::StatusOr<struct stat> dir_st =
+      backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+  if (!dir_st.ok()) {
+    if (StatusToErrno(dir_st.status()) == ENOENT) return false;
+    return dir_st.status();
+  }
+  ASSIGN_OR_RETURN(
+      std::string sha,
+      RefCommit(path, absl::StrCat("refs/heads/", branch)));
+  return !sha.empty();
 }
 
-bool GitOperations::MainHasBranch(std::string_view branch) {
-  return Commit(paths_.main, absl::StrCat("refs/heads/", branch)).ok();
+absl::StatusOr<bool> GitOperations::MainHasBranch(std::string_view branch) {
+  ASSIGN_OR_RETURN(std::string sha,
+                   RefCommit(paths_.main, absl::StrCat("refs/heads/", branch)));
+  return !sha.empty();
 }
 
-bool GitOperations::IsFastForward(const SpoolRequest &request) {
-  absl::StatusOr<std::string> main_tip = Commit(paths_.main, "refs/heads/main");
-  if (!main_tip.ok()) return false;
-  // git-merge-base(1), --is-ancestor: exits 0 if the first commit is an
-  // ancestor of the second; the lane must have main's tip to say so.
-  return GitSucceeds(LanePath(request.lane()),
-                     {"merge-base", "--is-ancestor", *main_tip,
-                      absl::StrCat("refs/heads/", request.branch())})
-      .ok();
+// git-merge-base(1), --is-ancestor: exits 0 if the first commit is an
+// ancestor of the second, 1 if not; any other exit is an error.
+absl::StatusOr<bool> GitOperations::IsFastForward(const SpoolRequest &request) {
+  ASSIGN_OR_RETURN(std::string main_tip,
+                   Commit(paths_.main, "refs/heads/main"));
+  std::string lane = LanePath(request.lane());
+  constexpr int kMissingObject = 1;
+  ASSIGN_OR_RETURN(
+      std::optional<std::string> tip_exists,
+      GitAnswer(lane, {"cat-file", "-e", main_tip}, kMissingObject));
+  if (!tip_exists.has_value()) return false;
+
+  ASSIGN_OR_RETURN(
+      std::optional<std::string> branch_exists,
+      GitAnswer(lane,
+                {"cat-file", "-e",
+                 absl::StrCat("refs/heads/", request.branch())},
+                kMissingObject));
+  if (!branch_exists.has_value()) return false;
+
+  constexpr int kNotAncestor = 1;
+  ASSIGN_OR_RETURN(
+      std::optional<std::string> is_ancestor,
+      GitAnswer(lane,
+                {"merge-base", "--is-ancestor", main_tip,
+                 absl::StrCat("refs/heads/", request.branch())},
+                kNotAncestor));
+  return is_ancestor.has_value();
 }
 
 // The runner's checkout at main's tip, its own repository (section 8a, "The

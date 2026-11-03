@@ -198,31 +198,34 @@ class SpoolGitTest : public ::testing::Test {
 
 TEST_F(SpoolGitTest, ALaneIsACloneWithARepositoryOfItsOwn) {
   GitOperations ops(Paths());
-  EXPECT_TRUE(ops.LaneIsClone(1));
+  EXPECT_THAT(ops.LaneIsClone(1), IsOkAndHolds(true));
   // Absent; a plain directory; a worktree of main (its .git is a file and its
   // objects are main's).
-  EXPECT_FALSE(ops.LaneIsClone(2));
+  EXPECT_THAT(ops.LaneIsClone(2), IsOkAndHolds(false));
   ASSERT_THAT(syscalls::mkdir(lanes_ + "/lane-3", 0755), IsOk());
-  EXPECT_FALSE(ops.LaneIsClone(3));
+  EXPECT_THAT(ops.LaneIsClone(3), IsOkAndHolds(false));
   Git(main_, {"worktree", "add", "-q", lanes_ + "/lane-4", "-b", "wt"});
-  EXPECT_FALSE(ops.LaneIsClone(4));
+  EXPECT_THAT(ops.LaneIsClone(4), IsOkAndHolds(false));
 }
 
 TEST_F(SpoolGitTest, BranchesAreLookedUpInTheirOwnRepository) {
   GitOperations ops(Paths());
-  EXPECT_TRUE(ops.LaneHasBranch(1, "feature"));
-  EXPECT_FALSE(ops.LaneHasBranch(1, "absent"));
-  EXPECT_FALSE(ops.LaneHasBranch(2, "feature"));
-  EXPECT_TRUE(ops.MainHasBranch("main"));
-  EXPECT_FALSE(ops.MainHasBranch("feature"));
+  EXPECT_THAT(ops.LaneHasBranch(1, "feature"), IsOkAndHolds(true));
+  EXPECT_THAT(ops.LaneHasBranch(1, "absent"), IsOkAndHolds(false));
+  EXPECT_THAT(ops.LaneHasBranch(2, "feature"), IsOkAndHolds(false));
+  EXPECT_THAT(ops.MainHasBranch("main"), IsOkAndHolds(true));
+  EXPECT_THAT(ops.MainHasBranch("feature"), IsOkAndHolds(false));
 }
 
 TEST_F(SpoolGitTest, ATipThatDescendsFromMainIsAFastForward) {
   GitOperations ops(Paths());
-  EXPECT_TRUE(ops.IsFastForward(Request("merge", "feature")));
+  EXPECT_THAT(ops.IsFastForward(Request("merge", "feature")),
+              IsOkAndHolds(true));
   AdvanceMain();
-  EXPECT_FALSE(ops.IsFastForward(Request("merge", "feature")));
-  EXPECT_FALSE(ops.IsFastForward(Request("merge", "absent")));
+  EXPECT_THAT(ops.IsFastForward(Request("merge", "feature")),
+              IsOkAndHolds(false));
+  EXPECT_THAT(ops.IsFastForward(Request("merge", "absent")),
+              IsOkAndHolds(false));
 }
 
 TEST_F(SpoolGitTest, TheCheckRunsInTheRunnersCheckoutResetToMainsTip) {
@@ -376,7 +379,8 @@ TEST_F(SpoolGitTest, AMainWithoutItsBranchRefusesEverything) {
   Git(main_, {"branch", "-q", "-m", "main", "trunk"});
   GitOperations ops(Paths());
   SpoolRequest request = Request("check", "feature");
-  EXPECT_FALSE(ops.IsFastForward(request));
+  EXPECT_THAT(ops.IsFastForward(request),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(ops.MainAtCommit(request, base_), IsOkAndHolds(false));
   EXPECT_THAT(ops.MergeLaneCheck(request),
               StatusIs(absl::StatusCode::kFailedPrecondition,
@@ -579,10 +583,10 @@ TEST_F(SpoolGitTest, AnInheritedGitDirDoesNotRedirectTheRunnersGit) {
   // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread.
   EXPECT_EQ(setenv("GIT_DIR", (lane_ + "/.git").c_str(), 1), 0);
   GitOperations ops(Paths());
-  bool has_feature = ops.MainHasBranch("feature");
+  absl::StatusOr<bool> has_feature = ops.MainHasBranch("feature");
   EXPECT_EQ(unsetenv("GIT_DIR"), 0);
   // NOLINTEND(concurrency-mt-unsafe)
-  EXPECT_FALSE(has_feature);
+  EXPECT_THAT(has_feature, IsOkAndHolds(false));
 }
 
 // GIT_ALTERNATE_OBJECT_DIRECTORIES names "Git object directories which can be
@@ -792,14 +796,17 @@ class CrashBeforeFastForward : public Operations {
  public:
   explicit CrashBeforeFastForward(Operations &real) : real_(real) {}
 
-  bool LaneIsClone(int lane) override { return real_.LaneIsClone(lane); }
-  bool LaneHasBranch(int lane, std::string_view branch) override {
+  absl::StatusOr<bool> LaneIsClone(int lane) override {
+    return real_.LaneIsClone(lane);
+  }
+  absl::StatusOr<bool> LaneHasBranch(int lane,
+                                     std::string_view branch) override {
     return real_.LaneHasBranch(lane, branch);
   }
-  bool MainHasBranch(std::string_view branch) override {
+  absl::StatusOr<bool> MainHasBranch(std::string_view branch) override {
     return real_.MainHasBranch(branch);
   }
-  bool IsFastForward(const SpoolRequest &request) override {
+  absl::StatusOr<bool> IsFastForward(const SpoolRequest &request) override {
     return real_.IsFastForward(request);
   }
   absl::StatusOr<Outcome> MergeLaneCheck(const SpoolRequest &request) override {
@@ -977,7 +984,7 @@ TEST_F(SpoolGitRunnerTest, ACrashBetweenAKeepFetchAndItsRefIsCompleted) {
   GitOperations ops(Paths());
   Runner first(spool_, ops, {.stop_after_stage = "keep_fetched"});
   EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
-  EXPECT_FALSE(ops.MainHasBranch("keep-step-1"));
+  EXPECT_THAT(ops.MainHasBranch("keep-step-1"), IsOkAndHolds(false));
 
   Runner restarted(spool_, ops);
   ASSERT_THAT(restarted.RecoverAndRun(), IsOk());

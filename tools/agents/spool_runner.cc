@@ -115,6 +115,15 @@ std::string BadEntryName(std::string_view name) {
   return absl::StrCat("bad-", name);
 }
 
+// Whether a FailedPrecondition status is a repository refusal from
+// CheckAgainstRepos (section 8a, "Validation") rather than a git failure.
+bool IsRepositoryRefusal(const absl::Status &status) {
+  std::string_view msg = status.message();
+  return msg.find("is not a clone") != std::string_view::npos ||
+         msg.find("has no branch") != std::string_view::npos ||
+         msg.find("already has a branch keep-") != std::string_view::npos;
+}
+
 }  // namespace
 
 absl::Status MoveAsideToBad(std::string_view source_path, std::string_view name,
@@ -318,7 +327,8 @@ absl::Status Runner::WriteAnswerAndCleanup(std::string_view id,
 
 absl::Status Runner::HandleCheck(const SpoolRequest &request,
                                  std::string_view filename) {
-  if (!operations_.IsFastForward(request)) {
+  ASSIGN_OR_RETURN(bool is_ff, operations_.IsFastForward(request));
+  if (!is_ff) {
     return WriteAnswerAndCleanup(request.id(), "refused",
                                  "tip is not a fast-forward of main: rebase",
                                  /*output_tail=*/"", filename);
@@ -339,7 +349,8 @@ absl::Status Runner::HandleCheck(const SpoolRequest &request,
 
 absl::Status Runner::HandleMerge(const SpoolRequest &request,
                                  std::string_view filename) {
-  if (!operations_.IsFastForward(request)) {
+  ASSIGN_OR_RETURN(bool is_ff, operations_.IsFastForward(request));
+  if (!is_ff) {
     return WriteAnswerAndCleanup(request.id(), "refused",
                                  "tip is not a fast-forward of main: rebase",
                                  /*output_tail=*/"", filename);
@@ -457,11 +468,14 @@ absl::Status Runner::HandleIncomingRequest(std::string_view filename) {
   }
 
   absl::Status repo_status = CheckAgainstRepos(request, operations_);
-  if (!repo_status.ok()) {
+  if (absl::IsInvalidArgument(repo_status) ||
+      (absl::IsFailedPrecondition(repo_status) &&
+       IsRepositoryRefusal(repo_status))) {
     return WriteAnswerAndCleanup(request.id(), "refused",
                                  StatusToString(repo_status),
                                  /*output_tail=*/"", filename);
   }
+  RETURN_IF_ERROR(repo_status);
 
   RETURN_IF_ERROR(RecordStage(request, "taken"));
   if (options_.stop_after_stage == "taken") {

@@ -21,6 +21,7 @@ namespace {
 constexpr size_t kIdLimit = 64;
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 
 // The id of the request and answer the tests use, in the client's
@@ -555,15 +556,15 @@ struct FakeRepoView : RepoView {
   bool lane_branch = true;
   bool main_branch = false;
   int calls = 0;
-  bool LaneIsClone(int) override {
+  absl::StatusOr<bool> LaneIsClone(int) override {
     calls++;
     return clone;
   }
-  bool LaneHasBranch(int, std::string_view) override {
+  absl::StatusOr<bool> LaneHasBranch(int, std::string_view) override {
     calls++;
     return lane_branch;
   }
-  bool MainHasBranch(std::string_view) override {
+  absl::StatusOr<bool> MainHasBranch(std::string_view) override {
     calls++;
     return main_branch;
   }
@@ -766,7 +767,7 @@ TEST(SpoolProtocolTest, CheckAgainstReposRefusesANameOnAKindWithoutOne) {
 // well defined.
 TEST(SpoolProtocolTest, ARepoViewIsDestroyedThroughItsBase) {
   std::unique_ptr<RepoView> view = std::make_unique<FakeRepoView>();
-  EXPECT_TRUE(view->LaneIsClone(1));
+  EXPECT_THAT(view->LaneIsClone(1), IsOkAndHolds(true));
 }
 
 }  // namespace

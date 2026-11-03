@@ -328,19 +328,24 @@ absl::Status CheckAgainstRepos(const SpoolRequest &request, RepoView &view) {
   // the conversion cannot fail; the int is what the RepoView takes.
   int lane = 0;
   static_cast<void>(absl::SimpleAtoi(request.lane(), &lane));
-  if (!view.LaneIsClone(lane)) {
+  ASSIGN_OR_RETURN(bool is_clone, view.LaneIsClone(lane));
+  if (!is_clone) {
     return FailedPreconditionErrorBuilder()
            << "lane-" << request.lane() << " is not a clone";
   }
-  if (!view.LaneHasBranch(lane, request.branch())) {
+  ASSIGN_OR_RETURN(bool has_branch, view.LaneHasBranch(lane, request.branch()));
+  if (!has_branch) {
     return FailedPreconditionErrorBuilder()
            << "lane-" << request.lane() << " has no branch "
            << ShortField(request.branch());
   }
-  if (request.kind() == "keep_ref" &&
-      view.MainHasBranch(absl::StrCat("keep-", request.name()))) {
-    return FailedPreconditionErrorBuilder()
-           << "main already has a branch keep-" << ShortField(request.name());
+  if (request.kind() == "keep_ref") {
+    ASSIGN_OR_RETURN(bool main_has_branch,
+                     view.MainHasBranch(absl::StrCat("keep-", request.name())));
+    if (main_has_branch) {
+      return FailedPreconditionErrorBuilder()
+             << "main already has a branch keep-" << ShortField(request.name());
+    }
   }
   return absl::OkStatus();
 }

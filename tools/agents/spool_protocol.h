@@ -72,11 +72,12 @@ class RepoView {
   RepoView &operator=(RepoView &&) = delete;
   virtual ~RepoView() = default;
   // Whether lanes/lane-N is a git clone.
-  virtual bool LaneIsClone(int lane) = 0;
+  virtual absl::StatusOr<bool> LaneIsClone(int lane) = 0;
   // Whether refs/heads/branch exists in lanes/lane-N.
-  virtual bool LaneHasBranch(int lane, std::string_view branch) = 0;
+  virtual absl::StatusOr<bool> LaneHasBranch(int lane,
+                                             std::string_view branch) = 0;
   // Whether refs/heads/branch exists in main.
-  virtual bool MainHasBranch(std::string_view branch) = 0;
+  virtual absl::StatusOr<bool> MainHasBranch(std::string_view branch) = 0;
 };
 
 // The spool's checks of the repositories for a request (section 8a,

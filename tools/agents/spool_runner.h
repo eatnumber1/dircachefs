@@ -35,7 +35,7 @@ class Operations : public RepoView {
 
   // Whether the lane tip descends from main's tip (read-only fast-forward
   // check).
-  virtual bool IsFastForward(const SpoolRequest &request) = 0;
+  virtual absl::StatusOr<bool> IsFastForward(const SpoolRequest &request) = 0;
 
   // merge_lane --check in the runner's checkout, reset to main's tip first.
   // An error when the reset fails: that does not clear on a retry (a lock
