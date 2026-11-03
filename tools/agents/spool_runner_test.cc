@@ -2182,6 +2182,22 @@ TEST_F(SpoolRunnerTest, TheWaitSleepsThroughATempFileAndWakesOnItsRename) {
   EXPECT_THAT(steps, ElementsAre("wrote the temporary file", "renamed"));
 }
 
+// A request that arrives right after incoming/ was listed, before the wait
+// blocks, wakes it: the watch was set before the listing. A watch set after
+// the listing would miss it, and the wait would sleep for ever.
+TEST_F(SpoolRunnerTest, TheWaitWakesForARequestRightAfterTheListing) {
+  FakeOperations ops;
+  Runner runner(spool_dir_, ops);
+  int listings = 0;
+  auto after_listing = [&] {
+    if (listings++ == 0) {
+      WriteIncoming(absl::StrCat(kId, ".json"), "{}");
+    }
+  };
+  EXPECT_THAT(runner.WaitForRequest({.after_listing = after_listing}), IsOk());
+  EXPECT_EQ(listings, 2);
+}
+
 TEST_F(SpoolRunnerTest, TheWaitFailsWithoutIncoming) {
   testonly::RemoveAll(incoming_dir_);
   FakeOperations ops;
