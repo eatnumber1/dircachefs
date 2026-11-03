@@ -293,6 +293,33 @@ TEST_F(SpoolClientTest, TheWatchTakesTheRenameAndNotTheCreate) {
   EXPECT_THAT(syscalls::poll(watch, POLLIN, 0), IsOkAndHolds(POLLIN));
 }
 
+// The kernel drops the watch when answers/ is removed (inotify(7), IN_IGNORED:
+// "watch was removed ... explicitly or automatically, as when the file is
+// deleted"), and no event could come after it: the wait returns an error and
+// does not wait for ever. The watch is the test's, set before the removal, so
+// the event is in the queue when the wait starts.
+TEST_F(SpoolClientTest, AwaitOnReturnsAnErrorWhenAnswersIsRemoved) {
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor watch, client.WatchAnswers());
+  ASSERT_THAT(syscalls::rmdir(Path("answers")), IsOk());
+  EXPECT_THAT(client.AwaitOn(watch, kId),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("answers/ was removed or moved")));
+}
+
+// A move of answers/ is the same: the watch follows the directory to its new
+// name, and the answers of the spool come to the old one.
+TEST_F(SpoolClientTest, AwaitOnReturnsAnErrorWhenAnswersIsMoved) {
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor watch, client.WatchAnswers());
+  ASSERT_THAT(syscalls::rename(Path("answers"), Path("moved")), IsOk());
+  EXPECT_THAT(client.AwaitOn(watch, kId),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("answers/ was removed or moved")));
+}
+
 // The file name is not the id: the answer's own id field is, and an answer
 // that names another id is not the answer awaited, though the file is the one
 // awaited.
