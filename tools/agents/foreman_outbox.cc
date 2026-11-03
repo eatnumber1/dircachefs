@@ -39,8 +39,8 @@ constexpr size_t kGetdentsBufferSize = 4096;
 constexpr size_t kReadChunkSize = 4096;
 
 // The notice kinds of formal/foreman.tla (Notices), and who hears each
-// (Owner(n): the completion goes to the Launcher, the rest to Main). Any other
-// message, such as a death notice, is not the model's and has no journal
+// (Owner(n): the completion goes to the run's owner, the rest to Main). Any
+// other message, such as a death notice, is not the model's and has no journal
 // event.
 constexpr std::array<std::string_view, 6> kModelNotices = {
     "ready",      "complete",    "finished",
@@ -136,8 +136,8 @@ absl::Status Outbox::Deliver(const std::string &id,
                              DeliveryTransport &transport) {
   ASSIGN_OR_RETURN(OutboxMessage msg, Read(id));
 
-  // Routing validation: formal/foreman.tla (Owner(n) == IF n[2] = "complete"
-  // THEN "Launcher" ELSE "Main"). A notice for any other receiver, such as a
+  // Routing validation: formal/foreman.tla (Owner(n): the run's owner for a
+  // completion, else Main). A notice for any other receiver, such as a
   // completion report for Main, is rejected: the replay would reject it too
   // (NoticeRouting).
   bool modeled = IsModelNotice(msg.id);

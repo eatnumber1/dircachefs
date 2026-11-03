@@ -195,7 +195,7 @@ Clerk(r, outcome) ==
                       !.generated = IF outcome = "reported"
                           THEN @ \cup {ReportId(r, "clerk-report")} ELSE @]
 (***************************************************************************)
-(* Main persists stand-down independently of Launcher's dispatcher. Crash*)
+(* Main persists stand-down independently of the dispatcher. Crash  *)
 (* is dispatcher death, NOT detached run-owner death. Wakeable abstracts  *)
 (* availability AND an external event redriving a saved notice.           *)
 (***************************************************************************)

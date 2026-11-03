@@ -43,8 +43,9 @@ without multiplying unrelated child states. The third uses `OwnerSpec`
 (`MCforeman.tla`, `Foremen <- TwoForemen`): admit, hold, start, refuse, the
 two children, completion, delivery, waits and the wake, without stops, quota,
 crashes, stand-down or the merge and clerk services. The full lifecycle has
-`Hold` and `Start` too, with `A` alone, so a held run meets stops, crashes and
-stand-down there (192 more states); with both foremen it passed 263,000
+`Hold` and `Start` too, with `A` alone, so a held run meets crashes and
+stand-down there (192 more states); a held run is never stopped
+(`RequestStop` needs `active`), a gap; with both foremen it passed 263,000
 distinct states at depth 16 and hit its 900 s timeout. Branch values 0 and 1
 mean fetched main and a tip containing privately reachable commits. Dirty is
 an abstract uncommitted change that Git could carry on checkout. Times 1 and 2
@@ -81,8 +82,8 @@ All these temporal properties are checked under `FairSpec`:
 and `NoticeRouting` all go through `Owner(n)`, the routing function. Until F447
 that function sent the completion to the one `Launcher`, so the model assumed
 the launcher is the owner, as `foreman.py` does: it wakes the session named by
-`DCFS_DISPATCHER_STATE`, the process that launched the run (`default_wake_cmd`,
-`tools/agents/foreman.py:1755-1776`). A wrong routing function makes those
+`DCFS_DISPATCHER_STATE`, the process that launched the run
+(`tools/agents/foreman.py:default_wake_cmd`). A wrong routing function makes those
 properties wrong with it; `foreman_launcherHears_unseen.cfg` pins that the
 `launcherHears` bug passes all of them, and only `OwnerHearsCompletion` fails.
 The owner hears in a turn: `Deliver` is the receiver's acknowledgment, and
@@ -159,7 +160,7 @@ Every environment premise has a negative configuration under `limitations/`:
 | `reusedId` | recorded child identities are stable, not recycled PIDs; `StopExact` fails |
 | `uncooperative` | signaled children eventually exit; `StopsFinish` fails |
 | `ignored` | Main's recorded stand-down is serviced; `StandDownHonored` fails |
-| `noRestart` | dead Launcher eventually restarts; notice liveness fails |
+| `noRestart` | dead dispatcher eventually restarts; notice liveness fails |
 | `noWake` | recipients eventually become available; notice liveness fails |
 | `noRedrive` | an external event redrives a saved notice; notice liveness fails |
 | `noReset` | the provider eventually reaches its promised reset; quota liveness fails |
@@ -188,7 +189,7 @@ recorded production executions.
 | `unacked` | admit ready; Main waits; wakeable; delivery erases pending and records heard while `acked={}`; `DeliveredOnlyAcknowledged` fails | `wake_orchestrator.py:108-111,180-182` treats OpenCode exit 0 as success and clears the queue; `foreman_session.py:136` clears it after successful CLI execution, not a message-id ack. |
 | `quota` | worker starts; `Limit(reset=2)`; worker exits; provider advances to 2; infinite stuttering with `quota=blocked` | `foreman.py` reads quota and errors but `foreman_session.py:117-137` returns after failure. No autonomous reset subscription/resume is implemented there. The mutant specifies that missing mechanism, not a reproduction of an actual provider log. |
 | `noRedrive` | a generated notice remains pending forever although scheduling is fair | `wake_orchestrator.py:154-156` replays saved notices on the **next** notice. Eventual replay of the last notice needs an external event. |
-| `launcherHears` | `A` waits; `Hold`: `held`; `Start(1, "B")`: `launcher=B`; both children run and exit; `Complete`; `Deliver`: `heard` has the completion with `B`; stuttering, `A` never hears; `OwnerHearsCompletion` fails | The S2a release (2026-11-03 03:09Z): Lamport started Floyd's held deciding review from his own session, the completion woke Lamport and Floyd idled 7 hours. `foreman.py`'s `default_wake_cmd` (`tools/agents/foreman.py:1755-1776`) wakes the launcher's session; F448 passes the owner instead. |
+| `launcherHears` | `A` waits; `Hold`: `held`; `Start(1, "B")`: `launcher=B`; both children run and exit; `Complete`; `Deliver`: `heard` has the completion with `B`; stuttering, `A` never hears; `OwnerHearsCompletion` fails | The S2a release (2026-11-03 03:09Z): Lamport started Floyd's held deciding review from his own session, the completion woke Lamport and Floyd idled 7 hours. `tools/agents/foreman.py:default_wake_cmd` wakes the launcher's session; F448 passes the owner instead. |
 
 The orphan, routing, lost-notice and volatile-state variants reinstate the
 incident classes in the brief; they are regression mutations, not newly
@@ -218,7 +219,8 @@ Journals and the older fixtures name the completion's recipient `Launcher`
 journal). `ForemanTrace.tla` reads that name as `A` (`Named`): no journal
 records a `hold` or a `start`, so a journal's launcher is its owner. A journal
 with a third-party start needs the recorder to write the owner's name and the
-`start` event; F448 records them, and until then this mapping is a gap.
+`start` event, and the owner as the recipient of a delivery; F448 records
+them, and until then this mapping is a gap.
 
 Covered actions: admit, hold, start, refuse, reserve, spawn, stop, honor,
 signal, exit, stopped, complete, escalate, deliver/ack, standDown, crash,
