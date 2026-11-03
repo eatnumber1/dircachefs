@@ -416,6 +416,7 @@ SHIPPED_BINARIES = [
     "//tools/agents:foreman_cc",
     "//tools/agents:lane_acceptance",
     "//tools/agents:lane_sandbox_launcher",
+    "//tools/agents:lane_sandbox_launcher_static",
     "//tools/agents:spool_request",
     "//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper",
     "//tools/kernel_bugs/ext4_casefold_tune:casefold_helper",

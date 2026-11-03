@@ -4281,10 +4281,11 @@ def run_foreman(
 
     With lane_sandbox_launcher, the path of lane_sandbox_launcher, every CLI
     the run starts runs in the lane's sandbox (LaneSandbox,
-    lane_sandbox_flags, and --bwrap naming lane_sandbox_bwrap's); a launcher that refuses fails the CLI, which never
-    runs another way, and a bind lane_sandbox_flags refuses is a refusal,
-    exit 2, before the lane is touched. A run inside a sandbox already (IN_LANE_SANDBOX, proved
-    by main being a read-only mount) starts its CLIs in the sandbox it is in,
+    lane_sandbox_flags, and --bwrap naming lane_sandbox_bwrap's); a launcher
+    that refuses fails the CLI, which never runs another way, and a bind
+    lane_sandbox_flags refuses is a refusal, exit 2, before the lane is
+    touched. A run inside a sandbox already (IN_LANE_SANDBOX, proved by main
+    being a read-only mount) starts its CLIs in the sandbox it is in,
     and is refused, exit 2 (inside_sandbox_refusal), when the mark has no
     proof, when it cannot write the lane (every lane but the sandbox's own is
     read-only there), or when it is an orchestrator run with the history

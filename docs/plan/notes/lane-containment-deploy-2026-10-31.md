@@ -4,8 +4,8 @@ Author: foreman-9, 2026-10-31. Status (2026-11-02): slices 1 (model), 2a
 (dashboard) and the runner core of slice 3 (3a `atomic_file`, 3b
 `spool_protocol`, 3d `spool_runner`; the 3c client is not in the tree) merged;
 slice 4 (the wrap) built, behind `--lane-sandbox off` until its last commit
-flips the default; 3e, 5 and 6 not yet. Order of work: this note to Main, then the model
-(section 6), then red tests, then code. It extends
+flips the default; 3e, 5 and 6 not yet. Order of work: this note to Main,
+then the model (section 6), then red tests, then code. It extends
 [lane-containment-model-2026-10-30.md](lane-containment-model-2026-10-30.md),
 which designed the sandbox (the launcher, `lane_sandbox.cc`, exists and is
 tested); what is missing is that nothing runs inside it.
