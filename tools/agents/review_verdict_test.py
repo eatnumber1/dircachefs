@@ -480,6 +480,20 @@ class RebasedTest(Repo):
         self.assertEqual(code, 1)
         self.assertIn("is FIX", err)
 
+    def test_a_carry_that_conflicts_at_its_second_record_writes_none(self):
+        # The records are carried in name order: the dcfs-reviewer's first,
+        # then the style reviewer's, which the new tree holds as a FIX.
+        self.style(commit_id=self.rebased, verdict="FIX")
+        new_tree = self.tree_of(self.rebased)
+
+        code, _, err = self.carry()
+
+        self.assertEqual(code, 1)
+        self.assertIn("is recorded as FIX", err)
+        self.assertFalse(os.path.exists(self.entry_path(tree=new_tree)))
+        self.assertEqual(self.read_entry(tree=new_tree, role=STYLE)["verdict"],
+                         "FIX")
+
     def test_a_verdict_given_with_rebased_from_is_refused(self):
         code, _, err = self.carry("--verdict", "MERGE")
 
@@ -592,6 +606,21 @@ class TrailersTest(Repo):
     def test_reviewed_by_reads_the_trailer_block_only(self):
         self.assertEqual(review_verdict.reviewed_by(
             self.TEXT + "Co-Authored-By: x\n"), [])
+
+    # A line that starts with whitespace continues the trailer above it
+    # (git-interpret-trailers(1)): this one is part of the Co-Authored-By
+    # value, not a Reviewed-By trailer.
+    CONTINUED = "s\n\nWhy.\n\nCo-Authored-By: x\n  Reviewed-By: in its value\n"
+
+    def test_a_continuation_line_is_no_reviewed_by_trailer(self):
+        self.assertEqual(review_verdict.reviewed_by(self.CONTINUED), [])
+
+    def test_a_continuation_line_that_starts_like_the_trailer_stays(self):
+        new = review_verdict.with_trailers(
+            self.repo, self.CONTINUED, ["Reviewed-By: a (r, MERGE)"])
+
+        self.assertEqual(new, "s\n\nWhy.\n\nReviewed-By: a (r, MERGE)\n"
+                         "Co-Authored-By: x\n  Reviewed-By: in its value\n")
 
 
 class ShowTest(Repo):
