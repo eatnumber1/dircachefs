@@ -763,6 +763,13 @@ PREMISES = {
         "crash_f1_phase1_not_durable",
         "Action property DirtyBeforeChange is violated",
     ),
+    # P6-S7: the cover of D's attributes alone (the mutation run's survivor
+    # 1158 dropped ver from CoverPartD; every other change of D's ver also
+    # changes a name).
+    "dirty_before_change_attrs": (
+        "crash_f1_phase1_not_durable",
+        "Action property DirtyBeforeChange is violated",
+    ),
     "clear_only_after_sync": (
         "sync_during_mutation",
         "Action property ClearOnlyAfterSync is violated",
@@ -790,18 +797,11 @@ PREMISES = {
     # dropped: the cell itself stops at CacheNeverWrong).
     "tristate_e": ("rename_keeps_e_attrs", "Invariant TriState is violated"),
     # P6-S7: DurableSetSound's clause for E, on the bug that leaves E clean
-    # through a rename (the mutation run's survivor of the clause dropped:
-    # the cell itself stops at CrashSafe).
+    # through a rename (the mutation run's survivor 1137, the clause
+    # dropped: the cell itself stops at CrashSafe), with no crash.
     "durable_set_sound_e": (
         "rename_e_not_dirty",
         "Invariant DurableSetSound is violated",
-    ),
-    # P6-S7: RecoveryForgetsDirty's clause for E, on the bug whose recovery
-    # keeps a dirty E's rows (the mutation run's survivors of the clause
-    # dropped and weakened: the cell itself stops at DotDotFollows).
-    "recovery_forgets_dirty_e": (
-        "rename_recover_keeps_e",
-        "Invariant RecoveryForgetsDirty is violated",
     ),
     # P6-S7: DotDotFollows's clause of the count, within D alone, where the
     # clause of the directory always holds (the mutation run's survivors
@@ -2750,6 +2750,19 @@ ORACLE_PREMISES = {
         "known_bugs/rename_phase1_learns_e_attrs.tla",
         MODEL,
         "Action property CacheLearnsAtCommit is violated",
+    ),
+    # P6-S7: RecoveryForgetsDirty's clause for E, one half at a time, on
+    # new variants (rename_recover_keeps_e keeps both halves; the mutation
+    # run's survivors 1234, 1236, 1237 and 1242).
+    "recovery_forgets_dirty_e_attrs": (
+        "known_bugs/rename_recover_keeps_e_attrs.tla",
+        MODEL,
+        "Invariant RecoveryForgetsDirty is violated",
+    ),
+    "recovery_forgets_dirty_e_names": (
+        "known_bugs/rename_recover_keeps_e_names.tla",
+        MODEL,
+        "Invariant RecoveryForgetsDirty is violated",
     ),
     "open_exact": (
         "known_bugs/reval_no_recheck.tla",

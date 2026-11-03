@@ -171,11 +171,12 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_clear_only_after_sync_test": "small",  # 806
     "premise_complete_never_hides_test": "small",  # 18,382
     "premise_crash_refines_test": "small",  # 1,557
+    "premise_dirty_before_change_attrs_test": "small",  # 11
     "premise_dirty_before_change_file_test": "small",  # 80
     "premise_dirty_before_change_test": "small",  # 295
     "premise_dot_dot_follows_d_test": "default",  # 126,121
     "premise_dot_dot_follows_recovery_test": "small",  # 1,623
-    "premise_durable_set_sound_e_test": "small",  # 14,756
+    "premise_durable_set_sound_e_test": "small",  # 689
     "premise_durable_set_sound_test": "small",  # 398
     "premise_forget_known_test": "small",  # 2
     "premise_gone_is_stale_test": "small",  # 665
@@ -192,7 +193,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_open_exact_test": "small",  # 9,465
     "premise_open_mode_exact_test": "small",  # 3,864
     "premise_quiet_steps_uncounted_test": "small",  # 135
-    "premise_recovery_forgets_dirty_e_test": "small",  # 29,347
+    "premise_recovery_forgets_dirty_e_attrs_test": "small",  # 1,065
+    "premise_recovery_forgets_dirty_e_names_test": "small",  # 850
     "premise_recovery_forgets_dirty_test": "small",  # 209
     "premise_recovery_terminates_test": "small",  # 3,693
     "premise_tristate_e_test": "small",  # 7,320

@@ -959,7 +959,7 @@ A property that nothing shows can fail may be vacuous or mis-stated (the
 audit's G8). Each `premise_*_test` (small) runs a configuration of a
 module that breaks the property, checking that property alone, and
 expects its violation. Most reuse a known bug or a limitation, whose own
-test checks another property first; four needed a new variant.
+test checks another property first; seven needed a new variant.
 
 | Property | Module | Bites on |
 |---|---|---|
@@ -979,11 +979,13 @@ test checks another property first; four needed a new variant.
 | `HandlesResolveToTheirObject`, `GoneIsStale` | ident | `ident_skip_identity_statx` |
 | `OwnerReleased`, `RestartSucceeds`, `RestartHappens` | instance | `instance_helper_waits_on_lock_file` (step 12.30) |
 | `TriState` (its clause for E) | dcfs | `rename_keeps_e_attrs` (P6-S7's mutation run: with the clause dropped every cell still failed first on another property; `premise_tristate_e_test`, 7,320 states, 6 s) |
-| `DurableSetSound` (its clause for E) | dcfs | `rename_e_not_dirty` (P6-S7's mutation run, likewise: the cell stops at `CrashSafe`; `premise_durable_set_sound_e_test`, 14,756 states, 8 s) |
-| `RecoveryForgetsDirty` (its clause for E) | dcfs | `rename_recover_keeps_e` (P6-S7's mutation run, likewise: the cell stops at `DotDotFollows`; `premise_recovery_forgets_dirty_e_test`, 29,347 states, 9 s) |
+| `DurableSetSound` (its clause for E) | dcfs | `rename_e_not_dirty` with one plain rename and no crash, so that with the clause dropped the run ends with no error (P6-S7's mutation run, likewise: the cell stops at `CrashSafe`; `premise_durable_set_sound_e_test`, 689 states, 2 s) |
+| `RecoveryForgetsDirty` (its clause for E's names) | dcfs | new `rename_recover_keeps_e_names`, recovery forgets a dirty E's attributes and keeps its rows (`RecoverE <- RecoverKeepsENames`; P6-S7's mutation run: `rename_recover_keeps_e` keeps both, so with either half of the clause dropped, or the two joined by `\/`, its cell still stopped first at `DotDotFollows`; one plain rename across D and E, no crash; `premise_recovery_forgets_dirty_e_names_test`, 850 states, 4 s) |
+| `RecoveryForgetsDirty` (its clause for E's attributes) | dcfs | new `rename_recover_keeps_e_attrs`, recovery forgets a dirty E's rows and keeps its attributes (`RecoverE <- RecoverKeepsEAttrs`); the same bounds (`premise_recovery_forgets_dirty_e_attrs_test`, 1,065 states, 4 s) |
 | `CacheLearnsAtCommit` (its clause for E's attributes) | dcfs | new `rename_phase1_learns_e_attrs` (P6-S7's mutation run: phase 1 of a rename across D and E records E's attributes as the backing has them instead of making them unknown, `MarkUnknownE <- MarkLearnsE`; no bug of E learns outside a commit; `premise_cache_learns_at_commit_e_test`, 1,733 states, 2 s) |
 | `DotDotFollows` (its clause of the count) | dcfs | `rename_stale_source` within D alone, where every row is in the directory the backing has it in (P6-S7's mutation run: with the clauses joined by `\/`, or the count dropped or weakened, no test failed; an exchange of `a` and `b` ends, then a rename of `a` to `c` that resolved `a` before it links `c` to `o1`, which `b` still names; renames alone, plain and exchange; `premise_dot_dot_follows_d_test`, 126,121 states, 12 s) |
 | `DotDotFollows` (its clause of recovery) | dcfs | `rename_recover_keeps_e` with no crash, where the clause of serving always holds (P6-S7's mutation run: with the clause of recovery dropped, or the two joined by `\/`, the cell still stopped at the clause of serving after its crash; its one row, E's `c`, where a crash may leave `o1` as D's `a`, also kills the clause of the directory dropped; plain renames alone; `premise_dot_dot_follows_recovery_test`, 1,623 states, 2 s) |
+| `DirtyBeforeChange` (its cover of D's attributes) | dcfs | `crash_f1_phase1_not_durable` with attribute changes alone, which change D's attributes and no name (P6-S7's mutation run: with `ver` dropped from `CoverPartD`, no test failed, since every other change of D's attributes also changes a name; `premise_dirty_before_change_attrs_test`, 11 states, 2 s) |
 
 Step 22.5's properties bite on their own known bugs or premises, each of
 which checks that property alone (`InterruptPrompt` on `interrupt_ignored`,
