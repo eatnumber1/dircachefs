@@ -308,7 +308,9 @@ absl::Status GitOperations::FastForwardMain(const SpoolRequest & /*request*/,
   // count: the status check passed, so it is as HEAD has it, and the commits
   // replace it. git-ls-files(1) lists the untracked files, ignored ones too
   // with no exclude option, "just its name (with a trailing slash)" for a
-  // directory of them (--directory).
+  // directory of them (--directory). Such a directory above an added path
+  // does not count: the file that would be in the way is inside it, where
+  // git's merge finds it.
   ASSIGN_OR_RETURN(std::string added,
                    GitStdout(paths_.main, {"diff", "--name-only",
                                            "--no-renames", "--diff-filter=A",
@@ -319,8 +321,12 @@ absl::Status GitOperations::FastForwardMain(const SpoolRequest & /*request*/,
   for (std::string_view path : absl::StrSplit(added, '\0', absl::SkipEmpty())) {
     for (std::string_view other :
          absl::StrSplit(others, '\0', absl::SkipEmpty())) {
-      other = absl::StripSuffix(other, "/");
-      if (other == path || absl::StartsWith(path, absl::StrCat(other, "/")) ||
+      // A directory of main's that is no tracked path's, listed with its
+      // trailing slash, is above an added path without being in its way: git
+      // writes the path into it, and refuses by itself if a file is there.
+      bool directory = absl::ConsumeSuffix(&other, "/");
+      bool above = absl::StartsWith(path, absl::StrCat(other, "/"));
+      if (other == path || (above && !directory) ||
           absl::StartsWith(other, absl::StrCat(path, "/"))) {
         return FailedPreconditionErrorBuilder()
                << "main has an untracked or ignored file in the way of " << path
