@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <sys/inotify.h>
 #include <sys/poll.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 // NOLINTEND(modernize-deprecated-headers)
 
@@ -112,7 +113,9 @@ absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const FileDescriptor &inotify,
     return InvalidArgumentErrorBuilder()
            << "the id awaited must be a client id";
   }
-  std::string answer_path = absl::StrCat(spool_dir_, "/answers/", id, ".json");
+  std::string answers_dir = absl::StrCat(spool_dir_, "/answers");
+  absl::StatusOr<struct stat> watch_st = syscalls::stat(answers_dir);
+  std::string answer_path = absl::StrCat(answers_dir, "/", id, ".json");
   while (true) {
     // The answer, if it is there: the wait is for the file, not for an event,
     // so a file that is there when the wait starts is returned.
@@ -128,6 +131,17 @@ absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const FileDescriptor &inotify,
       if ((seen & kAnswersGone) != 0) {
         return FailedPreconditionErrorBuilder()
                << "answers/ was removed or moved during the wait";
+      }
+      if ((seen & IN_Q_OVERFLOW) != 0) {
+        // Events were lost: if answers/ was removed or replaced, the deletion
+        // event may have been dropped. Check if the directory is still valid.
+        absl::StatusOr<struct stat> current_st = syscalls::stat(answers_dir);
+        if (!current_st.ok() || !S_ISDIR(current_st->st_mode) ||
+            (watch_st.ok() && (current_st->st_ino != watch_st->st_ino ||
+                               current_st->st_dev != watch_st->st_dev))) {
+          return FailedPreconditionErrorBuilder()
+                 << "answers/ was removed or moved during the wait";
+        }
       }
       continue;
     }
