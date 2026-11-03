@@ -49,8 +49,9 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    again, and land prints merge_lane's `merged BRANCH ... a..b` line and
    exits 0.
 
-What is main's and what is the branch's: land.py itself (and the
-bazel_gate.py that starts it), step 2's review_verdict (imported here), the
+What is main's and what is the branch's: land.py itself and step 2's
+review_verdict are main's by hand-over (after step 1's fetch, GATE's
+land.py replaces this process, F474); the bazel_gate.py that starts it, the
 presubmit's own steps (//tools/diff_coverage:check, .github/ci/filter_lcov.sh,
 the test graph and the branch's `.bazelrc` --config=presubmit) are the
 branch's. The harness of steps 3 to 5 (bazel_gate.py, premerge.py) and
@@ -540,7 +541,26 @@ def log_text(path):
     return ""
 
 
-def land(env, lane, branch, stdout, stderr):
+def hand_over(lane_dir, log_path, argv, stdout, reexec):
+    """Runs main's land.py instead of this one when this is not it (F474): land
+    and the review_verdict.py it imports judge the branch, so a branch that
+    edits them must not land itself by its own copy. After step 1's fetch,
+    GATE is moved to origin/main and its land.py replaces this process; the
+    copy there is the one that finds itself in GATE and goes on. Main without
+    a land.py (the branch that adds it) is landed by its own."""
+    main_land = os.path.join(gate_dir(lane_dir), "tools/agents/land.py")
+    try:
+        refresh_gate(1, ANCESTOR, lane_dir, log_path, "a")
+    except StepFailed:
+        return  # step 3 refuses the same gate, with its own message
+    if not os.path.exists(main_land) or os.path.realpath(
+            main_land) == os.path.realpath(__file__):
+        return
+    stdout.flush()
+    reexec("python3", ["python3", "-I", main_land, *argv])
+
+
+def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp):
     """The five steps, once each, in order; 0, or 1 at the first failure."""
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
     ancestor_log = os.path.join(lane_dir, STEP_LOG % ANCESTOR)
@@ -551,6 +571,7 @@ def land(env, lane, branch, stdout, stderr):
     try:
         step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
              branch)
+        hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
         step(2, REVIEW, run_review, stdout, lane_dir, review_log, branch,
              env.dashboard_dir, stdout)
         step(3, PRESUBMIT, run_presubmit, stdout, lane_dir, presubmit_log)
@@ -569,13 +590,14 @@ def land(env, lane, branch, stdout, stderr):
     return 0
 
 
-def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
+def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr,
+         reexec=os.execvp):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--lane", required=True, help="the lane's number")
     parser.add_argument("--branch", required=True, help="the step branch")
     args = parser.parse_args(argv)
     env = env or dashboard_lanes.Env.from_environ(os.environ)
-    return land(env, args.lane, args.branch, stdout, stderr)
+    return land(env, args.lane, args.branch, stdout, stderr, argv, reexec)
 
 
 if __name__ == "__main__":

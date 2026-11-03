@@ -115,6 +115,10 @@ sys.exit("the lane's own merge_lane.py ran: land runs main's, from the gate")
 """
 
 
+class HandedOver(Exception):
+    """The fake exec: the process image is gone, nothing after it runs."""
+
+
 class LandFixture(lane_fixture.LaneFixture):
     """A lane on step-1 whose checkout keeps the fake gate for cleanliness,
     and whose persistent gate checkout (<lane>.gate, the worktree the foreman
@@ -206,9 +210,19 @@ class LandTest(LandFixture):
         patch.start()
         self.addCleanup(patch.stop)
         out, err = io.StringIO(), io.StringIO()
-        code = land.main(["--lane", lane, "--branch", "step-1"],
-                         env=self.env, stdout=out, stderr=err)
+        self.execs = []
+        try:
+            code = land.main(["--lane", lane, "--branch", "step-1"],
+                             env=self.env, stdout=out, stderr=err,
+                             reexec=self.reexec)
+        except HandedOver:
+            code = 0
         return code, out.getvalue(), err.getvalue()
+
+    def reexec(self, *argv):
+        """os.execvp, which never returns: record the call and stop."""
+        self.execs.append(argv)
+        raise HandedOver()
 
     def calls_of(self, tool=None):
         with open(self.calls, encoding="utf-8") as f:
@@ -411,6 +425,35 @@ class LandTest(LandFixture):
         self.assertNotIn("presubmit already passed through land", err)
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK, self.MERGE])
+
+    def test_a_branchs_own_land_is_never_run_when_main_has_one(self):
+        # land.py and the review_verdict.py it imports judge the branch (the
+        # Reviewed-By trailers, which merge_lane never re-checks), so a branch
+        # that edits them must be landed by main's copy: the copy in the lane
+        # hands over to the gate checkout's at origin/main right after step 1's
+        # fetch (F474, Main's ruling (a)); step 2 never runs in the branch's.
+        write(os.path.join(self.gate, "tools/agents/land.py"), "# main's\n")
+
+        code, out, err = self.land()
+
+        main_land = os.path.join(self.gate, "tools/agents/land.py")
+        self.assertEqual(self.execs, [(
+            "python3", ["python3", "-I", main_land, "--lane", "3", "--branch",
+                        "step-1"])])
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("step 2", out)
+        self.assertEqual(self.calls_of(), [])
+
+    def test_main_s_own_land_is_not_handed_over_again(self):
+        # The copy in the gate checkout runs the steps itself: no loop.
+        with mock.patch.object(land, "__file__", os.path.join(
+                self.gate, "tools/agents/land.py")):
+            write(os.path.join(self.gate, "tools/agents/land.py"), "#\n")
+            code, out, err = self.land()
+
+        self.assertEqual(self.execs, [])
+        self.assertEqual(code, 0, err)
+        self.assertIn("land: step 5", out)
 
     def test_the_lane_is_on_its_branch_at_its_tip_at_every_call(self):
         # The gate checkout is a worktree of its own: land runs the tools

@@ -1066,19 +1066,19 @@ persistent detached worktree beside the lane, at origin/main. Main's copies
 `premerge.py` it imports) and `merge_lane.py` with the `review_verdict.py` it
 loads, so a branch that edits them is checked by main's copy and merge_lane's
 "is not main's" refusal (F218) cannot happen for a branch that is up to date
-with main; land prints no way past a gate. The branch's, not main's: `land.py`
-itself and the outer `bazel_gate.py` that starts it, step 2's
-`review_verdict` (land.py imports the branch's copy), and, inside the
-presubmit, `//tools/diff_coverage:check`, `.github/ci/filter_lcov.sh`, the
-test graph and the branch's `.bazelrc` `--config=presubmit`. The
-presubmit's own steps and the test graph are the branch's because the
-presubmit judges the branch's tree with its own targets. Nothing forces
-`land.py` and step 2's `review_verdict` to be the branch's except how land is
-invoked (`bazel run //tools/agents:land` in the lane builds the lane's tree),
-and land compares neither with origin/main's blob, so a branch that edits
-either is landed by its own copy: that copy decides which `merge_lane.py`
-runs and which `Reviewed-By` trailers the tip gets, and merge_lane never
-re-checks trailers (F474). The other hole that stays is F450: the pre-merge
+with main; land prints no way past a gate.
+
+Main's too, by hand-over (F474, Main's ruling): right after step 1's
+fetch land moves `<lane>.gate` to origin/main and re-executes the
+`land.py` there, which imports its own `review_verdict`; a branch's edit of
+either is judged by main's copy, never run in its own land. Main without
+a `land.py` (the branch that adds it) is landed by its own. The branch's, not
+main's: the outer `bazel_gate.py` that starts land and, inside the presubmit,
+`//tools/diff_coverage:check`, `.github/ci/filter_lcov.sh`, the test graph
+and the branch's `.bazelrc` `--config=presubmit`. The presubmit's own steps
+and the test graph are the branch's because the presubmit judges the
+branch's tree with its own targets. Deciding reviews of these gate tools are
+Opus's (guard class). The other hole that stays is F450: the pre-merge
 record names no harness, and `bazel_gate.py` and `premerge.py`, the writers of
 the record, are not among merge_lane's gate sources, so merge_lane cannot tell
 which copy wrote it.
