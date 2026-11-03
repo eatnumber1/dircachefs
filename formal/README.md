@@ -274,6 +274,10 @@ on the detail:
   a sync point's `syncfs`, the writable create's window and the fill that
   read before the release, and `metadata_cache_test` each half of the sync
   point's protection.
+- R13 across directories is not modelled: E's listing is never complete or
+  populated (`formal/dcfs.tla:140`), so E staying complete after a rename
+  across D and E, and a negative answer that comes from E being complete,
+  are unchecked (P6-S7; follow-up F464).
 - Child objects' records and hard links are not modelled, so the model
   cannot find the stale-resolve gap that `RemoveChild` had (review of R4,
   finding 2: a rename onto the name between the unlink's resolve and its

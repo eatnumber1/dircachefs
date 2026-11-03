@@ -1262,8 +1262,8 @@ RenamedNames(o, n, m, fl) ==
 \* exchange, which swaps any two); else n's object moves over m
 \* (RenamedNames: the two swap for an exchange). The kernel answers
 \* ENOTDIR and EISDIR itself, before the request reaches dcfs
-\* (vfs_rename's may_delete_dentry of the target, fs/namei.c:6134-6137 of
-\* Linux 7.3-rc7); here the backing does, after phase 1, and the request
+\* (vfs_rename's may_delete_dentry of the target, fs/namei.c:6133-6135 and
+\* 3736-3742 of Linux 7.3-rc7); here the backing does, after phase 1, and the request
 \* takes ENOENT's and EEXIST's failure path (R_fail): more than the code
 \* does, where the kernel's refusal reaches no phase 1. A rename across D
 \* and E changes E's attributes (its mtime, ctime and, for a directory,
@@ -1339,6 +1339,13 @@ R3Failed(p) ==
 \* across D and E (P6-S7) E's after it, with its own fill snapshot
 \* (cache::BeginFill of E, in the same stretch of code as D's FillAttrs),
 \* its statx and FillAttrs(E), then the reply (REStat, REFill).
+\* The order is abstracted: the code refreshes `parent`, then `newparent`
+\* (dir_cache_fs.cc:1490-1493), so for a rename from E to D it refreshes E
+\* first, and the model always refreshes D first. Sound, since each refresh
+\* is its own snapshot (BeginFill), statx and FillAttrs of one directory,
+\* recorded only under that directory's guard (CanFill, EFillAllowed), and
+\* reads or writes nothing of the other's; the two steps commute, and an
+\* interleaved step of another request sees either order's states in both.
 RFill(p) ==
     /\ At(p, "R_fill")
     /\ LET r == ps[p] IN
