@@ -3070,9 +3070,10 @@ Not bound: `~/.cache/dcfs` as a whole. It holds the merge spool
 (`~/.cache/dcfs/merge-spool`, whose `answers/` and `work/` only the runner may
 write), foreman's coordinator sessions, the pool marks and the other runs'
 output, none of it a worker's to write (F1 of the slice 4 review); the HOME
-tmpfs hides it, and `lane_sandbox_guest_test`'s
-`ForemansFlagsMakeMainReadOnlyAndTheLaneWritable` shows a forged answer gets
-`ENOENT`. `lane_sandbox_flags` also refuses (ValueError, the run does not
+tmpfs hides it: with foreman's own flags, a payload that makes `answers/` (or
+`work/`) and writes a forged record there writes only into that tmpfs, and the
+host's spool never has the file (`lane_sandbox_guest_test`,
+`ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`). `lane_sandbox_flags` also refuses (ValueError, the run does not
 start) a writable directory that is, holds or lies in the spool, or that is,
 holds or lies in the main checkout without lying in the lane (an `--out` or
 `$DCFS_FOREMAN_DIR` in main or in another lane would be writable over the

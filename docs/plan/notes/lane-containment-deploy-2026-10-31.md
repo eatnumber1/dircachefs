@@ -478,12 +478,13 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
    foreman's state. Now `lane_sandbox_flags` binds `foreman-prompts` below it
    read-only and a run's own `--out` by itself, and refuses (ValueError) a
    writable directory that is, holds or lies in `~/.cache/dcfs/merge-spool`.
-   The foreman asked for `EROFS` on the spool in the guest; with no bind HOME's
-   tmpfs hides it, so the worker gets `ENOENT` and nothing reaches the host
-   (`lane_sandbox_guest_test`, `ForemansFlagsMakeMainReadOnly...`, red against
-   the previous `foreman.py`: the forged write said "ok"). The foreman's
-   profile (section 4) will bind `incoming/` read-write and `answers/`
-   read-only itself.
+   With no bind, HOME's tmpfs hides the spool: a worker that makes
+   `answers/` or `work/` and writes a forged record there writes only into
+   its own tmpfs, and nothing reaches the host (`lane_sandbox_guest_test`,
+   `ForemansFlagsMakeMainReadOnly...`, with foreman's flags unmodified; fix
+   round 3 dropped an `EROFS` check that added a read-only bind foreman
+   never makes, finding C). The foreman's profile (section 4) will bind
+   `incoming/` read-write and `answers/` read-only itself.
 8. **A writable bind never lies in a read-only one (F2).** The rw binds come
    after main's, so an `--out`, `DCFS_DASHBOARD_DIR` or `DCFS_FOREMAN_DIR` in
    main or in another lane was writable over it, and a writable parent of main

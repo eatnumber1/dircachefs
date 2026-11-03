@@ -6,6 +6,10 @@
 //   list DIR         the names in DIR, one per line
 //   write PATH       opens PATH for writing, creating it: `write ok` or
 //                    `write ERRNO` (the number)
+//   make-and-write PATH
+//                    makes the missing directories above PATH (mkdir -p),
+//                    `mkdir ERRNO` if one cannot be made, then as `write`: one
+//                    process, since every run has a new HOME tmpfs
 //   read PATH        the contents of PATH
 //   open PATH        opens PATH for reading and reads a byte: `open ok chr
 //                    MAJOR:MINOR` for a character device (`open ok other`
@@ -94,6 +98,24 @@ absl::Status Write(std::string_view path) {
     absl::PrintF("write %d\n", dcfs::StatusToErrno(fd.status()));
   }
   return absl::OkStatus();
+}
+
+// The mode `make-and-write` makes a directory with.
+constexpr mode_t kMadeDirectoryMode = 0700;
+
+absl::Status MakeAndWrite(std::string_view path) {
+  std::string made;
+  std::vector<std::string_view> parts =
+      absl::StrSplit(path.substr(1), '/', absl::SkipEmpty());
+  for (size_t i = 0; i + 1 < parts.size(); ++i) {
+    absl::StrAppend(&made, "/", parts[i]);
+    absl::Status status = syscalls::mkdir(made, kMadeDirectoryMode);
+    if (!status.ok() && dcfs::StatusToErrno(status) != EEXIST) {
+      absl::PrintF("mkdir %d\n", dcfs::StatusToErrno(status));
+      return absl::OkStatus();
+    }
+  }
+  return Write(path);
 }
 
 absl::Status Read(std::string_view path) {
@@ -257,6 +279,9 @@ absl::Status Dispatch(const std::vector<std::string_view> &args) {
   }
   if (command == "write") {
     return Write(rest[0]);
+  }
+  if (command == "make-and-write") {
+    return MakeAndWrite(rest[0]);
   }
   if (command == "read") {
     return Read(rest[0]);
