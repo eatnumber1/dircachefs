@@ -623,10 +623,15 @@ http_archive(
     build_file_content = "# empty",
     sha256 = "922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888",
     strip_prefix = "llvm-project-22.1.8.src",
-    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz"],
+    urls = [
+        "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz",
+    ],
 )
 
-llvm_configure = use_repo_rule("@llvm-raw//utils/bazel:configure.bzl", "llvm_configure")
+llvm_configure = use_repo_rule(
+    "@llvm-raw//utils/bazel:configure.bzl",
+    "llvm_configure",
+)
 
 # utils/bazel/configure.bzl: `targets` defaults to all 20 backends; dcfs runs
 # on x86-64 only.
@@ -642,7 +647,10 @@ llvm_configure(
 # empty library, never a second copy of a library the repository links
 # (docs/rules/style/one-copy-of-each-library.md).
 # //third_party/llvm:source_overlay_test fails if one is not empty.
-new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
+new_local_repository = use_repo_rule(
+    "@bazel_tools//tools/build_defs/repo:local.bzl",
+    "new_local_repository",
+)
 
 new_local_repository(
     name = "llvm_zlib",

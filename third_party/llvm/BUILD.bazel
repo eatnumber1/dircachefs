@@ -78,9 +78,9 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["support_test.cc"],
     deps = [
+        ":support",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        ":support",
     ],
 )
 

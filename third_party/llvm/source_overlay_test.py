@@ -135,7 +135,7 @@ class SourcePinTest(unittest.TestCase):
 
     def test_the_archive_is_pinned_by_sha256(self):
         self.assertRegex(the_call("http_archive", "llvm-raw")["sha256"],
-                         r"[0-9a-f]{64}")
+                         r"\A[0-9a-f]{64}\Z")
 
     def test_the_sbom_names_the_source_as_the_toolchains_project(self):
         pins = json.loads(read("pins"))
