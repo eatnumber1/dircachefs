@@ -33,6 +33,7 @@
     "toolchains_llvm": {"purl": "pkg:github/bazel-contrib/toolchains_llvm", "kind": "build-rules"}
   },
   "repository": {
+    "llvm-raw": {"purl": "pkg:github/llvm/llvm-project", "kind": "code", "version": "url:/llvmorg-([0-9.]+)/"},
     "pjdfstest": {"purl": "pkg:github/pjd/pjdfstest", "kind": "tool", "version": "strip_prefix"},
     "xfstests": {"purl": "pkg:github/kdave/xfstests", "kind": "tool", "version": "strip_prefix"},
     "sqlite_src": {"purl": "pkg:github/sqlite/sqlite", "kind": "tool", "version": "url:/sqlite-src-([0-9]+)\\.zip"},

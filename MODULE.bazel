@@ -610,6 +610,72 @@ use_repo(llvm, "llvm_toolchain")
 
 register_toolchains("@llvm_toolchain//:all")
 
+# llvm-project's source (the same release tag as @dcfs_llvm, so the SBOM keeps
+# one llvm-project) and the Bazel overlay in its utils/bazel, to build
+# clang's libraries against our libc++ (third_party/llvm/README.md, "The
+# source overlay"). The overlay's own MODULE.bazel cannot be a dependency:
+# it creates llvm-raw only when it is the root module. Upstream's README
+# ("Usage in Downstream Projects") says to import LLVM and call the
+# configuration rule, which is what this does. The sha256 is our own
+# measurement of the release asset (the README says how).
+http_archive(
+    name = "llvm-raw",
+    build_file_content = "# empty",
+    sha256 = "922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888",
+    strip_prefix = "llvm-project-22.1.8.src",
+    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz"],
+)
+
+llvm_configure = use_repo_rule("@llvm-raw//utils/bazel:configure.bzl", "llvm_configure")
+
+# utils/bazel/configure.bzl: `targets` defaults to all 20 backends; dcfs runs
+# on x86-64 only.
+llvm_configure(
+    name = "llvm-project",
+    targets = ["X86"],
+)
+
+# The overlay's select() branches name three repositories that the flags in
+# .bazelrc switch off: zlib-ng, zstd and libpfm (llvm/BUILD.bazel,
+# third-party/BUILD.bazel). Bazel resolves the labels of every branch when it
+# loads a package, so each exists here as an empty library, never a second
+# copy of a library the repository links (docs/rules/style/
+# one-copy-of-each-library.md). //third_party/llvm:source_overlay_test fails
+# if one is not empty.
+new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
+
+new_local_repository(
+    name = "llvm_zlib",
+    build_file_content = """
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(name = "zlib-ng", visibility = ["//visibility:public"])
+""",
+    path = "third_party/llvm/stub",
+)
+
+new_local_repository(
+    name = "llvm_zstd",
+    build_file_content = """
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(name = "zstd", visibility = ["//visibility:public"])
+""",
+    path = "third_party/llvm/stub",
+)
+
+new_local_repository(
+    name = "pfm",
+    build_file_content = """
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(name = "pfm_external", visibility = ["//visibility:public"])
+
+cc_library(name = "pfm_system", visibility = ["//visibility:public"])
+""",
+    path = "third_party/llvm/stub",
+)
+
 # liburing (libfuse's dependency): see third_party/liburing/README.md.
 single_version_override(
     module_name = "liburing",

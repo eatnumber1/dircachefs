@@ -32,3 +32,4 @@ third_party/debian/sha256.cc | ours | - | - | -
 third_party/debian/sha256.h | ours | - | - | -
 third_party/debian/sha256_test.cc | ours | - | - | -
 third_party/sqlite_src/source_id.c | ours | - | - | -
+third_party/llvm/support_test.cc | ours | - | - | -

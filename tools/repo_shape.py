@@ -3543,6 +3543,13 @@ UNIVERSES = (LINKED, OUTSIDE)
 PROVIDER_KINDS = ("module", "repository", "toolchain", "toolchain-deb",
                   "rootfs-deb", "alpine")
 NO_LIBRARY = "-"
+# MODULE.bazel calls that make a repository with no sources of its own: a stub
+# (new_local_repository, for a dependency that a switched-off overlay still
+# names) and an overlay (llvm_configure, which lays BUILD files over another
+# pin's source). Each is a provider that needs a row, and none supplies a
+# library: the library is the pin whose source it is, or nothing.
+SOURCELESS_CALLS = {"new_local_repository": "a stub",
+                    "llvm_configure": "an overlay"}
 PLAN_PHASES_GLOB = "docs/plan/phases/*.md"
 PLAN_STEP_RE = re.compile(r"^\d+(?:\.\d+)?[0-9a-z]*$")
 PLAN_HEADING_RE = re.compile(r"(?m)^##+ (\d+(?:\.\d+)?[0-9a-z]*)\s")
@@ -3551,6 +3558,23 @@ FOLLOWUP_ID_RE = re.compile(r"^F\d+$")
 
 def one_copy_problem(path, what, fix):
     return problem(path, what, fix, ONE_COPY_RULE)
+
+
+def sourceless_pins(module):
+    """{provider: (what it is, call)} of the stubs and overlays in the text of
+    MODULE.bazel (SOURCELESS_CALLS), by the `name` of each call."""
+    found = {}
+    for node in ast.parse(module).body:
+        if not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Name)
+                and node.value.func.id in SOURCELESS_CALLS):
+            continue
+        call = node.value.func.id
+        for keyword in node.value.keywords:
+            if keyword.arg == "name":
+                found["repository:" + ast.literal_eval(keyword.value)] = (
+                    SOURCELESS_CALLS[call], call)
+    return found
 
 
 def one_copy_providers(root):
@@ -3578,6 +3602,8 @@ def one_copy_providers(root):
             how = pins.get("repository", {}).get(name, {}).get("version")
             providers["repository:" + name] = (
                 sbom.repo_version(name, kwargs, how) if how else "unknown")
+        for provider, (_, call) in sourceless_pins(module).items():
+            providers[provider] = call
 
     def toolchain_debs():
         for _, source, _, source_version, _ in sbom.parse_debs(
@@ -3748,6 +3774,20 @@ def exception_rows(root):
     return listed, problems
 
 
+def sourceless_rows(provider, found, rows):
+    """The problems of a stub's or an overlay's rows: it names no library."""
+    what, call = found
+    named = [library for library, _ in rows if library != NO_LIBRARY]
+    if not named:
+        return []
+    return [one_copy_problem(
+        LIBRARIES_LIST_PATH,
+        "%s is %s (%s) and supplies no library, but its row names %s" %
+        (provider, what, call, ", ".join(named)),
+        "write - for its library: the source of an overlay is another pin's, "
+        "and a stub has none")]
+
+
 def one_copy_classified(root):
     """(copies, problems): copies maps a library to [(provider, version,
     universe)] over every classified pin, or is None when the pins cannot be
@@ -3758,6 +3798,7 @@ def one_copy_classified(root):
         return None, problems
     exact, wildcard, problems = library_rows(root)
     copies, linked = {}, set()
+    sourceless = sourceless_pins(read(root, "MODULE.bazel"))
     for provider, version in sorted(providers.items()):
         kind = provider.partition(":")[0]
         rows = exact.get(provider) or (
@@ -3769,6 +3810,9 @@ def one_copy_classified(root):
                 "outside?)" % provider,
                 "add `%s | <library> | linked or outside | <why>` (or `-` "
                 "for no library)" % provider))
+        if provider in sourceless:
+            problems += sourceless_rows(provider, sourceless[provider], rows)
+            rows = [row for row in rows if row[0] == NO_LIBRARY]
         for library, universe in rows:
             if universe == LINKED:
                 linked.add(provider)

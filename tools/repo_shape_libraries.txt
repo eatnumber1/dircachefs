@@ -11,7 +11,9 @@
 #   provider | library | universe | why
 # provider: kind:name, where the kind is
 #   module         a module MODULE.bazel.lock selects (transitive ones too);
-#   repository     an http_archive or http_file of MODULE.bazel;
+#   repository     an http_archive or http_file of MODULE.bazel, or a stub
+#                  (new_local_repository) or an overlay (llvm_configure) of
+#                  it: those supply no library, their row says `-`;
 #   toolchain      a runtime pin of tools/sbom/pins.json (toolchain_runtime);
 #   toolchain-deb  a Debian source package of the llvm_distribution call in
 #                  MODULE.bazel;
@@ -104,7 +106,12 @@ repository:act | - | outside | a host tool that runs CI jobs
 repository:buildozer | - | outside | a host tool (BUILD file editor)
 repository:debian_cloud_image | - | outside | a guest image
 repository:google_styleguide | - | outside | the pinned style guides, data
+repository:llvm-project | - | outside | the LLVM overlay (llvm_configure) laid over repository:llvm-raw: the same source, no other copy
+repository:llvm-raw | llvm-clang | linked | LLVM's source, built from the overlay with our libc++; Support links into a guest test
+repository:llvm_zlib | - | outside | an empty stub for the zlib-ng the LLVM overlay names; .bazelrc switches it off
+repository:llvm_zstd | - | outside | an empty stub for the zstd the LLVM overlay names; .bazelrc switches it off
 repository:pandoc | - | outside | a host tool
+repository:pfm | - | outside | an empty stub for the libpfm the LLVM overlay names; .bazelrc switches it off
 repository:pjdfstest | - | outside | a test suite that runs in the guests
 repository:sibylfs_checker | - | outside | a host tool
 repository:sibylfs_test_suite | - | outside | test scripts for the guests
@@ -118,9 +125,10 @@ repository:xfstests | xfstests | linked | fsstress and fsx are built from it as 
 # The toolchain tarball (LLVM 22.1.8) and its Debian packages. libc++,
 # libc++abi, libunwind and compiler-rt are static in every binary; the
 # prebuilt tools run during the build and carry their own copies of LLVM and
-# clang (clang-22, lld, clang-tidy, clang-query, clangd, ...), which become
-# linked when the Tooling libraries are built from source (the llvm-from-source
-# slices of docs/plan/phases/25-style-convergence.md).
+# clang (clang-22, lld, clang-tidy, clang-query, clangd, ...), which stay
+# outside while the Tooling libraries are built from source: repository:llvm-raw
+# is the one linked copy (the llvm-from-source slices of
+# docs/plan/phases/25-style-convergence.md).
 toolchain:llvm-project | c++-stdlib | linked | libc++ and libc++abi are static in every binary
 toolchain:llvm-project | unwinder | linked | LLVM's libunwind is static in every binary
 toolchain:llvm-project | compiler-rt | linked | the builtins are static in every binary
