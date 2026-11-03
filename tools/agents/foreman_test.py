@@ -4196,6 +4196,26 @@ os.execvpe(command[0], command, dict(os.environ, DCFS_IN_LANE_SANDBOX="1"))
 """
 
 
+def fake_launcher(root):
+    """FAKE_LAUNCHER written below `root`; returns its path."""
+    return python_script.write_python_script(
+        os.path.join(root, "launcher", "lane_sandbox_launcher"), FAKE_LAUNCHER)
+
+
+def launches_of(launcher):
+    """The argv (after the program) of each run of `launcher`, in order."""
+    try:
+        with open(launcher + ".log", encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+    except FileNotFoundError:
+        return []
+
+
+def command_of(launch):
+    """What a launch runs: its argv after the launcher's flags and `--`."""
+    return launch[launch.index("--") + 1:]
+
+
 def flag_list(flags, name):
     """The comma list of flag `--name=` in flags, or []."""
     prefix = f"--{name}="
@@ -5526,6 +5546,32 @@ class ClaudeBackendTest(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
         return {"FAKE_CLAUDE_DEFECTS_FILE": path}
+
+    def test_a_wrapped_claude_review_enters_the_main_the_sandbox_binds(self):
+        # F7 of the slice 4 review: the review runs in a directory claude
+        # trusts, the main repository, which the sandbox must bind read-only
+        # for `env -C` to enter it. The binds come from the lane's own main
+        # (<main>/lanes/lane-N); the cwd came from $DCFS_MAIN_REPO, and where
+        # the two differ it was a directory the sandbox does not show.
+        launcher = fake_launcher(self.root)
+        own_main = os.path.join(self.root, "own_main")
+        lane = os.path.join(own_main, "lanes", "lane-9")
+        shutil.copytree(self.main_repo, own_main)
+        with open(os.path.join(own_main, ".gitignore"), "w") as f:
+            f.write("lanes/\n")
+        self._git(own_main, ["add", ".gitignore"])
+        self._git(own_main, ["commit", "-m", "ignore lanes"])
+        shutil.copytree(self.lane, lane)
+        self.assertNotEqual(own_main, self.main_repo)
+        self.assertEqual(self._orchestrate(
+            lane=lane, lane_sandbox_launcher=launcher), 0)
+        reviews = [command_of(launch) for launch in launches_of(launcher)
+                   if "--input-format" not in launch]
+        self.assertEqual(len(reviews), 1, launches_of(launcher))
+        self.assertEqual(reviews[0][:3],
+                         ["/usr/bin/env", "-C", os.path.realpath(own_main)])
+        binds = [launch for launch in launches_of(launcher)][0]
+        self.assertIn(os.path.realpath(own_main), flag_list(binds, "ro_dirs"))
 
     def test_orchestrator_mode_runs_a_claude_worker_and_a_clean_review(self):
         self.assertEqual(self._orchestrate(), 0)
