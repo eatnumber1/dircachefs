@@ -32,7 +32,6 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"

@@ -54,6 +54,36 @@ std::string NextId(IdSource &ids, uint64_t counter) {
   return absl::StrCat(ids.UnixNanos(), "-", ids.Pid(), "-", counter);
 }
 
+// Whether answers/ is still the directory the watch was placed on: false if it
+// was removed, replaced with a non-directory, or replaced with a new directory.
+bool IsWatchedDirectoryValid(std::string_view answers_dir,
+                             const absl::StatusOr<struct stat> &watch_st) {
+  absl::StatusOr<struct stat> current_st = syscalls::stat(answers_dir);
+  if (!current_st.ok() || !S_ISDIR(current_st->st_mode)) {
+    return false;
+  }
+  if (watch_st.ok() && (current_st->st_ino != watch_st->st_ino ||
+                        current_st->st_dev != watch_st->st_dev)) {
+    return false;
+  }
+  return true;
+}
+
+// Waits for an inotify event on answers/ and checks for directory removal.
+absl::Status WaitForAnswerEvent(const FileDescriptor &inotify,
+                                std::string_view answers_dir,
+                                const absl::StatusOr<struct stat> &watch_st) {
+  RETURN_IF_ERROR(syscalls::poll(inotify, POLLIN, -1).status());
+  ASSIGN_OR_RETURN(uint32_t seen, agents::DrainInotifyMasks(inotify));
+  if ((seen & kAnswersGone) != 0 ||
+      ((seen & IN_Q_OVERFLOW) != 0 &&
+       !IsWatchedDirectoryValid(answers_dir, watch_st))) {
+    return FailedPreconditionErrorBuilder()
+           << "answers/ was removed or moved during the wait";
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 uint64_t SystemIdSource::UnixNanos() {
@@ -126,23 +156,7 @@ absl::StatusOr<SpoolAnswer> SpoolClient::AwaitOn(const FileDescriptor &inotify,
         return text.status();
       }
       // No answer yet: wait for the event, read it away, and look again.
-      RETURN_IF_ERROR(syscalls::poll(inotify, POLLIN, -1).status());
-      ASSIGN_OR_RETURN(uint32_t seen, agents::DrainInotifyMasks(inotify));
-      if ((seen & kAnswersGone) != 0) {
-        return FailedPreconditionErrorBuilder()
-               << "answers/ was removed or moved during the wait";
-      }
-      if ((seen & IN_Q_OVERFLOW) != 0) {
-        // Events were lost: if answers/ was removed or replaced, the deletion
-        // event may have been dropped. Check if the directory is still valid.
-        absl::StatusOr<struct stat> current_st = syscalls::stat(answers_dir);
-        if (!current_st.ok() || !S_ISDIR(current_st->st_mode) ||
-            (watch_st.ok() && (current_st->st_ino != watch_st->st_ino ||
-                               current_st->st_dev != watch_st->st_dev))) {
-          return FailedPreconditionErrorBuilder()
-                 << "answers/ was removed or moved during the wait";
-        }
-      }
+      RETURN_IF_ERROR(WaitForAnswerEvent(inotify, answers_dir, watch_st));
       continue;
     }
     absl::StatusOr<SpoolAnswer> answer = ParseAnswer(*text);
