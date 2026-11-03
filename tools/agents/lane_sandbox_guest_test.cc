@@ -475,34 +475,22 @@ TEST_F(LaneSandboxGuestTest, ForemansFlagsMakeMainReadOnlyAndTheLaneWritable) {
     EXPECT_THAT(syscalls::stat(Outside(path)), IsOk());
   }
 
-  // F1 of the slice 4 review, Defect 2: create the spool dirs on the host side,
-  // bind them read-only as the launcher does, and assert EROFS (not ENOENT)
-  // when the payload writes answers/ and work/.
+  // F1 of the slice 4 review (Defect 2; finding C of the deciding review):
+  // foreman binds no part of the spool, so with its own flags HOME's tmpfs
+  // hides the host's. A payload that makes answers/ (or work/) and writes a
+  // forged record there writes into that tmpfs ("write ok": the write did
+  // happen), and nothing reaches the host's spool. A read-only bind of
+  // answers/ is the foreman's profile of the note's section 4, not built.
   constexpr std::string_view kSpool = "/home/.cache/dcfs/merge-spool";
   for (std::string_view dir : {"/incoming", "/work", "/answers"}) {
     ASSERT_THAT(MakeDirectories(Outside(absl::StrCat(kSpool, dir))), IsOk());
-  }
-  ASSERT_THAT(WriteFile(Outside(absl::StrCat(kSpool, "/answers/1.json")), "{}",
-                        kDataMode),
-              IsOk());
-  std::vector<std::string> flags_with_spool = flags;
-  bool found_ro = false;
-  for (std::string &flag : flags_with_spool) {
-    if (absl::StartsWith(flag, "--ro_dirs=")) {
-      absl::StrAppend(&flag, ",", kSpool);
-      found_ro = true;
-      break;
-    }
-  }
-  if (!found_ro) {
-    flags_with_spool.push_back(absl::StrCat("--ro_dirs=", kSpool));
   }
   for (std::string_view dir : {"/answers", "/work"}) {
     SCOPED_TRACE(dir);
     std::string path = absl::StrCat(kSpool, dir, "/forged.json");
     ASSERT_OK_AND_ASSIGN(std::vector<std::string> forged,
-                         Probe({"write", path}, flags_with_spool));
-    EXPECT_THAT(forged, ElementsAre(absl::StrCat("write ", EROFS)));
+                         Probe({"make-and-write", path}, flags));
+    EXPECT_THAT(forged, ElementsAre("write ok"));
     EXPECT_THAT(syscalls::stat(Outside(path)), Not(IsOk()));
   }
   ASSERT_OK_AND_ASSIGN(
