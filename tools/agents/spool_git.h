@@ -33,7 +33,9 @@ struct GitPaths {
 
 class GitOperations : public Operations {
  public:
-  explicit GitOperations(GitPaths paths) : paths_(std::move(paths)) {}
+  // Every git it runs gets an environment built from the caller's when it is
+  // constructed, without the caller's GIT_* variables, and runs no hook.
+  explicit GitOperations(GitPaths paths);
 
   bool LaneIsClone(int lane) override;
   bool LaneHasBranch(int lane, std::string_view branch) override;
@@ -81,6 +83,8 @@ class GitOperations : public Operations {
   absl::Status ResetRunnerCheckout() const;
 
   GitPaths paths_;
+  // The whole environment of each git it runs.
+  std::vector<std::pair<std::string, std::string>> environment_;
 };
 
 }  // namespace dcfs::spool

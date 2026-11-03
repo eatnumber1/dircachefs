@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "tools/agents/spool_git.h"
 
-#include <fcntl.h>  // AT_SYMLINK_NOFOLLOW
+#include <fcntl.h>   // AT_SYMLINK_NOFOLLOW
+#include <unistd.h>  // environ
 
 #include <iterator>
 #include <string>
@@ -34,7 +35,35 @@ std::string Trimmed(std::string_view text) {
 // returned 0 from main or called exit with 0 (POSIX.1-2017, wait()).
 bool ExitedZero(const ProgramRun &run) { return run.wait_status == 0; }
 
+// The whole environment of every git the runner runs (git(1), "ENVIRONMENT
+// VARIABLES"): the runner's own without its GIT_* variables, any of which
+// could point git elsewhere (GIT_DIR "specifies a path to use instead of the
+// default .git") or lend main objects it does not have
+// (GIT_ALTERNATE_OBJECT_DIRECTORIES); then no system-wide configuration
+// (GIT_CONFIG_NOSYSTEM), messages in the C locale, and the identity of the
+// reflog entries it writes (GIT_COMMITTER_NAME is used "when writing
+// reflogs").
+std::vector<std::pair<std::string, std::string>> GitEnvironment() {
+  std::vector<std::pair<std::string, std::string>> environment;
+  for (char **entry = environ; *entry != nullptr; ++entry) {
+    std::string_view variable(*entry);
+    if (variable.starts_with("GIT_")) continue;
+    environment.push_back(absl::StrSplit(variable, absl::MaxSplits('=', 1)));
+  }
+  // Last: the child sets each after an inherited one of the same name, and
+  // setenv(3) replaces it.
+  environment.insert(environment.end(),
+                     {{"GIT_CONFIG_NOSYSTEM", "1"},
+                      {"LC_ALL", "C"},
+                      {"GIT_COMMITTER_NAME", "dcfs merge runner"},
+                      {"GIT_COMMITTER_EMAIL", "spool-runner@dcfs.invalid"}});
+  return environment;
+}
+
 }  // namespace
+
+GitOperations::GitOperations(GitPaths paths)
+    : paths_(std::move(paths)), environment_(GitEnvironment()) {}
 
 std::string GitOperations::LanePath(std::string_view lane) const {
   return absl::StrCat(paths_.lanes, "/lane-", lane);
@@ -43,10 +72,18 @@ std::string GitOperations::LanePath(std::string_view lane) const {
 absl::StatusOr<ProgramRun> GitOperations::Git(std::string_view directory,
                                               std::vector<std::string> args,
                                               Capture capture) const {
-  std::vector<std::string> argv = {paths_.git, "-C", std::string(directory)};
+  // No hook runs: the real main's core.hooksPath is a tracked directory, which
+  // a lane's commit could add a hook to, and git looks for each hook in that
+  // directory (git-config(1), core.hooksPath), which /dev/null is not.
+  std::vector<std::string> argv = {paths_.git, "-c", "core.hooksPath=/dev/null",
+                                   "-C", std::string(directory)};
   argv.insert(argv.end(), std::make_move_iterator(args.begin()),
               std::make_move_iterator(args.end()));
-  return RunProgram(paths_.git, argv, capture);
+  // The runner has one thread, as an environment for the child requires
+  // (dcfs/subprocess.h).
+  return RunProgram(
+      paths_.git, argv, capture,
+      {.environment = environment_, .replace_environment = true});
 }
 
 absl::Status GitOperations::GitSucceeds(std::string_view directory,

@@ -87,10 +87,11 @@ class SpoolGitTest : public ::testing::Test {
   // Once per guest, not per fixture: a second copy does not fit in the
   // guest's root.
   static void SetUpTestSuite() {
-    // The identity of every reflog entry the runner's git writes. Without one,
-    // git takes "the fully qualified hostname" (git-commit(1), "COMMIT
-    // INFORMATION"), and each command that wrote a reflog took 5 s longer in
-    // the guest, which has no DNS.
+    // The identity of every reflog entry merge_lane's git writes (the
+    // runner's own git gets its own). Without one, git takes "the fully
+    // qualified hostname" (git-commit(1), "COMMIT INFORMATION"), and each
+    // command that wrote a reflog took 5 s longer in the guest, which has no
+    // DNS.
     // NOLINTBEGIN(concurrency-mt-unsafe): the test has one thread here.
     ASSERT_EQ(setenv("GIT_COMMITTER_NAME", "Spool Test", 1), 0);
     ASSERT_EQ(setenv("GIT_COMMITTER_EMAIL", "spool@example.invalid", 1), 0);

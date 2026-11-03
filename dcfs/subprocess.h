@@ -36,8 +36,12 @@ struct ProgramSetting {
   // environment. The child sets them with setenv(3), which is not
   // async-signal-safe: "After a fork() in a multithreaded program, the child
   // can safely call only async-signal-safe functions" (fork(2)). A caller
-  // that passes any has one thread when it calls RunProgram.
+  // that passes any, or replace_environment, has one thread when it calls
+  // RunProgram.
   std::span<const std::pair<std::string, std::string>> environment;
+  // Whether `environment` is the child's whole environment: the child clears
+  // the one it inherited (clearenv(3)) before it sets them.
+  bool replace_environment = false;
 };
 
 // Runs the program at `path` with `argv` (argv[0] is the name it sees for

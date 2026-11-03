@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/subprocess.h"
 
-// setenv(3): misc-include-cleaner attributes it to this C header.
+// setenv(3) and clearenv(3): misc-include-cleaner attributes them to this C
+// header.
 // NOLINTNEXTLINE(modernize-deprecated-headers): it is defined here.
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -47,13 +48,13 @@ absl::Status Redirect(Capture capture, const FileDescriptor &fd) {
   return absl::OkStatus();
 }
 
-// In the child: adds `environment` to the environment that execv(2) hands on
-// (execve(2) is banned, tools/banned_symbols.txt).
-void AddEnvironment(
-    std::span<const std::pair<std::string, std::string>> environment) {
+// In the child: adds `setting`'s environment to the one that execv(2) hands on
+// (execve(2) is banned, tools/banned_symbols.txt), or makes it that.
+void SetEnvironment(const ProgramSetting &setting) {
   // NOLINTBEGIN(concurrency-mt-unsafe): the child has one thread, and a caller
   // that passes an environment had one when it forked (subprocess.h).
-  for (const auto &[name, value] : environment) {
+  if (setting.replace_environment) clearenv();
+  for (const auto &[name, value] : setting.environment) {
     setenv(name.c_str(), value.c_str(), 1);
   }
   // NOLINTEND(concurrency-mt-unsafe)
@@ -68,7 +69,7 @@ void AddEnvironment(
   if (!setting.directory.empty() && !syscalls::chdir(setting.directory).ok()) {
     syscalls::_exit(kNotExecuted);
   }
-  AddEnvironment(setting.environment);
+  SetEnvironment(setting);
   syscalls::execv(path, argv).IgnoreError();
   syscalls::_exit(kNotExecuted);
 }
