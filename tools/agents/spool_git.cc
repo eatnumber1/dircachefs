@@ -285,9 +285,14 @@ absl::Status GitOperations::PublishObjects(const SpoolRequest &request,
 // 'Already up to date.'" (git-merge(1)).
 absl::Status GitOperations::FastForwardMain(const SpoolRequest & /*request*/,
                                             std::string_view commit) {
-  absl::StatusOr<std::string> head =
-      GitStdout(paths_.main, {"symbolic-ref", "-q", "HEAD"});
-  if (!head.ok() || Trimmed(*head) != "refs/heads/main") {
+  // git-symbolic-ref(1), -q: a detached HEAD makes it "exit with non-zero
+  // status silently": 1, as TheFastForwardRefusesAMainOffItsBranch measures.
+  // Any other failure is an error, not an answer.
+  constexpr int kDetached = 1;
+  ASSIGN_OR_RETURN(
+      std::optional<std::string> head,
+      GitAnswer(paths_.main, {"symbolic-ref", "-q", "HEAD"}, kDetached));
+  if (!head.has_value() || Trimmed(*head) != "refs/heads/main") {
     return FailedPreconditionErrorBuilder() << "main is not on refs/heads/main";
   }
   ASSIGN_OR_RETURN(std::string changed,
