@@ -220,27 +220,30 @@ class FakeOperations : public Operations {
     return keep_ref_status;
   }
 
-  bool MainHasObjects(const SpoolRequest & /*request*/,
-                      std::string_view commit) override {
+  absl::StatusOr<bool> MainHasObjects(const SpoolRequest & /*request*/,
+                                      std::string_view commit) override {
     calls.emplace_back("MainHasObjects");
     last_commit_checked = commit;
     if (on_main_has_objects) on_main_has_objects();
+    if (!cannot_tell.ok()) return cannot_tell;
     return main_has_objects;
   }
 
-  bool MainAtCommit(const SpoolRequest & /*request*/,
-                    std::string_view commit) override {
+  absl::StatusOr<bool> MainAtCommit(const SpoolRequest & /*request*/,
+                                    std::string_view commit) override {
     calls.emplace_back("MainAtCommit");
     last_commit_checked = commit;
     if (on_main_at_commit) on_main_at_commit();
+    if (!cannot_tell.ok()) return cannot_tell;
     return main_at_commit;
   }
 
-  bool MainHasKeepRef(const SpoolRequest & /*request*/,
-                      std::string_view commit) override {
+  absl::StatusOr<bool> MainHasKeepRef(const SpoolRequest & /*request*/,
+                                      std::string_view commit) override {
     calls.emplace_back("MainHasKeepRef");
     last_commit_checked = commit;
     if (on_main_has_keep_ref) on_main_has_keep_ref();
+    if (!cannot_tell.ok()) return cannot_tell;
     return main_has_keep_ref;
   }
 
@@ -278,6 +281,8 @@ class FakeOperations : public Operations {
   bool main_has_objects = false;
   bool main_at_commit = false;
   bool main_has_keep_ref = false;
+  // The error of every restart check: git could not tell.
+  absl::Status cannot_tell = absl::OkStatus();
 };
 
 class SpoolRunnerTest : public ::testing::Test {
@@ -907,6 +912,62 @@ TEST_F(SpoolRunnerTest,
 
   EXPECT_FALSE(AnswerExists(kId));
   EXPECT_TRUE(WorkExists(absl::StrCat(kId, ".json")));
+}
+
+// A restart check that cannot tell (git could not run) fails the restart for
+// that record, which stays unanswered: a merged, published or keep-fetched
+// record is never refused on a guess (R9).
+TEST_F(SpoolRunnerTest, ARestartCheckThatCannotTellAnswersNothing) {
+  struct Case {
+    std::string record;
+    std::vector<std::string> calls;
+  };
+  std::string merge = absl::StrCat(R"(","kind":"merge","lane":"1",)",
+                                   R"("branch":"b","commit":")", kCommitSha);
+  Case cases[] = {
+      {.record = absl::StrCat(R"({"id":")", kId, R"(","stage":"merged)", merge,
+                              R"("})"),
+       .calls = {"MainAtCommit"}},
+      {.record = absl::StrCat(R"({"id":")", kId, R"(","stage":"published)",
+                              merge, R"("})"),
+       .calls = {"MainAtCommit"}},
+      {.record = absl::StrCat(R"({"id":")", kId,
+                              R"(","stage":"keep_fetched","kind":"keep_ref",)",
+                              R"("lane":"1","branch":"b","name":"n",)",
+                              R"("commit":")", kCommitSha, R"("})"),
+       .calls = {"MainHasKeepRef"}},
+  };
+  for (const Case &tc : cases) {
+    WriteWork(absl::StrCat(kId, ".json"), tc.record);
+    FakeOperations ops;
+    ops.cannot_tell = absl::FailedPreconditionError("git could not tell");
+    Runner runner(spool_dir_, ops);
+    EXPECT_THAT(runner.Recover(),
+                StatusIs(absl::StatusCode::kDataLoss,
+                         HasSubstr("git could not tell")))
+        << tc.record;
+    EXPECT_THAT(ops.calls, ::testing::ElementsAreArray(tc.calls));
+    EXPECT_FALSE(AnswerExists(kId));
+    EXPECT_TRUE(WorkExists(absl::StrCat(kId, ".json")));
+  }
+}
+
+// The published record of a main not at the commit: the check of its objects
+// that cannot tell fails the restart too.
+TEST_F(SpoolRunnerTest, ARestartThatCannotTellWhetherMainHasTheObjectsStops) {
+  WriteWork(
+      absl::StrCat(kId, ".json"),
+      absl::StrCat(R"({"id":")", kId, R"(","stage":"published","commit":")",
+                   kCommitSha, R"(","kind":"merge","lane":"1","branch":"b"})"));
+  FakeOperations ops;
+  ops.on_main_has_objects = [&] {
+    ops.cannot_tell = absl::FailedPreconditionError("git could not tell");
+  };
+  Runner runner(spool_dir_, ops);
+  EXPECT_THAT(runner.Recover(), StatusIs(absl::StatusCode::kDataLoss,
+                                         HasSubstr("git could not tell")));
+  EXPECT_THAT(ops.calls, ElementsAre("MainAtCommit", "MainHasObjects"));
+  EXPECT_FALSE(AnswerExists(kId));
 }
 
 // A fast-forward that a restart cannot finish (a runner killed inside `git

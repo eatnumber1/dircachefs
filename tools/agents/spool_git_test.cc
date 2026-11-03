@@ -286,7 +286,7 @@ TEST_F(SpoolGitTest, TheMergeLandsInTheRunnersCheckoutAndLeavesMainAlone) {
   EXPECT_THAT(merged.tail, HasSubstr("merged: lane-1 feature"));
   EXPECT_EQ(Git(runner_, {"rev-parse", "refs/heads/main"}), feature_);
   EXPECT_EQ(MainRefs(), before);
-  EXPECT_FALSE(ops.MainHasObjects(Request("merge", "feature"), feature_));
+  EXPECT_THAT(ops.MainHasObjects(Request("merge", "feature"), feature_), IsOkAndHolds(false));
 }
 
 TEST_F(SpoolGitTest, AFailedMergeHasNoCommit) {
@@ -305,20 +305,20 @@ TEST_F(SpoolGitTest, PublishFetchesObjectsOnlyAndTheFastForwardMovesMain) {
 
   ASSERT_THAT(ops.PublishObjects(request, feature_), IsOk());
 
-  EXPECT_TRUE(ops.MainHasObjects(request, feature_));
-  EXPECT_FALSE(ops.MainAtCommit(request, feature_));
+  EXPECT_THAT(ops.MainHasObjects(request, feature_), IsOkAndHolds(true));
+  EXPECT_THAT(ops.MainAtCommit(request, feature_), IsOkAndHolds(false));
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
   EXPECT_THAT(testonly::ReadFileToString(main_ + "/.git/FETCH_HEAD"),
               Not(IsOk()));
 
   ASSERT_THAT(ops.FastForwardMain(request, feature_), IsOk());
 
-  EXPECT_TRUE(ops.MainAtCommit(request, feature_));
+  EXPECT_THAT(ops.MainAtCommit(request, feature_), IsOkAndHolds(true));
   EXPECT_THAT(testonly::ReadFileToString(main_ + "/b.txt"), IsOk());
   EXPECT_THAT(Git(main_, {"status", "--porcelain"}), IsEmpty());
   // Retryable: a restart that runs it again after it landed changes nothing.
   EXPECT_THAT(ops.FastForwardMain(request, feature_), IsOk());
-  EXPECT_TRUE(ops.MainAtCommit(request, feature_));
+  EXPECT_THAT(ops.MainAtCommit(request, feature_), IsOkAndHolds(true));
 }
 
 TEST_F(SpoolGitTest, PublishOfACommitTheRunnerDoesNotHaveFails) {
@@ -327,13 +327,14 @@ TEST_F(SpoolGitTest, PublishOfACommitTheRunnerDoesNotHaveFails) {
   // The runner's checkout is at main's tip: the lane's commit is not in it.
   EXPECT_THAT(ops.PublishObjects(request, feature_),
               StatusIs(absl::StatusCode::kFailedPrecondition));
-  EXPECT_FALSE(ops.MainHasObjects(request, feature_));
+  EXPECT_THAT(ops.MainHasObjects(request, feature_), IsOkAndHolds(false));
   testonly::RemoveAll(runner_);
   EXPECT_THAT(ops.PublishObjects(request, feature_), Not(IsOk()));
 }
 
 // No descriptor left: neither git nor merge_lane can be started, which is an
-// error (EMFILE, socketpair(2)), not a result.
+// error (EMFILE, socketpair(2)), not a result: a restart's checks cannot tell
+// whether main has the commit, and say so.
 TEST_F(SpoolGitTest, AProgramThatCannotBeStartedIsAnError) {
   GitOperations ops(Paths());
   SpoolRequest request = Request("keep_ref", "feature", "step-1");
@@ -343,11 +344,15 @@ TEST_F(SpoolGitTest, AProgramThatCannotBeStartedIsAnError) {
   tight.rlim_cur = 0;
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
   absl::Status keep_ref = ops.KeepRef(request, base_);
-  bool has_branch = ops.MainHasBranch("main");
+  absl::StatusOr<bool> at_commit = ops.MainAtCommit(request, base_);
+  absl::StatusOr<bool> has_objects = ops.MainHasObjects(request, base_);
+  absl::StatusOr<bool> has_keep_ref = ops.MainHasKeepRef(request, base_);
   Outcome merged = ops.MergeLaneMerge(Request("merge", "feature"));
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved), IsOk());
   EXPECT_THAT(keep_ref, StatusIs(absl::StatusCode::kResourceExhausted));
-  EXPECT_FALSE(has_branch);
+  EXPECT_THAT(at_commit, StatusIs(absl::StatusCode::kResourceExhausted));
+  EXPECT_THAT(has_objects, StatusIs(absl::StatusCode::kResourceExhausted));
+  EXPECT_THAT(has_keep_ref, StatusIs(absl::StatusCode::kResourceExhausted));
   EXPECT_FALSE(merged.ok);
   EXPECT_THAT(merged.tail, HasSubstr("running merge_lane"));
 }
@@ -359,7 +364,7 @@ TEST_F(SpoolGitTest, AMainWithoutItsBranchRefusesEverything) {
   GitOperations ops(Paths());
   SpoolRequest request = Request("check", "feature");
   EXPECT_FALSE(ops.IsFastForward(request));
-  EXPECT_FALSE(ops.MainAtCommit(request, base_));
+  EXPECT_THAT(ops.MainAtCommit(request, base_), IsOkAndHolds(false));
   Outcome check = ops.MergeLaneCheck(request);
   EXPECT_FALSE(check.ok);
   EXPECT_THAT(check.tail, HasSubstr("git fetch failed"));
@@ -445,7 +450,7 @@ TEST_F(PublishedTest, TheFastForwardRefusesAnUntrackedFileInTheWay) {
 TEST_F(PublishedTest, AnUntrackedFileElsewhereDoesNotStopTheFastForward) {
   WriteFile(main_ + "/notes.txt", "a note\n");
   EXPECT_THAT(ops_->FastForwardMain(request_, feature_), IsOk());
-  EXPECT_TRUE(ops_->MainAtCommit(request_, feature_));
+  EXPECT_THAT(ops_->MainAtCommit(request_, feature_), IsOkAndHolds(true));
 }
 
 TEST_F(PublishedTest, TheFastForwardRefusesAMainOffItsBranch) {
@@ -589,19 +594,19 @@ TEST_F(SpoolGitTest, AKeepRefFetchesObjectsThenCreatesTheRefOnce) {
 
   EXPECT_EQ(commit, feature_);
   EXPECT_EQ(MainRefs(), before);
-  EXPECT_TRUE(ops.MainHasObjects(request, commit));
-  EXPECT_FALSE(ops.MainHasKeepRef(request, commit));
+  EXPECT_THAT(ops.MainHasObjects(request, commit), IsOkAndHolds(true));
+  EXPECT_THAT(ops.MainHasKeepRef(request, commit), IsOkAndHolds(false));
 
   ASSERT_THAT(ops.KeepRef(request, commit), IsOk());
 
-  EXPECT_TRUE(ops.MainHasKeepRef(request, commit));
+  EXPECT_THAT(ops.MainHasKeepRef(request, commit), IsOkAndHolds(true));
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/keep-step-1"}), feature_);
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
   // Create-only: a second KeepRef does not move it, even to another commit.
   EXPECT_THAT(ops.KeepRef(request, base_),
               StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/keep-step-1"}), feature_);
-  EXPECT_FALSE(ops.MainHasKeepRef(request, base_));
+  EXPECT_THAT(ops.MainHasKeepRef(request, base_), IsOkAndHolds(false));
 }
 
 TEST_F(SpoolGitTest, AKeepFetchOfABranchTheLaneDoesNotHaveFails) {
@@ -642,14 +647,30 @@ TEST_F(SpoolGitTest, AKeepFetchWhoseBranchMovesInTheFetchIsRefused) {
 
   EXPECT_EQ(Git(lane_, {"rev-parse", "refs/heads/feature"}), base_);
   EXPECT_EQ(MainRefs(), before);
-  EXPECT_FALSE(ops.MainHasObjects(Request("keep_ref", "feature"), feature_));
+  EXPECT_THAT(ops.MainHasObjects(Request("keep_ref", "feature"), feature_), IsOkAndHolds(false));
+}
+
+// A git that cannot be executed exits 127 (subprocess.h), which is no answer
+// of git's: each check is an error, not "no".
+TEST_F(SpoolGitTest, AGitThatCannotRunAnswersNoCheck) {
+  GitPaths paths = Paths();
+  paths.git = root_ + "/no-git";
+  GitOperations ops(paths);
+  SpoolRequest request = Request("keep_ref", "feature", "step-1");
+  EXPECT_THAT(ops.MainAtCommit(request, base_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("could not tell")));
+  EXPECT_THAT(ops.MainHasObjects(request, base_),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(ops.MainHasKeepRef(request, base_),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
 TEST_F(SpoolGitTest, MainAtCommitIsFalseForACommitMainIsNotAt) {
   GitOperations ops(Paths());
   SpoolRequest request = Request("merge", "feature");
-  EXPECT_TRUE(ops.MainAtCommit(request, base_));
-  EXPECT_FALSE(ops.MainAtCommit(request, feature_));
+  EXPECT_THAT(ops.MainAtCommit(request, base_), IsOkAndHolds(true));
+  EXPECT_THAT(ops.MainAtCommit(request, feature_), IsOkAndHolds(false));
 }
 
 // The runner end to end over these Operations: a merge request is granted and
@@ -741,16 +762,16 @@ class CrashBeforeFastForward : public Operations {
                        std::string_view commit) override {
     return real_.KeepRef(request, commit);
   }
-  bool MainHasObjects(const SpoolRequest &request,
-                      std::string_view commit) override {
+  absl::StatusOr<bool> MainHasObjects(const SpoolRequest &request,
+                                      std::string_view commit) override {
     return real_.MainHasObjects(request, commit);
   }
-  bool MainAtCommit(const SpoolRequest &request,
-                    std::string_view commit) override {
+  absl::StatusOr<bool> MainAtCommit(const SpoolRequest &request,
+                                    std::string_view commit) override {
     return real_.MainAtCommit(request, commit);
   }
-  bool MainHasKeepRef(const SpoolRequest &request,
-                      std::string_view commit) override {
+  absl::StatusOr<bool> MainHasKeepRef(const SpoolRequest &request,
+                                      std::string_view commit) override {
     return real_.MainHasKeepRef(request, commit);
   }
 
@@ -767,7 +788,7 @@ TEST_F(SpoolGitRunnerTest, ACrashAfterThePublishIsCompletedOnRestart) {
   Runner first(spool_, crashing);
   EXPECT_THAT(first.RunOne(), StatusIs(absl::StatusCode::kAborted));
   EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
-  EXPECT_TRUE(ops.MainHasObjects(Request("merge", "feature"), feature_));
+  EXPECT_THAT(ops.MainHasObjects(Request("merge", "feature"), feature_), IsOkAndHolds(true));
 
   Runner restarted(spool_, ops);
   ASSERT_THAT(restarted.RecoverAndRun(), IsOk());

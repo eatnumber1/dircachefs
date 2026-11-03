@@ -491,7 +491,8 @@ absl::Status Runner::RecoverKeepRef(const SpoolRequest &request,
         "the runner restarted; main is unchanged; submit again",
         /*output_tail=*/"", absl::StrCat(request.id(), ".json"));
   }
-  if (operations_.MainHasKeepRef(request, commit)) {
+  ASSIGN_OR_RETURN(bool kept, operations_.MainHasKeepRef(request, commit));
+  if (kept) {
     return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
                                  /*output_tail=*/"",
                                  absl::StrCat(request.id(), ".json"));
@@ -511,18 +512,23 @@ absl::Status Runner::RecoverMerge(const SpoolRequest &request,
         "the runner restarted; main is unchanged; submit again",
         /*output_tail=*/"", absl::StrCat(request.id(), ".json"));
   }
-  if (operations_.MainAtCommit(request, commit)) {
+  ASSIGN_OR_RETURN(bool at_commit, operations_.MainAtCommit(request, commit));
+  if (at_commit) {
     RETURN_IF_ERROR(RecordStage(request, "merged", commit));
     return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
                                  /*output_tail=*/"",
                                  absl::StrCat(request.id(), ".json"));
   }
-  if (stage == "published" && operations_.MainHasObjects(request, commit)) {
-    RETURN_IF_ERROR(operations_.FastForwardMain(request, commit));
-    RETURN_IF_ERROR(RecordStage(request, "merged", commit));
-    return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
-                                 /*output_tail=*/"",
-                                 absl::StrCat(request.id(), ".json"));
+  if (stage == "published") {
+    ASSIGN_OR_RETURN(bool has_objects,
+                     operations_.MainHasObjects(request, commit));
+    if (has_objects) {
+      RETURN_IF_ERROR(operations_.FastForwardMain(request, commit));
+      RETURN_IF_ERROR(RecordStage(request, "merged", commit));
+      return WriteAnswerAndCleanup(request.id(), "granted", /*reason=*/"",
+                                   /*output_tail=*/"",
+                                   absl::StrCat(request.id(), ".json"));
+    }
   }
   return WriteAnswerAndCleanup(
       request.id(), "refused",

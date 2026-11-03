@@ -3,10 +3,12 @@
 
 #include <fcntl.h>  // AT_SYMLINK_NOFOLLOW
 #include <sys/stat.h>
-#include <unistd.h>  // environ
+#include <sys/wait.h>  // W_EXITCODE
+#include <unistd.h>    // environ
 
 #include <cerrno>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -228,7 +230,8 @@ absl::Status GitOperations::PublishObjects(const SpoolRequest &request,
   RETURN_IF_ERROR(
       GitSucceeds(paths_.main, {"fetch", "-q", "--no-write-fetch-head",
                                 paths_.runner, "refs/heads/main"}));
-  if (!MainHasObjects(request, commit)) {
+  ASSIGN_OR_RETURN(bool published, MainHasObjects(request, commit));
+  if (!published) {
     return FailedPreconditionErrorBuilder()
            << "the runner's checkout did not give main the objects of "
            << commit;
@@ -289,7 +292,8 @@ absl::StatusOr<std::string> GitOperations::KeepFetch(
   // The branch moved between the read and the fetch: the fetch brought
   // another commit's objects, and a keep ref at `tip` would name objects main
   // may not have. A race with the lane's own git, refused here.
-  if (!MainHasObjects(request, tip)) {
+  ASSIGN_OR_RETURN(bool fetched, MainHasObjects(request, tip));
+  if (!fetched) {
     return FailedPreconditionErrorBuilder()
            << "lane-" << request.lane() << "'s branch moved in the fetch";
   }
@@ -306,27 +310,65 @@ absl::Status GitOperations::KeepRef(const SpoolRequest &request,
        std::string(commit), ""});
 }
 
+absl::StatusOr<std::optional<std::string>> GitOperations::GitAnswer(
+    std::string_view directory, std::vector<std::string> args, int no) const {
+  std::string name = args.front();
+  ASSIGN_OR_RETURN(ProgramRun run,
+                   Git(directory, std::move(args), Capture::kStdout));
+  if (ExitedZero(run)) return std::move(run.output);
+  // W_EXITCODE (<sys/wait.h>) is the wait status of a program that exited
+  // with `no`; a signal, or any other status, is not git's answer.
+  if (run.wait_status == W_EXITCODE(no, 0)) return std::nullopt;
+  return FailedPreconditionErrorBuilder()
+         << "git " << name << " could not tell in " << directory
+         << " (wait status " << run.wait_status << ")";
+}
+
+absl::StatusOr<std::string> GitOperations::RefCommit(
+    std::string_view directory, std::string_view ref) const {
+  // rev-parse --verify --quiet answers a name that is not valid by exiting
+  // "with non-zero status silently" (git-rev-parse(1)): 1, as a main without
+  // the ref measures (AMainWithoutItsBranchRefusesEverything).
+  constexpr int kNotAName = 1;
+  ASSIGN_OR_RETURN(std::optional<std::string> sha,
+                   GitAnswer(directory,
+                             {"rev-parse", "--verify", "--quiet",
+                              absl::StrCat(ref, "^{commit}")},
+                             kNotAName));
+  return sha.has_value() ? Trimmed(*sha) : "";
+}
+
 // Every object the commit reaches is in main: a fetch that stopped part way
-// may have left some of them loose (git-rev-list(1), --missing=error).
-bool GitOperations::MainHasObjects(const SpoolRequest & /*request*/,
-                                   std::string_view commit) {
-  return GitSucceeds(paths_.main,
-                     {"rev-list", "--quiet", "--objects", "--missing=error",
-                      std::string(commit), "--not", "refs/heads/main"})
-      .ok();
+// may have left some of them out. With --missing=error rev-list "stop[s] with
+// an error if a missing object is encountered" (git-rev-list(1)), with 128,
+// the status of git's fatal errors, which the manual does not name: the tests
+// of a missing commit and of a missing blob measure it. A main git cannot
+// read fails the same way; on a restart, MainAtCommit has read main just
+// before.
+absl::StatusOr<bool> GitOperations::MainHasObjects(
+    const SpoolRequest & /*request*/, std::string_view commit) {
+  constexpr int kMissing = 128;
+  ASSIGN_OR_RETURN(
+      std::optional<std::string> listed,
+      GitAnswer(paths_.main,
+                {"rev-list", "--quiet", "--objects", "--missing=error",
+                 std::string(commit), "--not", "refs/heads/main"},
+                kMissing));
+  return listed.has_value();
 }
 
-bool GitOperations::MainAtCommit(const SpoolRequest & /*request*/,
-                                 std::string_view commit) {
-  absl::StatusOr<std::string> tip = Commit(paths_.main, "refs/heads/main");
-  return tip.ok() && *tip == commit;
+absl::StatusOr<bool> GitOperations::MainAtCommit(
+    const SpoolRequest & /*request*/, std::string_view commit) {
+  ASSIGN_OR_RETURN(std::string tip, RefCommit(paths_.main, "refs/heads/main"));
+  return tip == commit;
 }
 
-bool GitOperations::MainHasKeepRef(const SpoolRequest &request,
-                                   std::string_view commit) {
-  absl::StatusOr<std::string> keep =
-      Commit(paths_.main, absl::StrCat("refs/heads/keep-", request.name()));
-  return keep.ok() && *keep == commit;
+absl::StatusOr<bool> GitOperations::MainHasKeepRef(const SpoolRequest &request,
+                                                   std::string_view commit) {
+  ASSIGN_OR_RETURN(std::string keep,
+                   RefCommit(paths_.main,
+                             absl::StrCat("refs/heads/keep-", request.name())));
+  return keep == commit;
 }
 
 }  // namespace dcfs::spool

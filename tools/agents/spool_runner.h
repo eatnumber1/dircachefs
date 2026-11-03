@@ -62,18 +62,20 @@ class Operations : public RepoView {
   virtual absl::Status KeepRef(const SpoolRequest &request,
                                std::string_view commit) = 0;
 
-  // Restart recovery checks:
+  // Restart recovery checks. Each is an error when it cannot tell (git could
+  // not start, was killed, or failed other than by saying no): a restart then
+  // fails instead of guessing (R9).
   // Whether the checked commits are in main already.
-  virtual bool MainHasObjects(const SpoolRequest &request,
-                              std::string_view commit) = 0;
+  virtual absl::StatusOr<bool> MainHasObjects(const SpoolRequest &request,
+                                              std::string_view commit) = 0;
 
   // Whether the fast-forward of main has happened to commit.
-  virtual bool MainAtCommit(const SpoolRequest &request,
-                            std::string_view commit) = 0;
+  virtual absl::StatusOr<bool> MainAtCommit(const SpoolRequest &request,
+                                            std::string_view commit) = 0;
 
   // Whether main already has the keep ref at commit.
-  virtual bool MainHasKeepRef(const SpoolRequest &request,
-                              std::string_view commit) = 0;
+  virtual absl::StatusOr<bool> MainHasKeepRef(const SpoolRequest &request,
+                                              std::string_view commit) = 0;
 };
 
 // Configuration options for the merge runner.

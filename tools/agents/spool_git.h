@@ -6,6 +6,7 @@
 #ifndef DCFS_TOOLS_AGENTS_SPOOL_GIT_H_
 #define DCFS_TOOLS_AGENTS_SPOOL_GIT_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -53,12 +54,12 @@ class GitOperations : public Operations {
   absl::StatusOr<std::string> KeepFetch(const SpoolRequest &request) override;
   absl::Status KeepRef(const SpoolRequest &request,
                        std::string_view commit) override;
-  bool MainHasObjects(const SpoolRequest &request,
-                      std::string_view commit) override;
-  bool MainAtCommit(const SpoolRequest &request,
-                    std::string_view commit) override;
-  bool MainHasKeepRef(const SpoolRequest &request,
-                      std::string_view commit) override;
+  absl::StatusOr<bool> MainHasObjects(const SpoolRequest &request,
+                                      std::string_view commit) override;
+  absl::StatusOr<bool> MainAtCommit(const SpoolRequest &request,
+                                    std::string_view commit) override;
+  absl::StatusOr<bool> MainHasKeepRef(const SpoolRequest &request,
+                                      std::string_view commit) override;
 
  private:
   std::string LanePath(std::string_view lane) const;
@@ -75,9 +76,19 @@ class GitOperations : public Operations {
   // 0; an error otherwise.
   absl::StatusOr<std::string> GitStdout(std::string_view directory,
                                         std::vector<std::string> args) const;
+  // `git -C directory ARGS...` asked a yes-or-no question: its standard
+  // output when it exited 0, nullopt when it exited `no`, and an error when it
+  // cannot tell (it could not start, was killed, or exited with any other
+  // status).
+  absl::StatusOr<std::optional<std::string>> GitAnswer(
+      std::string_view directory, std::vector<std::string> args, int no) const;
   // The commit `revision` names in the repository at `directory`.
   absl::StatusOr<std::string> Commit(std::string_view directory,
                                      std::string_view revision) const;
+  // The commit the ref names in the repository at `directory`, "" when it has
+  // no such ref, and an error when git cannot tell.
+  absl::StatusOr<std::string> RefCommit(std::string_view directory,
+                                        std::string_view ref) const;
   // merge_lane [--check] in the runner's checkout: passed when it exits 0.
   Outcome MergeLane(const SpoolRequest &request, bool check) const;
   absl::Status ResetRunnerCheckout() const;
