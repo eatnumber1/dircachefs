@@ -29,6 +29,7 @@
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
@@ -39,6 +40,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/agents/atomic_file.h"
+#include "tools/agents/foreman_io.h"
 #include "tools/agents/spool.pb.h"
 #include "tools/agents/spool_protocol.h"
 
@@ -364,6 +366,60 @@ TEST_F(SpoolClientTest,
   ASSERT_THAT(syscalls::rmdir(Path("answers")), IsOk());
 
   EXPECT_THAT(client.AwaitOn(reader, kId),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("answers/ was removed or moved")));
+}
+
+// The kernel's limit on the events a new inotify instance queues before it
+// queues IN_Q_OVERFLOW instead (inotify(7): /proc/sys/fs/inotify/
+// max_queued_events, read when the instance is made), set to `limit` for a
+// test that needs a real overflow of two events and not 16384. Returns the old
+// value for the caller to put back.
+constexpr std::string_view kMaxQueuedEvents =
+    "/proc/sys/fs/inotify/max_queued_events";
+
+absl::StatusOr<std::string> SetMaxQueuedEvents(std::string_view limit) {
+  ASSIGN_OR_RETURN(std::string old, agents::ReadFileContents(kMaxQueuedEvents));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(kMaxQueuedEvents, O_WRONLY | O_TRUNC));
+  RETURN_IF_ERROR(foreman::WriteAll(fd, limit));
+  RETURN_IF_ERROR(fd.Close());
+  return old;
+}
+
+// Makes the watch of `client` overflow: with the limit at 1 the first rename
+// into answers/ queues IN_MOVED_TO and the second queues IN_Q_OVERFLOW, after
+// which the kernel queues nothing more until the queue is read (inotify(7):
+// "the kernel generates an IN_Q_OVERFLOW event", wd -1). The events that follow,
+// such as the removal of answers/, are therefore lost: the case an overflow
+// check is for.
+absl::Status OverflowTheWatch(const std::string &root) {
+  for (std::string_view name : {"a.json", "b.json"}) {
+    RETURN_IF_ERROR(agents::WriteFileAtomically(root, name, "{}", kFileMode));
+    RETURN_IF_ERROR(syscalls::rename(absl::StrCat(root, "/", name),
+                                     absl::StrCat(root, "/answers/", name)));
+  }
+  return absl::OkStatus();
+}
+
+// Inotify drops events on queue overflow (IN_Q_OVERFLOW), so the removal of
+// answers/ may never arrive. When answers/ was moved away and another directory
+// made in its place, a path check of the new directory would pass: the watch is
+// on the old one, which nothing will ever change. The wait must see that its
+// watch is gone and return the error, not wait for ever in poll(2).
+TEST_F(SpoolClientTest,
+       AwaitOnReturnsAnErrorWhenQueueOverflowsAndAnswersIsReplaced) {
+  ASSERT_OK_AND_ASSIGN(std::string old_limit, SetMaxQueuedEvents("1"));
+  absl::Cleanup restore = [&] { SetMaxQueuedEvents(old_limit).IgnoreError(); };
+
+  FakeIdSource ids;
+  SpoolClient client(root_, ids);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor watch, client.WatchAnswers());
+  ASSERT_THAT(OverflowTheWatch(root_), IsOk());
+  ASSERT_THAT(syscalls::rename(Path("answers"), Path("moved")), IsOk());
+  ASSERT_THAT(syscalls::mkdir(Path("answers"), kDirMode), IsOk());
+
+  EXPECT_THAT(client.AwaitOn(watch, kId),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("answers/ was removed or moved")));
 }

@@ -1721,6 +1721,7 @@ qemu_cc_test(
     srcs = ["spool_client_test.cc"],
     deps = [
         ":atomic_file",
+        ":foreman_io",
         ":spool_cc_proto",
         ":spool_client",
         ":spool_protocol",
@@ -1730,6 +1731,7 @@ qemu_cc_test(
         "//dcfs/testonly:files",
         "@absl//absl/cleanup",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
