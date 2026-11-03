@@ -641,6 +641,80 @@ TEST_F(ReplacedPathTest, AnUntrackedFileBelowAnAddedPathIsInTheWay) {
               IsOkAndHolds("untracked in main\n"));
 }
 
+// A directory of main's above an added path is not in the way: nothing is at
+// the added path, and git's fast-forward writes into the directory (section
+// 8a, "Publish into main": only a file at an added path, or a file where one
+// needs a directory, counts). The commit adds d/e.txt.
+class DirectoryAboveAnAddedPathTest : public SpoolGitTest {
+ protected:
+  void SetUp() override {
+    SpoolGitTest::SetUp();
+    Git(lane_, {"checkout", "-q", "-b", "nested", "feature"});
+    ASSERT_THAT(syscalls::mkdir(lane_ + "/d", 0755), IsOk());
+    WriteFile(lane_ + "/d/e.txt", "e\n");
+    Git(lane_, {"add", "d/e.txt"});
+    Git(lane_, {"commit", "-q", "-m", "nested"});
+    nested_ = Git(lane_, {"rev-parse", "HEAD"});
+    ops_ = std::make_unique<GitOperations>(Paths());
+    ASSERT_TRUE(ops_->MergeLaneMerge(request_).ok);
+    ASSERT_THAT(ops_->PublishObjects(request_, nested_), IsOk());
+  }
+
+  void ExpectTheFastForwardWritesIntoTheDirectory() {
+    EXPECT_THAT(ops_->FastForwardMain(request_, nested_), IsOk());
+    EXPECT_THAT(ops_->MainAtCommit(request_, nested_), IsOkAndHolds(true));
+    EXPECT_THAT(testonly::ReadFileToString(main_ + "/d/e.txt"),
+                IsOkAndHolds("e\n"));
+  }
+
+  SpoolRequest request_ = Request("merge", "nested");
+  std::unique_ptr<GitOperations> ops_;
+  std::string nested_;
+};
+
+TEST_F(DirectoryAboveAnAddedPathTest, AnEmptyUntrackedDirectoryIsNotInTheWay) {
+  ASSERT_THAT(syscalls::mkdir(main_ + "/d", 0755), IsOk());
+  ExpectTheFastForwardWritesIntoTheDirectory();
+}
+
+TEST_F(DirectoryAboveAnAddedPathTest,
+       ADirectoryHoldingOnlyAnIgnoredFileIsNotInTheWay) {
+  ASSERT_THAT(syscalls::mkdir(main_ + "/.git/info", 0755), IsOk());
+  WriteFile(main_ + "/.git/info/exclude", "junk\n");
+  ASSERT_THAT(syscalls::mkdir(main_ + "/d", 0755), IsOk());
+  WriteFile(main_ + "/d/junk", "ignored in main\n");
+
+  ExpectTheFastForwardWritesIntoTheDirectory();
+
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/d/junk"),
+              IsOkAndHolds("ignored in main\n"));
+}
+
+// The file in the directory is what is in the way, and `ls-files --directory`
+// does not list it: git's own merge refuses, with main as it was.
+TEST_F(DirectoryAboveAnAddedPathTest, AnUntrackedFileAtTheAddedPathIsRefused) {
+  ASSERT_THAT(syscalls::mkdir(main_ + "/d", 0755), IsOk());
+  WriteFile(main_ + "/d/e.txt", "untracked in main\n");
+
+  EXPECT_THAT(ops_->FastForwardMain(request_, nested_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("git merge failed")));
+
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+  EXPECT_THAT(testonly::ReadFileToString(main_ + "/d/e.txt"),
+              IsOkAndHolds("untracked in main\n"));
+}
+
+// A directory at the path of an added file is in the way, though it holds
+// nothing: the commit adds b.txt (PublishedTest).
+TEST_F(PublishedTest, TheFastForwardRefusesAnEmptyDirectoryAtAnAddedFile) {
+  ASSERT_THAT(syscalls::mkdir(main_ + "/b.txt", 0755), IsOk());
+  EXPECT_THAT(ops_->FastForwardMain(request_, feature_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("in the way of b.txt")));
+  EXPECT_EQ(Git(main_, {"rev-parse", "refs/heads/main"}), base_);
+}
+
 // A git killed while it lists main's untracked files: the fast-forward fails
 // without a guess, and main is as it was.
 TEST_F(PublishedTest, AGitKilledWhileItListsUntrackedFilesStopsTheFastForward) {
