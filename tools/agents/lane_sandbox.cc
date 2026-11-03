@@ -282,6 +282,32 @@ absl::Status RefuseWritableDirectoryOverReadOnly(
   return absl::OkStatus();
 }
 
+// Whether the lane, bound read-write after the ro_dirs, would undo a read-only
+// bind (finding A of the slice 4 decision review): a lane that is or holds a
+// read-only directory makes it writable, a lane equal to the main checkout
+// all of main. The destinations as named and the directories they lead to are
+// both checked; a lane that lies in a read-only directory is the layout.
+absl::Status RefuseLaneOverReadOnly(const Config &config,
+                                    std::string_view lane,
+                                    const std::vector<std::string> &ro) {
+  for (size_t i = 0; i < ro.size(); ++i) {
+    for (std::string_view lane_path : {std::string_view(config.lane), lane}) {
+      for (std::string_view dir : {std::string_view(config.ro_dirs[i]),
+                                   std::string_view(ro[i])}) {
+        if (IsOrContains(lane_path, dir)) {
+          return InvalidArgumentErrorBuilder()
+                 << "lane '" << config.lane << "' (" << lane_path
+                 << ") is or holds the read-only directory '"
+                 << config.ro_dirs[i] << "' (" << dir
+                 << "): the lane's writable bind comes after it and would "
+                 << "make it writable";
+        }
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
 // Whether the rw_dirs, bound after the ro_dirs and the lane, would undo a
 // read-only bind: checks each directory's destination (as named and resolved).
 absl::Status RefuseWritableOverReadOnly(const std::vector<std::string> &given,
@@ -390,6 +416,7 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   ASSIGN_OR_RETURN(
       std::string gate_slots,
       ResolveOptionalBoundDirectory("gate_slots", config.gate_slots, home));
+  RETURN_IF_ERROR(RefuseLaneOverReadOnly(config, lane, ro_dirs));
   RETURN_IF_ERROR(RefuseWritableOverReadOnly(config.rw_dirs, rw_dirs, ro_dirs,
                                              lane, config.lane));
   RETURN_IF_ERROR(RefuseWritableDirectoryOverReadOnly(

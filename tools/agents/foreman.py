@@ -2323,12 +2323,19 @@ def agent_shell_environment(env):
 
 
 def refuse_unsafe_writable_dirs(rw, lane, home, main, resolve):
-    """Raises ValueError for a writable directory of `rw` that is, holds or
-    lies in the merge spool, or that is, holds or lies in `main` without
-    lying in `lane`, all after `resolve` (a link leads where it points)."""
+    """Raises ValueError for a `lane` that is or holds `main`, and for a
+    writable directory of `rw` that is, holds or lies in the merge spool, or
+    that is, holds or lies in `main` without lying in `lane`, all after
+    `resolve` (a link leads where it points)."""
     spool = resolve(os.path.join(home, MERGE_SPOOL))
     lane = resolve(lane)
     main = resolve(main) if main else None
+    if main and under(main, lane):
+        # Finding A of the slice 4 decision review: the lane's writable bind
+        # comes after main's read-only one, so it would make main writable.
+        raise ValueError(f"the lane {lane!r} is or holds the main checkout "
+                         f"{main!r}: its writable bind comes after main's "
+                         "read-only one")
     for path in rw:
         path = resolve(os.path.normpath(os.path.abspath(path)))
         if path == spool:
@@ -2359,9 +2366,10 @@ def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
     that resolves to it: the launcher refuses one named twice, also through
     a link. Raises ValueError for a path with a comma, which the launcher's
     comma lists cannot hold, for a writable directory that is, holds or lies
-    in the merge spool (F1), and for one that is, holds or lies in `main`
-    without lying in the lane (F2): the writable binds come after main's
-    read-only one, so such a directory would be writable over it.
+    in the merge spool (F1), for one that is, holds or lies in `main`
+    without lying in the lane (F2), and for a lane that is or holds `main`
+    (finding A): the writable binds come after main's read-only one, so such
+    a directory would be writable over it.
     """
     ro = [main] if main else []
     # ~/.cache/bazel is the launcher's own writable bind.
