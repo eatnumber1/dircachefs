@@ -3046,15 +3046,15 @@ the host through the lane's git config and the user-level CLI config:
 F456, F457, F458). foreman builds and installs nothing: a
 launcher not installed is a usage error, exit 2, that names the install step.
 A launcher or bubblewrap that lies, as named or where a link leads, where some
-lane sandbox can write is refused the same way (finding B of the slice 4
-decision review): every lane (so a lane's `bazel-bin` link), the shared Bazel
-output base and disk cache (so any `bazel-bin`), the gate slots, the CLIs'
-directories below, the dashboard, foreman's runs and the run's `--out`
-(`lane_sandbox_writable_roots`). A run cannot be recorded as wrapped by a stub a
-worker left there. The run's lane may not be, or hold, the main checkout
-(finding A): the lane's writable bind would cover main's read-only one;
-`lane_sandbox_flags` refuses it, and the launcher refuses a lane that is or
-holds any `--ro_dirs` directory.
+lane sandbox can write is refused the same way (deploy note, item 15: a worker
+could leave a stub there that runs every later run unwrapped): every lane (so a
+lane's `bazel-bin` link), the shared Bazel output base and disk cache (so any
+`bazel-bin`), the gate slots, the CLIs' directories below, the dashboard,
+foreman's runs and the run's `--out` (`lane_sandbox_writable_roots`). A run
+cannot be recorded as wrapped by a stub a worker left there. The run's lane may
+not be, or hold, the main checkout (deploy note, item 14): the lane's writable
+bind would cover main's read-only one; `lane_sandbox_flags` refuses it, and the
+launcher refuses a lane that is or holds any `ro_dirs` directory.
 
 foreman binds, when present:
 
@@ -3071,39 +3071,40 @@ foreman binds, when present:
 Not bound: `~/.cache/dcfs` as a whole. It holds the merge spool
 (`~/.cache/dcfs/merge-spool`, whose `answers/` and `work/` only the runner may
 write), foreman's coordinator sessions, the pool marks and the other runs'
-output, none of it a worker's to write (F1 of the slice 4 review); the HOME
-tmpfs hides it: with foreman's own flags, a payload that makes `answers/` (or
+output, none of it a worker's to write (deploy note, item 7); the HOME tmpfs
+hides it: with foreman's own flags, a payload that makes `answers/` (or
 `work/`) and writes a forged record there writes only into that tmpfs, and the
 host's spool never has the file (`lane_sandbox_guest_test`,
-`ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`). `lane_sandbox_flags` also refuses (ValueError, the run does not
-start) a writable directory that is, holds or lies in the spool, or that is,
-holds or lies in the main checkout without lying in the lane (an `--out` or
-`$DCFS_FOREMAN_DIR` in main or in another lane would be writable over the
-read-only bind; F2), and the launcher refuses the same for any `--rw_dirs`.
+`ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`). `lane_sandbox_flags` also
+refuses (ValueError, the run does not start) a writable directory that is,
+holds or lies in the spool, or that is, holds or lies in the main checkout
+without lying in the lane (an `--out` or `$DCFS_FOREMAN_DIR` in main or in
+another lane would be writable over the read-only bind; deploy note, item 8),
+and the launcher refuses the same for any `rw_dirs`.
 
 The binds are the same for every backend. The environment inside is an
 allow-list (PATH, the locale, TERM, USER and the like, `DCFS_*`, `OPENCODE_*`,
 and TMPDIR when it is in the lane): a passed value is in bubblewrap's argv,
 which every local user may read, so no secret is passed. Over it go the
 agents' shell variables (`AGENT_SHELL_ENVIRONMENT`: `SHELL=/bin/bash` so far).
-The launcher reads flags from a file too: `--flagfile=FILE`, one flag per
-line (abseil's own). A launcher that
-refuses (exit 125, the reason on the CLI's stderr) fails the session; nothing
-runs unwrapped. A run inside a sandbox (`DCFS_IN_LANE_SANDBOX=1`, which the
-launcher sets; another value is the host's, and wrapped) is not wrapped
-again, but the mark is believed only with proof: the main checkout must be a
-read-only mount (`statvfs` `ST_RDONLY`, `mount_is_read_only`), or the run is
-refused, exit 2 (F3: a host shell can export the variable). It is also refused
-when it cannot write its lane, since every lane but the sandbox's own is
-read-only there, and, in orchestrator mode with the history check, because
-that needs `<lane>.gate` beside the lane in the read-only `lanes/` (F4; use
-`--single`, `--read-only` or `--no-history-check`).
+The launcher reads flags from a file too: `--flagfile=FILE`, one flag per line
+(abseil's own). A launcher that refuses (exit 125, the reason on the CLI's
+stderr) fails the session; nothing runs unwrapped. A run inside a sandbox
+(`DCFS_IN_LANE_SANDBOX=1`, which the launcher sets; another value is the host's,
+and wrapped) is not wrapped again, but the mark is believed only with proof: the
+main checkout must be a read-only mount (`statvfs` `ST_RDONLY`,
+`mount_is_read_only`), or the run is refused, exit 2 (deploy note, item 9: a
+host shell can export the variable). It is also refused when it cannot write its
+lane, since every lane but the sandbox's own is read-only there, and, in
+orchestrator mode with the history check, because that needs `<lane>.gate`
+beside the lane in the read-only `lanes/` (deploy note, item 9; use `--single`,
+`--read-only` or `--no-history-check`).
 
-`--lane-sandbox off` is not a silent fallback (the note's section 10, F9): the
-run prints a notice that its CLIs are not in the sandbox and what still guards
-main, and its ledger rows' notes say `unwrapped`. `--detach` inside a sandbox is
-refused, exit 2: the detached run would end with the sandbox's PID namespace,
-so a worker runs its sub-runs attached.
+`--lane-sandbox off` is not a silent fallback (the note's section 10 and item
+12): the run prints a notice that its CLIs are not in the sandbox and what still
+guards main, and its ledger rows' notes say `unwrapped`. `--detach` inside a
+sandbox is refused, exit 2: the detached run would end with the sandbox's PID
+namespace, so a worker runs its sub-runs attached.
 
 **Exemptions.** Three functions run an agent CLI through `subprocess.run`, not
 `start_child`, and so outside the sandbox on purpose
