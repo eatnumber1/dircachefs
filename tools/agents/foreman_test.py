@@ -4256,14 +4256,21 @@ class LaneSandboxTest(unittest.TestCase):
         # failed with ENOENT: the note, section 8, item 3).
         writable = (".claude", ".cache/claude-cli-nodejs", ".gemini",
                     ".local/share/opencode", ".local/state/opencode",
-                    ".cache/opencode", ".cache/dcfs", ".local/state/claude")
+                    ".cache/opencode", ".local/state/claude")
+        # ~/.cache/dcfs holds the merge spool, foreman's state and the other
+        # runs' output, none of it a worker's to write (F1 of the slice 4
+        # review): it is present, and bound at most below itself and
+        # read-only (foreman-prompts, the briefs).
         readable = (".local/bin", ".local/share/claude", ".npm-packages",
-                    ".config/opencode", "Sources/linux", "Sources/qemu")
+                    ".config/opencode", "Sources/linux", "Sources/qemu",
+                    ".cache/dcfs/foreman-prompts")
         # git's own config: hidden, a worker's commit had the identity git
         # guesses from the host name (measured, the same item).
         git_files = (".gitconfig", ".gitconfig.local", ".gitignore.global")
-        home = self._home(dirs=writable + readable,
-                          files=(".claude.json",) + git_files)
+        home = self._home(
+            dirs=writable + readable + (".cache/dcfs/merge-spool",
+                                        ".cache/dcfs/foreman-runs"),
+            files=(".claude.json",) + git_files)
         out = os.path.join(self.root, "out")
         os.makedirs(out)
         flags = foreman.lane_sandbox_flags(self.lane, home, self.main, [out])
@@ -4280,6 +4287,54 @@ class LaneSandboxTest(unittest.TestCase):
             flag_list(flags, "credential_files"),
             [os.path.join(home, f) for f in (".claude.json",) + git_files])
 
+    def test_a_worker_gets_no_part_of_the_merge_spool(self):
+        # F1: the spool's answers/ is written by the runner alone (the note,
+        # section 8a; the model's AnswersWrittenOnlyByRunner), and its work/
+        # and incoming/ are the runner's and the requesters'. A writable
+        # directory that is, holds or lies in the spool would let a worker
+        # forge an answer or a published record.
+        home = self._home(dirs=(".cache/dcfs/merge-spool/answers",))
+        spool = os.path.join(home, ".cache", "dcfs", "merge-spool")
+        link = os.path.join(self.root, "spool-link")
+        os.symlink(spool, link)
+        for rw in (os.path.join(home, ".cache", "dcfs"), spool,
+                   os.path.join(spool, "answers"),
+                   os.path.join(spool, "work"),  # not there yet
+                   os.path.dirname(os.path.dirname(spool)), home, link):
+            with self.subTest(rw=rw):
+                with self.assertRaisesRegex(ValueError, "merge spool"):
+                    foreman.lane_sandbox_flags(
+                        self.lane, home, self.main, [rw])
+        runs = os.path.join(home, ".cache", "dcfs", "foreman-runs", "S1")
+        os.makedirs(runs)
+        flags = foreman.lane_sandbox_flags(self.lane, home, self.main, [runs])
+        self.assertIn(runs, flag_list(flags, "rw_dirs"))
+        for flag in ("rw_dirs", "ro_dirs"):
+            self.assertNotIn(spool, flag_list(flags, flag))
+
+    def test_a_writable_dir_in_main_or_another_lane_is_refused(self):
+        # F2: the rw binds come after main's read-only bind, so one in main or
+        # in another lane would be writable over it; one that holds main, too,
+        # because it is bound after main's.
+        home = self._home()
+        for rw in (os.path.join(self.main, "out"),
+                   os.path.join(self.other_lane, "out"),
+                   os.path.join(self.main, "lanes"), self.main,
+                   os.path.dirname(self.main), self.other_lane):
+            os.makedirs(rw, exist_ok=True)
+            with self.subTest(rw=rw):
+                with self.assertRaisesRegex(ValueError, "main"):
+                    foreman.lane_sandbox_flags(
+                        self.lane, home, self.main, [rw])
+
+    def test_a_writable_dir_in_the_lane_is_allowed(self):
+        # The run's own output may be in the lane (.review), under main.
+        home = self._home()
+        out = os.path.join(self.lane, ".review", "out")
+        os.makedirs(out)
+        flags = foreman.lane_sandbox_flags(self.lane, home, self.main, [out])
+        self.assertIn(out, flag_list(flags, "rw_dirs"))
+
     def test_a_directory_that_is_not_there_is_not_bound(self):
         home = self._home(dirs=(".claude",))
         flags = foreman.lane_sandbox_flags(
@@ -4290,8 +4345,8 @@ class LaneSandboxTest(unittest.TestCase):
 
     def test_the_same_directory_is_bound_once(self):
         # The launcher refuses a directory named twice (lane_sandbox.h).
-        home = self._home(dirs=(".cache/dcfs",))
-        dcfs = os.path.join(home, ".cache", "dcfs")
+        home = self._home(dirs=(".cache/dcfs/foreman-runs",))
+        dcfs = os.path.join(home, ".cache", "dcfs", "foreman-runs")
         flags = foreman.lane_sandbox_flags(
             self.lane, home, self.main, [dcfs, dcfs + "/"])
         self.assertEqual(flag_list(flags, "rw_dirs"), [dcfs])
