@@ -37,8 +37,11 @@ class Operations : public RepoView {
   // check).
   virtual bool IsFastForward(const SpoolRequest &request) = 0;
 
-  // merge_lane --check in the runner's checkout.
-  virtual Outcome MergeLaneCheck(const SpoolRequest &request) = 0;
+  // merge_lane --check in the runner's checkout, reset to main's tip first.
+  // An error when the reset fails: that does not clear on a retry (a lock
+  // left by a git killed in the checkout), so the runner stops (fail-stop).
+  virtual absl::StatusOr<Outcome> MergeLaneCheck(
+      const SpoolRequest &request) = 0;
 
   // merge_lane in the runner's checkout (fetch, gates, fast-forward there;
   // writes nothing in main). Returns the passed commit SHA in Outcome::commit.

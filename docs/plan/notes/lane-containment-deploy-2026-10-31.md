@@ -234,7 +234,10 @@ and its restart changes nothing for an answered request. Not covered by the
 model, so claims on the code with red tests in slice 3: a restart looks at
 `answers/ID.json` before acting on a `work/` entry (a crash during cleanup of an
 answered request), and the runner's checkout is reset to main's tip at the
-start of every request (a crash while updating it).
+start of every request (a crash while updating it). A reset that fails (a
+lock such as `index.lock` left by a git killed in that checkout) is not
+cleared by the runner, which removes nothing it did not make: it stops the
+queue (fail-stop) with the request unanswered, and the operator clears it.
 More claims, each with a red test in slice 3: the runner's checkout is a
 separate clone, never a `git worktree` of main; the fast-forward of main is
 retryable after a crash (no partly updated tree, no `index.lock` left); and the

@@ -44,8 +44,8 @@ class GitOperations : public Operations {
 
   bool IsFastForward(const SpoolRequest &request) override;
   // Resets the runner's checkout to main's tip first (fetch main, checkout -B
-  // main, clean -fd), refusing a checkout that shares main's repository.
-  Outcome MergeLaneCheck(const SpoolRequest &request) override;
+  // main, clean -fd); a checkout that shares main's repository is an error.
+  absl::StatusOr<Outcome> MergeLaneCheck(const SpoolRequest &request) override;
   Outcome MergeLaneMerge(const SpoolRequest &request) override;
   absl::Status PublishObjects(const SpoolRequest &request,
                               std::string_view commit) override;

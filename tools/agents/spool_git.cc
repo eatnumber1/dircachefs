@@ -199,12 +199,13 @@ Outcome GitOperations::MergeLane(const SpoolRequest &request,
   return {.ok = ExitedZero(*run), .tail = std::move(run->output)};
 }
 
-Outcome GitOperations::MergeLaneCheck(const SpoolRequest &request) {
-  absl::Status reset = ResetRunnerCheckout();
-  if (!reset.ok()) {
-    return {.ok = false,
-            .tail = absl::StrCat("resetting the runner's checkout: ", reset)};
-  }
+absl::StatusOr<Outcome> GitOperations::MergeLaneCheck(
+    const SpoolRequest &request) {
+  // The runner removes nothing it did not make, a stale lock included: the
+  // operator clears what the reset reports.
+  RETURN_IF_ERROR(ResetRunnerCheckout())
+      << "the runner's checkout cannot be reset to main's tip, and the "
+         "operator must clear it";
   return MergeLane(request, /*check=*/true);
 }
 

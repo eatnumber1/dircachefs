@@ -174,9 +174,11 @@ class FakeOperations : public Operations {
     return is_fast_forward;
   }
 
-  Outcome MergeLaneCheck(const SpoolRequest & /*request*/) override {
+  absl::StatusOr<Outcome> MergeLaneCheck(
+      const SpoolRequest & /*request*/) override {
     calls.emplace_back("MergeLaneCheck");
     if (on_merge_lane_check) on_merge_lane_check();
+    if (!merge_lane_check_status.ok()) return merge_lane_check_status;
     return merge_lane_check_outcome;
   }
 
@@ -270,6 +272,8 @@ class FakeOperations : public Operations {
 
   bool is_fast_forward = true;
   Outcome merge_lane_check_outcome = {.ok = true, .tail = "check ok\n"};
+  // The reset of the runner's checkout failed: no outcome.
+  absl::Status merge_lane_check_status = absl::OkStatus();
   Outcome merge_lane_merge_outcome = {
       .ok = true, .tail = "merge ok\n", .commit = std::string(kCommitSha)};
   absl::Status publish_objects_status = absl::OkStatus();
@@ -912,6 +916,26 @@ TEST_F(SpoolRunnerTest,
 
   EXPECT_FALSE(AnswerExists(kId));
   EXPECT_TRUE(WorkExists(absl::StrCat(kId, ".json")));
+}
+
+// A check whose reset of the runner's checkout fails stops the runner, a
+// check request and a merge request alike: the request stays in incoming/,
+// unanswered, for the operator.
+TEST_F(SpoolRunnerTest, AFailedResetOfTheRunnersCheckoutStopsTheRunner) {
+  for (std::string_view kind : {"check", "merge"}) {
+    WriteIncoming(absl::StrCat(kId, ".json"),
+                  MakeRequestJson(kId, kind, "1", "feature"));
+    FakeOperations ops;
+    ops.merge_lane_check_status =
+        absl::FailedPreconditionError("index.lock exists");
+    Runner runner(spool_dir_, ops);
+    EXPECT_THAT(runner.RunOne(),
+                StatusIs(absl::StatusCode::kFailedPrecondition,
+                         HasSubstr("index.lock exists")))
+        << kind;
+    EXPECT_FALSE(AnswerExists(kId));
+    EXPECT_TRUE(IncomingExists(absl::StrCat(kId, ".json")));
+  }
 }
 
 // A restart check that cannot tell (git could not run) fails the restart for

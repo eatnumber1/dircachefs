@@ -231,7 +231,8 @@ TEST_F(SpoolGitTest, TheCheckRunsInTheRunnersCheckoutResetToMainsTip) {
   std::string before = MainRefs();
   GitOperations ops(Paths());
 
-  Outcome outcome = ops.MergeLaneCheck(Request("check", "feature"));
+  ASSERT_OK_AND_ASSIGN(Outcome outcome,
+                       ops.MergeLaneCheck(Request("check", "feature")));
 
   EXPECT_TRUE(outcome.ok) << outcome.tail;
   EXPECT_THAT(outcome.tail, HasSubstr("check passed: lane-1 feature"));
@@ -244,40 +245,44 @@ TEST_F(SpoolGitTest, TheCheckRunsInTheRunnersCheckoutResetToMainsTip) {
 
 TEST_F(SpoolGitTest, AFailedCheckIsRefusedWithTheGatesOutput) {
   GitOperations ops(Paths());
-  Outcome outcome = ops.MergeLaneCheck(Request("check", "refused-step"));
+  ASSERT_OK_AND_ASSIGN(Outcome outcome,
+                       ops.MergeLaneCheck(Request("check", "refused-step")));
   EXPECT_FALSE(outcome.ok);
   EXPECT_THAT(outcome.tail, HasSubstr("gate: refused-step refused"));
 }
 
-TEST_F(SpoolGitTest, ARunnerCheckoutThatCannotBeResetFailsTheCheck) {
+// A reset that fails is an error, not a refusal: it does not clear on a
+// retry, so the runner stops for the operator.
+TEST_F(SpoolGitTest, ARunnerCheckoutThatCannotBeResetIsAnError) {
   testonly::RemoveAll(runner_);
   GitOperations ops(Paths());
-  Outcome outcome = ops.MergeLaneCheck(Request("check", "feature"));
-  EXPECT_FALSE(outcome.ok);
-  EXPECT_THAT(outcome.tail, Not(HasSubstr("check passed")));
+  EXPECT_THAT(ops.MergeLaneCheck(Request("check", "feature")),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("the operator must clear it")));
 }
 
 // A worktree of main shares main's object store, so merge_lane's fetch there
 // would write main (formal/lane_containment.tla, the comment above
-// RunnerCrash): the runner refuses to run in one.
-TEST_F(SpoolGitTest, ARunnerCheckoutThatIsAWorktreeOfMainIsRefused) {
+// RunnerCrash): the runner stops rather than run in one.
+TEST_F(SpoolGitTest, ARunnerCheckoutThatIsAWorktreeOfMainIsAnError) {
   testonly::RemoveAll(runner_);
   Git(main_, {"worktree", "add", "-q", runner_, "-b", "runner"});
   std::string objects_before = Git(main_, {"count-objects", "-v"});
   GitOperations ops(Paths());
 
-  Outcome check = ops.MergeLaneCheck(Request("check", "feature"));
+  EXPECT_THAT(ops.MergeLaneCheck(Request("check", "feature")),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("shares the main repository")));
 
-  EXPECT_FALSE(check.ok);
-  EXPECT_THAT(check.tail, HasSubstr("shares the main repository"));
-  EXPECT_THAT(check.tail, Not(HasSubstr("check passed")));
   EXPECT_EQ(Git(main_, {"count-objects", "-v"}), objects_before);
 }
 
 TEST_F(SpoolGitTest, TheMergeLandsInTheRunnersCheckoutAndLeavesMainAlone) {
   std::string before = MainRefs();
   GitOperations ops(Paths());
-  ASSERT_TRUE(ops.MergeLaneCheck(Request("merge", "feature")).ok);
+  ASSERT_OK_AND_ASSIGN(Outcome check,
+                       ops.MergeLaneCheck(Request("merge", "feature")));
+  ASSERT_TRUE(check.ok);
 
   Outcome merged = ops.MergeLaneMerge(Request("merge", "feature"));
 
@@ -300,7 +305,8 @@ TEST_F(SpoolGitTest, AFailedMergeHasNoCommit) {
 TEST_F(SpoolGitTest, PublishFetchesObjectsOnlyAndTheFastForwardMovesMain) {
   GitOperations ops(Paths());
   SpoolRequest request = Request("merge", "feature");
-  ASSERT_TRUE(ops.MergeLaneCheck(request).ok);
+  ASSERT_OK_AND_ASSIGN(Outcome check, ops.MergeLaneCheck(request));
+  ASSERT_TRUE(check.ok);
   ASSERT_TRUE(ops.MergeLaneMerge(request).ok);
 
   ASSERT_THAT(ops.PublishObjects(request, feature_), IsOk());
@@ -365,29 +371,30 @@ TEST_F(SpoolGitTest, AMainWithoutItsBranchRefusesEverything) {
   SpoolRequest request = Request("check", "feature");
   EXPECT_FALSE(ops.IsFastForward(request));
   EXPECT_THAT(ops.MainAtCommit(request, base_), IsOkAndHolds(false));
-  Outcome check = ops.MergeLaneCheck(request);
-  EXPECT_FALSE(check.ok);
-  EXPECT_THAT(check.tail, HasSubstr("git fetch failed"));
+  EXPECT_THAT(ops.MergeLaneCheck(request),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("git fetch failed")));
 }
 
 TEST_F(SpoolGitTest, AMainThatIsNoRepositoryFailsTheCheck) {
   testonly::RemoveAll(main_ + "/.git");
   GitOperations ops(Paths());
-  Outcome check = ops.MergeLaneCheck(Request("check", "feature"));
-  EXPECT_FALSE(check.ok);
-  EXPECT_THAT(check.tail,
-              HasSubstr(absl::StrCat("git rev-parse failed in ", main_)));
+  EXPECT_THAT(ops.MergeLaneCheck(Request("check", "feature")),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr(absl::StrCat("git rev-parse failed in ",
+                                              main_))));
 }
 
 // A lock left in the runner's checkout (a crashed git): the reset's checkout
-// fails, and so does the check, with git's own words.
+// fails with git's own words, and the runner does not remove the lock.
 TEST_F(SpoolGitTest, ALockedRunnerIndexFailsTheCheck) {
   WriteFile(runner_ + "/.git/index.lock", "");
   GitOperations ops(Paths());
-  Outcome check = ops.MergeLaneCheck(Request("check", "feature"));
-  EXPECT_FALSE(check.ok);
-  EXPECT_THAT(check.tail, HasSubstr("git checkout failed"));
-  EXPECT_THAT(check.tail, HasSubstr("index.lock"));
+  absl::StatusOr<Outcome> check = ops.MergeLaneCheck(Request("check", "feature"));
+  EXPECT_THAT(check, StatusIs(absl::StatusCode::kFailedPrecondition,
+                              HasSubstr("git checkout failed")));
+  EXPECT_THAT(check.status().message(), HasSubstr("index.lock"));
+  EXPECT_THAT(syscalls::stat(runner_ + "/.git/index.lock"), IsOk());
 }
 
 // merge_lane exits 0 but leaves the runner's checkout without its main: no
@@ -418,7 +425,8 @@ class PublishedTest : public SpoolGitTest {
     SpoolGitTest::SetUp();
     if (HasFatalFailure()) return;
     ops_ = std::make_unique<GitOperations>(Paths());
-    ASSERT_TRUE(ops_->MergeLaneCheck(request_).ok);
+    ASSERT_OK_AND_ASSIGN(Outcome check, ops_->MergeLaneCheck(request_));
+    ASSERT_TRUE(check.ok);
     ASSERT_TRUE(ops_->MergeLaneMerge(request_).ok);
     ASSERT_THAT(ops_->PublishObjects(request_, feature_), IsOk());
   }
@@ -741,7 +749,8 @@ class CrashBeforeFastForward : public Operations {
   bool IsFastForward(const SpoolRequest &request) override {
     return real_.IsFastForward(request);
   }
-  Outcome MergeLaneCheck(const SpoolRequest &request) override {
+  absl::StatusOr<Outcome> MergeLaneCheck(
+      const SpoolRequest &request) override {
     return real_.MergeLaneCheck(request);
   }
   Outcome MergeLaneMerge(const SpoolRequest &request) override {

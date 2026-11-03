@@ -322,7 +322,7 @@ absl::Status Runner::HandleCheck(const SpoolRequest &request,
                                  "tip is not a fast-forward of main: rebase",
                                  /*output_tail=*/"", filename);
   }
-  Outcome outcome = operations_.MergeLaneCheck(request);
+  ASSIGN_OR_RETURN(Outcome outcome, operations_.MergeLaneCheck(request));
   if (!outcome.ok) {
     return WriteAnswerAndCleanup(request.id(), "refused",
                                  "merge_lane --check failed", outcome.tail,
@@ -343,7 +343,7 @@ absl::Status Runner::HandleMerge(const SpoolRequest &request,
                                  "tip is not a fast-forward of main: rebase",
                                  /*output_tail=*/"", filename);
   }
-  Outcome check_outcome = operations_.MergeLaneCheck(request);
+  ASSIGN_OR_RETURN(Outcome check_outcome, operations_.MergeLaneCheck(request));
   if (!check_outcome.ok) {
     return WriteAnswerAndCleanup(request.id(), "refused",
                                  "merge_lane --check failed",
