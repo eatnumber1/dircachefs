@@ -20,8 +20,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
@@ -90,9 +90,9 @@ absl::StatusOr<std::string> MainRepo() {
 // `GIT ARGS...` in the current directory, its output this program's.
 absl::Status Git(const Arguments &arguments, std::vector<std::string> args) {
   args.insert(args.begin(), arguments.git);
-  ASSIGN_OR_RETURN(dcfs::ProgramRun run,
-                   dcfs::RunProgram(arguments.git, args,
-                                    dcfs::Capture::kNothing));
+  ASSIGN_OR_RETURN(
+      dcfs::ProgramRun run,
+      dcfs::RunProgram(arguments.git, args, dcfs::Capture::kNothing));
   if (run.wait_status != 0) {
     return dcfs::FailedPreconditionErrorBuilder()
            << "git " << args[1] << " failed";
@@ -110,10 +110,10 @@ absl::Status Merge(const Arguments &arguments) {
                  arguments.branch);
     return absl::OkStatus();
   }
-  RETURN_IF_ERROR(Git(arguments, {"fetch", "-q",
-                                  absl::StrCat(arguments.lanes, "/lane-",
-                                               arguments.lane),
-                                  absl::StrCat("refs/heads/", arguments.branch)}));
+  RETURN_IF_ERROR(Git(
+      arguments,
+      {"fetch", "-q", absl::StrCat(arguments.lanes, "/lane-", arguments.lane),
+       absl::StrCat("refs/heads/", arguments.branch)}));
   RETURN_IF_ERROR(Git(arguments, {"merge", "-q", "--ff-only", "FETCH_HEAD"}));
   absl::PrintF("merged: lane-%s %s\n", arguments.lane, arguments.branch);
   return absl::OkStatus();
@@ -129,10 +129,11 @@ int Run(const std::vector<std::string_view> &args) {
   absl::StatusOr<std::string> main_repo = MainRepo();
   absl::StatusOr<std::string> directory = syscalls::getcwd();
   if (!main_repo.ok() || !directory.ok() || *main_repo != *directory) {
-    absl::PrintF("merge_lane_fake: DCFS_MAIN_REPO is not the directory it runs "
-                 "in (%s, %s)\n",
-                 main_repo.ok() ? *main_repo : main_repo.status().ToString(),
-                 directory.ok() ? *directory : directory.status().ToString());
+    absl::PrintF(
+        "merge_lane_fake: DCFS_MAIN_REPO is not the directory it runs "
+        "in (%s, %s)\n",
+        main_repo.ok() ? *main_repo : main_repo.status().ToString(),
+        directory.ok() ? *directory : directory.status().ToString());
     return kFailed;
   }
   if (absl::StartsWith(arguments->branch, "refused")) {

@@ -136,8 +136,7 @@ class SpoolGitTest : public ::testing::Test {
         .main = main_,
         .runner = runner_,
         .lanes = lanes_,
-        .merge_lane = {std::string(kMergeLaneFake), std::string(kGit),
-                       lanes_}};
+        .merge_lane = {std::string(kMergeLaneFake), std::string(kGit), lanes_}};
   }
 
   // `git -C directory ARGS...`, which must exit 0: its output, trimmed.

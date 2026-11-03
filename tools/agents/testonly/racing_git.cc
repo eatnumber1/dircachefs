@@ -44,16 +44,17 @@ absl::StatusOr<std::string> Git(std::string_view repository,
   return std::move(run.output);
 }
 
-// REF of `repository` names its first parent: "<rev>^ ... means the first
-// parent of that commit object" (gitrevisions(7)). update-ref stores an object
-// name (git-update-ref(1)), so rev-parse names the parent first.
+// REF of `repository` names its first parent: "A suffix ^ to a revision
+// parameter means the first parent of that commit object" (gitrevisions(7)).
+// update-ref stores an object name (git-update-ref(1)), so rev-parse names the
+// parent first.
 absl::Status MoveBack(std::string_view repository, std::string_view ref) {
-  ASSIGN_OR_RETURN(std::string parent,
-                   Git(repository, {"rev-parse", "--verify",
-                                    absl::StrCat(ref, "^")}));
-  return Git(repository, {"update-ref", std::string(ref),
-                          std::string(absl::StripTrailingAsciiWhitespace(
-                              parent))})
+  ASSIGN_OR_RETURN(
+      std::string parent,
+      Git(repository, {"rev-parse", "--verify", absl::StrCat(ref, "^")}));
+  return Git(repository,
+             {"update-ref", std::string(ref),
+              std::string(absl::StripTrailingAsciiWhitespace(parent))})
       .status();
 }
 
