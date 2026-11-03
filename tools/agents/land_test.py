@@ -54,6 +54,8 @@ def record(tool, argv):
 # checkout, so its sys.argv[1:] is the step's command after the gate's name.
 # Only the presubmit and the builds of the lane run through it: `build`, `info`
 # and `cquery` answer as Bazel does, with the paths of LAND_FAKE_OUT.
+# `info execution_root` answers too, so that a land which joins a path with it
+# finds the guide there and not where the runfiles tree has it.
 FAKE_GATE = RECORD + """
 argv = sys.argv[1:]
 record("bazel_gate", argv)
@@ -149,14 +151,18 @@ class LandTest(LandFixture):
         super().setUp()
         self.calls = os.path.join(self.home, "calls.jsonl")
         write(self.calls, "")
-        # What the fake Bazel's `info` and `cquery` point at: the test graph
-        # and list in bazel-bin/tools, the pinned guide in the execroot.
+        # What the fake Bazel's `info` and `cquery` point at: the runfiles
+        # tree of a built //tools/agents:merge_lane, laid out as Bazel lays
+        # it out (the manifest of lane-11's real build: _main/tools/test_graph,
+        # _main/tools/test_list and +http_archive+google_styleguide/
+        # cppguide.html, the cquery answer without its `external/`).
         self.out = os.path.join(self.home, "bazel-out")
-        self.graph = os.path.join(self.out, "bin/tools/test_graph")
-        self.tests = os.path.join(self.out, "bin/tools/test_list")
+        self.runfiles = os.path.join(
+            self.out, "bin/tools/agents/merge_lane.runfiles")
+        self.graph = os.path.join(self.runfiles, "_main/tools/test_graph")
+        self.tests = os.path.join(self.runfiles, "_main/tools/test_list")
         self.pinned = os.path.join(
-            self.out,
-            "exec/external/+http_archive+google_styleguide/cppguide.html")
+            self.runfiles, "+http_archive+google_styleguide/cppguide.html")
         for path in (self.graph, self.tests, self.pinned):
             write(path, "x\n")
         self.review_both()
@@ -222,8 +228,7 @@ class LandTest(LandFixture):
     PRESUBMIT = ["bazel", "test", "--config=presubmit", "//...",
                  "--ui_event_filters=+info,+stdout,+stderr,+fail",
                  "--test_output=errors"]
-    BUILD = ["bazel", "build", "//tools:test_graph", "//tools:test_list",
-             "@google_styleguide//:cppguide.html"]
+    BUILD = ["bazel", "build", "//tools/agents:merge_lane"]
 
     def merge_lane_argv(self, check):
         return ([*(["--check"] if check else []), "--lane", "3", "--branch",
@@ -529,11 +534,16 @@ class LandTest(LandFixture):
         code, out, err = self.land()
 
         self.assertEqual(code, 0, err)
-        # The presubmit, then per merge_lane step: the build, where bazel-bin
-        # is, where the pinned guide is, where the execroot is.
+        # The presubmit, then per merge_lane step: the build of merge_lane
+        # (its runfiles hold the inputs), where bazel-bin is, where the
+        # pinned guide is. The execution root is never asked.
         self.assertEqual(
             [c["argv"][1] for c in self.calls_of("bazel_gate")],
-            ["test"] + ["build", "info", "cquery", "info"] * 2)
+            ["test"] + ["build", "info", "cquery"] * 2)
+        self.assertNotIn(
+            "execution_root",
+            [c["argv"][2] for c in self.calls_of("bazel_gate")
+             if c["argv"][1] == "info"])
 
     def test_a_missing_test_graph_is_refused_at_step_4(self):
         os.remove(self.graph)
@@ -544,6 +554,50 @@ class LandTest(LandFixture):
         self.assertIn("land: step 4 (check) failed:", err)
         self.assertIn(self.graph, err)
         self.assertEqual([c["argv"] for c in self.ran()], [self.PRESUBMIT])
+
+    def test_the_pinned_guide_is_taken_from_the_runfiles_not_the_execroot(
+            self):
+        # In a real output base the execution root's symlink forest need not
+        # hold the external repository (lane-11: execroot/_main/external/
+        # +http_archive+google_styleguide/pyguide.md is absent, the file is
+        # under output_base/external). A guide only at the execution root is
+        # no answer; the runfiles tree is what `bazel run` gave merge_lane.
+        os.remove(self.pinned)
+        write(os.path.join(
+            self.out,
+            "exec/external/+http_archive+google_styleguide/cppguide.html"),
+              "x\n")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 4 (check) failed:", err)
+        self.assertIn(self.pinned, err)
+        self.assertEqual([c["argv"] for c in self.ran()], [self.PRESUBMIT])
+
+    def test_a_file_at_the_gate_path_is_refused_at_step_3(self):
+        git(self.lane, "worktree", "remove", "--force", self.gate)
+        write(self.gate, "not a directory\n")
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 3 (presubmit) failed: cannot move "
+                      + self.gate + " to origin/main: ", err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.calls_of(), [])
+
+    def test_a_dangling_symlink_at_the_gate_path_is_refused_at_step_3(self):
+        git(self.lane, "worktree", "remove", "--force", self.gate)
+        os.symlink(os.path.join(self.home, "nowhere"), self.gate)
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 3 (presubmit) failed: cannot move "
+                      + self.gate + " to origin/main: ", err)
+        self.assertTrue(os.path.islink(self.gate))
+        self.assertEqual(self.calls_of(), [])
 
     def test_a_failing_build_of_the_inputs_is_refused_at_step_4(self):
         code, out, err = self.land(fail="build")
