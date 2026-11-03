@@ -26,6 +26,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/backing_syscalls.h"
@@ -118,10 +119,10 @@ std::string BadEntryName(std::string_view name) {
 // Whether a FailedPrecondition status is a repository refusal from
 // CheckAgainstRepos (section 8a, "Validation") rather than a git failure.
 bool IsRepositoryRefusal(const absl::Status &status) {
-  std::string_view msg = status.message();
-  return msg.find("is not a clone") != std::string_view::npos ||
-         msg.find("has no branch") != std::string_view::npos ||
-         msg.find("already has a branch keep-") != std::string_view::npos;
+  std::string_view msg = StatusToString(status);
+  return absl::StrContains(msg, "is not a clone") ||
+         absl::StrContains(msg, "has no branch") ||
+         absl::StrContains(msg, "already has a branch keep-");
 }
 
 }  // namespace

@@ -16,6 +16,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
@@ -408,8 +409,7 @@ absl::StatusOr<bool> GitOperations::MainHasObjects(
            << "git rev-list could not tell in " << paths_.main
            << " (wait status " << run.wait_status << ")";
   }
-  if (run.output.starts_with('?') ||
-      run.output.find("\n?") != std::string::npos) {
+  if (run.output.starts_with('?') || absl::StrContains(run.output, "\n?")) {
     return false;
   }
   return true;
