@@ -669,14 +669,15 @@ from the orchestrator on 2026-10-31).
   protocol row of `AGENTS.md` and `docs/rules/index-protocol.md`), which
   stay on Opus. A FIX from it is trusted. A MERGE from it does not decide
   until a second reviewer from another model family has recorded MERGE on
-  the same tree. The foreman
-  whose deciding review is a DeepSeek MERGE requests that second reviewer
-  itself, and the reviewers note it in the verdict (Main, 2026-11-04: not a
-  hand-check by Main, which is clerk work); land refuses the MERGE without it
-  (F493: `review_verdict.judge`, `tools/agents/README.md`).
+  the same tree. The foreman whose deciding review is a DeepSeek MERGE
+  requests that second reviewer itself, and the reviewers note it in the
+  verdict (Main, 2026-11-04: not a hand-check by Main, which is clerk
+  work); land refuses the MERGE without it (F493:
+  `review_verdict.judge`, `tools/agents/README.md`).
 
-  Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right, no false
-  FIX, about $0.16 a review, and one missed FIX (unit U4)
+  Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right (the
+  uncorrected key; 3 of 5 on the corrected key, below), no false FIX,
+  about $0.16 a review, and one missed FIX (unit U4)
   (`docs/plan/notes/f211-blind-screen-2026-11-04.md`). A model that never cried
   wolf but once missed a defect earns trust for its FIX, not for its MERGE. The
   Ollama entry is the same model on Ollama Pro's perishable credit; it comes
@@ -695,11 +696,14 @@ from the orchestrator on 2026-10-31).
   2026-11-04: "For the Kimi question: yes I agree."): kimi-k3 on any provider
   (`ollama-cloud/kimi-k3` and `opencode-go/kimi-k3` are in the chain) is a
   deciding entry of `dcfs-reviewer` for non-protocol steps only, a FIX
-  trusted, a MERGE needing a second reviewer from another family. The
-  2026-11-24 window above is DeepSeek's prepaid credit's alone; kimi-k3's
-  seat has no end date. Its entries come after the DeepSeek ones, because a
-  kimi review costs about $3.30 against $0.16 for DeepSeek's (Main relaying
-  russ, 2026-11-04), so most reviews go to DeepSeek.
+  trusted, a MERGE needing a second reviewer from another family. On
+  ollama-cloud the seat runs while russ keeps Ollama Pro; on opencode-go it
+  ends with the OpenCode Go month window (2026-11-24), as DeepSeek's prepaid
+  entry does. "The DeepSeek credit pool is last in every chain" gives way
+  here: kimi-k3's entries follow DeepSeek's, because a kimi review costs
+  about $3.30 (Main's figure, relayed from russ, 2026-11-04; not measured)
+  against $0.16 for DeepSeek's, so most reviews go to DeepSeek.
+
   Why: the model-quality foreman rescored the blind F211 screen against a
   corrected key, and kimi-k3 and DeepSeek both got 3 of 5 verdicts, so the
   five-unit screen cannot separate them (Knuth's calibration note,
