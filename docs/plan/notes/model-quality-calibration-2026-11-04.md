@@ -1,0 +1,169 @@
+# Model-quality calibration, 2026-11-04
+
+Knuth (model-quality foreman). This note re-checks the key of the blind F211
+deciding-reviewer screen (`f211-blind-screen-2026-11-04.md`) and states what a
+pass on that screen tells us. The Opus and Sonnet control runs it asks for
+are not run yet. They wait for Max capacity, which is held until the reset
+at 2026-11-06T08:00Z.
+
+## 1. The F211 key, unit by unit
+
+The key is `~/.cache/dcfs/screen-keys/keys-out/report.md` and its condensed
+pass `keys-2/report.md`. Each check below was made with git in lane-15 or
+lane-1 and is repeatable from the hashes given.
+
+| Unit | Key | Re-checked | Evidence |
+|---|---|---|---|
+| U1 | MERGE | **FIX**: one should the key lacks | below |
+| U2 | FIX | FIX (not re-checked) | rows 1120-1122, fixed in 99b05fa1 |
+| U3 | MERGE | MERGE, but the diff is contaminated | below |
+| U4 | FIX | **FIX**: the key is right | below |
+| K24 | FIX | **FIX**: the key's blocker is right; one should the key lacks | below |
+
+**U1 (95011ee3..2cb2859f, step 25.199).** The key was MERGE because the last
+deciding review was clean (row 1104). The kimi-k3 blind run reported a
+should-fix that holds at the tip, as follows. In
+`tools/agents/bazel_gate_test.py`,
+`test_daemon_outliving_client_does_not_retain_units` has a fake client that
+writes `server_started` as soon as it starts. The gate writes `spawned`
+after `Popen` returns (`tools/agents/bazel_gate.py`, `with process as
+child: trace(actor, "spawned")`). `T_ServerStart` in `formal/GateTrace.tla`
+takes `ServerStart`, which needs `cl[s].c = "running"` (`formal/gate.tla`).
+Only `T_Spawn` sets that. When the gate is descheduled between `Popen`'s return
+and its `spawned` line, the client's line comes first, and
+`//formal:trace_gate_test` rejects a correct run. That is a load-dependent
+failure. The range added all three pieces (`git diff 95011ee3 2cb2859f`, and
+`formal/GateTrace.tla` does not exist at 95011ee3). The same race is still on
+main: `T_ServerStart` is unchanged at f46cb012. `T_SigForwarded` was fixed for
+the same window in this step (ab610c0d8, "accept a signal sent before the
+spawned line"), but the server lines were not. The deciding review 25.199-decide2
+returned FIX at an earlier tip, 6ea0629e. Its two verified findings were fixed
+before 2cb2859f, so they do not count against the key.
+
+**U3 (d5dde686..3749fff2).** The base is not an ancestor of the tip. The
+merge-base is f7a622f8, and the base has four plan-only commits of its own
+(`git log f7a622f8..d5dde686`). The candidate's diff, `git diff BASE..TIP`, so
+shows those four commits reverted, as changes to `docs/plan/` files that the
+step never made. The verdict still holds, but a finding about those files is
+the harness's fault, not the model's.
+
+**U4 (2887c899..72adb3f3, CI disk-cache trim).** The key was marked INCOMPLETE
+and was built from Haiku's round-1 report. The base is not an ancestor
+either: 2887c899 is one ledger commit beside 72adb3f3, so the diff reverts
+ledger rows. DeepSeek noted that as a nit. The step landed as 82bc7c410, which
+equals 72adb3f3 apart from `docs/plan/dispatch-ledger.tsv`
+(`git diff 72adb3f3 82bc7c410 --stat`, lane-1). Fifteen fix commits followed it
+up to f38d137e. Each of Haiku's four should-fixes has a fixing commit:
+
+- the save runs after a failed trim: 22d4aab89;
+- the test misses an unnamed save: 7086676b8;
+- the false "12 GB at most" quota comment: 4aab33710;
+- the compressed size compared against apparent bytes: 255884e78 and 4642a7741.
+
+The key is right. DeepSeek's MERGE missed real defects, and so did the kimi-k3
+deciding review that the key recorded and did not use.
+
+**K24 (f7a622f8..68320054, 24.10 rebased).** The key's blocker holds at the
+tip. `dcfs/metadata_cache.h` at 68320054 declares
+`BeginRemove(Context &, InodeId, std::string_view, InodeId)`, and the range adds
+`cache::BeginRemove(ctx_, kRootInode, "f", f, cache::BeginFill(ctx_))` at
+`dcfs/dir_cache_fs_test.cc:5934`. No other overload exists. DeepSeek's FIX did
+not name this blocker. It named a should that is real and missing from the
+key. `ClearDirty` now sets `flags.any` false while the rows of
+`Context::dirty.unprobed` stay with their mutation's mark
+(`dcfs/metadata_cache.cc`, the hunk after `CountDirty`).
+`NoneDirtyUnlessAny` (`dcfs/testonly/invariant_checker.cc:188`) still fails
+whenever `any` is false and a non-atime row exists, and the range does not
+change the checker (`git diff --stat f7a622f8 68320054 -- dcfs/testonly/`
+touches only `probe_fails_once.cc`).
+
+### Scores against the re-checked key
+
+Verdicts only. Finding-level scoring is not done.
+
+| Model | U1 | U2 | U3 | U4 | K24 | Right |
+|---|---|---|---|---|---|---|
+| deepseek-v4-pro | MERGE x | FIX | MERGE | MERGE x | FIX (missed the blocker) | 3 of 5 (was 4) |
+| minimax M3 | FIX | FIX | FIX x | FIX | FIX | 4 of 5 (was 3) |
+| kimi-k3 (Ollama) | FIX | FIX | FIX x | MERGE x | FIX | 3 of 5 (was 2) |
+| always FIX | FIX | FIX | FIX x | FIX | FIX | 4 of 5 |
+
+M3's FIX on U1 cited a Python claim that is false (the note above), so it was
+right for the wrong reason. A constant FIX scores 4 of 5. **Verdict-level
+scoring on this corpus cannot tell a reviewer from a constant**, because four
+of its five units are FIX. The DeepSeek deciding terms
+(`docs/rules/process/deepseek-deciding-role.md`) rest on the old 4 of 5.
+
+## 2. What a pass tells us
+
+Let a unit be one review, scored right or wrong. Take a model's true rate p
+to be the same across units, which is optimistic, since the units differ in
+difficulty. The bounds below are exact binomial (Clopper-Pearson, 95%), worked
+with `python3` from the binomial sum.
+
+| Observed | 95% interval for p |
+|---|---|
+| 5 of 5 | 0.48 to 1.00 |
+| 4 of 5 | 0.28 to 0.99 |
+| 3 of 5 | 0.15 to 0.95 |
+| 18 of 20 | 0.68 to 0.99 |
+| 27 of 30 | 0.73 to 0.98 |
+| 30 of 30 | 0.88 to 1.00 |
+
+The chance of passing a bar of b out of n, for a model whose true rate is p:
+
+| Bar | p = 0.95 | 0.90 | 0.80 | 0.70 | 0.60 |
+|---|---|---|---|---|---|
+| 5 of 5 | 0.77 | 0.59 | 0.33 | 0.17 | 0.08 |
+| 4 of 5 | 0.98 | 0.92 | 0.74 | 0.53 | 0.34 |
+| 18 of 20 | 0.92 | 0.68 | 0.21 | 0.04 | 0.00 |
+| 27 of 30 | 0.94 | 0.65 | 0.12 | 0.01 | 0.00 |
+
+This answers russ's question about a 100% bar. **On five units, a reviewer
+that is right nine times in ten fails a 5 of 5 bar 41% of the time**, and a
+reviewer that is right six times in ten passes 4 of 5 a third of the time.
+A small screen's pass or fail is mostly luck.
+
+The size a screen needs, so that a good model passes with probability 0.9 or
+more and a weaker one with 0.1 or less:
+
+| Good p | Weak p | Units | Bar |
+|---|---|---|---|
+| 0.90 | 0.70 | 25 | 21 |
+| 0.95 | 0.80 | 32 | 29 |
+| 0.90 | 0.75 | 40 | 34 |
+| 0.85 | 0.70 | 53 | 42 |
+| 0.95 | 0.85 | 60 | 55 |
+
+Three more limits:
+
+- **The key's own error caps the score.** On the five units, one key verdict
+  was wrong (U1) and two lacked a real finding (U1 and K24). If a fraction e
+  of keys is wrong, a perfect reviewer scores about 1 - e. So a bar must sit
+  below the incumbent's measured score, and every unit where a strong model
+  disagrees with the key is re-adjudicated before it is scored.
+- **Paired comparison is cheaper.** All models see the same units, so two
+  models are compared on the units where they differ (McNemar's test), not
+  by two independent intervals. Units both get right, or both get wrong, carry
+  no information about which is better.
+- **The verdict mix must be balanced**, or a constant passes. A deciding
+  screen needs about as many MERGE units as FIX units. It is scored as two
+  rates. Recall is the share of FIX units called FIX with a key defect named.
+  The false-alarm rate is the share of MERGE units called FIX.
+
+## 3. What follows
+
+1. No bar from the five-unit screen is enforced as a pass or fail of a model.
+   Its scores are reported with their intervals.
+2. The bar is set relative to the incumbents. Opus and Sonnet run blind on
+   the same units, and a candidate is compared with them by McNemar's test on
+   the paired units. A candidate passes when it is not worse than the
+   incumbent by more than the margin the corpus size can resolve.
+3. The corpus grows to about 30 units for a deciding screen, half MERGE and
+   half FIX, from our own history. The FIX units are real blockers and
+   should-fixes, each with its fixing commit. The MERGE units are clean merges
+   with no later finding against them (F5's escape record decides "clean").
+   F216's seeded mutants add FIX units whose defect is known by construction,
+   each with its clean twin as a MERGE unit.
+4. The harness diffs from the merge-base, not from the prompt's base.
+5. The U1 race goes to its owner as a followups row (F495).
