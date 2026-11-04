@@ -20,12 +20,13 @@ and `opencode-go/kimi-k3` are in the chain) is a deciding entry of
 `dcfs-reviewer`, for the steps that rule allows and with the trust it gives
 DeepSeek. Two differences from DeepSeek's terms: `opencode-go/kimi-k3` holds
 the seat only until the OpenCode Go month window resets on 2026-11-24, where
-`opencode-go/deepseek-v4-pro` has no end date (its prepaid entry ends that
-day too); and the chain order: kimi-k3's entries come after the DeepSeek
-entries in the `dcfs-reviewer` chain, because a kimi review costs more than
-a DeepSeek one (Main relaying russ, 2026-11-04), so most reviews go to
-DeepSeek and "the DeepSeek credit pool is last in every chain"
-(`docs/plan/efforts/observability/AGENTS.md`, Rulings) gives way here.
+`opencode-go/deepseek-v4-pro` has no end date (the prepaid
+`deepseek/deepseek-v4-pro` entry ends that day too); and the chain order:
+kimi-k3's entries come after the DeepSeek entries in the `dcfs-reviewer`
+chain, because a kimi review costs more than a DeepSeek one (Main relaying
+russ, 2026-11-04), so most reviews go to DeepSeek and "the DeepSeek credit
+pool is last in every chain" (`docs/plan/efforts/observability/AGENTS.md`,
+Rulings) gives way here.
 
 Why: the model-quality foreman re-checked the F211 key, and the re-check
 turned unit U1's key from MERGE to FIX; U2 was not re-checked, and U3, U4
@@ -36,5 +37,5 @@ the re-checked key"; the F211 note's 4 of 5 for DeepSeek is the first
 scoring). The land check of F493 matches `deepseek` in the model id only;
 until F498 extends the land check to kimi (the second reviewer and the
 `SENSITIVE_PATHS` refusal), neither is enforced for kimi: the foreman
-requests the second reviewer and keeps off kimi-k3 the protocol, model,
-concurrency and guard steps that `deepseek-deciding-role.md` excludes.
+requests the second reviewer, and keeps the protocol, model, concurrency and
+guard steps off kimi-k3, as `deepseek-deciding-role.md` excludes them.
