@@ -29,7 +29,8 @@
 (* the row's fields are 1 (known) or 0 (unknown), the reached object's 1   *)
 (* (the same), 2 (another) or 0. Whether a stale handle's object was freed *)
 (* or recycled is free. ident.tla's own variables stay at their initial    *)
-(* values.                                                                 *)
+(* values. Attribute refreshes (Refresh and RefreshRoot) keep a known row  *)
+(* birth time (ident.tla:KnownBtimeKept, KnownRootBtimeKept).                 *)
 (***************************************************************************)
 EXTENDS ident, Json, IOUtils, Naturals, Sequences, TLC
 
@@ -43,22 +44,25 @@ TraceInts == [o \in {} |-> 0]
 
 VARIABLES
     row,    \* the traced nodeid has a row
+    rowBt,  \* its birth time is "known" or "unknown"
     gone,   \* ... which went during the trace
     fgen,   \* the generation its replies carried ("" before the first)
     held,   \* the kernel holds an inode for it (dcfs counted lookups)
     stale,  \* a reopen answered ESTALE: its row must go next
     l       \* the next event
 
-traceVars == <<row, gone, fgen, held, stale, l>>
+traceVars == <<row, rowBt, gone, fgen, held, stale, l>>
 
 E == Events[l]
 Ev(name) == l <= NumEvents /\ E.ev = name
 Has(e, f) == f \in DOMAIN e
 
 \* What the code has equals the model's: the row, and dcfs's lookup count
-\* where the line has it.
+\* where the line has it. Old logs omit st.bt, leaving rowBt free.
 Step ==
     /\ row' = E.st.row
+    /\ rowBt' \in {"known", "unknown"}
+    /\ Has(E.st, "bt") => rowBt' = E.st.bt
     /\ Has(E.st, "lk") => (held' = (E.st.lk > 0))
     /\ l' = l + 1
     /\ UNCHANGED vars
@@ -66,6 +70,8 @@ Step ==
 TraceInit ==
     /\ Init
     /\ row = Log[1].st.row
+    /\ rowBt \in {"known", "unknown"}
+    /\ Has(Log[1].st, "bt") => rowBt = Log[1].st.bt
     /\ gone = FALSE /\ fgen = "" /\ held = FALSE /\ stale = FALSE
     /\ l = 1
 
@@ -108,6 +114,17 @@ T_IdResolve ==
     /\ UNCHANGED <<gone, fgen, held>>
     /\ Step
 
+(***************************************************************************)
+(* A committed WriteAttrs of this row (Refresh or RefreshRoot). Unlike a   *)
+(* reply's new row or a start's rollback, it must keep a known birth time   *)
+(* (ident.tla:KnownBtimeKept, KnownRootBtimeKept).                            *)
+(***************************************************************************)
+T_IdRefresh ==
+    /\ Ev("refresh") /\ ~stale /\ row
+    /\ rowBt = "known" => E.st.bt = "known"
+    /\ UNCHANGED <<gone, fgen, held, stale>>
+    /\ Step
+
 \* Its row goes (InodeForgotten).
 T_IdGone ==
     /\ Ev("gone") /\ row /\ ~E.st.row
@@ -124,5 +141,6 @@ T_IdRun ==
     /\ UNCHANGED <<gone, fgen, stale>>
     /\ Step
 
-TraceNext == T_IdReply \/ T_IdForget \/ T_IdResolve \/ T_IdGone \/ T_IdRun
+TraceNext == T_IdReply \/ T_IdForget \/ T_IdResolve \/ T_IdRefresh
+             \/ T_IdGone \/ T_IdRun
 =============================================================================
