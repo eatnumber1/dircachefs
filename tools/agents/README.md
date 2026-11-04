@@ -1067,18 +1067,18 @@ loads, so a branch that edits them is checked by main's copy and merge_lane's
 with main; land prints no way past a gate.
 
 Main's too, by the entry point (F474, Main's ruling): land is started from
-`<lane>.gate`'s `tools/agents/land.py`, and right after step 1's fetch it
-moves `<lane>.gate` to origin/main and re-executes itself from there once
-when its `land.py` is another file or its `land.py` or `review_verdict.py`
-are not the bytes the process started on (the move changed them). A branch's
-edit of either is judged by main's copy, never run in its own land; a copy
-started from the lane's own `land.py` hands over the same way. A gate that
-cannot be moved, or that has no `land.py`, fails step 1. The branch's, not
-main's: the outer `bazel_gate.py` that starts the presubmit and, inside it,
-`//tools/diff_coverage:check`, `.github/ci/filter_lcov.sh`, the test graph
-and the branch's `.bazelrc` `--config=presubmit`, because the presubmit
-judges the branch's tree with its own targets. Deciding reviews of these gate
-tools are Opus's (guard class). The other hole that stays is F450: the pre-merge
+`<lane>.gate`'s `tools/agents/land.py`, and right after step 1's fetch it moves
+`<lane>.gate` to origin/main and re-executes itself from there once when its
+`land.py` is another file or its `land.py`, `review_verdict.py`,
+`dashboard_lanes.py` or `premerge.py` are not the bytes the process started on
+(the move changed them). A branch's edit of any of them is judged by main's
+copy, never run in its own land; a copy started from the lane's own `land.py`
+hands over the same way. A gate that cannot be moved, or that has no `land.py`,
+fails step 1. The branch's, not main's, are the presubmit's own steps:
+`//tools/diff_coverage:check`, `.github/ci/filter_lcov.sh`, the test graph and
+the branch's `.bazelrc` `--config=presubmit`, because the presubmit judges the
+branch's tree with its own targets. Deciding reviews of these gate tools are
+Opus's (guard class). The other hole that stays is F450: the pre-merge
 record names no harness, and `bazel_gate.py` and `premerge.py`, the writers of
 the record, are not among merge_lane's gate sources, so merge_lane cannot tell
 which copy wrote it.

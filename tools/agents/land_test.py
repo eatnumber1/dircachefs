@@ -115,6 +115,10 @@ sys.exit("the lane's own merge_lane.py ran: land runs main's, from the gate")
 """
 
 
+def started_text(sources, name):
+    return sources[name].decode("utf-8")
+
+
 class HandedOver(Exception):
     """The fake exec: the process image is gone, nothing after it runs."""
 
@@ -479,6 +483,23 @@ class LandTest(LandFixture):
             "python3", ["python3", "-I", main_land, "--lane", "3", "--branch",
                         "step-1"])])
         self.assertNotIn("step 2", out)
+
+    def test_a_module_land_loaded_that_the_move_changed_starts_again(self):
+        # Every module of main's tools that land loaded counts, not only
+        # land.py and review_verdict.py: step 2 reads its verdicts' directory
+        # from dashboard_lanes and premerge.
+        tools = os.path.join(self.gate, "tools/agents")
+        for name in ("dashboard_lanes.py", "premerge.py"):
+            with self.subTest(name=name):
+                started = land.read_sources(tools)
+                write(os.path.join(tools, name), "# changed by the move\n")
+                self.addCleanup(write, os.path.join(tools, name),
+                                started_text(started, name))
+                with mock.patch.object(land, "STARTED_WITH", started):
+                    code, out, err = self.land()
+
+                self.assertEqual(len(self.execs), 1, out + err)
+                self.assertNotIn("step 2", out)
 
     def test_a_gate_without_a_land_is_refused_at_step_1(self):
         os.remove(os.path.join(self.gate, "tools/agents/land.py"))

@@ -52,8 +52,8 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    exits 0.
 
 What is main's and what is the branch's: land.py itself and step 2's
-review_verdict are main's by hand-over (after step 1's fetch, GATE's
-land.py replaces this process, F474); the bazel_gate.py that starts it, the
+review_verdict are main's because the entry point is GATE's land.py, which
+starts again once if the move to origin/main changed its bytes (F474); the
 presubmit's own steps (//tools/diff_coverage:check, .github/ci/filter_lcov.sh,
 the test graph and the branch's `.bazelrc` --config=presubmit) are the
 branch's. The harness of steps 3 to 5 (bazel_gate.py, premerge.py) and
@@ -78,9 +78,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import review_verdict  # noqa: E402
 
-# The sources of main's land this process runs on (F474): land.py and what
-# it imports from the lane's tools that judge the branch.
-SELF_FILES = ("land.py", "review_verdict.py")
+# The sources of main's land this process runs on (F474): land.py and every
+# module of the gate checkout's tools/agents that it loads (review_verdict
+# loads premerge).
+SELF_FILES = ("land.py", "review_verdict.py", "dashboard_lanes.py",
+              "premerge.py")
 
 
 def read_sources(directory):
