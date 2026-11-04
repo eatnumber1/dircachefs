@@ -17,12 +17,13 @@ index_text: kimi-k3 holds a deciding seat on the DeepSeek terms, after the DeepS
 `deepseek-deciding-role.md`** (Main relaying russ, 2026-11-04: "For the Kimi
 question: yes I agree."): kimi-k3 on any provider (`ollama-cloud/kimi-k3`
 and `opencode-go/kimi-k3` are in the chain) is a deciding entry of
-`dcfs-reviewer`, for the steps and with the trust that rule gives DeepSeek.
-The one difference from DeepSeek's terms is the chain order: kimi-k3's
-entries come after the DeepSeek entries in each chain, because a kimi review
-costs more than a DeepSeek one (Main relaying russ, 2026-11-04), so most
-reviews go to DeepSeek and "the DeepSeek credit pool is last in every chain"
-(`docs/plan/efforts/observability/AGENTS.md`, Rulings) gives way here.
+`dcfs-reviewer`, for the steps that rule allows and with the trust it gives
+DeepSeek. The one difference from DeepSeek's terms is the chain order:
+kimi-k3's entries come after the DeepSeek entries in each chain, because a
+kimi review costs more than a DeepSeek one (Main relaying russ, 2026-11-04),
+so most reviews go to DeepSeek and "the DeepSeek credit pool is last in
+every chain" (`docs/plan/efforts/observability/AGENTS.md`, Rulings) gives
+way here.
 
 Why: the model-quality foreman re-checked the F211 key, and the re-check
 turned unit U1's key from MERGE to FIX; U2 was not re-checked, and U3, U4
