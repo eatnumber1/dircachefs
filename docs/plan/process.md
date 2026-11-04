@@ -658,11 +658,11 @@ from the orchestrator on 2026-10-31).
   replaces the seat with measured results; only the prepaid DeepSeek entry
   ends on 2026-11-24, when it returns to last resort** (Main relaying russ,
   2026-11-04: "Yes to your question about deepseek", to the proposal below;
-  Main relaying russ, 2026-11-04: the 11-24 date is about the prepaid credit
-  as a stopgap until OpenCode Go Plus resets, not about the seat; the Ollama
-  entry: Main relaying russ, 2026-11-04: "I'm on Ollama Pro now. It is
-  perishable credit. Make sure it gets used."). This is an explicit exception
-  to "the DeepSeek credit pool is last in every chain"
+  Main's reading of russ's ruling, 2026-11-04: the 11-24 date is about the
+  prepaid credit as a stopgap until OpenCode Go Plus resets, not about the
+  seat; the Ollama entry: Main relaying russ, 2026-11-04: "I'm on Ollama Pro
+  now. It is perishable credit. Make sure it gets used."). This is an explicit
+  exception to "the DeepSeek credit pool is last in every chain"
   (`docs/plan/efforts/observability/AGENTS.md`, Rulings) and to
   `non-perishable-credits.md`: until 2026-11-24 the prepaid credit is treated
   as perishable, so `spend-perishable-quota.md` applies.
@@ -713,18 +713,15 @@ from the orchestrator on 2026-10-31).
 
   Why: the seats of DeepSeek v4 pro and kimi-k3 rest on russ's rulings of
   2026-11-04, not on the five-unit screen, which cannot tell a reviewer from a
-  constant (Main, 2026-11-04: kimi's FIX is trusted on DeepSeek's terms; the
-  U3 cell's base is not an ancestor of its tip, so its diff reverts plan rows,
-  and a finding about those files is the harness's fault, not the model's:
-  `docs/plan/notes/model-quality-calibration-2026-11-04.md`, section 1, U3).
-  The model-quality foreman re-checked the F211 key, and the re-check turned
-  unit U1's key from MERGE to FIX; U2 was not re-checked, and U3, U4 and K24
-  stand. On the re-checked key DeepSeek and kimi-k3 (Ollama) each got 3 of 5
-  verdicts, so the five-unit screen cannot separate them
-  (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, "Scores against
-  the re-checked key"; the F211 note's 4 of 5 for DeepSeek was the first
-  scoring, on the old key). The land check of F493 matches `deepseek` in the
-  model id only; until F499 extends the land check to kimi (the second
+  constant (Main relaying russ, 2026-11-04: kimi's FIX is trusted on
+  DeepSeek's terms). The model-quality foreman re-checked the F211 key, and
+  the re-check turned unit U1's key from MERGE to FIX; U2 was not re-checked,
+  and U3, U4 and K24 stand. On the re-checked key DeepSeek and kimi-k3
+  (Ollama) each got 3 of 5 verdicts, so the five-unit screen cannot separate
+  them (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, "Scores
+  against the re-checked key"; the F211 note's 4 of 5 for DeepSeek was the
+  first scoring, on the old key). The land check of F493 matches `deepseek` in
+  the model id only; until F499 extends the land check to kimi (the second
   reviewer and the `SENSITIVE_PATHS` refusal), neither is enforced for kimi:
   the foreman requests the second reviewer, and keeps the protocol, model,
   concurrency and guard steps off kimi-k3, as `deepseek-deciding-role.md`

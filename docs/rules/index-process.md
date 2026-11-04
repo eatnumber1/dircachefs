@@ -94,7 +94,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - DeepSeek v4 pro (on any route, until the 30-unit evaluation replaces the seat;
   the prepaid credit entry ends 2026-11-24) carries deciding reviews, never of
   protocol, model, concurrency or guard steps; its FIX is trusted, its MERGE
-  needs a second reviewer (russ, 2026-11-04).
+  needs a second reviewer (Main relaying russ, 2026-11-04).
   [process](/docs/rules/process/deepseek-deciding-role.md)
 - kimi-k3 holds a deciding seat on the DeepSeek terms, until the 30-unit
   evaluation replaces it, after the DeepSeek entries in the dcfs-reviewer chain

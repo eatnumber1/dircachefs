@@ -10,7 +10,7 @@ layout: bullet
 title: DeepSeek credit deciding role
 index: process
 index_order: 265
-index_text: DeepSeek v4 pro (on any route, until the 30-unit evaluation replaces the seat; the prepaid credit entry ends 2026-11-24) carries deciding reviews, never of protocol, model, concurrency or guard steps; its FIX is trusted, its MERGE needs a second reviewer (russ, 2026-11-04).
+index_text: DeepSeek v4 pro (on any route, until the 30-unit evaluation replaces the seat; the prepaid credit entry ends 2026-11-24) carries deciding reviews, never of protocol, model, concurrency or guard steps; its FIX is trusted, its MERGE needs a second reviewer (Main relaying russ, 2026-11-04).
 ---
 
 **DeepSeek v4 pro carries deciding reviews, in a narrow role, on any route
@@ -20,11 +20,11 @@ model-quality foreman's evaluation on the 30-unit corpus
 replaces the seat with measured results; only the prepaid DeepSeek entry
 ends on 2026-11-24, when it returns to last resort** (Main relaying russ,
 2026-11-04: "Yes to your question about deepseek", to the proposal below;
-Main relaying russ, 2026-11-04: the 11-24 date is about the prepaid credit
-as a stopgap until OpenCode Go Plus resets, not about the seat; the Ollama
-entry: Main relaying russ, 2026-11-04: "I'm on Ollama Pro now. It is
-perishable credit. Make sure it gets used."). This is an explicit exception
-to "the DeepSeek credit pool is last in every chain"
+Main's reading of russ's ruling, 2026-11-04: the 11-24 date is about the
+prepaid credit as a stopgap until OpenCode Go Plus resets, not about the
+seat; the Ollama entry: Main relaying russ, 2026-11-04: "I'm on Ollama Pro
+now. It is perishable credit. Make sure it gets used."). This is an explicit
+exception to "the DeepSeek credit pool is last in every chain"
 (`docs/plan/efforts/observability/AGENTS.md`, Rulings) and to
 `non-perishable-credits.md`: until 2026-11-24 the prepaid credit is treated
 as perishable, so `spend-perishable-quota.md` applies.
