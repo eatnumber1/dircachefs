@@ -381,12 +381,14 @@ TEST_F(SpoolGitTest, AProgramThatCannotBeStartedIsAnError) {
   absl::StatusOr<bool> at_commit = ops.MainAtCommit(request, base_);
   absl::StatusOr<bool> has_objects = ops.MainHasObjects(request, base_);
   absl::StatusOr<bool> has_keep_ref = ops.MainHasKeepRef(request, base_);
+  absl::StatusOr<bool> lane_is_clone = ops.LaneIsClone(1);
   Outcome merged = ops.MergeLaneMerge(Request("merge", "feature"));
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved), IsOk());
   EXPECT_THAT(keep_ref, StatusIs(absl::StatusCode::kResourceExhausted));
   EXPECT_THAT(at_commit, StatusIs(absl::StatusCode::kResourceExhausted));
   EXPECT_THAT(has_objects, StatusIs(absl::StatusCode::kResourceExhausted));
   EXPECT_THAT(has_keep_ref, StatusIs(absl::StatusCode::kResourceExhausted));
+  EXPECT_THAT(lane_is_clone, StatusIs(absl::StatusCode::kResourceExhausted));
   EXPECT_FALSE(merged.ok);
   EXPECT_THAT(merged.tail, HasSubstr("running merge_lane"));
 }
