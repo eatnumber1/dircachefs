@@ -367,6 +367,8 @@ TEST(Weakens, NormalizeReplacesLiteralsAndOperators) {
   // A changed Python assert method (the operator).
   EXPECT_EQ(Normalize("self.assertEqual(a, 42)"),
             Normalize("self.assertNotEqual(a, 43)"));
+  // A name that starts `assert` but is not an assert method stays whole.
+  EXPECT_NE(Normalize("assertion(a, 42)"), Normalize("assertEqual(a, 42)"));
   // Different identifiers are not the same assertion.
   EXPECT_NE(Normalize("EXPECT_EQ(a, 42)"), Normalize("EXPECT_EQ(b, 42)"));
 }
