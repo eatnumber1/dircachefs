@@ -46,11 +46,15 @@ using ::testing::FieldsAre;
 using ::testing::Optional;
 using ::testing::Pair;
 
+constexpr int64_t kBtimeSeconds = -5;
+constexpr uint32_t kBtimeNanoseconds = 123;
+
 TEST(KnownBtimeTest, ReportedBirthTimeIsKnown) {
   struct statx stx{};
   stx.stx_mask = STATX_BTIME;
-  stx.stx_btime = {.tv_sec = -5, .tv_nsec = 123};
-  EXPECT_THAT(KnownBtime(stx), Optional(FieldsAre(-5, 123)));
+  stx.stx_btime = {.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
+  EXPECT_THAT(KnownBtime(stx),
+              Optional(FieldsAre(kBtimeSeconds, kBtimeNanoseconds)));
 }
 
 TEST(KnownBtimeTest, ReportedEpochIsKnown) {
@@ -62,7 +66,7 @@ TEST(KnownBtimeTest, ReportedEpochIsKnown) {
 TEST(KnownBtimeTest, UnreportedPoisonedBirthTimeIsUnknown) {
   struct statx stx{};
   stx.stx_mask = STATX_BASIC_STATS;
-  stx.stx_btime = {.tv_sec = 42, .tv_nsec = 123};
+  stx.stx_btime = {.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
   EXPECT_EQ(KnownBtime(stx), std::nullopt);
 }
 
@@ -77,7 +81,7 @@ TEST(BtimesAgreeTest, TwoUnknownBirthTimesAgree) {
 }
 
 TEST(BtimesAgreeTest, AnUnknownBirthTimeAgreesWithAnyKnownValue) {
-  struct timespec btime{.tv_sec = 42, .tv_nsec = 123};
+  struct timespec btime{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
   EXPECT_TRUE(BtimesAgree(std::nullopt, btime));
   EXPECT_TRUE(BtimesAgree(btime, std::nullopt));
   EXPECT_TRUE(BtimesAgree(std::nullopt, timespec{}));
@@ -85,7 +89,7 @@ TEST(BtimesAgreeTest, AnUnknownBirthTimeAgreesWithAnyKnownValue) {
 }
 
 TEST(BtimesAgreeTest, EqualKnownBirthTimesAgree) {
-  struct timespec btime{.tv_sec = -5, .tv_nsec = 123};
+  struct timespec btime{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
   EXPECT_TRUE(BtimesAgree(btime, btime));
 }
 
@@ -94,21 +98,21 @@ TEST(BtimesAgreeTest, TwoKnownEpochsAgree) {
 }
 
 TEST(BtimesAgreeTest, DifferentSecondsDisagree) {
-  struct timespec a{.tv_sec = 42, .tv_nsec = 123};
-  struct timespec b{.tv_sec = 43, .tv_nsec = 123};
+  struct timespec a{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
+  struct timespec b{.tv_sec = kBtimeSeconds + 1, .tv_nsec = kBtimeNanoseconds};
   EXPECT_FALSE(BtimesAgree(a, b));
   EXPECT_FALSE(BtimesAgree(b, a));
 }
 
 TEST(BtimesAgreeTest, DifferentNanosecondsDisagree) {
-  struct timespec a{.tv_sec = 42, .tv_nsec = 123};
-  struct timespec b{.tv_sec = 42, .tv_nsec = 124};
+  struct timespec a{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
+  struct timespec b{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds + 1};
   EXPECT_FALSE(BtimesAgree(a, b));
   EXPECT_FALSE(BtimesAgree(b, a));
 }
 
 TEST(BtimesAgreeTest, KnownEpochDisagreesWithKnownNonzeroBirthTime) {
-  struct timespec btime{.tv_sec = 42, .tv_nsec = 123};
+  struct timespec btime{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
   EXPECT_FALSE(BtimesAgree(timespec{}, btime));
   EXPECT_FALSE(BtimesAgree(btime, timespec{}));
 }
