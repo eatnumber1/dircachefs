@@ -393,11 +393,11 @@ struct BeforeObject {
 using Before = std::map<ObjectKey, BeforeObject>;
 
 absl::StatusOr<Before> Remember(std::string_view root,
-                               const std::vector<std::string> &names) {
+                                const std::vector<std::string> &names) {
   Before before;
   for (size_t i = 0; i < names.size(); ++i) {
     auto st = backing::Fstatat(DirFd::Cwd(), Path(root, names[i]),
-                              AT_SYMLINK_NOFOLLOW);
+                               AT_SYMLINK_NOFOLLOW);
     if (st.ok()) {
       before.emplace(ObjectKey(st->st_dev, st->st_ino),
                      BeforeObject{.name = i, .st = *st});
