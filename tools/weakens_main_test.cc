@@ -2,9 +2,6 @@
 // The command's exit contract (tools/weakens_main.cc), over a fake git on PATH.
 #include <fcntl.h>
 
-#include <cstddef>
-#include <cstdio>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,10 +26,10 @@ namespace dcfs::weakens {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::testing::HasSubstr;
-using ::testing::Not;
 using test_first::CommandResult;
 using test_first::ProcessRunner;
+using ::testing::HasSubstr;
+using ::testing::Not;
 
 constexpr char kTool[] = "/test/data/weakens_tool_static";
 constexpr char kFakeBin[] = "/tmp/weakens-bin";
@@ -73,10 +70,10 @@ absl::Status FakeGit(std::string_view command) {
     return absl::InternalError("git failed");
   }
   ASSIGN_OR_RETURN(std::string cwd, syscalls::getcwd());
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::Openat(DirFd::Cwd(), kCalls,
-                                   O_CREAT | O_APPEND | O_WRONLY,
-                                   kExecutableMode));
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      backing::Openat(DirFd::Cwd(), kCalls, O_CREAT | O_APPEND | O_WRONLY,
+                      kExecutableMode));
   std::string call = absl::StrCat("git ", command, " (in ", cwd, ")\n");
   RETURN_IF_ERROR(backing::Write(fd, call.data(), call.size()).status());
   if (command == "rev-parse") {
@@ -119,9 +116,7 @@ class MainTest : public ::testing::Test {
     return runner.Run(argv);
   }
 
-  static absl::StatusOr<std::string> Calls() {
-    return ReadFile(kCalls);
-  }
+  static absl::StatusOr<std::string> Calls() { return ReadFile(kCalls); }
 };
 
 TEST_F(MainTest, AnAcceptedSliceExitsZeroAndPrintsTheReport) {
@@ -144,10 +139,9 @@ TEST_F(MainTest, ADeletedTestWithoutATrailerExitsThree) {
 
 TEST_F(MainTest, TheWorkspaceFlagOverridesTheEnvironmentAndKeepsTheRefusal) {
   ASSERT_THAT(WriteExecutable(kDiff, kDeletedTest), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      CommandResult result,
-      Tool({"--first=A", "--last=B",
-            absl::StrCat("--workspace=", kOtherWorkspace)}));
+  ASSERT_OK_AND_ASSIGN(CommandResult result,
+                       Tool({"--first=A", "--last=B",
+                             absl::StrCat("--workspace=", kOtherWorkspace)}));
   EXPECT_EQ(result.exit_code, 3) << result.output;
   EXPECT_THAT(result.output, HasSubstr("weakens: REJECTED"));
   ASSERT_OK_AND_ASSIGN(std::string calls, Calls());
@@ -157,9 +151,10 @@ TEST_F(MainTest, TheWorkspaceFlagOverridesTheEnvironmentAndKeepsTheRefusal) {
 
 TEST_F(MainTest, AWeakensTrailerWithAReasonExitsZero) {
   ASSERT_THAT(WriteExecutable(kDiff, kDeletedTest), IsOk());
-  ASSERT_THAT(WriteExecutable(kMessage,
-                             "process: remove test\n\nWeakens: duplicate case\n"),
-              IsOk());
+  ASSERT_THAT(
+      WriteExecutable(kMessage,
+                      "process: remove test\n\nWeakens: duplicate case\n"),
+      IsOk());
   ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B"}));
   EXPECT_EQ(result.exit_code, 0) << result.output;
   EXPECT_THAT(result.output, HasSubstr("weakens: ACCEPTED"));
@@ -197,10 +192,10 @@ TEST_F(MainTest, AFailingGitIsNoVerdictNeverAPass) {
 }  // namespace dcfs::weakens
 
 // The fake git shares the test executable so the guest needs no interpreter.
-// NOLINTNEXTLINE(bugprone-exception-escape): only allocation failure can escape.
+// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc escapes.
 int main(int argc, char **argv) {
-  std::span args(argv, static_cast<size_t>(argc));
-  if (std::string_view(args.front()) == "git") {
+  std::vector<std::string> args(argv, argv + argc);
+  if (args.front() == "git") {
     absl::Status result = dcfs::weakens::FakeGit(args[1]);
     if (!result.ok()) {
       absl::FPrintF(stderr, "%s\n", result.ToString());

@@ -543,10 +543,9 @@ TEST_F(HistoryTest, AGateThatRefusesOnlyWeakensNamesWeakensInTheError) {
   Commit("1.1: code", "a.cc");
   Write(root_, "gate_refuses_weakens", "");
 
-  EXPECT_THAT(Run(),
-              StatusIs(absl::StatusCode::kInternal,
-                       AllOf(HasSubstr("the gate could not run weakens"),
-                             HasSubstr("bazel_gate: refusing to run"))));
+  EXPECT_THAT(Run(), StatusIs(absl::StatusCode::kInternal,
+                              AllOf(HasSubstr("the gate could not run weakens"),
+                                    HasSubstr("bazel_gate: refusing to run"))));
   EXPECT_THAT(BazelLog(), HasSubstr("run //tools:test_first_tool --"));
   EXPECT_THAT(BazelLog(), Not(HasSubstr("//tools:weakens_tool")));
   EXPECT_THAT(GateLog(), HasSubstr("run //tools:weakens_tool --"));
