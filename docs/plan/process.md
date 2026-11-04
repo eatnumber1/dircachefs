@@ -651,10 +651,13 @@ from the orchestrator on 2026-10-31).
   versions as code, what each costs, where else the choice shows up), one at a
   time, not in batches. russ reads the dated rulings in `docs/style.md`
   (generated) at his leisure and overrides any he disagrees with.
-- **DeepSeek v4 pro carries deciding reviews, in a narrow role: on the Ollama
-  Pro credit for as long as russ keeps the subscription, and on the prepaid
-  DeepSeek credit until the OpenCode Go month window resets on 2026-11-24**
-  (Main relaying russ, 2026-11-04: "Yes to your question about deepseek", to
+- **DeepSeek v4 pro carries deciding reviews, in a narrow role, on any route
+  (OpenCode Go, Ollama Pro, the prepaid DeepSeek credit) until the
+  model-quality foreman's evaluation on the 30-unit corpus replaces the seat
+  with measured results; only the prepaid DeepSeek entry ends on 2026-11-24,
+  when it returns to last resort** (Main relaying russ, 2026-11-04, and Main,
+  2026-11-04: the 11-24 date is about the prepaid credit as a stopgap until Go
+  Plus resets, not about the seat; "Yes to your question about deepseek", to
   the proposal below; the Ollama entry: Main relaying russ, 2026-11-04: "I'm
   on Ollama Pro now. It is perishable credit. Make sure it gets used."). This
   is an explicit exception to "the DeepSeek credit pool is last in every
@@ -696,28 +699,33 @@ from the orchestrator on 2026-10-31).
   trigger applies to it. F355's canary of the Go models is a separate row.
 - **kimi-k3 holds a deciding seat on the terms of
   `deepseek-deciding-role.md`** (Main relaying russ, 2026-11-04: "For the Kimi
-  question: yes I agree."): kimi-k3 on any provider (`ollama-cloud/kimi-k3`
-  and `opencode-go/kimi-k3` are in the chain) is a deciding entry of
-  `dcfs-reviewer`, for the steps that rule allows and with the trust it gives
-  DeepSeek. One difference: kimi-k3's entries come after the DeepSeek entries
-  in the `dcfs-reviewer` chain, because a kimi review costs more than a
-  DeepSeek one (Kimi K3 is $3.00 in and $15.00 out a million tokens,
-  `docs/plan/notes/kimi-deepseek-capacity-2026-11-04.md`), so most reviews go
-  to DeepSeek and "the DeepSeek credit pool is last in every chain"
+  question: yes I agree."): kimi-k3 on any route (`ollama-cloud/kimi-k3` and
+  `opencode-go/kimi-k3` are in the chain), until the model-quality foreman's
+  evaluation on the 30-unit corpus replaces the seat with measured results, is
+  a deciding entry of `dcfs-reviewer`, for the steps that rule allows and with
+  the trust it gives DeepSeek. One difference: kimi-k3's entries come after
+  the DeepSeek entries in the `dcfs-reviewer` chain, because a kimi review
+  costs more than a DeepSeek one (Kimi K3 is $3.00 in and $15.00 out a million
+  tokens, `docs/plan/notes/kimi-deepseek-capacity-2026-11-04.md`), so most
+  reviews go to DeepSeek and "the DeepSeek credit pool is last in every chain"
   (`docs/plan/efforts/observability/AGENTS.md`, Rulings) gives way here.
 
-  Why: the model-quality foreman re-checked the F211 key, and the re-check
-  turned unit U1's key from MERGE to FIX; U2 was not re-checked, and U3, U4
-  and K24 stand. On the re-checked key DeepSeek and kimi-k3 (Ollama) each got
-  3 of 5 verdicts, so the five-unit screen cannot separate them
-  (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, "Scores against
-  the re-checked key"; the F211 note's 4 of 5 for DeepSeek was the first
-  scoring, on the old key). The land check of F493 matches `deepseek` in the
-  model id only; until F499 extends the land check to kimi (the second
-  reviewer and the `SENSITIVE_PATHS` refusal), neither is enforced for kimi:
-  the foreman requests the second reviewer, and keeps the protocol, model,
-  concurrency and guard steps off kimi-k3, as `deepseek-deciding-role.md`
-  excludes them.
+  Why: the seats of DeepSeek v4 pro and kimi-k3 rest on russ's rulings of
+  2026-11-04, not on the five-unit screen, which cannot tell a reviewer from a
+  constant (Main, 2026-11-04: kimi's FIX is trusted on DeepSeek's terms; the
+  U3 cell's base is not an ancestor of its tip, so its diff reverts plan rows
+  and a FIX there is defensible). The model-quality foreman re-checked the
+  F211 key, and the re-check turned unit U1's key from MERGE to FIX; U2 was
+  not re-checked, and U3, U4 and K24 stand. On the re-checked key DeepSeek and
+  kimi-k3 (Ollama) each got 3 of 5 verdicts, so the five-unit screen cannot
+  separate them (`docs/plan/notes/model-quality-calibration-2026-11-04.md`,
+  "Scores against the re-checked key"; the F211 note's 4 of 5 for DeepSeek was
+  the first scoring, on the old key). The land check of F493 matches
+  `deepseek` in the model id only; until F499 extends the land check to kimi
+  (the second reviewer and the `SENSITIVE_PATHS` refusal), neither is enforced
+  for kimi: the foreman requests the second reviewer, and keeps the protocol,
+  model, concurrency and guard steps off kimi-k3, as
+  `deepseek-deciding-role.md` excludes them.
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An

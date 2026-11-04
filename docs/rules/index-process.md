@@ -91,10 +91,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - The orchestrator and the style reviewer decide style questions; russ is asked
   rarely (russ, 2026-10-10).
   [process](/docs/rules/process/style-review-decides.md)
-- DeepSeek v4 pro (Ollama Pro credit first, then the prepaid credit until
-  2026-11-24) carries deciding reviews, never of protocol, model, concurrency or
-  guard steps; its FIX is trusted, its MERGE needs a second reviewer (russ,
-  2026-11-04). [process](/docs/rules/process/deepseek-deciding-role.md)
+- DeepSeek v4 pro (on any route, until the 30-unit evaluation replaces the seat;
+  the prepaid credit entry ends 2026-11-24) carries deciding reviews, never of
+  protocol, model, concurrency or guard steps; its FIX is trusted, its MERGE
+  needs a second reviewer (russ, 2026-11-04).
+  [process](/docs/rules/process/deepseek-deciding-role.md)
 - kimi-k3 holds a deciding seat on the DeepSeek terms, after the DeepSeek
   entries in the dcfs-reviewer chain (Main relaying russ, 2026-11-04).
   [process](/docs/rules/process/kimi-deciding-role.md)
