@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: MIT
 // The differential oracle of
 // docs/plan/notes/p6-rename-tests-design-2026-10-31.md section 4 (T1): each
-// case builds one fixture twice, in a new directory of the dcfs
-// mount and in a new directory of the backing filesystem that dcfs has never
-// been asked about, runs the same renameat2(2) on both, and requires the same
-// errno, the same names (type, mode, link count, size, owner, which object each
-// name is, the listing of every directory) and, with the caches dropped, the
-// same answer from dcfs again with the backing device read not at all: what
-// dcfs recorded after success or re-resolved after failure is what the backing
+// case builds one fixture twice, in a new directory of the dcfs mount and in a
+// new directory of the backing filesystem that dcfs has never been asked
+// about, runs the same renameat2(2) on both, and requires the same errno, the
+// same names (type, mode, link count, size, owner, which object each name is,
+// the listing of every directory) and, with the caches dropped, the same
+// answer from dcfs again with the backing device read not at all: what dcfs
+// recorded after success or re-resolved after failure is what the backing
 // holds (RenameObservedAtomic's shape half and RenameErrorAtomic in
-// formal/dcfs.tla). Inode numbers differ between the trees,
-// so objects are compared as the relation "this name names what that name
-// named".
+// formal/dcfs.tla). Inode numbers differ between the trees, so objects are
+// compared as the relation "this name names what that name named".
 
 #include <fcntl.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
@@ -39,6 +38,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -149,6 +149,8 @@ struct Case {
   // Check that the fixture reaches its named outcome; the twin, not this list,
   // remains the oracle for dcfs.
   std::vector<std::string> errnos = {"ok"};
+  // Names observed beyond the fixture's and the call's, such as `..` and the
+  // children of a moved directory.
   std::vector<std::string> extra_names;
 };
 
@@ -167,7 +169,7 @@ constexpr mode_t kOwnerWritesGroupReads = 0640;
 
 std::vector<Case> Cases() {
   return {
-      // R1/R10/R13: the move shapes of RenameObservedAtomic. Observe lists
+      // The move shapes of RenameObservedAtomic. Observe lists
       // each parent before and after, and checks the cached subtree and '..'.
       {.name = "file_free",
        .fixture = {File("a")},
@@ -200,7 +202,7 @@ std::vector<Case> Cases() {
        .fixture = {File("target"), Symlink("a", "target"), File("longer")},
        .old_path = "a",
        .new_path = "longer"},
-      // R6/R12: RenameObservedAtomic's swap, including different types and
+      // RenameObservedAtomic's swap, including different types and
       // parents. The child and '..' must follow the directory, not its name.
       {.name = "exchange_files",
        .fixture = {File("a"), File("longer")},
@@ -219,7 +221,7 @@ std::vector<Case> Cases() {
        .old_path = "a",
        .new_path = "b",
        .flags = kNoreplace},
-      // R2/R11: M1 has no hard links; compare the identity and link-count
+      // Hard links: compare the identity and link-count
       // relations directly with the native twin, including the surviving link.
       {.name = "same_inode",
        .fixture = {File("a"), Hardlink("b", "a")},
@@ -233,7 +235,7 @@ std::vector<Case> Cases() {
        .fixture = {File("a"), Hardlink("other", "a")},
        .old_path = "a",
        .new_path = "b"},
-      // R14/R16: bytes, not UTF-8; the one-over case below keeps ENAMETOOLONG.
+      // Names are bytes, not UTF-8; the one-over case below keeps ENAMETOOLONG.
       {.name = "name_max",
        .fixture = {File("a")},
        .old_path = "a",
@@ -242,7 +244,7 @@ std::vector<Case> Cases() {
        .fixture = {File("a\x80\xff")},
        .old_path = "a\x80\xff",
        .new_path = "b\xfe\x80"},
-      // R15/CacheNeverWrong: non-default mode and a second link make the
+      // The cache is never wrong: non-default mode and a second link make the
       // moved object's attributes distinguishable. Times use before/after
       // relations, never wall-clock equality between independent trees.
       {.name = "attributes",
@@ -387,7 +389,7 @@ std::vector<std::string> ObservedNames(const Case &c) {
 
 using ObjectKey = std::pair<dev_t, ino_t>;
 struct BeforeObject {
-  size_t name;
+  size_t name_index;  // into the observed names
   struct stat st;
 };
 using Before = std::map<ObjectKey, BeforeObject>;
@@ -400,10 +402,13 @@ absl::StatusOr<Before> Remember(std::string_view root,
                                AT_SYMLINK_NOFOLLOW);
     if (st.ok()) {
       before.emplace(ObjectKey(st->st_dev, st->st_ino),
-                     BeforeObject{.name = i, .st = *st});
-    } else if (StatusToErrno(st.status()) != ENOENT &&
-               StatusToErrno(st.status()) != ENOTDIR &&
-               StatusToErrno(st.status()) != ELOOP) {
+                     BeforeObject{.name_index = i, .st = *st});
+      continue;
+    }
+    // A name that is not there (ENOENT), has a file for a parent (ENOTDIR) or
+    // goes through a symlink loop (ELOOP) is a case's fixture, not a failure.
+    int error = StatusToErrno(st.status());
+    if (error != ENOENT && error != ENOTDIR && error != ELOOP) {
       return st.status();
     }
   }
@@ -417,11 +422,14 @@ int TimeOrder(absl::Time after, absl::Time before) {
 
 // A line for each of `names` under `root`: its errno, or its type and mode,
 // link count, size, owner, which earlier name names the same object, and for a
-// directory its listing. Names are numbered, not printed: one is 256 bytes.
+// directory its listing. Given the `before` of Remember, a name also says which
+// remembered name its object was and the order of its mtime and ctime against
+// that object's earlier ones. Names are numbered, not printed: one is 256
+// bytes.
 absl::StatusOr<std::vector<std::string>> Observe(
     std::string_view root, const std::vector<std::string> &names,
-    const Before &before = {}) {
-  std::map<std::pair<dev_t, ino_t>, size_t> first_name;
+    absl::optional_ref<const Before> before = std::nullopt) {
+  std::map<ObjectKey, size_t> first_name;
   std::vector<std::string> lines;
   for (size_t i = 0; i < names.size(); ++i) {
     std::string path = Path(root, names[i]);
@@ -436,13 +444,13 @@ absl::StatusOr<std::vector<std::string>> Observe(
     std::string line = absl::StrFormat(
         "#%d mode=%07o links=%d size=%d owner=%d:%d object=#%d", i, st->st_mode,
         st->st_nlink, st->st_size, st->st_uid, st->st_gid, same);
-    if (!before.empty()) {
-      auto original = before.find(ObjectKey(st->st_dev, st->st_ino));
-      if (original == before.end()) {
+    if (before.has_value()) {
+      auto original = before->find(ObjectKey(st->st_dev, st->st_ino));
+      if (original == before->end()) {
         absl::StrAppend(&line, " original=foreign");
       } else {
         const struct stat &old = original->second.st;
-        absl::StrAppend(&line, " original=#", original->second.name,
+        absl::StrAppend(&line, " original=#", original->second.name_index,
                         " mtime_order=",
                         TimeOrder(absl::TimeFromTimespec(st->st_mtim),
                                   absl::TimeFromTimespec(old.st_mtim)),
