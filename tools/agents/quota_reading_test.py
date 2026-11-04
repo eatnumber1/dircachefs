@@ -60,6 +60,8 @@ MINIMAX_PANEL = (
     "week  4.0% used  resets 2026-11-11T03:56:09Z\n"
 )
 
+OLLAMA_PANEL = "month  25.0% used  resets 2026-12-04T17:17:55Z\n"
+
 
 class MeterFixture(unittest.TestCase):
     """Fake meters behind the Env's runner; each is its text or a failure."""
@@ -80,6 +82,7 @@ class MeterFixture(unittest.TestCase):
         self.go = GO_PANEL
         self.cloudflare = CLOUDFLARE_PANEL
         self.minimax = MINIMAX_PANEL
+        self.ollama = OLLAMA_PANEL
         self.env.runner = self.runner
 
     def runner(self, cmd, **kwargs):
@@ -92,6 +95,8 @@ class MeterFixture(unittest.TestCase):
             text = self.cloudflare
         elif cmd == ["python3", "-I", "tools/agents/minimax_meter.py"]:
             text = self.minimax
+        elif cmd == ["python3", "-I", "tools/agents/ollama_meter.py"]:
+            text = self.ollama
         elif cmd[0] == "python3":
             text = self.claude
         else:
@@ -137,6 +142,8 @@ class QuotaReadingTest(MeterFixture):
             "MiniMax five-hour: 1% used, resets 2026-11-04T08:56:09Z", text)
         self.assertIn(
             "MiniMax week: 4% used, resets 2026-11-11T03:56:09Z", text)
+        self.assertIn(
+            "Ollama Pro month: 25% used, resets 2026-12-04T17:17:55Z", text)
         self.assertNotIn("unreadable", text)
 
     def test_marks_claude_unreadable_when_its_meter_fails(self):
@@ -223,6 +230,16 @@ class QuotaReadingTest(MeterFixture):
         self.assertIn("MiniMax five-hour: unreadable", text)
         self.assertIn("MiniMax week: unreadable", text)
         self.assertIn("Cloudflare Workers AI daily: 25% used", text)
+
+    def test_marks_ollama_unreadable_when_its_meter_fails(self):
+        self.ollama = subprocess.CalledProcessError(
+            1, "python3 -I tools/agents/ollama_meter.py")
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("Ollama Pro month: unreadable", text)
+        self.assertIn("MiniMax week: 4% used", text)
 
     def test_marks_cloudflare_unreadable_on_a_bad_line(self):
         self.cloudflare = "daily  lots used\n"

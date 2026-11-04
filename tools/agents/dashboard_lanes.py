@@ -379,6 +379,7 @@ POOL_ORDER = [
     "Cloudflare Workers AI daily",
     "MiniMax five-hour",
     "MiniMax week",
+    "Ollama Pro month",
 ]
 
 
@@ -666,6 +667,28 @@ def parse_minimax_usage(text):
     return rows
 
 
+# The one line ollama_meter.py prints: the window's label, percent used and
+# reset.
+OLLAMA_LINE_RE = re.compile(r"^month\s+(\d+\.\d)% used\s+resets (\S+)$")
+
+
+def parse_ollama_usage(text):
+    """The one Ollama Pro row of ollama_meter.py's line.
+
+    Text that is not exactly that line raises ValueError, as
+    parse_cloudflare_usage does.
+    """
+    lines = text.splitlines()
+    m = OLLAMA_LINE_RE.match(lines[0]) if len(lines) == 1 else None
+    if not m:
+        raise ValueError("not an ollama_meter line")
+    return [{
+        "pool": "Ollama Pro month",
+        "used_pct": float(m.group(1)),
+        "resets": m.group(2),
+    }]
+
+
 def run_meter(cmd, runner, env, **kwargs):
     cmd_name = " ".join(cmd)
     try:
@@ -893,6 +916,31 @@ def read_minimax_meter(env, runner):
     )
 
 
+def read_ollama_meter(env, runner):
+    """The text of ollama_meter.py's line; None if it could not be read.
+
+    Its stderr names the failure, never the key (the module never prints
+    it), so the one-line note run_meter prints from it is safe.
+    """
+    return run_meter(
+        ["python3", "-I", "tools/agents/ollama_meter.py"],
+        runner,
+        env,
+        cwd=env.main_repo,
+        # Bounds the child process, which cannot say it is stuck
+        # (docs/rules/style/no-timers.md, rule-no-timers), and caps a reply
+        # that trickles. Above the meter's own 15 s request bound
+        # (ollama_meter.TIMEOUT_S, tested), so a stalled read reports the
+        # meter's own failure first. 90 s is the literal most read_* meters
+        # use (agy's is 120 s); its source is owed by F485, which waits for
+        # russ's ruling.
+        timeout=90,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
 def quota(env):
     runner = getattr(env, "runner", None) or subprocess.run
     claude_out = read_claude_meter(env, runner)
@@ -901,6 +949,7 @@ def quota(env):
     go_out = read_go_meter(env, runner)
     cloudflare_out = read_cloudflare_meter(env, runner)
     minimax_out = read_minimax_meter(env, runner)
+    ollama_out = read_ollama_meter(env, runner)
 
     existing = load_json(env.path("quota.json"), [])
     by_pool = {r["pool"]: r for r in existing if "pool" in r}
@@ -957,6 +1006,14 @@ def quota(env):
         except (ValueError, TypeError, KeyError, IndexError) as e:
             env.stderr.write(
                 "dashboard_lanes: parse minimax_meter: %r\n" % e)
+
+    if ollama_out is not None:
+        try:
+            for r in parse_ollama_usage(ollama_out):
+                by_pool[r["pool"]] = r
+        except (ValueError, TypeError, KeyError, IndexError) as e:
+            env.stderr.write(
+                "dashboard_lanes: parse ollama_meter: %r\n" % e)
 
     ordered_rows = []
     for p in POOL_ORDER:

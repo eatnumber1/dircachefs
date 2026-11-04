@@ -109,7 +109,10 @@ py_test(
     srcs = ["dashboard_lanes_test.py"],
     data = glob(["testdata/*"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":dashboard_lanes_lib"],
+    deps = [
+        ":dashboard_lanes_lib",
+        ":ollama_meter_lib",
+    ],
 )
 
 # Runs queued steps end to end on Gemini in a lane using stream-json mode.
@@ -137,6 +140,7 @@ py_library(
         "harness_report.py",
         "minimax_meter.py",
         "model_chain.py",
+        "ollama_meter.py",
         "opencode_go.py",
         "openrouter_meter.py",
         "pick_cost.py",
@@ -362,6 +366,25 @@ py_test(
     srcs = ["minimax_meter_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":minimax_meter_lib"],
+)
+
+# The Ollama Pro allowance meter (GET /api/balance), read by quota_reading and
+# dashboard_lanes through its command line. Its test uses a fake opener;
+# nothing in Bazel reaches the network.
+py_library(
+    name = "ollama_meter_lib",
+    srcs = ["ollama_meter.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "ollama_meter_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ollama_meter_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":ollama_meter_lib"],
 )
 
 # Classifies a lane clone's local branches against the base and, with

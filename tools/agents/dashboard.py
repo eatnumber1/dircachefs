@@ -58,7 +58,7 @@ QUESTION_COLUMNS = ["id", "date", "kind", "text", "provisional", "status"]
 QUESTION_KINDS = {"question", "approval", "review", "denial"}
 
 POOL_KINDS = {"weekly", "monthly", "session", "daily", "credit"}
-USAGE_METERS = {"claude_usage", "agy", "minimax"}
+USAGE_METERS = {"claude_usage", "agy", "minimax", "ollama"}
 # The meters of a `credit` pool: OpenCode's per-model cost against a ceiling,
 # and a provider's own prepaid balance (DeepSeek).
 CREDIT_METERS = {"opencode_cost", "deepseek_balance"}

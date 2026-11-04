@@ -1390,7 +1390,8 @@ the one to use, and `/quota` printed the same pools), the ChatGPT Plus
 windows (`codex_meter.py --json`), the OpenCode Go windows
 (`opencode_go.py`, text only: it has no --json flag) and the Cloudflare
 Workers AI daily neurons (`cloudflare_meter.py`, one text line) and the
-MiniMax M Plan windows (`minimax_meter.py`, two text lines). A meter
+MiniMax M Plan windows (`minimax_meter.py`, two text lines) and the Ollama
+Pro month (`ollama_meter.py`, one text line). A meter
 that fails, or a panel that lacks a pool, marks that pool unreadable; it never
 guesses, never carries over an earlier reading and never reads a partial panel
 as 0%. A Go window that has not started prints `not started` instead of a
@@ -1398,7 +1399,7 @@ reset. The reason is on stderr. Exit status 1 if any pool is unreadable, else
 0. It writes no dashboard file: `dashboard_lanes.py quota` records readings,
 with the same readers (`read_claude_meter`, `read_agy_meter`,
 `read_codex_meter`, `read_go_meter`, `read_cloudflare_meter`,
-`read_minimax_meter`) and the same
+`read_minimax_meter`, `read_ollama_meter`) and the same
 parsers. The partial-capture fix the plan queued for that command (a reading
 that does not parse is skipped, never recorded as 0) is in
 `parse_claude_usage`, tested by
@@ -1434,6 +1435,33 @@ and `MiniMax week` (`parse_minimax_usage`: exactly those two lines), and
 `quota_reading.py` prints them; `pools.toml` names them with `meter = "minimax"`
 and `reading` the row. The tests are
 `//tools/agents:minimax_meter_test`, with a fake opener (no network).
+
+## ollama_meter
+
+Reads the Ollama Pro included allowance (a perishable monthly credit) with
+`python3 -I tools/agents/ollama_meter.py`: `GET https://ollama.com/api/balance`
+with the account's key as a bearer. The endpoint is not in Ollama's docs; it
+was found by probing on 2026-11-04. The reply holds `included`
+(`balance_usd`, `allowance_usd` and a `period` with `from` and `until`) and
+`purchased` (`balance_usd`); percent used is the spent share of the
+allowance and the reset is `period.until`. `GET /api/usage` (seven days of
+request and token counts) is not read: the meter needs only the spent share
+and the reset, and the balance gives both. The key is the one line of
+`~/.config/opencode/ollama.key`, sent as a bearer and never printed (the test
+fails if it appears in any output). It prints one
+line with the label, the percent used and the reset (the spacing is
+this module's own):
+
+```
+month  25.0% used  resets 2026-12-04T17:17:55Z
+```
+
+Any other shape, a balance outside 0 to the allowance or a reset that is not
+a UTC time is an error, exit status 1. `dashboard_lanes.py quota` records the
+row `Ollama Pro month` (`parse_ollama_usage`) and `quota_reading.py` prints
+it. A pool shows it when `pools.toml` names it with `meter = "ollama"` and
+`reading = "Ollama Pro month"`. The tests
+are `//tools/agents:ollama_meter_test`, with a fake opener (no network).
 
 ## stale_branches
 
