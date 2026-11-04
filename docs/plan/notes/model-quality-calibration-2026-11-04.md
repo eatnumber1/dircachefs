@@ -2,9 +2,9 @@
 
 Knuth (model-quality foreman). This note re-checks the key of the blind F211
 deciding-reviewer screen (`f211-blind-screen-2026-11-04.md`) and states what a
-pass on that screen tells us. The Opus and Sonnet control runs it asks for
-are not run yet. They wait for Max capacity, which is held until the reset
-at 2026-11-06T08:00Z.
+pass on that screen tells us. Section 3 has the design of the comparison
+that replaces the five-unit screen. No model is the reference in it (russ,
+2026-11-04, below).
 
 ## 1. The F211 key, unit by unit
 
@@ -140,9 +140,10 @@ Three more limits:
 
 - **The key's own error caps the score.** On the five units, one key verdict
   was wrong (U1) and two lacked a real finding (U1 and K24). If a fraction e
-  of keys is wrong, a perfect reviewer scores about 1 - e. So a bar must sit
-  below the incumbent's measured score, and every unit where a strong model
-  disagrees with the key is re-adjudicated before it is scored.
+  of keys is wrong, a perfect reviewer scores about 1 - e. So every unit
+  where any model disagrees with the key is re-adjudicated against git and
+  the merged fix before it is scored. The re-check decides, never a model's
+  opinion.
 - **Paired comparison is cheaper.** All models see the same units, so two
   models are compared on the units where they differ (McNemar's test), not
   by two independent intervals. Units both get right, or both get wrong, carry
@@ -156,10 +157,40 @@ Three more limits:
 
 1. No bar from the five-unit screen is enforced as a pass or fail of a model.
    Its scores are reported with their intervals.
-2. The bar is set relative to the incumbents. Opus and Sonnet run blind on
-   the same units, and a candidate is compared with them by McNemar's test on
-   the paired units. A candidate passes when it is not worse than the
-   incumbent by more than the margin the corpus size can resolve.
+2. No model is the reference (russ, 2026-11-04: "don't necessarily hold
+   Opus as the gold standard. I'd ideally like a fair test across all models
+   and all families, to see if Opus is actually the best."). The design:
+   - Every model runs the same corpus blind on the same harness: Opus,
+     Sonnet, Haiku, DeepSeek v4 Pro, Kimi K3, GLM-5.3, MiniMax M3 and Flash,
+     gpt-6.1-sol, Gemini Flash and Argon when their pool is back, and Qwen
+     on Yubaba.
+   - The truth is the corrected keys, checked against git and the merged
+     fixes.
+   - Each bar is an absolute count on that truth, not a margin from any
+     model. Below is the proposal for the deciding role on 15 FIX and 15
+     MERGE units. It needs at least 12 of 15 FIX units called FIX with a key
+     defect named. It allows at most 3 of 15 MERGE units called FIX. Take
+     the two halves as independent. A reviewer with true rates of 0.9 and
+     0.1 passes each half 94% of the time and both 89%. At 0.8 and 0.2 it
+     passes both 42% of the time, and at 0.7 and 0.3 only 9%.
+   - Each model's recall and false-alarm rate is reported with its 95%
+     interval.
+   - Every pair of models is compared by exact McNemar on the units where
+     they differ, with Holm's correction over all the pairs.
+   - The ranking is reported as the groups the data cannot separate.
+   - Each run is paid from its own provider's pool, and the report gives its
+     cost per review. Those pools are the Ollama credit, the MiniMax plan,
+     ChatGPT Plus, DeepSeek prepaid within russ's terms, and Max for Claude
+     after the reset, through Lamport's budget.
+
+   What 30 units can show. For one pair at the 5% level, one model must be
+   right where the other is wrong on at least 6 units, with the reverse on
+   none, or 8 to 1, or 10 to 2. Twelve models make 66 pairs, and corrected
+   for all of them, the split needed is 12 to 0, 15 to 1 or 17 to 2. That is
+   about 40 points of accuracy on 30 units. So the comparison will separate
+   the strong models from the weak ones, but it will likely not order models
+   within a group. The report says so where it cannot. Ordering close models
+   takes the larger corpus F216's mutants give.
 3. The corpus grows to about 30 units for a deciding screen, half MERGE and
    half FIX, from our own history. The FIX units are real blockers and
    should-fixes, each with its fixing commit. The MERGE units are clean merges
