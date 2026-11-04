@@ -651,6 +651,28 @@ from the orchestrator on 2026-10-31).
   versions as code, what each costs, where else the choice shows up), one at a
   time, not in batches. russ reads the dated rulings in `docs/style.md`
   (generated) at his leisure and overrides any he disagrees with.
+- **The prepaid DeepSeek credit carries deciding reviews until the OpenCode Go
+  month window resets on 2026-11-24, in a narrow role** (Main relaying russ,
+  2026-11-04: "Yes to your question about deepseek", to the proposal below).
+  This is an explicit exception to "the DeepSeek credit pool is last in every
+  chain" (`docs/plan/efforts/observability/AGENTS.md`, Rulings) and to
+  `non-perishable-credits.md`: until that reset the credit is
+  treated as perishable, so `spend-perishable-quota.md` applies.
+  `deepseek/deepseek-v4-pro` may be the deciding reviewer of a non-protocol step
+  only: never a protocol, model, concurrency or guard step (russ's list; the
+  protocol part is the protocol row of `AGENTS.md` and
+  `docs/rules/index-protocol.md`), which stay on Opus. A FIX from it is trusted.
+  A MERGE from it is held by the orchestrator until a second reviewer from
+  another model family has recorded MERGE on the same tree. Until F493 lands the
+  orchestrator checks this by hand; after F493, land refuses the MERGE.
+
+  Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right, no false
+  FIX, about $0.16 a review, and one missed FIX (unit U4)
+  (`docs/plan/notes/f211-blind-screen-2026-11-04.md`). A model that never cried
+  wolf but once missed a defect earns trust for its FIX, not for its MERGE. The
+  chain entry is in `~/.config/dcfs/model_chains.toml` and the balance meter in
+  `pools.toml`. The orchestrator tells Main when the balance reaches $2 (Main
+  relaying russ, 2026-11-04). F355's canary of the Go models is a separate row.
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An

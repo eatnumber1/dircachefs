@@ -91,6 +91,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - The orchestrator and the style reviewer decide style questions; russ is asked
   rarely (russ, 2026-10-10).
   [process](/docs/rules/process/style-review-decides.md)
+- The prepaid DeepSeek credit carries deciding reviews until 2026-11-24, never
+  of protocol, model, concurrency or guard steps; its FIX is trusted, its MERGE
+  needs a second reviewer (russ, 2026-11-04).
+  [process](/docs/rules/process/deepseek-deciding-role.md)
 - Stop and report on any permission denial (russ, 2026-10-05).
   [process](/docs/rules/process/stop-on-denial.md)
 - Never push, open pull requests, publish or send anything outside the
