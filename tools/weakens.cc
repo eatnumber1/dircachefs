@@ -341,8 +341,12 @@ size_t NameEnd(std::string_view text, size_t i) {
 // Whether `name` is a Python assert method (assertEqual, assertNotEqual, ...):
 // `assert` followed by a capital, the operator the method asserts.
 bool IsPythonAssert(std::string_view name) {
-  return name.size() > 6 && name.starts_with("assert") &&
-         absl::ascii_isupper(static_cast<unsigned char>(name[6]));
+  constexpr std::string_view kAssert = "assert";
+  if (name.size() <= kAssert.size() || !name.starts_with(kAssert)) {
+    return false;
+  }
+  unsigned char c = static_cast<unsigned char>(name[kAssert.size()]);
+  return absl::ascii_isupper(c);
 }
 
 // The name that starts at `text[i]`, appended to `out`: an EXPECT_ or ASSERT_

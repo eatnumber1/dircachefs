@@ -53,8 +53,7 @@ absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff);
 //   named `suite.case`. A comment line declares none.
 // PythonTest: a `def test_...(` line, named by the function.
 // ShellTest: a `name() {` or `function name {` line whose name starts `test_`
-//   or `check_` (the guest scripts' checks, docs/style.md section 2) or ends
-//   `_test`, named by the function.
+//   or `check_` or ends `_test`, named by the function.
 // StarlarkTest: a BUILD-file line that calls a macro whose name ends `_test`,
 //   named by the macro. The call's `name = "..."` attribute, when it has one,
 //   is the identity the caller looks for (NameAttribute reads it).
