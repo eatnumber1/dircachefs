@@ -37,8 +37,11 @@ using ::absl_testing::IsOk;
 constexpr int kRounds = 32;
 constexpr int kDropEvery = 4;
 
+// `list` adds the directory listing, which is only checked once the writer is
+// idle: a readdir racing a rename may miss either name on the native btrfs
+// (measured: the twin run failed with it), so it cannot be an oracle then.
 absl::Status Probe(std::string_view root, const struct stat &first,
-                   const struct stat &second) {
+                   const struct stat &second, bool list) {
   std::string b = absl::StrCat(root, "/b");
   ASSIGN_OR_RETURN(struct stat st, syscalls::stat(b));
   auto allowed = [&](const struct stat &observed) {
@@ -63,6 +66,7 @@ absl::Status Probe(std::string_view root, const struct stat &first,
                      " expected ", first.st_ino, " or ", second.st_ino));
   }
 
+  if (!list) return absl::OkStatus();
   ASSIGN_OR_RETURN(std::vector<std::string> names,
                    testonly::ListDirectory(root));
   if (!::testing::Matches(::testing::Contains("b"))(names)) {
@@ -82,14 +86,14 @@ void Observe(std::string_view side, int observer, std::string_view root,
              absl::Status &result) {
   for (int round = 0; round < kRounds; ++round) {
     phase.arrive_and_wait();
-    Remember(result, Probe(root, a, b));
+    Remember(result, Probe(root, a, b, /*list=*/false));
     phase.arrive_and_wait();
     // Only dentries/inodes: unlike DropCachesQuiesced, do not freeze or sync
     // a filesystem while the writer is active. All probe fds are closed here.
     if (round % kDropEvery == 0) {
       Remember(result, WriteFile("/proc/sys/vm/drop_caches", "2\n"));
     }
-    Remember(result, Probe(root, a, b));
+    Remember(result, Probe(root, a, b, /*list=*/true));
     phase.arrive_and_wait();
   }
   EXPECT_THAT(result, IsOk())
@@ -106,7 +110,7 @@ void RunScenario(std::string_view side, std::string_view root) {
   ASSERT_THAT(WriteFile(b, "object b"), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat original_a, syscalls::stat(a));
   ASSERT_OK_AND_ASSIGN(struct stat original_b, syscalls::stat(b));
-  ASSERT_THAT(Probe(root, original_a, original_b), IsOk());
+  ASSERT_THAT(Probe(root, original_a, original_b, /*list=*/true), IsOk());
 
   // Exchange keeps b present in both directions. Ordinary moves back would
   // themselves remove b; hard-linked no-op renames never reach FUSE because
