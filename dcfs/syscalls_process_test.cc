@@ -154,5 +154,12 @@ TEST(SyscallsProcessTest, SchedSetaffinityOfSelfIsOk) {
   EXPECT_THAT(syscalls::sched_setaffinity(0, mask), IsOk());
 }
 
+TEST(SyscallsProcessTest, SchedSetaffinityWithAnEmptyMaskIsEinval) {
+  cpu_set_t mask;
+  CPU_ZERO(&mask);
+  absl::Status rc = syscalls::sched_setaffinity(0, mask);
+  EXPECT_EQ(StatusToErrno(rc), EINVAL);
+}
+
 }  // namespace
 }  // namespace dcfs
