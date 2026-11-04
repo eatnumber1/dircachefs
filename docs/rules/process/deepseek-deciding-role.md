@@ -29,9 +29,9 @@ Main relaying russ, 2026-11-04), and kimi-k3 (below), may be the
 deciding reviewer of a non-protocol step only: never a protocol,
 model, concurrency or guard step (russ's list; the protocol part is the
 protocol row of `AGENTS.md` and `docs/rules/index-protocol.md`), which
-stay on Opus. A FIX from it is
-trusted. A MERGE from it does not decide until a second reviewer from
-another model family has recorded MERGE on the same tree. The foreman
+stay on Opus. A FIX from it is trusted. A MERGE from it does not decide
+until a second reviewer from another model family has recorded MERGE on
+the same tree. The foreman
 whose deciding review is a DeepSeek MERGE requests that second reviewer
 itself, and the reviewers note it in the verdict (Main, 2026-11-04: not a
 hand-check by Main, which is clerk work); land refuses the MERGE without it
@@ -53,15 +53,19 @@ used, which the observability foreman paces to a target near 95% spent at
 the reset, not early exhaustion (Main relaying russ, 2026-11-04), and no $2
 trigger applies to it. F355's canary of the Go models is a separate row.
 
-**kimi-k3 holds the same seat on the same terms** (russ, 2026-11-04: "For the
-Kimi question: yes I agree."): `ollama-cloud/kimi-k3` and
-`opencode-go/kimi-k3` are deciding entries of `dcfs-reviewer`, non-protocol
-steps only, a FIX trusted, a MERGE needing a second reviewer from another
-family. They come after the DeepSeek entries, because a kimi review costs
-about $3.30 against $0.16 for DeepSeek's, so most reviews go to DeepSeek.
-Why: the rescored blind F211 screen gave kimi-k3 3 of 5 verdicts, the same
-as DeepSeek, and a five-unit screen cannot separate them
-(`docs/plan/notes/model-quality-calibration-2026-11-04.md`, the model-quality
-foreman's calibration). The land check of F493 matches `deepseek` in the
-model id only; until F498 extends it to kimi, the second reviewer for a kimi
-MERGE is the foreman's to request, as for DeepSeek's.
+**kimi-k3 holds the same seat on the same terms** (Main relaying russ,
+2026-11-04: "For the Kimi question: yes I agree."): kimi-k3 on any provider
+(`ollama-cloud/kimi-k3` and `opencode-go/kimi-k3` are in the chain) is a
+deciding entry of `dcfs-reviewer` for non-protocol steps only, a FIX
+trusted, a MERGE needing a second reviewer from another family. The
+2026-11-24 window above is DeepSeek's prepaid credit's alone; kimi-k3's
+seat has no end date. Its entries come after the DeepSeek ones, because a
+kimi review costs about $3.30 against $0.16 for DeepSeek's (Main relaying
+russ, 2026-11-04), so most reviews go to DeepSeek.
+Why: the model-quality foreman rescored the blind F211 screen against a
+corrected key, and kimi-k3 and DeepSeek both got 3 of 5 verdicts, so the
+five-unit screen cannot separate them (Knuth's calibration note,
+2026-11-04; the F211 note's 4 of 5 above is the first scoring, on the
+uncorrected key). The land check of F493 matches `deepseek` in the model id
+only; until F498 extends it to kimi, the second reviewer for a kimi MERGE
+is the foreman's to request, as for DeepSeek's.
