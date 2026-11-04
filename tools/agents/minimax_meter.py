@@ -117,6 +117,9 @@ def read_status(key_file, opener=urllib.request.urlopen):
 
 def main(argv, key=None, opener=urllib.request.urlopen,
          stdout=sys.stdout, stderr=sys.stderr):
+    if argv == ["--help"]:
+        stdout.write("usage: minimax_meter (no arguments)\n")
+        return 0
     if argv:
         stderr.write("usage: minimax_meter (no arguments)\n")
         return 2

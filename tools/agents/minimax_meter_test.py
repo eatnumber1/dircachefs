@@ -187,6 +187,12 @@ class MainTest(KeyFile):
         self.assertEqual(out, "")
         self.assertIn("usage", err)
 
+    def test_help_prints_usage_and_succeeds(self):
+        code, out, err = self.run_main(["--help"])
+        self.assertEqual(code, 0)
+        self.assertIn("usage", out)
+        self.assertEqual(err, "")
+
 
 if __name__ == "__main__":
     unittest.main()
