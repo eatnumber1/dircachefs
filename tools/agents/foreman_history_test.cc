@@ -170,7 +170,7 @@ except OSError as error:
   std::string gate_;
 };
 
-TEST_F(HistoryTest, ACleanBranchPassesBothChecksFromTheGateCheckout) {
+TEST_F(HistoryTest, ACleanBranchPassesTheChecksFromTheGateCheckout) {
   Commit("1.1: tests", "a_test.cc");
   std::string first = Git(lane_, {"rev-parse", "HEAD"});
   Commit("1.1: code", "a.cc");
@@ -178,21 +178,28 @@ TEST_F(HistoryTest, ACleanBranchPassesBothChecksFromTheGateCheckout) {
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
   EXPECT_EQ(outcome.commits.size(), 2);
-  ASSERT_EQ(outcome.checks.size(), 2);
+  ASSERT_EQ(outcome.checks.size(), 3);
   EXPECT_EQ(outcome.checks[0].name, "commit subjects");
   EXPECT_TRUE(outcome.checks[0].ok);
   // Main's copy of the script, run on the lane's range.
   EXPECT_THAT(outcome.checks[0].output, HasSubstr("from " + gate_));
   EXPECT_EQ(outcome.checks[1].name, "test first");
   EXPECT_TRUE(outcome.checks[1].ok) << outcome.checks[1].output;
-  // test_first_tool is run from the gate with --workspace naming the lane and
-  // --first the first commit above the base.
+  EXPECT_EQ(outcome.checks[2].name, "weakens");
+  EXPECT_TRUE(outcome.checks[2].ok) << outcome.checks[2].output;
+  // test_first_tool and weakens_tool are run from the gate with --workspace
+  // naming the lane and --first the first commit above the base.
   EXPECT_EQ(BazelLog(),
             absl::StrCat("cwd=", gate_,
                          " args=run //tools:test_first_tool -- "
                          "--workspace=",
+                         lane_, " --first=", first, " --last=HEAD\n",
+                         "cwd=", gate_,
+                         " args=run //tools:weakens_tool -- "
+                         "--workspace=",
                          lane_, " --first=", first, " --last=HEAD\n"));
-  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_EQ(DescribeHistory(outcome),
+            "commit subjects ok; test first ok; weakens ok");
   // The Bazel of the check went through main's gate, from the gate checkout.
   EXPECT_THAT(GateLog(),
               HasSubstr(absl::StrCat(
@@ -207,13 +214,14 @@ TEST_F(HistoryTest, ABadSubjectFailsTheSubjectsCheckAndTestFirstStillRuns) {
 
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
-  ASSERT_EQ(outcome.checks.size(), 2);
+  ASSERT_EQ(outcome.checks.size(), 3);
   EXPECT_FALSE(outcome.checks[0].ok);
   EXPECT_EQ(outcome.checks[0].exit_code, 1);
   EXPECT_THAT(outcome.checks[0].output, HasSubstr("bad subject: oops"));
   EXPECT_TRUE(outcome.checks[1].ok);
+  EXPECT_TRUE(outcome.checks[2].ok);
   EXPECT_EQ(DescribeHistory(outcome),
-            "commit subjects FAILED (exit 1); test first ok");
+            "commit subjects FAILED (exit 1); test first ok; weakens ok");
 }
 
 TEST_F(HistoryTest, AFailingTestFirstCheckIsAFindingWithItsOutput) {
@@ -223,7 +231,8 @@ TEST_F(HistoryTest, AFailingTestFirstCheckIsAFindingWithItsOutput) {
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
   EXPECT_EQ(DescribeHistory(outcome),
-            "commit subjects ok; test first FAILED (exit 1)");
+            "commit subjects ok; test first FAILED (exit 1); "
+            "weakens FAILED (exit 1)");
   EXPECT_THAT(
       HistoryReport(outcome),
       HasSubstr(absl::StrCat("$ python3 -I tools/agents/bazel_gate.py ", root_,
@@ -267,8 +276,10 @@ TEST_F(HistoryTest, ASliceOfDocsPlanFilesAloneSkipsTestFirst) {
 
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
-  EXPECT_EQ(DescribeHistory(outcome),
-            "commit subjects ok; test first: not applicable, plan-only slice");
+  EXPECT_EQ(
+      DescribeHistory(outcome),
+      "commit subjects ok; test first: not applicable, plan-only slice; "
+      "weakens: not applicable, plan-only slice");
   EXPECT_EQ(BazelLog(), "no log");
 }
 
@@ -280,7 +291,8 @@ TEST_F(HistoryTest, ASliceThatAlsoTouchesCodeStillRunsTestFirst) {
 
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
-  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_EQ(DescribeHistory(outcome),
+            "commit subjects ok; test first ok; weakens ok");
 }
 
 // A merge lists no files to git diff-tree, so a slice holding one is not
@@ -299,7 +311,8 @@ TEST_F(HistoryTest, ASliceHoldingAMergeIsNotPlanOnly) {
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
   // Every commit that lists files is under docs/plan/, yet test first ran.
-  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_EQ(DescribeHistory(outcome),
+            "commit subjects ok; test first ok; weakens ok");
 }
 
 // A branch that loosened the checker was judged by the loosened checker, and
@@ -362,7 +375,8 @@ TEST_F(HistoryTest, AGateDirectoryDeletedByHandIsMadeAgain) {
 
   ASSERT_OK_AND_ASSIGN(HistoryOutcome second, Run());
 
-  EXPECT_EQ(DescribeHistory(second), "commit subjects ok; test first ok");
+  EXPECT_EQ(DescribeHistory(second),
+            "commit subjects ok; test first ok; weakens ok");
 }
 
 // A failed `worktree add` can leave the directory with no checkout in it; no
@@ -374,7 +388,8 @@ TEST_F(HistoryTest, AGateDirectoryWithNoCheckoutInItIsReplaced) {
 
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
-  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_EQ(DescribeHistory(outcome),
+            "commit subjects ok; test first ok; weakens ok");
   EXPECT_FALSE(syscalls::stat(gate_ + "/partial").ok());
   EXPECT_THAT(Git(lane_, {"worktree", "list", "--porcelain"}),
               HasSubstr(gate_));
@@ -400,7 +415,8 @@ TEST_F(HistoryTest, AGateDirectoryNestedPastPathMaxIsReplaced) {
 
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
-  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_EQ(DescribeHistory(outcome),
+            "commit subjects ok; test first ok; weakens ok");
   EXPECT_THAT(syscalls::stat(gate_ + "/" + level),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(syscalls::stat(gate_ + "/.git"), IsOk());
@@ -414,7 +430,8 @@ TEST_F(HistoryTest, ADanglingLinkAtTheGatePathIsReplaced) {
 
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
-  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_EQ(DescribeHistory(outcome),
+            "commit subjects ok; test first ok; weakens ok");
   ASSERT_OK_AND_ASSIGN(struct stat made, backing::Fstatat(DirFd::Cwd(), gate_,
                                                           AT_SYMLINK_NOFOLLOW));
   EXPECT_TRUE(S_ISDIR(made.st_mode));
@@ -427,7 +444,8 @@ TEST_F(HistoryTest, AFileAtTheGatePathIsReplaced) {
 
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
-  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_EQ(DescribeHistory(outcome),
+            "commit subjects ok; test first ok; weakens ok");
   EXPECT_TRUE(syscalls::stat(gate_ + "/.git").ok());
 }
 
@@ -448,7 +466,8 @@ TEST_F(HistoryTest, ATrailingSlashOnTheLaneNamesTheSameGate) {
                        RunHistoryChecks(runner_, options));
 
   // The checkout is at <lane>.gate (the slash stripped), not <lane>/.gate.
-  EXPECT_EQ(DescribeHistory(outcome), "commit subjects ok; test first ok");
+  EXPECT_EQ(DescribeHistory(outcome),
+            "commit subjects ok; test first ok; weakens ok");
   EXPECT_TRUE(syscalls::stat(gate_ + "/.git").ok());
   EXPECT_THAT(BazelLog(), HasSubstr("cwd=" + gate_ + " args=run"));
 }
@@ -529,7 +548,8 @@ TEST_F(HistoryTest, AFailedBuildThatMentionsTheGateIsStillAFinding) {
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
   EXPECT_EQ(DescribeHistory(outcome),
-            "commit subjects ok; test first FAILED (exit 1)");
+            "commit subjects ok; test first FAILED (exit 1); "
+            "weakens FAILED (exit 1)");
 }
 
 }  // namespace

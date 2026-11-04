@@ -36,6 +36,7 @@ namespace {
 // file" (tools/test_first.cc, AddChange).
 constexpr std::string_view kSubjectsScript = ".github/ci/commit_subjects.sh";
 constexpr std::string_view kTestFirstTarget = "//tools:test_first_tool";
+constexpr std::string_view kWeakensTarget = "//tools:weakens_tool";
 // Every Bazel the checks run goes through the gate
 // (docs/rules/process/parallelism-and-budget.md): main's copy, which the gate
 // checkout holds, so that a branch that changes the gate is not judged by it,
@@ -375,6 +376,8 @@ absl::StatusOr<HistoryOutcome> RunHistoryChecks(
   if (plan_only) {
     outcome.checks.push_back(
         {.name = "test first", .output = "not applicable, plan-only slice"});
+    outcome.checks.push_back(
+        {.name = "weakens", .output = "not applicable, plan-only slice"});
     return outcome;
   }
   std::vector<std::string> test_first_argv = GatedBazel(options);
@@ -391,6 +394,20 @@ absl::StatusOr<HistoryOutcome> RunHistoryChecks(
            << absl::StripAsciiWhitespace(test_first.output);
   }
   outcome.checks.push_back(std::move(test_first));
+  std::vector<std::string> weakens_argv = GatedBazel(options);
+  weakens_argv.insert(
+      weakens_argv.end(),
+      {"run", std::string(kWeakensTarget), "--",
+       absl::StrCat("--workspace=", options.lane),
+       absl::StrCat("--first=", outcome.commits.front()), "--last=HEAD"});
+  ASSIGN_OR_RETURN(HistoryCheck weakens,
+                   RunCheck(runner, "weakens", gate, weakens_argv));
+  if (GateFailed(weakens)) {
+    return InternalErrorBuilder()
+           << "history check: the gate could not run weakens: "
+           << absl::StripAsciiWhitespace(weakens.output);
+  }
+  outcome.checks.push_back(std::move(weakens));
   return outcome;
 }
 
