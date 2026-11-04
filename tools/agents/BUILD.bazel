@@ -1784,8 +1784,8 @@ qemu_cc_test(
     ],
 )
 
-# The stand-ins spool_git_test runs in its guest: merge_lane, and a git that
-# moves a lane's branch as the runner fetches it. Static but for a sanitizer
+# The stand-in for merge_lane that spool_git_test and spool_runner_main_test
+# run in their guests. Static but for a sanitizer
 # build, as the test binary is (qemu_cc_test.bzl); mkinitramfs.sh copies the
 # libraries of a dynamic one into the guest.
 cc_binary(
@@ -1833,8 +1833,9 @@ cc_binary(
     ],
 )
 
-# A git that is killed by a signal when it lists objects, for spool_git_test's
-# check that a killed git is no answer.
+# A git that is killed by a signal, for the tests' check that a killed git is
+# no answer: when its arguments hold the word in DYING_GIT_MATCH, or, with that
+# unset, `rev-list` or `cat-file`.
 cc_binary(
     name = "dying_git",
     testonly = True,
@@ -1854,6 +1855,8 @@ cc_binary(
     ],
 )
 
+# A git that moves a lane's branch back as the runner fetches it, for
+# spool_git_test's check of a branch that moves between the read and the fetch.
 cc_binary(
     name = "racing_git",
     testonly = True,
@@ -1909,9 +1912,9 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["spool_git_test.cc"],
     data = [
+        ":dying_git",
         ":lane_sandbox_git.tar",
         ":merge_lane_fake",
-        ":dying_git",
         ":racing_git",
         ":recording_hook",
     ],

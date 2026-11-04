@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-// A git for spool_git_test that is killed while it checks or lists objects. Run
-// as the runner's git, it sends itself SIGKILL when its arguments hold
-// `rev-list` or `cat-file`, as an out-of-memory kill would; any other command
-// runs the real git with its arguments. The real git is Alpine's, where the
-// test unpacks it.
+// A git for spool_git_test that is killed by a signal. Run as the runner's git,
+// it sends itself SIGKILL, as an out-of-memory kill would, when its arguments
+// hold the word in the environment variable DYING_GIT_MATCH; with that unset
+// it dies on `rev-list` or `cat-file`, when it checks or lists objects. Any
+// other command runs the real git with its arguments. The real git is Alpine's,
+// where the test unpacks it.
 
 // NOLINTNEXTLINE(modernize-deprecated-headers): SIGKILL is defined here.
 #include <signal.h>
