@@ -6,7 +6,6 @@
 #include <linux/limits.h>  // NAME_MAX
 #include <sys/file.h>      // LOCK_EX, LOCK_NB
 #include <sys/inotify.h>
-#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cerrno>
