@@ -21,6 +21,10 @@
 #            ~/.cache/dcfs/model_availability.json; opencode_cost (kind
 #            credit only) reads OpenCode's per-model cost; deepseek_balance
 #            (kind credit only) reads DeepSeek's prepaid balance.
+#   plan, plan_usd
+#            the subscription's tier and its monthly price in dollars, on
+#            every pool that is not a credit (0 for a free plan). The
+#            dashboard flags a pool without them.
 #   reading  the row of the usage panel (usage meters only).
 #   mark     the key in model_availability.json (availability_mark only; an
 #            opencode_go pool may name one to show it paused).
@@ -46,12 +50,16 @@ servers = ["yubaba", "totoro", "nvidia"]
 [[pool]]
 name = "Claude session"
 kind = "session"
+plan = "Example plan"
+plan_usd = 0
 meter = "claude_usage"
 reading = "Claude session"
 
 [[pool]]
 name = "Claude week"
 kind = "weekly"
+plan = "Example plan"
+plan_usd = 0
 meter = "claude_usage"
 reading = "Claude week"
 target = 95
@@ -59,6 +67,8 @@ target = 95
 [[pool]]
 name = "Gemini week"
 kind = "weekly"
+plan = "Example plan"
+plan_usd = 0
 meter = "agy"
 reading = "Gemini week"
 target = 95
@@ -66,12 +76,16 @@ target = 95
 [[pool]]
 name = "Gemini five-hour"
 kind = "session"
+plan = "Example plan"
+plan_usd = 0
 meter = "agy"
 reading = "Gemini five-hour"
 
 [[pool]]
 name = "agy Claude/GPT week"
 kind = "weekly"
+plan = "Example plan"
+plan_usd = 0
 meter = "agy"
 reading = "agy Claude/GPT week"
 target = 95
@@ -79,12 +93,16 @@ target = 95
 [[pool]]
 name = "agy Claude/GPT five-hour"
 kind = "session"
+plan = "Example plan"
+plan_usd = 0
 meter = "agy"
 reading = "agy Claude/GPT five-hour"
 
 [[pool]]
 name = "Gemini 4 Argon week"
 kind = "weekly"
+plan = "Example plan"
+plan_usd = 0
 meter = "agy"
 reading = "Gemini 4 Argon week"
 target = 95
@@ -92,6 +110,8 @@ target = 95
 [[pool]]
 name = "OpenCode free tier"
 kind = "daily"
+plan = "Example plan"
+plan_usd = 0
 meter = "availability_mark"
 mark = "opencode"
 
@@ -102,12 +122,16 @@ mark = "opencode"
 [[pool]]
 name = "OpenCode Go five-hour"
 kind = "session"
+plan = "Example plan"
+plan_usd = 0
 meter = "opencode_go"
 window = "fiveHour"
 
 [[pool]]
 name = "OpenCode Go week"
 kind = "weekly"
+plan = "Example plan"
+plan_usd = 0
 meter = "opencode_go"
 window = "week"
 target = 95
@@ -115,6 +139,8 @@ target = 95
 [[pool]]
 name = "OpenCode Go"
 kind = "monthly"
+plan = "Example plan"
+plan_usd = 0
 meter = "opencode_go"
 window = "month"
 target = 95

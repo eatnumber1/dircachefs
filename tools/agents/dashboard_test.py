@@ -611,6 +611,27 @@ class CollectPoolsTest(Fixture):
         self.assertIn("a/usage.after", pool["source"])
         self.assertEqual(pool["resets"], "2026-10-30T08:00:00Z")
 
+    def test_a_subscription_pool_without_a_plan_is_flagged(self):
+        self.write(self.pools_path, pool_toml(weekly()))
+        pool = self.pool(dashboard.refresh(self.env), "Claude week")
+        self.assertIn("no plan tier and price", pool["note"])
+
+    def test_a_subscription_pool_with_a_plan_shows_it(self):
+        self.write(self.pools_path, pool_toml(
+            weekly(plan="Claude Max 5x", plan_usd=100)))
+        pool = self.pool(dashboard.refresh(self.env), "Claude week")
+        self.assertEqual(("Claude Max 5x", 100),
+                         (pool["plan"], pool["plan_usd"]))
+        self.assertNotIn("no plan", pool["note"])
+
+    def test_a_credit_pool_needs_no_plan(self):
+        self.assertIsNone(dashboard.plan_problem(
+            dict(name="c", kind="credit", meter="deepseek_balance")))
+
+    def test_a_plan_price_must_be_a_number(self):
+        self.assertIn("plan_usd", dashboard.plan_problem(
+            dict(name="w", kind="weekly", plan="Go", plan_usd="40")))
+
     def foreman_events(self, run, *readings):
         """A run's tokens.json: one claude session per (age, five, seven)."""
         sessions = []

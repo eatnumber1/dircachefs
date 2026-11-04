@@ -412,6 +412,23 @@ def lane_roots(env):
     return config_or_defaults(env)["lane_roots"]
 
 
+def plan_problem(pool):
+    """Why a subscription pool does not record its tier, or None.
+
+    A pool of a plan (not a credit) names the plan and its monthly price, so
+    nobody reasons from a tier that was never written down (russ,
+    2026-11-04: "I'm already on Go Plus"). A free plan is plan_usd = 0.
+    """
+    if pool["kind"] == "credit":
+        return None
+    price = pool.get("plan_usd")
+    if not isinstance(pool.get("plan"), str) or not pool["plan"]:
+        return "no plan tier and price in pools.toml (plan, plan_usd)"
+    if isinstance(price, bool) or not isinstance(price, (int, float)):
+        return "plan_usd must be the plan's monthly price, a number"
+    return None
+
+
 def judge_pool(pool, reading, history, mark, now):
     """One pool's row of `pools`: its reading and whether it is on track.
 
@@ -1010,6 +1027,11 @@ def collect_pools(env, state):
         mark_key = (pool["provider"] if pool["meter"] == "deepseek_balance"
                     else pool.get("mark"))
         row = judge_pool(pool, reading, mine, marks.get(mark_key), now)
+        problem = plan_problem(pool)
+        if problem is None:
+            row.update(plan=pool.get("plan"), plan_usd=pool.get("plan_usd"))
+        else:
+            row["note"] = " ".join(filter(None, (row.get("note"), problem)))
         if reading is not None:
             row["source"] = reading["source"]
             if reading.get("note") and pool["kind"] != "credit":
