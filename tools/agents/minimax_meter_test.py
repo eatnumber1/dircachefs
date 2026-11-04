@@ -122,6 +122,13 @@ class ReadStatusTest(KeyFile):
                 self.good(), FakeOpener(body(code=1004)))
         self.assertIn("1004", str(e.exception))
 
+    def test_a_non_ascii_key_file_is_refused_as_malformed(self):
+        path = self.write(KEY + "\u00e9\n")
+        with self.assertRaises(minimax_meter.MiniMaxMeterError) as e:
+            minimax_meter.read_status(path, FakeOpener(body()))
+        self.assertIn("not one line", str(e.exception))
+        self.assertNotIn(KEY, str(e.exception))
+
     def test_a_percent_that_is_not_a_number_is_refused(self):
         for bad in ("96", True, None):
             entries = json.loads(body())["model_remains"]

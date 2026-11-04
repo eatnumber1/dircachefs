@@ -95,7 +95,8 @@ def parse_windows(text):
         return windows
     except MiniMaxMeterError:
         raise
-    # OverflowError and OSError: an end time beyond the platform's range.
+    # OverflowError and OSError: an end time beyond the platform's range, or
+    # an infinite one (JSON 1e400).
     except (ValueError, TypeError, KeyError, OverflowError, OSError):
         raise MiniMaxMeterError(
             "the reply is not of the expected shape") from None

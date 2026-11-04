@@ -591,8 +591,8 @@ def parse_codex_usage(text):
 
 
 # One window line of opencode_go.py or minimax_meter.py: its label, percent
-# used and either a reset or "not started" (a five-hour window that has not
-# begun).
+# used and a reset; opencode_go.py also prints "not started" (a five-hour
+# window that has not begun).
 GO_WINDOW_RE = re.compile(
     r"^(\S+)\s+(\d+\.\d)% used\s+(?:resets (\S+)|not started)$")
 
@@ -882,7 +882,11 @@ def read_minimax_meter(env, runner):
         runner,
         env,
         cwd=env.main_repo,
-        timeout=90,  # bounds the child, whose own request stops at 15 s
+        # Bounds the child process, which cannot say it is stuck
+        # (rule-no-timers).
+        # 90 s is the bound the other read_* meters use; the live read of
+        # 2026-11-04 took 0.5 s.
+        timeout=90,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
