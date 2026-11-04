@@ -132,6 +132,33 @@ TEST(Weakens, AChangedExpectedValueIsAFinding) {
   EXPECT_EQ(finding.new_text, "  EXPECT_EQ(count, 43);");
 }
 
+// A commit that changes a Python assert method (assertEqual to
+// assertNotEqual, the operator) changes an expected value.
+TEST(Weakens, AChangedPythonAssertMethodIsAFinding) {
+  std::string diff =
+      "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+      "index 1234567..89abcde\n"
+      "--- a/tools/foo_test.py\n"
+      "+++ b/tools/foo_test.py\n"
+      "@@ -10,1 +10,1 @@\n"
+      "-    self.assertEqual(count, 42)\n"
+      "+    self.assertNotEqual(count, 43)\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: flip the assertion\n");
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_FALSE(report.Accepted());
+  ASSERT_EQ(report.commits.size(), 1);
+  ASSERT_EQ(report.commits[0].findings.size(), 1);
+  const Finding &finding = report.commits[0].findings[0];
+  EXPECT_EQ(finding.kind, FindingKind::kChangedValue);
+  EXPECT_TRUE(finding.name.empty());
+  EXPECT_EQ(finding.file, "tools/foo_test.py");
+  EXPECT_EQ(finding.line, 10);
+  EXPECT_EQ(finding.old_text, "    self.assertEqual(count, 42)");
+  EXPECT_EQ(finding.new_text, "    self.assertNotEqual(count, 43)");
+}
+
 // The test is removed from one file and added to another: a rename, not a
 // deletion, so it is not a finding.
 TEST(Weakens, AReAddedTestCaseIsNotADeletion) {
@@ -155,6 +182,32 @@ TEST(Weakens, AReAddedTestCaseIsNotADeletion) {
 
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.commits, IsEmpty());
+}
+
+// A commit that deletes a check function of the repo's test shell (a guest
+// script's check_*, docs/style.md section 2) deletes a test case.
+TEST(Weakens, ADeletedGuestScriptCheckIsAFinding) {
+  std::string diff =
+      "diff --git a/test/qemu/guest/write.sh b/test/qemu/guest/write.sh\n"
+      "index 1234567..89abcde\n"
+      "--- a/test/qemu/guest/write.sh\n"
+      "+++ b/test/qemu/guest/write.sh\n"
+      "@@ -102,1 +101,0 @@\n"
+      "-check_cold() {\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: drop the cold check\n");
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_FALSE(report.Accepted());
+  ASSERT_EQ(report.commits.size(), 1);
+  ASSERT_EQ(report.commits[0].findings.size(), 1);
+  const Finding &finding = report.commits[0].findings[0];
+  EXPECT_EQ(finding.kind, FindingKind::kDeletedTest);
+  EXPECT_EQ(finding.name, "check_cold");
+  EXPECT_EQ(finding.file, "test/qemu/guest/write.sh");
+  EXPECT_EQ(finding.line, 102);
+  EXPECT_EQ(finding.old_text, "check_cold() {");
+  EXPECT_TRUE(finding.new_text.empty());
 }
 
 TEST(Weakens, AWeakensTrailerWithAReasonAccepts) {
@@ -203,6 +256,26 @@ TEST(Weakens, ADocsOnlyCommitHasNoFindings) {
   EXPECT_THAT(report.commits, IsEmpty());
 }
 
+// A commit that rewords a string in production code (a file that is not a
+// test) changes no test and no expected value: the check looks at the
+// commit's test files only.
+TEST(Weakens, AChangedStringInProductionCodeIsNotAFinding) {
+  std::string diff =
+      "diff --git a/dcfs/foo.cc b/dcfs/foo.cc\n"
+      "index 1234567..89abcde\n"
+      "--- a/dcfs/foo.cc\n"
+      "+++ b/dcfs/foo.cc\n"
+      "@@ -10,1 +10,1 @@\n"
+      "-    \"old message line\"\n"
+      "+    \"new message line\"\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: reword the message\n");
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_THAT(report.commits, IsEmpty());
+}
+
 TEST(Weakens, GtestCaseFindsGtestDeclarations) {
   EXPECT_EQ(GtestCase("TEST_F(FooTest, Works) {"), "FooTest.Works");
   EXPECT_EQ(GtestCase("TEST(FooTest, Works) {"), "FooTest.Works");
@@ -235,8 +308,14 @@ TEST(Weakens, ShellTestFindsShellTestFunctions) {
   EXPECT_EQ(ShellTest("function test_foo() {"), "test_foo");
   EXPECT_EQ(ShellTest("function test_foo {"), "test_foo");
   EXPECT_EQ(ShellTest("foo_test() {"), "foo_test");
+  // The check functions of the repo's guest scripts (docs/style.md, section
+  // 2: check_cold in write.sh).
+  EXPECT_EQ(ShellTest("check_cold() {"), "check_cold");
+  EXPECT_EQ(ShellTest("function check_held {"), "check_held");
   // Not a test name.
   EXPECT_FALSE(ShellTest("regular_func() {").has_value());
+  // A bare check helper, no check_* case.
+  EXPECT_FALSE(ShellTest("check() {").has_value());
   // Not a function declaration.
   EXPECT_FALSE(ShellTest("if test_foo; then").has_value());
 }
@@ -285,6 +364,9 @@ TEST(Weakens, NormalizeReplacesLiteralsAndOperators) {
   // A changed Python assertion value.
   EXPECT_EQ(Normalize("self.assertEqual(a, 42)"),
             Normalize("self.assertEqual(a, 43)"));
+  // A changed Python assert method (the operator).
+  EXPECT_EQ(Normalize("self.assertEqual(a, 42)"),
+            Normalize("self.assertNotEqual(a, 43)"));
   // Different identifiers are not the same assertion.
   EXPECT_NE(Normalize("EXPECT_EQ(a, 42)"), Normalize("EXPECT_EQ(b, 42)"));
 }
