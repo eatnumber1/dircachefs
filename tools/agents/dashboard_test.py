@@ -570,7 +570,7 @@ class LoadPoolsTest(Fixture):
         with self.assertRaises(ValueError):
             dashboard.load_pools(self.pools_path)
 
-    def test_the_minimax_meter_reads_a_named_row_of_quota_json(self):
+    def test_the_minimax_meter_pool_names_its_quota_row_and_needs_one(self):
         self.write(self.pools_path, pool_toml(
             dict(name="MiniMax week", kind="weekly", meter="minimax",
                  reading="MiniMax week")))

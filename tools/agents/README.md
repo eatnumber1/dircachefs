@@ -1408,8 +1408,8 @@ that does not parse is skipped, never recorded as 0) is in
 ## minimax_meter
 
 Reads the MiniMax M Plan (the Token Plan, a perishable subscription) windows
-with `python3 -I tools/agents/minimax_meter.py`: `GET https://www.minimax.io/v1/token_plan/remains`
-with the plan's key as a bearer
+with `python3 -I tools/agents/minimax_meter.py`:
+`GET https://www.minimax.io/v1/token_plan/remains` with the plan's key as a bearer
 (MiniMax's FAQ, platform.minimax.io/docs/coding-plan/faq, "Method 3"). The
 key is the one line of `~/.config/opencode/minimax.key`, an `sk-cp-` key
 (platform.minimax.io/docs/m-plan/minimax-cli.md), sent as a bearer and never

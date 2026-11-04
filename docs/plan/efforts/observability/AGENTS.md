@@ -74,5 +74,4 @@ Gemini week (11-07), agy Claude and GPT (11-07), Argon (11-08), Go month
 (11-24). Yubaba is a separate host, one job at a time: probe it with
 `/v1/models` and the key, not by ping.
 
-Landing: `python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch B`
-(F417, F474); this file's change is its first use by this effort.
+Landing: through `tools/agents:land` (`docs/rules/agents/commit-to-main.md`).

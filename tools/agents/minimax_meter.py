@@ -26,6 +26,8 @@ import sys
 import urllib.request
 
 URL = "https://www.minimax.io/v1/token_plan/remains"
+# Bounds a request that cannot say it is stuck (docs/style.md 1.11). The same
+# bound as opencode_go.py; the live read on 2026-11-04 answered in 0.5 s.
 TIMEOUT_S = 15
 USER_AGENT = "dcfs-minimax-meter/1"
 KEY_FILE = "~/.config/opencode/minimax.key"
@@ -46,7 +48,7 @@ class MiniMaxMeterError(Exception):
 def load_key(path):
     """The key in the file, refusing a malformed one without naming it."""
     try:
-        with open(path, encoding="ascii") as f:
+        with open(path, encoding="utf-8") as f:
             text = f.read()
     except (OSError, UnicodeDecodeError) as e:
         raise MiniMaxMeterError(
@@ -93,8 +95,8 @@ def parse_windows(text):
         return windows
     except MiniMaxMeterError:
         raise
-    except (ValueError, TypeError, KeyError, AttributeError, OverflowError,
-            OSError):
+    # OverflowError and OSError: an end time beyond the platform's range.
+    except (ValueError, TypeError, KeyError, OverflowError, OSError):
         raise MiniMaxMeterError(
             "the reply is not of the expected shape") from None
 

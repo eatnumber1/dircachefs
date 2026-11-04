@@ -67,7 +67,7 @@ class KeyFile(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = os.path.join(tmp.name, "minimax.key")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(text)
         return path
 
@@ -121,6 +121,15 @@ class ReadStatusTest(KeyFile):
             minimax_meter.read_status(
                 self.good(), FakeOpener(body(code=1004)))
         self.assertIn("1004", str(e.exception))
+
+    def test_a_percent_that_is_not_a_number_is_refused(self):
+        for bad in ("96", True, None):
+            entries = json.loads(body())["model_remains"]
+            entries[0]["current_weekly_remaining_percent"] = bad
+            with self.subTest(bad=bad):
+                with self.assertRaises(minimax_meter.MiniMaxMeterError):
+                    minimax_meter.read_status(
+                        self.good(), FakeOpener(body(entries)))
 
     def test_a_percent_outside_zero_to_one_hundred_is_refused(self):
         entries = json.loads(body())["model_remains"]

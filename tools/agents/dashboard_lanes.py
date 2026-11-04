@@ -590,8 +590,9 @@ def parse_codex_usage(text):
     return rows
 
 
-# One opencode_go.py window line: its label, percent used and either a
-# reset or "not started" (a five-hour window that has not begun).
+# One window line of opencode_go.py or minimax_meter.py: its label, percent
+# used and either a reset or "not started" (a five-hour window that has not
+# begun).
 GO_WINDOW_RE = re.compile(
     r"^(\S+)\s+(\d+\.\d)% used\s+(?:resets (\S+)|not started)$")
 
@@ -881,7 +882,7 @@ def read_minimax_meter(env, runner):
         runner,
         env,
         cwd=env.main_repo,
-        timeout=90,
+        timeout=90,  # bounds the child, whose own request stops at 15 s
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
