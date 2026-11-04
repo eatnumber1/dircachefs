@@ -66,7 +66,7 @@ repository.
 
 ## Open work, in order
 
-1. S1.2, then S2b, S3, S4, S6, S7 (the table above).
+1. S1.2, then S2b, S3, S4, S5, S6, S7 (the table above).
 2. Rows in `docs/plan/followups.tsv`: F182 to F185 (model-to-code
    validation, F182 first), F265, F292.
 

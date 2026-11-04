@@ -710,10 +710,10 @@ verdict (S1); on a validation run the host tool turns it into the
   returned and reached it as they arrived (the test does not show that `tcdrain`
   itself waited: the write is already synchronous on a console port,
   `virtio_console.c:636-638`, `hvc_console.c:480-490`); a control that printed
-  the marker before the send failed the run, so the check is not vacuous. To do
-  for (2): also the time-limit kill (the watchdog, `run-qemu.sh:1045-1053`), and
-  two boots with different `--log-name`s keep two files (the file name then
-  comes from `--log-name`, not the fixed `flight.raw`); (3) *the format*: a
+  the marker before the send failed the run, so the check is not vacuous. Moved
+  to S1.2 for (2): the time-limit kill (the watchdog, `run-qemu.sh:1045-1053`)
+  and two boots with different `--log-name`s keeping two files (the file name
+  then comes from `--log-name`, not the fixed `flight.raw`); (3) *the format*: a
   guest with at least 2 vCPUs writes known markers pinned to each CPU over
   several sub-buffers with a partial last page, and the host decoder returns
   exactly those payloads, merged in counter order, with each CPU's decoded count
@@ -730,7 +730,9 @@ verdict (S1); on a validation run the host tool turns it into the
   after it and the waiting task's last `sched_switch`; and an on/off test that
   runs a passing guest with the recorder on and off and compares the verdict
   lines, the failure matches, the I/O counts and the CPU within the tolerance.
-  The flight-recorder trace spec comes here, and the gap line comes off.
+  The flight-recorder trace spec comes here, and the gap line comes off. The
+  time-limit kill and the two-boot file names, moved from S1.1's test (2),
+  come here too.
 - **S2 `unique` in `events::Request`**, in two slices: S2a the slot and the
   events (merged), S2b the trace line and the real receive point. From
   `SessionLoop::ServeNext`'s header read, through the recorder's frame, and
@@ -740,6 +742,8 @@ verdict (S1); on a validation run the host tool turns it into the
   markers appear in `counter` order next to `fuse_request_send`.
 - **S4 the decoder's JSON and `KernelTrace.tla`**, with its model and
   known-bug cells first, then A2/A5's checks one row at a time.
+- **S5 TLC on the decoder's output**: TLC checks `KernelTrace.tla` against a
+  decoded trace, after S4.
 - **S6 overhead**: the measurement settles the event set and the buffer size.
 - **S7 the recorder on in every guest**: after S6, in a separate step whose
   test is the large tier's result with the recorder on equal to the result
