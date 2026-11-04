@@ -26,8 +26,9 @@ should-fix that holds at the tip, as follows. In
 `tools/agents/bazel_gate_test.py`,
 `test_daemon_outliving_client_does_not_retain_units` has a fake client that
 writes `server_started` as soon as it starts. The gate writes `spawned`
-after `Popen` returns (`tools/agents/bazel_gate.py`, `with process as
-child: trace(actor, "spawned")`). `T_ServerStart` in `formal/GateTrace.tla`
+after `Popen` returns (`tools/agents/bazel_gate.py`,
+`trace(actor, "spawned")` inside `with process as child`).
+`T_ServerStart` in `formal/GateTrace.tla`
 takes `ServerStart`, which needs `cl[s].c = "running"` (`formal/gate.tla`).
 Only `T_Spawn` sets that. When the gate is descheduled between `Popen`'s return
 and its `spawned` line, the client's line comes first, and
@@ -36,8 +37,8 @@ failure. The range added all three pieces (`git diff 95011ee3 2cb2859f`, and
 `formal/GateTrace.tla` does not exist at 95011ee3). The same race is still on
 main: `T_ServerStart` is unchanged at f46cb012. `T_SigForwarded` was fixed for
 the same window in this step (ab610c0d8, "accept a signal sent before the
-spawned line"), but the server lines were not. The deciding review 25.199-decide2
-returned FIX at an earlier tip, 6ea0629e. Its two verified findings were fixed
+spawned line"), but the server lines were not. The deciding review
+25.199-decide2 returned FIX at an earlier tip, 6ea0629e. Its two verified findings were fixed
 before 2cb2859f, so they do not count against the key.
 
 **U3 (d5dde686..3749fff2).** The base is not an ancestor of the tip. The
