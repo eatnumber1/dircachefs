@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "tools/weakens.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,7 +32,7 @@ namespace {
 // The output of a command that has to succeed, without the final newline.
 absl::StatusOr<std::string> Capture(test_first::CommandRunner &runner,
                                     std::vector<std::string> argv) {
-  const std::string line = absl::StrJoin(argv, " ");
+  std::string line = absl::StrJoin(argv, " ");
   ASSIGN_OR_RETURN(test_first::CommandResult result, runner.Run(argv));
   if (result.exit_code != 0) {
     return InternalErrorBuilder() << "`" << line << "` exit "
@@ -52,7 +54,7 @@ std::string ConsumeName(std::string_view &line) {
           line[at] == '_')) {
     ++at;
   }
-  const std::string name(line.substr(0, at));
+  std::string name(line.substr(0, at));
   line.remove_prefix(at);
   return name;
 }
@@ -60,7 +62,7 @@ std::string ConsumeName(std::string_view &line) {
 // The `start[,count]` side of a hunk header: the count is one when omitted.
 bool ParseSide(std::string_view side, int &start, int &count) {
   count = 1;
-  const size_t comma = side.find(',');
+  size_t comma = side.find(',');
   if (!absl::SimpleAtoi(
           comma == std::string_view::npos ? side : side.substr(0, comma),
           &start)) {
@@ -70,14 +72,18 @@ bool ParseSide(std::string_view side, int &start, int &count) {
          absl::SimpleAtoi(side.substr(comma + 1), &count);
 }
 
+// The length of the `@@ ` that opens every git hunk header: the two `@` and
+// the space (git's diff format).
+constexpr size_t kHunkPrefix = 3;
+
 // A hunk header `@@ -old[,count] +new[,count] @@`, read to the second @@.
 std::optional<Hunk> ParseHunkHeader(std::string_view line) {
-  const size_t space = line.find(' ', 3);  // after "@@ "
+  size_t space = line.find(' ', kHunkPrefix);
   if (space == std::string_view::npos) return std::nullopt;
-  std::string_view old_side = line.substr(3, space - 3);
+  std::string_view old_side = line.substr(kHunkPrefix, space - kHunkPrefix);
   std::string_view new_side = line.substr(space + 1);
   if (!absl::ConsumePrefix(&new_side, "+")) return std::nullopt;
-  if (const size_t tail = new_side.find(" @@"); tail != std::string_view::npos) {
+  if (size_t tail = new_side.find(" @@"); tail != std::string_view::npos) {
     new_side = new_side.substr(0, tail);
   }
   Hunk hunk;
@@ -91,7 +97,7 @@ std::optional<Hunk> ParseHunkHeader(std::string_view line) {
 
 // Whether `path` is a BUILD file, where a removed macro call removes a test.
 bool IsBuildFile(std::string_view path) {
-  const std::string_view base = path.substr(path.rfind('/') + 1);
+  std::string_view base = path.substr(path.rfind('/') + 1);
   return base == "BUILD.bazel" || base == "BUILD";
 }
 
@@ -105,7 +111,7 @@ std::vector<std::string> CallLines(const std::vector<HunkLine> &lines,
     const HunkLine &line = lines[at];
     if (line.marker != lines[i].marker) break;
     call.push_back(line.text);
-    for (const char c : line.text) {
+    for (char c : line.text) {
       if (c == '(') ++depth;
       if (c == ')') --depth;
     }
@@ -120,20 +126,20 @@ std::vector<std::string> CallLines(const std::vector<HunkLine> &lines,
 std::optional<std::string> IdentityOf(std::string_view path,
                                       const std::vector<HunkLine> &lines,
                                       size_t i) {
-  const std::string_view text = lines[i].text;
-  if (const std::optional<std::string> identity = GtestCase(text)) {
+  std::string_view text = lines[i].text;
+  if (std::optional<std::string> identity = GtestCase(text)) {
     return identity;
   }
-  if (const std::optional<std::string> identity = PythonTest(text)) {
+  if (std::optional<std::string> identity = PythonTest(text)) {
     return identity;
   }
-  if (const std::optional<std::string> identity = ShellTest(text)) {
+  if (std::optional<std::string> identity = ShellTest(text)) {
     return identity;
   }
   if (IsBuildFile(path)) {
-    if (const std::optional<std::string> macro = StarlarkTest(text)) {
-      const std::vector<std::string> call = CallLines(lines, i);
-      if (const std::optional<std::string> name = NameAttribute(call)) {
+    if (std::optional<std::string> macro = StarlarkTest(text)) {
+      std::vector<std::string> call = CallLines(lines, i);
+      if (std::optional<std::string> name = NameAttribute(call)) {
         return name;
       }
       return macro;
@@ -142,75 +148,275 @@ std::optional<std::string> IdentityOf(std::string_view path,
   return std::nullopt;
 }
 
-// What a commit's diff does to the tests: the test cases it deletes (not
-// re-added with the same name in the commit) and the expected values it
-// changes (a removed assertion line paired with the added line of the same
-// file that differs from it only in a literal or an operator).
-std::vector<Finding> Findings(const std::vector<FileDiff> &files) {
-  // The test identities the commit adds, anywhere in it.
+// The test identities the commit adds, anywhere in it.
+absl::flat_hash_set<std::string> AddedIdentities(
+    const std::vector<FileDiff> &files) {
   absl::flat_hash_set<std::string> added;
   for (const FileDiff &file : files) {
     for (const Hunk &hunk : file.hunks) {
       for (size_t i = 0; i < hunk.lines.size(); ++i) {
         const HunkLine &line = hunk.lines[i];
         if (line.marker != '+') continue;
-        if (const std::optional<std::string> identity =
+        if (std::optional<std::string> identity =
                 IdentityOf(file.path, hunk.lines, i)) {
           added.insert(std::move(*identity));
         }
       }
     }
   }
+  return added;
+}
+
+// The expected values a file's diff changes: each removed assertion line
+// paired with the first added line of the file that differs from it only in
+// a literal or an operator.
+std::vector<Finding> ChangedValues(std::string_view file,
+                                   const std::vector<const HunkLine *> &removed,
+                                   const std::vector<const HunkLine *> &added) {
   std::vector<Finding> findings;
-  for (const FileDiff &file : files) {
-    std::vector<const HunkLine *> removed_assertions;
-    std::vector<const HunkLine *> added_lines;
-    for (const Hunk &hunk : file.hunks) {
-      for (size_t i = 0; i < hunk.lines.size(); ++i) {
-        const HunkLine &line = hunk.lines[i];
-        if (line.marker == '+') {
-          added_lines.push_back(&line);
-          continue;
-        }
-        if (line.marker != '-') continue;
-        if (const std::optional<std::string> identity =
-                IdentityOf(file.path, hunk.lines, i)) {
-          if (!added.contains(*identity)) {
-            findings.push_back(Finding{
-                .kind = FindingKind::kDeletedTest,
-                .name = std::move(*identity),
-                .file = file.path,
-                .line = line.old_line,
-                .old_text = line.text,
-            });
-          }
-          continue;
-        }
-        if (IsAssertion(line.text)) {
-          removed_assertions.push_back(&line);
-        }
+  for (const HunkLine *old_line : removed) {
+    std::string normalized = Normalize(old_line->text);
+    for (const HunkLine *new_line : added) {
+      if (Normalize(new_line->text) != normalized) continue;
+      if (absl::StripAsciiWhitespace(new_line->text) ==
+          absl::StripAsciiWhitespace(old_line->text)) {
+        continue;
       }
-    }
-    for (const HunkLine *removed : removed_assertions) {
-      const std::string normalized = Normalize(removed->text);
-      for (const HunkLine *add : added_lines) {
-        if (Normalize(add->text) != normalized) continue;
-        if (absl::StripAsciiWhitespace(add->text) ==
-            absl::StripAsciiWhitespace(removed->text)) {
-          continue;
-        }
-        findings.push_back(Finding{
-            .kind = FindingKind::kChangedValue,
-            .file = file.path,
-            .line = removed->old_line,
-            .old_text = removed->text,
-            .new_text = add->text,
-        });
-        break;
-      }
+      findings.push_back(Finding{
+          .kind = FindingKind::kChangedValue,
+          .file = std::string(file),
+          .line = old_line->old_line,
+          .old_text = old_line->text,
+          .new_text = new_line->text,
+      });
+      break;
     }
   }
   return findings;
+}
+
+// What a removed line of the file's diff declares: the test case it deletes
+// (when the commit does not re-add it with the same identity), or none; an
+// assertion line is also collected in `removed_assertions`, for the pairing
+// with the added lines.
+std::optional<Finding> RemovedLineFinding(
+    const FileDiff &file, const std::vector<HunkLine> &lines, size_t i,
+    const absl::flat_hash_set<std::string> &added,
+    std::vector<const HunkLine *> &removed_assertions) {
+  const HunkLine &line = lines[i];
+  if (std::optional<std::string> identity = IdentityOf(file.path, lines, i)) {
+    if (added.contains(*identity)) return std::nullopt;
+    return Finding{
+        .kind = FindingKind::kDeletedTest,
+        .name = std::move(*identity),
+        .file = file.path,
+        .line = line.old_line,
+        .old_text = line.text,
+    };
+  }
+  if (IsAssertion(line.text)) removed_assertions.push_back(&line);
+  return std::nullopt;
+}
+
+// The findings of one file's diff: the test cases it deletes (not re-added
+// with the same identity in the commit) and the expected values it changes.
+std::vector<Finding> FileFindings(
+    const FileDiff &file, const absl::flat_hash_set<std::string> &added) {
+  std::vector<Finding> findings;
+  std::vector<const HunkLine *> removed_assertions;
+  std::vector<const HunkLine *> added_lines;
+  for (const Hunk &hunk : file.hunks) {
+    for (size_t i = 0; i < hunk.lines.size(); ++i) {
+      const HunkLine &line = hunk.lines[i];
+      if (line.marker == '+') {
+        added_lines.push_back(&line);
+        continue;
+      }
+      if (line.marker != '-') continue;
+      if (std::optional<Finding> finding = RemovedLineFinding(
+              file, hunk.lines, i, added, removed_assertions)) {
+        findings.push_back(std::move(*finding));
+      }
+    }
+  }
+  std::vector<Finding> changed =
+      ChangedValues(file.path, removed_assertions, added_lines);
+  findings.insert(findings.end(), changed.begin(), changed.end());
+  return findings;
+}
+
+// What a commit's diff does to the tests: the test cases it deletes (not
+// re-added with the same identity in the commit) and the expected values it
+// changes (a removed assertion line paired with the added line of the same
+// file that differs from it only in a literal or an operator).
+std::vector<Finding> Findings(const std::vector<FileDiff> &files) {
+  std::vector<Finding> findings;
+  absl::flat_hash_set<std::string> added = AddedIdentities(files);
+  for (const FileDiff &file : files) {
+    std::vector<Finding> file_findings = FileFindings(file, added);
+    findings.insert(findings.end(), file_findings.begin(), file_findings.end());
+  }
+  return findings;
+}
+
+// The end of the string or char literal that starts at `text[i]`: the closing
+// quote (a backslash escapes the next character), or the end of the text when
+// the literal is not closed.
+size_t LiteralEnd(std::string_view text, size_t i) {
+  size_t j = i + 1;
+  while (j < text.size()) {
+    if (text[j] == '\\') {
+      j += 2;
+      continue;
+    }
+    if (text[j] == text[i]) break;
+    ++j;
+  }
+  return j < text.size() ? j + 1 : text.size();
+}
+
+// Whether `c` is a suffix of a numeric literal: u/U/l/L/f/F.
+bool IsNumberSuffix(char c) {
+  return c == 'u' || c == 'U' || c == 'l' || c == 'L' || c == 'f' || c == 'F';
+}
+
+// Whether `text[i]` starts a hex literal: the 0x or 0X.
+bool IsHexStart(std::string_view text, size_t i) {
+  return i + 1 < text.size() && text[i] == '0' &&
+         (text[i + 1] == 'x' || text[i + 1] == 'X');
+}
+
+// The end of the hex digits of the literal whose 0x starts at `text[i]`.
+size_t HexDigitsEnd(std::string_view text, size_t i) {
+  while (i < text.size() &&
+         absl::ascii_isxdigit(static_cast<unsigned char>(text[i]))) {
+    ++i;
+  }
+  return i;
+}
+
+// The end of the decimal literal that starts at `text[i]`: the digits, and
+// the digits after a decimal point.
+size_t DecimalEnd(std::string_view text, size_t i) {
+  while (i < text.size() &&
+         absl::ascii_isdigit(static_cast<unsigned char>(text[i]))) {
+    ++i;
+  }
+  if (i < text.size() && text[i] == '.') {
+    ++i;
+    while (i < text.size() &&
+           absl::ascii_isdigit(static_cast<unsigned char>(text[i]))) {
+      ++i;
+    }
+  }
+  return i;
+}
+
+// The end of the numeric literal that starts at `text[i]`: hex or decimal,
+// and the u/U/l/L/f/F suffixes.
+size_t NumberEnd(std::string_view text, size_t i) {
+  size_t j = 0;
+  if (IsHexStart(text, i)) {
+    j = HexDigitsEnd(text, i + 2);
+  } else {
+    j = DecimalEnd(text, i);
+  }
+  while (j < text.size() && IsNumberSuffix(text[j])) {
+    ++j;
+  }
+  return j;
+}
+
+// The end of the name that starts at `text[i]`.
+size_t NameEnd(std::string_view text, size_t i) {
+  size_t j = i;
+  while (j < text.size() &&
+         (absl::ascii_isalnum(static_cast<unsigned char>(text[j])) ||
+          text[j] == '_')) {
+    ++j;
+  }
+  return j;
+}
+
+// The name that starts at `text[i]`, appended to `out`: an EXPECT_ or ASSERT_
+// macro normalizes to M, the rest stays; the end of the name.
+size_t AppendName(std::string &out, std::string_view text, size_t i) {
+  size_t j = NameEnd(text, i);
+  std::string_view name = text.substr(i, j - i);
+  if (absl::StartsWith(name, "EXPECT_") || absl::StartsWith(name, "ASSERT_")) {
+    out += 'M';
+  } else {
+    absl::StrAppend(&out, name);
+  }
+  return j;
+}
+
+// The first characters of a commit id, as the reports quote them (the width
+// the test-first check chose).
+std::string ShortId(std::string_view id) {
+  return std::string(
+      id.substr(0, std::min(id.size(), test_first::kShortIdLength)));
+}
+
+// The hunk header line, appended to the last file of the diff: an error when
+// the diff has no file yet or the header cannot be read.
+absl::Status AppendHunk(std::string_view line, std::vector<FileDiff> &files) {
+  if (files.empty()) {
+    return InternalErrorBuilder()
+           << "a hunk before any file of git diff: " << line;
+  }
+  std::optional<Hunk> hunk = ParseHunkHeader(line);
+  if (!hunk.has_value()) {
+    return InternalErrorBuilder()
+           << "unreadable hunk header of git diff: " << line;
+  }
+  files.back().hunks.push_back(std::move(*hunk));
+  return absl::OkStatus();
+}
+
+// Whether `line` is a line of the hunk `hunk`: it adds the line to it and
+// counts its sign into `added` and `removed`. False is a file-level line,
+// which ends the hunk.
+bool HunkLineOf(std::string_view line, Hunk &hunk, int &added, int &removed) {
+  char marker = line.front();
+  if (marker != '-' && marker != '+' && marker != ' ' && marker != '\\') {
+    return false;
+  }
+  if (marker == '\\') return true;  // `\ No newline at end of file`
+  HunkLine hunk_line;
+  hunk_line.marker = marker;
+  hunk_line.text = std::string(line.substr(1));
+  if (marker == '-') {
+    hunk_line.old_line = hunk.old_start + removed;
+    ++removed;
+  } else if (marker == '+') {
+    hunk_line.new_line = hunk.new_start + added;
+    ++added;
+  } else {
+    hunk_line.old_line = hunk.old_start + removed;
+    hunk_line.new_line = hunk.new_start + added;
+    ++added;
+    ++removed;
+  }
+  hunk.lines.push_back(std::move(hunk_line));
+  return true;
+}
+
+// One line of the diff read while a hunk is open: true when the line is
+// consumed at the hunk level (an empty line, a new hunk header or a hunk
+// line), false when it is file-level and ends the hunk. An error Status is an
+// unreadable hunk header.
+absl::StatusOr<bool> HunkLevel(std::string_view line,
+                               std::vector<FileDiff> &files, int &added,
+                               int &removed) {
+  if (line.empty()) return true;  // the end of the diff, not a hunk line
+  if (line.size() >= 2 && line[0] == '@' && line[1] == '@') {
+    RETURN_IF_ERROR(AppendHunk(line, files));
+    added = 0;
+    removed = 0;
+    return true;
+  }
+  return HunkLineOf(line, files.back().hunks.back(), added, removed);
 }
 
 }  // namespace
@@ -218,14 +424,14 @@ std::vector<Finding> Findings(const std::vector<FileDiff> &files) {
 std::optional<std::string> GtestCase(std::string_view line) {
   line = absl::StripLeadingAsciiWhitespace(line);
   if (line.starts_with("//") || line.starts_with("*")) return std::nullopt;
-  for (const std::string_view prefix : kGtestPrefixes) {
+  for (std::string_view prefix : kGtestPrefixes) {
     if (!absl::ConsumePrefix(&line, prefix)) continue;
     line = line.substr(0, line.find(')'));
-    const size_t comma = line.find(',');
+    size_t comma = line.find(',');
     if (comma == std::string_view::npos) continue;
-    const std::string suite =
+    std::string suite =
         std::string(absl::StripAsciiWhitespace(line.substr(0, comma)));
-    const std::string case_name =
+    std::string case_name =
         std::string(absl::StripAsciiWhitespace(line.substr(comma + 1)));
     if (suite.empty() || case_name.empty()) continue;
     return absl::StrCat(suite, ".", case_name);
@@ -236,9 +442,9 @@ std::optional<std::string> GtestCase(std::string_view line) {
 std::optional<std::string> PythonTest(std::string_view line) {
   line = absl::StripLeadingAsciiWhitespace(line);
   if (!absl::ConsumePrefix(&line, "def ")) return std::nullopt;
-  const size_t paren = line.find('(');
+  size_t paren = line.find('(');
   if (paren == std::string_view::npos) return std::nullopt;
-  const std::string name =
+  std::string name =
       std::string(absl::StripAsciiWhitespace(line.substr(0, paren)));
   if (!name.empty() && name.starts_with("test_")) return name;
   return std::nullopt;
@@ -247,7 +453,7 @@ std::optional<std::string> PythonTest(std::string_view line) {
 std::optional<std::string> ShellTest(std::string_view line) {
   line = absl::StripLeadingAsciiWhitespace(line);
   absl::ConsumePrefix(&line, "function ");
-  const std::string name = ConsumeName(line);
+  std::string name = ConsumeName(line);
   line = absl::StripLeadingAsciiWhitespace(line);
   if (absl::ConsumePrefix(&line, "(")) {
     line = absl::StripLeadingAsciiWhitespace(line);
@@ -261,7 +467,7 @@ std::optional<std::string> ShellTest(std::string_view line) {
 
 std::optional<std::string> StarlarkTest(std::string_view line) {
   line = absl::StripLeadingAsciiWhitespace(line);
-  const std::string name = ConsumeName(line);
+  std::string name = ConsumeName(line);
   if (!name.empty() && name.ends_with("_test") && !line.empty() &&
       line.front() == '(') {
     return name;
@@ -277,9 +483,9 @@ std::optional<std::string> NameAttribute(std::span<const std::string> lines) {
     if (!absl::ConsumePrefix(&line, "=")) continue;
     line = absl::StripLeadingAsciiWhitespace(line);
     if (line.empty()) continue;
-    const char quote = line.front();
+    char quote = line.front();
     if (quote != '"' && quote != '\'') continue;
-    const size_t end = line.find(quote, 1);
+    size_t end = line.find(quote, 1);
     if (end == std::string_view::npos) continue;
     return std::string(line.substr(1, end - 1));
   }
@@ -297,83 +503,32 @@ bool IsAssertion(std::string_view line) {
 std::string Normalize(std::string_view text) {
   std::string out;
   size_t i = 0;
-  const size_t n = text.size();
-  while (i < n) {
-    const char c = text[i];
+  while (i < text.size()) {
+    char c = text[i];
     if (c == '"' || c == '\'') {
-      // A string or char literal, to its closing quote: a backslash escapes
-      // the next character.
-      size_t j = i + 1;
-      while (j < n) {
-        if (text[j] == '\\') {
-          j += 2;
-          continue;
-        }
-        if (text[j] == c) break;
-        ++j;
-      }
+      // A string or char literal: the literals of the line are what two
+      // assertions may differ in.
       out += 'S';
-      i = j < n ? j + 1 : n;
+      i = LiteralEnd(text, i);
       continue;
     }
     if (absl::ascii_isdigit(static_cast<unsigned char>(c))) {
-      // A numeric literal: hex, a decimal point, and the u/U/l/L/f/F
-      // suffixes. A digit inside a name is the name's (the name branch
-      // consumes it), so foo1 stays whole.
-      size_t j = i;
-      if (j + 1 < n && text[j] == '0' &&
-          (text[j + 1] == 'x' || text[j + 1] == 'X')) {
-        j += 2;
-        while (j < n &&
-               absl::ascii_isxdigit(static_cast<unsigned char>(text[j]))) {
-          ++j;
-        }
-      } else {
-        while (j < n &&
-               absl::ascii_isdigit(static_cast<unsigned char>(text[j]))) {
-          ++j;
-        }
-        if (j < n && text[j] == '.') {
-          ++j;
-          while (j < n &&
-                 absl::ascii_isdigit(static_cast<unsigned char>(text[j]))) {
-            ++j;
-          }
-        }
-      }
-      while (j < n &&
-             (text[j] == 'u' || text[j] == 'U' || text[j] == 'l' ||
-              text[j] == 'L' || text[j] == 'f' || text[j] == 'F')) {
-        ++j;
-      }
+      // A numeric literal. A digit inside a name is the name's (the name
+      // branch consumes it), so foo1 stays whole.
       out += 'N';
-      i = j;
+      i = NumberEnd(text, i);
       continue;
     }
     if (absl::ascii_isalpha(static_cast<unsigned char>(c)) || c == '_') {
       // A name: an EXPECT_ or ASSERT_ macro normalizes to M, the rest stays.
-      size_t j = i;
-      while (j < n &&
-             (absl::ascii_isalnum(static_cast<unsigned char>(text[j])) ||
-              text[j] == '_')) {
-        ++j;
-      }
-      const std::string_view name = text.substr(i, j - i);
-      if (absl::StartsWith(name, "EXPECT_") ||
-          absl::StartsWith(name, "ASSERT_")) {
-        out += 'M';
-      } else {
-        absl::StrAppend(&out, name);
-      }
-      i = j;
+      i = AppendName(out, text, i);
       continue;
     }
     if (absl::ascii_isspace(static_cast<unsigned char>(c))) {
       out += ' ';
-      ++i;
-      continue;
+    } else {
+      out += c;
     }
-    out += c;
     ++i;
   }
   return std::string(absl::StripAsciiWhitespace(out));
@@ -382,13 +537,12 @@ std::string Normalize(std::string_view text) {
 std::optional<std::string> Waiver(std::string_view message) {
   message = absl::StripTrailingAsciiWhitespace(message);
   std::vector<std::string_view> lines;
-  for (const std::string_view line : absl::StrSplit(message, '\n')) {
+  for (std::string_view line : absl::StrSplit(message, '\n')) {
     lines.push_back(line);
   }
   // The last non-empty line, and the start of the paragraph that holds it.
   size_t last = lines.size();
-  while (last > 0 &&
-         absl::StripAsciiWhitespace(lines[last - 1]).empty()) {
+  while (last > 0 && absl::StripAsciiWhitespace(lines[last - 1]).empty()) {
     --last;
   }
   if (last == 0) return std::nullopt;
@@ -410,46 +564,13 @@ absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff) {
   bool in_hunk = false;
   int added = 0;    // the + lines of the hunk being read, so far
   int removed = 0;  // and the - lines
-  for (const std::string_view line : absl::StrSplit(diff, '\n')) {
+  for (std::string_view line : absl::StrSplit(diff, '\n')) {
     if (in_hunk) {
       // The hunk-line signs are read before the file-level prefixes, so a
       // removed line that says `diff --git ...` is a removal, not a file.
-      if (line.size() >= 2 && line[0] == '@' && line[1] == '@') {
-        const std::optional<Hunk> hunk = ParseHunkHeader(line);
-        if (!hunk.has_value()) {
-          return InternalErrorBuilder()
-                 << "unreadable hunk header of git diff: " << line;
-        }
-        files.back().hunks.push_back(std::move(*hunk));
-        added = 0;
-        removed = 0;
-        continue;
-      }
-      if (line.empty()) continue;  // the end of the diff, not a hunk line
-      const char marker = line.front();
-      if (marker == '-' || marker == '+' || marker == ' ' || marker == '\\') {
-        if (marker != '\\') {  // `\ No newline at end of file`
-          HunkLine hunk_line;
-          hunk_line.marker = marker;
-          hunk_line.text = std::string(line.substr(1));
-          Hunk &hunk = files.back().hunks.back();
-          if (marker == '-') {
-            hunk_line.old_line = hunk.old_start + removed;
-            ++removed;
-          } else if (marker == '+') {
-            hunk_line.new_line = hunk.new_start + added;
-            ++added;
-          } else {
-            hunk_line.old_line = hunk.old_start + removed;
-            hunk_line.new_line = hunk.new_start + added;
-            ++added;
-            ++removed;
-          }
-          hunk.lines.push_back(std::move(hunk_line));
-        }
-        continue;
-      }
-      in_hunk = false;  // a file-level line ends the hunk
+      ASSIGN_OR_RETURN(bool stays, HunkLevel(line, files, added, removed));
+      in_hunk = stays;
+      if (stays) continue;
     }
     if (absl::StartsWith(line, "diff --git ")) {
       // The path is the line's last word, without its b/ prefix.
@@ -463,16 +584,7 @@ absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff) {
       continue;
     }
     if (line.starts_with("@@ ")) {
-      if (files.empty()) {
-        return InternalErrorBuilder()
-               << "a hunk before any file of git diff: " << line;
-      }
-      const std::optional<Hunk> hunk = ParseHunkHeader(line);
-      if (!hunk.has_value()) {
-        return InternalErrorBuilder()
-               << "unreadable hunk header of git diff: " << line;
-      }
-      files.back().hunks.push_back(std::move(*hunk));
+      RETURN_IF_ERROR(AppendHunk(line, files));
       in_hunk = true;
       added = 0;
       removed = 0;
@@ -485,9 +597,8 @@ absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff) {
 }
 
 bool Report::Accepted() const {
-  return absl::c_all_of(commits, [](const Commit &commit) {
-    return commit.Accepted();
-  });
+  return absl::c_all_of(commits,
+                        [](const Commit &commit) { return commit.Accepted(); });
 }
 
 absl::StatusOr<Report> Check(test_first::CommandRunner &runner,
@@ -498,22 +609,20 @@ absl::StatusOr<Report> Check(test_first::CommandRunner &runner,
               "Options::last)";
   }
   Report report;
-  ASSIGN_OR_RETURN(
-      report.first,
-      Capture(runner, {"git", "rev-parse", "--verify",
-                       absl::StrCat(options.first, "^{commit}")}));
-  ASSIGN_OR_RETURN(
-      report.last,
-      Capture(runner, {"git", "rev-parse", "--verify",
-                       absl::StrCat(options.last, "^{commit}")}));
+  ASSIGN_OR_RETURN(report.first,
+                   Capture(runner, {"git", "rev-parse", "--verify",
+                                    absl::StrCat(options.first, "^{commit}")}));
+  ASSIGN_OR_RETURN(report.last,
+                   Capture(runner, {"git", "rev-parse", "--verify",
+                                    absl::StrCat(options.last, "^{commit}")}));
   ASSIGN_OR_RETURN(
       std::string listed,
       Capture(runner, {"git", "rev-list", "--reverse",
                        absl::StrCat(report.first, "..", report.last)}));
-  std::vector<std::string> ids = {report.first};
-  for (const std::string_view id :
-       absl::StrSplit(listed, '\n', absl::SkipEmpty())) {
-    ids.push_back(std::string(id));
+  std::vector<std::string> ids;
+  ids.emplace_back(report.first);
+  for (std::string_view id : absl::StrSplit(listed, '\n', absl::SkipEmpty())) {
+    ids.emplace_back(id);
   }
   for (const std::string &id : ids) {
     ASSIGN_OR_RETURN(
@@ -535,18 +644,15 @@ absl::StatusOr<Report> Check(test_first::CommandRunner &runner,
 }
 
 std::string FormatReport(const Report &report) {
-  const auto short_id = [](const std::string &id) {
-    return id.substr(0, id.size() < 12 ? id.size() : 12);
-  };
   std::string text = absl::StrCat(
       "weakens: ", report.Accepted() ? "ACCEPTED" : "REJECTED",
-      "\nslice: ", short_id(report.first), "..", short_id(report.last), "\n");
+      "\nslice: ", ShortId(report.first), "..", ShortId(report.last), "\n");
   if (report.commits.empty()) {
     absl::StrAppend(&text, "no findings\n");
     return text;
   }
   for (const Commit &commit : report.commits) {
-    absl::StrAppend(&text, "commit ", short_id(commit.id), ":\n");
+    absl::StrAppend(&text, "commit ", ShortId(commit.id), ":\n");
     for (const Finding &finding : commit.findings) {
       if (finding.kind == FindingKind::kDeletedTest) {
         absl::StrAppend(&text, "  deleted test case: ", finding.name, " at ",
@@ -558,8 +664,9 @@ std::string FormatReport(const Report &report) {
                         "\n    + ", finding.new_text, "\n");
       }
     }
-    if (commit.waiver.has_value()) {
-      absl::StrAppend(&text, "  Weakens: ", *commit.waiver, "\n");
+    std::optional<std::string> waiver = commit.waiver;
+    if (waiver.has_value()) {
+      absl::StrAppend(&text, "  Weakens: ", *waiver, "\n");
     }
   }
   return text;

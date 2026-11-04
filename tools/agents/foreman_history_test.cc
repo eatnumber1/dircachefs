@@ -189,15 +189,15 @@ TEST_F(HistoryTest, ACleanBranchPassesTheChecksFromTheGateCheckout) {
   EXPECT_TRUE(outcome.checks[2].ok) << outcome.checks[2].output;
   // test_first_tool and weakens_tool are run from the gate with --workspace
   // naming the lane and --first the first commit above the base.
-  EXPECT_EQ(BazelLog(),
-            absl::StrCat("cwd=", gate_,
-                         " args=run //tools:test_first_tool -- "
-                         "--workspace=",
-                         lane_, " --first=", first, " --last=HEAD\n",
-                         "cwd=", gate_,
-                         " args=run //tools:weakens_tool -- "
-                         "--workspace=",
-                         lane_, " --first=", first, " --last=HEAD\n"));
+  EXPECT_EQ(
+      BazelLog(),
+      absl::StrCat("cwd=", gate_,
+                   " args=run //tools:test_first_tool -- "
+                   "--workspace=",
+                   lane_, " --first=", first, " --last=HEAD\n", "cwd=", gate_,
+                   " args=run //tools:weakens_tool -- "
+                   "--workspace=",
+                   lane_, " --first=", first, " --last=HEAD\n"));
   EXPECT_EQ(DescribeHistory(outcome),
             "commit subjects ok; test first ok; weakens ok");
   // The Bazel of the check went through main's gate, from the gate checkout.
@@ -276,10 +276,9 @@ TEST_F(HistoryTest, ASliceOfDocsPlanFilesAloneSkipsTestFirst) {
 
   ASSERT_OK_AND_ASSIGN(HistoryOutcome outcome, Run());
 
-  EXPECT_EQ(
-      DescribeHistory(outcome),
-      "commit subjects ok; test first: not applicable, plan-only slice; "
-      "weakens: not applicable, plan-only slice");
+  EXPECT_EQ(DescribeHistory(outcome),
+            "commit subjects ok; test first: not applicable, plan-only slice; "
+            "weakens: not applicable, plan-only slice");
   EXPECT_EQ(BazelLog(), "no log");
 }
 

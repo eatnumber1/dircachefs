@@ -1782,11 +1782,13 @@ cc_binary(
     deps = [
         ":process_runner",
         ":weakens",
+        "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],

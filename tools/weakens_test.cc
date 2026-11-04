@@ -7,22 +7,22 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/test_first.h"
 
 namespace dcfs::weakens {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -43,7 +43,7 @@ class ScriptedRunner : public test_first::CommandRunner {
  public:
   absl::StatusOr<test_first::CommandResult> Run(
       std::span<const std::string> argv) override {
-    const std::string line = absl::StrJoin(argv, " ");
+    std::string line = absl::StrJoin(argv, " ");
     if (auto at = answers.find(line); at != answers.end()) return at->second;
     return absl::InternalError("unscripted command: " + line);
   }
@@ -65,9 +65,11 @@ ScriptedRunner TwoCommits(std::string diff, std::string message) {
   r.answers["git rev-list --reverse " + std::string(kFirst) + ".." + kLast] =
       Exit(0, std::string(kLast) + "\n");
   r.answers[std::string("git diff-tree -p -U0 --no-commit-id --no-renames "
-                        "--root ") + kFirst] = Exit(0, "");
+                        "--root ") +
+            kFirst] = Exit(0, "");
   r.answers[std::string("git diff-tree -p -U0 --no-commit-id --no-renames "
-                        "--root ") + kLast] = Exit(0, std::move(diff));
+                        "--root ") +
+            kLast] = Exit(0, std::move(diff));
   r.answers[std::string("git log -1 --format=%B ") + kLast] =
       Exit(0, std::move(message));
   return r;
@@ -106,7 +108,7 @@ TEST(Weakens, ADeletedTestCaseIsAFinding) {
 }
 
 TEST(Weakens, AChangedExpectedValueIsAFinding) {
-  const std::string diff =
+  std::string diff =
       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
       "index 1234567..89abcde\n"
       "--- a/dcfs/foo_test.cc\n"
@@ -114,8 +116,7 @@ TEST(Weakens, AChangedExpectedValueIsAFinding) {
       "@@ -10,1 +10,1 @@\n"
       "-  EXPECT_EQ(count, 42);\n"
       "+  EXPECT_EQ(count, 43);\n";
-  ScriptedRunner runner =
-      TwoCommits(diff, "1.1: change the expectation\n");
+  ScriptedRunner runner = TwoCommits(diff, "1.1: change the expectation\n");
 
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
 
@@ -134,7 +135,7 @@ TEST(Weakens, AChangedExpectedValueIsAFinding) {
 // The test is removed from one file and added to another: a rename, not a
 // deletion, so it is not a finding.
 TEST(Weakens, AReAddedTestCaseIsNotADeletion) {
-  const std::string diff =
+  std::string diff =
       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
       "index 1234567..0000000\n"
       "--- a/dcfs/foo_test.cc\n"
@@ -157,7 +158,7 @@ TEST(Weakens, AReAddedTestCaseIsNotADeletion) {
 }
 
 TEST(Weakens, AWeakensTrailerWithAReasonAccepts) {
-  const std::string message =
+  std::string message =
       "1.1: delete the test\n"
       "\n"
       "The test exercised a syscall the step removes.\n"
@@ -174,7 +175,7 @@ TEST(Weakens, AWeakensTrailerWithAReasonAccepts) {
 }
 
 TEST(Weakens, AnEmptyWeakensTrailerIsNotAWaiver) {
-  const std::string message = "1.1: delete the test\n\nWeakens:\n";
+  std::string message = "1.1: delete the test\n\nWeakens:\n";
   ScriptedRunner runner = TwoCommits(kDeletedFileDiff, message);
 
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
@@ -186,7 +187,7 @@ TEST(Weakens, AnEmptyWeakensTrailerIsNotAWaiver) {
 
 // A commit that touches only a docs file changes no test and no expectation.
 TEST(Weakens, ADocsOnlyCommitHasNoFindings) {
-  const std::string diff =
+  std::string diff =
       "diff --git a/docs/plan/note.md b/docs/plan/note.md\n"
       "index 1234567..89abcde\n"
       "--- a/docs/plan/note.md\n"
@@ -250,7 +251,7 @@ TEST(Weakens, StarlarkTestFindsStarlarkTestMacroCalls) {
 }
 
 TEST(Weakens, NameAttributeFindsTheNameAttribute) {
-  const std::vector<std::string> call = {
+  std::vector<std::string> call = {
       "qemu_cc_test(",
       "    name = \"weakens_test\",",
       "    size = \"small\",",
@@ -258,9 +259,8 @@ TEST(Weakens, NameAttributeFindsTheNameAttribute) {
   };
   EXPECT_EQ(NameAttribute(call), "weakens_test");
   // No name attribute: the identity is the macro kind, which the caller uses.
-  const std::vector<std::string> noname = {"qemu_cc_test(",
-                                           "    size = \"small\",",
-                                           ")"};
+  std::vector<std::string> noname = {"qemu_cc_test(", "    size = \"small\",",
+                                     ")"};
   EXPECT_FALSE(NameAttribute(noname).has_value());
 }
 
@@ -297,11 +297,12 @@ TEST(Weakens, WaiverReadsTheWeakensTrailer) {
   // An empty reason.
   EXPECT_FALSE(Waiver("subject\n\nWeakens:\n").has_value());
   // A paragraph after the trailer.
-  EXPECT_FALSE(Waiver("subject\n\nWeakens: a reason\n\ntrailing\n").has_value());
+  EXPECT_FALSE(
+      Waiver("subject\n\nWeakens: a reason\n\ntrailing\n").has_value());
 }
 
 TEST(Weakens, ParseDiffReadsHunkLineNumbers) {
-  const std::string diff =
+  std::string diff =
       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
       "index 1234567..89abcde\n"
       "--- a/dcfs/foo_test.cc\n"
@@ -331,7 +332,7 @@ TEST(Weakens, ParseDiffReadsHunkLineNumbers) {
 }
 
 TEST(Weakens, ParseDiffHandlesAddedAndDeletedFiles) {
-  const std::string diff =
+  std::string diff =
       "diff --git a/dcfs/gone.cc b/dcfs/gone.cc\n"
       "deleted file mode 100644\n"
       "index 1234567..0000000\n"
@@ -360,31 +361,28 @@ TEST(Weakens, FormatReportNamesTheFindings) {
   report.last = kLast;
   Commit commit;
   commit.id = kLast;
-  commit.findings.push_back(
-      {.kind = FindingKind::kDeletedTest,
-       .name = "FooTest.Works",
-       .file = "dcfs/foo_test.cc",
-       .line = 1,
-       .old_text = "TEST_F(FooTest, Works) {",
-       .new_text = ""});
+  commit.findings.push_back({.kind = FindingKind::kDeletedTest,
+                             .name = "FooTest.Works",
+                             .file = "dcfs/foo_test.cc",
+                             .line = 1,
+                             .old_text = "TEST_F(FooTest, Works) {",
+                             .new_text = ""});
   report.commits.push_back(std::move(commit));
 
-  const std::string text = FormatReport(report);
+  std::string text = FormatReport(report);
   EXPECT_THAT(text, HasSubstr("weakens: REJECTED"));
-  EXPECT_THAT(text,
-              HasSubstr("slice: aaaaaaaaaaaa..bbbbbbbbbbbb"));
+  EXPECT_THAT(text, HasSubstr("slice: aaaaaaaaaaaa..bbbbbbbbbbbb"));
   EXPECT_THAT(text, HasSubstr("commit bbbbbbbbbbbb:"));
-  EXPECT_THAT(text,
-              HasSubstr("deleted test case: FooTest.Works at "
-                        "dcfs/foo_test.cc:1"));
+  EXPECT_THAT(text, HasSubstr("deleted test case: FooTest.Works at "
+                              "dcfs/foo_test.cc:1"));
   EXPECT_THAT(text, HasSubstr("- TEST_F(FooTest, Works) {"));
 }
 
 TEST(Weakens, AnUnscriptedCommandIsAnError) {
   ScriptedRunner runner;  // nothing scripted
-  EXPECT_THAT(Check(runner, MakeOptions()),
-              StatusIs(absl::StatusCode::kInternal,
-                       HasSubstr("unscripted command")));
+  EXPECT_THAT(
+      Check(runner, MakeOptions()),
+      StatusIs(absl::StatusCode::kInternal, HasSubstr("unscripted command")));
 }
 
 TEST(Weakens, AnEmptyFirstIsAnError) {

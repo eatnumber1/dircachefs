@@ -74,7 +74,7 @@ bool IsAssertion(std::string_view line);
 // The line with its string and char literals replaced by S, its numeric
 // literals by N and its EXPECT_ and ASSERT_ macro names by M, so that two
 // lines that differ only in a literal or an operator normalize alike.
-std::string Normalize(std::string_view line);
+std::string Normalize(std::string_view text);
 
 // The reason of the commit's `Weakens:` trailer, or none: the trailer is a
 // line `Weakens: REASON` of the message's last paragraph, with a non-empty

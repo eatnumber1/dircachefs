@@ -44,7 +44,6 @@ using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::ElementsAre;
-using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::StartsWith;
@@ -432,7 +431,7 @@ TEST_F(OwnerRunTest, AnOrchestratedRunChecksItsHistoryBeforeTheReviewer) {
                   "summary_written", "ledger_added", "release"));
   std::string summary = Read(run_dir_ + "/summary.md");
   EXPECT_THAT(summary, HasSubstr("\n## history check\n- after worker: commit "
-                                 "subjects ok; test first ok\n"));
+                                 "subjects ok; test first ok; weakens ok\n"));
   EXPECT_THAT(summary, HasSubstr("\n## last review\nThe file contains: alpha"));
   EXPECT_THAT(Read(run_dir_ + "/history1.out"), HasSubstr("(exit 0)"));
   // One model, so one ledger row, with the review round on it.
@@ -556,11 +555,14 @@ TEST_F(OwnerRunTest, ASecondRunOnTheLaneReusesTheGateAndMovesItToMainsTip) {
   EXPECT_EQ(Git(Gate(), {"rev-parse", "HEAD"}),
             Git(main_, {"rev-parse", "main"}));
   EXPECT_EQ(ServerCalls(), "");
-  // Both runs ran the test-first check in the one gate.
+  // Both runs ran the test-first and the test-weakening checks in the one
+  // gate.
   std::vector<std::string> checks =
       absl::StrSplit(ChecksLog(), '\n', absl::SkipEmpty());
-  EXPECT_THAT(checks, ElementsAre(EndsWith(" cwd=" + Gate()),
-                                  EndsWith(" cwd=" + Gate())));
+  EXPECT_THAT(checks, ElementsAre(HasSubstr("//tools:test_first_tool --"),
+                                  HasSubstr("//tools:weakens_tool --"),
+                                  HasSubstr("//tools:test_first_tool --"),
+                                  HasSubstr("//tools:weakens_tool --")));
 }
 
 }  // namespace
