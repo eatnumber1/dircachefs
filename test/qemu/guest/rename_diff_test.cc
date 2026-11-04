@@ -402,7 +402,8 @@ absl::StatusOr<Before> Remember(std::string_view root,
       before.emplace(ObjectKey(st->st_dev, st->st_ino),
                      BeforeObject{.name = i, .st = *st});
     } else if (StatusToErrno(st.status()) != ENOENT &&
-               StatusToErrno(st.status()) != ENOTDIR) {
+               StatusToErrno(st.status()) != ENOTDIR &&
+               StatusToErrno(st.status()) != ELOOP) {
       return st.status();
     }
   }
