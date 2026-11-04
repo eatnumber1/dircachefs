@@ -532,6 +532,8 @@ cannot:
   \A r \in FileRowIds(rows), x \in Objs : BtOutcome(TracedKnown(rows[r].bt), TracedKnown(Btime(x)), rows[r].bt, Btime(x)) = BtOutcome(KnownBt(rows[r].bt), KnownBt(Btime(x)), rows[r].bt, Btime(x))
   ```
   It is listed in `MC_ident_btime.cfg` and the drop configurations.
+  It checks the recorder's rule, not the `Key` and `Probe` encoding: the model
+  has no wire format, and the red test T22 checks that `Key` is recorded.
 
 The draft's `RowBtimeIsItsObjects` ("`bt` is 0 or its object's `Btime`")
 is dropped: zeroing cannot violate it, and the dummy it would catch is
