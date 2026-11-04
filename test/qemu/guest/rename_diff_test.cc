@@ -506,13 +506,14 @@ void CheckCase(const Case &c) {
   ASSERT_THAT(Mkdir(served), IsOk());
   ASSERT_THAT(Build(native, c.fixture), IsOk());
   ASSERT_THAT(Build(served, c.fixture), IsOk());
+  // Remembered first: the last thing done before the call is the listing.
+  ASSERT_OK_AND_ASSIGN(Before native_objects, Remember(native, names));
+  ASSERT_OK_AND_ASSIGN(Before served_objects, Remember(served, names));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> native_before,
                        Observe(native, names));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> served_before,
                        Observe(served, names));
   ASSERT_EQ(served_before, native_before) << "the fixtures differ";
-  ASSERT_OK_AND_ASSIGN(Before native_objects, Remember(native, names));
-  ASSERT_OK_AND_ASSIGN(Before served_objects, Remember(served, names));
 
   ASSERT_OK_AND_ASSIGN(std::string native_outcome, Call(c, native, "native"));
   ASSERT_OK_AND_ASSIGN(std::string served_outcome, Call(c, served, "dcfs"));
