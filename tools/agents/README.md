@@ -1389,19 +1389,51 @@ For each pool of `dashboard_lanes.POOL_ORDER` it prints
 the one to use, and `/quota` printed the same pools), the ChatGPT Plus
 windows (`codex_meter.py --json`), the OpenCode Go windows
 (`opencode_go.py`, text only: it has no --json flag) and the Cloudflare
-Workers AI daily neurons (`cloudflare_meter.py`, one text line). A meter
+Workers AI daily neurons (`cloudflare_meter.py`, one text line) and the
+MiniMax M Plan windows (`minimax_meter.py`, two text lines). A meter
 that fails, or a panel that lacks a pool, marks that pool unreadable; it never
 guesses, never carries over an earlier reading and never reads a partial panel
 as 0%. A Go window that has not started prints `not started` instead of a
 reset. The reason is on stderr. Exit status 1 if any pool is unreadable, else
 0. It writes no dashboard file: `dashboard_lanes.py quota` records readings,
 with the same readers (`read_claude_meter`, `read_agy_meter`,
-`read_codex_meter`, `read_go_meter`, `read_cloudflare_meter`) and the same
+`read_codex_meter`, `read_go_meter`, `read_cloudflare_meter`,
+`read_minimax_meter`) and the same
 parsers. The partial-capture fix the plan queued for that command (a reading
 that does not parse is skipped, never recorded as 0) is in
 `parse_claude_usage`, tested by
 `test_parse_claude_usage_partial_panel_has_no_week_row`. The tests are
 `//tools/agents:quota_reading_test`.
+
+## minimax_meter
+
+Reads the MiniMax M Plan (the Token Plan, a perishable subscription) windows
+with `python3 -I tools/agents/minimax_meter.py`: `GET
+https://www.minimax.io/v1/token_plan/remains` with the plan's key as a bearer
+(MiniMax's FAQ, platform.minimax.io/docs/coding-plan/faq, "Method 3"). The
+key is the one line of `~/.config/opencode/minimax.key`, an `sk-cp-` key
+(platform.minimax.io/docs/m-plan/minimax-cli.md), sent as a bearer and never
+printed: the module's errors name the failure's type, never the request, and
+its test fails if the key appears in any output. It prints two lines in
+`opencode_go.py`'s shape:
+
+```
+five-hour  1.0% used  resets 2026-11-04T08:56:09Z
+week  1.0% used  resets 2026-11-11T03:56:09Z
+```
+
+The docs give no reply schema, so the shape is the live reply of 2026-11-04:
+the `model_remains` entry named `general` holds
+`current_interval_remaining_percent` and `end_time` (the 5-hour window) and
+`current_weekly_remaining_percent` and `weekly_end_time` (the 7-day window),
+times in epoch milliseconds. Its count fields read 0, so the percent is the
+measure, and percent used is 100 less the remaining percent. Any other shape,
+a nonzero `base_resp.status_code` or a percent outside 0 to 100 is an error,
+exit status 1. `dashboard_lanes.py quota` records the rows `MiniMax five-hour`
+and `MiniMax week` (`parse_minimax_usage`: exactly those two lines), and
+`quota_reading.py` prints them; `pools.toml` names them with `meter =
+"minimax"` and `reading` the row. The tests are
+`//tools/agents:minimax_meter_test`, with a fake opener (no network).
 
 ## stale_branches
 

@@ -55,6 +55,11 @@ GO_PANEL = (
 
 CLOUDFLARE_PANEL = "daily  25.0% used  resets 2026-11-03T00:00:00Z\n"
 
+MINIMAX_PANEL = (
+    "five-hour  1.0% used  resets 2026-11-04T08:56:09Z\n"
+    "week  4.0% used  resets 2026-11-11T03:56:09Z\n"
+)
+
 
 class MeterFixture(unittest.TestCase):
     """Fake meters behind the Env's runner; each is its text or a failure."""
@@ -74,6 +79,7 @@ class MeterFixture(unittest.TestCase):
         self.codex = CODEX_PANEL
         self.go = GO_PANEL
         self.cloudflare = CLOUDFLARE_PANEL
+        self.minimax = MINIMAX_PANEL
         self.env.runner = self.runner
 
     def runner(self, cmd, **kwargs):
@@ -84,6 +90,8 @@ class MeterFixture(unittest.TestCase):
             text = self.go
         elif cmd == ["python3", "-I", "tools/agents/cloudflare_meter.py"]:
             text = self.cloudflare
+        elif cmd == ["python3", "-I", "tools/agents/minimax_meter.py"]:
+            text = self.minimax
         elif cmd[0] == "python3":
             text = self.claude
         else:
@@ -125,6 +133,10 @@ class QuotaReadingTest(MeterFixture):
         self.assertIn(
             "Cloudflare Workers AI daily: 25% used, "
             "resets 2026-11-03T00:00:00Z", text)
+        self.assertIn(
+            "MiniMax five-hour: 1% used, resets 2026-11-04T08:56:09Z", text)
+        self.assertIn(
+            "MiniMax week: 4% used, resets 2026-11-11T03:56:09Z", text)
         self.assertNotIn("unreadable", text)
 
     def test_marks_claude_unreadable_when_its_meter_fails(self):
@@ -200,6 +212,17 @@ class QuotaReadingTest(MeterFixture):
         self.assertFalse(complete)
         self.assertIn("Cloudflare Workers AI daily: unreadable", text)
         self.assertIn("OpenCode Go week: 45.6% used", text)
+
+    def test_marks_minimax_unreadable_when_its_meter_fails(self):
+        self.minimax = subprocess.CalledProcessError(
+            1, "python3 -I tools/agents/minimax_meter.py")
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("MiniMax five-hour: unreadable", text)
+        self.assertIn("MiniMax week: unreadable", text)
+        self.assertIn("Cloudflare Workers AI daily: 25% used", text)
 
     def test_marks_cloudflare_unreadable_on_a_bad_line(self):
         self.cloudflare = "daily  lots used\n"

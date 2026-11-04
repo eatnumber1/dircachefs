@@ -9,7 +9,8 @@ and weekly meters (claude_usage.py), agy's pools (`agy -p /usage`, which
 process.md names as the one to use), the ChatGPT Plus windows
 (codex_meter.py --json), the OpenCode Go windows (opencode_go.py, text
 only: it has no --json flag) and the Cloudflare Workers AI daily neurons
-(cloudflare_meter.py, one text line). A pool whose meter could not be read,
+(cloudflare_meter.py, one text line) and the MiniMax M Plan windows
+(minimax_meter.py, two text lines). A pool whose meter could not be read,
 or whose panel has no row for it, prints "POOL: unreadable": a reading is
 never guessed or carried over, and a panel that did not draw completely is
 not 0%. A Go window that has not started prints "not started" instead of a
@@ -61,6 +62,9 @@ def read_quota(env):
     rows.update(parse(
         dashboard_lanes.parse_cloudflare_usage,
         dashboard_lanes.read_cloudflare_meter(env, runner), env))
+    rows.update(parse(
+        dashboard_lanes.parse_minimax_usage,
+        dashboard_lanes.read_minimax_meter(env, runner), env))
     lines = []
     for pool in dashboard_lanes.POOL_ORDER:
         row = rows.get(pool)

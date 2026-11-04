@@ -126,6 +126,7 @@ py_library(
         "bash_guard.py",
         "bazel_gate.py",
         "cloudflare_meter.py",
+        "minimax_meter.py",
         "codex_meter.py",
         "cost_data.py",
         "cost_model.py",
@@ -342,6 +343,25 @@ py_test(
     srcs = ["cloudflare_meter_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":cloudflare_meter_lib"],
+)
+
+# The MiniMax M Plan meter (GET /v1/token_plan/remains), read by quota_reading
+# and dashboard_lanes through its command line. Its test uses a fake opener;
+# nothing in Bazel reaches the network.
+py_library(
+    name = "minimax_meter_lib",
+    srcs = ["minimax_meter.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "minimax_meter_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["minimax_meter_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":minimax_meter_lib"],
 )
 
 # Classifies a lane clone's local branches against the base and, with

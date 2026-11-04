@@ -570,6 +570,17 @@ class LoadPoolsTest(Fixture):
         with self.assertRaises(ValueError):
             dashboard.load_pools(self.pools_path)
 
+    def test_the_minimax_meter_reads_a_named_row_of_quota_json(self):
+        self.write(self.pools_path, pool_toml(
+            dict(name="MiniMax week", kind="weekly", meter="minimax",
+                 reading="MiniMax week")))
+        config = dashboard.load_pools(self.pools_path)
+        self.assertEqual(config["pools"][0]["meter"], "minimax")
+        self.write(self.pools_path, pool_toml(
+            dict(name="MiniMax week", kind="weekly", meter="minimax")))
+        with self.assertRaises(ValueError):
+            dashboard.load_pools(self.pools_path)
+
     def test_lane_roots_use_the_environments_home_directory(self):
         self.write(self.pools_path, pool_toml(
             weekly(), lane_roots=["~/x/lanes"]))
