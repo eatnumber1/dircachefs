@@ -116,7 +116,7 @@ T_IdResolve ==
 
 (***************************************************************************)
 (* A committed WriteAttrs of this row (Refresh or RefreshRoot). Unlike a   *)
-(* reply's new row or a start's rollback, it must keep a known birth time *)
+(* reply's new row or a start's rollback, it must keep a known birth time  *)
 (* (ident.tla:KnownBtimeKept, KnownRootBtimeKept).                         *)
 (***************************************************************************)
 T_IdRefresh ==
