@@ -73,8 +73,8 @@ std::optional<struct timespec> KnownBtime(const struct statx &stx);
 
 // Unknown on either side agrees; two known birth times agree only when
 // their seconds and nanoseconds match (formal/ident.tla:BtAgree).
-bool BtimesAgree(const std::optional<struct timespec> &a,
-                 const std::optional<struct timespec> &b);
+bool BtimesAgree(std::optional<struct timespec> a,
+                 std::optional<struct timespec> b);
 
 struct CachedAttr {
   // False when the row's attributes are not known to be current

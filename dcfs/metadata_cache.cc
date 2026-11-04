@@ -278,8 +278,8 @@ std::optional<struct timespec> KnownBtime(const struct statx &stx) {
                   .tv_nsec = stx.stx_btime.tv_nsec};
 }
 
-bool BtimesAgree(const std::optional<struct timespec> &a,
-                 const std::optional<struct timespec> &b) {
+bool BtimesAgree(std::optional<struct timespec> a,
+                 std::optional<struct timespec> b) {
   return !a || !b || (a->tv_sec == b->tv_sec && a->tv_nsec == b->tv_nsec);
 }
 

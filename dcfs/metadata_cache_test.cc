@@ -42,6 +42,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::Eq;
 using ::testing::FieldsAre;
 using ::testing::Optional;
 using ::testing::Pair;
@@ -67,13 +68,13 @@ TEST(KnownBtimeTest, UnreportedPoisonedBirthTimeIsUnknown) {
   struct statx stx{};
   stx.stx_mask = STATX_BASIC_STATS;
   stx.stx_btime = {.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
-  EXPECT_EQ(KnownBtime(stx), std::nullopt);
+  EXPECT_THAT(KnownBtime(stx), Eq(std::nullopt));
 }
 
 TEST(KnownBtimeTest, UnreportedZeroBirthTimeIsUnknown) {
   struct statx stx{};
   stx.stx_mask = STATX_BASIC_STATS;
-  EXPECT_EQ(KnownBtime(stx), std::nullopt);
+  EXPECT_THAT(KnownBtime(stx), Eq(std::nullopt));
 }
 
 TEST(BtimesAgreeTest, TwoUnknownBirthTimesAgree) {
