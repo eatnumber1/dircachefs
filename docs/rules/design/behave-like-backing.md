@@ -94,3 +94,22 @@ practice:
 A claim about what the backing, the kernel or POSIX promises cites its
 source where it is written, and a native differential test backs it where
 it can be measured (`docs/style.md` 1.12).
+
+Recorded birth-time (btime) divergences:
+
+- **Not served today.** A statx through dcfs omits `STATX_BTIME` even when
+  the backing reports it: `dcfs/fuse_ops.cc`'s `MakeFuseOps` sets no
+  `statx` op. This is deferred by R4 of the
+  [btime design](/docs/plan/notes/btime-design-2026-11-02.md), not a
+  permanent exception. It ends at plan step 25.40, "Support FUSE_STATX"
+  (`docs/plan/phases/25-style-convergence.md`).
+- **Last reported value once served.** After 25.40, if the backing stops
+  reporting btime for a live object, dcfs goes on serving the last btime
+  it reported (the btime design's R2 and section 1), rather than clearing
+  it. Keeping known identity evidence avoids losing it on an omission
+  (`formal/ident.tla`: `KnownBtimeKept`). The kernel does the same for any
+  FUSE inode: `fs/fuse/inode.c:257-274` (Linux v7.3-rc7,
+  `fuse_change_attributes_common`) sets `FUSE_I_BTIME` and stores btime
+  only when `STATX_BTIME` is set; an omission clears neither. This is a
+  continuing decision for that live object, not an exception that ends
+  at 25.40; it ends with the object's lifetime.
