@@ -1,0 +1,8 @@
+# Known model id literals, counted per file; the list only shrinks.
+tools/agents/citation_screen.py 2 | the screen's cheap stage is named in its docstring and help
+tools/agents/cost_reserve.py 2 | the reserve's measured reviews name their models in comments
+tools/agents/dashboard.py 1 | the reviewer's family is named in a comment
+tools/agents/dashboard_base.py 2 | the default review route names its model in a docstring
+tools/agents/foreman.py 6 | the backends' examples name a model in help and comments
+tools/agents/foreman_opencode.cc 1 | the backend's example names a model in its help
+tools/agents/review_verdict.py 1 | the reviewer's model is named in the command's help
