@@ -111,9 +111,9 @@ void RunScenario(std::string_view side, std::string_view root) {
 
   // Exchange keeps b present in both directions. Ordinary moves back would
   // themselves remove b; hard-linked no-op renames never reach FUSE because
-  // vfs_rename (Linux v6.18.59, fs/namei.c) returns early when source ==
-  // target. Put b first so even a failed reverse exchange cannot conceal an
-  // observer-visible defect. Either original object is legal at b. The
+  // `vfs_rename` returns early when source == target (`fs/namei.c:5111`,
+  // Linux v6.18). Put b first so even a failed reverse exchange cannot conceal
+  // an observer-visible defect. Either original object is legal at b. The
   // barriers split the concurrent probe from the post-writer probe.
   constexpr int kParticipants = 3;  // one writer and two observers
   std::barrier phase(kParticipants);
