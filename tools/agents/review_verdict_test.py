@@ -13,6 +13,7 @@ import review_verdict
 
 OPUS = "claude-opus-5-5"
 SONNET = "claude-sonnet-5-5"
+DEEPSEEK = "deepseek-v4-pro"
 REVIEWER = "dcfs-reviewer"
 STYLE = "dcfs-style-reviewer"
 
@@ -411,6 +412,97 @@ class JudgeTest(Repo):
         with self.assertRaisesRegex(review_verdict.RecordError,
                                     "cannot be read"):
             review_verdict.backed_trailers(self.dashboard, self.tree)
+
+
+class DeepseekTest(Repo):
+    """docs/rules/process/deepseek-deciding-role.md (F493): a MERGE of
+    deepseek-v4-pro needs a second reviewer of another model family on the
+    tree, and never decides a protocol, model, concurrency or guard step."""
+
+    def deepseek(self, commit_id=None, verdict="MERGE", round_number="1"):
+        self.recorded(commit_id=commit_id, model=DEEPSEEK, verdict=verdict,
+                      round_number=round_number)
+
+    def sensitive(self, name):
+        """The step branch's tip, which also changes `name`."""
+        tip = commit(self.repo, "1.2: sensitive", name=name, text="s\n")
+        self.style(commit_id=tip)
+        return tip
+
+    def test_a_deepseek_merge_alone_is_refused(self):
+        self.style()
+        self.deepseek()
+
+        problem, trailers = self.judge()
+
+        self.assertIn("deepseek-v4-pro", problem)
+        self.assertIn("second reviewer", problem)
+        self.assertIn("deepseek-deciding-role.md", problem)
+        self.assertEqual(trailers, [])
+
+    def test_a_second_family_s_merge_on_the_tree_lets_it_merge(self):
+        self.style()
+        self.recorded(model=OPUS, round_number="1")
+        self.deepseek(round_number="2")
+
+        problem, _ = self.judge()
+
+        self.assertIsNone(problem)
+
+    def test_a_second_deepseek_round_is_no_second_family(self):
+        self.style()
+        self.deepseek(verdict="FIX", round_number="1")
+        self.deepseek(round_number="2")
+
+        problem, _ = self.judge()
+
+        self.assertIn("second reviewer", problem)
+
+    def test_the_second_reviewer_s_fix_is_no_merge(self):
+        self.style()
+        self.recorded(model=OPUS, verdict="FIX", round_number="1")
+        self.deepseek(round_number="2")
+
+        problem, _ = self.judge()
+
+        self.assertIn("second reviewer", problem)
+
+    def test_a_deepseek_fix_is_trusted(self):
+        self.style()
+        self.deepseek(verdict="FIX")
+
+        problem, _ = self.judge()
+
+        self.assertIn("is FIX", problem)
+
+    def test_deepseek_never_decides_a_sensitive_step(self):
+        for name in ("formal/x.tla", "dcfs/backing.cc",
+                     "tools/agents/bash_guard.py",
+                     "tools/agents/model_chain.py"):
+            tip = self.sensitive(name)
+            self.recorded(commit_id=tip, model=OPUS, round_number="1")
+            self.deepseek(commit_id=tip, round_number="2")
+
+            problem, _ = self.judge(tip)
+
+            self.assertIn("protocol, model, concurrency or guard", problem,
+                          name)
+
+    def test_opus_decides_a_sensitive_step(self):
+        tip = self.sensitive("formal/x.tla")
+        self.deepseek(commit_id=tip, round_number="1")
+        self.recorded(commit_id=tip, model=OPUS, round_number="2")
+
+        problem, _ = self.judge(tip)
+
+        self.assertIsNone(problem)
+
+    def test_deepseek_decides_a_step_that_touches_none_of_them(self):
+        self.style()
+        self.recorded(model=OPUS, round_number="1")
+        self.deepseek(round_number="2")
+
+        self.assertIsNone(self.judge()[0])
 
 
 class RebasedTest(Repo):

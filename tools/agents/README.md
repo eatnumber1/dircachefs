@@ -1217,6 +1217,17 @@ reviewer's verdict passes. What keeps a record from being wrong by accident:
   answer, never a pass
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
 
+**DeepSeek.** judge also holds the rule of
+[deepseek-deciding-role](../../docs/rules/process/deepseek-deciding-role.md)
+(F493): when the deciding `dcfs-reviewer` round is by a `deepseek` model
+(the family is the model id's leading letters), the tree needs an earlier
+or later passing round of that role from another family, and a tree that
+changes `formal/`, `dcfs/` or a gating or routing tool (`SENSITIVE_PATHS`
+in `review_verdict.py`: bash_guard, bazel_gate, land, merge_lane,
+review_verdict, model_chain) is refused whoever else passed. A DeepSeek FIX
+is trusted: it refuses like any FIX. The style and fact-check roles are not
+deciding reviews and are not held.
+
 Like the pre-merge record this is self-attestation, not proof: a record
 written by hand for a review that never ran is deliberate, and out of scope.
 

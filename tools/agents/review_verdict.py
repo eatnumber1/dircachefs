@@ -20,6 +20,7 @@ it voids the pre-merge record; a rebase that keeps the patch carries it
 """
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -55,6 +56,7 @@ MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # checker of a document.
 ROLES = ("dcfs-reviewer", "dcfs-style-reviewer", "dcfs-fact-checker")
 STYLE_ROLE = "dcfs-style-reviewer"
+DECIDING_ROLE = "dcfs-reviewer"
 # A trailer line: a key of letters, digits and `-`, then the separator
 # (git-interpret-trailers(1): no whitespace before or inside the key, any
 # spaces and tabs after it). A line that starts with whitespace continues
@@ -70,6 +72,17 @@ FIELDS = ("tree", "commit", "reviewed", "rebased_from", "model", "role",
 # The branch a record is judged against when none is named: land's, which
 # fetches origin before it judges.
 DEFAULT_MAIN = "origin/main"
+DEEPSEEK_RULE = "docs/rules/process/deepseek-deciding-role.md"
+DEEPSEEK = "deepseek"
+# The paths of the steps that the rule keeps off deepseek-v4-pro as the
+# deciding reviewer: the protocol and its model (dcfs/, formal/), and the
+# gating tools, the guard (bash_guard, bazel_gate, land, merge_lane,
+# review_verdict) and the model routing (model_chain). fnmatch patterns.
+SENSITIVE_PATHS = (
+    "formal/*", "dcfs/*", "tools/agents/bash_guard*",
+    "tools/agents/bazel_gate*", "tools/agents/land*",
+    "tools/agents/merge_lane*", "tools/agents/review_verdict*",
+    "tools/agents/model_chain*")
 
 
 class RecordError(Exception):
@@ -404,6 +417,53 @@ def judge(repo, directory, commit, main, seen=frozenset()):
     return None, [trailer(entry) for entry in chosen]
 
 
+def family(model):
+    """The model family of a model id: its leading letters, lower case
+    (`claude-opus-5-5` is claude, `deepseek-v4-pro` is deepseek)."""
+    return re.match(r"[A-Za-z]*", model).group(0).lower()
+
+
+def sensitive_paths(repo, main, commit):
+    """The files that `commit` changes over its merge base with `main` and
+    SENSITIVE_PATHS names; every one of them when git fails."""
+    status, base = git(repo, "merge-base", main, commit)
+    if status != 0:
+        return ["(merge base of %s and %s)" % (main, commit[:12])]
+    status, names = git(repo, "diff", "--name-only", "--no-renames", base,
+                        commit)
+    if status != 0:
+        return ["(diff of %s)" % commit[:12]]
+    return [name for name in names.splitlines()
+            if any(fnmatch.fnmatchcase(name, pattern)
+                   for pattern in SENSITIVE_PATHS)]
+
+
+def deepseek_problem(repo, main, commit, role, rounds):
+    """Why the deciding verdict of `role` (its `rounds`, passing) may not
+    stand under DEEPSEEK_RULE, or None. deepseek-v4-pro's MERGE needs a MERGE
+    of another model family on the tree in the same role, and does not
+    decide a step that changes SENSITIVE_PATHS."""
+    last = rounds[-1]
+    if family(last["model"]) != DEEPSEEK or role != DECIDING_ROLE:
+        return None
+    touched = sensitive_paths(repo, main, commit)
+    if touched:
+        return ("the deciding verdict of %s (round %d) is by %s, which may "
+                "not decide a protocol, model, concurrency or guard step, "
+                "and the tree changes %s: review it with another model, as "
+                "the rule says (%s)" % (role, last["round"], last["model"],
+                                        ", ".join(touched[:3]),
+                                        DEEPSEEK_RULE))
+    if not any(entry["verdict"] in PASSING and
+               family(entry["model"]) != DEEPSEEK for entry in rounds):
+        return ("the deciding verdict of %s (round %d) is a %s by %s, which "
+                "needs a second reviewer from another model family to have "
+                "recorded MERGE on tree %s first (%s)" % (
+                    role, last["round"], last["verdict"], last["model"],
+                    resolve(repo, commit, "tree"), DEEPSEEK_RULE))
+    return None
+
+
 def verdicts_problem(repo, directory, commit, main, tree, entries, seen):
     """judge's refusals, in order; None when `entries` let `commit` merge."""
     if not entries:
@@ -429,6 +489,10 @@ def verdicts_problem(repo, directory, commit, main, tree, entries, seen):
             problem = nits_fixed_problem(repo, directory, last, commit, main)
             if problem is not None:
                 return problem
+    for role, rounds in sorted(roles.items()):
+        problem = deepseek_problem(repo, main, commit, role, rounds)
+        if problem is not None:
+            return problem
     for old in sorted({entry["rebased_from"] for entry in entries
                        if entry["rebased_from"] is not None}):
         problem = (("the verdicts rebased from %s come back to it" %

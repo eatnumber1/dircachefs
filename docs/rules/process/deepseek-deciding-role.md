@@ -25,11 +25,11 @@ only: never a protocol, model, concurrency or guard step (russ's list; the
 protocol part is the protocol row of `AGENTS.md` and
 `docs/rules/index-protocol.md`), which stay on Opus. A FIX from it is trusted.
 A MERGE from it does not decide until a second reviewer from another model
-family has recorded MERGE on the same tree. Until F493 lands, the foreman
+family has recorded MERGE on the same tree. The foreman
 whose deciding review is a DeepSeek MERGE requests that second reviewer
 itself, and the reviewers note it in the verdict (Main, 2026-11-04: not a
-hand-check by Main, which is clerk work); after F493, land refuses the
-MERGE.
+hand-check by Main, which is clerk work); land refuses the MERGE without it
+(F493: `review_verdict.judge`, `tools/agents/README.md`).
 
 Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right, no false
 FIX, about $0.16 a review, and one missed FIX (unit U4)
