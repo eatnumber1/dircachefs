@@ -676,7 +676,7 @@ from the orchestrator on 2026-10-31).
   `review_verdict.judge`, `tools/agents/README.md`).
 
   Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right (the
-  uncorrected key; 3 of 5 on the corrected key, below), no false FIX,
+  key as first written; 3 of 5 on the re-checked key, below), no false FIX,
   about $0.16 a review, and one missed FIX (unit U4)
   (`docs/plan/notes/f211-blind-screen-2026-11-04.md`). A model that never cried
   wolf but once missed a defect earns trust for its FIX, not for its MERGE. The
@@ -704,13 +704,15 @@ from the orchestrator on 2026-10-31).
   about $3.30 (Main's figure, relayed from russ, 2026-11-04; not measured)
   against $0.16 for DeepSeek's, so most reviews go to DeepSeek.
 
-  Why: the model-quality foreman rescored the blind F211 screen against a
-  corrected key, and kimi-k3 and DeepSeek both got 3 of 5 verdicts, so the
-  five-unit screen cannot separate them (Knuth's calibration note,
-  2026-11-04; the F211 note's 4 of 5 above is the first scoring, on the
-  uncorrected key). The land check of F493 matches `deepseek` in the model id
-  only; until F498 extends it to kimi, the second reviewer for a kimi MERGE
-  is the foreman's to request, as for DeepSeek's.
+  Why: the model-quality foreman re-checked the F211 key, and the re-check
+  turned unit U1's key from MERGE to FIX; the other four verdicts stand. On
+  the re-checked key DeepSeek and kimi-k3 each got 3 of 5 verdicts, so the
+  five-unit screen cannot separate them
+  (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, "Scores
+  against the re-checked key"; the F211 note's 4 of 5 above is the first
+  scoring). The land check of F493 matches `deepseek` in the model id only;
+  until F498 extends it to kimi, the second reviewer for a kimi MERGE is the
+  foreman's to request, as for DeepSeek's.
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An
