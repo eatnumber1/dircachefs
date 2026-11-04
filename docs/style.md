@@ -1190,11 +1190,13 @@ until 2026-10-10; this section is it.)
 - **Mechanically** (25.9b): `tools/banned_symbols.txt` bans `abort`,
   `exit`, `__assert_fail`, `std::terminate` and Abseil's fatal and
   debug-fatal log messages (`CHECK*`, `LOG(FATAL)`, `DLOG(FATAL)`) in the
-  shipped binary; Abseil's headers put `__assert_fail` and the compiler's
-  `__clang_call_terminate` puts `std::terminate` into every object, so
-  those allow lines name the functions they cover (`via`), and a function
-  of ours that references either, or any reference from data, is still a
-  violation. `tools/style_matchers/check_in_production.query` (25.21)
+  shipped binary. Abseil's headers put `__assert_fail` into first-party
+  objects, so those allow lines name the functions they cover (`via`). With
+  exceptions disabled, Abseil's `ThrowStd*` fallback references `abort`
+  and the prebuilt runtime still defines `std::terminate`; their allow
+  lines cover only that upstream object and the runtime, respectively.
+  `//tools:banned_symbols_test` checks the origins; a first-party call
+  remains a violation. `tools/style_matchers/check_in_production.query` (25.21)
   reports a `CHECK`, `QCHECK`, `DCHECK`, `LOG(FATAL)`, `LOG(DFATAL)`,
   `DLOG(FATAL)`, `ABSL_RAW_CHECK`, an `ABSL_RAW_LOG` or `LOG(LEVEL(...))`
   whose severity is not INFO, WARNING or ERROR (or a choice between them),

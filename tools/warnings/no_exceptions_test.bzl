@@ -7,10 +7,16 @@ this executes the compiler, so a later -fexceptions cannot fool the check.
 Only output paths change; no exception flag is injected by the test.
 """
 
+load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
+
 _CompileInfo = provider(fields = ["actions"])
 
 def _compile_aspect_impl(target, ctx):
-    return [_CompileInfo(actions = [a for a in target.actions if a.mnemonic == "CppCompile"])]
+    return [_CompileInfo(actions = [
+        a
+        for a in target.actions
+        if a.mnemonic == "CppCompile"
+    ])]
 
 _compile_aspect = aspect(implementation = _compile_aspect_impl)
 
@@ -18,11 +24,12 @@ def _no_exceptions_test_impl(ctx):
     actions = ctx.attr.target_under_test[_CompileInfo].actions
     if not actions:
         fail("expected fixture compile actions")
-    checks = ["#!/bin/sh\nset -eu\n"]
-    runfiles = []
+    verdicts = []
     for i, action in enumerate(actions):
         output_paths = [f.path for f in action.outputs.to_list()]
-        diagnostic = ctx.actions.declare_file("%s.%s.diagnostic" % (ctx.label.name, i))
+        diagnostic = ctx.actions.declare_file(
+            "%s.%s.diagnostic" % (ctx.label.name, i),
+        )
         status = ctx.actions.declare_file("%s.%s.status" % (ctx.label.name, i))
         ctx.actions.run_shell(
             inputs = action.inputs,
@@ -32,31 +39,65 @@ def _no_exceptions_test_impl(ctx):
                 "/dev/null" if arg in output_paths else arg
                 for arg in action.argv
             ],
-            command = 'diagnostic=$1; status=$2; shift 2; "$@" > "$diagnostic" 2>&1; echo $? > "$status"',
+            command = """diagnostic=$1; status=$2; shift 2
+"$@" > "$diagnostic" 2>&1
+compiler=$?
+grep -Fq "cannot use 'throw' with exceptions disabled" "$diagnostic"
+echo "compiler=$compiler diagnostic=$?" > "$status"
+""",
             mnemonic = "ExceptionsCompile",
         )
-        runfiles += [diagnostic, status]
-        checks.append("""cat '{diagnostic}'
-echo "fixture compiler exit: $(cat '{status}') (expected 1)"
-test "$(cat '{status}')" = 1
-grep -Fq "cannot use 'throw' with exceptions disabled" '{diagnostic}'
-""".format(diagnostic = diagnostic.short_path, status = status.short_path))
-    script = ctx.actions.declare_file(ctx.label.name + ".sh")
-    ctx.actions.write(
-        script,
-        "".join(checks),
-        is_executable = True,
+        verdicts.append(status)
+    report = ctx.actions.declare_file(ctx.label.name + ".actual")
+    ctx.actions.run_shell(
+        inputs = verdicts,
+        outputs = [report],
+        arguments = [report.path] + [f.path for f in verdicts],
+        command = 'report=$1; shift; cat "$@" > "$report"',
     )
-    return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files = runfiles))]
+    ctx.actions.write(
+        ctx.outputs.expected,
+        "compiler=1 diagnostic=0\n" * len(actions),
+    )
+    return [DefaultInfo(files = depset([report]))]
 
-no_exceptions_test = rule(
+_target_probe = rule(
     implementation = _no_exceptions_test_impl,
-    test = True,
-    attrs = {"target_under_test": attr.label(mandatory = True, aspects = [_compile_aspect])},
+    outputs = {"expected": "%{name}.expected"},
+    attrs = {"target_under_test": attr.label(
+        mandatory = True,
+        aspects = [_compile_aspect],
+    )},
 )
 
-no_exceptions_exec_test = rule(
+_exec_probe = rule(
     implementation = _no_exceptions_test_impl,
-    test = True,
-    attrs = {"target_under_test": attr.label(mandatory = True, aspects = [_compile_aspect], cfg = "exec")},
+    outputs = {"expected": "%{name}.expected"},
+    attrs = {"target_under_test": attr.label(
+        mandatory = True,
+        aspects = [_compile_aspect],
+        cfg = "exec",
+    )},
 )
+
+def no_exceptions_test(name, target_under_test, exec_configuration = False,
+                       **kwargs):
+    """Use skylib's diff_test runner rather than adding a shell test runner.
+
+    Its file1/file2 contract is documented in rules/diff_test.bzl.
+    """
+    probe = _exec_probe if exec_configuration else _target_probe
+    probe(
+        name = name + "_probe",
+        testonly = True,
+        target_under_test = target_under_test,
+    )
+    diff_test(
+        name = name,
+        file1 = name + "_probe.expected",
+        file2 = name + "_probe",
+        failure_message = (
+            "Expected compiler exit 1 and exceptions-disabled diagnostic."
+        ),
+        **kwargs
+    )

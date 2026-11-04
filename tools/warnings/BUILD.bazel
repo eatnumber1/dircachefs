@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(":flags_test.bzl", "flags_test")
-load(":no_exceptions_test.bzl", "no_exceptions_exec_test", "no_exceptions_test")
+load(":no_exceptions_test.bzl", "no_exceptions_test")
 
 # Manual: this deliberately invalid library is compiled only by the check,
 # which captures the diagnostic instead of failing the build action.
@@ -19,11 +19,18 @@ no_exceptions_test(
     target_under_test = ":throw_fixture",
 )
 
-no_exceptions_exec_test(
+no_exceptions_test(
     name = "no_exceptions_exec_test",
     size = "small",
     timeout = "short",
+    exec_configuration = True,
     target_under_test = ":throw_fixture",
+)
+
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob(["**/*.cc"]),
+    visibility = ["//tools:__pkg__"],
 )
 
 [

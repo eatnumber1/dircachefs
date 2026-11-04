@@ -13,7 +13,6 @@ bench/dcfs_bench.cc|Register|const_local_value|1
 bench/dcfs_bench.cc|StartDcfs|cert-err33-c|1
 bench/dcfs_bench.cc|WalkDir|capturing_mutating_lambda|1
 bench/dcfs_bench.cc|WalkDir|misc-no-recursion|1
-bench/dcfs_bench.cc|main|bugprone-exception-escape|1
 bench/dcfs_bench.cc|main|bugprone-unchecked-string-to-number-conversion|1
 bench/dcfs_bench.cc|main|cert-err34-c|1
 bench/dm_delay.cc|CreateDelayDevice|cert-err33-c|2
@@ -243,7 +242,6 @@ dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-implicit-widening-of-multiplication-re
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-misplaced-widening-cast|1
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|6
 dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|16
-dcfs/dir_cache_fs_test.cc|TEST_F|cert-err33-c|36
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|125
 dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|175
@@ -270,7 +268,6 @@ dcfs/escape_test.cc|TEST|capturing_mutating_lambda|1
 dcfs/escape_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/escape_test.cc|TEST|readability-function-cognitive-complexity|1
 dcfs/escape_test.cc|TEST|readability-isolate-declaration|1
-dcfs/fd.cc|FileDescriptor::~FileDescriptor|bugprone-exception-escape|1
 dcfs/fd_test.cc|OpenTmpdir|concurrency-mt-unsafe|1
 dcfs/fd_test.cc|TEST|bugprone-use-after-move|2
 dcfs/fd_test.cc|TEST|const_local_value|6
@@ -310,7 +307,6 @@ dcfs/fuse_ops_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|6
 dcfs/fuse_request.cc|FuseRequest::Caller|const_local_value|2
 dcfs/fuse_request.cc|FuseRequest::CallerHasCapFsetid|const_local_value|2
 dcfs/fuse_request.cc|FuseRequest::FuseRequest|performance-move-const-arg|1
-dcfs/fuse_request.cc|FuseRequest::~FuseRequest|bugprone-exception-escape|1
 dcfs/fuse_request.cc|FuseRequest::~FuseRequest|misc-include-cleaner|1
 dcfs/fuse_request_channel_test.cc|<file scope>|misc-include-cleaner|2
 dcfs/fuse_request_channel_test.cc|FakeWritev|misc-include-cleaner|1
@@ -337,7 +333,6 @@ dcfs/main.cc|RunDaemon|const_local_value|3
 dcfs/main.cc|RunDaemon|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/main.cc|RunDaemon|readability-function-cognitive-complexity|1
 dcfs/main.cc|UmountHelperMain|const_local_value|1
-dcfs/main.cc|main|bugprone-exception-escape|1
 dcfs/metadata_cache.cc|BeginAttrChange|const_local_value|1
 dcfs/metadata_cache.cc|BeginCreate|const_local_value|2
 dcfs/metadata_cache.cc|BeginLink|const_local_value|2
@@ -449,7 +444,6 @@ dcfs/session_loop_test.cc|TEST|readability-implicit-bool-conversion|1
 dcfs/smoke_test.cc|TEST|misc-use-internal-linkage|1
 dcfs/sqlite.cc|ApplyOpenPragmas|const_local_value|1
 dcfs/sqlite.cc|Connection::RunTransaction|happy_path_nested|1
-dcfs/sqlite.cc|Connection::~Connection|bugprone-exception-escape|1
 dcfs/sqlite.cc|Statement::Step|const_local_value|2
 dcfs/sqlite.cc|Statement::Step|readability-avoid-nested-conditional-operator|1
 # value_type: the member type name std traits expect.

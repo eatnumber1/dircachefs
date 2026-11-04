@@ -1424,6 +1424,7 @@ py_test(
         "$(locations //tools/agents:all_cxx_sources)",
         "$(locations //tools/dedup:all_cxx_sources)",
         "$(locations //tools/mutation:all_cxx_sources)",
+        "$(locations //tools/warnings:all_cxx_sources)",
         "$(locations :all_cxx_sources)",
     ],
     data = [
@@ -1438,6 +1439,7 @@ py_test(
         "//tools/agents:all_cxx_sources",
         "//tools/dedup:all_cxx_sources",
         "//tools/mutation:all_cxx_sources",
+        "//tools/warnings:all_cxx_sources",
     ],
     main = "approved_macros_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
