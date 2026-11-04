@@ -675,11 +675,12 @@ from the orchestrator on 2026-10-31).
   work); land refuses the MERGE without it (F493:
   `review_verdict.judge`, `tools/agents/README.md`).
 
-  Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right (the
-  key as first written; 3 of 5 on the re-checked key, below), no false FIX,
-  about $0.16 a review, and one missed FIX (unit U4)
+  Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right on the
+  key as first written and 3 of 5 on the re-checked key (below), no false FIX
+  on either, and missed a FIX on U4 (first key) and on U1 (re-checked key); it
+  cost $0.81 for five units, about $0.16 a review
   (`docs/plan/notes/f211-blind-screen-2026-11-04.md`). A model that never cried
-  wolf but once missed a defect earns trust for its FIX, not for its MERGE. The
+  wolf but missed defects earns trust for its FIX, not for its MERGE. The
   Ollama entry is the same model on Ollama Pro's perishable credit; it comes
   before the prepaid entry in the chain, because Ollama's credit expires and
   the prepaid one does not, and Ollama allows 3 requests at once (both: Main
@@ -695,24 +696,28 @@ from the orchestrator on 2026-10-31).
   **kimi-k3 holds the same seat on the same terms** (Main relaying russ,
   2026-11-04: "For the Kimi question: yes I agree."): kimi-k3 on any provider
   (`ollama-cloud/kimi-k3` and `opencode-go/kimi-k3` are in the chain) is a
-  deciding entry of `dcfs-reviewer` for non-protocol steps only, a FIX
-  trusted, a MERGE needing a second reviewer from another family. On
-  ollama-cloud the seat runs while russ keeps Ollama Pro; on opencode-go it
-  ends with the OpenCode Go month window (2026-11-24), as DeepSeek's prepaid
+  deciding entry of `dcfs-reviewer` on the terms above (never a protocol,
+  model, concurrency or guard step; a FIX trusted; a MERGE needing a second
+  reviewer from another family), with three differences. On ollama-cloud the seat runs while russ keeps
+  Ollama Pro; on opencode-go it ends with the OpenCode Go month window (2026-11-24), as DeepSeek's prepaid
   entry does. "The DeepSeek credit pool is last in every chain" gives way
-  here: kimi-k3's entries follow DeepSeek's, because a kimi review costs
+  here: kimi-k3's entries come after the DeepSeek entries in each chain, so
+  DeepSeek is no longer last, because a kimi review costs
   about $3.30 (Main's figure, relayed from russ, 2026-11-04; not measured)
   against $0.16 for DeepSeek's, so most reviews go to DeepSeek.
 
   Why: the model-quality foreman re-checked the F211 key, and the re-check
-  turned unit U1's key from MERGE to FIX; the other four verdicts stand. On
-  the re-checked key DeepSeek and kimi-k3 each got 3 of 5 verdicts, so the
+  turned unit U1's key from MERGE to FIX; the other four stand; U2 was not
+  re-checked. On the re-checked key DeepSeek and kimi-k3 (Ollama) each got 3
+  of 5 verdicts, so the
   five-unit screen cannot separate them
   (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, "Scores
   against the re-checked key"; the F211 note's 4 of 5 above is the first
   scoring). The land check of F493 matches `deepseek` in the model id only;
-  until F498 extends it to kimi, the second reviewer for a kimi MERGE is the
-  foreman's to request, as for DeepSeek's.
+  until F498 extends the land check to kimi (the second reviewer and the
+  `SENSITIVE_PATHS` refusal), neither is enforced for kimi: the foreman
+  requests the second reviewer and keeps protocol, model, concurrency and
+  guard steps off kimi-k3.
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An
