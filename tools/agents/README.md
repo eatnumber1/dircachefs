@@ -1408,8 +1408,8 @@ that does not parse is skipped, never recorded as 0) is in
 ## minimax_meter
 
 Reads the MiniMax M Plan (the Token Plan, a perishable subscription) windows
-with `python3 -I tools/agents/minimax_meter.py`: `GET
-https://www.minimax.io/v1/token_plan/remains` with the plan's key as a bearer
+with `python3 -I tools/agents/minimax_meter.py`: `GET https://www.minimax.io/v1/token_plan/remains`
+with the plan's key as a bearer
 (MiniMax's FAQ, platform.minimax.io/docs/coding-plan/faq, "Method 3"). The
 key is the one line of `~/.config/opencode/minimax.key`, an `sk-cp-` key
 (platform.minimax.io/docs/m-plan/minimax-cli.md), sent as a bearer and never
@@ -1431,8 +1431,8 @@ measure, and percent used is 100 less the remaining percent. Any other shape,
 a nonzero `base_resp.status_code` or a percent outside 0 to 100 is an error,
 exit status 1. `dashboard_lanes.py quota` records the rows `MiniMax five-hour`
 and `MiniMax week` (`parse_minimax_usage`: exactly those two lines), and
-`quota_reading.py` prints them; `pools.toml` names them with `meter =
-"minimax"` and `reading` the row. The tests are
+`quota_reading.py` prints them; `pools.toml` names them with `meter = "minimax"`
+and `reading` the row. The tests are
 `//tools/agents:minimax_meter_test`, with a fake opener (no network).
 
 ## stale_branches
