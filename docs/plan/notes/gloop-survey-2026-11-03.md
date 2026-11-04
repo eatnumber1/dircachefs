@@ -18,9 +18,10 @@ directly:
   (bcr.bazel.build/modules/gloop/20260708.rc1/source.json:3); tag commit
   `c7c43eea...` = tools/sbom/pins.json. The 20261006.0 tarball was fetched the
   same way for section 4.
-- Tags from `git ls-remote --tags` (`.review/scratch/gloop-lsremote.txt`); BCR
-  metadata from bcr.bazel.build and the bazel-central-registry repo.
-- The GitHub **Releases** page/API was not readable (api.github.com -> HTTP
+- Tags from `git ls-remote --tags`
+  (`git ls-remote --tags https://github.com/abseil/gloop`); BCR metadata from
+  bcr.bazel.build and the bazel-central-registry repo.
+- The GitHub Releases page/API was not readable (api.github.com -> HTTP
   403); anything from it is UNVERIFIED. Everything else cites a file I read.
 - gloop citations use `gloop/<path>:<lines>` at
   `https://raw.githubusercontent.com/abseil/gloop/20260708.rc1/<path>` unless
@@ -36,7 +37,7 @@ dcfs or tools file includes a gloop header.
 ## 1. Helper map
 
 **1.1 Status and errno (the known case).** Ours: `dcfs::ErrnoToStatus`
-(dcfs/status.h) carries the errno as a **payload** `kErrnoTypeUrl` holding
+(dcfs/status.h) carries the errno as a payload `kErrnoTypeUrl` holding
 the error *name* (dcfs/status.h, dcfs/status.cc);
 `dcfs::ProducedErrnoToStatus` adds `kOriginTypeUrl` (dcfs/status.h,
 dcfs/status.cc); `dcfs::ProducedByDcfs` also reads dcfs-process-internal
@@ -57,9 +58,9 @@ serialization, while ErrnoToCanonicalStatus discards the error number"
 gloop/util/status/ in this tag though posixerrorspace.h:29,59 point at the old
 `//gloop/util/task/` path).
 
-Can it keep the distinction? The **errno value: yes** -- as the space code, and
+Can it keep the distinction? The errno value: yes -- as the space code, and
 through gloop's own proto round-trip (gloop/util/status/status.h:125-132). The
-**observed-vs-produced distinction: not from gloop** -- one space, one code, no
+observed-vs-produced distinction: not from gloop -- one space, one code, no
 second payload, no equivalent of `ProducedByDcfs`'s internal-errno list. We
 would keep `kOriginTypeUrl` beside gloop's space payload and rewrite all of
 dcfs/status.cc plus every reader (StatusToErrno 127 sites/31 files;
@@ -75,7 +76,7 @@ absl's macros and defines none -- no clash with our unqualified
 **1.2 RET_CHECK.** Ours: dcfs/ret_check.h, failure returns a kInternal
 `absl::StatusBuilder` (:30-34), no logging, no flags. gloop's:
 gloop/util/status/ret_check.h:21-53, same names ending in `util::StatusBuilder`;
-on failure it **logs the stack trace to ERROR** (:38-39) and declares
+on failure it logs the stack trace to ERROR (:38-39) and declares
 `--ret_check_abort_on_failure`, which turns failure into FATAL (:50-53); its
 target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
 
@@ -91,7 +92,7 @@ target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
   scheduling, process_state (gloop/util/process/BUILD:61-100). Raw-syscall base
   conflicts with "No raw syscalls anywhere ... one thin wrapper per syscall"
   (docs/rules/index-code.md).
-- `dcfs::FileDescriptor`/`DirFd`/`BorrowedFd` (dcfs/fd.h) -> **none**: no
+- `dcfs::FileDescriptor`/`DirFd`/`BorrowedFd` (dcfs/fd.h) -> none: no
   RAII fd owner exists in gloop (raw `int fd` in
   gloop/util/process/subprocess.h:446,553; only `ScopedMmap`).
 - `dcfs::InstanceLock` (dcfs/instance_lock.h) -> none; gloop's
@@ -104,7 +105,7 @@ target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
 - `dcfs::syscalls::*` (dcfs/syscalls.h, dcfs/syscalls_flock.h) ->
   gloop/util/os/core/syscalls.h:21-40 wraps POSIX syscalls but "will
   automatically retry the actual syscalls in cases of EINTR ... when
-  appropriate". **That differs where it matters**: dcfs's cancellation is EINTR
+  appropriate". That differs where it matters: dcfs's cancellation is EINTR
   at interruption points (dcfs/interrupts.h; dcfs/interruption_point.cc;
   docs/rules/design/design-cancellation.md "Interruption points, not threads").
   A gloop wrapper would swallow the signal our cancellation runs on.
@@ -115,13 +116,13 @@ target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
   not shown identical, and the exact-inverse property behind "names are bytes"
   (docs/rules/index-code.md) would be lost.
 - `dcfs::ParseProcStatus` (dcfs/proc_status.h) ->
-  gloop/base/auxiliary/parsed_process_stat.h parses /proc/<pid>/**stat** -- a
+  gloop/base/auxiliary/parsed_process_stat.h parses /proc/<pid>/stat -- a
   different file; not equivalent.
 - `dcfs::LogOpenFlags`, `SessionLoop`, `Interrupts`/interruption points -> none
   (gloop's cancellation is fiber cancellation,
   gloop/thread/fiber/fiber.h:21,44-51 -- a different design; see section 2).
 
-**1.4 User counts** (grep dcfs/ + tools/, `*.cc`+`*.h`; "occ / files (test
+1.4 User counts (grep dcfs/ + tools/, `*.cc`+`*.h`; "occ / files (test
 files)"; includes over dcfs+tools+bench+test):
 
 | helper | dcfs | tools | includes |
@@ -152,7 +153,7 @@ are where gloop either changes behaviour or costs a new linked library.
 
 ## 2. gloop/thread against our concurrency rules
 
-**What it offers over std::thread** (pinned tag): google3 `Thread` with
+What it offers over std::thread (pinned tag): google3 `Thread` with
 `Run()`/`Start()`/`Join()`, named threads (prefix + "/PID", thread.h:108-119),
 `thread::Options` (stack size, joinable, FIFO scheduling, nice,
 gloop/thread/thread_options.h:70); `ClosureThread`/`MemberThread`
@@ -167,7 +168,7 @@ std::thread, which is banned" (thread.h:22-24). Neighbours: `ThreadPool` with
 ("supports cancellations, deadlines", gloop/thread/fiber/fiber.h:21,44-51).
 
 **What the rules forbid, with both quotes:**
-- **Timers** -- rule: "No timers in the codebase (russ, 2026-10-09: 'Timers are
+- Timers -- rule: "No timers in the codebase (russ, 2026-10-09: 'Timers are
   inherently brittle.'): wait on the event" (docs/rules/index-code.md;
   docs/rules/style/no-timers.md, timeouts only "where the thing waited for
   cannot signal", each an `allow` line). gloop:
@@ -176,9 +177,9 @@ std::thread, which is banned" (thread.h:22-24). Neighbours: `ThreadPool` with
   `CancellableSleepFor(absl::Duration)` (gloop/thread/fiber/sleep.h:35-36);
   `SleepUntil(deadline, task)` (gloop/util/task/sleep.h:34);
   `gloop/base/timer.h:20-24`; and `watchdog.cc` + `timedcall.cc` are compiled
-  **into** `//gloop/thread:thread` with `//gloop/base:timer` in deps
+  into `//gloop/thread:thread` with `//gloop/base:timer` in deps
   (gloop/thread/BUILD:238-239,282).
-- **Detached threads** -- `StartDetachedThread` (thread.h:477-489;
+- Detached threads -- `StartDetachedThread` (thread.h:477-489;
   thread.cc:1725,1734): self-deleting, unjoinable, uncancellable. Our shipped
   binary: "ban pthread_create | single-threaded by design"
   (tools/banned_symbols.txt, stated at dcfs/backing_door.cc); the design
@@ -188,13 +189,13 @@ std::thread, which is banned" (thread.h:22-24). Neighbours: `ThreadPool` with
   tokens over io_uring (docs/design.md; the four no-io_uring ops on a
   worker thread, :360-376). "No thread, and nothing runs while dcfs is idle"
   (docs/rules/design/design-cancellation.md).
-- **Sleep + retry loop in thread creation** -- "we wrap pthread_create in a
+- Sleep + retry loop in thread creation -- "we wrap pthread_create in a
   retry loop when it returns EAGAIN, with successively longer backoffs", 20
   retries, `absl::SleepFor(100 ms + 1000 ms.i)` (gloop/thread/thread.cc:550-565)
   vs "No retry loops (russ, 2026-10-10: 'if you think one is necessary, come to
   me')" (docs/rules/index-code.md) and the sleep bans
   (docs/rules/style/no-timers.md).
-- **Intentional crashes** -- `ABSL_RAW_LOG(FATAL, "pthread_create ...")` twice
+- Intentional crashes -- `ABSL_RAW_LOG(FATAL, "pthread_create ...")` twice
   (gloop/thread/thread.cc:569-586) vs "No intentional crashes: no `CHECK`,
   `LOG(FATAL)` or `abort()` in production" (docs/rules/index-code.md).
 - Neighbour: gloop/util/os/core/syscalls.h:21-40 auto-retries EINTR vs dcfs's
@@ -213,7 +214,7 @@ gloop's non-dev `bazel_dep`s at 20260708.rc1
 (bcr.bazel.build/modules/gloop/20260708.rc1/MODULE.bazel:7-18): abseil-cpp
 20260107.1, protobuf 35.0, tcmalloc 0.0.0-20250927-12f2552, platforms,
 bazel_skylib, rules_license, rules_cc 0.2.16, rules_shell, googletest, zlib
-1.3.2, **boringssl 0.20260413.0**, **re2 2025-11-05.bcr.1**. Dev-only ("not
+1.3.2, boringssl 0.20260413.0, re2 2025-11-05.bcr.1. Dev-only ("not
 needed for users of Gloop", :23): google_benchmark, numactl, gloop_examples,
 fuzztest, rules_swift, brotli, aspect_bazel_lib, aspect_rules_esbuild, snappy,
 highwayhash (:25-83). Its `git_override`s of abseil/tcmalloc (:33-45) are inert
@@ -237,20 +238,20 @@ apply only to the root module.
 
 Against docs/rules/style/one-copy-of-each-library.md ("at most one copy of any
 library", russ 2026-10-24) and tools/repo_shape_libraries.txt: gloop is already
-a linked module (:52). The new linkage a swap creates is the point: **protobuf**
+a linked module (:52). The new linkage a swap creates is the point: protobuf
 is "linked into test binaries only" per docs/licenses.md, though
 tools/repo_shape_libraries.txt says "linked by the tools and their tests" --
 any gloop status helper links the full runtime into `//dcfs:main` (the biggest
-cost, sitting under exactly the helpers russ named); **re2** is already linked
+cost, sitting under exactly the helpers russ named); re2 is already linked
 by the tools (:60) and would ride into dcfs via
-symbolize/topology/regexp_flag/string_view_utils; **zlib** is already linked by
+symbolize/topology/regexp_flag/string_view_utils; zlib is already linked by
 the tools (:62) with its exception row (tools/repo_shape_one_copy.txt,
 `module:zlib repository:tcl`, F360) and gloop's only zlib user is symbolize --
-no new copy; **tcmalloc** (:99) and **boringssl** (:73) are today
+no new copy; tcmalloc (:99) and boringssl (:73) are today
 outside/unverified and would move to linked if thread/unique_array/symbolize or
 cc_embed_data are adopted. Small-target advice: the only genuinely small gloop
 target is `gloop/util/os/core:syscalls`, and even that changes EINTR behaviour.
-Also, **all but three** gloop headers include `gloop/enforce_gloop_support.h`,
+Also, all but three gloop headers include `gloop/enforce_gloop_support.h`,
 which `#error`s without Clang >= 21, C++20, Linux x86-64/ARM64, kernel >= 6.6,
 libc++ >= 21, glibc >= 2.39, `-funsigned-char` (`static_assert((char)-1 > 0)`,
 :100-101) and `-fno-exceptions` (:103-105); our toolchain is clang
@@ -261,13 +262,13 @@ copts (today's compile result: UNVERIFIED, not built).
 ## 4. Release
 
 Tags (git ls-remote, live): `20260708.rc1` (= tip of branch `20260708.x` --
-**the rc line never got a final**), `20260828.rc1`-`rc4`, **`20260828.0`
-(final)**, `20261006.rc1`, **`20261006.0` (final, newest)**. GitHub Releases
+the rc line never got a final), `20260828.rc1`-`rc4`, **`20260828.0`
+(final), `20261006.rc1`, `20261006.0` (final, newest)**. GitHub Releases
 page content: UNVERIFIED (API 403). BCR versions (metadata.json:14-21): exactly
-those six, none yanked -- so **two finals are available**.
+those six, none yanked -- so two finals are available.
 
 Differences rc -> finals (BCR MODULE.bazel diffs + tree diffs against extracted
-20261006.0): abseil-cpp -> **20260817.0** (exactly our pin), protobuf ->
+20261006.0): abseil-cpp -> 20260817.0 (exactly our pin), protobuf ->
 36.0.bcr.1, tcmalloc bumped, platforms 1.1.0, rules_cc 0.2.18; **new non-dev
 deps googleapis + grpc 1.80.0** ("grpc provides Starlark rules for compiling
 StatusProto related code"), with `gloop/util/status:status` gaining
@@ -309,4 +310,3 @@ abseil's pinned version. Alternative if googleapis/grpc are unwanted:
 | ParseProcStatus (dcfs/proc_status.h) | gloop/base/auxiliary/parsed_process_stat.h | no (/proc/stat != /status credentials) | none |
 | (wanted) gloop/thread/thread.h | -- | -- | rule conflicts: timers (threadpool.h:179, periodicclosure.h:21, fiber/sleep.h:35, base/timer.h), detached threads (thread.h:485), sleep+retry (thread.cc:550-565), FATAL (thread.cc:569-586); pthread_create banned in production (tools/banned_symbols.txt); tcmalloc+timer+tracing dep cost |
 | (any gloop header) | -- | -- | build-matrix gate: -fno-exceptions, -funsigned-char, clang>=21, libc++>=21, glibc>=2.39, kernel>=6.6 (enforce_gloop_support.h:31-105); our config sets neither flag |
-

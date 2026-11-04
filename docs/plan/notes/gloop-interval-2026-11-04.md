@@ -15,8 +15,8 @@ was identified; the header fails gloop's support checks under the inspected
 compiler configuration; and `Split` introduces an unapproved assertion site. Its
 BUILD closure also includes Abseil's synchronization, clock, diagnostics and
 allocation machinery -- not merely endpoint comparisons. The detailed
-closure-wide crash and banned-symbol audit remains **UNVERIFIED**, so this
-report does **not** establish an approval-ready closure.
+closure-wide crash and banned-symbol audit remains UNVERIFIED, so this
+report does not establish an approval-ready closure.
 
 No files changed, no commits made, no Bazel commands run. Final Git status and
 staged/unstaged diff-stat checks were empty. No test evidence or test log is
@@ -24,30 +24,31 @@ claimed.
 
 ### Citation convention
 
-- Unqualified `gloop/...` paths refer to **20260708.rc1**, relative to the
+- Unqualified `gloop/...` paths refer to 20260708.rc1, relative to the
   supplied extracted root.
-- `final:gloop/...` refers to **20261006.0**, relative to its supplied root.
+- `final:gloop/...` refers to 20261006.0, relative to its supplied root.
 - Repository paths are relative to this checkout.
-- **A/** abbreviates the Abseil 20260817.0 source root. The cites were read
+- A/ abbreviates the Abseil 20260817.0 source root. The cites were read
   in Bazel's repository cache; they were rechecked against the BCR archive
   (`abseil-cpp-20260817.0.tar.gz`, integrity `sha256-9+BRed85...`), extracted
-  under `.review/scratch/` and hash-verified.
-- **T/** abbreviates the toolchains_llvm 1.11.1 source root, rechecked the
+  and hash-verified (the BCR `source.json` is
+  bcr.bazel.build/modules/abseil-cpp/20260817.0/source.json).
+- T/ abbreviates the toolchains_llvm 1.11.1 source root, rechecked the
   same way (`toolchains_llvm-v1.11.1.tar.gz`, integrity `sha256-ofsT3t8M...`;
   the BCR patch changes only `MODULE.bazel`).
 
-This analyzes gloop's pinned source **in dcfs's Abseil configuration**, not an
+This analyzes gloop's pinned source in dcfs's Abseil configuration, not an
 isolated upstream build: `MODULE.bazel` declares
 `"abseil-cpp", version = "20260817.0"`; `A/MODULE.bazel:17-20` identifies that
 version. Gloop's BCR module instead requests `"20260107.1"` at
-`.review/scratch/gloop-bcr-MODULE.bazel:7`. The isolated older-Abseil closure is
-**UNVERIFIED**.
+bcr.bazel.build/modules/gloop/20260708.rc1/MODULE.bazel:7. The isolated
+older-Abseil closure is UNVERIFIED.
 
 ### 1. What it provides
 
 #### API and semantics
 
-`gtl::Interval<T>` represents **one contiguous interval**, not a collection of
+`gtl::Interval<T>` represents one contiguous interval, not a collection of
 extents.
 
 | Facility | Header evidence |
@@ -166,15 +167,15 @@ The distinction matters:
 
 - `gloop/util/gtl/BUILD:15-18` loads protobuf's `"cc_proto_library"` and
   `"proto_library"` and rules_cc's C++ rules. These are package-loading
-  dependencies, **not protobuf runtime linkage from `:interval`**.
+  dependencies, not protobuf runtime linkage from `:interval`.
 - `gloop/BUILD:18-20` loads bazel_skylib `"string_flag"`, rules_cc
   `"cc_library"` and rules_license `"license"`.
 - Abseil BUILD files load rules_cc; CCTZ's platform selections reference
   `@platforms` (`A/absl/time/internal/cctz/BUILD.bazel:63,75-76`).
 - Gloop's module declares protobuf, tcmalloc, zlib, BoringSSL and re2 regardless
-  of this slice (`.review/scratch/gloop-bcr-MODULE.bazel:8-18`: corresponding
-  `bazel_dep` entries). Module presence is not proof that this target links
-  their code.
+  of this slice (bcr.bazel.build/modules/gloop/20260708.rc1/MODULE.bazel:8-18:
+  corresponding `bazel_dep` entries). Module presence is not proof that this
+  target links their code.
 
 **No gloop timer or thread target appears in the traversal.** However, Abseil
 synchronization and time do: `A/absl/strings/BUILD.bazel:758-759` explicitly
@@ -185,7 +186,7 @@ compiles waiter and per-thread sources
 `"mutex.cc"`, etc.).
 
 Configured implicit dependencies, compiler-selected branches and the exact
-emitted/link-retained object closure are **UNVERIFIED** without Bazel
+emitted/link-retained object closure are UNVERIFIED without Bazel
 analysis/build evidence.
 
 ### 2. Rule analysis
@@ -228,7 +229,7 @@ The repository itself records this expectation:
 > "`DCHECK*` (a CHECK in this fastbuild)" -- `tools/banned_symbols.txt`.
 > "the fastbuild does not define NDEBUG" -- `:126`.
 
-Changing to optimized mode is **not** a legitimate substitute for obtaining
+Changing to optimized mode is not a legitimate substitute for obtaining
 crash-site approval; it also removes `Split`'s progress assertion while leaving
 its callback contract unchanged (`interval.h:471-475`).
 
@@ -260,12 +261,12 @@ For the last file, all read no-exceptions fatal/abort branches are:
 The repeated quoted operations are `ABSL_RAW_LOG(FATAL, ...)` and
 `std::abort()`, selected by `#ifdef ABSL_HAVE_EXCEPTIONS` / `#else`. Allocation
 failure can occur independently of valid logical input; exact reachability from
-particular Interval instantiations is **UNVERIFIED**.
+particular Interval instantiations is UNVERIFIED.
 
 Existing allowances are deliberately scoped: `tools/banned_symbols.txt`
 permits Abseil-owned assertion frames and compiler exception landing pads;
 `:145-149` permits specified Abseil object behavior. None constitutes a blanket
-allowance for an assertion in a **gtl** function instantiated into a dcfs
+allowance for an assertion in a gtl function instantiated into a dcfs
 object.
 
 **UNVERIFIED:** the requested exhaustive list of every crash/assert site
@@ -290,7 +291,7 @@ split:
 That is decomposition, not retrying failed work. No timer, sleep or thread is
 started there.
 
-The **transitive Abseil sources do contain** sleeping and timed waits:
+The transitive Abseil sources do contain sleeping and timed waits:
 
 - `A/absl/base/internal/sysinfo.cc:291`:
 
@@ -332,7 +333,7 @@ implementations. The static support checks are not runtime aborts:
 abort are present at the Abseil sites cited above. Their existing allowance
 scope must be preserved, not enlarged by inference.
 
-**UNVERIFIED:** an exhaustive, source-selected check for **each** banned pattern
+**UNVERIFIED:** an exhaustive, source-selected check for each banned pattern
 over the entire Abseil closure, including all mangled-symbol equivalents, and
 the resulting object references. Broad searches also found tests and unrelated
 Abseil targets; those results were not treated as evidence that such targets
@@ -351,14 +352,14 @@ The gloop interval code contains neither; its support header demands:
 > `#error "Gloop does not support exceptions (use -fno-exceptions)"` --
 > `gloop/enforce_gloop_support.h:103-105`.
 
-That does **not** make the entire dependency graph exception-free. Abseil's
+That does not make the entire dependency graph exception-free. Abseil's
 throw delegate conditionally throws, for example:
 
 > `throw std::logic_error(what_arg);` -- `A/absl/base/throw_delegate.cc:29-33`.
 
 Whether flags are applied uniformly or only to Interval consumers changes these
 branches. Cross-configuration compatibility and failure behavior are
-**UNVERIFIED**.
+UNVERIFIED.
 
 #### Globals and `thread_local`
 
@@ -388,7 +389,7 @@ Abseil closure does contain such implementation state:
 - `:500`: `static thread_local pid_t thread_id = GetTID();`
 
 Exact selected-platform TLS implementation and complete global inventory:
-**UNVERIFIED**. Allowlisting Interval cannot be read as permission to add
+UNVERIFIED. Allowlisting Interval cannot be read as permission to add
 first-party global state.
 
 #### One copy of each library
@@ -476,7 +477,7 @@ because it deliberately returns the smallest interval containing both
 (`interval.h:219-223`).
 
 Repository-wide absence beyond the searched `dcfs/`, `tools/`, `bench/`, `test/`
-paths is **UNVERIFIED**; no broader claim is made.
+paths is UNVERIFIED; no broader claim is made.
 
 ### 4. Would the build pass?
 
@@ -512,11 +513,11 @@ concerns:
 - `final:gloop/util/gtl/interval.h:489` still contains
   `assert(si_start < si_limit);`.
 
-The final release's complete closure/build compatibility is **UNVERIFIED** here.
+The final release's complete closure/build compatibility is UNVERIFIED here.
 
 ### 5. Recommendation (GPT 6.1 Sol, 2026-11-04)
 
-**REJECT now**, rather than grant a speculative allowance with no consumer. The
+REJECT now, rather than grant a speculative allowance with no consumer. The
 alternative is to keep the existing inode sets, backing-offset forwarding and
 small predicates: the dirty schema tracks inodes, not extents
 (`dcfs/schema.sql`); backing overlap errors remain backing-owned
@@ -530,19 +531,19 @@ identified implementation.
 
 A new allowlist request should provide:
 
-1. **A concrete consumer and deletion/replacement**, with endpoint and
+1. A concrete consumer and deletion/replacement, with endpoint and
    empty-range semantics specified.
-2. **Explicit flag approval**, preserving the support header rather than
+2. Explicit flag approval, preserving the support header rather than
    bypassing it.
-3. **A decision about `Split`**: prohibit its use mechanically, or obtain
+3. A decision about `Split`: prohibit its use mechanically, or obtain
    individual crash-site approval. Merely promising valid callbacks does not
    satisfy the quoted crash rule.
-4. **Rules for empty intervals, ordering and arithmetic**, including
+4. Rules for empty intervals, ordering and arithmetic, including
    representable endpoint differences and whether gap-spanning union is
    intended.
-5. **The completed transitive source audit** and configured
+5. The completed transitive source audit and configured
    banned-symbol/licence/provider checks.
-6. **Tests at adoption time**, with the required literal-target logs; none were
+6. Tests at adoption time, with the required literal-target logs; none were
    run or invented for this research-only job.
 
 #### Unchecked points -- UNVERIFIED
@@ -560,4 +561,3 @@ A new allowlist request should provide:
 - ABI/behavior consequences of changing char signedness or exception mode across
   the build.
 - Complete newest-final closure and compatibility.
-

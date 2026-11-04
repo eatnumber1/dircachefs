@@ -51,15 +51,15 @@ by `//tools:shipped_deps_test` (tools/BUILD.bazel) against the golden
 deliberate edit of dcfs/shipped_deps.txt"). For an allowlist, two goldens and
 one list file:
 
-1. **Dependents golden** -- a genquery in the style of `//tools:test_graph`
+1. Dependents golden -- a genquery in the style of `//tools:test_graph`
    (tools/BUILD.bazel, which runs `deps(set(...))` over a root list)
    with expression `kind("cc_.* rule", rdeps(<our roots>, @gloop//...))` --
    `rdeps` is the authoritative reverse-dependency function and `bazel query` is
    our named authoritative model (docs/rules/index-code.md). Golden file:
    every first-party target that transitively reaches any gloop label.
-2. **Closure goldens** -- one genquery `deps(@gloop//<target>)` per allowlisted
+2. Closure goldens -- one genquery `deps(@gloop//<target>)` per allowlisted
    gloop target (see (b)).
-3. **`tools/gloop_allowlist.txt`** in the pipe-row format `repo_shape.py`
+3. `tools/gloop_allowlist.txt` in the pipe-row format `repo_shape.py`
    already parses generically (`pipe_rows`, tools/repo_shape.py, rows
    of fixed width, `#` comments skipped) and in the spirit of
    `tools/repo_shape_libraries.txt` ("the list only shrinks",
@@ -138,20 +138,22 @@ done against a specific closure, and (c) shows pins do change closures.
 
 And the module graph moved even where gloop's BUILD is byte-identical: the BCR
 pin bumps abseil-cpp 20260107.1 -> 20260817.0 and protobuf 35.0 -> 36.0.bcr.1
-and adds googleapis + grpc (`.review/scratch/gloop-bcr-MODULE.bazel:7-8` vs
-`.review/scratch/gloop-bcr-MODULE-20261006.0:7-8,19-22`, "grpc provides Starlark
-rules for compiling StatusProto related code", :21). So an unchanged gloop BUILD
-does not mean an unchanged closure: the abseil side moved a whole version.
+and adds googleapis + grpc
+(bcr.bazel.build/modules/gloop/20260708.rc1/MODULE.bazel:7-8 vs
+bcr.bazel.build/modules/gloop/20261006.0/MODULE.bazel:7-8,19-22, "grpc provides
+Starlark rules for compiling StatusProto related code", :21). So an unchanged
+gloop BUILD does not mean an unchanged closure: the abseil side moved a whole
+version.
 
 **What a recorded-closure check would do on a bump:** the closure genquery
 output changes, `//tools:gloop_closure_*_test` fails with a diff (the
 `shipped_deps.py:35-44` comparison pattern), and the message says a changed
 closure is a deliberate edit -- same discipline as `shipped_deps` and the "the
-list only shrinks" rows. **Who must react:** the agent doing the pin bump. It
+list only shrinks" rows. Who must react: the agent doing the pin bump. It
 must re-record the goldens, re-verify the rule checklist against the new
 closure, and -- per russ's provisional ruling -- bring a new allowlist request
 rather than working around: on the 20261006.0 bump alone, `module:googleapis`
-and `module:grpc` enter the lock with **no rows** in
+and `module:grpc` enter the lock with no rows in
 tools/repo_shape_libraries.txt, which the check refuses ("refuses a pin with no
 row", tools/repo_shape_libraries.txt; enforced at
 tools/repo_shape.py), and their licences are unread today
@@ -159,7 +161,7 @@ tools/repo_shape.py), and their licences are unread today
 
 #### (d) Build flags gloop expects: enforced per header, applicable per target
 
-**The guard, quoted** (gloop/enforce_gloop_support.h, identical in both pins --
+The guard, quoted (gloop/enforce_gloop_support.h, identical in both pins --
 same line numbers in 20261006.0):
 
 - clang >= 21: :35-36 `#if !defined(__clang_major__) || __clang_major__ < 21` /
@@ -209,11 +211,11 @@ BUILD/bzl files, and the pinned compiler config files finds no occurrence -- the
 only repo hits are the queued plan step and the survey note; the fetched
 `+llvm_distribution+dcfs_llvm/bin/clang.cfg:1-6` and `clang++.cfg:1-7` set only
 sysroot/lld/compiler-rt/libunwind/libc++ flags. Both can be scoped:
-- **Our targets**: `copts = ["-fno-exceptions", "-funsigned-char"]` on the
+- Our targets: `copts = ["-fno-exceptions", "-funsigned-char"]` on the
   first-party `cc_*` targets that include a gloop header (dcfs already uses
   per-target `copts`, e.g. dcfs/BUILD.bazel), or a `--per_file_copt`
   matching our files.
-- **gloop's own compiled sources**: the established per-repository scoping
+- gloop's own compiled sources: the established per-repository scoping
   mechanism is `--per_file_copt` with a repo pattern -- `.bazelrc:63-64` already
   does this: `build --per_file_copt=liburing[+]/@-Wno-unused-parameter`,
   `build --per_file_copt=google_benchmark[+]/@-Wno-thread-safety-analysis`. The
@@ -262,7 +264,7 @@ licenses.json:7; docs/licenses.md) but is *not* in pins.json's `shipped`
 section (tools/sbom/pins.json), so linking it into a shipped binary
 triggers edits; and on the 20261006.0 pin `:status` adds
 `@googleapis//google/rpc:status_cc_proto` (gloop/util/status/BUILD:216), whose
-label and licence are **unverified** (not read).
+label and licence are unverified (not read).
 
 **Checks a new linked dep triggers, and the edit each demands:**
 - `//tools:shipped_deps_test` (only for shipped binaries): row in
@@ -368,7 +370,7 @@ Delegated: none (the brief names no delegation lane).
    - Correction: state the real walk scope and flag the stale comment in
      `licenses.json:2`.
 
-3. **(c) "gloop's BUILD is byte-identical."**
+3. (c) "gloop's BUILD is byte-identical."
    - Found: only the `interval` and `os/core` target blocks are identical across
      the pins. The file as a whole is not, because `status` differs.
    - The table also omits that the final `status` adds
@@ -377,7 +379,7 @@ Delegated: none (the brief names no delegation lane).
    - Correction: "the `interval` and `os/core` target blocks are identical;
      `status` differs" and mention the added `nullability` dep.
 
-4. **(d) "the only repo hits are the queued plan step and the survey note."**
+4. (d) "the only repo hits are the queued plan step and the survey note."
    - Found (`git grep`): `tools/dedup/ir_sim.py` has
      `"-fno-exceptions", "-fno-rtti"` in `CLANG_FLAGS`, a clang invocation in a
      tool. Also `docs/plan/notes/handoff-2026-10-21.md` and
@@ -439,10 +441,10 @@ Delegated: none (the brief names no delegation lane).
   BUILD files, the 484 of 487 headers with the guard (the three exceptions are
   `enforce_gloop_support.h`, `file_toc.h` and `examples/example/example.h`), and
   the zero gloop refs in dcfs, tools, bench, test and third_party build files.
-- **Confirmed interval dep list** is identical across pins (`:289-301` vs
+- Confirmed interval dep list is identical across pins (`:289-301` vs
   `:301-313`). `syscalls` and `cpu_set` are identical too
   (`os/core/BUILD:26-35`, `:63-74`).
-- **`user.bazelrc` exists** (14 lines, no `copt`). My earlier summary said it
+- `user.bazelrc` exists (14 lines, no `copt`). My earlier summary said it
   did not exist; that was wrong. The report's claim that it has no occurrence is
   correct.
 - **Coder checklist, for this job:** there is no diff or commit. Questions 1-10
@@ -465,4 +467,3 @@ Delegated: none (the brief names no delegation lane).
 - The googleapis label and its licence (`gloop/util/status/BUILD:216`), and the
   grpc licence.
 - Survey lines `250-260` and `300-315`, which I did not re-read in this pass.
-
