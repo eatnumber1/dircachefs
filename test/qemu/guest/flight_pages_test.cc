@@ -52,13 +52,15 @@ using ::dcfs::testonly::RemoveInstance;
 using ::dcfs::testonly::Write;
 using ::testing::Gt;
 
-// Chosen: 500 markers per CPU. Each print event takes 4 bytes of event header,
-// 8 bytes of struct trace_entry, 8 bytes of ip and ~24 bytes of string payload
-// (aligned to 4 bytes), or ~44 bytes per event. In a 4096-byte page with a
-// 16-byte header, ~92 events fit per page. 500 events span ~5.4 pages per CPU,
-// which exercises multiple sub-buffers and a partial trailing page without
-// exceeding the default 1408 KiB per-CPU buffer. The default is
-// `TRACE_BUF_SIZE_DEFAULT` at kernel/trace/trace.c:944 (Linux v6.18.59).
+// Chosen: 500 markers per CPU. The event and page header sizes are the ring
+// buffer's, as flight_decoder.cc decodes them. Each print event takes 4 bytes
+// of event header, 8 bytes of struct trace_entry, 8 bytes of ip and ~24 bytes
+// of string payload (aligned to 4 bytes), or ~44 bytes per event. In a
+// 4096-byte page with a 16-byte header, ~92 events fit per page. 500 events
+// span ~5.4 pages per CPU, which exercises multiple sub-buffers and a partial
+// trailing page without exceeding the default 1408 KiB per-CPU buffer. The
+// default is `TRACE_BUF_SIZE_DEFAULT` at kernel/trace/trace.c:944 (Linux
+// v6.18.59).
 constexpr int kMarkersPerCpu = 500;
 
 // Byte offset of the text buffer in a trace_marker print event: the payload
@@ -270,7 +272,7 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
   EXPECT_EQ(next_seq[1], kMarkersPerCpu);
 
   // 3. Assert: per-CPU decoded data events == "read events" in
-  // per_cpu/cpuK/stats;
+  //    per_cpu/cpuK/stats;
   // 4. "dropped events", "overrun", "commit overrun" == 0.
   for (int cpu = 0; cpu < kCpus; ++cpu) {
     size_t decoded_events =
