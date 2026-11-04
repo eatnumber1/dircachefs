@@ -540,6 +540,17 @@ class DeepseekTest(Repo):
 
         self.assertIn("second reviewer", problem)
 
+    def test_a_nits_fixed_naming_an_unknown_commit_is_no_answer(self):
+        # A carried NITS-FIXED skips nits_fixed_problem: the DeepSeek rule
+        # must refuse, not crash, when it cannot find the reviewed tree.
+        rounds = [{"verdict": "NITS-FIXED", "reviewed": "f" * 40,
+                   "model": OPUS, "round": 1, "role": REVIEWER}]
+
+        with self.assertRaises(review_verdict.RecordError):
+            review_verdict.deepseek_problem(
+                self.repo, self.dashboard, "main", self.second, REVIEWER,
+                rounds)
+
     def test_the_gating_and_concurrency_tools_are_sensitive(self):
         for name in ("tools/agents/premerge.py",
                      "tools/agents/foreman_session.py"):

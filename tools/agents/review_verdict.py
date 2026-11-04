@@ -434,7 +434,8 @@ def counts_as_second(entry):
 
 def sensitive_paths(repo, main, commit):
     """The files that `commit` changes over its merge base with `main` and
-    SENSITIVE_PATHS names; every one of them when git fails."""
+    SENSITIVE_PATHS names; a placeholder name when git fails, so that the
+    step counts as sensitive."""
     status, base = git(repo, "merge-base", main, commit)
     if status != 0:
         return ["(merge base of %s and %s)" % (main, commit[:12])]
@@ -456,8 +457,13 @@ def deepseek_problem(repo, directory, main, commit, role, rounds):
     last = rounds[-1]
     deciding, seen = [last], list(rounds)
     if last["verdict"] == NITS_FIXED and last["reviewed"] is not None:
-        reviewed = rounds_by_role(read_entries(
-            directory, resolve(repo, last["reviewed"], "tree"))).get(role, [])
+        tree = resolve(repo, last["reviewed"], "tree")
+        if tree is None:
+            raise RecordError("the NITS-FIXED of %s names %s, which is no "
+                              "commit of the checkout: no answer (%s)" % (
+                                  role, last["reviewed"][:12],
+                                  premerge.NO_ANSWER))
+        reviewed = rounds_by_role(read_entries(directory, tree)).get(role, [])
         deciding += reviewed[-1:]
         seen = reviewed + seen
     if role != DECIDING_ROLE or not any(
