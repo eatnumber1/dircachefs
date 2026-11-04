@@ -78,13 +78,14 @@ keys may ever leave the machine.
 
 `//tools/agents:cold_boot_test` (host-only, no root, no kernel): clone the
 repository at HEAD into an empty directory, set HOME to another empty one, run
-the documented steps (`docs/cold-boot.md`: install the cron table, load the
-config, create a foreman's session from its handoff), and check that (a) the
-foreman's brief and effort state are the checked-in ones, (b) `model_chain.py
-pick` answers from the checked-in chains, (c) nothing read a path outside the
-clone and the new HOME (an `strace -f -e trace=openat` list filtered to the old
-HOME is empty). It lands with the first move, red before it (the briefs are not
-in the clone), green after.
+the steps that a `docs/cold-boot.md` will document with the moves (install the
+cron table, load the config, create a foreman's session from its handoff), and
+check that (a) the foreman's brief and effort state are the checked-in ones,
+(b) `model_chain.py pick` answers from the checked-in chains, (c) nothing read
+a path outside the clone and the new HOME (an `strace -f -e trace=openat` list
+filtered to the old HOME is empty). It lands before the moves, red; it stays
+red until the last slice its checks depend on (the briefs and handoffs, slice
+3; the chains, slice 4; the cron table, slice 5) has landed, and is green then.
 
 ## 5. Slices, in order
 
