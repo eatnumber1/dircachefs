@@ -15,7 +15,9 @@
 namespace dcfs::testonly {
 
 inline constexpr std::string_view kTracing = "/sys/kernel/tracing";
-inline constexpr std::string_view kDefaultInstance = "dcfs_flight_probe";
+// Guest tests share this default instance. A guest is isolated, so the name
+// need not name the test.
+inline constexpr std::string_view kDefaultInstance = "dcfs_flight";
 inline constexpr mode_t kDirMode = 0755;
 inline constexpr mode_t kFileMode = 0600;
 
@@ -26,7 +28,7 @@ absl::Status EnsureTracefs();
 absl::Status Write(std::string_view path, std::string_view text);
 
 // Returns the full path to `name` inside the default instance directory
-// (/sys/kernel/tracing/instances/dcfs_flight_probe/<name>).
+// (/sys/kernel/tracing/instances/dcfs_flight/<name>).
 std::string Path(std::string_view name);
 
 // Returns the full path to `name` inside the given instance directory

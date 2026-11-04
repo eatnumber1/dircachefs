@@ -147,7 +147,7 @@ TEST(SyscallsProcessTest, WaitpidOfNoChildIsEchild) {
   EXPECT_EQ(StatusToErrno(rc.status()), ECHILD);
 }
 
-TEST(SyscallsProcessTest, SchedSetaffinityPinsCallingThread) {
+TEST(SyscallsProcessTest, SchedSetaffinityOfSelfIsOk) {
   cpu_set_t mask;
   CPU_ZERO(&mask);
   CPU_SET(0, &mask);

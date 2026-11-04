@@ -10,14 +10,15 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -56,16 +57,20 @@ using ::testing::Gt;
 // (aligned to 4 bytes), or ~44 bytes per event. In a 4096-byte page with a
 // 16-byte header, ~92 events fit per page. 500 events span ~5.4 pages per CPU,
 // which exercises multiple sub-buffers and a partial trailing page without
-// exceeding the default 1408 KiB per-CPU buffer.
+// exceeding the default 1408 KiB per-CPU buffer. The default is
+// `TRACE_BUF_SIZE_DEFAULT` at kernel/trace/trace.c:944 (Linux v6.18.59).
 constexpr int kMarkersPerCpu = 500;
 
-// Byte offset of the text buffer in a trace_marker print event (struct
-// trace_entry of 8 bytes plus 8-byte ip field; ring_buffer.c:205-244, trace.h
-// struct print_entry at v6.18.59).
+// Byte offset of the text buffer in a trace_marker print event: the payload
+// starts with the 8-byte struct trace_entry (flight_decoder.h), then
+// print_entry's 8-byte ip field. The struct is `print_entry` at
+// kernel/trace/trace_entries.h:269 (Linux v6.18.59).
 constexpr size_t kPrintBufOffset = 16;
 
-// Chosen: 4096 bytes, the ring buffer's page size on x86_64 (PAGE_SIZE,
-// ring_buffer.c:343 at v6.18.59). trace_pipe_raw returns one page per read.
+// Chosen: 4096 bytes, one page. That is the guest's x86-64 page size
+// (PAGE_SHIFT 12, cited where kernel_facts_test.cc pins kPage), and
+// trace_pipe_raw returns one page per read (the page's format is the
+// decoder's, flight_decoder.cc).
 constexpr size_t kPageSize = 4096;
 
 // Extracts the marker string from a decoded print event's payload by stripping
@@ -144,10 +149,6 @@ absl::Status WriteMarkers(int cpu, int count) {
   return absl::OkStatus();
 }
 
-void ThreadWorker(int cpu, absl::Status *out) {
-  *out = WriteMarkers(cpu, kMarkersPerCpu);
-}
-
 struct CpuDrainResult {
   std::vector<FlightPage> pages;
   std::vector<FlightEvent> data_events;
@@ -160,7 +161,7 @@ absl::StatusOr<CpuDrainResult> DrainCpu(int cpu) {
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), path, O_RDONLY | O_NONBLOCK, 0));
 
-  std::vector<char> buf(kPageSize);
+  absl::FixedArray<char> buf(kPageSize);
   while (true) {
     auto read_res = backing::Read(fd, buf.data(), buf.size());
     if (!read_res.ok()) {
@@ -191,12 +192,12 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
   ASSERT_THAT(Write(Path("options/overwrite"), "0"), IsOk());
   ASSERT_THAT(Write(Path("tracing_on"), "1"), IsOk());
 
-  absl::Status s0 = absl::OkStatus();
-  absl::Status s1 = absl::OkStatus();
-  std::thread t0(ThreadWorker, 0, &s0);
-  std::thread t1(ThreadWorker, 1, &s1);
-  t0.join();
-  t1.join();
+  std::future<absl::Status> w0 = std::async(
+      std::launch::async, [] { return WriteMarkers(0, kMarkersPerCpu); });
+  std::future<absl::Status> w1 = std::async(
+      std::launch::async, [] { return WriteMarkers(1, kMarkersPerCpu); });
+  absl::Status s0 = w0.get();
+  absl::Status s1 = w1.get();
   ASSERT_THAT(s0, IsOk());
   ASSERT_THAT(s1, IsOk());
 

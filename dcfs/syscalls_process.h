@@ -20,7 +20,7 @@ namespace dcfs::syscalls {
 // this library only). fork(2), execv(2) (returns only on failure; `argv[0]`
 // is the program's name for itself, not searched for), waitpid(2) (returns
 // the pid it reaped, 0 with WNOHANG when nothing changed), kill(2), dup2(2),
-// pause(2) and _exit(2).
+// pause(2), waitid(2), sched_setaffinity(2) and _exit(2).
 absl::StatusOr<pid_t> fork();
 absl::Status execv(std::string_view path, std::span<const std::string> argv);
 absl::StatusOr<pid_t> waitpid(pid_t pid, int *status, int options);

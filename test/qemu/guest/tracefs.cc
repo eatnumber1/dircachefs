@@ -16,9 +16,6 @@ namespace dcfs::testonly {
 namespace {
 
 std::string InstanceDir(std::string_view instance) {
-  if (instance.starts_with("/")) {
-    return std::string(instance);
-  }
   return absl::StrCat(kTracing, "/instances/", instance);
 }
 
