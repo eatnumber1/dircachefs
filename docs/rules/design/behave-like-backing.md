@@ -108,8 +108,8 @@ Recorded birth-time (btime) divergences:
   it reported (the btime design's R2 and section 1), rather than clearing
   it. Keeping known identity evidence avoids losing it on an omission
   (`formal/ident.tla`: `KnownBtimeKept`). The kernel does the same for any
-  FUSE inode: `fs/fuse/inode.c:257-274` (Linux v7.3-rc7,
-  `fuse_change_attributes_common`) sets `FUSE_I_BTIME` and stores btime
-  only when `STATX_BTIME` is set; an omission clears neither. This is a
+  FUSE inode: `fuse_change_attributes_common` in `fs/fuse/inode.c` sets
+  `FUSE_I_BTIME` and stores btime only when `STATX_BTIME` is set; an
+  omission clears neither. This is a
   continuing decision for that live object, not an exception that ends
   at 25.40; it ends with the object's lifetime.
