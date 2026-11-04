@@ -244,8 +244,9 @@ Lamport ran these on 2026-11-04. His section is carried here, rescored and
 with its sources tracked.
 
 - kimi-k3 (Ollama Pro), blind F211: 3 of 5 verdicts right against the
-  re-checked key (section 1). It was 2 of 5 against the old key. It is
-  non-deciding in `~/.config/dcfs/model_chains.toml`.
+  re-checked key (section 1). It was 2 of 5 against the old key. It holds
+  a deciding seat in `~/.config/dcfs/model_chains.toml`
+  (`docs/rules/process/kimi-deciding-role.md`).
 - glm-5.3 (Ollama Pro), decomposed screens t1a-d, t1b-d and t2-d
   (`decomposed-screens-2026-10-24.md`), against MiniMax M3 and Haiku 5.5 low
   on the same scorer and the same date. The answers and the scorer's output
