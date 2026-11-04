@@ -35,8 +35,8 @@ std::string Path(std::string_view name);
 // (/sys/kernel/tracing/instances/<instance>/<name>).
 std::string Path(std::string_view instance, std::string_view name);
 
-// Removes the tracefs instance and disables its events (ftrace.rst,
-// "Instances").
+// Removes the tracefs instance and disables its events (Documentation/trace/ftrace.rst,
+// "Instances", Linux v6.18.59).
 void RemoveInstance(std::string_view instance = kDefaultInstance);
 
 // Ensures tracefs is mounted, cleans up any existing instance, and creates a

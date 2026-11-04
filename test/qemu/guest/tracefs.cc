@@ -46,8 +46,8 @@ absl::Status EnsureTracefs() {
 }
 
 void RemoveInstance(std::string_view instance) {
-  // rmdir removes an instance and disables its events (ftrace.rst,
-  // "Instances"); none is there on the first run.
+  // rmdir removes an instance and disables its events (Documentation/trace/ftrace.rst,
+  // "Instances", Linux v6.18.59); none is there on the first run.
   (void)backing::Unlinkat(DirFd::Cwd(), InstanceDir(instance), AT_REMOVEDIR);
 }
 

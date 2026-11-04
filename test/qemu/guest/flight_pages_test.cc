@@ -73,6 +73,9 @@ constexpr size_t kPrintBufOffset = 16;
 // decoder's, flight_decoder.cc).
 constexpr size_t kPageSize = 4096;
 
+// The vCPUs the test runs on (cpus = 2 in test/qemu/BUILD.bazel).
+constexpr int kCpus = 2;
+
 // Extracts the marker string from a decoded print event's payload by stripping
 // the 16-byte header (trace_entry and ip) and any trailing newline or null.
 absl::StatusOr<std::string_view> ExtractMarkerText(std::string_view payload) {
@@ -81,7 +84,7 @@ absl::StatusOr<std::string_view> ExtractMarkerText(std::string_view payload) {
         absl::StrCat("payload too short for print event: ", payload.size()));
   }
   std::string_view text = payload.substr(kPrintBufOffset);
-  size_t term = text.find_first_of("\n\0");
+  size_t term = text.find_first_of(std::string_view("\n\0", 2));
   if (term != std::string_view::npos) {
     text = text.substr(0, term);
   }
@@ -165,10 +168,8 @@ absl::StatusOr<CpuDrainResult> DrainCpu(int cpu) {
   while (true) {
     auto read_res = backing::Read(fd, buf.data(), buf.size());
     if (!read_res.ok()) {
-      if (StatusToErrno(read_res.status()) == EAGAIN ||
-          StatusToErrno(read_res.status()) == EWOULDBLOCK) {
-        break;
-      }
+      // EWOULDBLOCK is EAGAIN on Linux.
+      if (StatusToErrno(read_res.status()) == EAGAIN) break;
       return read_res.status();
     }
     if (*read_res == 0) {
@@ -255,8 +256,8 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
     return a.timestamp < b.timestamp;
   });
 
-  int next_seq[2] = {0, 0};
-  uint64_t prev_ts[2] = {0, 0};
+  int next_seq[kCpus] = {};
+  uint64_t prev_ts[kCpus] = {};
   for (const auto &ev : merged) {
     EXPECT_EQ(ev.seq, next_seq[ev.cpu]);
     next_seq[ev.cpu]++;
@@ -271,7 +272,7 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
   // 3. Assert: per-CPU decoded data events == "read events" in
   // per_cpu/cpuK/stats;
   // 4. "dropped events", "overrun", "commit overrun" == 0.
-  for (int cpu = 0; cpu < 2; ++cpu) {
+  for (int cpu = 0; cpu < kCpus; ++cpu) {
     size_t decoded_events =
         cpu == 0 ? drain0.data_events.size() : drain1.data_events.size();
     ASSERT_OK_AND_ASSIGN(std::string stats,
