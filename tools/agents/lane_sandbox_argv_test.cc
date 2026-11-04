@@ -985,6 +985,57 @@ TEST(BuildBwrapArgvTest, RefusesALaneThatIsOrHoldsAReadOnlyDirectory) {
   EXPECT_THAT(BuildBwrapArgv(config, fixture.command), IsOk());
 }
 
+// The lane named by a link that lies in a read-only directory (its lanes/) but
+// leads out of it: a writable directory named below the link is in the lane as
+// named, though not as resolved, so it is allowed like one in the lane.
+TEST(BuildBwrapArgvTest,
+     AWritableDirectoryNamedInALaneLinkIsAllowedInAReadOnlyOne) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  Config &config = fixture.config;
+  std::string lanes = absl::StrCat(fixture.root, "/lanes");
+  std::string real_lane = absl::StrCat(fixture.root, "/real-lane");
+  std::string output = absl::StrCat(real_lane, "/.review");
+  std::string lane_link = absl::StrCat(lanes, "/lane-link");
+  std::string output_named = absl::StrCat(lane_link, "/.review");
+  ASSERT_THAT(syscalls::mkdir(real_lane, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(output, 0755), IsOk());
+  ASSERT_THAT(syscalls::symlink(real_lane, lane_link), IsOk());
+  config.lane = lane_link;
+  config.ro_dirs = {lanes};
+
+  config.rw_dirs = {output_named};
+  EXPECT_THAT(BuildBwrapArgv(config, fixture.command), IsOk());
+  EXPECT_GE(IndexOf(Options(fixture), "--bind", output, output_named), 0);
+
+  // Another directory of lanes/, named by a link of its own, is not the lane.
+  std::string other = absl::StrCat(fixture.root, "/other");
+  std::string other_link = absl::StrCat(lanes, "/other-link");
+  ASSERT_THAT(syscalls::mkdir(other, 0755), IsOk());
+  ASSERT_THAT(syscalls::symlink(other, other_link), IsOk());
+  config.rw_dirs = {other_link};
+  EXPECT_THAT(
+      BuildBwrapArgv(config, fixture.command),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               AllOf(HasSubstr(absl::StrCat("rw_dirs '", other_link, "'")),
+                     HasSubstr("read-only"))));
+}
+
+// A link outside every read-only directory that leads outside them too.
+TEST(BuildBwrapArgvTest, AWritableLinkAwayFromEveryReadOnlyDirectoryIsAllowed) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  Config &config = fixture.config;
+  std::string checkout = absl::StrCat(fixture.root, "/checkout");
+  std::string target = absl::StrCat(fixture.root, "/target");
+  std::string link = absl::StrCat(fixture.root, "/alias");
+  ASSERT_THAT(syscalls::mkdir(checkout, 0755), IsOk());
+  ASSERT_THAT(syscalls::mkdir(target, 0755), IsOk());
+  ASSERT_THAT(syscalls::symlink(target, link), IsOk());
+  config.ro_dirs = {checkout};
+  config.rw_dirs = {link};
+  EXPECT_THAT(BuildBwrapArgv(config, fixture.command), IsOk());
+  EXPECT_GE(IndexOf(Options(fixture), "--bind", target, link), 0);
+}
+
 TEST(BuildBwrapArgvTest,
      RefusesSymlinkedWritableDirectoryWhoseDestinationLiesInReadOnlyOne) {
   ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
@@ -1052,6 +1103,108 @@ TEST(BuildBwrapArgvTest, RefusesAWritableDirectoryInOrAboveTheSpoolRoot) {
                                HasSubstr("spool"))))
         << rw;
   }
+}
+
+// The three directories besides rw_dirs that are bound writable and that must
+// not be the spool either.
+struct SpoolBound {
+  std::string_view name;
+  std::string Config::*field;
+};
+
+const SpoolBound kSpoolBound[] = {
+    {.name = "bazel_cache", .field = &Config::bazel_cache},
+    {.name = "disk_cache", .field = &Config::disk_cache},
+    {.name = "gate_slots", .field = &Config::gate_slots},
+};
+
+TEST(BuildBwrapArgvTest, RefusesASpoolRootThatIsNotCleanAndAbsolute) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  for (std::string_view spool : {"relative/spool", "/a/../spool", "/a//b"}) {
+    fixture.config.spool_root = std::string(spool);
+    EXPECT_THAT(
+        BuildBwrapArgv(fixture.config, fixture.command),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 AllOf(HasSubstr("spool_root"), HasSubstr("clean absolute"))))
+        << spool;
+  }
+}
+
+TEST(BuildBwrapArgvTest, RefusesACacheOrSlotsInOrAboveTheSpoolRoot) {
+  for (const SpoolBound &bound : kSpoolBound) {
+    ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+    std::string data = absl::StrCat(fixture.root, "/data");
+    std::string spool = absl::StrCat(data, "/spool");
+    std::string inside = absl::StrCat(spool, "/inner");
+    for (const std::string &dir : {data, spool, inside}) {
+      ASSERT_THAT(syscalls::mkdir(dir, 0755), IsOk());
+    }
+    fixture.config.spool_root = spool;
+    for (const std::string &dir : {spool, inside, data}) {
+      fixture.config.*bound.field = dir;
+      EXPECT_THAT(
+          BuildBwrapArgv(fixture.config, fixture.command),
+          StatusIs(absl::StatusCode::kInvalidArgument,
+                   AllOf(HasSubstr(absl::StrCat(bound.name, " '", dir, "'")),
+                         HasSubstr("spool"))))
+          << bound.name << " " << dir;
+    }
+  }
+}
+
+// The spool root is named through a link, and does not exist, so it is not
+// resolved: a writable directory named above it is refused as named.
+TEST(BuildBwrapArgvTest, RefusesALinkAboveASpoolRootThatDoesNotExist) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  std::string real = absl::StrCat(fixture.root, "/real");
+  std::string link = absl::StrCat(fixture.root, "/link");
+  ASSERT_THAT(syscalls::mkdir(real, 0755), IsOk());
+  ASSERT_THAT(syscalls::symlink(real, link), IsOk());
+  fixture.config.spool_root = absl::StrCat(link, "/spool");
+  fixture.config.rw_dirs = {link};
+  EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr(absl::StrCat("rw_dirs '", link, "'")),
+                             HasSubstr("spool"))));
+}
+
+// The spool root is named through a link that exists: a writable directory
+// named below it, which is a link out of the spool, is still named in it.
+TEST(BuildBwrapArgvTest, RefusesALinkNamedInASpoolRootNamedByALink) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  std::string real = absl::StrCat(fixture.root, "/real");
+  std::string real_spool = absl::StrCat(real, "/spool");
+  std::string outside = absl::StrCat(fixture.root, "/outside");
+  std::string link = absl::StrCat(fixture.root, "/link");
+  std::string named = absl::StrCat(link, "/spool/sub");
+  for (const std::string &dir : {real, real_spool, outside}) {
+    ASSERT_THAT(syscalls::mkdir(dir, 0755), IsOk());
+  }
+  ASSERT_THAT(syscalls::symlink(outside, absl::StrCat(real_spool, "/sub")),
+              IsOk());
+  ASSERT_THAT(syscalls::symlink(real, link), IsOk());
+  fixture.config.spool_root = absl::StrCat(link, "/spool");
+  fixture.config.rw_dirs = {named};
+  EXPECT_THAT(BuildBwrapArgv(fixture.config, fixture.command),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr(absl::StrCat("rw_dirs '", named, "'")),
+                             HasSubstr("lies in the merge spool"))));
+}
+
+TEST(BuildBwrapArgvTest, AllowsWritableDirectoriesAwayFromTheSpoolRoot) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  Config &config = fixture.config;
+  config.spool_root = absl::StrCat(fixture.root, "/spool");
+  ASSERT_THAT(syscalls::mkdir(config.spool_root, 0755), IsOk());
+  // Only the lane and the Bazel cache, no optional directory.
+  EXPECT_THAT(BuildBwrapArgv(config, fixture.command), IsOk());
+  // The optional directories too, and a root that does not exist.
+  for (const Extra &extra : kExtras) {
+    ASSERT_THAT(SetExtra(fixture, extra), IsOk());
+  }
+  EXPECT_THAT(BuildBwrapArgv(config, fixture.command), IsOk());
+  config.spool_root = absl::StrCat(fixture.root, "/no-spool");
+  EXPECT_THAT(BuildBwrapArgv(config, fixture.command), IsOk());
 }
 
 }  // namespace
