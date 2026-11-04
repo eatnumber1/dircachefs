@@ -1751,6 +1751,25 @@ qemu_cc_test(
     ],
 )
 
+# The test-weakening check of a slice (followup F282), over a scripted runner
+# (no git in the guest).
+qemu_cc_test(
+    name = "weakens_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["weakens_test.cc"],
+    deps = [
+        ":weakens",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The command linked statically, for //tools:test_first_main_test, which runs it
 # in a guest that has no dynamic loader (same select() as //tools:testutil).
 cc_binary(
