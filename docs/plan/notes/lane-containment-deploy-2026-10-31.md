@@ -460,14 +460,13 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
    started outside the turn's sandbox, a request to a host-side launcher like
    the merge spool's (a `dispatch` kind, or a second spool), which is also
    what item 1's delegation into another lane needs.
-6. Not containment, found on the way: `/run/user/UID` is visible read-only,
-   and `connect(2)` to a socket needs no write to the mount, so a process
-   inside that sets `XDG_RUNTIME_DIR` reaches the user's systemd:
-   `systemd-run --user --wait /bin/true` from inside exited 0 (without the
-   variable: "Failed to connect to bus"). foreman does not pass the
-   variable; hiding `/run/user/UID` (a tmpfs over it in the launcher) is a
-   launcher change for its own slice. It is also a candidate for item 5's
-   host-side start, if russ wants a hole there rather than a spool.
+6. An escape, found on the way (slice 8, section 8b): `/run/user/UID` is
+   visible read-only, and `connect(2)` to a socket needs no write to the
+   mount, so a process inside that sets `XDG_RUNTIME_DIR` reaches the user's
+   systemd: `systemd-run --user --wait /bin/true` from inside exited 0
+   (without the variable: "Failed to connect to bus"). foreman does not pass
+   the variable; hiding `/run/user/UID` (a tmpfs over it in the launcher) is
+   a launcher change for its own slice.
 
 ### Slice 4, the fix round (2026-11-02, after the review of 7050f9ea6)
 
