@@ -96,7 +96,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   guard steps; its FIX is trusted, its MERGE needs a second reviewer (russ,
   2026-11-04). [process](/docs/rules/process/deepseek-deciding-role.md)
 - kimi-k3 holds a deciding seat on the DeepSeek terms, after the DeepSeek
-  entries in the dcfs-reviewer chain (russ, 2026-11-04).
+  entries in the dcfs-reviewer chain (Main relaying russ, 2026-11-04).
   [process](/docs/rules/process/kimi-deciding-role.md)
 - Stop and report on any permission denial (russ, 2026-10-05).
   [process](/docs/rules/process/stop-on-denial.md)

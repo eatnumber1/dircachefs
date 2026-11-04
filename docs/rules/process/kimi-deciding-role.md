@@ -10,7 +10,7 @@ layout: bullet
 title: kimi-k3 deciding role
 index: process
 index_order: 266
-index_text: kimi-k3 holds a deciding seat on the DeepSeek terms, after the DeepSeek entries in the dcfs-reviewer chain (russ, 2026-11-04).
+index_text: kimi-k3 holds a deciding seat on the DeepSeek terms, after the DeepSeek entries in the dcfs-reviewer chain (Main relaying russ, 2026-11-04).
 ---
 
 **kimi-k3 holds a deciding seat on the terms of
@@ -18,13 +18,9 @@ index_text: kimi-k3 holds a deciding seat on the DeepSeek terms, after the DeepS
 question: yes I agree."): kimi-k3 on any provider (`ollama-cloud/kimi-k3`
 and `opencode-go/kimi-k3` are in the chain) is a deciding entry of
 `dcfs-reviewer`, for the steps that rule allows and with the trust it gives
-DeepSeek. Two differences: the end date, and where its entries sit in the
-chain: `opencode-go/kimi-k3` holds the seat only until the OpenCode Go month
-window resets on 2026-11-24, where `opencode-go/deepseek-v4-pro` has no end
-date (the prepaid `deepseek/deepseek-v4-pro` entry ends that day too); and
-the chain order: kimi-k3's entries come after the DeepSeek entries in the
-`dcfs-reviewer` chain, because a kimi review costs more than a DeepSeek one
-(Kimi K3 is $3.00 in and $15.00 out a million tokens,
+DeepSeek. One difference: kimi-k3's entries come after the DeepSeek entries
+in the `dcfs-reviewer` chain, because a kimi review costs more than a
+DeepSeek one (Kimi K3 is $3.00 in and $15.00 out a million tokens,
 `docs/plan/notes/kimi-deepseek-capacity-2026-11-04.md`), so most reviews go
 to DeepSeek and "the DeepSeek credit pool is last in every chain"
 (`docs/plan/efforts/observability/AGENTS.md`, Rulings) gives way here.
