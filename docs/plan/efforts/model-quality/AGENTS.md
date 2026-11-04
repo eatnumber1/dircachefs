@@ -6,11 +6,11 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| C1 key | Re-check the F211 key where strong models disagreed with it (U1, U4, K24) | done, in `notes/model-quality-calibration-2026-11-04.md`; corrections queued | F496 |
+| C1 key | Re-check the F211 key where strong models disagreed with it (U1, U4, K24) | done, in `notes/model-quality-calibration-2026-11-04.md` (on main); corrections to the key files queued | F496 |
 | C1 stats | What a pass on N units tells us; the N and bar each role needs | done, same note | F158 |
-| C2 all-models | Every model and family blind on the balanced corpus, scored on the git-checked keys, compared pairwise (russ, 2026-11-04: no gold standard) | queued behind C3; Claude runs from 2026-11-06T08:00Z on Lamport's budget | F211 |
-| C3 corpus | Grow the deciding corpus to about 30 units, half MERGE and half FIX, from merged history | running: 12 FIX steps and 16 MERGE candidates found | F158 |
-| C4 mutants | Mutation screen for reviewers: seeded defects and their clean twins | queued behind C3 | F216 |
+| C2 all-models | Every model and family blind on the balanced corpus, scored on the git-checked keys, compared pairwise (russ, 2026-11-04: no gold standard) | routes asked of Lamport; Claude runs from 2026-11-06T08:00Z on his budget | F211 |
+| C3 corpus | Grow the deciding corpus to about 30 units, half MERGE and half FIX, from merged history | drafted: 32 units, 16 FIX and 16 MERGE, keyed per finding; the list stays outside the lanes until scored | F158 |
+| C4 mutants | Mutation screen for reviewers: seeded defects and their clean twins | set 1: four one-line mutants, three in the corpus; a blind second read found each a defect; not built yet | F216 |
 | C5 escapes | A later finding naming an earlier merged step, recorded against that step's reviewers | running: first check found 3 escapes | F5 |
 | C6 canary | Monthly known-answer canary to catch provider model changes | queued | F6 |
 
