@@ -636,6 +636,24 @@ Settled here so that the parts of slice 3 can be built apart.
   events of section 6 are written to a file named by `DCFS_LANE_TRACE` and a
   host test replays them against `LaneContainmentTrace.tla`.
 
+## 8b. Slices 7 and 8: one approved messaging path per kind of agent
+
+russ approved this requirement on 2026-11-04 (relayed by Main). The goal
+is one approved messaging path per kind of agent, not "no messaging".
+
+1. **S8 hides `/run/user/UID` from everything sandboxed.** The main reason
+   is escape: the user systemd and the D-Bus there can start processes
+   outside the sandbox (`systemctl --user` is one example). The `cc-socks`
+   sockets are the smaller part. S8 adds a model property (a sandboxed
+   process has no path to the user systemd) and a red test that a sandboxed
+   process cannot reach user systemd, before the mount change.
+2. **Workers and reviews get no session sockets at all.** They report
+   through their run's output to their foreman.
+3. **In S7, a foreman's sandbox gets exactly one route to Main**: either
+   Main's socket alone or a host-side relay, whichever the design shows is
+   simpler and checkable. Never the whole `cc-socks` directory.
+   Foreman-to-foreman stays the inbox.
+
 ## 9. Inventory of the writers of main, and what each becomes
 
 Found by reading, 2026-10-31; the code step re-greps and the red test of slice 2

@@ -17,8 +17,8 @@ The ids are those of the deploy design's section 8 (`S3c` is its 3c).
 | S4 | Every dispatched worker and review runs inside the sandbox; then flip the default and lift the lane cap | wrap done (lane 7), in review; flip next | F348 |
 | S5 | `merge_lane` and keep-ref go through `spool_request`; rule text | queued, after S3c | F347 |
 | S6 | Real traces from the runner; the registry row | queued, last | F347 |
-| S7 | Foreman turns run in the sandbox too, through host-side dispatch | queued, after the S4 flip | F441 |
-| S8 | Hide `/run/user/UID` (cross-session sockets, user systemd) in the sandbox | queued, after the S4 flip | F442 |
+| S7 | Foreman turns run in the sandbox too, through host-side dispatch; exactly one route to Main per foreman (Main's socket alone or a host-side relay), never the `cc-socks` directory (deploy note 8b) | queued, after the S4 flip | F441 |
+| S8 | Hide `/run/user/UID` from every sandboxed process (user systemd and D-Bus are an escape; model property and a red test first); workers and reviews get no session sockets (deploy note 8b) | queued, after the S4 flip | F442 |
 | G | Guard parity across claude, opencode and agy | queued behind S4 | F350 |
 
 Order (Main, 2026-11-02): S4, flip the default, lift the cap, with S3c, S3e
