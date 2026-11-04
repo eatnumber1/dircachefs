@@ -126,7 +126,11 @@ Reviews/mo (using off-peak V4 Pro):
 - UNVERIFIED (assumed workload): **Go** = $15/$3.90 = 3.8 K3 + $15/$0.484 = 31
   V4 Pro = 34.8 -> 34.8 / $10 = **3.48 reviews/$** (tie; Go Plus = 4x ceiling)
 
-Usage-value/$ (reference-$ of monthly quota / price):
+Usage-value/$ (reference-$ of monthly quota / price), inputs cited:
+- Go is $10/mo with $15/mo for each of two models (https://opencode.ai/go,
+  read 2026-11-03)
+- Go Plus is $40/mo with $60/mo for each of two models (https://opencode.ai/go,
+  read 2026-11-03)
 - COMPUTED: Go = ($15 + $15) / $10 = **3.0x**
 - COMPUTED: Go Plus = ($60 + $60) / $40 = **3.0x**
 
@@ -177,11 +181,7 @@ off-peak $0.66/$0.022/$1.98) (https://docs.cline.bot/getting-started/clinepass,
 read 2026-11-03).
 - UNVERIFIED (assumed workload): so the same $3.90 / $0.484 per-review costs
   apply
-Break-even vs Go Plus: ClinePass wins only if its real monthly quota exceeds
-about $30 of reference-priced usage:
-- COMPUTED: $60 + $60 = $120
-- COMPUTED: $120 / $40 = 3.0 reference-$/$
-- COMPUTED: 3.0 x $9.99 = $29.97
+The break-even against the paid alternatives is worked out in section 4.
 
 ### 3.4 Kimi membership (partial - K3 only)
 
@@ -308,7 +308,7 @@ reference-priced dollars.
 Per-claim check by Claude Haiku (WebFetch), 2026-11-04, after
 research_check.py passed; the researcher was Qwen on Yubaba. Every
 arithmetic line was recomputed and is right (3.90, 0.484, 0.968, 34.8,
-139.4, 3.48, 3.0, the $30 break-even); the lines that depend on the assumed
+139.4, 3.48, 3.0, the $29.97 break-even); the lines that depend on the assumed
 workload are marked UNVERIFIED for that reason, the 3.0x and break-even items
 are `COMPUTED:`. Every price, quota, window, model id
 and endpoint claim of sections 1-3.5 was `supported` by the page it cites,

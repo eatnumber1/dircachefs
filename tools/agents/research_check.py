@@ -119,7 +119,7 @@ TABLE_ROW_RE = re.compile(r"^\s*\|")
 HEADING_RE = re.compile(r"^#{1,6}\s")
 UNVERIFIED = "UNVERIFIED"
 # Items wrap, so the skip is per physical line: only the COMPUTED: line is
-# exempt.
+# exempt (docs/rules/process/research-notes-fact-checked.md).
 COMPUTED_LINE = re.compile(r"\s*(?:[-*+]|\d+[.)])?\s*COMPUTED:")
 
 
