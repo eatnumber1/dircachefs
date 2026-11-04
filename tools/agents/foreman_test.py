@@ -3304,7 +3304,7 @@ else:
         self.assertFalse(os.path.exists(self.dashboard))
 
     def test_a_relative_lane_that_is_no_git_toplevel_is_refused(self):
-        # F465: the bare `8` resolved against the shell's cwd.
+        # The bare `8` resolved against the shell's cwd.
         os.makedirs(os.path.join(self.root, "cwd", "8"))
         self._assert_lane_refused("8", cwd=os.path.join(self.root, "cwd"))
 
