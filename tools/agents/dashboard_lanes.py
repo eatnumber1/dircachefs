@@ -884,7 +884,8 @@ def read_minimax_meter(env, runner):
         cwd=env.main_repo,
         # Bounds the child process, which cannot say it is stuck
         # (docs/rules/style/no-timers.md, rule-no-timers). Its 90 s is the
-        # literal of the read_* meters, whose source row F485 tracks.
+        # literal most read_* meters use (agy 120 s, read_ci 60 s), whose
+        # source row F485 tracks.
         timeout=90,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
