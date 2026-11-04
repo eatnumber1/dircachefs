@@ -25,18 +25,18 @@ chain" (`docs/plan/efforts/observability/AGENTS.md`, Rulings) and to
 as perishable, so `spend-perishable-quota.md` applies.
 `ollama-cloud/deepseek-v4-pro:0813`, `opencode-go/deepseek-v4-pro` and
 `deepseek/deepseek-v4-pro` (the terms follow the model, not the provider:
-Main relaying russ, 2026-11-04), may be the
-deciding reviewer of a non-protocol step only: never a protocol,
-model, concurrency or guard step (russ's list; the protocol part is the
-protocol row of `AGENTS.md` and `docs/rules/index-protocol.md`), which
-stay on Opus. A FIX from it is trusted. A MERGE from it does not decide
-until a second reviewer from another model family has recorded MERGE on
-the same tree. The foreman whose deciding review is a DeepSeek MERGE
-requests that second reviewer itself, and the reviewers note it in the
-verdict (Main, 2026-11-04: not a hand-check by Main, which is clerk
-work); land refuses the MERGE without it (F493:
+Main relaying russ, 2026-11-04), may be the deciding reviewer of a
+non-protocol step only: never a protocol, model, concurrency or guard step
+(russ's list; the protocol part is the protocol row of `AGENTS.md` and
+`docs/rules/index-protocol.md`), which stay on Opus. A FIX from it is
+trusted. A MERGE from it does not decide until a second reviewer from
+another model family has recorded MERGE on the same tree. The foreman whose
+deciding review is a DeepSeek MERGE requests that second reviewer itself,
+and the reviewers note it in the verdict (Main, 2026-11-04: not a hand-check
+by Main, which is clerk work); land refuses the MERGE without it (F493:
 `review_verdict.judge`, `tools/agents/README.md`). kimi-k3 holds the same
 seat under `kimi-deciding-role.md`.
+
 
 Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right on the
 key as first written and 3 of 5 on the re-checked key

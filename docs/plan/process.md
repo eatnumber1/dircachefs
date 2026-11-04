@@ -663,18 +663,18 @@ from the orchestrator on 2026-10-31).
   as perishable, so `spend-perishable-quota.md` applies.
   `ollama-cloud/deepseek-v4-pro:0813`, `opencode-go/deepseek-v4-pro` and
   `deepseek/deepseek-v4-pro` (the terms follow the model, not the provider:
-  Main relaying russ, 2026-11-04), may be the
-  deciding reviewer of a non-protocol step only: never a protocol,
-  model, concurrency or guard step (russ's list; the protocol part is the
-  protocol row of `AGENTS.md` and `docs/rules/index-protocol.md`), which
-  stay on Opus. A FIX from it is trusted. A MERGE from it does not decide
-  until a second reviewer from another model family has recorded MERGE on
-  the same tree. The foreman whose deciding review is a DeepSeek MERGE
-  requests that second reviewer itself, and the reviewers note it in the
-  verdict (Main, 2026-11-04: not a hand-check by Main, which is clerk
-  work); land refuses the MERGE without it (F493:
+  Main relaying russ, 2026-11-04), may be the deciding reviewer of a
+  non-protocol step only: never a protocol, model, concurrency or guard step
+  (russ's list; the protocol part is the protocol row of `AGENTS.md` and
+  `docs/rules/index-protocol.md`), which stay on Opus. A FIX from it is
+  trusted. A MERGE from it does not decide until a second reviewer from
+  another model family has recorded MERGE on the same tree. The foreman whose
+  deciding review is a DeepSeek MERGE requests that second reviewer itself,
+  and the reviewers note it in the verdict (Main, 2026-11-04: not a hand-check
+  by Main, which is clerk work); land refuses the MERGE without it (F493:
   `review_verdict.judge`, `tools/agents/README.md`). kimi-k3 holds the same
   seat under `kimi-deciding-role.md`.
+
 
   Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right on the
   key as first written and 3 of 5 on the re-checked key
@@ -694,15 +694,17 @@ from the orchestrator on 2026-10-31).
   used, which the observability foreman paces to a target near 95% spent at
   the reset, not early exhaustion (Main relaying russ, 2026-11-04), and no $2
   trigger applies to it. F355's canary of the Go models is a separate row.
-- **kimi-k3 holds a deciding seat on the terms of `deepseek-deciding-role.md`**
-  (Main relaying russ, 2026-11-04: "For the Kimi question: yes I agree."):
-  kimi-k3 on any provider (`ollama-cloud/kimi-k3` and `opencode-go/kimi-k3` are
-  in the chain) is a deciding entry of `dcfs-reviewer`, for the steps and with
-  the trust that rule gives DeepSeek. The one difference from DeepSeek's terms is the chain order: kimi-k3's
+- **kimi-k3 holds a deciding seat on the terms of
+  `deepseek-deciding-role.md`** (Main relaying russ, 2026-11-04: "For the Kimi
+  question: yes I agree."): kimi-k3 on any provider (`ollama-cloud/kimi-k3`
+  and `opencode-go/kimi-k3` are in the chain) is a deciding entry of
+  `dcfs-reviewer`, for the steps and with the trust that rule gives DeepSeek.
+  The one difference from DeepSeek's terms is the chain order: kimi-k3's
   entries come after the DeepSeek entries in each chain, because a kimi review
   costs more than a DeepSeek one (russ, 2026-11-04), so most reviews go to
   DeepSeek and "the DeepSeek credit pool is last in every chain" gives way
   here.
+
 
   Why: the model-quality foreman re-checked the F211 key, and the re-check
   turned unit U1's key from MERGE to FIX; U2 was not re-checked, and U3, U4
