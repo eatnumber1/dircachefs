@@ -38,8 +38,8 @@ failure. The range added all three pieces (`git diff 95011ee3 2cb2859f`, and
 main: `T_ServerStart` is unchanged at f46cb012. `T_SigForwarded` was fixed for
 the same window in this step (ab610c0d8, "accept a signal sent before the
 spawned line"), but the server lines were not. The deciding review
-25.199-decide2 returned FIX at an earlier tip, 6ea0629e. Its two verified findings were fixed
-before 2cb2859f, so they do not count against the key.
+25.199-decide2 returned FIX at an earlier tip, 6ea0629e. Its two verified
+findings were fixed before 2cb2859f, so they do not count against the key.
 
 **U3 (d5dde686..3749fff2).** The base is not an ancestor of the tip. The
 merge-base is f7a622f8, and the base has four plan-only commits of its own
