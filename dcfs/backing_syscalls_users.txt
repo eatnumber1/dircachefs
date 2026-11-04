@@ -67,6 +67,9 @@
 //dcfs:dir_cache_fs_interrupt_sweep_test_bin
 //test/qemu:flight_pages_test_bin
 //test/qemu:flight_probe_test_bin
+//test/qemu:rename_observer_test_bin
+//test/qemu:rename_observer_test_btrfs_bin
+//test/qemu:rename_observer_test_xfs_bin
 //dcfs:dir_cache_fs_poisoned_test_bin
 //dcfs:dir_cache_fs_slope_test_bin
 //dcfs:dir_cache_fs_fault_phase3_before_syscall_test_bin

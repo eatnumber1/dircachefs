@@ -2864,6 +2864,34 @@ qemu_cc_test(
     for fstype in ["ext4", "xfs", "btrfs"]
 ]
 
+# First guess pending orchestrator guest measurements: small/short on each
+# filesystem, with fixed counts in guest/rename_observer_test.cc.
+[
+    qemu_cc_test(
+        name = "rename_observer_test" + ("" if fstype == "ext4" else "_" + fstype),
+        size = "small",
+        timeout = "short",
+        srcs = ["guest/rename_observer_test.cc"],
+        dcfs = True,
+        disks = [("vdb", fstype, "320M")],
+        deps = [
+            ":guest",
+            "//dcfs:backing_syscalls",
+            "//dcfs:status",
+            "//dcfs:syscalls",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "//dcfs/testonly:files",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in ["ext4", "xfs", "btrfs"]
+]
+
 # The umount helper with real daemons (step 26.46): it returns only once the
 # cache database is free, also of a daemon killed by SIGKILL (the moment of a
 # dying daemon with one lock released and the database's still held, made to
