@@ -497,6 +497,71 @@ class DeepseekTest(Repo):
 
         self.assertIsNone(problem)
 
+    def test_a_vendor_prefixed_deepseek_id_is_deepseek(self):
+        # `deepseek/deepseek-v4-pro` cannot be recorded (MODEL), so the id
+        # gets a prefix: `openrouter-deepseek-v4-pro` is still DeepSeek.
+        self.style()
+        self.recorded(model="openrouter-deepseek-v4-pro")
+
+        problem, _ = self.judge()
+
+        self.assertIn("second reviewer", problem)
+
+    def test_an_id_without_a_family_is_no_second_reviewer(self):
+        self.style()
+        self.recorded(model="4-pro", round_number="1")
+        self.deepseek(round_number="2")
+
+        problem, _ = self.judge()
+
+        self.assertIn("second reviewer", problem)
+
+    def test_a_nits_fixed_is_no_second_reviewer_s_merge(self):
+        self.style(commit_id=self.first)
+        self.recorded(commit_id=self.first, model=OPUS)
+        self.style()
+        self.recorded("--reviewed", self.first, model=OPUS,
+                      verdict="NITS-FIXED", round_number="1")
+        self.deepseek(round_number="2")
+
+        problem, _ = self.judge()
+
+        self.assertIn("second reviewer", problem)
+
+    def test_a_nits_fixed_does_not_launder_a_deepseek_merge(self):
+        # The nits of a lone DeepSeek MERGE fixed under another model's name.
+        self.style(commit_id=self.first)
+        self.deepseek(commit_id=self.first)
+        self.style()
+        self.recorded("--reviewed", self.first, model=OPUS,
+                      verdict="NITS-FIXED")
+
+        problem, _ = self.judge()
+
+        self.assertIn("second reviewer", problem)
+
+    def test_the_gating_and_concurrency_tools_are_sensitive(self):
+        for name in ("tools/agents/premerge.py",
+                     "tools/agents/foreman_session.py"):
+            tip = self.sensitive(name)
+            self.recorded(commit_id=tip, model=OPUS, round_number="1")
+            self.deepseek(commit_id=tip, round_number="2")
+
+            problem, _ = self.judge(tip)
+
+            self.assertIn("protocol, model, concurrency or guard", problem,
+                          name)
+
+    def test_git_failing_to_name_the_files_refuses(self):
+        self.style()
+        self.recorded(model=OPUS, round_number="1")
+        self.deepseek(round_number="2")
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.second, "no-such-main")
+
+        self.assertIn("protocol, model, concurrency or guard", problem)
+
     def test_deepseek_decides_a_step_that_touches_none_of_them(self):
         self.style()
         self.recorded(model=OPUS, round_number="1")

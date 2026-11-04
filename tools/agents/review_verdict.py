@@ -77,12 +77,14 @@ DEEPSEEK = "deepseek"
 # The paths of the steps that the rule keeps off deepseek-v4-pro as the
 # deciding reviewer: the protocol and its model (dcfs/, formal/), and the
 # gating tools, the guard (bash_guard, bazel_gate, land, merge_lane,
-# review_verdict) and the model routing (model_chain). fnmatch patterns.
+# premerge, review_verdict), the model routing (model_chain) and the
+# foreman inbox, which has a formal model (foreman_session). fnmatch patterns.
 SENSITIVE_PATHS = (
     "formal/*", "dcfs/*", "tools/agents/bash_guard*",
     "tools/agents/bazel_gate*", "tools/agents/land*",
     "tools/agents/merge_lane*", "tools/agents/review_verdict*",
-    "tools/agents/model_chain*")
+    "tools/agents/model_chain*", "tools/agents/premerge*",
+    "tools/agents/foreman_session*")
 
 
 class RecordError(Exception):
@@ -417,10 +419,17 @@ def judge(repo, directory, commit, main, seen=frozenset()):
     return None, [trailer(entry) for entry in chosen]
 
 
-def family(model):
-    """The model family of a model id: its leading letters, lower case
-    (`claude-opus-5-5` is claude, `deepseek-v4-pro` is deepseek)."""
-    return re.match(r"[A-Za-z]*", model).group(0).lower()
+def is_deepseek(model):
+    """Whether `model` names DeepSeek anywhere in its id: a vendor prefix
+    (`openrouter-deepseek-v4-pro`) does not hide it."""
+    return DEEPSEEK in model.lower()
+
+
+def counts_as_second(entry):
+    """Whether `entry` is a MERGE of a family other than DeepSeek's: an id
+    that starts with no letter, so names no family, counts for no one."""
+    return (entry["verdict"] == MERGE and not is_deepseek(entry["model"])
+            and re.match(r"[A-Za-z]", entry["model"]) is not None)
 
 
 def sensitive_paths(repo, main, commit):
@@ -438,13 +447,21 @@ def sensitive_paths(repo, main, commit):
                    for pattern in SENSITIVE_PATHS)]
 
 
-def deepseek_problem(repo, main, commit, role, rounds):
+def deepseek_problem(repo, directory, main, commit, role, rounds):
     """Why the deciding verdict of `role` (its `rounds`, passing) may not
     stand under DEEPSEEK_RULE, or None. deepseek-v4-pro's MERGE needs a MERGE
     of another model family on the tree in the same role, and does not
-    decide a step that changes SENSITIVE_PATHS."""
+    decide a step that changes SENSITIVE_PATHS. A NITS-FIXED stands for the
+    MERGE of the tree it reviewed, so its models and rounds count too."""
     last = rounds[-1]
-    if family(last["model"]) != DEEPSEEK or role != DECIDING_ROLE:
+    deciding, seen = [last], list(rounds)
+    if last["verdict"] == NITS_FIXED and last["reviewed"] is not None:
+        reviewed = rounds_by_role(read_entries(
+            directory, resolve(repo, last["reviewed"], "tree"))).get(role, [])
+        deciding += reviewed[-1:]
+        seen = reviewed + seen
+    if role != DECIDING_ROLE or not any(
+            is_deepseek(entry["model"]) for entry in deciding):
         return None
     touched = sensitive_paths(repo, main, commit)
     if touched:
@@ -454,11 +471,10 @@ def deepseek_problem(repo, main, commit, role, rounds):
                 "the rule says (%s)" % (role, last["round"], last["model"],
                                         ", ".join(touched[:3]),
                                         DEEPSEEK_RULE))
-    if not any(entry["verdict"] in PASSING and
-               family(entry["model"]) != DEEPSEEK for entry in rounds):
+    if not any(counts_as_second(entry) for entry in seen):
         return ("the deciding verdict of %s (round %d) is a %s by %s, which "
                 "needs a second reviewer from another model family to have "
-                "recorded MERGE on tree %s first (%s)" % (
+                "recorded MERGE on tree %s (%s)" % (
                     role, last["round"], last["verdict"], last["model"],
                     resolve(repo, commit, "tree"), DEEPSEEK_RULE))
     return None
@@ -490,7 +506,8 @@ def verdicts_problem(repo, directory, commit, main, tree, entries, seen):
             if problem is not None:
                 return problem
     for role, rounds in sorted(roles.items()):
-        problem = deepseek_problem(repo, main, commit, role, rounds)
+        problem = deepseek_problem(repo, directory, main, commit, role,
+                                   rounds)
         if problem is not None:
             return problem
     for old in sorted({entry["rebased_from"] for entry in entries
