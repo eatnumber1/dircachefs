@@ -114,6 +114,14 @@ class SweepsTest(lane_fixture.LaneFixture):
                                        "foreman-11.session.json"),
             today="2026-10-24")
         self.config.env = self.env
+        # The sweeps' own warm lane: a clone of main, as the host makes it
+        # (setup_lane.py warms an existing lane; it does not create one).
+        self.sweeps_lane = os.path.join(self.main, "lanes", "lane-sweeps")
+        lane_fixture.git(self.home, "clone", "-q", self.main,
+                         self.sweeps_lane)
+        lane_fixture.write(os.path.join(self.sweeps_lane, "user.bazelrc"), "")
+        lane_fixture.write(os.path.join(self.sweeps_lane, ".git", "info",
+                                        "exclude"), "user.bazelrc\n")
 
     def sweep(self, which, dry_run=False):
         out = io.StringIO()
@@ -259,6 +267,39 @@ class SweepsTest(lane_fixture.LaneFixture):
         text = self.summary("daily")
         self.assertIn("foreman-args", text)
         self.assertIn("Job: no route:", text)
+
+    def test_foreman_runs_in_the_sweeps_lane_not_the_main_checkout(self):
+        self.sweep("daily")
+
+        self.assertEqual(len(self.foremen()), 1)
+        argv, cwd = self.foremen()[0]
+        self.assertEqual(argv[4], self.sweeps_lane)
+        self.assertNotIn(self.main, argv)
+        self.assertEqual(cwd, self.sweeps_lane)
+        # The prompt still names the main checkout as the repository to read.
+        with open(argv[5], encoding="utf-8") as f:
+            self.assertIn(self.main, f.read())
+
+    def test_a_missing_sweeps_lane_skips_the_jobs_and_says_so(self):
+        shutil.rmtree(self.sweeps_lane)
+
+        self.sweep("daily")
+
+        self.assertEqual(self.foremen(), [])
+        text = self.summary("daily")
+        self.assertIn("skipped: no lane-sweeps at", text)
+        self.assertEqual(text.count("Job: skipped:"), 1)
+
+    def test_a_sweeps_lane_without_user_bazelrc_skips_the_jobs_and_says_so(
+            self):
+        os.remove(os.path.join(self.sweeps_lane, "user.bazelrc"))
+
+        self.sweep("daily")
+
+        self.assertEqual(self.foremen(), [])
+        text = self.summary("daily")
+        self.assertIn("skipped: lane-sweeps has no user.bazelrc", text)
+        self.assertEqual(text.count("Job: skipped:"), 1)
 
     # Reporting.
 
