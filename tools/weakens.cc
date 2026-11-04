@@ -327,7 +327,6 @@ size_t NumberEnd(std::string_view text, size_t i) {
   return j;
 }
 
-// The end of the name that starts at `text[i]`.
 size_t NameEnd(std::string_view text, size_t i) {
   size_t j = i;
   while (j < text.size() &&
