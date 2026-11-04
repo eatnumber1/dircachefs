@@ -6,6 +6,7 @@
 #include <sys/sysmacros.h>
 
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <random>
 #include <span>
@@ -41,8 +42,76 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::FieldsAre;
 using ::testing::Optional;
 using ::testing::Pair;
+
+TEST(KnownBtimeTest, ReportedBirthTimeIsKnown) {
+  struct statx stx{};
+  stx.stx_mask = STATX_BTIME;
+  stx.stx_btime = {.tv_sec = -5, .tv_nsec = 123};
+  EXPECT_THAT(KnownBtime(stx), Optional(FieldsAre(-5, 123)));
+}
+
+TEST(KnownBtimeTest, ReportedEpochIsKnown) {
+  struct statx stx{};
+  stx.stx_mask = STATX_BTIME;
+  EXPECT_THAT(KnownBtime(stx), Optional(FieldsAre(0, 0)));
+}
+
+TEST(KnownBtimeTest, UnreportedPoisonedBirthTimeIsUnknown) {
+  struct statx stx{};
+  stx.stx_mask = STATX_BASIC_STATS;
+  stx.stx_btime = {.tv_sec = 42, .tv_nsec = 123};
+  EXPECT_EQ(KnownBtime(stx), std::nullopt);
+}
+
+TEST(KnownBtimeTest, UnreportedZeroBirthTimeIsUnknown) {
+  struct statx stx{};
+  stx.stx_mask = STATX_BASIC_STATS;
+  EXPECT_EQ(KnownBtime(stx), std::nullopt);
+}
+
+TEST(BtimesAgreeTest, TwoUnknownBirthTimesAgree) {
+  EXPECT_TRUE(BtimesAgree(std::nullopt, std::nullopt));
+}
+
+TEST(BtimesAgreeTest, AnUnknownBirthTimeAgreesWithAnyKnownValue) {
+  struct timespec btime{.tv_sec = 42, .tv_nsec = 123};
+  EXPECT_TRUE(BtimesAgree(std::nullopt, btime));
+  EXPECT_TRUE(BtimesAgree(btime, std::nullopt));
+  EXPECT_TRUE(BtimesAgree(std::nullopt, timespec{}));
+  EXPECT_TRUE(BtimesAgree(timespec{}, std::nullopt));
+}
+
+TEST(BtimesAgreeTest, EqualKnownBirthTimesAgree) {
+  struct timespec btime{.tv_sec = -5, .tv_nsec = 123};
+  EXPECT_TRUE(BtimesAgree(btime, btime));
+}
+
+TEST(BtimesAgreeTest, TwoKnownEpochsAgree) {
+  EXPECT_TRUE(BtimesAgree(timespec{}, timespec{}));
+}
+
+TEST(BtimesAgreeTest, DifferentSecondsDisagree) {
+  struct timespec a{.tv_sec = 42, .tv_nsec = 123};
+  struct timespec b{.tv_sec = 43, .tv_nsec = 123};
+  EXPECT_FALSE(BtimesAgree(a, b));
+  EXPECT_FALSE(BtimesAgree(b, a));
+}
+
+TEST(BtimesAgreeTest, DifferentNanosecondsDisagree) {
+  struct timespec a{.tv_sec = 42, .tv_nsec = 123};
+  struct timespec b{.tv_sec = 42, .tv_nsec = 124};
+  EXPECT_FALSE(BtimesAgree(a, b));
+  EXPECT_FALSE(BtimesAgree(b, a));
+}
+
+TEST(BtimesAgreeTest, KnownEpochDisagreesWithKnownNonzeroBirthTime) {
+  struct timespec btime{.tv_sec = 42, .tv_nsec = 123};
+  EXPECT_FALSE(BtimesAgree(timespec{}, btime));
+  EXPECT_FALSE(BtimesAgree(btime, timespec{}));
+}
 
 DeviceId TestDeviceId(uint8_t fill) {
   DeviceId id;

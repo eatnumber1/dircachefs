@@ -272,6 +272,15 @@ absl::StatusOr<StubRow> GetStub(Context &ctx, InodeId id) {
   return stub;
 }
 
+std::optional<struct timespec> KnownBtime(const struct statx &) {
+  return std::nullopt;
+}
+
+bool BtimesAgree(const std::optional<struct timespec> &,
+                 const std::optional<struct timespec> &) {
+  return true;
+}
+
 CachedAttr WithStatx(CachedAttr attr, const struct statx &stx) {
   struct stat &st = attr.st;
   st.st_mode = stx.stx_mode;

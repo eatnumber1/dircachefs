@@ -67,6 +67,15 @@ inline constexpr InodeId kFirstStubId = INT64_MIN;
 inline constexpr uint64_t kFirstStubNodeid = uint64_t{1} << 63;
 inline bool IsStub(InodeId id) { return id < 0; }
 
+// Returns the reported birth time, including the epoch, or nullopt when
+// STATX_BTIME is clear, regardless of the field's value.
+std::optional<struct timespec> KnownBtime(const struct statx &stx);
+
+// Unknown on either side agrees; two known birth times agree only when
+// their seconds and nanoseconds match (formal/ident.tla:BtAgree).
+bool BtimesAgree(const std::optional<struct timespec> &a,
+                 const std::optional<struct timespec> &b);
+
 struct CachedAttr {
   // False when the row's attributes are not known to be current
   // (inodes.attrs_valid = 0); `st` then holds the last cached values, if
