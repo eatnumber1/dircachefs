@@ -169,8 +169,8 @@ constexpr mode_t kOwnerWritesGroupReads = 0640;
 
 std::vector<Case> Cases() {
   return {
-      // The move shapes of RenameObservedAtomic. Observe lists
-      // each parent before and after, and checks the cached subtree and '..'.
+      // The move shapes of RenameObservedAtomic. Observe lists each parent
+      // before and after, and checks the cached subtree and '..'.
       {.name = "file_free",
        .fixture = {File("a")},
        .old_path = "a",
@@ -202,8 +202,8 @@ std::vector<Case> Cases() {
        .fixture = {File("target"), Symlink("a", "target"), File("longer")},
        .old_path = "a",
        .new_path = "longer"},
-      // RenameObservedAtomic's swap, including different types and
-      // parents. The child and '..' must follow the directory, not its name.
+      // RenameObservedAtomic's swap, including different types and parents.
+      // The child and '..' must follow the directory, not its name.
       {.name = "exchange_files",
        .fixture = {File("a"), File("longer")},
        .old_path = "a",
@@ -221,8 +221,8 @@ std::vector<Case> Cases() {
        .old_path = "a",
        .new_path = "b",
        .flags = kNoreplace},
-      // Hard links: compare the identity and link-count
-      // relations directly with the native twin, including the surviving link.
+      // Hard links: compare the identity and link-count relations directly
+      // with the native twin, including the surviving link.
       {.name = "same_inode",
        .fixture = {File("a"), Hardlink("b", "a")},
        .old_path = "a",
