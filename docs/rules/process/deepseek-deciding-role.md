@@ -60,8 +60,9 @@ trigger applies to it. F355's canary of the Go models is a separate row.
 (`ollama-cloud/kimi-k3` and `opencode-go/kimi-k3` are in the chain) is a
 deciding entry of `dcfs-reviewer` on the terms above (never a protocol,
 model, concurrency or guard step; a FIX trusted; a MERGE needing a second
-reviewer from another family), with three differences. On ollama-cloud the seat runs while russ keeps
-Ollama Pro; on opencode-go it ends with the OpenCode Go month window (2026-11-24), as DeepSeek's prepaid
+reviewer from another family), with three differences. On ollama-cloud the
+seat runs while russ keeps Ollama Pro; on opencode-go it ends with the
+OpenCode Go month window (2026-11-24), as DeepSeek's prepaid
 entry does. "The DeepSeek credit pool is last in every chain" gives way
 here: kimi-k3's entries come after the DeepSeek entries in each chain, so
 DeepSeek is no longer last, because a kimi review costs
