@@ -44,6 +44,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::ElementsAre;
+using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::StartsWith;
@@ -294,7 +295,7 @@ class OwnerRunTest : public ::testing::Test {
     return log.ok() ? *log : "";
   }
 
-  // The test-first checks that the fake Bazel ran, one per line, each ending in
+  // The history checks that the fake Bazel ran, one per line, each ending in
   // the directory it ran in.
   std::string ChecksLog() { return Read(root_ + "/checks.log"); }
 
@@ -556,13 +557,17 @@ TEST_F(OwnerRunTest, ASecondRunOnTheLaneReusesTheGateAndMovesItToMainsTip) {
             Git(main_, {"rev-parse", "main"}));
   EXPECT_EQ(ServerCalls(), "");
   // Both runs ran the test-first and the test-weakening checks in the one
-  // gate.
+  // gate, from the gate checkout.
   std::vector<std::string> checks =
       absl::StrSplit(ChecksLog(), '\n', absl::SkipEmpty());
-  EXPECT_THAT(checks, ElementsAre(HasSubstr("//tools:test_first_tool --"),
-                                  HasSubstr("//tools:weakens_tool --"),
-                                  HasSubstr("//tools:test_first_tool --"),
-                                  HasSubstr("//tools:weakens_tool --")));
+  EXPECT_THAT(checks, ElementsAre(AllOf(HasSubstr("//tools:test_first_tool --"),
+                                        EndsWith(" cwd=" + Gate())),
+                                  AllOf(HasSubstr("//tools:weakens_tool --"),
+                                        EndsWith(" cwd=" + Gate())),
+                                  AllOf(HasSubstr("//tools:test_first_tool --"),
+                                        EndsWith(" cwd=" + Gate())),
+                                  AllOf(HasSubstr("//tools:weakens_tool --"),
+                                        EndsWith(" cwd=" + Gate()))));
 }
 
 }  // namespace
