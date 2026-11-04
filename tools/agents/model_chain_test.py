@@ -2076,7 +2076,9 @@ class ForemanInteropTest(unittest.TestCase):
             foreman, "run_foreman", return_value=0
         ) as run, mock.patch.object(
             foreman, "refresh_dashboard"
-        ), mock.patch.object(foreman, "wake_orchestrator"):
+        ), mock.patch.object(foreman, "wake_orchestrator"), \
+                mock.patch.object(foreman, "lane_argument_problem",
+                                  return_value=None):  # no such lane (F465)
             self.assertEqual(foreman.main(argv), 0)
         return run.call_args.kwargs
 
@@ -2122,7 +2124,9 @@ class ForemanInteropTest(unittest.TestCase):
             foreman, "run_foreman", return_value=0
         ) as run, mock.patch.object(
             foreman, "refresh_dashboard"
-        ), mock.patch.object(foreman, "wake_orchestrator"):
+        ), mock.patch.object(foreman, "wake_orchestrator"), \
+                mock.patch.object(foreman, "lane_argument_problem",
+                                  return_value=None):  # no such lane (F465)
             self.assertEqual(foreman.main(argv), 0)
         got = run.call_args.kwargs
         self.assertEqual(
