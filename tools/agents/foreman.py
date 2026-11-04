@@ -1326,6 +1326,36 @@ def mount_is_read_only(path):
     return bool(os.statvfs(path).f_flag & os.ST_RDONLY)
 
 
+def lane_argument_problem(lane):
+    """Returns why the lane argument is not an absolute path to a git
+    toplevel, else None (F465).
+
+    A relative lane (the bare `8`) resolves against the shell's cwd, so the
+    CLIs ran there while the brief and the model used the absolute lane
+    path. `git rev-parse --show-toplevel` (git-rev-parse(1)) prints the
+    realpath of the work tree's top; the argument must be absolute and its
+    realpath equal that, so a symlink to a clone passes and a subdirectory
+    does not. It runs "git" from PATH, not --git-bin: that is a test hook
+    for the later calls, and this one changes nothing.
+    """
+    why = (f"lane argument {lane!r} must be an absolute path to a git "
+           "toplevel")
+    if not os.path.isabs(lane):
+        return why + " (it is relative)"
+    try:
+        res = subprocess.run(
+            ["git", "-C", lane, "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True, check=False)
+    except OSError as e:
+        return why + f" (cannot run git: {e})"
+    if res.returncode != 0:
+        return why + f" (git: {res.stderr.strip() or res.returncode})"
+    top = res.stdout.strip()
+    if os.path.realpath(top) != os.path.realpath(lane):
+        return why + f" (its toplevel is {top})"
+    return None
+
+
 def main_checkout_of(lane):
     """Returns <main> when lane is <main>/lanes/lane-N, else None.
 
@@ -5345,6 +5375,12 @@ def main(argv, environ=os.environ):
         "refused; needed with --lane-sandbox on outside a sandbox",
     )
     args = parser.parse_args(argv)
+    problem = lane_argument_problem(args.lane)
+    if problem:
+        # Before anything else: every use of the lane, git calls included,
+        # comes after this check.
+        print(f"foreman: {problem}", file=sys.stderr)
+        return 2
     launcher = None
     unwrapped_reason = None
     in_sandbox = environ.get(IN_LANE_SANDBOX) == "1"

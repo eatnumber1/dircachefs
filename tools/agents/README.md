@@ -2290,6 +2290,12 @@ past agy's 30-minute print timeout.
 How to use it as an agent (when, quota, prompt, ledger, report) is the
 `dcfs-foreman` skill, `.claude/skills/dcfs-foreman/SKILL.md`.
 
+LANE must be an absolute path to a git toplevel (F465): foreman exits 2
+before it starts anything, naming the argument, when it is relative (the bare
+`8` would resolve against the shell's cwd, and the CLIs would run there while
+the brief names the real lane), a subdirectory of a clone or no repository. A
+symlink to a clone is accepted, since its realpath is the toplevel.
+
 Usage:
 
 ```bash

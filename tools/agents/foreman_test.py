@@ -10128,6 +10128,8 @@ models = ["opencode-go/implementer-only"]
     def setUp(self):
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root)
+        # The lane argument must be a git toplevel (F465).
+        subprocess.run(["git", "init", "-q", self.root], check=True)
         self.chains = os.path.join(self.root, "model_chains.toml")
         with open(self.chains, "w", encoding="utf-8") as f:
             f.write(self.CHAINS)
