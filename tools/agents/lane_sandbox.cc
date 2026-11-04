@@ -247,33 +247,19 @@ absl::Status RefuseWritableDirectoryOverReadOnly(
     const std::vector<std::string> &ro, std::string_view lane,
     std::string_view config_lane) {
   for (const std::string &dir : ro) {
-    if (IsOrContains(resolved, dir)) {
-      return InvalidArgumentErrorBuilder()
-             << what << " '" << given << "' leads to '" << resolved
-             << "', which holds the read-only directory '" << dir
-             << "': the writable bind comes after it and would cover it";
-    }
-    if (IsOrContains(dir, resolved) && !IsOrContains(lane, resolved) &&
-        !IsOrContains(config_lane, resolved)) {
-      return InvalidArgumentErrorBuilder()
-             << what << " '" << given << "' leads to '" << resolved
-             << "', which lies in the read-only directory '" << dir
-             << "' and not in the lane '" << lane
-             << "': the writable bind comes after it and would make it "
-             << "writable";
-    }
-    if (given != resolved) {
-      if (IsOrContains(given, dir)) {
+    for (std::string_view path : {resolved, given}) {
+      if (IsOrContains(path, dir)) {
         return InvalidArgumentErrorBuilder()
-               << what << " '" << given << "' holds the read-only directory '"
-               << dir
+               << what << " '" << given << "' (" << path
+               << ") holds the read-only directory '" << dir
                << "': the writable bind comes after it and would cover it";
       }
-      if (IsOrContains(dir, given) && !IsOrContains(lane, given) &&
-          !IsOrContains(config_lane, given)) {
+      if (IsOrContains(dir, path) && !IsOrContains(lane, path) &&
+          !IsOrContains(config_lane, path)) {
         return InvalidArgumentErrorBuilder()
-               << what << " '" << given << "' lies in the read-only directory '"
-               << dir << "' and not in the lane '" << lane
+               << what << " '" << given << "' (" << path
+               << ") lies in the read-only directory '" << dir
+               << "' and not in the lane '" << lane
                << "': the writable bind comes after it and would make it "
                << "writable";
       }
@@ -323,14 +309,14 @@ absl::Status RefuseWritableOverReadOnly(const std::vector<std::string> &given,
 
 // Whether a writable directory equals, holds or lies in the merge spool
 // (deploy note, item 7): no worker inside the sandbox may write any
-// part of the spool.
+// part of the spool. `spool` (resolved, or as given when it does not exist) and
+// `config_spool` are not empty.
 absl::Status RefuseWritableOverSpool(std::string_view what,
                                      std::string_view given,
                                      std::string_view resolved,
                                      std::string_view spool,
                                      std::string_view config_spool) {
   for (std::string_view s : {spool, config_spool}) {
-    if (s.empty()) continue;
     if (IsOrContains(resolved, s) || IsOrContains(given, s)) {
       return InvalidArgumentErrorBuilder()
              << what << " '" << given << "' equals or holds the merge spool '"
