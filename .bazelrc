@@ -32,6 +32,10 @@ build --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
 # makes the rule create its empty repository.
 build --repo_env=ANDROID_HOME=
 build --copt -D_FILE_OFFSET_BITS=64
+# C++ policy, including external source builds and exec-configuration tools.
+# See docs/rules/style/no-exceptions.md for the compiler and Bazel references.
+build --cxxopt=-fno-exceptions
+build --host_cxxopt=-fno-exceptions
 build --disk_cache=~/.cache/bazel-disk-cache
 # Keep the shared disk cache bounded: Bazel garbage-collects it down to
 # this size while the server is idle.

@@ -1,5 +1,46 @@
 # SPDX-License-Identifier: MIT
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(":flags_test.bzl", "flags_test")
+load(":no_exceptions_test.bzl", "no_exceptions_exec_test", "no_exceptions_test")
+
+# Manual: this deliberately invalid library is compiled only by the check,
+# which captures the diagnostic instead of failing the build action.
+cc_library(
+    name = "throw_fixture",
+    testonly = True,
+    srcs = ["testonly/throw.cc"],
+    tags = ["manual"],
+)
+
+no_exceptions_test(
+    name = "no_exceptions_test",
+    size = "small",
+    timeout = "short",
+    target_under_test = ":throw_fixture",
+)
+
+no_exceptions_exec_test(
+    name = "no_exceptions_exec_test",
+    size = "small",
+    timeout = "short",
+    target_under_test = ":throw_fixture",
+)
+
+[
+    flags_test(
+        name = "external_no_exceptions_%s_test" % name,
+        size = "small",
+        timeout = "short",
+        absent = ["-fexceptions"],
+        mnemonic = "CppCompile",
+        present = ["-fno-exceptions"],
+        target_under_test = target,
+    )
+    for name, target in {
+        "absl": "@absl//absl/strings",
+        "googletest": "@googletest//:gtest",
+    }.items()
+]
 
 # Tests of the warning flags (flags_test.bzl) on external repositories, whose
 # compiles must not get our warning flags (.bazelrc). The tests of our own

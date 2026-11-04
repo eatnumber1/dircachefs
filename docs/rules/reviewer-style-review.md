@@ -354,7 +354,6 @@ the guide. A rule a check enforces is in
 - [Where test-only code goes](/docs/rules/style/test-only-code-location.md)
 - [Module layout](/docs/rules/style/module-layout.md)
 - [ASCII only](/docs/rules/style/ascii-only.md)
-- [No exceptions](/docs/rules/style/no-exceptions.md)
 - [Where \[\[nodiscard\]\] goes](/docs/rules/style/nodiscard.md)
 - [Integer types](/docs/rules/style/integer-types.md)
 - [Ownership](/docs/rules/style/ownership.md)

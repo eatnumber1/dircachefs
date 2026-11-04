@@ -26,6 +26,7 @@
 | [No binary blobs](/docs/rules/style/no-binary-blobs.md) | `repo_shape:approved_binaries` |
 | [No char * for strings](/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |
 | [No intentional crashes, the checks](/docs/rules/style/no-crashes-mechanized.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
+| [No exceptions](/docs/rules/style/no-exceptions.md) | `//tools/warnings:no_exceptions_test` |
 | [No first person in reference docs](/docs/rules/style/no-first-person-in-reference-docs.md) | `repo_shape:first_person_in_docs` |
 | [No intentional crashes](/docs/rules/style/no-intentional-crashes.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
 | [No raw syscalls](/docs/rules/style/no-raw-syscalls.md) | `//tools:raw_syscalls_test` |

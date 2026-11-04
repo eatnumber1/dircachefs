@@ -562,7 +562,28 @@ use it as design guidance rather than firm rules."
 - **ASCII only** in code and prose (one micro sign in `docs/design.md`); a
   comment's dash is ` -- ` (219 uses).
 - **No exceptions** (0 `throw`/`catch`); a status dropped on purpose is
-  `.IgnoreError()` (15).
+  `.IgnoreError()` (15). russ approved `-fno-exceptions` throughout the
+  build on 2026-11-03: "Yes" to Main's recommendation (F471).
+  `.bazelrc` applies it to C++ in target and exec configurations,
+  including external source builds. Any dependency requiring exceptions
+  must be listed with its reason and the step that removes the exception;
+  no dependency is silently exempt.
+
+  The compiler check is `tools/warnings/no_exceptions_test.bzl`,
+  `_no_exceptions_test_impl`: replay the throwing library's compile action
+  and require Clang's exceptions-disabled diagnostic, not just any failure.
+  The fixture is manual so `bazel build //...` does not build invalid code.
+
+  [Clang's flag reference](
+  https://clang.llvm.org/docs/ClangCommandLineReference.html)
+  documents `-fexceptions` and `-fno-exceptions`.
+  [Bazel's command-line reference](
+  https://bazel.build/reference/command-line-reference)
+  documents `--cxxopt` for C++ sources and `--host_cxxopt` for exec tools.
+  Those global options avoid the warning filter's first-party-only scope.
+  The same reference documents `--per_file_copt` as a source regex filter
+  and `--features` as target-configuration feature selection; neither is
+  needed for this policy.
 - **`[[nodiscard]]` goes on a function whose return type is not already
   must-use, and never on one that returns `Status` or `StatusOr`** (russ,
   2026-10-10, on `[[nodiscard]] absl::StatusOr<FsckArgs> ParseFsckArgs`:
