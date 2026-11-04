@@ -22,7 +22,7 @@ The one difference from DeepSeek's terms is the chain order: kimi-k3's
 entries come after the DeepSeek entries in each chain, because a kimi review
 costs more than a DeepSeek one (Main relaying russ, 2026-11-04), so most
 reviews go to DeepSeek and "the DeepSeek credit pool is last in every chain"
-gives way here.
+(`docs/plan/efforts/observability/AGENTS.md`, Rulings) gives way here.
 
 Why: the model-quality foreman re-checked the F211 key, and the re-check
 turned unit U1's key from MERGE to FIX; U2 was not re-checked, and U3, U4
