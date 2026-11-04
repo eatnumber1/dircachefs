@@ -1226,9 +1226,9 @@ against main's commit that the tip fast-forwards, so that a direct
 merge_lane run cannot skip the review. `review_verdict.py` is one of
 merge_lane's gate sources (`gate_sources`, F218): a branch that edits it is
 checked and merged by land from the gate checkout at origin/main. The
-merge-gate models (`formal/mergegate*.tla`) model the red-main gate and the evidence check; a
-merge the review gate refuses reaches neither and writes no trace event, as
-one that is no fast-forward does.
+merge-gate models (`formal/mergegate*.tla`) model the red-main gate and the
+evidence check; a merge the review gate refuses reaches neither and writes no
+trace event, as one that is no fast-forward does.
 
 **The trailers.** land writes, in step 2, one trailer per review round: for
 each role its first round and its deciding one (one trailer when they are the

@@ -391,8 +391,9 @@ bound; a refusal of the gate has no way past that land names (russ,
 `repo_shape.py` reads the pinned Google
 guides, which merge_lane gets as data (`--pinned-file`, from the runfiles of
 the built `//tools/agents:merge_lane`, the way `bazel run` gives it) and hands
-on as `--pinned-guides=DIR`: the main checkout has no `bazel-*` symlink to find them
-by, and a path that is missing or holds no guide is no answer and refuses.
+on as `--pinned-guides=DIR`: the main checkout has no `bazel-*` symlink to
+find them by, and a path that is missing or holds no guide is no answer and
+refuses.
 The check covers those two files only: it
 does not cover `dashboard_lanes.py`, `commit_subjects.sh` (read from main's
 tree, which is main's before the merge) or `repo_shape.py` (the branch's

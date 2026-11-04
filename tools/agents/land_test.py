@@ -590,8 +590,8 @@ class LandTest(LandFixture):
         self.assertIn("has no land.py", err)
         self.assertEqual(git(self.gate, "rev-parse", "HEAD"),
                          git(self.lane, "rev-parse", "origin/main"))
-        self.assertEqual(git(self.gate, "rev-parse", "--path-format=absolute", "--git-common-dir"),
-                         git(self.lane, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        common = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+        self.assertEqual(git(self.gate, *common), git(self.lane, *common))
 
     def test_a_plain_directory_at_the_gate_path_is_refused(self):
         git(self.lane, "worktree", "remove", "--force", self.gate)
