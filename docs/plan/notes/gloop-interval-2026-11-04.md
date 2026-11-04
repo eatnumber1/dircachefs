@@ -28,14 +28,13 @@ claimed.
   supplied extracted root.
 - `final:gloop/...` refers to **20261006.0**, relative to its supplied root.
 - Repository paths are relative to this checkout.
-- **A/** abbreviates the Abseil source root (path shortened here; it is a
-  content-hash directory in Bazel's repository cache) read using the tools:
-
-  `…/contents/6215a716…/48a07ed4…/`
-
-- **T/** abbreviates the inspected toolchains_llvm source root:
-
-  `…/contents/3137d048…/19cdb9b1…/`
+- **A/** abbreviates the Abseil 20260817.0 source root. The cites were read
+  in Bazel's repository cache; they were rechecked against the BCR archive
+  (`abseil-cpp-20260817.0.tar.gz`, integrity `sha256-9+BRed85…`), extracted
+  under `.review/scratch/` and hash-verified.
+- **T/** abbreviates the toolchains_llvm 1.11.1 source root, rechecked the
+  same way (`toolchains_llvm-v1.11.1.tar.gz`, integrity `sha256-ofsT3t8M…`;
+  the BCR patch changes only `MODULE.bazel`).
 
 This analyzes gloop’s pinned source **in dcfs’s Abseil configuration**, not an
 isolated upstream build: `MODULE.bazel:4` declares
@@ -398,11 +397,13 @@ Rule:
 > “The repository has at most one copy of any library” —
 > `docs/rules/style/one-copy-of-each-library.md:17–19`.
 
-Its scope is linked/loaded libraries (`:20–24`). Existing rows already designate
-both providers:
+Its scope is linked/loaded libraries (the same rule file, `:20–24`;
+`tools/repo_shape_libraries.txt:1–7` restates it). Existing rows already
+designate both providers:
 
-> `module:abseil-cpp | abseil-cpp | linked`
-> `module:gloop | gloop | linked` — `tools/repo_shape_libraries.txt:51–52`.
+> `module:abseil-cpp | abseil-cpp | linked | linked by dcfs and by its tests`
+> `module:gloop | gloop | linked | linked by dcfs` —
+> `tools/repo_shape_libraries.txt:51–52`.
 
 Using the existing modules would not require vendoring a second Interval or
 Abseil. The known duplicate-provider exceptions are SQLite and zlib, not gloop
@@ -486,8 +487,8 @@ toolchain. Actual compilation is UNVERIFIED.**
 | Clang ≥21, C++20 | Gloop emits those errors at `enforce_gloop_support.h:31–40`. dcfs sets `cxx_standard = {"": "c++20"}`, `llvm_version = "22.1.8"` (`MODULE.bazel:586–587`). Compatible declarations. |
 | Linux, 64-bit x86-64/ARM64 | Gloop checks these at `:55–66`; dcfs configures `"linux-x86_64"` (`MODULE.bazel:597`). Compatible declaration. |
 | Kernel headers ≥6.6, glibc ≥2.39, libc++ ≥21 | Checks at `:69–93`; our inventory states Linux UAPI 6.12.107, glibc 2.41 and LLVM runtimes 22.1.8 (`docs/licenses.md:97–99`). Actual selected headers/macros **UNVERIFIED**. |
-| **Unsigned plain char** | `:100–101`: `static_assert((char)-1 > 0, "...use -funsigned-char")`. No such flag was found in inspected rc/module/toolchain configuration. |
-| **Exceptions disabled** | `:103–105`: checks `__EXCEPTIONS` / `__cpp_exceptions`, then errors. No `-fno-exceptions` was found in the inspected configuration. |
+| **Unsigned plain char** | `:100–101`: `static_assert((char)-1 > 0, "...use -funsigned-char")`. Our build (`MODULE.bazel`, `.bazelrc`, the toolchain defaults) sets no such flag. Gloop's own `.bazelrc:12` sets `--copt=-funsigned-char`, but a dependency's `.bazelrc` does not apply to a dcfs build (UNVERIFIED). |
+| **Exceptions disabled** | `:103–105`: checks `__EXCEPTIONS` / `__cpp_exceptions`, then errors. Our build sets no `-fno-exceptions`. Gloop's own `.bazelrc:9` sets it, but that file does not apply to a dcfs build (UNVERIFIED). |
 
 The compiler’s generated default configuration adds sysroot/link/runtime
 settings, not these flags:
