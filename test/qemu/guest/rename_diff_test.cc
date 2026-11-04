@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 // The differential oracle of
-// docs/plan/notes/p6-rename-tests-design-2026-10-31.md section 4 (T1, the errno
-// half): each case builds one fixture twice, in a new directory of the dcfs
+// docs/plan/notes/p6-rename-tests-design-2026-10-31.md section 4 (T1): each
+// case builds one fixture twice, in a new directory of the dcfs
 // mount and in a new directory of the backing filesystem that dcfs has never
 // been asked about, runs the same renameat2(2) on both, and requires the same
 // errno, the same names (type, mode, link count, size, owner, which object each
 // name is, the listing of every directory) and, with the caches dropped, the
 // same answer from dcfs again with the backing device read not at all: what
-// dcfs re-resolved after the failure is what the backing holds (model property
-// RenameErrorAtomic, formal/dcfs.tla). Inode numbers differ between the trees,
+// dcfs recorded after success or re-resolved after failure is what the backing
+// holds (RenameObservedAtomic's shape half and RenameErrorAtomic in
+// formal/dcfs.tla). Inode numbers differ between the trees,
 // so objects are compared as the relation "this name names what that name
 // named".
 
@@ -16,6 +17,7 @@
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/stat.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -36,6 +38,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -120,6 +123,11 @@ Item Symlink(std::string path, std::string target) {
           .path = std::move(path),
           .arg = std::move(target)};
 }
+Item Hardlink(std::string path, std::string target) {
+  return {.kind = Item::Kind::kHardlink,
+          .path = std::move(path),
+          .arg = std::move(target)};
+}
 Item Chmod(std::string path, mode_t mode) {
   return {.kind = Item::Kind::kChmod, .path = std::move(path), .mode = mode};
 }
@@ -138,9 +146,10 @@ struct Case {
   unsigned int flags = 0;
   std::optional<Identity> caller;  // root if empty
   bool read_only = false;          // the call goes through a read-only bind
-  // What the backing answers, on each filesystem: a case that does not fail
-  // as it names compares nothing.
-  std::vector<std::string> errnos;
+  // Check that the fixture reaches its named outcome; the twin, not this list,
+  // remains the oracle for dcfs.
+  std::vector<std::string> errnos = {"ok"};
+  std::vector<std::string> extra_names;
 };
 
 std::string LongName() {
@@ -152,9 +161,95 @@ std::string LongName() {
 // write with the sticky bit (inode(7)).
 constexpr mode_t kNobodyWrites = 0555;
 constexpr mode_t kSticky = 01777;
+// An owner-writable, group-readable regular file (inode(7)); unlike the
+// default fixture mode, this detects losing permissions during the move.
+constexpr mode_t kOwnerWritesGroupReads = 0640;
 
 std::vector<Case> Cases() {
   return {
+      // R1/R10/R13: the move shapes of RenameObservedAtomic. Observe lists
+      // each parent before and after, and checks the cached subtree and '..'.
+      {.name = "file_free",
+       .fixture = {File("a")},
+       .old_path = "a",
+       .new_path = "b"},
+      {.name = "file_replace",
+       .fixture = {File("a"), File("longer")},
+       .old_path = "a",
+       .new_path = "longer"},
+      {.name = "dir_free",
+       .fixture = {Dir("a"), File("a/child")},
+       .old_path = "a",
+       .new_path = "b",
+       .extra_names = {"a/..", "b/child", "b/.."}},
+      {.name = "dir_replace_empty",
+       .fixture = {Dir("a"), File("a/child"), Dir("b")},
+       .old_path = "a",
+       .new_path = "b",
+       .extra_names = {"a/..", "b/child", "b/.."}},
+      {.name = "dir_across_parents",
+       .fixture = {Dir("p"), Dir("q"), Dir("p/a"), File("p/a/child")},
+       .old_path = "p/a",
+       .new_path = "q/b",
+       .extra_names = {"p/a/..", "q/b/child", "q/b/.."}},
+      {.name = "symlink_free",
+       .fixture = {File("target"), Symlink("a", "target")},
+       .old_path = "a",
+       .new_path = "b"},
+      {.name = "symlink_replace",
+       .fixture = {File("target"), Symlink("a", "target"), File("longer")},
+       .old_path = "a",
+       .new_path = "longer"},
+      // R6/R12: RenameObservedAtomic's swap, including different types and
+      // parents. The child and '..' must follow the directory, not its name.
+      {.name = "exchange_files",
+       .fixture = {File("a"), File("longer")},
+       .old_path = "a",
+       .new_path = "longer",
+       .flags = kExchange},
+      {.name = "exchange_file_dir",
+       .fixture = {Dir("p"), Dir("q"), File("p/a"), Dir("q/b"),
+                   File("q/b/child")},
+       .old_path = "p/a",
+       .new_path = "q/b",
+       .flags = kExchange,
+       .extra_names = {"q/b/..", "p/a/child", "p/a/.."}},
+      {.name = "noreplace_free",
+       .fixture = {File("a")},
+       .old_path = "a",
+       .new_path = "b",
+       .flags = kNoreplace},
+      // R2/R11: M1 has no hard links; compare the identity and link-count
+      // relations directly with the native twin, including the surviving link.
+      {.name = "same_inode",
+       .fixture = {File("a"), Hardlink("b", "a")},
+       .old_path = "a",
+       .new_path = "b"},
+      {.name = "replace_linked_file",
+       .fixture = {File("a"), File("longer"), Hardlink("other", "longer")},
+       .old_path = "a",
+       .new_path = "longer"},
+      {.name = "move_linked_file",
+       .fixture = {File("a"), Hardlink("other", "a")},
+       .old_path = "a",
+       .new_path = "b"},
+      // R14/R16: bytes, not UTF-8; the one-over case below keeps ENAMETOOLONG.
+      {.name = "name_max",
+       .fixture = {File("a")},
+       .old_path = "a",
+       .new_path = std::string(kNameMax, 'n')},
+      {.name = "non_utf8",
+       .fixture = {File("a\x80\xff")},
+       .old_path = "a\x80\xff",
+       .new_path = "b\xfe\x80"},
+      // R15/CacheNeverWrong: non-default mode and a second link make the
+      // moved object's attributes distinguishable. Times use before/after
+      // relations, never wall-clock equality between independent trees.
+      {.name = "attributes",
+       .fixture = {File("a"), Hardlink("other", "a"),
+                   Chmod("a", kOwnerWritesGroupReads)},
+       .old_path = "a",
+       .new_path = "b"},
       {.name = "EACCES",
        .fixture = {Dir("d"), File("d/a"), Chmod("d", kNobodyWrites)},
        .old_path = "d/a",
@@ -286,14 +381,45 @@ std::vector<std::string> ObservedNames(const Case &c) {
   for (const Item &item : c.fixture) add(item.path);
   add(c.old_path);
   add(c.new_path);
+  for (const std::string &name : c.extra_names) add(name);
   return names;
+}
+
+using ObjectKey = std::pair<dev_t, ino_t>;
+struct BeforeObject {
+  size_t name;
+  struct stat st;
+};
+using Before = std::map<ObjectKey, BeforeObject>;
+
+absl::StatusOr<Before> Remember(std::string_view root,
+                               const std::vector<std::string> &names) {
+  Before before;
+  for (size_t i = 0; i < names.size(); ++i) {
+    auto st = backing::Fstatat(DirFd::Cwd(), Path(root, names[i]),
+                              AT_SYMLINK_NOFOLLOW);
+    if (st.ok()) {
+      before.emplace(ObjectKey(st->st_dev, st->st_ino),
+                     BeforeObject{.name = i, .st = *st});
+    } else if (StatusToErrno(st.status()) != ENOENT &&
+               StatusToErrno(st.status()) != ENOTDIR) {
+      return st.status();
+    }
+  }
+  return before;
+}
+
+int TimeOrder(absl::Time after, absl::Time before) {
+  if (after == before) return 0;
+  return after < before ? -1 : 1;
 }
 
 // A line for each of `names` under `root`: its errno, or its type and mode,
 // link count, size, owner, which earlier name names the same object, and for a
 // directory its listing. Names are numbered, not printed: one is 256 bytes.
 absl::StatusOr<std::vector<std::string>> Observe(
-    std::string_view root, const std::vector<std::string> &names) {
+    std::string_view root, const std::vector<std::string> &names,
+    const Before &before = {}) {
   std::map<std::pair<dev_t, ino_t>, size_t> first_name;
   std::vector<std::string> lines;
   for (size_t i = 0; i < names.size(); ++i) {
@@ -309,6 +435,21 @@ absl::StatusOr<std::vector<std::string>> Observe(
     std::string line = absl::StrFormat(
         "#%d mode=%07o links=%d size=%d owner=%d:%d object=#%d", i, st->st_mode,
         st->st_nlink, st->st_size, st->st_uid, st->st_gid, same);
+    if (!before.empty()) {
+      auto original = before.find(ObjectKey(st->st_dev, st->st_ino));
+      if (original == before.end()) {
+        absl::StrAppend(&line, " original=foreign");
+      } else {
+        const struct stat &old = original->second.st;
+        absl::StrAppend(&line, " original=#", original->second.name,
+                        " mtime_order=",
+                        TimeOrder(absl::TimeFromTimespec(st->st_mtim),
+                                  absl::TimeFromTimespec(old.st_mtim)),
+                        " ctime_order=",
+                        TimeOrder(absl::TimeFromTimespec(st->st_ctim),
+                                  absl::TimeFromTimespec(old.st_ctim)));
+      }
+    }
     if (S_ISDIR(st->st_mode)) {
       ASSIGN_OR_RETURN(std::vector<std::string> entries,
                        testonly::ListDirectory(path));
@@ -369,6 +510,8 @@ void CheckCase(const Case &c) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> served_before,
                        Observe(served, names));
   ASSERT_EQ(served_before, native_before) << "the fixtures differ";
+  ASSERT_OK_AND_ASSIGN(Before native_objects, Remember(native, names));
+  ASSERT_OK_AND_ASSIGN(Before served_objects, Remember(served, names));
 
   ASSERT_OK_AND_ASSIGN(std::string native_outcome, Call(c, native, "native"));
   ASSERT_OK_AND_ASSIGN(std::string served_outcome, Call(c, served, "dcfs"));
@@ -377,8 +520,11 @@ void CheckCase(const Case &c) {
 
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> native_after,
                        Observe(native, names));
-  // A failed call changes nothing.
-  EXPECT_EQ(native_after, native_before) << "the backing changed";
+  // A failed call changes nothing; success is compared only with the twin.
+  if (native_outcome != "ok") {
+    EXPECT_EQ(native_after, native_before) << "the backing changed";
+  }
+  ASSERT_OK_AND_ASSIGN(native_after, Observe(native, names, native_objects));
 
   // The case's directory is stat'ed outside the window. Phase 1 leaves the
   // directory's own attributes unknown and a failed call does not restore them
@@ -400,11 +546,11 @@ void CheckCase(const Case &c) {
   ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
   ASSERT_OK_AND_ASSIGN(uint64_t read_before, SectorsRead(kDevice));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> served_after,
-                       Observe(served, names));
+                       Observe(served, names, served_objects));
   ASSERT_OK_AND_ASSIGN(uint64_t read_after, SectorsRead(kDevice));
   EXPECT_EQ(served_after, native_after) << "dcfs after the call";
   EXPECT_EQ(read_after, read_before)
-      << "dcfs read the backing device to answer from a failed rename";
+      << "dcfs read the backing device to answer after rename";
 }
 
 TEST(RenameDiffTest, DcfsAnswersAsTheBackingDoes) {

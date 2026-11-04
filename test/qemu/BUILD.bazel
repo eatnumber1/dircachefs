@@ -2856,6 +2856,7 @@ qemu_cc_test(
             "@absl//absl/status:statusor",
             "@absl//absl/strings",
             "@absl//absl/strings:str_format",
+            "@absl//absl/time",
             "@googletest//:gtest_main",
         ],
     )
