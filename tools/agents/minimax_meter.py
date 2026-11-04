@@ -26,8 +26,9 @@ import sys
 import urllib.request
 
 URL = "https://www.minimax.io/v1/token_plan/remains"
-# Bounds a request that cannot say it is stuck (docs/style.md 1.11). The same
-# bound as opencode_go.py; the live read on 2026-11-04 answered in 0.5 s.
+# Bounds a request that cannot say it is stuck (docs/rules/style/no-timers.md,
+# rule-no-timers). The same bound as opencode_go.py; the live read on
+# 2026-11-04 answered in 0.5 s.
 TIMEOUT_S = 15
 USER_AGENT = "dcfs-minimax-meter/1"
 KEY_FILE = "~/.config/opencode/minimax.key"
