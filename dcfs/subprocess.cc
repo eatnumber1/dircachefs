@@ -16,7 +16,6 @@
 #include <string_view>
 #include <utility>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -50,17 +49,21 @@ absl::Status Redirect(Capture capture, const FileDescriptor &fd) {
 }
 
 // In the child: adds `setting`'s environment to the one that execv(2) hands on
-// (execve(2) is banned, tools/banned_symbols.txt), or makes it that. False when
-// a variable could not be set (setenv(3): ENOMEM, or EINVAL for a name that is
-// empty or has '='): the program must not run with part of its environment.
-bool SetEnvironment(const ProgramSetting &setting) {
+// (execve(2) is banned, tools/banned_symbols.txt), or makes it that. An error
+// when a variable could not be set (setenv(3): ENOMEM, or EINVAL for a name
+// that is empty or has '='): the program must not run with part of its
+// environment.
+absl::Status SetEnvironment(const ProgramSetting &setting) {
   // NOLINTBEGIN(concurrency-mt-unsafe): the child has one thread, and a caller
   // that passes an environment had one when it forked (subprocess.h).
   if (setting.replace_environment) clearenv();
-  // all_of stops at the first variable that fails, in order.
-  return absl::c_all_of(setting.environment, [](const auto &variable) {
-    return setenv(variable.first.c_str(), variable.second.c_str(), 1) == 0;
-  });
+  // Stops at the first variable that fails, in order.
+  for (const auto &[name, value] : setting.environment) {
+    if (setenv(name.c_str(), value.c_str(), 1) != 0) {
+      return ErrnoToStatus(errno, "setenv " + name);
+    }
+  }
+  return absl::OkStatus();
   // NOLINTEND(concurrency-mt-unsafe)
 }
 
@@ -73,7 +76,7 @@ bool SetEnvironment(const ProgramSetting &setting) {
   if (!setting.directory.empty() && !syscalls::chdir(setting.directory).ok()) {
     syscalls::_exit(kNotExecuted);
   }
-  if (!SetEnvironment(setting)) syscalls::_exit(kNotExecuted);
+  if (!SetEnvironment(setting).ok()) syscalls::_exit(kNotExecuted);
   syscalls::execv(path, argv).IgnoreError();
   syscalls::_exit(kNotExecuted);
 }

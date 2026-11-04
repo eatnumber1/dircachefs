@@ -400,7 +400,6 @@ cc_library(
       ":status",
       ":syscalls",
       ":syscalls_process",
-      "@absl//absl/algorithm:container",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
     ],
