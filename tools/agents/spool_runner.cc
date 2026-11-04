@@ -31,6 +31,7 @@
 #include "absl/strings/str_join.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_flock.h"
 #include "google/protobuf/json/json.h"
