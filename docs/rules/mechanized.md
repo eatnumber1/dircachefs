@@ -13,6 +13,7 @@
 | [Every Bazel client goes through the gate](/docs/rules/process/every-bazel-client-through-the-gate.md) | `repo_shape:bazel_through_the_gate` |
 | [Model everything stateful or concurrent](/docs/rules/process/formal-model-everything.md) | `repo_shape:formal_model_registry` |
 | [Slice table](/docs/rules/process/slice-table.md) | `repo_shape:slice_tables` |
+| [Test weakening](/docs/rules/process/test-weakening.md) | `//tools:weakens_tool` |
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
 | [Commit subject](/docs/rules/style/commit-subject.md) | `//tools:commit_subjects_test` |
 | [Minimize shell; new tools are C++](/docs/rules/style/cpp-over-shell.md) | `repo_shape:shell_in_the_tree` |

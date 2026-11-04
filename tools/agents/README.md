@@ -3538,13 +3538,18 @@ shared, so the builds are mostly hits:
 bash LANE.gate/.github/ci/commit_subjects.sh BASE..HEAD
 # cwd: LANE.gate
 bazel run //tools:test_first_tool -- --workspace=LANE --first=FIRST --last=HEAD
+bazel run //tools:weakens_tool -- --workspace=LANE --first=FIRST --last=HEAD
 ```
 
 `BASE` is the commit the branch was made from and `FIRST` the first commit
-above it (the tests-only one). A nonzero exit of either is a finding, like a
-review's: its command, exit code and output (stdout and stderr together) go
-into the next fix round after the review's findings, or alone when the review
-said `NONE`, and the round does not end the loop while either fails. A
+above it (the tests-only one). The weakens check (F282) lists every deleted
+test case and every changed expected value in each commit of the slice and
+refuses the commit unless it carries a `Weakens:` trailer with a reason for
+russ to judge (docs/rules/process/test-weakening.md). A nonzero exit of any
+of the checks is a finding, like a review's: its command, exit code and
+output (stdout and stderr together) go into the next fix round after the
+review's findings, or alone when the review said `NONE`, and the round does
+not end the loop while any fails. A
 history still failing after the last fix round fails the run (exit 1, with
 `history check failed after the last fix round` and the failing checks in
 `summary.md`). A command that cannot be started (no `bash`, no `bazel`, git

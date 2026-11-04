@@ -303,6 +303,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   (russ, 2026-11-01, "parity across model providers"; the layering and red test
   per CLI are the design's reading, not yet ratified).
   [process](/docs/rules/process/guards-for-every-cli.md)
+- The history check lists every deleted test case and every changed expected
+  value in a diff and refuses the commit unless it carries a Weakens: trailer
+  with a reason for russ to judge (russ, 2026-10-29: "yes"; reopened 2026-11-04:
+  "Yes, I agree"). [process](/docs/rules/process/test-weakening.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.
