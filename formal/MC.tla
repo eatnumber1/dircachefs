@@ -46,6 +46,8 @@ NoReplaceOnly == {"noreplace"}
 \* Every flag of a rename within D the model has (RenameFlags); not
 \* RENAME_WHITEOUT, which dcfs refuses with EINVAL (an open question).
 AllRenameFlags == {"none", "noreplace", "exchange"}
+\* A plain rename or an exchange, no NOREPLACE (the DotDotFollows premise).
+ExchangeOrPlain == {"none", "exchange"}
 \* The two-directory configurations (P6-S7, followups row F331): D's names
 \* a and b, E's name c, so that a rename moves or exchanges between D and
 \* E as well as within D; o1 (the first name's object at the start) is a
