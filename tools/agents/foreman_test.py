@@ -3274,6 +3274,91 @@ else:
         self.assertNotIn("was not issued", stderr.getvalue())
         self.assertFalse(os.path.exists(self.out_dir))
 
+    def _launch_with_lane(self, lane, extra=(), cwd=None, rest=None):
+        """main_with_model on `lane` as the user typed it, from `cwd`;
+        returns the exit code and stderr."""
+        if cwd is not None:
+            before = os.getcwd()
+            os.chdir(cwd)
+            self.addCleanup(os.chdir, before)
+        if rest is None:
+            rest = [self.prompt_file, "--single", "--read-only"]
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = main_with_model([
+                "25.97", lane] + rest + [
+                "--out", self.out_dir, "--agy-bin", self.fake_agy_path,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+            ] + list(extra), fake_environ(
+                DCFS_MAIN_REPO=self.main_repo,
+                DCFS_DASHBOARD_DIR=self.dashboard))
+        return ret, stderr.getvalue()
+
+    def _assert_lane_refused(self, argument, **kwargs):
+        ret, stderr = self._launch_with_lane(argument, **kwargs)
+        self.assertEqual(ret, 2, stderr)
+        self.assertIn(f"lane argument {argument!r}", stderr)
+        self.assertIn("absolute path to a git toplevel", stderr)
+        # Nothing started: no run directory, no journal row.
+        self.assertFalse(os.path.exists(self.out_dir))
+        self.assertFalse(os.path.exists(self.dashboard))
+
+    def test_a_relative_lane_that_is_no_git_toplevel_is_refused(self):
+        # F465: the bare `8` resolved against the shell's cwd.
+        os.makedirs(os.path.join(self.root, "cwd", "8"))
+        self._assert_lane_refused("8", cwd=os.path.join(self.root, "cwd"))
+
+    def test_a_relative_path_into_a_repository_is_refused(self):
+        os.makedirs(os.path.join(self.main_repo, "sub"))
+        self._assert_lane_refused("sub", cwd=self.main_repo)
+
+    def test_a_relative_path_to_a_real_clone_is_refused(self):
+        # A toplevel, but relative: opencode would run in the cwd's idea of it.
+        self._assert_lane_refused("lane", cwd=self.root)
+
+    def test_an_absolute_subdirectory_of_a_clone_is_refused(self):
+        sub = os.path.join(self.main_repo, "sub")
+        os.makedirs(sub)
+        self._assert_lane_refused(sub)
+
+    def test_every_launch_form_refuses_a_relative_lane(self):
+        os.makedirs(os.path.join(self.root, "cwd", "8"))
+        cwd = os.path.join(self.root, "cwd")
+        for extra, rest in (
+                ((), ["br", self.prompt_file]),
+                (("--detach",), ["br", self.prompt_file]),
+                (("--single", "--detach"), ["br", self.prompt_file]),
+                (("--single", "--continue-branch"),
+                 ["br", self.prompt_file])):
+            with self.subTest(extra=extra):
+                self._assert_lane_refused(
+                    "8", cwd=cwd, extra=extra, rest=rest)
+
+    def test_a_refused_lane_changes_no_git_state(self):
+        # --continue-branch runs git checkout/branch: not before the check.
+        before = subprocess.run(
+            ["git", "-C", self.main_repo, "branch", "--list"],
+            capture_output=True, text=True, check=True).stdout
+        os.makedirs(os.path.join(self.main_repo, "sub"))
+        self._assert_lane_refused(
+            "sub", cwd=self.main_repo, extra=("--continue-branch",),
+            rest=["br", self.prompt_file])
+        after = subprocess.run(
+            ["git", "-C", self.main_repo, "branch", "--list"],
+            capture_output=True, text=True, check=True).stdout
+        self.assertEqual(before, after)
+
+    def test_an_absolute_clone_path_runs(self):
+        self.assertEqual(self._launch_with_lane(self.lane)[0], 0)
+
+    def test_a_symlink_to_a_clone_is_accepted(self):
+        # The rule is `git rev-parse --show-toplevel` equal to the realpath
+        # of the argument: a symlink to a toplevel passes it, and it is
+        # absolute, so the brief and the CLI's cwd name the same place.
+        link = os.path.join(self.root, "link-to-lane")
+        os.symlink(self.lane, link)
+        self.assertEqual(self._launch_with_lane(link)[0], 0)
+
     def test_labels_without_an_f_number_are_untouched(self):
         for step in ("25.200", "merge-1028g"):
             with self.subTest(step=step):
