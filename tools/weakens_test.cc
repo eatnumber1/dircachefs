@@ -32,7 +32,7 @@ using ::testing::IsEmpty;
 constexpr char kFirst[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 constexpr char kLast[] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-CommandResult Exit(int exit_code, std::string output = "") {
+test_first::CommandResult Exit(int exit_code, std::string output = "") {
   return {.exit_code = exit_code, .output = std::move(output)};
 }
 
@@ -64,11 +64,12 @@ ScriptedRunner TwoCommits(std::string diff, std::string message) {
       Exit(0, kLast);
   r.answers["git rev-list --reverse " + std::string(kFirst) + ".." + kLast] =
       Exit(0, std::string(kLast) + "\n");
-  r.answers["git diff-tree -p -U0 --no-commit-id --no-renames --root " +
-            kFirst] = Exit(0, "");
-  r.answers["git diff-tree -p -U0 --no-commit-id --no-renames --root " +
-            kLast] = Exit(0, std::move(diff));
-  r.answers["git log -1 --format=%B " + kLast] = Exit(0, std::move(message));
+  r.answers[std::string("git diff-tree -p -U0 --no-commit-id --no-renames "
+                        "--root ") + kFirst] = Exit(0, "");
+  r.answers[std::string("git diff-tree -p -U0 --no-commit-id --no-renames "
+                        "--root ") + kLast] = Exit(0, std::move(diff));
+  r.answers[std::string("git log -1 --format=%B ") + kLast] =
+      Exit(0, std::move(message));
   return r;
 }
 
@@ -372,7 +373,7 @@ TEST(Weakens, FormatReportNamesTheFindings) {
   EXPECT_THAT(text, HasSubstr("weakens: REJECTED"));
   EXPECT_THAT(text,
               HasSubstr("slice: aaaaaaaaaaaa..bbbbbbbbbbbb"));
-  EXPECT_THAT(text, HasSubstr("commit bbbbbbbbbb:"));
+  EXPECT_THAT(text, HasSubstr("commit bbbbbbbbbbbb:"));
   EXPECT_THAT(text,
               HasSubstr("deleted test case: FooTest.Works at "
                         "dcfs/foo_test.cc:1"));

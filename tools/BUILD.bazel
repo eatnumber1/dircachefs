@@ -413,6 +413,7 @@ SHIPPED_BINARIES = [
     "//tools:gated_files_tool",
     "//tools:repro_date_fixture",
     "//tools:test_first_tool",
+    "//tools:weakens_tool",
     "//tools/agents:foreman_cc",
     "//tools/agents:lane_acceptance",
     "//tools/agents:lane_sandbox_launcher",
@@ -1751,8 +1752,47 @@ qemu_cc_test(
     ],
 )
 
-# The test-weakening check of a slice (followup F282), over a scripted runner
-# (no git in the guest).
+# ---- F282: the test-weakening check -----------------------------------------
+
+# The check of a slice's commits (weakens.h): every commit lists the test
+# cases it deletes and the expected values it changes, and the slice is
+# refused unless each such commit carries a `Weakens:` trailer with a reason.
+cc_library(
+    name = "weakens",
+    srcs = ["weakens.cc"],
+    hdrs = ["weakens.h"],
+    deps = [
+        ":test_first",
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The check, from a lane:
+#   bazel run //tools:weakens_tool -- --first=REV --last=REV
+#       [--workspace=DIR]
+cc_binary(
+    name = "weakens_tool",
+    srcs = ["weakens_main.cc"],
+    deps = [
+        ":process_runner",
+        ":weakens",
+        "//dcfs:syscalls",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The check over a scripted runner (no git in the guest).
 qemu_cc_test(
     name = "weakens_test",
     size = "small",

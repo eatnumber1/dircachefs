@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MIT
+// The test-weakening check (followup F282): every commit of a slice lists the
+// test cases it deletes and the expected values it changes, and the slice is
+// refused unless each such commit carries a `Weakens:` trailer with a reason
+// for russ to judge. The logic only; the git processes are run by a
+// test_first::CommandRunner, so the unit tests script them.
+#ifndef DCFS_TOOLS_WEAKENS_H_
+#define DCFS_TOOLS_WEAKENS_H_
+
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/status/statusor.h"
+#include "tools/test_first.h"
+
+namespace dcfs::weakens {
+
+// A line of a diff hunk: `-` (removed), `+` (added) or ` ` (context); the text
+// without the sign.
+struct HunkLine {
+  char marker = ' ';
+  std::string text;
+  int old_line = 0;  // the line in the old file (a `-` or ` ` line)
+  int new_line = 0;  // the line in the new file (a `+` or ` ` line)
+};
+
+// A hunk of a file diff, as `git diff -U0` prints it.
+struct Hunk {
+  int old_start = 0;  // the first line of the hunk in the old file
+  int old_count = 0;  // and its lines there
+  int new_start = 0;  // in the new file
+  int new_count = 0;
+  std::vector<HunkLine> lines;
+};
+
+// One file of a commit's diff.
+struct FileDiff {
+  std::string path;
+  bool deleted = false;  // the commit removes the file
+  std::vector<Hunk> hunks;
+};
+
+// The files a commit changes, read from the `git diff-tree -p -U0` output of
+// the commit. An error Status is a diff git printed that cannot be read.
+absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff);
+
+// The test a removed or added line declares, or none:
+//
+// GtestCase: a gtest declaration (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`),
+//   named `suite.case`. A comment line declares none.
+// PythonTest: a `def test_...(` line, named by the function.
+// ShellTest: a `name() {` or `function name {` line whose name starts `test_`
+//   or ends `_test`, named by the function.
+// StarlarkTest: a BUILD-file line that calls a macro whose name ends `_test`,
+//   named by the macro. The call's `name = "..."` attribute, when it has one,
+//   is the identity the caller looks for (NameAttribute reads it).
+std::optional<std::string> GtestCase(std::string_view line);
+std::optional<std::string> PythonTest(std::string_view line);
+std::optional<std::string> ShellTest(std::string_view line);
+std::optional<std::string> StarlarkTest(std::string_view line);
+
+// The `name = "..."` attribute of a Starlark call's lines, or none.
+std::optional<std::string> NameAttribute(std::span<const std::string> lines);
+
+// Whether a line asserts an expected value: an EXPECT_ or ASSERT_ macro, a
+// self.assert* call, or a line that is one string literal (an
+// expected-output line).
+bool IsAssertion(std::string_view line);
+
+// The line with its string and char literals replaced by S, its numeric
+// literals by N and its EXPECT_ and ASSERT_ macro names by M, so that two
+// lines that differ only in a literal or an operator normalize alike.
+std::string Normalize(std::string_view line);
+
+// The reason of the commit's `Weakens:` trailer, or none: the trailer is a
+// line `Weakens: REASON` of the message's last paragraph, with a non-empty
+// REASON.
+std::optional<std::string> Waiver(std::string_view message);
+
+enum class FindingKind { kDeletedTest, kChangedValue };
+
+// What a commit does to a test: a test case it deletes (name set, new_text
+// empty) or an expected value it changes (name empty, the two lines set).
+struct Finding {
+  FindingKind kind;
+  std::string name;  // the test case, for kDeletedTest
+  std::string file;
+  int line = 0;  // the removed line, in the old file
+  std::string old_text;
+  std::string new_text;  // the added line, for kChangedValue
+};
+
+// One commit of the slice that weakens a test.
+struct Commit {
+  std::string id;
+  std::vector<Finding> findings;
+  std::optional<std::string> waiver;  // the Weakens: reason, when it waives
+
+  bool Accepted() const { return findings.empty() || waiver.has_value(); }
+};
+
+struct Options {
+  std::string first;  // the slice's first commit (any revision git resolves)
+  std::string last;   // the slice's last commit
+};
+
+// The commits of the slice that weaken a test, each with its findings and its
+// waiver. An error Status means the check could not be made; a slice that
+// fails it is a Report that is rejected.
+struct Report {
+  std::string first;  // full commit ids
+  std::string last;
+  std::vector<Commit> commits;  // the commits that have findings
+
+  bool Accepted() const;
+};
+
+// The exit code of a rejected slice: the contract the tool states (0
+// accepted, 3 rejected, 2 no verdict), as the test-first check's.
+inline constexpr int kRejected = 3;
+
+// Checks every commit of the slice, from the first (included) to the last
+// (included).
+absl::StatusOr<Report> Check(test_first::CommandRunner &runner,
+                             const Options &options);
+
+// The report as the text a merge record quotes.
+std::string FormatReport(const Report &report);
+
+}  // namespace dcfs::weakens
+
+#endif  // DCFS_TOOLS_WEAKENS_H_
