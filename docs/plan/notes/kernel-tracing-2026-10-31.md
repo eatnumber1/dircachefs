@@ -713,14 +713,14 @@ verdict (S1); on a validation run the host tool turns it into the
   the marker before the send failed the run, so the check is not vacuous. Moved
   to S1.2 for (2): the time-limit kill (the watchdog, `run-qemu.sh:1045-1053`)
   and two boots with different `--log-name`s keeping two files (the file name
-  then comes from `--log-name`, not the fixed `flight.raw`); (3) *the format*: a
-  guest with at least 2 vCPUs writes known markers pinned to each CPU over
-  several sub-buffers with a partial last page, and the host decoder returns
-  exactly those payloads, merged in counter order, with each CPU's decoded count
-  equal to its "read events" and "dropped events" zero. Each test reports the
-  slot count it used; a refusal in `qemu_cc_test` for a spec over four slots is
-  part of S1.2 (option (d) above), and the first slice picks among options (a)
-  to (c). The init wait is S1.2's, not test (1)'s.
+  then comes from `--log-name`, not the fixed `flight.raw`). Done: (3) *the
+  format*: a guest with at least 2 vCPUs writes known markers pinned to each
+  CPU over several sub-buffers with a partial last page, and the host decoder
+  returns exactly those payloads, merged in counter order, with each CPU's
+  decoded count equal to its "read events" and "dropped events" zero. Each test
+  reports the slot count it used; a refusal in `qemu_cc_test` for a spec over
+  four slots is part of S1.2 (option (d) above), and the first slice picks among
+  options (a) to (c). The init wait is S1.2's, not test (1)'s.
 - **S1.2 the reader and the wiring**: the guest reader, the init wait, the
   host keep step, the package-version and `uname -r` record, and the decoder
   S1.1 needs (the decoder is S4's, built here as a library; S4 adds the JSON
