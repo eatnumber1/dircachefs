@@ -2035,29 +2035,50 @@ IDENT = [
 # with changes behind dcfs's back, with a power loss and the weakest
 # supported evidence, with the birth time as the only evidence, with
 # boundary stubs, and Phase 14's identity; step 14.10's network backing
-# (a swapped backing, a server outage), today's and Phase 14's.
+# (a swapped backing, a server outage), today's and Phase 14's; row F332's
+# birth time a probe may lose, and the root's birth time at the start.
+# The suffix maps to the test's timeout: "long" past "moderate"'s 300 s
+# (stubs: 1,362,097 distinct states, 6 min 48 s at load 7-12, 2026-11-04,
+# since a stub carries its boundary's birth time).
 [
     tlc_test(
         name = "ident%s_test" % suffix,
         resources = tlc_class("ident%s_test" % suffix),
         size = "medium",
-        timeout = "moderate",
+        timeout = timeout,
         config = "MC_ident%s.cfg" % suffix,
         spec = "MCident.tla",
         srcs = ["ident.tla"],
     )
-    for suffix in [
-        "",
-        "_oob",
-        "_power",
-        "_power_oob",
-        "_btime",
-        "_stubs",
-        "_target",
-        "_net",
-        "_target_net",
-    ]
+    for suffix, timeout in {
+        "": "moderate",
+        "_oob": "moderate",
+        "_power": "moderate",
+        "_btime": "moderate",
+        "_btime_drop": "moderate",
+        "_stubs": "long",
+        "_stubs_btime_drop": "moderate",
+        "_target": "moderate",
+        "_net": "moderate",
+        "_net_root_btime": "moderate",
+        "_net_root_btime_drop": "moderate",
+        "_target_net": "moderate",
+    }.items()
 ]
+
+# The identity model with a power loss and changes behind dcfs's back, at
+# the weakest supported evidence: 1,562,849 distinct states, 9 min 47 s
+# on two workers at load 7-12 (2026-11-04: LINK of a removed record,
+# Relink, doubled it).
+tlc_test(
+    name = "ident_power_oob_test",
+    resources = "largest",
+    size = "medium",
+    timeout = "long",
+    config = "MC_ident_power_oob.cfg",
+    spec = "MCident.tla",
+    srcs = ["ident.tla"],
+)
 
 # Its known bugs (each a few seconds).
 IDENT_KNOWN_BUGS = {
@@ -2080,6 +2101,47 @@ IDENT_KNOWN_BUGS = {
     # Step 14.10's review: a row forgotten on an unconfirmed ESTALE (today's
     # parent check at depth two; 14.10b fixes it).
     "ident_net_unconfirmed_estale": "Invariant ServedWhileLive is violated",
+    # Row F332 (docs/plan/notes/btime-design-2026-11-02.md section 5): the
+    # birth time, one cell per case, each today's behaviour put back by a
+    # member of BtimeBugs.
+    # C1a.
+    "ident_btime_unmasked_match": "Invariant LiveRowMatches is violated",
+    # C1b.
+    "ident_btime_unmasked_verify": "Invariant ServedWhileLive is violated",
+    # C1c.
+    "ident_btime_unmasked_kept": "Action property KnownBtimeKept is violated",
+    # C1c.
+    "ident_record_child_raw": "Invariant CompareAgrees is violated",
+    # C2a.
+    "ident_btime_overwrite": "Action property KnownBtimeKept is violated",
+    # C2b.
+    "ident_refresh_overwrite": "Action property KnownBtimeKept is violated",
+    # C3.
+    "ident_btime_zero_unknown": "Invariant ReuseDetected is violated",
+    # C4.
+    "ident_refresh_unmasked": "Invariant ServedWhileLive is violated",
+    # C5a.
+    "ident_stub_unmasked": "Invariant StubBtimeIsItsBoundarys is violated",
+    # C5b.
+    "ident_stub_unknown_as_zero": "Invariant StubBtimeIsItsBoundarys is violated",
+    # C5c.
+    "ident_stub_kept": "Invariant StubBtimeIsItsBoundarys is violated",
+    # C6a, C6b.
+    "ident_unknown_as_zero": "Invariant ServedWhileLive is violated",
+    # C7.
+    "ident_root_no_btime": "Invariant HandlesResolveToTheirObject is violated",
+    # C8.
+    "ident_trace_zero_unknown": "Invariant RecordedOutcomeAgrees is violated",
+    # C9a.
+    "ident_root_unmasked": "Invariant RootBtimeIsTheRoots is violated",
+    # C9b.
+    "ident_root_overwrite": "Invariant HandlesResolveToTheirObject is violated",
+    # C9c.
+    "ident_reinstate_unmasked": "Invariant ServedWhileLive is violated",
+    # C9d.
+    "ident_refresh_root_unmasked": "Invariant RootBtimeIsTheRoots is violated",
+    # C9e.
+    "ident_refresh_root_overwrite": "Action property KnownRootBtimeKept is violated",
 }
 
 [
@@ -2108,6 +2170,8 @@ IDENT_LIMITATIONS = {
     "ident_net_swap_while_running": "Invariant HeldResolvesToItsObject is violated",
     "ident_net_volatile_handles": "Invariant ServedWhileLive is violated",
     "ident_target_net_wipe": "Invariant ServedWhileLive is violated",
+    # Row F332: the birth time the only evidence, and a probe may omit it.
+    "ident_btime_only_drop": "Invariant ReuseDetected is violated",
 }
 
 [

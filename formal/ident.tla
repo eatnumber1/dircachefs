@@ -65,7 +65,9 @@
 (*    generation and birth time unique to it (GenOf). What dcfs can see   *)
 (*    of them is Evidence: the generation in the handle (ext4, xfs,       *)
 (*    btrfs), FS_IOC_GETVERSION (regular files and directories on those),  *)
-(*    the birth time. 0 is "unknown", as in the code.                     *)
+(*    the birth time. 0 is "unknown"; ZeroBt is the code's known 0 (the   *)
+(*    epoch). A probe may report a birth time omitted or poisoned          *)
+(*    (BtimeMayDrop: STATX_BTIME clear, with or without a dummy).          *)
 (*  - Random generations are fresh: a draw never repeats an earlier one   *)
 (*    (the design's 2^-32 per reissued nodeid is taken as zero).          *)
 (*  - Each request is one step. A probe is one step too: the code reads   *)
@@ -82,7 +84,8 @@
 (*    phase 1, a durable point or checkpoint, the start: Persist); the    *)
 (*    filesystem keeps what it did (dcfs.tla's crash states cover the     *)
 (*    rest). A cache wipe happens while dcfs is stopped.                  *)
-(*  - The root (nodeid 1, generation 0) is not modelled.                  *)
+(*  - The root (nodeid 1, generation 0) is modelled only by its birth    *)
+(*    time (rootBt), which the start compares with the root row's.         *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -128,8 +131,16 @@ CONSTANTS
     BugNoSourceCheck,  \* the start does not compare the backing's identity
     BugForgetOnError,  \* a row goes on any error from the backing, not only
                        \* on an ESTALE the parent check confirms
-    BugUnconfirmedEstale \* a row goes on an ESTALE the parent check could
+    BugUnconfirmedEstale, \* a row goes on an ESTALE the parent check could
                        \* not confirm (today's code at depth two, 14.10b)
+    \* The birth time (row F332; docs/plan/notes/btime-design-2026-11-02.md):
+    BtimeMayDrop,  \* a probe of an object with a birth time may report it
+                   \* omitted or poisoned (STATX_BTIME clear, with a dummy)
+    ZeroBt,        \* the model's value for the code's known btime 0 (the
+                   \* epoch); 0 is unknown
+    SwapRootBt,    \* "same" or "other": the swapped backing's root's btime
+    BtimeBugs      \* today's btime behaviours put back, by name (the
+                   \* note's section 3.1; known_bugs/ident_*)
 
 None == "none"
 Estale == "estale"
@@ -153,7 +164,8 @@ Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 (* What dcfs can see of an object (backing::ProbeObject): its inode number *)
 (* (statx), its file handle (name_to_handle_at: inode number and, where    *)
 (* the filesystem encodes one, generation), its generation                 *)
-(* (FS_IOC_GETVERSION) and its birth time (statx). 0 is "unknown".         *)
+(* (FS_IOC_GETVERSION) and its birth time (statx). 0 is "unknown"; a      *)
+(* probe may also lose the birth time (Seen, after the variables).         *)
 
 HGen(o) == IF "handle_gen" \in Evidence THEN GenOf[o] ELSE 0
 VGen(o) == IF "getversion" \in Evidence THEN GenOf[o] ELSE 0
@@ -162,15 +174,46 @@ Btime(o) == IF "btime" \in Evidence THEN GenOf[o] ELSE 0
 \* changes the bytes of every handle when a server with volatile handles
 \* comes back (ServerUp).
 
+\* A birth time the code takes as known (KnownBtime): reported, which the
+\* model's 0 says it was not; under "zero_unknown" (today's nonzero tests)
+\* the epoch is not either.
+KnownBt(v) == v # 0 /\ ~("zero_unknown" \in BtimeBugs /\ v = ZeroBt)
+
+\* Two birth times agree unless both are known and differ (BtimesAgree).
+BtAgree(x, y) == ~KnownBt(x) \/ ~KnownBt(y) \/ x = y
+
+\* The birth time a writer stores from a probe result i over the stored one
+\* (old): the reported one; a writer that reads the raw field (raw) stores
+\* a poisoned reply's dummy; an unknown one keeps the stored one unless the
+\* writer overwrites (over), and is stored as the epoch under
+\* "unknown_as_zero" (the NOT NULL columns).
+Written(old, i, raw, over) ==
+    LET v == IF raw THEN i.raw ELSE i.bt IN
+    IF ~over /\ ~KnownBt(v) THEN old
+    ELSE IF ~KnownBt(v) /\ "unknown_as_zero" \in BtimeBugs THEN ZeroBt
+    ELSE v
+
+\* The recorder's own test of a known birth time (IdentityResolved, Key):
+\* under "trace_zero_unknown" (today's nonzero test) the epoch is unknown.
+TracedKnown(v) ==
+    KnownBt(v) /\ ~("trace_zero_unknown" \in BtimeBugs /\ v = ZeroBt)
+
+\* The "bt" outcome of a resolve line, from the two sides' known flags and
+\* values.
+BtOutcome(kx, ky, x, y) ==
+    IF ~kx \/ ~ky THEN "unknown" ELSE IF x = y THEN "same" ELSE "other"
+
 \* A row (inodes, or stubs): `obj` is the object it was made for (or, for a
-\* stub, its name: a stub stands for the refused name), checking only.
+\* stub, its name: a stub stands for the refused name), and `bobj` the
+\* boundary a stub was last refused for, checking only.
 NoRow == [ex |-> FALSE, stub |-> FALSE, obj |-> None, ino |-> 0, hino |-> 0,
           hgen |-> 0, hep |-> 0, gen |-> 0, bt |-> 0, fgen |-> 0,
-          name |-> None]
+          name |-> None, bobj |-> None]
 FileRow(x, i, g) ==
     [ex |-> TRUE, stub |-> FALSE, obj |-> x, ino |-> i.ino, hino |-> i.hino,
-     hgen |-> i.hgen, hep |-> i.hep, gen |-> i.gen, bt |-> i.bt, fgen |-> g,
-     name |-> None]
+     hgen |-> i.hgen, hep |-> i.hep, gen |-> i.gen,
+     bt |-> Written(0, i, "upsert_raw" \in BtimeBugs, TRUE), fgen |-> g,
+     name |-> None, bobj |-> None]
 StubRow(n, g) == [NoRow EXCEPT !.ex = TRUE, !.stub = TRUE, !.obj = n,
                                !.fgen = g, !.name = n]
 
@@ -184,7 +227,7 @@ Agree(x, y) == x = 0 \/ y = 0 \/ x = y
 \* VerifyBackingIdentity: the object a reopened handle reached is the row's
 \* (inode number; generation and birth time where both are known).
 SameObject(row, i) ==
-    row.ino = i.ino /\ Agree(row.gen, i.gen) /\ Agree(row.bt, i.bt)
+    row.ino = i.ino /\ Agree(row.gen, i.gen) /\ BtAgree(row.bt, i.bt)
 
 \* FindMatchingRows (UpsertInode): a row with this inode number is this
 \* object's if the generations agree, the handle bytes are equal and the
@@ -192,7 +235,7 @@ SameObject(row, i) ==
 UpsertMatch(row, i) ==
     /\ row.ino = i.ino /\ Agree(row.gen, i.gen)
     /\ row.hino = i.hino /\ row.hgen = i.hgen /\ row.hep = i.hep
-    /\ Agree(row.bt, i.bt)
+    /\ BtAgree(row.bt, i.bt)
 
 -----------------------------------------------------------------------------
 
@@ -219,26 +262,55 @@ VARIABLES
     dbSid,     \* the identity the database recorded when it was created
     srv,       \* the server: "up", or "down" (an outage)
     hep,       \* the epoch of the server's handles (VolatileHandles)
-    swaps, outages  \* counts, for the bounds
+    swaps, outages,  \* counts, for the bounds
+    \* The birth time:
+    rootBt,    \* the backing root's birth time (0 without "btime")
+    dbRootBt,  \* the root row's
+    dbRootOf,  \* the rootBt dbRootBt was last written from (checking only)
+    cmpSplit   \* a listing's compare differed from BtAgree (history)
 
 dbVars == <<rows, nextId, stubHigh, dirty>>
 countVars == <<crashes, powers, wipes>>
 netVars == <<sid, dbSid, srv, hep, swaps, outages>>
+rootVars == <<rootBt, dbRootBt, dbRootOf>>
 vars == <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin, nfs,
-          mints, probe, run, clean, countVars, badMade, netVars>>
+          mints, probe, run, clean, countVars, badMade, netVars, rootVars,
+          cmpSplit>>
 
+\* What a probe of o that reports everything sees: `bt` is the birth time
+\* the code decides it knows, `raw` the statx field (a dummy when
+\* poisoned).
 IdentOf(o) == [ino |-> InoOf[o], hino |-> InoOf[o], hgen |-> HGen(o),
-               hep |-> hep, gen |-> VGen(o), bt |-> Btime(o)]
+               hep |-> hep, gen |-> VGen(o), bt |-> Btime(o), raw |-> Btime(o)]
 
-NoProbe == [n |-> None, st |-> None, ino |-> 0, bt |-> 0, hino |-> 0,
-            hgen |-> 0, hep |-> 0, gen |-> 0, step |-> 0]
+\* What a probe of o may see: reported; with BtimeMayDrop, also omitted
+\* (bt and raw 0) or poisoned (bt 0, raw another object's birth time).
+Seen(o) ==
+    {IdentOf(o)}
+    \cup IF BtimeMayDrop /\ Btime(o) # 0
+         THEN {[IdentOf(o) EXCEPT !.bt = 0, !.raw = d] :
+                 d \in {0} \cup ({GenOf[x] : x \in Objs} \ {Btime(o)})}
+         ELSE {}
+
+\* What the start's probe of the backing root may see (ProbeRoot): only
+\* before a swap may it drop (the note's section 3.2, "The root").
+RootSeen ==
+    {[bt |-> rootBt, raw |-> rootBt]}
+    \cup IF BtimeMayDrop /\ rootBt # 0 /\ swaps = 0
+         THEN {[bt |-> 0, raw |-> d] :
+                 d \in ({0} \cup {GenOf[o] : o \in Objs} \cup {rootBt + 1})
+                        \ {rootBt}}
+         ELSE {}
+
+NoProbe == [n |-> None, st |-> None, ino |-> 0, bt |-> 0, raw |-> 0,
+            hino |-> 0, hgen |-> 0, hep |-> 0, gen |-> 0, step |-> 0]
 
 Durable == [rows |-> rows, nextId |-> nextId, stubHigh |-> stubHigh,
             dirty |-> dirty]
 
 RowType == [ex : BOOLEAN, stub : BOOLEAN, obj : Objs \cup Names \cup {None},
             ino : Nat, hino : Nat, hgen : Nat, hep : Nat, gen : Nat, bt : Nat,
-            fgen : Nat, name : Names \cup {None}]
+            fgen : Nat, name : Names \cup {None}, bobj : Objs \cup {None}]
 
 TypeOK ==
     /\ bName \in [Names -> Objs \cup {None}]
@@ -256,6 +328,8 @@ TypeOK ==
     /\ sid \in {1, 2} /\ dbSid \in {0, 1, 2}
     /\ srv \in {"up", "down"} /\ hep \in Nat
     /\ swaps \in 0..MaxSwaps /\ outages \in 0..MaxOutages
+    /\ rootBt \in Nat /\ dbRootBt \in Nat /\ dbRootOf \in Nat
+    /\ cmpSplit \in BOOLEAN
 
 Up == run = "up"
 \* The server answers (no outage).
@@ -370,7 +444,9 @@ Upsert(rs, i, x) ==
          IN IF m # {}
             THEN LET e == CHOOSE e \in m : TRUE IN
                  [ok |-> TRUE,
-                  rows |-> [rs EXCEPT ![e].bt = IF i.bt # 0 THEN i.bt ELSE @],
+                  rows |-> [rs EXCEPT ![e].bt =
+                              Written(@, i, "upsert_raw" \in BtimeBugs,
+                                      "upsert_overwrite" \in BtimeBugs)],
                   nextId |-> nextId, mints |-> mints, id |-> e]
             ELSE [ok |-> r \in RowIds /\ (BugGenFromId \/ mints < MaxMints),
                   rows |-> IF r \in RowIds
@@ -402,28 +478,48 @@ RowsOf(o) == {r \in FileRowIds(rows) : UpsertMatch(rows[r], IdentOf(o))}
 -----------------------------------------------------------------------------
 (* Requests.                                                               *)
 
+\* The listing's btime compare (RecordChild) of row against probe i differs
+\* from BtAgree's: under "record_child_raw" it compares the raw field.
+ListingSplit(row, i) ==
+    (IF "record_child_raw" \in BtimeBugs THEN row.bt = i.raw
+     ELSE BtAgree(row.bt, i.bt))
+    # BtAgree(row.bt, i.bt)
+
 \* LOOKUP of n (or a READDIRPLUS entry): the probe, through one descriptor.
 \* Every request that probes or mutates the backing waits out (or fails
 \* during) a server outage: Answering.
 Lookup(n) ==
     /\ Up /\ Idle /\ Answering /\ ~ProbeByName /\ bName[n] \in Files
-    /\ Record(n, IdentOf(bName[n]), bName[n])
+    /\ \E i \in Seen(bName[n]) :
+         /\ Record(n, i, bName[n])
+         /\ cmpSplit' = (cmpSplit \/ \E r \in FileRowIds(rows) :
+                                        rows[r].ino = i.ino
+                                        /\ ListingSplit(rows[r], i))
     /\ UNCHANGED <<bName, bState, stubHigh, dirty, dur, rec, nfs, probe, run,
                    clean, countVars>>
 
 \* LOOKUP of a refused name: its stub (cache::SetRefused): the same one if
-\* the name has one, else the next nodeid up from the highest ever handed
-\* out, with a fresh random generation.
+\* the name has one, its birth time rewritten from the boundary's probe
+\* (kSqlUpdateStubAttr), else the next nodeid up from the highest ever
+\* handed out, with a fresh random generation.
 Refuse(n) ==
     /\ Up /\ Idle /\ Answering /\ bName[n] \in Boundaries
-    /\ IF StubOf(rows, n) # {}
-       THEN LET s == CHOOSE s \in StubOf(rows, n) : TRUE IN
-            /\ Reply(s, rows[s].fgen, n)
-            /\ UNCHANGED <<rows, stubHigh, mints>>
+    /\ \E i \in Seen(bName[n]) :
+       IF StubOf(rows, n) # {}
+       THEN LET s == CHOOSE s \in StubOf(rows, n) : TRUE
+                bt == Written(rows[s].bt, i, "stub_raw" \in BtimeBugs,
+                              "stub_keep" \notin BtimeBugs)
+            IN /\ Reply(s, rows[s].fgen, n)
+               /\ rows' = [rows EXCEPT ![s].bt = bt,
+                                        ![s].bobj = bName[n]]
+               /\ UNCHANGED <<stubHigh, mints>>
        ELSE LET s == IF stubHigh = 0 THEN Min(StubIds) ELSE stubHigh + 1
                 g == IF BugStubGenFixed THEN 1 ELSE mints + 1
+                bt == Written(0, i, "stub_raw" \in BtimeBugs, TRUE)
             IN /\ s \in StubIds /\ (BugStubGenFixed \/ mints < MaxMints)
-               /\ rows' = [rows EXCEPT ![s] = StubRow(n, g)]
+               /\ rows' = [rows EXCEPT
+                             ![s] = [StubRow(n, g) EXCEPT
+                                       !.bt = bt, !.bobj = bName[n]]]
                /\ stubHigh' = s
                /\ mints' = IF BugStubGenFixed THEN mints ELSE mints + 1
                /\ Reply(s, g, n)
@@ -439,7 +535,7 @@ Create(n) ==
          /\ ~\E x \in Files : bState[x] = "alive" /\ InoOf[x] = InoOf[o]
          /\ bName' = [bName EXCEPT ![n] = o]
          /\ bState' = [bState EXCEPT ![o] = "alive"]
-         /\ Record(n, IdentOf(o), o)
+         /\ \E i \in Seen(o) : Record(n, i, o)
     /\ UNCHANGED <<stubHigh, dirty, dur, rec, nfs, probe, run, clean,
                    countVars>>
 
@@ -504,10 +600,47 @@ DotLookup(h) ==
        THEN /\ Reply(h.id, rows[h.id].fgen, rows[h.id].obj)
             /\ UNCHANGED rows
        ELSE LET x == ByIno(h.id) IN
-            /\ rows' = [rows EXCEPT ![h.id] = FileRow(x, IdentOf(x), HGen(x))]
+            /\ \E i \in Seen(x) :
+                 rows' = [rows EXCEPT ![h.id] = FileRow(x, i, HGen(x))]
             /\ Reply(h.id, HGen(x), x)
     /\ UNCHANGED <<bName, bState, nextId, stubHigh, dirty, dur, rec, nfs,
                    mints, probe, run, clean, countVars>>
+
+\* A request on nodeid r that reaches its object through an
+\* identity-verified descriptor and stats it (every WriteAttrs caller on a
+\* file row: RefreshAttrs, RefreshAttrsFromFd, FillHeldAttrs,
+\* RecordNewLink, ReconcileAttrs): cache::UpdateAttr writes the birth time
+\* it saw. Not on a removed record's nodeid (its row is gone).
+Refresh(r) ==
+    /\ Up /\ Idle /\ Answering /\ rec[r] = None
+    /\ kin[r].held \/ \E h \in nfs : h.id = r
+    /\ rows[r].ex /\ ~rows[r].stub /\ Resolve(r) \in Files
+    /\ \E i \in Seen(Resolve(r)) :
+         rows' = [rows EXCEPT
+                   ![r].bt = Written(rows[r].bt, i,
+                                     "refresh_raw" \in BtimeBugs,
+                                     "refresh_overwrite" \in BtimeBugs)]
+    /\ UNCHANGED <<bName, bState, nextId, stubHigh, dirty, dur, rec, kin, nfs,
+                   mints, probe, run, clean, countVars, badMade>>
+
+\* LINK of the object a removed record holds (rec[r], still alive) to a
+\* free name n (LinkRemoved, RecordRelinked, cache::ReinstateInode): its
+\* row comes back with the nodeid's generation and the birth time a statx
+\* of the held descriptor saw, and the removed record goes.
+Relink(r, n) ==
+    /\ Up /\ Idle /\ Answering /\ rec[r] # None /\ bState[rec[r]] = "alive"
+    /\ ~rows[r].ex /\ bName[n] = None
+    /\ \E i \in Seen(rec[r]) :
+         rows' = [WithoutStubOf(rows, n) EXCEPT
+                   ![r] = [FileRow(rec[r], i, kin[r].gen) EXCEPT
+                             !.bt = Written(0, i,
+                                            "reinstate_raw" \in BtimeBugs,
+                                            TRUE)]]
+    /\ bName' = [bName EXCEPT ![n] = rec[r]]
+    /\ rec' = [rec EXCEPT ![r] = None]
+    /\ MarkDirty({r})
+    /\ UNCHANGED <<bState, nextId, stubHigh, kin, nfs, mints, probe, run,
+                   clean, countVars, badMade>>
 
 \* The NFS client gets a handle of an inode the kernel holds
 \* (fuse_encode_fh: its nodeid and generation).
@@ -551,9 +684,10 @@ Persist ==
 
 ProbeStat(n) ==
     /\ Up /\ Idle /\ Answering /\ ProbeByName /\ bName[n] \in Files
-    /\ probe' = [NoProbe EXCEPT !.n = n, !.st = bName[n],
-                                !.ino = InoOf[bName[n]],
-                                !.bt = Btime(bName[n]), !.step = 1]
+    /\ \E i \in Seen(bName[n]) :
+         probe' = [NoProbe EXCEPT !.n = n, !.st = bName[n],
+                                  !.ino = InoOf[bName[n]],
+                                  !.bt = i.bt, !.raw = i.raw, !.step = 1]
     /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin,
                    nfs, mints, run, clean, countVars, badMade>>
 
@@ -574,7 +708,8 @@ ProbeRead ==
           ELSE /\ probe' = NoProbe
                /\ Record(probe.n, [ino |-> p.ino, hino |-> p.hino,
                                    hgen |-> p.hgen, hep |-> hep,
-                                   gen |-> p.gen, bt |-> p.bt], probe.st)
+                                   gen |-> p.gen, bt |-> p.bt,
+                                   raw |-> p.raw], probe.st)
     /\ UNCHANGED <<bName, bState, stubHigh, dirty, dur, rec, nfs, run, clean,
                    countVars>>
 
@@ -653,12 +788,21 @@ Wipe ==
                     stubHigh |-> 0, dirty |-> {}]
               ELSE dur
     /\ clean' = TRUE /\ wipes' = wipes + 1
-    /\ dbSid' = 0
+    /\ dbSid' = 0 /\ dbRootBt' = 0 /\ dbRootOf' = 0
     /\ UNCHANGED <<bName, bState, rec, kin, nfs, mints, probe, run, crashes,
-                   powers, badMade, sid, srv, hep, swaps, outages>>
+                   powers, badMade, sid, srv, hep, swaps, outages, rootBt,
+                   cmpSplit>>
+
+\* The start's check of the backing (main.cc after backing::ProbeRoot) with
+\* root probe p: the identity the database recorded (or none), and the
+\* root's birth time agrees with the root row's.
+RootChecked(p) ==
+    /\ dbSid \in {0, sid}
+    /\ "root_no_btime" \in BtimeBugs \/ BtAgree(dbRootBt, p.bt)
 
 \* The start (backing::Startup): the backing's identity is the one the
-\* database recorded (or a new database records it); RecoverDirty empties
+\* database recorded (or a new database records it), and the root row is
+\* written from the root's probe (UpsertRoot); RecoverDirty empties
 \* the dirty set, StartRun's commit is durable, and after an unclean
 \* shutdown every row that was dirty is probed by handle
 \* (ProbeRecoveredRows: OpenNode) and goes if that resolves to a confirmed
@@ -666,7 +810,11 @@ Wipe ==
 \* case).
 Start ==
     /\ run = "down"
-    /\ BugNoSourceCheck \/ dbSid \in {0, sid}
+    /\ \E p \in RootSeen :
+         /\ BugNoSourceCheck \/ RootChecked(p)
+         /\ dbRootBt' = Written(dbRootBt, p, "root_raw" \in BtimeBugs,
+                                "root_overwrite" \in BtimeBugs)
+    /\ dbRootOf' = rootBt
     /\ run' = "up" /\ clean' = FALSE /\ dbSid' = sid
     /\ dirty' = {}
     /\ dur' = IF Track THEN [Durable EXCEPT !.dirty = {}] ELSE dur
@@ -676,7 +824,8 @@ Start ==
                           /\ Confirmed(r)
                        THEN NoRow ELSE rows[r]]
     /\ UNCHANGED <<bName, bState, nextId, stubHigh, rec, kin, nfs, mints,
-                   probe, countVars, badMade, sid, srv, hep, swaps, outages>>
+                   probe, countVars, badMade, sid, srv, hep, swaps, outages,
+                   rootBt, cmpSplit>>
 
 \* The start finds another backing's identity (main.cc: the database's
 \* source identity, a UUID or for a network backing only f_type, then the
@@ -684,9 +833,14 @@ Start ==
 \* the
 \* administrator deletes the database, which is always safe, and starts
 \* again with a cold cache. (Not a Wipe: no bound, since refusing is the
-\* only way on.)
+\* only way on.) The root's birth time, where the root row has one,
+\* refuses as another identity does.
 StartRefused ==
-    /\ run = "down" /\ ~BugNoSourceCheck /\ dbSid \notin {0, sid}
+    /\ run = "down" /\ ~BugNoSourceCheck
+    /\ \E p \in RootSeen :
+         /\ ~RootChecked(p)
+         /\ dbRootBt' = Written(0, p, "root_raw" \in BtimeBugs, TRUE)
+    /\ dbRootOf' = rootBt
     /\ run' = "up" /\ clean' = FALSE /\ dbSid' = sid
     /\ rows' = [r \in AllIds |-> NoRow] /\ nextId' = 1 /\ stubHigh' = 0
     /\ dirty' = {}
@@ -695,7 +849,7 @@ StartRefused ==
                     stubHigh |-> 0, dirty |-> {}]
               ELSE dur
     /\ UNCHANGED <<bName, bState, rec, kin, nfs, mints, probe, countVars,
-                   badMade, sid, srv, hep, swaps, outages>>
+                   badMade, sid, srv, hep, swaps, outages, rootBt, cmpSplit>>
 
 -----------------------------------------------------------------------------
 (* The server of a network backing.                                        *)
@@ -717,10 +871,12 @@ Swap ==
                     IF o \in SwapObjs THEN "alive"
                     ELSE IF bState[o] = "alive" THEN "dead" ELSE bState[o]]
     /\ sid' = IF SameIdentity THEN sid ELSE 3 - sid
+    /\ rootBt' = IF SwapRootBt = "other" /\ "btime" \in Evidence
+                 THEN rootBt + 1 ELSE rootBt
     /\ swaps' = swaps + 1
     /\ UNCHANGED <<rows, nextId, stubHigh, dirty, dur, rec, kin, nfs, mints,
                    probe, run, clean, countVars, badMade, dbSid, srv, hep,
-                   outages>>
+                   outages, dbRootBt, dbRootOf, cmpSplit>>
 
 \* A server outage: requests that reach the backing get EIO (soft mount)
 \* or wait (hard mount) until ServerUp; a server with volatile handles
@@ -730,7 +886,7 @@ ServerDown ==
     /\ srv' = "down" /\ outages' = outages + 1
     /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin,
                    nfs, mints, probe, run, clean, countVars, badMade, sid,
-                   dbSid, hep, swaps>>
+                   dbSid, hep, swaps, rootVars, cmpSplit>>
 
 ServerUp ==
     /\ ~Answering
@@ -738,7 +894,21 @@ ServerUp ==
     /\ hep' = IF VolatileHandles THEN hep + 1 ELSE hep
     /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin,
                    nfs, mints, probe, run, clean, countVars, badMade, sid,
-                   dbSid, swaps, outages>>
+                   dbSid, swaps, outages, rootVars, cmpSplit>>
+
+\* A write of the root row's attributes (RefreshAttrs of
+\* cache::kRootInode, a GETATTR of /: through OpenRoot, no
+\* VerifyBackingIdentity), from the root's probe: cache::UpdateAttr, as
+\* Refresh.
+RefreshRoot ==
+    /\ Up /\ Idle /\ Answering
+    /\ \E p \in RootSeen :
+         dbRootBt' = Written(dbRootBt, p, "refresh_raw" \in BtimeBugs,
+                             "refresh_overwrite" \in BtimeBugs)
+    /\ dbRootOf' = rootBt
+    /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin,
+                   nfs, mints, probe, run, clean, countVars, badMade, netVars,
+                   rootBt, cmpSplit>>
 
 -----------------------------------------------------------------------------
 
@@ -764,21 +934,30 @@ Init ==
     /\ sid = 1 /\ dbSid = 1
     /\ srv = "up" /\ hep = 0
     /\ swaps = 0 /\ outages = 0
+    \* A birth time no file has; the database is populated (dbSid = sid).
+    /\ rootBt = IF "btime" \in Evidence
+                THEN Max({GenOf[o] : o \in Objs}) + 1 ELSE 0
+    /\ dbRootBt = rootBt /\ dbRootOf = rootBt
+    /\ cmpSplit = FALSE
 
-\* The actions that leave the server and the backing's identity alone
-\* (netVars), and those that do not.
+\* The actions that leave the server, the backing's identity and the root
+\* alone (netVars, rootVars), and those that do not.
 Next ==
-    \/ /\ \/ \E n \in Names : Lookup(n) \/ Refuse(n) \/ Create(n)
+    \/ /\ \/ \E n \in Names : Refuse(n) \/ Create(n)
                               \/ Unlink(n) \/ ProbeStat(n) \/ OobUnlink(n)
                               \/ OobCreate(n)
           \/ \E n, m \in Names : Rename(n, m) \/ OobRename(n, m)
           \/ \E r \in AllIds : Access(r) \/ NfsTake(r) \/ Evict(r)
+          \/ \E r \in Ids : Refresh(r)
+          \/ \E r \in Ids, n \in Names : Relink(r, n)
           \/ \E h \in nfs : DotLookup(h)
           \/ ProbeRead \/ Sync \/ Persist
           \/ Crash \/ PowerLoss \/ Stop
-       /\ UNCHANGED netVars
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit>>
+    \/ /\ \E n \in Names : Lookup(n)
+       /\ UNCHANGED <<netVars, rootVars>>
     \/ Wipe \/ Start \/ StartRefused
-    \/ Swap \/ ServerDown \/ ServerUp
+    \/ Swap \/ ServerDown \/ ServerUp \/ RefreshRoot
 
 Spec == Init /\ [][Next]_vars
 
@@ -834,5 +1013,48 @@ ReuseDetected ==
 \* (4) dcfs never replies with a generation other than that of the inode
 \* the kernel holds for the nodeid (fuse_iget would mark it bad: EIO).
 NoBadInode == ~badMade
+
+\* (5) The birth time (row F332; the note's section 3.3). A live object's
+\* file row matches the object's probe (FindMatchingRows). Only where a
+\* live object's row cannot rightly stop matching: no ProbeByName,
+\* VolatileHandles or Swap.
+LiveRowMatches ==
+    \A r \in FileRowIds(rows) :
+      bState[rows[r].obj] = "alive"
+        => UpsertMatch(rows[r], IdentOf(rows[r].obj))
+
+\* ... the listing's compare (RecordChild) is BtAgree ...
+CompareAgrees == ~cmpSplit
+
+\* ... within a run, a file row that keeps its object keeps a known birth
+\* time (PowerLoss, which rolls rows back, is not within a run) ...
+KnownBtimeKept ==
+    [][(Up /\ Up') =>
+         \A r \in Ids :
+           rows[r].ex /\ ~rows[r].stub /\ rows'[r].ex
+           /\ rows'[r].obj = rows[r].obj /\ KnownBt(rows[r].bt)
+             => rows'[r].bt = rows[r].bt]_vars
+
+\* ... a stub's birth time is unknown or its boundary's ...
+StubBtimeIsItsBoundarys ==
+    \A s \in StubIds : rows[s].ex => rows[s].bt \in {0, Btime(rows[s].bobj)}
+
+\* ... the root row's is unknown or the root's it was written from ...
+RootBtimeIsTheRoots == dbRootBt \in {0, dbRootOf}
+
+\* ... a root row written from the same root keeps a known birth time
+\* (listed only where SwapRootBt = "other": a refused start then meets
+\* another root) ...
+KnownRootBtimeKept ==
+    [][(KnownBt(dbRootBt) /\ dbRootOf' = dbRootOf) => dbRootBt' = dbRootBt]_vars
+
+\* ... and the recorder's "bt" outcome of a resolve (IdentityResolved, Key)
+\* is the one dcfs decides.
+RecordedOutcomeAgrees ==
+    \A r \in FileRowIds(rows), x \in Objs :
+      BtOutcome(TracedKnown(rows[r].bt), TracedKnown(Btime(x)),
+                rows[r].bt, Btime(x))
+        = BtOutcome(KnownBt(rows[r].bt), KnownBt(Btime(x)),
+                    rows[r].bt, Btime(x))
 
 =============================================================================

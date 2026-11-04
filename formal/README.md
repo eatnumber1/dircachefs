@@ -2785,7 +2785,9 @@ would find; here every lookup probes.
 ```sh
 bazel test //formal:ident_test //formal:ident_oob_test //formal:ident_power_test \
   //formal:ident_btime_test //formal:ident_stubs_test //formal:ident_target_test \
-  //formal:ident_net_test //formal:ident_target_net_test
+  //formal:ident_net_test //formal:ident_target_net_test \
+  //formal:ident_btime_drop_test //formal:ident_stubs_btime_drop_test \
+  //formal:ident_net_root_btime_test //formal:ident_net_root_btime_drop_test
 bazel test //formal:known_bug_ident_skip_identity_statx_test   # and the other known_bug_ident_*
 bazel test //formal:limitation_ident_wipe_test                 # and the other limitation_ident_*
 ```
@@ -2801,12 +2803,19 @@ gets `o1`'s once `o1` is freed) and a generation and birth time unique to
 it (`GenOf`). What dcfs can see of an object besides its inode number is
 `Evidence`: the generation in the handle (`handle_gen`: ext4, xfs and
 btrfs), `FS_IOC_GETVERSION` (`getversion`: their regular files and
-directories), the birth time (`btime`); 0 is "unknown", as in the code.
+directories), the birth time (`btime`); 0 is "unknown", and `ZeroBt` is
+the code's known 0, the epoch (row F332,
+`docs/plan/notes/btime-design-2026-11-02.md` section 3). With
+`BtimeMayDrop`, a probe of an object whose filesystem has `btime` may get
+it omitted, or poisoned: `STATX_BTIME` clear with a dummy left in the
+field (`Seen`: the field `bt` is what the mask says, `raw` what the field
+holds). The backing root is modelled only by its birth time (`rootBt`),
+which the start compares with the root row's.
 
 | Variable | Meaning | In dcfs |
 |---|---|---|
 | `bName`, `bState` | the object at each name; each object `unborn`, `alive` or `dead` (freed once nothing names it and no removed record holds it) | the backing filesystem |
-| `rows[r]` | nodeid `r`'s row: the inode number, handle (inode number and generation), generation and birth time it recorded, its FUSE generation `fgen`, whether it is a stub (and its name); `obj`, the object (or a stub's name) it was made for, is for checking only | `inodes`, `stubs` |
+| `rows[r]` | nodeid `r`'s row: the inode number, handle (inode number and generation), generation and birth time it recorded, its FUSE generation `fgen`, whether it is a stub (and its name); `obj`, the object (or a stub's name) it was made for, and `bobj`, the boundary object a stub was last refused for, are for checking only | `inodes`, `stubs` |
 | `nextId`, `stubHigh` | the next row id; the highest stub nodeid handed out | `AUTOINCREMENT`, `cache_state.last_stub_id` |
 | `dirty`, `dur` | the dirty set; the database as of the last durable commit, which a power loss rolls back to | `dirty`; WAL with `synchronous=NORMAL`, kSync phase 1s |
 | `rec[r]` | the object a removed record answers for | `removed_` |
@@ -2817,11 +2826,16 @@ directories), the birth time (`btime`); 0 is "unknown", as in the code.
 | `run`, `clean`, `crashes`, `powers`, `wipes`, `badMade` | the run; the clean-shutdown flag; the bounds' counts; dcfs made the kernel mark an inode bad (history) | |
 | `sid`, `dbSid` | the identity the backing presents (1, or 2 after a swap to a backing with another one): for a network backing `f_type` and the root's handle; the one the database recorded (0 after a wipe, until the next start records it) | `SourceIdentity`, `cache_state` and the root row (step 14.10b) |
 | `srv`, `hep`, `swaps`, `outages` | the server answers or is out; the epoch of its handles (bumped when a server with volatile handles comes back); the bounds' counts | the NFS server (model-only) |
+| `rootBt`, `dbRootBt`, `dbRootOf` | the backing root's birth time (0 without `btime`; another after a `Swap` with `SwapRootBt = "other"`); the root row's; the `rootBt` the root row was last written from (checking only) | the root, `UpsertRoot`'s row 1 |
+| `cmpSplit` | the listing's birth-time compare once disagreed with `BtAgree` (history) | `RecordChild` |
 
 | Action | What it does | dcfs |
 |---|---|---|
 | `Lookup(n)` | the probe of n (one step: one descriptor); the stub of n goes; `UpsertInode`: the row that matches (inode number, generations agreeing, handle bytes, birth times agreeing), else the stale rows of that inode number go and a new row takes the next id and a fresh generation (Phase 14: the row of the inode number); the entry reply | `LookupOrPopulate`, `ResolveName`, `ProbeObject`, `UpsertInode`, `ReplyEntry` |
-| `Refuse(n)` | a refused name's stub: the one it has, else the next id up from `last_stub_id` with a fresh generation | `cache::SetRefused` |
+| `Refuse(n)` | a refused name's stub: the one it has (its birth time rewritten from the boundary's probe), else the next id up from `last_stub_id` with a fresh generation | `cache::SetRefused` |
+| `Refresh(r)` | a statx of the object a held nodeid's identity-verified descriptor reaches, written into its file row | every `WriteAttrs` of a file row: `RefreshAttrs`, `RefreshAttrsFromFd`, `FillHeldAttrs`, `RecordNewLink`, `ReconcileAttrs` |
+| `Relink(r, n)` | LINK of the object a removed record holds to a free name: a new row for it with the nodeid's generation; the removed record goes | `LinkRemoved`, `RecordRelinked`, `ReinstateInode` |
+| `RefreshRoot` | a statx of the root written into the root row (no identity check) | `RefreshAttrs` of `kRootInode` through `OpenRoot` |
 | `Create(n)` | a new object, maybe on a recycled inode number, recorded and replied | `RecordNewChild` |
 | `Unlink(n)`, `Rename(n, m)` | phase 1 marks the row dirty (a durable commit unless it already was); an unlink's removed record holds the object if the kernel holds the nodeid, and phase 3 deletes the row; a rename keeps the row and nodeid | `RemoveChild`, `HoldForRemoval`, `Rename` |
 | `Access(r)` | a request on a nodeid the kernel or a handle names reaches the backing filesystem and resolves to an `ESTALE` the parent check confirms (`Confirmed`: only while the server answers): the row goes | `OpenNode`, `VerifyBackingIdentity`, `ForgetStale` (and through `OpenNode`: `ParentOf`, refreshes, opens) |
@@ -2832,7 +2846,7 @@ directories), the birth time (`btime`); 0 is "unknown", as in the code.
 | `Crash`, `PowerLoss`, `Stop`, `Wipe`, `Start` | the daemon dies (the database keeps its commits) or the power goes (it rolls back to `dur`; the backing filesystem keeps what it did); a clean stop; the database deleted while stopped; the start, which after an unclean shutdown probes the dirty rows by handle | `StartRun`, `ProbeRecoveredRows`, `FinishRun` |
 | `ProbeStat(n)`, `ProbeRead` | with `ProbeByName` (not the code): the statx, then the handle and the generation in `ProbeOrder`, each read resolving the name again | |
 | `Swap` | the backing replaced by another (`SwapBName`), between runs or, with `SwapWhileUp`, while dcfs runs; its objects may have byte-identical handles to this one's, which are out of reach (dead) from then on; it presents another identity (root handle) unless `SameIdentity` | (the administrator, the server) |
-| `StartRefused` | the start finds another identity than the database's and refuses; the administrator deletes the database and starts again, cold (`Start` itself requires the identity the database recorded, unless `BugNoSourceCheck`) | `main.cc`'s source-identity and root checks |
+| `StartRefused` | the start finds another identity than the database's, or a root birth time that disagrees with the root row's, and refuses; the administrator deletes the database and starts again, cold (`Start` itself requires the identity the database recorded, unless `BugNoSourceCheck`) | `main.cc`'s source-identity and root checks |
 | `ServerDown`, `ServerUp` | a server outage: requests that reach the backing get `EIO` (soft mount) or wait (hard), or with `TransientEstale` an `ESTALE` (an export not loaded yet), and requests that probe or mutate it are not taken; `Access` does not forget a row for either (unless `BugForgetOnError` for `EIO`, `BugUnconfirmedEstale` for the `ESTALE`); with `VolatileHandles` every handle changes when it comes back | `StaleOrUnreadable` |
 
 | Property | Says |
@@ -2844,6 +2858,13 @@ directories), the birth time (`btime`); 0 is "unknown", as in the code.
 | `GoneIsStale` | ... and one of an object that is gone is not served (not for a stub whose boundary went behind dcfs's back: answered from its row until its parent is listed again) |
 | `ReuseDetected` | (3) a row whose object is gone resolves to `ESTALE` at every entry point (a reopen by handle, and through it `ParentOf` and the start's probe), and no probe of a live object matches it (`UpsertInode` does not take it over) |
 | `NoBadInode` | (4) dcfs never replies with another generation than the kernel's inode for that nodeid has (`fuse_iget` would mark it bad: `EIO`) |
+| `LiveRowMatches` | (row F332) a live object's file row matches the object's probe (`FindMatchingRows`); only where nothing else may rightly stop it matching (no `ProbeByName`, `VolatileHandles` or `Swap`) |
+| `CompareAgrees` | ... the listing's birth-time compare agrees with `BtAgree` (`RecordChild`) |
+| `KnownBtimeKept` | (action property) within a run, a file row that keeps its object keeps a known birth time |
+| `StubBtimeIsItsBoundarys` | a stub's birth time is unknown or its boundary's |
+| `RootBtimeIsTheRoots` | the root row's birth time is unknown or the root's it was written from |
+| `KnownRootBtimeKept` | (action property) a root row written from the same root keeps a known birth time |
+| `RecordedOutcomeAgrees` | the birth-time outcome the flight recorder writes for a row against an object is the one dcfs decides (the recorder's rule, `TracedKnown`; its C++ is the unit tests') |
 
 Point (4) across a restart is (1) for the client's handles: the nodeid in a
 handle is re-attached to the same object (its row survived) or answered
@@ -2859,26 +2880,33 @@ reissued nodeid taken as zero); every request and every probe is one step
 no recycling can come between its reads); a power loss rolls back only the
 database (`dcfs.tla`'s crash states cover the backing filesystem's side);
 a cached dentry answers as a probe would (`dcfs.tla`'s
-`CacheNeverWrong`); the root is not modelled; btrfs's identical handle
+`CacheNeverWrong`); the root is modelled only by its birth time, and a
+power loss does not roll the root row back (`PowerLoss` leaves
+`dbRootBt`); btrfs's identical handle
 after its own power loss (audit F6, which the birth time catches) is not
 modelled: every object has its own generation.
 
 ### Configurations
 
-Distinct states from TLC's report (run of 2026-10-07 on russ's machine, 2
-workers, other lanes running).
+Distinct states from TLC's report (run of 2026-11-04 in lane-6 on russ's
+machine, 2 workers, load 7-12, other lanes running; row F332's birth time
+grew every configuration).
 
 | Configuration | Test (tier) | Checks | States | Time |
 |---|---|---|---|---|
-| `MC_ident.cfg` | `ident_test` (medium) | today's identity, ext4's evidence, names a, b (o1, o2), o3 recycling o1's inode number, 3 row ids, 2 handles, 1 crash; every property | 11,351 | ~15 s |
-| `MC_ident_oob.cfg` | `ident_oob_test` (medium) | as above with changes behind dcfs's back; every property | 49,833 | ~35 s |
-| `MC_ident_power.cfg` | `ident_power_test` (medium) | a power loss and a crash, the handle's generation the only evidence; every property but `ServedWhileLive` | 193,781 | ~70 s |
-| `MC_ident_power_oob.cfg` | `ident_power_oob_test` (medium) | identity resolution under out-of-band changes with generation-only evidence (`MC_ident_power.cfg` with `OutOfBand`); every property but `ServedWhileLive`. Added when a named-open design was shown to break it (Phase 13 review, 2026-10-09) | 721,557 | ~100 s |
-| `MC_ident_btime.cfg` | `ident_btime_test` (medium) | the birth time the only evidence, changes behind dcfs's back; every property | 49,833 | ~25 s |
-| `MC_ident_stubs.cfg` | `ident_stubs_test` (medium) | filesystems mounted at a and b, 2 stub ids, mounts and unmounts behind dcfs's back, a power loss; every property but `ServedWhileLive` | 217,366 | ~70 s |
-| `MC_ident_target.cfg` | `ident_target_test` (medium) | Phase 14's identity, a crash, a power loss and a cache wipe; every property | 147,616 (145,136 on the earlier base) | 55 s (load 19, 2026-10-18) |
-| `MC_ident_net.cfg` | `ident_net_test` (medium) | step 14.10: today's identity on an NFS client (`NfsEvidence`), a server outage answering a transient `ESTALE`, a crash, and the backing swapped between runs for one with another identity whose o4 has o1's handle bytes (refused, then cold); every property (run of 2026-10-17, lane-4) | 53,574 | ~20 s |
-| `MC_ident_target_net.cfg` | `ident_target_net_test` (medium) | step 14.10: Phase 14's identity on an NFS client (no open by number), a crash, a server outage; every property (run of 2026-10-17) | 8,961 | ~17 s |
+| `MC_ident.cfg` | `ident_test` (medium) | today's identity, ext4's evidence, names a, b (o1, o2), o3 recycling o1's inode number, 3 row ids, 2 handles, 1 crash; every property | 14,361 | 15 s |
+| `MC_ident_oob.cfg` | `ident_oob_test` (medium) | as above with changes behind dcfs's back; every property | 69,511 | 58 s |
+| `MC_ident_power.cfg` | `ident_power_test` (medium) | a power loss and a crash, the handle's generation the only evidence; every property but `ServedWhileLive` | 389,565 | 2 min 27 s |
+| `MC_ident_power_oob.cfg` | `ident_power_oob_test` (medium, `long`, `largest`) | identity resolution under out-of-band changes with generation-only evidence (`MC_ident_power.cfg` with `OutOfBand`); every property but `ServedWhileLive`. Added when a named-open design was shown to break it (Phase 13 review, 2026-10-09) | 1,562,849 | 4 min 37 s |
+| `MC_ident_btime.cfg` | `ident_btime_test` (medium) | the birth time the only evidence, changes behind dcfs's back; every property, and `LiveRowMatches`, `CompareAgrees`, `RecordedOutcomeAgrees` | 69,511 | 1 min 12 s |
+| `MC_ident_btime_drop.cfg` | `ident_btime_drop_test` (medium) | row F332: as above with every kind of evidence and a probe that may omit or poison the birth time; every property, and `KnownBtimeKept` | 183,493 | 2 min 48 s |
+| `MC_ident_stubs.cfg` | `ident_stubs_test` (medium, `long`) | filesystems mounted at a and b, 2 stub ids, mounts and unmounts behind dcfs's back, a power loss; every property but `ServedWhileLive` | 1,362,097 | 5 min 28 s |
+| `MC_ident_stubs_btime_drop.cfg` | `ident_stubs_btime_drop_test` (medium) | row F332: as above with a probe that may omit or poison the birth time, and no power loss (a stub row's birth time and boundary roll back together; with one, TLC passed 9.8 million states in an hour); every property but `ServedWhileLive`, and `StubBtimeIsItsBoundarys` | 226,283 | 1 min 14 s |
+| `MC_ident_target.cfg` | `ident_target_test` (medium) | Phase 14's identity, a crash, a power loss and a cache wipe; every property | 255,351 | 1 min 30 s |
+| `MC_ident_net.cfg` | `ident_net_test` (medium) | step 14.10: today's identity on an NFS client (`NfsEvidence`), a server outage answering a transient `ESTALE`, a crash, and the backing swapped between runs for one with another identity whose o4 has o1's handle bytes (refused, then cold); every property | 63,030 | 26 s |
+| `MC_ident_net_root_btime.cfg` | `ident_net_root_btime_test` (medium) | row F332: `limitations/ident_net_same_identity.cfg` with the birth time as evidence and a swapped backing whose root has another birth time: the start refuses it; `HandlesResolveToTheirObject`, `RootBtimeIsTheRoots` | 1,123 | 4 s |
+| `MC_ident_net_root_btime_drop.cfg` | `ident_net_root_btime_drop_test` (medium) | row F332: as above with a root probe that may omit or poison the birth time; the same, and `KnownRootBtimeKept` | 2,377 | 10 s |
+| `MC_ident_target_net.cfg` | `ident_target_net_test` (medium) | step 14.10: Phase 14's identity on an NFS client (no open by number), a crash, a server outage; every property | 9,945 | 9 s |
 
 Coverage (`-coverage 1`): every action fires where its constants allow it
 (`Refuse` needs boundaries, `PowerLoss` and `Persist` a power loss, `Wipe`
@@ -2913,6 +2941,35 @@ tier, a few seconds each).
 | `limitations/ident_net_swap_while_running` | step 14.10: the swap while dcfs runs (the guarantee of no replacement) | `HeldResolvesToItsObject` | look a up; the backing is swapped: the nodeid the kernel holds for o1 decodes to o4 |
 | `limitations/ident_net_volatile_handles` | step 14.10: a server that hands out new handles after an outage (the guarantee of a unique, fixed fsid) | `ServedWhileLive` | look a up; the client takes its handle; an outage; the server comes back with new handles: row 1 no longer decodes, and the client's handle of the live o1 is `ESTALE` |
 | `limitations/ident_target_net_wipe` | step 14.10: Phase 14 on an NFS client, a cache wipe | `ServedWhileLive` | look a up; the client takes its handle; stop; wipe; start: no row, and no open by number, so `ESTALE` for a live object until something finds it by name |
+| `limitations/ident_btime_only_drop` | row F332: the birth time the only evidence, and a probe may omit it | `ReuseDetected` | look a up, the probe omitting the birth time (the row records none); behind dcfs's back, unlink a and create o3 on o1's inode number: a probe of o3 matches o1's row. The class of `ident_no_generations` |
+
+Row F332's cells (`docs/plan/notes/btime-design-2026-11-02.md` section 5),
+one per case, each on a fixed base configuration with one member of
+`BtimeBugs` put back (today's code, or a wrong fix the case guards against).
+A "poisoned" probe is one whose `STATX_BTIME` is clear with a dummy in the
+field; "omits" is one with neither.
+
+| Variant | Case: base, `BtimeBugs` | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/ident_btime_unmasked_match` | C1a: `MC_ident_btime_drop`, `upsert_raw` | `LiveRowMatches` | look a up, poisoned: the row stores the dummy, and o1's probe no longer matches it |
+| `known_bugs/ident_btime_unmasked_verify` | C1b: as above | `ServedWhileLive` | the same lookup; the client takes its handle: the reopen compares the dummy with o1's birth time, `ESTALE` |
+| `known_bugs/ident_btime_unmasked_kept` | C1c, the listing's stored dummy: as above | `KnownBtimeKept` | look a up; look it up again, poisoned: the dummy replaces the known birth time |
+| `known_bugs/ident_record_child_raw` | C1c, the listing's compare: `MC_ident_btime_drop`, `record_child_raw` | `CompareAgrees` | look a up; look it up again, poisoned: the raw compare calls the row different |
+| `known_bugs/ident_btime_overwrite` | C2a: `MC_ident_btime_drop`, `upsert_overwrite` | `KnownBtimeKept` | look a up; look it up again, omitted: the row's birth time becomes unknown |
+| `known_bugs/ident_refresh_overwrite` | C2b: `MC_ident_btime_drop`, `refresh_overwrite` | `KnownBtimeKept` | look a up; a refresh of its nodeid omits the birth time and overwrites it |
+| `known_bugs/ident_btime_zero_unknown` | C3: `MC_ident_btime`, `ZeroBt` o1's, `zero_unknown` | `ReuseDetected` | look a up (o1's birth time is the epoch, read as unknown); behind dcfs's back, unlink a and create o3 on its inode number: o3's probe matches the row |
+| `known_bugs/ident_refresh_unmasked` | C4: `MC_ident_btime_drop`, `refresh_raw` | `ServedWhileLive` | look a up; the client takes its handle; a poisoned refresh stores the dummy: `ESTALE` |
+| `known_bugs/ident_stub_unmasked` | C5a: `MC_ident_stubs_btime_drop`, `stub_raw` | `StubBtimeIsItsBoundarys` | refuse a, poisoned: the stub stores the dummy |
+| `known_bugs/ident_stub_unknown_as_zero` | C5b: as above, `ZeroBt` no object's, `unknown_as_zero` | `StubBtimeIsItsBoundarys` | refuse a, omitted: the stub stores the epoch |
+| `known_bugs/ident_stub_kept` | C5c (a wrong fix): as above, `stub_keep` | `StubBtimeIsItsBoundarys` | refuse a (m1); behind dcfs's back, unmount a and move m2 there; refuse a, omitted: the stub keeps m1's birth time for m2 |
+| `known_bugs/ident_unknown_as_zero` | C6a, C6b: `MC_ident_btime_drop`, `ZeroBt` no object's, `unknown_as_zero` | `ServedWhileLive` | look a up, omitted: the row stores the epoch as known; the client takes its handle: `ESTALE` |
+| `known_bugs/ident_root_no_btime` | C7: `MC_ident_net_root_btime`, `root_no_btime` | `HandlesResolveToTheirObject` | look a up; the client takes its handle; stop; swap for a backing whose root has another birth time; the start does not compare it: the handle reaches o4 |
+| `known_bugs/ident_trace_zero_unknown` | C8: `MC_ident_btime`, `ZeroBt` o1's, `trace_zero_unknown` | `RecordedOutcomeAgrees` | look a up (o1's birth time the epoch): against o2 dcfs decides "other", the recorder's rule "unknown" |
+| `known_bugs/ident_root_unmasked` | C9a: `MC_ident_net_root_btime_drop`, `root_raw` | `RootBtimeIsTheRoots` | stop; a start whose root probe is poisoned stores the dummy in the root row |
+| `known_bugs/ident_root_overwrite` | C9b: as above, `root_overwrite` | `HandlesResolveToTheirObject` | stop; a start whose root probe omits the birth time empties the root row's; look a up; the client takes its handle; stop; swap; the start agrees with the unknown birth time: the handle reaches o4 |
+| `known_bugs/ident_reinstate_unmasked` | C9c: `MC_ident_btime_drop`, `reinstate_raw` | `ServedWhileLive` | look a up; unlink a (the kernel holds it); the client takes its handle; LINK it back, poisoned: the new row stores the dummy, `ESTALE` |
+| `known_bugs/ident_refresh_root_unmasked` | C9d: `MC_ident_net_root_btime_drop`, `refresh_raw` | `RootBtimeIsTheRoots` | a poisoned refresh of the root stores the dummy in the root row |
+| `known_bugs/ident_refresh_root_overwrite` | C9e: as above, `refresh_overwrite` | `KnownRootBtimeKept` | a refresh of the root that omits the birth time empties the root row's |
 
 ### The order of the handle and the generation (step 26.3's question)
 

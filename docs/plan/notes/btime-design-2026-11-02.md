@@ -399,9 +399,11 @@ it can write that object's btime into the row, so it adds states to the
     goes through `SameObject` on the new row, and a dummy there is ESTALE
     for a live object.
 
-  **(unverified that the bounds of the btime configurations reach a
-  removed record; `MC_ident_btime.cfg` may need `Unlink` with a held
-  nodeid, which it has as long as `Ids` allows it)**.
+  The bounds of `MC_ident_btime_drop.cfg` reach a removed record: C9c's
+  cell shows it (S0a: look `a` up, unlink it while the kernel holds it,
+  the client takes its handle, `Relink`). S0a added two guards, recorded
+  in Appendix A: `Relink` needs `rec[r]` alive, and `Refresh` a nodeid no
+  removed record holds.
 - **The root.** Variables `rootBt` (the backing root's btime, 0 without
   `"btime"`), `dbRootBt` (the root row's) and a ghost `dbRootOf` (the
   `rootBt` that `dbRootBt` was last written from, as `bobj`).
@@ -466,7 +468,9 @@ it can write that object's btime into the row, so it adds states to the
   `TracedKnown(v) == KnownBt(v) /\ ~("trace_zero_unknown" \in BtimeBugs /\ v = ZeroBt)`,
   and the outcome either side gives, from the two known flags and the
   values, as
-  `BtOutcome(kx, ky, x, y) == IF ~kx \/ ~ky THEN "unknown" ELSE IF x = y THEN "same" ELSE "other"`.
+  ```
+  BtOutcome(kx, ky, x, y) == IF ~kx \/ ~ky THEN "unknown" ELSE IF x = y THEN "same" ELSE "other"
+  ```
   It adds no variable and no state. It checks the recorder's rule, not
   its C++, which the unit tests T21, T22 and T28 check.
 
@@ -537,10 +541,10 @@ caught at its sites by `LiveRowMatches` and `ServedWhileLive`.
 
 | Configuration | What | Expected |
 |---|---|---|
-| `MC_ident_btime_drop.cfg` | `MC_ident_btime.cfg`'s bounds with `Evidence <- AllEvidence` and `BtimeMayDrop = TRUE`, plus `LiveRowMatches`, `CompareAgrees`, `RecordedOutcomeAgrees` and the property `KnownBtimeKept` | every invariant and property holds **(unverified until run)** |
-| `MC_ident_stubs_btime_drop.cfg` | `MC_ident_stubs.cfg` with `BtimeMayDrop = TRUE`, plus `StubBtimeIsItsBoundarys` | holds **(unverified)** |
-| `MC_ident_net_root_btime.cfg` | `limitations/ident_net_same_identity.cfg`'s bounds with `Evidence = {"handle_gen", "btime"}` and `SwapRootBt = "other"`, plus `RootBtimeIsTheRoots` | `HandlesResolveToTheirObject` holds: the start refuses the swapped backing by its root's btime **(unverified)** |
-| `MC_ident_net_root_btime_drop.cfg` | `MC_ident_net_root_btime.cfg` with `BtimeMayDrop = TRUE` (so the root probes drop before the swap, `RootSeen`), plus `KnownRootBtimeKept` | `HandlesResolveToTheirObject`, `RootBtimeIsTheRoots` and `KnownRootBtimeKept` hold: a start or `RefreshRoot` before the swap that drops keeps the root row's btime, and the start after the swap, which reports, refuses **(unverified until run)** |
+| `MC_ident_btime_drop.cfg` | `MC_ident_btime.cfg`'s bounds with `Evidence <- AllEvidence` and `BtimeMayDrop = TRUE`, plus `LiveRowMatches`, `CompareAgrees`, `RecordedOutcomeAgrees` and the property `KnownBtimeKept` | every invariant and property holds (S0a: 183,493 distinct states) |
+| `MC_ident_stubs_btime_drop.cfg` | `MC_ident_stubs.cfg` with `BtimeMayDrop = TRUE`, plus `StubBtimeIsItsBoundarys`, and `MaxPowerLosses = 0` (see Appendix A) | holds (S0a: 226,283 distinct states) |
+| `MC_ident_net_root_btime.cfg` | `limitations/ident_net_same_identity.cfg`'s bounds with `Evidence = {"handle_gen", "btime"}` and `SwapRootBt = "other"`, plus `RootBtimeIsTheRoots` | `HandlesResolveToTheirObject` holds: the start refuses the swapped backing by its root's btime (S0a: 1,123 distinct states) |
+| `MC_ident_net_root_btime_drop.cfg` | `MC_ident_net_root_btime.cfg` with `BtimeMayDrop = TRUE` (so the root probes drop before the swap, `RootSeen`), plus `KnownRootBtimeKept` | `HandlesResolveToTheirObject`, `RootBtimeIsTheRoots` and `KnownRootBtimeKept` hold: a start or `RefreshRoot` before the swap that drops keeps the root row's btime, and the start after the swap, which reports, refuses (S0a: 2,377 distinct states) |
 | `MC_ident_btime.cfg` | gains `LiveRowMatches`, `CompareAgrees` and `RecordedOutcomeAgrees` | holds |
 | `limitations/ident_btime_only_drop.cfg` (`IDENT_LIMITATIONS`) | `MC_ident_btime.cfg` (btime the only evidence) with `BtimeMayDrop = TRUE` | `Invariant ReuseDetected is violated`: o1's first probe drops, so its row has `bt = 0`; o1 is unlinked and o3 created on inode number 1 behind dcfs's back; the next `Lookup` matches the row. The class of `limitations/ident_no_generations`: where btime is the only evidence, a btime the backing did not report tells nothing |
 | every existing identity configuration | gains `BtimeMayDrop = FALSE`, `ZeroBt = 0`, `BtimeBugs = {}`, `SwapRootBt = "same"` | holds as today; S0a records each one's state count before and after (`Relink`, `RefreshRoot` and `Refuse`'s rewrite of an existing stub are new behaviour in every configuration, and `Refresh` adds states under `BugSkipVerify`), and runs every existing known-bug cell again to show its message unchanged |
@@ -684,9 +688,10 @@ ext4 `-I 128` filesystem covers B3's unsupported side through the kernel
 One row per case (R7). "Cell" is the known-bug configuration
 `formal/known_bugs/<cell>.cfg`: the base configuration of section 3.4 it
 copies, the `BtimeBugs` member it sets (the rest of today's behaviour
-stays fixed), and the message it goes in `IDENT_KNOWN_BUGS` with. Every
-cell is **(unverified until S0a runs it)**: S0a's merge shows each failing
-as named, or changes this table. "Red" is the test of section 4 that fails
+stays fixed), and the message it goes in `IDENT_KNOWN_BUGS` with. S0a
+ran every cell (2026-11-04): each fails as named, by the trace this table
+gives, and `formal/README.md` ("Known bugs and limitations") gives each
+counterexample. "Red" is the test of section 4 that fails
 on today's code; it is the first commit of the fix slice named after it
 (R8). "Fix" is the slice of section 6; every fix comes after S0a. Base
 configurations: "drop" is
@@ -705,7 +710,7 @@ drop" `MC_ident_net_root_btime_drop.cfg`.
 | C4 | `UpdateAttr` (`Refresh`, every `WriteAttrs` caller on a file row) stores a dummy; the next reopen replies ESTALE | `ident_refresh_unmasked`: drop, `"refresh_raw"`, `Invariant ServedWhileLive is violated` | T10, T11, T12 (S2) | S2 |
 | C5a | `SetRefused` stores a dummy in the stub | `ident_stub_unmasked`: stubs drop, `"stub_raw"`, `Invariant StubBtimeIsItsBoundarys is violated` | T13 (S2) | S2 |
 | C5b | `SetRefused` stores 0 for unknown (the columns are NOT NULL) | `ident_stub_unknown_as_zero`: stubs drop with `ZeroBt = 6` (no object's), `"unknown_as_zero"`, `Invariant StubBtimeIsItsBoundarys is violated` | T14 (S2) | S2, after S4 |
-| C5c | A fix that kept a stub's btime would keep another root's when the filesystem mounted there changes (not today's code: a guard against a wrong fix) | `ident_stub_kept`: stubs drop, `"stub_keep"`, `Invariant StubBtimeIsItsBoundarys is violated` **(unverified that the stubs bounds remount another boundary at a name)** | T15 (S2; red today only through C5b) | S2 |
+| C5c | A fix that kept a stub's btime would keep another root's when the filesystem mounted there changes (not today's code: a guard against a wrong fix) | `ident_stub_kept`: stubs drop, `"stub_keep"`, `Invariant StubBtimeIsItsBoundarys is violated` (the stubs bounds remount: refuse `a` for m1, `OobUnlink(a)`, `OobRename(b, a)` puts m2 there, refuse `a` omitted) | T15 (S2; red today only through C5b) | S2 |
 | C6a | Unknown is stored as 0, so v6 rows, and under v7 any row, read as a known epoch once 0 is real; the checker counts a NULL btime missing | `ident_unknown_as_zero`: drop with `ZeroBt = 6`, `"unknown_as_zero"`, `Invariant ServedWhileLive is violated` | T16, T18, T19 (S4) | S4 |
 | C6b | Writers bind 0 for an unreported btime (B3's unsupported side) | the same cell as C6a: the model cannot tell a read of the stored 0 from its write | T17 (S2) | S2 |
 | C7 | The start's root check ignores btime, so a backing swapped in with the same root inode number, generation and handle is accepted | `ident_root_no_btime`: root, `"root_no_btime"`, `Invariant HandlesResolveToTheirObject is violated` | T20 (S7) | S7 |
@@ -919,3 +924,19 @@ T1-T28 belongs to one case or is the guard T25; and every fix slice of
 section 6 (S4, S2, S7) comes after S0a (and S0b, for the refresh line) and
 has its red tests as its first commit (R8), as the order table in section 6
 shows.
+
+### S0a: what the model changed
+
+S0a (2026-11-04) put sections 3.1-3.4 into `formal/ident.tla` and ran every
+configuration. Where it differs from the text above, or adds to it:
+
+| Change | Why | Where |
+|---|---|---|
+| `Refresh(r)` also needs `rec[r] = None` | `Resolve(r)` answers a removed record's object before it reads the row, so a refresh there would write the row's btime from another object than the row's; the code reaches such a nodeid through the removed record's held descriptor, and writes no row | 3.2, `Refresh` |
+| `Relink(r, n)` also needs `bState[rec[r]] = "alive"` | `Swap` makes the replaced backing's objects dead (out of reach); a LINK cannot bring one into the new backing | 3.2, `Relink` |
+| The root row is not rolled back by `PowerLoss` | the model's `dur` holds the rows, not the root row, as it does not hold `dbSid`; recorded as an abstraction in `formal/README.md`. A start's root write is durable in the model (`Start` and `StartRefused` set `dur`), so only `RefreshRoot`'s could be lost; whether that matters is **(unverified)** and a question for Main | 3.2, "The root" |
+| `rootBt` starts at `Max({GenOf[o] : o \in Objs}) + 1`, over `Objs` only | as written; in the root configurations `Objs = {o1, o2, o4}`, so `rootBt` is 3 there, and in `MC_ident_stubs.cfg` it is 6, which is also C5b's `ZeroBt`: harmless, since no root write reads `ZeroBt` there | 3.2, "The root" |
+| State counts grew in every existing configuration | `Relink`, `RefreshRoot` and `Refuse`'s rewrite of an existing stub are new behaviour everywhere (section 3.4's last row). Distinct states before and after: `MC_ident.cfg` 11,351 to 14,361; `_oob` 49,833 to 69,511; `_power` 193,781 to 389,565; `_power_oob` 721,557 to 1,562,849; `_btime` 49,833 to 69,511; `_stubs` 217,366 to 1,362,097; `_target` 147,616 to 255,351; `_net` 53,574 to 63,030; `_target_net` 8,961 to 9,945. `formal/README.md` ("Configurations") gives the new counts and times | 3.4 |
+| `ident_power_oob_test` is declared alone, class "largest", timeout "long"; `ident_stubs_test` gets timeout "long" | `MC_ident_power_oob.cfg` grew from 721,557 to 1,562,849 distinct states (9 min 47 s on two workers at load 7-12), past "moderate"'s 300 s; `MC_ident_stubs.cfg` from 217,366 to 1,362,097 (6 min 48 s). A later run took 4 min 37 s and 5 min 28 s | `formal/BUILD.bazel`, `formal/tlc_classes.bzl` |
+| `MC_ident_stubs_btime_drop.cfg` and its three cells (C5a-C5c) have `MaxPowerLosses = 0` | with `MC_ident_stubs.cfg`'s one power loss, TLC passed 9.8 million distinct states in an hour and timed out; `StubBtimeIsItsBoundarys` compares a stub row's `bt` with the same row's `bobj`, which a power loss rolls back together, and no cell's counterexample takes one. Without it: 226,283 states, 1 min 14 s | 3.4 |
+| The brief's `RowBtimeIsItsObjects` is not added | the note replaced it with `KnownBtimeKept` (the first review's third HIGH finding); S0a follows the note and asks Main | 3.3 |
