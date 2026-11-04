@@ -18,7 +18,10 @@
 Each is a `foreman --single --read-only` job on the route
 `model_chain.py pick survey` chooses: foreman gets the flags
 `model_chain.py foreman-args` prints for the pick, and a pick that fails
-runs no job. The jobs only read and report. This script itself, not a
+runs no job. The jobs run in the sweeps' own warm lane, lanes/lane-sweeps,
+warmed by setup_lane.py to main's tip, never in the main checkout; a lane
+setup_lane refuses is reported as skipped jobs, not a fallback. The jobs
+only read and report. This script itself, not a
 model, acts in stale-state, and only on
 what it proves finished (`stale_state`); everything uncertain goes into the
 report. A job's findings go into summary.md and the clerk queue, and Lamport
@@ -623,18 +626,35 @@ def pick_route(host):
     return route, pool, ""
 
 
-def run_foreman(config, host, run_dir, name, facts, route):
-    """Runs one sweep's job; returns (job failed, status line, findings)."""
+def warm_lane(config):
+    """The sweeps' own warm lane, at main's tip.
+
+    Returns (lane, error): the absolute path of lanes/lane-sweeps, warmed by
+    setup_lane.py (main fetched, `main` checked out at its tip), or "" and
+    why the lane is not usable (setup_lane refused). The sweeps never run on
+    the main checkout: a refused lane means no foreman jobs, not a fallback.
+    """
+    lane = os.path.join(config.lanes_root, "lane-sweeps")
+    try:
+        setup_lane.setup_lane(config.env, "sweeps", "main")
+    except setup_lane.Refusal as refusal:
+        return "", str(refusal)
+    return lane, ""
+
+
+def run_foreman(config, host, run_dir, name, facts, route, lane):
+    """Runs one sweep's job in the sweeps' own lane; returns (job failed,
+    status line, findings)."""
     prompt = PREAMBLE.format(repo=config.repo) + TASKS[name].format(
         facts=facts)
     prompt_path = os.path.join(run_dir, name + ".prompt.md")
     out_dir = os.path.join(run_dir, name)
     write_file(prompt_path, prompt)
     argv = ["python3", "-I", os.path.join(HERE, "foreman.py"),
-            "%s-%s" % (STEP, name), config.repo, prompt_path, "--single",
+            "%s-%s" % (STEP, name), lane, prompt_path, "--single",
             "--read-only", *route, "--out", out_dir,
             "--min-weekly-pct", MIN_WEEKLY_PCT]
-    rc, _, err = host.run(argv, cwd=config.repo)
+    rc, _, err = host.run(argv, cwd=lane)
     if rc != 0:
         return True, "foreman exited %d: %s" % (rc, err.strip()[-300:]), []
     return False, "ok (%s)" % out_dir, findings_of(
@@ -669,6 +689,7 @@ def run_set(config, host, which, dry_run, out):
             done.append(description)
     run_dir = os.path.join(config.out_root, "%s-%s" % (config.today, which))
     route, pool, no_route = pick_route(host)
+    lane, no_lane = warm_lane(config)
     pool_line = pool if not no_route else "no route: " + no_route
     # Busy items are routine and only listed; the rest someone must decide.
     busy = ["%s: %s" % (what, why) for what, why, routine in plan.left
@@ -688,9 +709,13 @@ def run_set(config, host, which, dry_run, out):
     total = 0
     for name in names:
         lines.append("## " + name)
-        failed, status, found = (
-            (True, "no route: " + no_route, []) if no_route
-            else run_foreman(config, host, run_dir, name, facts, route))
+        if no_lane:
+            failed, status, found = True, "skipped: " + no_lane, []
+        elif no_route:
+            failed, status, found = True, "no route: " + no_route, []
+        else:
+            failed, status, found = run_foreman(
+                config, host, run_dir, name, facts, route, lane)
         mine = []
         if name == "stale-state":
             mine = own
