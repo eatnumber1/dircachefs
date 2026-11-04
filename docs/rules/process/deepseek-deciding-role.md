@@ -25,7 +25,7 @@ chain" (`docs/plan/efforts/observability/AGENTS.md`, Rulings) and to
 as perishable, so `spend-perishable-quota.md` applies.
 `ollama-cloud/deepseek-v4-pro:0813`, `opencode-go/deepseek-v4-pro` and
 `deepseek/deepseek-v4-pro` (the terms follow the model, not the provider:
-Main relaying russ, 2026-11-04), may be the deciding reviewer of a
+Main relaying russ, 2026-11-04) may be the deciding reviewer of a
 non-protocol step only: never a protocol, model, concurrency or guard step
 (russ's list; the protocol part is the protocol row of `AGENTS.md` and
 `docs/rules/index-protocol.md`), which stay on Opus. A FIX from it is
@@ -37,12 +37,10 @@ by Main, which is clerk work); land refuses the MERGE without it (F493:
 `review_verdict.judge`, `tools/agents/README.md`). kimi-k3 holds the same
 seat under `kimi-deciding-role.md`.
 
-
 Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right on the
 key as first written and 3 of 5 on the re-checked key
 (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, section 1), no
-false FIX on either, and missed a FIX on U4 (first key) and on U1
-(re-checked key); it cost $0.81 for five units, about $0.16 a review
+false FIX on either, and missed a FIX on U4 (both keys) and on U1 (re-checked key); it cost $0.81 for five units, about $0.16 a review
 (`docs/plan/notes/f211-blind-screen-2026-11-04.md`). A model that never
 cried wolf but missed defects earns trust for its FIX, not for its MERGE.
 The Ollama entry is the same model on Ollama Pro's perishable credit; it
