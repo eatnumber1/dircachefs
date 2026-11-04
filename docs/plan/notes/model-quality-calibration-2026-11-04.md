@@ -168,3 +168,31 @@ Three more limits:
    each with its clean twin as a MERGE unit.
 4. The harness diffs from the merge-base, not from the prompt's base.
 5. The U1 race goes to its owner as a followups row (F495).
+
+## 4. First harvest of FIX units from history
+
+A script took the review-findings rows of severity blocker or should whose
+outcome names a fixing commit, kept those whose fix is on main and touches the
+row's file, and took the step's commits before the fix as the range. It found
+98 such rows and kept 43, from 14 steps, with a range of at most 40 commits.
+No blocker survived, because the fixing commits of the blockers were squashed
+or rebased and their hashes are not on main. For each row, git gave three
+things: the fix's patch, the range's diff and a count of the fix's removed lines
+that existed at the base. A worker judged from those files whether the range
+carries the defect and the fix corrects it. Two of its answers were checked
+against the files (rows 998 and 1040). The keys and files are kept outside the
+lanes, in `~/.cache/dcfs/screen-keys/corpus-2`.
+
+- 34 rows are visible defects, in 12 steps. Two steps give no unit: 25.87,
+  whose range diff is empty, and 25.134, which is unclear.
+- By category, 12 are docs, 6 style-other, 6 test-gap or test-shape, 4
+  correctness, 3 contract-claim, 2 comment-accuracy and 1 dead-code.
+- 23 are in `tools/`, 8 in docs and `.claude/`, and 3 in `dcfs/`. The three
+  in `dcfs/` are test-only, from 25.10b, and none is in the core's code.
+
+So history yields about eight correctness FIX units (25.48, 25.49, 25.97b,
+25.99, 25.10b, 25.123, 25.127, plus U2) and more for the style screen. The
+core's defects need F216's seeded mutants. Seven of these steps also merged
+with a last round of nits only, which gives a clean twin of the same code (the
+step's final range) as a MERGE unit. Those twins are used only once F5's escape
+check finds no later fix in them.
