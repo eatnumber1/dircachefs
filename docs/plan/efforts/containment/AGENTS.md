@@ -14,7 +14,7 @@ The ids are those of the deploy design's section 8 (`S3c` is its 3c).
 | S3d | The runner's state machine over a fake git (`spool_runner`) | merged (9adc749a) | F347 |
 | S3c | The client: submit a request, wait for the answer, `spool_request` | running (lane 4) | F347 |
 | S3e | The real git and bazel operations, the runner's main and service unit, trace events, acceptance | running (lane 10) | F347 |
-| S4 | Every dispatched worker and review runs inside the sandbox; then flip the default and lift the lane cap | wrap done (lane 7), in review; flip next | F348 |
+| S4 | Every dispatched worker and review runs inside the sandbox; then flip the default and lift the lane cap | landed 2026-11-03 (3afe2247b); default flipped, cap lifted | F348 |
 | S5 | `merge_lane` and keep-ref go through `spool_request`; rule text | queued, after S3c | F347 |
 | S6 | Real traces from the runner; the registry row | queued, last | F347 |
 | S7 | Foreman turns run in the sandbox too, through host-side dispatch; exactly one route to Main per foreman (Main's socket alone or a host-side relay), never the `cc-socks` directory (deploy note 8b) | queued, after the S4 flip | F441 |
