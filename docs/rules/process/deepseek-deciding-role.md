@@ -10,20 +10,24 @@ layout: bullet
 title: DeepSeek credit deciding role
 index: process
 index_order: 265
-index_text: The prepaid DeepSeek credit carries deciding reviews until 2026-11-24, never of protocol, model, concurrency or guard steps; its FIX is trusted, its MERGE needs a second reviewer (russ, 2026-11-04).
+index_text: DeepSeek v4 pro (Ollama Pro credit first, then the prepaid credit until 2026-11-24) carries deciding reviews, never of protocol, model, concurrency or guard steps; its FIX is trusted, its MERGE needs a second reviewer (russ, 2026-11-04).
 ---
 
-**The prepaid DeepSeek credit carries deciding reviews until the OpenCode Go
-month window resets on 2026-11-24, in a narrow role** (Main relaying russ,
-2026-11-04: "Yes to your question about deepseek", to the proposal below).
-This is an explicit exception to "the DeepSeek credit pool is last in every
+**DeepSeek v4 pro carries deciding reviews, in a narrow role: on the Ollama
+Pro credit for as long as russ keeps the subscription, and on the prepaid
+DeepSeek credit until the OpenCode Go month window resets on 2026-11-24**
+(Main relaying russ, 2026-11-04: "Yes to your question about deepseek", to
+the proposal below; the Ollama entry: Main relaying russ, 2026-11-04: "I'm
+on Ollama Pro now. It is perishable credit. Make sure it gets used."). This
+is an explicit exception to "the DeepSeek credit pool is last in every
 chain" (`docs/plan/efforts/observability/AGENTS.md`, Rulings) and to
-`non-perishable-credits.md`: until that reset the credit is
-treated as perishable, so `spend-perishable-quota.md` applies.
-`deepseek/deepseek-v4-pro` may be the deciding reviewer of a non-protocol step
-only: never a protocol, model, concurrency or guard step (russ's list; the
-protocol part is the protocol row of `AGENTS.md` and
-`docs/rules/index-protocol.md`), which stay on Opus. A FIX from it is trusted.
+`non-perishable-credits.md`: until that reset the prepaid credit is treated
+as perishable, so `spend-perishable-quota.md` applies.
+`ollama-cloud/deepseek-v4-pro:0813` and `deepseek/deepseek-v4-pro` may be the
+deciding reviewer of a non-protocol step only: never a protocol, model,
+concurrency or guard step (russ's list; the protocol part is the protocol
+row of `AGENTS.md` and `docs/rules/index-protocol.md`), which stay on
+Opus. A FIX from it is trusted.
 A MERGE from it does not decide until a second reviewer from another model
 family has recorded MERGE on the same tree. The foreman
 whose deciding review is a DeepSeek MERGE requests that second reviewer
@@ -35,6 +39,14 @@ Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right, no false
 FIX, about $0.16 a review, and one missed FIX (unit U4)
 (`docs/plan/notes/f211-blind-screen-2026-11-04.md`). A model that never cried
 wolf but once missed a defect earns trust for its FIX, not for its MERGE. The
-chain entry is in `~/.config/dcfs/model_chains.toml` and the balance meter in
-`pools.toml`. The orchestrator tells Main when the balance reaches $2 (Main
-relaying russ, 2026-11-04). F355's canary of the Go models is a separate row.
+Ollama entry is the same model on Ollama Pro's perishable credit; it comes
+before the prepaid entry in the chain, because Ollama's credit expires and
+the prepaid one does not, and Ollama allows 3 requests at once (both: Main
+relaying russ, 2026-11-04). The chain entries are in
+`~/.config/dcfs/model_chains.toml` and the meters in `pools.toml`. The
+prepaid balance is read in dollars and the observability foreman (Lamport)
+tells Main when it reaches $2 (Main relaying russ to Lamport, 2026-11-04);
+the Ollama meter (`ollama_meter.py`) reads percent of the monthly allowance
+used, which the observability foreman paces to a target near 95% spent at
+the reset, not early exhaustion (Main relaying russ, 2026-11-04), and no $2
+trigger applies to it. F355's canary of the Go models is a separate row.
