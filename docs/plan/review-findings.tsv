@@ -1468,3 +1468,5 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-01	F345	2	dcfs-reviewer/agy-gemini-4-argon/high	none				clean re-verify	no	open
 2026-11-01	F354	1	dcfs-reviewer/agy-gemini-3.8-flash/high	none				clean review	no	open
 2026-11-01	F345	1	dcfs-style-reviewer/nvidia-glm-5.3-flash/default	nit	docs		tools/agents/foreman.py:2919	the JSON-result guard assumes an ERROR result carries agy own text, never the model final message; recorded evidence agrees	no	declined
+2026-11-04	F496	1	dcfs-style-reviewer/qwen3.8-27b/medium	should	docs	markdown-style	docs/plan/notes/model-quality-calibration-2026-11-04.md:1	The note as first committed had prose lines over 80 columns	checked	fixed 597db52f7
+2026-11-04	F496	1	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	prose	docs/plan/followups.tsv:429	F495's "the client running that only T_Spawn sets" reads ambiguously	no	fixed 5d8df0122
