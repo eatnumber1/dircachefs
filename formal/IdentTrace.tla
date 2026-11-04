@@ -30,7 +30,7 @@
 (* (the same), 2 (another) or 0. Whether a stale handle's object was freed *)
 (* or recycled is free. ident.tla's own variables stay at their initial    *)
 (* values. Attribute refreshes (Refresh and RefreshRoot) keep a known row  *)
-(* birth time (ident.tla:KnownBtimeKept, KnownRootBtimeKept).                 *)
+(* birth time (ident.tla:KnownBtimeKept, KnownRootBtimeKept).              *)
 (***************************************************************************)
 EXTENDS ident, Json, IOUtils, Naturals, Sequences, TLC
 
@@ -116,11 +116,12 @@ T_IdResolve ==
 
 (***************************************************************************)
 (* A committed WriteAttrs of this row (Refresh or RefreshRoot). Unlike a   *)
-(* reply's new row or a start's rollback, it must keep a known birth time   *)
-(* (ident.tla:KnownBtimeKept, KnownRootBtimeKept).                            *)
+(* reply's new row or a start's rollback, it must keep a known birth time *)
+(* (ident.tla:KnownBtimeKept, KnownRootBtimeKept).                         *)
 (***************************************************************************)
 T_IdRefresh ==
     /\ Ev("refresh") /\ ~stale /\ row
+    /\ Has(E.st, "bt")  \* a refresh line exists to carry it
     /\ rowBt = "known" => E.st.bt = "known"
     /\ UNCHANGED <<gone, fgen, held, stale>>
     /\ Step

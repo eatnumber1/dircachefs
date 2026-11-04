@@ -3013,6 +3013,7 @@ traced.
 | `forget` | `kForgot`, `kForgotInBatch` | `T_IdForget` |
 | `resolve` (`outcome`; `ino`, `gen`, `bt`) | `IdentityResolved`, the event added for this model: `OpenNode`'s decision (`served`, `stale_handle`, `mismatch`), and whether the inode number, generation and birth time of the object reached are the row's (`same`), another (`other`), or `unknown` (0 on either side) | `T_IdResolve`: `served` exactly when `ident.tla`'s identity check (`SameObject`, or anything with `BugSkipVerify`) says the reached object is the row's; a stale or mismatched reopen makes the row go next |
 | `gone` | `InodeForgotten` | `T_IdGone` |
+| `refresh` (`st.bt`) | a committed `WriteAttrs` of the row (`Refresh`, `RefreshRoot`); no recorder writes it yet (S2 will), the synthetic traces `ident_refresh_keeps_btime` and `ident_refresh_lost_btime` are its only source | `T_IdRefresh`: the row keeps a known birth time (`KnownBtimeKept`); the line must carry `st.bt` |
 | `destroy`, `crash`, `restart`, `start` | `Destroyed`, `RunStarting`, `RunStarted` | `T_IdRun`: the kernel holds no inode any more; the row stays |
 
 Every line carries whether the nodeid has a row (`st.row`) and, at a
