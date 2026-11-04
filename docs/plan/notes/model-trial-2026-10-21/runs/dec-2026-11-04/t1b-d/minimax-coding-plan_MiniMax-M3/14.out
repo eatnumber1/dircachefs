@@ -1,0 +1,3 @@
+violation: yes
+line: 30
+reason: The tests use plain `TEST` instead of the required `TEST_F(<Subject>Test, ...)`.

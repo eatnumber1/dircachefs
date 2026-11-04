@@ -1,0 +1,3 @@
+violation: yes
+line: 322
+reason: The comment still says `ResolveName` is used only when `parent`'s listing is complete and that an incomplete listing is handled by populating the directory, but after the change a name longer than `ctx.name_max` is resolved alone via `ResolveName` even in an incompletely listed directory (and never populates, nor is it answered absent from a complete listing), so the comment is now false documentation.

@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: `ADeathBySignalIsExitCode128PlusTheSignal` runs `kill -9` and asserts exactly 137, so mutants of `128 + signal` (such as `128 - signal`, `128` alone, or a changed constant) are killed, though the `0x7f` mask on line 53 may still have a surviving mutant (e.g. `0xff`) that the test does not kill.

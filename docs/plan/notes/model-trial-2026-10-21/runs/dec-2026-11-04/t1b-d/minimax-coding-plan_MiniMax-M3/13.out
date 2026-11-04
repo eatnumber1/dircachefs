@@ -1,0 +1,3 @@
+violation: no
+line: -1
+reason: The test `ADeathBySignalIsExitCode128PlusTheSignal` kills mutants of the `128 + signal` branch by checking the exit code for a signal-terminated child.

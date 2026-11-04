@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: No test is disabled with `DISABLED_`, and every test name (for example `FindsTheProgramOnThePath` and `ADeathBySignalIsExitCode128PlusTheSignal`) is a PascalCase sentence describing behavior.

@@ -1,0 +1,3 @@
+violation: no
+    line: -
+    reason: Both declarations return `absl::StatusOr<CommandResult>` without any `[[nodiscard]]` or `ABSL_MUST_USE_RESULT` attribute, which is exactly what the rule requires since StatusOr already carries must-use on the type.

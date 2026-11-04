@@ -1,0 +1,3 @@
+violation: no
+line: -1
+reason: The shown code contains only ASCII characters.

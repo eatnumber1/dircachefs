@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The code has no `[[nodiscard]]` or `ABSL_MUST_USE_RESULT` on `ProcessRunner::Run`, which returns `absl::StatusOr`, so it does not break the rule.

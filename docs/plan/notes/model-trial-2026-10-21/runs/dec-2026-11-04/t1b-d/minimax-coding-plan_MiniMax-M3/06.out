@@ -1,0 +1,3 @@
+violation: yes
+line: 41
+reason: No test creates a non-executable regular file in a PATH directory or an empty PATH entry, so mutants removing the executable check or the empty-directory fallback would survive.

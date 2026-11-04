@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The rule bans iostreams and the C printf family and reaches only the formatting call ("only the formatting call changes to the type-checked one"); this code does no formatting at all — it writes the already-formatted report's bytes unchanged to stdout (fd 1) via `dcfs::syscalls::write`, so it uses no mechanism the rule forbids.

@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The behavior is tested by `NamesWithinTheLimitAreAnsweredFromTheCache` (lines 1473-1479), which populates a complete listing, looks up an absent 16-char name within the limit, and asserts a cached negative result with no increase in `backing_calls`.

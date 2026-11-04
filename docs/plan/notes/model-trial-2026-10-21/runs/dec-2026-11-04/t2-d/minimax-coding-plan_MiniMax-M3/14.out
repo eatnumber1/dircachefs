@@ -1,0 +1,4 @@
+```cpp
+    EXPECT_TRUE(absl::StrContains(list, attr_name1 + '\0'));
+    EXPECT_TRUE(absl::StrContains(list, attr_name2 + '\0'));
+```

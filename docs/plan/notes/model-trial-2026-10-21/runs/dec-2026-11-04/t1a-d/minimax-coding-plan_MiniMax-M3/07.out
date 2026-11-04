@@ -1,0 +1,3 @@
+violation: no
+line: -1
+reason: The comment explicitly identifies its sources, including the pjdfstest chmod/02.t conformance case and kernel filesystem source locations.

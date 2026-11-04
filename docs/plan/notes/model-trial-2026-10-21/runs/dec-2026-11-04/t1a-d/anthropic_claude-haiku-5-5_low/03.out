@@ -1,0 +1,3 @@
+violation: yes
+line: 322
+reason: The comment says that an incomplete listing is always resolved by populating `parent`, but after the change a name longer than `ctx.name_max` is resolved alone with `ResolveName` even when `parent`'s listing is incomplete, and the header was not updated to say so.

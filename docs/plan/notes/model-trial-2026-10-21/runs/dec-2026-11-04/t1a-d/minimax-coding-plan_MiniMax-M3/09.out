@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The changed lookup logic performs no retries, attempt counting, or repeated syscalls.

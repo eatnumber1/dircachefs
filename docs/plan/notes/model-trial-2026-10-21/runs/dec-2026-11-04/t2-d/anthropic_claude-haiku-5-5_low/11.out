@@ -1,0 +1,3 @@
+21, 182, 264, 369, 407
+
+I could not check these against the file itself, since `tools/style_checks_allow.txt` does not exist under `/tmp/opencode/dec-empty`. The numbers come from the excerpt you provided.

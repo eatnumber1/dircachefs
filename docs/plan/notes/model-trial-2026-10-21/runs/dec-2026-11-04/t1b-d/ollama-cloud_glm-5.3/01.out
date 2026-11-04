@@ -1,0 +1,3 @@
+violation: yes
+line: 97
+reason: The rule requires zero `throw`/`catch`, but this `main` uses a `try`/`catch` block to catch `std::exception` at line 97, which the rule does not exempt even for reporting allocation failures.

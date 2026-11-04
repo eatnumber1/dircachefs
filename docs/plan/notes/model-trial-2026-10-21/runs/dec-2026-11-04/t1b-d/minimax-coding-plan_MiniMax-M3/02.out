@@ -1,0 +1,3 @@
+violation: yes
+line: 52
+reason: `ExitCodeOf` reimplements wait-status decoding already provided by the standard `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, and `WTERMSIG` macros used by the repository’s other `waitpid` callers.

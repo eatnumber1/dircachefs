@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: Neither shown file includes an iostream header or contains any of the specified output calls.

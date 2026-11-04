@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: Neither shown function (`WithStub` at lines 1561-1563 and `LookupOrPopulate` at lines 1574-1576) has a `[[nodiscard]]` attribute on or directly above its signature, and both return `absl::StatusOr`, which is already must-use.

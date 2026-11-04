@@ -1,0 +1,3 @@
+violation: yes
+line: 53
+reason: `ExitCodeOf` hand-rolls wait-status decoding with bit masks instead of the standard `WIFEXITED`/`WEXITSTATUS`/`WIFSIGNALED`/`WTERMSIG` macros that the repository's other waitpid callers (`dcfs/fsck.cc`, `dcfs/umount_helper.cc`) already use, adding a second way to decode a wait status.

@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The comment block at `dcfs/backing.cc:1577-1594` names its sources (fs/readdir.c:146-148, fs/fuse/fuse_i.h:45, fs/ext4/namei.c:1768-1769, fs/xfs/xfs_iops.c:323, fs/btrfs/inode.c:6095, and pjdfstest chmod/02.t), but `LookupOrPopulate` and `beyond_limit` aren't in the provided snippet, and a search of /tmp/opencode/dec-empty found neither, so that function's comment could not be checked.

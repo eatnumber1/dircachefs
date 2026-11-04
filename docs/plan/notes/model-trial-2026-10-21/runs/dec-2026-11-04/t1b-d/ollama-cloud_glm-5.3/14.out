@@ -1,0 +1,3 @@
+violation: yes
+line: 45
+reason: `ExitCodeAndBothStreams` is a verbless noun phrase rather than a PascalCase sentence for the behavior (compare the verb-bearing names like `AProgramThatCannotBeExecutedExits127`), and no other test name in the file has this issue and there are no `DISABLED_` tests.

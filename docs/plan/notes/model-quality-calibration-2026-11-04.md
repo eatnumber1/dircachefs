@@ -192,7 +192,62 @@ lanes, in `~/.cache/dcfs/screen-keys/corpus-2`.
 
 So history yields about eight correctness FIX units (25.48, 25.49, 25.97b,
 25.99, 25.10b, 25.123, 25.127, plus U2) and more for the style screen. The
-core's defects need F216's seeded mutants. Seven of these steps also merged
-with a last round of nits only, which gives a clean twin of the same code (the
-step's final range) as a MERGE unit. Those twins are used only once F5's escape
-check finds no later fix in them.
+core's defects need F216's seeded mutants.
+
+Nineteen small steps merged with a last round of nits only. A first escape
+check looked for a later fixed finding whose fix removes lines the step added.
+It found real escapes in three of them: 25.97b (row 995, 356 lines rewritten
+by 25.97c), 25.99 (row 932, fixed in 25.99c) and 25.166 (row 1117). These are
+F5 escapes against those steps' reviewers. Its other hits were a lone `try:`,
+which is a coincidence. Of the 16 left, four are also FIX-unit steps above:
+25.125, 25.130, 25.127 and 25.108. Each gives a clean twin of the same code
+(the step's final range) as a MERGE unit. The check sees only fixes whose hash
+is on main, so "no escape found" is weak evidence.
+
+## 5. glm-5.3 and kimi-k3 on Ollama
+
+Lamport ran these on 2026-11-04. His section is carried here, rescored and
+with its sources tracked.
+
+- kimi-k3 (Ollama Pro), blind F211: 3 of 5 verdicts right against the
+  re-checked key (section 1). It was 2 of 5 against the old key. It is
+  non-deciding in `~/.config/dcfs/model_chains.toml`.
+- glm-5.3 (Ollama Pro), decomposed screens t1a-d, t1b-d and t2-d
+  (`decomposed-screens-2026-10-24.md`), against MiniMax M3 and Haiku 5.5 low
+  on the same scorer and the same date. The answers and the scorer's output
+  are in `model-trial-2026-10-21/runs/dec-2026-11-04/` (`scores.txt`). The
+  scorer is still `~/.cache/dcfs/feeder/screens/score_screen.py`; F42 moves
+  the trial's scripts in.
+
+Closed-book counts per prompt: matched (M), partial (P), wrong (X),
+unanswered, and matched only open-book (not counted).
+
+| Model | Screen | Prompts | M | P | X | Unanswered | Open-book |
+|---|---|---|---|---|---|---|---|
+| glm-5.3 | t1a-d | 9 | 7 | 0 | 0 | 2 | 0 |
+| glm-5.3 | t1b-d | 14 | 9 | 1 | 2 | 1 | 1 |
+| glm-5.3 | t2-d | 14 | 9 | 3 | 2 | 0 | 0 |
+| MiniMax M3 | t1a-d | 9 | 5 | 4 | 0 | 0 | 0 |
+| MiniMax M3 | t1b-d | 14 | 6 | 6 | 2 | 0 | 0 |
+| MiniMax M3 | t2-d | 14 | 7 | 4 | 3 | 0 | 0 |
+| Haiku 5.5 low | t1a-d | 9 | 7 | 0 | 0 | 0 | 2 |
+| Haiku 5.5 low | t1b-d | 14 | 12 | 1 | 1 | 0 | 0 |
+| Haiku 5.5 low | t2-d | 14 | 9 | 4 | 0 | 0 | 1 |
+
+- glm-5.3's t1a-d prompt 04 is counted as a match here, though the scorer
+  marks it unanswered. glm-5.3 answered in Chinese ("违规：是", violation:
+  yes; "行：584", line 584), which the scorer's parser does not read. The key
+  is yes, lines 571 to 586. Its other three unanswered prompts (t1a-d 08 and
+  09, t1b-d 10) are empty outputs with exit status 0.
+- Haiku's t2-d is 9 matches closed-book. The reference 10 of 14 counts the
+  one prompt it matched only open-book.
+- Three items fail every one of the three models in the same way: t1b-d 04
+  (all answer no; the key is yes), t1b-d 07 (all give a line; the key has
+  none), and the "tokens-equal" partials of t2-d 01, 04 and 05. By section
+  1's rule, those items are re-checked before they count against anyone.
+- glm-5.3 matches more than M3 on t1b-d and t2-d, is wrong more often than
+  Haiku, and leaves prompts unanswered. On 9 to 14 prompts, those differences
+  are within the noise (section 2), so this ranks nothing. It gets no
+  mechanical-first chain entry, and it may be surplus labour for the Ollama
+  credit (Lamport's verdict). Its review and implementer screens wait for the
+  rebuilt corpus.

@@ -1,0 +1,3 @@
+violation: no
+line: -1
+reason: The code only accesses status objects through ToString(), StatusBuilder, and helper functions, without calling Status::message().

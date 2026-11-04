@@ -1,0 +1,3 @@
+violation: yes
+line: 56
+reason: The program parses its flags with a hand-written `argv` loop and `absl::ConsumePrefix` instead of defining them with `ABSL_FLAG` and parsing them with `absl::ParseCommandLine`, as the repository does.

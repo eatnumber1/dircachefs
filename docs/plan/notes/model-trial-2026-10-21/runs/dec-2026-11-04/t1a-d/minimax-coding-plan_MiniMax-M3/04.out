@@ -1,0 +1,3 @@
+violation: yes
+line: 582
+reason: LKFrom selects "PD_read" when the listing is incomplete, so it does not allow the code’s "RN_probe" step for a long name.

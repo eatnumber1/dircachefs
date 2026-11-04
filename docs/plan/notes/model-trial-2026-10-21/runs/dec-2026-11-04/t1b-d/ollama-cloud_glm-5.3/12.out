@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The code calls `ToString()`, `StatusToErrno()`, and `StatusBuilder` on statuses, but never invokes `absl::Status::message()`.

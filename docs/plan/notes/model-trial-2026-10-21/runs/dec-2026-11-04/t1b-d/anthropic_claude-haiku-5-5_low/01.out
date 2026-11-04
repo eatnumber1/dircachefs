@@ -1,0 +1,3 @@
+violation: yes
+line: 97
+reason: The `try`/`catch` at lines 95-100 uses exceptions, which the "No exceptions (0 `throw`/`catch`)" rule forbids; the `catch` on line 97 is the violation.

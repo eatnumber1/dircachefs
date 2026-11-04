@@ -1,0 +1,3 @@
+violation: yes
+line: 62
+reason: The `if (!n.ok() || *n == 0) break;` branch discards the read error without mentioning the status, so `ReadAll` returns partial text as if it succeeded, even though its caller returns a `StatusOr` that could carry the failure.

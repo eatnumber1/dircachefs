@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: Every character in both snippets is plain ASCII, including the ` -- ` comment dashes on the sanctioned pattern and ordinary double quotes (the `\"` are just escaped ASCII quotes), so there is no typographic dash, quote, or other non-ASCII character.

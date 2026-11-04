@@ -1,0 +1,3 @@
+violation: yes
+line: 612
+reason: The comment block is 24 lines (612-635), far over the roughly ten-line limit for a non-local invariant, and its per-filesystem source citations belong in docs/design.md with a pointer from the comment.

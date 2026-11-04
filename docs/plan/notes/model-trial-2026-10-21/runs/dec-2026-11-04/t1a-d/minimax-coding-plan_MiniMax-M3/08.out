@@ -1,0 +1,3 @@
+violation: no
+line: -1
+reason: The changed functions return absl::StatusOr<cache::LookupResult> but do not have a [[nodiscard]] attribute.

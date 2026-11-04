@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The test `ADeathBySignalIsExitCode128PlusTheSignal` (process_runner_test.cc lines 53-56) kills a child via `kill -9 $$` and asserts `exit_code == 128 + 9`, so any deletion or flip of the `128 + signal` branch (returning `signal`, `128`, `128 - signal`, `0`, etc.) yields a value other than 137 and the mutant is killed.

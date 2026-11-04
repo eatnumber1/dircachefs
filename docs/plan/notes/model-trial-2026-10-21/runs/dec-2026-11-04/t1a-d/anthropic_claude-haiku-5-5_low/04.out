@@ -1,0 +1,3 @@
+violation: yes
+line: 584
+reason: The model sends an incomplete listing to `PD_read` and only sends a complete listing to `RN_probe` (lines 582-584), so the code's incomplete-listing `RN_probe` step is not allowed by `LKFrom`, and the diff does not touch `formal/`.

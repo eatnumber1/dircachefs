@@ -1,0 +1,3 @@
+violation: yes
+line: 321
+reason: The comment says a name is resolved alone by ResolveName only when the parent's listing is complete, but the change now also resolves overlength names alone even when the listing is incomplete.

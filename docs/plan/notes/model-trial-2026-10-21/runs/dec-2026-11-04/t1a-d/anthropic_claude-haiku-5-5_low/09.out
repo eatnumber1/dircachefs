@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The shown code calls `cache::Lookup` and `cache::ChildrenComplete` once each, with no attempt counter, no retry on EAGAIN/EINTR/EBUSY/ERANGE, and no repeated syscall, and the failure paths return the status instead of retrying.

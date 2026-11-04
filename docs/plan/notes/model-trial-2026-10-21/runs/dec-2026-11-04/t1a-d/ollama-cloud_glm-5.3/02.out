@@ -1,0 +1,3 @@
+violation: yes
+    line: 612
+    reason: The comment runs about 24 lines (612–635), far past the ~10-line ceiling allowed for a non-local invariant, so this reasoning belongs in docs/design.md with only a short pointing comment left at the code.

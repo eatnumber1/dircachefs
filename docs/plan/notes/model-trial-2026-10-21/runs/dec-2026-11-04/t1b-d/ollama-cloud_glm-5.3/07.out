@@ -1,0 +1,3 @@
+violation: yes
+line: 88
+reason: The only test the change adds exercises `ProcessRunner` and nothing in the repo invokes `Run` or runs `//tools:test_first_tool`, so every mutant of these exit-code decisions (e.g., swapping line 88's ternary or flipping the guards at lines 68/75/83) survives with no killing test, deletion, or `equivalent.txt` entry.

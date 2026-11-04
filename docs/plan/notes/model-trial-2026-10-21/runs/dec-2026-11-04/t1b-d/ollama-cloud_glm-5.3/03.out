@@ -1,0 +1,3 @@
+violation: yes
+line: 62
+reason: The `if (!n.ok() || *n == 0) break;` branch silently discards the read error without mentioning, logging, or propagating the status, making a failure indistinguishable from EOF even though the caller `ProcessRunner::Run` returns a `StatusOr` that could carry the failure.

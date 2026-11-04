@@ -1,0 +1,3 @@
+violation: yes
+line: 54
+reason: Instead of the repository's one way (defining flags with `ABSL_FLAG` and parsing with `absl::ParseCommandLine` as in `dcfs/main.cc`), this main file hand-parses `argv` in a loop with `absl::ConsumePrefix`.

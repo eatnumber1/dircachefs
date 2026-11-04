@@ -1,0 +1,3 @@
+violation: no
+line: -1
+reason: The program writes output through a syscall rather than iostreams or the C printf family, so it does not violate the specified formatting-call rule.

@@ -1,0 +1,3 @@
+violation: yes
+line: 39, 41
+reason: No test puts an empty entry in PATH (line 39) or a non-executable file or directory of the searched name in a PATH directory (line 41), so mutants of those branches survive, and no mutant is covered by `tools/mutation/equivalent.txt`.

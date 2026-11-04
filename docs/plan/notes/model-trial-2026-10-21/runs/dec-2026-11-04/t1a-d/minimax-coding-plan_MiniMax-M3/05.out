@@ -1,0 +1,3 @@
+violation: no
+line: -1
+reason: The added behavior is covered by the failing-first test at dcfs/backing_test.cc:1473-1479, which verifies that an in-limit absent name is answered from the cache without a backing call.

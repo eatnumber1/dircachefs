@@ -1,0 +1,3 @@
+violation: yes
+line: 1636
+reason: Every test in `NameLimitTest` calls `PopulateDirectory` first, so the listing is always complete, and removing `|| beyond_limit` changes nothing in any test, so that mutant survives.

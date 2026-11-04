@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: Every character in the quoted lines of both files is ASCII; I found no typographic dashes, curly quotes, or other non-ASCII characters.

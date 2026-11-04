@@ -1,0 +1,3 @@
+violation: yes
+line: 95
+reason: The code uses try and catch for a standard-library exception, violating the rule that exceptions must not be thrown or caught.

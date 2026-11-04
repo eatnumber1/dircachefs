@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: Every Status use in the snippet goes through `ToString()`, `StatusToErrno()`, or `StatusBuilder`, and none calls `Status::message()` or `.status().message()`.

@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The behaviour is explicitly tested by `LongerNamesPresentInTheListingAreServedFromTheCache` at lines 1508-1514, which looks up a 17-character name and asserts `ctx_.backing_calls` is unchanged, confirming no backing call is made.

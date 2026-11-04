@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: Print() only writes bytes that FormatReport() has already built, with no iostreams or C printf calls, and the rule's forbidden set does not cover a raw write; the formatting itself is in FormatReport(), which is not in the shown code, so whether it uses StrFormat remains unverified.

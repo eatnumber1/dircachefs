@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The test at `dcfs/backing_test.cc:1473-1479` covers this case: it populates the directory, looks up a 16-character name absent from it, and asserts a negative result with no change in `ctx_.backing_calls`.

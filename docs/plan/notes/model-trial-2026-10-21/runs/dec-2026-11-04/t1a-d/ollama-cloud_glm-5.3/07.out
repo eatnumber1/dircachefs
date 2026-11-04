@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The comment names its source — the conformance case "pjdfstest chmod/02.t" (line 1586), alongside kernel citations (fs/readdir.c, fuse_i.h, ext4/xfs/btrfs) and the bounded-memory rule — so it does not omit where its reason comes from.

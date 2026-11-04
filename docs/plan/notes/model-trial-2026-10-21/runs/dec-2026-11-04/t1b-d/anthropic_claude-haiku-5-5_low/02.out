@@ -1,0 +1,3 @@
+violation: yes
+line: 52
+reason: `ExitCodeOf` decodes wait status by hand with bit masks and shifts instead of using the `<sys/wait.h>` macros (`WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG`) that `dcfs/fsck.cc` and `dcfs/umount_helper.cc` already use, so it adds a second way to decode the same thing.

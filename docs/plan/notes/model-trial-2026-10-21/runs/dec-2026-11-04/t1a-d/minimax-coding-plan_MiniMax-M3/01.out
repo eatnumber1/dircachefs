@@ -1,0 +1,3 @@
+violation: yes
+line: 1636
+reason: No test covers looking up an over-limit name in a directory with an incomplete listing, so removing `|| beyond_limit` would survive without any test detecting the behavior change.

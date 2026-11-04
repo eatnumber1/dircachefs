@@ -1,0 +1,3 @@
+violation: no
+line: -
+reason: The loop only restarts `waitpid` on EINTR, which is the kernel-requested restart the rule explicitly exempts (the caller has not cancelled), and every other error is reported rather than retried.

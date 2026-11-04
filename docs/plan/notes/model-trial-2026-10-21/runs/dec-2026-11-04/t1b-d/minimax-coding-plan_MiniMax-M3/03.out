@@ -1,0 +1,3 @@
+violation: yes
+line: 62
+reason: `ReadAll` breaks on a failed `syscalls::read` without handling or reporting the error, dropping the failure instead of propagating it to its status-returning caller.

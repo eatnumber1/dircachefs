@@ -1,0 +1,3 @@
+violation: yes
+line: 612
+reason: The 23-line comment exceeds the roughly ten-line limit for a non-local invariant and does not point to a longer explanation in docs/design.md.

@@ -1,0 +1,3 @@
+violation: yes
+line: 50
+reason: No test exercises `tools/test_first_main.cc`, so mutants changing `Run`’s exit-code decision logic can survive and block the per-push mutation job.

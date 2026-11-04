@@ -1,0 +1,7 @@
+```cpp
+    EXPECT_TRUE(absl::StrContains(text, "O_WRONLY")) << text;
+    EXPECT_TRUE(absl::StrContains(text, "O_CREAT")) << text;
+    EXPECT_TRUE(absl::StrContains(text, "O_CLOEXEC")) << text;
+    EXPECT_FALSE(absl::StrContains(text, "O_TRUNC")) << text;
+    EXPECT_FALSE(absl::StrContains(text, "O_APPEND")) << text;
+```

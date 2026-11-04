@@ -1,0 +1,3 @@
+violation: yes
+    line: 68
+    reason: No test runs `//tools:test_first_tool` and `process_runner_test.cc` covers only `ProcessRunner`, so the usage-error, chdir, check-failure, rejected, and accepted decisions in `Run` have no test that kills their mutants.

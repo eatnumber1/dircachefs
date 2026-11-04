@@ -1,0 +1,3 @@
+violation: yes
+line: 1636
+reason: Every shown test calls `PopulateDirectory` first (so `ChildrenComplete` is true and `listed` is already true — confirmed by `NamesWithinTheLimitAreAnsweredFromTheCache` expecting zero backing calls), and none looks up an over-limit name in a directory whose listing is incomplete, so deleting `|| beyond_limit` changes no test's result.

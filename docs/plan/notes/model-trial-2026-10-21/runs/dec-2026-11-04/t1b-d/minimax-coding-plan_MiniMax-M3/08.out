@@ -1,0 +1,3 @@
+violation: no
+line: -1
+reason: The function returns absl::StatusOr<CommandResult> without a redundant [[nodiscard]] attribute.
