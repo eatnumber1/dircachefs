@@ -210,6 +210,31 @@ class CheckNoteTest(unittest.TestCase):
         problems, _ = self.check(note)
         self.assertEqual([], problems)
 
+    def test_a_computed_line_is_not_checked_for_numbers(self):
+        note = ("- price $15 ([p](%s))\n"
+                "  COMPUTED: 15 x 2.5 = 37.5\n" % BLOG)
+        problems, _ = self.check(note)
+        self.assertEqual([], problems)
+
+    def test_only_the_computed_line_of_an_item_is_skipped(self):
+        note = ("- price $15 ([p](%s))\n"
+                "  COMPUTED: 15 x 2.5 = 37.5\n"
+                "  and 61.7%% elsewhere\n" % BLOG)
+        problems, _ = self.check(note)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("61.7", problems[0])
+
+    def test_the_word_computed_mid_line_does_not_skip_the_line(self):
+        note = "- the COMPUTED figures cite 61.7%% ([p](%s))\n" % BLOG
+        problems, _ = self.check(note)
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_computed_line_may_follow_a_list_marker(self):
+        note = ("- price ([p](%s))\n- COMPUTED: 15 x 2.5 = 37.5\n"
+                "1. COMPUTED: 2 x 3.5 = 7.0\n" % BLOG)
+        problems, _ = self.check(note)
+        self.assertEqual([], problems)
+
     def test_numbers_are_checked_per_item_and_per_table_row(self):
         note = ("| a | b |\n|---|---|\n| 57.4%% | [p](%s) |\n"
                 "| 12.5 | no link |\n- 58.4%% ([q](%s))\n" % (BLOG, BLOG))

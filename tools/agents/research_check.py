@@ -24,7 +24,11 @@ check, before a fact-checker of another model family reads the note
     from, circa), a month name, an opening bracket or `al.,` (so `in 2026`
     and `(2019)` are years, `1950 rows` and `2,000 samples` are quoted). An
     item with the word UNVERIFIED (the researcher's mark for a claim it
-    could not verify) is not checked;
+    could not verify) is not checked, and neither is a line that
+    begins `COMPUTED:` after an optional list marker (a figure the note works
+    out from figures it cites: the line shows the formula and its
+    inputs, `COMPUTED: 34.8 / 10 = 3.48`, and the fact-checker recomputes it
+    instead of looking for a page);
   - each repository `path:LINE` or `path:FIRST-LAST` names a tracked file
     with that line. The citation parsing is citation_screen's;
   - each repository `path:SYMBOL` (a function, class, test name or rule id; or
@@ -114,6 +118,9 @@ LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 TABLE_ROW_RE = re.compile(r"^\s*\|")
 HEADING_RE = re.compile(r"^#{1,6}\s")
 UNVERIFIED = "UNVERIFIED"
+# Items wrap, so the skip is per physical line: only the COMPUTED: line is
+# exempt.
+COMPUTED_LINE = re.compile(r"\s*(?:[-*+]|\d+[.)])?\s*COMPUTED:")
 
 
 class FetchError(Exception):
@@ -387,6 +394,12 @@ def arxiv_problems(first, item, pages):
     return found
 
 
+def item_line(item, offset):
+    start = item.rfind("\n", 0, offset) + 1
+    end = item.find("\n", offset)
+    return item[start:end if end >= 0 else len(item)]
+
+
 def number_problems(first, item, good):
     """[(line, what, key)] of the quoted numbers of an item that are on none
     of the pages it cites (good: [(url, body)])."""
@@ -396,6 +409,7 @@ def number_problems(first, item, good):
                  digits, ", ".join(url for url, _ in good)),
              (first, digits))
             for digits, offset in quoted_numbers(item)
+            if not COMPUTED_LINE.match(item_line(item, offset))
             if not any(on_page(digits, text) for text in texts)]
 
 

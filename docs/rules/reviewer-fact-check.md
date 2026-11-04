@@ -7,6 +7,11 @@ The rules of this kind that no check enforces, by section of
 the guide. A rule a check enforces is in
 [the table of checked rules](/docs/rules/mechanized.md).
 
+## Research notes (russ, 2026-10-24)
+
+- [Research notes are
+  fact-checked](/docs/rules/process/research-notes-fact-checked.md)
+
 ## 7. Docs and commits
 
 - [Where things go](/docs/rules/style/where-things-go.md)

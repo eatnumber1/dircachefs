@@ -1302,10 +1302,16 @@ claim with no citation is `not supported`. It lands only after
    gives, each number the note quotes is on a page it cites, and each
    repository `path:symbol` names a tracked file that holds the symbol, and
    each repository `path:line` (a legacy note's) names a tracked file with
-   that line (the lines of an external source are the fact-checker's); and
+   that line (the lines of an external source are the fact-checker's). A
+   figure the note computes from figures it cites is not on any page: its line
+   begins `COMPUTED:` (after an optional list marker), shows the formula and
+   its inputs (`COMPUTED: 34.8 / 10 = 3.48`), each input is cited to its page
+   on a line of its own, and the check skips that line; one that cannot be
+   computed from cited inputs stays `UNVERIFIED` (Main, 2026-11-04); and
 2. a `dcfs-fact-checker` of another model family than the researcher has
    fetched each citation and reported, per claim, `supported`, `not supported`
-   or `cannot tell`, changing nothing.
+   or `cannot tell`, changing nothing; it recomputes each `COMPUTED` figure
+   instead of looking for a page.
 
 The fact-checker starts after `research_check.py` has passed, so it checks what
 a program cannot: whether the cited page or lines say what the claim says. A
