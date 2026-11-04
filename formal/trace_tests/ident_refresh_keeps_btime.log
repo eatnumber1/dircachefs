@@ -1,0 +1,5 @@
+DCFS-IDENT t 2 {"i":1,"c":"synthetic","ev":"begin","st":{"row":true,"bt":"unknown"}}
+DCFS-IDENT t 2 {"i":2,"c":"synthetic","ev":"reply","via":"lookup","fgen":"1","st":{"row":true,"lk":1,"bt":"unknown"}}
+DCFS-IDENT t 2 {"i":3,"c":"synthetic","ev":"refresh","st":{"row":true,"bt":"unknown"}}
+DCFS-IDENT t 2 {"i":4,"c":"synthetic","ev":"refresh","st":{"row":true,"bt":"known"}}
+DCFS-IDENT t 2 {"i":5,"c":"synthetic","ev":"refresh","st":{"row":true,"bt":"known"}}

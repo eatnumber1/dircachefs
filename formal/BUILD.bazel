@@ -2494,6 +2494,14 @@ LIFE_TRACE_TESTS = {
 # the real model), and the event the first rejection must be at (None: the
 # trace must be valid).
 IDENT_TRACE_TESTS = {
+    # Synthetic: an attribute refresh keeps a known birth time, or learns
+    # one; a refresh that loses it must be rejected (ident:KnownBtimeKept).
+    "ident_refresh_keeps_btime": ("ident_refresh_keeps_btime", None, None),
+    "ident_refresh_lost_btime": (
+        "ident_refresh_lost_btime",
+        None,
+        "\"ev\":\"refresh\"",
+    ),
     # IdentityCheckRefusesAnotherObjectBehindTheHandle: a lookup, a
     # LOOKUP(".") answered from the row, a reopen that reaches an object
     # whose generation is not the row's (mismatch), the row gone, the last
