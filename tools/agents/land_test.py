@@ -147,6 +147,18 @@ class LandFixture(lane_fixture.LaneFixture):
               FAKE_GATE)
         write(os.path.join(self.gate, "tools/agents/merge_lane.py"),
               FAKE_MERGE_LANE)
+        # Main's land.py and review_verdict.py are the ones under test, and
+        # land runs as the gate checkout's copy of them (F474): the hand-over
+        # tests move it back into the lane.
+        tools = os.path.dirname(os.path.abspath(land.__file__))
+        for name in land.SELF_FILES:
+            with open(os.path.join(tools, name), "rb") as f:
+                write(os.path.join(self.gate, "tools/agents", name),
+                      f.read().decode("utf-8"))
+        patch = mock.patch.object(land, "__file__", os.path.join(
+            self.gate, "tools/agents/land.py"))
+        patch.start()
+        self.addCleanup(patch.stop)
 
 
 class LandTest(LandFixture):
@@ -429,12 +441,13 @@ class LandTest(LandFixture):
     def test_a_branchs_own_land_is_never_run_when_main_has_one(self):
         # land.py and the review_verdict.py it imports judge the branch (the
         # Reviewed-By trailers, which merge_lane never re-checks), so a branch
-        # that edits them must be landed by main's copy: the copy in the lane
-        # hands over to the gate checkout's at origin/main right after step 1's
-        # fetch (F474, Main's ruling (a)); step 2 never runs in the branch's.
-        write(os.path.join(self.gate, "tools/agents/land.py"), "# main's\n")
-
-        code, out, err = self.land()
+        # that edits them must be landed by main's copy: the entry point is
+        # the gate checkout's, and a copy started from the lane hands over to
+        # it right after step 1's fetch (F474, Main's ruling (a)); step 2
+        # never runs in the branch's.
+        with mock.patch.object(land, "__file__", os.path.join(
+                self.lane, "tools/agents/land.py")):
+            code, out, err = self.land()
 
         main_land = os.path.join(self.gate, "tools/agents/land.py")
         self.assertEqual(self.execs, [(
@@ -446,14 +459,37 @@ class LandTest(LandFixture):
 
     def test_main_s_own_land_is_not_handed_over_again(self):
         # The copy in the gate checkout runs the steps itself: no loop.
-        with mock.patch.object(land, "__file__", os.path.join(
-                self.gate, "tools/agents/land.py")):
-            write(os.path.join(self.gate, "tools/agents/land.py"), "#\n")
-            code, out, err = self.land()
+        code, out, err = self.land()
 
         self.assertEqual(self.execs, [])
         self.assertEqual(code, 0, err)
         self.assertIn("land: step 5", out)
+
+    def test_a_gate_copy_that_the_move_changed_starts_again(self):
+        # The gate checkout moves to origin/main after the process started,
+        # so the land.py or review_verdict.py it holds now may not be the
+        # ones running: start again from them, once (the copy that comes up
+        # finds them unchanged).
+        stale = {name: b"an older main's" for name in land.SELF_FILES}
+        with mock.patch.object(land, "STARTED_WITH", stale):
+            code, out, err = self.land()
+
+        main_land = os.path.join(self.gate, "tools/agents/land.py")
+        self.assertEqual(self.execs, [(
+            "python3", ["python3", "-I", main_land, "--lane", "3", "--branch",
+                        "step-1"])])
+        self.assertNotIn("step 2", out)
+
+    def test_a_gate_without_a_land_is_refused_at_step_1(self):
+        os.remove(os.path.join(self.gate, "tools/agents/land.py"))
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed: ", err)
+        self.assertIn("land.py", err)
+        self.assertNotIn("step 2", out)
+        self.assertEqual(self.calls_of(), [])
 
     def test_the_lane_is_on_its_branch_at_its_tip_at_every_call(self):
         # The gate checkout is a worktree of its own: land runs the tools
@@ -523,12 +559,14 @@ class LandTest(LandFixture):
     def test_a_missing_gate_checkout_is_made_at_origin_main(self):
         git(self.lane, "worktree", "remove", "--force", self.gate)
 
-        # The fakes are gone with the checkout, so the presubmit cannot run;
-        # the checkout land made is what is asserted.
+        # The fakes and main's land are gone with the checkout (the fixture's
+        # origin/main has no land.py), so step 1 refuses after making it; the
+        # checkout land made is what is asserted.
         code, out, err = self.land()
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 3 (presubmit) failed:", err)
+        self.assertIn("land: step 1 (ancestor) failed:", err)
+        self.assertIn("has no land.py", err)
         self.assertEqual(git(self.gate, "rev-parse", "HEAD"),
                          git(self.lane, "rev-parse", "origin/main"))
         self.assertEqual(git(self.gate, "rev-parse", "--path-format=absolute", "--git-common-dir"),
@@ -541,7 +579,7 @@ class LandTest(LandFixture):
         code, out, err = self.land()
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 3 (presubmit) failed: cannot move "
+        self.assertIn("land: step 1 (ancestor) failed: cannot move "
                       + self.gate, err)
         self.assertTrue(os.path.exists(os.path.join(self.gate,
                                                     "precious.txt")))
@@ -555,7 +593,7 @@ class LandTest(LandFixture):
         code, out, err = self.land()
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 3 (presubmit) failed: cannot move "
+        self.assertIn("land: step 1 (ancestor) failed: cannot move "
                       + self.gate, err)
         self.assertIn("not a worktree of", err)
         self.assertEqual(self.calls_of(), [])
@@ -568,7 +606,7 @@ class LandTest(LandFixture):
         code, out, err = self.land()
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 3 (presubmit) failed: cannot move "
+        self.assertIn("land: step 1 (ancestor) failed: cannot move "
                       + self.gate + " to origin/main: ", err)
         self.assertIn("index.lock", err)
         self.assertEqual(self.calls_of(), [])
@@ -618,26 +656,26 @@ class LandTest(LandFixture):
         self.assertIn(self.pinned, err)
         self.assertEqual([c["argv"] for c in self.ran()], [self.PRESUBMIT])
 
-    def test_a_file_at_the_gate_path_is_refused_at_step_3(self):
+    def test_a_file_at_the_gate_path_is_refused_at_step_1(self):
         git(self.lane, "worktree", "remove", "--force", self.gate)
         write(self.gate, "not a directory\n")
 
         code, out, err = self.land()
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 3 (presubmit) failed: cannot move "
+        self.assertIn("land: step 1 (ancestor) failed: cannot move "
                       + self.gate + " to origin/main: ", err)
         self.assertNotIn("Traceback", err)
         self.assertEqual(self.calls_of(), [])
 
-    def test_a_dangling_symlink_at_the_gate_path_is_refused_at_step_3(self):
+    def test_a_dangling_symlink_at_the_gate_path_is_refused_at_step_1(self):
         git(self.lane, "worktree", "remove", "--force", self.gate)
         os.symlink(os.path.join(self.home, "nowhere"), self.gate)
 
         code, out, err = self.land()
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 3 (presubmit) failed: cannot move "
+        self.assertIn("land: step 1 (ancestor) failed: cannot move "
                       + self.gate + " to origin/main: ", err)
         self.assertTrue(os.path.islink(self.gate))
         self.assertEqual(self.calls_of(), [])

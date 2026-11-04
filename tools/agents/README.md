@@ -994,16 +994,14 @@ check and the merge, in that order, once each (it replaces the private shell
 scripts the foremen each kept for this):
 
 ```
-python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:land -- --lane N --branch BRANCH
-python3 -I tools/agents/land.py --lane N --branch BRANCH   # direct Python
+python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH
 ```
 
-Run from the foreman's lane checkout with the branch checked out: the
-`bazel run` from the lane, so the lane's Bazel server and `user.bazelrc`
-apply. The steps themselves run in `lanes/lane-N`, the checkout `--lane`
-names, not in the working directory the tool happens to have: under
-`bazel run` that is the runfiles tree, as merge_lane's `runfiles_dir`
-records. Each step's commands write both streams to
+Main's copy, from the gate checkout beside the lane (a worktree at
+origin/main that the foreman makes), with the branch checked out in the
+lane: never the branch's own `tools/agents/land.py` (F474). The steps run in
+`lanes/lane-N`, the checkout `--lane` names, not in the working directory the
+tool happens to have. Each step's commands write both streams to
 `.review/land-NAME.log` in the lane, truncated at the step's first
 command, as `> .review/land-NAME.log 2>&1` writes; that is the evidence
 a failure quotes. The runner is dumb on purpose: no model calls, no
@@ -1068,17 +1066,19 @@ loads, so a branch that edits them is checked by main's copy and merge_lane's
 "is not main's" refusal (F218) cannot happen for a branch that is up to date
 with main; land prints no way past a gate.
 
-Main's too, by hand-over (F474, Main's ruling): right after step 1's
-fetch land moves `<lane>.gate` to origin/main and re-executes the
-`land.py` there, which imports its own `review_verdict`; a branch's edit of
-either is judged by main's copy, never run in its own land. Main without
-a `land.py` (the branch that adds it) is landed by its own. The branch's, not
-main's: the outer `bazel_gate.py` that starts land and, inside the presubmit,
+Main's too, by the entry point (F474, Main's ruling): land is started from
+`<lane>.gate`'s `tools/agents/land.py`, and right after step 1's fetch it
+moves `<lane>.gate` to origin/main and re-executes itself from there once
+when its `land.py` is another file or its `land.py` or `review_verdict.py`
+are not the bytes the process started on (the move changed them). A branch's
+edit of either is judged by main's copy, never run in its own land; a copy
+started from the lane's own `land.py` hands over the same way. A gate that
+cannot be moved, or that has no `land.py`, fails step 1. The branch's, not
+main's: the outer `bazel_gate.py` that starts the presubmit and, inside it,
 `//tools/diff_coverage:check`, `.github/ci/filter_lcov.sh`, the test graph
-and the branch's `.bazelrc` `--config=presubmit`. The presubmit's own steps
-and the test graph are the branch's because the presubmit judges the
-branch's tree with its own targets. Deciding reviews of these gate tools are
-Opus's (guard class). The other hole that stays is F450: the pre-merge
+and the branch's `.bazelrc` `--config=presubmit`, because the presubmit
+judges the branch's tree with its own targets. Deciding reviews of these gate
+tools are Opus's (guard class). The other hole that stays is F450: the pre-merge
 record names no harness, and `bazel_gate.py` and `premerge.py`, the writers of
 the record, are not among merge_lane's gate sources, so merge_lane cannot tell
 which copy wrote it.

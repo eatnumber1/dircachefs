@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: MIT
 """Land a lane's step branch: review, presubmit, check, merge, once each.
 
-    python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:land \\
-        -- --lane N --branch BRANCH
-    python3 -I tools/agents/land.py --lane N --branch BRANCH   # direct Python
+    python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH
 
-Run from the foreman's lane checkout with the branch checked out. The steps
+Main's copy, in the gate checkout beside the lane (foreman.py makes it; it
+is a worktree at origin/main), never the branch's own tools/agents/land.py:
+a branch that edits land.py is landed by main's (F474). A copy started from
+the lane hands over to the gate's. Run with the branch checked out in the
+lane. The steps
 run in `lanes/lane-N`, the checkout `--lane` names, one attempt each, no
 retries, stopping at the first failure with
 
@@ -75,6 +77,27 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import review_verdict  # noqa: E402
+
+# The sources of main's land this process runs on (F474): land.py and what
+# it imports from the lane's tools that judge the branch.
+SELF_FILES = ("land.py", "review_verdict.py")
+
+
+def read_sources(directory):
+    """The bytes of SELF_FILES in `directory` (None for one that is not
+    there): what a process started on, to compare with what the gate
+    checkout holds after it moves."""
+    sources = {}
+    for name in SELF_FILES:
+        try:
+            with open(os.path.join(directory, name), "rb") as f:
+                sources[name] = f.read()
+        except OSError:
+            sources[name] = None
+    return sources
+
+
+STARTED_WITH = read_sources(os.path.dirname(os.path.abspath(__file__)))
 
 # The steps' logs, in the lane: both streams of a step's commands, truncated
 # at the step's first command and appended after, which is what the shell's
@@ -542,19 +565,23 @@ def log_text(path):
 
 
 def hand_over(lane_dir, log_path, argv, stdout, reexec):
-    """Runs main's land.py instead of this one when this is not it (F474): land
-    and the review_verdict.py it imports judge the branch, so a branch that
-    edits them must not land itself by its own copy. After step 1's fetch,
-    GATE is moved to origin/main and its land.py replaces this process; the
-    copy there is the one that finds itself in GATE and goes on. Main without
-    a land.py (the branch that adds it) is landed by its own."""
-    main_land = os.path.join(gate_dir(lane_dir), "tools/agents/land.py")
-    try:
-        refresh_gate(1, ANCESTOR, lane_dir, log_path, "a")
-    except StepFailed:
-        return  # step 3 refuses the same gate, with its own message
-    if not os.path.exists(main_land) or os.path.realpath(
-            main_land) == os.path.realpath(__file__):
+    """Makes sure this process is main's land (F474). land and the
+    review_verdict.py it imports judge the branch, so a branch that edits them
+    must not land itself by its own copy: the entry point is the gate
+    checkout's land.py, and after step 1's fetch GATE is moved to origin/main
+    and that land.py replaces this process when it is not this file or when
+    land.py or review_verdict.py there are not the bytes this process
+    started on. The copy that comes up finds both the same and goes on. A
+    gate that cannot be moved, or that has no land.py, fails step 1: the
+    branch's own code goes no further."""
+    refresh_gate(1, ANCESTOR, lane_dir, log_path, "a")
+    tools = os.path.join(gate_dir(lane_dir), "tools/agents")
+    main_land = os.path.join(tools, "land.py")
+    if not os.path.isfile(main_land):
+        raise StepFailed(1, ANCESTOR, "%s has no land.py: main's land is "
+                         "the one that lands" % gate_dir(lane_dir), log_path)
+    if os.path.realpath(main_land) == os.path.realpath(__file__) and (
+            read_sources(tools) == STARTED_WITH):
         return
     stdout.flush()
     reexec("python3", ["python3", "-I", main_land, *argv])
