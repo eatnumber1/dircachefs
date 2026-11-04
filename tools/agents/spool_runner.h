@@ -67,7 +67,7 @@ class Operations : public RepoView {
 
   // Restart recovery checks. Each is an error when it cannot tell (git could
   // not start, was killed, or failed other than by saying no): a restart then
-  // fails instead of guessing (R9).
+  // fails instead of guessing (plan note, R9).
   // Whether the checked commits are in main already.
   virtual absl::StatusOr<bool> MainHasObjects(const SpoolRequest &request,
                                               std::string_view commit) = 0;
@@ -131,7 +131,7 @@ class Runner {
   // Recovers unfinished work and runs all incoming requests until empty.
   absl::Status RecoverAndRun();
 
-  // A test's steps inside WaitForRequest.
+  // An observer of the steps of WaitForRequest; the default does nothing.
   struct WaitHooks {
     // Runs right after each listing of incoming/, before it is looked at.
     absl::AnyInvocable<void()> after_listing = [] {};

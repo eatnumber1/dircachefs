@@ -540,7 +540,7 @@ absl::Status Runner::RecoverMerge(const SpoolRequest &request,
   if (stage == "merged" || stage == "answered") {
     // The record says the fast-forward happened, and main is not at the
     // commit: it moved since, or the ref update was lost. Refusing "main is
-    // unchanged" would be a guess (R9); the operator looks.
+    // unchanged" would be a guess (plan note, R9); the operator looks.
     return absl::StatusBuilder(absl::StatusCode::kDataLoss)
            << "the work record of " << request.id() << " is at " << stage
            << ", but main is not at " << commit << ": the operator must look";
