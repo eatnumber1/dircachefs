@@ -3,5 +3,4 @@
 # the line.
 observability
 tooling
-tracing
 trial

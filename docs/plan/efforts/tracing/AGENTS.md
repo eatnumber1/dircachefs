@@ -3,6 +3,29 @@
 An index of links, not copies: each rule is homed once in `docs/rules/`.
 Marker for a load check: FLOYD-INDEX-LOADED.
 
+## Slices
+
+| Slice | What it does | State | Row |
+|---|---|---|---|
+| S0 | The design note; no code | merged | F498 |
+| S0b | The flight-recorder model, `formal/flight_recorder.tla` | merged | F498 |
+| S1.0 | The guest probe, `//test/qemu:flight_probe_test` | merged | F498 |
+| S1.1 | Channel, survival and page-decoder guest tests, shared tracefs helpers | merged d68b019c | F498 |
+| S1.2 | The guest reader, init wait, host keep step, the decoder library, verdict tests, the time-limit kill and two-boot file names (S1.1's to-do) | queued; the virtio slot budget numbers go to Main first | F498 |
+| S2a | The request's `unique` published to the handlers and carried in `events::Request` | merged 839bed64 | F498 |
+| S2b | `unique` in the recorder's trace line and the real receive point marked | queued | F498 |
+| S3 | A non-fatal `trace_marker` sink; markers in order next to `fuse_request_send` | queued behind S2b | F498 |
+| S4 | The decoder's JSON and `KernelTrace.tla` with known-bug cells | queued (Opus: model work) | F498 |
+| S5 | TLC checks the `KernelTrace.tla` input a validation run produces | queued behind S4 | F498 |
+| S6 | Overhead under KVM settles the event set and the buffer size | queued | F498 |
+| S7 | The recorder on in every guest | queued behind S6 | F498 |
+| F182 | Model-to-code validation 1: a coverage ratchet on trace validation | queued | F182 |
+| F183 | Model-to-code validation 3: a machine-checked event map | queued, with F182 | F183 |
+| F184 | Model-to-code validation 2: tests that close the untraced list | queued, after F182 and F183 | F184 |
+| F185 | Model-to-code validation 4 and 6: crash at every model step | queued, after F184 has started | F185 |
+| F265 | Model follow-ups: redundant generic validation clauses, the global-bypass mutation | queued | F265 |
+| F292 | Models that add actions but have no `*Trace.tla` | queued | F292 |
+
 ## Scope
 
 Kernel tracing for validation: a flight recorder in every guest test (the
@@ -43,21 +66,15 @@ repository.
 
 ## Open work, in order
 
-1. S1.1 test 3: branch `f10-s15` (keep ref `keep/f10-s15`, two commits, not
-   reviewed): the shared tracefs helpers and `flight_pages_test`, the
-   decoder on real kernel pages on two vCPUs.
-2. S1.2: the guest reader, init waiting for it, the virtio slot budget
-   (numbers to Main first), flight-check verdict tests.
-3. S2 and S3: `unique` in `events::Request`; a non-fatal `trace_marker`
-   sink. S4 the kernel model; S6 overhead under KVM; S7 the recorder on in
-   every guest.
-4. Rows in `docs/plan/followups.tsv`: F182 to F185 (model-to-code
+1. S1.2, then S2b, S3, S4, S6, S7 (the table above).
+2. Rows in `docs/plan/followups.tsv`: F182 to F185 (model-to-code
    validation, F182 first), F265, F292.
 
 ## Merged
 
 The note, the model, the probe, channel and survival tests, the page
-decoder, and `qemu_cc_test`'s `cpus` attribute.
+decoder and its guest test on real kernel pages, the request `unique` in
+the events, and `qemu_cc_test`'s `cpus` attribute.
 
 ## Never end a turn idle with work queued
 

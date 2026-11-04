@@ -731,10 +731,11 @@ verdict (S1); on a validation run the host tool turns it into the
   runs a passing guest with the recorder on and off and compares the verdict
   lines, the failure matches, the I/O counts and the CPU within the tolerance.
   The flight-recorder trace spec comes here, and the gap line comes off.
-- **S2 `unique` in `events::Request`**: from `SessionLoop::ServeNext`'s header
-  read, through the recorder's frame, and the real receive point marked
-  (below); unit test with hand-built buffers (`dcfs/dir_cache_fs_test.cc`
-  already builds `fuse_in_header`s).
+- **S2 `unique` in `events::Request`**, in two slices: S2a the slot and the
+  events (merged), S2b the trace line and the real receive point. From
+  `SessionLoop::ServeNext`'s header read, through the recorder's frame, and
+  the real receive point marked (below); unit test with hand-built buffers
+  (`dcfs/dir_cache_fs_test.cc` already builds `fuse_in_header`s).
 - **S3 `trace_marker` sink**: with the non-fatal write above; guest test: the
   markers appear in `counter` order next to `fuse_request_send`.
 - **S4 the decoder's JSON and `KernelTrace.tla`**, with its model and
