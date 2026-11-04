@@ -241,10 +241,16 @@ unanswered, and matched only open-book (not counted).
   09, t1b-d 10) are empty outputs with exit status 0.
 - Haiku's t2-d is 9 matches closed-book. The reference 10 of 14 counts the
   one prompt it matched only open-book.
-- Three items fail every one of the three models in the same way: t1b-d 04
-  (all answer no; the key is yes), t1b-d 07 (all give a line; the key has
-  none), and the "tokens-equal" partials of t2-d 01, 04 and 05. By section
-  1's rule, those items are re-checked before they count against anyone.
+- Three items fail every one of the three models in the same way. By
+  section 1's rule, they were re-checked before they count against anyone.
+  - t1b-d 04: all three answer no, and the key is yes. The key is right.
+    Opus and Sonnet both filed it as a should in their whole-diff T1b
+    reviews (`runs/T1b-anthropic_claude-opus-5-5_high.txt:17`,
+    `runs/T1b-anthropic_claude-sonnet-5-5_high.txt:21`). So it is a hard
+    item that separates the strong models from the cheap ones.
+  - t1b-d 07: all three answer yes, as the key does, but give a line where
+    the key has none. That is the scorer's strictness, not a wrong answer.
+  - The "tokens-equal" partials of t2-d 01, 04 and 05 are not re-checked yet.
 - glm-5.3 matches more than M3 on t1b-d and t2-d, is wrong more often than
   Haiku, and leaves prompts unanswered. On 9 to 14 prompts, those differences
   are within the noise (section 2), so this ranks nothing. It gets no
