@@ -30,8 +30,8 @@ namespace dcfs::foreman {
 namespace {
 
 // The history checks of a step branch (foreman.py SUBJECTS_SCRIPT,
-// TEST_FIRST_TARGET and PLAN_DIR). A slice whose commits touch only
-// docs/plan/ is a plan revision: it changes no code, so it has no test to run
+// TEST_FIRST_TARGET, WEAKENS_TARGET and PLAN_DIR). A slice whose commits touch
+// only docs/plan/ is a plan revision: it changes no code, so it has no test to run
 // first, and test_first_tool would reject its first commit as "not a test
 // file" (tools/test_first.cc, AddChange).
 constexpr std::string_view kSubjectsScript = ".github/ci/commit_subjects.sh";

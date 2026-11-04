@@ -1812,6 +1812,56 @@ qemu_cc_test(
     ],
 )
 
+# The command linked statically for its CLI test in a guest with no loader.
+cc_binary(
+    name = "weakens_tool_static",
+    testonly = 1,
+    srcs = ["weakens_main.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":process_runner",
+        ":weakens",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "weakens_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["weakens_main_test.cc"],
+    cov_objects = [":weakens_tool_static"],
+    data = [":weakens_tool_static"],
+    deps = [
+        ":process_runner",
+        ":test_first",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
 # The command linked statically, for //tools:test_first_main_test, which runs it
 # in a guest that has no dynamic loader (same select() as //tools:testutil).
 cc_binary(

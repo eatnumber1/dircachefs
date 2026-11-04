@@ -74,7 +74,9 @@ class HistoryTest : public ::testing::Test {
                        R"py("
 with open(root + "/gate.log", "a") as log:
     log.write(" ".join(sys.argv[1:]) + "\n")
-if os.path.exists(root + "/gate_refuses"):
+if (os.path.exists(root + "/gate_refuses") or
+    (os.path.exists(root + "/gate_refuses_weakens") and
+     "//tools:weakens_tool" in sys.argv)):
     print("bazel_gate: refusing to run " + sys.argv[1], file=sys.stderr)
     sys.exit(1)
 try:
@@ -535,6 +537,19 @@ TEST_F(HistoryTest, AGateThatRefusesIsAnErrorNotAFinding) {
                        AllOf(HasSubstr("the gate could not run test first"),
                              HasSubstr("bazel_gate: refusing to run"))));
   EXPECT_EQ(BazelLog(), "no log");
+}
+
+TEST_F(HistoryTest, AGateThatRefusesOnlyWeakensNamesWeakensInTheError) {
+  Commit("1.1: code", "a.cc");
+  Write(root_, "gate_refuses_weakens", "");
+
+  EXPECT_THAT(Run(),
+              StatusIs(absl::StatusCode::kInternal,
+                       AllOf(HasSubstr("the gate could not run weakens"),
+                             HasSubstr("bazel_gate: refusing to run"))));
+  EXPECT_THAT(BazelLog(), HasSubstr("run //tools:test_first_tool --"));
+  EXPECT_THAT(BazelLog(), Not(HasSubstr("//tools:weakens_tool")));
+  EXPECT_THAT(GateLog(), HasSubstr("run //tools:weakens_tool --"));
 }
 
 // Only a refusal that starts the output is the gate's: a failed build that
