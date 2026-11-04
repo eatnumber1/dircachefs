@@ -36,7 +36,7 @@ and K24 stand. On the re-checked key DeepSeek and kimi-k3 (Ollama) each got
 (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, "Scores against
 the re-checked key"; the F211 note's 4 of 5 for DeepSeek was the first
 scoring, on the old key). The land check of F493 matches `deepseek` in the
-model id only; until F498 extends the land check to kimi (the second
+model id only; until F499 extends the land check to kimi (the second
 reviewer and the `SENSITIVE_PATHS` refusal), neither is enforced for kimi:
 the foreman requests the second reviewer, and keeps the protocol, model,
 concurrency and guard steps off kimi-k3, as `deepseek-deciding-role.md`
