@@ -30,6 +30,29 @@ exports_files(
 # Harness tool for the Gemini (Antigravity) orchestrator, not part of dcfs.
 # See README.md in this directory.
 py_library(
+    name = "live_briefs_lib",
+    srcs = ["live_briefs.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "live_briefs",
+    srcs = ["live_briefs.py"],
+    main = "live_briefs.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "live_briefs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["live_briefs_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":live_briefs_lib"],
+)
+
+py_library(
     name = "gemini_watchdog_lib",
     srcs = ["gemini_watchdog.py"],
     imports = ["."],

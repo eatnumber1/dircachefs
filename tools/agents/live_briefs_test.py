@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: MIT
+"""Tests live-brief selection with a real, isolated Git object database."""
+
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+import live_briefs
+
+
+class LiveBriefsTest(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "fixture@example.invalid")
+        self.git("config", "user.name", "Fixture")
+        self.write("seed", "seed\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "seed")
+        self.prompts = self.root / "prompts"
+        self.prompts.mkdir()
+        self.handoffs = self.root / "handoffs"
+        self.handoffs.mkdir()
+        self.write("docs/plan/efforts/README.md",
+                   "| tooling | Hopper (was foreman-5) |\n")
+        self.write("docs/plan/efforts/tooling/AGENTS.md", "F1 F2\n")
+        self.write("docs/plan/followups.tsv",
+                   "id\towner\tstatus\n"
+                   "F1\tHopper (tooling)\topen: pending\n"
+                   "F2\tHopper (tooling)\tdone: landed\n")
+        (self.handoffs / "foreman-5.handoff.md").write_text(
+            "F1.md F2.md branch.md old.md\n", encoding="utf-8")
+        for name, text in {
+                "F1.md": "Implement F1.\n",
+                "F2.md": "Implement F2.\n",
+                "F1-uncited.md": "Implement F1.\n",
+                "branch.md": "Work on branch step-new.\n",
+                "old.md": "Work on branch step-old.\n"}.items():
+            (self.prompts / name).write_text(text, encoding="utf-8")
+        self.git("branch", "step-old")
+        self.git("checkout", "-qb", "step-new")
+        self.write("new", "new\n")
+        self.git("add", "new")
+        self.git("commit", "-qm", "unlanded")
+        self.git("checkout", "-q", "main")
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", "-C", str(self.repo), *args], check=True,
+            capture_output=True, text=True).stdout.strip()
+
+    def write(self, name, text):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_open_job_or_unmerged_branch_but_never_uncited_history(self):
+        before = self.git("status", "--porcelain")
+        selected = live_briefs.collect(
+            self.repo, self.prompts, self.handoffs, "main")
+        self.assertEqual([p.name for p, _ in selected["tooling"][2]],
+                         ["F1.md", "branch.md"])
+        self.assertEqual(self.git("status", "--porcelain"), before)
+
+    def test_copy_preserves_sources_and_redacts_sensitive_lines(self):
+        source = self.prompts / "F1.md"
+        text = ("Implement F1.\nAPI_TOKEN=not-a-real-credential\n"
+                "Contact fixture@example.invalid\n"
+                "Read /home/alice/private/file\n"
+                "Read ~/.cache/dcfs/screen-keys/KEY.md\n")
+        source.write_text(text, encoding="utf-8")
+        selected = live_briefs.collect(
+            self.repo, self.prompts, self.handoffs, "main")
+        live_briefs.copy_selected(self.repo, selected)
+        copied = (self.repo / "docs/plan/efforts/tooling/briefs/F1.md"
+                  ).read_text(encoding="utf-8")
+        self.assertNotIn("not-a-real-credential", copied)
+        self.assertNotIn("fixture@", copied)
+        self.assertNotIn("/home/alice", copied)
+        self.assertNotIn("screen-keys/KEY", copied)
+        self.assertEqual(source.read_text(encoding="utf-8"), text)
+        self.assertTrue((self.repo / "docs/plan/efforts/tooling/handoff.md"
+                         ).is_file())
+
+    def test_no_live_job_has_placeholder_and_named_owner(self):
+        self.write("docs/plan/followups.tsv", "id\towner\tstatus\n")
+        self.git("branch", "-D", "step-new")
+        selected = live_briefs.collect(
+            self.repo, self.prompts, self.handoffs, "main")
+        live_briefs.copy_selected(self.repo, selected)
+        effort = self.repo / "docs/plan/efforts/tooling"
+        self.assertTrue((effort / "briefs/.gitkeep").is_file())
+        self.assertIn("Hopper", (effort / "handoff.md").read_text())
+        self.assertIn("Nothing is live", (effort / "handoff.md").read_text())
+
+    def test_missing_handoff_is_not_an_empty_effort(self):
+        (self.handoffs / "foreman-5.handoff.md").unlink()
+        with self.assertRaises(FileNotFoundError):
+            live_briefs.collect(self.repo, self.prompts, self.handoffs, "main")
+
+
+if __name__ == "__main__":
+    unittest.main()
