@@ -2864,8 +2864,10 @@ qemu_cc_test(
     for fstype in ["ext4", "xfs", "btrfs"]
 ]
 
-# First guess pending orchestrator guest measurements: small/short on each
-# filesystem, with fixed counts in guest/rename_observer_test.cc.
+# guest/rename_observer_test.cc: a writer exchanging two names while two
+# observers look up the one that must always exist, in a native twin and under
+# dcfs. Declared once per filesystem, since each lays its directories out and
+# serves readdir differently.
 [
     qemu_cc_test(
         name = "rename_observer_test" + ("" if fstype == "ext4" else "_" + fstype),
@@ -2877,10 +2879,10 @@ qemu_cc_test(
         deps = [
             ":guest",
             "//dcfs:backing_syscalls",
-            "//dcfs:status",
             "//dcfs:syscalls",
             "//dcfs/testonly:assert_ok_and_assign",
             "//dcfs/testonly:files",
+            "@absl//absl/algorithm:container",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",

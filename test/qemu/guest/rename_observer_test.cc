@@ -3,6 +3,9 @@
 // docs/plan/notes/p6-rename-tests-design-2026-10-31.md (T2).
 
 #include <fcntl.h>
+// include-cleaner looks for RENAME_EXCHANGE in <stdio.h>, not <cstdio>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <stdio.h>
 #include <sys/stat.h>  // IWYU pragma: keep (struct stat)
 
 #include <barrier>
@@ -12,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -19,7 +23,6 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -32,14 +35,15 @@ namespace {
 
 using ::absl_testing::IsOk;
 
-// Chosen initial workload: 32 round trips and two probes per observer per
-// round, dropping dentries every fourth round. Guest timing is still needed.
+// 32 round trips and two probes per observer per round. Dropping dentries on
+// every fourth round keeps lookups reaching dcfs without making each round a
+// cold-cache one.
 constexpr int kRounds = 32;
 constexpr int kDropEvery = 4;
 
 // `list` adds the directory listing, which is only checked once the writer is
-// idle: a readdir racing a rename may miss either name on the native btrfs
-// (measured: the twin run failed with it), so it cannot be an oracle then.
+// idle: a readdir racing a rename may miss either name on the native btrfs, so
+// it cannot be an oracle then.
 absl::Status Probe(std::string_view root, const struct stat &first,
                    const struct stat &second, bool list) {
   std::string b = absl::StrCat(root, "/b");
@@ -69,37 +73,30 @@ absl::Status Probe(std::string_view root, const struct stat &first,
   if (!list) return absl::OkStatus();
   ASSIGN_OR_RETURN(std::vector<std::string> names,
                    testonly::ListDirectory(root));
-  if (!::testing::Matches(::testing::Contains("b"))(names)) {
+  if (!absl::c_linear_search(names, "b")) {
     return absl::InternalError("list: ENOENT for b (missing directory entry)");
   }
   return absl::OkStatus();
 }
 
-// Each result belongs to one thread and is read only after join. Retain the
-// first failure without abandoning any rendezvous or changing the counts.
-void Remember(absl::Status &first, const absl::Status &next) {
-  first.Update(next);
-}
-
+// A failure is kept in `result`, not returned: every thread must reach every
+// barrier, or the others wait forever.
 void Observe(std::string_view side, int observer, std::string_view root,
              const struct stat &a, const struct stat &b, std::barrier<> &phase,
              absl::Status &result) {
   for (int round = 0; round < kRounds; ++round) {
     phase.arrive_and_wait();
-    Remember(result, Probe(root, a, b, /*list=*/false));
+    result.Update(Probe(root, a, b, /*list=*/false));
     phase.arrive_and_wait();
     // Only dentries/inodes: unlike DropCachesQuiesced, do not freeze or sync
     // a filesystem while the writer is active. All probe fds are closed here.
     if (round % kDropEvery == 0) {
-      Remember(result, WriteFile("/proc/sys/vm/drop_caches", "2\n"));
+      result.Update(WriteFile("/proc/sys/vm/drop_caches", "2\n"));
     }
-    Remember(result, Probe(root, a, b, /*list=*/true));
+    result.Update(Probe(root, a, b, /*list=*/true));
     phase.arrive_and_wait();
   }
-  EXPECT_THAT(result, IsOk())
-      << side << " observer " << observer << " saw "
-      << (result.ok() ? "ok" : ErrnoToErrorName(StatusToErrno(result)))
-      << " for b: " << result;
+  EXPECT_THAT(result, IsOk()) << side << " observer " << observer << ": b";
 }
 
 void RunScenario(std::string_view side, std::string_view root) {
@@ -114,14 +111,11 @@ void RunScenario(std::string_view side, std::string_view root) {
 
   // Exchange keeps b present in both directions. Ordinary moves back would
   // themselves remove b; hard-linked no-op renames never reach FUSE because
-  // Linux fs/namei.c:vfs_rename returns early when source == target.
-  // Negating Rename's exchange || same_inode condition records the old name
-  // negative. Put b first so even a failed reverse exchange cannot conceal
-  // that observer-visible defect. Either original object is legal at b.
-  // C++20 barrier::arrive_and_wait separates concurrent and post-writer probes;
-  // it does not serialize the concurrent probe against either rename.
-  constexpr int kParticipants = 3;             // one writer and two observers
-  constexpr unsigned int kExchange = 1U << 1;  // renameat2(2): RENAME_EXCHANGE
+  // vfs_rename (Linux v6.18.59, fs/namei.c) returns early when source ==
+  // target. Put b first so even a failed reverse exchange cannot conceal an
+  // observer-visible defect. Either original object is legal at b. The
+  // barriers split the concurrent probe from the post-writer probe.
+  constexpr int kParticipants = 3;  // one writer and two observers
   std::barrier phase(kParticipants);
   absl::Status writer_result;
   absl::Status first_result;
@@ -129,10 +123,10 @@ void RunScenario(std::string_view side, std::string_view root) {
   std::thread writer([&] {
     for (int round = 0; round < kRounds; ++round) {
       phase.arrive_and_wait();
-      Remember(writer_result,
-               backing::Renameat2(DirFd::Cwd(), b, DirFd::Cwd(), a, kExchange));
-      Remember(writer_result,
-               backing::Renameat2(DirFd::Cwd(), a, DirFd::Cwd(), b, kExchange));
+      writer_result.Update(backing::Renameat2(DirFd::Cwd(), b, DirFd::Cwd(), a,
+                                              RENAME_EXCHANGE));
+      writer_result.Update(backing::Renameat2(DirFd::Cwd(), a, DirFd::Cwd(), b,
+                                              RENAME_EXCHANGE));
       phase.arrive_and_wait();
       phase.arrive_and_wait();
     }
@@ -159,8 +153,7 @@ TEST(RenameObserverTest, BothObserversAlwaysFindTheOriginalObjectAtB) {
       DcfsMount::Start(
           {.source = src, .mountpoint = "/mnt", .cache_db = "/cache/dcfs.db"}));
   // The twin is beside, never inside, the directory served by dcfs.
-  RunScenario("native (failure means broken fixture)",
-              absl::StrCat(twin, "/case"));
+  RunScenario("native", absl::StrCat(twin, "/case"));
   ASSERT_FALSE(::testing::Test::HasFailure()) << "broken native fixture";
   RunScenario("dcfs", "/mnt/case");
   EXPECT_THAT(mount->Unmount(), IsOk());
