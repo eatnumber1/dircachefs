@@ -40,7 +40,6 @@ struct Hunk {
 // One file of a commit's diff.
 struct FileDiff {
   std::string path;
-  bool deleted = false;  // the commit removes the file
   std::vector<Hunk> hunks;
 };
 
@@ -54,7 +53,8 @@ absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff);
 //   named `suite.case`. A comment line declares none.
 // PythonTest: a `def test_...(` line, named by the function.
 // ShellTest: a `name() {` or `function name {` line whose name starts `test_`
-//   or ends `_test`, named by the function.
+//   or `check_` (the guest scripts' checks, docs/style.md section 2) or ends
+//   `_test`, named by the function.
 // StarlarkTest: a BUILD-file line that calls a macro whose name ends `_test`,
 //   named by the macro. The call's `name = "..."` attribute, when it has one,
 //   is the identity the caller looks for (NameAttribute reads it).
@@ -72,8 +72,9 @@ std::optional<std::string> NameAttribute(std::span<const std::string> lines);
 bool IsAssertion(std::string_view line);
 
 // The line with its string and char literals replaced by S, its numeric
-// literals by N and its EXPECT_ and ASSERT_ macro names by M, so that two
-// lines that differ only in a literal or an operator normalize alike.
+// literals by N, its EXPECT_ and ASSERT_ macro names by M and its Python
+// assert methods by `assert`, so that two assertion lines that differ only in
+// a literal or in the operator they assert normalize alike.
 std::string Normalize(std::string_view text);
 
 // The reason of the commit's `Weakens:` trailer, or none: the trailer is a

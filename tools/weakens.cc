@@ -338,13 +338,23 @@ size_t NameEnd(std::string_view text, size_t i) {
   return j;
 }
 
+// Whether `name` is a Python assert method (assertEqual, assertNotEqual, ...):
+// `assert` followed by a capital, the operator the method asserts.
+bool IsPythonAssert(std::string_view name) {
+  return name.size() > 6 && name.starts_with("assert") &&
+         absl::ascii_isupper(static_cast<unsigned char>(name[6]));
+}
+
 // The name that starts at `text[i]`, appended to `out`: an EXPECT_ or ASSERT_
-// macro normalizes to M, the rest stays; the end of the name.
+// macro normalizes to M, a Python assert method to `assert` (its operator
+// absorbed), the rest stays; the end of the name.
 size_t AppendName(std::string &out, std::string_view text, size_t i) {
   size_t j = NameEnd(text, i);
   std::string_view name = text.substr(i, j - i);
   if (absl::StartsWith(name, "EXPECT_") || absl::StartsWith(name, "ASSERT_")) {
     out += 'M';
+  } else if (IsPythonAssert(name)) {
+    out += "assert";
   } else {
     absl::StrAppend(&out, name);
   }
@@ -461,7 +471,10 @@ std::optional<std::string> ShellTest(std::string_view line) {
   }
   line = absl::StripLeadingAsciiWhitespace(line);
   if (!absl::ConsumePrefix(&line, "{")) return std::nullopt;
-  if (name.starts_with("test_") || name.ends_with("_test")) return name;
+  if (name.starts_with("test_") || name.ends_with("_test") ||
+      name.starts_with("check_")) {
+    return name;
+  }
   return std::nullopt;
 }
 
@@ -579,10 +592,6 @@ absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff) {
       files.push_back(FileDiff{.path = std::string(path)});
       continue;
     }
-    if (absl::StartsWith(line, "deleted file mode")) {
-      if (!files.empty()) files.back().deleted = true;
-      continue;
-    }
     if (line.starts_with("@@ ")) {
       RETURN_IF_ERROR(AppendHunk(line, files));
       in_hunk = true;
@@ -590,8 +599,8 @@ absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff) {
       removed = 0;
       continue;
     }
-    // The rest of the file-level lines (index, ---, +++, new file mode, ...)
-    // name no line.
+    // The rest of the file-level lines (index, ---, +++, new and deleted file
+    // mode, ...) name no line.
   }
   return files;
 }
@@ -630,6 +639,12 @@ absl::StatusOr<Report> Check(test_first::CommandRunner &runner,
         Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
                          "--no-renames", "--root", id}));
     ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseDiff(diff));
+    // The check looks at the commit's test files only
+    // (test_first::IsTestFile): a reworded string in production code is no
+    // changed expectation.
+    std::erase_if(files, [](const FileDiff &file) {
+      return !test_first::IsTestFile(file.path);
+    });
     std::vector<Finding> findings = Findings(files);
     if (findings.empty()) continue;
     ASSIGN_OR_RETURN(std::string message,

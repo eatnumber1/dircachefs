@@ -432,9 +432,7 @@ TEST(Weakens, ParseDiffHandlesAddedAndDeletedFiles) {
   ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseDiff(diff));
   ASSERT_EQ(files.size(), 2);
   EXPECT_EQ(files[0].path, "dcfs/gone.cc");
-  EXPECT_TRUE(files[0].deleted);
   EXPECT_EQ(files[1].path, "dcfs/new.cc");
-  EXPECT_FALSE(files[1].deleted);
 }
 
 TEST(Weakens, FormatReportNamesTheFindings) {
