@@ -9,11 +9,12 @@ The P6 trial: rename tests, model first, then tests.
   [p6-rename-tests-design](/docs/plan/notes/p6-rename-tests-design-2026-10-31.md)
 - Evidence for S1:
   [p6-s1-evidence](/docs/plan/notes/p6-s1-evidence-2026-11-01.md)
-- Slices: S1 model (merged, 2573f747). Next: S3 (T4 unit errno cases and T1
-  errno differential guest test, folds F134), S4 (T1 shapes), S5 (T2 observer),
-  S6 (T3 crash), W (whiteout fix, F321, overlayfs guest), E (ENOSPC/EDQUOT,
-  F330), S7 (two-directory model, F331), and the F226 btime design note (F332)
-  that goes to Main before any code.
+- Slices: merged: S1 model (2573f747), S3a (1162a8c0), S3b (eaf0b839), the
+  F332 btime design note (2d2fa21b), S7 two-directory model (5253c0aa) and
+  F332 S0a, the btime identity model (c8d895e5). In flight: S4 (T1 shapes,
+  lane-16, `step-P6-4`). Next: F332 S0b (IdentTrace) and its fix slices, each
+  with the red test as its first commit; S5 (T2 observer), S6 (T3 crash),
+  W (whiteout fix, F321, overlayfs guest), E (ENOSPC/EDQUOT, F330).
 - Each slice: test first, QEMU tests, mutation and coverage evidence, a
   deciding review, then merge.
 
@@ -45,13 +46,14 @@ Pick workers with `tools/agents/model_chain.py pick CHAIN`; merge with the
 `land` command (`tools/agents/README.md`).
 
 ## Open rows (docs/plan/followups.tsv)
-F329 (P6 slices), F330 (E), F331 (S7), F332 (F226), F333 (io_uring ring
+F329 (P6 slices), F330 (E), F332 (F226), F333 (io_uring ring
 ownership, design choice open), F326 (KernelDirLock docs, due now), F321 (W),
 F134 (folds into S3 and E), F318 (test timeouts).
 
 ## Branches
-`step-P6-1` merged. S3 goes on a new `step-P6-3` from the current main.
+`step-P6-4` (S4, lane-16) is in review. Later slices go on new `step-P6-N`
+branches from the current main.
 
 ## Waiting on
-S3a worker run (T4 unit cases) in lane-16; free routes hit 429 and
-free-limit, so the run is on Yubaba.
+S4's third style review, then its land. Guest tests run only from my own
+shell: the workers' sandboxes have no `/dev/kvm`.
