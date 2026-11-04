@@ -68,4 +68,11 @@ Branch `liveness` (F386). Keep-refs for freed lanes are named
 ## Waiting on
 
 The F386 liveness panel; the Claude Max reset (2026-11-06) for the dated
-duties of F376.
+duties of F376. Free capacity returns in this order: NVIDIA glm (the 429
+windows move; the foreman records them), opencode free (capped to 11-05),
+Gemini week (11-07), agy Claude and GPT (11-07), Argon (11-08), Go month
+(11-24). Yubaba is a separate host, one job at a time: probe it with
+`/v1/models` and the key, not by ping.
+
+Landing: `python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N
+--branch B` (F417, F474); this file's change is its first use by this effort.
