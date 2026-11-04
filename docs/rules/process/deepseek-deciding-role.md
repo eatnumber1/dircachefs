@@ -15,16 +15,18 @@ index_text: DeepSeek v4 pro (on any route, until the 30-unit evaluation replaces
 
 **DeepSeek v4 pro carries deciding reviews, in a narrow role, on any route
 (OpenCode Go, Ollama Pro, the prepaid DeepSeek credit) until the
-model-quality foreman's evaluation on the 30-unit corpus replaces the seat
-with measured results; only the prepaid DeepSeek entry ends on 2026-11-24,
-when it returns to last resort** (Main relaying russ, 2026-11-04, and Main,
-2026-11-04: the 11-24 date is about the prepaid credit as a stopgap until Go
-Plus resets, not about the seat; "Yes to your question about deepseek", to
-the proposal below; the Ollama entry: Main relaying russ, 2026-11-04: "I'm
-on Ollama Pro now. It is perishable credit. Make sure it gets used."). This
-is an explicit exception to "the DeepSeek credit pool is last in every
-chain" (`docs/plan/efforts/observability/AGENTS.md`, Rulings) and to
-`non-perishable-credits.md`: until that reset the prepaid credit is treated
+model-quality foreman's evaluation on the 30-unit corpus
+(`docs/plan/notes/model-quality-calibration-2026-11-04.md`, section 3)
+replaces the seat with measured results; only the prepaid DeepSeek entry
+ends on 2026-11-24, when it returns to last resort** (Main relaying russ,
+2026-11-04: "Yes to your question about deepseek", to the proposal below;
+Main relaying russ, 2026-11-04: the 11-24 date is about the prepaid credit
+as a stopgap until OpenCode Go Plus resets, not about the seat; the Ollama
+entry: Main relaying russ, 2026-11-04: "I'm on Ollama Pro now. It is
+perishable credit. Make sure it gets used."). This is an explicit exception
+to "the DeepSeek credit pool is last in every chain"
+(`docs/plan/efforts/observability/AGENTS.md`, Rulings) and to
+`non-perishable-credits.md`: until 2026-11-24 the prepaid credit is treated
 as perishable, so `spend-perishable-quota.md` applies.
 `ollama-cloud/deepseek-v4-pro:0813`, `opencode-go/deepseek-v4-pro` and
 `deepseek/deepseek-v4-pro` (the terms follow the model, not the provider:
