@@ -92,9 +92,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   rarely (russ, 2026-10-10).
   [process](/docs/rules/process/style-review-decides.md)
 - DeepSeek v4 pro (Ollama Pro credit first, then the prepaid credit until
-  2026-11-24) carries deciding reviews, never of protocol, model, concurrency or
-  guard steps; its FIX is trusted, its MERGE needs a second reviewer (russ,
-  2026-11-04). [process](/docs/rules/process/deepseek-deciding-role.md)
+  2026-11-24) and kimi-k3 (after them) carry deciding reviews, never of
+  protocol, model, concurrency or guard steps; their FIX is trusted, their MERGE
+  needs a second reviewer (russ, 2026-11-04).
+  [process](/docs/rules/process/deepseek-deciding-role.md)
 - Stop and report on any permission denial (russ, 2026-10-05).
   [process](/docs/rules/process/stop-on-denial.md)
 - Never push, open pull requests, publish or send anything outside the

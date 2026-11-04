@@ -7,10 +7,10 @@ strength: rule
 section: deepseek-deciding-role
 order: 10
 layout: bullet
-title: DeepSeek credit deciding role
+title: DeepSeek and kimi deciding role
 index: process
 index_order: 265
-index_text: DeepSeek v4 pro (Ollama Pro credit first, then the prepaid credit until 2026-11-24) carries deciding reviews, never of protocol, model, concurrency or guard steps; its FIX is trusted, its MERGE needs a second reviewer (russ, 2026-11-04).
+index_text: DeepSeek v4 pro (Ollama Pro credit first, then the prepaid credit until 2026-11-24) and kimi-k3 (after them) carry deciding reviews, never of protocol, model, concurrency or guard steps; their FIX is trusted, their MERGE needs a second reviewer (russ, 2026-11-04).
 ---
 
 **DeepSeek v4 pro carries deciding reviews, in a narrow role: on the Ollama
@@ -25,10 +25,11 @@ chain" (`docs/plan/efforts/observability/AGENTS.md`, Rulings) and to
 as perishable, so `spend-perishable-quota.md` applies.
 `ollama-cloud/deepseek-v4-pro:0813`, `opencode-go/deepseek-v4-pro` and
 `deepseek/deepseek-v4-pro` (the terms follow the model, not the provider:
-Main relaying russ, 2026-11-04) may be the deciding reviewer of a
-non-protocol step only: never a protocol, model, concurrency or guard step
-(russ's list; the protocol part is the protocol row of `AGENTS.md` and
-`docs/rules/index-protocol.md`), which stay on Opus. A FIX from it is
+Main relaying russ, 2026-11-04), and kimi-k3 (below), may be the
+deciding reviewer of a non-protocol step only: never a protocol,
+model, concurrency or guard step (russ's list; the protocol part is the
+protocol row of `AGENTS.md` and `docs/rules/index-protocol.md`), which
+stay on Opus. A FIX from it is
 trusted. A MERGE from it does not decide until a second reviewer from
 another model family has recorded MERGE on the same tree. The foreman
 whose deciding review is a DeepSeek MERGE requests that second reviewer
@@ -51,3 +52,16 @@ the Ollama meter (`ollama_meter.py`) reads percent of the monthly allowance
 used, which the observability foreman paces to a target near 95% spent at
 the reset, not early exhaustion (Main relaying russ, 2026-11-04), and no $2
 trigger applies to it. F355's canary of the Go models is a separate row.
+
+**kimi-k3 holds the same seat on the same terms** (russ, 2026-11-04: "For the
+Kimi question: yes I agree."): `ollama-cloud/kimi-k3` and
+`opencode-go/kimi-k3` are deciding entries of `dcfs-reviewer`, non-protocol
+steps only, a FIX trusted, a MERGE needing a second reviewer from another
+family. They come after the DeepSeek entries, because a kimi review costs
+about $3.30 against $0.16 for DeepSeek's, so most reviews go to DeepSeek.
+Why: the rescored blind F211 screen gave kimi-k3 3 of 5 verdicts, the same
+as DeepSeek, and a five-unit screen cannot separate them
+(`docs/plan/notes/model-quality-calibration-2026-11-04.md`, the model-quality
+foreman's calibration). The land check of F493 matches `deepseek` in the
+model id only; until F498 extends it to kimi, the second reviewer for a kimi
+MERGE is the foreman's to request, as for DeepSeek's.
