@@ -494,6 +494,30 @@ py_test(
     ],
 )
 
+# Reads HEAD through the workspace anchor, not the runfiles tree; external
+# prevents a cached verdict after a commit. The all target stays opt-in while
+# the durable state moves into the repository.
+[
+    py_test(
+        name = name,
+        size = "small",
+        timeout = "moderate",
+        srcs = ["cold_boot_test.py"],
+        main = "cold_boot_test.py",
+        args = ["anchor=$(location //:MODULE.bazel)"],
+        data = ["//:MODULE.bazel"],
+        env = {"COLD_BOOT_EXPECT_ALL": "1"} if all_slices else {},
+        env_inherit = [] if all_slices else ["COLD_BOOT_EXPECT_ALL"],
+        # The clone writes lane-local .review/; the sandbox mounts it read-only.
+        tags = ["external", "local"] + (["manual"] if all_slices else []),
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    for name, all_slices in [
+        ("cold_boot_test", False),
+        ("cold_boot_test_all", True),
+    ]
+]
+
 py_test(
     name = "pick_cost_test",
     size = "small",

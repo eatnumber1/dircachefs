@@ -4,6 +4,34 @@
 Harness tools for the orchestrators that drive dcfs development. They are not
 part of dcfs: nothing in the dcfs build or tests depends on them.
 
+## cold_boot_test
+
+The host-only `//tools/agents:cold_boot_test` clones checked-in HEAD with
+`git clone --no-hardlinks`, sets an empty HOME and traces Python opens with
+`strace`. Git, strace and Python 3 with `tomllib` must be on the host's
+`/usr/bin:/bin` PATH. The workspace anchor follows `dashboard_docs_test.py`;
+the test is uncached because its input is the git HEAD, not just runfiles.
+Scratch clones and trace logs live under the lane's `.review/` and are
+removed when the test ends.
+
+`cold_boot_test.py:LANDED_SLICES` initially enables no state-move checks.
+Add each slice there in the commit that supplies its files. Slice 3 checks
+every effort's nonempty `briefs/` and `handoff.md`; slice 4 checks checked-in
+chains and pools, then runs `model_chain.py show` and `pick dcfs-mechanical`
+without config overrides; slice 5 checks `tools/agents/cron.tsv`. Missing
+paths name their creating slice. No cron is installed on the host and no
+foreman or model session is started.
+
+The manual `//tools/agents:cold_boot_test_all` sets
+`COLD_BOOT_EXPECT_ALL=1` and runs all checks, stopping at the first missing
+path. The same environment variable enables all checks on the default
+target. Clone, empty-HOME and tracing probes always run, including a real
+config-free `model_chain.py foreman-args` call and a sentinel read that must
+be caught by the old-HOME filter. Clone and new-HOME paths are allowed even
+when `.review/` itself is under the caller's HOME;
+system libraries are not filtered. The filter checks attempted and resolved
+`openat` paths, not all possible filesystem syscalls.
+
 ## gemini_watchdog
 
 A liveness monitor for subagents of the Antigravity/Gemini harness. It reads
