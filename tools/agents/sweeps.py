@@ -15,9 +15,11 @@
   stale-state       merged lane branches, idle Bazel servers, finished
                     /tmp/opencode clones, old foreman runs, the dead scratchpad
 
-Each is a `foreman --single --read-only` job on the pool that
-`model_chain.py pick survey` names, never on Claude Max. The jobs only read
-and report. This script itself, not a model, acts in stale-state, and only on
+Each is a `foreman --single --read-only` job on the route
+`model_chain.py pick survey` chooses: foreman gets the flags
+`model_chain.py foreman-args` prints for the pick, and a pick that fails
+runs no job. The jobs only read and report. This script itself, not a
+model, acts in stale-state, and only on
 what it proves finished (`stale_state`); everything uncertain goes into the
 report. A job's findings go into summary.md and the clerk queue, and Lamport
 (foreman-11) is told the finding count and the summary's path.
@@ -50,15 +52,14 @@ import dashboard_lanes  # noqa: E402
 import setup_lane  # noqa: E402
 
 STEP = "25.69"
-# Foreman refuses to start below this much weekly Gemini quota.
-# docs/plan/process.md: "The delegating agent passes `--parent` its own step
-# and a `--min-weekly-pct` sized to the job"; tools/agents/README.md gives the
-# default as 1 and says "Callers size N to the job". A sweep is one read-only
-# survey, far under the "<1% of the weekly quota" process.md measures for a
-# mid-sized Opus review, so 5 is a margin over the default, not a budget.
+# Foreman refuses to start below this much of the picked route's weekly
+# quota. docs/plan/process.md: "The delegating agent passes `--parent` its
+# own step and a `--min-weekly-pct` sized to the job"; tools/agents/README.md
+# gives the default as 1 and says "Callers size N to the job". A sweep is one
+# read-only survey, far under the "<1% of the weekly quota" process.md
+# measures for a mid-sized Opus review, so 5 is a margin over the default,
+# not a budget.
 MIN_WEEKLY_PCT = "5"
-# foreman has no default model; the sweeps name the Gemini they always ran.
-SWEEP_MODEL = "gemini-3.8-flash-medium"
 # Foreman runs older than this are listed in the report, never deleted: two
 # weekly sweeps, so a run is listed at most twice before someone decides.
 OLD_RUN_DAYS = 14
@@ -592,7 +593,37 @@ def write_file(path, text):
         f.write(text)
 
 
-def run_foreman(config, host, run_dir, name, facts):
+def pick_route(host):
+    """The route a sweep runs on: what `model_chain.py pick survey` picks.
+
+    Returns (route, pool, error): the foreman flags
+    `model_chain.py foreman-args` prints for the pick, as a flat token list,
+    the pick as `provider/model#variant`, and "" or why no route exists (the
+    pick failed, or foreman-args rejected it). There is no fallback: a sweep
+    runs the pick's route or not at all.
+    """
+    rc, out, err = host.run(
+        ["python3", "-I", os.path.join(HERE, "model_chain.py"), "pick",
+         "survey"])
+    if rc != 0:
+        return [], "", ("model_chain.py pick survey exited %d: %s"
+                        % (rc, err.strip()))
+    lines = [line for line in out.splitlines() if line.strip()]
+    if not lines:
+        return [], "", "model_chain.py pick survey printed no entry"
+    pool = lines[0]
+    rc, flags, err = host.run(
+        ["python3", "-I", os.path.join(HERE, "model_chain.py"),
+         "foreman-args", pool])
+    if rc != 0:
+        return [], pool, ("model_chain.py foreman-args %s exited %d: %s"
+                          % (pool, rc, err.strip()))
+    route = [token for line in flags.splitlines() if line.strip()
+             for token in line.split()]
+    return route, pool, ""
+
+
+def run_foreman(config, host, run_dir, name, facts, route):
     """Runs one sweep's job; returns (job failed, status line, findings)."""
     prompt = PREAMBLE.format(repo=config.repo) + TASKS[name].format(
         facts=facts)
@@ -601,29 +632,13 @@ def run_foreman(config, host, run_dir, name, facts):
     write_file(prompt_path, prompt)
     argv = ["python3", "-I", os.path.join(HERE, "foreman.py"),
             "%s-%s" % (STEP, name), config.repo, prompt_path, "--single",
-            "--read-only", "--model", SWEEP_MODEL, "--out", out_dir,
+            "--read-only", *route, "--out", out_dir,
             "--min-weekly-pct", MIN_WEEKLY_PCT]
     rc, _, err = host.run(argv, cwd=config.repo)
     if rc != 0:
         return True, "foreman exited %d: %s" % (rc, err.strip()[-300:]), []
     return False, "ok (%s)" % out_dir, findings_of(
         os.path.join(out_dir, "report.md"))
-
-
-def describe_pool(rc, picked, err):
-    """The report's pool line for a `model_chain.py pick survey` result.
-
-    The pick is `provider/model#variant` (model_chain.py MODEL_SPEC), which
-    foreman's --model, a bare agy model name, cannot take: the pick gates the
-    sweep (an exhausted chain skips it) and foreman runs SWEEP_MODEL,
-    never Claude Max.
-    """
-    picked = picked.strip()
-    if rc != 0:
-        return "no pool: model_chain.py pick survey exited %d: %s" % (
-            rc, err.strip())
-    return ("%s (foreman runs SWEEP_MODEL: its --model takes a bare "
-            "agy model name, not a provider/model pick)" % picked)
 
 
 def dry_run_listing(names, plan, out):
@@ -653,10 +668,8 @@ def run_set(config, host, which, dry_run, out):
         else:
             done.append(description)
     run_dir = os.path.join(config.out_root, "%s-%s" % (config.today, which))
-    rc, picked, err = host.run(
-        ["python3", "-I", os.path.join(HERE, "model_chain.py"), "pick",
-         "survey"])
-    pool = describe_pool(rc, picked, err)
+    route, pool, no_route = pick_route(host)
+    pool_line = pool if not no_route else "no route: " + no_route
     # Busy items are routine and only listed; the rest someone must decide.
     busy = ["%s: %s" % (what, why) for what, why, routine in plan.left
             if routine]
@@ -670,13 +683,14 @@ def run_set(config, host, which, dry_run, out):
                    "\n".join("- " + f[len("FINDING: "):] for f in own)
                    or "- nothing"))
 
-    lines = ["# Sweeps %s %s" % (which, config.today), "", "Pool: " + pool, ""]
+    lines = ["# Sweeps %s %s" % (which, config.today), "",
+             "Pool: " + pool_line, ""]
     total = 0
     for name in names:
         lines.append("## " + name)
         failed, status, found = (
-            (True, "skipped: " + pool, []) if rc != 0
-            else run_foreman(config, host, run_dir, name, facts))
+            (True, "no route: " + no_route, []) if no_route
+            else run_foreman(config, host, run_dir, name, facts, route))
         mine = []
         if name == "stale-state":
             mine = own
