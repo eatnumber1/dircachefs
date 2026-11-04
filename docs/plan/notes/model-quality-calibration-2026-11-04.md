@@ -80,6 +80,9 @@ touches only `probe_fails_once.cc`).
 
 ### Scores against the re-checked key
 
+The re-check turned U1's key from MERGE to FIX. The other four verdicts
+stand.
+
 Verdicts only. Finding-level scoring is not done.
 
 | Model | U1 | U2 | U3 | U4 | K24 | Right |
