@@ -17,6 +17,7 @@ number is shown once, for the transition.
 | model-quality | Knuth (was foreman-13) |
 | rules | Church (foreman-14; from 2026-11-05, split out of tests) |
 | product | Brooks (foreman-15) |
+| durability | sub-foreman of Brooks; launches when the product moratorium lifts |
 
 ## Backlogs (no foreman yet)
 

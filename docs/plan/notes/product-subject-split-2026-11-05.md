@@ -37,8 +37,8 @@ Brooks reports to Main, so these are Main's decisions:
 6. When the moratorium lifts, Liskov becomes the namespace sub-foreman and
    Brooks launches the durability sub-foreman (its brief in the
    repository, registered under Brooks; Lamport launches and tracks it).
-7. The rules russ set on 2026-11-05 reach the subjects' contexts as they
-   land in `docs/rules/`.
+7. The rules russ set on 2026-11-05 reach the subjects' contexts as Church
+   (rules, foreman-14) lands them in `docs/rules/`.
 
 ## Sources and how the work was counted
 
