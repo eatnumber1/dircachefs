@@ -603,8 +603,8 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
     `ReachGuestRun`) and, with `guest` among the worker's operations in
     `MC_lane_containment.cfg`, that a guest run writes nothing; whether the
     bind widens a path is outside the model (`Write` ignores `mnt.devs`) and is
-    shown by the launcher and the guest test. Every dispatched worker and review needs it, since each
-    one runs Bazel; a foreman turn gets it with S7 (section 4). Acceptance
+    shown by the launcher and the guest test. Every dispatched worker and
+    review needs it, since each one runs Bazel; a foreman turn gets it with S7 (section 4). Acceptance
     cases: (a) `lane_sandbox_guest_test`,
     `ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`: foreman's own flags
     list `--devices=/dev/kvm` and a node there is seen and opened inside (the
