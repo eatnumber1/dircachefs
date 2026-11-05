@@ -30,7 +30,8 @@ import urllib.request
 URL = "https://api.cloudflare.com/client/v4/graphql"
 ALLOWANCE = 10000
 # Bounds a request that cannot say it is stuck: a bound on waiting, not a
-# measurement; russ approved 2026-11-05 (F485).
+# measurement; russ approved 2026-11-05 (F485: one timeout per external call,
+# no retry).
 TIMEOUT_S = 15
 USER_AGENT = "dcfs-cloudflare-meter/1"
 CONFIG = "~/.config/dcfs/cloudflare.toml"

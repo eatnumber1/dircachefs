@@ -42,9 +42,10 @@ DEEPSEEK_API = 'https://api.deepseek.com/'
 # urllib.request.urlopen's timeout parameter, this bounds each blocking socket
 # operation, not the whole request:
 # https://docs.python.org/3/library/urllib.request.html#urllib.request.urlopen
-# Keep the other harness meters' 15 seconds (opencode_go.py): a bound on
-# waiting, not a measurement; russ approved 2026-11-05 (F485). A timeout fails
-# the meter read, so paid work is refused.
+# Keep the other harness meters' 15 s (opencode_go.py); a timeout fails the
+# meter read, so paid work is refused. The 15 s is a bound on waiting, not a
+# measurement; russ approved 2026-11-05 (F485: one timeout per external call,
+# no retry).
 TIMEOUT_S = 15
 # russ, 2026-10-24: "Sounds good" to the OpenRouter guardrails plan;
 # these are dollars, not quotas.

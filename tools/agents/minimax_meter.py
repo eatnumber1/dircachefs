@@ -29,7 +29,8 @@ URL = "https://www.minimax.io/v1/token_plan/remains"
 # Bounds a request that cannot say it is stuck (docs/rules/style/no-timers.md,
 # rule-no-timers). The same bound as opencode_go.py; the live read on
 # 2026-11-04 answered in 0.5 s. The 15 s is a bound on waiting, not a
-# measurement; russ approved 2026-11-05 (F485).
+# measurement; russ approved 2026-11-05 (F485: one timeout per external call,
+# no retry).
 TIMEOUT_S = 15
 USER_AGENT = "dcfs-minimax-meter/1"
 KEY_FILE = "~/.config/opencode/minimax.key"

@@ -815,8 +815,9 @@ def read_claude_meter(env, runner):
         runner,
         env,
         cwd=env.main_repo,
-        # A bound on waiting, not a measurement; russ approved
-        # 2026-11-05 (F485).
+        # Bounds the child process, which cannot say it is stuck: a
+        # bound on waiting, not a measurement; russ approved
+        # 2026-11-05 (F485: one timeout per external call, no retry).
         timeout=90,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -830,8 +831,9 @@ def read_agy_meter(env, runner):
         ["agy", "-p", "/usage"],
         runner,
         env,
-        # A bound on waiting, not a measurement; russ approved
-        # 2026-11-05 (F485).
+        # Bounds the child process, which cannot say it is stuck: a
+        # bound on waiting, not a measurement; russ approved
+        # 2026-11-05 (F485: one timeout per external call, no retry).
         timeout=120,
         # The prompt is the -p argument (agy --help); an open stdin can hang.
         stdin=subprocess.DEVNULL,
@@ -853,8 +855,9 @@ def read_codex_meter(env, runner):
         runner,
         env,
         cwd=env.main_repo,
-        # A bound on waiting, not a measurement; russ approved
-        # 2026-11-05 (F485).
+        # Bounds the child process, which cannot say it is stuck: a
+        # bound on waiting, not a measurement; russ approved
+        # 2026-11-05 (F485: one timeout per external call, no retry).
         timeout=90,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -875,8 +878,9 @@ def read_go_meter(env, runner):
         runner,
         env,
         cwd=env.main_repo,
-        # A bound on waiting, not a measurement; russ approved
-        # 2026-11-05 (F485).
+        # Bounds the child process, which cannot say it is stuck: a
+        # bound on waiting, not a measurement; russ approved
+        # 2026-11-05 (F485: one timeout per external call, no retry).
         timeout=90,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -895,8 +899,9 @@ def read_cloudflare_meter(env, runner):
         runner,
         env,
         cwd=env.main_repo,
-        # A bound on waiting, not a measurement; russ approved
-        # 2026-11-05 (F485).
+        # Bounds the child process, which cannot say it is stuck: a
+        # bound on waiting, not a measurement; russ approved
+        # 2026-11-05 (F485: one timeout per external call, no retry).
         timeout=90,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -917,9 +922,9 @@ def read_minimax_meter(env, runner):
         cwd=env.main_repo,
         # Bounds the child process, which cannot say it is stuck
         # (docs/rules/style/no-timers.md, rule-no-timers). Its 90 s is
-        # the literal most read_* meters use (agy 120 s, read_ci 60
-        # s), each a bound on waiting, not a measurement; russ
-        # approved 2026-11-05 (F485).
+        # the literal most read_* meters use (agy 120 s, read_ci 60 s),
+        # each a bound on waiting, not a measurement; russ approved
+        # 2026-11-05 (F485: one timeout per external call, no retry).
         timeout=90,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -944,7 +949,8 @@ def read_ollama_meter(env, runner):
         # bound (ollama_meter.TIMEOUT_S, tested), so a stalled read
         # reports the meter's own failure first. 90 s is the literal
         # most read_* meters use (agy's is 120 s), each a bound on
-        # waiting, not a measurement; russ approved 2026-11-05 (F485).
+        # waiting, not a measurement; russ approved 2026-11-05 (F485:
+        # one timeout per external call, no retry).
         timeout=90,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -1223,8 +1229,9 @@ def read_ci(env):
         runner,
         env,
         cwd=env.main_repo,
-        # A bound on waiting, not a measurement; russ approved
-        # 2026-11-05 (F485).
+        # Bounds the child process, which cannot say it is stuck: a
+        # bound on waiting, not a measurement; russ approved
+        # 2026-11-05 (F485: one timeout per external call, no retry).
         timeout=60,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
