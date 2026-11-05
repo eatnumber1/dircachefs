@@ -6309,6 +6309,14 @@ TEST_F(DirCacheFSTest, TmpfileRowGoesAtTheStartAfterACrash) {
 class DirCacheFSDeathTest : public DirCacheFSTest {
  protected:
   DirCacheFSDeathTest() { GTEST_FLAG_SET(death_test_style, "threadsafe"); }
+
+  // Runs `request`, which must die of `violation`.
+  static void ExpectViolation(absl::FunctionRef<void()> request,
+                              const std::string &violation) {
+    // gtest's EXPECT_DEATH expands to an unchecked fprintf and an unbraced if.
+    // NOLINTNEXTLINE(cert-err33-c,readability-inconsistent-ifelse-braces)
+    EXPECT_DEATH(request(), violation);
+  }
 };
 using testonly::FakeBookkeeping;
 
@@ -6397,14 +6405,6 @@ class NoPhase1RefusalDeathTest : public DirCacheFSDeathTest {
         "entries of directory ",
         d_, " changed between the request's start and its phase 1.*",
         InRequest(op, d_));
-  }
-
-  // Runs `request`, which must die of `violation`.
-  static void ExpectViolation(absl::FunctionRef<void()> request,
-                              const std::string &violation) {
-    // gtest's EXPECT_DEATH expands to an unchecked fprintf and an unbraced if.
-    // NOLINTNEXTLINE(cert-err33-c,readability-inconsistent-ifelse-braces)
-    EXPECT_DEATH(request(), violation);
   }
 
   InodeId d_ = 0;
@@ -6904,6 +6904,48 @@ TEST_F(DirCacheFSDeathTest, AttributesCurrentWithAColumnNull) {
                    f, ": attributes recorded as current with a column NULL"));
 }
 
+// Schema v7 (btime design note, T19): an unknown birth time is both columns
+// NULL, so exactly one of them NULL is a corrupt row. The check does not wait
+// for the attributes to be recorded as current, and it names the pair, not
+// "a column NULL".
+TEST_F(DirCacheFSDeathTest, HalfABirthTimeSeconds) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ExpectViolation(
+      [&] {
+        EXPECT_THAT(db_.Exec(absl::StrCat(
+                        "UPDATE inodes SET btime_s = NULL, btime_ns = 5 "
+                        "WHERE id = ",
+                        f)),
+                    IsOk());
+        Getattr(kRootInode);
+      },
+      absl::StrCat("invariant violated: FAILED_PRECONDITION: tri-state: inode ",
+                   f, ": btime_s and btime_ns are not both NULL or both set"));
+}
+
+TEST_F(DirCacheFSDeathTest, HalfABirthTimeNanoseconds) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ExpectViolation(
+      [&] {
+        EXPECT_THAT(db_.Exec(absl::StrCat(
+                        "UPDATE inodes SET btime_s = 5, btime_ns = NULL "
+                        "WHERE id = ",
+                        f)),
+                    IsOk());
+        Getattr(kRootInode);
+      },
+      absl::StrCat("invariant violated: FAILED_PRECONDITION: tri-state: inode ",
+                   f, ": btime_s and btime_ns are not both NULL or both set"));
+}
+
 TEST_F(DirCacheFSDeathTest, GenerationAbove32Bits) {
   WriteFile(Path("f"));
   Start();
@@ -7058,6 +7100,28 @@ TEST_F(DirCacheFSTest, StubOfAnUnknownDentryIsLegal) {
   EXPECT_THAT(checker_->CheckAll(ctx_, Book()), IsOk());
   ASSERT_THAT(db_.Exec("DELETE FROM stubs WHERE id = -5"), IsOk());
   ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('u' AS BLOB)"),
+              IsOk());
+}
+
+// Schema v7 (btime design note, T18): attributes recorded as current may have
+// no birth time (both columns NULL: the backing did not report one), where
+// every other attribute column must be set.
+TEST_F(DirCacheFSTest, AttributesCurrentWithAnUnknownBirthTimeAreLegal) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET btime_s = NULL, "
+                                    "btime_ns = NULL WHERE id = ",
+                                    f)),
+              IsOk());
+  EXPECT_THAT(checker_->CheckChanged(ctx_, Book(), {}), IsOk());
+  EXPECT_THAT(checker_->CheckAll(ctx_, Book()), IsOk());
+  // The fixture's DESTROY checks again; leave the row as a v6 writer would.
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET btime_s = 0, "
+                                    "btime_ns = 0 WHERE id = ",
+                                    f)),
               IsOk());
 }
 

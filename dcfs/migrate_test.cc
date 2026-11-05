@@ -296,6 +296,173 @@ TEST_F(MigrateTest, V5DatabaseGainsTheDirtyRowsReason) {
   EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
 }
 
+// A fresh database made a v6 one, for the part of v6 that v7 changed: `stubs`
+// with NOT NULL birth-time columns, and cache_state's version. The two
+// triggers that name `stubs` are dropped and made again around it, as the
+// upgrade must (SQLite's ALTER TABLE RENAME fails on a trigger that names a
+// table that does not exist).
+absl::Status DowngradeToV6(sqlite3::Connection &db) {
+  return db.ExecScript(R"sql(
+    DROP TRIGGER dentries_unrefused;
+    DROP TRIGGER dentries_refused_deleted;
+    DROP TABLE stubs;
+    CREATE TABLE stubs (
+      id INTEGER PRIMARY KEY CHECK (id < 0),
+      parent INTEGER NOT NULL REFERENCES inodes (id) ON DELETE CASCADE,
+      name BLOB NOT NULL,
+      fuse_gen INTEGER NOT NULL,
+      mode INTEGER NOT NULL,
+      nlink INTEGER NOT NULL,
+      uid INTEGER NOT NULL,
+      gid INTEGER NOT NULL,
+      rdev INTEGER NOT NULL,
+      size INTEGER NOT NULL,
+      blocks INTEGER NOT NULL,
+      blksize INTEGER NOT NULL,
+      atime_s INTEGER NOT NULL,
+      atime_ns INTEGER NOT NULL,
+      mtime_s INTEGER NOT NULL,
+      mtime_ns INTEGER NOT NULL,
+      ctime_s INTEGER NOT NULL,
+      ctime_ns INTEGER NOT NULL,
+      btime_s INTEGER NOT NULL,
+      btime_ns INTEGER NOT NULL,
+      UNIQUE (parent, name)
+    ) STRICT;
+    CREATE TRIGGER dentries_unrefused AFTER UPDATE OF state ON dentries
+        WHEN OLD.state IN ('refused', 'unknown')
+             AND NEW.state IN ('present', 'absent') BEGIN
+      DELETE FROM stubs WHERE parent = OLD.parent AND name = OLD.name;
+    END;
+    CREATE TRIGGER dentries_refused_deleted AFTER DELETE ON dentries
+        WHEN OLD.state IN ('refused', 'unknown') BEGIN
+      DELETE FROM stubs WHERE parent = OLD.parent AND name = OLD.name;
+    END;
+    UPDATE cache_state SET schema_version = 6 WHERE id = 1;
+  )sql");
+}
+
+// Schema v7 (btime design note, T16): a v6 writer stored 0,0 for a birth time
+// the backing did not report; v7 stores NULL for unknown and reads a stored
+// 0,0 as the epoch. The upgrade therefore turns 0,0 into NULL, in `inodes` and
+// in `stubs` (rebuilt with nullable columns, its triggers made again), and
+// keeps every other birth time, a zero in one column included.
+TEST_F(MigrateTest, V6RowWithZeroBirthTimeReadsUnknown) {
+  RootIdentity root = TestRoot();
+  ASSERT_THAT(Migrate(db_, root), IsOk());
+  ASSERT_THAT(DowngradeToV6(db_), IsOk());
+  std::string device_bytes = root.device_id.Serialize();
+  // The ids and birth times of the rows below; the queries after the upgrade
+  // name the same ones in SQL.
+  constexpr int64_t kZeroBtimeInode = 7;
+  constexpr int64_t kKnownBtimeInode = 8;
+  constexpr int64_t kHalfBtimeInode = 9;
+  constexpr int64_t kBackingInoPerId = 10;
+  constexpr int64_t kBtimeSeconds = 1700000000;
+  constexpr int64_t kBtimeNanoseconds = 5;
+  constexpr int64_t kZeroBtimeStub = -5;
+  constexpr int64_t kKnownBtimeStub = -6;
+  constexpr int64_t kHalfBtimeStub = -7;
+  constexpr int64_t kStubBtimeSeconds = 100;
+  constexpr int64_t kStubBtimeNanoseconds = 200;
+  auto add_inode = [&](int64_t id, int64_t btime_s, int64_t btime_ns) {
+    ASSERT_OK_AND_ASSIGN(
+        sqlite3::Statement * insert,
+        db_.Prepared("INSERT INTO inodes (id, device_id, backing_ino, "
+                     "backing_gen, fuse_gen, btime_s, btime_ns) "
+                     "VALUES (?, ?, ?, 0, 1, ?, ?)"));
+    ASSERT_THAT(insert->Bind(1, id), IsOk());
+    ASSERT_THAT(insert->Bind(2, Blob(device_bytes)), IsOk());
+    ASSERT_THAT(insert->Bind(3, id * kBackingInoPerId), IsOk());
+    ASSERT_THAT(insert->Bind(4, btime_s), IsOk());
+    ASSERT_THAT(insert->Bind(5, btime_ns), IsOk());
+    ASSERT_THAT(insert->ExecuteOnce(), IsOk());
+  };
+  add_inode(kZeroBtimeInode, 0, 0);
+  add_inode(kKnownBtimeInode, kBtimeSeconds, kBtimeNanoseconds);
+  add_inode(kHalfBtimeInode, 0, kBtimeNanoseconds);
+  auto add_stub = [&](int64_t id, std::string_view name_hex, int64_t btime_s,
+                      int64_t btime_ns) {
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "INSERT INTO dentries (parent, name, state, inode) "
+                    "VALUES (1, x'",
+                    name_hex, "', 'refused', NULL)")),
+                IsOk());
+    // Every other column distinct, to see that the rebuild keeps them.
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "INSERT INTO stubs VALUES (", id, ", 1, x'", name_hex,
+                    "', 7, 16877, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, "
+                    "16, ",
+                    btime_s, ", ", btime_ns, ")")),
+                IsOk());
+  };
+  add_stub(kZeroBtimeStub, "61", 0, 0);
+  add_stub(kKnownBtimeStub, "62", kStubBtimeSeconds, kStubBtimeNanoseconds);
+  add_stub(kHalfBtimeStub, "63", 0, kBtimeNanoseconds);
+
+  ASSERT_THAT(Migrate(db_, root), IsOk());
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
+
+  EXPECT_THAT(CountRows(db_,
+                        "inodes WHERE id = 7 AND btime_s IS NULL AND "
+                        "btime_ns IS NULL"),
+              IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_,
+                        "inodes WHERE id = 8 AND btime_s = 1700000000 AND "
+                        "btime_ns = 5"),
+              IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_,
+                        "inodes WHERE id = 9 AND btime_s = 0 AND "
+                        "btime_ns = 5"),
+              IsOkAndHolds(1));
+  // The root, which no writer had set, was NULL and still is.
+  EXPECT_THAT(CountRows(db_,
+                        "inodes WHERE id = 1 AND btime_s IS NULL AND "
+                        "btime_ns IS NULL"),
+              IsOkAndHolds(1));
+
+  EXPECT_THAT(CountRows(db_,
+                        "stubs WHERE id = -5 AND btime_s IS NULL AND "
+                        "btime_ns IS NULL"),
+              IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_,
+                        "stubs WHERE id = -6 AND btime_s = 100 AND "
+                        "btime_ns = 200"),
+              IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_,
+                        "stubs WHERE id = -7 AND btime_s = 0 AND "
+                        "btime_ns = 5"),
+              IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_,
+                        "stubs WHERE parent = 1 AND fuse_gen = 7 AND "
+                        "mode = 16877 AND nlink = 2 AND uid = 3 AND gid = 4 "
+                        "AND rdev = 5 AND size = 6 AND blocks = 7 AND "
+                        "blksize = 8 AND atime_s = 11 AND atime_ns = 12 AND "
+                        "mtime_s = 13 AND mtime_ns = 14 AND ctime_s = 15 AND "
+                        "ctime_ns = 16"),
+              IsOkAndHolds(3));
+  // The rebuilt table takes an unknown birth time (the v6 columns were NOT
+  // NULL).
+  EXPECT_THAT(db_.Exec("INSERT INTO dentries (parent, name, state, inode) "
+                       "VALUES (1, x'64', 'refused', NULL)"),
+              IsOk());
+  EXPECT_THAT(db_.Exec("INSERT INTO stubs VALUES (-8, 1, x'64', 7, 16877, 2, "
+                       "0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 0, NULL, NULL)"),
+              IsOk());
+
+  // And its triggers were made again with it: a stub goes with its refusal.
+  EXPECT_THAT(CountRows(db_,
+                        "sqlite_master WHERE type = 'trigger' AND name IN "
+                        "('dentries_unrefused', 'dentries_refused_deleted')"),
+              IsOkAndHolds(2));
+  ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'absent' "
+                       "WHERE name = x'61'"),
+              IsOk());
+  EXPECT_THAT(CountRows(db_, "stubs WHERE id = -5"), IsOkAndHolds(0));
+  ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = x'62'"), IsOk());
+  EXPECT_THAT(CountRows(db_, "stubs WHERE id = -6"), IsOkAndHolds(0));
+}
+
 TEST_F(MigrateTest, WrongSchemaVersionFailsPrecondition) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
