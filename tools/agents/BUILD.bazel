@@ -1095,6 +1095,7 @@ py_library(
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":dashboard_lib",
         ":premerge_lib",
         ":review_verdict_lib",
     ],

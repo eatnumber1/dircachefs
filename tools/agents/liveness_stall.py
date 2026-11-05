@@ -4,12 +4,13 @@
 
     python3 -I tools/agents/liveness_stall.py --repo MAIN --lanes-dir DIR \\
         --records DASHBOARD_DIR --snapshot FILE --roster FILE --out FILE \\
-        [--main-ref main]
+        [--main-ref main] [--proc /proc]
 
 A foreman is stalled when a step of its lanes has a MERGE-class verdict (the
 deciding reviewer's, and every role's latest round passing: review_verdict)
 whose tip is not on main, and nothing shows it moving: no live foreman run on
-its lane, no new commit on the branch and no landing of it since the previous
+its lane (a process whose command line names the lane directory), no new
+commit on the branch and no landing of it since the previous
 check's snapshot. The word moving is written only for one of those three; a
 foreman with none is idle, and an idle foreman with a MERGE step unlanded is
 stalled. Escalation counts checks, not time: stalled at two consecutive
@@ -17,7 +18,7 @@ checks sets `escalate`, which Main hears of through the liveness collector of
 dashboard.py.
 
 Every word of a report comes from evidence read now (git, the verdict
-records, the process list) and from the previous snapshot; nothing is
+records, the process table) and from the previous snapshot; nothing is
 carried over from an earlier liveness.json, whose notes are claims, not
 evidence. The roster names each foreman and its lanes, and says whether a
 foreman is interactive (russ's own session: exempt), paused or retired.
@@ -27,14 +28,13 @@ import argparse
 import datetime
 import json
 import os
-import re
-import subprocess
 import sys
 
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import premerge  # noqa: E402
+import dashboard  # noqa: E402
 import review_verdict  # noqa: E402
 
 MOVING = "moving"
@@ -46,11 +46,11 @@ EXEMPT_STATES = {"interactive": "alive", "paused": "paused",
                  "retired": "retired"}
 # Consecutive stalled checks that escalate.
 ESCALATE_AFTER = 2
-# The `--lane N` (or `--lane=N`) of a foreman.py command line. `--lane-sandbox`
-# is another flag.
-LANE_FLAG = re.compile(r"--lane(?:=|\s+)([\w.]+)")
-FOREMAN_COMMAND = re.compile(r"(?<![\w.-])foreman(?:\.py)?(?=\s)")
 SHORT = 9
+PROC = "/proc"
+# The C++ foreman's own command, `foreman launch --lane=DIR ...`.
+CPP_FOREMAN = "foreman"
+LANE_FLAG = "--lane"
 
 
 class StallError(Exception):
@@ -58,13 +58,58 @@ class StallError(Exception):
     (docs/rules/process/fail-no-answer.md)."""
 
 
-def live_lanes(ps_text):
-    """The lanes a running foreman.py names in `ps -eo args` output."""
+def cpp_foreman_lane(argv):
+    """The `--lane=DIR` or `--lane DIR` of a `foreman launch` command line,
+    or None for any other."""
+    if (len(argv) < 2 or os.path.basename(argv[0]) != CPP_FOREMAN or
+            argv[1] != "launch"):
+        return None
+    rest = iter(argv[2:])
+    for arg in rest:
+        name, equals, value = arg.partition("=")
+        if name == LANE_FLAG:
+            return value if equals else next(rest, None)
+    return None
+
+
+def run_lane(argv):
+    """The lane directory a foreman command line names, or None for any
+    other command: foreman.py's second positional argument (dashboard.
+    parse_foreman_argv, the one reading of that command line) or the C++
+    foreman's --lane."""
+    parsed = dashboard.parse_foreman_argv(argv)
+    if parsed is not None:
+        return parsed["lane"] or None
+    return cpp_foreman_lane(argv)
+
+
+def live_lanes(proc_root=PROC):
+    """The real paths of the lane directories that running foreman commands
+    name, by `proc_root`/PID/cmdline; a relative lane is read against the
+    process's own working directory. A process that exits while it is read
+    is no evidence either way."""
     lanes = set()
-    for line in ps_text.splitlines():
-        if not FOREMAN_COMMAND.search(line):
+    try:
+        pids = os.listdir(proc_root)
+    except OSError as error:
+        raise StallError("the process table %s cannot be read: %s" %
+                         (proc_root, error))
+    for pid in pids:
+        if not pid.isdigit():
             continue
-        lanes.update(LANE_FLAG.findall(line))
+        where = os.path.join(proc_root, pid)
+        try:
+            with open(os.path.join(where, "cmdline"), "rb") as f:
+                text = f.read().decode(errors="replace")
+            lane = run_lane(text.rstrip("\0").split("\0"))
+            if lane is None:
+                continue
+            if not os.path.isabs(lane):
+                lane = os.path.join(os.readlink(os.path.join(where, "cwd")),
+                                    lane)
+        except OSError:
+            continue
+        lanes.add(os.path.realpath(lane))
     return lanes
 
 
@@ -120,16 +165,17 @@ def lane_reading(lane, lanes_dir, repo, main_ref, records, before, live):
     status, branch = review_verdict.git(path, "symbolic-ref", "--short",
                                         "-q", "HEAD")
     tip = review_verdict.resolve(path, "HEAD", "commit")
+    running = ["a live run on lane %s" % lane] if (
+        os.path.realpath(path) in live) else []
     if status != 0 or tip is None:
-        # No step branch is checked out: nothing there waits to land.
+        # No step branch is checked out: nothing there waits to land, but a
+        # run on the lane is still a run.
         return {"lane": lane, "branch": None, "tip": None, "landed": False,
-                "merge": False, "moving": [], "live": lane in live}
+                "merge": False, "moving": running}
     landed = on_main(repo, tip, main_ref)
     merge = (not landed and has_merge_verdict(
         records, review_verdict.resolve(path, tip, "tree")))
-    moving = []
-    if lane in live:
-        moving.append("a live run on lane %s" % lane)
+    moving = running
     if before is not None and before.get("tip") not in (None, tip):
         moving.append("a new commit on %s (lane %s)" % (branch, lane))
     if (before is not None and before.get("tip") and
@@ -138,10 +184,10 @@ def lane_reading(lane, lanes_dir, repo, main_ref, records, before, live):
         moving.append("%s landed since the last check (lane %s)" %
                       (branch, lane))
     return {"lane": lane, "branch": branch, "tip": tip, "landed": landed,
-            "merge": merge, "moving": moving, "live": lane in live}
+            "merge": merge, "moving": moving}
 
 
-def classify(foreman, readings, before):
+def classify(readings, before):
     """(state, note, stalled count) of one foreman from its lanes' readings
     and its count at the previous check."""
     moving = [reason for r in readings for reason in r["moving"]]
@@ -168,7 +214,7 @@ def foreman_report(foreman, readings, before):
         return {"name": foreman["name"], "state": EXEMPT_STATES[mode],
                 "escalate": False, "stalled_count": 0,
                 "note": "%s: exempt from the stall check" % mode}
-    state, note, count = classify(foreman, readings, before)
+    state, note, count = classify(readings, before)
     return {"name": foreman["name"], "state": state,
             "escalate": count >= ESCALATE_AFTER, "stalled_count": count,
             "note": note}
@@ -225,15 +271,7 @@ def read_roster(path):
     return roster
 
 
-def process_list():
-    done = subprocess.run(["ps", "-eo", "args"], capture_output=True,
-                          text=True, check=False)
-    if done.returncode != 0:
-        raise StallError("ps failed: %s" % done.stderr.strip())
-    return done.stdout
-
-
-def main(argv, ps_text=None, stderr=sys.stderr):
+def main(argv, stderr=sys.stderr):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True,
                         help="the main checkout, which lands are merged into")
@@ -244,10 +282,12 @@ def main(argv, ps_text=None, stderr=sys.stderr):
     parser.add_argument("--roster", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--main-ref", default="main")
+    parser.add_argument("--proc", default=PROC,
+                        help="the process table to read (default /proc)")
     args = parser.parse_args(argv)
     try:
         roster = read_roster(args.roster)
-        live = live_lanes(process_list() if ps_text is None else ps_text)
+        live = live_lanes(args.proc)
         report = check(roster, args.lanes_dir, args.repo, args.main_ref,
                        args.records, args.snapshot, live)
         premerge.write_json(args.out, report)

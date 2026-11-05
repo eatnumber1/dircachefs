@@ -1209,8 +1209,11 @@ absent, `interactive` (russ's own session, reported `alive`, never stalled),
 `paused` or `retired`. For each lane it reads the checked-out branch's tip, the
 verdict records of the tip's tree (`review_verdict`: the deciding reviewer has
 recorded and the latest round of every recorded role is MERGE or NITS-FIXED),
-whether the tip is an ancestor of main, the process list (`ps -eo args`: a
-running `foreman.py ... --lane N`) and the snapshot of the previous check. A
+whether the tip is an ancestor of main, the process table (`/proc/PID/cmdline`,
+or `--proc DIR`: a running `foreman.py STEP LANE BRANCH PROMPT_FILE`, read by
+`dashboard.parse_foreman_argv`, or `foreman launch --lane=DIR`, whose lane
+directory is the lane's, `lane-1` never `lane-14`) and the snapshot of the
+previous check. A
 foreman is:
 
 - `moving` only for a live run on one of its lanes, a new commit on a lane's
