@@ -37,6 +37,13 @@ current directory, which must be the coordinator's lane (a Claude session is
 stored per directory). A foreman session also sets DCFS_DISPATCHER_STATE, and
 then a run's end goes through foreman_session.py, which knows lane and model.
 
+A claude or agy route whose session has a state file beside the log
+(foreman-N.session.json, the same `session` id) is not resumed here: the
+notice goes through foreman_session.py, which queues it and starts a drainer
+only while it holds the session lock, so a wake never runs a turn beside
+another (F539; formal/foreman_inbox.tla, `wakeNoLock`). A route with no state
+file is resumed as above.
+
 A notice that cannot be delivered to a DCFS_DISPATCHER route (an expired
 `claude` login, say) is kept in the `pending` directory beside the log, one
 file per route, and goes out first, in order, with the next notice to that
@@ -147,6 +154,44 @@ def deliver(kind, target, message, run):
     return f"opencode run --session {target} exited {rc}: {out.strip()}"
 
 
+def session_state(kind, target, session_dir):
+    """The state file of the foreman session a `claude` or `agy` route names
+    (foreman-N.session.json in `session_dir`, whose `session` is the route's
+    id), or None."""
+    if kind not in ("claude", "agy") or not session_dir:
+        return None
+    try:
+        names = sorted(os.listdir(session_dir))
+    except OSError:
+        return None
+    for name in names:
+        if not name.endswith(".session.json"):
+            continue
+        path = os.path.join(session_dir, name)
+        try:
+            with open(path, encoding="utf-8") as f:
+                state = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(state, dict) and state.get("session") == \
+                target.split()[0]:
+            return path
+    return None
+
+
+def send_to_session(state, message, run):
+    """Sends `message` to the foreman session through foreman_session.py:
+    it queues the notice and starts a drainer only while it holds the session
+    lock, so no turn starts beside another (F539). Returns None on success,
+    else the error text."""
+    script = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "foreman_session.py")
+    rc, out = run([sys.executable, "-I", script, state, message], "")
+    if rc == 0:
+        return None
+    return f"foreman_session send to {state} exited {rc}: {out.strip()}"
+
+
 def append_log(log_path, line):
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     with open(log_path, "a") as f:
@@ -186,11 +231,14 @@ def write_pending(path, notices):
 
 
 def wake(message, switch_path, log_path, run, now, dispatcher=None,
-         pending_dir=None):
+         pending_dir=None, session_dir=None):
     """Delivers message; returns None on success, else the error text.
 
     With a dispatcher route and a pending_dir, notices kept by earlier failed
     deliveries to the route go first, and a failure keeps this one too.
+    A route of a foreman session that has a state file in `session_dir` is
+    sent through foreman_session.py and never resumed here: a resume would
+    run a turn beside the drainer's.
     """
     pending_path = None
     lock = None
@@ -214,7 +262,11 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
                 kept = True
         else:
             kind, target = parse_switch(switch_path)
-        error = deliver(kind, target, "\n".join(notices), run)
+        state = session_state(kind, target, session_dir) if dispatcher else None
+        if state:
+            error = send_to_session(state, "\n".join(notices), run)
+        else:
+            error = deliver(kind, target, "\n".join(notices), run)
         route = f"{kind} {target}"
         if pending_path and error is None:
             write_pending(pending_path, [])
@@ -259,7 +311,8 @@ def main(argv, env, run, log_path):
         argv[0], switch, log_path, run,
         lambda: datetime.datetime.now().isoformat(timespec="seconds"),
         dispatcher=env.get("DCFS_DISPATCHER"),
-        pending_dir=os.path.join(os.path.dirname(log_path), "pending"))
+        pending_dir=os.path.join(os.path.dirname(log_path), "pending"),
+        session_dir=os.path.dirname(log_path))
     if error is None:
         return 0
     print(f"wake_orchestrator: {error}", file=sys.stderr)

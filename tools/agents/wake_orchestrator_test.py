@@ -184,6 +184,68 @@ class WakeTest(unittest.TestCase):
             message, self.switch, self.log, runner, lambda: "T0",
             dispatcher=route, pending_dir=self.pending)
 
+    # A route whose session has a state file (foreman_session.py) is not
+    # resumed by the wake: the notice is sent through foreman_session.py,
+    # which queues it and lets the drainer, holding the session lock, read it.
+    # A wake that resumed the session itself ran beside a drainer's turn:
+    # two live agents on one session (F539, formal/foreman_inbox.tla,
+    # `wakeNoLock`).
+    def sessions(self, session="abc-123"):
+        directory = os.path.join(os.path.dirname(self.log), "sessions")
+        os.makedirs(directory)
+        state = os.path.join(directory, "foreman-3.session.json")
+        with open(state, "w") as f:
+            json.dump({"lane": "/lane", "model": "opus", "backend": "claude",
+                       "session": session}, f)
+        return directory, state
+
+    def wake_to_session(self, runner, message, route, directory):
+        return wake_orchestrator.wake(
+            message, self.switch, self.log, runner, lambda: "T0",
+            dispatcher=route, pending_dir=self.pending,
+            session_dir=directory)
+
+    def test_a_wake_of_a_foreman_session_is_sent_not_resumed(self):
+        directory, state = self.sessions()
+        runner = FakeRunner(0, "")
+        self.assertIsNone(self.wake_to_session(
+            runner, "run A finished", "claude abc-123 opus", directory))
+        (argv, _), = runner.calls
+        self.assertNotIn("--resume", argv)
+        self.assertEqual(os.path.basename(argv[-3]), "foreman_session.py")
+        self.assertEqual(argv[-2:], [state, "run A finished"])
+
+    def test_two_wakes_of_one_session_start_no_agent(self):
+        directory, _ = self.sessions()
+        runner = FakeRunner(0, "")
+        for message in ("run A finished", "run B finished"):
+            self.assertIsNone(self.wake_to_session(
+                runner, message, "claude abc-123 opus", directory))
+        self.assertEqual(len(runner.calls), 2)
+        for argv, _ in runner.calls:
+            self.assertNotIn("claude", [os.path.basename(a) for a in argv])
+
+    def test_a_failed_send_is_kept_like_a_failed_delivery(self):
+        directory, _ = self.sessions()
+        route = "claude abc-123 opus"
+        self.assertIn("exited 1", self.wake_to_session(
+            FakeRunner(1, "no space"), "run A finished", route, directory))
+        runner = FakeRunner(0, "")
+        self.assertIsNone(self.wake_to_session(
+            runner, "run B finished", route, directory))
+        self.assertIn("run A finished", runner.calls[0][0][-1])
+        self.assertIn("run B finished", runner.calls[0][0][-1])
+
+    def test_a_route_with_no_state_file_is_resumed_as_before(self):
+        directory, _ = self.sessions("another-session")
+        runner = FakeRunner(0, "")
+        with mock.patch.object(wake_orchestrator, "deliver",
+                               return_value=None) as deliver:
+            self.assertIsNone(self.wake_to_session(
+                runner, "run A finished", "claude abc-123 opus", directory))
+        deliver.assert_called_once()
+        self.assertEqual(runner.calls, [])
+
     def test_failed_dispatcher_notice_is_kept_for_the_next_delivery(self):
         route = "claude-code Foreman 3"
         # An expired login: the first delivery fails.

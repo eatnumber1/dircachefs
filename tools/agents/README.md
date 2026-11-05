@@ -5185,6 +5185,14 @@ opencode ses_0123abcd
 
 When you switch orchestrators, edit the switch file; nothing else changes.
 
+A `claude` or `agy` dispatcher route whose session has a state file beside the
+log (`foreman-N.session.json` with the same `session` id) is never resumed by
+the wake: the notice goes through `foreman_session.py STATE MESSAGE`, which
+queues it and starts a drainer only while it holds the session lock. Resumed
+by the wake, a run that ended beside a drainer's turn gave two live agents on
+one session file (Knuth, 2026-11-05, F539). A route with no state file is
+resumed as before.
+
 `DCFS_DISPATCHER` (a line in the same two forms) overrides the switch file:
 foreman sets it for the runs a foreman session launches ("Foreman sessions",
 above), so their end goes to that session. A malformed value is an error;
