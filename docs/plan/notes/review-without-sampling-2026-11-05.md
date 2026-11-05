@@ -179,7 +179,7 @@ This is the specification. The names are new and are written for checking.
     in different forms, one run each. One mutant per rule would be one
     trial: a rule caught once has a 95% lower bound on recall of 0.025. And
     "catch every mutant" fails good models: at per-rule recall 0.95 a model
-    passes a 13-rule slice 51% of the time, at 0.90 25%.
+    passes 13 mutants (one per rule) 51% of the time, at 0.90 25%.
   - **Bar.** Misses at most about 8% of trials, and no rule missed on all
     three. Without the floor, at 13 rules (39 trials, at most 3 misses) a
     slice passes 87% of the time at recall 0.95, 44% at 0.90 and 3% at
