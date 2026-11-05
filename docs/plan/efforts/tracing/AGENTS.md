@@ -11,7 +11,10 @@ Marker for a load check: FLOYD-INDEX-LOADED.
 | S0b | The flight-recorder model, `formal/flight_recorder.tla` | merged | F498 |
 | S1.0 | The guest probe, `//test/qemu:flight_probe_test` | merged | F498 |
 | S1.1 | Channel, survival and page-decoder guest tests, shared tracefs helpers | merged d68b019c | F498 |
-| S1.2 | The guest reader, init wait, host keep step, the decoder library, verdict tests, the time-limit kill and two-boot file names (S1.1's to-do) | queued; the virtio slot budget numbers go to Main first | F498 |
+| S1.2a | The flight stream library (frame format, decoder) | merged (a03202f5) | F498 |
+| S1.2b | The guest reader (drain per-CPU pages into frames) | merged (43ce4126) | F498 |
+| S1.2c | Two-boot file names: the file is named by the boot's log | merged (98ca33be) | F498 |
+| S1.2d | The init wait, the host keep step, the package-version and `uname -r` record, verdict tests and the time-limit kill | queued | F498 |
 | S2a | The request's `unique` published to the handlers and carried in `events::Request` | merged 839bed64 | F498 |
 | S2b | `unique` in the recorder's trace line and the real receive point marked | queued | F498 |
 | S3 | A non-fatal `trace_marker` sink; markers in order next to `fuse_request_send` | queued behind S2b | F498 |
