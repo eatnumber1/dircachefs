@@ -16,12 +16,12 @@ number is shown once, for the transition.
 | dedup | Milner (was foreman-12; starts after 2026-11-06) |
 | model-quality | Knuth (was foreman-13) |
 | rules | Church (foreman-14; from 2026-11-05, split out of tests) |
+| product | Brooks (foreman-15) |
 
 ## Backlogs (no foreman yet)
 
 | Backlog | Note |
 |---|---|
-| product | none until the product moratorium (F297) exits with the P6 trial |
 | style-matcher | future effort |
 | test-speed | future effort |
 | clang-tooling | future effort |
