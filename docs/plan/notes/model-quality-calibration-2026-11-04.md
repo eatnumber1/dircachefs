@@ -301,10 +301,10 @@ unanswered, and matched only open-book (not counted).
 The t2-d screen (closed book, 14 prompts) on the free daily neuron
 allowance, 2026-11-04 to 2026-11-05 UTC. gemma-4-26b-a4b-it and
 glm-4.7-flash ran in the trial's `cf_daily.sh`, and the others in Knuth's
-`cf_screen.sh` with the same kit, agent and command. The answers and the scorer's output are in
-`model-trial-2026-10-21/runs/dec-2026-11-05/` (`scores.txt`), scored by
-`score_screen.py` (section 5). The bar is at least 12 of 14 matched or
-partly matched and at most 1 wrong.
+`cf_screen.sh` with the same kit, agent and command. The answers and the
+scorer's output are in `model-trial-2026-10-21/runs/dec-2026-11-05/`
+(`scores.txt`), scored by `score_screen.py` (section 5). The bar is at least
+12 of 14 matched or partly matched and at most 1 wrong.
 
 | Model | Prompts answered | M | P | X | Bar |
 |---|---|---|---|---|---|
