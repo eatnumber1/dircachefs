@@ -22,10 +22,20 @@ using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
+// Byte offsets in a frame, from the FLT1 layout in flight_stream.h, and in a
+// page, from the header in flight_decoder.h.
+constexpr size_t kMagicOffset = 0;
+constexpr size_t kLengthOffset = 6;
+constexpr size_t kReservedLastOffset = 11;
+constexpr size_t kPageDataOffset = 16;
+// A record's header (flight_decoder.h) is 4 bytes; the payload follows it.
+constexpr size_t kRecordHeaderBytes = 4;
+
 auto Event(uint16_t cpu, uint64_t timestamp, const std::string &record) {
-  return AllOf(Field(&FlightFrameEvent::cpu, cpu),
-               Field(&FlightFrameEvent::timestamp, timestamp),
-               Field(&FlightFrameEvent::payload, record.substr(4)));
+  return AllOf(
+      Field(&FlightFrameEvent::cpu, cpu),
+      Field(&FlightFrameEvent::timestamp, timestamp),
+      Field(&FlightFrameEvent::payload, record.substr(kRecordHeaderBytes)));
 }
 
 TEST(FlightStreamTest, MergesTwoCpusByCounterThenCpuThenArrival) {
@@ -78,14 +88,14 @@ TEST(FlightStreamTest, EncodesTheSpecifiedLittleEndianHeaderAndExactPage) {
 
 TEST(FlightStreamTest, RefusesBadMagic) {
   std::string frame = EncodeFlightFrame(0, Page(0, ""));
-  frame[0] = 'x';
+  frame[kMagicOffset] = 'x';
   EXPECT_THAT(DecodeFlightStream(frame),
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("magic")));
 }
 
 TEST(FlightStreamTest, RefusesNonzeroReserved) {
   std::string frame = EncodeFlightFrame(0, Page(0, ""));
-  frame[11] = 1;
+  frame[kReservedLastOffset] = 1;
   EXPECT_THAT(
       DecodeFlightStream(frame),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("reserved")));
@@ -93,8 +103,8 @@ TEST(FlightStreamTest, RefusesNonzeroReserved) {
 
 TEST(FlightStreamTest, RefusesZeroLength) {
   std::string frame = EncodeFlightFrame(0, Page(0, ""));
-  frame[6] = 0;
-  frame[7] = 0;
+  frame[kLengthOffset] = 0;
+  frame[kLengthOffset + 1] = 0;
   EXPECT_THAT(
       DecodeFlightStream(frame),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("length")));
@@ -102,7 +112,7 @@ TEST(FlightStreamTest, RefusesZeroLength) {
 
 TEST(FlightStreamTest, RefusesLength4097EvenIfThePageIsCut) {
   std::string frame = EncodeFlightFrame(0, Page(0, ""));
-  frame[6] = 1;
+  frame[kLengthOffset] = 1;
   EXPECT_THAT(
       DecodeFlightStream(frame),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("length")));
@@ -117,7 +127,7 @@ TEST(FlightStreamTest, NamesTheOneBasedFrameWhenAPageIsNotDecodable) {
 
 TEST(FlightStreamTest, SumsMissedCountsAndCountsUnknownLossAsOne) {
   std::string stored = Page(0, "", kMissedEvents | kMissedStored);
-  stored[16] = 42;
+  stored[kPageDataOffset] = 42;
   auto stream = DecodeFlightStream(
       EncodeFlightFrame(0, stored) + EncodeFlightFrame(1, stored) +
       EncodeFlightFrame(0, Page(0, "", kMissedEvents)) +

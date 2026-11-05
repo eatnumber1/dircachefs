@@ -6,6 +6,7 @@
 #ifndef TEST_QEMU_FLIGHT_DECODER_H_
 #define TEST_QEMU_FLIGHT_DECODER_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -32,6 +33,10 @@ struct FlightPage {
   uint64_t missed_count = 0;
   std::vector<FlightEvent> events;
 };
+
+// Appends the low `width` bytes of `value`, least significant first: the byte
+// order of the pages and frames (x86_64 only), written in one place.
+void AppendLittleEndian(std::string &out, uint64_t value, size_t width);
 
 // Decodes one page as `trace_pipe_raw` returned it. An error is a page the
 // format does not allow: shorter than its header, a commit count past its end,

@@ -7,6 +7,8 @@
 #include <string>
 #include <string_view>
 
+#include "test/qemu/flight_decoder.h"
+
 namespace dcfs::testonly {
 
 // Page layout from ring_buffer.c, v6.18.59; shared by the page and stream
@@ -16,15 +18,9 @@ constexpr size_t kHeaderBytes = 16;
 constexpr uint64_t kMissedEvents = 1ULL << 31;
 constexpr uint64_t kMissedStored = 1ULL << 30;
 
-inline void PutU32(std::string &s, uint32_t v) {
-  for (int i = 0; i < 4; ++i)
-    s.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
-}
+inline void PutU32(std::string &s, uint32_t v) { AppendLittleEndian(s, v, 4); }
 
-inline void PutU64(std::string &s, uint64_t v) {
-  for (int i = 0; i < 8; ++i)
-    s.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
-}
+inline void PutU64(std::string &s, uint64_t v) { AppendLittleEndian(s, v, 8); }
 
 // A record header: type_len in the low 5 bits, time_delta in the high 27.
 inline uint32_t Header(uint32_t type_len, uint32_t time_delta) {
@@ -32,7 +28,8 @@ inline uint32_t Header(uint32_t type_len, uint32_t time_delta) {
 }
 
 // A print event (trace_marker, type 5) of 6 words: the trace_entry (8 bytes),
-// the ip (8 bytes) and 8 bytes of text, as in the survey's example.
+// the ip (8 bytes) and 8 bytes of text, as in the survey and design note's
+// example (docs/plan/notes/kernel-tracing-2026-10-31.md).
 inline std::string PrintEvent(uint32_t time_delta, std::string_view text8) {
   std::string e;
   PutU32(e, Header(6, time_delta));

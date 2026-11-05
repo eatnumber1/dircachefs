@@ -529,6 +529,7 @@ cc_library(
     name = "flight_decoder_test_helpers",
     testonly = 1,
     hdrs = ["flight_decoder_test_helpers.h"],
+    deps = [":flight_decoder"],
 )
 
 cc_library(
@@ -556,7 +557,6 @@ cc_test(
         ":flight_stream",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],
 )

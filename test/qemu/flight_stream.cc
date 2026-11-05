@@ -20,15 +20,12 @@ namespace {
 // FLT1 layout documented by EncodeFlightFrame in flight_stream.h.
 constexpr uint32_t kMagic = 0x31544c46;
 constexpr size_t kFrameHeaderBytes = 12;
+// A trace_pipe_raw read returns at most one page, 4096 bytes on x86_64
+// (ring_buffer.c, Linux v6.18.59; flight_decoder.cc).
 constexpr size_t kMaxPageBytes = 4096;
 
-void AppendLittleEndian(std::string &out, uint32_t value, size_t width) {
-  for (size_t i = 0; i < width; ++i) {
-    out.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
-  }
-}
-
-uint32_t LittleEndian(std::string_view bytes, size_t offset, size_t width) {
+constexpr uint32_t LittleEndian(std::string_view bytes, size_t offset,
+                                size_t width) {
   uint32_t value = 0;
   for (size_t i = 0; i < width; ++i) {
     value |= static_cast<uint32_t>(static_cast<uint8_t>(bytes[offset + i]))
@@ -86,8 +83,9 @@ absl::StatusOr<FlightStream> DecodeFlightStream(std::string_view bytes) {
 
     out.missed_events += page->missed_count;
     if (page->missed_events && page->missed_count == 0) {
-      // A loss flag without a stored count still proves at least one loss;
-      // zero would falsely report a lossless stream.
+      // RB_MISSED_EVENTS without RB_MISSED_STORED (ring_buffer.c, Linux
+      // v6.18.59) says events were lost and not how many: at least one, and
+      // zero would report a lossless stream.
       ++out.missed_events;
     }
     for (auto &event : page->events) {

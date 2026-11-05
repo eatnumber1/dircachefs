@@ -164,4 +164,10 @@ absl::StatusOr<FlightPage> DecodeFlightPage(std::string_view page) {
   return out;
 }
 
+void AppendLittleEndian(std::string &out, uint64_t value, size_t width) {
+  for (size_t i = 0; i < width; ++i) {
+    out.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
+  }
+}
+
 }  // namespace dcfs::testonly
