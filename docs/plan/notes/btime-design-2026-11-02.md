@@ -730,11 +730,10 @@ The guard T25 belongs to no case: it passes today and keeps S2's
 The table is consistent with sections 3, 4 and 6: every member of
 `BtimeBugs` in section 3.1 is set by at least one cell (`"upsert_raw"` by
 three, `"unknown_as_zero"`, `"refresh_raw"` and `"refresh_overwrite"` by
-two each); every test of section 4 is in one case's row (two for T23 and T27) or is
-the guard;
-every red test is the first commit of its fix slice in section 6, and S0a
-and S0b come before them all. One case has no cell in this note: C10,
-whose cell is 25.40's (R8).
+two each); every test of section 4 is in one case's row (two for T23
+and T27) or is the guard; every red test is the first commit of its fix
+slice in section 6, and S0a and S0b come before them all. One case has
+no cell in this note: C10, whose cell is 25.40's (R8).
 
 ## 6. Slices
 
@@ -930,10 +929,10 @@ model before it was disposed of; all of them held.
 carries its reason. Every case C1a-C10 has one row in section 5, and one
 cell or more (C6b shares C6a's, C1c has two, C8's is the recorder's rule (R10),
 and C10's is 25.40's) and at least one red test of section 4; every test
-T1-T28 belongs to one case (two for T23 and T27) or is the guard T25; and every fix slice of
-section 6 (S4, S2, S7) comes after S0a (and S0b, for the refresh line) and
-has its red tests as its first commit (R8), as the order table in section 6
-shows.
+T1-T28 belongs to one case (two for T23 and T27) or is the guard T25;
+and every fix slice of section 6 (S4, S2, S7) comes after S0a (and S0b,
+for the refresh line) and has its red tests as its first commit (R8), as
+the order table in section 6 shows.
 
 ### S0a: what the model changed
 
