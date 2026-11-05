@@ -6,12 +6,13 @@
 NAME is a foreman's name from the table of docs/plan/efforts/README.md
 (Hopper, Lamport, ...), or its `foreman-N`. A foreman marked interactive
 (`"mode": "interactive"` in its session file, which is set by hand until
-step-interactive's mode lands) is refused: a queued message would start a
-headless turn beside its live session; use SendMessage. Brooks is not in the
-table, so tell cannot name him until he has a row there.
-The message goes through foreman_session.py to ~/.cache/dcfs/foreman-N.session.json, the way every
-message between foremen travels (docs/rules/process/escalate-to-main.md);
-Main does not relay them. A name the table does not list is refused and the
+the interactive mode lands) is refused: a queued message would start a
+headless turn beside its live session; use SendMessage. Brooks is not in
+the table, so tell cannot name it until it has a row there.
+The message goes through foreman_session.py to
+~/.cache/dcfs/foreman-N.session.json, the way every message between
+foremen travels (docs/rules/process/escalate-to-main.md); Main does not
+relay them. A name the table does not list is refused and the
 valid ones are listed. See README.md in this directory ("tell").
 """
 
@@ -45,9 +46,10 @@ def foremen(text):
 
 def interactive(state):
     """Whether the session file marks a live session of russ's
-    (`"mode": "interactive"`, foreman_session.py): a message queued for it
+    (`"mode": "interactive"`): a message queued for it
     would start a headless turn beside the live one. A file that cannot be
-    read is not marked here; foreman_session.py answers for it."""
+    read is not marked here; the foreman_session.py the message goes
+    through answers for it."""
     try:
         with open(state, encoding="utf-8") as f:
             return json.load(f).get("mode") == "interactive"

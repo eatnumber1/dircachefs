@@ -127,7 +127,7 @@ gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1
 # each foreman exists there. That does not hold everywhere: a foreman inside a
 # lane sandbox (its own PID namespace) counts only its own processes, so the
 # limit can be overshot; and two foremen that start together can each see the
-# other and both be refused. Row F531 puts both in the model.
+# other and both be refused. Row F531 puts both gaps in the model.
 # formal/foreman.tla has the lane claims and the quota holds, not a per-pool
 # count.
 admission | tools/agents/admission.py | - | -

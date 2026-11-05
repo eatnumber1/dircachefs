@@ -1241,6 +1241,11 @@ answer, not "no pools".
   queued jobs is not applied yet (F530); the priority still takes no
   exemption from the budget.
 
+The count has two known gaps, both in row F531, which puts them in the
+model: a foreman inside a lane sandbox sees only its own PID namespace, so
+the limit can be overshot; and two foremen that start together can each
+count the other and both be refused.
+
 The tests are `//tools/agents:admission_test`. foreman.py calls it by
 default (the freeze exception of
 [foreman-py-freeze](../../docs/rules/process/foreman-py-freeze.md)).

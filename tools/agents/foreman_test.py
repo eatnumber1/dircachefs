@@ -26,6 +26,7 @@ import urllib.error
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import admission
 import bash_guard
 import cloudflare_meter
 import codex_meter
@@ -9799,6 +9800,30 @@ class OpencodeBackendTest(unittest.TestCase):
                          "agy/gemini-x")
         self.assertEqual(foreman.route_entry("opencode", "a/b"), "a/b")
 
+    def test_a_suffixed_claude_model_is_asked_by_its_bare_entry(self):
+        self.assertEqual(foreman.route_entry("claude", "opus[1m]"),
+                         "max/opus")
+
+    def test_admission_resolves_backends_as_foreman_does(self):
+        # admission.py keeps its own copy (it runs without foreman.py); this
+        # is the one place the two are compared.
+        self.assertEqual(admission.CLAUDE_ALIASES,
+                         foreman.CLAUDE_MODEL_ALIASES)
+        models = ["a/b", "a/b[1m]", "gemini-x", "claude-opus-4", "gpt-5",
+                  *foreman.CLAUDE_MODEL_ALIASES,
+                  *(m + "[1m]" for m in foreman.CLAUDE_MODEL_ALIASES)]
+        for model in models:
+            for backend in ("auto", "agy", "claude", "opencode"):
+                self.assertEqual(admission.choose_backend(backend, model),
+                                 foreman.choose_backend(backend, model),
+                                 (backend, model))
+
+    def test_admission_reviews_with_foremans_defaults(self):
+        argv = ["--model", "opus", "--review-backend", "claude"]
+        self.assertEqual(
+            admission.job_entries(argv),
+            ["max/opus", "max/" + foreman.DEFAULT_CLAUDE_REVIEW_MODEL])
+
     def _real_admission(self, pools, marks=None, extra_env=None):
         """The real admission.py as the command, with a pools file."""
         path = os.path.join(self.root, "pools.toml")
@@ -10002,12 +10027,14 @@ class OpencodeBackendTest(unittest.TestCase):
         return os.path.exists(path)
 
     def test_workers_ai_under_the_ceiling_starts(self):
-        cmd = self._cloudflare(0, "daily  42.0% used  resets 2026-11-06T00:00:00Z\n")
+        cmd = self._cloudflare(
+            0, "daily  42.0% used  resets 2026-11-06T00:00:00Z\n")
         self.assertEqual(self._run(model=self.CF_MODEL, cloudflare_cmd=cmd), 0)
         self.assertTrue(self._cloudflare_calls())
 
     def test_workers_ai_at_the_ceiling_is_refused_with_nothing_started(self):
-        cmd = self._cloudflare(0, "daily  95.0% used  resets 2026-11-06T00:00:00Z\n")
+        cmd = self._cloudflare(
+            0, "daily  95.0% used  resets 2026-11-06T00:00:00Z\n")
         err = self._refused(model=self.CF_MODEL, cloudflare_cmd=cmd)
         self.assertIn("95.0%", err)
         self.assertIn("not starting", err)
@@ -10034,8 +10061,8 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertIn("99.5%", err)
 
     def test_workers_ai_with_an_unreadable_meter_is_refused(self):
-        for cmd in (self._cloudflare(1, "", "cloudflare_meter: request failed\n"),
-                    self._cloudflare(0, "garbage\n"),
+        failed = self._cloudflare(1, "", "cloudflare_meter: request failed\n")
+        for cmd in (failed, self._cloudflare(0, "garbage\n"),
                     ["/nonexistent/meter"]):
             err = self._refused(model=self.CF_MODEL, cloudflare_cmd=cmd)
             self.assertIn("Workers AI", err)

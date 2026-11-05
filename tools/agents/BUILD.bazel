@@ -207,6 +207,7 @@ py_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":admission_lib",
         ":bash_guard_lib",
         ":cloudflare_meter_lib",
         ":codex_meter_lib",
