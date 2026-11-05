@@ -517,6 +517,43 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":flight_decoder",
+        ":flight_decoder_test_helpers",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "flight_decoder_test_helpers",
+    testonly = 1,
+    hdrs = ["flight_decoder_test_helpers.h"],
+)
+
+cc_library(
+    name = "flight_stream",
+    testonly = 1,
+    srcs = ["flight_stream.cc"],
+    hdrs = ["flight_stream.h"],
+    deps = [
+        ":flight_decoder",
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_builder",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "flight_stream_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flight_stream_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":flight_decoder_test_helpers",
+        ":flight_stream",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",

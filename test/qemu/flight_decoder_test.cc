@@ -15,6 +15,7 @@
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/flight_decoder_test_helpers.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -24,52 +25,6 @@ using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::HasSubstr;
-
-constexpr size_t kPageSize = 4096;
-constexpr size_t kHeaderBytes = 16;
-constexpr uint64_t kMissedEvents = 1ULL << 31;
-constexpr uint64_t kMissedStored = 1ULL << 30;
-
-void PutU32(std::string &s, uint32_t v) {
-  for (int i = 0; i < 4; ++i)
-    s.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
-}
-
-void PutU64(std::string &s, uint64_t v) {
-  for (int i = 0; i < 8; ++i)
-    s.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
-}
-
-// A record header: type_len in the low 5 bits, time_delta in the high 27.
-uint32_t Header(uint32_t type_len, uint32_t time_delta) {
-  return type_len | (time_delta << 5);
-}
-
-// A print event (trace_marker, type 5) of 6 words: the trace_entry (8 bytes),
-// the ip (8 bytes) and 8 bytes of text, as in the survey's example.
-std::string PrintEvent(uint32_t time_delta, std::string_view text8) {
-  std::string e;
-  PutU32(e, Header(6, time_delta));
-  e.push_back(5);
-  e.push_back(0);                    // type 5, as a u16
-  e.push_back(0);                    // flags
-  e.push_back(0);                    // preempt count
-  PutU32(e, 1234);                   // pid
-  PutU64(e, 0xffffffff81302010ULL);  // ip
-  e += std::string(text8);
-  return e;
-}
-
-// A page: the header and `records`, committed as is, zero filled.
-std::string Page(uint64_t time_stamp, const std::string &records,
-                 uint64_t commit_flags = 0) {
-  std::string p;
-  PutU64(p, time_stamp);
-  PutU64(p, records.size() | commit_flags);
-  p += records;
-  p.resize(kPageSize, '\0');
-  return p;
-}
 
 TEST(FlightDecoderTest, DecodesTheWorkedExample) {
   std::string records = PrintEvent(0, std::string_view("hello\n\0\0", 8));
