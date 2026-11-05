@@ -14,6 +14,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -519,6 +520,233 @@ TEST(Weakens, AFailingGitLogIsAnError) {
   EXPECT_THAT(
       Check(runner, MakeOptions()),
       StatusIs(absl::StatusCode::kInternal, HasSubstr("unscripted command")));
+}
+
+TEST(Weakens, ParseDiffReadsContextNoNewlineAndSeveralHunks) {
+  std::string diff =
+      "diff --git a/x_test.cc b/x_test.cc\n"
+      "--- a/x_test.cc\n"
+      "+++ b/x_test.cc\n"
+      "@@ -1,2 +1,2 @@\n"
+      " context\n"
+      "-old\n"
+      "+new\n"
+      "\\ No newline at end of file\n"
+      "@@ -10 +10 @@\n"
+      "-b\n"
+      "+c\n"
+      "diff --git a/y b/y\n"
+      "@@ -1 +1 @@\n"
+      "-q\n"
+      "+r\n"
+      "\n";
+  ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseDiff(diff));
+  ASSERT_EQ(files.size(), 2);
+  ASSERT_EQ(files[0].hunks.size(), 2);
+  EXPECT_EQ(files[0].hunks[0].lines.size(), 3);
+  EXPECT_EQ(files[0].hunks[1].old_start, 10);
+  EXPECT_EQ(files[1].hunks.size(), 1);
+}
+
+TEST(Weakens, ParseDiffRefusesAHunkBeforeAnyFile) {
+  EXPECT_THAT(ParseDiff("@@ -1 +1 @@\n"),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("before any")));
+}
+
+TEST(Weakens, ParseDiffRefusesUnreadableHunkHeaders) {
+  std::vector<std::string> headers = {"@@ -1",       "@@ -1 +b @@",
+                                      "@@ -a +1 @@", "@@ -1,x +1 @@",
+                                      "@@ -1 x1 @@", "@@ -1 +1,y @@"};
+  for (const std::string &header : headers) {
+    std::string file = "diff --git a/x b/x\n";
+    EXPECT_THAT(ParseDiff(absl::StrCat(file, header, "\n")),
+                StatusIs(absl::StatusCode::kInternal,
+                         HasSubstr("unreadable hunk header")))
+        << header;
+    // The same header after a good hunk is read at the hunk level.
+    EXPECT_THAT(
+        ParseDiff(absl::StrCat(file, "@@ -1 +1 @@\n-a\n+b\n", header, "\n")),
+        StatusIs(absl::StatusCode::kInternal,
+                 HasSubstr("unreadable hunk header")))
+        << header;
+  }
+}
+
+TEST(Weakens, NameAttributeSkipsLinesThatAreNotAQuotedName) {
+  std::vector<std::string> lines = {"srcs = [],",     "name",
+                                    "name =",         "name = foo,",
+                                    "name = \"open,", "  name = 'quoted',"};
+  EXPECT_EQ(NameAttribute(lines), "quoted");
+  lines.pop_back();
+  EXPECT_EQ(NameAttribute(lines), std::nullopt);
+}
+
+TEST(Weakens, NormalizeReadsHexDecimalAndSuffixedNumbers) {
+  EXPECT_EQ(Normalize("EXPECT_EQ(x, 0x1Fu)"), "M(x, N)");
+  EXPECT_EQ(Normalize("y = 1.5f + 2. + 30UL"), "y = N + N + N");
+  EXPECT_EQ(Normalize("foo1 + 0X"), "foo1 + N");
+}
+
+TEST(Weakens, NormalizeReadsEscapedAndUnclosedLiterals) {
+  EXPECT_EQ(Normalize(R"(a = "x\"y" + '\'')"), "a = S + S");
+  EXPECT_EQ(Normalize(R"(a = "unclosed)"), "a = S");
+  EXPECT_EQ(Normalize(R"(a = "end\)"), "a = S");
+}
+
+TEST(Weakens, NormalizeAbsorbsPythonAssertMethodsOnly) {
+  EXPECT_EQ(Normalize("self.assertEqual(a, 1)"), "self.assert(a, N)");
+  EXPECT_EQ(Normalize("assert x"), "assert x");
+  EXPECT_EQ(Normalize("assertion(x)"), "assertion(x)");
+  EXPECT_EQ(Normalize("asser(x)"), "asser(x)");
+}
+
+TEST(Weakens, WaiverOfAnEmptyMessageOrOnlyBlankLinesIsNone) {
+  EXPECT_EQ(Waiver(""), std::nullopt);
+  EXPECT_EQ(Waiver("\n  \n\n"), std::nullopt);
+  EXPECT_EQ(Waiver("subject\n\nWeakens: why\n\n\n"), "why");
+}
+
+TEST(Weakens, AStarlarkTestCallWithoutANameIsNamedByItsMacro) {
+  std::string diff =
+      "diff --git a/tools/BUILD.bazel b/tools/BUILD.bazel\n"
+      "--- a/tools/BUILD.bazel\n"
+      "+++ b/tools/BUILD.bazel\n"
+      "@@ -10,3 +9,0 @@\n"
+      "-qemu_cc_test(\n"
+      "+other(\n"
+      "-)\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: drop\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_EQ(report.commits.size(), 1);
+  ASSERT_EQ(report.commits[0].findings.size(), 1);
+  EXPECT_EQ(report.commits[0].findings[0].name, "qemu_cc_test");
+}
+
+TEST(Weakens, AnIdenticalAddedLineIsNotAChangedValue) {
+  std::string diff =
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -5 +5 @@\n"
+      "-  EXPECT_EQ(a, 42);\n"
+      "+  EXPECT_EQ(a, 42);\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: move\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_THAT(report.commits, IsEmpty());
+}
+
+TEST(Weakens, CheckNamesWhichGitCallFailed) {
+  ScriptedRunner none;
+  Options no_last = {.first = kFirst, .last = ""};
+  EXPECT_THAT(Check(none, no_last),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(Check(none, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal));
+
+  ScriptedRunner first_only;
+  first_only
+      .answers["git rev-parse --verify " + std::string(kFirst) + "^{commit}"] =
+      Exit(0, kFirst);
+  EXPECT_THAT(Check(first_only, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal));
+
+  ScriptedRunner no_list = first_only;
+  no_list
+      .answers["git rev-parse --verify " + std::string(kLast) + "^{commit}"] =
+      Exit(0, kLast);
+  EXPECT_THAT(Check(no_list, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal));
+
+  ScriptedRunner no_diff = no_list;
+  no_diff
+      .answers["git rev-list --reverse " + std::string(kFirst) + ".." + kLast] =
+      Exit(0, "");
+  EXPECT_THAT(Check(no_diff, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal));
+}
+
+TEST(Weakens, AnUnreadableDiffIsAnError) {
+  ScriptedRunner runner = TwoCommits("@@ -1 +1 @@\n", "msg\n");
+  EXPECT_THAT(Check(runner, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("before any")));
+}
+
+TEST(Weakens, DeclarationsThatAreNotDeclarationsAreNone) {
+  EXPECT_EQ(ShellTest("foo_test"), std::nullopt);
+  EXPECT_EQ(GtestCase("TEST(Foo)"), std::nullopt);
+  EXPECT_EQ(GtestCase("TEST(, b)"), std::nullopt);
+  EXPECT_EQ(GtestCase("TEST(a, )"), std::nullopt);
+  EXPECT_EQ(PythonTest("def foo"), std::nullopt);
+  EXPECT_EQ(PythonTest("def helper(x):"), std::nullopt);
+  EXPECT_EQ(PythonTest("def (x):"), std::nullopt);
+  EXPECT_EQ(StarlarkTest("foo_test"), std::nullopt);
+  EXPECT_EQ(StarlarkTest("foo_test = 1"), std::nullopt);
+}
+
+TEST(Weakens, NormalizeEdgesOfNumbersNamesAndAsserts) {
+  EXPECT_EQ(Normalize("0"), "N");
+  EXPECT_EQ(Normalize("7"), "N");
+  EXPECT_EQ(Normalize("1."), "N");
+  EXPECT_EQ(Normalize("1.5"), "N");
+  EXPECT_EQ(Normalize("0y"), "Ny");
+  EXPECT_EQ(Normalize("5l + 2F"), "N + N");
+  EXPECT_EQ(Normalize("foobarbaz(x)"), "foobarbaz(x)");
+  EXPECT_EQ(Normalize("ASSERT_TRUE(x)"), "M(x)");
+  EXPECT_EQ(Normalize("_x"), "_x");
+}
+
+TEST(Weakens, ParseDiffReadsHeadersWithoutATailAndHunkEdges) {
+  std::string diff =
+      "diff --git a/x b/x\n"
+      "@@ -1 +1\n"
+      "-\n"
+      "@x\n";
+  ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseDiff(diff));
+  ASSERT_EQ(files.size(), 1);
+  EXPECT_EQ(files[0].hunks[0].lines.size(), 1);
+  EXPECT_THAT(ParseDiff("diff --git a/x b/x\n@@ x +1 @@\n"),
+              StatusIs(absl::StatusCode::kInternal));
+}
+
+TEST(Weakens, ADeletedPythonTestInAnUnclosedBuildCallIsFound) {
+  std::string diff =
+      "diff --git a/pkg/BUILD.bazel b/pkg/BUILD.bazel\n"
+      "--- a/pkg/BUILD.bazel\n"
+      "+++ b/pkg/BUILD.bazel\n"
+      "@@ -1,2 +0,0 @@\n"
+      "-foo_test(\n"
+      "-    srcs = [],\n"
+      "diff --git a/tools/a_test.py b/tools/a_test.py\n"
+      "--- a/tools/a_test.py\n"
+      "+++ b/tools/a_test.py\n"
+      "@@ -3,2 +3,1 @@\n"
+      " context\n"
+      "-def test_gone(self):\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: drop\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_EQ(report.commits.size(), 1);
+  std::vector<std::string> names;
+  for (const Finding &finding : report.commits[0].findings) {
+    names.push_back(finding.name);
+  }
+  EXPECT_THAT(names, ::testing::ElementsAre("foo_test", "test_gone"));
+}
+
+TEST(Weakens, AnUnrelatedAddedLineDoesNotHideAChangedValue) {
+  std::string diff =
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -5 +5,2 @@\n"
+      "-  EXPECT_EQ(a, 42);\n"
+      "+  int unrelated = 1;\n"
+      "+  EXPECT_EQ(a, 43);\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: change\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_EQ(report.commits.size(), 1);
+  ASSERT_EQ(report.commits[0].findings.size(), 1);
+  EXPECT_EQ(report.commits[0].findings[0].kind, FindingKind::kChangedValue);
 }
 
 TEST(Weakens, AnUnscriptedCommandIsAnError) {

@@ -116,11 +116,13 @@ class MainTest : public ::testing::Test {
     return runner.Run(argv);
   }
 
-  // The tool with exactly `env` and PATH as its environment.
+  // The tool without BUILD_WORKSPACE_DIRECTORY and with `env` added. The rest
+  // of the environment stays: it holds LLVM_PROFILE_FILE, which the coverage
+  // run reads the tool's profile from.
   static absl::StatusOr<CommandResult> ToolWithEnv(
       const std::vector<std::string> &env,
       const std::vector<std::string> &flags) {
-    std::vector<std::string> argv = {"env", "-i"};
+    std::vector<std::string> argv = {"env", "-u", "BUILD_WORKSPACE_DIRECTORY"};
     argv.insert(argv.end(), env.begin(), env.end());
     argv.emplace_back(absl::StrCat("PATH=", kFakeBin, ":/bin"));
     argv.emplace_back(kTool);
@@ -176,10 +178,9 @@ TEST_F(MainTest, AWeakensTrailerWithAReasonExitsZero) {
 
 TEST_F(MainTest, NoWorkspaceAnywhereChecksTheCurrentDirectory) {
   // A variable that only starts with the name is not the variable.
-  ASSERT_OK_AND_ASSIGN(
-      CommandResult result,
-      ToolWithEnv({"BUILD_WORKSPACE_DIRECTORY_X=/nowhere", "PATH_X=1"},
-                  {"--first=A", "--last=B"}));
+  ASSERT_OK_AND_ASSIGN(CommandResult result,
+                       ToolWithEnv({"BUILD_WORKSPACE_DIRECTORY_X=/nowhere"},
+                                   {"--first=A", "--last=B"}));
   EXPECT_EQ(result.exit_code, 0) << result.output;
   EXPECT_THAT(result.output, HasSubstr("weakens: ACCEPTED"));
   ASSERT_OK_AND_ASSIGN(std::string calls, Calls());

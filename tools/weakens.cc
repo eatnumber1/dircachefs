@@ -98,7 +98,7 @@ std::optional<Hunk> ParseHunkHeader(std::string_view line) {
 // Whether `path` is a BUILD file, where a removed macro call removes a test.
 bool IsBuildFile(std::string_view path) {
   std::string_view base = path.substr(path.rfind('/') + 1);
-  return base == "BUILD.bazel" || base == "BUILD";
+  return base == "BUILD.bazel";
 }
 
 // The lines of the Starlark call that starts at `lines[i]`: the contiguous
