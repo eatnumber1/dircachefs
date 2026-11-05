@@ -124,8 +124,10 @@ gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1
 
 # Admission control (F430, F494): several foremen read a shared count of
 # running jobs per pool before they start. The count is taken from /proc after
-# each foreman exists there, so the limit is not overshot, but two foremen that
-# start together can each see the other and both be refused.
+# each foreman exists there. That does not hold everywhere: a foreman inside a
+# lane sandbox (its own PID namespace) counts only its own processes, so the
+# limit can be overshot; and two foremen that start together can each see the
+# other and both be refused. Row F531 puts both in the model.
 # formal/foreman.tla has the lane claims and the quota holds, not a per-pool
 # count.
 admission | tools/agents/admission.py | - | -

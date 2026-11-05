@@ -5,8 +5,10 @@
 
 NAME is a foreman's name from the table of docs/plan/efforts/README.md
 (Hopper, Lamport, ...), or its `foreman-N`. A foreman marked interactive
-(`"mode": "interactive"` in its session file) is refused: a queued message
-would start a headless turn beside its live session; use SendMessage.
+(`"mode": "interactive"` in its session file, which is set by hand until
+step-interactive's mode lands) is refused: a queued message would start a
+headless turn beside its live session; use SendMessage. Brooks is not in the
+table, so tell cannot name him until he has a row there.
 The message goes through foreman_session.py to ~/.cache/dcfs/foreman-N.session.json, the way every
 message between foremen travels (docs/rules/process/escalate-to-main.md);
 Main does not relay them. A name the table does not list is refused and the

@@ -95,10 +95,12 @@ class TellTest(unittest.TestCase):
 
     def test_every_row_of_the_real_table_is_reachable(self):
         with open(tell.DEFAULT_EFFORTS, encoding="utf-8") as f:
-            table = tell.foremen(f.read())
-
-        for name in ("hopper", "lamport", "church"):
-            self.assertIn(name, table)
+            text = f.read()
+        table = tell.foremen(text)
+        rows = [line for line in text.splitlines()
+                if line.startswith("|") and "foreman-" in line]
+        self.assertEqual(len(table), len(rows))
+        self.assertIn("church", table)
 
     def test_an_interactive_foreman_is_refused_and_nothing_is_queued(self):
         os.makedirs(self.state)

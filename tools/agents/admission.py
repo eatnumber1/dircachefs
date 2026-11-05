@@ -72,7 +72,7 @@ def provider_of(model):
 def route_entry(model):
     """`model` as a model_chain entry: a bare Claude name is on the `max`
     route, whose marks (`max`, `max/NAME`) cover it."""
-    name = model.strip()
+    name = model.strip().split("[")[0]
     if "/" not in name and (name.lower().startswith("claude-")
                             or name.lower() in CLAUDE_ALIASES):
         return model_chain.MAX_ROUTE + "/" + name
@@ -87,8 +87,8 @@ def pools_of(model, pools):
 
 
 def running_models(proc_root, exclude):
-    """One list of route-qualified model entries (`--model` and
-    `--review-model`, with `agy/` for `--backend agy`) per foreman process
+    """One list of route-qualified model entries (job_entries) per foreman
+    process
     in `proc_root` (/proc) whose pid is not in `exclude`: a python running
     foreman.py. A process is one job, whatever its models. Counted from
     /proc, which lags no refresh."""
@@ -106,15 +106,58 @@ def running_models(proc_root, exclude):
                 and any(os.path.basename(a) == "foreman.py"
                         for a in argv[1:4])):
             continue
-        agy = flag_values(argv, ("--backend",)) == ["agy"]
-        entries = []
-        for value in flag_values(argv, ("--model", "--review-model")):
-            if agy and "/" not in value:
-                value = "agy/" + value
-            entries.append(route_entry(value))
+        entries = job_entries(argv)
         if entries:
             jobs.append(entries)
     return jobs
+
+
+def choose_backend(backend, model):
+    """foreman.py's choose_backend: the backend as given, or by the model
+    (a slash is opencode's, a Claude name the claude backend's, any other
+    name agy's)."""
+    if backend != "auto":
+        return backend
+    name = model.split("[")[0]
+    if "/" in name:
+        return "opencode"
+    if name in CLAUDE_ALIASES or name.startswith("claude-"):
+        return "claude"
+    return "agy"
+
+
+def backend_entry(backend, model):
+    """`model` as the entry of `backend`'s route."""
+    return ({"claude": "max/", "agy": "agy/"}.get(backend, "")
+            + model.split("[")[0])
+
+
+def job_entries(argv):
+    """The model_chain entries of the foreman run `argv`, as foreman.py
+    resolves its backends: the worker's, and unless the run is --single or
+    --read-only the review's (the backend defaults to agy; the model to
+    haiku for claude, else the worker's, and an agy review of a worker that
+    is not agy's has none, which foreman refuses)."""
+    values = {name: (flag_values(argv, (name,)) or [None])[-1]
+              for name in ("--model", "--backend", "--review-model",
+                           "--review-backend")}
+    model = values["--model"]
+    if not model:
+        return []
+    backend = choose_backend(values["--backend"] or "auto", model)
+    entries = [backend_entry(backend, model)]
+    if "--single" in argv or "--read-only" in argv:
+        return entries
+    review_backend = values["--review-backend"] or "agy"
+    review_model = values["--review-model"]
+    if not review_model:
+        if review_backend == "claude":
+            review_model = "haiku"
+        elif review_backend == "opencode" or backend == "agy":
+            review_model = model
+    if review_model:
+        entries.append(backend_entry(review_backend, review_model))
+    return entries
 
 
 def flag_values(argv, names):

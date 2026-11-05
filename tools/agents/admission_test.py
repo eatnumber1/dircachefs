@@ -226,6 +226,7 @@ class ModelTest(unittest.TestCase):
                     ("11", ["python3", "-I", "/x/foreman.py", "s", "/l", "p",
                             "--model", "ollama-cloud/kimi-k3"]),
                     ("12", ["python3", "foreman.py", "--model=claude-x",
+                            "--review-backend", "opencode",
                             "--review-model", "ollama-cloud/glm"]),
                     ("13", ["python3", "other.py", "--model", "claude-y"]),
                     ("14", ["python3", "-I", "/x/foreman.py", "--model",
@@ -239,7 +240,8 @@ class ModelTest(unittest.TestCase):
 
         # One entry per process, not per flag.
         self.assertEqual(sorted(jobs), [
-            ["max/claude-x", "ollama-cloud/glm"], ["ollama-cloud/kimi-k3"]])
+            ["max/claude-x", "ollama-cloud/glm"],
+            ["ollama-cloud/kimi-k3"]])
 
     def test_a_process_with_two_models_of_a_pool_counts_once(self):
         pool = {"name": "Ollama Pro", "concurrency": 2,
@@ -261,7 +263,8 @@ class ModelTest(unittest.TestCase):
 
             jobs = admission.running_models(proc, set())
 
-        self.assertEqual(sorted(jobs), [["agy/gemini-x"], ["max/opus"]])
+        self.assertEqual(sorted(jobs), [
+            ["agy/gemini-x", "agy/gemini-x"], ["max/opus"]])
 
     def test_two_readings_at_one_time_give_no_burn_rate(self):
         history = [reading("P", 0, 40.0), reading("P", 0, 41.0)]
@@ -275,6 +278,44 @@ class ModelTest(unittest.TestCase):
         reason = admission.budget_refusal(pool, [row], {}, NOW)
 
         self.assertIn("reset", reason)
+
+    def jobs_of(self, *argv):
+        with tempfile.TemporaryDirectory() as proc:
+            os.makedirs(os.path.join(proc, "11"))
+            with open(os.path.join(proc, "11", "cmdline"), "wb") as f:
+                f.write("\0".join(
+                    ["python3", "-I", "/x/foreman.py", *argv]).encode()
+                    + b"\0")
+            return admission.running_models(proc, set())
+
+    def test_the_backend_is_resolved_as_foreman_does(self):
+        # The review backend defaults to agy; auto takes a bare name that
+        # is not Claude's to agy; a slash is opencode's.
+        self.assertEqual(
+            self.jobs_of("--model", "opus", "--review-model", "gemini-3-pro"),
+            [["max/opus", "agy/gemini-3-pro"]])
+        self.assertEqual(self.jobs_of("--model", "gemini-3-pro"),
+                         [["agy/gemini-3-pro", "agy/gemini-3-pro"]])
+        self.assertEqual(
+            self.jobs_of("--backend", "agy", "--review-backend", "claude",
+                         "--review-model", "sonnet", "--model", "g-1"),
+            [["agy/g-1", "max/sonnet"]])
+        # An agy review of a worker that is not agy's needs --review-model:
+        # foreman refuses the run without it, so none is counted.
+        self.assertEqual(self.jobs_of("--model", "p/m"), [["p/m"]])
+        self.assertEqual(
+            self.jobs_of("--model", "p/m", "--review-backend", "opencode"),
+            [["p/m", "p/m"]])
+
+    def test_a_single_run_has_no_review_entry(self):
+        self.assertEqual(self.jobs_of("--single", "--model", "g-1"),
+                         [["agy/g-1"]])
+        self.assertEqual(
+            self.jobs_of("--read-only", "--single", "--model", "opus"),
+            [["max/opus"]])
+
+    def test_a_context_suffix_does_not_hide_a_route_mark(self):
+        self.assertEqual(admission.route_entry("opus[1m]"), "max/opus")
 
     def test_providers_are_compared_in_lower_case(self):
         pool = {"name": "P", "concurrency": 1, "providers": ["Ollama-Cloud"]}

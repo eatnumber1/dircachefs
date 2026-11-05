@@ -94,6 +94,12 @@ def wake_messages(wake_path):
 
 
 _HOME = tempfile.TemporaryDirectory()
+# A pools file for every run through main(): admission.py refuses without one
+# (a wrong DCFS_POOLS would turn the limits off), and the sandbox has no
+# ~/.config/dcfs/pools.toml. It names no pool.
+with open(os.path.join(_HOME.name, "pools.toml"), "w", encoding="utf-8"):
+    pass
+os.environ["DCFS_POOLS"] = os.path.join(_HOME.name, "pools.toml")
 
 
 def fake_environ(**extra):
@@ -104,6 +110,7 @@ def fake_environ(**extra):
 
 
 def tearDownModule():
+    os.environ.pop("DCFS_POOLS", None)
     _HOME.cleanup()
 
 
@@ -7987,23 +7994,6 @@ class OpenrouterMeterTest(unittest.TestCase):
         # A job that spans a whole weekend day stays off-peak.
         self.assertAlmostEqual(meter.deepseek_job_cost(
             job, off, duration_s=3600), 2.662)
-
-
-def setUpModule():
-    """A pools file for every run through main(): admission.py refuses
-    without one (a wrong DCFS_POOLS would turn the limits off), and the
-    sandbox has no ~/.config/dcfs/pools.toml. It names no pool."""
-    global _POOLS_DIR
-    _POOLS_DIR = tempfile.TemporaryDirectory()
-    path = os.path.join(_POOLS_DIR.name, "pools.toml")
-    with open(path, "w", encoding="utf-8"):
-        pass
-    os.environ["DCFS_POOLS"] = path
-
-
-def tearDownModule():
-    os.environ.pop("DCFS_POOLS", None)
-    _POOLS_DIR.cleanup()
 
 
 class OpencodeBackendTest(unittest.TestCase):

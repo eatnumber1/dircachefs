@@ -1769,7 +1769,7 @@ def route_entry(backend, model):
     claude backend, `agy/NAME` for agy, the whole `provider/model` for
     opencode. The marks and the pools of admission.py are keyed by it."""
     prefix = {"claude": "max/", "agy": "agy/"}.get(backend, "")
-    return prefix + model.strip()
+    return prefix + model.strip().split("[")[0]
 
 
 def run_external(cmd, environ, what):
