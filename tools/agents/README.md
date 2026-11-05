@@ -1188,7 +1188,8 @@ invokes all three gated steps through it.
 ```
 python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --priority N \
     [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
-    [--running-from-proc ROOT] [--queued JSON] [--pools FILE] [--history FILE]
+    [--running-from-proc ROOT] [--queued JSON] [--pools FILE] [--history FILE] \
+    [--availability FILE] [--deciding]
 ```
 
 Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or
@@ -1197,6 +1198,11 @@ running job. `foreman.py` asks it once per model of a run (`--admission-cmd`;
 `--model` checks every pool the model is in; `--running-from-proc` counts the
 running foreman jobs by provider) and refuses with exit 2 when it refuses.
 
+- With `--model`, a live model_chain mark on the model's provider, on the
+  model or on its variant refuses the job, named or picked (Main's rule for
+  F430, 2026-11-05); the provider's `@non-deciding` mark refuses it unless
+  `--deciding` (foreman passes it for a deciding review). An unreadable marks
+  file is no answer and refuses.
 - A pool of kind weekly, monthly or daily has a pace: the job starts when the
   last hour's burn (from `pools_history.json`) plus its own `--cost-rate`, in
   points an hour, fits the budget rate `(target - used) / hours to the reset`

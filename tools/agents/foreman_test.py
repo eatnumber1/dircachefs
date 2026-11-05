@@ -9741,6 +9741,31 @@ class OpencodeBackendTest(unittest.TestCase):
 
         call, = self._admission_calls()
         self.assertEqual(call[3:5], ["--priority", "1"])
+        self.assertIn("--deciding", call)
+
+    def test_a_job_that_is_not_a_deciding_review_is_not_told_so(self):
+        self._gated(reserve_entry(10.0), admission_cmd=self._admission(0))
+
+        call, = self._admission_calls()
+        self.assertNotIn("--deciding", call)
+
+    def test_a_named_model_of_a_marked_exhausted_provider_is_refused(self):
+        # Main's rule for F430: admission applies to every run, named or
+        # picked, and reads the model_chain marks (the real admission.py).
+        marks = os.path.join(self.root, "model_availability.json")
+        with open(marks, "w", encoding="utf-8") as f:
+            json.dump({"marks": {"opencode-go": {
+                "until": None, "reason": "weekly cap"}}}, f)
+        real = [sys.executable, "-I", os.path.join(
+            os.path.dirname(os.path.abspath(foreman.__file__)),
+            "admission.py")]
+
+        err = self._gate_refused(
+            reserve_entry(10.0), admission_cmd=real,
+            env={"DCFS_MODEL_AVAILABILITY": marks})
+
+        self.assertIn("weekly cap", err)
+        self.assertIn("not starting", err)
 
     def test_without_an_admission_command_nothing_is_asked(self):
         self.assertEqual(self._gated(reserve_entry(10.0)), 0)

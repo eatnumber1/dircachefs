@@ -334,5 +334,75 @@ class CommandTest(unittest.TestCase):
         self.assertIn("history", err)
 
 
+class MarkTest(unittest.TestCase):
+    """A model whose provider the model_chain marks exhausted is refused,
+    named or picked (Main's rule for F430, 2026-11-05)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.pools = os.path.join(tmp.name, "pools.toml")
+        self.history = os.path.join(tmp.name, "pools_history.json")
+        self.marks = os.path.join(tmp.name, "model_availability.json")
+        with open(self.pools, "w", encoding="utf-8") as f:
+            f.write("")
+        with open(self.history, "w", encoding="utf-8") as f:
+            json.dump([], f)
+
+    def write_marks(self, marks):
+        with open(self.marks, "w", encoding="utf-8") as f:
+            json.dump({"marks": marks}, f)
+
+    def run_main(self, model, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        code = admission.main(
+            ["check", "--pools", self.pools, "--history", self.history,
+             "--availability", self.marks, "--now", "2026-11-04T12:00:00Z",
+             "--model", model, "--priority", "3", *argv], out, err)
+        return code, err.getvalue()
+
+    def test_a_named_model_of_an_exhausted_provider_is_refused(self):
+        self.write_marks({"ollama-cloud": {
+            "until": "2026-11-04T18:00:00Z", "reason": "weekly cap"}})
+
+        code, err = self.run_main("ollama-cloud/glm-5")
+
+        self.assertEqual(code, 1)
+        self.assertIn("ollama-cloud", err)
+        self.assertIn("weekly cap", err)
+
+    def test_a_mark_on_the_model_or_its_variant_refuses_too(self):
+        self.write_marks({"ollama-cloud/glm-5": {
+            "until": None, "reason": "gone"}})
+
+        self.assertEqual(self.run_main("ollama-cloud/glm-5#high")[0], 1)
+        self.assertEqual(self.run_main("ollama-cloud/other")[0], 0)
+
+    def test_an_expired_mark_or_no_marks_file_admits(self):
+        self.write_marks({"ollama-cloud": {
+            "until": "2026-11-04T11:00:00Z", "reason": "old"}})
+        self.assertEqual(self.run_main("ollama-cloud/glm-5")[0], 0)
+
+        os.unlink(self.marks)
+        self.assertEqual(self.run_main("ollama-cloud/glm-5")[0], 0)
+
+    def test_the_non_deciding_mark_spares_a_deciding_review(self):
+        self.write_marks({"ollama-cloud@non-deciding": {
+            "until": None, "reason": "reserved"}})
+
+        self.assertEqual(self.run_main("ollama-cloud/glm-5")[0], 1)
+        self.assertEqual(
+            self.run_main("ollama-cloud/glm-5", "--deciding")[0], 0)
+
+    def test_an_unreadable_marks_file_is_no_answer_and_refuses(self):
+        with open(self.marks, "w", encoding="utf-8") as f:
+            f.write("not json")
+
+        code, err = self.run_main("ollama-cloud/glm-5")
+
+        self.assertEqual(code, 1)
+        self.assertIn("no answer", err)
+
+
 if __name__ == "__main__":
     unittest.main()

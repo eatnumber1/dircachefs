@@ -1755,7 +1755,7 @@ def running_go_jobs(proc_root, own_pid):
 
 
 def admission_refusal(admission_cmd, model, review_model, priority,
-                      proc_root, environ):
+                      proc_root, environ, deciding=False):
     """Why admission.py refuses the job, or None: `check --model` for the
     worker's model and the review's when it differs (the F430 pace and the
     F494 concurrency of their pools). A command that cannot run, or says
@@ -1764,6 +1764,8 @@ def admission_refusal(admission_cmd, model, review_model, priority,
         cmd = list(admission_cmd) + [
             "check", "--model", name, "--priority", str(priority),
             "--running-from-proc", proc_root]
+        if deciding:
+            cmd.append("--deciding")
         try:
             res = subprocess.run(cmd, env=environ, capture_output=True,
                                  text=True)
@@ -4592,7 +4594,7 @@ def run_foreman(
     if admission_cmd:
         why = admission_refusal(admission_cmd, model, review_model,
                                 1 if deciding_review else 3, proc_root,
-                                environ)
+                                environ, deciding=deciding_review)
         if why:
             print(f"foreman: {why}; not starting.", file=sys.stderr)
             return end(2, f"refused: {why}")

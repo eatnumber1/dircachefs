@@ -4,6 +4,11 @@
     admission.py check --pool NAME --priority N [--cost-rate R]
         [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...]
         [--queued JSON] [--pools FILE] [--history FILE] [--now WHEN]
+        [--availability FILE] [--deciding]
+
+With --model, a live model_chain mark on the model's provider, on the model
+or on its variant refuses the job, named or picked; the provider's
+`@non-deciding` mark refuses it unless --deciding.
 
 Exit 0 and "admitted" when the job may start; exit 1 and the reason on
 stderr when not. Nothing running is ever stopped: the check is made at
@@ -27,6 +32,10 @@ import json
 import os
 import sys
 import tomllib
+
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import model_chain  # noqa: E402
 
 DEFAULT_POOLS = "~/.config/dcfs/pools.toml"
 DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
@@ -197,6 +206,18 @@ def admit_model(model, pools, history, job, running, queued, now):
     return Decision(True, "admitted")
 
 
+def mark_refusal(model, availability, deciding, now):
+    """Why a model_chain mark refuses `model`, or None. An unreadable marks
+    file raises model_chain.ChainError; a file that does not exist is no
+    marks."""
+    blocked = model_chain.Availability(availability).blocking(
+        model, now, deciding=deciding)
+    if blocked is None:
+        return None
+    return "%s is marked exhausted: %s" % (
+        model, model_chain.describe_mark(*blocked))
+
+
 def expand(path):
     """`path` with a leading ~ made the HOME of the environment; None for a
     ~ path when HOME is not set (expanduser would take the password
@@ -270,6 +291,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         "DCFS_POOLS", DEFAULT_POOLS))
     check.add_argument("--history", default=DEFAULT_HISTORY)
     check.add_argument("--now", default=None)
+    check.add_argument("--availability", default=None,
+                       help="the model_chain marks file (default: as "
+                       "model_chain.py)")
+    check.add_argument("--deciding", action="store_true",
+                       help="the job is a deciding review")
     args = parser.parse_args(argv)
     try:
         pools = read_pools(args.pools)
@@ -288,6 +314,18 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     if args.running_from_proc:
         running += running_models(args.running_from_proc, os.getpid())
     if args.model:
+        try:
+            why = mark_refusal(
+                args.model,
+                model_chain.state_path(args.availability, os.environ),
+                args.deciding, now)
+        except model_chain.ChainError as error:
+            print("admission: cannot read the marks (%s), which is no "
+                  "answer: refused" % error, file=stderr)
+            return 1
+        if why:
+            print("admission: %s" % why, file=stderr)
+            return 1
         decision = admit_model(args.model, pools, history, job, running,
                                queued, now)
         label = args.model
