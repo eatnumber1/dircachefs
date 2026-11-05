@@ -7,9 +7,11 @@
 #define TEST_QEMU_GUEST_FLIGHT_READER_H_
 
 #include <cstdint>
+#include <string_view>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "test/qemu/guest/tracefs.h"
 
 namespace dcfs::testonly {
@@ -20,6 +22,20 @@ struct FlightDrainStats {
       0;  // the trace_pipe_raw payload bytes, without the frame headers
   absl::flat_hash_map<int, uint64_t> per_cpu_frames;  // the frames by CPU
 };
+
+// The counters of one per_cpu/cpuN/stats file the stats record carries.
+struct FlightCpuStats {
+  uint64_t read_events = 0;
+  uint64_t dropped = 0;
+  uint64_t overrun = 0;
+  uint64_t commit_overrun = 0;
+};
+
+// Parses the text of per_cpu/cpuN/stats (Documentation/trace/ftrace.rst,
+// Linux v6.18.59). A counter that is absent, repeated or not a decimal
+// number that fits in 64 bits is an error: a stream whose loss count cannot be
+// read has no answer, and must not read as lossless.
+absl::StatusOr<FlightCpuStats> ParseFlightCpuStats(std::string_view text);
 
 // Reads every CPU's per_cpu/cpuN/trace_pipe_raw of the instance `tracefs`
 // names (the cpuN list is the instance's per_cpu directory, not a constant),

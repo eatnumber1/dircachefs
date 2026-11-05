@@ -50,12 +50,15 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
 using ::dcfs::testonly::DecodeFlightStream;
 using ::dcfs::testonly::DrainFlightPages;
+using ::dcfs::testonly::FlightCpuStats;
 using ::dcfs::testonly::FlightDrainStats;
 using ::dcfs::testonly::FlightFrameEvent;
 using ::dcfs::testonly::FlightStream;
 using ::dcfs::testonly::NewInstance;
+using ::dcfs::testonly::ParseFlightCpuStats;
 using ::dcfs::testonly::Path;
 using ::dcfs::testonly::RemoveInstance;
 using ::dcfs::testonly::Tracefs;
@@ -65,6 +68,7 @@ using ::dcfs::testonly::WriteFlightStatsRecord;
 using ::testing::AnyOf;
 using ::testing::Eq;
 using ::testing::Gt;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 // The guest runs with cpus = 2 (the target in test/qemu/BUILD.bazel).
@@ -357,6 +361,73 @@ TEST(FlightReaderTest, SetupRecordReportsOnlineCpuCount) {
             absl::StrCat("uname=test-kernel-release\ncpus=", kCpus, "\n"));
 }
 
+// A per_cpu/cpuN/stats file (ftrace.rst) with the four counters the stats
+// record carries replaced by `overrides`, a line each, and the rest as is.
+std::string StatsFile(
+    const absl::flat_hash_map<std::string, std::string> &overrides = {}) {
+  std::string text = "entries: 5\n";
+  for (std::string_view key : {"overrun", "commit overrun"}) {
+    auto it = overrides.find(std::string(key));
+    absl::StrAppend(&text, key, ": ", it == overrides.end() ? "0" : it->second,
+                    "\n");
+  }
+  absl::StrAppend(&text, "bytes: 100\noldest event ts: 1.5\nnow ts: 2.5\n");
+  for (std::string_view key : {"dropped events", "read events"}) {
+    auto it = overrides.find(std::string(key));
+    absl::StrAppend(&text, key, ": ", it == overrides.end() ? "7" : it->second,
+                    "\n");
+  }
+  return text;
+}
+
+TEST(FlightReaderTest, ParsesTheFourCounters) {
+  ASSERT_OK_AND_ASSIGN(FlightCpuStats stats,
+                       ParseFlightCpuStats(StatsFile(
+                           {{"overrun", "1"},
+                            {"commit overrun", "2"},
+                            {"dropped events", "3"},
+                            {"read events", "18446744073709551615"}})));
+  EXPECT_EQ(stats.overrun, 1u);
+  EXPECT_EQ(stats.commit_overrun, 2u);
+  EXPECT_EQ(stats.dropped, 3u);
+  EXPECT_EQ(stats.read_events, 18446744073709551615u);
+}
+
+TEST(FlightReaderTest, ACounterThatIsNotANumberIsAnErrorNotZero) {
+  for (std::string_view key :
+       {"overrun", "commit overrun", "dropped events", "read events"}) {
+    for (std::string_view bad :
+         {"abc", "-1", "", "99999999999999999999", "1 2", "0x10"}) {
+      EXPECT_THAT(ParseFlightCpuStats(
+                      StatsFile({{std::string(key), std::string(bad)}})),
+                  StatusIs(absl::StatusCode::kInvalidArgument,
+                           HasSubstr(std::string(key))))
+          << key << ": '" << bad << "'";
+    }
+  }
+}
+
+TEST(FlightReaderTest, AMissingOrRepeatedCounterIsAnError) {
+  for (std::string_view key :
+       {"overrun", "commit overrun", "dropped events", "read events"}) {
+    std::string text = StatsFile();
+    size_t at = text.find(absl::StrCat(key, ": "));
+    ASSERT_NE(at, std::string::npos);
+    size_t end = text.find('\n', at);
+    std::string line = text.substr(at, end - at + 1);
+    std::string missing = text;
+    missing.erase(at, line.size());
+    EXPECT_THAT(ParseFlightCpuStats(missing),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr(std::string(key))))
+        << "missing " << key;
+    EXPECT_THAT(ParseFlightCpuStats(text + line),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr(std::string(key))))
+        << "repeated " << key;
+  }
+}
+
 TEST(FlightReaderTest, StatsRecordSumsToDecodedEventCount) {
   ASSERT_THAT(StartInstance(), IsOk());
   absl::Cleanup cleanup = [] { RemoveInstance(); };
@@ -383,11 +454,11 @@ TEST(FlightReaderTest, StatsRecordSumsToDecodedEventCount) {
   EXPECT_FALSE(stream.cut);
   EXPECT_EQ(stream.events.size(), static_cast<size_t>(kCpus * kMarkersPerCpu));
   ASSERT_TRUE(stream.stats.has_value());
-  if (!stream.stats.has_value()) return;
 
+  std::string stats_text = stream.stats.value_or("");
   uint64_t total_read_events = 0;
   for (std::string_view line :
-       absl::StrSplit(stream.stats.value(), '\n', absl::SkipEmpty())) {
+       absl::StrSplit(stats_text, '\n', absl::SkipEmpty())) {
     size_t pos = line.find("read_events=");
     ASSERT_NE(pos, std::string_view::npos) << line;
     std::string_view rest =

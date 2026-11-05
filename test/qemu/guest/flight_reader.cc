@@ -96,47 +96,43 @@ absl::StatusOr<std::vector<int>> ListInstanceCpus(const Tracefs &tracefs) {
   return cpus;
 }
 
-struct CpuStats {
-  uint64_t read_events = 0;
-  uint64_t dropped = 0;
-  uint64_t overrun = 0;
-  uint64_t commit_overrun = 0;
-};
-
-// Reads per_cpu/cpuN/stats and extracts the counters from "read events:",
-// "dropped events:", "overrun:", and "commit overrun:".
-absl::StatusOr<CpuStats> ReadCpuStats(std::string_view path) {
-  ASSIGN_OR_RETURN(std::string content, testonly::ReadFileToString(path));
-  CpuStats stats;
-  for (std::string_view line :
-       absl::StrSplit(content, '\n', absl::SkipEmpty())) {
+// The value of the one line "<name>: <decimal>" of a stats file; no such
+// line, two of them or a value that is not a decimal number fitting in 64 bits
+// is an error naming the counter.
+absl::Status ParseCounter(std::string_view text, std::string_view name,
+                          uint64_t *value) {
+  std::string prefix = absl::StrCat(name, ":");
+  int found = 0;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
     line = absl::StripAsciiWhitespace(line);
-    constexpr std::string_view kReadEvents = "read events:";
-    constexpr std::string_view kDroppedEvents = "dropped events:";
-    constexpr std::string_view kCommitOverrun = "commit overrun:";
-    constexpr std::string_view kOverrun = "overrun:";
-    if (line.starts_with(kReadEvents)) {
-      (void)absl::SimpleAtoi(
-          absl::StripLeadingAsciiWhitespace(line.substr(kReadEvents.size())),
-          &stats.read_events);
-    } else if (line.starts_with(kDroppedEvents)) {
-      (void)absl::SimpleAtoi(
-          absl::StripLeadingAsciiWhitespace(line.substr(kDroppedEvents.size())),
-          &stats.dropped);
-    } else if (line.starts_with(kCommitOverrun)) {
-      (void)absl::SimpleAtoi(
-          absl::StripLeadingAsciiWhitespace(line.substr(kCommitOverrun.size())),
-          &stats.commit_overrun);
-    } else if (line.starts_with(kOverrun)) {
-      (void)absl::SimpleAtoi(
-          absl::StripLeadingAsciiWhitespace(line.substr(kOverrun.size())),
-          &stats.overrun);
+    if (!line.starts_with(prefix)) {
+      continue;
+    }
+    ++found;
+    std::string_view digits =
+        absl::StripAsciiWhitespace(line.substr(prefix.size()));
+    if (!absl::SimpleAtoi(digits, value)) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "stats counter \"", name, "\" is not a number: \"", digits, "\""));
     }
   }
-  return stats;
+  if (found != 1) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "stats counter \"", name, "\" appears ", found, " times, want once"));
+  }
+  return absl::OkStatus();
 }
 
 }  // namespace
+
+absl::StatusOr<FlightCpuStats> ParseFlightCpuStats(std::string_view text) {
+  FlightCpuStats stats;
+  RETURN_IF_ERROR(ParseCounter(text, "read events", &stats.read_events));
+  RETURN_IF_ERROR(ParseCounter(text, "dropped events", &stats.dropped));
+  RETURN_IF_ERROR(ParseCounter(text, "overrun", &stats.overrun));
+  RETURN_IF_ERROR(ParseCounter(text, "commit overrun", &stats.commit_overrun));
+  return stats;
+}
 
 absl::Status DrainFlightPages(const Tracefs &tracefs, int out_fd,
                               FlightDrainStats *stats) {
@@ -155,8 +151,9 @@ absl::Status WriteFlightSetupRecord(const Tracefs &tracefs, int out_fd,
   ASSIGN_OR_RETURN(std::vector<int> cpus, ListInstanceCpus(tracefs));
   std::string text =
       absl::StrCat("uname=", uname_release, "\ncpus=", cpus.size(), "\n");
-  return WriteFrame(BorrowedFd(out_fd),
-                    EncodeFlightRecord(FlightRecordKind::kSetup, text));
+  ASSIGN_OR_RETURN(std::string frame,
+                   EncodeFlightRecord(FlightRecordKind::kSetup, text));
+  return WriteFrame(BorrowedFd(out_fd), frame);
 }
 
 absl::Status WriteFlightStatsRecord(const Tracefs &tracefs, int out_fd) {
@@ -165,13 +162,16 @@ absl::Status WriteFlightStatsRecord(const Tracefs &tracefs, int out_fd) {
   for (int cpu : cpus) {
     std::string stats_path =
         tracefs.Path(absl::StrCat("per_cpu/cpu", cpu, "/stats"));
-    ASSIGN_OR_RETURN(CpuStats stats, ReadCpuStats(stats_path));
+    ASSIGN_OR_RETURN(std::string content,
+                     testonly::ReadFileToString(stats_path));
+    ASSIGN_OR_RETURN(FlightCpuStats stats, ParseFlightCpuStats(content));
     absl::StrAppend(&text, "cpu", cpu, " read_events=", stats.read_events,
                     " dropped=", stats.dropped, " overrun=", stats.overrun,
                     " commit_overrun=", stats.commit_overrun, "\n");
   }
-  return WriteFrame(BorrowedFd(out_fd),
-                    EncodeFlightRecord(FlightRecordKind::kStats, text));
+  ASSIGN_OR_RETURN(std::string frame,
+                   EncodeFlightRecord(FlightRecordKind::kStats, text));
+  return WriteFrame(BorrowedFd(out_fd), frame);
 }
 
 }  // namespace dcfs::testonly

@@ -28,9 +28,11 @@ enum class FlightRecordKind : uint32_t {
 // The caller supplies 1..4096 page bytes.
 std::string EncodeFlightFrame(uint16_t cpu, std::string_view page);
 
-// Encodes a text record (kind 1 setup or kind 2 stats) with cpu 0.
-// The caller supplies 1..4096 UTF-8 text bytes.
-std::string EncodeFlightRecord(FlightRecordKind kind, std::string_view text);
+// Encodes a text record (kind 1 setup or kind 2 stats) with cpu 0. Text of
+// 0 bytes or over 4096 is an error: the frame's length is 16 bits and the
+// decoder refuses more than a page.
+absl::StatusOr<std::string> EncodeFlightRecord(FlightRecordKind kind,
+                                               std::string_view text);
 
 struct FlightFrameEvent {
   uint16_t cpu;

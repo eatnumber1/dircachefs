@@ -544,8 +544,10 @@ cc_library(
         ":flight_decoder",
         "//dcfs:status",
         "@absl//absl/algorithm:container",
+        "@absl//absl/status",
         "@absl//absl/status:status_builder",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 
@@ -560,6 +562,7 @@ cc_test(
         ":flight_stream",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
@@ -580,6 +583,7 @@ cc_library(
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",

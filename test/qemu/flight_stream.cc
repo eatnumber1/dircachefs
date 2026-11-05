@@ -9,8 +9,10 @@
 #include <utility>
 
 #include "absl/algorithm/container.h"
+#include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "dcfs/status.h"
 #include "test/qemu/flight_decoder.h"
 
@@ -47,7 +49,12 @@ std::string EncodeFlightFrame(uint16_t cpu, std::string_view page) {
   return out;
 }
 
-std::string EncodeFlightRecord(FlightRecordKind kind, std::string_view text) {
+absl::StatusOr<std::string> EncodeFlightRecord(FlightRecordKind kind,
+                                               std::string_view text) {
+  if (text.empty() || text.size() > kMaxPageBytes) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "a text record holds 1..", kMaxPageBytes, " bytes, not ", text.size()));
+  }
   std::string out;
   out.reserve(kFrameHeaderBytes + text.size());
   AppendLittleEndian(out, kMagic, 4);
@@ -72,7 +79,7 @@ absl::StatusOr<FlightStream> DecodeFlightStream(std::string_view bytes) {
              << "frame " << frame << ": bad magic";
     }
     uint32_t kind = LittleEndian(bytes, 8, 4);
-    if (kind > 2) {
+    if (kind > static_cast<uint32_t>(FlightRecordKind::kStats)) {
       return InvalidArgumentErrorBuilder()
              << "frame " << frame << ": unknown kind " << kind;
     }
