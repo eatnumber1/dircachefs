@@ -2335,14 +2335,14 @@ TEST_F(DirCacheFSTest,
   EXPECT_EQ(counter_.counts().backing_calls, 0);
 }
 
-// A rename out of or into a stub, or across one, is EXDEV (the model's
-// RenameErrorAtomic at the boundary, DirCacheFS::Rename's RefuseStub
-// calls): the parent or the new parent is a stub, or the source or the
-// destination is one. Each leaves the directory's
-// cacheable names equal to the backing's (the stub-side names are not
-// cacheable), and the check reads nothing from the backing through the
-// cache. Not traced: the model has no boundary cut for the trace
-// validator to accept.
+// A rename out of or into a stub, or across one, is EXDEV
+// (DirCacheFS::Rename's RefuseStub calls; the model has no rename that meets
+// a stub): the parent or the new parent is a stub, or the source or the
+// destination is one. Each leaves the directory's cacheable names equal to
+// the backing's (the stub-side names are not cacheable), and the check reads
+// nothing from the backing through the cache. Not traced: the recorder cuts
+// a trace whose resolve meets a stub (the `boundary` cut), and this test
+// allows no cut.
 TEST_F(DirCacheFSTest, ARenameAcrossAStubIsRefused) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
@@ -2420,10 +2420,10 @@ TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
 
 // A rename the backing refuses (EACCES, a caller who may not write the
 // directory) is returned unchanged (the model's RenameErrorAtomic with
-// RenameCanRefuse on), after a best-effort re-resolve (ReresolveAfterFailure)
-// that restores both names: the cache's entries for both equal
-// the backing's, and the check reads nothing from the backing through the
-// cache.
+// RenameCanRefuse on), after a best-effort re-resolve
+// (DirCacheFS::ReresolveAfterFailure) that restores both names: the cache's
+// entries for both equal the backing's, and the check reads nothing from the
+// backing through the cache.
 TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/b"));
