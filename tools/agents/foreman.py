@@ -1577,8 +1577,9 @@ def agy_pool_group(model, usage_text=None):
     """Returns the `agy -p /usage` pool group a model of agy draws on.
 
     Argon has its own row only while /usage prints one; without it (F536:
-    since 2026-11-05) it draws the Gemini Models bucket. `usage_text` None
-    does not know and keeps the Argon row."""
+    since 2026-11-05) it draws the Gemini Models bucket. Without a
+    `usage_text` (the default) the caller has no reading, so the Argon row is
+    kept."""
     name = (model or "").lower()
     if "argon" in name:
         if usage_text is not None and "Gemini 4 Argon" not in usage_text:
