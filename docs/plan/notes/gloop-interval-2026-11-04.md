@@ -1,11 +1,11 @@
 # gloop interval.h: the first allowlist request (2026-11-04)
 
 By Milner (foreman-12) for Main and russ. Authored by GPT 6.1 Sol (ChatGPT
-Plus), not yet fact-checked: every claim below is the author's until a
-checker from another family confirms it. Research for russ's provisional
-ruling of 2026-11-03 ("adopt only parts of gloop, on an allowlist-only
-basis"), job 2: the closure, the rules, the usage and a verdict for
-`gloop/util/gtl/interval.h`. The verdict is the author's; adoption is
+Plus), fact-checked by Claude Haiku (gloop and repository cites) and by
+Gemini 3.8 flash (all 116 Abseil and toolchains_llvm cites). Research for
+russ's provisional ruling of 2026-11-03 ("adopt only parts of gloop, on an
+allowlist-only basis"), job 2: the closure, the rules, the usage and a verdict
+for `gloop/util/gtl/interval.h`. The verdict is the author's; adoption is
 russ's call (F436).
 
 ## The report (GPT 6.1 Sol)
@@ -131,9 +131,9 @@ corresponding rows.
 | Target | Next dependencies and evidence |
 |---|---|
 | `container:common` | `"//absl/meta:type_traits"`, `"//absl/types:optional"` -- `A/absl/container/BUILD.bazel:717-728`. |
-| `strings:strings` | `"append_and_overwrite"`, `"charset"`, `"internal"`, `"resize_and_overwrite"`, `"string_view"`; base, endian, hardening, iterator traits, raw logging, throw delegate, memory, type traits, bits, int128, source location -- `A/absl/strings/BUILD.bazel:101-120`. |
+| `strings:strings` | `"append_and_overwrite"`, `"charset"`, `"internal"`, `"resize_and_overwrite"`, `"string_view"`; base (including config, core headers and nullability), endian, hardening, iterator traits, raw logging, throw delegate, memory, type traits, bits, int128, source location -- `A/absl/strings/BUILD.bazel:101-120`. |
 | `strings:internal` | resize/overwrite, config, core headers, endian, raw logging, type traits -- quoted `"//absl/base:raw_logging_internal"` at `A/absl/strings/BUILD.bazel:140-146`. |
-| `strings:append_and_overwrite`, `:resize_and_overwrite`, `:charset`, `:string_view` | Config/core headers, hardening, throw delegate and dynamic annotations as applicable; charset -> string_view -- `A/absl/strings/BUILD.bazel:43-48,156-161,185-190,506-509`, including `":resize_and_overwrite"` and `":string_view"`. |
+| `strings:append_and_overwrite`, `:resize_and_overwrite`, `:charset`, `:string_view` | Config/core headers, hardening, nullability, throw delegate and dynamic annotations as applicable; charset -> string_view -- `A/absl/strings/BUILD.bazel:43-48,156-161,185-190,506-509`, including `":resize_and_overwrite"` and `":string_view"`. |
 | `strings:cord` | `"cord_internal"`, `"cordz_info"`, `"cordz_update_scope"`, `"cordz_update_tracker"`; strings helpers, base helpers, cleanup, inlined vector, CRC, function_ref, weakly-mixed integer, type traits, bits, compare, optional, span, and gloop fprint -- `A/absl/strings/BUILD.bazel:691-717`. |
 | `strings:cord_internal` | strings, base helpers, `"//absl/container:compressed_tuple"`, `"//absl/container:container_memory"`, inlined vector, CRC state, function_ref, span -- `A/absl/strings/BUILD.bazel:551-563`. |
 | `strings:cordz_info` | cord_internal, `"cordz_functions"`, `"cordz_handle"`, `"cordz_statistics"`, update tracker; base, no_destructor, inlined vector, `"//absl/debugging:stacktrace"`, `"//absl/synchronization"`, `"//absl/time"`, span -- `A/absl/strings/BUILD.bazel:745-760`. |
