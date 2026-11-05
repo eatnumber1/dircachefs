@@ -265,10 +265,10 @@ def add_rules(root, **fields):
 
 
 def add_checklists(root):
-    """The rule file of add_rules, the three checklists whose questions link
+    """The rule file of add_rules, a checklist per role, each linking
     it, and orchestrator notes that point at the orchestrator's."""
     add_rules(root)
-    for role in ("coder", "reviewer", "orchestrator"):
+    for role in ("coder", "reviewer", "orchestrator", "rules-reviewer"):
         text = checklist()
         if role == "orchestrator":
             text = "# Checklist\n\n" + "".join(
@@ -2155,6 +2155,14 @@ class ChecklistsTest(unittest.TestCase):
 
     def test_a_good_tree_is_clean(self):
         self.assertEqual([], repo_shape.checklists(self.root))
+
+    def test_the_rules_reviewer_checklist_is_required(self):
+        os.remove(os.path.join(self.root,
+                               "docs/rules/checklist-rules-reviewer.md"))
+        problems = repo_shape.checklists(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/rules/checklist-rules-reviewer.md: does not exist",
+                      problems[0])
 
     def moments(self):
         text = "# Checklist\n\n"

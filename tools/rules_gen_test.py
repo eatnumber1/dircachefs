@@ -144,6 +144,16 @@ class GenerateTest(unittest.TestCase):
         self.assertNotIn("Gamma", correctness)
         self.assertNotIn("Alpha", correctness)
 
+    def test_a_rules_review_audience_gets_its_reviewer_index(self):
+        write(self.root, "docs/rules/style/epsilon.md",
+              rule_text("epsilon", order=50, audience="[author, rules]",
+                        body="**Epsilon** is read by the rules reviewer.\n"))
+        rules, problems = rules_gen.read_rules(self.root)
+        self.assertEqual([], problems)
+        out = rules_gen.generate(self.root)
+        self.assertIn("[Epsilon](/docs/rules/style/epsilon.md)",
+                      out["docs/rules/reviewer-rules.md"])
+
     def test_no_index_for_a_kind_no_rule_names(self):
         self.assertNotIn("docs/rules/reviewer-protocol.md", self.out)
         self.assertNotIn("docs/rules/reviewer-author.md", self.out)
