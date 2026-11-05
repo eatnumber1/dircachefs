@@ -256,9 +256,10 @@ if "-p" in args and "/usage" in args:
         "Claude and GPT models\\tFive Hour Limit Remaining\\t"
         + os.environ.get("FAKE_AGY_CLAUDE_5H_PCT", "100%")
         + "\\t2026-10-19T10:38:54Z\\n"
-        "Gemini 4 Argon\\tGemini 4 Argon Weekly Limit\\t"
-        + os.environ.get("FAKE_AGY_ARGON_PCT", "100%")
-        + "\\t2026-10-31T05:38:54Z\\n"
+        + ("" if os.environ.get("FAKE_AGY_NO_ARGON") else
+           "Gemini 4 Argon\\tGemini 4 Argon Weekly Limit\\t"
+           + os.environ.get("FAKE_AGY_ARGON_PCT", "100%")
+           + "\\t2026-10-31T05:38:54Z\\n")
     )
     sys.stdout.flush()
     sys.exit(0)
@@ -2580,6 +2581,41 @@ else:
         self.assertEqual(foreman.agy_pool_group("gemini-3.8-flash-high"),
                          "Gemini Models")
         self.assertEqual(foreman.agy_pool_group(""), "Gemini Models")
+
+    # F536: /usage prints no Argon row any more; Argon draws the Gemini
+    # Models bucket, so the guard judges it by the Gemini week and five-hour
+    # pools while the text has no Argon row, and by the Argon row if one
+    # comes back.
+    NO_ARGON = (
+        "Gemini Models\tWeekly Limit Remaining\t90%\tx\n"
+        "Gemini Models\tFive Hour Limit Remaining\t99%\ty\n"
+        "Claude and GPT models\tWeekly Limit Remaining\t70%\tx\n")
+
+    def test_argon_is_judged_by_the_gemini_pool_when_usage_has_no_row(self):
+        self.assertEqual(
+            foreman.agy_pool_group("gemini-4-argon-high", self.NO_ARGON),
+            "Gemini Models")
+        self.assertEqual(
+            foreman.agy_pool_group(
+                "gemini-4-argon-high",
+                self.NO_ARGON + "Gemini 4 Argon\tGemini 4 Argon Weekly "
+                "Limit\t3%\tx\n"),
+            "Gemini 4 Argon")
+
+    def test_an_agy_argon_job_runs_when_usage_has_no_argon_row(self):
+        self.assertEqual(
+            self._run(single=True, model="gemini-4-argon-high",
+                      env={"FAKE_AGY_NO_ARGON": "1"}), 0)
+
+    def test_an_agy_argon_job_refuses_on_an_empty_gemini_week_without_a_row(
+            self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = self._run(single=True, model="gemini-4-argon-high",
+                            env={"FAKE_AGY_NO_ARGON": "1",
+                                 "FAKE_AGY_WEEKLY_PCT": "0%"})
+        self.assertEqual(ret, 2)
+        self.assertIn("Gemini weekly pool", stderr.getvalue())
 
     def test_quota_refusal_reads_the_models_own_pool(self):
         text = (

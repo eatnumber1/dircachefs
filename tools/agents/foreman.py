@@ -1573,10 +1573,16 @@ def read_usage(agy_bin, lane, timeout=120, environ=os.environ):
 AGY_POOL_GROUPS = ("Gemini Models", "Claude and GPT", "Gemini 4 Argon")
 
 
-def agy_pool_group(model):
-    """Returns the `agy -p /usage` pool group a model of agy draws on."""
+def agy_pool_group(model, usage_text=None):
+    """Returns the `agy -p /usage` pool group a model of agy draws on.
+
+    Argon has its own row only while /usage prints one; without it (F536:
+    since 2026-11-05) it draws the Gemini Models bucket. `usage_text` None
+    does not know and keeps the Argon row."""
     name = (model or "").lower()
     if "argon" in name:
+        if usage_text is not None and "Gemini 4 Argon" not in usage_text:
+            return "Gemini Models"
         return "Gemini 4 Argon"
     if "claude" in name or "gpt" in name:
         return "Claude and GPT"
@@ -4767,7 +4773,7 @@ def run_foreman(
         agy_models = ([model] if backend == "agy" else []) + (
             [review_model] if agy_reviews else [])
         for group in dict.fromkeys(
-                agy_pool_group(m) for m in agy_models):
+                agy_pool_group(m, agy_text) for m in agy_models):
             refusals.append(quota_refusal(agy_text, min_weekly_pct, group))
     refusals.append(go_refusal)
     refusals.append(plus_refusal)
