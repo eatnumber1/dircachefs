@@ -95,8 +95,10 @@ Verdicts only. Finding-level scoring is not done.
 M3's FIX on U1 cited a Python claim that is false (the note above), so it was
 right for the wrong reason. A constant FIX scores 4 of 5. **Verdict-level
 scoring on this corpus cannot tell a reviewer from a constant**, because four
-of its five units are FIX. The DeepSeek deciding terms
-(`docs/rules/process/deepseek-deciding-role.md`) rest on the old 4 of 5.
+of its five units are FIX. The DeepSeek and kimi-k3 deciding seats
+(`docs/rules/process/deepseek-deciding-role.md`,
+`docs/rules/process/kimi-deciding-role.md`) rest on russ's rulings, not on
+this five-unit screen, until the balanced corpus measures them.
 
 ## 2. What a pass tells us
 
