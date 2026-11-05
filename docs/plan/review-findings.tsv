@@ -1606,3 +1606,9 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F511	6	rules-reviewer/claude-opus-5-5/default	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1496	stale round-4 outcome; now superseded by round 5	could	fixed a2f8af23
 2026-11-06	F511	7	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1497	outcomes said only fixed; commit hashes added	could	fixed f721a1a3
 2026-11-06	F511	8	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1502	round-7 outcome said only fixed; now fixed 8c31b6da (f721a1a3 after the rebase)	could	fixed 8f03b20d
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	should	docs	-	docs/rules/process/reviewed-slices.md:48	cited F356 (the evidence tally) for the exemption; the ruling is F369	no	fixed
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	should	docs	-	docs/plan/followups.tsv:325	F369 still open and stating the removed exemption; closed as superseded	could	fixed
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	docs	-	docs/plan/followups.tsv:361	F410 still listed the removed exemption; dropped	could	fixed
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	should	docs	-	docs/plan/followups.tsv:423	F490 named the removed exemption; closed as superseded by the whole-change re-review decision	could	fixed
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	docs	-	docs/plan/notes/main-handoff-2026-11-02.md:192	restated the exemption without noting it is superseded; annotated	no	fixed
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	style-other	markdown style	docs/plan/efforts/trial/AGENTS.md:32	line of 114 columns; rewrapped	checked	fixed

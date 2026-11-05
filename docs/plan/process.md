@@ -213,7 +213,7 @@ are 25.117 and the meters.
       reviewer eventually or it doesn't merge."; then "Ah sorry, a reviewer
       can say MERGE after these fixes."). The reviewer decides, not a
       blanket rule: this replaces the nits-or-docs exemption of 2026-11-01
-      (F356 in `docs/plan/followups.tsv`). If rounds keep going, the author
+      (F369 in `docs/plan/followups.tsv`). If rounds keep going, the author
       may escalate to its parent foreman, then Main, for a different
       reviewer, a clarified rule or a split change; an escalation never
       stands in for the `MERGE` (Main's reading). land's check that the diff

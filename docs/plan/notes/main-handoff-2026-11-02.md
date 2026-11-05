@@ -190,7 +190,7 @@ maps effort to foreman. Main holds no effort work and owns no rows.
 
 docs are code (no docs-only merge exemption; nothing committed directly on main;
 land every change); nit-or-docs-only deciding findings merge without another
-round (7/7 evidence); the runner stays dumb (no AI, no tests in merging); quota
+round (7/7 evidence; superseded 2026-11-05, F519); the runner stays dumb (no AI, no tests in merging); quota
 is the bottleneck (slow free beats fast paid; time counts only when perishable
 quota would expire); Opus deciding reviews only for protocol, model, concurrency
 or guard steps; Monitor granted to write-capable Claude sessions (bash_guard

@@ -29,8 +29,8 @@ The P6 trial: rename tests, model first, then tests.
 - "I'd rather review slowly for free than quickly for not-free" (russ,
   2026-11-01).
 - Fixes are re-reviewed as
-  [reviewed slices](/docs/rules/process/reviewed-slices.md) says. Opus on Max reviews only protocol, formal-model,
-  concurrency or guard steps.
+  [reviewed slices](/docs/rules/process/reviewed-slices.md) says. Opus on
+  Max reviews only protocol, formal-model, concurrency or guard steps.
 - Prefer small merges. Never push.
 
 ## Never end a turn idle with work queued
