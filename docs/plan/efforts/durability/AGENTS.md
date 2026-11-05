@@ -1,4 +1,4 @@
-# Effort: durability (sub-foreman of Brooks, product)
+# Effort: durability (foreman: Gray, foreman-17; sub-foreman of Brooks)
 
 An index of links, not copies: each rule is homed once in `docs/rules/`.
 

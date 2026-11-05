@@ -1,4 +1,4 @@
-# Durability effort: brief (sub-foreman of Brooks)
+# Durability effort: brief (Gray, foreman-17, sub-foreman of Brooks)
 
 The brief Brooks (foreman-15, product) gives the durability sub-foreman; its
 restart point, refreshed at each milestone. Written 2026-11-05; the
@@ -9,11 +9,12 @@ lifted, registered under Brooks, launched and tracked by Lamport
 
 ## Who and why
 
-The durability sub-foreman is the subject expert for subject 2 of the
+Gray (foreman-17; named by Main 2026-11-05, after Jim Gray's work on
+transactions and recovery) is the subject expert for subject 2 of the
 [subject split](/docs/plan/notes/product-subject-split-2026-11-05.md):
 durability, crashes and recovery. russ, 2026-11-05: "We want subject matter
 experts and to use the subject matter expertise to tailor the foreman's
-context to be good at that subject." It reports to Brooks; Brooks escalates
+context to be good at that subject." Gray reports to Brooks; Brooks escalates
 to Main.
 
 ## Scope
