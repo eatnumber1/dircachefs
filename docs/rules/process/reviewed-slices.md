@@ -33,20 +33,27 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       model diffs.
    3. Fixes are follow-up commits in the slice, re-reviewed only where they
       touch. The same implementer is resumed with `SendMessage` for the
-      next slice. A fix to docs is re-reviewed like a fix to code: a docs
-      change does not merge on its fixes without another round (russ,
-      2026-11-05: "Also I want to remove the exemption on doc nit reviews.
-      Docs are code for agents and it's important to get it right since
-      it's so unstructured."). This removes the docs half of the exemption
-      of 2026-11-01 (russ, on the evidence of foreman-11's tally, F356 in
-      `docs/plan/followups.tsv`: 7 of 7 such re-reviews found nothing of
-      substance). Whether nit-only findings on code still merge on their
-      fixes without another round is open, put to russ by Main (F519 in
-      `docs/plan/followups.tsv`). This does not discourage pickiness: as guidance,
-      "Let's not punish picky reviewers as long as they are consistent with
-      the spirit of our rules." (russ, 2026-11-05). Many rounds call for
-      better recall per pass and more precise rules, not limits on
-      reviewers (Main's reading).
+      next slice. Every fix, to docs or to code, is re-reviewed: reviews
+      continue until a reviewer gives `MERGE` on the final tree, or
+      `MERGE-AFTER-FIXES`, in which it lists the fixes it requires and
+      authorizes the merge once they are applied; a `FIX` without that
+      authorization needs another round (russ, 2026-11-05: "Also I want to
+      remove the exemption on doc nit reviews. Docs are code for agents and
+      it's important to get it right since it's so unstructured."; on code:
+      "Yes that should go too. Reviews continue until convergence. We can
+      allow escalations if they continue, but there must be a merge from a
+      reviewer eventually or it doesn't merge."; then "Ah sorry, a reviewer
+      can say MERGE after these fixes."). The reviewer decides, not a
+      blanket rule: this replaces the nits-or-docs exemption of 2026-11-01
+      (F356 in `docs/plan/followups.tsv`). If rounds keep going, the author
+      may escalate to its parent foreman, then Main, for a different
+      reviewer, a clarified rule or a split change; an escalation never
+      stands in for the `MERGE` (Main's reading). land's check that the diff
+      since the reviewed tree is confined to the listed fixes is F521. As
+      guidance: "Let's not punish picky reviewers as long as they are
+      consistent with the spirit of our rules." (russ, 2026-11-05). Many
+      rounds call for better recall per pass and more precise rules, not
+      limits on reviewers (Main's reading).
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by
