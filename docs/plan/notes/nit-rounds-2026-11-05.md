@@ -55,8 +55,8 @@ The recent cases add, by round:
 | capacity note | five rounds | d likely, not proven |
 | MiniMax meter | eight rounds | round 8: b |
 
-Of the classified late findings, about 45% are a, 40% b, 15% e, and c and
-d together two cases.
+Of the 51 classified findings, about 45% are a, 40% b and 15% e, with no c
+or d; the recent cases add one c (declined) and one likely d.
 
 ## Convergence and per-pass recall
 
@@ -75,7 +75,10 @@ d together two cases.
 Recall is round 1's findings over the union of round 1 and every later a;
 the lower bound counts the unknowns as a, the upper as b. 25.166 is left
 out because its later rounds are a different role (correctness after
-style).
+style). Rounds by a reviewer that had no earlier round on the step are left
+out of the counts for the same reason: 26.46's fifth round
+(`foreman-review`, 24 findings), 25.53's fifth ("Sonnet (fresh)", 4) and
+25.49's re-review of 2026-10-20 (`dcfs-style-reviewer`, 5).
 
 - Most steps converge, but slowly, and three do not within their rounds:
   25.48 rises 2, 5, 8 (missing tests, class a), and 25.58 rises when Opus
