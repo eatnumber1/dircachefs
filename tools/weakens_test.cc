@@ -658,11 +658,11 @@ TEST(Weakens, CheckNamesWhichGitCallFailed) {
   EXPECT_THAT(Check(no_list, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal));
 
-  ScriptedRunner no_diff = no_list;
-  no_diff
+  ScriptedRunner lacks_diff = no_list;
+  lacks_diff
       .answers["git rev-list --reverse " + std::string(kFirst) + ".." + kLast] =
       Exit(0, "");
-  EXPECT_THAT(Check(no_diff, MakeOptions()),
+  EXPECT_THAT(Check(lacks_diff, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal));
 }
 
