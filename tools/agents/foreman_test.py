@@ -8834,8 +8834,7 @@ class OpencodeBackendTest(unittest.TestCase):
             config = json.loads(foreman.opencode_config(read_only, GO_HAIKU))
             self.assertEqual(
                 sorted(config["disabled_providers"]),
-                ["anthropic", "cloudflare-ai-gateway",
-                 "cloudflare-workers-ai", "google"])
+                ["anthropic", "cloudflare-ai-gateway", "google"])
 
     def test_the_titling_model_is_the_runs_own_and_its_provider_alone(self):
         # https://opencode.ai/docs/config/: "The `small_model` option
@@ -9029,13 +9028,17 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_the_cloudflare_providers_are_refused_by_name(self):
         for model in ("cloudflare-ai-gateway/workers-ai/@cf/x",
-                      "Cloudflare-Workers-AI/@cf/meta/llama#high"):
+                      "Cloudflare-AI-Gateway/@cf/meta/llama#high"):
             self.assertIn("cloudflare",
                           foreman.paid_api_refusal(model) or "", model)
         self.assertIn("prepaid", foreman.paid_api_refusal(
             "cloudflare-ai-gateway/x") or "")
-        self.assertIn("neuron", foreman.paid_api_refusal(
-            "cloudflare-workers-ai/x") or "")
+
+    def test_workers_ai_is_a_metered_provider_not_a_refused_one(self):
+        # F414 (russ lifted the freeze, 2026-11-05): its neurons are metered
+        # by cloudflare_meter.py, so the provider is not refused by name.
+        self.assertIsNone(foreman.paid_api_refusal(
+            "cloudflare-workers-ai/@cf/zai-org/glm-4.7-flash"))
 
     # What the recordings say.
 
@@ -9848,9 +9851,54 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertIn("provider/model", err)
 
     def test_the_cloudflare_providers_are_refused_with_nothing_started(self):
-        for model in ("cloudflare-ai-gateway/x",
-                      "cloudflare-workers-ai/@cf/meta/x"):
-            self.assertIn(model, self._refused(model=model))
+        self.assertIn("cloudflare-ai-gateway/x",
+                      self._refused(model="cloudflare-ai-gateway/x"))
+
+    # Workers AI's daily neurons (F414): cloudflare_meter.py is asked before
+    # a job on that provider, which is refused at the ceiling.
+
+    CF_MODEL = "cloudflare-workers-ai/@cf/zai-org/glm-4.7-flash"
+
+    def _cloudflare(self, code, out="", err=""):
+        """A meter command that logs a call, prints `out` and exits `code`."""
+        log = os.path.join(self.root, "cloudflare.log")
+        script = os.path.join(self.root, "fake_cloudflare.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("import sys\n"
+                    "open(%r, 'a').write('called\\n')\n"
+                    "sys.stdout.write(%r)\n"
+                    "sys.stderr.write(%r)\n"
+                    "sys.exit(%d)\n" % (log, out, err, code))
+        return [sys.executable, script]
+
+    def _cloudflare_calls(self):
+        path = os.path.join(self.root, "cloudflare.log")
+        return os.path.exists(path)
+
+    def test_workers_ai_under_the_ceiling_starts(self):
+        cmd = self._cloudflare(0, "daily  42.0% used  resets 2026-11-06T00:00:00Z\n")
+        self.assertEqual(self._run(model=self.CF_MODEL, cloudflare_cmd=cmd), 0)
+        self.assertTrue(self._cloudflare_calls())
+
+    def test_workers_ai_at_the_ceiling_is_refused_with_nothing_started(self):
+        cmd = self._cloudflare(0, "daily  95.0% used  resets 2026-11-06T00:00:00Z\n")
+        err = self._refused(model=self.CF_MODEL, cloudflare_cmd=cmd)
+        self.assertIn("95.0%", err)
+        self.assertIn("not starting", err)
+
+    def test_workers_ai_with_an_unreadable_meter_is_refused(self):
+        for cmd in (self._cloudflare(1, "", "cloudflare_meter: request failed\n"),
+                    self._cloudflare(0, "garbage\n"),
+                    ["/nonexistent/meter"]):
+            err = self._refused(model=self.CF_MODEL, cloudflare_cmd=cmd)
+            self.assertIn("Workers AI", err)
+            self.assertIn("not starting", err)
+
+    def test_another_provider_does_not_ask_the_cloudflare_meter(self):
+        cmd = self._cloudflare(1, "", "never")
+        self.assertEqual(
+            self._run(go_meter=self._meter(go_status()), cloudflare_cmd=cmd), 0)
+        self.assertFalse(self._cloudflare_calls())
 
     def test_a_model_with_blank_segments_is_refused_with_nothing_started(self):
         for model in (" /x", "anthropic /x", "/"):
@@ -9876,8 +9924,7 @@ class OpencodeBackendTest(unittest.TestCase):
         return path
 
     def test_a_run_answered_by_a_forbidden_provider_fails(self):
-        for provider in ("anthropic", "Google", "cloudflare-ai-gateway",
-                         "cloudflare-workers-ai"):
+        for provider in ("anthropic", "Google", "cloudflare-ai-gateway"):
             out = os.path.join(self.out_dir, provider)
             env = self._replay("opencode_run_ok.jsonl")
             env["FAKE_OPENCODE_EXPORT_FILE"] = self._export_answered_by(

@@ -194,17 +194,14 @@ LEDGER_AGENTS = {"agy": "agy", "claude": "claude-cli",
 # provider table of OPENCODE.local.md, russ's setup): anthropic and google
 # bill API accounts that are empty until 2026-11-07 (russ's brief of
 # 2026-10-24); cloudflare-ai-gateway spends russ's prepaid money (russ,
-# 2026-10-23: "we spent money. Switch to the other API"); cloudflare-workers-ai
+# 2026-10-23: "we spent money. Switch to the other API"). cloudflare-workers-ai
 # is a free pool of 10,000 neurons a day (russ, 2026-10-23: "Stay inside the
-# free 10k/day") that only cf_daily.sh spends, and foreman has no neuron
-# meter to stay inside it.
+# free 10k/day"); it left this table in F414, when cloudflare_meter.py gave
+# foreman a neuron meter to stay inside it (cloudflare_refusal).
 FORBIDDEN_PROVIDERS = {
     "anthropic": "a paid API account",
     "google": "a paid API account",
     "cloudflare-ai-gateway": "prepaid money",
-    "cloudflare-workers-ai": ("a free daily pool of neurons that only "
-                              "cf_daily.sh spends; foreman has no neuron "
-                              "meter"),
 }
 # What opencode may do without asking is OPENCODE_CONFIG_CONTENT's
 # `permission` (never `opencode run --auto`, "Auto-approve permissions that
@@ -1775,6 +1772,39 @@ def admission_refusal(admission_cmd, model, review_model, priority,
         if res.returncode != 0:
             return (res.stderr.strip() or
                     f"admission exited {res.returncode} without a reason")
+    return None
+
+
+CLOUDFLARE_PROVIDER = "cloudflare-workers-ai"
+# A Workers AI job starts below this share of the day's 10,000 neurons.
+CLOUDFLARE_CEILING_PCT = 95.0
+CLOUDFLARE_READING = re.compile(r"^daily\s+([0-9.]+)% used", re.M)
+
+
+def cloudflare_refusal(cloudflare_cmd, models, environ):
+    """Why a Workers AI job must not start, or None.
+
+    Asks cloudflare_meter.py (its stdout is "daily  P% used  resets ...")
+    when one of the models is on the cloudflare-workers-ai provider, and
+    refuses at CLOUDFLARE_CEILING_PCT. A meter that cannot run or print a
+    reading is no answer, and refuses.
+    """
+    if not any(m and provider_of(m).strip().lower() == CLOUDFLARE_PROVIDER
+               for m in models):
+        return None
+    try:
+        res = subprocess.run(list(cloudflare_cmd), env=environ,
+                             capture_output=True, text=True)
+    except OSError as e:
+        return f"cannot run the Workers AI meter ({e}), which is no answer"
+    found = CLOUDFLARE_READING.search(res.stdout)
+    if res.returncode != 0 or not found:
+        return ("cannot read the Workers AI meter ("
+                + (res.stderr.strip() or "no reading") + ")")
+    used = float(found.group(1))
+    if used >= CLOUDFLARE_CEILING_PCT:
+        return (f"Workers AI neurons are {used:.1f}% used today, at or above "
+                f"the {CLOUDFLARE_CEILING_PCT:.1f}% ceiling")
     return None
 
 
@@ -4245,6 +4275,7 @@ def run_foreman(
     deciding_review=False,
     reserve_cmd=None,
     admission_cmd=None,
+    cloudflare_cmd=None,
     proc_root="/proc",
     openrouter_meter=None,
     openrouter_models=None,
@@ -4562,6 +4593,14 @@ def run_foreman(
         why = admission_refusal(admission_cmd, model, review_model,
                                 1 if deciding_review else 3, proc_root,
                                 environ)
+        if why:
+            print(f"foreman: {why}; not starting.", file=sys.stderr)
+            return end(2, f"refused: {why}")
+
+    # Workers AI's daily neurons (F414), read from cloudflare_meter.py.
+    if cloudflare_cmd:
+        why = cloudflare_refusal(cloudflare_cmd, (model, review_model),
+                                 environ)
         if why:
             print(f"foreman: {why}; not starting.", file=sys.stderr)
             return end(2, f"refused: {why}")
@@ -5335,6 +5374,13 @@ def main(argv, environ=os.environ):
         "file)",
     )
     parser.add_argument(
+        "--cloudflare-cmd",
+        default=None,
+        help="Command that runs cloudflare_meter.py, read before a "
+        "cloudflare-workers-ai job (default: python3 -I cloudflare_meter.py "
+        "beside this file)",
+    )
+    parser.add_argument(
         "--deciding-review",
         action="store_true",
         help="The job is a deciding review (read-only only). It is refused "
@@ -5559,6 +5605,11 @@ def main(argv, environ=os.environ):
                                sys.executable, "-I", os.path.join(
                                    os.path.dirname(os.path.abspath(__file__)),
                                    "admission.py")]),
+            cloudflare_cmd=(shlex.split(args.cloudflare_cmd)
+                            if args.cloudflare_cmd else [
+                                sys.executable, "-I", os.path.join(
+                                    os.path.dirname(os.path.abspath(__file__)),
+                                    "cloudflare_meter.py")]),
             outcome=outcome,
             allow_expensive=args.allow_expensive,
             continue_branch=args.continue_branch,
