@@ -425,13 +425,6 @@ def is_deepseek(model):
     return DEEPSEEK in model.lower()
 
 
-def counts_as_second(entry):
-    """Whether `entry` is a MERGE of a family other than DeepSeek's: an id
-    that starts with no letter, so names no family, counts for no one."""
-    return (entry["verdict"] == MERGE and not is_deepseek(entry["model"])
-            and re.match(r"[A-Za-z]", entry["model"]) is not None)
-
-
 def sensitive_paths(repo, main, commit):
     """The files that `commit` changes over its merge base with `main` and
     SENSITIVE_PATHS names; a placeholder name when git fails, so that the
@@ -450,12 +443,12 @@ def sensitive_paths(repo, main, commit):
 
 def deepseek_problem(repo, directory, main, commit, role, rounds):
     """Why the deciding verdict of `role` (its `rounds`, passing) may not
-    stand under DEEPSEEK_RULE, or None. deepseek-v4-pro's MERGE needs a MERGE
-    of another model family on the tree in the same role, and does not
-    decide a step that changes SENSITIVE_PATHS. A NITS-FIXED stands for the
-    MERGE of the tree it reviewed, so its models and rounds count too."""
+    stand under DEEPSEEK_RULE, or None. deepseek-v4-pro's MERGE decides
+    alone, with no second reviewer, but not a step that
+    changes SENSITIVE_PATHS. A NITS-FIXED stands for the MERGE of the tree it
+    reviewed, so its model counts too."""
     last = rounds[-1]
-    deciding, seen = [last], list(rounds)
+    deciding = [last]
     if last["verdict"] == NITS_FIXED and last["reviewed"] is not None:
         tree = resolve(repo, last["reviewed"], "tree")
         if tree is None:
@@ -465,7 +458,6 @@ def deepseek_problem(repo, directory, main, commit, role, rounds):
                                   premerge.NO_ANSWER))
         reviewed = rounds_by_role(read_entries(directory, tree)).get(role, [])
         deciding += reviewed[-1:]
-        seen = reviewed + seen
     if role != DECIDING_ROLE or not any(
             is_deepseek(entry["model"]) for entry in deciding):
         return None
@@ -477,12 +469,6 @@ def deepseek_problem(repo, directory, main, commit, role, rounds):
                 "the rule says (%s)" % (role, last["round"], last["model"],
                                         ", ".join(touched[:3]),
                                         DEEPSEEK_RULE))
-    if not any(counts_as_second(entry) for entry in seen):
-        return ("the deciding verdict of %s (round %d) is a %s by %s, which "
-                "needs a second reviewer from another model family to have "
-                "recorded MERGE on tree %s (%s)" % (
-                    role, last["round"], last["verdict"], last["model"],
-                    resolve(repo, commit, "tree"), DEEPSEEK_RULE))
     return None
 
 

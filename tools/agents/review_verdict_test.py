@@ -416,8 +416,9 @@ class JudgeTest(Repo):
 
 class DeepseekTest(Repo):
     """docs/rules/process/deepseek-deciding-role.md (F493): a MERGE of
-    deepseek-v4-pro needs a second reviewer of another model family on the
-    tree, and never decides a protocol, model, concurrency or guard step."""
+    deepseek-v4-pro decides a step alone (russ, 2026-11-05: no second
+    reviewer) and never decides a protocol, model, concurrency or guard
+    step."""
 
     def deepseek(self, commit_id=None, verdict="MERGE", round_number="1"):
         self.recorded(commit_id=commit_id, model=DEEPSEEK, verdict=verdict,
@@ -429,16 +430,14 @@ class DeepseekTest(Repo):
         self.style(commit_id=tip)
         return tip
 
-    def test_a_deepseek_merge_alone_is_refused(self):
+    def test_a_deepseek_merge_alone_lets_it_merge(self):
         self.style()
         self.deepseek()
 
         problem, trailers = self.judge()
 
-        self.assertIn("deepseek-v4-pro", problem)
-        self.assertIn("second reviewer", problem)
-        self.assertIn("deepseek-deciding-role.md", problem)
-        self.assertEqual(trailers, [])
+        self.assertIsNone(problem)
+        self.assertEqual(len(trailers), 2)
 
     def test_a_second_family_s_merge_on_the_tree_lets_it_merge(self):
         self.style()
@@ -449,24 +448,6 @@ class DeepseekTest(Repo):
 
         self.assertIsNone(problem)
 
-    def test_a_second_deepseek_round_is_no_second_family(self):
-        self.style()
-        self.deepseek(verdict="FIX", round_number="1")
-        self.deepseek(round_number="2")
-
-        problem, _ = self.judge()
-
-        self.assertIn("second reviewer", problem)
-
-    def test_the_second_reviewer_s_fix_is_no_merge(self):
-        self.style()
-        self.recorded(model=OPUS, verdict="FIX", round_number="1")
-        self.deepseek(round_number="2")
-
-        problem, _ = self.judge()
-
-        self.assertIn("second reviewer", problem)
-
     def test_a_deepseek_fix_is_trusted(self):
         self.style()
         self.deepseek(verdict="FIX")
@@ -474,6 +455,17 @@ class DeepseekTest(Repo):
         problem, _ = self.judge()
 
         self.assertIn("is FIX", problem)
+
+    def test_a_nits_fixed_after_a_deepseek_merge_lets_it_merge(self):
+        self.style(commit_id=self.first)
+        self.deepseek(commit_id=self.first)
+        self.style()
+        self.recorded("--reviewed", self.first, model=DEEPSEEK,
+                      verdict="NITS-FIXED")
+
+        problem, _ = self.judge()
+
+        self.assertIsNone(problem)
 
     def test_deepseek_never_decides_a_sensitive_step(self):
         for name in ("formal/x.tla", "dcfs/backing.cc",
@@ -500,45 +492,12 @@ class DeepseekTest(Repo):
     def test_a_vendor_prefixed_deepseek_id_is_deepseek(self):
         # `deepseek/deepseek-v4-pro` cannot be recorded (MODEL), so the id
         # gets a prefix: `openrouter-deepseek-v4-pro` is still DeepSeek.
-        self.style()
-        self.recorded(model="openrouter-deepseek-v4-pro")
+        tip = self.sensitive("formal/x.tla")
+        self.recorded(commit_id=tip, model="openrouter-deepseek-v4-pro")
 
-        problem, _ = self.judge()
+        problem, _ = self.judge(tip)
 
-        self.assertIn("second reviewer", problem)
-
-    def test_an_id_without_a_family_is_no_second_reviewer(self):
-        self.style()
-        self.recorded(model="4-pro", round_number="1")
-        self.deepseek(round_number="2")
-
-        problem, _ = self.judge()
-
-        self.assertIn("second reviewer", problem)
-
-    def test_a_nits_fixed_is_no_second_reviewer_s_merge(self):
-        self.style(commit_id=self.first)
-        self.recorded(commit_id=self.first, model=OPUS)
-        self.style()
-        self.recorded("--reviewed", self.first, model=OPUS,
-                      verdict="NITS-FIXED", round_number="1")
-        self.deepseek(round_number="2")
-
-        problem, _ = self.judge()
-
-        self.assertIn("second reviewer", problem)
-
-    def test_a_nits_fixed_does_not_launder_a_deepseek_merge(self):
-        # The nits of a lone DeepSeek MERGE fixed under another model's name.
-        self.style(commit_id=self.first)
-        self.deepseek(commit_id=self.first)
-        self.style()
-        self.recorded("--reviewed", self.first, model=OPUS,
-                      verdict="NITS-FIXED")
-
-        problem, _ = self.judge()
-
-        self.assertIn("second reviewer", problem)
+        self.assertIn("protocol, model, concurrency or guard", problem)
 
     def test_a_nits_fixed_naming_an_unknown_commit_is_no_answer(self):
         # A carried NITS-FIXED skips nits_fixed_problem: the DeepSeek rule
