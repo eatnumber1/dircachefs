@@ -1,0 +1,8 @@
+# SYNTHETIC: hand-written, not recorded from code. The sweep's job as
+# written today, its lane the main checkout (sweeps.py run_foreman): not a
+# behavior of the design, whose caller table gives every caller a lane
+# checkout. The model of the bug
+# (known_bugs/lane_containment_sweep_lane_main.cfg) has this dispatch and
+# refuses the job.
+DCFS-LANE t {"ev":"dispatch","caller":"sweep","lane":"main"}
+DCFS-LANE t {"ev":"job_answer","caller":"sweep","res":"refused"}

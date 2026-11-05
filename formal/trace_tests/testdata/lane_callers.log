@@ -1,0 +1,8 @@
+# SYNTHETIC: hand-written, not recorded from code. Callers dispatch jobs and
+# the sandbox answers at the start of each run: a coordinator turn's job in
+# the lane it saved runs, and the sweep's job in the lane the design gives
+# it runs too.
+DCFS-LANE t {"ev":"dispatch","caller":"foreman_session","lane":"lane"}
+DCFS-LANE t {"ev":"job_answer","caller":"foreman_session","res":"ran"}
+DCFS-LANE t {"ev":"dispatch","caller":"sweep","lane":"lane"}
+DCFS-LANE t {"ev":"job_answer","caller":"sweep","res":"ran"}

@@ -1801,6 +1801,18 @@ tlc_test(
     spec = "lane_containment.tla",
 )
 
+# The callers' intent liveness: every job a caller dispatches eventually
+# runs, the lane each caller passes being a lane checkout. Also the control
+# of the sweep's known bug below.
+tlc_test(
+    name = "lane_containment_callers_liveness_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_callers_liveness.cfg",
+    spec = "lane_containment.tla",
+)
+
 tlc_test(
     name = "known_bug_lane_containment_restart_forgets_taken_test",
     resources = "small",
@@ -1845,6 +1857,19 @@ tlc_test(
     timeout = "short",
     config = "MC_lane_containment_reach_guest.cfg",
     expect_violation = "Invariant ReachGuestRun is violated",
+    spec = "lane_containment.tla",
+)
+
+# The sweep's job passes the MAIN checkout (sweeps.py run_foreman), the
+# sandbox refuses it and it never runs: the temporal property fails. The
+# control is lane_containment_callers_liveness_test.
+tlc_test(
+    name = "known_bug_lane_containment_sweep_lane_main_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/lane_containment_sweep_lane_main.cfg",
+    expect_violation = "Temporal properties were violated.",
     spec = "lane_containment.tla",
 )
 
@@ -2778,6 +2803,27 @@ tla_trace_log_test(
     expect_reject = "lane/t",
     expect_reject_event = "^\\{\"ev\":\"runner_publish\"\\}",
     log = "trace_tests/testdata/lane_runner_merge_unchecked.log",
+)
+
+# The callers (lane_containment.tla, "The callers"): a coordinator turn's
+# job and the sweep's job dispatched in a lane and answered ran; and the
+# sweep as written today, its dispatch line naming the main checkout,
+# rejected there (the design's caller table gives every caller a lane
+# checkout; the bug's model is what explains it).
+tla_trace_log_test(
+    name = "trace_lane_callers_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/lane_callers.log",
+)
+
+tla_trace_log_test(
+    name = "trace_lane_sweep_main_lane_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"dispatch\",\"caller\":\"sweep\",\"lane\":\"main\"",
+    log = "trace_tests/testdata/lane_sweep_main_lane.log",
 )
 
 # Each known bug's SYNTHETIC trace against the model of that bug (the
