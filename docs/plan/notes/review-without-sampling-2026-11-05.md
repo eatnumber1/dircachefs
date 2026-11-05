@@ -60,7 +60,18 @@ upper bounds.
 
 ## Design
 
-Three parts, in the order russ's words give them.
+Three parts, in the order russ's words give them. The framing, agreed by
+Main with russ on 2026-11-05:
+
+- **Stateless reviewers.** A reviewer is a fixed prompt, tailored to its
+  rules and kept in the repository, run fresh on each change. Anything a
+  reviewer "learns" becomes rule text or an example, never reviewer memory,
+  which drifts and breaks cold boot.
+- **Shrink first, then slice one area.** First make the problem smaller:
+  F301 mechanizes the knowable classes, F300 condenses mechanized rules out
+  of the prompts, and the rule report prunes dead rules. Then slice what
+  remains, starting with one area, the style-review index, measured before
+  and after, not everything at once.
 
 ### 1. Every knowable rule becomes a check (F301, with F300)
 
@@ -86,25 +97,30 @@ note.
 
 This is the specification. The names are new and are written for checking.
 
-- **Slice.** A named set of unmechanized rules, written in the rule's front
-  matter as `slice: NAME`. Each unmechanized rule with a reviewer audience
-  is in exactly one slice.
+- **Slice.** One reviewer per coherent rule family, such as error handling,
+  tests, citations or protocol invariants: a named set of unmechanized
+  rules, written in the rule's front matter as `slice: NAME`. Each
+  unmechanized rule with a reviewer audience is in exactly one slice.
 - **Applies to.** Each slice declares the paths it applies to
   (`applies_to:` globs in a slice file `docs/rules/slices/NAME.md`, which
   `rules_gen` generates with the slice's rules). A slice runs on a change
   when the change touches a matching path. A docs-only change runs only the
   docs slices, and a Python change does not run the C++ slices.
-- **Bound.** A slice holds at most B rules, so that one pass checks every
-  one of them. B is not known. The existing precedent is the 8 to 13
-  questions of an end-of-work checklist (`CHECKLIST_QUESTIONS` in
+- **Sized by measurement.** A slice is as large as its reviewer can check in
+  full, and no larger. The F216 mutation screen (part 3) seeds violations of
+  each rule in the slice and checks that the slice's reviewer catches them.
+  A slice that falls short is split, down to one rule per reviewer for the
+  hardest rules. A first cut needs a starting size, B. The precedent is the
+  8 to 13 questions of an end-of-work checklist (`CHECKLIST_QUESTIONS` in
   `tools/repo_shape.py`), which is a limit on attention, not a measurement.
-  Knuth's paired-size screens (part 3) measure B. Until they do, B is 13.
+  So B starts at 13, and Knuth's paired-size screens (part 3) measure it.
 - **Explicit answer.** A slice reviewer's report has one line per rule of
   its slice: the rule id, then `pass`, `finding` or `n/a`, then the evidence
   (the file:line it looked at, or why the rule does not apply).
 - **Invariants**, each checkable by a tool:
   - **Coverage.** Every unmechanized reviewer-audience rule is in exactly
-    one slice, and no slice exceeds B. `repo_shape` checks this.
+    one slice, and each slice has passed its screen or is marked
+    unscreened. `repo_shape` checks this.
   - **Completeness.** A slice report answers every rule id of its slice,
     once. `review_verdict` refuses to record a verdict from a report that
     leaves one out, so a skipped rule is a refusal, not a silent sample.
@@ -114,6 +130,9 @@ This is the specification. The names are new and are written for checking.
   - **Convergence.** The change merges only when every applicable slice's
     deciding verdict is `MERGE` or `MERGE-AFTER-FIXES` on the final tree
     (reviewed-slices, item 3, as russ settled it on 2026-11-05).
+- **Interactions.** One small cross-cutting pass checks how rules interact
+  across slices, which no single-family reviewer sees. It is answered per
+  question like a slice.
 - **Judgment.** The correctness reviewer's work is judgment as well as
   rules: invariants, races and test quality. It keeps a slice of its own,
   answered per rule like any other, plus a free-form part for what no rule
@@ -166,21 +185,28 @@ This is the specification. The names are new and are written for checking.
 Each phase lands on its own, after review:
 
 1. This note, through the rules review.
-2. Coverage. The `slice:` key, slice files and `applies_to:`, the `repo_shape`
-   coverage check (test first), and a first partition of the 409 rules.
-   Owner: Church.
-3. Completeness and applicability. The report format, `review_verdict`
+2. Shrink. F301 mechanizes the knowable classes in the order of part 1, F300
+   condenses the mechanized rules out of the prompts, and the rule report
+   prunes dead rules. Owner: Church, with each check through tooling's
+   review. It continues after the later phases start, and each new check
+   shrinks a slice.
+3. One area. The style-review index is cut into families: the `slice:` key,
+   slice files and `applies_to:`, and the `repo_shape` coverage check (test
+   first). The baseline is measured first: the late-round findings and
+   recall of today's single style reviewer. Owner: Church.
+4. Completeness and applicability. The report format, `review_verdict`
    refusing an incomplete report, and land checking the applicable slices
    (test first). Owner: Hopper.
-4. Fan-out. foreman's per-slice dispatch and a chain role per slice. Owner:
+5. Fan-out. foreman's per-slice dispatch and a chain role per slice. Owner:
    Hopper.
-5. Screens, as part 3 says. At most about 3 x 409 mutants before phase 6 shrinks
-   the slices, so they are built per slice as each slice lands, the slices
-   changes touch most first. Owner: Knuth.
-6. Mechanization (F301). Ongoing, in the order of part 1. Each new check
-   shrinks a slice. Owner: Church, with each check through tooling's review.
+6. Screens (F216), as part 3 says, for the style-review slices first,
+   split where they fall short, then measured against the baseline of
+   phase 3. Owner: Knuth.
+7. The other areas, one at a time, each measured before and after:
+   correctness, protocol, fact-check. At most about 3 x 409 mutants in all,
+   before phase 2 shrinks the count.
 
-Until phase 4 lands, reviews run as they do now.
+Until phase 5 lands, reviews run as they do now.
 
 ## Open
 
@@ -189,7 +215,7 @@ Until phase 4 lands, reviews run as they do now.
   round 1's tree, touched by a fix or seen earlier, by rule class and
   reviewer prompt size. It replaces the upper bounds above when it lands.
 - Whether the 220 Google guide rules keep the style-review audience at all,
-  or are mostly mechanized by formatters and linters (phase 6 decides each
+  or are mostly mechanized by formatters and linters (phase 2 decides each
   section).
 - Cost: N slices per change multiplies the runs. It is bounded by
   applicability and paid on free or local routes. Knuth's screens say which
