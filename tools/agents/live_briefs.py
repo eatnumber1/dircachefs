@@ -115,7 +115,7 @@ def collect(repo, prompts, handoffs, base="origin/main"):
 
 
 def sanitize(text):
-    """Produces a portable, wrapped copy and a value-free audit of removals.
+    """Produces a portable, verbatim copy and a value-free audit of removals.
 
     Keyword hits alone are not credentials (kernel keys and token counts are
     ordinary prose). Credential assignments, emails and blind-key references

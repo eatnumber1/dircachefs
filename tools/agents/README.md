@@ -51,9 +51,10 @@ supplied prompts directory are never followed. A snapshot lacking a named
 brief cannot restore that brief; the live list describes available inputs.
 
 Copying replaces private home paths with `$REPO`, `$LOCAL_CACHE` or
-`$LOCAL_PATH`, omits credential/email/blind-key lines, changes the handoff's
-first-person voice, and wraps prose. Keyword and removal locations go to
-stderr without credential values; review those hits before committing.
+`$LOCAL_PATH`, omits credential/email/blind-key lines, and keeps every other
+byte, inside a fenced block longer than any backtick run it holds. Keyword and
+removal locations go to stderr without credential values; review those hits
+before committing.
 Existing different destinations are refused. Empty efforts get `.gitkeep`
 and an owner-named handoff. Tests: `live_briefs_test.py:LiveBriefsTest` uses
 real Git ancestry, preserves uncited history and source files, and checks
