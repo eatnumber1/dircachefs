@@ -17,8 +17,8 @@ import unittest
 
 
 # Add a slice in the same commit that supplies its checked-in state.
-# Empty deliberately: the manual target exposes the not-yet-moved files.
-LANDED_SLICES = frozenset()
+# The manual target also exposes the not-yet-moved files.
+LANDED_SLICES = frozenset({3})
 ALL_SLICES = (3, 4, 5)
 ROOT = None
 EXPECT_ALL = os.environ.get("COLD_BOOT_EXPECT_ALL") == "1"

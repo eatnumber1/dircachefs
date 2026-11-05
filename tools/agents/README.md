@@ -14,7 +14,7 @@ the test is uncached because its input is the git HEAD, not just runfiles.
 Scratch clones and trace logs live under the lane's `.review/` and are
 removed when the test ends.
 
-`cold_boot_test.py:LANDED_SLICES` initially enables no state-move checks.
+`cold_boot_test.py:LANDED_SLICES` enables the supplied state-move checks.
 Add each slice there in the commit that supplies its files. Slice 3 checks
 every effort's nonempty `briefs/` and `handoff.md`; slice 4 checks checked-in
 chains and pools, then runs `model_chain.py show` and `pick dcfs-mechanical`
@@ -31,6 +31,34 @@ be caught by the old-HOME filter. Clone and new-HOME paths are allowed even
 when `.review/` itself is under the caller's HOME;
 system libraries are not filtered. The filter checks attempted and resolved
 `openat` paths, not all possible filesystem syscalls.
+
+## live_briefs
+
+`//tools/agents:live_briefs` lists cited live briefs by effort, with the open
+follow-up or unmerged branch that keeps each live; `--copy` copies sanitized
+briefs and handoffs without deleting the local originals. F411 caveat:
+whether handoffs may be public remains russ's open question.
+
+Use `--repo DIR --prompts-dir DIR --handoffs-dir DIR` for a supplied snapshot;
+defaults are the current checkout, `~/.cache/dcfs/foreman-prompts` and
+`~/.cache/dcfs`. `--base` defaults to `origin/main`; selection never fetches.
+The effort ownership table and `docs/plan/efforts/live-brief-jobs.tsv` supply
+explicit job aliases for standing and named slice briefs. Other candidates
+must be cited by an effort index or its handoff (including prompt-to-prompt
+citations). Archived keep/backup refs do not prove a job unmerged. Missing
+refs cannot prove liveness; an open owned follow-up can. Inputs outside the
+supplied prompts directory are never followed. A snapshot lacking a named
+brief cannot restore that brief; the live list describes available inputs.
+
+Copying replaces private home paths with `$REPO`, `$LOCAL_CACHE` or
+`$LOCAL_PATH`, omits credential/email/blind-key lines, changes the handoff's
+first-person voice, and wraps prose. Keyword and removal locations go to
+stderr without credential values; review those hits before committing.
+Existing different destinations are refused. Empty efforts get `.gitkeep`
+and an owner-named handoff. Tests: `live_briefs_test.py:LiveBriefsTest` uses
+real Git ancestry, preserves uncited history and source files, and checks
+redaction. The Git mechanism is the same ancestry check used by `land.py`,
+not timestamp or commit-subject guessing.
 
 ## gemini_watchdog
 

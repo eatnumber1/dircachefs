@@ -104,6 +104,27 @@ class LiveBriefsTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             live_briefs.collect(self.repo, self.prompts, self.handoffs, "main")
 
+    def test_aliases_need_an_open_owned_job_and_follow_prompt_citations(self):
+        self.write("docs/plan/efforts/live-brief-jobs.tsv",
+                   "effort\tbrief\tjob\n"
+                   "tooling\tstanding.md\tF1\n"
+                   "tooling\tclosed.md\tF2\n")
+        (self.prompts / "standing.md").write_text("Follow F1.md\n")
+        (self.prompts / "closed.md").write_text("Closed job\n")
+        selected = live_briefs.collect(
+            self.repo, self.prompts, self.handoffs, "main")
+        self.assertEqual([p.name for p, _ in selected["tooling"][2]],
+                         ["F1.md", "branch.md", "standing.md"])
+
+    def test_copy_refuses_different_existing_file_before_writing(self):
+        self.write("docs/plan/efforts/tooling/briefs/F1.md", "user work\n")
+        selected = live_briefs.collect(
+            self.repo, self.prompts, self.handoffs, "main")
+        with self.assertRaisesRegex(ValueError, "different destination exists"):
+            live_briefs.copy_selected(self.repo, selected)
+        self.assertFalse((self.repo / "docs/plan/efforts/tooling/handoff.md"
+                          ).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,14 @@ Foremen have permanent names (pioneers of program verification and computer
 science); an effort keeps its descriptive name when the work drifts. The old
 number is shown once, for the transition.
 
+`live-brief-jobs.tsv` maps named live briefs to follow-up jobs where the
+filename does not identify the job. The standing owner briefs cover each
+ongoing effort; containment's slice briefs follow its index's S1-S6 and S4
+rows. `tools/agents/live_briefs.py` checks current ownership and open status;
+the table alone never makes a closed job live. Other cited briefs use their
+F-number filename or an extant unmerged branch. Local cache files not selected
+stay local. Handoffs are dated snapshots, not replacements for current rules.
+
 | Effort | Foreman |
 |---|---|
 | tooling | Hopper (was foreman-5) |

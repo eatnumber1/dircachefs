@@ -1,0 +1,14 @@
+effort	brief	job
+containment	foreman-9.md	F347
+containment	p2-s3c-client.md	F347
+containment	p2-s3d-runner.md	F347
+containment	p2-s4-wrap.md	F348
+dedup	foreman-12.md	F427
+model-quality	foreman-13.md	F216
+observability	foreman-11.md	F386
+tests	foreman-8.md	F360
+tooling	foreman-5.md	F108
+tooling	F108-s2.md	F108
+tooling	F108-s2c.md	F108
+tracing	foreman-10.md	F182
+trial	foreman-7.md	F329
