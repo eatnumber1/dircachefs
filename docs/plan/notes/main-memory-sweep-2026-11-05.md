@@ -52,13 +52,15 @@ is a reviewed, landed commit like any other change, and needs no ask to
 russ; the local overlay holds only machine-specific values, also with no
 ask. The rule file says so.
 
-## For russ (one batch, through Main)
+## Answered by russ (2026-11-05)
 
-reconcile-principles-dont-trade (2026-10-30: "What prevented you from
-suggesting that rule change yourself?"): home it as a general rule (when
-principles collide, find a rule that serves both, then propose it), or is
-the concrete ratchet (`nonreproducible-failure-ratchet.md`) enough? Sent to
-Main on 2026-11-05; Main is asking russ.
+reconcile-principles-dont-trade: "Of course, the agent can always propose a
+rule change. But pros, cons will help judge if that's the right
+recommendation." Then, on a first draft that made it a rule with two
+"never" clauses: "I think you're being too restrictive. This doesn't sound
+right for our project." So it is one sentence of guidance, no rule and no
+check, in `docs/philosophy.md`, "Real computer science, from first
+principles".
 
 ## Second inventory (2026-11-06)
 
