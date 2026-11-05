@@ -1,0 +1,7 @@
+Here is the replacement for lines 18-22:
+
+```cpp
+    EXPECT_TRUE(absl::StrContains(text, "O_WRONLY")) << text;
+    EXPECT_TRUE(absl::StrContains(text, "O_CREAT")) << text;
+    EXPECT_TRUE(absl::StrContains(text, "O_CLOEXEC")) << text;
+```

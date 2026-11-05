@@ -1,0 +1,17 @@
+```cpp
+#include "absl/functional/function_ref.h"
+#include "absl/log/check.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/context.h"
+#include "dcfs/escape.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/migrate.h"
+#include "dcfs/protocol_events.h"
+#include "dcfs/sqlite.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls_backing.h"
+#include "fuse_lowlevel.h"  // FUSE_SET_ATTR_*
+```

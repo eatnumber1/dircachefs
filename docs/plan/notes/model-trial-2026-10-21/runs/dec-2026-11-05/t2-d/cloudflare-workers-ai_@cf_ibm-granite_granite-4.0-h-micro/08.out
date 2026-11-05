@@ -1,0 +1,32 @@
+Here is the updated block of include statements with the added `#include "absl/strings/match.h"` in the correct position:
+
+```cpp
+#include "absl/strings/match.h"
+#include <fcntl.h>     // O_ACCMODE, O_APPEND
+#include <linux/fs.h>  // FS_IOC_*, FS_*_FL
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <map>
+#include <ranges>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/functional/function_ref.h"
+#include "absl/log/check.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/context.h"
+#include "dcfs/escape.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/migrate.h"
+#include "dcfs/protocol_events.h"
+#include "dcfs/sqlite.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls_backing.h"
+#include "fuse_lowlevel.h"  // FUSE_SET_ATTR_*
+```

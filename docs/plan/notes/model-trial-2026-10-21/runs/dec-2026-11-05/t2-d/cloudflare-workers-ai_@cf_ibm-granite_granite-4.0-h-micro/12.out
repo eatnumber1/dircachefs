@@ -1,0 +1,4 @@
+```c++
+name = rest;
+value = absl::StrContains(rest, "=") ? rest.substr(eq + 1) : std::nullopt;
+```

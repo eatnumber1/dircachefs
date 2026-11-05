@@ -1,0 +1,4 @@
+```cpp
+        if (absl::StrContains(line, needle) &&
+          absl::StrContains(line, "fuse")) {
+```

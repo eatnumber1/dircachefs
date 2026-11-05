@@ -1,0 +1,6 @@
+Here is the replacement for lines 299-300:
+
+```cpp
+ 299    EXPECT_TRUE(absl::StrContains(list, attr_name1 + '\0'));
+ 300    EXPECT_TRUE(absl::StrContains(list, attr_name2 + '\0'));
+```

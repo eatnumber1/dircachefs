@@ -97,8 +97,9 @@ right for the wrong reason. A constant FIX scores 4 of 5. **Verdict-level
 scoring on this corpus cannot tell a reviewer from a constant**, because four
 of its five units are FIX. The DeepSeek and kimi-k3 deciding seats
 (`docs/rules/process/deepseek-deciding-role.md`,
-`docs/rules/process/kimi-deciding-role.md`) rest on russ's rulings, not on
-this five-unit screen, until the balanced corpus measures them.
+`docs/rules/process/kimi-deciding-role.md`) rest on russ's rulings of
+2026-11-04, not on this five-unit screen, until the balanced corpus measures
+them.
 
 ## 2. What a pass tells us
 
@@ -294,3 +295,33 @@ unanswered, and matched only open-book (not counted).
   mechanical-first chain entry, and it may be surplus labour for the Ollama
   credit (Lamport's verdict). Its review and implementer screens wait for the
   rebuilt corpus.
+
+## 6. Cloudflare Workers AI models on the mechanical screen
+
+The t2-d screen (closed book, 14 prompts) on the free daily neuron
+allowance, 2026-11-04 to 2026-11-05 UTC. gemma-4-26b-a4b-it and
+glm-4.7-flash ran in the trial's `cf_daily.sh`, and the others in Knuth's
+`cf_screen.sh` with the same kit, agent and command. The answers and the scorer's output are in
+`model-trial-2026-10-21/runs/dec-2026-11-05/` (`scores.txt`), scored by
+`score_screen.py` (section 5). The bar is at least 12 of 14 matched or
+partly matched and at most 1 wrong.
+
+| Model | Prompts answered | M | P | X | Bar |
+|---|---|---|---|---|---|
+| gemma-4-26b-a4b-it | 14 | 9 | 5 | 0 | pass |
+| nemotron-3-120b-a12b | 12 | 8 | 1 | 3 | fail |
+| gpt-oss-20b | 14 | 8 | 2 | 4 | fail |
+| glm-4.7-flash | 12 | 6 | 2 | 4 | fail |
+| granite-4.0-h-micro | 14 | 1 | 0 | 13 | fail |
+| llama-4-scout-17b-16e-instruct | 7 | 1 | 2 | 4 | fail |
+| mistral-small-3.1-24b-instruct | 5 | 4 | 0 | 1 | incomplete |
+| qwen3.8-27b | 5 | 0 | 5 | 0 | incomplete |
+
+- Unanswered prompts are stream errors or the day's allowance running out.
+  mistral and qwen3.8-27b are finished on 2026-11-06, at the allowance's
+  00:00 UTC reset.
+- qwen2.5-coder-32b and qwq-32b refused the prompts for context length, and
+  glm-5.3-flash and deepseek-v4.1-flash were not served.
+- The survey screen needs git and grep, and no tool-using route on
+  Workers AI fits its 32k context, so no Cloudflare model is screened for
+  survey.

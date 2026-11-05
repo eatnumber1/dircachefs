@@ -1,0 +1,5 @@
+Here is the replacement for lines 38-39:
+
+```cpp
+      if (!absl::StrContains(line, needle) || !absl::StrContains(line, "fuse")) {
+```

@@ -1,0 +1,4 @@
+```cpp
+    void Send(const absl::LogEntry &entry) override {
+      if (absl::StrContains(entry.text_message(), "waiting for it to exit")) {
+```

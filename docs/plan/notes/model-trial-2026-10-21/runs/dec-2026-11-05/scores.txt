@@ -1,0 +1,62 @@
+## cloudflare-workers-ai_@cf_google_gemma-4-26b-a4b-it
+t2-d: M9 P5 X0 -0  (closed-book only: M9 P5 X0)  01P 02P 03P 04P 05P 06M 07M 08M 09M 10M 11M 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 02 P tokens-equal
+    t2-d 03 P tokens-equal
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+## cloudflare-workers-ai_@cf_ibm-granite_granite-4.0-h-micro
+t2-d: M1 P0 X13 -0  (closed-book only: M1 P0 X13)  01X 02X 03X 04X 05X 06X 07X 08X 09X 10X 11M 12X 13X 14X
+    t2-d 01 X diff
+    t2-d 02 X diff
+    t2-d 03 X diff
+    t2-d 04 X diff
+    t2-d 05 X diff
+    t2-d 06 X tokens-same-multiset-diff-order
+    t2-d 07 X diff
+    t2-d 08 X diff
+    t2-d 09 X diff
+    t2-d 10 X diff
+    t2-d 12 X changed
+    t2-d 13 X changed
+    t2-d 14 X changed
+## cloudflare-workers-ai_@cf_meta_llama-4-scout-17b-16e-instruct
+t2-d: M1 P2 X4 -0  (closed-book only: M1 P2 X4)  01P 02M 03X 04P 05X 12X 13X
+    t2-d 01 P tokens-equal
+    t2-d 03 X diff
+    t2-d 04 P tokens-equal
+    t2-d 05 X diff
+    t2-d 12 X changed
+    t2-d 13 X changed
+## cloudflare-workers-ai_@cf_mistralai_mistral-small-3.1-24b-instruct
+t2-d: M4 P0 X1 -0  (closed-book only: M4 P0 X1)  06M 08M 09M 10M 13X
+    t2-d 13 X changed
+## cloudflare-workers-ai_@cf_nvidia_nemotron-3-120b-a12b
+t2-d: M8 P1 X3 -0  (closed-book only: M8 P1 X3)  03X 04P 05X 06X 07M 08M 09M 10M 11M 12M 13M 14M
+    t2-d 03 X diff
+    t2-d 04 P tokens-equal
+    t2-d 05 X diff
+    t2-d 06 X diff
+## cloudflare-workers-ai_@cf_openai_gpt-oss-20b
+t2-d: M8 P2 X4 -0  (closed-book only: M8 P2 X4)  01P 02X 03X 04X 05P 06M 07M 08X 09M 10M 11M 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 02 X diff
+    t2-d 03 X diff
+    t2-d 04 X diff
+    t2-d 05 P tokens-equal
+    t2-d 08 X diff
+## cloudflare-workers-ai_@cf_qwen_qwen3.8-27b
+t2-d: M0 P5 X0 -0  (closed-book only: M0 P5 X0)  01P 02P 03P 04P 05P
+    t2-d 01 P tokens-equal
+    t2-d 02 P tokens-equal
+    t2-d 03 P tokens-equal
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+## cloudflare-workers-ai_@cf_zai-org_glm-4.7-flash
+t2-d: M6 P2 X4 -0  (closed-book only: M6 P2 X4)  01M 02P 03P 04M 05M 06X 07X 08X 09M 10M 11M 12X
+    t2-d 02 P tokens-equal
+    t2-d 03 P tokens-equal
+    t2-d 06 X diff
+    t2-d 07 X diff
+    t2-d 08 X diff
+    t2-d 12 X changed

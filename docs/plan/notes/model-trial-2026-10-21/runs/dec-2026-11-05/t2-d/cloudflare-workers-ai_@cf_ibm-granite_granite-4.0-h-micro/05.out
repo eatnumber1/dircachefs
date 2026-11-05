@@ -1,0 +1,7 @@
+Here is the replacement for lines 118-119:
+
+```cpp
+      if (!absl::StrContains(entry.text_message(), "waiting for it to exit")) {
+        (void)syscalls::write(fd_, "w", 1);
+      }
+```

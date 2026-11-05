@@ -1,0 +1,8 @@
+Here is the replacement for lines 601-601:
+
+```cpp
+      covered_.insert(dir);
+      if (!absl::StrContains(db, "\"refused\"")) {
+        Cut(ctx, dir, "boundary: a refused boundary");
+      }
+```

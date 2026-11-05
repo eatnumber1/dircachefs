@@ -1,0 +1,8 @@
+Here is the replacement for lines 114-115:
+
+```cpp
+parsed.forwarded.push_back(arg);
+if (absl::StrContains(arg, "=")) {
+  parsed.forwarded.push_back(arg.substr(0, arg.find("=")));
+}
+```
