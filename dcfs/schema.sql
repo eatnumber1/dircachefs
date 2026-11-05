@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
--- dcfs schema v6 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v7 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() upgrades older databases in place).
 --
 -- Executed as a script against a fresh database by Migrate() (see
@@ -97,6 +97,8 @@ CREATE TABLE inodes (
   mtime_ns INTEGER,
   ctime_s INTEGER,
   ctime_ns INTEGER,
+  -- Both NULL when the backing reported no birth time (unknown); both set
+  -- otherwise, 0,0 being the epoch (schema v7; the checker rejects one only).
   btime_s INTEGER,
   btime_ns INTEGER,
   -- 1: every xattr name with no row in `xattrs` is known absent (the name
@@ -201,8 +203,9 @@ CREATE TABLE stubs (
   mtime_ns INTEGER NOT NULL,
   ctime_s INTEGER NOT NULL,
   ctime_ns INTEGER NOT NULL,
-  btime_s INTEGER NOT NULL,
-  btime_ns INTEGER NOT NULL,
+  -- Both NULL when the backing reported no birth time, as inodes.
+  btime_s INTEGER NULL,
+  btime_ns INTEGER NULL,
   UNIQUE (parent, name)
 ) STRICT;
 

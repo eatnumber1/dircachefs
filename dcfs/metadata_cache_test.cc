@@ -1127,8 +1127,7 @@ TEST_F(MetadataCacheTest, GetAttrRoundTripsEveryField) {
   EXPECT_EQ(attr.st.st_mtim.tv_nsec, 222);
   EXPECT_EQ(attr.st.st_ctim.tv_sec, stx.stx_ctime.tv_sec);
   EXPECT_EQ(attr.st.st_ctim.tv_nsec, 333);
-  EXPECT_EQ(attr.btime.tv_sec, -5 - 77);
-  EXPECT_EQ(attr.btime.tv_nsec, 999'999'999);
+  EXPECT_THAT(attr.btime, Optional(FieldsAre(-5 - 77, 999'999'999)));
 
   ASSERT_THAT(MarkAttrsUnknown(ctx_, r.id), IsOk());
   EXPECT_THAT(GetAttr(ctx_, r.id),
@@ -1172,8 +1171,7 @@ TEST_F(MetadataCacheTest, WithStatxTakesEachAttributeFromItsOwnField) {
               ::testing::Field(&timespec::tv_sec, 1'700'000'006));
   EXPECT_THAT(attr.st.st_ctim,
               ::testing::Field(&timespec::tv_sec, 1'700'000'007));
-  EXPECT_THAT(attr.btime.tv_sec, -5 - 77);
-  EXPECT_THAT(attr.btime.tv_nsec, 999'999'999);
+  EXPECT_THAT(attr.btime, Optional(FieldsAre(-5 - 77, 999'999'999)));
   EXPECT_EQ(attr.st.st_ino, 41u) << "the statx does not carry the nodeid";
   EXPECT_EQ(attr.backing_ino, 41u);
 }

@@ -926,9 +926,10 @@ void TraceRecorder::LookupDecided(Context &ctx, Ino parent,
         case events::LookupOutcome::kFound: {
           absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx, child);
           CHECK_OK(attr.status());
-          absl::StrAppend(&fields, R"(,"out":"found","key":)",
-                          JsonStr(Key(attr->backing_ino, attr->btime.tv_sec,
-                                      attr->btime.tv_nsec)));
+          absl::StrAppend(
+              &fields, R"(,"out":"found","key":)",
+              JsonStr(Key(attr->backing_ino, cache::BtimeOrZero(*attr).tv_sec,
+                          cache::BtimeOrZero(*attr).tv_nsec)));
           break;
         }
         case events::LookupOutcome::kNegative:
@@ -1235,7 +1236,8 @@ void TraceRecorder::RootRecorded(Context &ctx) {
 std::string TraceRecorder::KeyOf(Context &ctx, Ino id) {
   absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx, id);
   if (!attr.ok()) return "";
-  return Key(attr->backing_ino, attr->btime.tv_sec, attr->btime.tv_nsec);
+  return Key(attr->backing_ino, cache::BtimeOrZero(*attr).tv_sec,
+             cache::BtimeOrZero(*attr).tv_nsec);
 }
 
 void TraceRecorder::Resolved(Context &ctx, Ino dir, std::string_view name,

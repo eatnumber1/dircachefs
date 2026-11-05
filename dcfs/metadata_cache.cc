@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <limits>
 #include <optional>
 #include <span>
@@ -193,6 +194,17 @@ absl::StatusOr<LookupResult> Lookup(Context &ctx, InodeId parent,
                       .id = 0};
 }
 
+// The birth time in columns `first` (seconds) and `first + 1` (nanoseconds)
+// of `row`: nullopt when they are NULL (schema v7). The invariant checker
+// rejects one NULL without the other, so the seconds decide.
+namespace {
+std::optional<struct timespec> ReadBtime(Statement &row, int first) {
+  if (row.ColumnIsNull(first)) return std::nullopt;
+  return timespec{.tv_sec = row.Column<int64_t>(first),
+                  .tv_nsec = row.Column<int64_t>(first + 1)};
+}
+}  // namespace
+
 // Decodes attrs_valid, fuse_gen, device_id, backing_ino, backing_gen and
 // kAttrColumns, starting at column `base` of `row`, into `attr`.
 absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
@@ -222,8 +234,7 @@ absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
                 .tv_nsec = row.Column<int64_t>(c + 11)};
   st.st_ctim = {.tv_sec = row.Column<int64_t>(c + 12),
                 .tv_nsec = row.Column<int64_t>(c + 13)};
-  attr.btime = {.tv_sec = row.Column<int64_t>(c + 14),
-                .tv_nsec = row.Column<int64_t>(c + 15)};
+  attr.btime = ReadBtime(row, c + 14);
   return absl::OkStatus();
 }
 
@@ -263,7 +274,7 @@ absl::StatusOr<StubRow> GetStub(Context &ctx, InodeId id) {
         st.st_atim = {row.Column<int64_t>(11), row.Column<int64_t>(12)};
         st.st_mtim = {row.Column<int64_t>(13), row.Column<int64_t>(14)};
         st.st_ctim = {row.Column<int64_t>(15), row.Column<int64_t>(16)};
-        attr.btime = {row.Column<int64_t>(17), row.Column<int64_t>(18)};
+        attr.btime = ReadBtime(row, 17);
         return absl::OkStatus();
       }));
   if (!found) {
@@ -299,9 +310,14 @@ CachedAttr WithStatx(CachedAttr attr, const struct statx &stx) {
                 .tv_nsec = stx.stx_mtime.tv_nsec};
   st.st_ctim = {.tv_sec = stx.stx_ctime.tv_sec,
                 .tv_nsec = stx.stx_ctime.tv_nsec};
-  attr.btime = {.tv_sec = stx.stx_btime.tv_sec,
-                .tv_nsec = stx.stx_btime.tv_nsec};
+  // As UpdateAttr binds it, whether or not STATX_BTIME is set (BindAttrs).
+  attr.btime = timespec{.tv_sec = stx.stx_btime.tv_sec,
+                        .tv_nsec = stx.stx_btime.tv_nsec};
   return attr;
+}
+
+struct timespec BtimeOrZero(const CachedAttr &attr) {
+  return attr.btime.value_or(timespec{});
 }
 
 bool SameAttrs(const CachedAttr &attr, const struct statx &stx) {
@@ -316,7 +332,8 @@ bool SameAttrs(const CachedAttr &attr, const struct statx &stx) {
          a.st_rdev == b.st_rdev && a.st_size == b.st_size &&
          a.st_blocks == b.st_blocks && a.st_blksize == b.st_blksize &&
          same_time(a.st_atim, b.st_atim) && same_time(a.st_mtim, b.st_mtim) &&
-         same_time(a.st_ctim, b.st_ctim) && same_time(attr.btime, fresh.btime);
+         same_time(a.st_ctim, b.st_ctim) &&
+         same_time(BtimeOrZero(attr), BtimeOrZero(fresh));
 }
 
 absl::StatusOr<uint32_t> GetGeneration(Context &ctx, InodeId id) {

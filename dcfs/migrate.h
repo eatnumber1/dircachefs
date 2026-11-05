@@ -37,7 +37,10 @@ namespace dcfs {
 //     inodes_unlinked (the sweep of unnamed rows at every start).
 // v6: dirty.atime_only (step 23.8): rows that stand for an access time only
 //     and do not drive sync points.
-inline constexpr int kSchemaVersion = 6;
+// v7: an unknown birth time is NULL in `inodes` and `stubs` (whose btime
+//     columns are now nullable), no longer 0,0; the upgrade turns each 0,0
+//     pair into NULL, NULL (btime design note, S4).
+inline constexpr int kSchemaVersion = 7;
 
 // Identifies the root of the cache: the backing filesystem being cached,
 // and the backing (ino, generation) of its root directory. Only consulted

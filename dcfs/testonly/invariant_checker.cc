@@ -94,13 +94,19 @@ std::vector<InodeId> SortedIds(events::IdsFn ids) {
   return out;
 }
 
-// "Some attribute column is NULL", for an inodes row.
+// "Some attribute column is NULL", for an inodes row. Not the birth time,
+// whose columns are NULL when the backing reported none (schema v7); see
+// kHalfBtime.
 inline constexpr auto kAttrMissing = FixedString(
     "(mode IS NULL OR nlink IS NULL OR uid IS NULL OR gid IS NULL OR "
     "rdev IS NULL OR size IS NULL OR blocks IS NULL OR blksize IS NULL OR "
     "atime_s IS NULL OR atime_ns IS NULL OR mtime_s IS NULL OR "
-    "mtime_ns IS NULL OR ctime_s IS NULL OR ctime_ns IS NULL OR "
-    "btime_s IS NULL OR btime_ns IS NULL)");
+    "mtime_ns IS NULL OR ctime_s IS NULL OR ctime_ns IS NULL)");
+
+// "Exactly one of the birth-time columns is NULL", for an inodes row: an
+// unknown birth time is both NULL, a known one both set.
+inline constexpr auto kHalfBtime =
+    FixedString("((btime_s IS NULL) != (btime_ns IS NULL))");
 
 // A violation of `invariant`: its name, then what was found.
 template <typename... Args>
@@ -676,7 +682,8 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
         ctx.db.Prepared(
             kCheckerSql +
             FixedString("SELECT id, attrs_valid, fuse_gen, nlink, ") +
-            kAttrMissing + FixedString(" FROM inodes")));
+            kAttrMissing + FixedString(", ") + kHalfBtime +
+            FixedString(" FROM inodes")));
     absl::Status found;
     RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
       if (found.ok()) found = CheckInodeRow(ctx, fs, row);
@@ -751,7 +758,8 @@ absl::Status InvariantChecker::CheckInode(Context &ctx,
         ctx.db.Prepared(
             kCheckerSql +
             FixedString("SELECT id, attrs_valid, fuse_gen, nlink, ") +
-            kAttrMissing + FixedString(" FROM inodes WHERE id = ?")));
+            kAttrMissing + FixedString(", ") + kHalfBtime +
+            FixedString(" FROM inodes WHERE id = ?")));
     RETURN_IF_ERROR(stmt->Bind(1, id));
     absl::Status found;
     RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
@@ -798,6 +806,12 @@ absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
   const int64_t fuse_gen = row.Column<int64_t>(2);
   const std::optional<int64_t> nlink = row.Column<std::optional<int64_t>>(3);
   const bool missing = row.Column<bool>(4);
+  constexpr int kHalfBtimeColumn = 5;  // After kAttrMissing's.
+  bool half_btime = row.Column<bool>(kHalfBtimeColumn);
+  if (half_btime) {
+    return Violation(kTriState, "inode ", id,
+                     ": btime_s and btime_ns are not both NULL or both set");
+  }
   if (valid && missing) {
     return Violation(kTriState, "inode ", id,
                      ": attributes recorded as current with a column NULL");

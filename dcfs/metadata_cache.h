@@ -84,13 +84,20 @@ struct CachedAttr {
   // st_ino is the backing inode number and st_dev is 0 (the FUSE layer does
   // not report it); every other field comes from the row.
   struct stat st{};
-  // struct stat has no birth time, so it is reported separately.
-  struct timespec btime{};
+  // struct stat has no birth time, so it is reported separately. nullopt when
+  // the row's birth time is NULL (unknown, schema v7). A writer still binds
+  // the statx field as it is, so a row written for a backing that reported
+  // none holds 0,0 and reads as the epoch until the birth-time writers change.
+  std::optional<struct timespec> btime;
   uint32_t fuse_gen = 0;
   DeviceId device;
   uint64_t backing_ino = 0;
   uint64_t backing_gen = 0;
 };
+
+// The birth time as the callers that still test for nonzero see it: 0,0 when
+// `attr` has none (nullopt), as when it holds 0,0.
+struct timespec BtimeOrZero(const CachedAttr &attr);
 
 // `attr` with its attributes (st and btime) replaced by `stx`'s, converted
 // exactly as a row written from `stx` (UpdateAttr) would read back

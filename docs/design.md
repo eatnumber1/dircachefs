@@ -1048,16 +1048,18 @@ forget the ones that are not. The comment at `LogRefusedBoundary()` in
 
 ## The schema
 
-`dcfs/schema.sql` is the full definition, schema version 6. All tables are
+`dcfs/schema.sql` is the full definition, schema version 7. All tables are
 `STRICT`. `Migrate()` (`dcfs/migrate.cc`) creates a fresh database in one
 transaction, or upgrades an older one (one version step at a time) to
-version 6 in one transaction, and refuses versions it does not understand.
+version 7 in one transaction, and refuses versions it does not understand.
 The step to version 4 adds the `stubs` table; a version 3 cache's refused
 dentries, which have no stub, become unknown and are probed again. The step
 to version 5 adds `cache_state.last_stub_id` (a stub's nodeid is never handed
 out again) and the partial index `inodes_unlinked`. The step to version 6
 adds `dirty.atime_only`: a row that stands for an access time only and does
-not drive sync points.
+not drive sync points. The step to version 7 makes an unknown birth time NULL
+in `inodes` and `stubs` (rebuilt with nullable `btime_*`) where a version 6
+cache stored 0,0: each 0,0 pair becomes NULL, and every other pair is kept.
 
 ### `cache_state`: one row of cache-wide state
 
@@ -1094,7 +1096,8 @@ Today it only ever holds the source.
 | `handle_type`, `handle` | The backing file handle. |
 | `attrs_valid` | 1: the attribute columns are current. 0: unknown; the values are a stale hint and are never served. |
 | `mode`, `nlink`, `uid`, `gid`, `rdev`, `size`, `blocks`, `blksize` | From `statx`. |
-| `atime_*`, `mtime_*`, `ctime_*`, `btime_*` | Timestamps, seconds and nanoseconds. |
+| `atime_*`, `mtime_*`, `ctime_*` | Timestamps, seconds and nanoseconds. |
+| `btime_*` | The birth time, seconds and nanoseconds; both NULL when the backing reported none (unknown), never one alone. |
 | `xattrs_complete` | 1: every xattr name without a row in `xattrs` is absent. 0: such a name is unknown. |
 
 Unique on `(device_id, backing_ino, backing_gen)`.
@@ -1173,7 +1176,8 @@ must neither include nor silently omit a name whose state is unknown.
 | `id` | The stub's nodeid: at or above 2^63, so negative as a SQLite integer. |
 | `parent`, `name` | The `refused` dentry it stands for (unique). Deleting the parent cascades. |
 | `fuse_gen` | Random, nonzero. |
-| `mode`, ..., `btime_*` | The boundary root's attributes, from the last probe. |
+| `mode`, ..., `ctime_*` | The boundary root's attributes, from the last probe. |
+| `btime_*` | Its birth time, both NULL when the backing reported none. |
 
 A row exists while its dentry is `refused`, or `unknown` since it was
 (`cache::SetRefused` and the triggers `dentries_unrefused` and

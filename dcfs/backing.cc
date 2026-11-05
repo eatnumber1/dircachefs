@@ -863,13 +863,14 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
   // The birth time, when both sides know it, tells apart objects that share
   // a handle: btrfs can reissue an identical (ino, generation, handle)
   // after its own power loss (audit F6). Free: the statx above asked for it.
+  struct timespec row_btime = cache::BtimeOrZero(attr);
   const bool btime_known =
       (stx.stx_mask & STATX_BTIME) != 0 &&
       (stx.stx_btime.tv_sec != 0 || stx.stx_btime.tv_nsec != 0) &&
-      (attr.btime.tv_sec != 0 || attr.btime.tv_nsec != 0);
+      (row_btime.tv_sec != 0 || row_btime.tv_nsec != 0);
   if (same && btime_known) {
-    same = attr.btime.tv_sec == stx.stx_btime.tv_sec &&
-           attr.btime.tv_nsec == static_cast<long>(stx.stx_btime.tv_nsec);
+    same = row_btime.tv_sec == stx.stx_btime.tv_sec &&
+           row_btime.tv_nsec == static_cast<long>(stx.stx_btime.tv_nsec);
   }
   // Model: the identity model's resolution (formal/ident.tla's Resolve),
   // before a mismatched row is forgotten.
@@ -879,8 +880,8 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
                        : events::IdentityCheck::Outcome::kMismatch,
        .row_ino = attr.backing_ino,
        .row_gen = attr.backing_gen,
-       .row_btime_sec = attr.btime.tv_sec,
-       .row_btime_nsec = attr.btime.tv_nsec,
+       .row_btime_sec = row_btime.tv_sec,
+       .row_btime_nsec = row_btime.tv_nsec,
        .found_ino = stx.stx_ino,
        .found_gen = gen,
        .found_btime_known = (stx.stx_mask & STATX_BTIME) != 0,
@@ -893,7 +894,7 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
                     "object (inode number "
                  << attr.backing_ino << " -> " << stx.stx_ino << ", generation "
                  << attr.backing_gen << " -> " << gen << ", birth time "
-                 << FormatTime(attr.btime.tv_sec, attr.btime.tv_nsec) << " -> "
+                 << FormatTime(row_btime.tv_sec, row_btime.tv_nsec) << " -> "
                  << FormatTime(stx.stx_btime.tv_sec, stx.stx_btime.tv_nsec)
                  << "); forgetting it (ESTALE)";
     RETURN_IF_ERROR(ForgetStale(ctx, id));
@@ -1022,8 +1023,8 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
           {.outcome = events::IdentityCheck::Outcome::kStaleHandle,
            .row_ino = attr.backing_ino,
            .row_gen = attr.backing_gen,
-           .row_btime_sec = attr.btime.tv_sec,
-           .row_btime_nsec = attr.btime.tv_nsec});
+           .row_btime_sec = cache::BtimeOrZero(attr).tv_sec,
+           .row_btime_nsec = cache::BtimeOrZero(attr).tv_nsec});
       RETURN_IF_ERROR(ForgetStale(ctx, id));
       return fd.status();
     }
@@ -1509,8 +1510,8 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, cache::FillSnapshot snapshot,
     if (cached.device == child.handle.device &&
         cached.backing_ino == child.stx.stx_ino &&
         cached.backing_gen == child.backing_gen &&
-        (cached.btime.tv_sec == child.stx.stx_btime.tv_sec &&
-         cached.btime.tv_nsec ==
+        (cache::BtimeOrZero(cached).tv_sec == child.stx.stx_btime.tv_sec &&
+         cache::BtimeOrZero(cached).tv_nsec ==
              static_cast<long>(child.stx.stx_btime.tv_nsec))) {
       RETURN_IF_ERROR(
           ReconcileAttrs(ctx, snapshot, cached_dentry.id, cached, child.stx));

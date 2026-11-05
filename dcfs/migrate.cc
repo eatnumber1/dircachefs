@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/migrate.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -306,6 +307,73 @@ absl::Status MigrateV5ToV6(sqlite3::Connection &db) {
   return absl::OkStatus();
 }
 
+// v6 -> v7 (btime design note, S4): an unknown birth time is NULL, no longer
+// 0,0, in `inodes` and in `stubs`. Every 0,0 pair becomes NULL, NULL; any
+// other pair (a zero in one column only included) is kept. `stubs` is rebuilt,
+// its columns having been NOT NULL, and its two triggers are dropped first and
+// made again after it: ALTER TABLE ... RENAME fails while a trigger names a
+// table that does not exist, and the triggers name `stubs`. The rebuild is
+// not IF NOT EXISTS: a v6 database always has the old table.
+absl::Status MigrateV6ToV7(sqlite3::Connection &db) {
+  RETURN_IF_ERROR(db.ExecScript(R"sql(
+    UPDATE inodes SET btime_s = NULL, btime_ns = NULL
+        WHERE btime_s = 0 AND btime_ns = 0;
+    DROP TRIGGER dentries_unrefused;
+    DROP TRIGGER dentries_refused_deleted;
+    CREATE TABLE stubs_v7 (
+      id INTEGER PRIMARY KEY CHECK (id < 0),
+      parent INTEGER NOT NULL REFERENCES inodes (id) ON DELETE CASCADE,
+      name BLOB NOT NULL,
+      fuse_gen INTEGER NOT NULL,
+      mode INTEGER NOT NULL,
+      nlink INTEGER NOT NULL,
+      uid INTEGER NOT NULL,
+      gid INTEGER NOT NULL,
+      rdev INTEGER NOT NULL,
+      size INTEGER NOT NULL,
+      blocks INTEGER NOT NULL,
+      blksize INTEGER NOT NULL,
+      atime_s INTEGER NOT NULL,
+      atime_ns INTEGER NOT NULL,
+      mtime_s INTEGER NOT NULL,
+      mtime_ns INTEGER NOT NULL,
+      ctime_s INTEGER NOT NULL,
+      ctime_ns INTEGER NOT NULL,
+      btime_s INTEGER NULL,
+      btime_ns INTEGER NULL,
+      UNIQUE (parent, name)
+    ) STRICT;
+    INSERT INTO stubs_v7
+      SELECT id, parent, name, fuse_gen, mode, nlink, uid, gid, rdev, size,
+             blocks, blksize, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s,
+             ctime_ns,
+             CASE WHEN btime_s = 0 AND btime_ns = 0 THEN NULL ELSE btime_s END,
+             CASE WHEN btime_s = 0 AND btime_ns = 0 THEN NULL ELSE btime_ns END
+      FROM stubs;
+    DROP TABLE stubs;
+    ALTER TABLE stubs_v7 RENAME TO stubs;
+    CREATE TRIGGER dentries_unrefused AFTER UPDATE OF state ON dentries
+        WHEN OLD.state IN ('refused', 'unknown')
+             AND NEW.state IN ('present', 'absent') BEGIN
+      DELETE FROM stubs WHERE parent = OLD.parent AND name = OLD.name;
+    END;
+    CREATE TRIGGER dentries_refused_deleted AFTER DELETE ON dentries
+        WHEN OLD.state IN ('refused', 'unknown') BEGIN
+      DELETE FROM stubs WHERE parent = OLD.parent AND name = OLD.name;
+    END;
+    UPDATE cache_state SET schema_version = 7 WHERE id = 1;
+  )sql"));
+  ASSIGN_OR_RETURN(int version, GetSchemaVersion(db));
+  RET_CHECK_EQ(version, 7);
+  return absl::OkStatus();
+}
+
+using MigrationStep = absl::Status (*)(sqlite3::Connection &);
+constexpr std::array<MigrationStep, kSchemaVersion - 1> kSteps = {
+    MigrateV1ToV2, MigrateV2ToV3, MigrateV3ToV4,
+    MigrateV4ToV5, MigrateV5ToV6, MigrateV6ToV7,
+};
+
 // Upgrades an existing database, one version at a time, to kSchemaVersion,
 // in one transaction. A version newer than this build's is refused.
 absl::Status UpgradeSchema(sqlite3::Connection &db) {
@@ -316,25 +384,9 @@ absl::Status UpgradeSchema(sqlite3::Connection &db) {
              << "dcfs cache schema version mismatch: found " << version
              << ", this build understands 1 through " << kSchemaVersion;
     }
-    if (version == 1) {
-      RETURN_IF_ERROR(MigrateV1ToV2(db));
-      version = 2;
-    }
-    if (version == 2) {
-      RETURN_IF_ERROR(MigrateV2ToV3(db));
-      version = 3;
-    }
-    if (version == 3) {
-      RETURN_IF_ERROR(MigrateV3ToV4(db));
-      version = 4;
-    }
-    if (version == 4) {
-      RETURN_IF_ERROR(MigrateV4ToV5(db));
-      version = 5;
-    }
-    if (version == 5) {
-      RETURN_IF_ERROR(MigrateV5ToV6(db));
-      version = 6;
+    // kSteps[n - 1] upgrades version n to n + 1.
+    for (; version < kSchemaVersion; ++version) {
+      RETURN_IF_ERROR(kSteps[version - 1](db));
     }
     RET_CHECK_EQ(version, kSchemaVersion);
     return absl::OkStatus();

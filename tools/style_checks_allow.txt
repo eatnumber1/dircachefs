@@ -345,7 +345,7 @@ dcfs/metadata_cache.cc|ChildrenComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|ClearDirty|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|ClearDirty|const_local_value|2
 dcfs/metadata_cache.cc|DecodeAttr|const_local_value|1
-dcfs/metadata_cache.cc|DecodeAttr|cppcoreguidelines-avoid-magic-numbers|15
+dcfs/metadata_cache.cc|DecodeAttr|cppcoreguidelines-avoid-magic-numbers|14
 dcfs/metadata_cache.cc|DecodeAttr|misc-use-internal-linkage|1
 dcfs/metadata_cache.cc|DirEpoch|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|FillAttr|capturing_mutating_lambda|1
@@ -393,7 +393,6 @@ dcfs/metadata_cache_test.cc|TEST_F|const_local_value|32
 dcfs/metadata_cache_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|18
 dcfs/metadata_cache_test.cc|TEST_F|modernize-use-emplace|1
 dcfs/metadata_cache_test.cc|TEST_F|readability-isolate-declaration|1
-dcfs/migrate.cc|UpgradeSchema|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/migrate_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|6
 dcfs/migrate_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mount_dcfs.cc|ParseHelperArgsImpl|const_local_value|1

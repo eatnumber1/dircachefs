@@ -293,8 +293,10 @@ TEST_F(BackingTest, PopulatedDirectoryIsServedFromTheCache) {
     EXPECT_EQ(attr.st.st_mtim.tv_nsec, stx.stx_mtime.tv_nsec);
     EXPECT_EQ(attr.st.st_ctim.tv_sec, stx.stx_ctime.tv_sec);
     if ((stx.stx_mask & STATX_BTIME) != 0) {
-      EXPECT_EQ(attr.btime.tv_sec, stx.stx_btime.tv_sec);
-      EXPECT_EQ(attr.btime.tv_nsec, stx.stx_btime.tv_nsec);
+      EXPECT_THAT(
+          attr.btime,
+          Optional(AllOf(Field(&timespec::tv_sec, stx.stx_btime.tv_sec),
+                         Field(&timespec::tv_nsec, stx.stx_btime.tv_nsec))));
     }
     EXPECT_EQ(attr.device, *GetDeviceId(SourceFd()));
     EXPECT_THAT(cache::ListXattrs(ctx_, id),
@@ -422,9 +424,10 @@ TEST_F(BackingTest, OpenNodeReportsItsIdentityCheck) {
   EXPECT_EQ(served.found_ino, attr.backing_ino);
   EXPECT_EQ(served.row_gen, attr.backing_gen);
   EXPECT_EQ(served.found_gen, attr.backing_gen);
-  EXPECT_EQ(served.row_btime_sec, attr.btime.tv_sec);
-  EXPECT_EQ(served.found_btime_known, attr.btime.tv_sec != 0);
-  EXPECT_EQ(served.found_btime_sec, attr.btime.tv_sec);
+  timespec row_btime = cache::BtimeOrZero(attr);
+  EXPECT_EQ(served.row_btime_sec, row_btime.tv_sec);
+  EXPECT_EQ(served.found_btime_known, row_btime.tv_sec != 0);
+  EXPECT_EQ(served.found_btime_sec, row_btime.tv_sec);
 
   if (attr.backing_gen != 0) {
     ASSERT_OK_AND_ASSIGN(
