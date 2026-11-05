@@ -1,8 +1,8 @@
 # Main's private-memory sweep: what is homed, what becomes a rule (F511)
 
-Church, 2026-11-05. russ, 2026-11-05: "Things like "clean-boot from just the
+Church, 2026-11-05. russ, 2026-11-05: 'Things like "clean-boot from just the
 prompt" applies just the same to this foreman as any other. It applies to you
-too." A Main restarted from a clean clone plus `docs/plan/orchestrator.md`
+too.' A Main restarted from a clean clone plus `docs/plan/orchestrator.md`
 must behave as the Main with its private memory does, so every feedback ruling
 in Main's memory (55 files of type feedback in the memory directory of Main's
 Claude project, the one for `~/Sources/dircachefs`) that binds Main or any
@@ -11,12 +11,12 @@ agent becomes a rule file with russ's words.
 ## Method
 
 A free-route inventory (opencode `nvidia/z-ai/glm-5.3-flash`, read-only, run
-`F510-inventory`) matched each memory file to a rule file, with path and
-line. Church checked that every cited path and line exists, re-ran three of
-its "not found" searches (PushNotification, `--allowedTools`, Ghibli: no rule
-mentions them), and read the 15 files it marked not or partly homed. The
-other 40 are homed in a rule file, `docs/philosophy.md` or
-`docs/plan/orchestrator.md`.
+`F510-inventory`, named before F511 was allocated; it served F511) matched
+each memory file to a rule file, with path and line. Church checked that every
+cited path and line exists, re-ran three of its "not found" searches
+(PushNotification, `--allowedTools`, Ghibli: no rule mentions them), and read
+the 15 files it marked not or partly homed. The other 40 are homed in a rule
+file, `docs/philosophy.md` or `docs/plan/orchestrator.md`.
 
 ## To write as rule files
 
@@ -39,7 +39,9 @@ other 40 are homed in a rule file, `docs/philosophy.md` or
 ## Owned elsewhere
 
 - quota-is-the-bottleneck ("the week's quota is our real bottleneck",
-  2026-11-01): row F351 (Lamport) adds it to `spend-perishable-quota.md`.
+  2026-11-01): row F351 (Lamport) adds this ruling's two other quotes to
+  `spend-perishable-quota.md` as the free-first order and its expiring-pool
+  exception; this sweep added the "real bottleneck" sentence to that row.
 
 ## Settled by Main from russ's words (2026-11-05)
 
