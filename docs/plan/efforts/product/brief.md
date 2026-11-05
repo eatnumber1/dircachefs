@@ -1,7 +1,8 @@
 # Product effort: brief (Brooks, foreman-15)
 
 The brief Main gave Brooks on 2026-11-05, at russ's request; the restart
-point, refreshed at each milestone. Last refreshed: 2026-11-05, at start.
+point, refreshed at each milestone. Last refreshed: 2026-11-05,
+after Gray's brief landed and the QD ruling.
 
 ## Who and why
 
@@ -72,12 +73,20 @@ approves.
 
 ## Where it stands (2026-11-05)
 
-The first deliverable is done: Main approved the subject split with
-changes; the note carries them, in its "Decisions" section
-([product-subject-split](/docs/plan/notes/product-subject-split-2026-11-05.md)).
-Seven subjects; the write-through protocol's one owner is durability.
-Brooks holds performance and measurement, mount and lifecycle, the
-concurrency architecture and the model family's semantics, and orders
-phase 25's quality conversions. Next: the durability sub-foreman's brief;
-then, at the moratorium's lift, Liskov as the namespace sub-foreman, the
-durability launch and the `dcfs.tla` split (12.26 item 5).
+Both deliverables before the lift are on main: the subject split, approved
+by Main with changes, which the note carries in its "Decisions" section
+([product-subject-split](/docs/plan/notes/product-subject-split-2026-11-05.md)),
+and the durability sub-foreman's brief
+([durability](/docs/plan/efforts/durability/brief.md)); Main named that
+sub-foreman Gray (foreman-17). Seven subjects; the write-through protocol's
+one owner is durability. Brooks holds performance and measurement, mount
+and lifecycle, the concurrency architecture and the model family's
+semantics, and orders phase 25's quality conversions.
+
+Rulings Brooks gave as product architect: QD of the btime design (F332),
+2026-11-05, option (a), recorded in
+[btime-design](/docs/plan/notes/btime-design-2026-11-02.md), section 7.
+
+Next, at the moratorium's lift (Main says when the `/dev/kvm` fix lands):
+Liskov as the namespace sub-foreman, Gray's launch by Lamport, and the
+`dcfs.tla` split (12.26 item 5).

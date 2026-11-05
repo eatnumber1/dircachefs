@@ -1504,3 +1504,4 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-05	F297	2	dcfs-style-reviewer/nvidia-glm-5.3-flash/default	none				clean review	no	open
 2026-11-05	cpus	1	dcfs-style-reviewer/ollama-deepseek-v4-pro/default	should	commit-hygiene	test-first (style 2)	8862dd80 (commit message)	red-test commit paraphrases the failure instead of quoting the failing run	no	declined: history, not fixable
 2026-11-05	cpus	1	dcfs-style-reviewer/ollama-deepseek-v4-pro/default	nit	comment-accuracy	1.9 comments	test/qemu/guest/cpus_test.cc:4	"cpus attribute is what gives it one": dangling "one" collides with "one vCPU" in the next clause	no	fixed 5fbd0e09
+2026-11-05	F297	1	dcfs-style-reviewer/yubaba-qwen3.8-27b/medium	none				clean review	no	open

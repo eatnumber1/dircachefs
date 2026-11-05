@@ -711,10 +711,10 @@ drop" `MC_ident_net_root_btime_drop.cfg`.
 | C3 | A known epoch-0 btime is treated as unknown, so it tells no object from another | `ident_btime_zero_unknown`: btime with `ZeroBt = 1` (o1's), `"zero_unknown"`, `Invariant ReuseDetected is violated` (o1 unlinked, o3 on inode number 1, the row matches) | T8, T9 (S2) | S2 |
 | C4 | `UpdateAttr` (`Refresh`, every `WriteAttrs` caller on a file row) stores a dummy; the next reopen replies ESTALE | `ident_refresh_unmasked`: drop, `"refresh_raw"`, `Invariant ServedWhileLive is violated` | T10, T11, T12 (S2) | S2 |
 | C5a | `SetRefused` stores a dummy in the stub | `ident_stub_unmasked`: stubs drop, `"stub_raw"`, `Invariant StubBtimeIsItsBoundarys is violated` | T13 (S2) | S2 |
-| C5b | `SetRefused` stores 0 for unknown (the columns are NOT NULL) | `ident_stub_unknown_as_zero`: stubs drop with `ZeroBt = 6` (no object's), `"unknown_as_zero"`, `Invariant StubBtimeIsItsBoundarys is violated` | T14 (S2) | S2, after S4 |
-| C5c | A fix that kept a stub's btime would keep another root's when the filesystem mounted there changes (not today's code: a guard against a wrong fix) | `ident_stub_kept`: stubs drop, `"stub_keep"`, `Invariant StubBtimeIsItsBoundarys is violated` (the stubs bounds remount: refuse `a` for m1, `OobUnlink(a)`, `OobRename(b, a)` puts m2 there, refuse `a` omitted) | T15 (S2; red today only through C5b) | S2 |
+| C5b | `SetRefused` stores 0 for unknown (the columns are NOT NULL) | `ident_stub_unknown_as_zero`: stubs drop with `ZeroBt = 6` (no object's), `"unknown_as_zero"`, `Invariant StubBtimeIsItsBoundarys is violated` | T14 (S4) | S4 |
+| C5c | A fix that kept a stub's btime would keep another root's when the filesystem mounted there changes (not today's code: a guard against a wrong fix) | `ident_stub_kept`: stubs drop, `"stub_keep"`, `Invariant StubBtimeIsItsBoundarys is violated` (the stubs bounds remount: refuse `a` for m1, `OobUnlink(a)`, `OobRename(b, a)` puts m2 there, refuse `a` omitted) | T15 (S4; red today only through C5b) | S4 |
 | C6a | Unknown is stored as 0, so v6 rows, and under v7 any row, read as a known epoch once 0 is real; the checker counts a NULL btime missing | `ident_unknown_as_zero`: drop with `ZeroBt = 6`, `"unknown_as_zero"`, `Invariant ServedWhileLive is violated` | T16, T18, T19 (S4) | S4 |
-| C6b | Writers bind 0 for an unreported btime (B3's unsupported side) | the same cell as C6a: the model cannot tell a read of the stored 0 from its write | T17 (S2) | S2 |
+| C6b | Writers bind 0 for an unreported btime (B3's unsupported side) | the same cell as C6a: the model cannot tell a read of the stored 0 from its write | T17 (S4) | S4 |
 | C7 | The start's root check ignores btime, so a backing swapped in with the same root inode number, generation and handle is accepted | `ident_root_no_btime`: root, `"root_no_btime"`, `Invariant HandlesResolveToTheirObject is violated` | T20 (S7) | S7 |
 | C8 | The recorder cannot tell a known epoch from unknown (`Key`, `Probe`, `IdentityCheck`'s row side, `IdentityResolved`'s `"bt"` outcome) | `ident_trace_zero_unknown`: btime with `ZeroBt = 1` (o1's), `"trace_zero_unknown"`, `Invariant RecordedOutcomeAgrees is violated` (o1's row holds the epoch; against o2 dcfs decides `"other"` and the recorder writes `"unknown"`). The cell checks the recorder's rule, stated as an operator (section 3.2), since the trace specs take the recorder's outcomes and keys as given (section 3.5); the C++ is the red tests' | T21, T22, T28 (S2) | S2 |
 | C9a | `UpsertRoot` stores a dummy in the root row | `ident_root_unmasked`: root drop, `"root_raw"`, `Invariant RootBtimeIsTheRoots is violated` | T23 (S2) | S2 |
@@ -747,8 +747,8 @@ red tests depend on them.
 
 | Fix | Its model slice | Its red tests (its first commit) | Cases |
 |---|---|---|---|
-| S4 | S0a | T16, T18, T19 | C6a |
-| S2 | S0a, S0b (the refresh line) | T1-T15, T17, T21-T24, T27, T28, and the guard T25 | C1a-C1c, C2a, C2b, C3, C4, C5a-C5c, C6b, C8, C9a-C9e |
+| S4 | S0a | T14-T19 | C5b, C5c, C6a, C6b |
+| S2 | S0a, S0b (the refresh line) | T1-T13, T21-T24, T27, T28, and the guard T25 | C1a-C1c, C2a, C2b, C3, C4, C5a, C8, C9a-C9e |
 | S7 | S0a | T20, after the seam commit | C7 |
 | S5 (25.40) | 25.40's | T26 | C10 |
 
@@ -774,24 +774,24 @@ red tests depend on them.
    `CachedAttr` in `dcfs/metadata_cache.h`, and `BtimesAgree`, the model's
    `BtAgree`, with their own unit tests. No caller changes, so no behaviour
    changes.
-5. **S4. Representation** (P4, P5), fixing C6a. Its first commit is
-   T16, T18 and T19. Then schema v7
-   (`kSchemaVersion` 7): `inodes` 0,0 → NULL; `stubs` rebuilt with
-   nullable btime columns, 0,0 → NULL, with its triggers
-   `dentries_unrefused` and `dentries_refused_deleted` and the stubs
-   `CREATE` in `dcfs/migrate.cc`; `CachedAttr::btime` becomes
-   `std::optional`, read by `DecodeAttr` and `GetStub` (NULL is
-   `std::nullopt`, no longer 0 through `Column<int64_t>`), `kAttrNulls`
-   unchanged in meaning; the checker takes btime out of `kAttrMissing` and
-   adds the both-or-neither check. It changes no identity outcome: every
-   site keeps its nonzero test, and the writers still bind the raw field,
-   until S2. It comes before S2 (the fourth HIGH finding): once S2 writes
-   NULL for an unknown btime, the checker as it is reports every such
-   valid row.
+5. **S4. Representation** (P4, P5), fixing C5b, C6a and C6b, with C5c's guard.
+   Its first commit is T14-T19. Then schema v7 (`kSchemaVersion` 7): `inodes`
+   0,0 → NULL; `stubs` rebuilt with nullable btime columns, 0,0 → NULL, with its
+   triggers `dentries_unrefused` and `dentries_refused_deleted` and the stubs
+   `CREATE` in `dcfs/migrate.cc`; `CachedAttr::btime` becomes `std::optional`,
+   read by `DecodeAttr` and `GetStub` (NULL is `std::nullopt`, no longer 0
+   through `Column<int64_t>`), `kAttrNulls` unchanged in meaning; the checker
+   takes btime out of `kAttrMissing` and adds the both-or-neither check. Where a
+   writer would store 0,0 it stores NULL (QD, (a)), the mapping the migration
+   applies to v6 rows; a nonzero unreported value is still bound as it is until
+   S2. It changes no identity outcome: every site keeps its nonzero test and
+   reads 0 and NULL alike as unknown until S2. It comes before S2 (the fourth
+   HIGH finding): once S2 writes NULL for an unknown btime, the checker as it is
+   reports every such valid row.
 6. **S2. Store, compare and trace only what was reported** (P2-P6), fixing
-   C1-C5, C6b, C8 and C9a-C9e. Its first commit is T1-T15, T17, T21-T24, T27,
-   T28 and the guard T25, which passes. Then `BindAttrs` binds `KnownBtime`'s
-   value (NULL when unknown); the keep rule in `kAttrAssignments`; `SetRefused`,
+   C1-C4, C5a, C8 and C9a-C9e. Its first commit is T1-T13, T21-T24, T27, T28 and
+   the guard T25, which passes. Then `BindAttrs` binds `KnownBtime`'s value
+   (NULL when unknown); the keep rule in `kAttrAssignments`; `SetRefused`,
    `InsertNewRow` and `ReinstateInode` write the helper's value; `WithStatx`
    keeps the row's known btime when the reply has none, so `SameAttrs` agrees
    with the writers; `FindMatchingRows`, `VerifyBackingIdentity` and
@@ -865,8 +865,15 @@ still reads both as unknown until S2), which moves C5b and C6b, with
 T14, T15 and T17, from S2 to S4; (b) no change: by R1
 dcfs never ran in production, every test makes its own database, and a
 developer's database from the window is deleted (always safe).
-Recommendation: (b); the note is written for (b) and changes as (a) says
-if Main rules (a).
+Recommendation: (b). Answered by Brooks (product), 2026-11-05, to whom
+Main passed it: (a), and this note now says (a). Schema v7 was not on main
+(`kSchemaVersion` 6 at the ruling), so with (a) no v7 row ever stores 0,0
+for an unreported btime: NULL means unknown from v7's first row, and no
+safety rests on deleting a database, which the P6 trial's spare disk could
+have made in the window. A v8 migration in S2 would be cheaper but leaves
+v7 with two meanings of 0,0. Every site reads 0 and NULL alike as unknown
+until S2, so the move changes no identity outcome. The ruling covers 0,0
+only: a nonzero unreported value (the poisoned tests' dummy) stays S2's.
 
 ## Appendix A. Review disposition
 
