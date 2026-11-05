@@ -190,15 +190,15 @@ maps effort to foreman. Main holds no effort work and owns no rows.
 
 docs are code (no docs-only merge exemption; nothing committed directly on main;
 land every change); nit-or-docs-only deciding findings merge without another
-round (7/7 evidence; superseded 2026-11-05, F519); the runner stays dumb (no AI, no tests in merging); quota
-is the bottleneck (slow free beats fast paid; time counts only when perishable
-quota would expire); Opus deciding reviews only for protocol, model, concurrency
-or guard steps; Monitor granted to write-capable Claude sessions (bash_guard
-covers it); guards must work across Claude Code, OpenCode and agy (Dijkstra);
-citations to our repo use path:symbol; a shell ban never shapes a design;
-foremen file a row for every unmerged assignment; never end a turn idle with
-work queued; per-effort AGENTS.md in the repo; catalog clean-checkout issues
-without fixing them (nobody is waiting).
+round (7/7 evidence; superseded 2026-11-05, F519); the runner stays dumb (no AI,
+no tests in merging); quota is the bottleneck (slow free beats fast paid; time
+counts only when perishable quota would expire); Opus deciding reviews only for
+protocol, model, concurrency or guard steps; Monitor granted to write-capable
+Claude sessions (bash_guard covers it); guards must work across Claude Code,
+OpenCode and agy (Dijkstra); citations to our repo use path:symbol; a shell ban
+never shapes a design; foremen file a row for every unmerged assignment; never
+end a turn idle with work queued; per-effort AGENTS.md in the repo; catalog
+clean-checkout issues without fixing them (nobody is waiting).
 
 ### 2.4 Open items with russ
 
