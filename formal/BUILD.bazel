@@ -1813,7 +1813,12 @@ tlc_test(
 
 # A sandboxed worker whose caller lists no /dev/kvm cannot run a guest: the
 # known bug, its control (the caller lists the device and writes stay declared)
-# and the witness that a guest run is reachable.
+# and the witness that a guest run is reachable. The three blocks stay explicit
+# beside the generators below (LANE_CONTAINMENT_KNOWN_BUGS, its control loop and
+# the reach-witness list) on purpose: tools/test_first_tool cannot name rules a
+# list comprehension generates ("formal/BUILD.bazel has calls buildozer cannot
+# name"), and it refused the slice when they were entries of the generators
+# (tools/agents/README.md, "test_first_tool").
 tlc_test(
     name = "known_bug_lane_containment_no_worker_kvm_test",
     resources = "small",
