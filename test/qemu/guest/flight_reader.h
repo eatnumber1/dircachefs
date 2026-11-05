@@ -30,6 +30,18 @@ struct FlightDrainStats {
 absl::Status DrainFlightPages(const Tracefs &tracefs, int out_fd,
                               FlightDrainStats *stats);
 
+// Writes a setup record whose text is "uname=<release>\ncpus=<N>\n" with N
+// the instance's per_cpu cpuN count. Short writes and EINTR are completed
+// inside; any other write error is the returned status.
+absl::Status WriteFlightSetupRecord(const Tracefs &tracefs, int out_fd,
+                                    std::string_view uname_release);
+
+// Reads each per_cpu/cpuN/stats and writes a stats record whose text is one
+// line per CPU: "cpuN read_events=<n> dropped=<n> overrun=<n>
+// commit_overrun=<n>\n", the numbers from that file. Short writes and EINTR are
+// completed inside; any other write error is the returned status.
+absl::Status WriteFlightStatsRecord(const Tracefs &tracefs, int out_fd);
+
 }  // namespace dcfs::testonly
 
 #endif  // TEST_QEMU_GUEST_FLIGHT_READER_H_

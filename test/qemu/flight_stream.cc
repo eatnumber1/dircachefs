@@ -42,8 +42,19 @@ std::string EncodeFlightFrame(uint16_t cpu, std::string_view page) {
   AppendLittleEndian(out, kMagic, 4);
   AppendLittleEndian(out, cpu, 2);
   AppendLittleEndian(out, static_cast<uint32_t>(page.size()), 2);
-  AppendLittleEndian(out, 0, 4);
+  AppendLittleEndian(out, static_cast<uint32_t>(FlightRecordKind::kPage), 4);
   out.append(page);
+  return out;
+}
+
+std::string EncodeFlightRecord(FlightRecordKind kind, std::string_view text) {
+  std::string out;
+  out.reserve(kFrameHeaderBytes + text.size());
+  AppendLittleEndian(out, kMagic, 4);
+  AppendLittleEndian(out, 0, 2);
+  AppendLittleEndian(out, static_cast<uint32_t>(text.size()), 2);
+  AppendLittleEndian(out, static_cast<uint32_t>(kind), 4);
+  out.append(text);
   return out;
 }
 
@@ -60,9 +71,10 @@ absl::StatusOr<FlightStream> DecodeFlightStream(std::string_view bytes) {
       return InvalidArgumentErrorBuilder()
              << "frame " << frame << ": bad magic";
     }
-    if (LittleEndian(bytes, 8, 4) != 0) {
+    uint32_t kind = LittleEndian(bytes, 8, 4);
+    if (kind > 2) {
       return InvalidArgumentErrorBuilder()
-             << "frame " << frame << ": nonzero reserved";
+             << "frame " << frame << ": unknown kind " << kind;
     }
     auto cpu = static_cast<uint16_t>(LittleEndian(bytes, 4, 2));
     size_t length = LittleEndian(bytes, 6, 2);
@@ -75,11 +87,22 @@ absl::StatusOr<FlightStream> DecodeFlightStream(std::string_view bytes) {
       out.cut = true;
       break;
     }
-    auto page = DecodeFlightPage(bytes.substr(0, length));
+    std::string_view payload = bytes.substr(0, length);
+    bytes.remove_prefix(length);
+
+    if (kind == static_cast<uint32_t>(FlightRecordKind::kSetup)) {
+      out.setup = std::string(payload);
+      continue;
+    }
+    if (kind == static_cast<uint32_t>(FlightRecordKind::kStats)) {
+      out.stats = std::string(payload);
+      continue;
+    }
+
+    auto page = DecodeFlightPage(payload);
     if (!page.ok()) {
       return absl::StatusBuilder(page.status()) << " in frame " << frame;
     }
-    bytes.remove_prefix(length);
 
     out.missed_events += page->missed_count;
     if (page->missed_events && page->missed_count == 0) {

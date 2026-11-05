@@ -32,6 +32,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -59,6 +60,8 @@ using ::dcfs::testonly::Path;
 using ::dcfs::testonly::RemoveInstance;
 using ::dcfs::testonly::Tracefs;
 using ::dcfs::testonly::Write;
+using ::dcfs::testonly::WriteFlightSetupRecord;
+using ::dcfs::testonly::WriteFlightStatsRecord;
 using ::testing::AnyOf;
 using ::testing::Eq;
 using ::testing::Gt;
@@ -87,14 +90,14 @@ constexpr std::string_view kTestTmpDir = "/tmp/test_tmpdir";
 constexpr size_t kPrintBufOffset = 16;
 
 // The FLT1 wire header (flight_stream.h, EncodeFlightFrame): u32 magic, u16
-// cpu, u16 page length, u32 reserved (zero),
+// cpu, u16 page length, u32 kind,
 constexpr uint32_t kFrameMagic = 0x31544c46;
 // at these offsets of little-endian values.
 constexpr size_t kFrameMagicOffset = 0;
 constexpr size_t kFrameCpuOffset = kFrameMagicOffset + sizeof(uint32_t);
 constexpr size_t kFrameLengthOffset = kFrameCpuOffset + sizeof(uint16_t);
-constexpr size_t kFrameReservedOffset = kFrameLengthOffset + sizeof(uint16_t);
-constexpr size_t kFrameHeaderBytes = kFrameReservedOffset + sizeof(uint32_t);
+constexpr size_t kFrameKindOffset = kFrameLengthOffset + sizeof(uint16_t);
+constexpr size_t kFrameHeaderBytes = kFrameKindOffset + sizeof(uint32_t);
 
 uint16_t U16At(std::string_view bytes, size_t at) {
   uint16_t value = 0;
@@ -211,7 +214,7 @@ absl::StatusOr<WalkedWire> WalkWire(std::string_view bytes) {
       return absl::InvalidArgumentError("cut frame header");
     }
     if (U32At(bytes, kFrameMagicOffset) != kFrameMagic ||
-        U32At(bytes, kFrameReservedOffset) != 0) {
+        U32At(bytes, kFrameKindOffset) != 0) {
       return absl::InvalidArgumentError("bad frame header");
     }
     uint16_t cpu = U16At(bytes, kFrameCpuOffset);
@@ -330,6 +333,71 @@ TEST(FlightReaderTest, AClosedReadEndAnswersTheWriteError) {
   absl::Status status = DrainFlightPages(
       Tracefs(), testonly::DescriptorNumber(ends.second), &stats);
   EXPECT_THAT(StatusToErrno(status), Eq(EPIPE));
+}
+
+TEST(FlightReaderTest, SetupRecordReportsOnlineCpuCount) {
+  ASSERT_THAT(StartInstance(), IsOk());
+  absl::Cleanup cleanup = [] { RemoveInstance(); };
+
+  std::string path = absl::StrCat(kTestTmpDir, "/flight_reader_setup.raw");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
+                      testonly::kFileMode));
+  ASSERT_THAT(WriteFlightSetupRecord(Tracefs(), testonly::DescriptorNumber(fd),
+                                     "test-kernel-release"),
+              IsOk());
+  ASSERT_THAT(fd.Close(), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(std::string wire, testonly::ReadFileToString(path));
+  ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(wire));
+  EXPECT_FALSE(stream.cut);
+  EXPECT_THAT(stream.events, IsEmpty());
+  EXPECT_EQ(stream.setup,
+            absl::StrCat("uname=test-kernel-release\ncpus=", kCpus, "\n"));
+}
+
+TEST(FlightReaderTest, StatsRecordSumsToDecodedEventCount) {
+  ASSERT_THAT(StartInstance(), IsOk());
+  absl::Cleanup cleanup = [] { RemoveInstance(); };
+  for (int cpu = 0; cpu < kCpus; ++cpu) {
+    ASSERT_THAT(WriteMarkers(cpu, kMarkersPerCpu), IsOk());
+  }
+  ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
+
+  std::string path = absl::StrCat(kTestTmpDir, "/flight_reader_stats.raw");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
+                      testonly::kFileMode));
+  FlightDrainStats drain_stats;
+  ASSERT_THAT(
+      DrainFlightPages(Tracefs(), testonly::DescriptorNumber(fd), &drain_stats),
+      IsOk());
+  ASSERT_THAT(WriteFlightStatsRecord(Tracefs(), testonly::DescriptorNumber(fd)),
+              IsOk());
+  ASSERT_THAT(fd.Close(), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(std::string wire, testonly::ReadFileToString(path));
+  ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(wire));
+  EXPECT_FALSE(stream.cut);
+  EXPECT_EQ(stream.events.size(), static_cast<size_t>(kCpus * kMarkersPerCpu));
+  ASSERT_TRUE(stream.stats.has_value());
+  if (!stream.stats.has_value()) return;
+
+  uint64_t total_read_events = 0;
+  for (std::string_view line :
+       absl::StrSplit(stream.stats.value(), '\n', absl::SkipEmpty())) {
+    size_t pos = line.find("read_events=");
+    ASSERT_NE(pos, std::string_view::npos) << line;
+    std::string_view rest =
+        line.substr(pos + std::string_view("read_events=").size());
+    size_t space = rest.find(' ');
+    uint64_t count = 0;
+    ASSERT_TRUE(absl::SimpleAtoi(rest.substr(0, space), &count));
+    total_read_events += count;
+  }
+  EXPECT_EQ(total_read_events, stream.events.size());
 }
 
 }  // namespace

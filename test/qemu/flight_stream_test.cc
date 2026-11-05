@@ -26,7 +26,7 @@ using ::testing::IsEmpty;
 // page, from the header in flight_decoder.h.
 constexpr size_t kMagicOffset = 0;
 constexpr size_t kLengthOffset = 6;
-constexpr size_t kReservedLastOffset = 11;
+constexpr size_t kKindOffset = 8;
 constexpr size_t kPageDataOffset = 16;
 // A record's header (flight_decoder.h) is 4 bytes; the payload follows it.
 constexpr size_t kRecordHeaderBytes = 4;
@@ -93,12 +93,72 @@ TEST(FlightStreamTest, RefusesBadMagic) {
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("magic")));
 }
 
-TEST(FlightStreamTest, RefusesNonzeroReserved) {
+TEST(FlightStreamTest, RefusesUnknownKindAboveTwo) {
   std::string frame = EncodeFlightFrame(0, Page(0, ""));
-  frame[kReservedLastOffset] = 1;
-  EXPECT_THAT(
-      DecodeFlightStream(frame),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("reserved")));
+  frame[kKindOffset] = 3;
+  EXPECT_THAT(DecodeFlightStream(frame),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("frame 1"), HasSubstr("kind"))));
+}
+
+TEST(FlightStreamTest, SetupAndStatsRecordsRoundTripWithPagesAroundThem) {
+  std::string a = PrintEvent(0, "aaaaaaaa");
+  std::string b = PrintEvent(0, "bbbbbbbb");
+  std::string setup_text = "uname=6.18.59-0-virt\ncpus=2\n";
+  std::string stats_text =
+      "cpu0 read_events=1 dropped=0 overrun=0 commit_overrun=0\n"
+      "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0\n";
+  auto stream = DecodeFlightStream(
+      EncodeFlightRecord(FlightRecordKind::kSetup, setup_text) +
+      EncodeFlightFrame(0, Page(10, a)) + EncodeFlightFrame(1, Page(11, b)) +
+      EncodeFlightRecord(FlightRecordKind::kStats, stats_text));
+  ASSERT_THAT(stream, IsOk());
+  EXPECT_FALSE(stream->cut);
+  EXPECT_EQ(stream->missed_events, 0u);
+  EXPECT_EQ(stream->setup, setup_text);
+  EXPECT_EQ(stream->stats, stats_text);
+  EXPECT_THAT(stream->events, ElementsAre(Event(0, 10, a), Event(1, 11, b)));
+}
+
+TEST(FlightStreamTest, RepeatedSetupAndStatsKeepLast) {
+  auto stream = DecodeFlightStream(
+      EncodeFlightRecord(FlightRecordKind::kSetup, "setup1\n") +
+      EncodeFlightRecord(FlightRecordKind::kSetup, "setup2\n") +
+      EncodeFlightRecord(FlightRecordKind::kStats, "stats1\n") +
+      EncodeFlightRecord(FlightRecordKind::kStats, "stats2\n"));
+  ASSERT_THAT(stream, IsOk());
+  EXPECT_FALSE(stream->cut);
+  EXPECT_THAT(stream->events, IsEmpty());
+  EXPECT_EQ(stream->setup, "setup2\n");
+  EXPECT_EQ(stream->stats, "stats2\n");
+}
+
+TEST(FlightStreamTest, RefusesTextRecordOfZeroOr4097Bytes) {
+  std::string zero = EncodeFlightRecord(FlightRecordKind::kSetup, "");
+  EXPECT_THAT(DecodeFlightStream(zero),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("frame 1"), HasSubstr("length"))));
+
+  std::string oversized =
+      EncodeFlightRecord(FlightRecordKind::kStats, std::string(4097, 'a'));
+  EXPECT_THAT(DecodeFlightStream(oversized),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("frame 1"), HasSubstr("length"))));
+}
+
+TEST(FlightStreamTest, StreamCutInsideTextRecordIsCut) {
+  std::string record = PrintEvent(0, "abcdefgh");
+  std::string page_frame = EncodeFlightFrame(0, Page(20, record));
+  std::string setup_frame =
+      EncodeFlightRecord(FlightRecordKind::kSetup, "uname=test\ncpus=1\n");
+  for (size_t len = 1; len < setup_frame.size(); ++len) {
+    SCOPED_TRACE(len);
+    auto stream = DecodeFlightStream(page_frame + setup_frame.substr(0, len));
+    ASSERT_THAT(stream, IsOk());
+    EXPECT_TRUE(stream->cut);
+    EXPECT_FALSE(stream->setup.has_value());
+    EXPECT_THAT(stream->events, ElementsAre(Event(0, 20, record)));
+  }
 }
 
 TEST(FlightStreamTest, RefusesZeroLength) {
