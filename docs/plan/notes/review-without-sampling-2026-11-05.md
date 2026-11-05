@@ -97,7 +97,7 @@ This is the specification. The names are new and are written for checking.
   one of them. B is not known. The existing precedent is the 8 to 13
   questions of an end-of-work checklist (`CHECKLIST_QUESTIONS` in
   `tools/repo_shape.py`), which is a limit on attention, not a measurement.
-  Knuth's per-slice screens (part 3) measure B. Until they do, B is 13.
+  Knuth's paired-size screens (part 3) measure B. Until they do, B is 13.
 - **Explicit answer.** A slice reviewer's report has one line per rule of
   its slice: the rule id, then `pass`, `finding` or `n/a`, then the evidence
   (the file:line it looked at, or why the rule does not apply).
@@ -125,11 +125,40 @@ This is the specification. The names are new and are written for checking.
   applicable slice, in parallel, and joins their reports. Each slice is a
   role in `model_chain`, so it is routed like any role, under the existing
   concurrency limits (NVIDIA one at a time, F161).
-- **Screens (Knuth).** A model holds a slice when it catches a seeded
-  violation of every rule in the slice and passes the clean twin. Because
-  the corpus has one mutant per rule, the screen covers every rule of the
-  slice. No sampling happens there either. The chain for a slice lists only
-  models that hold it, the cheapest first, and Opus where none does.
+- **Screens (Knuth, 2026-11-05).** Explicit per-rule answers remove the
+  sampling of attention. They do not remove model nondeterminism or the
+  variety of violations, so a slice's screen is statistical, with its
+  operating characteristic fixed in advance:
+  - **Mutants.** Three seeded violations per rule, at different sites and
+    in different forms, one run each. One mutant per rule would be one
+    trial: a rule caught once has a 95% lower bound on recall of 0.025. And
+    "catch every mutant" fails good models: at per-rule recall 0.95 a model
+    passes a 13-rule slice 51% of the time, at 0.90 25%.
+  - **Bar.** Misses at most about 8% of trials, and no rule missed on all
+    three. Without the floor, at 13 rules (39 trials, at most 3 misses) a
+    slice passes 87% of the time at recall 0.95, 44% at 0.90 and 3% at
+    0.80. At 8 rules (24 trials, at most 2 misses) the figures are 88%, 56%
+    and 11% (binomial, recomputed by Church).
+  - **B.** It is measured with the same mutants inside slices of 4, 8, 13
+    and 20 rules, paired by mutant and model, with the diff size held fixed.
+    The fit is recall against size (logistic, or McNemar between adjacent
+    sizes). B is the largest size whose recall is within a set margin of the
+    size-4 recall, reported per diff-size band.
+  - **Clean twins.** One per slice, answered per rule. Each is adjudicated
+    against git and the rules before use: 5 of 7 "clean" C2 units held a
+    real should-fix (`docs/plan/notes/model-quality-calibration-2026-11-04.md`,
+    section 1). A picky finding in the spirit of the rules is real and goes
+    into the key, not into the false alarms (russ, 2026-11-05).
+  - **Natural escapes.** Seeded mutants are easier than natural defects. So
+    each slice is also calibrated on harvested escapes (F5, and the
+    review-findings rows marked fixed), both recalls are reported, and the
+    gate is the natural one where escapes are enough.
+  - **Many comparisons.** Comparing models across slices uses Holm's
+    correction. The per-model bar is the fixed characteristic above, not a
+    significance test.
+
+  The chain for a slice lists only models that pass its bar, the cheapest
+  first, and Opus where none does.
 
 ## Phases
 
@@ -144,8 +173,9 @@ Each phase lands on its own, after review:
    (test first). Owner: Hopper.
 4. Fan-out. foreman's per-slice dispatch and a chain role per slice. Owner:
    Hopper.
-5. Screens. A mutant per rule and its clean twin, per slice, and the chain
-   entries they justify. Owner: Knuth.
+5. Screens, as part 3 says. About 3 x 516 mutants before phase 6 shrinks
+   the slices, so they are built per slice as each slice lands, the slices
+   changes touch most first. Owner: Knuth.
 6. Mechanization (F301). Ongoing, in the order of part 1. Each new check
    shrinks a slice. Owner: Church, with each check through tooling's review.
 
@@ -153,7 +183,10 @@ Until phase 4 lands, reviews run as they do now.
 
 ## Open
 
-- B, per slice and model, from phase 5.
+- B, per diff-size band, from phase 5.
+- Knuth's nit-round audit (running on Yubaba): which late findings were in
+  round 1's tree, touched by a fix or seen earlier, by rule class and
+  reviewer prompt size. It replaces the upper bounds above when it lands.
 - Whether the 232 Google guide rules keep the style-review audience at all,
   or are mostly mechanized by formatters and linters (phase 6 decides each
   section).
