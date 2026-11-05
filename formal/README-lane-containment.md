@@ -50,6 +50,18 @@ profile; a worker's has no spool binds, which the model does not cover):
 | the spool's `answers/` | ro | it reads the runner's answer (`d_ans`) |
 | the credential files | ro | passed in deliberately |
 
+A character device is not one of these binds. The sandbox's `/dev` is
+bubblewrap's minimal one, and a device the caller lists (the launcher's
+`--devices`) is bound read-write at its own path, strictly: a listed device
+that is missing is refused (`lane_sandbox_argv_test.cc`,
+`NoDeviceIsBoundUnlessItIsListed`). The model has one, `/dev/kvm` (`KvmDevice`,
+outside `Paths`: no file operation touches it), listed by the caller in
+`Launch` (`mnt.devs`, `Listed`). The caller is foreman's `lane_sandbox_flags`,
+for every dispatched worker and review: a QEMU guest test needs KVM (the rule
+"Bazel with `/dev/kvm`", `docs/rules/process/bazel-kvm.md`). The regression of
+S4, which made the sandbox the default without listing it, is the bug
+`no_worker_kvm`.
+
 The PID namespace's teardown is not one step: the monitor's death signals init,
 init's exit signals every other task, and init is not finished until none is
 left (`kernel/exit.c` `forget_original_parent`, `kernel/pid_namespace.c`
@@ -57,9 +69,9 @@ left (`kernel/exit.c` `forget_original_parent`, `kernel/pid_namespace.c`
 
 | State | Meaning |
 |---|---|
-| `mnt` | `decl`: the configuration; `made`: the mounts, in order |
+| `mnt` | `decl`: the configuration; `made`: the mounts, in order; `devs`: the character devices the caller listed |
 | `pst`, `sess` | per process: `none`, `alive`, `exiting` or `dead`; session `lane` or `own` |
-| `io` | `written` (host files written), `tmpc` (files made in the private `/tmp`), `checkW` (a check's host writes), `slots` (gate slots the lane's gate holds) |
+| `io` | `written` (host files written), `tmpc` (files made in the private `/tmp`), `checkW` (a check's host writes), `slots` (gate slots the lane's gate holds), `guest` (the result of the guest run: `none`, `ok`, `ENOENT`) |
 | `chk` | the recorded check: phase, scratch directory, `evidence`, result |
 | `fm` | the foreman: state, `sent`, the durable `stop` request, `asked`, crashes |
 | `ops`, `last` | the worker's operations so far; the step just taken (output only) |
@@ -70,6 +82,7 @@ left (`kernel/exit.c` `forget_original_parent`, `kernel/pid_namespace.c`
 | `Access("exec" or "read", p)` | the payload's `execve`, `open`; `ENOENT` only for a name in `/tmp` the lane has not made |
 | `Write(by, p)` | a write by the worker, a nested Bazel, or a check |
 | `GateSlot` | a nested Bazel gate taking a slot of the host's capacity (`bazel_gate.py`) |
+| `Guest` | a QEMU guest test opening `/dev/kvm`: `ok` if the caller listed it, else `ENOENT`; it writes no file |
 | `Spawn(par, c, s)` | `fork`, and `setsid` for a daemon |
 | `CheckBegin(sd)`, `CheckEnd(r)` | `MakeScratch` and the record |
 | `WorkerExits`, `Crash(p)` | the payload's exit; a crash of the launcher or the worker |
@@ -85,7 +98,8 @@ that is not the host's gives `ENOENT`).
 ## Properties
 
 Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
-`KillEndsAll`, `GateCapacityShared` (and `TypeOK`):
+`KillEndsAll`, `GateCapacityShared`, `WorkerGuestPossible`,
+`KvmWidensNoWritablePath` (and `TypeOK`):
 
 - `WritesOnlyDeclared`: the lane writes only its checkout, the declared rw binds
   (the Bazel cache, the disk cache, the gate slots) and its private tmpfs.
@@ -97,6 +111,11 @@ Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
   nothing the lane started is alive, a daemon in a session of its own included.
 - `GateCapacityShared`: the host's gate capacity holds across the host's gates
   and the lane's (F309).
+- `WorkerGuestPossible`: a guest run the worker starts is not refused for want
+  of `/dev/kvm`.
+- `KvmWidensNoWritablePath`: the listed device is none of the trees a worker may
+  write (its lane, a declared rw bind, main, another lane) and using it records
+  no write; with it listed `WritesOnlyDeclared` and `NoCrossWrite` still hold.
 
 Liveness, with fairness (`LiveSpec`): `RanOrKilled`, `KilledThenDead`. The
 note's section 4 states each.
@@ -121,7 +140,7 @@ TLC's "Finished in" is the BUILD comment's.
 | `lane_containment_runner_test` | submit, write; one runner crash; every invariant | no error | 7,641 (23,983 generated) |
 | `lane_containment_runner_liveness_test` | submit; `LiveSpec`, `EveryRequestAnswered` | no error | see the test log |
 | `lane_containment_liveness_test` | spawn, exit, crash; `LiveSpec` | no error | 1,241 (4,997 generated) |
-| `lane_containment_<bug>_control_test` | the bug's constants, `Bug = "none"` | no error | 25 to 492 |
+| `lane_containment_<bug>_control_test` | the bug's constants, `Bug = "none"` | no error | 3 to 492 |
 | `lane_containment_reach_*_test` | `Bug = "none"` | the expected `Reach*` violation | 3 to 96 |
 
 The model used to have 161,657 and 203,361 distinct states in the same two
@@ -133,7 +152,8 @@ daemon is recorded done, the gate takes the last free slot, a write to the main
 checkout is refused with `EROFS`), so that a control does not pass for want of a
 reachable good path (`docs/rules/process/fail-no-answer.md`). Three of them
 (`main_write_refused`, `answers_write_refused`, `main_git_write_refused`) read
-`last`, so their configurations have no `VIEW`.
+`last`, so their configurations have no `VIEW`. `reach_guest` says a guest run
+with `/dev/kvm` happens.
 
 ## Known bugs
 
@@ -149,6 +169,7 @@ runs the same constants with `Bug = "none"`.
 | `watch_launcher_only` | `..._watch_launcher_only_test` | `Invariant KillEndsAll is violated` | launch; the launcher crashes; done recorded while init and the payload run (`StopAll` waits on the launcher's pidfd only) |
 | `kill_lost_on_crash` | `..._kill_lost_on_crash_test` | `Temporal properties were violated.` | launch; spawn; stop asked; the foreman consumes it; crashes; restarts and never kills |
 | `private_gate_slots` | `..._private_gate_slots_test` | `Invariant GateCapacityShared is violated` | launch without the slots bind; the lane's gate grants two slots while the host holds one of two (F309) |
+| `no_worker_kvm` | `..._no_worker_kvm_test` | `Invariant WorkerGuestPossible is violated` | the caller lists no device; launch; the guest run gets `ENOENT` (S4's default sandbox, before foreman listed `/dev/kvm`) |
 
 ### The runner, the only writer of main
 
@@ -278,10 +299,11 @@ model's state as it is. An emitter writes one such line for every process in
 
 | `ev` | Action | Fields |
 |---|---|---|
-| `launch` | `Launch` | `declared`, `made`: lists of `[root, mode]`; the model's must be the same |
+| `launch` | `Launch` | `declared`, `made`: lists of `[root, mode]`; the model's must be the same. Optional `devices`: the paths listed to `--devices`; when present they must be the model's (`Listed`) |
 | `exec`, `read` | `Access` | `p`, `res` (`ok`, `ENOENT`) |
 | `write` | `Write` | `by` (`worker`, `bazel`, `check`), `p`, `res` (`ok`, `EROFS`) |
 | `gate_slot` | `GateSlot` | `res` (`ok`, `busy`) |
+| `guest` | `Guest` | `res` (`ok`, `ENOENT`) |
 | `spawn` | `Spawn` | `par`, `c`, `sess` (`lane`, `own`) |
 | `exit` | `WorkerExits`, `InitExits`, `NsZap`, `InitReaped`, `MonitorExits`; with `why` `kill`, no action (`T_KillReport`) | `p`, `why` (`self`, `trigger`, `zap`, `reaped`, `monitor`, `kill`) |
 | `crash` | `Crash` | `p` (`L`, `W`) |
@@ -309,6 +331,8 @@ test files.
 | `trace_lane_clean_test` | valid: a host program, a cgroup read, a lane write, `EROFS` for a cgroup and a main-checkout write, the bazelisk bind, a `/tmp` name that is not the host's, the exit |
 | `trace_lane_nested_bazel_test` | valid: a nested Bazel with the disk cache bound and its gate taking a slot; a check with its scratch in `/tmp` |
 | `trace_lane_gate_slots_test` | valid: the host holds one of two slots, the lane's gate takes the other, the next request is `busy` |
+| `trace_lane_guest_test` | valid: the caller lists `/dev/kvm`, the guest run is `ok`, then a lane write |
+| `trace_lane_guest_no_kvm_test` | rejected at the `guest` that gets `ENOENT`: the design lists the device (the regression's trace) |
 | `trace_lane_kill_daemon_test` | valid: a kill that ends a daemon in a session of its own, with the launcher's death reported after the `kill` line |
 | `trace_lane_fm_crash_test` | valid: the foreman crashes after the kill's record, restarts and kills |
 | `trace_lane_gate_double_ok_test` | rejected at the second `gate_slot` reported `ok` while the host holds one of two (the grants carry a `pid` the model ignores; the test names the second's) |
@@ -342,4 +366,5 @@ What a real emitter must keep, beyond the note's table:
   host's holders as the gate counted them.
 
 What is not checked: that any code emits these events, the contents of files,
-the ids and permissions (`identity`), and `/dev/kvm`.
+the ids and permissions (`identity`), and what KVM does inside the guest: the
+model has the device's presence in the sandbox, not the guest's use of it.

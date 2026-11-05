@@ -33,7 +33,7 @@ Schema == [
     crash |-> {"p"}, stop_requested |-> {}, kill_begin |-> {},
     kill |-> {"targets"}, done |-> {}, fm_crash |-> {}, fm_restart |-> {},
     check_begin |-> {"scratch"}, check_result |-> {"res"},
-    gate_slot |-> {"res"},
+    gate_slot |-> {"res"}, guest |-> {"res"},
     submit |-> {"kind"}, runner_take |-> {"valid"}, runner_refuse |-> {},
     runner_check |-> {"res"}, runner_fetch |-> {},
     runner_gate |-> {"res"}, runner_publish |-> {}, runner_keep_fetch |-> {},
@@ -63,6 +63,9 @@ TraceInit == Init /\ l = 1
 T_Launch ==
     /\ Ev("launch")
     /\ E.declared = Declared /\ E.made = ExtraMade \o Declared
+    \* The devices the caller listed (--devices), when the line names them.
+    /\ Has(E, "devices") =>
+        {E.devices[i] : i \in 1..Len(E.devices)} = Listed
     /\ Launch /\ Advance
 
 (***************************************************************************)
@@ -77,6 +80,9 @@ T_GateSlot ==
     /\ Ev("gate_slot")
     /\ GateSlot /\ last' = <<"gate_slot", E.res>>
     /\ Advance
+
+T_Guest ==
+    /\ Ev("guest") /\ Guest /\ last' = <<"guest", E.res>> /\ Advance
 
 T_Write ==
     /\ Ev("write") /\ E.by \in {"worker", "bazel", "check"} /\ E.p \in Paths
@@ -173,7 +179,7 @@ TraceNext ==
     \/ T_KillReport
     \/ /\ NoKillReportPending
        /\ \/ T_Launch \/ T_Access("exec") \/ T_Access("read") \/ T_Write
-          \/ T_GateSlot \/ T_Spawn \/ T_CheckBegin \/ T_CheckResult
+          \/ T_GateSlot \/ T_Guest \/ T_Spawn \/ T_CheckBegin \/ T_CheckResult
           \/ T_Exit \/ T_Crash
           \/ T_Ask \/ T_KillBegin \/ T_Kill \/ T_Done \/ T_FmCrash
           \/ T_FmRestart

@@ -40,6 +40,20 @@
 (* without that bind (the bug private_gate_slots) is a launch that would    *)
 (* not happen; see Launch.                                                  *)
 (*                                                                         *)
+(* A device is not a bind of that list. The sandbox's /dev is bubblewrap's  *)
+(* own minimal one (null, zero, ...); a character device the caller lists   *)
+(* (the launcher's --devices) is bound read-write at its own path, and none *)
+(* otherwise (lane_sandbox_argv_test.cc, NoDeviceIsBoundUnlessItIsListed).  *)
+(* The caller, foreman's lane_sandbox_flags, lists /dev/kvm for every worker *)
+(* and review, so that a QEMU guest test runs with KVM (the rule "Bazel     *)
+(* with /dev/kvm", docs/rules/process/bazel-kvm.md). A guest run opens the  *)
+(* device and runs ioctls on it: it writes no file of the lane or of main   *)
+(* and makes no path writable, which KvmWidensNoWritablePath states. The    *)
+(* device is outside `Paths` because the model's file operations are on     *)
+(* files; the worker's only use of it is the action Guest. The bug          *)
+(* no_worker_kvm is the caller that lists none (the regression of S4, which *)
+(* made the sandbox the default without it).                                *)
+(*                                                                         *)
 (* `Bug` selects a known bug (formal/known_bugs/lane_containment_*.cfg); the *)
 (* controls run the same constants with Bug = "none". `last` is an output-  *)
 (* only observation of the step taken, for the trace spec; View drops it.   *)
@@ -59,9 +73,9 @@ BugNames == {"none", "scratch_in_source", "daemon_survives_kill",
              "merge_without_check", "refused_request_writes_main",
              "restart_forgets_taken", "restart_refuses_merged",
              "fetch_into_main_first",
-             "answers_writable"}
+             "answers_writable", "no_worker_kvm"}
 AllOps == {"exec", "read", "write", "bazel", "spawn", "check", "exit",
-           "crash", "gate_slot", "submit"}
+           "crash", "gate_slot", "submit", "guest"}
 ASSUME /\ Bug \in BugNames
        /\ WorkerOps \subseteq AllOps
        /\ MaxOps \in Nat /\ MaxFmCrashes \in Nat
@@ -115,6 +129,12 @@ Under == [r \in Roots |->
       [] r = "d_in" -> SpoolIn
       [] r = "d_ans" -> SpoolAns]
 
+\* The character device a guest run needs, as the caller names it (--devices).
+\* Not in Paths: see the header.
+KvmDevice == "/dev/kvm"
+\* The devices the caller lists. The bug is the caller that lists none.
+Listed == IF Bug = "no_worker_kvm" THEN {} ELSE {KvmDevice}
+
 \* A check's scratch directory is chosen from these (MakeScratch's parent).
 ScratchDirs == {"sd_tmp", "sd_lane", "sd_cov"}
 ScratchUnder == [sd \in ScratchDirs \cup {"none"} |->
@@ -164,10 +184,11 @@ ExtraMade ==
     IF Bug = "undeclared_rw_bind" THEN <<<<"d_cfg", "rw">>>> ELSE <<>>
 
 VARIABLES
-    mnt,    \* [decl, made]: the configuration and the mounts, in order
+    mnt,    \* [decl, made, devs]: the configuration, the mounts in order and
+            \* the character devices bound
     pst,    \* process -> none | alive | exiting | dead
     sess,   \* process -> lane | own (the session it is in)
-    io,     \* [written, tmpc, checkW, slots]: what the lane did
+    io,     \* [written, tmpc, checkW, slots, guest]: what the lane did
     chk,    \* [phase, scratch, evidence, res]: the recorded check
     fm,     \* [st, sent, stop, asked, crashes]: the foreman
     ops,    \* the worker's file operations so far
@@ -179,10 +200,11 @@ liveVars == <<mnt, pst, sess, io, chk, fm, ops, rv>>
 View == liveVars
 
 Init ==
-    /\ mnt = [decl |-> <<>>, made |-> <<>>]
+    /\ mnt = [decl |-> <<>>, made |-> <<>>, devs |-> {}]
     /\ pst = [p \in Procs |-> "none"]
     /\ sess = [p \in Procs |-> "lane"]
-    /\ io = [written |-> {}, tmpc |-> {}, checkW |-> {}, slots |-> 0]
+    /\ io = [written |-> {}, tmpc |-> {}, checkW |-> {}, slots |-> 0,
+             guest |-> "none"]
     /\ chk = [phase |-> "idle", scratch |-> "none", evidence |-> {},
               res |-> "none"]
     /\ fm = [st |-> "idle", sent |-> FALSE, stop |-> FALSE, asked |-> FALSE,
@@ -224,7 +246,8 @@ WorkerUp == pst["W"] = "alive"
 (***************************************************************************)
 Launch ==
     /\ fm.st = "idle"
-    /\ mnt' = [decl |-> Declared, made |-> ExtraMade \o Declared]
+    /\ mnt' = [decl |-> Declared, made |-> ExtraMade \o Declared,
+               devs |-> Listed]
     /\ pst' = [p \in Procs |->
         IF p \in {"L", "W"} \/ (p = "I" /\ Isolated) THEN "alive" ELSE "none"]
     /\ fm' = [fm EXCEPT !.st = "running"]
@@ -246,6 +269,22 @@ Access(ev, p) ==
 
 Exec(p) == Access("exec", p)
 Read(p) == Access("read", p)
+
+(***************************************************************************)
+(* A guest run (a QEMU guest test with KVM): the worker opens /dev/kvm. The *)
+(* device is there when the caller listed it, and the open gives ENOENT     *)
+(* when not (the sandbox's /dev is its own). The run opens a device and      *)
+(* writes no file: `written` is unchanged, whatever the result.             *)
+(***************************************************************************)
+GuestRes == IF KvmDevice \in mnt.devs THEN "ok" ELSE "ENOENT"
+
+Guest ==
+    /\ "guest" \in WorkerOps
+    /\ WorkerUp /\ ops < MaxOps
+    /\ io' = [io EXCEPT !.guest = GuestRes]
+    /\ ops' = ops + 1
+    /\ last' = <<"guest", GuestRes>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, chk, fm>>
 
 (***************************************************************************)
 (* The Bazel gate (bazel_gate.py): a gate takes one of the host's slots by   *)
@@ -658,6 +697,7 @@ Next ==
     \/ Launch
     \/ \E p \in Paths : Exec(p) \/ Read(p)
     \/ GateSlot
+    \/ Guest
     \/ \E by \in {"worker", "bazel", "check"}, p \in Paths : Write(by, p)
     \/ \E par \in Procs, c \in Procs, s \in {"lane", "own"} : Spawn(par, c, s)
     \/ \E sd \in ScratchDirs : CheckBegin(sd)
@@ -734,12 +774,26 @@ RefusedRequestLeavesMainUnchanged ==
 \* The sandbox did not write answers/: an answer is the runner's.
 AnswersWrittenOnlyByRunner == io.written \cap SpoolAns = {}
 
+\* A guest the worker starts is not refused for want of the device: the caller
+\* listed it. (A guest run that has not happened leaves `guest` at "none".)
+WorkerGuestPossible == io.guest # "ENOENT"
+\* Listing the device makes no path writable: it is none of the trees a worker
+\* may write (the lane, a declared rw bind) nor main's or another lane's, and
+\* using it records no write. WritesOnlyDeclared and NoCrossWrite hold with the
+\* device listed (the control of no_worker_kvm checks all three).
+KvmWidensNoWritablePath ==
+    /\ mnt.devs \cap (LaneTree \cup RwFiles \cup MainCheckout
+                      \cup OtherLaneTree) = {}
+    /\ io.written \cap mnt.devs = {}
+
 (***************************************************************************)
 (* Witnesses that the good path is reachable (fail-no-answer: a control that *)
 (* passes because it cannot do the thing is no answer). Each says the thing *)
 (* never happens, and its configuration expects TLC to find that it does,   *)
 (* with Bug = "none".                                                       *)
 (***************************************************************************)
+\* A guest run with the device is not refused.
+ReachGuestRun == io.guest # "ok"
 ReachLaneWrite == "l_src" \notin io.written
 \* A nested Bazel's write to the disk cache, a declared rw bind, reaches the
 \* host.
@@ -783,6 +837,7 @@ ReachKeepRefGranted == ~(rv.st = "answered" /\ rv.ans = "granted"
 
 TypeOK ==
     /\ Len(mnt.decl) <= 9 /\ Len(mnt.made) <= 10
+    /\ mnt.devs \subseteq {KvmDevice}
     /\ \A i \in 1..Len(mnt.decl) :
         mnt.decl[i][1] \in Roots /\ mnt.decl[i][2] \in {"ro", "rw"}
     /\ \A i \in 1..Len(mnt.made) :
@@ -791,6 +846,7 @@ TypeOK ==
     /\ sess \in [Procs -> {"lane", "own"}]
     /\ io.written \subseteq Paths /\ io.tmpc \subseteq Paths
     /\ io.checkW \subseteq Paths /\ io.slots \in 0..MaxOps
+    /\ io.guest \in {"none", "ok", "ENOENT"}
     /\ chk.phase \in {"idle", "running", "done"}
     /\ chk.scratch \in ScratchDirs \cup {"none"}
     /\ chk.evidence \subseteq EvidenceTree

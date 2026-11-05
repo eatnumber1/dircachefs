@@ -5,7 +5,7 @@
 # if an action listed here above 0 is no longer taken.
 # Regenerate: copy the test log's "tlc_test: coverage" block here.
 #
-# Taken by no step here, and why: Access, GateSlot, Spawn, CheckBegin,
+# Taken by no step here, and why: Access, GateSlot, Guest, Spawn, CheckBegin,
 # CheckEnd, WorkerExits, Crash, MonitorExits, FmCrash and FmRestart: WorkerOps
 # is {"submit", "write"} and MaxFmCrashes is 0 (the other configurations take
 # them; coverage/MC_lane_containment_all_ops.txt).
