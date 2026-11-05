@@ -122,8 +122,8 @@ class MainTest : public ::testing::Test {
       const std::vector<std::string> &flags) {
     std::vector<std::string> argv = {"env", "-i"};
     argv.insert(argv.end(), env.begin(), env.end());
-    argv.push_back(absl::StrCat("PATH=", kFakeBin, ":/bin"));
-    argv.push_back(kTool);
+    argv.emplace_back(absl::StrCat("PATH=", kFakeBin, ":/bin"));
+    argv.emplace_back(kTool);
     argv.insert(argv.end(), flags.begin(), flags.end());
     ProcessRunner runner("/bin");
     return runner.Run(argv);

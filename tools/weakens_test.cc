@@ -495,7 +495,7 @@ TEST(Weakens, FormatReportShowsAChangedValueAndAWaiver) {
   commit.findings.push_back({.kind = FindingKind::kChangedValue,
                              .name = "",
                              .file = "dcfs/foo_test.cc",
-                             .line = 7,
+                             .line = 2,
                              .old_text = "EXPECT_EQ(a, 42);",
                              .new_text = "EXPECT_EQ(a, 43);"});
   commit.waiver = "the value moved";
@@ -503,7 +503,7 @@ TEST(Weakens, FormatReportShowsAChangedValueAndAWaiver) {
 
   std::string text = FormatReport(report);
   EXPECT_THAT(text, HasSubstr("weakens: ACCEPTED"));
-  EXPECT_THAT(text, HasSubstr("changed expected value at dcfs/foo_test.cc:7"));
+  EXPECT_THAT(text, HasSubstr("changed expected value at dcfs/foo_test.cc:2"));
   EXPECT_THAT(text, HasSubstr("- EXPECT_EQ(a, 42);"));
   EXPECT_THAT(text, HasSubstr("+ EXPECT_EQ(a, 43);"));
   EXPECT_THAT(text, HasSubstr("Weakens: the value moved"));
