@@ -25,6 +25,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/fd.h"
+#include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "tools/process_runner.h"
 #include "tools/weakens.h"

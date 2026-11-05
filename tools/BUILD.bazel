@@ -1782,6 +1782,7 @@ cc_binary(
     deps = [
         ":process_runner",
         ":weakens",
+        "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
@@ -1826,6 +1827,7 @@ cc_binary(
     deps = [
         ":process_runner",
         ":weakens",
+        "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
