@@ -22,10 +22,9 @@ the symptom.
 
 ## What the repository shows
 
-Measured on origin/main at 11a5e2a2 (2026-11-05). Knuth's nit-round audit,
-which says which rule classes each pass missed, is not in the repository
-yet. Until it lands, these counts come from `docs/plan/review-findings.tsv`
-and from `tools/rules_gen.py`'s reading of the rule files:
+Measured on origin/main at 11a5e2a2 (2026-11-05), from
+`docs/plan/review-findings.tsv` and from `tools/rules_gen.py`'s reading of
+the rule files:
 
 - **Rules.** 545 rule files, 29 of them with a check (`mechanized:`), so 516
   have none; 409 of those have a reviewer audience (the rest are for authors
@@ -55,8 +54,19 @@ and from `tools/rules_gen.py`'s reading of the rule files:
   - behave-like-the-backing: 8
 
 A round-2 finding is not always one round 1 skipped, since the fix may have
-introduced it. Knuth's audit separates the two cases; until then, these are
-upper bounds.
+introduced it. Knuth's nit-round measurement
+(`docs/plan/notes/nit-rounds-2026-11-05.md`, branch knuth-nitround,
+f79ab5605) separates the cases for the 51 of 138 late findings it could
+classify:
+
+- About 45% were missed by an earlier pass.
+- About 40% were introduced by fixes.
+- About 15% were repeats after a change.
+- Moving goalposts were two cases.
+
+Single-pass recall ranged from 0.13 to 0.93 per step. The missed findings
+fall in the classes counted above: needed tests (6), comments (5), macros
+(2), naming and duplicate code (2).
 
 ## Design
 
@@ -130,6 +140,12 @@ This is the specification. The names are new and are written for checking.
   - **Convergence.** The change merges only when every applicable slice's
     deciding verdict is `MERGE` or `MERGE-AFTER-FIXES` on the final tree
     (reviewed-slices, item 3, as russ settled it on 2026-11-05).
+- **Re-review scope.** About 40% of late findings are made by fixes, so a
+  round after a fix checks the fix's diff against every applicable slice
+  (Knuth's proposal 3). That is sound only for a slice whose screen shows it
+  finds everything in round 1. Otherwise scoping drops the 45% an earlier
+  pass missed (Main, 2026-11-05). Until a slice meets that, its re-reviews
+  cover the whole change.
 - **Interactions.** One small cross-cutting pass checks how rules interact
   across slices, which no single-family reviewer sees. It is answered per
   question like a slice.
@@ -211,9 +227,8 @@ Until phase 5 lands, reviews run as they do now.
 ## Open
 
 - B, per diff-size band, from phase 5.
-- Knuth's nit-round audit (running on Yubaba): which late findings were in
-  round 1's tree, touched by a fix or seen earlier, by rule class and
-  reviewer prompt size. It replaces the upper bounds above when it lands.
+- The 87 late findings Knuth could not classify, because their steps were
+  squashed: the shares above are of the other 51.
 - Whether the 220 Google guide rules keep the style-review audience at all,
   or are mostly mechanized by formatters and linters (phase 2 decides each
   section).
