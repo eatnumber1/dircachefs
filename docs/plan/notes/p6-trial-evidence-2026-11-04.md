@@ -70,8 +70,9 @@ The trial's tests run only in QEMU guests, and the worker sandboxes have no
   section says "All with `/dev/kvm`", through tools/agents/bazel_gate.py,
   on ext4, xfs and btrfs ([S4 evidence](p6-s4-evidence-2026-11-04.md)). The
   [S5 evidence](p6-s5-evidence-2026-11-04.md) Runs section says "With
-  `/dev/kvm`, on ext4, xfs and btrfs". The S4 note's red-run logs were kept as untracked scratch in the lane's `.review/`;
-  its table is their record.
+  `/dev/kvm`, on ext4, xfs and btrfs". The S4 note's red-run logs were
+  kept as untracked scratch in the lane's `.review/`; its table is their
+  record.
 - What the worker could do: write and build. The S4 worker ran its
   SetNegative mutation under TCG and all three filesystems timed out. Its
   commit `7715f3ad6` ("plan: P6-S4: record mutation evidence and the KVM
