@@ -109,7 +109,10 @@ EMPTY_FOLLOWUPS = {"fired": [], "open": [], "closed": 0}
 LIVENESS_STALE = datetime.timedelta(hours=3)
 EMPTY_LIVENESS = {"checked_at": None, "foremen": [], "pools": [],
                   "escalations": []}
-FOREMAN_STATES = {"alive", "moving", "quiet", "paused", "retired"}
+# idle and stalled are liveness_stall's: a foreman that shows no run, commit or
+# landing, and one that in addition has a MERGE-verdict step unlanded.
+FOREMAN_STATES = {"alive", "moving", "quiet", "paused", "retired", "idle",
+                  "stalled"}
 POOL_PLANS = {"on", "off"}
 # A row the open follow-ups panel lists is open by followups.is_open (the
 # status word is empty or "open"), the one definition of open in the tree
@@ -1630,7 +1633,25 @@ def collect_liveness(env, state):
         if pool.get("plan", "on") not in POOL_PLANS:
             raise CollectorError("pool %s has unknown plan %r"
                                  % (pool.get("name"), pool.get("plan")))
+    escalations = list(doc.get("escalations", []))
+    for foreman in doc.get("foremen", []):
+        flag = foreman.get("escalate", False)
+        if not isinstance(flag, bool):
+            raise CollectorError("foreman %s has escalate %r, not a boolean"
+                                 % (foreman["name"], flag))
+        if flag and stall_escalation(foreman) not in escalations:
+            escalations.append(stall_escalation(foreman))
+    if escalations or "escalations" in doc:
+        doc["escalations"] = escalations
     return doc
+
+
+def stall_escalation(foreman):
+    """The line Main reads for a foreman that liveness_stall flags: stalled
+    at two consecutive checks, with the evidence note of the check."""
+    return "%s stalled at %d checks: %s" % (
+        foreman["name"], foreman.get("stalled_count", 2),
+        foreman.get("note", ""))
 
 
 # The reviewer column names a model in many spellings (Sonnet, sonnet,

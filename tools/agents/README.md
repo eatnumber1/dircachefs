@@ -1195,6 +1195,42 @@ message goes through `foreman_session.py` to
 `~/.cache/dcfs/foreman-N.session.json`. An unknown name, or a table that
 cannot be read, is refused (exit 2) and the valid names are listed.
 
+## liveness_stall
+
+```
+python3 -I tools/agents/liveness_stall.py --repo MAIN --lanes-dir DIR \
+    --records DASHBOARD_DIR --snapshot FILE --roster FILE --out FILE \
+    [--main-ref main]
+```
+
+Classifies each foreman of a roster from evidence only (F548). The roster is a
+JSON list of `{"name": ..., "lanes": ["5", "9.gcl"], "mode": ...}`; `mode` is
+absent, `interactive` (russ's own session, reported `alive`, never stalled),
+`paused` or `retired`. For each lane it reads the checked-out branch's tip, the
+verdict records of the tip's tree (`review_verdict`: the deciding reviewer has
+recorded and the latest round of every recorded role is MERGE or NITS-FIXED),
+whether the tip is an ancestor of main, the process list (`ps -eo args`: a
+running `foreman.py ... --lane N`) and the snapshot of the previous check. A
+foreman is:
+
+- `moving` only for a live run on one of its lanes, a new commit on a lane's
+  branch since the snapshot, or a branch landed since the snapshot;
+- `stalled` when none of those holds and a lane has a MERGE-class verdict whose
+  tip is not on main;
+- `idle` when none holds and nothing waits to land.
+
+`escalate` is true when a foreman is stalled at two consecutive checks (checks
+are counted, not time). The report (`--out`) has `checked_at` and one entry per
+foreman (`name`, `state`, `escalate`, `stalled_count`, `note`); every word of a
+note is made from this check's evidence, and nothing is carried over from an
+earlier `liveness.json`, so a roster's own `note` or `state` is ignored. The
+snapshot (`--snapshot`) keeps each lane's branch, tip and whether it was landed,
+main's tip and each foreman's stalled count. A lane that is no directory, a
+record or snapshot that cannot be read, or a roster that is no list is an error
+(exit 1, nothing written): no answer is not idle. The dashboard's liveness
+collector accepts the states `idle` and `stalled`, requires `escalate` to be a
+boolean and lists a foreman whose `escalate` is true among the escalations.
+
 ## admission
 
 ```

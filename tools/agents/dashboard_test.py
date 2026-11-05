@@ -2551,6 +2551,45 @@ class LivenessTest(Fixture):
             dashboard.collect_liveness(self.env, {})
         self.assertIn("name", str(ctx.exception))
 
+    def test_idle_and_stalled_are_foreman_states(self):
+        doc = liveness_doc(foremen=[
+            {"name": "Floyd", "state": "stalled", "escalate": False,
+             "note": "step-a: MERGE recorded, not landed"},
+            {"name": "Liskov", "state": "idle", "note": ""}])
+        self.write_liveness(doc)
+        got = dashboard.collect_liveness(self.env, {})
+        self.assertEqual([f["state"] for f in got["foremen"]],
+                         ["stalled", "idle"])
+
+    def test_an_escalating_foreman_is_listed_as_an_escalation(self):
+        doc = liveness_doc(escalations=[], foremen=[
+            {"name": "Floyd", "state": "stalled", "escalate": True,
+             "stalled_count": 2, "note": "step-a: MERGE, not landed"},
+            {"name": "Liskov", "state": "stalled", "escalate": False,
+             "stalled_count": 1, "note": ""}])
+        self.write_liveness(doc)
+        got = dashboard.collect_liveness(self.env, {})
+        self.assertEqual(len(got["escalations"]), 1)
+        self.assertIn("Floyd", got["escalations"][0])
+        self.assertIn("step-a: MERGE, not landed", got["escalations"][0])
+
+    def test_an_escalation_already_listed_is_not_doubled(self):
+        doc = liveness_doc(foremen=[
+            {"name": "Floyd", "state": "stalled", "escalate": True,
+             "stalled_count": 2, "note": "n"}],
+            escalations=["Floyd stalled at 2 checks: n"])
+        self.write_liveness(doc)
+        got = dashboard.collect_liveness(self.env, {})
+        self.assertEqual(got["escalations"],
+                         ["Floyd stalled at 2 checks: n"])
+
+    def test_an_escalate_that_is_no_boolean_is_an_error(self):
+        self.write_liveness(liveness_doc(foremen=[
+            {"name": "Floyd", "state": "stalled", "escalate": "yes"}]))
+        with self.assertRaises(dashboard.CollectorError) as ctx:
+            dashboard.collect_liveness(self.env, {})
+        self.assertIn("escalate", str(ctx.exception))
+
     def test_a_refresh_over_a_planless_pool_is_fresh_not_stale(self):
         doc = liveness_doc(pools=[
             {"name": "Claude Max week", "used_pct": 60, "note": ""}])

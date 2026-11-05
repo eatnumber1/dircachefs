@@ -1086,6 +1086,40 @@ py_test(
     ],
 )
 
+# Classifies each foreman as moving, idle or stalled from evidence only (a MERGE
+# verdict whose branch is unlanded and shows no run, commit or landing). See
+# README.md in this directory.
+py_library(
+    name = "liveness_stall_lib",
+    srcs = ["liveness_stall.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":premerge_lib",
+        ":review_verdict_lib",
+    ],
+)
+
+py_binary(
+    name = "liveness_stall",
+    srcs = ["liveness_stall.py"],
+    main = "liveness_stall.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":liveness_stall_lib"],
+)
+
+py_test(
+    name = "liveness_stall_test",
+    size = "small",
+    srcs = ["liveness_stall_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":lane_fixture",
+        ":liveness_stall_lib",
+        ":review_verdict_lib",
+    ],
+)
+
 # Sets up a lane for an agent: main fetched, the step branch checked out.
 # See README.md in this directory.
 py_library(
