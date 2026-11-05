@@ -315,7 +315,7 @@ class ModelTest(unittest.TestCase):
             [["max/opus"]])
 
     def test_a_context_suffix_does_not_hide_a_route_mark(self):
-        self.assertEqual(admission.route_entry("opus[1m]"), "max/opus")
+        self.assertEqual(admission.mark_entry("opus[1m]"), "max/opus")
 
     def test_providers_are_compared_in_lower_case(self):
         pool = {"name": "P", "concurrency": 1, "providers": ["Ollama-Cloud"]}
@@ -384,6 +384,18 @@ class CommandTest(unittest.TestCase):
 
         self.assertEqual(code, 1)
         self.assertIn("budget", err)
+
+    def test_a_malformed_queued_element_is_refused_with_a_reason(self):
+        for queued in ('[{"pool": "Claude week"}]', '["x"]', '{"a": 1}',
+                       '[{"pool": "Claude week", "priority": "high"}]'):
+            with self.subTest(queued=queued):
+                code, _, err = self.run_main(
+                    "--pool", "Claude week", "--priority", "3",
+                    "--queued", queued)
+
+                self.assertEqual(code, 1)
+                self.assertIn("--queued", err)
+                self.assertNotIn("Traceback", err)
 
     def test_the_running_providers_are_counted(self):
         code, _, err = self.run_main(

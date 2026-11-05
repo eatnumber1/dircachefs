@@ -1201,7 +1201,8 @@ cannot be read, is refused (exit 2) and the valid names are listed.
 python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --priority N \
     [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
     [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON] \
-    [--pools FILE] [--history FILE] [--availability FILE] [--deciding]
+    [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE] \
+    [--deciding]
 ```
 
 Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or

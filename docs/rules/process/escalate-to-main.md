@@ -33,7 +33,8 @@ lists the valid names when yours is unknown; `tools/agents/README.md`,
 "tell"; tell.py refuses a foreman whose session file is marked
 `"mode": "interactive"` (set by hand until the interactive mode lands), a live
 session, which is reached by `SendMessage` to its session instead: Brooks is
-reached so, and has no row in the table), never `SendMessage` to a headless
+reached so; the table has its row and tell.py matches it, and the refusal
+is the check of `foreman-15.session.json`'s mode), never `SendMessage` to a headless
 foreman, which is Main's, and never by asking Main to
 relay (Main, 2026-11-05, after four relays: Dijkstra, Hoare twice, Floyd, who
 tried `SendMessage`, could not see an idle foreman and gave up). Send what you

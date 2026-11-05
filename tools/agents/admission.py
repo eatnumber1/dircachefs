@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
 """Whether a foreman job may start now (F430, F494).
 
-    admission.py check --pool NAME --priority N [--cost-rate R]
-        [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...]
-        [--queued JSON] [--pools FILE] [--history FILE] [--now WHEN]
-        [--availability FILE] [--deciding]
+    admission.py check (--pool NAME | --model MODEL) --priority N
+        [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...]
+        [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON]
+        [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE]
+        [--deciding]
 
 With --model, a live model_chain mark on the model's provider, on the model
 or on its variant refuses the job, named or picked; the provider's
@@ -69,7 +70,7 @@ def provider_of(model):
     return head
 
 
-def route_entry(model):
+def mark_entry(model):
     """`model` as a model_chain entry: a bare Claude name is on the `max`
     route, whose marks (`max`, `max/NAME`) cover it."""
     name = model.strip().split("[")[0]
@@ -294,7 +295,7 @@ def mark_refusal(model, availability, deciding, now):
     file raises model_chain.ChainError; a file that does not exist is no
     marks."""
     blocked = model_chain.Availability(availability).blocking(
-        route_entry(model), now, deciding=deciding)
+        mark_entry(model), now, deciding=deciding)
     if blocked is None:
         return None
     return "%s is marked exhausted: %s" % (
@@ -387,6 +388,12 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         pools = read_pools(args.pools)
         history = read_history(args.history)
         queued = json.loads(args.queued)
+        if not (isinstance(queued, list) and all(
+                isinstance(q, dict) and isinstance(q.get("pool"), str)
+                and isinstance(q.get("priority"), (int, float))
+                for q in queued)):
+            raise InputError("--queued list (each element needs a `pool` "
+                             "string and a numeric `priority`)", None)
     except (OSError, ValueError, InputError) as error:
         print("admission: cannot read the %s, which is no answer: refused"
               % (error.args[0] if isinstance(error, InputError)

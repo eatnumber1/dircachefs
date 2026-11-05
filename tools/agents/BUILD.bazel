@@ -287,14 +287,6 @@ py_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-py_binary(
-    name = "tell",
-    srcs = ["tell.py"],
-    main = "tell.py",
-    data = ["foreman_session.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
 py_test(
     name = "tell_test",
     size = "small",
