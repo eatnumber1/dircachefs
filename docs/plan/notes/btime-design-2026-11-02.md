@@ -862,7 +862,7 @@ database made in that window stores 0,0 for every unreported btime,
 which reads as a known epoch once S2 lands. Options: (a) S4's writers
 bind NULL where they bind 0,0 today, invisible to identity (every site
 still reads both as unknown until S2), which moves C5b and C6b, with
-T14, T15 and T17, from S2 to S4; (b) no change: by R1
+C5c's guard, and T14, T15 and T17, from S2 to S4; (b) no change: by R1
 dcfs never ran in production, every test makes its own database, and a
 developer's database from the window is deleted (always safe).
 Recommendation: (b). Answered by Brooks (product), 2026-11-05, to whom
