@@ -136,8 +136,8 @@ worker's file operations have no fairness.
 its control use the same constants but `Bug`. A run's counts are from the test
 logs of 2026-10-31 (the two large ones of 2026-11-05, with `guest` added to
 their `WorkerOps`: 37,137 and 99,201 distinct states before), with the committed
-coverage reports (`coverage/`) for them. All are in the small band but `all_ops`, which is medium:
-TLC's "Finished in" is the BUILD comment's.
+coverage reports (`coverage/`) for them. All are in the small band but
+`all_ops`, which is medium: TLC's "Finished in" is the BUILD comment's.
 
 | Test | Constants | Result | Distinct states |
 |---|---|---|---|

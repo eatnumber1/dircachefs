@@ -2414,17 +2414,13 @@ LANE_SANDBOX_RW_HOME_DIRS = (
 LANE_SANDBOX_RO_HOME_FILES = (
     ".claude.json", ".gitconfig", ".gitconfig.local", ".gitignore.global")
 # Character devices the launcher binds read-write at their own path
-# (--devices), for every worker and review: a QEMU guest test needs KVM (the
-# rule "Bazel with /dev/kvm", docs/rules/process/bazel-kvm.md), and the
-# launcher binds no device unless it is listed
-# (lane_sandbox_argv_test.cc, NoDeviceIsBoundUnlessItIsListed). Listing one
-# makes no path writable: the launcher binds only a character device below
-# /dev, with the strict --dev-bind after bubblewrap's own --dev /dev
-# (lane_sandbox.cc:ResolveDevice, BuildBwrapArgv), and the guest test gets
-# EROFS for main under these flags
+# (--devices), for every worker and review: a QEMU guest test needs KVM
+# (docs/rules/process/bazel-kvm.md). Listing one makes no path writable: the
+# launcher binds only a character device below /dev, strictly, after
+# bubblewrap's own --dev /dev (lane_sandbox.cc:ResolveDevice, BuildBwrapArgv),
+# and the guest test gets EROFS for main under these flags
 # (lane_sandbox_guest_test.cc:ForemansFlagsMakeMainReadOnlyAndTheLaneWritable).
-# The model's guest run is formal/lane_containment.tla, WorkerGuestPossible;
-# the regression is the bug no_worker_kvm.
+# The model: lane_containment.tla, WorkerGuestPossible, bug no_worker_kvm.
 LANE_SANDBOX_DEVICES = ("/dev/kvm",)
 # The functions that run an agent CLI through subprocess.run or check_output,
 # not start_child, so outside the sandbox on purpose (deploy note, item 10;
