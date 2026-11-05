@@ -23,9 +23,11 @@ nothing has moved. Every count below was read on 2026-11-04.
 
 ## 2. A home for each kind
 
-- **Live foreman briefs and handoffs** go into the repository, in the effort's
-  directory (`docs/plan/efforts/NAME/`): a `briefs/` directory of the briefs
-  that are still live, and `handoff.md`, the one file the owner keeps current.
+- **Live foreman briefs** go into the repository, in the effort's directory
+  (`docs/plan/efforts/NAME/`): a `briefs/` directory of the briefs that are
+  still live. Handoffs stay local and private (russ, 2026-11-04: "Foreman
+  handoffs should stay private."), so each brief must restart its foreman
+  from nothing, and the foreman refreshes it at each milestone.
   Past step prompts that nothing cites are scratch and stay local.
 - **Chains and pools** become repo config (`tools/agents/config/`), with the
   machine-specific values (a provider's account, a path) in a local overlay the
@@ -42,15 +44,10 @@ nothing has moved. Every count below was read on 2026-11-04.
   (the highest id plus the unmerged branches' rows), so the tool reads the
   repository first and the local file only as a reservation list.
 - **Sessions** stay local (a session id means nothing on another machine) and
-  are re-created by the cold-boot steps from the handoff.
-- **Frequently changing state** (handoffs, Main's log) gets durable without a
-  land per edit by making the repository the notebook and the local file a
-  cache: the owner edits `handoff.md` in its lane, a tool commits it at
-  milestones (a step lands, a turn ends with work queued) to a `notes/` branch
-  per owner, and `land` takes it in with the next change or on a timer-free
-  schedule: when a handoff is older than its last change in a branch. Open
-  question for russ: a handoff may name a person or a quota reading; a
-  public repository wants those out (F411 is the history check for that).
+  are re-created by the cold-boot steps from the brief.
+- **Frequently changing state** (handoffs, Main's log) stays local and
+  private (russ, 2026-11-04); only the briefs, refreshed at milestones, are
+  checked in.
 
 ## 3. The answer keys: blind and recoverable
 
@@ -79,21 +76,19 @@ keys may ever leave the machine.
 `//tools/agents:cold_boot_test` (host-only, no root, no kernel): clone the
 repository at HEAD into an empty directory, set HOME to another empty one, run
 the steps that a `docs/cold-boot.md` will document with the moves (install the
-cron table, load the config, create a foreman's session from its handoff), and
+cron table, load the config, create a foreman's session from its brief), and
 check that (a) the foreman's brief and effort state are the checked-in ones,
 (b) `model_chain.py pick` answers from the checked-in chains, (c) nothing read
 a path outside the clone and the new HOME (an `strace -f -e trace=openat` list
 filtered to the old HOME is empty). It lands before the moves, red; it stays
-red until the last slice its checks depend on (the briefs and handoffs, slice
-3; the chains, slice 4; the cron table, slice 5) has landed, and is green then.
+red until the last slice its checks depend on (the briefs, slice 3; the chains, slice 4; the cron table, slice 5) has landed, and is green then.
 
 ## 5. Slices, in order
 
 1. This note, reviewed, landed; russ's answers on sections 2 and 3.
 2. The test, red, with the documented steps as a script that fails on the first
    missing file.
-3. Briefs and handoffs into the efforts (the live ones; a tool that lists what
-   is live).
+3. Briefs into the efforts (the live ones; a tool that lists what is live).
 4. Chains and pools as repo config with the local overlay.
 5. The cron table and its installer (with F445).
 6. The keys' home, after russ.
