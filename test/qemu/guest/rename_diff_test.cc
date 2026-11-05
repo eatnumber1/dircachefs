@@ -545,14 +545,13 @@ void CheckCase(const Case &c) {
   // pinned here.
   ASSERT_THAT(syscalls::stat(served).status(), IsOk());
 
-  // What dcfs holds now is what the backing holds. dcfs is looked at for the
-  // first time since the call, and with the kernel's caches gone, so that what
-  // it answers is its own cache's: a name it left unknown after the failure
-  // would be read from the disk now, which the counter shows. Dropping caches
-  // after stat(served) ensures backing filesystem metadata pages warmed by the
-  // stat are evicted (critical on btrfs where directory items and inodes share
-  // metadata leaves), while dcfs retains served's attributes in its daemon
-  // cache.
+  // What dcfs holds now is what the backing holds. With the kernel's caches
+  // gone, what dcfs answers for the served tree is its own cache's: a name it
+  // left unknown after the failure would be read from the disk now, which the
+  // counter shows. Dropping caches after stat(served) ensures backing
+  // filesystem metadata pages warmed by the stat are evicted (critical on
+  // btrfs where directory items and inodes share metadata leaves), while dcfs
+  // retains served's attributes in its daemon cache.
   ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
   ASSERT_OK_AND_ASSIGN(uint64_t read_before, SectorsRead(kDevice));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> served_after,

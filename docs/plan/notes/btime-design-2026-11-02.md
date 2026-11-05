@@ -226,8 +226,8 @@ F6 evidence that lets a later start tell another root from this one.
 deleted from the database at the unlink (phase 3), so there is no stored btime
 for R2 to keep; the copy in `DirCacheFs`'s memory is not a row, and the model
 (which keeps no row in a removed record) does not carry it. The statements that
-keep are exactly the three users of `kAttrAssignments`, so the keep rule (
-`btime_s = COALESCE(?, btime_s), btime_ns = COALESCE(?, btime_ns)`, the
+keep are exactly the three users of `kAttrAssignments`, so the keep rule
+(`btime_s = COALESCE(?, btime_s), btime_ns = COALESCE(?, btime_ns)`, the
 positional binds unchanged) goes there once, and `kAttrValues` (only
 `kSqlUpdateStubAttr`) overwrites. Should Main rule that `UpsertRoot` overwrites,
 `kSqlUpdateRoot` gets its own assignment list: that is the split the review
@@ -629,7 +629,7 @@ model's `Refresh`, a btime state and a step that constrains it:
   event inside `WriteAttrs` could neither wait for the commit nor report
   a skipped write.
 - **A synthetic trace test** of the step, hand-written as the lane
-  containment traces are (`formal/trace_tests/lane_*.log`):
+  containment traces are (`formal/trace_tests/testdata/lane_*.log`):
   `ident_refresh_lost_btime`, a reply whose row's btime is known, then a
   `"refresh"` line whose row's btime is unknown, rejected at
   `"ev":"refresh"`. It tests the spec, not today's code (which writes no
@@ -730,7 +730,8 @@ The guard T25 belongs to no case: it passes today and keeps S2's
 The table is consistent with sections 3, 4 and 6: every member of
 `BtimeBugs` in section 3.1 is set by at least one cell (`"upsert_raw"` by
 three, `"unknown_as_zero"`, `"refresh_raw"` and `"refresh_overwrite"` by
-two each); every test of section 4 is in one case's row or is the guard;
+two each); every test of section 4 is in one case's row (two for T23 and T27) or is
+the guard;
 every red test is the first commit of its fix slice in section 6, and S0a
 and S0b come before them all. One case has no cell in this note: C10,
 whose cell is 25.40's (R8).
@@ -929,7 +930,7 @@ model before it was disposed of; all of them held.
 carries its reason. Every case C1a-C10 has one row in section 5, and one
 cell or more (C6b shares C6a's, C1c has two, C8's is the recorder's rule (R10),
 and C10's is 25.40's) and at least one red test of section 4; every test
-T1-T28 belongs to one case or is the guard T25; and every fix slice of
+T1-T28 belongs to one case (two for T23 and T27) or is the guard T25; and every fix slice of
 section 6 (S4, S2, S7) comes after S0a (and S0b, for the refresh line) and
 has its red tests as its first commit (R8), as the order table in section 6
 shows.
