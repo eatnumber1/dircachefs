@@ -7157,8 +7157,10 @@ class ClaudeBackendTest(unittest.TestCase):
         env = {"FAKE_CLAUDE_COMMIT_FILES":
                "docs/plan/revision.md,dcfs/foo.txt"}
         self.assertEqual(self._orchestrate(env=env), 0)
-        self.assertEqual(self._history_names(), ["subjects", "test_first", "weakens"])
-        self.assertIn("- after worker: commit subjects ok; test first ok; weakens ok\n",
+        self.assertEqual(self._history_names(),
+                         ["subjects", "test_first", "weakens"])
+        self.assertIn("- after worker: commit subjects ok; test first ok; "
+                      "weakens ok\n",
                       self._out("summary.md"))
 
     def test_a_slice_holding_a_merge_still_runs_test_first(self):
@@ -7168,7 +7170,8 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(
             self._history_names(), ["subjects", "test_first", "weakens"],
             "the merge lands code no commit of the slice lists")
-        self.assertIn("- after worker: commit subjects ok; test first ok; weakens ok\n",
+        self.assertIn("- after worker: commit subjects ok; test first ok; "
+                      "weakens ok\n",
                       self._out("summary.md"))
 
     def test_plan_only_slice_needs_files_it_can_list(self):
@@ -7228,7 +7231,8 @@ class ClaudeBackendTest(unittest.TestCase):
         summary = self._out("summary.md")
         self.assertIn("- after worker: commit subjects FAILED (exit 1); "
                       "test first ok; weakens ok\n", summary)
-        self.assertIn("- after fix1: commit subjects ok; test first ok; weakens ok\n",
+        self.assertIn("- after fix1: commit subjects ok; test first ok; "
+                      "weakens ok\n",
                       summary)
         self.assertIn("fake subjects: rejected (call 1)",
                       self._out("history1.out"))
