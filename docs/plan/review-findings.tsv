@@ -1588,3 +1588,4 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F511	13	rules-reviewer/claude-opus-5-5/default	nit	docs	process/no-trust-gate-bypass	docs/rules/process/no-trust-gate-bypass.md:13	index_text "outside it" had an unclear antecedent; now "outside the ruling"	no	fixed bb877a15
 2026-11-06	F511	12	dcfs-style-reviewer/gpt-6.1-sol/high	none	none			round 12 (rules-sweep) on 5a34b226: no findings	no	none
 2026-11-06	F511	14	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	process/track-review-findings	docs/plan/review-findings.tsv:1530	the clean F511 round-12 review had no none row; added now that the branch changes anyway	no	fixed 81b5eef5
+2026-11-05	F511	4	dcfs-style-reviewer/yubaba-qwen3.8-27b	none	none	-	docs/philosophy.md	clean review of 78d54531; MERGE	no	open: the rules-review fix 17e82658 needs its own round
