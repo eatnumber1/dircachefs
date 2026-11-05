@@ -1649,3 +1649,5 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F519	6	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	process/track-review-findings	docs/plan/review-findings.tsv:1544	the four round-4 outcomes say only fixed; name the fixing commits	could	fixed 117daed7
 2026-11-06	F519	6	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	process/track-review-findings	docs/plan/review-findings.tsv:1547	round 5's clean review has no none row	could	fixed 117daed7
 2026-11-06	F519	7	dcfs-style-reviewer/gpt-6.1-sol/high	none	none			round 7 on 74e52ea5: no findings	no	none
+2026-11-05	F532	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	should	docs	-	docs/plan/followups.tsv:433	F499 still required a second reviewer for a kimi-k3 MERGE; clause removed	could	fixed
+2026-11-05	F532	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	should	docs	-	docs/plan/followups.tsv:451	F528 row duplicated F532, which already landed; row dropped	could	fixed
