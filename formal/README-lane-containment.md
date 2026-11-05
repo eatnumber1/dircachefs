@@ -113,9 +113,14 @@ Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
   and the lane's (F309).
 - `WorkerGuestPossible`: a guest run the worker starts is not refused for want
   of `/dev/kvm`.
-- `KvmWidensNoWritablePath`: the listed device is none of the trees a worker may
-  write (its lane, a declared rw bind, main, another lane) and using it records
-  no write; with it listed `WritesOnlyDeclared` and `NoCrossWrite` still hold.
+- `KvmWidensNoWritablePath`: a modelling assumption, not a check: the listed
+  device is outside `Paths` and `Guest` writes nothing, so it cannot fail. Its
+  content is carried by `WritesOnlyDeclared` and `NoCrossWrite`, checked with
+  `guest` among the worker's operations in `MC_lane_containment.cfg` and
+  `MC_lane_containment_all_ops.cfg`, and by the code: the launcher's strict
+  `--dev-bind` of a character device (`lane_sandbox.cc:ResolveDevice`,
+  `BuildBwrapArgv`) and the guest test's `EROFS` for main under foreman's flags
+  (`lane_sandbox_guest_test.cc:ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`).
 
 Liveness, with fairness (`LiveSpec`): `RanOrKilled`, `KilledThenDead`. The
 note's section 4 states each.
@@ -129,14 +134,15 @@ worker's file operations have no fairness.
 
 `WorkerOps` is the set of operations the worker, or a crash, may take; a bug and
 its control use the same constants but `Bug`. A run's counts are from the test
-logs of 2026-10-31, with the committed coverage reports (`coverage/`) for the
-two large ones. All are in the small band but `all_ops`, which is medium:
+logs of 2026-10-31 (the two large ones of 2026-11-05, with `guest` added to
+their `WorkerOps`: 37,137 and 99,201 distinct states before), with the committed
+coverage reports (`coverage/`) for them. All are in the small band but `all_ops`, which is medium:
 TLC's "Finished in" is the BUILD comment's.
 
 | Test | Constants | Result | Distinct states |
 |---|---|---|---|
-| `lane_containment_test` | file operations (two), the gate and exit, crash; one foreman crash | no error | 37,137 (251,000 generated) |
-| `lane_containment_all_ops_test` | every operation but `submit`, spawn too, one file operation | no error | 99,201 (584,178 generated; 31 s) |
+| `lane_containment_test` | file operations (two), the gate, a guest run and exit, crash; one foreman crash | no error | 44,177 (288,620 generated; 21 s) |
+| `lane_containment_all_ops_test` | every operation but `submit`, spawn and a guest run too, one file operation | no error | 107,881 (624,499 generated; 41 s) |
 | `lane_containment_runner_test` | submit, write; one runner crash; every invariant | no error | 7,641 (23,983 generated) |
 | `lane_containment_runner_liveness_test` | submit; `LiveSpec`, `EveryRequestAnswered` | no error | see the test log |
 | `lane_containment_liveness_test` | spawn, exit, crash; `LiveSpec` | no error | 1,241 (4,997 generated) |

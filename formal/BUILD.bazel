@@ -1730,11 +1730,12 @@ tlc_test(
 # docs/plan/notes/lane-containment-model-2026-10-30.md): what a lane can write,
 # share and leave running, on the host's read-only root; one known bug per
 # incident or gap, each with a control of the same constants and Bug = "none".
-# TLC's "Finished in" alone (2026-10-31, after the runner was added): all_ops
-# 31 s (99,201 distinct states); the model has 37,137 distinct states and the
-# runner configuration 7,641; the others are 1 to 5 s. All are small (under
-# 60 s) except all_ops, which is medium: alone it takes 31 s, and in a parallel
-# run it passed the 60 s of the short timeout.
+# TLC's "Finished in" (2026-11-05, with "guest" in the WorkerOps of the model
+# and of all_ops): all_ops 41 s (107,881 distinct states); the model 21 s
+# (44,177 distinct states); the runner configuration 7,641 distinct states
+# (2026-10-31); the others are 1 to 5 s. All are small (under 60 s) except
+# all_ops, which is medium: alone it takes 41 s, and in a parallel run it
+# passed the 60 s of the short timeout.
 tlc_test(
     name = "lane_containment_test",
     resources = "small",

@@ -48,11 +48,14 @@
 (* and review, so that a QEMU guest test runs with KVM (the rule "Bazel     *)
 (* with /dev/kvm", docs/rules/process/bazel-kvm.md). A guest run opens the  *)
 (* device and runs ioctls on it: it writes no file of the lane or of main   *)
-(* and makes no path writable, which KvmWidensNoWritablePath states. The    *)
-(* device is outside `Paths` because the model's file operations are on     *)
-(* files; the worker's only use of it is the action Guest. The bug          *)
-(* no_worker_kvm is the caller that lists none (the regression of S4, which *)
-(* made the sandbox the default without it).                                *)
+(* and makes no path writable (the launcher's strict --dev-bind of a       *)
+(* character device, lane_sandbox.cc:ResolveDevice and BuildBwrapArgv; the *)
+(* guest test's EROFS under foreman's flags); KvmWidensNoWritablePath is   *)
+(* the model's assumption of it, not a check. The device is outside `Paths` *)
+(* because the model's file operations are on files; the worker's only     *)
+(* use of it is the action Guest. The bug no_worker_kvm is the caller that *)
+(* lists none (the regression of S4, which made the sandbox the default    *)
+(* without it).                                                            *)
 (*                                                                         *)
 (* `Bug` selects a known bug (formal/known_bugs/lane_containment_*.cfg); the *)
 (* controls run the same constants with Bug = "none". `last` is an output-  *)
@@ -777,10 +780,19 @@ AnswersWrittenOnlyByRunner == io.written \cap SpoolAns = {}
 \* A guest the worker starts is not refused for want of the device: the caller
 \* listed it. (A guest run that has not happened leaves `guest` at "none".)
 WorkerGuestPossible == io.guest # "ENOENT"
-\* Listing the device makes no path writable: it is none of the trees a worker
-\* may write (the lane, a declared rw bind) nor main's or another lane's, and
-\* using it records no write. WritesOnlyDeclared and NoCrossWrite hold with the
-\* device listed (the control of no_worker_kvm checks all three).
+\* A modelling assumption, not a check of the launcher: the device is none of
+\* the trees a worker may write, and using it records no write. KvmDevice is
+\* outside `Paths` by definition, TypeOK keeps io.written inside `Paths` and
+\* Guest leaves `written` unchanged, so this cannot fail. What it states is
+\* checked elsewhere: WritesOnlyDeclared and NoCrossWrite, with "guest" in the
+\* WorkerOps of MC_lane_containment.cfg, check every write with the device
+\* listed; that the real sandbox widens nothing is the launcher's
+\* (lane_sandbox.cc:ResolveDevice takes only a character device below /dev/,
+\* and BuildBwrapArgv binds it with the strict --dev-bind after bubblewrap's
+\* own --dev /dev) and the guest test's
+\* (lane_sandbox_guest_test.cc:ForemansFlagsMakeMainReadOnlyAndTheLaneWritable:
+\* EROFS for main, its .git and another lane under foreman's flags, which
+\* include --devices=/dev/kvm).
 KvmWidensNoWritablePath ==
     /\ mnt.devs \cap (LaneTree \cup RwFiles \cup MainCheckout
                       \cup OtherLaneTree) = {}

@@ -1,13 +1,12 @@
 # TLC's coverage of MC_lane_containment_all_ops.cfg: each action of
 # lane_containment.tla's Next and the states it generated (the second number
 # of TLC's `distinct:generated`), from
-# //formal:lane_containment_all_ops_test's run (2026-10-31, after the runner
-# and the mounts of main and the spool: 584,178 states generated, 99,201
-# distinct). That test fails if an action listed here above 0 is no longer
+# //formal:lane_containment_all_ops_test's run (2026-11-05, with "guest" in
+# WorkerOps: 624,499 states generated, 107,881 distinct; 584,178 and 99,201
+# before). That test fails if an action listed here above 0 is no longer
 # taken. Regenerate: copy the test log's "tlc_test: coverage" block here.
 #
 # Taken by no step here, and why:
-# - Guest: WorkerOps lacks "guest" (MC_lane_containment_reach_guest.cfg has it).
 # - Submit and every Runner* action: WorkerOps lacks "submit"
 #   (MC_lane_containment_runner.cfg has it;
 #   coverage/MC_lane_containment_runner.txt). MonitorExits shows 0 distinct
@@ -17,19 +16,20 @@ Init 1
 Launch 1
 Access 98056
 GateSlot 2884
+Guest 2884
 Write 55620
-Spawn 53760
-CheckBegin 9064
-CheckEnd 18952
-WorkerExits 32960
-Crash 66240
-InitExits 27360
-NsZap 64800
-InitReaped 12960
-MonitorExits 5760
-FmAsk 30960
-FmKillBegin 20640
-FmKillSend 20640
-FmDone 5760
-FmCrash 37120
-FmRestart 20640
+Spawn 58464
+CheckBegin 9888
+CheckEnd 20600
+WorkerExits 35844
+Crash 72036
+InitExits 29754
+NsZap 70470
+InitReaped 14094
+MonitorExits 6264
+FmAsk 33669
+FmKillBegin 22446
+FmKillSend 22446
+FmDone 6264
+FmCrash 40368
+FmRestart 22446

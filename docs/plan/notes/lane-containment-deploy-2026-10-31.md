@@ -591,10 +591,18 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
     [bazel-kvm](/docs/rules/process/bazel-kvm.md). `lane_sandbox_flags` now
     passes `--devices=/dev/kvm` when the host has the character device (the
     caller injects the check, `is_device`); the launcher's
-    `NoDeviceIsBoundUnlessItIsListed` is unchanged. A device node writes no
-    path of the lane, main or a spool, so the bind widens nothing
-    (`KvmWidensNoWritablePath`; known bug `no_worker_kvm`, witness
-    `ReachGuestRun`). Every dispatched worker and review needs it, since each
+    `NoDeviceIsBoundUnlessItIsListed` is unchanged. The bind makes no
+    path writable: the launcher binds only a character device below `/dev`,
+    with the strict `--dev-bind` after bubblewrap's own `--dev /dev`
+    (`lane_sandbox.cc:ResolveDevice`, `BuildBwrapArgv`), and the guest test
+    (`lane_sandbox_guest_test.cc:ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`)
+    gets `EROFS` for main under foreman's flags, `--devices=/dev/kvm` among
+    them. The model only assumes it (`KvmWidensNoWritablePath` cannot fail:
+    the device is outside its `Paths`); it checks that a guest run is possible
+    (`WorkerGuestPossible`; known bug `no_worker_kvm`, witness
+    `ReachGuestRun`) and, with `guest` among the worker's operations in
+    `MC_lane_containment.cfg`, that every write stays declared with the device
+    listed. Every dispatched worker and review needs it, since each
     one runs Bazel; a foreman turn gets it with S7 (section 4). Acceptance
     cases: (a) `lane_sandbox_guest_test`,
     `ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`: foreman's own flags
