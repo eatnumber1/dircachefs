@@ -140,7 +140,9 @@ class ColdBootTest(unittest.TestCase):
                 self.assertTrue(any(p.is_file() for p in briefs.rglob("*")),
                                 f"{briefs.relative_to(clone)}/: no brief; "
                                 "created by slice 3")
-                self.require(clone, effort / "handoff.md", 3)
+                self.assertFalse((effort / "handoff.md").exists(),
+                                 f"{effort.relative_to(clone)}/handoff.md: "
+                                 "handoffs stay private (russ, 2026-11-04)")
         if 4 in slices:
             for name in ("model_chains.toml", "pools.toml"):
                 self.require(clone, clone / "tools/agents/config" / name, 4)

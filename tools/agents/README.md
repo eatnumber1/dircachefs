@@ -16,7 +16,8 @@ removed when the test ends.
 
 `cold_boot_test.py:LANDED_SLICES` enables the supplied state-move checks.
 Add each slice there in the commit that supplies its files. Slice 3 checks
-every effort's nonempty `briefs/` and `handoff.md`; slice 4 checks checked-in
+every effort's nonempty `briefs/` and that no `handoff.md` is checked in
+(handoffs stay private, russ 2026-11-04); slice 4 checks checked-in
 chains and pools, then runs `model_chain.py show` and `pick dcfs-mechanical`
 without config overrides; slice 5 checks `tools/agents/cron.tsv`. Missing
 paths name their creating slice. No cron is installed on the host and no
@@ -36,8 +37,8 @@ system libraries are not filtered. The filter checks attempted and resolved
 
 `//tools/agents:live_briefs` lists cited live briefs by effort, with the open
 follow-up or unmerged branch that keeps each live; `--copy` copies sanitized
-briefs and handoffs without deleting the local originals. F411 caveat:
-whether handoffs may be public remains russ's open question.
+briefs without deleting the local originals. Handoffs are read as local
+selection input only and never copied: they stay private (russ, 2026-11-04).
 
 Use `--repo DIR --prompts-dir DIR --handoffs-dir DIR` for a supplied snapshot;
 defaults are the current checkout, `~/.cache/dcfs/foreman-prompts` and
@@ -55,8 +56,7 @@ Copying replaces private home paths with `$REPO`, `$LOCAL_CACHE` or
 byte, inside a fenced block longer than any backtick run it holds. Keyword and
 removal locations go to stderr without credential values; review those hits
 before committing.
-Existing different destinations are refused. Empty efforts get `.gitkeep`
-and an owner-named handoff. Tests: `live_briefs_test.py:LiveBriefsTest` uses
+Existing different destinations are refused. Empty efforts get `.gitkeep`. Tests: `live_briefs_test.py:LiveBriefsTest` uses
 real Git ancestry, preserves uncited history and source files, and checks
 redaction. The Git mechanism is the same ancestry check used by `land.py`,
 not timestamp or commit-subject guessing.

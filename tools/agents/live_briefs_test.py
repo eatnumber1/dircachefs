@@ -85,8 +85,8 @@ class LiveBriefsTest(unittest.TestCase):
         self.assertNotIn("/home/alice", copied)
         self.assertNotIn("screen-keys/KEY", copied)
         self.assertEqual(source.read_text(encoding="utf-8"), text)
-        self.assertTrue((self.repo / "docs/plan/efforts/tooling/handoff.md"
-                         ).is_file())
+        self.assertFalse((self.repo / "docs/plan/efforts/tooling/handoff.md"
+                          ).exists())
 
     def test_copy_keeps_commands_and_prose_verbatim(self):
         source = self.prompts / "F1.md"
@@ -119,8 +119,7 @@ class LiveBriefsTest(unittest.TestCase):
         live_briefs.copy_selected(self.repo, selected)
         effort = self.repo / "docs/plan/efforts/tooling"
         self.assertTrue((effort / "briefs/.gitkeep").is_file())
-        self.assertIn("Hopper", (effort / "handoff.md").read_text())
-        self.assertIn("Nothing is live", (effort / "handoff.md").read_text())
+        self.assertFalse((effort / "handoff.md").exists())
 
     def test_missing_handoff_is_not_an_empty_effort(self):
         (self.handoffs / "foreman-5.handoff.md").unlink()

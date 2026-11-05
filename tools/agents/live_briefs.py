@@ -67,7 +67,8 @@ def collect(repo, prompts, handoffs, base="origin/main"):
     result = {}
     for effort in sorted((repo / "docs/plan/efforts").iterdir()):
         if not effort.is_dir() or effort.name not in mapping:
-            continue  # an effort with its own brief.md has no foreman handoff
+            continue  # not in the README mapping; cold_boot_test.py
+            # backstops every effort dir without a brief.md
         owner, number = mapping[effort.name]
         handoff = handoffs / f"foreman-{number}.handoff.md"
         context = handoff.read_text(encoding="utf-8")
@@ -164,17 +165,6 @@ def copy_selected(repo, selected):
     planned = []
     for effort, (owner, handoff, briefs) in selected.items():
         directory = repo / "docs/plan/efforts" / effort
-        text = (f"# {effort} handoff\n\nOwner: {owner}.\n\n"
-                "Snapshot imported for cold boot on 2026-11-04. Historical\n"
-                "instructions below yield to the current effort index and\n"
-                "repository rules. Local runtime files remain a cache.\n\n")
-        if briefs:
-            clean, audit = sanitize(handoff.read_text(encoding="utf-8"))
-            text += fenced(clean)
-        else:
-            audit = []
-            text += "Nothing is live in the supplied cited brief snapshot.\n"
-        planned.append((directory / "handoff.md", text, audit))
         if not briefs:
             planned.append((directory / "briefs/.gitkeep", "", []))
         for source, _ in briefs:
