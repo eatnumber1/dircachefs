@@ -101,8 +101,9 @@ invariant, not by file. So:
   (directory streams model), 12.16a's namespace slices. About 8 rows and 4
   steps, plus the trial's three open slices.
 - Tailored context: the P6 notes (design, S1, S4, S5, S7 evidence, the
-  trial evidence packet); `docs/plan/notes/posix-contract-sources-2026-10-10.md`;
-  the pinned kernel's `fs/namei.c` (rename locking, `lock_rename`), `fs/fuse/dir.c`;
+  trial evidence packet);
+  `docs/plan/notes/posix-contract-sources-2026-10-10.md`; the pinned
+  kernel's `fs/namei.c` (rename locking, `lock_rename`), `fs/fuse/dir.c`;
   `third_party/sibylfs` and `third_party/pjdfstest` for the contract; the
   rename failure history (the S4 xfs/btrfs extra reads, F487).
 - Sub-foreman: **now**: Liskov, who holds this context already.
@@ -148,11 +149,11 @@ invariant, not by file. So:
 - Code: `metadata_cache.cc` (identity rows), `file_handle.cc`,
   `device_id.cc`, `mount_fds.cc`, `mounts_below.cc`, the stub paths of
   `dir_cache_fs.cc`.
-- Open work: the F332 btime fix slices (S4 schema v7, S2 about 25 cases,
-  S7), rows F226, F486, F323 (dcfs on overlayfs); phase 14 (14.1-14.5 need their closure reconciled:
-  the README says "planned", the phase file describes 14.3 as built;
-  14.9, 14.11); 23.13a-c (stubs for submounts and subvolumes, required for
-  M3); 15.3, 15.4; 13.5 (shelved on a kernel patch); 16 and 14.10b (M4).
+- Open work: the F332 btime fix slices (S4 schema v7, S2 about 25 cases, S7),
+  rows F226, F486, F323 (dcfs on overlayfs); phase 14 (14.1-14.5 need their
+  closure reconciled: the README says "planned", the phase file describes 14.3
+  as built; 14.9, 14.11); 23.13a-c (stubs for submounts and subvolumes, required
+  for M3); 15.3, 15.4; 13.5 (shelved on a kernel patch); 16 and 14.10b (M4).
   About 14 steps and 4 rows.
 - Tailored context: the btime design note and its rulings R1-R10;
   `kernel-facts.md`, `kernel-patches.md`; the pinned kernel's `fs/exportfs/`,
@@ -178,8 +179,9 @@ invariant, not by file. So:
   23.12, 23.15, 23.17, 25.40, 26.42; 25.46a/b/c and 12.27d (M2); 24.3
   (M4); row F169. About 16 steps and 1 row.
 - Tailored context: `kernel-cache-invalidation-2026-10-17.md`,
-  `kernel-facts.md`, `kernel-patches.md`, `cancellation-inventory-2026-10-08.md`;
-  the pinned kernel's `fs/fuse/dir.c`, `fs/fuse/file.c`, `fs/fuse/passthrough.c`,
+  `kernel-facts.md`, `kernel-patches.md`,
+  `cancellation-inventory-2026-10-08.md`; the pinned kernel's
+  `fs/fuse/dir.c`, `fs/fuse/file.c`, `fs/fuse/passthrough.c`,
   `fs/fuse/dev.c`; libfuse's `lib/fuse_lowlevel.c`.
 
 ### 5. File contents, attributes and credentials
@@ -195,7 +197,8 @@ invariant, not by file. So:
 - Open work: M1's 17.2f and 17.2g; 17.2d, 17.5, 25.132 with row F70,
   25.11, 25.74, 25.75; phase 18 (EDQUOT, M4). About 9 steps and 1 row.
 - Tailored context: the 17.2 entries of phase 17 (killpriv V2),
-  `atime-alternatives-2026-10-08.md`; the pinned kernel's `fs/attr.c`, `fs/xattr.c`, `security/commoncap.c`;
+  `atime-alternatives-2026-10-08.md`; the pinned kernel's `fs/attr.c`,
+  `fs/xattr.c`, `security/commoncap.c`;
   `third_party/xfstests` and the differential oracle against a native twin.
 - Sub-foreman: subjects 4 and 5 **share one** ("kernel boundary and file
   semantics") until either grows past the other's size; they meet at the
@@ -242,8 +245,8 @@ invariant, not by file. So:
 ## Product work outside the subjects
 
 These change product code or product models but are not a subject's
-design work. The owners below are Brooks's proposal except where a decision above
-settles them.
+design work. The owners below are Brooks's proposal except where a
+decision above settles them.
 
 - Phase 12's model infrastructure: trace validation (12.10, 12.11b/c,
   row F185) is Floyd's (tracing); model closure under the workload is
@@ -251,8 +254,8 @@ settles them.
   12.26 items 1-2, 12.27, 12.29) belong with them as checker work. Brooks
   keeps the model family's semantics: 12.16a/b (the ideal filesystem and
   refinement), 12.21 (the environment register: models include their
-  environment), 12.15, 12.26 item 5 (the split), and row F177 (the model says which
-  backing calls reach the backing).
+  environment), 12.15, 12.26 item 5 (the split), and row F177 (the model
+  says which backing calls reach the backing).
 - Phase 25's quality conversions of product code (25.16, 25.20, 25.25,
   25.35-25.38, 25.41, 25.66, 25.103, 25.113, 25.114, 25.116, 25.141,
   25.145, 25.146, rows F83, F84, F176; also 26.11): about 20 steps, no
