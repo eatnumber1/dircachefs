@@ -14,9 +14,11 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import foreman
+import foreman_session
 import session_fixture as fixture
 import wake_orchestrator
 
@@ -174,6 +176,29 @@ class InboxTest(unittest.TestCase):
         turn, = fixture.calls(fake)
         self.assertIn("m1", turn["text"])
         self.assertEqual(len(fixture.inbox_names(state)), 1)
+
+    def test_a_mark_removed_as_the_drainer_releases_is_not_missed(self):
+        state, fake = self.coordinator()
+        self.set_mode(state, "interactive")
+        self.assertEqual(self.send(state, fake, "m1").returncode, 0)
+        files = foreman_session.Files(state)
+        lock = foreman_session.try_lock(files)
+        bins = {"opencode": fake, "claude": fake, "agy": fake}
+        real = foreman_session.interactive
+
+        def interactive(files):
+            # The mark is removed just after the drainer has seen it.
+            seen = real(files)
+            if seen:
+                self.set_mode(state, None)
+            return seen
+
+        with unittest.mock.patch.object(
+                foreman_session, "interactive", interactive):
+            foreman_session.drain(files, lock, self.environ, bins)
+
+        turn, = fixture.calls(fake)
+        self.assertIn("m1", turn["text"])
 
     def test_a_send_to_an_idle_recipient_starts_a_detached_turn(self):
         state, fake = self.coordinator()

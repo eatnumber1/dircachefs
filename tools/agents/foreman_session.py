@@ -24,6 +24,14 @@ a coordinator STATE:
   STATE.turns.jsonl  the CLIs' output; STATE.drain.log, the drainers'
   STATE.pending.jsonl  notices of the version before the inbox, read first
 
+A coordinator whose session russ talks to live is marked in STATE with
+`"mode": "interactive"` (F520, stage 1): it gets no headless turn and its
+messages stay queued. Mark by hand so that no turn writes the session at
+the same time: write STATE atomically (a temporary file, then `mv`); start
+the live session only when no `--drain-fd` process holds STATE.lock; to go
+headless again, close the live session first, remove the mark, then run a
+sweep. A sender running a copy from before F520 ignores the mark.
+
 Three CLIs run a coordinator, one process per turn, each resumed by the ID
 its first turn reported:
   opencode: `opencode run --help`, --format json and --session.
@@ -285,8 +293,11 @@ def waiting(files):
 def interactive(files):
     """Whether the state file marks the session interactive: a live session
     of russ's, to which no drainer starts a headless turn (a second writer).
-    Its messages stay queued. A state file that cannot be read is not
-    interactive here: the callers have read it already."""
+    Its messages stay queued. A state file that cannot be read, or that is
+    not a JSON object (`AttributeError`), is not interactive here: that is
+    safe because run_batch reads the state again before any turn and fails
+    on it, so unreadable state alone starts no turn. Reading it as
+    interactive would leave messages queued with no log line."""
     try:
         with open(files.state, encoding="utf-8") as f:
             return json.load(f).get("mode") == "interactive"
@@ -403,6 +414,10 @@ def drain(files, lock, environ, bins):
     while lock is not None:
         drain_held(files, environ, bins, unread, reported)
         os.close(lock)
+        # Checked after the release: a sweep that follows the removal of
+        # the mark finds the lock free, and one before it finds the mark.
+        if interactive(files):
+            return
         # A message linked after the last listing, whose send found the
         # lock still held, is read by this listing's holder.
         if batch(files, reported)[2] <= unread:
@@ -428,8 +443,7 @@ def drain_held(files, environ, bins, unread, reported):
         if keys <= unread:
             return
         if interactive(files):
-            # Left queued, and not tried again until a new message comes.
-            unread |= keys
+            # Left queued; drain() returns after it releases the lock.
             return
         old_mark = read_mark(files)
         write_durably(files.mark, "".join(key + "\n" for key in sorted(keys)))

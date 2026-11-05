@@ -2564,7 +2564,14 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   an agy one
   `--dangerously-skip-permissions` (`agy_command`). `--claude-bin` and
   `--agy-bin` name the binaries.
-- A call queues MESSAGE in the coordinator's inbox and returns; its exit
+- - A session russ talks to live is marked `"mode": "interactive"` in STATE
+  (F520, stage 1): no headless turn runs and the messages stay queued. Write
+  STATE atomically (a temporary file, then `mv`); start the live session only
+  when no `--drain-fd` process holds STATE.lock; to go headless, close the live
+  session, remove the mark, then run a sweep. A sender running a copy from
+  before F520 ignores the mark.
+
+A call queues MESSAGE in the coordinator's inbox and returns; its exit
   status says only whether the message is durably queued, never how a turn
   went. A detached drainer runs the turns: one CLI process per turn, with
   every message waiting, in the order the calls queued them. A message sent
