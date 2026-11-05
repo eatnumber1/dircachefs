@@ -1757,6 +1757,27 @@ def running_go_jobs(proc_root, own_pid):
     return count
 
 
+def admission_refusal(admission_cmd, model, review_model, priority,
+                      proc_root, environ):
+    """Why admission.py refuses the job, or None: `check --model` for the
+    worker's model and the review's when it differs (the F430 pace and the
+    F494 concurrency of their pools). A command that cannot run, or says
+    nothing, refuses: no answer."""
+    for name in dict.fromkeys(m for m in (model, review_model) if m):
+        cmd = list(admission_cmd) + [
+            "check", "--model", name, "--priority", str(priority),
+            "--running-from-proc", proc_root]
+        try:
+            res = subprocess.run(cmd, env=environ, capture_output=True,
+                                 text=True)
+        except OSError as e:
+            return f"cannot run admission ({e}), which is no answer"
+        if res.returncode != 0:
+            return (res.stderr.strip() or
+                    f"admission exited {res.returncode} without a reason")
+    return None
+
+
 def read_reserve(reserve_cmd, main_repo, environ=os.environ):
     """Returns the Go week's cost_reserve entry from `cost_model.py reserve`.
 
@@ -4223,6 +4244,7 @@ def run_foreman(
     outcome=None,
     deciding_review=False,
     reserve_cmd=None,
+    admission_cmd=None,
     proc_root="/proc",
     openrouter_meter=None,
     openrouter_models=None,
@@ -4531,6 +4553,18 @@ def run_foreman(
             mark_unavailable(chain_cmd, "deepseek", "cleared", why,
                              environ=environ)
             return end(2, "refused: " + why)
+
+    # The one call into admission.py (F430, F494): the pace of the model's
+    # pools and their concurrency, judged there so that the C++ foreman asks
+    # the same thing. A deciding review has the first priority, a job the
+    # third (new authoring).
+    if admission_cmd:
+        why = admission_refusal(admission_cmd, model, review_model,
+                                1 if deciding_review else 3, proc_root,
+                                environ)
+        if why:
+            print(f"foreman: {why}; not starting.", file=sys.stderr)
+            return end(2, f"refused: {why}")
 
     # The cap needs no meter, so it comes first.
     running = running_go_jobs(proc_root, os.getpid()) if go_models else 0
@@ -5294,6 +5328,13 @@ def main(argv, environ=os.environ):
         "file)",
     )
     parser.add_argument(
+        "--admission-cmd",
+        default=None,
+        help="Command that runs admission.py, asked whether the pools of the "
+        "model admit the job (default: python3 -I admission.py beside this "
+        "file)",
+    )
+    parser.add_argument(
         "--deciding-review",
         action="store_true",
         help="The job is a deciding review (read-only only). It is refused "
@@ -5513,6 +5554,11 @@ def main(argv, environ=os.environ):
             deciding_review=args.deciding_review,
             reserve_cmd=(shlex.split(args.reserve_cmd)
                          if args.reserve_cmd else None),
+            admission_cmd=(shlex.split(args.admission_cmd)
+                           if args.admission_cmd else [
+                               sys.executable, "-I", os.path.join(
+                                   os.path.dirname(os.path.abspath(__file__)),
+                                   "admission.py")]),
             outcome=outcome,
             allow_expensive=args.allow_expensive,
             continue_branch=args.continue_branch,

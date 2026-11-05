@@ -1186,14 +1186,16 @@ invokes all three gated steps through it.
 ## admission
 
 ```
-python3 -I tools/agents/admission.py check --pool NAME --priority N \
+python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --priority N \
     [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
-    [--queued JSON] [--pools FILE] [--history FILE]
+    [--running-from-proc ROOT] [--queued JSON] [--pools FILE] [--history FILE]
 ```
 
 Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or
 exit 1 and the reason on stderr. It decides at dispatch and never stops a
-running job.
+running job. `foreman.py` asks it once per model of a run (`--admission-cmd`;
+`--model` checks every pool the model is in; `--running-from-proc` counts the
+running foreman jobs by provider) and refuses with exit 2 when it refuses.
 
 - A pool of kind weekly, monthly or daily has a pace: the job starts when the
   last hour's burn (from `pools_history.json`) plus its own `--cost-rate`, in

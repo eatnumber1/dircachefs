@@ -9691,6 +9691,58 @@ class OpencodeBackendTest(unittest.TestCase):
             self._gated(reserve_entry(80.0), model=FREE_MODEL), 0)
         self.assertEqual(self._reserve_calls(), [])
 
+    # Admission control (F430, F494): one call into admission.py.
+
+    def _admission(self, code, said=""):
+        """An admission command that logs its argv and exits `code`."""
+        log = os.path.join(self.root, "admission.log")
+        script = os.path.join(self.root, "fake_admission.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("import json, sys\n"
+                    "open(%r, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                    "sys.stderr.write(%r)\n"
+                    "sys.exit(%d)\n" % (log, said, code))
+        return [sys.executable, script]
+
+    def _admission_calls(self):
+        path = os.path.join(self.root, "admission.log")
+        if not os.path.exists(path):
+            return []
+        with open(path, "r", encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def test_a_job_admission_refuses_is_not_started(self):
+        err = self._gate_refused(
+            reserve_entry(10.0),
+            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+
+        self.assertIn("pool X is full", err)
+        self.assertIn("not starting", err)
+
+    def test_a_job_admission_admits_starts_and_was_asked_by_model(self):
+        proc = self._proc()
+
+        self.assertEqual(
+            self._gated(reserve_entry(10.0), proc_root=proc,
+                        admission_cmd=self._admission(0)), 0)
+
+        call, = self._admission_calls()
+        self.assertEqual(call[:5], ["check", "--model", GO_HAIKU,
+                                    "--priority", "3"])
+        self.assertEqual(call[5:], ["--running-from-proc", proc])
+
+    def test_a_deciding_review_asks_admission_at_the_first_priority(self):
+        self._gated(reserve_entry(10.0), deciding_review=True, single=True,
+                    read_only=True, branch=None,
+                    admission_cmd=self._admission(0))
+
+        call, = self._admission_calls()
+        self.assertEqual(call[3:5], ["--priority", "1"])
+
+    def test_without_an_admission_command_nothing_is_asked(self):
+        self.assertEqual(self._gated(reserve_entry(10.0)), 0)
+        self.assertEqual(self._admission_calls(), [])
+
     # At most two opencode-go jobs at once, counted from the running
     # foreman processes in /proc.
 

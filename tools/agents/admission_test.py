@@ -177,8 +177,66 @@ class ConcurrencyTest(unittest.TestCase):
     def test_the_provider_of_a_model_is_the_part_before_the_slash(self):
         self.assertEqual(admission.provider_of("ollama-cloud/kimi-k3"),
                          "ollama-cloud")
-        self.assertEqual(admission.provider_of("claude-opus-5-5"),
-                         "claude-opus-5-5")
+        self.assertEqual(admission.provider_of("sonnet"), "sonnet")
+
+
+class ModelTest(unittest.TestCase):
+    """A job is named by its model: the pools of its provider judge it."""
+
+    POOLS = [
+        {"name": "Claude week", "kind": "weekly", "target": 95,
+         "providers": ["claude"]},
+        {"name": "Claude session", "kind": "session",
+         "providers": ["claude"]},
+        {"name": "Ollama Pro", "kind": "session", "concurrency": 1,
+         "providers": ["ollama-cloud"]},
+        {"name": "Yubaba", "kind": "daily"}]
+
+    def test_the_provider_of_a_claude_model_is_claude(self):
+        self.assertEqual(admission.provider_of("claude-opus-5-5"), "claude")
+        self.assertEqual(admission.provider_of("opencode-go/kimi-k3"),
+                         "opencode-go")
+
+    def test_a_model_belongs_to_the_pools_that_list_its_provider(self):
+        names = [p["name"] for p in
+                 admission.pools_of("claude-opus-5-5", self.POOLS)]
+
+        self.assertEqual(names, ["Claude week", "Claude session"])
+
+    def test_a_model_of_no_pool_is_admitted(self):
+        decision = admission.admit_model(
+            "yubaba/qwen3.8-27b", self.POOLS, [], {"priority": 3}, [], [],
+            NOW)
+
+        self.assertTrue(decision.admitted)
+
+    def test_the_first_refusing_pool_refuses_the_job(self):
+        decision = admission.admit_model(
+            "claude-opus-5-5", self.POOLS, [], {"priority": 3}, [], [], NOW)
+
+        # The week has no reading: no answer.
+        self.assertFalse(decision.admitted)
+        self.assertIn("Claude week", decision.reason)
+
+    def test_running_models_come_from_foreman_command_lines(self):
+        with tempfile.TemporaryDirectory() as proc:
+            for pid, argv in (
+                    ("11", ["python3", "-I", "/x/foreman.py", "s", "/l", "p",
+                            "--model", "ollama-cloud/kimi-k3"]),
+                    ("12", ["python3", "foreman.py", "--model=claude-x",
+                            "--review-model", "ollama-cloud/glm"]),
+                    ("13", ["python3", "other.py", "--model", "claude-y"]),
+                    ("14", ["python3", "-I", "/x/foreman.py", "--model",
+                            "ollama-cloud/self"])):
+                os.makedirs(os.path.join(proc, pid))
+                with open(os.path.join(proc, pid, "cmdline"), "wb") as f:
+                    f.write("\0".join(argv).encode() + b"\0")
+            os.makedirs(os.path.join(proc, "self"))
+
+            models = admission.running_models(proc, 14)
+
+        self.assertEqual(sorted(models), [
+            "claude-x", "ollama-cloud/glm", "ollama-cloud/kimi-k3"])
 
 
 class CommandTest(unittest.TestCase):
@@ -226,6 +284,38 @@ class CommandTest(unittest.TestCase):
 
         self.assertEqual(code, 1)
         self.assertIn("concurrency", err)
+
+    def test_a_model_is_judged_by_the_pools_of_its_provider(self):
+        with open(self.pools, "a", encoding="utf-8") as f:
+            f.write('\n[[pool]]\nname = "Ollama Pro"\nkind = "session"\n'
+                    'concurrency = 1\nproviders = ["ollama-cloud"]\n')
+        code, _, err = self.run_main(
+            "--model", "ollama-cloud/kimi-k3", "--priority", "3",
+            "--running", "ollama-cloud/glm")
+
+        self.assertEqual(code, 1)
+        self.assertIn("concurrency", err)
+
+    def test_a_missing_pools_file_means_no_pools_and_admits(self):
+        os.remove(self.pools)
+
+        code, out, err = self.run_main("--model", "claude-opus-5-5",
+                                       "--priority", "3")
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("admitted", out)
+
+    def test_a_missing_history_leaves_a_pace_pool_without_a_reading(self):
+        with open(self.pools, "a", encoding="utf-8") as f:
+            f.write('\n[[pool]]\nname = "Claude week 2"\nkind = "weekly"\n'
+                    'providers = ["claude"]\n')
+        os.remove(self.history)
+
+        code, _, err = self.run_main("--model", "claude-opus-5-5",
+                                     "--priority", "3")
+
+        self.assertEqual(code, 1)
+        self.assertIn("no reading", err)
 
     def test_an_unknown_pool_is_no_answer_and_refuses(self):
         code, _, err = self.run_main("--pool", "Nope", "--priority", "3")

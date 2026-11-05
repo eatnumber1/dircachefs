@@ -47,8 +47,46 @@ def parse_time(text):
 
 def provider_of(model):
     """The provider of a model id such as `ollama-cloud/kimi-k3`: the part
-    before the slash, or the whole id when it has none."""
-    return model.split("/", 1)[0]
+    before the slash, lower case; `claude` for a bare `claude-...` id, and the
+    whole id when it has neither."""
+    head = model.strip().split("/", 1)[0].lower()
+    return "claude" if "/" not in model and head.startswith("claude-") \
+        else head
+
+
+def pools_of(model, pools):
+    """The pools whose `providers` list the provider of `model`."""
+    provider = provider_of(model)
+    return [pool for pool in pools if provider in
+            [name.lower() for name in pool.get("providers", ())]]
+
+
+def running_models(proc_root, own_pid):
+    """The `--model` and `--review-model` values of the foreman processes in
+    `proc_root` (/proc) other than `own_pid`: a python running foreman.py.
+    Counted from /proc, which lags no refresh."""
+    models = []
+    for pid in os.listdir(proc_root):
+        if not pid.isdigit() or int(pid) == own_pid:
+            continue
+        try:
+            with open(os.path.join(proc_root, pid, "cmdline"), "rb") as f:
+                text = f.read().decode(errors="replace")
+        except OSError:  # the process exited
+            continue
+        argv = text.rstrip("\0").split("\0")
+        if not (os.path.basename(argv[0]).startswith("python")
+                and any(os.path.basename(a) == "foreman.py"
+                        for a in argv[1:4])):
+            continue
+        for index, arg in enumerate(argv):
+            name, equals, value = arg.partition("=")
+            if name in ("--model", "--review-model"):
+                value = value if equals else (
+                    argv[index + 1] if index + 1 < len(argv) else "")
+                if value:
+                    models.append(value)
+    return models
 
 
 def budget_rate(used, target, resets, now):
@@ -148,9 +186,58 @@ def admit(pool, history, job, running, queued, now):
     return Decision(reason is None, reason or "admitted")
 
 
+def admit_model(model, pools, history, job, running, queued, now):
+    """Whether `job` on `model` may start: every pool of the model's
+    provider must admit it, and the first to refuse says why. A model of no
+    pool is admitted: no pool, no admission control."""
+    for pool in pools_of(model, pools):
+        decision = admit(pool, history, job, running, queued, now)
+        if not decision.admitted:
+            return decision
+    return Decision(True, "admitted")
+
+
+def expand(path):
+    """`path` with a leading ~ made the HOME of the environment; None for a
+    ~ path when HOME is not set (expanduser would take the password
+    database's home, the real one, in an environment that names none)."""
+    if path.startswith("~"):
+        home = os.environ.get("HOME")
+        return None if not home else home + path[1:]
+    return path
+
+
+def read_pools(path):
+    """The [[pool]] tables of the pools file. A file that does not exist is
+    no pools, so nothing is controlled; one that exists and cannot be read is
+    an error."""
+    real = expand(path)
+    try:
+        if real is None:
+            raise FileNotFoundError(path)
+        with open(real, "rb") as f:
+            return tomllib.load(f).get("pool", [])
+    except FileNotFoundError:
+        return []
+
+
+def read_history(path):
+    """The readings of pools_history.json; none when the file does not exist
+    yet, so a pace pool has no reading and refuses."""
+    try:
+        return read_json(path, "history")
+    except InputError as error:
+        if isinstance(error.__cause__, FileNotFoundError):
+            return []
+        raise
+
+
 def read_json(path, what):
     try:
-        with open(os.path.expanduser(path), encoding="utf-8") as f:
+        real = expand(path)
+        if real is None:
+            raise FileNotFoundError(path)
+        with open(real, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError) as error:
         raise InputError(what, error) from error
@@ -164,13 +251,19 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check", help="may this job start now")
-    check.add_argument("--pool", required=True)
+    which = check.add_mutually_exclusive_group(required=True)
+    which.add_argument("--pool", help="the pool to judge the job by")
+    which.add_argument("--model", help="the job's model; its provider's "
+                       "pools judge it")
     check.add_argument("--priority", type=int, required=True)
     check.add_argument("--cost-rate", type=float, default=0.0,
                        help="the job's expected points an hour")
     check.add_argument("--queued-at", default="")
     check.add_argument("--running", action="append", default=[],
                        help="a running job's provider or model; repeatable")
+    check.add_argument("--running-from-proc", default=None, metavar="ROOT",
+                       help="count the running foreman jobs in ROOT "
+                       "(/proc) as well")
     check.add_argument("--queued", default="[]",
                        help="JSON list of {pool, priority, queued_at}")
     check.add_argument("--pools", default=os.environ.get(
@@ -179,29 +272,37 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     check.add_argument("--now", default=None)
     args = parser.parse_args(argv)
     try:
-        with open(os.path.expanduser(args.pools), "rb") as f:
-            pools = tomllib.load(f).get("pool", [])
-        history = read_json(args.history, "history")
+        pools = read_pools(args.pools)
+        history = read_history(args.history)
         queued = json.loads(args.queued)
     except (OSError, ValueError, InputError) as error:
         print("admission: cannot read the %s, which is no answer: refused"
               % (error.args[0] if isinstance(error, InputError)
                  else "pools or queue"), file=stderr)
         return 1
-    pool = next((p for p in pools if p.get("name") == args.pool), None)
-    if pool is None:
-        print("admission: no pool named %s, which is no answer: refused"
-              % args.pool, file=stderr)
-        return 1
     now = (parse_time(args.now) if args.now
            else datetime.datetime.now(datetime.timezone.utc))
     job = {"priority": args.priority, "cost_rate": args.cost_rate,
            "queued_at": args.queued_at}
-    decision = admit(pool, history, job, args.running, queued, now)
+    running = list(args.running)
+    if args.running_from_proc:
+        running += running_models(args.running_from_proc, os.getpid())
+    if args.model:
+        decision = admit_model(args.model, pools, history, job, running,
+                               queued, now)
+        label = args.model
+    else:
+        pool = next((p for p in pools if p.get("name") == args.pool), None)
+        if pool is None:
+            print("admission: no pool named %s, which is no answer: refused"
+                  % args.pool, file=stderr)
+            return 1
+        decision = admit(pool, history, job, running, queued, now)
+        label = args.pool
     if not decision.admitted:
         print("admission: %s" % decision.reason, file=stderr)
         return 1
-    print("admitted: %s" % args.pool, file=stdout)
+    print("admitted: %s" % label, file=stdout)
     return 0
 
 

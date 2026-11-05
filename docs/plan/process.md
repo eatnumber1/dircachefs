@@ -939,6 +939,14 @@ code to port to the C++ foreman. This narrows F187's general rule (russ,
 `foreman.py` is a fix to behaviour that is already there; anything new is
 written in the C++ foreman. Row F267 in `docs/plan/followups.tsv` tracks it.
 
+**One-off exceptions.** Main approved one call into `tools/agents/admission.py`
+from `foreman.py` (F430, 2026-11-04): the admission decision lives in its own
+module with a CLI, and `foreman.py` gains only the hook that asks it, so that
+perishable pools land near target at reset with no manual holds. The C++
+foreman ports the call (F187's list: "call admission"). russ lifted the freeze
+for F414 on 2026-11-05 (cloudflare-workers-ai off `FORBIDDEN_PROVIDERS`, its
+quota guard on `cloudflare_meter.py`). Neither sets a precedent.
+
 ## Tests exercise the production path (russ, 2026-10-29)
 
 **Each test exercises a production path, and it runs in the cheapest
