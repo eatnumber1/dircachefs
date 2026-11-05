@@ -85,9 +85,9 @@ struct CachedAttr {
   // not report it); every other field comes from the row.
   struct stat st{};
   // struct stat has no birth time, so it is reported separately. nullopt when
-  // the row's birth time is NULL (unknown, schema v7). A writer still binds
-  // the statx field as it is, so a row written for a backing that reported
-  // none holds 0,0 and reads as the epoch until the birth-time writers change.
+  // the row's birth time is NULL (unknown, schema v7). The writers store NULL
+  // where the statx field is 0,0 and bind any other value as it is, so a
+  // nonzero dummy is still stored until they bind only a reported one.
   std::optional<struct timespec> btime;
   uint32_t fuse_gen = 0;
   DeviceId device;

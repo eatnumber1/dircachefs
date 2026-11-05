@@ -879,7 +879,9 @@ absl::Status InvariantChecker::CheckStub(Context &ctx, int64_t id) {
       sqlite3::Statement * stmt,
       ctx.db.Prepared(
           kCheckerSql +
-          FixedString("SELECT s.parent, s.name, d.state FROM stubs AS s "
+          FixedString("SELECT s.parent, s.name, d.state, "
+                      "((s.btime_s IS NULL) != (s.btime_ns IS NULL)) "
+                      "FROM stubs AS s "
                       "LEFT JOIN dentries AS d ON d.parent = s.parent AND "
                       "d.name = s.name WHERE s.id = ?")));
   RETURN_IF_ERROR(stmt->Bind(1, id));
@@ -887,7 +889,10 @@ absl::Status InvariantChecker::CheckStub(Context &ctx, int64_t id) {
   RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
     const std::optional<std::string> state =
         row.Column<std::optional<std::string>>(2);
-    if (state != "refused" && state != "unknown") {
+    if (row.Column<bool>(3)) {
+      found = Violation(kTriState, "stub ", static_cast<uint64_t>(id),
+                        ": btime_s and btime_ns are not both NULL or both set");
+    } else if (state != "refused" && state != "unknown") {
       found =
           Violation(kTriState, "stub ", static_cast<uint64_t>(id),
                     " of dentry \"", EscapeBytes(row.Column<std::string>(1)),

@@ -115,8 +115,17 @@ absl::Status MarkIncomplete(Context &ctx, InodeId dir) {
 // SQLite integers are signed 64-bit, and the statx field types (__u32,
 // __s64 = long long, ...) would otherwise be ambiguous among Bind()'s
 // overloads. The unsigned 64-bit fields keep their bit pattern.
+// The birth time a row holds for `stx`: its field, or nullopt for 0,0.
+std::optional<struct timespec> StoredBtime(const struct statx &stx) {
+  if (stx.stx_btime.tv_sec == 0 && stx.stx_btime.tv_nsec == 0) {
+    return std::nullopt;
+  }
+  return timespec{.tv_sec = stx.stx_btime.tv_sec,
+                  .tv_nsec = stx.stx_btime.tv_nsec};
+}
+
 absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
-  const std::array<int64_t, kNumAttrColumns> values = {
+  const std::array<int64_t, kNumAttrColumns - 2> values = {
       static_cast<int64_t>(stx.stx_mode),
       static_cast<int64_t>(stx.stx_nlink),
       static_cast<int64_t>(stx.stx_uid),
@@ -131,13 +140,21 @@ absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
       static_cast<int64_t>(stx.stx_mtime.tv_nsec),
       static_cast<int64_t>(stx.stx_ctime.tv_sec),
       static_cast<int64_t>(stx.stx_ctime.tv_nsec),
-      static_cast<int64_t>(stx.stx_btime.tv_sec),
-      static_cast<int64_t>(stx.stx_btime.tv_nsec),
   };
-  for (int i = 0; i < kNumAttrColumns; ++i) {
+  for (int i = 0; i < kNumAttrColumns - 2; ++i) {
     RETURN_IF_ERROR(stmt.Bind(first + i, values[i]));
   }
-  return absl::OkStatus();
+  // The birth time is bound as it is, except that 0,0 (what an unreported one
+  // holds, and what the version 6 to 7 migration turned into NULL) is NULL.
+  std::optional<struct timespec> btime = StoredBtime(stx);
+  if (btime.has_value()) {
+    RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2,
+                              static_cast<int64_t>(btime->tv_sec)));
+    return stmt.Bind(first + kNumAttrColumns - 1,
+                     static_cast<int64_t>(btime->tv_nsec));
+  }
+  RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2, std::nullopt));
+  return stmt.Bind(first + kNumAttrColumns - 1, std::nullopt);
 }
 
 // Defined with the fill guards below: the atime-only dirty mark of a record
@@ -310,9 +327,8 @@ CachedAttr WithStatx(CachedAttr attr, const struct statx &stx) {
                 .tv_nsec = stx.stx_mtime.tv_nsec};
   st.st_ctim = {.tv_sec = stx.stx_ctime.tv_sec,
                 .tv_nsec = stx.stx_ctime.tv_nsec};
-  // As UpdateAttr binds it, whether or not STATX_BTIME is set (BindAttrs).
-  attr.btime = timespec{.tv_sec = stx.stx_btime.tv_sec,
-                        .tv_nsec = stx.stx_btime.tv_nsec};
+  // As UpdateAttr binds it (BindAttrs).
+  attr.btime = StoredBtime(stx);
   return attr;
 }
 

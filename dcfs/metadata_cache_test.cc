@@ -847,10 +847,9 @@ struct statx WithoutBtime(struct statx stx) {
 // Birth-time design note T17: a birth time the backing did not report is
 // stored as NULL, not as 0,0.
 TEST_F(MetadataCacheTest, UpsertStoresNullForAnUnreportedBirthTime) {
-  ASSERT_OK_AND_ASSIGN(
-      UpsertResult row,
-      UpsertInode(ctx_, Handle(kSource, "h40"),
-                  WithoutBtime(Stx(40, S_IFREG)), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle(kSource, "h40"),
+                                   WithoutBtime(Stx(40, S_IFREG)), 0));
   EXPECT_THAT(
       CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
                                   " AND btime_s IS NULL AND btime_ns IS NULL")),

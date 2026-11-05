@@ -369,10 +369,16 @@ absl::Status MigrateV6ToV7(sqlite3::Connection &db) {
 }
 
 using MigrationStep = absl::Status (*)(sqlite3::Connection &);
-constexpr std::array<MigrationStep, kSchemaVersion - 1> kSteps = {
-    MigrateV1ToV2, MigrateV2ToV3, MigrateV3ToV4,
-    MigrateV4ToV5, MigrateV5ToV6, MigrateV6ToV7,
-};
+constexpr auto kSteps = std::to_array<MigrationStep>({
+    MigrateV1ToV2,
+    MigrateV2ToV3,
+    MigrateV3ToV4,
+    MigrateV4ToV5,
+    MigrateV5ToV6,
+    MigrateV6ToV7,
+});
+static_assert(kSteps.size() == kSchemaVersion - 1,
+              "every schema version has a migration step");
 
 // Upgrades an existing database, one version at a time, to kSchemaVersion,
 // in one transaction. A version newer than this build's is refused.
