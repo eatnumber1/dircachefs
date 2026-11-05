@@ -36,7 +36,8 @@ import urllib.request
 STATUS_URL = "https://opencode.ai/console/api/go/status"
 # Bounds a request that cannot say it is stuck (docs/style.md 1.11). The
 # console answered in well under a second on 2026-10-24 (the investigation's
-# three reads); the callers wait on this before they can pick a model.
+# three reads); the callers wait on this before they can pick a model. The 15 s
+# is a bound on waiting, not a measurement; russ approved 2026-11-05 (F485).
 TIMEOUT_S = 15
 # Cloudflare in front of opencode.ai refuses urllib's default
 # `Python-urllib/3.x` agent: live on 2026-10-24 the request got HTTP 403

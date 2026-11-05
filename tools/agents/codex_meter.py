@@ -50,7 +50,9 @@ import urllib.request
 
 USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 # Bounds a request that cannot say it is stuck (docs/style.md 1.11). The same
-# bound as opencode_go.py; the live read on 2026-10-24 answered before it.
+# bound as opencode_go.py; the live read on 2026-10-24 answered before it. The
+# 15 s is a bound on waiting, not a measurement; russ approved 2026-11-05
+# (F485).
 TIMEOUT_S = 15
 # What Codex sends when it has no other agent (codex-rs/backend-client/src/
 # client.rs, `headers`); the live read on 2026-10-24 used it and got HTTP 200.
