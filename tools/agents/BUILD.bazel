@@ -276,7 +276,7 @@ py_test(
     ],
 )
 
-# A foreman's name to its inbox (F504): tell.py NAME MESSAGE queues through
+# A foreman's name to its inbox (F522): tell.py NAME MESSAGE queues through
 # foreman_session.py. See README.md in this directory ("tell").
 py_library(
     name = "tell_lib",

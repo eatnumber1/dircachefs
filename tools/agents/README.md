@@ -1189,7 +1189,7 @@ invokes all three gated steps through it.
 python3 -I tools/agents/tell.py NAME MESSAGE
 ```
 
-Queues MESSAGE in another foreman's inbox by name (F504). NAME is a foreman of
+Queues MESSAGE in another foreman's inbox by name (F522). NAME is a foreman of
 the table in `docs/plan/efforts/README.md` (or its old `foreman-N`); the
 message goes through `foreman_session.py` to
 `~/.cache/dcfs/foreman-N.session.json`. An unknown name, or a table that

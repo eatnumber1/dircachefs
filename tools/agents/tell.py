@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Queues a message in another foreman's inbox, by name (F504).
+"""Queues a message in another foreman's inbox, by name (F522).
 
     tell.py NAME MESSAGE
 
