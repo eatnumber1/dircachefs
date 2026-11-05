@@ -14,11 +14,11 @@
 # GLM-5.3 Flash passed review and mechanical. DeepSeek graduated to a
 # deciding style reviewer (F24: 8 shadows, 6 of 41 findings false, none a
 # missed blocker).
-# OpenRouter (russ, 2026-10-24: $100 of credit, per-token list prices):
+# OpenRouter (russ, 2026-10-24: prepaid credit, per-token list prices):
 # only cheap models (output <= $2/M); DeepSeek V4 Pro (~$0.05 a typical
 # job) is the overflow after the Go entries. Never Opus, Sonnet, Argon or
 # Kimi through OpenRouter: Max and Go cover them.
-# ChatGPT Plus (openai/*, OAuth, 2026-10-24 screens by feeder-1): GPT-6.1
+# ChatGPT (openai/*, OAuth, 2026-10-24 screens by feeder-1): GPT-6.1
 # Sol mechanical 11/3/0 and survey 7/7, but answered a review decoy yes
 # (review 21/1/1), so a non-deciding reviewer; GPT-6 Luna failed review and
 # mechanical, passed survey.
@@ -66,19 +66,19 @@ totoro = "local"
 # not mark a local provider (model_chain.py:cmd_from_error), and NVIDIA
 # times out under load (F354).
 nvidia = "free"
-openrouter = "paid"           # $100 credit; 25.129 adds its meter and caps
-# ChatGPT Plus by OAuth: five-hour and weekly limits.
+openrouter = "paid"           # prepaid; 25.129 adds its meter and caps
+# ChatGPT by OAuth: five-hour and weekly limits.
 openai = "subscription"
-# russ's $15 prepaid, never refilled (2026-10-24: "Use the $20"); spent
-# 2026-10-25, out of every chain.
+# russ's prepaid credit, never refilled (2026-10-24); spent 2026-10-25, out
+# of every chain.
 togetherai = "paid"
-# russ's $5 prepaid, never refilled; no meter yet (F119).
+# russ's prepaid credit, never refilled; no meter yet (F119).
 deepinfra = "paid"
-# russ's $50 prepaid on deepseek.com (2026-10-26); metered by foreman
+# DeepSeek's prepaid balance (2026-10-26); metered by foreman
 # (balance read, 9c6289ca).
 deepseek = "paid"
-# Ollama Pro, $20/mo with $60 of perishable credit, 3 requests at once
-# (russ, 2026-11-04); metered by ollama_meter.py.
+# Ollama: perishable credit, 3 requests at once (russ, 2026-11-04);
+# metered by ollama_meter.py.
 ollama-cloud = "subscription"
 cloudflare-workers-ai = "free"  # 10,000 neurons a day
 # opencode-go and anthropic default to "paid"; Go is a subscription, so
@@ -190,19 +190,20 @@ models = [
   "opencode-go/deepseek-v4-pro",
   # No purchased credit (Main, 2026-11-01): the direct deepseek, deepinfra and
   # openrouter entries were deleted (backup model_chains.toml.bak-2026-11-01d).
-  # The prepaid DeepSeek credit carries deciding reviews until Go Plus resets
-  # on 2026-11-24 (russ, 2026-11-04: "Yes to your question about deepseek"), in
-  # a narrow role: NON-PROTOCOL steps only (never protocol, model, concurrency
-  # or guard steps, which stay on Opus). A FIX from it is trusted; the
-  # second-reviewer term on its MERGE is dropped (russ, 2026-11-05). Blind F211
-  # screen 2026-11-04: 4/5 verdicts right, no false FIX, $0.16 a review, one
-  # missed FIX (U4) (docs/plan/notes/f211-blind-screen-2026-11-04.md). Metered
-  # by foreman (9c6289ca); Lamport tells Main when the balance reaches $2.
-  # Ollama Pro's perishable credit (russ, 2026-11-04: "It is perishable
-  # credit. Make sure it gets used."): the same deepseek-v4-pro (id :0813)
-  # under the same terms (non-protocol only, FIX trusted; no second-reviewer
-  # term since russ, 2026-11-05), BEFORE the prepaid entry because Ollama's
-  # credit expires and the prepaid does not. At most 3 requests at once.
+  # The prepaid DeepSeek credit carries deciding reviews until the Go
+  # windows reset on 2026-11-24 (russ, 2026-11-04: "Yes to your question
+  # about deepseek"), in a narrow role: NON-PROTOCOL steps only (never
+  # protocol, model, concurrency or guard steps, which stay on Opus). A FIX
+  # from it is trusted; the second-reviewer term on its MERGE is dropped
+  # (russ, 2026-11-05). Blind F211 screen 2026-11-04: 4/5 verdicts right, no
+  # false FIX, $0.16 a review, one missed FIX (U4)
+  # (docs/plan/notes/f211-blind-screen-2026-11-04.md). Metered by foreman
+  # (9c6289ca); Lamport tells Main when the balance reaches $2. Ollama's
+  # perishable credit (russ, 2026-11-04: "It is perishable credit. Make sure
+  # it gets used."): the same deepseek-v4-pro (id :0813) under the same
+  # terms (non-protocol only, FIX trusted; no second-reviewer term since
+  # russ, 2026-11-05), BEFORE the prepaid entry because Ollama's credit
+  # expires and the prepaid does not. At most 3 requests at once.
   "ollama-cloud/deepseek-v4-pro:0813",
   "deepseek/deepseek-v4-pro",
   # kimi-k3 restored as a deciding entry (russ, 2026-11-04: "For the Kimi

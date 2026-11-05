@@ -38,18 +38,16 @@ agy = "~/.local/bin/agy"
 
 [[pool]]
 name = "Claude session"
-plan = """Ultra, $200/mo (russ, 2026-11-04; formerly Max 20x; name and price \
-per claude.com/pricing)"""
-plan_usd = 200
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "session"
 meter = "claude_usage"
 reading = "Claude session"
 
 [[pool]]
 name = "Claude week"
-plan = """Ultra, $200/mo (russ, 2026-11-04; formerly Max 20x; name and price \
-per claude.com/pricing)"""
-plan_usd = 200
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "weekly"
 meter = "claude_usage"
 reading = "Claude week"
@@ -57,8 +55,8 @@ target = 95
 
 [[pool]]
 name = "Gemini week"
-plan = "Google AI Pro (docs/plan/process.md, list price)"
-plan_usd = 19.99
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "weekly"
 meter = "agy"
 reading = "Gemini week"
@@ -66,16 +64,16 @@ target = 95
 
 [[pool]]
 name = "Gemini five-hour"
-plan = "Google AI Pro (docs/plan/process.md, list price)"
-plan_usd = 19.99
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "session"
 meter = "agy"
 reading = "Gemini five-hour"
 
 [[pool]]
 name = "agy Claude/GPT week"
-plan = "Google AI Pro (docs/plan/process.md, list price)"
-plan_usd = 19.99
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "weekly"
 meter = "agy"
 reading = "agy Claude/GPT week"
@@ -83,16 +81,16 @@ target = 95
 
 [[pool]]
 name = "agy Claude/GPT five-hour"
-plan = "Google AI Pro (docs/plan/process.md, list price)"
-plan_usd = 19.99
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "session"
 meter = "agy"
 reading = "agy Claude/GPT five-hour"
 
 [[pool]]
 name = "Gemini 4 Argon week"
-plan = "Google AI Pro (docs/plan/process.md, list price)"
-plan_usd = 19.99
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "weekly"
 meter = "agy"
 reading = "Gemini 4 Argon week"
@@ -100,7 +98,7 @@ target = 95
 
 [[pool]]
 name = "OpenCode free tier"
-plan = "OpenCode free"
+plan = "set in ~/.config/dcfs/pools.toml"
 plan_usd = 0
 kind = "daily"
 meter = "availability_mark"
@@ -112,16 +110,16 @@ mark = "opencode"
 # says it does.
 [[pool]]
 name = "OpenCode Go five-hour"
-plan = "OpenCode Go Plus (russ, 2026-11-04)"
-plan_usd = 40
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "session"
 meter = "opencode_go"
 window = "fiveHour"
 
 [[pool]]
 name = "OpenCode Go week"
-plan = "OpenCode Go Plus (russ, 2026-11-04)"
-plan_usd = 40
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "weekly"
 meter = "opencode_go"
 window = "week"
@@ -129,8 +127,8 @@ target = 95
 
 [[pool]]
 name = "OpenCode Go"
-plan = "OpenCode Go Plus (russ, 2026-11-04)"
-plan_usd = 40
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "monthly"
 meter = "opencode_go"
 window = "month"
@@ -144,8 +142,8 @@ target = 95
 # hand, stop_usd and stop_at (inside the period) anchor it: the spend is that
 # figure plus the growth after the first reading past stop_at. paused_until
 # says the credit is not to be used until then, whatever it has spent.
-# DeepSeek's prepaid balance: russ's $50 on deepseek.com (2026-10-26; russ
-# approved this entry 2026-10-27: "OK"). A credit with no ceiling or period,
+# DeepSeek's prepaid balance (russ approved this entry 2026-10-27: "OK"). A
+# credit with no ceiling or period,
 # only the provider; foreman reads /user/balance before each DeepSeek job
 # and marks the provider unavailable when the balance can't cover it
 # (9c6289ca). Block copied from tools/agents/testdata/pools.example.toml.
@@ -155,39 +153,36 @@ kind = "credit"
 meter = "deepseek_balance"
 provider = "deepseek"
 
-# MiniMax M Plan (russ, 2026-11-04: a perishable subscription). Both windows
+# MiniMax (russ, 2026-11-04: perishable). Both windows
 # are read from minimax_meter.py through `dashboard_lanes.py quota`
 # (tools/agents/README.md, "minimax_meter"); the 5-hour window only caps, the
 # week is spent fully before it resets.
 [[pool]]
 name = "MiniMax five-hour"
-plan = """MiniMax M Plan Go (russ, 2026-11-04; \
-platform.minimax.io/docs/m-plan/monthly-offer.md, regular price)"""
-plan_usd = 22
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "session"
 meter = "minimax"
 reading = "MiniMax five-hour"
 
 [[pool]]
 name = "MiniMax week"
-plan = """MiniMax M Plan Go (russ, 2026-11-04; \
-platform.minimax.io/docs/m-plan/monthly-offer.md, regular price)"""
-plan_usd = 22
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "weekly"
 meter = "minimax"
 reading = "MiniMax week"
 target = 95
 
-# Ollama Pro (russ, 2026-11-04: "It is perishable credit. Make sure it gets
-# used."). $20/mo for $60 of included credit, at most 3 requests at once.
+# Ollama (russ, 2026-11-04: "It is perishable credit. Make sure it gets
+# used."). At most 3 requests at once.
 # Read from ollama_meter.py through `dashboard_lanes.py quota`
 # (tools/agents/README.md, "ollama_meter"). The credit expires at the period
 # end, so the target is about 95% spent at the reset, not early exhaustion.
 [[pool]]
 name = "Ollama Pro month"
-plan = """Ollama Pro, $20/mo, $60 included credit, 3 concurrent \
-(russ, 2026-11-04)"""
-plan_usd = 20
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
 kind = "monthly"
 meter = "ollama"
 reading = "Ollama Pro month"
