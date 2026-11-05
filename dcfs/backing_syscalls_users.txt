@@ -36,6 +36,7 @@
 //test/qemu:cost_collection_test_bin
 //test/qemu:cost_report
 //test/qemu:flight_channel_sender
+//test/qemu:flight_reader
 //test/qemu:guest
 //test/qemu:guest_test_bin
 //test/qemu:kernel_facts_lib
@@ -67,6 +68,7 @@
 //dcfs:dir_cache_fs_interrupt_sweep_test_bin
 //test/qemu:flight_pages_test_bin
 //test/qemu:flight_probe_test_bin
+//test/qemu:flight_reader_test_bin
 //test/qemu:rename_observer_test_bin
 //test/qemu:rename_observer_test_btrfs_bin
 //test/qemu:rename_observer_test_xfs_bin

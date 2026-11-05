@@ -5,18 +5,23 @@
 // file whose bytes decode into exactly the markers, in counter order, each
 // CPU's sequence intact and the drain's statistics equal to an independent
 // count of the wire. A second drain of the same instance is empty, and a
-// descriptor with no reader answers the write error.
+// descriptor without a reader answers the write error.
 
 #include <fcntl.h>
 #include <sched.h>
+// include-cleaner looks for sigaction and SIGPIPE in <signal.h>, not
+// <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header
 #include <signal.h>
-#include <unistd.h>
+#include <sys/socket.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
@@ -30,6 +35,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -68,6 +74,11 @@ constexpr int kCpus = 2;
 // the drain reads more than one frame per CPU.
 constexpr int kMarkersPerCpu = 200;
 
+// The guest's init mounts tmpfs at /tmp/test_tmpdir and exports TEST_TMPDIR
+// with it (test/qemu/guest/init's unit branch); getenv is a banned
+// mt-unsafe call, so the drain's scratch file names the path.
+constexpr std::string_view kTestTmpDir = "/tmp/test_tmpdir";
+
 // Byte offset of the text buffer in a trace_marker print event: the payload
 // starts with the 8-byte struct trace_entry (flight_decoder.h), then
 // print_entry's 8-byte ip field. The struct is `print_entry` at
@@ -76,16 +87,24 @@ constexpr int kMarkersPerCpu = 200;
 constexpr size_t kPrintBufOffset = 16;
 
 // The FLT1 wire header (flight_stream.h, EncodeFlightFrame): u32 magic, u16
-// cpu, u16 page length, u32 reserved (zero).
+// cpu, u16 page length, u32 reserved (zero),
 constexpr uint32_t kFrameMagic = 0x31544c46;
-constexpr size_t kFrameHeaderBytes = 12;
+// at these offsets of little-endian values.
+constexpr size_t kFrameMagicOffset = 0;
+constexpr size_t kFrameCpuOffset = kFrameMagicOffset + sizeof(uint32_t);
+constexpr size_t kFrameLengthOffset = kFrameCpuOffset + sizeof(uint16_t);
+constexpr size_t kFrameReservedOffset = kFrameLengthOffset + sizeof(uint16_t);
+constexpr size_t kFrameHeaderBytes = kFrameReservedOffset + sizeof(uint32_t);
 
-uint32_t LittleEndianAt(std::string_view bytes, size_t offset, size_t width) {
+uint16_t U16At(std::string_view bytes, size_t at) {
+  uint16_t value = 0;
+  std::memcpy(&value, bytes.data() + at, sizeof(value));  // little-endian host
+  return value;
+}
+
+uint32_t U32At(std::string_view bytes, size_t at) {
   uint32_t value = 0;
-  for (size_t i = 0; i < width; ++i) {
-    value |= static_cast<uint32_t>(static_cast<uint8_t>(bytes[offset + i]))
-             << (8 * i);
-  }
+  std::memcpy(&value, bytes.data() + at, sizeof(value));  // little-endian host
   return value;
 }
 
@@ -161,17 +180,16 @@ struct DrainArtifact {
 };
 
 // Drains the default instance into a fresh regular file and reads the bytes
-// back: a pipe could fill before the test reads it, the drain writes without
-// a reader the other side.
+// back: a pipe could fill before the test reads it, since the drain writes
+// with nobody reading the other end until it returns.
 absl::StatusOr<DrainArtifact> DrainToFile(std::string_view path) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
                       testonly::kFileMode));
   DrainArtifact artifact;
-  RETURN_IF_ERROR(
-      DrainFlightPages(Tracefs(), testonly::DescriptorNumber(fd),
-                       &artifact.stats));
+  RETURN_IF_ERROR(DrainFlightPages(Tracefs(), testonly::DescriptorNumber(fd),
+                                   &artifact.stats));
   RETURN_IF_ERROR(fd.Close());
   ASSIGN_OR_RETURN(artifact.wire, testonly::ReadFileToString(path));
   return artifact;
@@ -192,12 +210,12 @@ absl::StatusOr<WalkedWire> WalkWire(std::string_view bytes) {
     if (bytes.size() < kFrameHeaderBytes) {
       return absl::InvalidArgumentError("cut frame header");
     }
-    if (LittleEndianAt(bytes, 0, 4) != kFrameMagic ||
-        LittleEndianAt(bytes, 8, 4) != 0) {
+    if (U32At(bytes, kFrameMagicOffset) != kFrameMagic ||
+        U32At(bytes, kFrameReservedOffset) != 0) {
       return absl::InvalidArgumentError("bad frame header");
     }
-    const auto cpu = static_cast<uint16_t>(LittleEndianAt(bytes, 4, 2));
-    const size_t length = LittleEndianAt(bytes, 6, 2);
+    uint16_t cpu = U16At(bytes, kFrameCpuOffset);
+    size_t length = U16At(bytes, kFrameLengthOffset);
     bytes.remove_prefix(kFrameHeaderBytes);
     if (bytes.size() < length) {
       return absl::InvalidArgumentError("cut page");
@@ -220,8 +238,7 @@ TEST(FlightReaderTest, DrainsEveryCpuIntoExactlyTheMarkersInCounterOrder) {
 
   ASSERT_OK_AND_ASSIGN(
       DrainArtifact artifact,
-      DrainToFile(absl::StrCat(std::getenv("TEST_TMPDIR"),
-                               "/flight_reader_order.raw")));
+      DrainToFile(absl::StrCat(kTestTmpDir, "/flight_reader_order.raw")));
   ASSERT_OK_AND_ASSIGN(WalkedWire walked, WalkWire(artifact.wire));
 
   // The statistics are the wire, independently counted: every frame of every
@@ -230,7 +247,7 @@ TEST(FlightReaderTest, DrainsEveryCpuIntoExactlyTheMarkersInCounterOrder) {
   EXPECT_EQ(artifact.stats.bytes, walked.payload_bytes);
   EXPECT_EQ(artifact.stats.per_cpu_frames, walked.per_cpu_frames);
   for (int cpu = 0; cpu < kCpus; ++cpu) {
-    EXPECT_THAT(artifact.stats.per_cpu_frames.at(cpu), Gt(1u)) << "cpu " << cpu;
+    EXPECT_THAT(artifact.stats.per_cpu_frames.at(cpu), Gt(1u)) << cpu;
   }
 
   // The decoded events are exactly the markers, in counter order, each CPU's
@@ -238,8 +255,7 @@ TEST(FlightReaderTest, DrainsEveryCpuIntoExactlyTheMarkersInCounterOrder) {
   ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(artifact.wire));
   EXPECT_FALSE(stream.cut);
   EXPECT_EQ(stream.missed_events, 0u);
-  ASSERT_EQ(stream.events.size(),
-            static_cast<size_t>(kCpus * kMarkersPerCpu));
+  ASSERT_EQ(stream.events.size(), static_cast<size_t>(kCpus * kMarkersPerCpu));
   int next_seq[kCpus] = {};
   uint64_t prev_ts[kCpus] = {};
   for (const FlightFrameEvent &event : stream.events) {
@@ -247,8 +263,8 @@ TEST(FlightReaderTest, DrainsEveryCpuIntoExactlyTheMarkersInCounterOrder) {
                          ExtractMarkerText(event.payload));
     ASSERT_OK_AND_ASSIGN(MarkerInfo marker, ParseMarker(text));
     ASSERT_THAT(marker.cpu, AnyOf(0, 1));
-    EXPECT_EQ(text, absl::StrFormat("flight-cpu%d-%06d", marker.cpu,
-                                    marker.seq));
+    EXPECT_EQ(text,
+              absl::StrFormat("flight-cpu%d-%06d", marker.cpu, marker.seq));
     EXPECT_EQ(marker.cpu, event.cpu);
     EXPECT_EQ(marker.seq, next_seq[marker.cpu]);
     ++next_seq[marker.cpu];
@@ -257,8 +273,8 @@ TEST(FlightReaderTest, DrainsEveryCpuIntoExactlyTheMarkersInCounterOrder) {
     }
     prev_ts[marker.cpu] = event.timestamp;
   }
-  for (int cpu = 0; cpu < kCpus; ++cpu) {
-    EXPECT_EQ(next_seq[cpu], kMarkersPerCpu);
+  for (int seq : next_seq) {
+    EXPECT_EQ(seq, kMarkersPerCpu);
   }
 }
 
@@ -270,42 +286,46 @@ TEST(FlightReaderTest, ASecondDrainIsEmpty) {
   }
   ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
 
-  const std::string dir = std::getenv("TEST_TMPDIR");
-  ASSERT_OK_AND_ASSIGN(DrainArtifact first,
-                       DrainToFile(absl::StrCat(dir, "/flight_first.raw")));
+  ASSERT_OK_AND_ASSIGN(
+      DrainArtifact first,
+      DrainToFile(absl::StrCat(kTestTmpDir, "/flight_reader_first.raw")));
   EXPECT_THAT(first.stats.frames, Gt(0u));
 
-  ASSERT_OK_AND_ASSIGN(DrainArtifact second,
-                       DrainToFile(absl::StrCat(dir, "/flight_second.raw")));
+  ASSERT_OK_AND_ASSIGN(
+      DrainArtifact second,
+      DrainToFile(absl::StrCat(kTestTmpDir, "/flight_reader_second.raw")));
   EXPECT_EQ(second.stats.frames, 0u);
   EXPECT_EQ(second.stats.bytes, 0u);
   EXPECT_THAT(second.stats.per_cpu_frames, IsEmpty());
   EXPECT_THAT(second.wire, IsEmpty());
-  ASSERT_OK_AND_ASSIGN(FlightStream stream,
-                       DecodeFlightStream(second.wire));
+  ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(second.wire));
   EXPECT_THAT(stream.events, IsEmpty());
   EXPECT_FALSE(stream.cut);
 }
 
-TEST(FlightReaderTest, AClosedPipeAnswersTheWriteError) {
+TEST(FlightReaderTest, AClosedReadEndAnswersTheWriteError) {
   ASSERT_THAT(StartInstance(), IsOk());
   absl::Cleanup cleanup = [] { RemoveInstance(); };
   ASSERT_THAT(WriteMarkers(0, 1), IsOk());
   ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
 
-  // write(2) to a pipe without a reader raises SIGPIPE and fails EPIPE; the
-  // signal is ignored so the error reaches the drain's return instead of
-  // killing the test.
-  signal(SIGPIPE, SIG_IGN);
-  int pipe_fds[2] = {-1, -1};
-  ASSERT_EQ(pipe(pipe_fds), 0);
-  ASSERT_EQ(close(pipe_fds[0]), 0);
+  // A write to a socket whose peer is closed raises SIGPIPE and fails EPIPE;
+  // the signal is ignored (the way lane_sandbox_probe.cc installs its
+  // handler) so the error reaches the drain's return instead of killing the
+  // test.
+  struct sigaction action = {};
+  action.sa_handler = SIG_IGN;
+  ASSERT_EQ(sigaction(SIGPIPE, &action, nullptr), 0);
+
+  using DescriptorPair = std::pair<FileDescriptor, FileDescriptor>;
+  ASSERT_OK_AND_ASSIGN(DescriptorPair ends,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSERT_THAT(ends.first.Close(), IsOk());
 
   FlightDrainStats stats;
-  const absl::Status status =
-      DrainFlightPages(Tracefs(), pipe_fds[1], &stats);
+  absl::Status status = DrainFlightPages(
+      Tracefs(), testonly::DescriptorNumber(ends.second), &stats);
   EXPECT_THAT(StatusToErrno(status), Eq(EPIPE));
-  ASSERT_EQ(close(pipe_fds[1]), 0);
 }
 
 }  // namespace

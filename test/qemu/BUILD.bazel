@@ -598,6 +598,7 @@ qemu_cc_test(
         ":tracefs",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
+        "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
