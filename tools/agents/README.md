@@ -56,7 +56,8 @@ Copying replaces private home paths with `$REPO`, `$LOCAL_CACHE` or
 byte, inside a fenced block longer than any backtick run it holds. Keyword and
 removal locations go to stderr without credential values; review those hits
 before committing.
-Existing different destinations are refused. Empty efforts get `.gitkeep`. Tests: `live_briefs_test.py:LiveBriefsTest` uses
+Existing different destinations are refused. Empty efforts get `.gitkeep`.
+Tests: `live_briefs_test.py:LiveBriefsTest` uses
 real Git ancestry, preserves uncited history and source files, and checks
 redaction. The Git mechanism is the same ancestry check used by `land.py`,
 not timestamp or commit-subject guessing.
