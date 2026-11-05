@@ -561,6 +561,58 @@ cc_test(
     ],
 )
 
+# The guest flight reader (docs/plan/notes/kernel-tracing-2026-10-31.md,
+# S1.2b): drains every CPU's trace_pipe_raw of a tracefs instance into FLT1
+# frames on a descriptor. The test runs it in a two-vCPU guest over markers
+# pinned per CPU.
+cc_library(
+    name = "flight_reader",
+    testonly = 1,
+    srcs = ["guest/flight_reader.cc"],
+    hdrs = ["guest/flight_reader.h"],
+    deps = [
+        ":flight_stream",
+        ":tracefs",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+qemu_cc_test(
+    name = "flight_reader_test",
+    cpus = 2,
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flight_reader_test.cc"],
+    deps = [
+        ":flight_reader",
+        ":flight_stream",
+        ":tracefs",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 26.44: the same signature under the default accelerator is KVM's
 # (guest/kvm_boot_test.cc), so the TCG test's check tells them apart; skipped
 # where run-qemu.sh fell back to TCG.

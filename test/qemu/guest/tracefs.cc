@@ -29,10 +29,16 @@ absl::Status Write(std::string_view path, std::string_view text) {
   return absl::OkStatus();
 }
 
-std::string Path(std::string_view name) { return Path(kDefaultInstance, name); }
+Tracefs::Tracefs(std::string_view instance) : instance_(instance) {}
+
+std::string Tracefs::Path(std::string_view name) const {
+  return absl::StrCat(InstanceDir(instance_), "/", name);
+}
+
+std::string Path(std::string_view name) { return Tracefs().Path(name); }
 
 std::string Path(std::string_view instance, std::string_view name) {
-  return absl::StrCat(InstanceDir(instance), "/", name);
+  return Tracefs(instance).Path(name);
 }
 
 // The guest's init mounts sysfs, not tracefs (tools/nfs_stock_trace.cc has the

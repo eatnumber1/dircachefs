@@ -21,6 +21,24 @@ inline constexpr std::string_view kDefaultInstance = "dcfs_flight";
 inline constexpr mode_t kDirMode = 0755;
 inline constexpr mode_t kFileMode = 0600;
 
+// One instance's directory, /sys/kernel/tracing/instances/<instance>. The
+// flight reader (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.2b;
+// test/qemu/guest/flight_reader.h) takes one, so the instance a test set up
+// is the one it drains.
+class Tracefs {
+ public:
+  explicit Tracefs(std::string_view instance = kDefaultInstance);
+
+  // The instance name the directory is for.
+  std::string_view instance() const { return instance_; }
+
+  // Returns the full path to `name` inside the instance directory.
+  std::string Path(std::string_view name) const;
+
+ private:
+  std::string instance_;
+};
+
 // Mounts tracefs under /sys/kernel/tracing if it is not already mounted.
 absl::Status EnsureTracefs();
 
