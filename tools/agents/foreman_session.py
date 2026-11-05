@@ -195,6 +195,12 @@ def check(files, state, backend):
         refusal = foreman.paid_api_refusal(state["model"])
         if refusal:
             raise ValueError(refusal)
+        if (foreman.provider_of(state["model"]).strip().lower()
+                == foreman.CLOUDFLARE_PROVIDER):
+            raise ValueError(
+                "Workers AI is metered per job by foreman.py "
+                "(cloudflare_refusal); a coordinator's turns never read the "
+                "meter, so it is not a coordinator model")
 
 
 def create_state(files, state):

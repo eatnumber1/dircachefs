@@ -208,6 +208,7 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":bash_guard_lib",
+        ":cloudflare_meter_lib",
         ":codex_meter_lib",
         ":cost_reserve_lib",
         ":dashboard_lanes_lib",
@@ -298,6 +299,7 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["tell_test.py"],
+    data = ["//:docs/plan/efforts/README.md"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":tell_lib"],
 )

@@ -1200,19 +1200,28 @@ cannot be read, is refused (exit 2) and the valid names are listed.
 ```
 python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --priority N \
     [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
-    [--running-from-proc ROOT] [--queued JSON] [--pools FILE] [--history FILE] \
-    [--availability FILE] [--deciding]
+    [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON] \
+    [--pools FILE] [--history FILE] [--availability FILE] [--deciding]
 ```
 
 Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or
 exit 1 and the reason on stderr. It decides at dispatch and never stops a
-running job. `foreman.py` asks it once per model of a run (`--admission-cmd`;
-`--model` checks every pool the model is in; `--running-from-proc` counts the
-running foreman jobs by provider) and refuses with exit 2 when it refuses.
+running job. `foreman.py` asks it once per model_chain entry of a run
+(`--admission-cmd`; the worker's, and the review's when the run reviews:
+`max/NAME` for the claude backend, `agy/NAME` for agy, `provider/model` for
+opencode); `--model` checks every pool the entry's provider is in;
+`--running-from-proc` counts the running foreman processes, one job each
+whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
+and its parent's). foreman.py refuses with exit 2 when admission refuses, does
+not answer within 90 s (F485) or exits 0 without the line `admitted: ENTRY`.
+The pools file (`--pools`, `$DCFS_POOLS`) must exist: a missing one is no
+answer, not "no pools".
 
 - With `--model`, a live model_chain mark on the model's provider, on the
   model or on its variant refuses the job, named or picked (Main's rule for
-  F430, 2026-11-05); the provider's `@non-deciding` mark refuses it unless
+  F430, 2026-11-05; a bare Claude name is the `max/NAME` entry, so a `max`
+  mark covers it, and `agy/NAME` is covered by an `agy` or `agy/NAME` mark);
+  the provider's `@non-deciding` mark refuses it unless
   `--deciding` (foreman passes it for a deciding review). An unreadable marks
   file is no answer and refuses.
 - A pool of kind weekly, monthly or daily has a pace: the job starts when the
@@ -1227,10 +1236,14 @@ running foreman jobs by provider) and refuses with exit 2 when it refuses.
 - A queued job of the same pool with a higher priority (a lower number; the
   same number, the older) goes first. The priority function is F430's:
   deciding reviews of finished slices, then containment's critical path,
-  then new authoring.
+  then new authoring. foreman.py passes only the job's own priority (1 for a
+  deciding review, else 3) and no `--queued` list, so the order between
+  queued jobs is not applied yet (F530); the priority still takes no
+  exemption from the budget.
 
-The tests are `//tools/agents:admission_test`. foreman.py does not call it
-yet: the one hook is the freeze exception that Main allows or not.
+The tests are `//tools/agents:admission_test`. foreman.py calls it by
+default (the freeze exception of
+[foreman-py-freeze](../../docs/rules/process/foreman-py-freeze.md)).
 
 ## review_verdict
 

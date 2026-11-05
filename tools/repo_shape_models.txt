@@ -121,3 +121,12 @@ gap: dcfs_instance | formal/instance.tla models daemon shutdown, start and the u
 # sources become the guest reader and the host's keep step.
 flight_recorder | docs/plan/notes/kernel-tracing-2026-10-31.md, test/qemu/scripts/run-qemu.sh | formal/flight_recorder.tla | -
 gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1 of the kernel tracing note builds the guest reader and the host keep step); checked by TLC against six known bugs, seven reach witnesses and six configurations until the code emits a trace
+
+# Admission control (F430, F494): several foremen read a shared count of
+# running jobs per pool before they start. The count is taken from /proc after
+# each foreman exists there, so the limit is not overshot, but two foremen that
+# start together can each see the other and both be refused.
+# formal/foreman.tla has the lane claims and the quota holds, not a per-pool
+# count.
+admission | tools/agents/admission.py | - | -
+gap: admission | no model of the per-pool concurrency count: formal/foreman.tla has Admit and Refuse for lane claims and quota holds only; row F531 writes the model and the trace (the count must never exceed the limit, and a starter is eventually admitted)

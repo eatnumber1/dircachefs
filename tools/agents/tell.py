@@ -4,21 +4,26 @@
     tell.py NAME MESSAGE
 
 NAME is a foreman's name from the table of docs/plan/efforts/README.md
-(Hopper, Lamport, ...), or its old `foreman-N`. The message goes through
-foreman_session.py to ~/.cache/dcfs/foreman-N.session.json, the way every
+(Hopper, Lamport, ...), or its `foreman-N`. A foreman marked interactive
+(`"mode": "interactive"` in its session file) is refused: a queued message
+would start a headless turn beside its live session; use SendMessage.
+The message goes through foreman_session.py to ~/.cache/dcfs/foreman-N.session.json, the way every
 message between foremen travels (docs/rules/process/escalate-to-main.md);
 Main does not relay them. A name the table does not list is refused and the
 valid ones are listed. See README.md in this directory ("tell").
 """
 
 import argparse
+import json
 import os
 import re
 import shlex
 import subprocess
 import sys
 
-ROW = re.compile(r"^\|[^|]*\|\s*([A-Za-z][A-Za-z-]*)\s*\(was foreman-(\d+)")
+# `Hopper (was foreman-5)` or `Church (foreman-14; ...)`.
+ROW = re.compile(
+    r"^\|[^|]*\|\s*([A-Za-z][A-Za-z-]*)\s*\((?:was )?foreman-(\d+)")
 DEFAULT_EFFORTS = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__)))), "docs", "plan", "efforts", "README.md")
@@ -27,13 +32,25 @@ DEFAULT_STATE_DIR = "~/.cache/dcfs"
 
 def foremen(text):
     """{lower-case name: number} from the rows of the efforts table that name
-    a foreman as `Name (was foreman-N ...)`."""
+    a foreman as `Name (was foreman-N ...)` or `Name (foreman-N; ...)`."""
     found = {}
     for line in text.splitlines():
         match = ROW.match(line)
         if match:
             found[match.group(1).lower()] = int(match.group(2))
     return found
+
+
+def interactive(state):
+    """Whether the session file marks a live session of russ's
+    (`"mode": "interactive"`, foreman_session.py): a message queued for it
+    would start a headless turn beside the live one. A file that cannot be
+    read is not marked here; foreman_session.py answers for it."""
+    try:
+        with open(state, encoding="utf-8") as f:
+            return json.load(f).get("mode") == "interactive"
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
@@ -67,11 +84,16 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         return 2
     state = os.path.join(os.path.expanduser(args.state_dir),
                          "foreman-%d.session.json" % number)
+    if interactive(state):
+        print("tell: %s is in interactive mode, a live session: not queued; "
+              "reach it with SendMessage to its session" % args.name,
+              file=stderr)
+        return 2
     cmd = (shlex.split(args.session_cmd) if args.session_cmd else [
         sys.executable, "-I", os.path.join(
             os.path.dirname(os.path.abspath(__file__)),
             "foreman_session.py")])
-    return subprocess.run(cmd + [state, args.message]).returncode
+    return subprocess.run(cmd + [state, "--", args.message]).returncode
 
 
 if __name__ == "__main__":

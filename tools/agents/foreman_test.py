@@ -27,6 +27,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bash_guard
+import cloudflare_meter
 import codex_meter
 import cost_reserve
 import dashboard_lanes
@@ -7988,6 +7989,23 @@ class OpenrouterMeterTest(unittest.TestCase):
             job, off, duration_s=3600), 2.662)
 
 
+def setUpModule():
+    """A pools file for every run through main(): admission.py refuses
+    without one (a wrong DCFS_POOLS would turn the limits off), and the
+    sandbox has no ~/.config/dcfs/pools.toml. It names no pool."""
+    global _POOLS_DIR
+    _POOLS_DIR = tempfile.TemporaryDirectory()
+    path = os.path.join(_POOLS_DIR.name, "pools.toml")
+    with open(path, "w", encoding="utf-8"):
+        pass
+    os.environ["DCFS_POOLS"] = path
+
+
+def tearDownModule():
+    os.environ.pop("DCFS_POOLS", None)
+    _POOLS_DIR.cleanup()
+
+
 class OpencodeBackendTest(unittest.TestCase):
     _branches = itertools.count()
 
@@ -9696,15 +9714,20 @@ class OpencodeBackendTest(unittest.TestCase):
 
     # Admission control (F430, F494): one call into admission.py.
 
-    def _admission(self, code, said=""):
-        """An admission command that logs its argv and exits `code`."""
+    def _admission(self, code, said="", silent=False):
+        """An admission command that logs its argv and exits `code`; it
+        admits, as admission.py does, by saying `admitted: MODEL` unless
+        `silent`."""
         log = os.path.join(self.root, "admission.log")
         script = os.path.join(self.root, "fake_admission.py")
         with open(script, "w", encoding="utf-8") as f:
             f.write("import json, sys\n"
                     "open(%r, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
                     "sys.stderr.write(%r)\n"
-                    "sys.exit(%d)\n" % (log, said, code))
+                    "if %r:\n"
+                    "    print('admitted: ' + sys.argv[3])\n"
+                    "sys.exit(%d)\n" % (log, said, code == 0 and not silent,
+                                         code))
         return [sys.executable, script]
 
     def _admission_calls(self):
@@ -9732,7 +9755,11 @@ class OpencodeBackendTest(unittest.TestCase):
         call, = self._admission_calls()
         self.assertEqual(call[:5], ["check", "--model", GO_HAIKU,
                                     "--priority", "3"])
-        self.assertEqual(call[5:], ["--running-from-proc", proc])
+        self.assertEqual(call[5:7], ["--running-from-proc", proc])
+        # Neither this process nor its parent is a running job.
+        self.assertEqual(call[7:], [
+            "--exclude-pid", str(os.getpid()),
+            "--exclude-pid", str(os.getppid())])
 
     def test_a_deciding_review_asks_admission_at_the_first_priority(self):
         self._gated(reserve_entry(10.0), deciding_review=True, single=True,
@@ -9762,10 +9789,94 @@ class OpencodeBackendTest(unittest.TestCase):
 
         err = self._gate_refused(
             reserve_entry(10.0), admission_cmd=real,
-            env={"DCFS_MODEL_AVAILABILITY": marks})
+            env={"DCFS_MODEL_AVAILABILITY": marks,
+                 "DCFS_POOLS": os.environ["DCFS_POOLS"]})
 
         self.assertIn("weekly cap", err)
         self.assertIn("not starting", err)
+
+    def test_exit_zero_without_an_admitted_line_is_no_answer(self):
+        err = self._gate_refused(
+            reserve_entry(10.0),
+            admission_cmd=self._admission(0, silent=True))
+
+        self.assertIn("admitted", err)
+        self.assertIn("not starting", err)
+
+    def test_the_model_is_asked_by_its_route_entry(self):
+        self.assertEqual(foreman.route_entry("claude", "opus"), "max/opus")
+        self.assertEqual(foreman.route_entry("agy", "gemini-x"),
+                         "agy/gemini-x")
+        self.assertEqual(foreman.route_entry("opencode", "a/b"), "a/b")
+
+    def _real_admission(self, pools, marks=None, extra_env=None):
+        """The real admission.py as the command, with a pools file."""
+        path = os.path.join(self.root, "pools.toml")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(pools)
+        env = {"DCFS_POOLS": path}
+        if marks is not None:
+            mark_file = os.path.join(self.root, "model_availability.json")
+            with open(mark_file, "w", encoding="utf-8") as f:
+                json.dump({"marks": marks}, f)
+            env["DCFS_MODEL_AVAILABILITY"] = mark_file
+        env.update(extra_env or {})
+        return [sys.executable, "-I", os.path.join(
+            os.path.dirname(os.path.abspath(foreman.__file__)),
+            "admission.py")], env
+
+    ONE_AT_A_TIME = ('[[pool]]\nname = "Go"\nkind = "session"\n'
+                     'concurrency = 1\nproviders = ["opencode-go"]\n')
+
+    def test_a_foreman_does_not_count_itself_against_the_limit(self):
+        cmd, env = self._real_admission(self.ONE_AT_A_TIME)
+        itself = (str(os.getpid()), RUNNING_GO)
+
+        self.assertEqual(
+            self._gated(reserve_entry(10.0), admission_cmd=cmd, env=env,
+                        proc_root=self._proc(extra=[itself])), 0)
+
+    def test_the_limit_still_refuses_another_running_job(self):
+        cmd, env = self._real_admission(self.ONE_AT_A_TIME)
+
+        err = self._gate_refused(
+            reserve_entry(10.0), admission_cmd=cmd, env=env,
+            running=[RUNNING_GO])
+
+        self.assertIn("concurrency limit", err)
+
+    def test_a_max_mark_refuses_a_claude_run(self):
+        cmd, env = self._real_admission(
+            self.ONE_AT_A_TIME, marks={"max": {
+                "until": None, "reason": "weekly 4% left"}})
+
+        err = self._gate_refused(
+            None, admission_cmd=cmd, env=env, backend="claude",
+            model="opus")
+
+        self.assertIn("weekly 4% left", err)
+
+    def test_an_agy_model_mark_refuses_an_agy_run(self):
+        cmd, env = self._real_admission(
+            self.ONE_AT_A_TIME, marks={"agy/gemini-x": {
+                "until": None, "reason": "quota"}})
+
+        err = self._gate_refused(
+            None, admission_cmd=cmd, env=env, backend="agy",
+            model="gemini-x")
+
+        self.assertIn("quota", err)
+
+    def test_a_hung_admission_command_is_no_answer(self):
+        hang = [sys.executable, "-c", "import time; time.sleep(3600)"]
+        with mock.patch.object(foreman, "EXTERNAL_TIMEOUT_S", 0.5):
+            err = self._gate_refused(reserve_entry(10.0), admission_cmd=hang)
+
+        self.assertIn("did not answer", err)
+
+    def test_the_callers_bound_is_above_the_meters_own(self):
+        self.assertGreater(foreman.EXTERNAL_TIMEOUT_S,
+                           cloudflare_meter.TIMEOUT_S)
 
     def test_without_an_admission_command_nothing_is_asked(self):
         self.assertEqual(self._gated(reserve_entry(10.0)), 0)
@@ -9910,6 +10021,27 @@ class OpencodeBackendTest(unittest.TestCase):
         err = self._refused(model=self.CF_MODEL, cloudflare_cmd=cmd)
         self.assertIn("95.0%", err)
         self.assertIn("not starting", err)
+
+    def test_a_hung_workers_ai_meter_is_no_answer(self):
+        hang = [sys.executable, "-c", "import time; time.sleep(3600)"]
+        with mock.patch.object(foreman, "EXTERNAL_TIMEOUT_S", 0.5):
+            err = self._refused(model=self.CF_MODEL, cloudflare_cmd=hang)
+
+        self.assertIn("did not answer", err)
+
+    def test_a_garbled_workers_ai_reading_is_a_refusal_not_a_crash(self):
+        cmd = self._cloudflare(0, "daily  1.2.% used  resets x\n")
+
+        err = self._refused(model=self.CF_MODEL, cloudflare_cmd=cmd)
+
+        self.assertIn("not starting", err)
+
+    def test_workers_ai_over_the_ceiling_is_refused(self):
+        cmd = self._cloudflare(0, "daily  99.5% used  resets x\n")
+
+        err = self._refused(model=self.CF_MODEL, cloudflare_cmd=cmd)
+
+        self.assertIn("99.5%", err)
 
     def test_workers_ai_with_an_unreadable_meter_is_refused(self):
         for cmd in (self._cloudflare(1, "", "cloudflare_meter: request failed\n"),

@@ -41,6 +41,9 @@ DEFAULT_POOLS = "~/.config/dcfs/pools.toml"
 DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
 PACED_KINDS = ("weekly", "monthly", "daily")
 DEFAULT_TARGET = 95
+# The names the claude backend takes besides claude-* ids (foreman.py,
+# CLAUDE_MODEL_ALIASES).
+CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
 BURN_WINDOW = datetime.timedelta(hours=1)
 # A reading older than this says nothing of the pool now.
 STALE = datetime.timedelta(days=1)
@@ -59,8 +62,21 @@ def provider_of(model):
     before the slash, lower case; `claude` for a bare `claude-...` id, and the
     whole id when it has neither."""
     head = model.strip().split("/", 1)[0].lower()
-    return "claude" if "/" not in model and head.startswith("claude-") \
-        else head
+    if head == model_chain.MAX_ROUTE or (
+            "/" not in model and (head.startswith("claude-")
+                                  or head in CLAUDE_ALIASES)):
+        return "claude"
+    return head
+
+
+def route_entry(model):
+    """`model` as a model_chain entry: a bare Claude name is on the `max`
+    route, whose marks (`max`, `max/NAME`) cover it."""
+    name = model.strip()
+    if "/" not in name and (name.lower().startswith("claude-")
+                            or name.lower() in CLAUDE_ALIASES):
+        return model_chain.MAX_ROUTE + "/" + name
+    return name
 
 
 def pools_of(model, pools):
@@ -70,13 +86,15 @@ def pools_of(model, pools):
             [name.lower() for name in pool.get("providers", ())]]
 
 
-def running_models(proc_root, own_pid):
-    """The `--model` and `--review-model` values of the foreman processes in
-    `proc_root` (/proc) other than `own_pid`: a python running foreman.py.
-    Counted from /proc, which lags no refresh."""
-    models = []
+def running_models(proc_root, exclude):
+    """One list of route-qualified model entries (`--model` and
+    `--review-model`, with `agy/` for `--backend agy`) per foreman process
+    in `proc_root` (/proc) whose pid is not in `exclude`: a python running
+    foreman.py. A process is one job, whatever its models. Counted from
+    /proc, which lags no refresh."""
+    jobs = []
     for pid in os.listdir(proc_root):
-        if not pid.isdigit() or int(pid) == own_pid:
+        if not pid.isdigit() or int(pid) in exclude:
             continue
         try:
             with open(os.path.join(proc_root, pid, "cmdline"), "rb") as f:
@@ -88,14 +106,28 @@ def running_models(proc_root, own_pid):
                 and any(os.path.basename(a) == "foreman.py"
                         for a in argv[1:4])):
             continue
-        for index, arg in enumerate(argv):
-            name, equals, value = arg.partition("=")
-            if name in ("--model", "--review-model"):
-                value = value if equals else (
-                    argv[index + 1] if index + 1 < len(argv) else "")
-                if value:
-                    models.append(value)
-    return models
+        agy = flag_values(argv, ("--backend",)) == ["agy"]
+        entries = []
+        for value in flag_values(argv, ("--model", "--review-model")):
+            if agy and "/" not in value:
+                value = "agy/" + value
+            entries.append(route_entry(value))
+        if entries:
+            jobs.append(entries)
+    return jobs
+
+
+def flag_values(argv, names):
+    """The values of the flags `names` in `argv`, `--flag V` or `--flag=V`."""
+    values = []
+    for index, arg in enumerate(argv):
+        name, equals, value = arg.partition("=")
+        if name in names:
+            value = value if equals else (
+                argv[index + 1] if index + 1 < len(argv) else "")
+            if value:
+                values.append(value)
+    return values
 
 
 def budget_rate(used, target, resets, now):
@@ -132,6 +164,8 @@ def burn_rate(history, pool, now):
         return None
     hours = (parse_time(run[-1]["when"])
              - parse_time(run[0]["when"])).total_seconds() / 3600.0
+    if hours <= 0:
+        return None
     return (run[-1]["used_pct"] - run[0]["used_pct"]) / hours
 
 
@@ -140,8 +174,11 @@ def concurrency_refusal(pool, running):
     limit = pool.get("concurrency")
     if limit is None:
         return None
-    providers = set(pool.get("providers", ()))
-    count = sum(1 for job in running if provider_of(job) in providers)
+    providers = {name.lower() for name in pool.get("providers", ())}
+    count = sum(
+        1 for job in running
+        if any(provider_of(m) in providers
+               for m in ([job] if isinstance(job, str) else job)))
     if count >= limit:
         return ("pool %s is at its concurrency limit: %d running on %s, "
                 "limit %d" % (pool["name"], count,
@@ -176,6 +213,9 @@ def budget_refusal(pool, history, job, now):
         return ("no reading of %s in the last day, which is no answer: "
                 "refused" % name)
     latest = readings[-1]
+    if not latest.get("resets"):
+        return ("the last reading of %s names no reset time, which is no "
+                "answer: refused" % name)
     budget = budget_rate(latest["used_pct"], pool.get("target",
                                                       DEFAULT_TARGET),
                          latest["resets"], now)
@@ -211,7 +251,7 @@ def mark_refusal(model, availability, deciding, now):
     file raises model_chain.ChainError; a file that does not exist is no
     marks."""
     blocked = model_chain.Availability(availability).blocking(
-        model, now, deciding=deciding)
+        route_entry(model), now, deciding=deciding)
     if blocked is None:
         return None
     return "%s is marked exhausted: %s" % (
@@ -229,17 +269,17 @@ def expand(path):
 
 
 def read_pools(path):
-    """The [[pool]] tables of the pools file. A file that does not exist is
-    no pools, so nothing is controlled; one that exists and cannot be read is
-    an error."""
+    """The [[pool]] tables of the pools file. A file that does not exist or
+    cannot be read is an InputError, which main answers with a refusal: a
+    wrong DCFS_POOLS would otherwise turn off every limit."""
     real = expand(path)
     try:
         if real is None:
             raise FileNotFoundError(path)
         with open(real, "rb") as f:
             return tomllib.load(f).get("pool", [])
-    except FileNotFoundError:
-        return []
+    except (OSError, ValueError) as error:
+        raise InputError("pools file", error) from error
 
 
 def read_history(path):
@@ -282,6 +322,9 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     check.add_argument("--queued-at", default="")
     check.add_argument("--running", action="append", default=[],
                        help="a running job's provider or model; repeatable")
+    check.add_argument("--exclude-pid", type=int, action="append",
+                       default=[], help="a pid not to count: the calling "
+                       "foreman's own; repeatable")
     check.add_argument("--running-from-proc", default=None, metavar="ROOT",
                        help="count the running foreman jobs in ROOT "
                        "(/proc) as well")
@@ -312,7 +355,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
            "queued_at": args.queued_at}
     running = list(args.running)
     if args.running_from_proc:
-        running += running_models(args.running_from_proc, os.getpid())
+        running += running_models(
+            args.running_from_proc, {os.getpid(), *args.exclude_pid})
     if args.model:
         try:
             why = mark_refusal(

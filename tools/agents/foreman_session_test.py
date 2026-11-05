@@ -201,6 +201,23 @@ class InboxTest(unittest.TestCase):
         turn, = fixture.calls(fake)
         self.assertIn("m1", turn["text"])
 
+    def test_a_workers_ai_coordinator_is_refused(self):
+        # Its turns never read the neuron meter (foreman.py does, per job).
+        state = os.path.join(self.root, "cf.json")
+
+        done = subprocess.run(
+            fixture.session_argv(
+                state, os.path.join(self.root, "none"), "hi", "--lane",
+                self.lane, "--model",
+                "cloudflare-workers-ai/@cf/zai-org/glm-4.7-flash",
+                "--backend", "opencode"),
+            env=self.environ, capture_output=True, text=True,
+            timeout=fixture.HANG_GUARD_SECONDS)
+
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Workers AI", done.stderr)
+        self.assertFalse(os.path.exists(state))
+
     def test_a_send_to_an_idle_recipient_starts_a_detached_turn(self):
         state, fake = self.coordinator()
         done = self.send(state, fake, "m1")

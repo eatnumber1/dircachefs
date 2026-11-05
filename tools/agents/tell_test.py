@@ -68,8 +68,8 @@ class TellTest(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         call, = self.calls()
         self.assertEqual(
-            call, '["%s/foreman-11.session.json", "please look at F430"]'
-            % self.state)
+            call, '["%s/foreman-11.session.json", "--", '
+            '"please look at F430"]' % self.state)
 
     def test_the_old_number_names_the_foreman_too(self):
         self.assertEqual(self.tell("foreman-5", "hi")[0], 0)
@@ -88,6 +88,29 @@ class TellTest(unittest.TestCase):
             f.write("import sys\nsys.exit(3)\n")
 
         self.assertEqual(self.tell("Hopper", "hi")[0], 3)
+
+    def test_a_message_that_starts_with_a_dash_is_queued_whole(self):
+        self.assertEqual(self.tell("Hopper", "--", "-h")[0], 0)
+        self.assertIn('"--", "-h"]', self.calls()[0])
+
+    def test_every_row_of_the_real_table_is_reachable(self):
+        with open(tell.DEFAULT_EFFORTS, encoding="utf-8") as f:
+            table = tell.foremen(f.read())
+
+        for name in ("hopper", "lamport", "church"):
+            self.assertIn(name, table)
+
+    def test_an_interactive_foreman_is_refused_and_nothing_is_queued(self):
+        os.makedirs(self.state)
+        with open(os.path.join(self.state, "foreman-5.session.json"), "w",
+                  encoding="utf-8") as f:
+            f.write('{"mode": "interactive"}')
+
+        code, _, err = self.tell("Hopper", "hi")
+
+        self.assertEqual(code, 2)
+        self.assertIn("SendMessage", err)
+        self.assertEqual(self.calls(), [])
 
     def test_an_unreadable_table_is_no_answer(self):
         os.unlink(self.efforts)

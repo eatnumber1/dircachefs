@@ -1760,7 +1760,10 @@ first.
   `python3 -I tools/agents/tell.py NAME MESSAGE` (NAME from the table of
   `docs/plan/efforts/README.md`; it queues through `foreman_session.py` and
   lists the valid names when yours is unknown; `tools/agents/README.md`,
-  "tell"), never `SendMessage`, which is Main's, and never by asking Main to
+  "tell"; tell.py refuses a foreman whose session file is marked
+  `"mode": "interactive"`, a live session such as Brooks's, which is reached by
+  `SendMessage` to its session instead), never `SendMessage` to a headless
+  foreman, which is Main's, and never by asking Main to
   relay (Main, 2026-11-05, after four relays: Dijkstra, Hoare twice, Floyd, who
   tried `SendMessage`, could not see an idle foreman and gave up). Send what you
   hold in one message, with the facts and the decision you need, and send

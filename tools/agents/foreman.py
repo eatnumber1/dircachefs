@@ -1754,33 +1754,72 @@ def running_go_jobs(proc_root, own_pid):
     return count
 
 
-def admission_refusal(admission_cmd, model, review_model, priority,
-                      proc_root, environ, deciding=False):
-    """Why admission.py refuses the job, or None: `check --model` for the
-    worker's model and the review's when it differs (the F430 pace and the
-    F494 concurrency of their pools). A command that cannot run, or says
-    nothing, refuses: no answer."""
-    for name in dict.fromkeys(m for m in (model, review_model) if m):
+# A bound on waiting for admission.py or the Workers AI meter, not a
+# measurement: the same 90 s russ approved for the read_* calls of
+# dashboard_lanes.py on 2026-11-05 (F485: one timeout per external call, no
+# retry). It is above the meter's own 15 s per socket operation
+# (cloudflare_meter.TIMEOUT_S, pinned in foreman_test), so a trickling reply
+# is cut off here, not left to the child. A miss is no answer: the job is
+# refused.
+EXTERNAL_TIMEOUT_S = 90
+
+
+def route_entry(backend, model):
+    """`model` as the model_chain entry its backend runs: `max/NAME` for the
+    claude backend, `agy/NAME` for agy, the whole `provider/model` for
+    opencode. The marks and the pools of admission.py are keyed by it."""
+    prefix = {"claude": "max/", "agy": "agy/"}.get(backend, "")
+    return prefix + model.strip()
+
+
+def run_external(cmd, environ, what):
+    """(result, None), or (None, why not): `cmd` run with
+    EXTERNAL_TIMEOUT_S. A command that cannot run or does not answer in time
+    is no answer."""
+    try:
+        return subprocess.run(
+            list(cmd), env=environ, capture_output=True, text=True,
+            timeout=EXTERNAL_TIMEOUT_S), None
+    except OSError as e:
+        return None, f"cannot run {what} ({e}), which is no answer"
+    except subprocess.TimeoutExpired:
+        return None, (f"{what} did not answer within {EXTERNAL_TIMEOUT_S} s, "
+                      "which is no answer")
+
+
+def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
+                      deciding=False):
+    """Why admission.py refuses the job, or None: `check --model` for each
+    of the job's model_chain `entries` (route_entry; the worker's and the
+    review's when it differs): the F430 pace and marks and the F494
+    concurrency of their pools. This process and its parent are not counted
+    as running jobs. A command that cannot run, does not answer in time, or
+    exits 0 without `admitted: ENTRY` is no answer, and refuses."""
+    for name in dict.fromkeys(e for e in entries if e):
         cmd = list(admission_cmd) + [
             "check", "--model", name, "--priority", str(priority),
-            "--running-from-proc", proc_root]
+            "--running-from-proc", proc_root,
+            "--exclude-pid", str(os.getpid()),
+            "--exclude-pid", str(os.getppid())]
         if deciding:
             cmd.append("--deciding")
-        try:
-            res = subprocess.run(cmd, env=environ, capture_output=True,
-                                 text=True)
-        except OSError as e:
-            return f"cannot run admission ({e}), which is no answer"
+        res, why = run_external(cmd, environ, "admission")
+        if why:
+            return why
         if res.returncode != 0:
             return (res.stderr.strip() or
                     f"admission exited {res.returncode} without a reason")
+        if f"admitted: {name}" not in res.stdout.splitlines():
+            return (f"admission exited 0 without saying 'admitted: {name}', "
+                    "which is no answer")
     return None
 
 
 CLOUDFLARE_PROVIDER = "cloudflare-workers-ai"
 # A Workers AI job starts below this share of the day's 10,000 neurons.
 CLOUDFLARE_CEILING_PCT = 95.0
-CLOUDFLARE_READING = re.compile(r"^daily\s+([0-9.]+)% used", re.M)
+CLOUDFLARE_READING = re.compile(r"^daily\s+([0-9]+(?:\.[0-9]+)?)% used",
+                                re.M)
 
 
 def cloudflare_refusal(cloudflare_cmd, models, environ):
@@ -1788,17 +1827,15 @@ def cloudflare_refusal(cloudflare_cmd, models, environ):
 
     Asks cloudflare_meter.py (its stdout is "daily  P% used  resets ...")
     when one of the models is on the cloudflare-workers-ai provider, and
-    refuses at CLOUDFLARE_CEILING_PCT. A meter that cannot run or print a
-    reading is no answer, and refuses.
+    refuses at CLOUDFLARE_CEILING_PCT. A meter that cannot run, does not
+    answer in time or print a reading is no answer, and refuses.
     """
     if not any(m and provider_of(m).strip().lower() == CLOUDFLARE_PROVIDER
                for m in models):
         return None
-    try:
-        res = subprocess.run(list(cloudflare_cmd), env=environ,
-                             capture_output=True, text=True)
-    except OSError as e:
-        return f"cannot run the Workers AI meter ({e}), which is no answer"
+    res, why = run_external(cloudflare_cmd, environ, "the Workers AI meter")
+    if why:
+        return why
     found = CLOUDFLARE_READING.search(res.stdout)
     if res.returncode != 0 or not found:
         return ("cannot read the Workers AI meter ("
@@ -4592,7 +4629,10 @@ def run_foreman(
     # the same thing. A deciding review has the first priority, a job the
     # third (new authoring).
     if admission_cmd:
-        why = admission_refusal(admission_cmd, model, review_model,
+        entries = [route_entry(backend, model)]
+        if mode == "orchestrator":
+            entries.append(route_entry(review_backend, review_model))
+        why = admission_refusal(admission_cmd, entries,
                                 1 if deciding_review else 3, proc_root,
                                 environ, deciding=deciding_review)
         if why:
@@ -4601,8 +4641,10 @@ def run_foreman(
 
     # Workers AI's daily neurons (F414), read from cloudflare_meter.py.
     if cloudflare_cmd:
-        why = cloudflare_refusal(cloudflare_cmd, (model, review_model),
-                                 environ)
+        why = cloudflare_refusal(
+            cloudflare_cmd,
+            (model, review_model if mode == "orchestrator" else None),
+            environ)
         if why:
             print(f"foreman: {why}; not starting.", file=sys.stderr)
             return end(2, f"refused: {why}")

@@ -177,7 +177,9 @@ class ConcurrencyTest(unittest.TestCase):
     def test_the_provider_of_a_model_is_the_part_before_the_slash(self):
         self.assertEqual(admission.provider_of("ollama-cloud/kimi-k3"),
                          "ollama-cloud")
-        self.assertEqual(admission.provider_of("sonnet"), "sonnet")
+        self.assertEqual(admission.provider_of("sonnet"), "claude")
+        self.assertEqual(admission.provider_of("max/opus"), "claude")
+        self.assertEqual(admission.provider_of("agy/gemini-x"), "agy")
 
 
 class ModelTest(unittest.TestCase):
@@ -233,10 +235,75 @@ class ModelTest(unittest.TestCase):
                     f.write("\0".join(argv).encode() + b"\0")
             os.makedirs(os.path.join(proc, "self"))
 
-            models = admission.running_models(proc, 14)
+            jobs = admission.running_models(proc, {14})
 
-        self.assertEqual(sorted(models), [
-            "claude-x", "ollama-cloud/glm", "ollama-cloud/kimi-k3"])
+        # One entry per process, not per flag.
+        self.assertEqual(sorted(jobs), [
+            ["max/claude-x", "ollama-cloud/glm"], ["ollama-cloud/kimi-k3"]])
+
+    def test_a_process_with_two_models_of_a_pool_counts_once(self):
+        pool = {"name": "Ollama Pro", "concurrency": 2,
+                "providers": ["ollama-cloud"]}
+        jobs = [["ollama-cloud/a", "ollama-cloud/b"]]
+
+        self.assertIsNone(admission.concurrency_refusal(pool, jobs))
+
+    def test_the_backend_of_a_process_names_its_pool_provider(self):
+        with tempfile.TemporaryDirectory() as proc:
+            for pid, argv in (
+                    ("11", ["python3", "-I", "/x/foreman.py", "--backend",
+                            "agy", "--model", "gemini-x"]),
+                    ("12", ["python3", "-I", "/x/foreman.py", "--model",
+                            "opus"])):
+                os.makedirs(os.path.join(proc, pid))
+                with open(os.path.join(proc, pid, "cmdline"), "wb") as f:
+                    f.write("\0".join(argv).encode() + b"\0")
+
+            jobs = admission.running_models(proc, set())
+
+        self.assertEqual(sorted(jobs), [["agy/gemini-x"], ["max/opus"]])
+
+    def test_two_readings_at_one_time_give_no_burn_rate(self):
+        history = [reading("P", 0, 40.0), reading("P", 0, 41.0)]
+
+        self.assertIsNone(admission.burn_rate(history, "P", NOW))
+
+    def test_a_reading_with_no_reset_time_is_no_budget_not_a_crash(self):
+        pool = {"name": "P", "kind": "weekly"}
+        row = dict(reading("P", 0, 40.0), resets=None)
+
+        reason = admission.budget_refusal(pool, [row], {}, NOW)
+
+        self.assertIn("reset", reason)
+
+    def test_providers_are_compared_in_lower_case(self):
+        pool = {"name": "P", "concurrency": 1, "providers": ["Ollama-Cloud"]}
+
+        reason = admission.concurrency_refusal(pool, [["ollama-cloud/a"]])
+
+        self.assertIn("concurrency limit", reason)
+
+    def test_a_route_mark_refuses_a_bare_claude_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marks = os.path.join(tmp, "marks.json")
+            with open(marks, "w", encoding="utf-8") as f:
+                json.dump({"marks": {"max": {
+                    "until": None, "reason": "weekly 4% left"}}}, f)
+
+            why = admission.mark_refusal("opus", marks, True, NOW)
+
+        self.assertIn("weekly 4% left", why)
+
+    def test_an_agy_model_mark_refuses_the_agy_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marks = os.path.join(tmp, "marks.json")
+            with open(marks, "w", encoding="utf-8") as f:
+                json.dump({"marks": {"agy/gemini-x": {
+                    "until": None, "reason": "quota"}}}, f)
+
+            why = admission.mark_refusal("agy/gemini-x", marks, True, NOW)
+
+        self.assertIn("quota", why)
 
 
 class CommandTest(unittest.TestCase):
@@ -296,14 +363,27 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("concurrency", err)
 
-    def test_a_missing_pools_file_means_no_pools_and_admits(self):
+    def test_a_missing_pools_file_is_no_answer_and_refuses(self):
         os.remove(self.pools)
 
-        code, out, err = self.run_main("--model", "claude-opus-5-5",
-                                       "--priority", "3")
+        code, _, err = self.run_main("--model", "claude-opus-5-5",
+                                     "--priority", "3")
+
+        self.assertEqual(code, 1)
+        self.assertIn("pools", err)
+
+    def test_excluded_pids_are_not_counted(self):
+        with tempfile.TemporaryDirectory() as proc:
+            os.makedirs(os.path.join(proc, "21"))
+            with open(os.path.join(proc, "21", "cmdline"), "wb") as f:
+                f.write(b"python3\0-I\0/x/foreman.py\0--model\0"
+                        b"ollama-cloud/a\0")
+
+            code, _, err = self.run_main(
+                "--model", "ollama-cloud/b", "--priority", "3",
+                "--running-from-proc", proc, "--exclude-pid", "21")
 
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("admitted", out)
 
     def test_a_missing_history_leaves_a_pace_pool_without_a_reading(self):
         with open(self.pools, "a", encoding="utf-8") as f:
