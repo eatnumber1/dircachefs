@@ -601,9 +601,9 @@ def load_config(seed, overlay):
 def merge_config(seed, local):
     """Returns local values over seed values, recursively by table key.
 
-    A role's `models` and `tiers` go together: a local table that sets
-    `models` and not `tiers` drops the seed's `tiers`, which would no longer
-    match.
+    A role's `models`, `tiers` and `tier_penalty` go together: a local table
+    that sets `models` and not `tiers` drops the seed's `tiers` and
+    `tier_penalty`, which would no longer match.
     """
     result = dict(seed)
     for key, value in local.items():
@@ -611,6 +611,7 @@ def merge_config(seed, local):
             merged = merge_config(result[key], value)
             if "models" in value and "tiers" not in value:
                 merged.pop("tiers", None)
+                merged.pop("tier_penalty", None)
             value = merged
         result[key] = value
     return result

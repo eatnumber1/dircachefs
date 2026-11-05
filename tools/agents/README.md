@@ -4515,7 +4515,7 @@ merges the optional local overlay by table key; local values win. Missing
 local files are fine; a missing seed is an error naming its path. Arrays,
 including `models`, `tiers` and `[[pool]]`, replace as a whole rather than
 appending. A local table that sets `models` without `tiers` drops the
-seed's `tiers`, which would no longer match.
+seed's `tiers` and `tier_penalty`, which would no longer match.
 
 The chain overlay is `~/.config/dcfs/model_chains.toml`, with
 `$DCFS_MODEL_CHAINS` or `--chains` selecting another overlay. The pool overlay

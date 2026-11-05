@@ -93,7 +93,8 @@ class RoutingConfigTest(unittest.TestCase):
 
     def test_local_models_without_tiers_drop_the_seeds_tiers(self):
         self.assertEqual(model_chain.merge_config(
-            {"role": {"models": ["a", "b"], "tiers": [0, 1], "k": 1}},
+            {"role": {"models": ["a", "b"], "tiers": [0, 1],
+                      "tier_penalty": 1.0, "k": 1}},
             {"role": {"models": ["c"]}}),
                          {"role": {"models": ["c"], "k": 1}})
         self.assertEqual(model_chain.merge_config(
