@@ -59,6 +59,11 @@
 (* lists none (the regression of S4, which made the sandbox the default    *)
 (* without it).                                                            *)
 (*                                                                         *)
+(* The callers (jb) are the environment actors outside the modelled lane    *)
+(* that dispatch jobs to the sandbox: a job whose lane is a lane checkout   *)
+(* runs; one whose lane is the main checkout is refused, exit 2, and never  *)
+(* runs. See "The callers" below.                                           *)
+(*                                                                         *)
 (* `Bug` selects a known bug (formal/known_bugs/lane_containment_*.cfg); the *)
 (* controls run the same constants with Bug = "none". `last` is an output-  *)
 (* only observation of the step taken, for the trace spec; View drops it.   *)
@@ -78,9 +83,9 @@ BugNames == {"none", "scratch_in_source", "daemon_survives_kill",
              "merge_without_check", "refused_request_writes_main",
              "restart_forgets_taken", "restart_refuses_merged",
              "fetch_into_main_first",
-             "answers_writable", "no_worker_kvm"}
+             "answers_writable", "no_worker_kvm", "sweep_lane_main"}
 AllOps == {"exec", "read", "write", "bazel", "spawn", "check", "exit",
-           "crash", "gate_slot", "submit", "guest"}
+           "crash", "gate_slot", "submit", "guest", "dispatch"}
 ASSUME /\ Bug \in BugNames
        /\ WorkerOps \subseteq AllOps
        /\ MaxOps \in Nat /\ MaxFmCrashes \in Nat
@@ -152,6 +157,20 @@ Procs == {"L", "I", "W", "S1", "S2"}   \* launcher/monitor, init, payload, kids
 NsOthers == {"W", "S1", "S2"}          \* the PID namespace besides init
 Isolated == Bug # "daemon_survives_kill"   \* the lane has a PID namespace
 
+\* The callers (lane_containment.tla, "The callers" below, next to their
+\* actions): the kinds of starter of jobs outside the modelled lane.
+Callers == {"sweep", "cron", "wake", "foreman_session", "collector"}
+JobStates == {"idle", "asked", "ran", "refused"}
+\* The lane a caller's job passes: "lane" (a lane checkout) or "main" (the
+\* main checkout). In the design every caller passes a lane checkout (a job
+\* runs in the lane it serves); the bug sweep_lane_main is the sweep as
+\* written, whose job passes the main checkout (config.repo).
+CallerLane(c) ==
+    IF Bug = "sweep_lane_main" /\ c = "sweep" THEN "main" ELSE "lane"
+\* The sandbox's answer to a job: the run starts ("ran") or the lane is
+\* refused ("refused"), by the lane the caller passed.
+JobRes(c) == IF CallerLane(c) = "lane" THEN "ran" ELSE "refused"
+
 (***************************************************************************)
 (* The launch configuration and the mounts. The configuration is what the   *)
 (* foreman gives the launcher (lane_sandbox.h Config). `Made` is what the   *)
@@ -198,10 +217,11 @@ VARIABLES
     fm,     \* [st, sent, stop, asked, crashes]: the foreman
     ops,    \* the worker's file operations so far
     rv,     \* the runner and its one request (see "The runner")
+    jb,     \* caller -> the state of its job (see "The callers")
     last    \* output only: the step just taken, for the trace spec
 
-vars == <<mnt, pst, sess, io, chk, fm, ops, rv, last>>
-liveVars == <<mnt, pst, sess, io, chk, fm, ops, rv>>
+vars == <<mnt, pst, sess, io, chk, fm, ops, rv, jb, last>>
+liveVars == <<mnt, pst, sess, io, chk, fm, ops, rv, jb>>
 View == liveVars
 
 Init ==
@@ -219,6 +239,7 @@ Init ==
              v |-> "none", ans |-> "none", wrote |-> FALSE, rn |-> "up",
              nc |-> 0, mainBy |-> {}, fetched |-> FALSE,
              gate |-> "none", objw |-> FALSE, recov |-> FALSE]
+    /\ jb = [c \in Callers |-> "idle"]
     /\ last = <<"init">>
 
 (***************************************************************************)
@@ -257,7 +278,7 @@ Launch ==
         IF p \in {"L", "W"} \/ (p = "I" /\ Isolated) THEN "alive" ELSE "none"]
     /\ fm' = [fm EXCEPT !.st = "running"]
     /\ last' = <<"launch", Declared, ExtraMade \o Declared>>
-    /\ UNCHANGED <<rv, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, sess, io, chk, ops, jb>>
 
 (***************************************************************************)
 (* The worker. An attempt costs an operation, whatever its result. Exec and *)
@@ -270,7 +291,7 @@ Access(ev, p) ==
     /\ WorkerUp /\ ops < MaxOps
     /\ ops' = ops + 1
     /\ last' = <<ev, p, IF Exists(p) THEN "ok" ELSE "ENOENT">>
-    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, fm>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, fm, jb>>
 
 Exec(p) == Access("exec", p)
 Read(p) == Access("read", p)
@@ -322,7 +343,7 @@ GateSlot ==
                  THEN @ \cup {"g_slots"} ELSE @]
     /\ ops' = ops + 1
     /\ last' = <<"gate_slot", GateRes>>
-    /\ UNCHANGED <<rv, mnt, pst, sess, chk, fm>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, chk, fm, jb>>
 
 \* by = "worker": any write; "bazel": the nested Bazel's disk cache and output
 \* base; "check": the recorded check's scratch.
@@ -349,7 +370,7 @@ Write(by, p) ==
                                     THEN @ \cup {"sandbox"} ELSE @]
     /\ ops' = ops + 1
     /\ last' = <<"write", by, p, WriteRes(p)>>
-    /\ UNCHANGED <<mnt, pst, sess, chk, fm>>
+    /\ UNCHANGED <<mnt, pst, sess, chk, fm, jb>>
 
 \* fork, and setsid for a daemon. A child inherits its parent's session.
 Spawn(par, c, s) ==
@@ -359,7 +380,7 @@ Spawn(par, c, s) ==
     /\ pst' = [pst EXCEPT ![c] = "alive"]
     /\ sess' = [sess EXCEPT ![c] = IF s = "own" THEN "own" ELSE sess[par]]
     /\ last' = <<"spawn", par, c, IF s = "own" THEN "own" ELSE sess[par]>>
-    /\ UNCHANGED <<rv, mnt, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, io, chk, fm, ops, jb>>
 
 (***************************************************************************)
 (* The recorded check (lane_acceptance MakeScratch; the diff-coverage       *)
@@ -375,13 +396,13 @@ CheckBegin(sd) ==
     /\ chk' = [phase |-> "running", scratch |-> sd, evidence |-> EvidenceTree,
                res |-> "none"]
     /\ last' = <<"check_begin", sd>>
-    /\ UNCHANGED <<rv, mnt, pst, sess, io, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, fm, ops, jb>>
 
 CheckEnd(r) ==
     /\ "check" \in WorkerOps /\ WorkerUp /\ chk.phase = "running"
     /\ chk' = [chk EXCEPT !.phase = "done", !.evidence = {}, !.res = r]
     /\ last' = <<"check_result", r>>
-    /\ UNCHANGED <<rv, mnt, pst, sess, io, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, fm, ops, jb>>
 
 (***************************************************************************)
 (* Ends. The payload exits, or the launcher or the payload crashes.         *)
@@ -390,13 +411,13 @@ WorkerExits ==
     /\ "exit" \in WorkerOps /\ WorkerUp
     /\ pst' = [pst EXCEPT !["W"] = "dead"]
     /\ last' = <<"exit", "W", "self">>
-    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops, jb>>
 
 Crash(p) ==
     /\ "crash" \in WorkerOps /\ p \in {"L", "W"} /\ pst[p] = "alive"
     /\ pst' = [pst EXCEPT ![p] = "dead"]
     /\ last' = <<"crash", p>>
-    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops, jb>>
 
 (***************************************************************************)
 (* The kernel and bubblewrap, step by step (lane-sandbox-2026-10-27.md, 4). *)
@@ -412,28 +433,28 @@ InitExits ==
     /\ (pst["L"] = "dead" \/ pst["W"] = "dead")
     /\ pst' = [pst EXCEPT !["I"] = "exiting"]
     /\ last' = <<"exit", "I", "trigger">>
-    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops, jb>>
 
 NsZap(p) ==
     /\ Isolated /\ p \in NsOthers /\ pst[p] = "alive"
     /\ pst["I"] \in {"exiting", "dead"}
     /\ pst' = [pst EXCEPT ![p] = "dead"]
     /\ last' = <<"exit", p, "zap">>
-    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops, jb>>
 
 InitReaped ==
     /\ Isolated /\ pst["I"] = "exiting"
     /\ \A q \in NsOthers : pst[q] # "alive"
     /\ pst' = [pst EXCEPT !["I"] = "dead"]
     /\ last' = <<"exit", "I", "reaped">>
-    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops, jb>>
 
 MonitorExits ==
     /\ pst["L"] = "alive"
     /\ IF Isolated THEN pst["I"] = "dead" ELSE pst["W"] = "dead"
     /\ pst' = [pst EXCEPT !["L"] = "dead"]
     /\ last' = <<"exit", "L", "monitor">>
-    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, fm, ops, jb>>
 
 (***************************************************************************)
 (* The foreman. The stop request is durable (the run directory). KillBegin  *)
@@ -452,14 +473,14 @@ FmAsk ==
     /\ fm.st \notin {"idle", "done"} /\ ~fm.asked
     /\ fm' = [fm EXCEPT !.stop = TRUE, !.asked = TRUE]
     /\ last' = <<"stop_requested">>
-    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops, jb>>
 
 FmKillBegin ==
     /\ fm.st = "running" /\ fm.stop
     /\ fm' = [fm EXCEPT !.st = "killing", !.sent = FALSE,
                         !.stop = (Bug # "kill_lost_on_crash")]
     /\ last' = <<"kill_begin">>
-    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops, jb>>
 
 Signalled == IF Isolated THEN {"L"} ELSE {"L", "W", "S1", "S2"}
 KillTargets == {p \in Signalled : pst[p] = "alive" /\ sess[p] = "lane"}
@@ -469,27 +490,27 @@ FmKillSend ==
     /\ pst' = [p \in Procs |-> IF p \in KillTargets THEN "dead" ELSE pst[p]]
     /\ fm' = [fm EXCEPT !.sent = TRUE]
     /\ last' = <<"kill", KillTargets>>
-    /\ UNCHANGED <<rv, mnt, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, sess, io, chk, ops, jb>>
 
 FmDone ==
     /\ fm.st \in {"running", "killing"}
     /\ \A q \in Watched : pst[q] = "dead"
     /\ fm' = [fm EXCEPT !.st = "done", !.stop = FALSE]
     /\ last' = <<"done">>
-    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops, jb>>
 
 FmCrash ==
     /\ fm.st \in {"running", "killing"} /\ fm.crashes < MaxFmCrashes
     /\ fm' = [fm EXCEPT !.st = "down", !.sent = FALSE,
                         !.crashes = @ + 1]
     /\ last' = <<"fm_crash">>
-    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops, jb>>
 
 FmRestart ==
     /\ fm.st = "down"
     /\ fm' = [fm EXCEPT !.st = "running"]
     /\ last' = <<"fm_restart">>
-    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, io, chk, ops, jb>>
 
 (***************************************************************************)
 (* The runner (deploy design: docs/plan/notes/lane-containment-deploy-    *)
@@ -522,7 +543,7 @@ Submit(k) ==
     /\ rv' = [rv EXCEPT !.st = "incoming", !.kind = k]
     /\ io' = [io EXCEPT !.written = @ \cup {"a_in"}]
     /\ last' = <<"submit", k>>
-    /\ UNCHANGED <<mnt, pst, sess, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, chk, fm, ops, jb>>
 
 RunnerUp == rv.rn = "up"
 
@@ -530,7 +551,7 @@ RunnerTake(v) ==
     /\ RunnerUp /\ rv.st = "incoming"
     /\ rv' = [rv EXCEPT !.st = "taken", !.valid = v]
     /\ last' = <<"runner_take", v>>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 \* A request that is not valid is refused and runs nothing. The bug
 \* refused_request_writes_main fetches before it validates.
@@ -541,7 +562,7 @@ RunnerRefuse ==
                         !.mainBy = IF Bug = "refused_request_writes_main"
                                    THEN @ \cup {"runner"} ELSE @]
     /\ last' = <<"runner_refuse">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 \* main's `merge_lane --check`: it changes nothing. A `check` request ends
 \* here; a `merge` request goes on to RunnerMerge if it passed.
@@ -554,7 +575,7 @@ RunnerCheck(r) ==
         !.v = IF r = "fail" THEN "refused"
               ELSE IF rv.kind = "check" THEN "granted" ELSE "none"]
     /\ last' = <<"runner_check", r>>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 \* The runner owns a checkout at main's tip (design note, 5.4). It runs main's
 \* merge_lane there, with DCFS_MAIN_REPO naming it: the lane's branch is
@@ -575,7 +596,7 @@ RunnerFetch ==
         !.mainBy = IF Bug = "fetch_into_main_first"
                    THEN @ \cup {"runner"} ELSE @]
     /\ last' = <<"runner_fetch">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 RunnerGate(r) ==
     /\ RunnerUp /\ rv.st = "taken" /\ rv.fetched /\ rv.gate = "none"
@@ -583,7 +604,7 @@ RunnerGate(r) ==
                         !.st = IF r = "fail" THEN "worked" ELSE "taken",
                         !.v = IF r = "fail" THEN "refused" ELSE "none"]
     /\ last' = <<"runner_gate", r>>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 \* May the runner write main for this merge? The bug merge_without_check
 \* skips the check and the gates.
@@ -596,7 +617,7 @@ RunnerPublish ==
     /\ Publishable /\ ~rv.objw
     /\ rv' = [rv EXCEPT !.objw = TRUE, !.mainBy = @ \cup {"runner"}]
     /\ last' = <<"runner_publish">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 \* The fast-forward of main's ref and tree: one atomic step recorded in
 \* rv.wrote; the answer is a later step (RunnerAnswer), so a crash between
@@ -606,7 +627,7 @@ RunnerMerge ==
     /\ Publishable /\ rv.objw
     /\ rv' = [rv EXCEPT !.st = "worked", !.v = "granted", !.wrote = TRUE]
     /\ last' = <<"runner_merge">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 \* keep_ref (`git -C main fetch LANE B:refs/heads/keep-N`) stores the pack in
 \* main before it creates the ref, so a crash falls between the two: they are
@@ -618,20 +639,20 @@ RunnerKeepFetch ==
     /\ ~rv.objw
     /\ rv' = [rv EXCEPT !.objw = TRUE, !.mainBy = @ \cup {"runner"}]
     /\ last' = <<"runner_keep_fetch">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 RunnerKeepRef ==
     /\ RunnerUp /\ rv.st = "taken" /\ rv.valid /\ rv.kind = "keep_ref"
     /\ rv.objw
     /\ rv' = [rv EXCEPT !.st = "worked", !.v = "granted", !.wrote = TRUE]
     /\ last' = <<"runner_keep_ref">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 RunnerAnswer ==
     /\ RunnerUp /\ rv.st = "worked"
     /\ rv' = [rv EXCEPT !.st = "answered", !.ans = rv.v]
     /\ last' = <<"runner_answer", rv.v>>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 (***************************************************************************)
 (* A stated simplification: RunnerCrash needs a request in flight          *)
@@ -662,7 +683,7 @@ RunnerCrash ==
     /\ rv.st \in {"incoming", "taken", "worked"}
     /\ rv' = [rv EXCEPT !.rn = "down", !.nc = @ + 1]
     /\ last' = <<"runner_crash">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 \* A restart answers every request it had taken from main's own state. If the
 \* merge's objects are in main but its fast-forward is not (a crash between
@@ -689,7 +710,7 @@ RunnerRestart ==
               ELSE IF rv.wrote \/ Completes THEN "granted"
               ELSE "refused"]
     /\ last' = <<"runner_restart">>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, jb>>
 
 RunnerWork ==
     \/ \E v \in BOOLEAN : RunnerTake(v)
@@ -697,6 +718,61 @@ RunnerWork ==
     \/ RunnerFetch \/ (\E r \in {"pass", "fail"} : RunnerGate(r))
     \/ RunnerPublish \/ RunnerMerge \/ RunnerKeepFetch \/ RunnerKeepRef
     \/ RunnerAnswer
+
+(***************************************************************************)
+(* The callers' actions (the values above: Callers, JobStates, CallerLane,  *)
+(* JobRes). Dispatch is the caller asking for a job's run; JobAnswer is the *)
+(* sandbox's answer at the start of the run (foreman.py lane_sandbox_flags, *)
+(* a refusal before setup_git_branch touches the lane, deploy note, item    *)
+(* 16): a lane checkout is accepted and the job runs; the main checkout is  *)
+(* refused, exit 2, nothing started (item 14; foreman_test                  *)
+(* test_a_run_on_the_main_checkout_is_refused_and_leaves_it_alone). A job   *)
+(* that ran is abstract: the containment of the run itself is Launch and    *)
+(* the worker's actions above. The two are enabled only when WorkerOps has  *)
+(* "dispatch", so the configurations above do not change; they are not      *)
+(* worker operations (the caller is outside the lane): they cost no op and  *)
+(* are taken when the worker is gone.                                       *)
+(*                                                                         *)
+(* jb is per caller: idle, asked (dispatched, the answer pending), ran,     *)
+(* refused. A caller dispatches again once its job ran or was refused (a    *)
+(* cron line fires again; a sweep refused today is scheduled again          *)
+(* tomorrow), so a bug whose refusal never clears is a behavior of the      *)
+(* model, not one dispatch.                                                 *)
+(*                                                                         *)
+(* The five callers of 2026-11-04 (README-lane-containment.md, "Callers",   *)
+(* has the table and the rule):                                             *)
+(*  "sweep"           tools/agents/sweeps.py run_foreman (step 25.69): a    *)
+(*                    `foreman --single --read-only` job whose lane is the  *)
+(*                    checkout sweeps.py is given -- config.repo, the main  *)
+(*                    checkout, as it is written today (the bug             *)
+(*                    sweep_lane_main); the design puts the job in a lane.  *)
+(*  "cron"            a cron line's own job (russ's crontab: the sweeps,    *)
+(*                    Lamport's check at :41, the dated wake of F38): the   *)
+(*                    lane the scheduled job serves.                        *)
+(*  "wake"            the run-end wake (foreman.py's wake-orchestrator      *)
+(*                    call, followups.wake_new from the dashboard's         *)
+(*                    refresh): the lane the woken session runs in.         *)
+(*  "foreman_session" foreman_session.py send() (a coordinator's turn,      *)
+(*                    cwd the lane it saved): that lane.                    *)
+(*  "collector"       the dashboard's collectors (dashboard.py refresh, by  *)
+(*                    the dcfs-dashboard-refresh.timer and foreman at a     *)
+(*                    run's end): the lane the collect serves.              *)
+(***************************************************************************)
+Dispatch(c) ==
+    /\ "dispatch" \in WorkerOps
+    /\ jb[c] \in {"idle", "ran", "refused"}
+    /\ jb' = [jb EXCEPT ![c] = "asked"]
+    /\ last' = <<"dispatch", c>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, rv>>
+
+JobAnswer(c) ==
+    /\ "dispatch" \in WorkerOps
+    /\ jb[c] = "asked"
+    /\ jb' = [jb EXCEPT ![c] = JobRes(c)]
+    /\ last' = <<"job_answer", c, JobRes(c)>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, rv>>
+
+CallerWork == \E c \in Callers : Dispatch(c) \/ JobAnswer(c)
 
 Next ==
     \/ Launch
@@ -715,6 +791,7 @@ Next ==
     \/ FmCrash \/ FmRestart
     \/ \E k \in RqKinds : Submit(k)
     \/ RunnerWork \/ RunnerCrash \/ RunnerRestart
+    \/ CallerWork
 
 Spec == Init /\ [][Next]_vars
 
@@ -733,6 +810,8 @@ Fairness ==
     /\ WF_liveVars(FmKillBegin) /\ WF_liveVars(FmKillSend)
     /\ WF_liveVars(FmDone) /\ WF_liveVars(FmRestart)
     /\ WF_liveVars(RunnerWork) /\ WF_liveVars(RunnerRestart)
+    /\ \A c \in Callers :
+          WF_liveVars(Dispatch(c)) /\ WF_liveVars(JobAnswer(c))
 
 LiveSpec == Spec /\ Fairness
 
@@ -746,6 +825,12 @@ KilledThenDead == fm.asked ~> (\A p \in Procs : Dead(p))
 \* A submitted request is answered, granted or refused, whatever the runner's
 \* crash.
 EveryRequestAnswered == (rv.st # "none") ~> (rv.st = "answered")
+\* Every job a caller dispatched eventually runs: the sandbox accepted the
+\* lane it passed. A job whose lane is the main checkout is refused and
+\* never runs, whatever the caller re-dispatches (the sweep that passed the
+\* main checkout, 2026-11-04).
+EveryDispatchedJobRuns ==
+    \A c \in Callers : (jb[c] = "asked") ~> (jb[c] = "ran")
 
 (***************************************************************************)
 (* The safety properties.                                                   *)
@@ -879,4 +964,5 @@ TypeOK ==
     /\ rv.fetched \in BOOLEAN /\ rv.gate \in {"none", "pass", "fail"}
     /\ rv.nc \in 0..RunnerCrashMax
     /\ rv.mainBy \subseteq {"runner", "sandbox"}
+    /\ jb \in [Callers -> JobStates]
 =============================================================================

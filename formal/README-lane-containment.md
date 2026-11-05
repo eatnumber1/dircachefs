@@ -19,8 +19,9 @@ Contents:
 2. [Properties](#properties)
 3. [Configurations](#configurations)
 4. [Known bugs](#known-bugs)
-5. [What it does not cover](#what-it-does-not-cover)
-6. [Trace validation](#trace-validation)
+5. [Callers](#callers)
+6. [What it does not cover](#what-it-does-not-cover)
+7. [Trace validation](#trace-validation)
 
 ## What it models
 
@@ -30,7 +31,10 @@ namespace) and the payload, the worker (`W`). The worker executes and reads
 files, writes files, spawns children and daemons (`S1`, `S2`), runs a nested
 Bazel, takes a slot of the Bazel gate and runs a recorded check. The foreman
 launches, takes a stop request, signals the launcher and records the lane done.
-The launcher, the worker and the foreman can die at any step.
+The launcher, the worker and the foreman can die at any step. Outside the
+lane, the callers ("Callers" below) dispatch the jobs that start runs, and
+the sandbox answers at the start of each run: a job whose lane is a lane
+checkout runs, one whose lane is the main checkout is refused, exit 2.
 
 Paths are atoms. A host directory a bind can name is a root with the files under
 it. A path's backing is the last bind that covers it (mount order matters),
@@ -75,6 +79,7 @@ left (`kernel/exit.c` `forget_original_parent`, `kernel/pid_namespace.c`
 | `chk` | the recorded check: phase, scratch directory, `evidence`, result |
 | `fm` | the foreman: state, `sent`, the durable `stop` request, `asked`, crashes |
 | `ops`, `last` | the worker's operations so far; the step just taken (output only) |
+| `jb` | per caller: `idle`, `asked` (dispatched, the answer pending), `ran`, `refused` |
 
 | Action | Stands for |
 |---|---|
@@ -89,6 +94,7 @@ left (`kernel/exit.c` `forget_original_parent`, `kernel/pid_namespace.c`
 | `InitExits`, `NsZap(p)`, `InitReaped`, `MonitorExits` | bubblewrap and the kernel |
 | `FmAsk`, `FmKillBegin`, `FmKillSend`, `FmDone` | the stop request, the foreman's record, `StopAll`'s signal, its wait |
 | `FmCrash`, `FmRestart` | the run owner dying and the next start |
+| `Dispatch(c)`, `JobAnswer(c)` | the caller's job, and the sandbox's answer at the run's start (`lane_sandbox_flags`): a lane checkout runs, the main checkout is refused, exit 2 |
 
 The note's section 8 has the code each stands for. `exec` and `read` change no
 state of the model (nothing is pinned, so there is nothing to record); they stay
@@ -123,13 +129,15 @@ Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
   `BuildBwrapArgv`) and the guest test's `EROFS` for main under foreman's flags
   (`lane_sandbox_guest_test.cc:ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`).
 
-Liveness, with fairness (`LiveSpec`): `RanOrKilled`, `KilledThenDead`. The
-note's section 4 states each.
+Liveness, with fairness (`LiveSpec`): `RanOrKilled`, `KilledThenDead`,
+`EveryRequestAnswered` (the runner's) and `EveryDispatchedJobRuns` (the
+callers', "Callers" below). The note's section 4 states the first two.
 
 Fairness: before a stop was asked for, the worker exits or the stop comes; the
 kernel's steps and the foreman's are taken. Nothing makes the worker exit after
 the stop request, so only the kill ends a worker that hangs. Crashes and the
-worker's file operations have no fairness.
+worker's file operations have no fairness. The runner's steps and its restart
+are taken, and so are each caller's dispatch and the sandbox's answer to it.
 
 ## Configurations
 
@@ -146,6 +154,7 @@ coverage reports (`coverage/`) for them. All are in the small band but
 | `lane_containment_all_ops_test` | every operation but `submit`, spawn and a guest run too, one file operation | no error | 107,881 (624,499 generated; 41 s) |
 | `lane_containment_runner_test` | submit, write; one runner crash; every invariant | no error | 7,641 (23,983 generated) |
 | `lane_containment_runner_liveness_test` | submit; `LiveSpec`, `EveryRequestAnswered` | no error | see the test log |
+| `lane_containment_callers_liveness_test` | the callers' dispatch; `LiveSpec`, `EveryDispatchedJobRuns` | no error | 2,187 (12,880 generated; 7 s) |
 | `lane_containment_liveness_test` | spawn, exit, crash; `LiveSpec` | no error | 1,241 (4,997 generated) |
 | `lane_containment_<bug>_control_test` | the bug's constants, `Bug = "none"` | no error | 3 to 492 |
 | `lane_containment_reach_*_test` | `Bug = "none"` | the expected `Reach*` violation | 3 to 96 |
@@ -249,6 +258,53 @@ Removed with the trim (the history keeps them, and so does the unmerged branch
 `step-N-b` for the last): `host_binary` (`Hermetic`), `no_disk_cache_bind`
 (`CacheShared`), and the network and repository-cache bugs of step N-b.
 
+## Callers
+
+Added 2026-11-04 for the slice "model callers" (russ: "If we didn't see the
+issue with the sweep ahead of time it means we don't have it in our formal
+model"): until then no action of the model stood for the jobs that start
+runs, so nothing could say that the sweep's job, whose lane was the main
+checkout, was refused by the sandbox and never ran. The callers are
+environment actors outside the modelled lane: each dispatches a job, and the
+sandbox answers at the start of the run (`foreman.py`
+`lane_sandbox_flags`, a refusal before `setup_git_branch` touches the lane,
+deploy note item 16): a job whose lane is a lane checkout runs; one whose
+lane is the main checkout is refused, exit 2, nothing started
+(`tools/agents/foreman_test.py`
+`test_a_run_on_the_main_checkout_is_refused_and_leaves_it_alone`).
+
+**The rule: every new caller of the sandbox is added to the model as part of
+the change that adds it**: its kind in `Callers`, the lane its job passes
+in `CallerLane`, and a row in the table below, in the same commit. A caller
+the model does not name is the gap that hid the sweep.
+
+| Kind | Stands for | The job | Lane in the model |
+|---|---|---|---|
+| `sweep` | `tools/agents/sweeps.py` `run_foreman` (step 25.69), whether a cron line or a hand run starts it | the sweep's `foreman --single --read-only` job | a lane checkout; as written today the main checkout (`config.repo`), the bug below |
+| `cron` | a cron line's own job (russ's crontab: Lamport's check at :41 every 2 h, the dated wake of F38; the sweeps' lines are the `sweep` caller's job) | the script the line runs | the lane the scheduled job serves |
+| `wake` | the run-end wake (`foreman.py`'s `wake-orchestrator.sh` call; `followups.wake_new` from the dashboard's refresh) | the wake delivery | the lane the woken session runs in |
+| `foreman_session` | `foreman_session.py` `send()`, a coordinator's turn, `cwd` the lane it saved | the turn | that lane |
+| `collector` | the dashboard's collectors (`dashboard.py refresh`, by the `dcfs-dashboard-refresh.timer` and by foreman at a run's end) | the collect | the lane the collect serves |
+
+A caller dispatches again once its job ran or was refused (a cron line fires
+again; a sweep refused today is scheduled again tomorrow), so a refusal that
+never clears is a behavior of the model, not one dispatch. The job that ran
+is one step: the run's own containment is the rest of the model (`Launch`
+and the worker's actions), not the job record.
+
+Known bug:
+
+| `Bug` | Test | Violation | Shortest counterexample |
+|---|---|---|---|
+| `sweep_lane_main` | `known_bug_lane_containment_sweep_lane_main_test` (control: `lane_containment_callers_liveness_test`) | `EveryDispatchedJobRuns` (temporal) | the sweep dispatches; the sandbox refuses (exit 2, nothing started); the cron line dispatches again; refused again |
+
+The callers' lanes are the design's (a job runs in the lane it serves), not
+a measured map of today's processes: the refresh and the cron-started
+scripts run host-side, unwrapped, today, and the sweep's job is in the main
+checkout (the bug). A change that adds or rewires a caller updates its row
+here in the same commit; where the change moves a job into the sandbox, the
+model then says which lane it passes and whether the job still runs.
+
 ## What it does not cover
 
 Listed in the note's section 10. Plainly:
@@ -323,6 +379,8 @@ model's state as it is. An emitter writes one such line for every process in
 | `runner_refuse`, `runner_fetch`, `runner_publish`, `runner_merge`, `runner_keep_fetch`, `runner_keep_ref`, `runner_crash`, `runner_restart` | `RunnerRefuse`, `RunnerFetch`, `RunnerPublish`, `RunnerMerge`, `RunnerKeepFetch`, `RunnerKeepRef`, `RunnerCrash`, `RunnerRestart` | none |
 | `runner_check`, `runner_gate` | `RunnerCheck`, `RunnerGate` | `res` (`pass`, `fail`) |
 | `runner_answer` | `RunnerAnswer` | `v` (`granted`, `refused`) |
+| `dispatch` | `Dispatch` | `caller`, `lane` (the lane the caller passed) |
+| `job_answer` | `JobAnswer` | `caller`, `res` (`ran`, `refused`) |
 
 `EACCES` is not an outcome of the model (the note's section 7): a `write` with
 it is rejected, and so is `ENOENT` (every host name exists, and a name in the
@@ -356,6 +414,8 @@ test files.
 | `trace_lane_runner_merge_test`, `..._refused_test`, `..._crash_test`, `..._gate_refused_test`, `..._publish_crash_test`, `..._keep_ref_test` | valid: a merge through the spool; a refused keep-ref; a crash after the merge's fast-forward; a merge refused by a gate in the runner's checkout with main untouched; a crash between the publish and the fast-forward, completed by the restart; a keep-ref with a crash between its fetch and its ref |
 | `trace_lane_runner_merge_unchecked_test` | rejected at the `runner_publish` of a merge whose check never ran |
 | `trace_lane_<bug>_flagged_test` (eight: `scratch_in_source`, `daemon_survives_kill`, `write_main_checkout`, `undeclared_rw_bind`, `watch_launcher_only`, `private_gate_slots`, `merge_without_check`, `fetch_into_main_first`) | the bug's own trace against the model of that bug (`trace_tests/testdata/lane_<bug>.cfg`, `--lane-cfg`): every line is explained and TLC names the invariant it breaks (`expect_validator_failure`). The rejections above are then for the bug, not for a mistake in the trace. `private_gate_slots` has no rejection test of its own: the correct model's rejection of its launch could not fail before the model changed, so only the flagged test runs its log |
+| `trace_lane_callers_test` | valid: two jobs (a coordinator's turn and the sweep's) dispatched in a lane and answered `ran` |
+| `trace_lane_sweep_main_lane_test` | rejected at the `dispatch` whose `lane` is the main checkout: the design's caller table gives every caller a lane checkout (the model of the bug `sweep_lane_main` is what explains that trace) |
 
 What a real emitter must keep, beyond the note's table:
 

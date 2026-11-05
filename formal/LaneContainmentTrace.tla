@@ -38,7 +38,8 @@ Schema == [
     runner_check |-> {"res"}, runner_fetch |-> {},
     runner_gate |-> {"res"}, runner_publish |-> {}, runner_keep_fetch |-> {},
     runner_merge |-> {}, runner_keep_ref |-> {},
-    runner_answer |-> {"v"}, runner_crash |-> {}, runner_restart |-> {}]
+    runner_answer |-> {"v"}, runner_crash |-> {}, runner_restart |-> {},
+    dispatch |-> {"caller", "lane"}, job_answer |-> {"caller", "res"}]
 
 \* The bound of the model's counters is the trace's own length.
 TraceMax == NumEvents
@@ -125,7 +126,7 @@ T_KillReport ==
     /\ Ev("exit") /\ E.why = "kill"
     /\ last[1] = "kill" /\ E.p \in last[2]
     /\ last' = <<"kill", last[2] \ {E.p}>>
-    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, rv>>
+    /\ UNCHANGED <<mnt, pst, sess, io, chk, fm, ops, rv, jb>>
     /\ Advance
 
 T_Crash ==
@@ -171,6 +172,23 @@ T_RunnerAnswer ==
 T_RunnerCrash == Ev("runner_crash") /\ RunnerCrash /\ Advance
 T_RunnerRestart == Ev("runner_restart") /\ RunnerRestart /\ Advance
 
+(***************************************************************************)
+(* The callers and the sandbox's answer to a job (lane_containment.tla,     *)
+(* "The callers"). The line says which lane the caller passed; the model    *)
+(* says the same for the caller (a design trace of a caller that passed     *)
+(* the main checkout is rejected here, as the bug's own model is what       *)
+(* explains it).                                                            *)
+(***************************************************************************)
+T_Dispatch ==
+    /\ Ev("dispatch") /\ E.caller \in Callers
+    /\ E.lane = CallerLane(E.caller)
+    /\ Dispatch(E.caller) /\ Advance
+
+T_JobAnswer ==
+    /\ Ev("job_answer") /\ E.caller \in Callers
+    /\ E.res = JobRes(E.caller)
+    /\ JobAnswer(E.caller) /\ Advance
+
 \* An emitter writes one report for every process in a `kill`'s targets: no
 \* other event comes while one is still unreported.
 NoKillReportPending == last[1] = "kill" => last[2] = {}
@@ -188,4 +206,5 @@ TraceNext ==
           \/ T_RunnerMerge \/ T_RunnerKeepFetch \/ T_RunnerKeepRef
           \/ T_RunnerAnswer
           \/ T_RunnerCrash \/ T_RunnerRestart
+          \/ T_Dispatch \/ T_JobAnswer
 =============================================================================
