@@ -68,3 +68,15 @@ approves.
   land every change; never print keys; stop and report on a permission
   denial (comply-type refusals are Brooks's to settle, with a one-line
   report); measure, don't estimate; knowable, not statistical.
+
+## Where it stands (2026-11-05)
+
+The first deliverable is done: Main approved the subject split with
+changes; the note carries them, in its "Decisions" section
+([product-subject-split](/docs/plan/notes/product-subject-split-2026-11-05.md)).
+Seven subjects; the write-through protocol's one owner is durability.
+Brooks holds performance and measurement, mount and lifecycle, the
+concurrency architecture and the model family's semantics, and orders
+phase 25's quality conversions. Next: the durability sub-foreman's brief;
+then, at the moratorium's lift, Liskov as the namespace sub-foreman, the
+durability launch and the `dcfs.tla` split (12.26 item 5).

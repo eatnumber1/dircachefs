@@ -1,9 +1,11 @@
-# Product work by subject: a proposal, 2026-11-05
+# Product work by subject, 2026-11-05
 
-Brooks (foreman-15, product) to Main, for russ's approval: how dcfs product
-work splits into subjects, which subjects get their own sub-foreman now,
-the order they start in, and what Brooks holds itself. Row F297; the brief
-is [efforts/product/brief.md](../efforts/product/brief.md).
+How dcfs product work splits into subjects, which subjects get their own
+sub-foreman, the order they start in, and what Brooks (foreman-15, product)
+holds itself. Row F297; the brief is
+[efforts/product/brief.md](../efforts/product/brief.md). Brooks proposed it;
+Main approved it on 2026-11-05 with the changes under "Decisions", and this
+text carries them.
 
 russ's ruling this answers (2026-11-05): "a balanced tree of foremen is not
 a goal. We want subject matter experts and to use the subject matter
@@ -11,6 +13,32 @@ expertise to tailor the foreman's context to be good at that subject. Some
 subjects will just have more work in DCFS than other subjects, and I would
 expect our tree of foremen to be more heavily weighted towards those subject
 matter experts."
+
+## Decisions (Main, 2026-11-05)
+
+Brooks reports to Main, so these are Main's decisions:
+
+1. The write-through protocol has exactly one owner, durability (subject
+   2): its phases, the dirty set, sync points and ordering invariants.
+   Namespace operations are callers of the protocol: subject 1 owns their
+   observable semantics (behave like the backing), not the protocol's
+   ordering rules.
+2. A seventh subject, performance and measurement: `bench/`, latency and
+   throughput targets, regression measurement, and proving that the
+   concurrency architecture pays. Brooks holds it at first; it gets its own
+   sub-foreman when the concurrency work starts.
+3. The `dcfs.tla` split (12.26 item 5) is Brooks's first model step after
+   the moratorium lifts.
+4. Phase 25's quality conversions of product code: Brooks orders them
+   against subject slices and runs them on workers until a clang-tooling
+   foreman exists.
+5. The sharing stands: identity under Liskov; the kernel boundary with file
+   semantics.
+6. When the moratorium lifts, Liskov becomes the namespace sub-foreman and
+   Brooks launches the durability sub-foreman (its brief in the
+   repository, registered under Brooks; Lamport launches and tracks it).
+7. The rules russ set on 2026-11-05 reach the subjects' contexts as Church
+   lands them.
 
 ## Sources and how the work was counted
 
@@ -59,7 +87,9 @@ invariant, not by file. So:
   unlink, rmdir, link, symlink, rename (with `RENAME_EXCHANGE`,
   `RENAME_NOREPLACE`, `RENAME_WHITEOUT`), dentries and negative entries.
   design.md: "Population policy", "`dentries`", "`directories`",
-  "Completeness flags", the namespace half of "The write-through protocol".
+  "Completeness flags". The subject owns what each operation shows its
+  caller (behave like the backing); it calls the write-through protocol and
+  does not set its ordering rules, which are subject 2's.
 - Models: the rename and directory actions of `formal/dcfs.tla`;
   `MC_rename*`, `MC_rename2*`, `MC_long_names`; the planned `Ideal.tla`
   of 12.16a (its first operation slices are namespace operations).
@@ -79,7 +109,8 @@ invariant, not by file. So:
 
 ### 2. Durability, crashes and recovery
 
-- Covers: the write-through protocol's phases 1-3, the dirty set and sync
+- Covers: the write-through protocol, its one owner: phases 1-3, the
+  ordering invariants every mutating operation obeys, the dirty set and sync
   points, power loss and daemon crashes, recovery and fsck, the schema and
   its migrations, SQLite's own durability, backing distrust after errors.
   design.md: "The write-through protocol", "Row lifetime", "Crashes,
@@ -186,10 +217,33 @@ invariant, not by file. So:
 - Sub-foreman: **not yet**; Brooks dispatches its steps directly until
   M2.5 begins.
 
+### 7. Performance and measurement
+
+- Covers: the product's purpose, "behave like the backing, only faster":
+  latency and throughput targets against the backing, regression
+  measurement, request and backing-call budgets, bounded memory, and
+  proving that the concurrency architecture pays. design.md: "Behave like
+  the backing, only faster", "Bounded memory".
+- Models: the per-request cost invariants of 12.20c; the worst-case cost
+  search of 12.22.
+- Code: `bench/` (`dcfs_bench.cc`, `dm_delay.cc`, `tree.cc`), the budget
+  files (`backing_budgets.txt`, `request_budgets.txt`), the slope tests.
+- Open work: 26.41 (exact operation counts, complexity families,
+  query-plan checks, allocation bounds), 17.4 (metadata-storm CPU
+  profile), 12.22, 12.23 (static complexity), 25.28f.1 (dirty-directory
+  fsync cost), 27.2's measurement, phase 20 (statistics, design first).
+  About 8 steps.
+- Tailored context: `performance-budgets-history-2026-10-17.md`,
+  `perf-spike-2026-10-24.md`; phase 10's baseline and the readdir history
+  in `docs/plan/log.md`.
+- Sub-foreman: **not yet**; Brooks holds it until the concurrency work
+  starts.
+
 ## Product work outside the subjects
 
 These change product code or product models but are not a subject's
-design work. Brooks proposes the owners; each needs Main's word.
+design work. The owners below are Brooks's proposal except where a decision above
+settles them.
 
 - Phase 12's model infrastructure: trace validation (12.10, 12.11b/c,
   row F185) is Floyd's (tracing); model closure under the workload is
@@ -202,10 +256,9 @@ design work. Brooks proposes the owners; each needs Main's word.
 - Phase 25's quality conversions of product code (25.16, 25.20, 25.25,
   25.35-25.38, 25.41, 25.66, 25.103, 25.113, 25.114, 25.116, 25.141,
   25.145, 25.146, rows F83, F84, F176; also 26.11): about 20 steps, no
-  owner today. They touch every subject's files, so Brooks orders them
-  against subject slices; who runs them is open (a quality effort, or the
-  clang-tooling backlog once it has a foreman).
-- Product test infrastructure (5.9, 5.17, 7.x, 8.2d, 26.41, 26.43, the
+  owner today. Brooks orders them against subject slices and runs them on
+  workers until a clang-tooling foreman exists (decision 4).
+- Product test infrastructure (5.9, 5.17, 7.x, 8.2d, 26.43, the
   external suites F420 and F422) stays with Hoare and the test-speed
   backlog.
 
@@ -218,30 +271,20 @@ design work. Brooks proposes the owners; each needs Main's word.
 - The concurrency architecture (worker pool, parallel directory
   operations, coroutines over io_uring, row F333): a design note and model
   before any subject builds on it, after M1.
-- The model family's semantics steps listed above, and subject 6 until it
-  gets a sub-foreman.
+- The model family's semantics steps listed above; subject 6 until M2.5;
+  subject 7 until the concurrency work starts.
 
-## Proposed order
+## Order
 
-1. On russ's approval: Liskov becomes the namespace sub-foreman (with
-   identity shared) when the trial ends or the moratorium lifts.
-2. The durability sub-foreman launches next; its first slices are the
-   found protocol defects 24.9 and 24.10, in milestone order.
-3. Brooks's first model step after the lift: 12.26 item 5, the split of
-   `dcfs.tla`, so 1 and 2 stop colliding in one module.
-4. The kernel-boundary-and-file-semantics sub-foreman, when M1 reaches
+1. When the moratorium lifts: Liskov becomes the namespace sub-foreman
+   (identity shared), and Brooks launches the durability sub-foreman,
+   whose first slices are the found protocol defects 24.9 and 24.10, in
+   milestone order.
+2. Brooks's first model step after the lift: 12.26 item 5, the split of
+   `dcfs.tla`, so 1's two sub-foremen stop colliding in one module.
+3. The kernel-boundary-and-file-semantics sub-foreman, when M1 reaches
    12.20a and 17.2f.
-5. Identity gets its own sub-foreman when the F332 fix slices have merged,
+4. Identity gets its own sub-foreman when the F332 fix slices have merged,
    before 23.13.
-6. Mount and lifecycle, at M2.5.
-
-## Open for russ
-
-- Approve the subjects and the sharing above.
-- Bringing 12.26 item 5 (the `dcfs.tla` split) forward to the start of
-  product work.
-- An owner for phase 25's quality conversions of product code.
-- The rules russ set on 2026-11-05 (requirements as fault lists, intent
-  checks in deciding reviews, models include their environment, the
-  generated differential test design) are not in the repository at
-  `10807b3b`; each subject's context links them once they land.
+5. Mount and lifecycle at M2.5; performance and measurement when the
+   concurrency work starts.
