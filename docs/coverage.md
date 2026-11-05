@@ -81,6 +81,10 @@ add its row here.
 | `tools/dedup/testdata/ir_sim_fixture.cc` | `(no coverage record)` | the fixture is input of ir_sim_test, which compiles it to LLVM IR with the pinned clang and never links or runs it; no instrumented binary contains it (F427) |
 | `tools/dedup/ir.bzl` | `(no coverage record)` | Starlark, run by Bazel's analysis and actions and not by an instrumented binary; ir_subset_test builds its aspect and rules over a subset of //dcfs and checks the report (F427) |
 | `tools/style_checks.bzl` | `(no coverage record)` | Starlark, run by Bazel's analysis; the change renames `_flags` to `compile_flags`, used by style_checks and by tools/dedup/ir.bzl (F427) |
+| `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,` | open(2) of /proc/self/environ fails only without procfs, which the guest and the host have; the error branch of the macro has no input |
+| `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(std::string text, dcfs::ReadAll(fd));` | read(2) of /proc/self/environ fails only on an I/O error or fault injection; the error branch of the macro has no input |
+| `tools/weakens_main.cc` | `if (!env_workspace.ok()) return NoVerdict(env_workspace.status());` | EnvValue fails only on the two exempt calls above; the branch has no input |
+| `tools/weakens_main.cc` | `if (!path.ok()) return NoVerdict(path.status());` | EnvValue fails only on the two exempt calls above; the branch has no input |
 | `tools/agents/atomic_file.cc` | `RETURN_IF_ERROR(backing::Fsync(fd));` | fsync(2) of a regular file on a working filesystem fails only on an I/O error, which no test can cause without a fault-injecting filesystem; the neighbouring write and read errors are tested |
 | `tools/agents/atomic_file.cc` | `while (true) {` | the loop leaves by its `break` at end of file; the compiler's branch for a false condition cannot be taken |
 | `tools/agents/atomic_file.cc` | `ASSIGN_OR_RETURN(struct stat st, backing::Fstat(fd));` | fstat(2) on an open file descriptor cannot fail without fault injection; the non-regular files it classifies (FIFO, directory) are tested |

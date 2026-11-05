@@ -116,6 +116,19 @@ class MainTest : public ::testing::Test {
     return runner.Run(argv);
   }
 
+  // The tool with exactly `env` and PATH as its environment.
+  static absl::StatusOr<CommandResult> ToolWithEnv(
+      const std::vector<std::string> &env,
+      const std::vector<std::string> &flags) {
+    std::vector<std::string> argv = {"env", "-i"};
+    argv.insert(argv.end(), env.begin(), env.end());
+    argv.push_back(absl::StrCat("PATH=", kFakeBin, ":/bin"));
+    argv.push_back(kTool);
+    argv.insert(argv.end(), flags.begin(), flags.end());
+    ProcessRunner runner("/bin");
+    return runner.Run(argv);
+  }
+
   static absl::StatusOr<std::string> Calls() { return ReadFile(kCalls); }
 };
 
@@ -159,6 +172,27 @@ TEST_F(MainTest, AWeakensTrailerWithAReasonExitsZero) {
   EXPECT_EQ(result.exit_code, 0) << result.output;
   EXPECT_THAT(result.output, HasSubstr("weakens: ACCEPTED"));
   EXPECT_THAT(result.output, HasSubstr("Weakens: duplicate case"));
+}
+
+TEST_F(MainTest, NoWorkspaceAnywhereChecksTheCurrentDirectory) {
+  // A variable that only starts with the name is not the variable.
+  ASSERT_OK_AND_ASSIGN(
+      CommandResult result,
+      ToolWithEnv({"BUILD_WORKSPACE_DIRECTORY_X=/nowhere", "PATH_X=1"},
+                  {"--first=A", "--last=B"}));
+  EXPECT_EQ(result.exit_code, 0) << result.output;
+  EXPECT_THAT(result.output, HasSubstr("weakens: ACCEPTED"));
+  ASSERT_OK_AND_ASSIGN(std::string calls, Calls());
+  EXPECT_THAT(calls, Not(HasSubstr("/nowhere")));
+}
+
+TEST_F(MainTest, AWorkspaceThatCannotBeEnteredIsNoVerdictExitTwo) {
+  ASSERT_OK_AND_ASSIGN(
+      CommandResult result,
+      Tool({"--first=A", "--last=B", "--workspace=/tmp/weakens-missing"}));
+  EXPECT_EQ(result.exit_code, 2) << result.output;
+  EXPECT_THAT(result.output, HasSubstr("/tmp/weakens-missing"));
+  EXPECT_THAT(result.output, Not(HasSubstr("ACCEPTED")));
 }
 
 TEST_F(MainTest, AMissingFirstIsNoVerdictExitTwo) {

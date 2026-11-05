@@ -486,6 +486,41 @@ TEST(Weakens, FormatReportNamesTheFindings) {
   EXPECT_THAT(text, HasSubstr("- TEST_F(FooTest, Works) {"));
 }
 
+TEST(Weakens, FormatReportShowsAChangedValueAndAWaiver) {
+  Report report;
+  report.first = kFirst;
+  report.last = kLast;
+  Commit commit;
+  commit.id = kLast;
+  commit.findings.push_back({.kind = FindingKind::kChangedValue,
+                             .name = "",
+                             .file = "dcfs/foo_test.cc",
+                             .line = 7,
+                             .old_text = "EXPECT_EQ(a, 42);",
+                             .new_text = "EXPECT_EQ(a, 43);"});
+  commit.waiver = "the value moved";
+  report.commits.push_back(std::move(commit));
+
+  std::string text = FormatReport(report);
+  EXPECT_THAT(text, HasSubstr("weakens: ACCEPTED"));
+  EXPECT_THAT(text, HasSubstr("changed expected value at dcfs/foo_test.cc:7"));
+  EXPECT_THAT(text, HasSubstr("- EXPECT_EQ(a, 42);"));
+  EXPECT_THAT(text, HasSubstr("+ EXPECT_EQ(a, 43);"));
+  EXPECT_THAT(text, HasSubstr("Weakens: the value moved"));
+}
+
+TEST(Weakens, ACommitWithoutFindingsIsAccepted) {
+  EXPECT_TRUE(Commit{}.Accepted());
+}
+
+TEST(Weakens, AFailingGitLogIsAnError) {
+  ScriptedRunner runner = TwoCommits(kDeletedFileDiff, "");
+  runner.answers.erase(std::string("git log -1 --format=%B ") + kLast);
+  EXPECT_THAT(
+      Check(runner, MakeOptions()),
+      StatusIs(absl::StatusCode::kInternal, HasSubstr("unscripted command")));
+}
+
 TEST(Weakens, AnUnscriptedCommandIsAnError) {
   ScriptedRunner runner;  // nothing scripted
   EXPECT_THAT(
