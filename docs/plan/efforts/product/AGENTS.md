@@ -6,9 +6,9 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| P0 brief | This index and the brief, landed | landing | F297 |
-| P1 split | The subject split of dcfs product work: seven subjects, sub-foremen and their order | approved by Main 2026-11-05 with changes, in [the note](/docs/plan/notes/product-subject-split-2026-11-05.md); landing | F297 |
-| P2 durability brief | The durability sub-foreman's brief in the repository, registered under Brooks | next | F297 |
+| P0 brief | This index and the brief, landed | in review | F297 |
+| P1 split | The subject split of dcfs product work: seven subjects, sub-foremen and their order | in review: approved by Main 2026-11-05 with changes, in [the note](/docs/plan/notes/product-subject-split-2026-11-05.md) | F297 |
+| P2 durability brief | The durability sub-foreman's brief in the repository, registered under Brooks | queued | F297 |
 | P3 launch | Liskov becomes the namespace sub-foreman; Brooks launches durability (Lamport launches and tracks it) | queued behind the moratorium's lift | F297 |
 | P4 model split | 12.26 item 5: split `formal/dcfs.tla` into dependency-specific modules, Brooks's first model step | queued behind the moratorium's lift | F297 |
 

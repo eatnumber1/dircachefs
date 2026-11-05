@@ -37,8 +37,8 @@ Brooks reports to Main, so these are Main's decisions:
 6. When the moratorium lifts, Liskov becomes the namespace sub-foreman and
    Brooks launches the durability sub-foreman (its brief in the
    repository, registered under Brooks; Lamport launches and tracks it).
-7. The rules russ set on 2026-11-05 reach the subjects' contexts as Church
-   lands them.
+7. The rules russ set on 2026-11-05 reach the subjects' contexts as they
+   land in `docs/rules/`.
 
 ## Sources and how the work was counted
 
@@ -230,7 +230,8 @@ invariant, not by file. So:
 - Models: the per-request cost invariants of 12.20c; the worst-case cost
   search of 12.22.
 - Code: `bench/` (`dcfs_bench.cc`, `dm_delay.cc`, `tree.cc`), the budget
-  files (`backing_budgets.txt`, `request_budgets.txt`), the slope tests.
+  files (`test/qemu/guest/syscall_budgets.txt`, `request_budgets.txt`;
+  26.41 renames the first to `backing_budgets.txt`), the slope tests.
 - Open work: 26.41 (exact operation counts, complexity families,
   query-plan checks, allocation bounds), 17.4 (metadata-storm CPU
   profile), 12.22, 12.23 (static complexity), 25.28f.1 (dirty-directory
