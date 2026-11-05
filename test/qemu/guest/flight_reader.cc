@@ -79,8 +79,9 @@ absl::Status DrainFlightPages(const Tracefs &tracefs, int out_fd,
                    ListDirectory(tracefs.Path("per_cpu")));
   BorrowedFd out(out_fd);
   for (const std::string &entry : entries) {
-    // per_cpu holds one cpuN directory per CPU (flight_pages_test.cc reads
-    // the same layout); another name is a surprise the caller should see.
+    // per_cpu holds one cpuN directory per CPU (flight_pages_test.cc's
+    // DrainCpu opens per_cpu/cpuN/trace_pipe_raw); another name is a
+    // surprise the caller should see.
     int cpu = -1;
     std::string_view digits(entry);
     constexpr std::string_view kCpuPrefix = "cpu";

@@ -7,7 +7,7 @@
 # fd_raw.h, fd_test.cc, syscalls*.{h,cc}, fuse_request.cc (libfuse takes an
 # int), testonly/files.h and the six tests that need a number (backing_fault,
 # dir_cache_fs, fuse_request_channel, session_loop, syscalls_process and
-# syscalls), plus the guest flight reader test (S1.2b): DrainFlightPages
+# syscalls), plus the guest flight reader test (S1.2): DrainFlightPages
 # takes a borrowed descriptor's int (flight_reader.h), which the reader wraps
 # at once in a BorrowedFd. A library's int is wrapped at once in a
 # BorrowedFd (dcfs/fd.h). dcfs/fd_raw_users.txt pins who may include fd_raw.h.
