@@ -16,6 +16,9 @@ An index of links, not copies: each rule is homed in its rule file.
 
 - Messages to Main and to other foremen: `docs/rules/index-foreman.md`
   (escalate only; the inbox between foremen).
+- [Route, do not report](/docs/rules/process/routing-duty.md) (russ,
+  2026-11-05: "Isn't Lamport supposed to be doing that?"); the mechanical
+  liveness flag it will read is row F515
 - [Spend perishable quota](/docs/rules/process/spend-perishable-quota.md)
 - [Pace Claude quota](/docs/rules/process/pace-claude-quota.md)
 - [Live quota readings](/docs/rules/process/live-quota-readings.md)
