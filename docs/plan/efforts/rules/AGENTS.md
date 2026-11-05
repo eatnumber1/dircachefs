@@ -7,8 +7,8 @@ An index of links, not copies: rules are homed once. The restart point is
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| S0 | Brief, effort index, README row | in review | F500 |
-| S1 | Sub-foremen rule, linked from index-foreman.md | in review | F500 |
+| S0 | Brief, effort index, README row | merged 01144672 | F500 |
+| S1 | Sub-foremen rule, linked from index-foreman.md | merged 01144672 | F500 |
 | S2 | The five requirement rules russ approved on 2026-11-05 | queued | F501 |
 | S3 | Timer and retry allowlist rule and check | queued | F502 |
 | S4 | Key-path rule and check | queued | F503 |
@@ -20,6 +20,9 @@ An index of links, not copies: rules are homed once. The restart point is
 | S10 | F300: audit checks against rules, two-way check | queued | F300 |
 | S11 | Root principles on new and touched rules | queued | F508 |
 | S12 | The rule report every N merges | queued | F509 |
+| S13 | Main's private-memory rulings become rule files | running | F511 |
+| S14 | Clean-boot rule, drill cover Main and interactive foremen | queued | F512 |
+| S15 | Routing duty rule for the observability effort | in review | F513 |
 
 ## Where the work is
 

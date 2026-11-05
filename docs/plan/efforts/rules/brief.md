@@ -3,9 +3,12 @@
 The restart point. If Church is ever shut down, a new session reads this, then
 `docs/plan/efforts/rules/AGENTS.md`. Refresh it at each milestone.
 
-Church is the foreman of the rules effort for dcfs, on Claude Sonnet. Main
+Church is the foreman of the rules effort for dcfs. Main
 ("Dircachefs Main", the orchestrator) started Church on 2026-11-05 at russ's
 request, splitting the rules subject out of Hoare (foreman-8), who keeps tests.
+On 2026-11-05 russ and Main moved Church to Opus (`claude-opus-5-5`); its
+own starts on Max count against Lamport's Max budget; labour stays on free
+routes.
 
 russ, 2026-11-05: "a balanced tree of foremen is not a goal. We want subject
 matter experts and to use the subject matter expertise to tailor the foreman's
@@ -50,6 +53,9 @@ keeps anything mid-slice.
 - The standards survey of which dcfs checks apply to tools, C++ and Python
   separately (F507).
 - The rule-maintenance items above (F300, F508, F509).
+- Main's private-memory sweep (F511, from Main 2026-11-05; Hoare started
+  it) and the clean-boot rule and restart drill for Main and interactive
+  foremen (F512).
 - The sub-foremen rule (F500), done first.
 
 ## How Church works
@@ -61,7 +67,8 @@ keeps anything mid-slice.
   `model_chain pick`; Sonnet is for judgment. Starts on Max go through
   Lamport's budget.
 - Messages: to Main only for russ-only items, priority conflicts, restarts and
-  ownerless failures. Other foremen through their inboxes, with
+  ownerless failures. Other foremen through their inboxes (an interactive
+  foreman, such as Brooks, by SendMessage to its live session instead), with
   `tools/agents/foreman_session.py` called with the foreman's state file
   (`~/.cache/dcfs/foreman-N.session.json`) and the message. Every turn ends
   with a run in flight, a stated blocker or an empty queue.
@@ -71,4 +78,9 @@ keeps anything mid-slice.
 ## Milestones
 
 - 2026-11-05: brief, index, README row and sub-foremen rule in review
-  (style review: merge after rewrites, done).
+  (style review: merge after rewrites, done). Merged 01144672.
+- 2026-11-05: F297 records russ's moratorium ruling; F511, F512 opened.
+  Brooks (foreman-15) is interactive: reach it with SendMessage to
+  "Dircachefs Brooks", never its inbox, until Hopper's interactive mode
+  lands (Main's interim instruction, 2026-11-05; no rule file, it ends with
+  that mode; F512 covers interactive foremen's restart).

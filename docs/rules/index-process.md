@@ -224,6 +224,13 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   aware that it needs to keep track of this, and prompt all the other foreman,
   and you the orchestrator, when we're getting off track.").
   [process](/docs/rules/process/spend-perishable-quota.md)
+- In every scheduled check the routing foreman resolves each idle or quiet
+  foreman that has fit queued work (routes it by model_chain from what is
+  available now, admits it, tells it through its inbox) and fills a perishable
+  pool under pace while fit work waits; liveness lines say what it did; Main
+  hears only of no fitting route or a priority conflict (russ, 2026-11-05:
+  "Isn't Lamport supposed to be doing that?").
+  [process](/docs/rules/process/routing-duty.md)
 - Model chains: fall back to the same tier or higher, never silently down. The
   orchestrator's proposal, 2026-10-21, which russ accepted when he asked for the
   tool ("with fallback logic in case we run out of credits?").
