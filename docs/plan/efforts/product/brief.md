@@ -2,7 +2,7 @@
 
 The brief Main gave Brooks on 2026-11-05, at russ's request; the restart
 point, refreshed at each milestone. Last refreshed: 2026-11-05,
-after Gray's brief landed and the QD ruling.
+after Gray's brief landed and the QD ruling was recorded.
 
 ## Who and why
 

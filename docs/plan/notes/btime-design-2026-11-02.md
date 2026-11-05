@@ -865,15 +865,15 @@ still reads both as unknown until S2), which moves C5b and C6b, with
 C5c's guard, and T14, T15 and T17, from S2 to S4; (b) no change: by R1
 dcfs never ran in production, every test makes its own database, and a
 developer's database from the window is deleted (always safe).
-Recommendation: (b). Answered by Brooks (product), 2026-11-05, to whom
-Main passed it: (a), and this note now says (a). Schema v7 was not on main
-(`kSchemaVersion` 6 at the ruling), so with (a) no v7 row ever stores 0,0
-for an unreported btime: NULL means unknown from v7's first row, and no
-safety rests on deleting a database, which the P6 trial's spare disk could
-have made in the window. A v8 migration in S2 would be cheaper but leaves
-v7 with two meanings of 0,0. Every site reads 0 and NULL alike as unknown
-until S2, so the move changes no identity outcome. The ruling covers 0,0
-only: a nonzero unreported value (the poisoned tests' dummy) stays S2's.
+Recommendation: (b). Answered by Brooks (product), 2026-11-05, to whom Main
+passed it: (a), and this note now says (a). Schema v7 was not on main
+(`kSchemaVersion` 6 at the ruling), so with (a) no v7 row ever stores 0,0 for an
+unreported btime: NULL means unknown from v7's first row, and no safety rests on
+deleting a database that any run between S4 and S2, a trial's included, could
+have made in the window. A v8 migration in S2 would be cheaper but leaves v7
+with two meanings of 0,0. Every site reads 0 and NULL alike as unknown until S2,
+so the move changes no identity outcome. The ruling covers 0,0 only: a nonzero
+unreported value (the poisoned tests' dummy) stays S2's.
 
 ## Appendix A. Review disposition
 
