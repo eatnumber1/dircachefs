@@ -37,8 +37,9 @@ exception (Milner) are already allowed.
 - Sub-foremen: each owns one dcfs subject with a tailored context (its model
   parts, the kernel and libfuse sources it touches, its failure history).
   Liskov's trial work, rename and directory operations, is the first; he
-  becomes a sub-foreman when the trial ends or the moratorium lifts,
-  whichever is first.
+  becomes the namespace sub-foreman when the moratorium lifts (Main,
+  2026-11-05, decision 6 of the subject split; the first brief said "when
+  the trial ends or the moratorium lifts, whichever is first").
 
 ## First deliverable, before the moratorium lifts
 
