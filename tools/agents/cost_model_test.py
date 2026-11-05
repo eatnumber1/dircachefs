@@ -1560,6 +1560,12 @@ class PlanCommandTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = tmp.name
+        seed = os.path.join(self.home, "seed.toml")
+        with open(seed, "w", encoding="utf-8") as f:
+            f.write("")
+        patch = mock.patch.object(model_chain, "config_seed", return_value=seed)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.root = os.path.join(tmp.name, "repo")
         plan = os.path.join(self.root, "docs", "plan")
         os.makedirs(plan)
@@ -1630,6 +1636,7 @@ class PlanCommandTest(unittest.TestCase):
 
     def test_a_chain_file_that_cannot_be_read_is_a_usage_error(self):
         os.remove(self.chains)
+        os.mkdir(self.chains)
         code, out, err = self.run_main()
         self.assertEqual(code, 2)
         self.assertIn("model_chains.toml", err)

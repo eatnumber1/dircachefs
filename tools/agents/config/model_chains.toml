@@ -1,0 +1,310 @@
+# Cold-boot seed; Lamport refreshes it from local config at milestones.
+# Machine-specific providers belong in ~/.config/dcfs/model_chains.toml.
+# Rules: docs/plan/orchestrator.md, "Model chains".
+# Order within a role: fit first, then cost (russ, 2026-10-22): free
+# third-party, yubaba/totoro, subscriptions (Claude Max, agy, OpenCode
+# Go), paid credit. max/... and agy/... are foreman's own routes (25.124);
+# every other provider runs on foreman's opencode backend (25.118).
+# google/* (russ's metered key) is left out: paused (2026-10-22).
+# Rewritten 2026-10-24 (russ: "Go ahead and change the model chains"):
+# Go retired Argon (gemini-4-argon-contributor) that morning; its seats go
+# to the Go models that passed feeder-1's screens
+# (docs/plan/notes/model-trial-2026-10-21/decomposed-screens-2026-10-24.md):
+# kimi-k3 and deepseek-v4-pro passed review, mechanical and survey. Free
+# GLM-5.3 Flash passed review and mechanical. DeepSeek graduated to a
+# deciding style reviewer (F24: 8 shadows, 6 of 41 findings false, none a
+# missed blocker).
+# OpenRouter (russ, 2026-10-24: $100 of credit, per-token list prices):
+# only cheap models (output <= $2/M); DeepSeek V4 Pro (~$0.05 a typical
+# job) is the overflow after the Go entries. Never Opus, Sonnet, Argon or
+# Kimi through OpenRouter: Max and Go cover them.
+# ChatGPT Plus (openai/*, OAuth, 2026-10-24 screens by feeder-1): GPT-6.1
+# Sol mechanical 11/3/0 and survey 7/7, but answered a review decoy yes
+# (review 21/1/1), so a non-deciding reviewer; GPT-6 Luna failed review and
+# mechanical, passed survey.
+# Cost-based pick (25.117c) on from 2026-10-24: within a tier the entry of
+# least expected cost to a merge wins; tier_penalty is the pool points a
+# better fit is worth per merged step (the orchestrator's first figures,
+# from about 0.8 Claude-week points per merged step: README, 'Cost-based
+# pick'). Protocol, researcher and fact-checker keep chain order.
+# 2026-10-24 evening: Max week at ~49% with ~23% of the week gone (82
+# Sonnet foreman jobs since the reset); Sol leads implementer and
+# investigator so Max Sonnet is the fallback (russ: "OK").
+# opencode-go/claude-* (Haiku) is not "anthropic/* through OpenCode": its
+# provider is opencode-go, the flat-rate Go subscription (foreman.py's refusal
+# is of the providers anthropic and google, "the paid API accounts", README
+# "OpenCode backend"). Kept because Go is perishable and comes before paid
+# credit; dead while the Go windows read 100% (2026-11-01). The anthropic/*
+# entries were the ones inside the rule.
+# The anthropic/* entries were deleted 2026-11-01 (Main: never anthropic/*
+# through OpenCode, no purchased credit);
+# backup model_chains.toml.bak-2026-11-01c.
+# 2026-11-01 evening (foreman-11, Main/russ: spend perishable quota): Max week
+# 43% used at 27% elapsed, Gemini week 3% at 16%, agy Claude/GPT and Argon
+# weeks 0%: agy entries (Claude and Gemini) go ahead of Max in the worker,
+# reviewer, protocol and fact-checker chains; purchased-credit entries deleted.
+# Backup model_chains.toml.bak-2026-11-01d.
+# 2026-11-01 evening (Main/russ): a Max run-out around Nov 3 would stop every
+# foreman session and Main until Nov 6, so Max is reserved for sessions and
+# Main, then deciding reviews and protocol work. dcfs-implementer and
+# dcfs-investigator no longer list Max Sonnet; a foreman who states why a
+# chunk needs it passes max/claude-sonnet-5-5#medium (or #high) to foreman.py
+# by hand. Backup model_chains.toml.bak-2026-11-01e.
+# 2026-11-01 (foreman-11): Yubaba added to dcfs-mechanical; Totoro retired;
+# commented-off entries (togetherai, openrouter) deleted, kept in
+# model_chains.toml.bak-2026-11-01a. Tiers and tier_penalty unchanged.
+
+[providers]
+opencode = "free"             # daily cap shared by all free models
+yubaba = "local"
+# RETIRED 2026-11-01 (foreman-11, Main approved): in no chain; failed t1/t2
+# re-screens 2026-10-28 (deciding-reviewer-shadow-2026-10-26.md:67-97), no
+# driver for the site rewriter (25.97, F154).
+totoro = "local"
+# Free, rate-limited, no daily cap: ONE job at a time (3 at once got HTTP
+# 429, 2026-10-24). Kind free, not local, since 2026-11-01: from-error does
+# not mark a local provider (model_chain.py:cmd_from_error), and NVIDIA
+# times out under load (F354).
+nvidia = "free"
+openrouter = "paid"           # $100 credit; 25.129 adds its meter and caps
+# ChatGPT Plus by OAuth: five-hour and weekly limits.
+openai = "subscription"
+# russ's $15 prepaid, never refilled (2026-10-24: "Use the $20"); spent
+# 2026-10-25, out of every chain.
+togetherai = "paid"
+# russ's $5 prepaid, never refilled; no meter yet (F119).
+deepinfra = "paid"
+# russ's $50 prepaid on deepseek.com (2026-10-26); metered by foreman
+# (balance read, 9c6289ca).
+deepseek = "paid"
+# Ollama Pro, $20/mo with $60 of perishable credit, 3 requests at once
+# (russ, 2026-11-04); metered by ollama_meter.py.
+ollama-cloud = "subscription"
+cloudflare-workers-ai = "free"  # 10,000 neurons a day
+# opencode-go and anthropic default to "paid"; Go is a subscription, so
+# it comes before anthropic in every chain. max and agy are subscriptions
+# without being listed.
+
+[dcfs-mechanical]
+models = [
+  # Free first, slow or not (russ, 2026-11-01: "I'd rather review slowly for
+  # free than quickly for not-free. Remember, the week's quota is our real
+  # bottleneck."). NVIDIA runs took 39 to 83 minutes and timed out twice on
+  # 2026-10-31/11-01 ('provider.transport: Timed out waiting for response
+  # headers', foreman-9); the next entry takes over when one fails.
+  "nvidia/z-ai/glm-5.3-flash",       # free; mechanical 11/3/0 (Haiku 10/4/0)
+  # Free (OpenCode's own daily cap); same model.
+  "opencode/glm-5.3-flash-free",
+  "opencode/deepseek-v4.1-flash-free",  # free; review 22/1/0, mechanical 10/4/0
+  # Local, free; mechanical screen t2 9/4/1
+  # (decomposed-screens-2026-10-24.md:188-192); slow (20-80 min jobs);
+  # russ-approved 2026-11-01 via Main, 3-chunk check pending.
+  "yubaba/qwen3.8-27b#medium",
+  # Gemini week 3% used at 16% elapsed (2026-11-01); mechanical screen t2
+  # 11/2/1 (decomposed-screens-2026-10-24.md:52).
+  "agy/gemini-3.8-flash-high",
+  "opencode-go/kimi-k3",             # mechanical 11/3/0
+  "openai/gpt-6.1-sol",              # mechanical 11/3/0 (Plus)
+  "opencode-go/claude-haiku-5-5",
+  "max/claude-haiku-5-5#low",
+]
+tiers = [0, 0, 0, 0, 0, 0, 0, 1, 1]
+tier_penalty = 0.5
+
+[clerk]
+models = [
+  "yubaba/qwen3.8-27b#medium",       # T4a 8/8 (2026-10-22)
+  "opencode-go/claude-haiku-5-5",
+  "nvidia/z-ai/glm-5.3-flash",       # free; clerk work not screened
+  "opencode/glm-5.3-flash-free",     # free; clerk work not screened
+  "max/claude-haiku-5-5#low",
+]
+tiers = [0, 0, 1, 1, 1]
+tier_penalty = 0.5
+
+[survey]
+models = [
+  "yubaba/qwen3.8-27b#medium",       # T4b 7/7 (2026-10-22)
+  # T4b pass (decomposed-screens-2026-10-24.md:52); Gemini week 3% used at
+  # 16% elapsed.
+  "agy/gemini-3.8-flash-high",
+  "opencode-go/kimi-k3",             # T4b 7/7, no false positives
+  "openai/gpt-6.1-sol",              # T4b 7/7 in 30 s (Plus)
+  "opencode-go/deepseek-v4-pro",     # T4b 7/7, no false positives
+  "openai/gpt-6-luna",               # T4b 7/7, one line short (Plus)
+  "opencode-go/claude-haiku-5-5",
+]
+tiers = [0, 0, 0, 0, 0, 1, 1]
+tier_penalty = 0.5
+
+[dcfs-style-reviewer]
+# NVIDIA's DeepSeek v4.1 flash graduated (F24) on feeder-1's chunked,
+# non-agentic reviews, but through foreman's opencode backend it emits raw
+# DSML markup and never makes a tool call (sub-orchestrator-1, 25.117e,
+# twice, 2026-10-24), so it stays a non-deciding shadow until that works.
+# Restored 2026-11-01 after a brief removal (russ: "I'd rather review slowly
+# for free than quickly for not-free. Remember, the week's quota is our real
+# bottleneck."): wall time is not the cost, quota is.
+models = [
+  # Small style rounds (re-reviews of narrow fix-ups) go to Yubaba while it
+  # is up, Max Haiku only as the fallback (Main, 2026-11-04, message 246);
+  # Hopper's F465 reviews ran here and returned MERGE with real findings.
+  "yubaba/qwen3.8-27b#medium",       # local, free, slow; one job at a time
+  "opencode-go/kimi-k3",             # review 22/1/0
+  # Free and slow beats quota (russ, 2026-11-01): GLM-5.3 flash passed the
+  # review screen (docs/plan/notes/model-trial-2026-10-21/
+  # decomposed-screens-2026-10-24.md, header of this file), so it reviews
+  # before agy's Argon and Flash do.
+  "nvidia/z-ai/glm-5.3-flash",
+  "opencode/glm-5.3-flash-free",
+  # Argon week 0% used; 49 findings in review-findings.tsv, 4 steps, all
+  # fixed; answered a probe 2026-11-01.
+  "agy/gemini-4-argon-high",
+  # Review screen 22/1/0, same as Kimi
+  # (decomposed-screens-2026-10-24.md:52); not a whole-diff reviewer (T1a 1/5).
+  "agy/gemini-3.8-flash-high",
+  "opencode-go/claude-haiku-5-5",    # review 20/1/2 on Go: below the bar
+  "max/claude-haiku-5-5#high",
+  # Last resort, usable when nothing else can do the job (russ, 2026-11-01:
+  # the DeepSeek credit pool stays in pools.toml); metered by foreman
+  # (9c6289ca).
+  "deepseek/deepseek-v4-pro",
+]
+tiers = [0, 0, 0, 0, 0, 0, 1, 1, 1]
+tier_penalty = 0.5
+non_deciding = ["nvidia/deepseek-ai/deepseek-v4.1-flash"]
+
+[dcfs-reviewer]
+# The deciding reviewer is of another family than the author: for code
+# Kimi wrote, skip to deepseek-v4-pro; for Claude's, Kimi is first. The
+# first three deciding reviews by each Go model run beside a Claude review
+# and count only where they agree (orchestrator, 2026-10-24).
+models = [
+  # Main (relaying russ), 2026-11-04: the DeepSeek terms follow the model,
+  # not the provider. opencode-go/deepseek-v4-pro is held to them too:
+  # non-protocol steps only, FIX trusted; the second-reviewer term on MERGE
+  # is dropped (russ, 2026-11-05: "We can remove the restriction and let
+  # Knuth refine as it goes.").
+  # Review 22/1/0 decomposed; blind F211 4/5 (same model as the Ollama and
+  # prepaid entries).
+  "opencode-go/deepseek-v4-pro",
+  # No purchased credit (Main, 2026-11-01): the direct deepseek, deepinfra and
+  # openrouter entries were deleted (backup model_chains.toml.bak-2026-11-01d).
+  # The prepaid DeepSeek credit carries deciding reviews until Go Plus resets
+  # on 2026-11-24 (russ, 2026-11-04: "Yes to your question about deepseek"), in
+  # a narrow role: NON-PROTOCOL steps only (never protocol, model, concurrency
+  # or guard steps, which stay on Opus). A FIX from it is trusted; the
+  # second-reviewer term on its MERGE is dropped (russ, 2026-11-05). Blind F211
+  # screen 2026-11-04: 4/5 verdicts right, no false FIX, $0.16 a review, one
+  # missed FIX (U4) (docs/plan/notes/f211-blind-screen-2026-11-04.md). Metered
+  # by foreman (9c6289ca); Lamport tells Main when the balance reaches $2.
+  # Ollama Pro's perishable credit (russ, 2026-11-04: "It is perishable
+  # credit. Make sure it gets used."): the same deepseek-v4-pro (id :0813)
+  # under the same terms (non-protocol only, FIX trusted; no second-reviewer
+  # term since russ, 2026-11-05), BEFORE the prepaid entry because Ollama's
+  # credit expires and the prepaid does not. At most 3 requests at once.
+  "ollama-cloud/deepseek-v4-pro:0813",
+  "deepseek/deepseek-v4-pro",
+  # kimi-k3 restored as a deciding entry (russ, 2026-11-04: "For the Kimi
+  # question: yes I agree."), under exactly the DeepSeek terms: non-protocol
+  # steps only, FIX trusted; no second-reviewer term (russ, 2026-11-05).
+  # Rescored 3/5 on the corrected F211 key, the same as DeepSeek; the five-unit
+  # screen cannot separate them
+  # (docs/plan/notes/model-quality-calibration-2026-11-04.md).
+  # After the DeepSeek entries because a review costs about $3.30 against $0.16.
+  "ollama-cloud/kimi-k3",
+  "opencode-go/kimi-k3",
+  # Same model as Max, agy's idle Claude/GPT week (0% used); answered a probe
+  # 2026-11-01; its earlier runs failed (10-17 quota, 10-28 Sonnet 429 with
+  # the meter at 49%, 10-29 Opus), so a failure here marks it and falls to Max.
+  "agy/claude-opus-5-5-high",
+  "max/claude-opus-5-5#high",
+]
+tiers = [0, 1, 1, 1, 1, 1, 1]
+tier_penalty = 1.0
+# kimi-k3 was here 2026-11-04 and is restored to the models above (russ, same
+# day: its rescore is 3/5, like DeepSeek's).
+non_deciding = ["nvidia/deepseek-ai/deepseek-v4.1-flash", "openai/gpt-6.1-sol"]
+
+[dcfs-protocol]
+models = [
+  # No agy Opus here (Main 2026-11-01): protocol jobs are orchestrated and
+  # Opus-heavy, and agy's Claude/GPT pool is shared and cost-weighted (one
+  # such job, inbox2, took its five-hour window and half its week:
+  # docs/plan/notes/agy-quota-2026-11-01.md). Small deciding reviews stay on
+  # agy Opus in dcfs-reviewer.
+  "max/claude-opus-5-5#high",
+  "opencode-go/kimi-k3",
+]
+
+[dcfs-implementer]
+models = [
+  "openai/gpt-6.1-sol",              # Plus; landed 25.129, 25.162
+  # Free; mechanical 11/3/0; slow when NVIDIA is (39-83 min, 2026-11-01):
+  # free and slow beats quota (russ).
+  "nvidia/z-ai/glm-5.3-flash",
+  # Free (OpenCode's own daily cap); same model.
+  "opencode/glm-5.3-flash-free",
+  # Local, free, slow; t5-d 6/6, mechanical t2 9/4/1; Max reserved
+  # (Main/russ 2026-11-01): no Max Sonnet entry.
+  "yubaba/qwen3.8-27b#medium",
+  # Gemini week 6% used at 17% elapsed; t5-d 6/6, review 22/1/0, mechanical
+  # 11/2/1; trial as implementer 2026-11-01.
+  "agy/gemini-3.8-flash-high",
+  "agy/gemini-4-argon-high",         # Argon week; unscreened as an implementer
+  # agy's small Claude/GPT pool (5h window); not Max.
+  "agy/claude-sonnet-5-5-medium",
+  # Max is projected at about 75% of its week at the 11-06T08:00Z reset against
+  # a 95% target (Lamport, 2026-11-02, Main msg 67): perishable, so it follows
+  # the free and agy entries instead of being held back.
+  "max/claude-sonnet-5-5#medium",
+  "opencode-go/kimi-k3",             # mechanical 11/3/0, survey 7/7
+  "opencode-go/deepseek-v4-pro",
+]
+tiers = [0, 0, 0, 1, 1, 1, 1, 1, 1, 1]
+tier_penalty = 1.5
+
+[dcfs-investigator]
+models = [
+  "openai/gpt-6.1-sol",              # Plus; landed 25.129, 25.162
+  # Free; mechanical 11/3/0; free and slow beats quota (russ, 2026-11-01).
+  "nvidia/z-ai/glm-5.3-flash",
+  # Free (OpenCode's own daily cap); same model.
+  "opencode/glm-5.3-flash-free",
+  # Local, free, slow; T4b 7/7 survey; Max reserved: no Max Sonnet entry.
+  "yubaba/qwen3.8-27b#medium",
+  "agy/gemini-3.8-flash-high",       # Gemini week; survey pass, review 22/1/0
+  "agy/gemini-4-argon-high",
+  "agy/claude-sonnet-5-5-high",
+  # Max is projected at about 75% of its week at the 11-06T08:00Z reset against
+  # a 95% target (Lamport, 2026-11-02, Main msg 67): perishable, so it follows
+  # the free and agy entries instead of being held back.
+  "max/claude-sonnet-5-5#high",
+  "opencode-go/kimi-k3",
+  "opencode-go/deepseek-v4-pro",
+]
+tiers = [0, 0, 0, 1, 1, 1, 1, 1, 1, 1]
+tier_penalty = 1.5
+
+[dcfs-researcher]
+# russ approved 2026-10-24 ("Please adopt this chain and the
+# researcher-plus-fact-checker-split"): native search first. Go's Argon
+# entry is gone (Go retired the model); Max Sonnet with WebSearch and
+# WebFetch is the last resort.
+models = [
+  "agy/gemini-4-argon-high",
+  "agy/gemini-3.8-flash-high",
+  "max/claude-sonnet-5-5#high",
+]
+
+[dcfs-fact-checker]
+# Another family than the researcher (docs/rules/process/
+# research-notes-fact-checked.md): Max Haiku after Gemini research, agy
+# Flash after Claude research. The OpenRouter DeepSeek entry is gone (no
+# purchased credit, Main 2026-11-01).
+models = [
+  # Claude family on agy's idle Claude/GPT week.
+  "agy/claude-sonnet-5-5-medium",
+  "max/claude-haiku-5-5#high",
+  "agy/gemini-3.8-flash-high",
+]

@@ -2242,7 +2242,8 @@ liveness, merged and CI.
   scraped from a pty) is the fallback; the row's `source` says which. A
   `rate_limit` utilization is a fraction of the window, shown as a percent
   with one decimal, and its reset is epoch seconds.
-- **Pools** come from `~/.config/dcfs/pools.toml` (or `$DCFS_POOLS`); the
+- **Pools** start with `config/pools.toml`, overlaid by
+  `~/.config/dcfs/pools.toml` (or `$DCFS_POOLS`); the
   repository names no account. `testdata/pools.example.toml` documents the
   keys. A `weekly` or `monthly` pool is judged by pace: `under` (it will end
   more than 10 points short of its target, 95 by default), `over` (it will
@@ -4506,6 +4507,32 @@ with no cited run) or accept.
 
 ## model_chain
 
+### Routing seeds and local overlays
+
+`config/model_chains.toml` and `config/pools.toml` are checked-in cold-boot
+seeds. `model_chain.py:load_config` loads the required seed first, then
+merges the optional local overlay by table key; local values win. Missing
+local files are fine; a missing seed is an error naming its path. Arrays,
+including `models`, `tiers` and `[[pool]]`, replace as a whole rather than
+appending. Changing a model list therefore also requires matching local
+tiers when the seed declares them.
+
+The chain overlay is `~/.config/dcfs/model_chains.toml`, with
+`$DCFS_MODEL_CHAINS` or `--chains` selecting another overlay. The pool overlay
+is `~/.config/dcfs/pools.toml`; `$DCFS_POOLS` selects another overlay instead.
+Machine-specific accounts and paths belong in the local overlay; seeded
+paths use `~` for the current HOME. Existing local files need not be copied
+or edited to keep their precedence.
+
+Lamport, the routing owner, keeps editing the local files. At milestones,
+the seeds are refreshed from those files, with machine-specific values
+removed or made HOME-relative. The repo seed is the cold-boot floor, not
+the live state. `model_chain_test.py:RoutingConfigTest` and
+`dashboard_test.py:PoolOverlayTest` exercise the real seeds, empty HOME and
+local precedence; `cold_boot_test.py:ColdBootTest` checks them in a clone.
+
+### Commands and configuration
+
 Model chains (plan step 25.85): for each role, an ordered list of
 `provider/model#variant`, and which of them are available now. The concept and
 its rules are in `docs/plan/orchestrator.md`, "Model chains"; this is the
@@ -4516,7 +4543,7 @@ python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] \
     [--dashboard-state PATH] COMMAND
 ```
 
-- The chain file is TOML (stdlib `tomllib`): `--chains PATH`, else
+- The chain overlay is TOML (stdlib `tomllib`): `--chains PATH`, else
   `$DCFS_MODEL_CHAINS`, else `~/.config/dcfs/model_chains.toml`. Each role
   table (`dcfs-mechanical`, `dcfs-implementer`, `dcfs-investigator`,
   `dcfs-protocol`, `dcfs-reviewer`, `dcfs-style-reviewer`, `dcfs-researcher`,

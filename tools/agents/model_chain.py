@@ -6,8 +6,7 @@ choice first. `pick ROLE` prints the first one that is available, or, for a
 role whose chain declares `tiers`, the available one of least expected cost
 (pick_cost.py; `pick --explain` shows the figures); `exhausted`, `clear` and
 `from-error` keep the availability state; `show` prints every chain. The chain
-file is each user's own, outside the repository (see docs/plan/orchestrator.md,
-"Model chains", and tools/agents/README.md).
+file overlays the checked-in seed (see tools/agents/README.md).
 
 Two provider names are foreman's own routes: `agy/MODEL` runs on the agy CLI
 (Gemini; the level is in the model name, so no `#variant`) and
@@ -487,12 +486,13 @@ def _tiers(path, text, role, table, count):
     return tuple(tiers), penalty
 
 
-def parse_chains(text, path):
+def parse_chains(text, path, data=None):
     """Parses and checks the chain file's text; `path` is for messages."""
-    try:
-        data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as e:
-        raise ChainError(f"{path}: {e}") from e
+    if data is None:
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as e:
+            raise ChainError(f"{path}: {e}") from e
     providers = {}
     roles = {}
     for name, table in data.items():
@@ -578,13 +578,50 @@ def parse_chains(text, path):
     return Chains(roles, providers)
 
 
+def config_seed(name):
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "config", name)
+
+
+def load_config(seed, overlay):
+    """Loads required seed and optional overlay; tables merge, values replace.
+
+    Arrays (including pool tables and model lists) replace as a whole, so a
+    local routing edit can remove an entry. Only a missing overlay is ignored.
+    """
+    with open(seed, "rb") as f:
+        data = tomllib.load(f)
+    try:
+        with open(overlay, "rb") as f:
+            local = tomllib.load(f)
+    except FileNotFoundError:
+        return data
+    return merge_config(data, local)
+
+
+def merge_config(seed, local):
+    """Returns local values over seed values, recursively by table key."""
+    result = dict(seed)
+    for key, value in local.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            value = merge_config(result[key], value)
+        result[key] = value
+    return result
+
+
 def load_chains(path):
     try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
+        data = load_config(config_seed("model_chains.toml"), path)
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        except FileNotFoundError:
+            path = config_seed("model_chains.toml")
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
     except (OSError, ValueError) as e:
         raise ChainError(f"cannot read chain file {path}: {e}") from e
-    return parse_chains(text, path)
+    return parse_chains(text, path, data)
 
 
 def provider_of(model):

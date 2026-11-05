@@ -14,7 +14,7 @@ as one static page:
 State lives in $DCFS_DASHBOARD_DIR (default ~/.cache/dcfs-dashboard):
 state.json, index.html, pools_history.json and credit_history.json, beside the
 files dashboard_lanes.py keeps. The pools are configured in
-~/.config/dcfs/pools.toml (or $DCFS_POOLS); see testdata/pools.example.toml.
+config/pools.toml with ~/.config/dcfs/pools.toml (or $DCFS_POOLS) over it.
 Nothing here polls, retries or leaves a process running: `refresh` reads what is
 on disk and asks a few commands once, and only `--read-meters` waits (in the
 foreground, with the deadlines dashboard_lanes.py uses) for the two usage
@@ -36,7 +36,6 @@ import shutil
 import string
 import subprocess
 import sys
-import tomllib
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -303,8 +302,7 @@ def check_number(pool, key, index):
 
 def load_pools(path, home=None):
     """The pools config: {"lane_roots": [...], "pools": [...]}."""
-    with open(path, "rb") as f:
-        raw = tomllib.load(f)
+    raw = model_chain.load_config(model_chain.config_seed("pools.toml"), path)
     home = home or os.path.expanduser("~")
     pools = []
     seen = set()

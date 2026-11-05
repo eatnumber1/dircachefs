@@ -196,6 +196,13 @@ class Fixture(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = tmp.name
         self.root = root
+        seed = os.path.join(root, "seed.toml")
+        self.write(seed, "")
+        # Keep synthetic routing independent of the milestone seed snapshot.
+        patch = mock.patch.object(dashboard.model_chain, "config_seed",
+                                  return_value=seed)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.dash = os.path.join(root, "dash")
         self.new_lanes = os.path.join(root, "lanes")
         self.old_lanes = os.path.join(root, "old-lanes")
@@ -532,6 +539,28 @@ class JudgePoolTest(unittest.TestCase):
     def test_a_credit_pool_without_a_reading_says_so(self):
         got = dashboard.judge_pool(credit(), None, [], None, NOW)
         self.assertEqual(got["status"], "no reading")
+
+
+class PoolOverlayTest(unittest.TestCase):
+
+    def test_missing_local_pools_use_the_seed_with_empty_home(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = dashboard.Env.from_environ({"HOME": home})
+            config = dashboard.load_pools(env.pools_path, home)
+            self.assertIn("Claude week", [p["name"] for p in config["pools"]])
+            self.assertEqual(config["lane_roots"],
+                             [home + "/Sources/dircachefs/lanes"])
+
+    def test_dcfs_pools_overrides_one_key_and_keeps_seed_pools(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = os.path.join(home, "overlay.toml")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('lane_roots = ["~/other/lanes"]\n')
+            env = dashboard.Env.from_environ({"HOME": home,
+                                              "DCFS_POOLS": path})
+            config = dashboard.load_pools(env.pools_path, home)
+            self.assertEqual(config["lane_roots"], [home + "/other/lanes"])
+            self.assertIn("Claude week", [p["name"] for p in config["pools"]])
 
 
 class LoadPoolsTest(Fixture):
@@ -3035,8 +3064,9 @@ class ChainsTest(Fixture):
     def test_roles_without_a_chain_are_not_listed(self):
         self.assertNotIn("dcfs-protocol", self.chains())
 
-    def test_a_missing_chain_file_is_an_error(self):
+    def test_an_unreadable_chain_file_is_an_error(self):
         os.unlink(self.chains_path)
+        os.mkdir(self.chains_path)
         state = dashboard.refresh(self.env)
         self.assertIn("chains", state["stale"])
         self.assertTrue(any(e.startswith("chains:") for e in state["errors"]),
@@ -3846,8 +3876,9 @@ class PlanCollectTest(Fixture):
         self.assertTrue(any("chain order" in n and "expected cost" in n
                             for n in plan["notes"]), plan["notes"])
 
-    def test_without_a_chain_file_the_pools_are_still_planned(self):
+    def test_with_an_unreadable_chain_file_the_pools_are_still_planned(self):
         os.remove(self.chains_path)
+        os.mkdir(self.chains_path)
         plan = self.plan()
         self.assertEqual(plan["picks"], [])
         self.assertTrue(any("model_chains.toml" in n for n in plan["notes"]),

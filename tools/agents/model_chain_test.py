@@ -67,12 +67,76 @@ def read_testdata(name):
         return f.read()
 
 
+class RoutingConfigTest(unittest.TestCase):
+
+    def test_empty_home_show_uses_checked_in_seed(self):
+        with tempfile.TemporaryDirectory() as home:
+            out, err = io.StringIO(), io.StringIO()
+            code = model_chain.main(
+                ["show"], stdout=out, stderr=err, environ={"HOME": home})
+            self.assertEqual(code, 0, err.getvalue())
+            self.assertIn("nvidia/z-ai/glm-5.3-flash", out.getvalue())
+            self.assertNotIn("(no chain)", out.getvalue())
+
+    def test_seed_merge_preserves_keys_and_allows_missing_overlay(self):
+        with tempfile.TemporaryDirectory() as root:
+            seed = os.path.join(root, "seed.toml")
+            local = os.path.join(root, "local.toml")
+            with open(seed, "w", encoding="utf-8") as f:
+                f.write('[role]\na = 1\nb = 2\n')
+            self.assertEqual(model_chain.load_config(seed, local),
+                             {"role": {"a": 1, "b": 2}})
+            with open(local, "w", encoding="utf-8") as f:
+                f.write('[role]\na = 3\nc = 4\n')
+            self.assertEqual(model_chain.load_config(seed, local),
+                             {"role": {"a": 3, "b": 2, "c": 4}})
+
+    def test_missing_seed_names_its_path(self):
+        with tempfile.TemporaryDirectory() as root:
+            seed = os.path.join(root, "missing-seed.toml")
+            with self.assertRaisesRegex(OSError, "missing-seed.toml"):
+                model_chain.load_config(seed, os.path.join(root, "local"))
+
+    def test_local_provider_wins_without_losing_seed_roles(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = model_chain.chains_path(None, {"HOME": home})
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('[providers]\nopencode = "paid"\n')
+            chains = model_chain.load_chains(path)
+            self.assertEqual(chains.providers["opencode"], "paid")
+            self.assertEqual(chains.providers["nvidia"], "free")
+            self.assertEqual(set(chains.roles), set(model_chain.ROLES))
+
+    def test_lists_replace_and_type_changes_are_not_merged(self):
+        self.assertEqual(model_chain.merge_config(
+            {"models": ["a", "b"], "table": {"a": 1}, "value": 1},
+            {"models": [], "table": "local", "value": {"b": 2}}),
+                         {"models": [], "table": "local",
+                          "value": {"b": 2}})
+
+    def test_malformed_overlay_is_not_treated_as_missing(self):
+        with tempfile.TemporaryDirectory() as root:
+            local = os.path.join(root, "local.toml")
+            with open(local, "w", encoding="utf-8") as f:
+                f.write("[broken")
+            with self.assertRaises(ValueError):
+                model_chain.load_config(
+                    model_chain.config_seed("model_chains.toml"), local)
+
 class ModelChainTest(unittest.TestCase):
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
+        seed_file = tempfile.NamedTemporaryFile()
+        self.addCleanup(seed_file.close)
+        seed = seed_file.name
+        # The seed's location is anchored to __file__, not the caller's HOME.
+        patch = mock.patch.object(model_chain, "config_seed", return_value=seed)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.state = os.path.join(self.dir, "state.json")
         self.now = NOW
         self.chains = self.write_chains(CHAINS)
@@ -392,8 +456,9 @@ class ModelChainTest(unittest.TestCase):
             "[dcfs-mechanical] must be a table, not int",
         )
 
-    def test_missing_chain_file_names_path(self):
-        path = os.path.join(self.dir, "absent.toml")
+    def test_unreadable_chain_file_names_path(self):
+        path = os.path.join(self.dir, "directory.toml")
+        os.mkdir(path)
         code, _, err = self.run_tool("show", chains=path)
         self.assertEqual(code, 2)
         self.assertIn(path, err)
@@ -1946,6 +2011,12 @@ class ReserveMarkTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
+        seed = os.path.join(self.dir, "seed.toml")
+        with open(seed, "w", encoding="utf-8") as f:
+            f.write("")
+        patch = mock.patch.object(model_chain, "config_seed", return_value=seed)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.state = os.path.join(self.dir, "state.json")
         self.chains = os.path.join(self.dir, "chains.toml")
         with open(self.chains, "w", encoding="utf-8") as f:
@@ -2109,7 +2180,8 @@ class ForemanInteropTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         chains = os.path.join(tmp.name, "chains.toml")
         with open(chains, "w", encoding="utf-8") as f:
-            f.write('[dcfs-reviewer]\nmodels = ["agy/gemini-3.8-flash-high"]\n')
+            f.write('[dcfs-reviewer]\nmodels = ["agy/gemini-3.8-flash-high"]\n'
+                    'tiers = [0]\n')
         out = io.StringIO()
         code = model_chain.main(
             ["--chains", chains, "--state", os.path.join(tmp.name, "s.json"),
