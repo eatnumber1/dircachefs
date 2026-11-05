@@ -10,7 +10,7 @@ layout: bullet
 title: DeepSeek credit deciding role
 index: process
 index_order: 265
-index_text: DeepSeek v4 pro (on any route, until the 30-unit evaluation replaces the seat; the prepaid credit entry ends 2026-11-24) carries deciding reviews, never of protocol, model, concurrency or guard steps; its FIX is trusted, its MERGE needs a second reviewer (Main relaying russ, 2026-11-04).
+index_text: DeepSeek v4 pro (on any route, until the 30-unit evaluation replaces the seat; the prepaid credit entry ends 2026-11-24) carries deciding reviews, never of protocol, model, concurrency or guard steps; its FIX and its MERGE count like any deciding reviewer's (Main relaying russ, 2026-11-04 and 2026-11-05).
 ---
 
 **DeepSeek v4 pro carries deciding reviews, in a narrow role, on any route
@@ -33,14 +33,15 @@ as perishable, so `spend-perishable-quota.md` applies.
 Main relaying russ, 2026-11-04) may be the deciding reviewer of a
 non-protocol step only: never a protocol, model, concurrency or guard step
 (russ's list; the protocol part is the protocol row of `AGENTS.md` and
-`docs/rules/index-protocol.md`), which stay on Opus. A FIX from it is
-trusted. A MERGE from it does not decide until a second reviewer from
-another model family has recorded MERGE on the same tree. The foreman whose
-deciding review is a DeepSeek MERGE requests that second reviewer itself,
-and the reviewers note it in the verdict (Main, 2026-11-04: not a hand-check
-by Main, which is clerk work); land refuses the MERGE without it (F493:
-`review_verdict.judge`, `tools/agents/README.md`). kimi-k3 holds the same
-seat under `kimi-deciding-role.md`.
+`docs/rules/index-protocol.md`), which stay on Opus. Its FIX and its MERGE
+count like any deciding reviewer's (russ, 2026-11-05: "Ok. We can remove
+the restriction and let Knuth refine as it goes."). The restriction was a
+second reviewer for its MERGE, resting on the five-unit F211 screen; Knuth's
+nit-round measurement shows single-pass misses for every model
+(`docs/plan/notes/nit-rounds-2026-11-05.md`, branch knuth-nitround,
+f79ab5605). F532 removed the second-MERGE check from
+`review_verdict.judge` (F493, `tools/agents/README.md`); the refusal of the
+excluded steps stays. kimi-k3 holds the same seat under `kimi-deciding-role.md`.
 
 Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right on the
 key as first written and 3 of 5 on the re-checked key
@@ -48,8 +49,9 @@ key as first written and 3 of 5 on the re-checked key
 false FIX on either, though the screen cannot tell a reviewer from a
 constant FIX, and missed a FIX on U4 (both keys) and on U1 (re-checked key);
 it cost $0.81 for five units, about $0.16 a review
-(`docs/plan/notes/f211-blind-screen-2026-11-04.md`). A model that never
-cried wolf but missed defects earns trust for its FIX, not for its MERGE.
+(`docs/plan/notes/f211-blind-screen-2026-11-04.md`). That screen
+was too small to tell one model's MERGE from another's, and the model-quality
+foreman refines the seat as measurements come in (russ, 2026-11-05).
 The Ollama entry is the same model on Ollama Pro's perishable credit; it
 comes before the prepaid entry in the chain, because Ollama's credit expires
 and the prepaid one does not, and Ollama allows 3 requests at once (both:

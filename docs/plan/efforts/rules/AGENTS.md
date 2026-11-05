@@ -25,6 +25,7 @@ An index of links, not copies: rules are homed once. The restart point is
 | S16 | Rules review role, then run on the unlanded rules of 2026-11-05 | in review | F517 |
 | S17 | Rules review check in merge_lane | queued | F518 |
 | S18 | Reviewed slices: reviews to convergence, MERGE-AFTER-FIXES, picky reviewers wanted | in review | F519 |
+| S20 | DeepSeek and kimi-k3 MERGE needs no second reviewer | awaits rules review | F532 |
 | S21 | Main hears no acknowledgements or progress; the digest | in review | F567 |
 
 ## Where the work is
