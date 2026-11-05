@@ -91,6 +91,16 @@ class RoutingConfigTest(unittest.TestCase):
             self.assertEqual(model_chain.load_config(seed, local),
                              {"role": {"a": 3, "b": 2, "c": 4}})
 
+    def test_local_models_without_tiers_drop_the_seeds_tiers(self):
+        self.assertEqual(model_chain.merge_config(
+            {"role": {"models": ["a", "b"], "tiers": [0, 1], "k": 1}},
+            {"role": {"models": ["c"]}}),
+                         {"role": {"models": ["c"], "k": 1}})
+        self.assertEqual(model_chain.merge_config(
+            {"role": {"models": ["a", "b"], "tiers": [0, 1]}},
+            {"role": {"models": ["c"], "tiers": [2]}}),
+                         {"role": {"models": ["c"], "tiers": [2]}})
+
     def test_missing_seed_names_its_path(self):
         with tempfile.TemporaryDirectory() as root:
             seed = os.path.join(root, "missing-seed.toml")

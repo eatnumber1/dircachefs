@@ -81,7 +81,8 @@ check that (a) the foreman's brief and effort state are the checked-in ones,
 (b) `model_chain.py pick` answers from the checked-in chains, (c) nothing read
 a path outside the clone and the new HOME (an `strace -f -e trace=openat` list
 filtered to the old HOME is empty). It lands before the moves, red; it stays
-red until the last slice its checks depend on (the briefs, slice 3; the chains, slice 4; the cron table, slice 5) has landed, and is green then.
+red until the last slice its checks depend on (the briefs, slice 3; the
+chains, slice 4; the cron table, slice 5) has landed, and is green then.
 
 ## 5. Slices, in order
 

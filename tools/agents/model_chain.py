@@ -584,10 +584,9 @@ def config_seed(name):
 
 
 def load_config(seed, overlay):
-    """Loads required seed and optional overlay; tables merge, values replace.
+    """Loads the required seed and the optional overlay (merge_config).
 
-    Arrays (including pool tables and model lists) replace as a whole, so a
-    local routing edit can remove an entry. Only a missing overlay is ignored.
+    Only a missing overlay is ignored.
     """
     with open(seed, "rb") as f:
         data = tomllib.load(f)
@@ -600,11 +599,19 @@ def load_config(seed, overlay):
 
 
 def merge_config(seed, local):
-    """Returns local values over seed values, recursively by table key."""
+    """Returns local values over seed values, recursively by table key.
+
+    A role's `models` and `tiers` go together: a local table that sets
+    `models` and not `tiers` drops the seed's `tiers`, which would no longer
+    match.
+    """
     result = dict(seed)
     for key, value in local.items():
         if isinstance(value, dict) and isinstance(result.get(key), dict):
-            value = merge_config(result[key], value)
+            merged = merge_config(result[key], value)
+            if "models" in value and "tiers" not in value:
+                merged.pop("tiers", None)
+            value = merged
         result[key] = value
     return result
 

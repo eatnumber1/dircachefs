@@ -4514,8 +4514,8 @@ seeds. `model_chain.py:load_config` loads the required seed first, then
 merges the optional local overlay by table key; local values win. Missing
 local files are fine; a missing seed is an error naming its path. Arrays,
 including `models`, `tiers` and `[[pool]]`, replace as a whole rather than
-appending. Changing a model list therefore also requires matching local
-tiers when the seed declares them.
+appending. A local table that sets `models` without `tiers` drops the
+seed's `tiers`, which would no longer match.
 
 The chain overlay is `~/.config/dcfs/model_chains.toml`, with
 `$DCFS_MODEL_CHAINS` or `--chains` selecting another overlay. The pool overlay
