@@ -29,8 +29,8 @@ running log is a local handoff file, not in the repository.
 - `foreman.py` is frozen (rule `foreman-py-freeze`); new behavior goes into
   the C++ foreman.
 - No new shell scripts: rewrite into C++ (russ, 2026-11-01).
-- Merge with `tools/agents/land.py`. Nits and docs-only findings merge
-  without another deciding round (russ, 2026-11-01).
+- Merge with `tools/agents/land.py`; fixes are re-reviewed as
+  [reviewed slices](/docs/rules/process/reviewed-slices.md) says.
 - [Never push](/docs/rules/process/never-push.md);
   [stop on denial](/docs/rules/process/stop-on-denial.md).
 

@@ -56,8 +56,8 @@ repository.
   Opus on Max only for protocol, formal-model, concurrency and guard steps.
 - No new shell, even scratch (russ, 2026-11-01): rewrite into C++. TCG and
   `-icount` only surgically, for a run that needs determinism.
-- Merge with `tools/agents/land.py`; nits and docs-only findings merge
-  without another deciding round.
+- Merge with `tools/agents/land.py`; fixes are re-reviewed as
+  [reviewed slices](/docs/rules/process/reviewed-slices.md) says.
 - [Never push](/docs/rules/process/never-push.md);
   [stop on denial](/docs/rules/process/stop-on-denial.md).
 

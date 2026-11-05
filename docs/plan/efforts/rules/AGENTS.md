@@ -25,6 +25,7 @@ An index of links, not copies: rules are homed once. The restart point is
 | S15 | Routing duty rule for the observability effort | merged 624c5d5e | F513 |
 | S16 | Rules review role, then run on the unlanded rules of 2026-11-05 | in review | F517 |
 | S17 | Rules review check in merge_lane | queued | F518 |
+| S18 | Reviewed slices: picky reviewers wanted; no docs exemption | awaits rules review | F519 |
 | S21 | Main hears no acknowledgements or progress; the digest | in review | F567 |
 
 ## Where the work is
