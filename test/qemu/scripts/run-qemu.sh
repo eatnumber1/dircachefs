@@ -947,11 +947,11 @@ fi
 # test's outputs as the bytes arrive, so the file survives QEMU's end however
 # it comes, and checks that file after QEMU is gone. All of its logic is C++
 # (test/qemu/flight_channel_check.cc); the device takes one virtio-mmio slot.
-[ -z "$FLIGHT_CHECK" ] || drive_args="$drive_args $("$FLIGHT_CHECK" --qemu-args "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}")"
+[ -z "$FLIGHT_CHECK" ] || drive_args="$drive_args $("$FLIGHT_CHECK" --qemu-args "$LOG")"
 # The flight recorder's host-side check, run after QEMU is gone (a clean end or
 # our kill): the file the channel's chardev wrote must be what the guest sent.
 flight_check() {
-	[ -z "$FLIGHT_CHECK" ] || "$FLIGHT_CHECK" --check "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}" >>"$LOG" 2>&1
+	[ -z "$FLIGHT_CHECK" ] || "$FLIGHT_CHECK" --check "$LOG" >>"$LOG" 2>&1
 }
 
 append="console=ttyS0 reboot=t panic=-1 loglevel=3 rdinit=/init dcfs_accel=$ACCEL"

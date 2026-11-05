@@ -423,7 +423,10 @@ cc_binary(
     testonly = 1,
     srcs = ["flight_channel_check.cc"],
     features = ["-coverage"],
-    deps = [":flight_channel_pattern"],
+    deps = [
+        ":flight_channel_pattern",
+        "@absl//absl/strings",
+    ],
 )
 
 cc_test(
