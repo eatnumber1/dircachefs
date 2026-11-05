@@ -1,0 +1,30 @@
+# rules effort (current foreman: Church, foreman-14): index
+
+An index of links, not copies: rules are homed once. The restart point is
+[brief.md](brief.md).
+
+## Slices
+
+| Slice | What it does | State | Row |
+|---|---|---|---|
+| S0 | Brief, effort index, README row | in review | F500 |
+| S1 | Sub-foremen rule, linked from index-foreman.md | in review | F500 |
+| S2 | The five requirement rules russ approved on 2026-11-05 | queued | F501 |
+| S3 | Timer and retry allowlist rule and check | queued | F502 |
+| S4 | Key-path rule and check | queued | F503 |
+| S5 | Tooling pulls its weight rule and the `payoff:` check | queued | F504 |
+| S6 | Reviewer re-review-scope row in the checklist | queued | F490 |
+| S7 | Commit-subject `process:` prefix gap | queued | F505 |
+| S8 | Slice-table check covers every effort index | queued | F506 |
+| S9 | Standards survey: which dcfs checks apply to tools | queued | F507 |
+| S10 | F300: audit checks against rules, two-way check | queued | F300 |
+| S11 | Root principles on new and touched rules | queued | F508 |
+| S12 | The rule report every N merges | queued | F509 |
+
+## Where the work is
+
+- Rule files: `docs/rules/<topic>/NAME.md`; indexes `docs/rules/index-*.md`;
+  checklists `docs/rules/checklist-*.md`. Generator `tools/rules_gen.py`,
+  checks `tools/repo_shape.py`.
+- Messages and escalation: `docs/rules/index-foreman.md`.
+- Sub-foremen: [rule](/docs/rules/process/sub-foremen.md).

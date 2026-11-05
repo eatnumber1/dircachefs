@@ -15,6 +15,7 @@ number is shown once, for the transition.
 | observability | Lamport (was foreman-11) |
 | dedup | Milner (was foreman-12; starts after 2026-11-06) |
 | model-quality | Knuth (was foreman-13) |
+| rules | Church (foreman-14; from 2026-11-05, split out of tests) |
 
 ## Backlogs (no foreman yet)
 
