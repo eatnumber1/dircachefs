@@ -562,7 +562,7 @@ cc_test(
 )
 
 # The guest flight reader (docs/plan/notes/kernel-tracing-2026-10-31.md,
-# S1.2b): drains every CPU's trace_pipe_raw of a tracefs instance into FLT1
+# S1.2): drains every CPU's trace_pipe_raw of a tracefs instance into FLT1
 # frames on a descriptor. The test runs it in a two-vCPU guest over markers
 # pinned per CPU.
 cc_library(

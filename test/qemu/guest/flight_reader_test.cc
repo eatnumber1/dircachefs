@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The guest flight reader (docs/plan/notes/kernel-tracing-2026-10-31.md,
-// S1.2b) against real kernel pages: markers pinned to each of the guest's
+// S1.2) against real kernel pages: markers pinned to each of the guest's
 // two vCPUs are written to trace_marker, DrainFlightPages is drained into a
 // file whose bytes decode into exactly the markers, in counter order, each
 // CPU's sequence intact and the drain's statistics equal to an independent
@@ -315,7 +315,11 @@ TEST(FlightReaderTest, AClosedReadEndAnswersTheWriteError) {
   // test.
   struct sigaction action = {};
   action.sa_handler = SIG_IGN;
-  ASSERT_EQ(sigaction(SIGPIPE, &action, nullptr), 0);
+  struct sigaction previous = {};
+  ASSERT_EQ(sigaction(SIGPIPE, &action, &previous), 0);
+  absl::Cleanup restore = [&previous] {
+    sigaction(SIGPIPE, &previous, nullptr);
+  };
 
   using DescriptorPair = std::pair<FileDescriptor, FileDescriptor>;
   ASSERT_OK_AND_ASSIGN(DescriptorPair ends,

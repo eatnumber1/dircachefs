@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The guest flight reader (docs/plan/notes/kernel-tracing-2026-10-31.md,
-// S1.2b): drains every CPU's trace_pipe_raw of a tracefs instance into the
+// S1.2): drains every CPU's trace_pipe_raw of a tracefs instance into the
 // FLT1 frames of test/qemu/flight_stream.h on a file descriptor. No threads,
 // no blocking read, no timers.
 #ifndef TEST_QEMU_GUEST_FLIGHT_READER_H_
@@ -16,7 +16,8 @@ namespace dcfs::testonly {
 
 struct FlightDrainStats {
   uint64_t frames = 0;  // the frames written to out_fd
-  uint64_t bytes = 0;   // the trace_pipe_raw payload bytes: the frames' pages
+  uint64_t bytes =
+      0;  // the trace_pipe_raw payload bytes, without the frame headers
   absl::flat_hash_map<int, uint64_t> per_cpu_frames;  // the frames by CPU
 };
 
