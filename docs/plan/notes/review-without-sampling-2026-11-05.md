@@ -28,8 +28,9 @@ yet. Until it lands, these counts come from `docs/plan/review-findings.tsv`
 and from `tools/rules_gen.py`'s reading of the rule files:
 
 - **Rules.** 545 rule files, 29 of them with a check (`mechanized:`), so 516
-  are left to reviewers. By audience:
-  - style-review: 377 (232 of them are the pinned Google guide sections)
+  have none; 409 of those have a reviewer audience (the rest are for authors
+  or the orchestrator only). The unmechanized rules by audience:
+  - style-review: 377 (220 of them are the pinned Google guide sections)
   - correctness: 159
   - orchestrator: 98
   - protocol: 19
@@ -166,14 +167,14 @@ Each phase lands on its own, after review:
 
 1. This note, through the rules review.
 2. Coverage. The `slice:` key, slice files and `applies_to:`, the `repo_shape`
-   coverage check (test first), and a first partition of the 516 rules.
+   coverage check (test first), and a first partition of the 409 rules.
    Owner: Church.
 3. Completeness and applicability. The report format, `review_verdict`
    refusing an incomplete report, and land checking the applicable slices
    (test first). Owner: Hopper.
 4. Fan-out. foreman's per-slice dispatch and a chain role per slice. Owner:
    Hopper.
-5. Screens, as part 3 says. About 3 x 516 mutants before phase 6 shrinks
+5. Screens, as part 3 says. At most about 3 x 409 mutants before phase 6 shrinks
    the slices, so they are built per slice as each slice lands, the slices
    changes touch most first. Owner: Knuth.
 6. Mechanization (F301). Ongoing, in the order of part 1. Each new check
@@ -187,7 +188,7 @@ Until phase 4 lands, reviews run as they do now.
 - Knuth's nit-round audit (running on Yubaba): which late findings were in
   round 1's tree, touched by a fix or seen earlier, by rule class and
   reviewer prompt size. It replaces the upper bounds above when it lands.
-- Whether the 232 Google guide rules keep the style-review audience at all,
+- Whether the 220 Google guide rules keep the style-review audience at all,
   or are mostly mechanized by formatters and linters (phase 6 decides each
   section).
 - Cost: N slices per change multiplies the runs. It is bounded by
