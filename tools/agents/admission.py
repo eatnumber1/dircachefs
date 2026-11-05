@@ -55,7 +55,7 @@ def parse_time(text):
 
 
 def provider_of(model):
-    """The provider of a model id such as `ollama-cloud/kimi-k3`: the part
+    """The provider of a model id such as `ollama-cloud/NAME`: the part
     before the slash, lower case; `claude` for a bare `claude-...` id, and the
     whole id when it has neither."""
     head = model.strip().split("/", 1)[0].lower()
