@@ -43,7 +43,7 @@ source records says "not recorded".
 
 | Slice | Tip | Test-first evidence | Reviews and verdicts | Mutation / coverage | Rework |
 |---|---|---|---|---|---|
-| S1 rename atomicity model + trace (24 commits) | `2573f7474` | the two EAGAIN cells `unlink_reply_eagain` and `rename_reply_eagain` red first ([S1 evidence](p6-s1-evidence-2026-11-01.md) sec 2) | glm-5.3-flash round 1 (gaps: TLC violation text not kept, no mutation run); Sonnet fix round added the run (27 mutants never ran, 22 open, 20 invalid); Opus deciding (after agy Opus hit its quota): fix first, evidence and docs only; one fix done by the orchestrator after a free worker hit HTTP 429 | 27 survivors at the last outcome: 9 equivalent (`tools/mutation/equivalent.txt`), 18 open with reasons (note sec 3.5) | the fix round itself; the first land chain's presubmit passed (1023 tests), main moved, the branch was rebased and landed |
+| S1 rename atomicity model + trace (24 commits) | `2573f7474` | the two EAGAIN cells `unlink_reply_eagain` and `rename_reply_eagain` red first ([S1 evidence](p6-s1-evidence-2026-11-01.md) sec 2) | glm-5.3-flash round 1 (gaps: TLC violation text not kept, no mutation run); Sonnet fix round added the run (27 mutants never ran, 22 open, 20 invalid, two hole cells); Opus deciding (after agy Opus hit its quota): fix first, evidence and docs only; one fix done by the orchestrator after a free worker hit HTTP 429 | 27 survivors at the last outcome: 9 equivalent (`tools/mutation/equivalent.txt`), 18 open with reasons (note sec 3.5) | the fix round itself; the first land chain's presubmit passed (1023 tests), main moved, the branch was rebased and landed |
 | S3a T4 unit errno cases (`dir_cache_fs_test`) | `1162a8c0e` | red evidence for the missing-src and reresolve cases; no evidence note in docs/plan/notes/ | nvidia deepseek review failed (transport timeout); second review glm-5.3-flash; row F134 stayed open | coverage 93.04 -> 96.52 lines (the orchestrator's run, recorded in the orchestrator log) | the orchestrator strengthened the zero-reads check; the worker ran on a free route (yubaba/qwen after an nvidia 429 and the opencode free-limit) |
 | S3b errno oracle vs a twin tree (ext4/xfs/btrfs) | `eaf0b839c` | red shown on ext4, xfs and btrfs | agy gemini flash: 6 findings, fixed | no mutation run recorded | the 6 findings; the WHITEOUT case is a documented skip (followups.tsv row F321) |
 | S4 T1 shapes, 16 cases | `c31cdb219` | [S4 evidence](p6-s4-evidence-2026-11-04.md); no red-first run of the tests on unchanged code is recorded there | three style review rounds (optional_ref, a misquoted S3b comment, unverifiable sector figures) | SetNegative removed from `Rename`'s non-exchange branch: killed on all 3 filesystems; `exchange \|\| same_inode` reduced to `same_inode`: killed on all 3; `same_inode` forced false: NOT killed, the kernel answers two links of one inode itself and never sends the request to FUSE; no unit test calling `Rename` directly was added; finding F487 | the tests failed on the first guest runs (Remember on ELOOP; xfs/btrfs extra reads), fixed by the orchestrator; the worker had no green run (commit `7715f3ad6`, section 2) |
@@ -68,9 +68,9 @@ The trial's tests run only in QEMU guests, and the worker sandboxes have no
   shell, which has `/dev/kvm`; the orchestrator ran every guest test and
   mutation of S4 and S5, and the S1 fix. The S4 evidence note's Runs
   section says "All with `/dev/kvm`", through tools/agents/bazel_gate.py,
-  on ext4, xfs and btrfs ([S4 evidence](p6-s4-evidence-2026-11-04.md); the
-  same for [S5 evidence](p6-s5-evidence-2026-11-04.md)). That note's
-  red-run logs were kept as untracked scratch in the lane's `.review/`;
+  on ext4, xfs and btrfs ([S4 evidence](p6-s4-evidence-2026-11-04.md)). The
+  [S5 evidence](p6-s5-evidence-2026-11-04.md) Runs section says "With
+  `/dev/kvm`, on ext4, xfs and btrfs". The S4 note's red-run logs were kept as untracked scratch in the lane's `.review/`;
   its table is their record.
 - What the worker could do: write and build. The S4 worker ran its
   SetNegative mutation under TCG and all three filesystems timed out. Its
