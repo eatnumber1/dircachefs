@@ -24,12 +24,11 @@ rules, files and history and nothing else, not to share out the parent's
 queue.
 
 - **Name.** A pioneer of program verification or computer science whom no
-  foreman in the table of `docs/plan/efforts/README.md` has used, like every
-  foreman.
-- **Register.** Before it starts, a row in that table: effort
-  `PARENT/SUBJECT` (a directory `docs/plan/efforts/PARENT/SUBJECT/` or its own
-  effort directory), foreman `Name (sub-foreman of PARENTNAME; SUBJECT)`.
-- **Brief.** In the repository: `docs/plan/efforts/<name>/brief.md` is the
+  foreman in the table of `docs/plan/efforts/README.md` has used.
+- **Register.** Before it starts, a row in that table: the sub-subject's
+  effort name (its own directory, `docs/plan/efforts/NAME/`, as every effort
+  has) and foreman `Name (sub-foreman of PARENTNAME)`.
+- **Brief.** In the repository: `docs/plan/efforts/NAME/brief.md` is the
   restart point, and the effort's `AGENTS.md` opens with its slice table
   ([slice table](/docs/rules/process/slice-table.md)). The parent writes the
   brief and names the rules and files the sub-foreman reads and the ones it
