@@ -66,8 +66,8 @@ def collect(repo, prompts, handoffs, base="origin/main"):
                 aliases[(row["effort"], row["brief"])] = row["job"]
     result = {}
     for effort in sorted((repo / "docs/plan/efforts").iterdir()):
-        if not effort.is_dir():
-            continue
+        if not effort.is_dir() or effort.name not in mapping:
+            continue  # an effort with its own brief.md has no foreman handoff
         owner, number = mapping[effort.name]
         handoff = handoffs / f"foreman-{number}.handoff.md"
         context = handoff.read_text(encoding="utf-8")

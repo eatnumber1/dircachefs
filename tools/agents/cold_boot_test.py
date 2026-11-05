@@ -133,6 +133,8 @@ class ColdBootTest(unittest.TestCase):
             names = sorted(p for p in efforts.iterdir() if p.is_dir())
             self.assertTrue(names, "no checked-in efforts found")
             for effort in names:
+                if (effort / "brief.md").is_file():
+                    continue  # the effort keeps its own brief in the repo
                 briefs = effort / "briefs"
                 self.require(clone, briefs, 3, directory=True)
                 self.assertTrue(any(p.is_file() for p in briefs.rglob("*")),

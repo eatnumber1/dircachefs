@@ -103,6 +103,14 @@ class LiveBriefsTest(unittest.TestCase):
         self.assertIn(text, copied)
         self.assertTrue(copied.rstrip().endswith("```"))
 
+    def test_effort_without_foreman_mapping_is_skipped(self):
+        other = self.repo / "docs/plan/efforts/other"
+        other.mkdir()
+        (other / "brief.md").write_text("its own brief\n", encoding="utf-8")
+        selected = live_briefs.collect(
+            self.repo, self.prompts, self.handoffs, "main")
+        self.assertNotIn("other", selected)
+
     def test_no_live_job_has_placeholder_and_named_owner(self):
         self.write("docs/plan/followups.tsv", "id\towner\tstatus\n")
         self.git("branch", "-D", "step-new")
