@@ -7092,9 +7092,10 @@ class ClaudeBackendTest(unittest.TestCase):
         if os.path.exists(self.history_log + ".gate"):
             with open(self.history_log + ".gate", encoding="utf-8") as f:
                 gated = [json.loads(line) for line in f]
-        # Each call names the Bazel it was asked to run: the test-first tool.
+        # Each call names the Bazel it was asked to run: the test-first tool
+        # and the weakens tool.
         self.assertEqual([call[:2] for call in gated],
-                         [[self.fake_history, "run"]])
+                         [[self.fake_history, "run"]] * 2)
 
     def test_a_branch_that_changes_the_checker_is_judged_by_main(self):
         env = {"FAKE_CLAUDE_COMMIT_FILES":

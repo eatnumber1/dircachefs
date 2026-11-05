@@ -1847,6 +1847,7 @@ qemu_cc_test(
     deps = [
         ":process_runner",
         ":test_first",
+        "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
