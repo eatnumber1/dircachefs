@@ -84,3 +84,8 @@ keeps anything mid-slice.
   "Dircachefs Brooks", never its inbox, until Hopper's interactive mode
   lands (Main's interim instruction, 2026-11-05; no rule file, it ends with
   that mode; F512 covers interactive foremen's restart).
+- 2026-11-05: routing-duty rule (F513) merged 624c5d5e. The memory sweep's
+  inventory is checked and its plan is
+  `docs/plan/notes/main-memory-sweep-2026-11-05.md`: 13 rule files to write
+  after the Max reset (Main settled the model-chain question), one question
+  with russ, one item owned by F351.
