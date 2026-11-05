@@ -144,7 +144,9 @@ build:ubsan --define=dcfs_sanitizer=ubsan
 # publishes, bazel-out/_coverage/_coverage_report.dat) are free. The QEMU test
 # macros ship the guest's profiles out and add their lcov to COVERAGE_DIR
 # (test/qemu/coverage.bzl, scripts/run-qemu.sh, README.md "Coverage").
-coverage --instrumentation_filter=^//(dcfs|bench|tools)[/:]
+# tools/warnings holds only the deliberately invalid throw fixture, which
+# the no-exceptions check compiles itself; instrumenting it would build it.
+coverage --instrumentation_filter=^//(dcfs|bench|tools)[/:],-^//tools/warnings[/:]
 coverage --combined_report=lcov
 # Continuous mode (guest/init sets LLVM_PROFILE_FILE with %c): the counters
 # live in the profile file's own mapping, so a process killed mid-exit (a
