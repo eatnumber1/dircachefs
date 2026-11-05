@@ -36,22 +36,28 @@ the rule files:
   - fact-check: 5
 - **What the style reviewer is asked to do.** One style reviewer is asked to
   apply up to 377 rules to every change. That is sampling by construction.
-- **Findings.**
-  - 1454 findings over 116 steps (2026-10-17 to 2026-11-05).
-  - 485 of them (33%) came in round 2 or later.
-  - 59 of the 116 steps needed more than one round, and 7 needed four or
+- **Findings.** The ledger has 1494 rows over 115 steps (2026-10-17 to
+  2026-11-05). 44 of them have severity `none` (a clean round, not a
+  finding), which leaves 1450 findings.
+  - 484 of them (33%) came in round 2 or later.
+  - 58 of the 115 steps needed more than one round, and 7 needed four or
     five.
-- **Late findings, by mechanizable label.** Of the 485:
+- **Late findings, by mechanizable label.** Of the 484:
   - 126 are marked `could` (a check could catch them).
   - 27 are marked `checked` (a check exists and the finding is its failure).
-  - 328 are marked `no`.
-- **Late findings, by the rule they name** (130 name none):
-  - comments (1.9, comments-name-source, comments-are-facts): 35
-  - naming and 1.2: 18
-  - test-first: 22
-  - macros: 11
-  - Markdown, commit body and step numbers in comments: 11
-  - behave-like-the-backing: 8
+  - 327 are marked `no`.
+  - 4 carry another label (two open rulings, one `yes`, one `partly`).
+- **Late findings, by the rule they name.** The rule column is free text,
+  so each group is a case-insensitive match on it, taken in this order:
+  - none (`-` or empty): 129
+  - comments (`1.9` or `comments-`): 65
+  - test-first (`test-first`): 29
+  - naming (`1.2` or `naming`): 24
+  - Markdown, commit body and step numbers in comments (`markdown`,
+    `commit-body`, `commit body` or `step-numbers`): 18
+  - macros (`macro`): 13
+  - behave like the backing: 9
+  - every other rule: 197
 
 A round-2 finding is not always one round 1 skipped, since the fix may have
 introduced it. Knuth's nit-round measurement
@@ -185,10 +191,10 @@ This is the specification. The names are new and are written for checking.
     sizes). B is the largest size whose recall is within a set margin of the
     size-4 recall, reported per diff-size band.
   - **Clean twins.** One per slice, answered per rule. Each is adjudicated
-    against git and the rules before use: 5 of 7 "clean" C2 units held a
-    real should-fix (`docs/plan/notes/model-quality-calibration-2026-11-04.md`,
-    section 1). A picky finding in the spirit of the rules is real and goes
-    into the key, not into the false alarms (russ, 2026-11-05).
+    against git and the rules before use, since a unit keyed clean can hold
+    a real should-fix (Knuth, 2026-11-05). A picky finding in the spirit of
+    the rules is real and goes into the key, not into the false alarms
+    (russ, 2026-11-05).
   - **Natural escapes.** Seeded mutants are easier than natural defects. So
     each slice is also calibrated on harvested escapes (F5, and the
     review-findings rows marked fixed), both recalls are reported, and the
