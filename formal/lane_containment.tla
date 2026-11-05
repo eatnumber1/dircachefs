@@ -787,8 +787,9 @@ WorkerGuestPossible == io.guest # "ENOENT"
 \* outside `Paths` by definition, TypeOK keeps io.written inside `Paths` and
 \* Guest leaves `written` unchanged, so this cannot fail. What it states is
 \* checked elsewhere: WritesOnlyDeclared and NoCrossWrite, with "guest" in the
-\* WorkerOps of MC_lane_containment.cfg, check every write with the device
-\* listed; that the real sandbox widens nothing is the launcher's
+\* WorkerOps of MC_lane_containment.cfg, check that a guest run writes nothing;
+\* whether the bind widens a path is outside the model (Write ignores
+\* mnt.devs) and is shown by the launcher's
 \* (lane_sandbox.cc:ResolveDevice takes only a character device below /dev/,
 \* and BuildBwrapArgv binds it with the strict --dev-bind after bubblewrap's
 \* own --dev /dev) and the guest test's

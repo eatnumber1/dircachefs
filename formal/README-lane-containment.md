@@ -115,10 +115,11 @@ Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
   of `/dev/kvm`.
 - `KvmWidensNoWritablePath`: a modelling assumption, not a check: the listed
   device is outside `Paths` and `Guest` writes nothing, so it cannot fail. Its
-  content is carried by `WritesOnlyDeclared` and `NoCrossWrite`, checked with
+  content is outside the model (`Write` ignores `mnt.devs`): the model checks
+  that a guest run writes nothing (`WritesOnlyDeclared` and `NoCrossWrite`, with
   `guest` among the worker's operations in `MC_lane_containment.cfg` and
-  `MC_lane_containment_all_ops.cfg`, and by the code: the launcher's strict
-  `--dev-bind` of a character device (`lane_sandbox.cc:ResolveDevice`,
+  `MC_lane_containment_all_ops.cfg`), and the code shows the rest: the
+  launcher's strict `--dev-bind` of a character device (`lane_sandbox.cc:ResolveDevice`,
   `BuildBwrapArgv`) and the guest test's `EROFS` for main under foreman's flags
   (`lane_sandbox_guest_test.cc:ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`).
 
