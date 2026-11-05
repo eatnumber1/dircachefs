@@ -227,6 +227,11 @@ Until phase 5 lands, reviews run as they do now.
 ## Open
 
 - B, per diff-size band, from phase 5.
+- What screen result counts as "finds everything in round 1" for scoped
+  re-reviews. The screen's bar allows misses of about 8% of trials, so a
+  slice that passes it can still miss in round 1. Either scoping needs a
+  stricter bar than holding a slice does, or the loss is accepted. Main
+  decides, or puts it to russ.
 - The 87 late findings Knuth could not classify, because their steps were
   squashed: the shares above are of the other 51.
 - Whether the 220 Google guide rules keep the style-review audience at all,
