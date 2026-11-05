@@ -7103,6 +7103,29 @@ TEST_F(DirCacheFSTest, StubOfAnUnknownDentryIsLegal) {
               IsOk());
 }
 
+// Schema v7: the both-or-neither rule holds for a stub's birth time too, which
+// `GetStub` reads as unknown whenever the seconds are NULL.
+TEST_F(DirCacheFSDeathTest, StubWithHalfABirthTime) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  ExpectViolation(
+      [&] {
+        EXPECT_THAT(
+            db_.Exec(absl::StrCat(
+                kInsertStub, "u",
+                "' AS BLOB), 7, 16877, 2, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, "
+                "0, 0, NULL, 5)")),
+            IsOk());
+        EXPECT_THAT(db_.Exec("INSERT INTO dentries (parent, name, state) "
+                             "VALUES (1, CAST('u' AS BLOB), 'unknown')"),
+                    IsOk());
+        Getattr(kRootInode);
+      },
+      "invariant violated: FAILED_PRECONDITION: tri-state: stub [0-9]+: "
+      "btime_s and btime_ns are not both NULL or both set");
+}
+
 // Schema v7 (btime design note, T18): attributes recorded as current may have
 // no birth time (both columns NULL: the backing did not report one), where
 // every other attribute column must be set.

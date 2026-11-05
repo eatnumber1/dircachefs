@@ -836,6 +836,53 @@ TEST_F(MetadataCacheTest, ListDirOrderSurvivesStateChanges) {
   EXPECT_THAT(rest, ElementsAre("c", "e"));
 }
 
+// A statx whose backing reported no birth time: the bit is clear and the
+// field holds a dummy.
+struct statx WithoutBtime(struct statx stx) {
+  stx.stx_mask &= ~static_cast<uint32_t>(STATX_BTIME);
+  stx.stx_btime = {.tv_sec = 0, .tv_nsec = 0};
+  return stx;
+}
+
+// Birth-time design note T17: a birth time the backing did not report is
+// stored as NULL, not as 0,0.
+TEST_F(MetadataCacheTest, UpsertStoresNullForAnUnreportedBirthTime) {
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h40"),
+                  WithoutBtime(Stx(40, S_IFREG)), 0));
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
+                                  " AND btime_s IS NULL AND btime_ns IS NULL")),
+      IsOkAndHolds(1));
+}
+
+// T14: the same for a stub, whose columns allow NULL.
+TEST_F(MetadataCacheTest, SetRefusedStoresNullForAnUnknownBirthTime) {
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 41));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId mp,
+      SetRefused(ctx_, dir, "mp", WithoutBtime(Stx(2, S_IFDIR | 0755))));
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("stubs WHERE id = ", mp,
+                                  " AND btime_s IS NULL AND btime_ns IS NULL")),
+      IsOkAndHolds(1));
+}
+
+// T15: a stub refused again with another boundary root's attributes takes that
+// root's birth time, known or not; it does not keep the old one.
+TEST_F(MetadataCacheTest, SetRefusedOverwritesAnotherRootsBirthTime) {
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 42));
+  ASSERT_OK_AND_ASSIGN(InodeId mp,
+                       SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0755)));
+  ASSERT_THAT(SetRefused(ctx_, dir, "mp", WithoutBtime(Stx(2, S_IFDIR | 0755))),
+              IsOkAndHolds(mp));
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("stubs WHERE id = ", mp,
+                                  " AND btime_s IS NULL AND btime_ns IS NULL")),
+      IsOkAndHolds(1));
+}
+
 // Step 23.5: a refused dentry's stub. SetRefused records it with the
 // refusal (nodeids from 2^63 up, a random nonzero generation, the boundary
 // root's attributes), keeps it while the name stays refused (refreshing the
