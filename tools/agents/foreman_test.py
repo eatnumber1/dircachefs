@@ -4087,7 +4087,8 @@ sys.stdout.write(
 
 FAKE_HISTORY_SCRIPT = """#!/usr/bin/env python3
 # Stands in for both `bash .github/ci/commit_subjects.sh RANGE` and
-# `bazel run //tools:test_first_tool -- --first=REV --last=HEAD`. It logs the
+# `bazel run //tools:test_first_tool -- --first=REV --last=HEAD` and its
+# twin //tools:weakens_tool. It logs the
 # call, and fails the first N calls of a tool named in FAKE_HISTORY_FAILS
 # (`subjects=1,test_first=2`), saying so on stderr, as the real ones do. The
 # calls that would shut the gate checkout's Bazel down or expunge it (`bazel
@@ -4104,7 +4105,9 @@ if args[:1] in (["shutdown"], ["clean"]):
               encoding="utf-8") as f:
         f.write(json.dumps([args[0], args, os.getcwd()]) + "\\n")
     sys.exit(0)
-name = "test_first" if args and args[0] == "run" else "subjects"
+name = "subjects"
+if args and args[0] == "run":
+    name = "weakens" if "//tools:weakens_tool" in args else "test_first"
 # What the check ran on: the checkout's HEAD and the checker files in it.
 head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
                       text=True).stdout.strip()
@@ -7068,6 +7071,9 @@ class ClaudeBackendTest(unittest.TestCase):
             ["test_first", ["run", "//tools:test_first_tool", "--",
                             f"--workspace={self.lane}",
                             f"--first={first}", "--last=HEAD"]],
+            ["weakens", ["run", "//tools:weakens_tool", "--",
+                         f"--workspace={self.lane}",
+                         f"--first={first}", "--last=HEAD"]],
         ])
         self.assertEqual(os.path.realpath(calls[0][2]),
                          os.path.realpath(self.lane))
@@ -7077,7 +7083,7 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(calls[1][3], base, "the gate is main's tip")
         self.assertIn(
             "## history check\n"
-            "- after worker: commit subjects ok; test first ok\n",
+            "- after worker: commit subjects ok; test first ok; weakens ok\n",
             self._out("summary.md"))
 
     def test_the_bazel_of_the_checks_goes_through_the_gate(self):
@@ -7140,17 +7146,18 @@ class ClaudeBackendTest(unittest.TestCase):
             self._history_names(), ["subjects"],
             "a plan revision has no test to run first")
         self.assertIn("- after worker: commit subjects ok; test first: "
-                      "not applicable, plan-only slice\n",
+                      "not applicable, plan-only slice; weakens: not "
+                      "applicable, plan-only slice\n",
                       self._out("summary.md"))
-        self.assertIn("test first: not applicable, plan-only slice",
+        self.assertIn("weakens: not applicable, plan-only slice",
                       self._out("history1.out"))
 
     def test_a_slice_that_touches_more_than_the_plan_runs_test_first(self):
         env = {"FAKE_CLAUDE_COMMIT_FILES":
                "docs/plan/revision.md,dcfs/foo.txt"}
         self.assertEqual(self._orchestrate(env=env), 0)
-        self.assertEqual(self._history_names(), ["subjects", "test_first"])
-        self.assertIn("- after worker: commit subjects ok; test first ok\n",
+        self.assertEqual(self._history_names(), ["subjects", "test_first", "weakens"])
+        self.assertIn("- after worker: commit subjects ok; test first ok; weakens ok\n",
                       self._out("summary.md"))
 
     def test_a_slice_holding_a_merge_still_runs_test_first(self):
@@ -7158,9 +7165,9 @@ class ClaudeBackendTest(unittest.TestCase):
                "FAKE_CLAUDE_COMMIT_MERGE": "docs/plan/side.md"}
         self.assertEqual(self._orchestrate(env=env), 0)
         self.assertEqual(
-            self._history_names(), ["subjects", "test_first"],
+            self._history_names(), ["subjects", "test_first", "weakens"],
             "the merge lands code no commit of the slice lists")
-        self.assertIn("- after worker: commit subjects ok; test first ok\n",
+        self.assertIn("- after worker: commit subjects ok; test first ok; weakens ok\n",
                       self._out("summary.md"))
 
     def test_plan_only_slice_needs_files_it_can_list(self):
@@ -7212,15 +7219,15 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertNotIn("fake test_first", fix, "that one passed")
         self.assertNotIn("NONE", fix, "the review had no findings")
         self.assertEqual(self._history_names(),
-                         ["subjects", "test_first"] * 2,
+                         ["subjects", "test_first", "weakens"] * 2,
                          "after the worker and after the fix round")
         self.assertEqual(
             [s["name"] for s in self._tokens()["sessions"]],
             ["worker", "review1", "fix1", "review2"])
         summary = self._out("summary.md")
         self.assertIn("- after worker: commit subjects FAILED (exit 1); "
-                      "test first ok\n", summary)
-        self.assertIn("- after fix1: commit subjects ok; test first ok\n",
+                      "test first ok; weakens ok\n", summary)
+        self.assertIn("- after fix1: commit subjects ok; test first ok; weakens ok\n",
                       summary)
         self.assertIn("fake subjects: rejected (call 1)",
                       self._out("history1.out"))
@@ -7234,7 +7241,7 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIn("fake test_first: rejected (call 1)", fix)
         self.assertIn("exit 3", fix)
         self.assertEqual(self._history_names(),
-                         ["subjects", "test_first"] * 2)
+                         ["subjects", "test_first", "weakens"] * 2)
 
     def test_a_history_that_stays_bad_does_not_end_the_run_clean(self):
         env = {"FAKE_HISTORY_FAILS": "subjects=9"}
@@ -7248,7 +7255,7 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIn("## error\nhistory check failed after the last fix "
                       "round: commit subjects (exit 1)", summary)
         self.assertIn("- after fix2: commit subjects FAILED (exit 1); "
-                      "test first ok\n", summary)
+                      "test first ok; weakens ok\n", summary)
         self.assertIn("failed", self._ledger_rows()[0]["notes"])
 
     def test_a_gemini_worker_has_its_history_checked_too(self):
@@ -7259,7 +7266,7 @@ class ClaudeBackendTest(unittest.TestCase):
                              "FAKE_HISTORY_FAILS": "subjects=1"})
         self.assertEqual(ret, 0)
         self.assertEqual(self._history_names(),
-                         ["subjects", "test_first"] * 2)
+                         ["subjects", "test_first", "weakens"] * 2)
         self.assertEqual(
             [s["name"] for s in self._tokens()["sessions"]],
             ["worker", "review1", "fix1", "review2"])

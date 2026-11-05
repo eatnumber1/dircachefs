@@ -235,6 +235,7 @@ APPROVED_READ_TREES = (
 # what summary.md and the fix prompt call them.
 SUBJECTS_SCRIPT = ".github/ci/commit_subjects.sh"
 TEST_FIRST_TARGET = "//tools:test_first_tool"
+WEAKENS_TARGET = "//tools:weakens_tool"
 # The Bazel of the history checks goes through the gate
 # (docs/rules/process/parallelism-and-budget.md: every Bazel client does),
 # main's copy in that checkout like the other checkers, which the runs there
@@ -4046,8 +4047,8 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
 
     The checkers are main's, not the branch's (prepare_gate_checkout): the
     commit subjects script is main's copy, run on the lane's range, and
-    test_first_tool is built and run in main's checkout with --workspace
-    naming the lane.
+    test_first_tool and weakens_tool are built and run in main's checkout with
+    --workspace naming the lane.
 
     Returns (results, skipped, error). results is a list of dicts with name,
     command (a string; None for a check that did not run), exit_code, ok and
@@ -4059,7 +4060,8 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
     failed, which the worker cannot fix. The first
     commit above base is the one test_first_tool expects to hold only tests;
     a slice whose commits touch only docs/plan/ (a plan revision) has no
-    test to run first, so its check is skipped (plan_only_slice).
+    test to run first and no test to weaken, so both checks are skipped
+    (plan_only_slice).
     """
     try:
         res = subprocess.run(
@@ -4090,6 +4092,9 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
         checks.append(("test first", gate, gated_bazel(bazel_bin) + [
             "run", TEST_FIRST_TARGET, "--",
             f"--workspace={lane}", f"--first={commits[0]}", "--last=HEAD"]))
+        checks.append(("weakens", gate, gated_bazel(bazel_bin) + [
+            "run", WEAKENS_TARGET, "--",
+            f"--workspace={lane}", f"--first={commits[0]}", "--last=HEAD"]))
     results = []
     for name, cwd, cmd in checks:
         try:
@@ -4099,9 +4104,10 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
         except (subprocess.SubprocessError, OSError) as e:
             return results, None, (
                 f"history check could not run {shlex.join(cmd)}: {e}")
-        if name == "test first" and gate_failed(res.returncode, res.stdout):
+        if name in ("test first", "weakens") and gate_failed(
+                res.returncode, res.stdout):
             return results, None, (
-                "history check: the gate could not run test first: "
+                f"history check: the gate could not run {name}: "
                 f"{res.stdout.strip()}")
         results.append({
             "name": name,
@@ -4111,8 +4117,9 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
             "output": res.stdout,
         })
     if plan_only:
-        results.append(skipped_check("test first",
-                                     "not applicable, plan-only slice"))
+        for name in ("test first", "weakens"):
+            results.append(skipped_check(
+                name, "not applicable, plan-only slice"))
     return results, None, None
 
 

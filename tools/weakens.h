@@ -7,7 +7,6 @@
 #ifndef DCFS_TOOLS_WEAKENS_H_
 #define DCFS_TOOLS_WEAKENS_H_
 
-#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>

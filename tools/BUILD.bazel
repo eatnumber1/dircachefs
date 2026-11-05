@@ -1782,7 +1782,6 @@ cc_binary(
     deps = [
         ":process_runner",
         ":weakens",
-        "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
@@ -1827,7 +1826,6 @@ cc_binary(
     deps = [
         ":process_runner",
         ":weakens",
-        "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
@@ -1849,7 +1847,6 @@ qemu_cc_test(
     deps = [
         ":process_runner",
         ":test_first",
-        "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
