@@ -117,6 +117,14 @@ constexpr std::string_view kCredentialText = "the-secret-token-contents";
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kDataMode = 0644;
 constexpr mode_t kPrivateMode = 0600;
+// The numbers of /dev/zero (devices.txt, "1 char Memory devices", 5 = zero), so
+// that a character device node the test makes in the guest opens and reads
+// without any driver of its own.
+constexpr unsigned kZeroMajor = 1;
+constexpr unsigned kZeroMinor = 5;
+// The device foreman lists for every run (foreman.LANE_SANDBOX_DEVICES). The
+// guest has no KVM, so a test that needs it makes a node of this name.
+constexpr char kKvmDevice[] = "/dev/kvm";
 // The descriptor number the status stream is given as: 3 or more
 // (lane_sandbox.h, Config::json_status_fd).
 constexpr int kStatusFd = 9;
@@ -406,13 +414,23 @@ TEST_F(LaneSandboxGuestTest,
 // (testonly/foreman_sandbox_flags.py): HOME /home, the main checkout below it,
 // the lane in its lanes/, the run's output. With them a worker cannot write the
 // main checkout, its .git or another lane (EROFS), and writes its lane, the
-// run's output and every directory foreman binds for the CLIs.
+// run's output and every directory foreman binds for the CLIs, and it has
+// /dev/kvm. The guest has no KVM, so the test makes a character device node of
+// that name: the launcher binds it and the worker opens it, which is all
+// `--devices` decides (the real open is lane_acceptance's kvm check, on the
+// host).
 TEST_F(LaneSandboxGuestTest, ForemansFlagsMakeMainReadOnlyAndTheLaneWritable) {
   ASSERT_OK_AND_ASSIGN(
       std::string text,
       testonly::ReadFileToString("/test/data/foreman_sandbox_flags.txt"));
   std::vector<std::string> flags =
       absl::StrSplit(text, '\n', absl::SkipEmpty());
+  ASSERT_THAT(flags, Contains(absl::StrCat("--devices=", kKvmDevice)));
+  ASSERT_THAT(
+      syscalls::mknodat(DirFd::Cwd(), kKvmDevice, S_IFCHR | kPrivateMode,
+                        makedev(kZeroMajor, kZeroMinor)),
+      IsOk());
+  absl::Cleanup remove_kvm = [] { (void)syscalls::unlink(kKvmDevice); };
   std::vector<std::string> writable;
   // The files foreman binds read-only (claude's, git's config).
   std::vector<std::string> files;
@@ -498,6 +516,16 @@ TEST_F(LaneSandboxGuestTest, ForemansFlagsMakeMainReadOnlyAndTheLaneWritable) {
       std::vector<std::string> briefs,
       Probe({"write", "/home/.cache/dcfs/foreman-prompts/made_inside"}, flags));
   EXPECT_THAT(briefs, ElementsAre(absl::StrCat("write ", EROFS)));
+
+  // The device foreman lists is in the sandbox and opens; binding it made no
+  // path writable (the writes above still get EROFS).
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> kvm_seen,
+                       Probe({"exists", kKvmDevice}, flags));
+  EXPECT_THAT(kvm_seen, ElementsAre(absl::StrCat(kKvmDevice, " yes")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> kvm_opened,
+                       Probe({"open", kKvmDevice}, flags));
+  EXPECT_THAT(kvm_opened, ElementsAre(absl::StrCat("open ok chr ", kZeroMajor,
+                                                   ":", kZeroMinor)));
 }
 
 TEST_F(LaneSandboxGuestTest, TheSharedCacheIsTheHostsOwnNotACopy) {
@@ -683,8 +711,6 @@ TEST_F(LaneSandboxGuestTest, TheLauncherNeverPrintsCredentialContents) {
 // The numbers are /dev/zero's (devices.txt, "1 char Memory devices", 5 =
 // zero), so that the node opens and reads without any driver of its own.
 constexpr char kFixtureDevice[] = "/dev/lane_sandbox_fixture";
-constexpr unsigned kZeroMajor = 1;
-constexpr unsigned kZeroMinor = 5;
 
 TEST_F(LaneSandboxGuestTest, ADeviceIsSeenOnlyWhenListedAndThenItOpens) {
   ASSERT_THAT(

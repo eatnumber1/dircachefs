@@ -14,7 +14,7 @@ The ids are those of the deploy design's section 8 (`S3c` is its 3c).
 | S3d | The runner's state machine over a fake git (`spool_runner`) | merged (9adc749a) | F347 |
 | S3c | The client: submit a request, wait for the answer, `spool_request` | merged (2026-11-03) | F347 |
 | S3e | The real git and bazel operations, the runner's main and service unit, trace events, acceptance | part 1 merged (e248fab9: real Operations, runner main and service unit); part 2 left: trace events with a replay test, real `merge_lane --check` acceptance; typed refusal booked as F491 | F347 |
-| S4 | Every dispatched worker and review runs inside the sandbox; then flip the default and lift the lane cap | landed 2026-11-03 (3afe2247b); default flipped, cap lifted | F348 |
+| S4 | Every dispatched worker and review runs inside the sandbox; then flip the default and lift the lane cap | landed 2026-11-03 (3afe2247b); default flipped, cap lifted; `/dev/kvm` fix on `p2-kvm` (acceptance: `lane_sandbox_guest_test` lists and opens a `/dev/kvm` node under foreman's flags; host: the `kvm` check of `lane_acceptance`) | F348 |
 | S5 | `merge_lane` and keep-ref go through `spool_request`; rule text | unblocked (S3c, S3e part 1 merged); queued, not an exit blocker | F347 |
 | S6 | Real traces from the runner; the registry row | queued, last | F347 |
 | S7 | Foreman turns run in the sandbox too, through host-side dispatch; exactly one route to Main per foreman (Main's socket alone or a host-side relay), never the `cc-socks` directory (deploy note 8b) | queued, not an exit blocker (russ, 2026-11-05, relayed by Main and Lamport: "OK, S7 doesn't need to block.") | F441 |

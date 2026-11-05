@@ -78,6 +78,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -2412,6 +2413,14 @@ LANE_SANDBOX_RW_HOME_DIRS = (
 # inside has the identity git guesses from the host's name.
 LANE_SANDBOX_RO_HOME_FILES = (
     ".claude.json", ".gitconfig", ".gitconfig.local", ".gitignore.global")
+# Character devices the launcher binds read-write at their own path
+# (--devices), for every worker and review: a QEMU guest test needs KVM (the
+# rule "Bazel with /dev/kvm", docs/rules/process/bazel-kvm.md), and the
+# launcher binds no device unless it is listed
+# (lane_sandbox_argv_test.cc, NoDeviceIsBoundUnlessItIsListed). Using a device
+# writes no path of the lane or of main (formal/lane_containment.tla,
+# KvmWidensNoWritablePath; the regression is the bug no_worker_kvm).
+LANE_SANDBOX_DEVICES = ("/dev/kvm",)
 # The functions that run an agent CLI through subprocess.run or check_output,
 # not start_child, so outside the sandbox on purpose (deploy note, item 10;
 # README "Containment of a run"): read_usage (`agy -p /usage`),
@@ -2476,20 +2485,31 @@ def refuse_unsafe_writable_dirs(rw, lane, home, main, resolve):
                              "main's read-only one")
 
 
+def is_char_device(path):
+    """Whether `path` leads to a character device: the launcher refuses a
+    listed device that is anything else (lane_sandbox.cc, ResolveDevice)."""
+    try:
+        return stat.S_ISCHR(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
 def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
-                       is_file=os.path.isfile, resolve=os.path.realpath):
+                       is_file=os.path.isfile, resolve=os.path.realpath,
+                       is_device=is_char_device):
     """The launcher's flags for a run in `lane`: main read-only, the binds of
     the LANE_SANDBOX_* lists below `home`, and `rw_dirs` (the run's output,
-    the dashboard) read-write.
+    the dashboard) read-write, and the LANE_SANDBOX_DEVICES the host has.
 
-    A directory or file that is not there is left out (the launcher refuses
-    one it cannot bind), and a directory is named once, by the first path
-    that resolves to it: the launcher refuses one named twice, also through
-    a link. Raises ValueError for a path with a comma, which the launcher's
-    comma lists cannot hold, for a writable directory that is, holds or lies
-    in the merge spool (deploy note, item 7), for one that is, holds or lies
-    in `main` without lying in the lane (item 8), and for a lane that is or
-    holds `main` (item 14): the writable binds come after main's read-only
+    A directory, file or device that is not there is left out (the launcher
+    refuses one it cannot bind: `--devices` names a device strictly, so a host
+    without /dev/kvm lists none), and a directory is named once, by the first
+    path that resolves to it: the launcher refuses one named twice, also
+    through a link. Raises ValueError for a path with a comma, which the
+    launcher's comma lists cannot hold, for a writable directory that is, holds
+    or lies in the merge spool (deploy note, item 7), for one that is, holds or
+    lies in `main` without lying in the lane (item 8), and for a lane that is
+    or holds `main` (item 14): the writable binds come after main's read-only
     one, so such a directory would be writable over it.
     """
     ro = [main] if main else []
@@ -2520,7 +2540,8 @@ def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
             ("ro_dirs", ro, is_dir), ("rw_dirs", rw, is_dir),
             ("credential_files",
              [os.path.join(home, f) for f in LANE_SANDBOX_RO_HOME_FILES],
-             is_file)):
+             is_file),
+            ("devices", list(LANE_SANDBOX_DEVICES), is_device)):
         kept = present(paths, exists)
         if kept:
             flags.append(f"--{flag}={','.join(kept)}")

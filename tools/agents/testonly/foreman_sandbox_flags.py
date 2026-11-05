@@ -8,7 +8,9 @@ shown to make main read-only.
 Usage: foreman_sandbox_flags.py OUT HOME MAIN LANE RUN_OUT
 
 Every path is taken to be there and to be its own real path: they are the
-guest's paths, not this machine's.
+guest's paths, not this machine's. That holds for the devices too: /dev/kvm is
+listed, and the guest test makes a character device node of that name (the
+guest has no KVM).
 """
 
 import sys
@@ -20,7 +22,8 @@ def main(argv):
     out, home, main_checkout, lane, run_out = argv
     flags = foreman.lane_sandbox_flags(
         lane, home, main_checkout, [run_out], is_dir=lambda _: True,
-        is_file=lambda _: True, resolve=lambda path: path)
+        is_file=lambda _: True, resolve=lambda path: path,
+        is_device=lambda _: True)
     with open(out, "w", encoding="utf-8") as f:
         f.write("".join(flag + "\n" for flag in flags))
     return 0

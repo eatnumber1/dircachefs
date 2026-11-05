@@ -583,6 +583,27 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
     runs then (the previous run's processes die with its namespace), so it
     is not reachable today.
 
+### Slice 4, the `/dev/kvm` fix (2026-11-04)
+
+19. **A sandboxed worker has `/dev/kvm`.** The default flip passed no
+    `--devices`, so a sandboxed worker's tests ran their guests under TCG and
+    timed out (the S4 mutation run), against
+    [bazel-kvm](/docs/rules/process/bazel-kvm.md). `lane_sandbox_flags` now
+    passes `--devices=/dev/kvm` when the host has the character device (the
+    caller injects the check, `is_device`); the launcher's
+    `NoDeviceIsBoundUnlessItIsListed` is unchanged. A device node writes no
+    path of the lane, main or a spool, so the bind widens nothing
+    (`KvmWidensNoWritablePath`; known bug `no_worker_kvm`, witness
+    `ReachGuestRun`). Every dispatched worker and review needs it, since each
+    one runs Bazel; a foreman turn gets it with S7 (section 4). Acceptance
+    cases: (a) `lane_sandbox_guest_test`,
+    `ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`: foreman's own flags
+    list `--devices=/dev/kvm` and a node there is seen and opened inside (the
+    guest has no KVM, so the node is a character device of another number);
+    (b) on the host, the `kvm` check of `lane_acceptance` (it asks a sandbox
+    started with `--devices=/dev/kvm` to open the real device and records
+    `opened`, `EACCES` or `ENOENT`; `not_present` when the host has none).
+
 ## 8a. Slice 3: decisions before the code (foreman-9, 2026-11-01)
 
 Settled here so that the parts of slice 3 can be built apart.

@@ -3335,6 +3335,7 @@ foreman binds, when present:
 | `~/.claude.json` | read-only (a file) | claude renames a temporary file over it, which a bind cannot take; the write is lost, the turn goes on |
 | `~/.gitconfig`, `~/.gitconfig.local`, `~/.gitignore.global` | read-only (files) | git's identity and excludes; without them a commit inside has the identity git guesses from the host's name |
 | the run's `--out` and the dashboard directory | read-write | logs, summary, ledger |
+| `/dev/kvm` (`--devices`), when the host has it | read-write (a device node) | a QEMU guest test needs KVM (`docs/rules/process/bazel-kvm.md`); the launcher binds no device unless it is listed, and a missing one is refused, so a host without KVM lists none. It makes no path writable (`formal/lane_containment.tla`, `KvmWidensNoWritablePath`; the bug `no_worker_kvm` is a caller that lists none) |
 
 Not bound: `~/.cache/dcfs` as a whole. It holds the merge spool
 (`~/.cache/dcfs/merge-spool`, whose `answers/` and `work/` only the runner may
