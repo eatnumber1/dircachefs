@@ -206,7 +206,11 @@ are 25.117 and the meters.
       happens only when a fix changes code, a test or the model (russ,
       2026-11-01, on the evidence of foreman-11's tally, F356 in
       `docs/plan/followups.tsv`: 7 of 7 such re-reviews found nothing of
-      substance).
+      substance). This does not discourage pickiness: as guidance,
+      "Let's not punish picky reviewers as long as they are consistent with
+      the spirit of our rules." (russ, 2026-11-05). Many rounds call for
+      better recall per pass and more precise rules, not limits on
+      reviewers (Main's reading).
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by
