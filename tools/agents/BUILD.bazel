@@ -1120,6 +1120,32 @@ py_test(
     deps = [":quota_share_lib"],
 )
 
+# Whether a foreman job may start now: a pool's pace target, its burn over the
+# last hour and the jobs already running. See README.md in this directory
+# ("admission").
+py_library(
+    name = "admission_lib",
+    srcs = ["admission.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "admission",
+    srcs = ["admission.py"],
+    main = "admission.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "admission_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["admission_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":admission_lib"],
+)
+
 # What one more unit of use costs in each pool now. See README.md in this
 # directory ("cost_model").
 py_library(

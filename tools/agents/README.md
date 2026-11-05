@@ -1183,6 +1183,35 @@ fake repositories (`testonly/lane_fixture.py`, real git) with a fake
 `bazel_gate.py` in the gate checkout in place of the gate, as production
 invokes all three gated steps through it.
 
+## admission
+
+```
+python3 -I tools/agents/admission.py check --pool NAME --priority N \
+    [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
+    [--queued JSON] [--pools FILE] [--history FILE]
+```
+
+Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or
+exit 1 and the reason on stderr. It decides at dispatch and never stops a
+running job.
+
+- A pool of kind weekly, monthly or daily has a pace: the job starts when the
+  last hour's burn (from `pools_history.json`) plus its own `--cost-rate`, in
+  points an hour, fits the budget rate `(target - used) / hours to the reset`
+  (`target` defaults to 95). A pace pool with no reading in the last day, or
+  an unreadable file, is no answer and refuses
+  ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
+- A pool with `concurrency` and `providers` keys in `pools.toml` starts a
+  job only while fewer jobs run on those providers than the limit; a job's
+  provider is the part of its model before the slash.
+- A queued job of the same pool with a higher priority (a lower number; the
+  same number, the older) goes first. The priority function is F430's:
+  deciding reviews of finished slices, then containment's critical path,
+  then new authoring.
+
+The tests are `//tools/agents:admission_test`. foreman.py does not call it
+yet: the one hook is the freeze exception that Main allows or not.
+
 ## review_verdict
 
 Records the verdict of each review round by the git tree it decided on, so
