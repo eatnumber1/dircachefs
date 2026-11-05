@@ -9,20 +9,19 @@
 // (test/qemu/flight_channel_pattern.h), byte for byte, and says where it first
 // differs otherwise.
 //
-// LOG is the path of the boot's serial log (run-qemu.sh's $LOG). The boot's
-// file is in LOG's directory: flight.raw for the default boot (serial.log),
-// flight-STEM.raw otherwise, STEM being LOG's name without a trailing ".log"
-// and with every character outside A-Za-z0-9_.- turned into "_", as the
-// coverage file names of run-qemu.sh are. It lives here, not in run-qemu.sh,
-// because the shell is capped (tools/repo_shape_guest_shell_lines.txt) and the
-// logic is C++ (docs/rules/style/cpp-over-shell.md). A LOG without a name, or
-// whose STEM is empty, "." or "..", is a usage error (exit 2).
+// LOG is the path of the boot's serial log (run-qemu.sh's $LOG); the boot's
+// file is flight.raw beside it for serial.log, flight-STEM.raw otherwise (STEM
+// is the name without ".log", unsafe characters turned into "_", as the
+// coverage file names are). The naming is here, not in run-qemu.sh, because
+// the shell is capped (docs/rules/style/cpp-over-shell.md). A LOG with no
+// STEM is a usage error (exit 2).
 
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -34,24 +33,23 @@ namespace {
 
 constexpr int kUsageError = 2;
 
-// The file name of the boot named `log_name`, or an empty string for a name
-// that cannot be one.
-std::string BootFileName(std::string_view log_name) {
+// The file name of the boot named `log_name`, or nullopt for a name with no
+// stem.
+std::optional<std::string> BootFileName(std::string_view log_name) {
   if (log_name == "serial.log") {
     return "flight.raw";
   }
   absl::ConsumeSuffix(&log_name, ".log");
   std::string stem(log_name);
   for (char &c : stem) {
-    const bool safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                      (c >= '0' && c <= '9') || c == '_' || c == '.' ||
-                      c == '-';
+    bool safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
     if (!safe) {
       c = '_';
     }
   }
   if (stem.empty() || stem == "." || stem == "..") {
-    return "";
+    return std::nullopt;
   }
   return absl::StrCat("flight-", stem, ".raw");
 }
@@ -59,17 +57,16 @@ std::string BootFileName(std::string_view log_name) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  const bool qemu_args =
-      argc == 3 && std::string_view(argv[1]) == "--qemu-args";
-  const bool check = argc == 3 && std::string_view(argv[1]) == "--check";
-  const std::filesystem::path log = argc == 3 ? argv[2] : "";
-  const std::string name = BootFileName(log.filename().string());
-  if ((!qemu_args && !check) || name.empty()) {
+  bool qemu_args = argc == 3 && std::string_view(argv[1]) == "--qemu-args";
+  bool check = argc == 3 && std::string_view(argv[1]) == "--check";
+  std::filesystem::path log = argc == 3 ? argv[2] : "";
+  std::optional<std::string> name = BootFileName(log.filename().string());
+  if ((!qemu_args && !check) || !name.has_value()) {
     std::fprintf(stderr,
                  "usage: flight_channel_check --qemu-args LOG | --check LOG\n");
     return kUsageError;
   }
-  const std::string file = (log.parent_path() / name).string();
+  std::string file = (log.parent_path() / *name).string();
   if (qemu_args) {
     std::printf(
         "-device virtio-serial-device -chardev file,id=flight,path=%s "

@@ -175,8 +175,10 @@ TEST_F(FlightChannelCheckTest, ACharacterOutsideTheSafeSetBecomesAnUnderscore) {
 }
 
 TEST_F(FlightChannelCheckTest, RefusesALogNameThatIsNotAFileName) {
-  for (const char *bad : {"", ".log", ".", "..", "..log", "...log"}) {
-    for (const char *mode : {"--check", "--qemu-args"}) {
+  for (const std::string &bad :
+       std::vector<std::string>{"", ".log", ".", "..", "..log", "...log"}) {
+    for (const std::string &mode :
+         std::vector<std::string>{"--check", "--qemu-args"}) {
       std::string out;
       EXPECT_EQ(Run(mode, bad, &out), 2) << mode << " " << bad;
     }
@@ -184,7 +186,8 @@ TEST_F(FlightChannelCheckTest, RefusesALogNameThatIsNotAFileName) {
 }
 
 TEST_F(FlightChannelCheckTest, TheOldDirectoryAndNameFormIsAUsageError) {
-  for (const char *mode : {"--check", "--qemu-args"}) {
+  for (const std::string &mode :
+       std::vector<std::string>{"--check", "--qemu-args"}) {
     absl::StatusOr<ProgramRun> run = RunProgram(
         check_,
         std::vector<std::string>{check_, mode, work_.string(), "boot1.log"},
