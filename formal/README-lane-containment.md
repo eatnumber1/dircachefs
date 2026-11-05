@@ -265,10 +265,10 @@ Listed in the note's section 10. Plainly:
   model's tmpfs is the backing under every bind. A bind made before the tmpfs
   and hidden by it shows as a lane without the bind (`private_gate_slots`) and
   is checked by the argv test of the launcher (S2-l).
-- `/dev/kvm`, the environment, the host-side parts of `lane_acceptance`, the
-  extractor's concurrency, a second running lane (another lane's gates are the
-  host's holder), permissions (`EACCES`), a failed launch, and the parent of a
-  spawned process (only the spawn event names it).
+- What KVM does inside the guest, the environment, the host-side parts of
+  `lane_acceptance`, the extractor's concurrency, a second running lane
+  (another lane's gates are the host's holder), permissions (`EACCES`), a failed
+  launch, and the parent of a spawned process (only the spawn event names it).
 
 ## Trace validation
 
