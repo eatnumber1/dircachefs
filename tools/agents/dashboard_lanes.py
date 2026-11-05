@@ -922,9 +922,10 @@ def read_minimax_meter(env, runner):
         cwd=env.main_repo,
         # Bounds the child process, which cannot say it is stuck
         # (docs/rules/style/no-timers.md, rule-no-timers). Its 90 s is
-        # the literal most read_* meters use (agy 120 s, read_ci 60 s),
-        # each a bound on waiting, not a measurement; russ approved
-        # 2026-11-05 (F485: one timeout per external call, no retry).
+        # the literal most read_* meters use (agy 120 s, read_ci 60 s).
+        # These numbers are bounds on waiting, not measurements; russ
+        # approved 2026-11-05 (F485: one timeout per external call, no
+        # retry).
         timeout=90,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -948,9 +949,9 @@ def read_ollama_meter(env, runner):
         # reply that trickles. Above the meter's own 15 s request
         # bound (ollama_meter.TIMEOUT_S, tested), so a stalled read
         # reports the meter's own failure first. 90 s is the literal
-        # most read_* meters use (agy's is 120 s), each a bound on
-        # waiting, not a measurement; russ approved 2026-11-05 (F485:
-        # one timeout per external call, no retry).
+        # most read_* meters use (agy's is 120 s). These numbers are
+        # bounds on waiting, not measurements; russ approved 2026-11-05
+        # (F485: one timeout per external call, no retry).
         timeout=90,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
