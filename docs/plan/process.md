@@ -264,6 +264,7 @@ are 25.117 and the meters.
       C++ (13 to 42 s; none for a change without C++; about 34 minutes
       when core `dcfs/` code changed), and `merge_lane` refuses a merge of
       C++ without it (`tools/agents/README.md`, "The diff-coverage part").
+
 **A commit that deletes a test case or changes an expected value does not
 merge without a `Weakens:` trailer whose reason russ judges.** The history
 check (F282, `docs/plan/followups.tsv`) lists every deleted test case and
@@ -274,6 +275,8 @@ The check is the `weakens` check of the history check
 (`tools/agents/README.md`, "History check"): main's copy of the gate runs
 `//tools:weakens_tool` from the gate checkout over `base..HEAD`.
 
+- Only test files count (`test_first::IsTestFile`, `tools/test_first.h`):
+  the same files the test-first check treats as tests.
 - A deleted test case is a removed line declaring a gtest `TEST`, `TEST_F`,
   `TEST_P` or `TYPED_TEST`, a Python `def test_`, a shell test function, or
   a Starlark test macro call in a BUILD file, not re-added with the same
@@ -299,6 +302,7 @@ invented one, as the `Russ-approved:` lines cannot.
 Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it
 on 2026-11-04 ("Yes, I agree") when the 2026-10-30 process cut of the
 history checks was revisited.
+
    4b. (russ, 2026-10-19: "Agreed, but let's write this down into the
       documentation on how reviews work so you don't forget.")
       One reviewer per step. The orchestrator keeps the same reviewer for all

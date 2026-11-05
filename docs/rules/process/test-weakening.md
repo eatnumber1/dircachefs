@@ -23,6 +23,8 @@ The check is the `weakens` check of the history check
 (`tools/agents/README.md`, "History check"): main's copy of the gate runs
 `//tools:weakens_tool` from the gate checkout over `base..HEAD`.
 
+- Only test files count (`test_first::IsTestFile`, `tools/test_first.h`):
+  the same files the test-first check treats as tests.
 - A deleted test case is a removed line declaring a gtest `TEST`, `TEST_F`,
   `TEST_P` or `TYPED_TEST`, a Python `def test_`, a shell test function, or
   a Starlark test macro call in a BUILD file, not re-added with the same

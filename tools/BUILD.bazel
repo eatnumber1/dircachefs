@@ -1801,6 +1801,7 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["weakens_test.cc"],
     deps = [
+        ":test_first",
         ":weakens",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/container:flat_hash_map",

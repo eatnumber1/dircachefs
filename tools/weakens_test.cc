@@ -104,7 +104,7 @@ TEST(Weakens, ADeletedTestCaseIsAFinding) {
   EXPECT_EQ(finding.file, "dcfs/foo_test.cc");
   EXPECT_EQ(finding.line, 1);
   EXPECT_EQ(finding.old_text, "TEST_F(FooTest, Works) {");
-  EXPECT_TRUE(finding.new_text.empty());
+  EXPECT_THAT(finding.new_text, IsEmpty());
 }
 
 TEST(Weakens, AChangedExpectedValueIsAFinding) {
@@ -125,7 +125,7 @@ TEST(Weakens, AChangedExpectedValueIsAFinding) {
   ASSERT_EQ(report.commits[0].findings.size(), 1);
   const Finding &finding = report.commits[0].findings[0];
   EXPECT_EQ(finding.kind, FindingKind::kChangedValue);
-  EXPECT_TRUE(finding.name.empty());
+  EXPECT_THAT(finding.name, IsEmpty());
   EXPECT_EQ(finding.file, "dcfs/foo_test.cc");
   EXPECT_EQ(finding.line, 10);
   EXPECT_EQ(finding.old_text, "  EXPECT_EQ(count, 42);");
@@ -152,7 +152,7 @@ TEST(Weakens, AChangedPythonAssertMethodIsAFinding) {
   ASSERT_EQ(report.commits[0].findings.size(), 1);
   const Finding &finding = report.commits[0].findings[0];
   EXPECT_EQ(finding.kind, FindingKind::kChangedValue);
-  EXPECT_TRUE(finding.name.empty());
+  EXPECT_THAT(finding.name, IsEmpty());
   EXPECT_EQ(finding.file, "tools/foo_test.py");
   EXPECT_EQ(finding.line, 10);
   EXPECT_EQ(finding.old_text, "    self.assertEqual(count, 42)");
@@ -207,7 +207,33 @@ TEST(Weakens, ADeletedGuestScriptCheckIsAFinding) {
   EXPECT_EQ(finding.file, "test/qemu/guest/write.sh");
   EXPECT_EQ(finding.line, 102);
   EXPECT_EQ(finding.old_text, "check_cold() {");
-  EXPECT_TRUE(finding.new_text.empty());
+  EXPECT_THAT(finding.new_text, IsEmpty());
+}
+
+// A commit that removes a test macro call from a BUILD file deletes a test
+// case, named by the call's name attribute.
+TEST(Weakens, ARemovedStarlarkTestCallIsAFinding) {
+  std::string diff =
+      "diff --git a/tools/BUILD.bazel b/tools/BUILD.bazel\n"
+      "index 1234567..89abcde\n"
+      "--- a/tools/BUILD.bazel\n"
+      "+++ b/tools/BUILD.bazel\n"
+      "@@ -10,5 +9,0 @@\n"
+      "-qemu_cc_test(\n"
+      "-    name = \"foo_test\",\n"
+      "-    srcs = [\"foo_test.cc\"],\n"
+      "-)\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: drop the foo test\n");
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_FALSE(report.Accepted());
+  ASSERT_EQ(report.commits.size(), 1);
+  ASSERT_EQ(report.commits[0].findings.size(), 1);
+  const Finding &finding = report.commits[0].findings[0];
+  EXPECT_EQ(finding.kind, FindingKind::kDeletedTest);
+  EXPECT_EQ(finding.name, "foo_test");
+  EXPECT_EQ(finding.file, "tools/BUILD.bazel");
 }
 
 TEST(Weakens, AWeakensTrailerWithAReasonAccepts) {
@@ -235,7 +261,7 @@ TEST(Weakens, AnEmptyWeakensTrailerIsNotAWaiver) {
 
   EXPECT_FALSE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
-  EXPECT_FALSE(report.commits[0].waiver.has_value());
+  EXPECT_EQ(report.commits[0].waiver, std::nullopt);
 }
 
 // A commit that touches only a docs file changes no test and no expectation.
@@ -284,13 +310,13 @@ TEST(Weakens, GtestCaseFindsGtestDeclarations) {
   EXPECT_EQ(GtestCase("  TEST_F(FooTest, Works) {"), "FooTest.Works");
   EXPECT_EQ(GtestCase("TEST_F( FooTest , Works ) {"), "FooTest.Works");
   // TYPED_TEST_SUITE declares no test case.
-  EXPECT_FALSE(GtestCase("TYPED_TEST_SUITE(FooTest, Types) {").has_value());
+  EXPECT_EQ(GtestCase("TYPED_TEST_SUITE(FooTest, Types) {"), std::nullopt);
   // A comment is not a declaration.
-  EXPECT_FALSE(GtestCase("// TEST_F(FooTest, Works) {").has_value());
-  EXPECT_FALSE(GtestCase("* TEST_F(FooTest, Works) {").has_value());
+  EXPECT_EQ(GtestCase("// TEST_F(FooTest, Works) {"), std::nullopt);
+  EXPECT_EQ(GtestCase("* TEST_F(FooTest, Works) {"), std::nullopt);
   // No declaration.
-  EXPECT_FALSE(GtestCase("TESTS(FooTest, Works) {").has_value());
-  EXPECT_FALSE(GtestCase("x = 1").has_value());
+  EXPECT_EQ(GtestCase("TESTS(FooTest, Works) {"), std::nullopt);
+  EXPECT_EQ(GtestCase("x = 1"), std::nullopt);
 }
 
 TEST(Weakens, PythonTestFindsPythonTestFunctions) {
@@ -298,9 +324,9 @@ TEST(Weakens, PythonTestFindsPythonTestFunctions) {
   EXPECT_EQ(PythonTest("  def test_works(self):"), "test_works");
   EXPECT_EQ(PythonTest("def test_works():"), "test_works");
   // Not a test (no test_ prefix).
-  EXPECT_FALSE(PythonTest("def helper(self):").has_value());
+  EXPECT_EQ(PythonTest("def helper(self):"), std::nullopt);
   // Not a def.
-  EXPECT_FALSE(PythonTest("x = 1").has_value());
+  EXPECT_EQ(PythonTest("x = 1"), std::nullopt);
 }
 
 TEST(Weakens, ShellTestFindsShellTestFunctions) {
@@ -313,20 +339,20 @@ TEST(Weakens, ShellTestFindsShellTestFunctions) {
   EXPECT_EQ(ShellTest("check_cold() {"), "check_cold");
   EXPECT_EQ(ShellTest("function check_held {"), "check_held");
   // Not a test name.
-  EXPECT_FALSE(ShellTest("regular_func() {").has_value());
+  EXPECT_EQ(ShellTest("regular_func() {"), std::nullopt);
   // A bare check helper, no check_* case.
-  EXPECT_FALSE(ShellTest("check() {").has_value());
+  EXPECT_EQ(ShellTest("check() {"), std::nullopt);
   // Not a function declaration.
-  EXPECT_FALSE(ShellTest("if test_foo; then").has_value());
+  EXPECT_EQ(ShellTest("if test_foo; then"), std::nullopt);
 }
 
 TEST(Weakens, StarlarkTestFindsStarlarkTestMacroCalls) {
   EXPECT_EQ(StarlarkTest("qemu_cc_test("), "qemu_cc_test");
   EXPECT_EQ(StarlarkTest("  cc_test("), "cc_test");
   // Not a test macro (no _test suffix).
-  EXPECT_FALSE(StarlarkTest("cc_library(").has_value());
+  EXPECT_EQ(StarlarkTest("cc_library("), std::nullopt);
   // Not a call.
-  EXPECT_FALSE(StarlarkTest("cc_test = 1").has_value());
+  EXPECT_EQ(StarlarkTest("cc_test = 1"), std::nullopt);
 }
 
 TEST(Weakens, NameAttributeFindsTheNameAttribute) {
@@ -340,7 +366,7 @@ TEST(Weakens, NameAttributeFindsTheNameAttribute) {
   // No name attribute: the identity is the macro kind, which the caller uses.
   std::vector<std::string> noname = {"qemu_cc_test(", "    size = \"small\",",
                                      ")"};
-  EXPECT_FALSE(NameAttribute(noname).has_value());
+  EXPECT_EQ(NameAttribute(noname), std::nullopt);
 }
 
 TEST(Weakens, IsAssertionRecognizesAssertions) {
@@ -377,9 +403,9 @@ TEST(Weakens, WaiverReadsTheWeakensTrailer) {
   // A trailer in the last paragraph.
   EXPECT_EQ(Waiver("subject\n\nbody\n\nWeakens: a reason\n"), "a reason");
   // No trailer.
-  EXPECT_FALSE(Waiver("subject\n\nbody\n").has_value());
+  EXPECT_EQ(Waiver("subject\n\nbody\n"), std::nullopt);
   // An empty reason.
-  EXPECT_FALSE(Waiver("subject\n\nWeakens:\n").has_value());
+  EXPECT_EQ(Waiver("subject\n\nWeakens:\n"), std::nullopt);
   // A paragraph after the trailer.
   EXPECT_FALSE(
       Waiver("subject\n\nWeakens: a reason\n\ntrailing\n").has_value());
