@@ -1764,8 +1764,8 @@ first.
   `"mode": "interactive"` (set by hand until the interactive mode lands), a live
   session, which is reached by `SendMessage` to its session instead: Brooks is
   reached so; the table has its row and tell.py matches it, and the refusal
-  is the check of `foreman-15.session.json`'s mode), never `SendMessage` to a headless
-  foreman, which is Main's, and never by asking Main to
+  is the check of `foreman-15.session.json`'s mode), never `SendMessage` to a
+  headless foreman, which is Main's, and never by asking Main to
   relay (Main, 2026-11-05, after four relays: Dijkstra, Hoare twice, Floyd, who
   tried `SendMessage`, could not see an idle foreman and gave up). Send what you
   hold in one message, with the facts and the decision you need, and send
