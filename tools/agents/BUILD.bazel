@@ -276,6 +276,32 @@ py_test(
     ],
 )
 
+# A foreman's name to its inbox (F504): tell.py NAME MESSAGE queues through
+# foreman_session.py. See README.md in this directory ("tell").
+py_library(
+    name = "tell_lib",
+    srcs = ["tell.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "tell",
+    srcs = ["tell.py"],
+    main = "tell.py",
+    data = ["foreman_session.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "tell_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tell_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":tell_lib"],
+)
+
 # Review findings ledger and summary tool.
 # See README.md in this directory.
 py_library(

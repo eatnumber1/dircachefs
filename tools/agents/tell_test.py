@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: MIT
+"""Tests for tell: a foreman's name to its inbox, from the table of
+docs/plan/efforts/README.md."""
+
+import io
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tell
+
+README = """# Efforts and backlogs
+
+| Effort | Foreman |
+|---|---|
+| tooling | Hopper (was foreman-5) |
+| observability | Lamport (was foreman-11) |
+| dedup | Milner (was foreman-12; starts after 2026-11-06) |
+
+## Backlogs (no foreman yet)
+
+| Backlog | Note |
+|---|---|
+| product | none until the product moratorium (F297) exits with the P6 trial |
+"""
+
+
+class TellTest(unittest.TestCase):
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.efforts = os.path.join(temp.name, "README.md")
+        with open(self.efforts, "w", encoding="utf-8") as f:
+            f.write(README)
+        self.log = os.path.join(temp.name, "calls.log")
+        self.script = os.path.join(temp.name, "fake_session.py")
+        with open(self.script, "w", encoding="utf-8") as f:
+            f.write("import json, sys\n"
+                    "open(%r, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                    % self.log)
+        self.state = os.path.join(temp.name, "state")
+
+    def tell(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        code = tell.main(
+            ["--efforts", self.efforts, "--state-dir", self.state,
+             "--session-cmd", "%s %s" % (sys.executable, self.script), *argv],
+            out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    def calls(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log, encoding="utf-8") as f:
+            return [line.strip() for line in f]
+
+    def test_the_foremen_are_the_rows_of_the_first_table(self):
+        self.assertEqual(
+            tell.foremen(README),
+            {"hopper": 5, "lamport": 11, "milner": 12})
+
+    def test_a_name_queues_the_message_in_that_foremans_session(self):
+        code, out, err = self.tell("Lamport", "please look at F430")
+
+        self.assertEqual((code, err), (0, ""))
+        call, = self.calls()
+        self.assertEqual(
+            call, '["%s/foreman-11.session.json", "please look at F430"]'
+            % self.state)
+
+    def test_the_old_number_names_the_foreman_too(self):
+        self.assertEqual(self.tell("foreman-5", "hi")[0], 0)
+        self.assertIn("foreman-5.session.json", self.calls()[0])
+
+    def test_an_unknown_name_is_refused_and_the_valid_ones_listed(self):
+        code, out, err = self.tell("Nobody", "hi")
+
+        self.assertEqual(code, 2)
+        self.assertEqual(self.calls(), [])
+        for name in ("Hopper", "Lamport", "Milner"):
+            self.assertIn(name, err)
+
+    def test_a_failed_send_fails_the_tell(self):
+        with open(self.script, "w", encoding="utf-8") as f:
+            f.write("import sys\nsys.exit(3)\n")
+
+        self.assertEqual(self.tell("Hopper", "hi")[0], 3)
+
+    def test_an_unreadable_table_is_no_answer(self):
+        os.unlink(self.efforts)
+
+        code, out, err = self.tell("Hopper", "hi")
+
+        self.assertEqual(code, 2)
+        self.assertEqual(self.calls(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

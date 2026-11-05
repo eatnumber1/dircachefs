@@ -10,7 +10,7 @@ layout: bullet
 title: Escalate to Main
 index: foreman
 index_order: 10
-index_text: Message Main only to escalate, decide or deliver what Main asked for, never to confirm; find the owner and the rule first; foremen reach each other through the inbox; a refusal whose fix is to comply with its rule is the foreman's to settle (Main, 2026-11-02 and 2026-11-03).
+index_text: Message Main only to escalate, decide or deliver what Main asked for, never to confirm; find the owner and the rule first; foremen reach each other with `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; a refusal whose fix is to comply with its rule is the foreman's to settle (Main, 2026-11-02, 2026-11-03 and 2026-11-05).
 ---
 
 **Message Main only to escalate, to decide, or to deliver a result Main asked
@@ -26,12 +26,15 @@ Before you escalate, look for the owner and the rule. A failure belongs to the
 row's owner or the area's foreman (`docs/plan/efforts/*/AGENTS.md`: tooling,
 routing and capacity, observability, ...); a question that a rule file answers
 is answered by reading it. Owned items go straight to the owner, and the other
-foremen are reached only through the inbox, which is `foreman_session.py`
-(in `tools/agents/`) called with the foreman's state file
-`~/.cache/dcfs/foreman-N.session.json` and the message as arguments
-(`tools/agents/README.md`, "Foreman sessions"), never `SendMessage`, which is
-Main's. Send what you hold in one message, with the facts and the
-decision you need, and send nothing when you hold nothing.
+foremen are reached only through the inbox, with
+`python3 -I tools/agents/tell.py NAME MESSAGE` (NAME from the table of
+`docs/plan/efforts/README.md`; it queues through `foreman_session.py` and
+lists the valid names when yours is unknown; `tools/agents/README.md`,
+"tell"), never `SendMessage`, which is Main's, and never by asking Main to
+relay (Main, 2026-11-05, after four relays: Dijkstra, Hoare twice, Floyd, who
+tried `SendMessage`, could not see an idle foreman and gave up). Send what you
+hold in one message, with the facts and the decision you need, and send
+nothing when you hold nothing.
 
 **A permission refusal whose fix is to comply with the rule it cites is the
 foreman's to settle** (Main, 2026-11-03, from two of Milner's denials that

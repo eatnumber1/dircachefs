@@ -1183,6 +1183,18 @@ fake repositories (`testonly/lane_fixture.py`, real git) with a fake
 `bazel_gate.py` in the gate checkout in place of the gate, as production
 invokes all three gated steps through it.
 
+## tell
+
+```
+python3 -I tools/agents/tell.py NAME MESSAGE
+```
+
+Queues MESSAGE in another foreman's inbox by name (F504). NAME is a foreman of
+the table in `docs/plan/efforts/README.md` (or its old `foreman-N`); the
+message goes through `foreman_session.py` to
+`~/.cache/dcfs/foreman-N.session.json`. An unknown name, or a table that
+cannot be read, is refused (exit 2) and the valid names are listed.
+
 ## admission
 
 ```
