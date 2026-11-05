@@ -308,7 +308,8 @@ def interactive(files):
 def kick(files, environ, bins):
     """Tries the session lock while messages wait and, holding it, starts a
     drainer (the model's Try and Spawn, and its RedriveStep); returns the
-    drainer, or None when no message waits or a holder will read them."""
+    drainer, or None when no message waits, the session is interactive
+    (F520) or a holder will read them."""
     if not waiting(files) or interactive(files):
         return None
     lock = try_lock(files)

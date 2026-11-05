@@ -127,6 +127,7 @@ class InboxTest(unittest.TestCase):
     # 206): its state file says so, and no drainer writes to it.
 
     def set_mode(self, state, mode):
+        # Test-only: a plain write; russ's hand procedure writes atomically.
         with open(state, encoding="utf-8") as f:
             saved = json.load(f)
         if mode is None:
