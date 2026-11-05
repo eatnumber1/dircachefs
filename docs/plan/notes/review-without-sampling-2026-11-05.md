@@ -140,12 +140,16 @@ This is the specification. The names are new and are written for checking.
   - **Convergence.** The change merges only when every applicable slice's
     deciding verdict is `MERGE` or `MERGE-AFTER-FIXES` on the final tree
     (reviewed-slices, item 3, as russ settled it on 2026-11-05).
-- **Re-review scope.** About 40% of late findings are made by fixes, so a
-  round after a fix checks the fix's diff against every applicable slice
-  (Knuth's proposal 3). That is sound only for a slice whose screen shows it
-  finds everything in round 1. Otherwise scoping drops the 45% an earlier
-  pass missed (Main, 2026-11-05). Until a slice meets that, its re-reviews
-  cover the whole change.
+- **Re-review scope (decided by Main, 2026-11-05).** Every round re-runs
+  every applicable slice on the whole change, as mechanized checks already
+  do. Knuth's measurement suggested scoping a round after a fix to the fix's
+  diff, since about 40% of late findings are made by fixes. But scoping
+  drops the findings an earlier pass missed, about 45%. Accepting that loss
+  contradicts russ's ruling that the rules are followed all the time, and no
+  screen bar can prove zero misses. Scoping is only a cost optimization, and
+  the slices are narrow and run on free routes. It is revisited only if the
+  measured cost of a round shows that whole-change re-review does not pull
+  its weight, and then it goes back to Main.
 - **Interactions.** One small cross-cutting pass checks how rules interact
   across slices, which no single-family reviewer sees. It is answered per
   question like a slice.
@@ -227,11 +231,6 @@ Until phase 5 lands, reviews run as they do now.
 ## Open
 
 - B, per diff-size band, from phase 5.
-- What screen result counts as "finds everything in round 1" for scoped
-  re-reviews. The screen's bar allows misses of about 8% of trials, so a
-  slice that passes it can still miss in round 1. Either scoping needs a
-  stricter bar than holding a slice does, or the loss is accepted. Main
-  decides, or puts it to russ.
 - The 87 late findings Knuth could not classify, because their steps were
   squashed: the shares above are of the other 51.
 - Whether the 220 Google guide rules keep the style-review audience at all,
