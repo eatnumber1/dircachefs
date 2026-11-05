@@ -321,6 +321,15 @@ With `MC_foreman_inbox_crash.cfg` (one crash):
 - `noTurnLock`: the next drainer's child does not wait for the turn lock, and
   its turn starts while the dead drainer's CLI waits for its kill.
   `OneTurnAtATime` fails.
+- `wakeNoLock` (F539): `wake_orchestrator.py` resumes the session with a
+  turn of its own and does not take the session lock, so it starts beside a
+  drainer's turn: two live agents on one session file (Knuth, 2026-11-05).
+  `OneTurnAtATime` fails. The model has one wake (`WakeStart`, `WakeEnd`,
+  `wakeHold`): it takes the session lock for its whole turn and waits for the
+  turn lock as a drainer's child does, and a wake that finds the lock held
+  queues its notice as a send does and starts nothing. One wake is modelled
+  because an endless stream of wakes starves a drainer's retry, a livelock
+  of the environment, not of the protocol.
 - `noKill`: the CLI is not killed when its drainer dies, and the next turn
   waits for it on the turn lock for ever. `EveryMessageRead` fails; every
   invariant holds.

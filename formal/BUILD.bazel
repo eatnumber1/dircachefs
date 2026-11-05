@@ -4014,6 +4014,17 @@ tlc_test(
 )
 
 tlc_test(
+    name = "known_bug_foreman_inbox_wakeNoLock_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_inbox_wakeNoLock.cfg",
+    expect_violation = "Invariant OneTurnAtATime is violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
     name = "known_bug_foreman_inbox_lockPassed_test",
     resources = "small",
     size = "small",

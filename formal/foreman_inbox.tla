@@ -73,7 +73,8 @@ CONSTANTS
     Bug          \* "none", "noRecheck", "blockingSend", "noStart",
                  \* "inlineTurn", "ackFirst", "noKill", "noTurnLock",
                  \* "lockPassed", "lockNotInherited", "noMark",
-                 \* "renameOverwrites", "noSeqLock", "linkAfterUnlock"
+                 \* "renameOverwrites", "noSeqLock", "linkAfterUnlock",
+                 \* "wakeNoLock"
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
@@ -106,6 +107,8 @@ VARIABLES
     rechecks,   \* drainers that released the lock and list once more
     retries,    \* drainers that found a message then and try the lock
     sendHold,   \* the senders holding the session lock
+    wakeHold,   \* a wake: "idle", "live" (its turn runs, holding the session
+                \* lock) or "spent" (one wake is modelled, F539)
     drainHold,  \* the drainers holding the session lock
     crashes,    \* crashes so far
     published,  \* ghost: the messages linked into the inbox
@@ -116,7 +119,7 @@ VARIABLES
 senderVars == <<spc, sidx, spick, counter, seqHold>>
 drainerVars == <<dpc, batch, tags, ai, live>>
 releasedVars == <<rechecks, retries>>
-lockVars == <<sendHold, drainHold>>
+lockVars == <<sendHold, drainHold, wakeHold>>
 ghostVars == <<published, returned, prior, named>>
 vars == <<inbox, mark, got, orphans, stray, crashes, senderVars, drainerVars,
           releasedVars, lockVars, ghostVars>>
@@ -132,7 +135,7 @@ First(m) == CHOOSE i \in DOMAIN got :
                 got[i][1] = m /\ \A j \in DOMAIN got : j < i => got[j][1] # m
 Cur(s) == <<s, sidx[s]>>
 \* flock(2): free when no open file of the lock is left (man 2 flock).
-LockFree == sendHold = {} /\ drainHold = {} /\ ~stray
+LockFree == sendHold = {} /\ drainHold = {} /\ ~stray /\ wakeHold # "live"
 \* The turn lock: each running CLI holds it, a live drainer's or an orphan.
 TurnLockFree == orphans = 0 /\ \A d \in Slots : ~live[d]
 FreeSlots == {d \in Slots : dpc[d] = "off" /\ ~live[d]}
@@ -147,7 +150,7 @@ Init ==
     /\ tags = [d \in Slots |-> {}] /\ ai = [d \in Slots |-> 0]
     /\ live = [d \in Slots |-> FALSE] /\ orphans = 0 /\ stray = FALSE
     /\ rechecks = 0 /\ retries = 0
-    /\ sendHold = {} /\ drainHold = {} /\ crashes = 0
+    /\ sendHold = {} /\ drainHold = {} /\ wakeHold = "idle" /\ crashes = 0
     /\ published = {} /\ returned = {} /\ prior = [m \in Msgs |-> {}]
     /\ named = [m \in Msgs |-> 0]
 
@@ -247,7 +250,7 @@ Try(s) ==
        ELSE /\ Return(s)
             /\ UNCHANGED sendHold
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   spick, counter, seqHold, drainerVars, drainHold,
+                   spick, counter, seqHold, drainerVars, drainHold, wakeHold,
                    published, prior, named>>
 
 \* Start the detached drainer, which inherits the lock (subprocess pass_fds),
@@ -266,8 +269,8 @@ Spawn(s) ==
             /\ UNCHANGED <<sidx, returned>>
        ELSE Return(s)
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   spick, counter, seqHold, batch, tags, ai, live, published,
-                   prior, named>>
+                   spick, counter, seqHold, batch, tags, ai, live, wakeHold,
+                   published, prior, named>>
 
 \* inlineTurn: the drain the send runs has released the lock.
 Finish(s) ==
@@ -286,7 +289,8 @@ CrashSender(s) ==
     /\ seqHold' = seqHold \ {s}
     /\ crashes' = crashes + 1
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, sidx,
-                   spick, counter, drainerVars, drainHold, ghostVars>>
+                   spick, counter, drainerVars, drainHold, wakeHold,
+                   ghostVars>>
 
 (***************************************************************************)
 (* The drainer. Read is ack: the ack follows the read at once, while the   *)
@@ -374,7 +378,7 @@ Release(d) ==
     /\ dpc' = [dpc EXCEPT ![d] = "off"]
     /\ rechecks' = rechecks + (IF Bug = "noRecheck" THEN 0 ELSE 1)
     /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars, batch,
-                   tags, ai, live, retries, sendHold, ghostVars>>
+                   tags, ai, live, retries, sendHold, wakeHold, ghostVars>>
 
 \* List the inbox once more; exit if it is empty.
 Recheck ==
@@ -393,7 +397,7 @@ Retry ==
             /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
        ELSE UNCHANGED <<drainHold, dpc>>
     /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars, batch,
-                   tags, ai, live, rechecks, sendHold, ghostVars>>
+                   tags, ai, live, rechecks, sendHold, wakeHold, ghostVars>>
 
 \* The drainer dies; the kernel closes its files, which frees the session
 \* lock (exit_files), before it sends its CLI the SIGKILL (exit_notify), so
@@ -410,7 +414,7 @@ CrashDrainer(d) ==
     /\ ai' = [ai EXCEPT ![d] = 0]
     /\ crashes' = crashes + 1
     /\ UNCHANGED <<inbox, mark, got, stray, senderVars, releasedVars, sendHold,
-                   ghostVars>>
+                   wakeHold, ghostVars>>
 
 \* A drainer dies after its release, before or after the second listing.
 CrashReleased ==
@@ -438,7 +442,31 @@ RedriveStep ==
     /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
     /\ drainHold' = {NewSlot}
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   senderVars, batch, tags, ai, live, sendHold, ghostVars>>
+                   senderVars, batch, tags, ai, live, sendHold, wakeHold,
+                   ghostVars>>
+
+\* A wake (wake_orchestrator.py) resumes the session with a turn of its own.
+\* It takes the session lock, flock(LOCK_EX|LOCK_NB), for the whole turn, and
+\* waits for the turn lock as a drainer's child does (an orphan of a dead
+\* drainer may hold it); a
+\* wake that finds the lock held queues its notice as a send does (the sender
+\* model) and starts nothing. wakeNoLock: today's wake starts the turn
+\* without the lock, beside a drainer's turn (F539).
+WakeStart ==
+    /\ wakeHold = "idle"
+    /\ (Bug = "wakeNoLock" \/ (LockFree /\ TurnLockFree))
+    /\ wakeHold' = "live"
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, drainerVars, sendHold, drainHold, ghostVars>>
+
+\* The wake's turn ends and the lock is let go; like a drainer's Release, it
+\* is followed by the second listing (Recheck), for a message that came
+\* while the wake held the lock.
+WakeEnd ==
+    /\ wakeHold = "live" /\ wakeHold' = "spent"
+    /\ rechecks' = rechecks + 1
+    /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars,
+                   drainerVars, sendHold, drainHold, retries, ghostVars>>
 
 InSend(s) ==
     \/ SeqLock(s) \/ Claim(s) \/ Store(s) \/ Link(s) \/ Bump(s) \/ Try(s)
@@ -450,6 +478,7 @@ Next ==
     \/ \E s \in Senders : SenderStep(s) \/ CrashSender(s)
     \/ \E d \in Slots : DrainerStep(d) \/ TurnEnd(d) \/ CrashDrainer(d)
     \/ Recheck \/ Retry \/ CrashReleased \/ OrphanEnd \/ RedriveStep
+    \/ WakeStart \/ WakeEnd
 Spec == Init /\ [][Next]_vars
 \* Every process that can take a step takes it; crashes need not happen.
 \* RedriveStep stands for the calls that try the lock while messages wait
@@ -461,7 +490,7 @@ FairSpec ==
     /\ \A d \in Slots : WF_vars(DrainerStep(d)) /\ WF_vars(TurnEnd(d))
     /\ WF_vars(Recheck) /\ WF_vars(Retry)
     /\ Bug # "noKill" => WF_vars(OrphanEnd)
-    /\ WF_vars(RedriveStep)
+    /\ WF_vars(RedriveStep) /\ WF_vars(WakeEnd)
 
 (***************************************************************************)
 (* Properties. got is the one order the coordinator reads in, a total      *)
@@ -488,6 +517,7 @@ TypeOK ==
     /\ stray \in BOOLEAN
     /\ rechecks \in Nat /\ retries \in Nat
     /\ sendHold \subseteq Senders /\ drainHold \subseteq Slots
+    /\ wakeHold \in {"idle", "live", "spent"}
     /\ crashes \in 0..MaxCrashes
     /\ published \subseteq Msgs /\ returned \subseteq published
     /\ prior \in [Msgs -> SUBSET Msgs]
@@ -513,7 +543,8 @@ PerSenderFifo == \A s \in Senders : \A i, j \in 1..Count[s] :
 RealTimeOrder == \A y \in ReadMsgs : \A x \in prior[y] :
                      x \in ReadMsgs /\ First(x) < First(y)
 NameOrder == \A x, y \in ReadMsgs : named[x] < named[y] => First(x) < First(y)
-OneTurnAtATime == Cardinality({d \in Slots : live[d]}) + orphans <= 1
+OneTurnAtATime == Cardinality({d \in Slots : live[d]}) + orphans
+                      + (IF wakeHold = "live" THEN 1 ELSE 0) <= 1
 \* A turn runs only while its drainer holds the lock.
 TurnHoldsLock == \A d \in Slots : live[d] => d \in drainHold
 \* A send waits on nothing but the sequence lock while another send holds
@@ -527,7 +558,7 @@ SendNeverBlocks == \A s \in Senders :
                            \/ spc[s] = "seq" /\ seqHold # {}
 \* Without a crash, no message waits once no send and no drainer runs.
 Quiet == /\ \A s \in Senders : spc[s] \in {"idle", "clash", "dead"}
-         /\ \A d \in Slots : dpc[d] = "off"
+         /\ \A d \in Slots : dpc[d] = "off" /\ wakeHold # "live"
          /\ rechecks = 0 /\ retries = 0
 NothingStranded == crashes = 0 /\ Quiet => inbox = {}
 EveryMessageRead == \A m \in Msgs : m \in published ~> m \in ReadMsgs
