@@ -17,8 +17,8 @@ source records says "not recorded".
   S3a (unit errno cases), S3b (differential oracle), S4 (T1 shapes), S5 (T2
   observer), S7 (two-directory model) -- and the btime groundwork: the
   design note, S0a (identity model), S0b (trace spec), S6 (divergence
-  records). The first product slice, F332 S1 (`KnownBtime` and
-  `BtimesAgree`, no caller changed), is in review, not merged.
+  records). The first product-code slice, F332 S1 (`KnownBtime` and
+  `BtimesAgree`, no caller changed), merged last (`bcb5c3f85`).
 - The trial merged no product fix: every merged slice is tests, model or
   docs; the design note's fix slices (S4, S2, S7, and S5 at step 25.40) are
   all still open.
@@ -53,7 +53,7 @@ source records says "not recorded".
 | F332 S0a btime identity model (`formal/ident.tla`, every case's known-bug cell) | `c8d895e56` | every case's cell ran and fails as named ([btime design](btime-design-2026-11-02.md) sec 5; S0a ran them) | Opus deciding MERGE with 3 LOW (the C8 doc fix and follow-up F486 done); style review MERGE | every configuration's distinct-state count before and after recorded (appendix; `MC_ident_stubs` 217,366 -> 1,362,097) | state counts grew in every existing configuration; `ident_power_oob_test` and `ident_stubs_test` re-classed (appendix) |
 | F332 S0b IdentTrace refresh line, `rowBt`, two synthetic traces | `5b0a94b27` | shows no case by design: "It shows no case: C8 has no trace evidence" ([btime design](btime-design-2026-11-02.md) sec 6, S0b) | Opus review MERGE; style FIX (3 low) then MERGE | n/a | none recorded |
 | F332 S6 btime divergences in the behave-like-backing rule file and the questions table | `a652b3045` | n/a (docs) | two Sonnet style rounds (first FIX: kernel citation form, a ragged line, list merging) | n/a | the first round's findings |
-| F332 S1 `KnownBtime` and `BtimesAgree`, no caller changed -- in review, not merged | not recorded (not merged) | red = 5 tests fail on the stubs (guest run by the orchestrator); green at tip | style MERGE (round 2 after a by-value optional fix); DeepSeek deciding MERGE; Sonnet correctness MERGE | n/a | its first land attempt failed on the F318 flake (followups.tsv row F318) |
+| F332 S1 `KnownBtime` and `BtimesAgree`, no caller changed | `bcb5c3f85` | red first: commit `169de4aac` (stubs and tests) fails 5 tests in the guest, run by the orchestrator; green at the tip | style MERGE (round 2, after a by-value optional fix); DeepSeek deciding MERGE; Sonnet correctness MERGE | n/a (two pure helpers) | three land attempts failed before the fourth: the F318 flake (followups.tsv row F318), then main moving during the 15-minute presubmit, twice (a rebase and a carried verdict each time) |
 
 S3a and S3b have no evidence notes under docs/plan/notes/; their cells above
 carry what the record keeps.
