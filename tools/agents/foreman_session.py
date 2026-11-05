@@ -282,11 +282,23 @@ def waiting(files):
         return False
 
 
+def interactive(files):
+    """Whether the state file marks the session interactive: a live session
+    of russ's, to which no drainer starts a headless turn (a second writer).
+    Its messages stay queued. A state file that cannot be read is not
+    interactive here: the callers have read it already."""
+    try:
+        with open(files.state, encoding="utf-8") as f:
+            return json.load(f).get("mode") == "interactive"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def kick(files, environ, bins):
     """Tries the session lock while messages wait and, holding it, starts a
     drainer (the model's Try and Spawn, and its RedriveStep); returns the
     drainer, or None when no message waits or a holder will read them."""
-    if not waiting(files):
+    if not waiting(files) or interactive(files):
         return None
     lock = try_lock(files)
     if lock is None:
@@ -414,6 +426,10 @@ def drain_held(files, environ, bins, unread, reported):
     while True:
         names, legacy, keys = batch(files, reported)
         if keys <= unread:
+            return
+        if interactive(files):
+            # Left queued, and not tried again until a new message comes.
+            unread |= keys
             return
         old_mark = read_mark(files)
         write_durably(files.mark, "".join(key + "\n" for key in sorted(keys)))

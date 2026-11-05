@@ -6,6 +6,7 @@ Nothing sleeps: a test waits on fifos, locks and processes, and a timeout is
 only a hang guard."""
 
 import fcntl
+import json
 import os
 import struct
 import subprocess
@@ -119,6 +120,60 @@ class InboxTest(unittest.TestCase):
         # both turns, and no sender did.
         self.assertEqual(turn1["ppid"], turn2["ppid"])
         self.assertNotIn(turn1["ppid"], (first.pid, second.pid))
+
+    # An interactive session (a live session of russ's, F-row of message
+    # 206): its state file says so, and no drainer writes to it.
+
+    def set_mode(self, state, mode):
+        with open(state, encoding="utf-8") as f:
+            saved = json.load(f)
+        if mode is None:
+            saved.pop("mode", None)
+        else:
+            saved["mode"] = mode
+        with open(state, "w", encoding="utf-8") as f:
+            json.dump(saved, f)
+
+    def test_an_interactive_session_gets_no_turn_and_keeps_its_messages(self):
+        state, fake = self.coordinator()
+        self.set_mode(state, "interactive")
+
+        done = self.send(state, fake, "m1")
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        fixture.wait_drained(state)
+        self.assertEqual(fixture.calls(fake), [])
+        self.assertEqual(len(fixture.inbox_names(state)), 1)
+
+    def test_messages_kept_for_an_interactive_session_are_read_once_headless(
+            self):
+        state, fake = self.coordinator()
+        self.set_mode(state, "interactive")
+        self.send(state, fake, "m1")
+        self.send(state, fake, "m2")
+        self.set_mode(state, None)
+
+        self.send(state, fake)
+        fixture.wait_drained(state)
+
+        turn, = fixture.calls(fake)
+        self.assertLess(turn["text"].index("m1"), turn["text"].index("m2"))
+        self.assertEqual(fixture.inbox_names(state), [])
+
+    def test_a_drainer_stops_when_its_session_turns_interactive(self):
+        state, fake = self.coordinator()
+        fixture.hold_next_turn(fake)
+        first = self.start_send(state, fake, "m1")
+        fixture.wait_held(self, fake)
+        self.set_mode(state, "interactive")
+        self.assertEqual(self.send(state, fake, "m2").returncode, 0)
+        fixture.release_turn(fake)
+        self.assertEqual(first.wait(), 0)
+        fixture.wait_drained(state)
+
+        turn, = fixture.calls(fake)
+        self.assertIn("m1", turn["text"])
+        self.assertEqual(len(fixture.inbox_names(state)), 1)
 
     def test_a_send_to_an_idle_recipient_starts_a_detached_turn(self):
         state, fake = self.coordinator()
