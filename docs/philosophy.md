@@ -17,9 +17,9 @@ what other people do" (2026-10-30). A technique is adopted or ruled out by its
 complexity, decidability, soundness and completeness, or by a measured cost.
 What others do is at most evidence that something is feasible, never the
 argument. When a trade-off is unknown, measure it instead of guessing. An
-agent can always propose a rule change, with its pros and cons: "Of course,
-the agent can always propose a rule change. But pros, cons will help judge if
-that's the right recommendation" (2026-11-05).
+agent can always propose a rule change: "Of course, the agent can always
+propose a rule change. But pros, cons will help judge if that's the right
+recommendation" (2026-11-05).
 
 ## Closure, not sampling
 
