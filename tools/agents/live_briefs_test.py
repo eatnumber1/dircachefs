@@ -88,6 +88,21 @@ class LiveBriefsTest(unittest.TestCase):
         self.assertTrue((self.repo / "docs/plan/efforts/tooling/handoff.md"
                          ).is_file())
 
+    def test_copy_keeps_commands_and_prose_verbatim(self):
+        source = self.prompts / "F1.md"
+        text = ("Run `python3 -I tools/agents/land.py --lane 3`\n"
+                "I think our plan is mine, and a very long line follows "
+                "that must not be wrapped because it holds a command: "
+                "python3 -I tools/agents/foreman_session.py FILE MSG\n")
+        source.write_text(text, encoding="utf-8")
+        selected = live_briefs.collect(
+            self.repo, self.prompts, self.handoffs, "main")
+        live_briefs.copy_selected(self.repo, selected)
+        copied = (self.repo / "docs/plan/efforts/tooling/briefs/F1.md"
+                  ).read_text(encoding="utf-8")
+        self.assertIn(text, copied)
+        self.assertTrue(copied.rstrip().endswith("```"))
+
     def test_no_live_job_has_placeholder_and_named_owner(self):
         self.write("docs/plan/followups.tsv", "id\towner\tstatus\n")
         self.git("branch", "-D", "step-new")

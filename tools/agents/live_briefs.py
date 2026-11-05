@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import textwrap
 
 
 def git(repo, *args):
@@ -141,20 +140,19 @@ def sanitize(text):
         portable = re.sub(r"/home/[^\s`'\";,)]+", "$LOCAL_PATH", portable)
         if portable != line:
             audit.append(f"{number}: private path made portable")
-        # Local handoffs use the writer's voice; durable state names the owner.
-        portable = re.sub(r"\b(?:I'm|I've|I)\b", "the owner", portable)
-        portable = re.sub(r"\b(?:my|My|mine)\b", "the owner's", portable)
-        portable = re.sub(r"\b(?:we|We|our|Our|us)\b", "the project", portable)
-        # A wrapped shell/code span must not become a split Markdown span.
-        # The cache retains the original formatting; this is portable prose.
-        portable = portable.replace("`", "")
         if re.search(r"token|key|secret|password|@|Bearer|sk-", portable,
                      re.IGNORECASE):
             audit.append(f"{number}: keyword hit; review sanitized copy")
-        output.extend(textwrap.wrap(
-            portable, width=80, break_long_words=False,
-            break_on_hyphens=False, replace_whitespace=False) or [""])
+        output.append(portable)
     return "\n".join(output) + "\n", audit
+
+
+def fenced(body):
+    """The text in a fenced block longer than any backtick run inside it, so
+    the copy is verbatim and Markdown prose checks leave it alone."""
+    longest = max([len(run) for run in re.findall(r"`+", body)] + [2])
+    fence = "`" * (longest + 1)
+    return f"{fence}text\n{body}{fence}\n"
 
 
 def copy_selected(repo, selected):
@@ -171,20 +169,21 @@ def copy_selected(repo, selected):
                 "instructions below yield to the current effort index and\n"
                 "repository rules. Local runtime files remain a cache.\n\n")
         if briefs:
-            text += handoff.read_text(encoding="utf-8")
+            clean, audit = sanitize(handoff.read_text(encoding="utf-8"))
+            text += fenced(clean)
         else:
+            audit = []
             text += "Nothing is live in the supplied cited brief snapshot.\n"
-        planned.append((directory / "handoff.md", text))
+        planned.append((directory / "handoff.md", text, audit))
         if not briefs:
-            planned.append((directory / "briefs/.gitkeep", ""))
+            planned.append((directory / "briefs/.gitkeep", "", []))
         for source, _ in briefs:
+            body, audit = sanitize(source.read_text(encoding="utf-8"))
             planned.append((directory / "briefs" / source.name,
-                            source.read_text(encoding="utf-8")))
+                            f"# {source.name}\n\nVerbatim copy of a live "
+                            f"brief.\n\n{fenced(body)}", audit))
     copies = []
-    for destination, text in planned:
-        clean, audit = sanitize(text)
-        if not text:
-            clean = ""
+    for destination, clean, audit in planned:
         if destination.is_symlink():
             raise ValueError(f"symlink destination: {destination}")
         if destination.exists() and destination.read_text() != clean:
