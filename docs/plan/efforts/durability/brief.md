@@ -33,20 +33,21 @@ to Main.
   Brooks); `MC_crash*`, `MC_litmus*`, `MC_borndirty*`, `MC_recovery`,
   `MC_durability`, `formal/known_bugs/`.
 - Code: `dcfs/sqlite.cc`, `migrate.cc`, `fsck.cc`, `schema.h`,
-  `sql_statements.h`, the sync paths of `dir_cache_fs.cc`, the idle timer of
-  `session_loop.cc`.
+  `sql_statements.h`, the sync point of `dir_cache_fs.cc` (`MaybeSyncNow`),
+  and the idle timer 25.28c adds (today there is none: `dir_cache_fs.h`).
 
 ## Order of work
 
-The README's milestone order (russ, 2026-10-24) leads with the found
-protocol defects; this effort starts there:
+The [plan README](/docs/plan/README.md)'s milestone order (russ,
+2026-10-24) leads with the found protocol defects; this effort starts there:
 
 1. 24.9 (extra root fsync only where the kernel needs it), 24.10 (a backing
    probe in `formal/` can fail without answering), 24.8 (idle ext4 journal
    abort and the sync contract), 24.7 (btrfs lookup-read-error on 6.12),
    then 24.2's merge with row F39.
-2. M1: 25.28d, 25.28f (after the 25.28f.1 measurement, which the
-   performance subject runs with this effort), 25.28c, 25.28e, 12.19.
+2. M1: 12.19 and 25.28d, then 25.28f (after 12.19 and the 25.28f.1
+   measurement, which the performance subject runs with this effort),
+   25.28c, 25.28e.
 3. Then 11.7, 26.25, 25.43, 25.104; rows F150, F151, F152 and F196.
 
 Each step's phase entry holds its scope and prerequisites; this list only

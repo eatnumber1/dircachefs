@@ -51,7 +51,7 @@ Brooks reports to Main, so these are Main's decisions:
   `open`. The owner column gives 13 rows in the product backlog and 13
   owned by Liskov (foreman-7); a free-route survey sorts product rows held
   by other owners.
-- Order: the README's milestone section (approved by russ 2026-10-24),
+- Order: the plan README's milestone section (approved by russ 2026-10-24),
   which puts the found protocol defects (24.9, 24.10, 24.8, 24.7) first and
   M1's model and durability work after the harness and quality items.
 - "Steps" counts plan entries, not effort; a step can be one slice or ten.
@@ -120,11 +120,11 @@ invariant, not by file. So:
   `dcfs.tla`; `MC_crash*`, `MC_litmus*`, `MC_borndirty*`, `MC_recovery`,
   `MC_durability`, `formal/known_bugs/`.
 - Code: `sqlite.cc`, `migrate.cc`, `fsck.cc`, `schema.h`,
-  `sql_statements.h`, the sync paths of `dir_cache_fs.cc`, the idle timer
-  of `session_loop.cc`.
+  `sql_statements.h`, the sync point of `dir_cache_fs.cc` (`MaybeSyncNow`),
+  and the idle timer 25.28c adds (today there is none: `dir_cache_fs.h`).
 - Open work: the found protocol defects, first in the milestone order
-  (24.9, 24.10, 24.8, 24.7, then 24.2 with row F39); M1's 25.28d, 25.28f
-  (with the 25.28f.1 measurement), 25.28c, 25.28e, 12.19; 11.7, 26.25,
+  (24.9, 24.10, 24.8, 24.7, then 24.2 with row F39); M1's 12.19, 25.28d,
+  25.28f (with the 25.28f.1 measurement), 25.28c, 25.28e; 11.7, 26.25,
   25.43, 25.104; rows F150, F151, F152, F196. About 15 steps and 5 rows,
   most of them M1 or earlier: the largest subject in the near term.
 - Tailored context: `docs/plan/notes/sqlite-durability-2026-10-09.md`,
