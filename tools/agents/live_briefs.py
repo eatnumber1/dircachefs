@@ -163,7 +163,7 @@ def copy_selected(repo, selected):
     Every source is read and sanitized before any destination is written.
     """
     planned = []
-    for effort, (owner, handoff, briefs) in selected.items():
+    for effort, (_, _, briefs) in selected.items():
         directory = repo / "docs/plan/efforts" / effort
         if not briefs:
             planned.append((directory / "briefs/.gitkeep", "", []))
