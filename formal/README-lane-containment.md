@@ -371,6 +371,11 @@ What a real emitter must keep, beyond the note's table:
 - A `gate_slot` line is the gate's answer to a request in the lane, with the
   host's holders as the gate counted them.
 
+A `launch` line without a `devices` field is accepted, as if it listed the
+device (`T_Launch`), so that older logs stay valid; once the traces are real
+(recorded from the launcher), the field is required, since only a `guest` line
+catches the regression otherwise.
+
 What is not checked: that any code emits these events, the contents of files,
 the ids and permissions (`identity`), and what KVM does inside the guest: the
 model has the device's presence in the sandbox, not the guest's use of it.
