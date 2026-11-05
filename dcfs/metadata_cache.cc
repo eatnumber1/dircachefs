@@ -110,11 +110,6 @@ absl::Status MarkIncomplete(Context &ctx, InodeId dir) {
   return Execute(ctx, kSqlMarkIncomplete, dir).status();
 }
 
-// Binds `stx`'s attributes to parameters first..first+15, in
-// kAttrColumns order. Everything is converted to int64 explicitly:
-// SQLite integers are signed 64-bit, and the statx field types (__u32,
-// __s64 = long long, ...) would otherwise be ambiguous among Bind()'s
-// overloads. The unsigned 64-bit fields keep their bit pattern.
 // The birth time a row holds for `stx`: its field, or nullopt for 0,0.
 std::optional<struct timespec> StoredBtime(const struct statx &stx) {
   if (stx.stx_btime.tv_sec == 0 && stx.stx_btime.tv_nsec == 0) {
@@ -124,6 +119,11 @@ std::optional<struct timespec> StoredBtime(const struct statx &stx) {
                   .tv_nsec = stx.stx_btime.tv_nsec};
 }
 
+// Binds `stx`'s attributes to parameters first..first+15, in
+// kAttrColumns order. Everything is converted to int64 explicitly:
+// SQLite integers are signed 64-bit, and the statx field types (__u32,
+// __s64 = long long, ...) would otherwise be ambiguous among Bind()'s
+// overloads. The unsigned 64-bit fields keep their bit pattern.
 absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
   const std::array<int64_t, kNumAttrColumns - 2> values = {
       static_cast<int64_t>(stx.stx_mode),

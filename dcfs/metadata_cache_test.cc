@@ -868,8 +868,8 @@ TEST_F(MetadataCacheTest, SetRefusedStoresNullForAnUnknownBirthTime) {
       IsOkAndHolds(1));
 }
 
-// T15: a stub refused again with another boundary root's attributes takes that
-// root's birth time, known or not; it does not keep the old one.
+// T15: a stub refused again with attributes that carry no birth time takes
+// none; it does not keep the birth time it had.
 TEST_F(MetadataCacheTest, SetRefusedOverwritesAnotherRootsBirthTime) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 42));
   ASSERT_OK_AND_ASSIGN(InodeId mp,

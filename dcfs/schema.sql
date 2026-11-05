@@ -98,7 +98,8 @@ CREATE TABLE inodes (
   ctime_s INTEGER,
   ctime_ns INTEGER,
   -- Both NULL when the backing reported no birth time (unknown); both set
-  -- otherwise, 0,0 being the epoch (schema v7; the checker rejects one only).
+  -- otherwise (schema v7; the checker rejects one only). A reported 0,0 is
+  -- stored NULL too until the writers bind only a reported value.
   btime_s INTEGER,
   btime_ns INTEGER,
   -- 1: every xattr name with no row in `xattrs` is known absent (the name
