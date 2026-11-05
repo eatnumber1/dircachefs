@@ -83,6 +83,13 @@ touches only `probe_fails_once.cc`).
 The re-check turned U1's key from MERGE to FIX. The other four verdicts
 stand.
 
+A finding the key lacks is not a false alarm when it is in the spirit of the
+rules (russ, 2026-11-05: "Let's not punish picky reviewers as long as they
+are consistent with the spirit of our rules"). Such a finding is adjudicated,
+and added to the key when it is real, as U1's and K24's shoulds were. Only a
+finding that contradicts a rule or reads more into it than its intent counts
+against the model.
+
 Verdicts only. Finding-level scoring is not done.
 
 | Model | U1 | U2 | U3 | U4 | K24 | Right |
