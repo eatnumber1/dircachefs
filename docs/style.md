@@ -2162,6 +2162,31 @@ necessary, but if you think one is necessary, come to me."
   than one linked provider needs a row in `tools/repo_shape_one_copy.txt` with
   its reason and the open row or plan step that removes the copy, and the list
   only shrinks.
+
+  One copy means one ABI too (russ, 2026-11-02: "it's not just API issues that
+  the one version rule enforces, it's ABI issues too. So two compiles of the
+  same version of LLVM against two different libc++'es can still produce
+  different binary libraries which still cause an issue when used together.").
+  Within a linked binary each library is compiled once, from source, by the
+  toolchain, against the one libc++, with one set of ABI-relevant settings:
+
+  - the libc++ ABI version and hardening mode;
+  - `-fno-exceptions` (russ, 2026-11-03: "Yes" to the recommendation of F471;
+    the build sets it for every target, tools/warnings/no_exceptions_test.bzl)
+    and RTTI;
+  - `-funsigned-char` (russ, 2026-11-03: "Yes" to the recommendation of F468;
+    pending: the runtime moves in the same step as the libc++-from-source
+    change, so until that lands the check carries it as pending with row F468
+    as its reason);
+  - `LLVM_ENABLE_ABI_BREAKING_CHECKS` and `NDEBUG` across all LLVM libraries;
+  - `-fPIC` where it matters.
+
+  The only prebuilt objects allowed are the toolchain's own runtimes (libc++,
+  libc++abi, libunwind and the compiler-rt builtins). The check that fails a
+  prebuilt `.a`, `.so` or `.o` and a mixed-setting link in any linked binary
+  (every `cc_binary` and `cc_test`, not only dcfs's closure) is F432, and
+  `mechanized:` names it when it lands; until then this paragraph is reviewed,
+  not enforced.
 - In general, leave third-party dependencies unmodified (russ, 2026-10-24:
   "In general I'd prefer leaving our third-party dependencies unmodified.").
   There are no carried patches against the LLVM overlay: 25.160's tablegen
