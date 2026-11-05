@@ -1351,7 +1351,7 @@ round that said MERGE with nits, recorded on the commit with the nits fixed:
 the `MERGE-AFTER-FIXES` of
 [reviewed slices](/docs/rules/process/reviewed-slices.md), valid only for the
 fixes the reviewer listed (the tool does not yet check that the diff since
-the reviewed commit is confined to them, F521 in `docs/plan/followups.tsv`);
+the reviewed commit is confined to them, F526 in `docs/plan/followups.tsv`);
 `--reviewed` names the commit the reviewer read, which must be an ancestor
 of it. Each role's highest round decides for that role. A tree merges when
 every role's deciding verdict is `MERGE` or `NITS-FIXED`, the style

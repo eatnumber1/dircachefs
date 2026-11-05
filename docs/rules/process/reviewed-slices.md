@@ -49,7 +49,7 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       may escalate to its parent foreman, then Main, for a different
       reviewer, a clarified rule or a split change; an escalation never
       stands in for the `MERGE` (Main's reading). land's check that the diff
-      since the reviewed tree is confined to the listed fixes is F521. As
+      since the reviewed tree is confined to the listed fixes is F526. As
       guidance: "Let's not punish picky reviewers as long as they are
       consistent with the spirit of our rules." (russ, 2026-11-05). Many
       rounds call for better recall per pass and more precise rules, not
