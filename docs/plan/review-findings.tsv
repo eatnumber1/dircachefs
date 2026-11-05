@@ -1474,3 +1474,22 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-05	F496	3	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	prose	docs/plan/notes/model-quality-calibration-2026-11-04.md:100	The deciding-seats clause named russ's rulings without their date	no	fixed c1810754a
 2026-11-05	F496	3	dcfs-style-reviewer/qwen3.8-27b/medium	should	docs	prose	docs/plan/followups.tsv:365	F414 cited t2-d screen results whose answers and scores were only in scratch directories	no	fixed c1810754a
 2026-11-05	F496	4	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	prose	docs/plan/notes/model-quality-calibration-2026-11-04.md:100	The deciding-seats clause dates the rulings in running prose rather than as "(russ, 2026-11-04)"	no	declined
+2026-11-05	F500	1	dcfs-style-reviewer/claude-sonnet-5-5/low	should	docs	rules homed once	docs/rules/process/sub-foremen.md:26	Name bullet pointed at a pioneer list that does not exist	no	fixed 01144672
+2026-11-05	F500	1	dcfs-style-reviewer/claude-sonnet-5-5/low	should	docs	-	docs/rules/process/sub-foremen.md:27	Register bullet gave no row shape for the flat efforts table	no	fixed 01144672
+2026-11-05	F500	1	dcfs-style-reviewer/claude-sonnet-5-5/low	nit	docs	-	docs/plan/efforts/rules/brief.md	Milestone said landed while the slice table said in review	no	fixed 01144672
+2026-11-05	F500	1	dcfs-style-reviewer/claude-sonnet-5-5/low	nit	docs	rules homed once	docs/plan/efforts/rules/brief.md	Standing rules restated without links	no	fixed 01144672
+2026-11-05	F500	1	dcfs-style-reviewer/claude-sonnet-5-5/low	nit	docs	rules homed once	docs/plan/efforts/rules/brief.md	russ's quote copied in brief, rule and row F500	no	declined
+2026-11-05	F500	2	dcfs-style-reviewer/claude-sonnet-5-5/low	nit	docs	-	docs/rules/process/sub-foremen.md:26	Trailing "like every foreman" lost its referent	no	fixed 01144672
+2026-11-05	F500	2	dcfs-style-reviewer/claude-sonnet-5-5/low	nit	docs	-	docs/rules/process/sub-foremen.md:29	Register and Brief bullets named the sub-foreman's directory two ways	no	fixed 01144672
+2026-11-05	F513	1	dcfs-style-reviewer/glm-5.3-flash-free/default	should	docs	-	docs/plan/efforts/rules/brief.md:70	Messages bullet sent every foreman to its inbox, Brooks included	no	fixed 624c5d5e
+2026-11-05	F513	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	rules homed once	docs/plan/efforts/rules/brief.md:82	Brooks routing stated with no home	no	fixed 624c5d5e
+2026-11-05	F513	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	-	docs/plan/efforts/rules/brief.md:9	Max budget sentence ambiguous	no	fixed 624c5d5e
+2026-11-05	F513	1	dcfs-style-reviewer/glm-5.3-flash-free/default	should	docs	-	docs/plan/followups.tsv:273	F297 close condition names a fix no row carries	no	fixed 624c5d5e
+2026-11-05	F513	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	-	docs/plan/followups.tsv:273	F297 kept two close conditions	no	fixed 624c5d5e
+2026-11-05	F513	2	dcfs-style-reviewer/glm-5.3-flash-free/default	none				clean review	no	open
+2026-11-05	F513	3	dcfs-style-reviewer/glm-5.3-flash-free/default	none				clean review	no	open
+2026-11-05	F511	1	dcfs-style-reviewer/glm-5.3-flash-free/default	should	docs	-	docs/plan/notes/main-memory-sweep-2026-11-05.md:42	F351 mapping not checkable from the row	no	fixed 69a6587d
+2026-11-05	F511	1	dcfs-style-reviewer/glm-5.3-flash-free/default	should	docs	-	docs/plan/followups.tsv:448	F513 open while the slice table says merged	no	fixed 69a6587d
+2026-11-05	F511	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	-	docs/plan/efforts/rules/brief.md:89	13 rule files overcounts two amendments	no	fixed 69a6587d
+2026-11-05	F511	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	-	docs/plan/notes/main-memory-sweep-2026-11-05.md:14	run name F510-inventory points at another row	no	fixed 69a6587d
+2026-11-05	F511	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	-	docs/plan/notes/main-memory-sweep-2026-11-05.md:3	nested double quotes	no	fixed 69a6587d
