@@ -4371,6 +4371,40 @@ class LaneSandboxTest(unittest.TestCase):
         except FileNotFoundError:
             return []
 
+    def test_a_worker_lists_kvm_when_the_host_has_it(self):
+        # A guest test needs /dev/kvm, and the launcher binds no device
+        # unless it is listed (lane_sandbox_argv_test.cc,
+        # NoDeviceIsBoundUnlessItIsListed); it refuses a listed device that
+        # is missing (deploy note, the binds' table), so a host without
+        # /dev/kvm lists none.
+        for present in (True, False):
+            with self.subTest(kvm_present=present):
+                asked = []
+
+                def is_device(path):
+                    asked.append(path)
+                    return present and path == "/dev/kvm"
+
+                flags = foreman.lane_sandbox_flags(
+                    self.lane, self._home(), self.main, [],
+                    is_device=is_device)
+                self.assertEqual(flag_list(flags, "devices"),
+                                 ["/dev/kvm"] if present else [])
+                self.assertEqual(asked, ["/dev/kvm"])
+
+    def test_only_a_character_device_counts_as_a_device(self):
+        # The launcher refuses a listed path that is not a character device
+        # (lane_sandbox.cc ResolveDevice): the default check is the same, so
+        # a host with a regular file at the path lists nothing.
+        plain = os.path.join(self.root, "plain")
+        with open(plain, "w", encoding="utf-8") as f:
+            f.write("x")
+        self.assertFalse(foreman.is_char_device(plain))
+        self.assertFalse(foreman.is_char_device(self.root))
+        self.assertFalse(foreman.is_char_device(
+            os.path.join(self.root, "missing")))
+        self.assertTrue(foreman.is_char_device("/dev/null"))
+
     def test_main_its_git_and_the_other_lanes_are_read_only(self):
         home = self._home()
         flags = foreman.lane_sandbox_flags(self.lane, home, self.main, [])

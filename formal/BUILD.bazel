@@ -1810,6 +1810,38 @@ tlc_test(
     spec = "lane_containment.tla",
 )
 
+# A sandboxed worker whose caller lists no /dev/kvm cannot run a guest: the
+# known bug, its control (the caller lists the device and writes stay declared)
+# and the witness that a guest run is reachable.
+tlc_test(
+    name = "known_bug_lane_containment_no_worker_kvm_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/lane_containment_no_worker_kvm.cfg",
+    expect_violation = "Invariant WorkerGuestPossible is violated",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "lane_containment_no_worker_kvm_control_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_no_worker_kvm_control.cfg",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "lane_containment_reach_guest_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_reach_guest.cfg",
+    expect_violation = "Invariant ReachGuestRun is violated",
+    spec = "lane_containment.tla",
+)
+
 LANE_CONTAINMENT_KNOWN_BUGS = {
     "undeclared_rw_bind": "Invariant WritesOnlyDeclared is violated",
     "write_main_checkout": "Invariant NoCrossWrite is violated",
@@ -2685,6 +2717,25 @@ tla_trace_log_test(
     expect_reject = "lane/t",
     expect_reject_event = "^\\{\"ev\":\"gate_slot\",\"res\":\"ok\",\"pid\":2\\}",
     log = "trace_tests/testdata/lane_gate_double_ok.log",
+)
+
+# The caller lists /dev/kvm: the worker's guest run opens it and writes no file.
+tla_trace_log_test(
+    name = "trace_lane_guest_test",
+    size = "small",
+    timeout = "short",
+    log = "trace_tests/testdata/lane_guest.log",
+)
+
+# A guest run that gets ENOENT: the design lists the device, so the model
+# refuses the line (the regression: foreman listed no device).
+tla_trace_log_test(
+    name = "trace_lane_guest_no_kvm_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "lane/t",
+    expect_reject_event = "^\\{\"ev\":\"guest\",\"res\":\"ENOENT\"\\}",
+    log = "trace_tests/testdata/lane_guest_no_kvm.log",
 )
 
 # The design's launch and a write to the main checkout reported ok: the d_main

@@ -1,0 +1,5 @@
+# SYNTHETIC: hand-written, not recorded from code. The caller lists no device
+# (foreman's lane_sandbox_flags after S4, before the fix), so the worker's
+# guest run gets ENOENT: the model of the listed device refuses the line.
+DCFS-LANE t {"ev":"launch","declared":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]],"made":[["d_bazelisk","ro"],["d_disk","rw"],["d_bazel","rw"],["d_slots","rw"],["d_main","ro"],["d_lane","rw"],["d_in","rw"],["d_ans","ro"],["d_cred","ro"]]}
+DCFS-LANE t {"ev":"guest","res":"ENOENT"}
