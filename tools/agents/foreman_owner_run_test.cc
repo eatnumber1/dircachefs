@@ -81,9 +81,9 @@ echo --- >> @ROOT@/@NAME@.args
 
 // The history checks' bazel. `shutdown` and `clean` are logged with the
 // directory they ran in: a persistent gate checkout never gets them. Any other
-// call is the test-first check: it is logged with its directory, asks for a
-// stop when $ROOT/stop_after_check exists, and fails when $ROOT/bazel_fail
-// does.
+// call is a test-first or weakens check: it is logged with its directory, asks
+// for a stop when $ROOT/stop_after_check exists, and fails when
+// $ROOT/bazel_fail does.
 constexpr char kFakeBazel[] = R"sh(#!/bin/sh
 ROOT=@ROOT@
 case "$1" in
