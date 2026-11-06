@@ -1590,6 +1590,9 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F511	14	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	process/track-review-findings	docs/plan/review-findings.tsv:1530	the clean F511 round-12 review had no none row; added now that the branch changes anyway	no	fixed 81b5eef5
 2026-11-05	F511	4	dcfs-style-reviewer/yubaba-qwen3.8-27b	none	none	-	docs/philosophy.md	clean review of 78d54531; MERGE	no	open: the rules-review fix 17e82658 needs its own round
 2026-11-05	F511	4	dcfs-style-reviewer/yubaba-qwen3.8-27b/medium	none	none	-	docs/philosophy.md	clean review of 78d54531; MERGE	no	open: the rules-review fix 17e82658 needs its own round
+2026-11-05	F511	4	dcfs-style-reviewer/yubaba-qwen3.8-27b/medium	none	none	-	docs/philosophy.md	clean review of 78d54531; MERGE	no	superseded by round 5
 2026-11-05	F500	3	dcfs-style-reviewer/yubaba-qwen3.8-27b/medium	should	docs	followups file	docs/plan/followups.tsv:435	F500 row still open though everything it promises merged in 01144672; close it with the merge hash	could	fixed
 2026-11-05	F511	5	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	docs	-	docs/philosophy.md:20	lead-in repeated the quote (pros and cons); dropped	no	fixed
 2026-11-05	F511	5	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	commit-hygiene	-	docs/plan/review-findings.tsv:1496	reviewer field lacked the effort segment; added /medium	could	fixed
+2026-11-06	F511	6	rules-reviewer/claude-opus-5-5/default	nit	docs	-	docs/philosophy.md:19	lead-in repeated the quote; the quote now stands as the sentence	no	fixed
+2026-11-06	F511	6	rules-reviewer/claude-opus-5-5/default	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1496	stale round-4 outcome; now superseded by round 5	could	fixed
