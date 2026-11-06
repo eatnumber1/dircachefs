@@ -21,6 +21,19 @@
 (* A land is a branch l. Clean[l] says that rebasing it onto the current   *)
 (* main has no conflict, Carries[l] that the net diff keeps its patch-id   *)
 (* (so that the records carry). main is a counter: each commit is a move.  *)
+(* Both are fixed per land here; in the code the patch-id keeps context    *)
+(* lines (review_verdict.patch_id), so the same clean rebase carries or    *)
+(* not by which commits main gained near the hunks, and the verdicts are   *)
+(* judged again at merge time. Three lands cover both values; a gate that *)
+(* fails is a refusal with no pass, Clean and Carries, left out.          *)
+(*                                                                         *)
+(* The actions stand for: Start = land.py run_ancestor (it fetches, once); *)
+(* Gate = run_presubmit and run_check; Merge = merge_lane.fast_forward,    *)
+(* which refuses a branch whose base is not main (the incident: main had  *)
+(* moved 61 commits, and the refusal came from there, not from the        *)
+(* ancestor step: land does not fetch after step 1); Stale = that refusal *)
+(* or, where the move changed a gate source, check_gate_source's "is not  *)
+(* main's". The regate must therefore fetch and move <lane>.gate again.    *)
 (*                                                                         *)
 (* NoStaleMerge: what merges was gated on the main it merged onto.         *)
 (* CarriedOnly and OnePass bound the second pass; RefusedForAReason says   *)
@@ -28,7 +41,7 @@
 (* which today's land breaks. Termination: every land ends merged or       *)
 (* refused. The bugs are in the cfgs of known_bugs/land_hold_*.cfg.        *)
 (***************************************************************************)
-EXTENDS Naturals
+EXTENDS Naturals, Integers
 
 CONSTANTS
     Lands,      \* the branches that land
@@ -49,11 +62,14 @@ VARIABLES
     base,      \* [Lands -> Nat]: the main the branch is rebased on
     gatedOn,   \* [Lands -> Nat]: the main the gate passed on
     mergedOn,  \* [Lands -> Nat \cup {NoMerge}]: the main it merged onto
-    passes     \* [Lands -> Nat]: rebase-and-gate passes after the first
+    passes,    \* [Lands -> Nat]: rebase-and-gate passes after the first
+    reason     \* [Lands -> Reasons]: why a land was refused
 
-vars == <<main, moves, pc, base, gatedOn, mergedOn, passes>>
+Reasons == {"none", "policy", "conflict", "uncarried", "movedAgain"}
 
-NoMerge == 0 - 1
+vars == <<main, moves, pc, base, gatedOn, mergedOn, passes, reason>>
+
+NoMerge == -1
 
 Done(l) == pc[l] \in {"merged", "refused"}
 
@@ -65,6 +81,7 @@ TypeOK ==
     /\ gatedOn \in [Lands -> Nat]
     /\ mergedOn \in [Lands -> Nat \cup {NoMerge}]
     /\ passes \in [Lands -> Nat]
+    /\ reason \in [Lands -> Reasons]
 
 Init ==
     /\ main = 0
@@ -74,27 +91,28 @@ Init ==
     /\ gatedOn = [l \in Lands |-> 0]
     /\ mergedOn = [l \in Lands |-> NoMerge]
     /\ passes = [l \in Lands |-> 0]
+    /\ reason = [l \in Lands |-> "none"]
 
 \* Another commit reaches main.
 Move ==
     /\ moves < MaxMoves
     /\ moves' = moves + 1
     /\ main' = main + 1
-    /\ UNCHANGED <<pc, base, gatedOn, mergedOn, passes>>
+    /\ UNCHANGED <<pc, base, gatedOn, mergedOn, passes, reason>>
 
 \* land starts: the branch is a descendant of main (the ancestor step).
 Start(l) ==
     /\ pc[l] = "idle"
     /\ pc' = [pc EXCEPT ![l] = "gating"]
     /\ base' = [base EXCEPT ![l] = main]
-    /\ UNCHANGED <<main, moves, gatedOn, mergedOn, passes>>
+    /\ UNCHANGED <<main, moves, gatedOn, mergedOn, passes, reason>>
 
 \* The presubmit and the check pass on the base.
 Gate(l) ==
     /\ pc[l] = "gating"
     /\ pc' = [pc EXCEPT ![l] = "gated"]
     /\ gatedOn' = [gatedOn EXCEPT ![l] = base[l]]
-    /\ UNCHANGED <<main, moves, base, mergedOn, passes>>
+    /\ UNCHANGED <<main, moves, base, mergedOn, passes, reason>>
 
 \* The merge is a fast-forward: it needs main to be the gated base.
 Merge(l) ==
@@ -103,7 +121,7 @@ Merge(l) ==
     /\ pc' = [pc EXCEPT ![l] = "merged"]
     /\ mergedOn' = [mergedOn EXCEPT ![l] = main]
     /\ main' = main + 1
-    /\ UNCHANGED <<moves, base, gatedOn, passes>>
+    /\ UNCHANGED <<moves, base, gatedOn, passes, reason>>
 
 \* One more pass is allowed: one, or any number in the bug "loop".
 MayRegate(l) ==
@@ -123,13 +141,18 @@ Stale(l) ==
                 THEN /\ pc' = [pc EXCEPT ![l] = "merged"]
                      /\ mergedOn' = [mergedOn EXCEPT ![l] = main]
                      /\ main' = main + 1
-                     /\ UNCHANGED <<moves, base, gatedOn, passes>>
+                     /\ UNCHANGED <<moves, base, gatedOn, passes, reason>>
                 \* Rebased onto main; the gate runs again on it.
                 ELSE /\ pc' = [pc EXCEPT ![l] = "gating"]
                      /\ base' = [base EXCEPT ![l] = main]
                      /\ passes' = [passes EXCEPT ![l] = passes[l] + 1]
-                     /\ UNCHANGED <<main, moves, gatedOn, mergedOn>>
+                     /\ UNCHANGED <<main, moves, gatedOn, mergedOn, reason>>
          ELSE /\ pc' = [pc EXCEPT ![l] = "refused"]
+              /\ reason' = [reason EXCEPT ![l] =
+                    IF Policy = "refuse" THEN "policy"
+                    ELSE IF ~Clean[l] THEN "conflict"
+                    ELSE IF ~Carries[l] THEN "uncarried"
+                    ELSE "movedAgain"]
               /\ UNCHANGED <<main, moves, base, gatedOn, mergedOn, passes>>
 
 Next ==
@@ -137,7 +160,11 @@ Next ==
     \/ \E l \in Lands : Start(l) \/ Gate(l) \/ Merge(l) \/ Stale(l)
 
 Spec == Init /\ [][Next]_vars
-FairSpec == Spec /\ WF_vars(Next)
+\* Weak fairness per land. Move is bounded, so the state graph is finite and
+\* acyclic: Termination follows from the bounds, and "never a loop" rests on
+\* OnePass alone (the bug loop fails that, not Termination).
+FairSpec == Spec /\ \A l \in Lands :
+    WF_vars(Start(l) \/ Gate(l) \/ Merge(l) \/ Stale(l))
 
 \* What merged was gated on the main it merged onto.
 NoStaleMerge ==
@@ -150,14 +177,21 @@ CarriedOnly ==
 \* One pass, never a loop.
 OnePass == \A l \in Lands : passes[l] <= 1
 
-\* A branch is refused only for a reason: it already had its pass, or it
-\* does not rebase clean, or its verdicts do not carry.
+\* A branch is refused only for a reason, and the reason holds: a conflict,
+\* verdicts that do not carry, or main moved again after the one pass (so the
+\* gated base is behind main). "policy" is today's land and fails this.
 RefusedForAReason ==
     \A l \in Lands :
         pc[l] = "refused" =>
-            \/ passes[l] >= 1
-            \/ ~Clean[l]
-            \/ ~Carries[l]
+            \/ reason[l] = "conflict" /\ ~Clean[l]
+            \/ reason[l] = "uncarried" /\ Clean[l] /\ ~Carries[l]
+            \/ reason[l] = "movedAgain" /\ passes[l] >= 1
+                /\ gatedOn[l] < main
+
+\* Witness, expected violated: a regated land reaches "merged" after its one
+\* pass. Without it a regate that always refused after the pass would satisfy
+\* every check (the foreman_inbox and flight_recorder reach witnesses).
+ReachRegatedMerge == ~\E l \in Lands : pc[l] = "merged" /\ passes[l] = 1
 
 Termination == <>(\A l \in Lands : Done(l))
 =============================================================================

@@ -5,8 +5,9 @@ when main moves. It is written before the code, as the plan asks of a change
 to the land protocol.
 
 The problem (Main, 2026-11-05, message 296): Dijkstra's kvm land #2 passed its
-presubmit and then failed the ancestor check because main had moved 61 commits
-in the gap, and the foreman rebased by hand and ran land again. The gate takes
+presubmit and then failed merge_lane's fast-forward check (not land's ancestor
+step: land does not fetch after step 1) because main had moved 61 commits in
+the gap, and the foreman rebased by hand and ran land again. The gate takes
 minutes, and half an hour when it is busy (the presubmit of F549's own docs-only
 row took 1,576 s on 2026-11-05), so main moves during almost every land.
 
@@ -23,15 +24,37 @@ refuses with a reason otherwise. No retry loop.
 
 `Clean[l]` and `Carries[l]` are constants: whether the rebase onto the new main
 has no conflict, and whether the net diff keeps its `git patch-id --verbatim`.
+In the code the patch-id keeps context lines, so the same clean rebase carries
+or not by which commits main gained near the hunks, and the verdicts are judged
+again at merge time (`check_review`); three lands cover both values. The
+carried records (`review_verdict record --rebased-from`) and a new pre-merge
+record are written by the foreman today; `Gate` stands for the gate on them.
+
+Each action names its code: `Start` is `run_ancestor`, `Gate` is
+`run_presubmit` and `run_check`, `Merge` is `merge_lane.fast_forward`, and
+`Stale` is the refusal that `fast_forward` gives or, when the move changed a
+gate source, `check_gate_source`'s "is not main's". So the code step's regate
+must fetch and move `<lane>.gate` again, or it is refused as "is not main's".
 
 ## Properties
 
 - `NoStaleMerge`: a merged branch was gated on the main it merged onto.
 - `CarriedOnly`: a rebase happened only for a clean branch whose verdicts carry.
 - `OnePass`: at most one rebase-and-gate pass.
-- `RefusedForAReason`: a refused branch had its pass, or does not rebase clean,
-  or its verdicts do not carry.
-- `Termination`: every land ends merged or refused (weak fairness).
+- `RefusedForAReason`: a refused branch has a recorded `reason` that holds: a
+  conflict, verdicts that do not carry, or main moved again after the one pass
+  (`gatedOn < main`). A second move during the regate refuses, and another
+  land's merge is such a move, the common case under load. Today's land
+  gives the reason `policy`, which fails this.
+- `ReachRegatedMerge` is a witness, expected violated
+  (`land_hold_reach_regated_test`): a regated land merges after its one pass.
+  Without it a regate that always refused would satisfy every other check.
+- `Termination`: every land ends merged or refused (weak fairness per land).
+  It follows from the bounds (`Move` is bounded, so the state graph is finite
+  and acyclic), so it holds in every configuration, `loop` included; "never a
+  loop" rests on `OnePass` alone.
+- `NoStaleMerge` restates `merge_lane`'s fast-forward check, and the code has a
+  second defence: `check_premerge` refuses a stale tree (`stale_tree`).
 
 ## Configurations and known bugs
 
@@ -49,10 +72,19 @@ except one, and a test that expects its violation:
 ## What it does not cover
 
 How long a gate takes, which lands run at once (the Bazel gate's fair queue,
-`gate.tla`), the `FETCH_HEAD` race of F546, and a conflict that only shows when
-the rebase runs. A queue that serializes lands instead of a regate pass is the
-other choice F549 named; the model keeps a land's place by the rebase, and a
-queue would add a lock before `Start`.
+`gate.tla`), a gate that fails (a refusal with no pass, whatever `Clean` and
+`Carries` say), a conflict that only shows when the rebase runs, and the code
+it will change: land.py's charter says it never rebases (docstring and README),
+which F549 reverses. Two races of the code are not moves of main: F546's
+`FETCH_HEAD` ("moved while it was fetched") must not burn the pass, and
+`merge_lane`'s `reset --keep` after a failed repo_shape sends main forward and
+back, so a land that rebased onto that short-lived tip burns its pass (safe:
+the fast-forward check refuses it).
+
+A queue is the other choice F549 named. A lock before `Start` serializes the
+whole presubmit, the most expensive form; if refusals after a pass prove
+frequent, a lock around only the regate and the merge is the narrower one. The
+policy, confirmed 2026-11-06: rebase and regate once now, no queue.
 
 ## Trace validation
 

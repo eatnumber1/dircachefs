@@ -3911,23 +3911,13 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
     ]
 ]
 
-# The inbox of a persistent foreman coordinator (formal/README-foreman-
-# inbox.md): a send names its message from a counter under a sequence lock,
-# links it into the recipient's inbox and tries the session lock without
-# waiting; a drainer holding the lock reads the messages in turns, deletes them
-# after the read and lists again after its release. The main configuration
-# has no crash; the crash one has one crash at any step and the sweep. Each
-# known bug has its control (same constants, Bug = "none"); the reach witness
-# and the synthetic traces show that the good paths are reachable.
-# foreman_inbox_test: 7,478 distinct states, 12 s on one worker; the crash
-# test: 176,910, 2 min on one worker (2026-11-01), hence "default" (two
-# workers) and a long timeout.
-
 # land_hold.tla: a land keeps its place against main (F549). Main moves while
 # land gates a branch; the policy rebases and gates again once when the rebase
 # is clean and the verdicts carry, and refuses with a reason otherwise. Each
 # known bug has its control (MC_land_hold.cfg, same constants); "refuse" is
 # today's land, whose refusal of a clean carried branch RefusedForAReason shows.
+# The reach witness shows that a regated land can merge.
+# land_hold_test: 5,889 distinct states, 5 s (2026-11-06).
 tlc_test(
     name = "land_hold_test",
     resources = "small",
@@ -3981,6 +3971,29 @@ tlc_test(
     spec = "MCland_hold.tla",
     srcs = ["land_hold.tla"],
 )
+
+tlc_test(
+    name = "land_hold_reach_regated_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_land_hold_reach_regated.cfg",
+    expect_violation = "Invariant ReachRegatedMerge is violated",
+    spec = "MCland_hold.tla",
+    srcs = ["land_hold.tla"],
+)
+
+# The inbox of a persistent foreman coordinator (formal/README-foreman-
+# inbox.md): a send names its message from a counter under a sequence lock,
+# links it into the recipient's inbox and tries the session lock without
+# waiting; a drainer holding the lock reads the messages in turns, deletes them
+# after the read and lists again after its release. The main configuration
+# has no crash; the crash one has one crash at any step and the sweep. Each
+# known bug has its control (same constants, Bug = "none"); the reach witness
+# and the synthetic traces show that the good paths are reachable.
+# foreman_inbox_test: 7,478 distinct states, 12 s on one worker; the crash
+# test: 176,910, 2 min on one worker (2026-11-01), hence "default" (two
+# workers) and a long timeout.
 
 tlc_test(
     name = "foreman_inbox_test",
