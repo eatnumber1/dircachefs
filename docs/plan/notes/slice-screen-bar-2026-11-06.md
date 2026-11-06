@@ -62,13 +62,13 @@ the code is in the appendix):
 
 | Recall p | v | beta | blind | One model per round | Two families per round |
 |---|---|---|---|---|---|
-| 0.79 | 3 | 0.4 | 0 | 0.30 | |
+| 0.79 | 3 | 0.4 | 0 | 0.30 | 0.05 |
 | 0.79 | 8 | 0.4 | 0.05 | 0.93 | 0.11 |
-| 0.90 | 3 | 0.4 | 0 | 0.12 | |
+| 0.90 | 3 | 0.4 | 0 | 0.12 | 0.01 |
 | 0.90 | 8 | 0.4 | 0.05 | 0.76 | 0.06 |
-| 0.95 | 3 | 0.4 | 0 | 0.06 | |
+| 0.95 | 3 | 0.4 | 0 | 0.05 | 0.00 |
 | 0.95 | 8 | 0.4 | 0.05 | 0.70 | 0.04 |
-| 0.99 | 8 | 0.4 | 0.05 | 0.66 | |
+| 0.99 | 8 | 0.4 | 0.05 | 0.66 | 0.03 |
 
 "Two families per round" means two models of different families each review
 the slice in every round, and the change merges only when both are clean.
@@ -80,10 +80,12 @@ an assumption, and the table shows why it matters more than p.
 
 ## Alternatives and their costs
 
-A seed costs its generation (free for a mutant of Hoare's tool, about one
-Argon run per 18 model-written seeds), one hand check of its key, and one
-slice-review run per model screened. The hand check is the binding cost:
-gen1's 13 usable seeds took about ten checks of the code.
+A seed costs its generation, one hand check of its key, and one
+slice-review run per model screened. Generation is cheap: a mutant of Hoare's
+tool costs nothing, and the protocol-corpus seed run of 2026-11-06 (one
+Argon run on agy) wrote 18 seeded defects and decoys. The hand check is the
+binding cost: on 2026-11-06 Knuth's check of those 18 against main 576ef13a
+kept 13, after reading the code once per seed or so.
 
 1. **Church's bar as written** (39 trials per slice, at most 3 misses, no
    rule 0 of 3). Cost 39 seeds per slice. Proves slice recall >= 0.81;
@@ -126,7 +128,8 @@ until the natural-escape calibration exists.
 
 ## Appendix: the computation
 
-Python 3, standard library; run as `python3 -I calc.py`.
+Python 3, standard library. Saved as `calc.py`, `python3 -I calc.py` prints
+every figure of this note in about a minute and a half.
 
 ```python
 import math, random
@@ -158,20 +161,48 @@ def pass_prob(p, rules, per, maxmiss):  # exact, with the no-rule-all-missed flo
         dist = nd
     return sum(dist.values())
 
-def rounds(p, v, beta, blind, families, trials=100000, seed=1):
+def min_n(bound, maxmiss):  # fewest trials whose worst pass proves `bound`
+    n = maxmiss + 1
+    while cp_lower(n - maxmiss, n) < bound:
+        n += 1
+    return n
+
+def rounds(p, v, beta, blind, families, alternate=False, trials=100000, seed=1):
+    # families: models that review each round; alternate: one per round, in turn.
     rnd = random.Random(seed)
     new = lambda: tuple(rnd.random() < blind for _ in range(families))
     escapes = 0
     for _ in range(trials):
-        rem = [new() for _ in range(v)]
+        rem, r = [new() for _ in range(v)], 0
         while True:
+            seen = [r % families] if alternate else range(families)
             found, left = [], []
             for b in rem:
-                hit = any(not bf and rnd.random() < p for bf in b)
+                hit = any(not b[f] and rnd.random() < p for f in seen)
                 (found if hit else left).append(b)
             if not found:
                 break
             rem = left + [new() for _ in found if rnd.random() < beta]
+            r += 1
         escapes += len(rem)
     return escapes / trials
+
+if __name__ == "__main__":
+    for x, n in [(36, 39), (22, 24), (11, 12), (3, 3)]:
+        print(f"bound {x}/{n}: {cp_lower(x, n):.3f}")
+    for p in (0.95, 0.92, 0.90, 0.85, 0.80):
+        print(f"pass 13x3<=3 at p={p}: {pass_prob(p, 13, 3, 3):.2f}")
+    for bound, miss in [(0.95, 3), (0.90, 3)]:
+        n = min_n(bound, miss)
+        cells = ", ".join(f"{q}: {binom_cdf(miss, n, 1 - q):.2f}"
+                          for q in (0.97, 0.98, 0.99))
+        print(f"prove {bound} with <={miss} misses: n={n}; pass at {cells}")
+    for p, v, blind in [(0.79, 3, 0), (0.79, 8, 0.05), (0.90, 3, 0),
+                        (0.90, 8, 0.05), (0.95, 3, 0), (0.95, 8, 0.05),
+                        (0.99, 8, 0.05)]:
+        one = rounds(p, v, 0.4, blind, 1)
+        two = rounds(p, v, 0.4, blind, 2)
+        print(f"escapes p={p} v={v} blind={blind}: one {one:.2f}, two {two:.2f}")
+    print(f"alternating two, p=0.79 v=8 blind=0.05: "
+          f"{rounds(0.79, 8, 0.4, 0.05, 2, alternate=True):.2f}")
 ```
