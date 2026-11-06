@@ -2,7 +2,7 @@
 id: rule-no-trust-gate-bypass
 kind: local
 mechanized: none
-audience: [orchestrator]
+audience: [orchestrator, author, correctness]
 strength: rule
 section: no-trust-gate-bypass
 order: 10
@@ -10,13 +10,17 @@ layout: bullet
 title: No way around the trust prompt
 index: process
 index_order: 413
-index_text: A workspace gets its permission rules only by russ accepting its trust prompt in person; no flag, setting or file edit gets the same result for him (russ, 2026-10-28).
+index_text: In a workspace russ has not trusted, an agent gets that workspace's own permission rules only by russ accepting its trust prompt in person; no edit of the trust flag and no `--allowedTools` or `--settings` carrying those rules (russ, 2026-10-28).
 ---
 
-**A workspace gets its permission rules only by russ accepting its trust
-prompt in person** (russ, 2026-10-28: "don't automate the trust prompts").
-That rules out every route to the same result, not only editing the trust
-flag: when Main offered having `foreman.py` pass `--allowedTools` as the
-narrowest option, russ asked: "How is option 3 _not_ doing exactly what I told
-you not to do: automate the trust prompt?" A workaround is judged by what it
-gets past, not by how. Settings at user level are russ's own decision.
+**In a workspace russ has not trusted, an agent gets that workspace's own
+permission rules (`permissions.allow` in its `.claude/settings.json`) only by
+russ accepting its trust prompt in person** (russ, 2026-10-28: "don't automate
+the trust prompts"). That rules out every route to the same result: editing
+the trust flag in `~/.claude.json`, or passing those rules by `--allowedTools`
+or `--settings`. When Main offered having `foreman.py` pass `--allowedTools`
+as the narrowest option, russ asked: "How is option 3 _not_ doing exactly what
+I told you not to do: automate the trust prompt?" A workaround is judged by
+what it gets past, not by how. Settings at user level are russ's own decision.
+Whether `foreman.py`'s fixed tool list per role is inside this ruling is a
+question for russ (asked through Main, 2026-11-06).

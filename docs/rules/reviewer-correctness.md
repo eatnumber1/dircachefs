@@ -238,6 +238,10 @@ the guide. A rule a check enforces is in
 - [Guards and gates hold for every agent
   CLI](/docs/rules/process/guards-for-every-cli.md)
 
+## How the orchestrator works with russ
+
+- [No way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
+
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under

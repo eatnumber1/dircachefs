@@ -67,8 +67,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   `tools/agents/bash_guard.py` refuses it (Main's ruling in F272, 2026-10-28).
   [process](/docs/rules/process/no-bash-bazel-cache.md)
 - Main may clean, without asking, the Bazel output base of a checkout that will
-  never be used again, once no build or run uses it; not a live lane's (russ,
-  2026-10-25). [process](/docs/rules/process/bazel-output-bases.md)
+  never be used again, once no build or run uses it, through Bazel; russ advised
+  against cleaning a live lane's (russ, 2026-10-25).
+  [process](/docs/rules/process/bazel-output-bases.md)
 - Keep build and test output out of the context window: lanes run Bazel with
   `--config=agent`, the inner loop tests only changed targets, logs are read by
   grep, a subagent returns a summary (russ, 2026-10-18: "In general both pieces
@@ -134,12 +135,13 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   rule, do not ask (russ, 2026-10-17).
   [process](/docs/rules/process/questions-and-rulings.md),
   [process](/docs/rules/process/principle-settles-question.md)
-- The guard against a mistake an agent keeps repeating (a checklist, a hook, a
-  check) is started now, not queued behind other work (russ, 2026-10-25).
-  [process](/docs/rules/process/fix-repeated-mistakes-now.md)
-- A workspace gets its permission rules only by russ accepting its trust prompt
-  in person; no flag, setting or file edit gets the same result for him (russ,
-  2026-10-28). [process](/docs/rules/process/no-trust-gate-bypass.md)
+- The fix for a mistake Main keeps repeating goes to the top of the priorities
+  now, not filed behind other work; the first question is what to delete (russ,
+  2026-10-25). [process](/docs/rules/process/fix-repeated-mistakes-now.md)
+- In a workspace russ has not trusted, an agent gets that workspace's own
+  permission rules only by russ accepting its trust prompt in person; no edit of
+  the trust flag and no `--allowedTools` or `--settings` carrying those rules
+  (russ, 2026-10-28). [process](/docs/rules/process/no-trust-gate-bypass.md)
 - Main sends russ a push notification only for an event that needs him: a stall
   only he can fix, a denial or decision only he can clear, a broken main, a pool
   about to run out in a way that stops the project, or what he asked to hear of
@@ -153,8 +155,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - There is no deadline: speed is not a reason to skip a check, and before an
   action that changes state (a dispatch, a kill, a merge, a lane's use) look
   first (russ, 2026-10-24). [process](/docs/rules/process/no-hurry.md)
-- A parameter, threshold or bound gets a descriptive name, not a letter, in
-  messages, notes, briefs and code (russ, 2026-10-30).
+- A design parameter, threshold or bound gets a descriptive name, not a letter,
+  in messages, notes and briefs (russ, 2026-10-30).
   [process](/docs/rules/process/descriptive-names.md)
 - The order of work is README.md's Queue section (russ, 2026-10-11).
   [process](/docs/rules/process/order-of-work.md)
@@ -260,10 +262,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   hears only exceptions, among them no fitting route and a priority conflict
   (escalate-to-main) (russ, 2026-11-05: "Isn't Lamport supposed to be doing
   that?"). [process](/docs/rules/process/routing-duty.md)
-- Main states priorities and the routing foreman's admission control decides
-  when work starts within each pool's budget; urgency changes the priorities,
-  not the admission (russ, 2026-11-05).
-  [process](/docs/rules/process/priorities-not-starts.md)
+- Main states priorities and the routing foreman admits work within each pool's
+  budget by them; urgency changes the priorities, not the admission; Main's own
+  dispatches on a budgeted pool are weighed against that budget too (russ,
+  2026-11-05). [process](/docs/rules/process/priorities-not-starts.md)
 - Model chains: fall back to the same tier or higher, never silently down. The
   orchestrator's proposal, 2026-10-21, which russ accepted when he asked for the
   tool ("with fallback logic in case we run out of credits?").

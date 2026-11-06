@@ -16,7 +16,7 @@ index_text: A problem is reported solved only when its outcome is observed again
 **A problem is reported solved when its outcome is observed, not when its
 mechanism merges** (russ, 2026-10-31: "I thought the namespaces were supposed
 to prevent foremen from dirtying main."). The lane launcher had merged and
-Main reported the containment principle held, but no agent ran inside it, and
+Main reported P2 (lane containment) solved, but no agent ran inside it, and
 a foreman's stray command dirtied main. The observation tests the intent (a
 sandboxed process running; a stray write failing with `EROFS`), and a
 mechanism that has merged but is not deployed is reported as not deployed.

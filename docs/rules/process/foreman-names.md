@@ -18,8 +18,9 @@ a pioneer of program verification or computer science** (russ, 2026-10-24:
 "you seem to have forgotten that I want to call sub-orchestrators foremen.";
 2026-11-01, on names: more memorable than numbers, while "their work will
 drift over time as the project moves. Maybe use generic names instead", and
-"Ghibli is for machines. Pick a theme, but not Ghibli"). Numbers need a
-mapping and names tied to work go stale; Ghibli names belong to russ's
-machines. An effort keeps its descriptive name, and
-`docs/plan/efforts/README.md` maps each effort to its current foreman. Session
-and handoff files keep their numbers, which are identifiers.
+"Ghibli is for machines. Pick a theme, but not Ghibli"; the pioneer theme is
+Main's choice, 2026-11-01, as russ asked). Numbers need a mapping and names
+tied to work go stale; Ghibli names belong to russ's machines. An effort keeps
+its descriptive name, and `docs/plan/efforts/README.md` maps each effort to
+its current foreman. Session and handoff files keep their numbers, which are
+identifiers.

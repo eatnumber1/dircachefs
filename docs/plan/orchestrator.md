@@ -197,12 +197,14 @@ file may be missing only at its default path):
 
 Main changes the model chain file without asking russ (russ, 2026-10-24: "Go
 ahead and change the model chains. No need to ask me."): chain changes follow
-from screen results and pool availability, which Main already weighs. Main
-keeps a dated backup of the file, cites the evidence in a comment at its top,
-checks it with `python3 -I tools/agents/model_chain.py show`, and tells russ
-what changed. "No need to ask" is about russ's approval, not review (Main's
-reading, 2026-11-05): a chain kept in the repository changes by a reviewed,
-landed commit like any other file.
+from screen results and pool availability, which Main already weighs. (Main's
+practice:) Main keeps a dated backup of the file, cites the evidence in a
+comment at its top, checks it with
+`python3 -I tools/agents/model_chain.py show`, and tells russ what changed.
+"No need to ask" is about russ's approval, not review (Main's reading,
+2026-11-05): a chain kept in the repository changes by a reviewed, landed
+commit like any other file. Other files under `~/.config` and the crontab
+still need russ's approval (Main's note of the ruling, 2026-10-24).
 
 The orchestrator runs `python3 -I tools/agents/model_chain.py pick ROLE`
 before each dispatch: line 1 is the model to pass as `model:`, and each
@@ -268,16 +270,15 @@ instead.
 
 ## Follow-ups
 
-Every promise, deferral or "after X, do Y" goes into
-`docs/plan/followups.tsv` (id, date, owner, trigger, what, status) the
-moment it is made, instead of being remembered (russ, 2026-10-23: "put in
-processes so you don't have to always remember everything"). The
-orchestrator reads the file at the start of every session and before
-ending a turn; a foreman (a `foreman.py` session that runs steps, once
-called a sub-orchestrator; russ, 2026-10-23) works the rows that name it
-and closes them with the merge hash. A report that recommends something
-(a survey, a review) ends with a decision on each recommendation,
-recorded in the report and, when adopted, as a plan entry.
+Every promise, deferral or "after X, do Y" goes into `docs/plan/followups.tsv`
+(id, date, owner, trigger, what, status) the moment it is made, instead of
+being remembered (russ, 2026-10-23: "put in processes so you don't have to
+always remember everything"). The orchestrator reads the file at the start of
+every session and before ending a turn; a foreman (a `foreman.py` session that
+runs steps; [foreman names](/docs/rules/process/foreman-names.md)) works the
+rows that name it and closes them with the merge hash. A report that
+recommends something (a survey, a review) ends with a decision on each
+recommendation, recorded in the report and, when adopted, as a plan entry.
 
 A trigger is machine-checked where it can be: `merged:STEP` fires when a
 commit on main has a subject starting with the step, `closed:ID` when row ID

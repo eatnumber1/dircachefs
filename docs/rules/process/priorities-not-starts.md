@@ -10,14 +10,17 @@ layout: bullet
 title: Main sets priorities, admission starts work
 index: process
 index_order: 699
-index_text: Main states priorities and the routing foreman's admission control decides when work starts within each pool's budget; urgency changes the priorities, not the admission (russ, 2026-11-05).
+index_text: Main states priorities and the routing foreman admits work within each pool's budget by them; urgency changes the priorities, not the admission; Main's own dispatches on a budgeted pool are weighed against that budget too (russ, 2026-11-05).
 ---
 
-**Main states priorities; admission control decides when work starts**
+**Main states priorities; the routing foreman decides when work starts**
 (russ, 2026-11-05, "Ok", approving Main's fix after the sixth swing in pacing
 in five days: Main had been granting starts on the Max pool directly and
 launching coordinators and reviews without checking the budget, a main driver
-of the overspend). The routing foreman's admission control (F430) starts work
-within each pool's budget, by Main's priorities. Something urgent changes the
-priorities, not the admission; a new coordinator or a model upgrade is weighed
-against the pool's budget before Main proposes it.
+of the overspend). The routing foreman admits work within each pool's budget,
+by Main's priorities ([route, do not
+report](/docs/rules/process/routing-duty.md)); F430's admission control
+mechanizes this once deployed. Something urgent changes the priorities, not
+the admission. Main's own dispatches on a budgeted pool are weighed against
+that budget the same way, and a new coordinator or a model upgrade is weighed
+against it before Main proposes it.

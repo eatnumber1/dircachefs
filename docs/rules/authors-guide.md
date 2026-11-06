@@ -502,6 +502,7 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Non-reproducible failures
   ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md)
+- [No way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
 - [Borrowed files in full](/docs/rules/process/borrowed-files-in-full.md)
 

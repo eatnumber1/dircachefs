@@ -891,11 +891,13 @@ the hook refuses the command before it runs, with the fix in the message.
   probably should only clean the output base on lanes that are not being ever
   used again."). Why: the root filesystem ran out of inodes that day, one lane's
   output base holding 6.4 million of them, while Main waited to ask before
-  deleting. First check that no build or run uses the output base. A live
-  lane's output base is left alone, since the next agent there pays a full
-  rebuild; for inode pressure in a live lane, remove the specific waste instead.
-  Cleaning goes through Bazel: a Bash command may not name the cache
-  ([no Bash on the Bazel cache](/docs/rules/process/no-bash-bazel-cache.md)).
+  deleting. First check that no build or run uses the output base. Cleaning goes
+  through Bazel, since a Bash command may not name the cache ([no Bash on the
+  Bazel cache](/docs/rules/process/no-bash-bazel-cache.md)). A live lane's
+  output base is not cleaned, as russ advised: the next agent there pays a full
+  rebuild; inode pressure in a live lane goes to russ, since no command the
+  guard allows removes only the waste. This covers Bazel output bases only, not
+  other caches or working trees.
 
 - A design decision you make inside a step that has a real alternative (one
   russ might choose differently) goes in your report for the step's As built
@@ -1286,29 +1288,35 @@ its observability merged.
   the earlier rulings. If they settle it, rule, record it with the principle
   cited, and report it as decided. A recorded code comment giving a convenience
   reason is not a reason to ask. Ask only when principles conflict, none applies
-  or the cost is out of proportion, and say which. Asking needs no formal
-  gate or question list (russ, 2026-10-27, declining questions generated from
-  the follow-up rows: "I'm concerned you'll follow it too strictly. You should
-  feel free to ask me questions without beauraucracy."): the check is a quick
-  look at the row, `docs/plan/log.md` or the transcript for a ruling russ
-  already gave (that day Main had asked whether to run a review russ approved
-  the day before: "you asked me if you should do something I already told you
-  to do"). The same look comes before offering russ an option, for a ruling
-  that excludes it (russ, 2026-10-28, on an option a row ruled out: "No.
-  Hermeticity is a firm rule.").
-- **The guard against a mistake you keep repeating is started now, not queued
-  behind other work** (russ, 2026-10-25, when Main filed the orchestrator's
-  checklists as one high-priority step: "No, not H priority. You keep repeating
-  the same mistake. Mistakes are fine, repeating the same mistake is not. Let's
-  do the checklists now using a foreman."). The guard (a checklist, a hook, a
-  check) is cheap, and every repeat while it waits costs more.
-- **A workspace gets its permission rules only by russ accepting its trust
-  prompt in person** (russ, 2026-10-28: "don't automate the trust prompts").
-  That rules out every route to the same result, not only editing the trust
-  flag: when Main offered having `foreman.py` pass `--allowedTools` as the
-  narrowest option, russ asked: "How is option 3 _not_ doing exactly what I told
-  you not to do: automate the trust prompt?" A workaround is judged by what it
-  gets past, not by how. Settings at user level are russ's own decision.
+  or the cost is out of proportion, and say which. A question no principle or
+  ruling settles is asked freely. Asking needs no formal gate or question list
+  (russ, 2026-10-27, declining questions generated from the follow-up rows: "I'm
+  concerned you'll follow it too strictly. You should feel free to ask me
+  questions without beauraucracy."): the check is a quick look at the row,
+  `docs/plan/log.md` or the transcript for a ruling russ already gave (that day
+  Main had asked whether to run a review russ approved the day before: "you
+  asked me if you should do something I already told you to do"). The same look
+  comes before offering russ an option, for a ruling that excludes it (russ,
+  2026-10-28, on an option a row ruled out: "No. Hermeticity is a firm rule.").
+- **The fix for a mistake Main keeps repeating goes to the top of the priorities
+  now, not filed behind other work** (russ, 2026-10-25, when Main filed the
+  orchestrator's checklists as one high-priority step: "No, not H priority. You
+  keep repeating the same mistake. Mistakes are fine, repeating the same mistake
+  is not. Let's do the checklists now using a foreman."). The first question is
+  what to delete ([philosophy](/docs/philosophy.md)); where the fix is a guard
+  (a checklist, a hook, a check), it is usually cheap, and every repeat while it
+  waits costs more.
+- **In a workspace russ has not trusted, an agent gets that workspace's own
+  permission rules (`permissions.allow` in its `.claude/settings.json`) only by
+  russ accepting its trust prompt in person** (russ, 2026-10-28: "don't automate
+  the trust prompts"). That rules out every route to the same result: editing
+  the trust flag in `~/.claude.json`, or passing those rules by `--allowedTools`
+  or `--settings`. When Main offered having `foreman.py` pass `--allowedTools`
+  as the narrowest option, russ asked: "How is option 3 _not_ doing exactly what
+  I told you not to do: automate the trust prompt?" A workaround is judged by
+  what it gets past, not by how. Settings at user level are russ's own decision.
+  Whether `foreman.py`'s fixed tool list per role is inside this ruling is a
+  question for russ (asked through Main, 2026-11-06).
 - **Main sends russ a push notification only for an event that needs him**
   (russ, 2026-11-05, approving Main's proposed criteria: "Yeah, that sounds
   good. Please do that."): something only russ can fix is down and work is
@@ -1328,7 +1336,7 @@ its observability merged.
 - **A problem is reported solved when its outcome is observed, not when its
   mechanism merges** (russ, 2026-10-31: "I thought the namespaces were supposed
   to prevent foremen from dirtying main."). The lane launcher had merged and
-  Main reported the containment principle held, but no agent ran inside it, and
+  Main reported P2 (lane containment) solved, but no agent ran inside it, and
   a foreman's stray command dirtied main. The observation tests the intent (a
   sandboxed process running; a stray write failing with `EROFS`), and a
   mechanism that has merged but is not deployed is reported as not deployed.
@@ -1345,12 +1353,13 @@ its observability merged.
   who is in the lane, what a pattern matches, what is committed. A red main or
   a waiting queue is not a reason to improvise around a result that has not
   arrived.
-- **A parameter, threshold or bound gets a descriptive name, not a letter**
-  (russ, 2026-10-30, about the test regime's bounds D and K, now the "maximum
-  stale age" and the "maximum unverified changes": "stop referring to it as D
-  and K. Use descriptive names."). A letter makes the reader remember a
+- **A design parameter, threshold or bound gets a descriptive name, not a
+  letter** (russ, 2026-10-30, about the test regime's bounds D and K, now the
+  "maximum stale age" and the "maximum unverified changes": "stop referring to
+  it as D and K. Use descriptive names."). A letter makes the reader remember a
   definition; a name carries its meaning wherever it appears. The same name is
-  used in messages to russ, in notes, in briefs and in code (`max_stale_age`).
+  used in messages to russ, in notes and in briefs; code names it under Google's
+  naming rules (`max_stale_age`).
 - **Propose formal-methods work unprompted** (russ, 2026-10-09: "The TLA+
   validates itself many times over. I want to expand use of formal methods",
   and "If you come up at any point with ideas for how to do even more with
@@ -1475,14 +1484,17 @@ its observability merged.
   with fit queued work and a free route; its row is the observability
   effort's) is the check's input and covers the first clause's detection, not
   the routing itself.
-- **Main states priorities; admission control decides when work starts**
+- **Main states priorities; the routing foreman decides when work starts**
   (russ, 2026-11-05, "Ok", approving Main's fix after the sixth swing in pacing
   in five days: Main had been granting starts on the Max pool directly and
   launching coordinators and reviews without checking the budget, a main driver
-  of the overspend). The routing foreman's admission control (F430) starts work
-  within each pool's budget, by Main's priorities. Something urgent changes the
-  priorities, not the admission; a new coordinator or a model upgrade is weighed
-  against the pool's budget before Main proposes it.
+  of the overspend). The routing foreman admits work within each pool's budget,
+  by Main's priorities ([route, do not
+  report](/docs/rules/process/routing-duty.md)); F430's admission control
+  mechanizes this once deployed. Something urgent changes the priorities, not
+  the admission. Main's own dispatches on a budgeted pool are weighed against
+  that budget the same way, and a new coordinator or a model upgrade is weighed
+  against it before Main proposes it.
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
   judgement calls on a case-by-case basis."): prefer a fresh agent with a full
@@ -1969,11 +1981,12 @@ first.
   "you seem to have forgotten that I want to call sub-orchestrators foremen.";
   2026-11-01, on names: more memorable than numbers, while "their work will
   drift over time as the project moves. Maybe use generic names instead", and
-  "Ghibli is for machines. Pick a theme, but not Ghibli"). Numbers need a
-  mapping and names tied to work go stale; Ghibli names belong to russ's
-  machines. An effort keeps its descriptive name, and
-  `docs/plan/efforts/README.md` maps each effort to its current foreman. Session
-  and handoff files keep their numbers, which are identifiers.
+  "Ghibli is for machines. Pick a theme, but not Ghibli"; the pioneer theme is
+  Main's choice, 2026-11-01, as russ asked). Numbers need a mapping and names
+  tied to work go stale; Ghibli names belong to russ's machines. An effort keeps
+  its descriptive name, and `docs/plan/efforts/README.md` maps each effort to
+  its current foreman. Session and handoff files keep their numbers, which are
+  identifiers.
 - **Every effort's `docs/plan/efforts/NAME/AGENTS.md` starts with a slice
   table** (russ, 2026-11-02, asking "How can I learn what each slice means?
   For example, what is Slice 4 for Dijkstra?" when nothing on main
@@ -1996,7 +2009,7 @@ first.
   rules, files and history and nothing else, not to share out the parent's
   queue.
 
-  - **Name.** A pioneer of program verification or computer science whom no
+  - **Name.** A [foreman name](/docs/rules/process/foreman-names.md) that no
     foreman in the table of `docs/plan/efforts/README.md` has used.
   - **Register.** Before it starts, a row in that table: the sub-subject's
     effort name (its own directory, `docs/plan/efforts/NAME/`, as every effort

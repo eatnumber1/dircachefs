@@ -1,8 +1,9 @@
 # Efforts and backlogs
 
 Each effort has one owner and an index at `docs/plan/efforts/<name>/AGENTS.md`.
-Foremen have permanent names (pioneers of program verification and computer
-science); an effort keeps its descriptive name when the work drifts. The old
+Foremen have permanent names
+([foreman names](/docs/rules/process/foreman-names.md)); an effort keeps its
+descriptive name when the work drifts. The old
 number is shown once, for the transition.
 
 `live-brief-jobs.tsv` maps named live briefs to follow-up jobs where the

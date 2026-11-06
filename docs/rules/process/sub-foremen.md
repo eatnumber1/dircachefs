@@ -23,7 +23,7 @@ the load: a sub-foreman exists because its context should hold one subject's
 rules, files and history and nothing else, not to share out the parent's
 queue.
 
-- **Name.** A pioneer of program verification or computer science whom no
+- **Name.** A [foreman name](/docs/rules/process/foreman-names.md) that no
   foreman in the table of `docs/plan/efforts/README.md` has used.
 - **Register.** Before it starts, a row in that table: the sub-subject's
   effort name (its own directory, `docs/plan/efforts/NAME/`, as every effort
