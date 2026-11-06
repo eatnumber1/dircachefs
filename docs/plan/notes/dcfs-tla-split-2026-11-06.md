@@ -49,21 +49,35 @@ against the file:
   visible where it was visible before.
 - The file is already grouped by subject, in this order:
 
-| Lines | Section | Subject | Owner |
+| Lines | Module | Section | Steward |
 |---|---|---|---|
-| 1-830 | constants, variables, values, the cache reader, request-step primitives | shared base | Gray; changes sequenced by Brooks |
-| 831-915 | readdir, readdirplus, getattr of D | namespace | Liskov |
-| 916-1006 | mutations, phase 1 | write-through protocol | Gray |
-| 1007-1387 | create, D's attributes, unlink, rmdir, rename | namespace | Liskov |
-| 1388-1534 | sync point, fsync, write | write-through protocol | Gray |
-| 1535-1619 | FUSE_INTERRUPT | kernel boundary | kernel-boundary sub-foreman; Brooks until it exists |
-| 1620-1817 | access times | file semantics | as above |
-| 1818-1987 | born-dirty create | file semantics | as above |
-| 1988-2515 | arrival, `RequestStep`, crashes, recovery, shutdown, `Init`, `Next`, `Spec` | write-through protocol | Gray |
-| 2516-3062 | properties (general, born-dirty, effect points, replies, rename, interrupts) | each property its subject's | the module's owner is Brooks |
+| 1-829 | `dcfs_base` | constants, variables, values, the cache reader, request-step primitives | Gray |
+| 830-914 | `dcfs_ns_reads` | readdir, readdirplus, getattr of D | Liskov |
+| 915-1006 | `dcfs_phase1` | mutations, phase 1 | Gray |
+| 1007-1386 | `dcfs_ns_mutations` | create, D's attributes, unlink, rmdir, rename | Liskov |
+| 1387-1533 | `dcfs_sync` | sync point, fsync, write | Gray |
+| 1534-1618 | `dcfs_interrupt` | FUSE_INTERRUPT | kernel boundary; Brooks until its sub-foreman exists |
+| 1619-1816 | `dcfs_atime` | access times | file semantics; as above |
+| 1817-1986 | `dcfs_borndirty` | born-dirty create | file semantics; as above |
+| 1987-2515 | `dcfs_steps` | arrival, `RequestStep`, crashes, recovery, shutdown, `Init`, `Next`, `Spec` | Gray |
+| 2516-3062 | `dcfs` | properties (general, born-dirty, effect points, replies, rename, interrupts) | Brooks |
 
-The line numbers are those at `origin/main` on 2026-11-06; S1 re-reads
-them, and cuts only at a section's header comment.
+The line numbers are those at `origin/main` on 2026-11-06, each cut placed
+before a section's boxed header so the header stays with its section (the
+correctness review checked every cut falls between complete definitions);
+S1 re-reads them.
+
+A module's steward keeps the file; the steward is not the owner of every
+definition in it. Durability (Gray) owns the write-through protocol's
+definitions and invariants wherever they sit (Main, 2026-11-05, "Decisions"
+1 of the [subject split](product-subject-split-2026-11-05.md)): phase-3
+recording, phase-1 marking and mutation release in the namespace sections
+(`CRec`, `U3`, `RenameMarks`, `R3`), the born-dirty guarantees and durable
+marking (`BornDurable`, `FillMarks`, `FCreateFrom`, `FSetSync`,
+`FSetFrom`), and the dirty-set properties (`DirtyBeforeChange`,
+`ClearOnlyAfterSync`, `RecoveryForgetsDirty`). A change to such a
+definition needs Gray's review whoever's module holds it; the namespace and
+file-semantics stewards own what their operations show the caller.
 
 ## 3. Design
 
@@ -76,39 +90,76 @@ definition moved or edited. The last keeps the name `dcfs`, so `MC`,
 `dcfs_sync` → `dcfs_interrupt` → `dcfs_atime` → `dcfs_borndirty` →
 `dcfs_steps` → `dcfs`
 
-A chain, and not a star of subject modules over one base, because the
-sections reach backwards across subjects (a namespace mutation calls phase
-1; sync reads the access-time holds), and a pure cut must not move a
-definition. Each module's owner is the table's.
+`dcfs_base` keeps the file's
+`EXTENDS Naturals, FiniteSets, Sequences, TLC`; every other module extends
+only its predecessor. A chain, and not a
+star of subject modules over one base, because the sections reach
+backwards across subjects (a namespace mutation calls phase 1; sync reads
+the access-time holds), and a pure cut must not move a definition.
 
-Stage 2 is later, and each subject's own: moving a definition to the
-module of the subject that uses it, when a sub-foreman needs it, under the
-same proof as stage 1 (section 4). No move is planned now.
+Stage 2 is later, and each subject's own: moving a definition to another
+module, when a sub-foreman needs it. A move changes no definition's text,
+only its module, so its proof is that the set of definitions (each name
+with its text) is unchanged, every module still defines each operator
+after what it uses (SANY parses every root), and the roots resolve the
+same names; section 4's items 2 and 3 run again. No move is planned now.
 
 ## 4. How it is shown to change nothing
 
-Knowable, not sampled:
+Knowable, not sampled. The claim is scoped: the roots and configurations
+that exist under `formal/` at the cut (`MC`, `Trace`, `MClitmus`,
+`MCview`, `InterruptReach`, the limitation modules, the known-bug modules
+and their `.cfg` files), not any configuration one could write. Its
+argument:
 
-1. The cut is textual. A check, run once in S1's evidence and kept as its
-   test, reads the ten modules, drops each one's module line, its
-   `EXTENDS` of the previous module and its closing line, and compares
-   the rest, concatenated, with the old `dcfs.tla` at the base commit,
-   byte for byte. Equal bodies under the same root name mean the same
-   definitions in the same order: the same specification, so the same
-   states for every configuration.
-2. SANY parses every root (`MC`, `Trace`, `MClitmus`, `MCview`,
-   `InterruptReach`, each known-bug and limitation module), and
-   `//formal/spec_check:spec_check_test` passes.
-3. Every TLC test passes as before: the ordinary configurations, the
-   known-bug and premise tests (each still finds its violation, as its
-   target asserts), the limitation, litmus, no-stronger and interrupt-reach
-   tests and the trace tests. The distinct-state counts of the configurations
-   the presubmit runs are recorded before and after, and are equal.
-4. Bazel: every `srcs = ["dcfs.tla"]`, the `MODEL` list
-   (`formal/BUILD.bazel:15-19`) and the trace runfiles (`formal/trace.bzl`)
-   name the ten modules through one list, so a new module is added in one
-   place. `tlc_test` flattens `srcs` and needs unique basenames
-   (`third_party/tlaplus/tlc.bzl:127-130`); the names above are unique.
+1. **The preservation lemma.** For a module M whose body is a sequence of
+   units (declarations, `ASSUME`s, definitions, `RECURSIVE` groups), a
+   chain of modules M1 → ... → Mk with `EXTENDS` only of the predecessor
+   (and M1 of M's own standard modules), whose bodies concatenate to M's
+   body, defines in Mk the same names with the same meanings, inherits
+   every `ASSUME`, and so has the same behaviours for every root that
+   extends Mk and every `.cfg` that assigns or replaces names unqualified.
+   Its side conditions, checked by hand in the correctness review of this
+   note: `dcfs.tla` has no `LOCAL` definition, no module-level `THEOREM`,
+   no nested module, no `INSTANCE`, and no reference to its own module
+   name; its three `ASSUME`s (lines 96, 155, 1565) stay in the chain; its
+   one `RECURSIVE` group (`Choices`, lines 483-488) stays whole in
+   `dcfs_base`; no cut falls inside a definition or a comment. No existing
+   production `.cfg` uses a module-qualified substitution
+   (`Op <- [Module] X`); only checker rejection fixtures under
+   `formal/spec_check/testdata/` do.
+2. **The cut check (S1's evidence, run once).** A script reads the ten
+   modules and verifies, not merely discards, their wrappers: each module's
+   name, its one `EXTENDS` (its predecessor; `dcfs_base` the original
+   standard modules), and nothing else outside the copied body. It then
+   compares the concatenated bodies with `dcfs.tla` at the base commit,
+   byte for byte. It is migration evidence, kept with S1's evidence note,
+   not a test against later bodies (later model changes must not fail
+   it). It gets known-bad self-checks: a dropped line, a moved definition,
+   an extra `EXTENDS` and a wrong module name each fail it.
+3. **A permanent structural test**, which later changes keep passing: the
+   chain is the ten modules in order, each extends only its predecessor,
+   the last is named `dcfs`, and every Bazel source list names the same
+   modules (item 5).
+4. **Corroboration, not proof.** SANY parses every root;
+   `//formal/spec_check:spec_check_test` passes; every TLC test passes as
+   before (ordinary, known-bug, premise, limitation, litmus, no-stronger,
+   interrupt-reach and trace tests, each known-bug test still finding its
+   violation); the distinct-state counts of the configurations the
+   presubmit runs are equal before and after. Equal counts do not prove
+   equal state graphs, and a run that stops at its expected violation
+   explores only part of one; the lemma carries the claim.
+5. **Bazel and the trace path.** Every source list that names `dcfs.tla`,
+   including the mixed lists with `MC.tla` and the `MODEL` list
+   (`formal/BUILD.bazel:15-19`), names the ten modules as one literal
+   Starlark list (`spec_check_test.py` reads query `srcs` labels as paths
+   and does not expand a filegroup). `tlc_test` flattens `srcs` and needs
+   unique basenames (`third_party/tlaplus/tlc.bzl:127-130`); the names are
+   unique. Both trace rules (`formal/trace.bzl:124,206,374,449`) carry the
+   whole chain, and `formal/trace_validate.sh`, which copies only
+   `dcfs.tla` beside `Trace.tla` into its TLC directory (lines 243-248),
+   copies every module of the list. A nonempty accepted directory trace
+   and the existing rejection variants run.
 
 ## 5. Later
 
@@ -123,8 +174,10 @@ Knowable, not sampled:
 ## 6. Slices
 
 - **S1. The cut** (Brooks dispatches it; a worker on a free route through
-  `model_chain.py pick`, no `/dev/kvm` needed). First commit: the check of
-  section 4.1, failing because the ten modules do not exist. Then the
-  modules, the Bazel list, the README section. Evidence: section 4's four
-  items. Reviews: the style reviewer and a correctness reviewer.
+  `model_chain.py pick`, no `/dev/kvm` needed). First commit: the
+  structural test of section 4.3 and the cut check of 4.2 with its
+  self-checks, failing because the ten modules do not exist. Then the
+  modules, the Bazel lists, the trace staging, the README section.
+  Evidence: section 4's items, in an evidence note. Reviews: the style
+  reviewer and a correctness reviewer.
 - **S2+.** Moves, each by its subject's owner, when needed (stage 2).
