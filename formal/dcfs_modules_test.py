@@ -922,6 +922,39 @@ class UnitChecksTest(unittest.TestCase):
             check_trace_sh(after_exit_sh),
         )
 
+    def test_trace_bzl_for_body_not_reached_fails(self):
+        orig = read_text(ARGS["trace_bzl"])
+        ret_line = (
+            "    return [DefaultInfo(executable = script, "
+            "runfiles = runfiles)]\n"
+        )
+        dead_for = orig.replace(" + ctx.files._dcfs_tla", "", 1).replace(
+            ret_line,
+            "    for _ in []:\n"
+            "        files = ctx.files._dcfs_tla\n"
+            "        runfiles = ctx.runfiles(files = files)\n" + ret_line,
+            1,
+        )
+        self.assertIn(
+            "formal/trace.bzl: _tla_trace_test_impl does not pass "
+            "ctx.files._dcfs_tla to runfiles or inputs",
+            check_trace_bzl(dead_for),
+        )
+
+    def test_trace_bzl_action_inputs_not_runfiles_fails(self):
+        orig = read_text(ARGS["trace_bzl"])
+        dead_action = orig.replace(" + ctx.files._dcfs_tla", "", 1).replace(
+            "def _tla_trace_test_impl(ctx):\n",
+            "def _tla_trace_test_impl(ctx):\n"
+            "    ctx.actions.run(inputs = ctx.files._dcfs_tla)\n",
+            1,
+        )
+        self.assertIn(
+            "formal/trace.bzl: _tla_trace_test_impl does not pass "
+            "ctx.files._dcfs_tla to runfiles or inputs",
+            check_trace_bzl(dead_action),
+        )
+
 
 if __name__ == "__main__":
     argv = [sys.argv[0]]
