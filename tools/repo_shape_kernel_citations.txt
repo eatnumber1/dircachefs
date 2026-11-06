@@ -1,0 +1,67 @@
+# Files with lines that contain a kernel citation without a line number or a
+# path on a developer's machine (docs/style.md, rule-kernel-citation-form,
+# plan row F554). tools/repo_shape.py: a file may have no more than its count
+# here, and the count must equal the file's (the list only shrinks). FORMAT:
+# path count
+
+README.md 2
+dcfs/backing.h 1
+dcfs/backing_test.cc 1
+dcfs/device_id.cc 3
+dcfs/device_id_test.cc 2
+dcfs/dir_cache_fs.cc 6
+dcfs/dir_cache_fs.h 2
+dcfs/dir_cache_fs_test.cc 1
+dcfs/file_handle_test.cc 1
+dcfs/instance_lock_test.cc 1
+dcfs/interrupts.h 1
+dcfs/metadata_cache.cc 1
+dcfs/mount_fds.h 1
+dcfs/syscalls.h 1
+dcfs/syscalls_test.cc 1
+dcfs/testonly/invariant_checker.h 1
+docs/conformance.md 2
+docs/plan/README.md 4
+docs/plan/efforts/durability/brief.md 1
+docs/plan/history.md 4
+docs/plan/log.md 3
+docs/plan/phases/03-drop-kernel-patch-and-build-test-kernel.md 2
+docs/plan/phases/12-formal-model-and-trace-validation.md 1
+docs/plan/phases/13-connected-backing-fds.md 2
+docs/plan/phases/14-identity-from-backing-fs.md 1
+docs/plan/phases/15-mount-dcfs-wrapper.md 1
+docs/plan/phases/23-semantics-gaps.md 2
+docs/plan/phases/25-style-convergence.md 4
+docs/rules/design/_sections.md 6
+docs/rules/design/behave-like-backing.md 1
+docs/rules/design/design-cancellation.md 1
+docs/rules/design/fds-never-paths.md 1
+docs/rules/design/write-through-phases.md 1
+docs/rules/licenses/_sections.md 1
+docs/rules/process/_sections.md 1
+docs/rules/process/dont-modify-linux.md 2
+docs/rules/process/worker-readable-scratch.md 1
+docs/rules/style/function-shape.md 1
+docs/rules/style/numbers-cite-their-source.md 1
+docs/rules/style/pidfds-over-pids.md 1
+formal/README-foreman-inbox.md 7
+formal/README-lane-containment.md 1
+formal/README.md 5
+test/qemu/README.md 1
+test/qemu/cost_attribution_main.cc 2
+test/qemu/cost_bpf.c 3
+test/qemu/guest/credentials.sh 1
+test/qemu/guest/kernel_facts_test.cc 1
+test/qemu/guest/lib.sh 1
+test/qemu/guest/nfs.sh 1
+test/qemu/guest/write.sh 2
+test/qemu/scripts/run-qemu.sh 2
+tools/agents/README.md 2
+tools/agents/bazel_gate_test.py 1
+tools/agents/foreman_session.py 1
+tools/agents/setup_lane.py 1
+tools/agents/testonly/py_fake.cc 1
+tools/agents/testonly/python_script.py 1
+tools/agents/testonly/session_fixture.py 2
+tools/kernel_bugs/ext4_casefold_tune/README.md 3
+tools/nfs_stock_trace.cc 1

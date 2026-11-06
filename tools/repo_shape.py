@@ -109,6 +109,10 @@ Each function takes the root of a source tree and returns a list of problems
   unmodified carried copies, generated pages (their rule files are), approved
   binaries and captured outputs. The one micro sign the rule allows in
   docs/design.md is allowed in the rule file that page gets it from;
+- kernel_citation_form: a kernel citation gives the path, the line, and
+  never a path on a developer's machine (docs/rules/style/
+  kernel-citation-form.md), except those counted in
+  tools/repo_shape_kernel_citations.txt, a list that only shrinks;
 - step_numbers_in_comments: no `step N.M` in a comment (not a Python
   docstring) of a *.cc, *.h, *.py, *.sh, *.bzl or BUILD file, except the known
   ones counted per file in tools/repo_shape_step_numbers.txt, a list that only
@@ -1896,6 +1900,7 @@ def split_code_spans(root, tracked=None):
 
 
 NON_ASCII_LIST = ("tools", "repo_shape_non_ascii.txt")
+KERNEL_CITATIONS_LIST = ("tools", "repo_shape_kernel_citations.txt")
 STEP_NUMBERS_LIST = ("tools", "repo_shape_step_numbers.txt")
 COMMENT_BLOCKS_LIST = ("tools", "repo_shape_comment_blocks.txt")
 FIRST_PERSON_LIST = ("tools", "repo_shape_first_person.txt")
@@ -1905,6 +1910,12 @@ MAX_COMMENT_BLOCK = 10
 # of its lines hold one (docs/style.md 1.9).
 MAX_CITATION_BLOCK = 20
 CITATION_RE = re.compile(r"[\w./-]+\.[a-z]+:\d+")
+KERNEL_PATH_RE = re.compile(
+    r"(?<![\w/.-])(?:fs|mm|kernel|include/linux|include/uapi|net|ipc|"
+    r"security|block|arch)/[A-Za-z0-9_./+-]*[A-Za-z0-9_]\.[ch]\b")
+HOST_PATH_RE = re.compile(
+    r"~/Sources/linux|/home/[a-z0-9_-]+/.*linux|/usr/src/linux")
+CITATION_EXEMPT_DIRS = ("third_party/", "docs/plan/notes/", "docs/plan/audits/")
 # `I` and `we`, `our` and `us` as whole words; not I/O, I-node or us-ascii.
 FIRST_PERSON_RE = re.compile(r"\b(?:I|[Ww]e|[Oo]ur|[Uu]s)\b(?![/-])")
 CODE_SPAN_RE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
@@ -2063,6 +2074,72 @@ def ascii_only(root, tracked=None):
         "line(s) with a non-ASCII character",
         "replace each with ASCII (a comment's dash is ` -- `)",
         lambda path: "docs/rules/style/ascii-only.md", root)
+
+
+def citation_files(root, tracked):
+    """Tracked files whose comments or prose are checked for kernel citation
+    form: Markdown, C/C++, Python, shell, Starlark and BUILD files, except
+    third_party/, docs/plan/notes/, docs/plan/audits/ and unmodified
+    carried copies."""
+    exempt = unmodified_copies(root)
+    return sorted(
+        p for p in tracked_files(root, tracked)
+        if (p.endswith((".md", ".c", ".cc", ".h", ".py", ".sh", ".bzl")) or
+            os.path.basename(p) in ("BUILD", "BUILD.bazel")) and
+        not p.startswith(CITATION_EXEMPT_DIRS) and
+        p not in exempt)
+
+
+def citation_problem_line(line):
+    """Whether `line` holds a kernel citation without a line number or a path
+    on a developer's machine."""
+    if HOST_PATH_RE.search(line):
+        return True
+    for match in KERNEL_PATH_RE.finditer(line):
+        rest = line[match.end():]
+        if not re.match(r"^:\d+", rest):
+            return True
+    return False
+
+
+def count_citation_problems(path, text):
+    """How many lines of `path` hold a kernel citation without a line number
+    or a developer host path."""
+    if text.startswith(GENERATED_MARKER):
+        return 0
+    problem_lines = set()
+    if path.endswith(".md"):
+        for number, line, prose in unfenced_lines(text, True):
+            if prose and citation_problem_line(line):
+                problem_lines.add(number)
+    else:
+        for number, piece, _ in comment_lines(path, text):
+            if citation_problem_line(piece):
+                problem_lines.add(number)
+    return len(problem_lines)
+
+
+def kernel_citation_form(root, tracked=None):
+    """A kernel citation gives the path in the kernel tree, the line, the
+    symbol, and the kernel version it was read at; never a path on a
+    developer's machine (docs/rules/style/kernel-citation-form.md), except
+    the known lines counted per file in tools/repo_shape_kernel_citations.txt
+    (a list that only shrinks). A file that starts with the marker of a
+    generated page is skipped: its rule files are read instead."""
+    actual = {}
+    for path in citation_files(root, tracked):
+        text = read(root, path)
+        count = count_citation_problems(path, text)
+        if count:
+            actual[path] = count
+    return compare_counts(
+        actual, known_counts(root, KERNEL_CITATIONS_LIST),
+        "tools/repo_shape_kernel_citations.txt",
+        "line(s) with a kernel citation without a line number or a path on a "
+        "developer's machine",
+        "cite path:line and the kernel version (Linux vX.Y.Z, symbol) as the "
+        "rule says; never a host path",
+        lambda path: "docs/rules/style/kernel-citation-form.md", root)
 
 
 def step_numbers_in_comments(root, tracked=None):
@@ -4107,7 +4184,7 @@ CHECKS = (
     agent_rule_indexes, spdx_licenses, long_lines, split_code_spans,
     scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
-    ascii_only,
+    ascii_only, kernel_citation_form,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
     research_notes_fact_checked, followups_shape, xfstests_slow_shards,

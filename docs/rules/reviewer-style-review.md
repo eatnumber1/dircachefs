@@ -453,7 +453,6 @@ the guide. A rule a check enforces is in
   caller](/docs/rules/style/comments-lower-layer.md)
 - [Code added for a reason names its
   source](/docs/rules/style/comments-name-source.md)
-- [How to cite the kernel](/docs/rules/style/kernel-citation-form.md)
 - [Cite this repository by symbol, not by
   line](/docs/rules/style/cite-by-symbol.md)
 - [Comment length](/docs/rules/style/comments-length.md)

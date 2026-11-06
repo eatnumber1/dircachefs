@@ -23,6 +23,7 @@
 | [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized` |
 | [Every guest script is used](/docs/rules/style/guest-scripts-used.md) | `repo_shape:guest_scripts_used` |
 | [Include blocks](/docs/rules/style/include-blocks.md) | `//tools:format_test` |
+| [How to cite the kernel](/docs/rules/style/kernel-citation-form.md) | `repo_shape:kernel_citation_form` |
 | [Macros are discouraged](/docs/rules/style/macros-discouraged.md) | `//tools:approved_macros_test`, `repo_shape:scan_covers_cxx` |
 | [A new guest script is thin glue](/docs/rules/style/new-guest-script-thin-glue.md) | `repo_shape:guest_shell_lines`, `repo_shape:new_guest_script_thin_glue` |
 | [No binary blobs](/docs/rules/style/no-binary-blobs.md) | `repo_shape:approved_binaries` |
