@@ -1063,9 +1063,11 @@ tool happens to have. Each step's commands write both streams to
 `.review/land-NAME.log` in the lane, truncated at the step's first
 command, as `> .review/land-NAME.log 2>&1` writes; that is the evidence
 a failure quotes. The runner is dumb on purpose: no model calls, no
-polling, no loops, one attempt per step, and it never pushes, rebases or
-resets -- the merge itself is merge_lane's, which never pushes either.
-Its one write to the branch is the tip's message in step 2.
+polling, no loops, one attempt per step (steps 2 to 5 run a second time only
+after the one regate of step 5), and it never pushes -- the merge itself is
+merge_lane's, which never pushes either. Its writes to the branch are the
+tip's message in step 2 and the regate's rebase (undone when it cannot carry
+the verdicts).
 
 1. **ancestor**: `git fetch -q origin`, then origin/main must be an ancestor
    of HEAD (`git merge-base --is-ancestor`, exit status 1 means no) and the
@@ -1117,7 +1119,11 @@ Its one write to the branch is the tip's message in step 2.
    rebase that changed the patch, or an old tip whose verdicts no longer
    pass, is refused and the branch put back), and runs steps 2 to 5 again,
    which move the gate checkout to the new main. Once: a main that moves
-   again is refused ("main moved again after the regate"). Verdicts of
+   again is refused ("main moved again after the regate"), and that or any
+   later failure leaves the branch rebased, its records carried. A move
+   during step 5 itself (after its fetch, before merge_lane's fast-forward
+   check) is refused without a pass: only the ancestor test triggers the
+   regate. Verdicts of
    commits below the tip are not carried, so a branch whose earlier commits
    carry `Reviewed-By` trailers fails step 2 after a regate, naming the
    commit. Then the gate checkout is moved

@@ -27,14 +27,19 @@ has no conflict, and whether the net diff keeps its `git patch-id --verbatim`.
 In the code the patch-id keeps context lines, so the same clean rebase carries
 or not by which commits main gained near the hunks, and the verdicts are judged
 again at merge time (`check_review`); three lands cover both values. The
-carried records (`review_verdict record --rebased-from`) and a new pre-merge
-record are written by the foreman today; `Gate` stands for the gate on them.
+carried records (`review_verdict record --rebased-from`) are written by land's
+regate, and the pre-merge record by the gate run; `Gate` stands for the gate
+on them.
 
 Each action names its code: `Start` is `run_ancestor`, `Gate` is
 `run_presubmit` and `run_check`, `Merge` is `merge_lane.fast_forward`, and
 `Stale` is the refusal that `fast_forward` gives or, when the move changed a
 gate source, `check_gate_source`'s "is not main's". So the code step's regate
 must fetch and move `<lane>.gate` again, or it is refused as "is not main's".
+In the code only `run_merge`'s fetch and ancestor test trigger the regate: a
+move during step 5 itself (after that fetch, before `fast_forward`) is refused
+without its pass: a window the model does not cover (it lets every
+move start the regate).
 
 ## Properties
 
@@ -79,7 +84,9 @@ never rebases; step 5's regate (docstring and README) is the one rebase. Two
 races of the code are not moves of main: F546's `FETCH_HEAD` ("moved while it
 was fetched") must not burn the pass, and `merge_lane`'s `reset --keep` after a
 failed repo_shape sends main forward and back, so a land that rebased onto that
-short-lived tip burns its pass (safe: the fast-forward check refuses it).
+short-lived tip burns its pass. What refuses it is `check_review`, which
+judges the carried records against the old tip M0 and finds none for it (the
+fast-forward check does not: M0 is an ancestor of the new branch).
 
 A queue is the other choice F549 named. A lock before `Start` serializes the
 whole presubmit, the most expensive form; if refusals after a pass prove

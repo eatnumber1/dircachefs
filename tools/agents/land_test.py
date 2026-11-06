@@ -795,6 +795,13 @@ class LandTest(LandFixture):
         # The records of the old tip came along: the new tip carries them.
         self.assertIn("Reviewed-By:", self.message())
         self.assertIn("land: review: ", out)
+        tree = git(self.lane, "rev-parse", "HEAD^{tree}")
+        entries = review_verdict.read_entries(self.dashboard, tree)
+        self.assertTrue(entries)
+        for entry in entries:
+            self.assertIsNotNone(entry["rebased_from"])
+            self.assertNotEqual(entry["rebased_from"], entry["commit"])
+            git(self.lane, "cat-file", "-e", entry["rebased_from"])
 
     def assert_not_rebased(self, base):
         """The branch is still on its old base, checked out, tree clean:
@@ -830,6 +837,18 @@ class LandTest(LandFixture):
         self.assert_not_rebased(base)
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK])
+
+    def test_a_record_that_cannot_be_written_restores_the_branch(self):
+        base = git(self.lane, "rev-parse", "HEAD~1")
+
+        with mock.patch.object(review_verdict, "write_entry",
+                               side_effect=OSError("No space left")):
+            code, out, err = self.land(move=1)
+
+        self.assertEqual(code, 1)
+        self.assertIn("regate: the verdicts cannot be carried: No space "
+                      "left", err)
+        self.assert_not_rebased(base)
 
     def test_main_moving_again_after_the_regate_is_refused(self):
         code, out, err = self.land(move=2)

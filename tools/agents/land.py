@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Land a lane's step branch: review, presubmit, check, merge, once each.
+"""Land a lane's step branch: review, presubmit, check, merge.
 
     python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH
 
@@ -9,8 +9,9 @@ is a worktree at origin/main), never the branch's own tools/agents/land.py:
 a branch that edits land.py is landed by main's (F474). A copy started from
 the lane hands over to the gate's. Run with the branch checked out in the
 lane. The steps
-run in `lanes/lane-N`, the checkout `--lane` names, one attempt each, no
-retries, stopping at the first failure with
+run in `lanes/lane-N`, the checkout `--lane` names, one attempt each (steps
+2 to 5 run a second time only after the one regate of step 5), no retries,
+stopping at the first failure with
 
     land: step K (NAME) failed: WHY
 
@@ -50,8 +51,9 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    the new one (review_verdict.rebased_entries: only a rebase that keeps the
    patch), and runs steps 2 to 5 again, the gate checkout moving to the new
    main with step 3. A conflict, a record that cannot be carried or a second
-   move ("main moved again after the regate") is refused, the branch back
-   where it was. Then the inputs and the merge command, the same
+   move ("main moved again after the regate") is refused; the first two put
+   the branch back where it was, any later failure leaves it rebased, its
+   records carried. Then the inputs and the merge command, the same
    without --check, run as in step 4 after GATE is moved to origin/main
    again, and land prints merge_lane's `merged BRANCH ... a..b` line and
    exits 0.
@@ -556,9 +558,14 @@ def regate(lane_dir, log_path, dashboard, stdout):
     old = old.strip()
     result = run_git(lane_dir, log_path, "a", "rebase", "-q", "origin/main")
     if result.returncode != 0:
-        run_git(lane_dir, log_path, "a", "rebase", "--abort")
+        why = result.stderr.strip() or status_why(result.returncode)
+        undo = run_git(lane_dir, log_path, "a", "rebase", "--abort")
+        if undo.returncode != 0:
+            why += "; git rebase --abort failed too: %s" % (
+                undo.stderr.strip() or status_why(undo.returncode))
         raise StepFailed(5, MERGE, "regate: rebase onto origin/main "
-                         "conflicted: " + REBASE_ADVICE, log_path)
+                         "conflicted: %s: %s" % (why, REBASE_ADVICE),
+                         log_path)
     new = git_out(5, MERGE, lane_dir, log_path, "rev-parse", "HEAD").strip()
     try:
         entries = review_verdict.rebased_entries(
@@ -568,10 +575,15 @@ def regate(lane_dir, log_path, dashboard, stdout):
             review_verdict.writable_path(dashboard, entry)
         for entry in entries:
             review_verdict.write_entry(dashboard, entry)
-    except review_verdict.RecordError as error:
-        run_git(lane_dir, log_path, "a", "reset", "-q", "--hard", old)
+    except (review_verdict.RecordError, OSError) as error:
+        why = str(error)
+        undo = run_git(lane_dir, log_path, "a", "reset", "-q", "--hard", old)
+        if undo.returncode != 0:
+            why += "; git reset --hard %s failed too, the branch is left " \
+                "rebased: %s" % (old[:12], undo.stderr.strip()
+                                 or status_why(undo.returncode))
         raise StepFailed(5, MERGE, "regate: the verdicts cannot be carried: "
-                         "%s" % error, log_path)
+                         "%s" % why, log_path)
     stdout.write("land: regate: main moved; the branch is rebased, %s was "
                  "%s, %d verdict records carried\n"
                  % (new[:12], old[:12], len(entries)))
@@ -643,7 +655,7 @@ def hand_over(lane_dir, log_path, argv, stdout, reexec):
 
 
 def gated_steps(env, lane_dir, lane, branch, stdout, regated):
-    """Steps 2 to 5, once each; the logs are the lane's, a later pass
+    """Steps 2 to 5, once each per pass; the logs are the lane's, a later pass
     replacing an earlier one's."""
     review_log = os.path.join(lane_dir, STEP_LOG % REVIEW)
     presubmit_log = os.path.join(lane_dir, STEP_LOG % PRESUBMIT)
