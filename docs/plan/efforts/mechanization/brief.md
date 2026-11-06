@@ -64,6 +64,15 @@ russ's rule that tooling takes priority when it pulls its weight, this does.
 
 ## State on 2026-11-06
 
-- Landing hold (Main): until Dijkstra's kvm land #4 merges or fails, no land
-  starts; work, reviews and rebases continue. Lamport lifts it.
+- The landing hold ended when Dijkstra's kvm land #4 merged (main 576ef13a,
+  08:12Z). Landing is one heavy Bazel run at a time, about 40 minutes.
+- Gemini is admitted for labour (Lamport, 2026-11-06): only the 40% five-hour
+  floor and the week line govern; Argon is refused while F561 stands, so runs
+  use `gemini-3.8-flash-high`. Gemini results do not decide.
+- Landed: the effort index and F552's finding classes
+  (`docs/plan/notes/mechanization-finding-classes-2026-11-06.md`).
+- In flight: `ascii_only` (rule ascii-only, shrink-only list), built by Gemini
+  test first, reviewed by Backus. Waiting on Church: whether the step-number
+  and long-line rules widen their scope (docstrings, F-number forms, `.cfg`,
+  `.txt`, `.tla`, `.tsv`).
 - Max is paced for the whole week: batch turns, no polling.
