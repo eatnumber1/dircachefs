@@ -430,6 +430,7 @@ text on one page is [docs/style.md](/docs/style.md).
 
 ## A step, start to finish
 
+- [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
 - [Agent report](/docs/rules/process/agent-report.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
 

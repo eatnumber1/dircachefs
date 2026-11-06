@@ -14,5 +14,6 @@ index_with: lane-clones
 ---
 
 Lane checkouts for agents: `~/Sources/dircachefs/lanes/lane-N`
-(N is any lane number, gitignored; `docs/plan/process.md`). Do not use the
+(N is a lane russ has trusted, `docs/rules/process/numbered-trusted-lanes.md`;
+gitignored; `docs/plan/process.md`). Do not use the
 agent tool's worktree isolation; use the lanes.

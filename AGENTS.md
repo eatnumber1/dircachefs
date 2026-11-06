@@ -69,7 +69,8 @@ and point to it.
 - Do the work in this repository: plan, notes and logs go under
   `docs/plan/`, not in session scratch space or personal memory.
 - Lane checkouts for agents: `~/Sources/dircachefs/lanes/lane-N`
-  (N is any lane number, gitignored; `docs/plan/process.md`). Do not use the
+  (N is a lane russ has trusted, `docs/rules/process/numbered-trusted-lanes.md`;
+  gitignored; `docs/plan/process.md`). Do not use the
   agent tool's worktree isolation; use the lanes.
 - Run Bazel with access to `/dev/kvm` and `bazel shutdown` first when
   switching: see [process](/docs/rules/process/bazel-kvm.md).

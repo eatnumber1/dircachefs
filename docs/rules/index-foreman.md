@@ -19,6 +19,10 @@ task.
   whose fix is to comply with its rule is the foreman's to settle (Main,
   2026-11-02, 2026-11-03, 2026-11-05 and 2026-11-06; russ, 2026-11-06).
   [process](/docs/rules/process/escalate-to-main.md)
+- Lanes are persistent warm caches; work only in a numbered lane russ has
+  trusted (1 to 26 today), with no checkout made for a step, branch or run
+  (russ, 2026-10-31 and 2026-11-06).
+  [process](/docs/rules/process/numbered-trusted-lanes.md)
 - Every effort's AGENTS.md starts with a table of its current and next slices,
   each with the id foremen use, a plain line, its state and its row (russ,
   2026-11-02). [process](/docs/rules/process/slice-table.md)

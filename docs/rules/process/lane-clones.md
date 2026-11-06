@@ -14,8 +14,9 @@ index_text: Lanes: steps run in the lane clones, with a `cd` into the lane in ev
 ---
 
 1. **Prepare.** Steps run in long-lived lane clones,
-   `~/Sources/dircachefs/lanes/lane-N` (N is any number: `setup_lane.py`
-   accepts any lane whose directory exists). There is no limit on
+   `~/Sources/dircachefs/lanes/lane-N` (N is a lane russ has trusted,
+   `numbered-trusted-lanes.md`; `setup_lane.py` accepts any lane whose
+   directory exists, so it does not check this). There is no limit on
    how many agents run at once. The lanes are git-ignored, so
    `git clean -fdX` in the main checkout deletes `lanes/`. Each lane is a
    separate `git clone` of `~/Sources/dircachefs` (its `origin` is that
