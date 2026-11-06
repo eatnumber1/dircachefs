@@ -12,6 +12,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
 #include <sys/poll.h>
+#include <sys/resource.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/utsname.h>
@@ -105,6 +106,22 @@ TEST(SyscallsWrapperTest, SignalfdReadsABlockedSignal) {
   EXPECT_EQ(info.ssi_signo, static_cast<uint32_t>(SIGUSR1));
   EXPECT_EQ(StatusToErrno(syscalls::pthread_sigmask(-1, mask)), EINVAL);
   EXPECT_THAT(syscalls::pthread_sigmask(SIG_UNBLOCK, mask), IsOk());
+}
+
+// No descriptor number is free under a limit of 0, so the kernel refuses with
+// EMFILE; the limit is put back whatever the test does.
+TEST(SyscallsWrapperTest, SignalfdFailsWithEmfileWhenNoDescriptorIsFree) {
+  ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
+  absl::Cleanup restore = [&] {
+    syscalls::setrlimit(RLIMIT_NOFILE, saved).IgnoreError();
+  };
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE,
+                                  {.rlim_cur = 0, .rlim_max = saved.rlim_max}),
+              IsOk());
+  sigset_t mask;
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGUSR1);
+  EXPECT_EQ(StatusToErrno(syscalls::signalfd(mask).status()), EMFILE);
 }
 
 }  // namespace
