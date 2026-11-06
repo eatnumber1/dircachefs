@@ -5313,14 +5313,27 @@ repository root, so it names `tools/...` paths) and LOG (a file name under
 into the checkout, sets a `PATH` with `~/.local/bin` and
 `~/.npm-packages/bin` (cron's lacks `claude` and `opencode`), appends output
 to the log and ends in the marker `# dcfs-cron: NAME`. The tool owns the
-marked lines only: it replaces or removes them, keeps every other line and
-installs nothing twice. If an unmarked line already runs a table command it
-refuses and names that line; remove it by hand once, so a job never runs
-twice. `--dry-run` prints the crontab it would write; `--check` exits 1 when
-the installed one differs. A job whose message names a quota source, a plan
-or a price (the dated one-off wakeups) is not a table row: it stays in the
-local crontab. `wake_orchestrator.py` is called directly, so
-`~/.config/dcfs/wake-orchestrator.sh` is not needed. The tests are
+lines that end in that marker and no others: it replaces each where it
+stands, drops those whose NAME left the table, appends new rows and keeps
+every other line, so lines appended later do not make `--check` fail.
+`crontab -l` exits 1 for any error, so only its "no crontab for USER"
+message counts as an empty crontab; any other failure stops the run. Before
+it replaces a crontab that has content it saves the old one to
+`~/.cache/dcfs/crontab.before-STAMP` and prints the path, and it writes
+nothing if the crontab changed since it read it. If an unmarked line already
+runs a table command (the script and its first argument), it refuses and
+names that line; remove it by hand once. That check is a best-effort guard:
+a job run through a wrapper is not seen. The repository defaults to
+`$BUILD_WORKSPACE_DIRECTORY`, else the checkout the file is in; a lane is not
+accepted as a default, so pass `--repo`. `--dry-run` prints the crontab it
+would write; `--check` exits 1 when the installed one differs.
+
+A job whose message names a quota source, a plan or a price (the dated
+one-off wakeups) is not a table row: it stays in the local crontab. Those
+lines and the sweeps' finish notices still call
+`~/.config/dcfs/wake-orchestrator.sh`: `foreman.py`'s `default_wake_cmd`
+falls back to it when no dispatcher is set, so the script stays until
+cron sets `DCFS_DISPATCHER` for those jobs. The tests are
 `//tools/agents:cron_install_test`, with a fake `crontab` program; the real
 crontab is never touched.
 

@@ -1482,8 +1482,8 @@ py_test(
     ],
 )
 
-# The crontab installer (slice 5 of the cold-boot move, F445): installs
-# cron.tsv. See README.md in this directory.
+# The crontab installer (slice 5 of the cold-boot move): installs cron.tsv.
+# See README.md in this directory.
 py_library(
     name = "cron_install_lib",
     srcs = ["cron_install.py"],

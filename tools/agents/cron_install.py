@@ -1,32 +1,44 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Install tools/agents/cron.tsv into the user's crontab.
+"""Install tools/agents/cron.tsv into the user's crontab (cold-boot slice 5).
 
 Usage: cron_install.py [--dry-run | --check] [--table PATH] [--repo DIR]
-                       [--home DIR] [--crontab PROGRAM]
+                       [--home DIR] [--crontab PROGRAM] [--backup-dir DIR]
 
 The table has one row per job, tab-separated: NAME, a five-field SCHEDULE,
-COMMAND (run from the repository root, so it names tools/... paths), and LOG
+COMMAND (run from the repository root, so it names tools/... paths) and LOG
 (a file name under ~/.cache/dcfs, to which stdout and stderr are appended).
 Blank lines and lines starting with # are ignored.
 
 Each job becomes one crontab line ending in the marker `# dcfs-cron: NAME`.
-The installer owns the lines that carry the marker and no others: it
-replaces or removes them, keeps every other line as it is, and is idempotent.
-If another line already runs a table command, it refuses and names the line,
-so a job never runs twice; remove that line by hand once.
+(Cron has no trailing comments; the shell that runs the line treats the
+marker as one.) The installer owns the lines that end in the marker and no
+others: it replaces each where it stands, drops those whose NAME left the
+table, appends the new rows, and keeps every other line as it is. Before it
+replaces a crontab that has content it saves the old one under
+~/.cache/dcfs and prints the path. It refuses to write a crontab that
+changed since it read it. As a best-effort guard against a job running
+twice it also refuses when an unmarked line already runs a table command;
+remove that line by hand once.
+
+The repository defaults to $BUILD_WORKSPACE_DIRECTORY, else the checkout this
+file is in; a lane is not accepted as a default, pass --repo for it.
 
 --dry-run prints the crontab it would write; --check exits 1 when the
 installed crontab differs from the table. Neither writes anything.
 """
 
 import argparse
+import datetime
 import os
+import re
 import shlex
 import subprocess
 import sys
 
 MARKER = "# dcfs-cron:"
+MANAGED = re.compile(r"  " + re.escape(MARKER) + r" (\S+)$")
+NO_CRONTAB = re.compile(r"^no crontab for ")
 PATH_DIRS = (".local/bin", ".npm-packages/bin")
 PATH_SYSTEM = "/usr/local/bin:/usr/bin:/bin"
 DEFAULT_TABLE = os.path.join(
@@ -40,6 +52,8 @@ class TableError(Exception):
 
 
 class Row:
+    """One job of the table."""
+
     def __init__(self, name, schedule, command, log):
         self.name = name
         self.schedule = schedule
@@ -47,15 +61,17 @@ class Row:
         self.log = log
 
     def identity(self):
-        """What an unmanaged line must not contain: the script and, when the
-        first argument is a bare word, that argument."""
+        """What an unmarked line must not contain to be a different job: the
+        script and its first argument, a bare word or a file's basename."""
         words = shlex.split(self.command)
         script = next(w for w in words if w.endswith(".py"))
-        index = words.index(script)
         key = [script]
-        if index + 1 < len(words) and words[index + 1].isalpha():
-            key.append(words[index + 1])
-        return " ".join(key)
+        following = words[words.index(script) + 1:][:1]
+        if following and following[0].isalpha():
+            key.append(following[0])
+        elif following and "." in os.path.basename(following[0]):
+            key.append(os.path.basename(following[0]))
+        return key
 
 
 def parse_table(text):
@@ -63,26 +79,35 @@ def parse_table(text):
     rows = []
     names = set()
     for number, line in enumerate(text.splitlines(), 1):
-        if not line.strip() or line.startswith("#"):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
             continue
         fields = line.split("\t")
         where = f"table:{number}:"
         if len(fields) != FIELDS:
-            raise TableError(f"{where} {FIELDS} fields wanted, got {len(fields)}")
+            raise TableError(
+                f"{where} {FIELDS} fields wanted, got {len(fields)}")
         name, schedule, command, log = fields
         if not name or any(c.isspace() for c in name):
             raise TableError(f"{where} name {name!r} is empty or has space")
         if len(schedule.split()) != SCHEDULE_FIELDS:
             raise TableError(f"{where} schedule {schedule!r} is not "
                              f"{SCHEDULE_FIELDS} fields")
-        if not command.strip():
-            raise TableError(f"{where} command is empty")
         if not log or "/" in log:
             raise TableError(f"{where} log {log!r} must be a file name")
         if name in names:
             raise TableError(f"{where} duplicate name {name}")
+        row = Row(name, schedule, command, log)
+        try:
+            row.identity()
+        except (ValueError, StopIteration):
+            raise TableError(f"{where} command {command!r} must be a shell "
+                             "word list that runs a .py script") from None
+        if "\\%" in command:
+            raise TableError(f"{where} command has \\%, which render_line "
+                             "escapes itself; write a bare %")
         names.add(name)
-        rows.append(Row(name, schedule, command, log))
+        rows.append(row)
     return rows
 
 
@@ -92,37 +117,77 @@ def render_line(row, repo, home):
     path = ":".join([os.path.join(home, d) for d in PATH_DIRS]
                     + [PATH_SYSTEM])
     log = os.path.join(home, ".cache", "dcfs", row.log)
-    body = (f"cd {repo} && PATH={path} {row.command} >> {log} 2>&1"
+    body = (f"cd {shlex.quote(repo)} && PATH={shlex.quote(path)} "
+            f"{row.command} >> {shlex.quote(log)} 2>&1"
             f"  {MARKER} {row.name}")
     return f"{row.schedule} " + body.replace("%", "\\%")
 
 
+def managed_name(line):
+    """The NAME of a line the installer wrote, else None. A comment that
+    mentions the marker, or a marker not at the end, is not ours."""
+    if line.lstrip().startswith("#"):
+        return None
+    found = MANAGED.search(line)
+    return found.group(1) if found else None
+
+
 def merge(existing, rows, repo, home):
-    """(new crontab text, unmanaged lines that duplicate a row)."""
-    kept = [line for line in existing.splitlines() if MARKER not in line]
+    """Merges the rows into the existing crontab text.
+
+    A marked line whose NAME is in the table is replaced where it stands (a
+    second one is dropped), one whose NAME is not is dropped, every other line
+    is kept, and new rows are appended. Returns (new text, clashes): the
+    (row name, unmarked line) pairs that already run a row's command.
+    """
+    by_name = {row.name: row for row in rows}
+    placed = set()
+    lines = []
     clashes = []
-    for row in rows:
-        for line in kept:
-            if not line.startswith("#") and row.identity() in line:
-                clashes.append((row.name, line))
-    lines = kept + [render_line(row, repo, home) for row in rows]
+    for line in existing.splitlines():
+        name = managed_name(line)
+        if name is None:
+            lines.append(line)
+            for row in rows:
+                if (not line.lstrip().startswith("#")
+                        and all(part in line for part in row.identity())):
+                    clashes.append((row.name, line))
+        elif name in by_name and name not in placed:
+            placed.add(name)
+            lines.append(render_line(by_name[name], repo, home))
+    lines += [render_line(row, repo, home) for row in rows
+              if row.name not in placed]
     return "\n".join(lines) + "\n", clashes
 
 
+def default_repo(script, environ):
+    """The repository cron should cd into, or None when only a lane or a
+    runfiles tree is known and --repo must say."""
+    if environ.get("BUILD_WORKSPACE_DIRECTORY"):
+        return environ["BUILD_WORKSPACE_DIRECTORY"]
+    root = os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(script))))
+    if "lanes" in root.split(os.sep):
+        return None
+    return root
+
+
 def read_crontab(program):
-    """The installed crontab; "" when the user has none (crontab -l exits 1
-    then). Raises OSError for anything else."""
+    """The installed crontab, or "" when the user has none. Both cron
+    implementations exit 1 for any failure of -l, so only their "no crontab
+    for USER" message means none; raises OSError for anything else."""
     done = subprocess.run([program, "-l"], capture_output=True, text=True,
                           check=False)
-    if done.returncode == 1:
+    if done.returncode == 0:
+        return done.stdout
+    if done.returncode == 1 and NO_CRONTAB.match(done.stderr):
         return ""
-    if done.returncode != 0:
-        raise OSError(f"{program} -l exited {done.returncode}: "
-                      f"{done.stderr.strip()}")
-    return done.stdout
+    raise OSError(f"{program} -l exited {done.returncode}: "
+                  f"{done.stderr.strip()}")
 
 
 def write_crontab(program, text):
+    """Installs text as the user's crontab; raises OSError on failure."""
     done = subprocess.run([program, "-"], input=text, capture_output=True,
                           text=True, check=False)
     if done.returncode != 0:
@@ -130,34 +195,47 @@ def write_crontab(program, text):
                       f"{done.stderr.strip()}")
 
 
+def save_backup(directory, text):
+    """Writes the old crontab to a new file of `directory`; its path."""
+    os.makedirs(directory, exist_ok=True)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime(
+        "%Y%m%dT%H%M%S%fZ")
+    path = os.path.join(directory, f"crontab.before-{stamp}")
+    with open(path, "x", encoding="utf-8") as f:
+        f.write(text)
+    return path
+
+
 def main(argv, out=None, err=None):
     out = out or sys.stdout
     err = err or sys.stderr
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--table", default=DEFAULT_TABLE)
-    parser.add_argument("--repo", default=os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__)))))
+    parser.add_argument("--repo")
     parser.add_argument("--home", default=os.path.expanduser("~"))
     parser.add_argument("--crontab", default="crontab")
+    parser.add_argument("--backup-dir")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
+    repo = args.repo or default_repo(__file__, os.environ)
+    if not repo:
+        print("cron_install: this is a lane or a runfiles tree, not the "
+              "main checkout; pass --repo", file=err)
+        return 1
+    backup_dir = args.backup_dir or os.path.join(args.home, ".cache", "dcfs")
     try:
         with open(args.table, encoding="utf-8") as f:
             rows = parse_table(f.read())
+        existing = read_crontab(args.crontab)
     except OSError as e:
-        print(f"cron_install: cannot read {args.table}: {e}", file=err)
+        print(f"cron_install: cannot read {e}", file=err)
         return 1
     except TableError as e:
         print(f"cron_install: {e}", file=err)
         return 1
-    try:
-        existing = read_crontab(args.crontab)
-    except OSError as e:
-        print(f"cron_install: crontab: {e}", file=err)
-        return 1
-    text, clashes = merge(existing, rows, args.repo, args.home)
+    text, clashes = merge(existing, rows, repo, args.home)
     for name, line in clashes:
         print(f"cron_install: unmanaged line runs {name}'s command; remove "
               f"it by hand: {line}", file=err)
@@ -166,7 +244,7 @@ def main(argv, out=None, err=None):
     if args.dry_run:
         out.write(text)
         return 0
-    if text == existing:
+    if text.splitlines() == existing.splitlines():
         print("cron_install: already installed", file=out)
         return 0
     if args.check:
@@ -174,6 +252,13 @@ def main(argv, out=None, err=None):
               file=err)
         return 1
     try:
+        if read_crontab(args.crontab) != existing:
+            print("cron_install: the crontab changed while it was being "
+                  "merged; nothing written, run again", file=err)
+            return 1
+        if existing:
+            print(f"cron_install: old crontab saved to "
+                  f"{save_backup(backup_dir, existing)}", file=out)
         write_crontab(args.crontab, text)
     except OSError as e:
         print(f"cron_install: crontab: {e}", file=err)

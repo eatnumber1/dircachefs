@@ -21,10 +21,20 @@ FAKE_CRONTAB = """#!/usr/bin/env python3
 import os, sys
 store = os.environ["FAKE_CRONTAB_STORE"]
 if sys.argv[1] == "-l":
+    failure = os.environ.get("FAKE_CRONTAB_L_FAILURE")
+    if failure:
+        sys.stderr.write(failure + "\\n")
+        sys.exit(1)
     if not os.path.exists(store):
         sys.stderr.write("no crontab for test\\n")
         sys.exit(1)
-    sys.stdout.write(open(store).read())
+    text = open(store).read()
+    counter = store + ".reads"
+    reads = int(open(counter).read()) if os.path.exists(counter) else 0
+    open(counter, "w").write(str(reads + 1))
+    if os.environ.get("FAKE_CRONTAB_CHANGE_ON_READ") == str(reads + 1):
+        open(store, "a").write("9 9 * * * someone-else\\n")
+    sys.stdout.write(text)
 else:
     open(store, "w").write(sys.stdin.read())
 """
@@ -44,6 +54,7 @@ class CronInstallTest(unittest.TestCase):
         self.store = os.path.join(root, "store")
         self.table = os.path.join(root, "cron.tsv")
         self.crontab = os.path.join(root, "crontab")
+        self.backups = os.path.join(root, "backups")
         with open(self.table, "w", encoding="utf-8") as f:
             f.write(TABLE)
         with open(self.crontab, "w", encoding="utf-8") as f:
@@ -51,13 +62,16 @@ class CronInstallTest(unittest.TestCase):
         os.chmod(self.crontab, os.stat(self.crontab).st_mode | stat.S_IXUSR)
         os.environ["FAKE_CRONTAB_STORE"] = self.store
         self.addCleanup(os.environ.pop, "FAKE_CRONTAB_STORE", None)
+        for name in ("FAKE_CRONTAB_L_FAILURE", "FAKE_CRONTAB_CHANGE_ON_READ"):
+            self.addCleanup(os.environ.pop, name, None)
 
     def run_main(self, *flags):
         out = io.StringIO()
         err = io.StringIO()
         status = cron_install.main(
             ["--table", self.table, "--repo", "/repo", "--home", "/home/u",
-             "--crontab", self.crontab, *flags], out, err)
+             "--crontab", self.crontab, "--backup-dir", self.backups,
+             *flags], out, err)
         return status, out.getvalue(), err.getvalue()
 
     def stored(self):
@@ -126,14 +140,92 @@ class CronInstallTest(unittest.TestCase):
         self.assertIn("unmanaged", err)
         self.assertNotIn("dcfs-cron", self.stored())
 
+    def test_an_unreadable_crontab_is_not_an_empty_one(self):
+        self.seed("0 0 * * * keep-me\n")
+        os.environ["FAKE_CRONTAB_L_FAILURE"] = "permission denied"
+        status, _, err = self.run_main()
+        self.assertEqual(status, 1)
+        self.assertIn("permission denied", err)
+        self.assertEqual(self.stored(), "0 0 * * * keep-me\n")
+
+    def test_the_old_crontab_is_saved_before_it_is_replaced(self):
+        self.seed("0 0 * * * keep-me\n")
+        status, out, _ = self.run_main()
+        self.assertEqual(status, 0)
+        saved = os.listdir(self.backups)
+        self.assertEqual(len(saved), 1)
+        self.assertIn(os.path.join(self.backups, saved[0]), out)
+        with open(os.path.join(self.backups, saved[0]),
+                  encoding="utf-8") as f:
+            self.assertEqual(f.read(), "0 0 * * * keep-me\n")
+
+    def test_an_empty_crontab_needs_no_backup(self):
+        self.run_main()
+        self.assertFalse(os.path.exists(self.backups))
+
+    def test_only_the_marker_the_tool_writes_is_ours(self):
+        mentions = ("# dcfs-cron: lines are managed by cron_install\n"
+                    "0 0 * * * echo hi  # dcfs-cron: not ours at all\n")
+        self.seed(mentions)
+        self.run_main()
+        self.assertTrue(self.stored().startswith(mentions))
+
+    def test_managed_lines_stay_in_place_when_others_are_appended(self):
+        self.run_main()
+        with open(self.store, "a", encoding="utf-8") as f:
+            f.write("0 5 * * * /appended.sh\n")
+        before = self.stored()
+        status, _, _ = self.run_main("--check")
+        self.assertEqual(status, 0)
+        self.run_main()
+        self.assertEqual(self.stored(), before)
+
+    def test_a_crontab_changed_since_it_was_read_is_not_overwritten(self):
+        self.seed("0 0 * * * keep-me\n")
+        os.environ["FAKE_CRONTAB_CHANGE_ON_READ"] = "1"
+        status, _, err = self.run_main()
+        self.assertEqual(status, 1)
+        self.assertIn("changed while", err)
+        self.assertNotIn("dcfs-cron", self.stored())
+
+    def test_another_session_with_the_same_script_is_not_a_clash(self):
+        with open(self.table, "w", encoding="utf-8") as f:
+            f.write("s\t0 * * * *\tpython3 -I tools/agents/s.py "
+                    "~/.cache/dcfs/a.session.json hi\ts.log\n")
+        self.seed("1 * * * * python3 tools/agents/s.py /x/b.session.json\n")
+        self.assertEqual(self.run_main()[0], 0)
+        self.seed("1 * * * * python3 tools/agents/s.py /x/a.session.json\n")
+        self.assertEqual(self.run_main()[0], 1)
+
+    def test_a_lane_is_not_a_default_repository(self):
+        self.assertIsNone(cron_install.default_repo(
+            "/home/u/dircachefs/lanes/lane-3/tools/agents/cron_install.py",
+            {}))
+        self.assertEqual(cron_install.default_repo(
+            "/anywhere/runfiles/x.py", {"BUILD_WORKSPACE_DIRECTORY": "/m"}),
+            "/m")
+
+    def test_the_repository_and_paths_are_quoted(self):
+        out = io.StringIO()
+        cron_install.main(
+            ["--table", self.table, "--repo", "/my repo", "--home", "/h",
+             "--crontab", self.crontab, "--backup-dir", self.backups,
+             "--dry-run"], out, io.StringIO())
+        self.assertIn("cd '/my repo' &&", out.getvalue())
+
     def test_a_bad_table_is_refused_with_its_line_number(self):
         for text, fragment in (
                 ("a\t* * * *\tcmd\tlog\n", "table:1: schedule"),
                 ("a\t* * * * *\tcmd\n", "table:1: 4 fields"),
-                ("a\t* * * * *\tc\tl\na\t* * * * *\tc\tl\n",
+                ("a\t* * * * *\tx.py\tl\na\t* * * * *\tx.py\tl\n",
                  "table:2: duplicate name a"),
-                ("a b\t* * * * *\tc\tl\n", "table:1: name"),
-                ("a\t* * * * *\tc\t/abs/l\n", "table:1: log")):
+                ("a b\t* * * * *\tx.py\tl\n", "table:1: name"),
+                ("a\t* * * * *\tx.py\t/abs/l\n", "table:1: log"),
+                ("a\t* * * * *\tnot-a-script\tl\n", "table:1: command"),
+                ("a\t* * * * *\tpython3 -I x.py 'oops\tl\n",
+                 "table:1: command"),
+                ("a\t* * * * *\tpython3 -I x.py a\\%b\tl\n",
+                 "table:1: command")):
             with open(self.table, "w", encoding="utf-8") as f:
                 f.write(text)
             status, _, err = self.run_main()
