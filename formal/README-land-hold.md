@@ -6,7 +6,7 @@ to the land protocol.
 
 The problem (Main, 2026-11-05, message 296): Dijkstra's kvm land #2 passed its
 presubmit and then failed merge_lane's fast-forward check (not land's ancestor
-step: land does not fetch after step 1) because main had moved 61 commits in
+step: land did not fetch after step 1) because main had moved 61 commits in
 the gap, and the foreman rebased by hand and ran land again. The gate takes
 minutes, and half an hour when it is busy (the presubmit of F549's own docs-only
 row took 1,576 s on 2026-11-05), so main moves during almost every land.
@@ -50,7 +50,8 @@ move start the regate).
   conflict, verdicts that do not carry, or main moved again after the one pass
   (`gatedOn < main`). A second move during the regate refuses, and another
   land's merge is such a move, the common case under load. Today's land
-  gives the reason `policy`, which fails this.
+  refuses a clean carried branch as `movedAgain` with no pass behind it,
+  which fails this.
 - `ReachRegatedMerge` is a witness, expected violated
   (`land_hold_reach_regated_test`): a regated land merges after its one pass.
   Without it a regate that always refused would satisfy every other check.
@@ -85,8 +86,10 @@ races of the code are not moves of main: F546's `FETCH_HEAD` ("moved while it
 was fetched") must not burn the pass, and `merge_lane`'s `reset --keep` after a
 failed repo_shape sends main forward and back, so a land that rebased onto that
 short-lived tip burns its pass. What refuses it is `check_review`, which
-judges the carried records against the old tip M0 and finds none for it (the
-fast-forward check does not: M0 is an ancestor of the new branch).
+judges the carried records against the old tip M0 and refuses because
+`same_patch_problem(M0, T, T')` differs (the rebased tip also holds the reset
+commit); the fast-forward check does not, as M0 is an ancestor of the new
+branch.
 
 A queue is the other choice F549 named. A lock before `Start` serializes the
 whole presubmit, the most expensive form; if refusals after a pass prove

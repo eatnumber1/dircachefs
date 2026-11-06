@@ -1048,8 +1048,8 @@ other error is not skipped and fails the tool. The tests are
 ## land
 
 Lands a lane's step branch: the review verdict, the presubmit, merge_lane's
-check and the merge, in that order, once each (it replaces the private shell
-scripts the foremen each kept for this):
+check and the merge, in that order, 2 to 5 again after a regate (it replaces
+the private shell scripts the foremen each kept for this):
 
 ```
 python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH

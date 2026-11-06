@@ -14,6 +14,7 @@ of dcfs-style-reviewer for the tip's tree unless it says otherwise.
 import io
 import json
 import os
+import re
 import shutil
 import unittest
 from unittest import mock
@@ -798,10 +799,9 @@ class LandTest(LandFixture):
         tree = git(self.lane, "rev-parse", "HEAD^{tree}")
         entries = review_verdict.read_entries(self.dashboard, tree)
         self.assertTrue(entries)
+        was = re.search(r"rebased, \w{12} was (\w{12}), ", out).group(1)
         for entry in entries:
-            self.assertIsNotNone(entry["rebased_from"])
-            self.assertNotEqual(entry["rebased_from"], entry["commit"])
-            git(self.lane, "cat-file", "-e", entry["rebased_from"])
+            self.assertEqual(entry["rebased_from"][:12], was)
 
     def assert_not_rebased(self, base):
         """The branch is still on its old base, checked out, tree clean:
@@ -859,6 +859,12 @@ class LandTest(LandFixture):
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK, self.PRESUBMIT,
                           self.CHECK])
+        # Left rebased onto the first move, its records carried.
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"),
+                         git(self.lane, "rev-parse", "step-1"))
+        self.assertEqual(git(self.lane, "status", "--porcelain"), "")
+        self.assertTrue(review_verdict.read_entries(
+            self.dashboard, git(self.lane, "rev-parse", "HEAD^{tree}")))
 
     def test_a_failure_shows_the_last_20_lines_of_the_log(self):
         code, out, err = self.land(fail="presubmit", lines=30)

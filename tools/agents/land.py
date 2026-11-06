@@ -120,8 +120,9 @@ STEP_LOG = os.path.join(LOG_DIR, "land-%s.log")
 TAIL_LINES = 20
 # The advice every step-1 refusal names; only step 5's regate rebases.
 REBASE_ADVICE = "rebase onto origin/main in the lane and run land again"
-# The re-check's refusal (step 5).
-MAIN_MOVED = "main moved: rebase and run land again"
+# What step 5 finds when main moved while the branch was gated: the regate's
+# trigger (a refusal only if the regate itself fails).
+MAIN_MOVED = "main moved while the branch was gated: regate once"
 ANCESTOR = "ancestor"
 REVIEW = "review"
 PRESUBMIT = "presubmit"
@@ -553,7 +554,8 @@ def regate(lane_dir, log_path, dashboard, stdout):
     (review_verdict.rebased_entries: the same patch, every record
     rewritten), and the steps then run again on the new tip. A conflict or a
     record that cannot be carried restores the old tip and fails step 5
-    with the reason; nothing is left half done."""
+    with the reason; records already written stay (they are of the new tree,
+    and judged again at merge)."""
     old = git_out(5, MERGE, lane_dir, log_path, "rev-parse", "HEAD")
     old = old.strip()
     result = run_git(lane_dir, log_path, "a", "rebase", "-q", "origin/main")
@@ -670,7 +672,8 @@ def gated_steps(env, lane_dir, lane, branch, stdout, regated):
 
 
 def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp):
-    """The five steps, once each, in order; 0, or 1 at the first failure."""
+    """The five steps in order (2 to 5 again after a regate); 0, or 1 at the
+    first failure."""
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
     ancestor_log = os.path.join(lane_dir, STEP_LOG % ANCESTOR)
     merge_log = os.path.join(lane_dir, STEP_LOG % MERGE)
