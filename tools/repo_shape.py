@@ -2373,6 +2373,15 @@ LINE_CITATION_RE = re.compile(
     r"(?<![\w+-])([\w./+-]+\.[A-Za-z0-9]+)"
     r"(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)(?![\w-])")
 PATH_PREFIX_RE = re.compile(r"^(?:\.{0,2}/)+")
+# A checkout on a machine, as a path or a file:// link: the lane or main tree.
+CHECKOUT_PREFIX_RE = re.compile(
+    r"^/+home/[^/]+/(?:[\w.-]+/)*dircachefs/(?:lanes/lane-\d+/)?")
+
+
+def cited_path(text):
+    """The path of the tree a citation names: without a checkout prefix
+    (`file:///home/u/Sources/dircachefs/`, a lane's) or a `./`, `../`, `/`."""
+    return PATH_PREFIX_RE.sub("", CHECKOUT_PREFIX_RE.sub("", text))
 
 
 def path_suffixes(paths):
@@ -2392,7 +2401,10 @@ def repo_line_citations(root, tracked=None):
     path or by a tail of it, is reported, except the known lines counted per
     file in tools/repo_shape_line_citations.txt (a list that only shrinks).
     Read: the files of citation_files (Markdown, C/C++, Python, shell,
-    Starlark, BUILD and TLA+; not the .tsv logs). Not read: a review or a
+    Starlark, BUILD and TLA+; not the .tsv logs). The forms: `path:LINE`,
+    `path:A-B`, `path#L12` and `path#L12-L20`, with a `./`, `../` or `/`
+    prefix or a checkout path (`file:///home/u/.../dircachefs/`). Misses by
+    design: `#L12C5` and a https link to a blob. Not read: a review or a
     report (LINE_CITATION_EXEMPT), generated pages and unmodified carried
     copies. A file that is not tracked (an external
     pin: libfuse, QEMU, the kernel) keeps its lines."""
@@ -2405,7 +2417,7 @@ def repo_line_citations(root, tracked=None):
         if text.startswith(GENERATED_MARKER):
             continue
         count = len({number for number, line in prose_lines(path, text)
-                     if any(PATH_PREFIX_RE.sub("", match.group(1)) in names
+                     if any(cited_path(match.group(1)) in names
                             for match in LINE_CITATION_RE.finditer(line))})
         if count:
             actual[path] = count

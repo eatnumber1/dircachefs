@@ -3472,7 +3472,11 @@ class CiteBySymbolTest(unittest.TestCase):
     def test_anchors_and_path_prefixes_are_reported(self):
         for text in ("dcfs/backing.cc#L12", "dcfs/backing.cc#L12-L20",
                      "/dcfs/backing.cc:12", "./dcfs/backing.cc:12",
-                     "../dcfs/backing.cc:12", "../../dcfs/backing.cc:12"):
+                     "../dcfs/backing.cc:12", "../../dcfs/backing.cc:12",
+                     "file:///home/u/Sources/dircachefs/dcfs/backing.cc#L12",
+                     "file:///home/u/Sources/dircachefs/lanes/lane-3/"
+                     "dcfs/backing.cc#L12",
+                     "/home/u/Sources/dircachefs/dcfs/backing.cc:12"):
             with self.subTest(text=text):
                 self.assert_one_problem(
                     self.problems(self.with_target(

@@ -6,7 +6,6 @@
 docs/abseil-utilities.md 20
 docs/maintainability.md 18
 docs/plan/log.md 29
-docs/rules/checklist-orchestrator.md 11
 docs/plan/notes/24.10-integration-2026-10-26.md 1
 docs/plan/notes/25.44-survey-2026-10-24.md 28
 docs/plan/notes/25.69-survey-2026-10-24.md 27
@@ -73,7 +72,7 @@ docs/plan/notes/rootfs-design-2026-10-28.md 13
 docs/plan/notes/rootfs-survey-2026-10-28.md 57
 docs/plan/notes/routing-survey-2026-10-24.md 79
 docs/plan/notes/stress-test-coverage-2026-10-25.md 78
-docs/plan/notes/test-placement-2026-10-18.md 1
+docs/plan/notes/test-placement-2026-10-18.md 3
 docs/plan/notes/test-regime-2026-10-29.md 2
 docs/plan/notes/tlc-speedup-research-2026-10-30.md 52
 docs/plan/phases/05-ci.md 3
@@ -85,6 +84,7 @@ docs/plan/phases/22-cancellation.md 2
 docs/plan/phases/23-semantics-gaps.md 8
 docs/plan/phases/25-style-convergence.md 22
 docs/plan/phases/26-bumpers.md 15
+docs/rules/checklist-orchestrator.md 11
 docs/rules/design/_sections.md 1
 docs/rules/design/reuse-existing-paths.md 2
 docs/rules/style/_sections.md 2
