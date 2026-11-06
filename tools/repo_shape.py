@@ -121,12 +121,13 @@ Each function takes the root of a source tree and returns a list of problems
   tools/ are not kernel paths on purpose: they are libfuse's lib/ and this
   repository's tools/. It does not check the symbol or the kernel version;
   a reviewer does;
-- explicit_test_tier: every test target of a BUILD file, and every macro call
-  in a .bzl file that sets a size, sets a size and a timeout explicitly
+- explicit_test_tier: every test target of a BUILD file, and every named
+  test call in a .bzl file, sets a size and a timeout explicitly
   (docs/rules/style/test-tiers.md; Bazel fills a missing timeout from the
   size, so only the text tells), except the known ones counted per file in
-  tools/repo_shape_test_tiers.txt, a list that only shrinks. Whether the
-  tier fits the measured duration is not checked;
+  tools/repo_shape_test_tiers.txt, a list that only shrinks. A BUILD call
+  of a macro that takes no size is not read (the test inside the macro
+  is). Whether the tier fits the measured duration is not checked;
 - step_numbers_in_comments: no `step N.M` in a comment (not a Python
   docstring) of a *.cc, *.h, *.py, *.sh, *.bzl or BUILD file, except the known
   ones counted per file in tools/repo_shape_step_numbers.txt, a list that only
@@ -2214,16 +2215,58 @@ def kernel_citation_form(root, tracked=None):
         lambda path: "docs/rules/style/kernel-citation-form.md", root)
 
 
-def undeclared_test_tiers(path, text):
+def sets_tier(function):
+    """Whether a call in `function` sets `size` and `timeout` to literals."""
+    for node in ast.walk(function):
+        if isinstance(node, ast.Call):
+            literal = {keyword.arg for keyword in node.keywords
+                       if isinstance(keyword.value, ast.Constant) and
+                       isinstance(keyword.value.value, str)}
+            if {"size", "timeout"} <= literal:
+                return True
+    return False
+
+
+def macros_without_a_size(root, paths):
+    """The names of the macros of the .bzl files `paths` that take no `size`
+    and either no `**kwargs`, or a test call inside that sets a size and a
+    timeout to string literals: a BUILD call cannot pass them a size (it
+    would be an unexpected or a duplicate keyword), so the test inside the
+    macro is read instead. A name defined twice counts only if neither
+    definition takes a size."""
+    takes, lacks = set(), set()
+    for path in paths:
+        if not path.endswith(".bzl"):
+            continue
+        try:
+            tree = ast.parse(read_bytes_text(root, path))
+        except (SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef):
+                args = node.args
+                names = {a.arg for a in args.args + args.kwonlyargs}
+                if "size" in names or (
+                        args.kwarg and not sets_tier(node)):
+                    takes.add(node.name)
+                else:
+                    lacks.add(node.name)
+    return lacks - takes
+
+
+def read_bytes_text(root, path):
+    """The text of `path`, decoded from its bytes with replacement."""
+    with open(os.path.join(root, path), "rb") as f:
+        return f.read().decode("utf-8", errors="replace")
+
+
+def undeclared_test_tiers(path, tree, sizeless_macros=frozenset()):
     """How many test declarations of the BUILD or .bzl file `path` (its
-    `text`) lack a size or a timeout: in a BUILD file each call of a
-    `*_test` rule or macro; in a .bzl file each call of one, or of
-    `test_rule`, that passes a size. A call that forwards `**kwargs` is not
-    read, and a file that does not parse counts none."""
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError):
-        return 0
+    parsed `tree`) lack a size or a timeout: in a BUILD file each call of a
+    `*_test` rule or macro, except one of `sizeless_macros`; in a .bzl file
+    each call of a `*_test` function, or any call that passes a size, that
+    has a `name`: a call without one declares no target. A call that
+    forwards `**kwargs` is not read."""
     in_build = os.path.basename(path) in ("BUILD", "BUILD.bazel")
     count = 0
     for node in ast.walk(tree):
@@ -2233,10 +2276,13 @@ def undeclared_test_tiers(path, text):
         name = (func.id if isinstance(func, ast.Name) else
                 func.attr if isinstance(func, ast.Attribute) else "")
         keywords = {keyword.arg for keyword in node.keywords}
-        if None in keywords or not (
-                name.endswith("_test") or name == "test_rule"):
+        if None in keywords:
             continue
-        if not in_build and "size" not in keywords:
+        if in_build:
+            if not name.endswith("_test") or name in sizeless_macros:
+                continue
+        elif "name" not in keywords or not (
+                name.endswith("_test") or "size" in keywords):
             continue
         if not {"size", "timeout"} <= keywords:
             count += 1
@@ -2248,20 +2294,28 @@ def explicit_test_tier(root, tracked=None):
     (docs/rules/style/test-tiers.md), except the known declarations counted
     per file in tools/repo_shape_test_tiers.txt (a list that only shrinks).
     The text of the BUILD and .bzl files is read, since Bazel fills a
-    missing timeout from the size. Unmodified carried copies are not read."""
+    missing timeout from the size. Unmodified carried copies are not read,
+    and a file that does not parse is a problem."""
     exempt = unmodified_copies(root)
-    actual = {}
-    for path in tracked_files(root, tracked):
-        if path in exempt or not (
-                path.endswith(".bzl") or
-                os.path.basename(path) in ("BUILD", "BUILD.bazel")):
+    paths = [path for path in tracked_files(root, tracked)
+             if path not in exempt and (
+                 path.endswith(".bzl") or
+                 os.path.basename(path) in ("BUILD", "BUILD.bazel"))]
+    sizeless = macros_without_a_size(root, paths)
+    actual, problems = {}, []
+    for path in paths:
+        try:
+            tree = ast.parse(read_bytes_text(root, path))
+        except (SyntaxError, ValueError):
+            problems.append(
+                "%s: does not parse, so its tests cannot be read; fix: make "
+                "it valid Starlark; see docs/rules/style/test-tiers.md" %
+                path)
             continue
-        with open(os.path.join(root, path), "rb") as f:
-            text = f.read().decode("utf-8", errors="replace")
-        count = undeclared_test_tiers(path, text)
+        count = undeclared_test_tiers(path, tree, sizeless)
         if count:
             actual[path] = count
-    return compare_counts(
+    return problems + compare_counts(
         actual, known_counts(root, TEST_TIERS_LIST),
         "tools/repo_shape_test_tiers.txt",
         "test target(s) with no explicit size and timeout",

@@ -4,8 +4,8 @@
 # (the list only shrinks). FORMAT:
 # path count
 formal/BUILD.bazel 18
-test/qemu/BUILD.bazel 18
-test/qemu/refusals_test.bzl 2
+test/qemu/BUILD.bazel 8
+test/qemu/refusals_test.bzl 1
 third_party/alpine/BUILD.bazel 4
 third_party/debian/BUILD.bazel 5
 third_party/e2fsprogs/BUILD.bazel 1
@@ -13,7 +13,6 @@ third_party/linux/BUILD.bazel 1
 third_party/llvm/BUILD.bazel 2
 third_party/sqlite_src/BUILD.bazel 3
 third_party/tcl/BUILD.bazel 2
-third_party/tlaplus/BUILD.bazel 1
 third_party/tlaplus/testonly/tlc_classes_test.bzl 4
 tools/BUILD.bazel 17
 tools/agents/BUILD.bazel 4
