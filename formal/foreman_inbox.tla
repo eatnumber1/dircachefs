@@ -55,6 +55,16 @@
 (* Without it a crash can strand a message                                 *)
 (* (limitations/foreman_inbox_noRedrive.cfg).                              *)
 (*                                                                         *)
+(* A turn can last for hours (F534: a coordinator's turn ran 33 hours in a  *)
+(* wakeup loop while its inbox grew). While a turn runs, the drainer       *)
+(* lists the inbox again when it is not empty (Relist), writes the mark    *)
+(* as before and writes the batch to the CLI's stdin as a stream-json user *)
+(* message (Stream), then acks, so a message queued during a turn is read  *)
+(* before that turn ends if the turn lasts. If the turn ended after the    *)
+(* listing, the write fails and the batch starts the next turn as usual    *)
+(* (Unstream). The known bug noStream reads only when the turn has ended;  *)
+(* LongSpec, a turn that never ends, shows it (EveryMessageRead fails).    *)
+(*                                                                         *)
 (* A listing is atomic here; readdir(3) is not, but the drainer lists      *)
 (* again before it releases. The listing and the mark are one step: the    *)
 (* listing changes nothing, so a crash between them is a crash before the  *)
@@ -74,7 +84,7 @@ CONSTANTS
                  \* "inlineTurn", "ackFirst", "noKill", "noTurnLock",
                  \* "lockPassed", "lockNotInherited", "noMark",
                  \* "renameOverwrites", "noSeqLock", "linkAfterUnlock",
-                 \* "wakeNoLock"
+                 \* "noStream"
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
@@ -95,7 +105,8 @@ VARIABLES
                 \* "dead"
     sidx,       \* the index of a sender's current message
     spick,      \* the name a sender took from the counter
-    dpc,        \* a drainer's step: "off" (none), "list", "read", "ack",
+    dpc,        \* a drainer's step: "off" (none), "list", "read", "stream",
+                \* "ack",
                 \* "clear", "wait" or "release"
     batch,      \* a drainer's listing, in name order
     tags,       \* the names of its listing the old mark held
@@ -301,12 +312,14 @@ CrashSender(s) ==
 List(d) ==
     /\ dpc[d] = "list"
     /\ IF inbox = {}
-       THEN /\ dpc' = [dpc EXCEPT ![d] = "release"]
+       THEN /\ dpc' = [dpc EXCEPT ![d] = IF live[d] THEN "wait"
+                                         ELSE "release"]
             /\ UNCHANGED <<mark, batch, tags>>
        ELSE /\ batch' = [batch EXCEPT ![d] = Sorted(inbox)]
             /\ tags' = [tags EXCEPT ![d] = NamesIn(inbox) \cap mark]
             /\ mark' = NamesIn(inbox)
             /\ dpc' = [dpc EXCEPT ![d] = IF Bug = "ackFirst" THEN "ack"
+                                         ELSE IF live[d] THEN "stream"
                                          ELSE "read"]
     /\ UNCHANGED <<releasedVars, inbox, got, orphans, stray, crashes,
                    senderVars, ai, live, lockVars, ghostVars>>
@@ -333,6 +346,38 @@ Read(d) ==
     /\ dpc' = [dpc EXCEPT ![d] = IF Bug = "ackFirst" THEN "wait" ELSE "ack"]
     /\ UNCHANGED <<releasedVars, inbox, mark, orphans, crashes, senderVars,
                    batch, tags, ai, lockVars, ghostVars>>
+
+\* The turn runs and the inbox holds a message: list it again. noStream: the
+\* drainer waits for the turn to end.
+Relist(d) ==
+    /\ dpc[d] = "wait" /\ live[d] /\ inbox # {}
+    /\ Bug \notin {"noStream", "ackFirst"}
+    /\ dpc' = [dpc EXCEPT ![d] = "list"]
+    /\ batch' = [batch EXCEPT ![d] = <<>>]
+    /\ tags' = [tags EXCEPT ![d] = {}]
+    /\ ai' = [ai EXCEPT ![d] = 0]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, live, lockVars, ghostVars>>
+
+\* Write the batch to the running CLI's stdin as a user message: the turn
+\* reads it as it would read a first prompt; a name the old mark held is
+\* told that it may repeat.
+Stream(d) ==
+    /\ dpc[d] = "stream" /\ live[d]
+    /\ got' = got \o [i \in DOMAIN batch[d] |->
+                         <<batch[d][i][2],
+                           batch[d][i][1] \in tags[d] /\ Bug # "noMark">>]
+    /\ dpc' = [dpc EXCEPT ![d] = "ack"]
+    /\ UNCHANGED <<releasedVars, inbox, mark, orphans, stray, crashes,
+                   senderVars, batch, tags, ai, live, lockVars, ghostVars>>
+
+\* The turn ended after the listing: the write found no reader, and the
+\* batch starts the next turn (Read).
+Unstream(d) ==
+    /\ dpc[d] = "stream" /\ ~live[d]
+    /\ dpc' = [dpc EXCEPT ![d] = "read"]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, batch, tags, ai, live, lockVars, ghostVars>>
 
 \* Delete one message of the batch, in order.
 Ack(d) ==
@@ -470,6 +515,7 @@ InSend(s) ==
 SenderStep(s) == Begin(s) \/ InSend(s)
 DrainerStep(d) ==
     List(d) \/ Read(d) \/ Ack(d) \/ Clear(d) \/ Wait(d) \/ Release(d)
+    \/ Relist(d) \/ Stream(d) \/ Unstream(d)
 Next ==
     \/ \E s \in Senders : SenderStep(s) \/ CrashSender(s)
     \/ \E d \in Slots : DrainerStep(d) \/ TurnEnd(d) \/ CrashDrainer(d)
@@ -486,7 +532,15 @@ FairSpec ==
     /\ \A d \in Slots : WF_vars(DrainerStep(d)) /\ WF_vars(TurnEnd(d))
     /\ WF_vars(Recheck) /\ WF_vars(Retry)
     /\ Bug # "noKill" => WF_vars(OrphanEnd)
-    /\ WF_vars(RedriveStep) /\ WF_vars(WakeEnd)
+    /\ WF_vars(RedriveStep)
+\* A turn that never ends (F534): FairSpec without the fairness of TurnEnd.
+LongSpec ==
+    /\ Spec
+    /\ \A s \in Senders : WF_vars(SenderStep(s))
+    /\ \A d \in Slots : WF_vars(DrainerStep(d))
+    /\ WF_vars(Recheck) /\ WF_vars(Retry)
+    /\ Bug # "noKill" => WF_vars(OrphanEnd)
+    /\ WF_vars(RedriveStep)
 
 (***************************************************************************)
 (* Properties. got is the one order the coordinator reads in, a total      *)
@@ -504,7 +558,8 @@ TypeOK ==
     /\ spc \in [Senders -> {"idle", "clash", "dead"} \cup SendSteps]
     /\ \A s \in Senders : sidx[s] \in 1..Count[s] + 1
     /\ spick \in [Senders -> 0..Cardinality(Msgs)]
-    /\ dpc \in [Slots -> {"off", "list", "read", "ack", "clear", "wait",
+    /\ dpc \in [Slots -> {"off", "list", "read", "stream", "ack", "clear",
+                          "wait",
                           "release"}]
     /\ \A d \in Slots : batch[d] \in Seq(Names \X Msgs)
     /\ tags \in [Slots -> SUBSET Names]
