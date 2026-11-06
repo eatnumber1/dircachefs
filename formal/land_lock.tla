@@ -16,15 +16,21 @@
 (*    ticket;                                                              *)
 (*  - a land takes its ticket in one critical section under a flock of     *)
 (*    `seq.lock` (the section of tools/agents/foreman_session.py, modeled  *)
-(*    in formal/foreman_inbox.tla): it opens an O_TMPFILE and locks it,    *)
+(*    in formal/foreman_inbox.tla, extracted from queue() into a shared    *)
+(*    function that takes the open locked descriptor and leaves it open;   *)
+(*    `seq` holds the NEXT ticket): it opens an O_TMPFILE and locks it,    *)
 (*    reads `seq`, writes `seq + 1` to a temporary file and renames it     *)
 (*    over `seq` (never in place), links the file in as `<ticket>` (the    *)
 (*    claim appears whole, already locked; an existing name, EEXIST,       *)
-(*    refuses) and only then releases `seq.lock`. An unreadable `seq`      *)
-(*    refuses. The number comes from `seq`, never from the files present, *)
-(*    so a number is never reused. A land killed inside the section holds  *)
-(*    no lock and leaves no claim, at worst a gap in the numbers. The      *)
-(*    steps are Lock (with the read), WriteSeq, Link; the bugs are         *)
+(*    refuses: pc "refused", which the control never reaches) and only    *)
+(*    then releases `seq.lock`. An unreadable `seq` refuses. The number    *)
+(*    comes from `seq`, never from the files present, so a number is never *)
+(*    reused. A land killed inside the section holds no lock; it leaves no *)
+(*    claim before the link, a gap in the numbers after the write, and a   *)
+(*    whole dead claim after the link and before the close. The steps are  *)
+(*    Lock (with the read), WriteSeq, Link; the bugs are "linkBeforeWrite" *)
+(*    (link, then write `seq`: a kill between leaves a dead claim k with   *)
+(*    seq = k and every later land refuses, NoRefusal),                    *)
 (*    "inPlaceSeq" (truncate, then write), "linkAfterUnlock" (release,     *)
 (*    then link), "lockAfterLink" (link, then lock the file) and "reuse"   *)
 (*    (a number derived from the files, picked and then created);          *)
@@ -65,9 +71,10 @@
 (* run_presubmit and run_check; BeginMerge = merge_lane starts as a child  *)
 (* of the land (it starts when main is the gated base); FinishMerge = it   *)
 (* moves main by `git merge --ff-only` and exits, MergeRefused if main     *)
-(* moved since it started (the land fails then, as land.py does at         *)
-(* lines 512-515; a refused merge of a killed land ends with the child, its *)
-(* claim dead); Release = the claim is unlinked; Stale = the               *)
+(* moved since it started (a live land goes back to gated and regates,    *)
+(* which today's land.py does not do, lines 512-515; a refused merge of a   *)
+(* killed land ends with the child, its claim dead); Release = the claim   *)
+(* is unlinked; Stale = the                                                *)
 (* refusal of step 4 or 5 that F549/F584 turn into a regate; Fail = a red  *)
 (* presubmit, a conflict or uncarried verdicts: the                        *)
 (* land removes its own claim and ends (not in the fairness set: a stuck   *)
@@ -140,16 +147,17 @@ VARIABLES
 vars == <<main, moves, landMerges, deaths, fails, pc, ticket, next, pick, base,
           baseMerges, gatedOn, raced, killed, mergedOn, waited, wake, hist>>
 
-Pcs == {"idle", "picked", "sec1", "sec1t", "sec2", "sec3", "linked", "queued",
-        "gating", "gated", "merging", "merged", "failed", "dead"}
+Pcs == {"idle", "picked", "sec1", "sec1t", "sec1l", "sec2", "sec3", "linked",
+        "queued", "refused", "gating", "gated", "merging", "merged", "failed",
+        "dead"}
 
 \* The land holds seq.lock (the ticket section, before the unlock).
-InSection(l) == pc[l] \in {"sec1", "sec1t", "sec2"}
+InSection(l) == pc[l] \in {"sec1", "sec1t", "sec1l", "sec2"}
 SectionHeld == \E m \in Lands : InSection(m)
 
 \* The land has ended; a dead land's claim may still stand.
 Done(l) ==
-    \/ pc[l] \in {"failed", "dead"}
+    \/ pc[l] \in {"failed", "refused", "dead"}
     \/ pc[l] = "merged" /\ (ticket[l] = 0 \/ killed[l])
 
 \* The claim is live: a process holds its flock. A land killed during step 5
@@ -240,12 +248,17 @@ Move ==
 WakeAll ==
     wake' = [m \in Lands |-> IF wake[m] = "asleep" THEN "awake" ELSE wake[m]]
 
+\* A number is linked; hist remembers it (NeverReused).
+Record(n) ==
+    hist' = [set |-> hist.set \cup {n}, bad |-> hist.bad \/ n \in hist.set]
+
 \* A land that takes a claim: the ticket section (in "345"), or the end of
 \* the unqueued presubmit (in "45", see Gate).
 TakeTicket(l) ==
     /\ ticket' = [ticket EXCEPT ![l] = next]
     /\ next' = next + 1
     /\ waited' = [waited EXCEPT ![l] = \E m \in Lands \ {l} : Holds(m)]
+    /\ Record(next)
 
 \* land starts. In "345" it takes a ticket and waits; in "45" it gates on
 \* the main it finds, with no claim.
@@ -285,9 +298,10 @@ Truncate(l) ==
 \* `seq + 1` is written: a temporary file renamed over `seq`, one step (in the
 \* bug, the write that follows the truncate).
 WriteSeq(l) ==
-    /\ \/ pc[l] = "sec1" /\ Bug # "inPlaceSeq"
+    /\ \/ pc[l] = "sec1" /\ Bug \notin {"inPlaceSeq", "linkBeforeWrite"}
        \/ pc[l] = "sec1t"
-    /\ pc' = [pc EXCEPT ![l] = "sec2"]
+       \/ pc[l] = "sec1l"
+    /\ pc' = [pc EXCEPT ![l] = IF pc[l] = "sec1l" THEN "queued" ELSE "sec2"]
     /\ next' = pick[l] + 1
     /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, ticket, pick,
                    base, baseMerges, gatedOn, raced, killed, mergedOn, waited,
@@ -300,15 +314,31 @@ Link(l) ==
     /\ \/ pc[l] = "sec2" /\ Bug # "linkAfterUnlock"
        \/ pc[l] = "sec3"
     /\ IF \E m \in Lands : ticket[m] = pick[l]
-         THEN /\ pc' = [pc EXCEPT ![l] = "failed"]
+         THEN /\ pc' = [pc EXCEPT ![l] = "refused"]
               /\ UNCHANGED <<hist, ticket, waited>>
          ELSE /\ pc' = [pc EXCEPT ![l] = IF Bug = "lockAfterLink"
                                            THEN "linked" ELSE "queued"]
               /\ ticket' = [ticket EXCEPT ![l] = pick[l]]
               /\ waited' = [waited EXCEPT ![l] =
                                 \E m \in Lands \ {l} : Holds(m)]
-              /\ hist' = [set |-> hist.set \cup {pick[l]},
-                          bad |-> hist.bad \/ pick[l] \in hist.set]
+              /\ Record(pick[l])
+    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, next, pick, base,
+                   baseMerges, gatedOn, raced, killed, mergedOn, wake>>
+
+\* Bug "linkBeforeWrite": the claim is linked before `seq` is written (WriteSeq
+\* follows from sec1l). A kill in between leaves a dead claim k with seq = k;
+\* every later land reads k and refuses on EEXIST.
+LinkEarly(l) ==
+    /\ Bug = "linkBeforeWrite"
+    /\ pc[l] = "sec1"
+    /\ IF \E m \in Lands : ticket[m] = pick[l]
+         THEN /\ pc' = [pc EXCEPT ![l] = "refused"]
+              /\ UNCHANGED <<hist, ticket, waited>>
+         ELSE /\ pc' = [pc EXCEPT ![l] = "sec1l"]
+              /\ ticket' = [ticket EXCEPT ![l] = pick[l]]
+              /\ waited' = [waited EXCEPT ![l] =
+                                \E m \in Lands \ {l} : Holds(m)]
+              /\ Record(pick[l])
     /\ UNCHANGED <<main, moves, landMerges, deaths, fails, next, pick, base,
                    baseMerges, gatedOn, raced, killed, mergedOn, wake>>
 
@@ -351,7 +381,8 @@ StartCreate(l) ==
               /\ ticket' = [ticket EXCEPT ![l] = pick[l]]
               /\ waited' = [waited EXCEPT ![l] =
                                 \E m \in Lands \ {l} : Holds(m)]
-    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, next, pick,
+              /\ Record(pick[l])
+    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, next, pick,
                    base, baseMerges, gatedOn, raced, killed, mergedOn, wake>>
 
 \* The claim is the first in the queue: in "345" the land rebases onto main
@@ -402,7 +433,7 @@ Gate(l) ==
          ELSE /\ pc' = [pc EXCEPT ![l] = "queued"]
               /\ TakeTicket(l)
     /\ gatedOn' = [gatedOn EXCEPT ![l] = base[l]]
-    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, pick, base,
+    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, pick, base,
                    baseMerges, raced, killed, wake, mergedOn>>
 
 \* merge_lane starts. It fast-forwards main only if main is the gated base
@@ -492,8 +523,8 @@ Fail(l) ==
 \* and no claim, or in the bug a claim not yet locked, and `seq` is as the
 \* last step left it.
 Die(l) ==
-    /\ pc[l] \in {"idle", "picked", "sec1", "sec1t", "sec2", "sec3", "linked",
-                  "queued", "gating", "gated", "merging"}
+    /\ pc[l] \in {"idle", "picked", "sec1", "sec1t", "sec1l", "sec2", "sec3",
+                  "linked", "queued", "gating", "gated", "merging"}
     /\ deaths < MaxDeaths
     /\ deaths' = deaths + 1
     /\ killed' = [killed EXCEPT ![l] = TRUE]
@@ -514,6 +545,7 @@ Reap(m) ==
 
 Steps(l) ==
     Start(l) \/ Lock(l) \/ Truncate(l) \/ WriteSeq(l) \/ Link(l) \/ Unlock(l)
+    \/ LinkEarly(l)
     \/ LockLate(l) \/ StartPick(l) \/ StartCreate(l) \/ Enter(l) \/ Look(l)
     \/ Sleep(l) \/ Gate(l) \/ BeginMerge(l) \/ FinishMerge(l)
     \/ MergeRefused(l) \/ Release(l)
@@ -538,6 +570,11 @@ Fifo ==
 
 \* A number is linked once.
 NeverReused == ~hist.bad
+
+\* No land is refused (EEXIST, an unreadable seq): in the design the section
+\* never meets one. A refusal ends the land, which Termination counts as done,
+\* so a queue wedged by refusals is seen only here.
+NoRefusal == \A l \in Lands : pc[l] # "refused"
 
 \* What merged was gated on the main it merged onto. This is merge_lane's
 \* fast-forward check at work, not the lock's.

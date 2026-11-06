@@ -14,11 +14,18 @@ Lamport queued lands by hand.
 - **Where.** A directory inside main's `.git/` (not in the working tree:
   `merge_lane.with_untracked_of` lists and copies untracked files, and a claim
   that vanished between the two would refuse the holder's own merge). It holds
-  one claim file per land, named by its ticket, and a file `seq`.
+  one claim file per land, named by its ticket, and the files `seq`, `seq.lock`
+  and `seq.tmp` (the look skips every name that is not a number, as
+  `foreman_session`'s `listing` does). `seq` holds the NEXT ticket.
 - **The ticket.** A land takes a ticket in the section that
-  `tools/agents/foreman_session.py` already implements and
-  `formal/foreman_inbox.tla` models (one way to do each thing: land reuses
-  that code path, it does not write a second). Under a flock of `seq.lock`
+  `tools/agents/foreman_session.py` implements in `queue()` and
+  `formal/foreman_inbox.tla` models. One way to do each thing: the section is
+  extracted from `queue()` into a shared function that takes an open, already
+  locked descriptor and leaves it open, and land calls it (`queue()` as it
+  stands closes the `O_TMPFILE` descriptor in its `finally`, which drops the
+  claim's flock at the link: the bug `lockAfterLink` in effect; it also keeps
+  the last name given in its counter, where here `seq` is the next ticket,
+  and the extraction states that meaning once). Under a flock of `seq.lock`
   ([flock(2)]) it opens an unnamed file (`O_TMPFILE`, [open(2)]) and locks it,
   reads `seq`, writes `seq + 1` to a temporary file and renames it over `seq`
   ([rename(2)]; never an in-place truncate and write, which a kill between
@@ -26,15 +33,25 @@ Lamport queued lands by hand.
   by `NeverReused`), links the file in as `<ticket>` ([linkat(2)]) and only
   then releases `seq.lock`: lock before link (a linked claim not yet locked
   looks dead: `lockAfterLink`), link before unlock (else a later ticket can
-  link and enter first: `linkAfterUnlock`). `EEXIST` from the link, or a
-  `seq` that does not parse, refuses: the land fails and does not retry. The
+  link and enter first: `linkAfterUnlock`), `seq` written before the link
+  (else a kill between leaves a dead claim k with `seq` = k and every later
+  land refuses on `EEXIST` for ever: `linkBeforeWrite`, caught by
+  `NoRefusal`, which `Termination` cannot see because a refusal ends a land).
+  `EEXIST` from the link, or a `seq` that does not parse, refuses: the land
+  fails and does not retry (`refused`). Fsync of the temporary file before
+  the rename and of the directory after the rename and after the link keeps a
+  power loss from leaving `seq` empty or short, which would refuse every
+  land; if that happens anyway the operator removes the dead claims and
+  `seq` by hand (the lands queued behind them have ended), and the next land
+  starts at 1. The
   number comes from `seq`, never from the files present, so a number is never
   reused (the bug `reuse`, the pick-then-create race). The claim appears
   whole, already locked, with no empty moment, so no reader sees a claim
   without a holder. A land killed inside the section holds no lock after it
   (the kernel drops it); it leaves no claim if it died before the link, a gap
   in the numbers if it died after the `seq` write, and a whole dead claim,
-  reaped as any, if it died after the link. Claim names are compared as
+  reaped as any, if it died after the link and before it closed `seq.lock`.
+  Claim names are compared as
   numbers, not as strings (`10` after `9`).
 - **Liveness.** A claim is live while a process holds its flock: the land, and
   during step 5 the `merge_lane` child, which inherits the descriptor
@@ -44,7 +61,7 @@ Lamport queued lands by hand.
   `pidLiveness`). The lock is taken after `land.py`'s `hand_over` returns
   (`land.py:682-686` runs step 1 and then `hand_over` in every process, and
   its `execvp` would close a lock taken earlier or leave a first claim dead),
-  so the ticket is taken after `hand_over` and before step 2 or 3. What the
+  so the ticket is taken after `hand_over` and before step 3. What the
   flock needs of the code, each an error that makes a claim wrongly live
   (blocks for ever) or wrongly dead (breaks mutual exclusion):
   - `flock(2)`, never `lockf` or `fcntl` record locks: a record lock drops
@@ -54,6 +71,10 @@ Lamport queued lands by hand.
     again: flock conflicts between two descriptions of one process, so a
     re-look that opens the claim again would wait on itself; a prober or
     reaper unlinks and then closes at once;
+  - an owner unlinks its claim and then closes it, never the reverse: a waiter
+    woken by the close would take the lock, judge the claim dead and reap it,
+    and the owner's own unlink would meet `ENOENT`, which must not fail a land
+    that merged (the unlink of a missing file is harmless in any case);
   - the descriptor is non-inheritable except across the `merge_lane` command:
     `run_step_command` (`land.py:227-234`) also runs Bazel, so `pass_fds` is
     passed per call; a copy in the Bazel server or in a detached `git gc`
@@ -108,6 +129,7 @@ killed land and `Reap` the unlink of a dead claim. A land killed while
 
 - `MutualExclusion`: at most one process group holds the queue.
 - `NeverReused`: no number is linked twice (a history set).
+- `NoRefusal`: no land is refused by `EEXIST` or an unreadable `seq`.
 - `Fifo`: the holder has the lowest live ticket.
 - `NoStaleMerge`: what merged was gated on the main it merged onto. This is
   `merge_lane`'s fast-forward check at work, not the lock's (the bug
@@ -137,6 +159,11 @@ killed land and `Reap` the unlink of a dead claim. A land killed while
 | `in_place_seq` | `seq` truncated, then written in place | `NeverReused` |
 | `link_after_unlock` | `seq.lock` released before the link | `MutualExclusion` |
 | `lock_after_link` | the claim linked before it is locked | `MutualExclusion` |
+| `link_before_write` | the claim linked before `seq` is written | `NoRefusal` |
+
+With three lands only `NeverReused` can fail for `in_place_seq`; the harm (a
+reset ticket enters beside the holder, since `Reap` deletes by name and
+`Lowest` orders by number) needs a fourth land, and `NeverReused` stands in.
 
 Two witnesses (`MC_land_lock_reach_*.cfg`) are expected violated: a land merges
 after it waited behind another (`waited` is a history variable), and a land
