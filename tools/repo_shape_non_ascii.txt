@@ -82,7 +82,6 @@ docs/plan/phases/25-style-convergence.md 20
 docs/plan/phases/26-bumpers.md 6
 docs/plan/review-findings.tsv 11
 docs/plan/review-fixes.md 5
-docs/rules/design/_sections.md 1
 docs/rules/process/broken-main-blocks-merges.md 1
 docs/rules/process/warm-lanes-only.md 3
 formal/README.md 1
