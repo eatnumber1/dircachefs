@@ -862,15 +862,12 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
   }
   // The birth time, when both sides know it, tells apart objects that share
   // a handle: btrfs can reissue an identical (ino, generation, handle)
-  // after its own power loss (audit F6). Free: the statx above asked for it.
+  // after its own power loss (audit F6). Free: the statx above asked for
+  // it. BtimesAgree (the model's BtAgree): unknown on either side agrees,
+  // and two known ones -- a reported epoch included -- only when equal.
   struct timespec row_btime = cache::BtimeOrZero(attr);
-  const bool btime_known =
-      (stx.stx_mask & STATX_BTIME) != 0 &&
-      (stx.stx_btime.tv_sec != 0 || stx.stx_btime.tv_nsec != 0) &&
-      (row_btime.tv_sec != 0 || row_btime.tv_nsec != 0);
-  if (same && btime_known) {
-    same = row_btime.tv_sec == stx.stx_btime.tv_sec &&
-           row_btime.tv_nsec == static_cast<long>(stx.stx_btime.tv_nsec);
+  if (same) {
+    same = cache::BtimesAgree(attr.btime, cache::KnownBtime(stx));
   }
   // Model: the identity model's resolution (formal/ident.tla's Resolve),
   // before a mismatched row is forgotten.
@@ -1501,7 +1498,10 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, cache::FillSnapshot snapshot,
   // The probe's statx is free out-of-band detection for a child whose
   // row is already cached (under this name, and still the same object):
   // see ReconcileAttrs. A row adopted fresh by OpenNode just before
-  // (e.g. `dir` itself) already matches, so nothing is logged twice.
+  // (e.g. `dir` itself) already matches, so nothing is logged twice. The
+  // birth times compare as BtimesAgree (the model's BtAgree, C1c): unknown
+  // on either side agrees, so a row without a reported one still gets its
+  // out-of-band changes reconciled.
   ASSIGN_OR_RETURN(cache::LookupResult cached_dentry,
                    cache::Lookup(ctx, dir, child.name));
   if (cached_dentry.kind == cache::LookupResult::Kind::kFound) {
@@ -1510,9 +1510,7 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, cache::FillSnapshot snapshot,
     if (cached.device == child.handle.device &&
         cached.backing_ino == child.stx.stx_ino &&
         cached.backing_gen == child.backing_gen &&
-        (cache::BtimeOrZero(cached).tv_sec == child.stx.stx_btime.tv_sec &&
-         cache::BtimeOrZero(cached).tv_nsec ==
-             static_cast<long>(child.stx.stx_btime.tv_nsec))) {
+        cache::BtimesAgree(cached.btime, cache::KnownBtime(child.stx))) {
       RETURN_IF_ERROR(
           ReconcileAttrs(ctx, snapshot, cached_dentry.id, cached, child.stx));
     }

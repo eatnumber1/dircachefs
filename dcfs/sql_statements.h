@@ -25,6 +25,13 @@ inline constexpr auto kKeepStamp = FixedString(
     "AND (atime_s > :atime_s OR (atime_s = :atime_s AND atime_ns > "
     ":atime_ns))");
 
+// The attribute assignments of the writers that keep (R2 of the btime
+// design note): kSqlUpdateMatchingRow (UpsertInode's match), kSqlUpdateRoot
+// (UpsertRoot) and kSqlUpdateAttr (UpdateAttr). The birth time a reply does
+// not report binds NULL, and COALESCE keeps the row's known one over it; a
+// reported one, the epoch included, overwrites. kAttrValues (only
+// kSqlUpdateStubAttr) overwrites instead: a stub stands for a name, and the
+// filesystem mounted there may be another.
 inline constexpr auto kAttrAssignments =
     FixedString(
         "attrs_valid = 1, "
@@ -39,8 +46,9 @@ inline constexpr auto kAttrAssignments =
     FixedString(
         " THEN atime_ns ELSE :atime_ns "
         "END, "
-        "mtime_s = ?, mtime_ns = ?, ctime_s = ?, ctime_ns = ?, btime_s = ?, "
-        "btime_ns = ?");
+        "mtime_s = ?, mtime_ns = ?, ctime_s = ?, ctime_ns = ?, "
+        "btime_s = COALESCE(?, btime_s), "
+        "btime_ns = COALESCE(?, btime_ns)");
 
 inline constexpr auto kAttrColumns = FixedString(
     "mode, nlink, uid, gid, rdev, size, blocks, blksize, atime_s, atime_ns, "

@@ -110,15 +110,6 @@ absl::Status MarkIncomplete(Context &ctx, InodeId dir) {
   return Execute(ctx, kSqlMarkIncomplete, dir).status();
 }
 
-// The birth time a row holds for `stx`: its field, or nullopt for 0,0.
-std::optional<struct timespec> StoredBtime(const struct statx &stx) {
-  if (stx.stx_btime.tv_sec == 0 && stx.stx_btime.tv_nsec == 0) {
-    return std::nullopt;
-  }
-  return timespec{.tv_sec = stx.stx_btime.tv_sec,
-                  .tv_nsec = stx.stx_btime.tv_nsec};
-}
-
 // Binds `stx`'s attributes to parameters first..first+15, in
 // kAttrColumns order. Everything is converted to int64 explicitly:
 // SQLite integers are signed 64-bit, and the statx field types (__u32,
@@ -144,9 +135,12 @@ absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
   for (int i = 0; i < kNumAttrColumns - 2; ++i) {
     RETURN_IF_ERROR(stmt.Bind(first + i, values[i]));
   }
-  // The birth time is bound as it is, except that 0,0 (what an unreported one
-  // holds, and what the version 6 to 7 migration turned into NULL) is NULL.
-  std::optional<struct timespec> btime = StoredBtime(stx);
+  // The birth time is P2's decision (KnownBtime): NULL unless the reply
+  // sets STATX_BTIME, its field otherwise, a reported epoch included. The
+  // statements that keep (kAttrAssignments) hold it with COALESCE, so this
+  // NULL keeps the row's known one (R2) and a reported one overwrites; the
+  // others (kAttrValues, kAttrPlaceholders) write it as it is.
+  std::optional<struct timespec> btime = KnownBtime(stx);
   if (btime.has_value()) {
     RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2,
                               static_cast<int64_t>(btime->tv_sec)));
@@ -327,8 +321,13 @@ CachedAttr WithStatx(CachedAttr attr, const struct statx &stx) {
                 .tv_nsec = stx.stx_mtime.tv_nsec};
   st.st_ctim = {.tv_sec = stx.stx_ctime.tv_sec,
                 .tv_nsec = stx.stx_ctime.tv_nsec};
-  // As UpdateAttr binds it (BindAttrs).
-  attr.btime = StoredBtime(stx);
+  // A reported birth time (the epoch included) replaces the row's; one the
+  // reply does not report keeps it (R2, as the writers that keep bind only
+  // a reported value over a known one), so SameAttrs calls such a reply no
+  // difference and the held fill skips instead of writing NULL over it.
+  if (std::optional<struct timespec> reported = KnownBtime(stx)) {
+    attr.btime = reported;
+  }
   return attr;
 }
 
@@ -341,6 +340,16 @@ bool SameAttrs(const CachedAttr &attr, const struct statx &stx) {
   auto same_time = [](const struct timespec &a, const struct timespec &b) {
     return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
   };
+  // The birth times as the rows hold them (nullopt unknown, a stored 0,0
+  // the epoch): WithStatx has already applied the writers' rule, so exact
+  // equality is what recording `stx` would store -- a reported one over an
+  // unknown one is a change (it learns), an unreported one over a known one
+  // is not (it keeps).
+  auto same_btime = [](const std::optional<struct timespec> &a,
+                       const std::optional<struct timespec> &b) {
+    if (a.has_value() != b.has_value()) return false;
+    return !a || (a->tv_sec == b->tv_sec && a->tv_nsec == b->tv_nsec);
+  };
   const struct stat &a = attr.st;
   const struct stat &b = fresh.st;
   return a.st_mode == b.st_mode && a.st_nlink == b.st_nlink &&
@@ -348,8 +357,7 @@ bool SameAttrs(const CachedAttr &attr, const struct statx &stx) {
          a.st_rdev == b.st_rdev && a.st_size == b.st_size &&
          a.st_blocks == b.st_blocks && a.st_blksize == b.st_blksize &&
          same_time(a.st_atim, b.st_atim) && same_time(a.st_mtim, b.st_mtim) &&
-         same_time(a.st_ctim, b.st_ctim) &&
-         same_time(BtimeOrZero(attr), BtimeOrZero(fresh));
+         same_time(a.st_ctim, b.st_ctim) && same_btime(attr.btime, fresh.btime);
 }
 
 absl::StatusOr<uint32_t> GetGeneration(Context &ctx, InodeId id) {
@@ -624,14 +632,17 @@ namespace {
 // before the number was recycled).
 //
 // A row is the same object only if its generation (when both are known:
-// nonzero), its stored handle bytes and (when both are known) its birth
-// time all match too. The generation alone is not enough: it is 0
+// nonzero), its stored handle bytes and its birth time all match too. The
+// generation alone is not enough: it is 0
 // ("unknown") for symlinks and special files and on filesystems without
 // FS_IOC_GETVERSION, yet the backing handle still encodes the real
 // generation (audit F5); and btrfs can reissue an identical (ino,
 // generation, handle) after its own power loss rolled back a transaction,
-// which only the birth time tells apart (audit F6). None of this costs a
-// syscall: the handle and statx (with STATX_BTIME) are already in hand.
+// which only the birth time tells apart (audit F6). The birth times compare
+// as BtimesAgree (the model's BtAgree): unknown on either side agrees, and
+// two known ones -- a reported epoch included -- only when equal. None of
+// this costs a syscall: the handle and statx (with STATX_BTIME) are already
+// in hand.
 struct MatchingRows {
   std::optional<UpsertResult> existing;
   std::vector<InodeId> stale;
@@ -642,9 +653,7 @@ absl::StatusOr<MatchingRows> FindMatchingRows(
     const FileHandle &handle, uint64_t backing_gen, const struct statx &stx) {
   ASSIGN_OR_RETURN(Statement * find,
                    Query(ctx, kSqlFindMatchingInodes, Blob(device), ino));
-  const bool new_btime_known =
-      (stx.stx_mask & STATX_BTIME) != 0 &&
-      (stx.stx_btime.tv_sec != 0 || stx.stx_btime.tv_nsec != 0);
+  const std::optional<struct timespec> probed_btime = KnownBtime(stx);
   MatchingRows rows;
   RETURN_IF_ERROR(find->ForEachRow([&](Statement &row) {
     InodeId id = row.Column<int64_t>(0);
@@ -658,13 +667,9 @@ absl::StatusOr<MatchingRows> FindMatchingRows(
       same = row.Column<int>(3) == handle.handle_type &&
              row.Column<std::vector<uint8_t>>(4) == handle.bytes;
     }
-    if (same && new_btime_known && !row.ColumnIsNull(5)) {
-      const int64_t btime_s = row.Column<int64_t>(5);
-      const int64_t btime_ns = row.Column<int64_t>(6);
-      if (btime_s != 0 || btime_ns != 0) {
-        same = btime_s == static_cast<int64_t>(stx.stx_btime.tv_sec) &&
-               btime_ns == static_cast<int64_t>(stx.stx_btime.tv_nsec);
-      }
+    // Columns 5 and 6 are the row's birth time (NULL when unknown).
+    if (same) {
+      same = BtimesAgree(ReadBtime(row, 5), probed_btime);
     }
     if (same) {
       rows.existing = UpsertResult{

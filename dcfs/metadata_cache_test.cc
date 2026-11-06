@@ -332,8 +332,8 @@ TEST_F(MetadataCacheTest, DifferentHandleOrBirthTimeIsANewObject) {
   EXPECT_THAT(GetAttr(ctx_, by_handle.id),
               StatusIs(absl::StatusCode::kNotFound));
 
-  // A birth time unknown on either side (0: the filesystem reports none)
-  // matches anything.
+  // A birth time unknown on either side (the reply sets no STATX_BTIME bit;
+  // the stored row's is NULL) agrees, per BtimesAgree.
   struct statx no_btime = reborn;
   no_btime.stx_mask &= ~STATX_BTIME;
   no_btime.stx_btime = {};
@@ -908,8 +908,9 @@ TEST_F(MetadataCacheTest, UpsertKeepsABirthTimeWithZeroSeconds) {
 
 // SameAttrs compares the birth time with the other attributes: a birth time
 // that differs in its nanoseconds alone is a difference, and the same one is
-// not. A change time that alone differs is one too (the comparison before
-// the birth time's).
+// not. A reply without a birth time keeps the row's known one (R2, via
+// WithStatx; design note T7), so it is no difference either. A change time
+// that alone differs is one too (the comparison before the birth time's).
 TEST_F(MetadataCacheTest, SameAttrsComparesTheBirthTime) {
   constexpr uint64_t kBtimeIno = 44;
   struct statx stx = Stx(kBtimeIno, S_IFREG);
@@ -919,7 +920,7 @@ TEST_F(MetadataCacheTest, SameAttrsComparesTheBirthTime) {
   EXPECT_TRUE(SameAttrs(attr, stx));
   stx.stx_btime.tv_nsec -= 1;
   EXPECT_FALSE(SameAttrs(attr, stx));
-  EXPECT_FALSE(SameAttrs(attr, WithoutBtime(stx)));
+  EXPECT_TRUE(SameAttrs(attr, WithoutBtime(stx)));
   stx = Stx(kBtimeIno, S_IFREG);
   stx.stx_ctime.tv_nsec -= 1;
   EXPECT_FALSE(SameAttrs(attr, stx));
@@ -1014,16 +1015,18 @@ TEST_F(MetadataCacheTest, UpsertTellsAnEpochZeroBirthTimeFromAnother) {
   EXPECT_NE(second.id, first.id);
 }
 
-// T11 (C4): a poisoned attribute statx stores no birth time.
+// T11 (C4): a poisoned attribute statx stores no birth time: the row keeps
+// the known one it had (R2, the keep rule in kAttrAssignments, as T6 for an
+// omitted one and T27 for the root row). What must not appear is the dummy
+// the raw field would bind.
 TEST_F(MetadataCacheTest, UpdateAttrIgnoresAnUnreportedBirthTime) {
   ASSERT_OK_AND_ASSIGN(
       UpsertResult row,
       UpsertInode(ctx_, Handle(kSource, "h50"), Stx(50, S_IFREG), 0));
   ASSERT_THAT(UpdateAttr(ctx_, row.id, PoisonBtime(Stx(50, S_IFREG, 5))),
               IsOk());
-  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
-                                          " AND btime_s IS NULL AND"
-                                          " btime_ns IS NULL")),
+  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id, " AND ",
+                                          StxBtimeColumns(50))),
               IsOkAndHolds(1));
 }
 

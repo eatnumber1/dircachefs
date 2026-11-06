@@ -85,9 +85,10 @@ struct CachedAttr {
   // not report it); every other field comes from the row.
   struct stat st{};
   // struct stat has no birth time, so it is reported separately. nullopt when
-  // the row's birth time is NULL (unknown, schema v7). The writers store NULL
-  // where the statx field is 0,0 and bind any other value as it is, so a
-  // nonzero dummy is still stored until they bind only a reported one.
+  // the row's birth time is NULL (unknown, schema v7). The writers store
+  // only a birth time the backing reported (STATX_BTIME set, the epoch
+  // included; KnownBtime) and NULL for one it did not; the writers that
+  // keep (kAttrAssignments) bind a reported value only over a known one.
   std::optional<struct timespec> btime;
   uint32_t fuse_gen = 0;
   DeviceId device;
@@ -101,8 +102,11 @@ struct timespec BtimeOrZero(const CachedAttr &attr);
 
 // `attr` with its attributes (st and btime) replaced by `stx`'s, converted
 // exactly as a row written from `stx` (UpdateAttr) would read back
-// (GetAttr); `valid` is left alone. For a fill's caller to answer from what
-// it read even when the cache did not record it.
+// (GetAttr) -- except that a birth time `stx` does not report keeps `attr`'s
+// known one (R2, as the writers that keep bind only a reported value over
+// it); `valid` is left alone. For a fill's caller to answer from what it
+// read even when the cache did not record it, and for SameAttrs to call a
+// reply without a birth time no difference.
 CachedAttr WithStatx(CachedAttr attr, const struct statx &stx);
 
 // Whether `attr`'s attributes (st and btime) are what WithStatx(attr, stx)
@@ -280,8 +284,9 @@ absl::StatusOr<FilesystemRow> GetFilesystem(Context &ctx,
 // If that identity already has a row describing the same object -- its
 // generation equals backing_gen when both are known (nonzero: 0 means the
 // generation could not be read), its stored handle (handle_type and bytes)
-// equals `handle`, and its birth time equals stx's when both are known
-// (nonzero) -- that row is updated.
+// equals `handle`, and its birth time agrees with stx's (BtimesAgree:
+// unknown on either side agrees; two known ones, the epoch included, only
+// when equal) -- that row is updated.
 // Otherwise every row for the same (device, ino) -- the backing filesystem
 // recycled the inode number, possibly with the same or no generation -- is
 // invalidated, and a new row is
@@ -294,7 +299,10 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
 
 // Updates the root row (id 1) in place with the root's current backing
 // identity, attributes and handle. Never creates a row and never changes
-// its fuse_gen (always 0). handle.device must be the source device.
+// its fuse_gen (always 0). As UpdateAttr, a birth time `stx` does not
+// report keeps the row's known one (R2: the start's root check establishes
+// the root as FindMatchingRows establishes a row). handle.device must be
+// the source device.
 absl::Status UpsertRoot(Context &ctx, const FileHandle &handle,
                         const struct statx &stx, uint64_t backing_gen);
 
@@ -394,14 +402,16 @@ absl::Status ForgetNegativeDentries(Context &ctx, InodeId dir);
 // Marks `id`'s cached attributes as not current. NotFound if no row.
 absl::Status MarkAttrsUnknown(Context &ctx, InodeId id);
 
-// Replaces `id`'s cached attributes with `stx` and marks them current.
-// NotFound if no row. Every record of attributes (this, UpsertInode's,
-// UpsertRoot's) keeps a directory's or symlink's cached atime when it is
-// later than `stx`'s (step 23.8: the stamp TouchAtime makes, which the
-// backing filesystem never gets), and marks the row of an inode open for
-// reading (Context::open_files, not open for writing) dirty, atime only
-// (MarkAtimeDirty): what it records may carry an access time the backing
-// filesystem has not written back yet.
+// Replaces `id`'s cached attributes with `stx` and marks them current. A
+// birth time `stx` does not report keeps the row's known one (R2, the keep
+// rule in kAttrAssignments); a reported one, the epoch included,
+// overwrites. NotFound if no row. Every record of attributes (this,
+// UpsertInode's, UpsertRoot's) keeps a directory's or symlink's cached
+// atime when it is later than `stx`'s (step 23.8: the stamp TouchAtime
+// makes, which the backing filesystem never gets), and marks the row of an
+// inode open for reading (Context::open_files, not open for writing) dirty,
+// atime only (MarkAtimeDirty): what it records may carry an access time the
+// backing filesystem has not written back yet.
 absl::Status UpdateAttr(Context &ctx, InodeId id, const struct statx &stx);
 
 // For an explicit access time set on a directory or symlink (a SETATTR,
