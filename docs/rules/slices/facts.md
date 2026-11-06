@@ -102,4 +102,9 @@ Answer with one line for each rule above, in this order, each rule once:
   what is wrong.
 - `n/a`: the rule does not apply to this change; the evidence says why.
 
+Judge only what the change adds or changes. Text it does not touch, and a
+line it only moves or renames, are out of scope, even where they break a
+rule. Give each finding a severity (blocker, should or nit); a nit alone
+asks for fixes before merge, not FIX.
+
 A rule left out of the report is a refusal, not a pass.

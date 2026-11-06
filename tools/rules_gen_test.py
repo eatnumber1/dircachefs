@@ -841,6 +841,13 @@ class SliceTest(unittest.TestCase):
         self.assertNotIn("**Beta**", out["docs/rules/slices/errors.md"])
         self.assertNotIn("applies_to", page)
 
+    def test_the_slice_report_limits_scope_and_severity(self):
+        # Knuth's narrow screen on clean units (2026-11-06): the false alarms
+        # were text the change did not add, and FIX given for a nit alone.
+        page = rules_gen.generate(self.root)["docs/rules/slices/tests.md"]
+        self.assertIn("only what the change adds or changes", page)
+        self.assertIn("a nit alone", page)
+
     def test_the_slice_file_is_written_checked_and_stale_when_edited(self):
         write(self.root, "docs/rules/slices/_errors.md", self.TEMPLATE)
         self.assertEqual(0, rules_gen.main(["--root", self.root, "--write"]))
