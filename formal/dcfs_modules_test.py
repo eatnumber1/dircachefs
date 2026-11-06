@@ -473,10 +473,16 @@ def check_trace_sh(trace_sh_text):
             tokens = shlex.split(line)
         except ValueError:
             continue
-        if len(tokens) >= 3 and tokens[0] == "cp" and tokens[-1] == "$work/tlc/":
+        if (
+            len(tokens) >= 3
+            and tokens[0] == "cp"
+            and tokens[-1] == "$work/tlc/"
+        ):
             srcs = tokens[1:-1]
             dcfs_srcs = tuple(
-                s for s in srcs if s in want_set or s.endswith(".tla") and "/dcfs" in s
+                s
+                for s in srcs
+                if s in want_set or (s.endswith(".tla") and "/dcfs" in s)
             )
             if dcfs_srcs:
                 cp_dcfs_args = dcfs_srcs
