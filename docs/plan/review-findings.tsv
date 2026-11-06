@@ -1596,4 +1596,4 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-05	F511	5	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	commit-hygiene	-	docs/plan/review-findings.tsv:1496	reviewer field lacked the effort segment; added /medium	could	fixed 8b5e7ef5
 2026-11-06	F511	6	rules-reviewer/claude-opus-5-5/default	nit	docs	-	docs/philosophy.md:19	lead-in repeated the quote; the quote now stands as the sentence	no	fixed 0348d372
 2026-11-06	F511	6	rules-reviewer/claude-opus-5-5/default	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1496	stale round-4 outcome; now superseded by round 5	could	fixed 0348d372
-2026-11-06	F511	7	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1497	outcomes said only fixed; commit hashes added	could	fixed
+2026-11-06	F511	7	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1497	outcomes said only fixed; commit hashes added	could	fixed 8c31b6da
