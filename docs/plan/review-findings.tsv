@@ -1670,3 +1670,18 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F517	7	dcfs-style-reviewer/gpt-6.1-sol/high	none	none			round 7 on 5df626ef: no findings	no	none
 2026-11-06	F511	10	dcfs-style-reviewer/gpt-6.1-sol/high	none	none			round 10 (rules-reconcile) on d404dfe3: no findings	no	none
 2026-11-06	F511	15	dcfs-style-reviewer/gpt-6.1-sol/high	none	none			round 15 (rules-sweep) on 1f6724c6: no findings	no	none
+2026-11-06	F511	16	dcfs-style-reviewer/claude-opus-5-5/high	should	docs	track-review-findings	docs/plan/review-findings.tsv:1551	rules batch: F511 round 3 named the pre-replay fix 17e82658; now 1e00ceea	could	fixed a88f2c3e
+2026-11-06	F511	16	dcfs-style-reviewer/claude-opus-5-5/high	should	docs	track-review-findings	docs/plan/review-findings.tsv:1547	rules batch: three F517 outcomes still said guidance; now superseded by "It's a rule."	no	fixed a88f2c3e
+2026-11-06	F511	16	dcfs-style-reviewer/claude-opus-5-5/high	should	docs	track-review-findings	docs/plan/review-findings.tsv:1563	rules batch: F511 rounds 3-8 and F527 rounds 1-3 each stood for two reviews; rows now name their branch or note	could	fixed a88f2c3e
+2026-11-06	F511	16	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	prose-style	docs/plan/notes/main-memory-sweep-2026-11-05.md:72	rules batch: said the reconcile ruling waits for russ though answered above	no	fixed a88f2c3e
+2026-11-06	F511	16	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	prose-style	docs/plan/notes/review-without-sampling-2026-11-05.md:4	rules batch: "once it lands" stale, rules-review lands in the batch	no	fixed a88f2c3e
+2026-11-06	F511	16	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	markdown-style	docs/rules/style/everything-through-bazel.md:28	rules batch: ragged wrap; reflowed	could	fixed a88f2c3e
+2026-11-06	F511	16	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	markdown-style	docs/rules/process/deepseek-deciding-role.md:66	rules batch: short line; reflowed	could	fixed a88f2c3e
+2026-11-06	F511	16	dcfs-style-reviewer/claude-opus-5-5/high	nit	style-other	-	tools/rules_gen.py:635	rules batch: literal width=80 beside WIDTH	no	fixed a88f2c3e
+2026-11-06	F511	16	dcfs-style-reviewer/claude-opus-5-5/high	nit	test-shape	-	tools/rules_gen_test.py:881	rules batch: unused slices and problems[:1] let an extra problem pass; asserts the whole list	no	fixed a88f2c3e
+2026-11-06	F511	16	dcfs-style-reviewer/claude-opus-5-5/high	nit	comment-accuracy	-	tools/repo_shape_self_check_test.py:4250	rules batch: RuleSlicesTest docstring did not read as English	no	fixed a88f2c3e
+2026-11-06	F511	17	dcfs-style-reviewer/gemini-3.8-flash-high/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1551	rules batch: F511 round 3 named the pre-replay fix 17e82658 (also round 16)	could	fixed a88f2c3e
+2026-11-06	F511	18	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1551	rules batch: F511 round 3 named the pre-replay fix (also round 16)	could	fixed a88f2c3e
+2026-11-06	F511	18	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	prose-style	docs/plan/notes/main-memory-sweep-2026-11-05.md:72	rules batch: reconcile ruling said to wait for russ (also round 16)	could	fixed a88f2c3e
+2026-11-06	F511	18	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	prose-style	docs/rules/style/ascii-only.md:20	rules batch: "About 25 tracked files" against 98 entries in repo_shape_non_ascii.txt; not in the deciding round's list	could	open
+2026-11-06	F511	18	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	prose-style	docs/plan/notes/review-without-sampling-2026-11-05.md:124	rules batch: places applies_to in the generated page; read_slices reads the slices/_NAME.md template	could	open
