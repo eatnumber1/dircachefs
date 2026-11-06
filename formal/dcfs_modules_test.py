@@ -352,7 +352,7 @@ class UnitChecksTest(unittest.TestCase):
         )
         self.assertTrue(check_query_xml(bad_xml))
         self.assertTrue(check_trace_bzl("x = 1\n"))
-        self.assertTrue(check_trace_sh("#!/bin/bash\ncp dcfs.tla work/\n"))
+        self.assertTrue(check_trace_sh("cp dcfs.tla work/\n"))
 
 
 if __name__ == "__main__":

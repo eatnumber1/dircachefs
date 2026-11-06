@@ -4446,8 +4446,7 @@ genquery(
     visibility = ["//formal/spec_check:__pkg__"],
 )
 
-# Step 12.26 (section 4.3): the ten-module dcfs.tla chain and its Bazel and
-# trace source lists.
+# The ten-module dcfs.tla chain and its Bazel and trace source lists.
 py_test(
     name = "dcfs_modules_test",
     size = "small",

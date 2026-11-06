@@ -400,13 +400,18 @@ class HunksTest(unittest.TestCase):
 
 
 class RealModuleTest(unittest.TestCase):
-    """formal/dcfs.tla itself: every operator finds sites, none in a comment
-    or a bracket-breaking mutant."""
+    """The formal/dcfs*.tla chain itself: every operator finds sites, none in a
+    comment or a bracket-breaking mutant."""
 
     @classmethod
     def setUpClass(cls):
-        cls.src = read_text(ARGS["dcfs"])
-        cls.ms = tla.mutants_of(cls.src, "formal/dcfs.tla")
+        cls.srcs = []
+        cls.ms = []
+        for path in ARGS["dcfs"].split(","):
+            src = read_text(path)
+            rel = "formal/" + os.path.basename(path)
+            cls.srcs.append((rel, src))
+            cls.ms.extend(tla.mutants_of(src, rel))
 
     def test_every_operator_has_sites_and_the_count_is_plausible(self):
         ops = {m["operator"] for m in self.ms}
@@ -418,15 +423,19 @@ class RealModuleTest(unittest.TestCase):
         self.assertGreater(len(self.ms), 800)
 
     def test_every_mutant_is_inside_a_definition_and_not_a_comment(self):
-        masked = tla.mask(self.src)
+        by_file = dict(self.srcs)
+        masked_by_file = {rel: tla.mask(src) for rel, src in self.srcs}
         for m in self.ms:
+            src = by_file[m["file"]]
+            masked = masked_by_file[m["file"]]
             self.assertTrue(m["function"])
-            self.assertEqual(self.src[m["start"]:m["end"]], m["before"])
+            self.assertEqual(src[m["start"]:m["end"]], m["before"])
             self.assertTrue(masked[m["start"]:m["end"]].strip())
 
     def test_brackets_stay_balanced(self):
-        masked = tla.mask(self.src)
+        masked_by_file = {rel: tla.mask(src) for rel, src in self.srcs}
         for m in self.ms:
+            masked = masked_by_file[m["file"]]
             before = masked[m["start"]:m["end"]]
             after = tla.mask(m["replacement"])
             for a, b in ("()", "[]", "{}"):
@@ -440,9 +449,11 @@ class RealModuleTest(unittest.TestCase):
                          [("FALSE", "TRUE")])
 
     def test_ids_are_stable_across_a_move(self):
-        shifted = "\n\n" + self.src
         a = {m["key"] for m in self.ms}
-        b = {m["key"] for m in tla.mutants_of(shifted, "formal/dcfs.tla")}
+        b = set()
+        for rel, src in self.srcs:
+            shifted = "\n\n" + src
+            b.update(m["key"] for m in tla.mutants_of(shifted, rel))
         self.assertEqual(a, b)
 
 

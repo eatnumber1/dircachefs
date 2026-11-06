@@ -3,6 +3,15 @@
 # mutant there changes a test, not the model. `mutate.py generate --lang tla
 # --module PATH` takes one.
 
+module formal/dcfs_base.tla
+module formal/dcfs_ns_reads.tla
+module formal/dcfs_phase1.tla
+module formal/dcfs_ns_mutations.tla
+module formal/dcfs_sync.tla
+module formal/dcfs_interrupt.tla
+module formal/dcfs_atime.tla
+module formal/dcfs_borndirty.tla
+module formal/dcfs_steps.tla
 module formal/dcfs.tla
 module formal/ident.tla
 module formal/lifetime.tla

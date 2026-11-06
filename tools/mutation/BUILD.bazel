@@ -98,6 +98,19 @@ py_test(
     deps = [":mutate_lib"],
 )
 
+DCFS_MODULES = [
+    "//formal:dcfs_base.tla",
+    "//formal:dcfs_ns_reads.tla",
+    "//formal:dcfs_phase1.tla",
+    "//formal:dcfs_ns_mutations.tla",
+    "//formal:dcfs_sync.tla",
+    "//formal:dcfs_interrupt.tla",
+    "//formal:dcfs_atime.tla",
+    "//formal:dcfs_borndirty.tla",
+    "//formal:dcfs_steps.tla",
+    "//formal:dcfs.tla",
+]
+
 # Step 12.13: the TLA+ operators, on constructs copied from formal/dcfs.tla
 # (testdata/snippets.tla) and on the real model.
 py_test(
@@ -107,7 +120,7 @@ py_test(
     srcs = ["tla_operators_test.py"],
     args = [
         "snippets=$(rootpath testdata/snippets.tla)",
-        "dcfs=$(rootpath //formal:dcfs.tla)",
+        "dcfs=" + ",".join(["$(rootpath %s)" % m for m in DCFS_MODULES]),
         "arid=$(rootpath tla_arid.txt)",
         "sets=$(rootpath tla_sets.txt)",
     ],
@@ -115,8 +128,7 @@ py_test(
         "tla_arid.txt",
         "tla_sets.txt",
         "testdata/snippets.tla",
-        "//formal:dcfs.tla",
-    ],
+    ] + DCFS_MODULES,
     deps = [":mutate_lib"],
 )
 

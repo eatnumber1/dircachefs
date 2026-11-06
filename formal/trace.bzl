@@ -20,7 +20,7 @@ load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
 load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 
-# The ten-module chain of formal/dcfs.tla (step 12.26).
+# The ten-module chain of formal/dcfs.tla.
 DCFS_TLA_FILES = [
     "//formal:dcfs_base.tla",
     "//formal:dcfs_ns_reads.tla",
