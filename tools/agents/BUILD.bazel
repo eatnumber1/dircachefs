@@ -1907,7 +1907,9 @@ cc_binary(
 # the coverage report only if it is named here (test/qemu/coverage.bzl). It is
 # static, so a sanitizer build (dynamic) has no guest to run it in. The test
 # that kills the program mid-merge unpacks Alpine's git into the guest's root,
-# so the guest has spool_git_test's memory (its comment has the measurement).
+# so the guest has more memory than spool_git_test's: a coverage run with the
+# flight recorder in the initramfs filled /cov at 342 MiB MemTotal, and 448
+# plus plain_cov_extra (64) passes (lane 21 .review/spoolcov-pertest.log).
 qemu_cc_test(
     name = "spool_runner_main_test",
     size = "small",
@@ -1920,7 +1922,7 @@ qemu_cc_test(
         ":merge_lane_fake",
         ":spool_runner_main",
     ],
-    mem = 320,
+    mem = 448,
     target_compatible_with = select({
         "//test/qemu:asan_build": ["@platforms//:incompatible"],
         "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
@@ -2220,6 +2222,9 @@ qemu_cc_test(
     srcs = ["spool_request_test.cc"],
     cov_objects = [":spool_request_static"],
     data = [":spool_request_static"],
+    # Under coverage with the flight recorder in the initramfs, the default
+    # (192) filled /cov at 217 MiB MemTotal; 320 passes.
+    mem = 320,
     deps = [
         ":atomic_file",
         ":inotify_drain",
