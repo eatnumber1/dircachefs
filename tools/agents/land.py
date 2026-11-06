@@ -46,12 +46,13 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    --pinned-file ...` runs in GATE, every reason a merge would be refused.
    The lane is never switched to another commit.
 5. merge: first a fetch and the ancestor test of step 1 again. A main that
-   moved while the presubmit ran is the regate (F549, once): land rebases the
-   branch onto origin/main in the lane, carries the verdicts of the old tip to
-   the new one (review_verdict.rebased_entries: only a rebase that keeps the
-   patch), and runs steps 2 to 5 again, the gate checkout moving to the new
-   main with step 3. A conflict, a record that cannot be carried or a second
-   move ("main moved again after the regate") is refused; the first two put
+   moved while the presubmit and the check ran is the regate (F549, once):
+   land rebases the branch onto origin/main in the lane, carries the
+   verdicts of the old tip to the new one (review_verdict.rebased_entries:
+   only a rebase that keeps the patch), and runs steps 2 to 5 again, the
+   gate checkout moving to the new main with step 3. A conflict, a record
+   that cannot be carried or a second move ("main moved again after the
+   regate") is refused; the first two put
    the branch back where it was, any later failure leaves it rebased, its
    records carried. Then the inputs and the merge command, the same
    without --check, run as in step 4 after GATE is moved to origin/main
@@ -391,7 +392,7 @@ def run_ancestor(number, name, lane_dir, log_path, branch):
 
 
 def git_out(number, name, lane_dir, log_path, *args):
-    """A git command of step 2 that must succeed; its stdout."""
+    """A git command of step 2 or 5 that must succeed; its stdout."""
     result = run_git(lane_dir, log_path, "a", *args)
     if result.returncode != 0:
         raise StepFailed(number, name, "git %s failed: %s" % (
@@ -581,9 +582,9 @@ def regate(lane_dir, log_path, dashboard, stdout):
         why = str(error)
         undo = run_git(lane_dir, log_path, "a", "reset", "-q", "--hard", old)
         if undo.returncode != 0:
-            why += "; git reset --hard %s failed too, the branch is left " \
-                "rebased: %s" % (old[:12], undo.stderr.strip()
-                                 or status_why(undo.returncode))
+            why += ("; git reset --hard %s failed too, the branch is left "
+                    "rebased: %s" % (old[:12], undo.stderr.strip()
+                                     or status_why(undo.returncode)))
         raise StepFailed(5, MERGE, "regate: the verdicts cannot be carried: "
                          "%s" % why, log_path)
     stdout.write("land: regate: main moved; the branch is rebased, %s was "

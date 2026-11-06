@@ -76,10 +76,10 @@ bazel_gate | tools/agents/bazel_gate.py | formal/gate.tla | formal/GateTrace.tla
 
 # land.py: the five steps of a land (ancestor, review, presubmit, check, merge)
 # and what a land does when main moves during the gate (F549). land_hold.tla
-# models the policy (formal/README-land-hold.md); the code does not follow it
-# yet, and no trace is emitted.
+# models the policy (formal/README-land-hold.md), which step 5's regate
+# implements; no trace is emitted.
 land | tools/agents/land.py | formal/land_hold.tla | -
-gap: land | land.py emits no events a *Trace.tla replays, and until F549's code step it refuses a branch whose base main left, which land_hold.tla shows as the known bug refuse; //tools/agents:land_test checks the steps against real repositories
+gap: land | land.py emits no events a *Trace.tla replays; its regate (F549) is the policy land_hold.tla models, and its refusal of a branch whose base main left was the known bug refuse; //tools/agents:land_test checks the steps against real repositories
 
 # premerge.py: the pre-merge record of a lane's passing run, consulted by the
 # merge gate.

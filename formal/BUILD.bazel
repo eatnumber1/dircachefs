@@ -3929,7 +3929,7 @@ tlc_test(
 )
 
 tlc_test(
-    name = "known_bug_land_hold_noRegate_test",
+    name = "known_bug_land_hold_no_regate_test",
     resources = "small",
     size = "small",
     timeout = "short",

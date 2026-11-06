@@ -25,7 +25,7 @@
 (* lines (review_verdict.patch_id), so the same clean rebase carries or    *)
 (* not by which commits main gained near the hunks, and the verdicts are   *)
 (* judged again at merge time. Three lands cover both values; a gate that *)
-(* fails is a refusal with no pass, Clean and Carries, left out.          *)
+(* fails is a refusal with no pass and is not modelled.                    *)
 (*                                                                         *)
 (* The actions stand for: Start = land.py run_ancestor (it fetches, once); *)
 (* Gate = run_presubmit and run_check; Merge = merge_lane.fast_forward,    *)
