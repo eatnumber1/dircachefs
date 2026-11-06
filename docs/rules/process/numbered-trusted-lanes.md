@@ -34,10 +34,10 @@ directory."); the record is Claude Code's trust flag in `~/.claude.json`. A
 new lane waits until russ has trusted it in person; nothing automates that
 trust (`no-trust-gate-bypass.md`).
 
-Why: foremen had made a fresh worktree per step, each a cold Bazel output
-base (about 900k inodes, `parallelism-and-budget.md`), which gave cold builds
-and three inode emergencies (`docs/plan/notes/main-handoff-2026-10-31.md`,
-row d). On 2026-11-06 new checkouts russ had not trusted denied agents their
-permissions, and Knuth's `lane-15.s1` and `.s2` were the fifth such case Main
-counted. Until the checks of F594 refuse an untrusted or ephemeral checkout,
-the rule is applied from this file.
+Why: foremen had made a fresh worktree per step, each with a cold Bazel output
+base, which gave cold builds and three inode emergencies
+(`docs/plan/notes/main-handoff-2026-10-31.md`, row d). On 2026-11-06 new
+checkouts russ had not trusted denied agents their permissions, and Knuth's
+`lane-15.s1` and `.s2` were the fifth ephemeral checkout Main counted. Until
+the checks of F594 refuse an untrusted or ephemeral checkout, the rule is
+applied from this file.
