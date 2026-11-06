@@ -52,11 +52,12 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
     [trailer](/docs/rules/process/coauthor-trailer.md)
 12. Does your report separate what you verified from what you suspect, give
     each finding a file:line, a failure scenario and a fix, and end with the
-    findings block?
+    findings block; and does a `MERGE-AFTER-FIXES` list each fix it requires?
     [report only what you
     observed](/docs/rules/process/report-only-observed.md),
     [track review
-    findings](/docs/rules/process/track-review-findings.md)
+    findings](/docs/rules/process/track-review-findings.md),
+    [reviewed slices](/docs/rules/process/reviewed-slices.md)
 13. Does each test exercise a production path, in the cheapest environment that
     shows its property: host-static, a guest, or host acceptance?
     [cheapest environment](/docs/rules/process/cheapest-environment.md)

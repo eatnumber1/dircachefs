@@ -199,12 +199,12 @@ are 25.117 and the meters.
       gates (no model); a fact pass on a cheaper model (citations, doc
       claims, comments, naming); Opus correctness only for protocol and
       model diffs.
-   3. Fixes are follow-up commits in the slice, re-reviewed only where they
-      touch. The same implementer is resumed with `SendMessage` for the
-      next slice. Every fix, to docs or to code, is re-reviewed: reviews
-      continue until a reviewer gives `MERGE` on the final tree, or
-      `MERGE-AFTER-FIXES`, in which it lists the fixes it requires and
-      authorizes the merge once they are applied; a `FIX` without that
+   3. Fixes are follow-up commits in the slice; each round reviews the
+      whole slice, not only the fix (Main, 2026-11-05). The same implementer
+      is resumed with `SendMessage` for the next slice. Reviews of docs and
+      code alike continue until a reviewer gives `MERGE` on the final tree,
+      or `MERGE-AFTER-FIXES` listing the fixes it requires, which authorizes
+      the merge once exactly those are applied; a `FIX` without that
       authorization needs another round (russ, 2026-11-05: "Also I want to
       remove the exemption on doc nit reviews. Docs are code for agents and
       it's important to get it right since it's so unstructured."; on code:
