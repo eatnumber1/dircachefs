@@ -7,6 +7,8 @@ reviewer kind (only the rules no check enforces) and the table of checked
 rules, and `--check` must tell a current tree from a stale one.
 """
 
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -940,6 +942,20 @@ class CommandLineTest(unittest.TestCase):
 
     def test_check_fails_before_the_files_are_written(self):
         self.assertEqual(1, self.run_main("--check"))
+
+    def test_both_modes_refuse_a_malformed_slice_template(self):
+        self.assertEqual(0, self.run_main("--write"))
+        write(self.root, "docs/rules/slices/_errors.md",
+              "---\napplies_to: []\nscreen: unscreened\n---\n\nB.\n")
+        for mode in ("--write", "--check"):
+            with self.subTest(mode=mode):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(1, self.run_main(mode))
+                self.assertIn("_errors.md: applies_to is not a non-empty list",
+                              out.getvalue())
+        self.assertFalse(os.path.exists(
+            os.path.join(self.root, "docs/rules/slices/errors.md")))
 
     def test_check_fails_on_a_stale_file(self):
         self.run_main("--write")
