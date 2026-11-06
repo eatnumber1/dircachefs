@@ -65,7 +65,7 @@ VARIABLES
     passes,    \* [Lands -> Nat]: rebase-and-gate passes after the first
     reason     \* [Lands -> Reasons]: why a land was refused
 
-Reasons == {"none", "policy", "conflict", "uncarried", "movedAgain"}
+Reasons == {"none", "conflict", "uncarried", "movedAgain"}
 
 vars == <<main, moves, pc, base, gatedOn, mergedOn, passes, reason>>
 
@@ -149,7 +149,7 @@ Stale(l) ==
                      /\ UNCHANGED <<main, moves, gatedOn, mergedOn, reason>>
          ELSE /\ pc' = [pc EXCEPT ![l] = "refused"]
               /\ reason' = [reason EXCEPT ![l] =
-                    IF Policy = "refuse" THEN "policy"
+                    IF Policy = "refuse" THEN "movedAgain"
                     ELSE IF ~Clean[l] THEN "conflict"
                     ELSE IF ~Carries[l] THEN "uncarried"
                     ELSE "movedAgain"]
@@ -179,7 +179,8 @@ OnePass == \A l \in Lands : passes[l] <= 1
 
 \* A branch is refused only for a reason, and the reason holds: a conflict,
 \* verdicts that do not carry, or main moved again after the one pass (so the
-\* gated base is behind main). "policy" is today's land and fails this.
+\* gated base is behind main). Today's land (Policy = "refuse") says
+\* "movedAgain" after no pass at all, which fails the passes >= 1 test.
 RefusedForAReason ==
     \A l \in Lands :
         pc[l] = "refused" =>
