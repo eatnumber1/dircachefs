@@ -1325,7 +1325,9 @@ its observability merged.
   A fixed tool list per role, such as `foreman.py`'s `CLAUDE_READ_ONLY_TOOLS`
   and `CLAUDE_WRITE_TOOLS` passed by `claude_command`, is outside the ruling
   (russ, 2026-11-06: "Fixed tool lists for each role does not violate trust
-  prompt automation"): it carries no workspace's own rules into a lane.
+  prompt automation"). Main's reading (2026-11-06): such a list is the
+  launcher's own, the same in every lane; an `--allowedTools` or `--settings`
+  built from a workspace's `.claude/settings.json` stays ruled out.
 - **Main sends russ a push notification only for an event that needs him**
   (russ, 2026-11-05, approving Main's proposed criteria: "Yeah, that sounds
   good. Please do that."): something only russ can fix is down and work is

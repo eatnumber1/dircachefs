@@ -10,7 +10,7 @@ layout: bullet
 title: No way around the trust prompt
 index: process
 index_order: 413
-index_text: In a workspace russ has not trusted, an agent gets that workspace's own permission rules only by russ accepting its trust prompt in person; no edit of the trust flag and no `--allowedTools` or `--settings` carrying those rules (russ, 2026-10-28); a fixed tool list per role is outside it (russ, 2026-11-06).
+index_text: In a workspace russ has not trusted, an agent gets that workspace's own permission rules only by russ accepting its trust prompt in person; no edit of the trust flag and no `--allowedTools` or `--settings` carrying those rules (russ, 2026-10-28); a fixed tool list per role is outside the ruling (russ, 2026-11-06).
 ---
 
 **In a workspace russ has not trusted, an agent gets that workspace's own
@@ -25,4 +25,6 @@ what it gets past, not by how. Settings at user level are russ's own decision.
 A fixed tool list per role, such as `foreman.py`'s `CLAUDE_READ_ONLY_TOOLS`
 and `CLAUDE_WRITE_TOOLS` passed by `claude_command`, is outside the ruling
 (russ, 2026-11-06: "Fixed tool lists for each role does not violate trust
-prompt automation"): it carries no workspace's own rules into a lane.
+prompt automation"). Main's reading (2026-11-06): such a list is the
+launcher's own, the same in every lane; an `--allowedTools` or `--settings`
+built from a workspace's `.claude/settings.json` stays ruled out.
