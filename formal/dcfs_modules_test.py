@@ -354,6 +354,34 @@ class UnitChecksTest(unittest.TestCase):
         self.assertTrue(check_trace_bzl("x = 1\n"))
         self.assertTrue(check_trace_sh("cp dcfs.tla work/\n"))
 
+    def test_mutation_list_missing_module_fails(self):
+        dropped = [m for m in CHAIN_LABELS if m != "//formal:dcfs_sync.tla"]
+        labels = "".join(f'<label value="{m}"/>' for m in dropped)
+        args = "".join(f'<string value="$(location {m})"/>' for m in dropped)
+        bad_xml = (
+            '<query><rule class="py_test" '
+            'name="//tools/mutation:tla_operators_test">'
+            f'<list name="data">{labels}</list>'
+            f'<list name="args">{args}</list>'
+            "</rule></query>"
+        )
+        self.assertTrue(check_query_xml(bad_xml))
+
+    def test_trace_bzl_empty_default_fails(self):
+        bad_trace_bzl = read_text(ARGS["trace_bzl"]).replace(
+            "default = DCFS_TLA_FILES", "default = []", 1
+        )
+        self.assertTrue(check_trace_bzl(bad_trace_bzl))
+
+    def test_trace_sh_comment_only_module_fails(self):
+        bad_trace_sh = (
+            read_text(ARGS["trace_sh"]).replace(
+                '    "$spec_dir/dcfs_sync.tla" \\\n', ""
+            )
+            + "\n# dcfs_sync.tla\n"
+        )
+        self.assertTrue(check_trace_sh(bad_trace_sh))
+
 
 if __name__ == "__main__":
     argv = [sys.argv[0]]
