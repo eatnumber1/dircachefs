@@ -147,8 +147,9 @@ This is the specification. The names are new and are written for checking.
     whose `applies_to:` matches a changed path. land checks this against
     the recorded verdicts.
   - **Convergence.** The change merges only when every applicable slice's
-    deciding verdict is `MERGE` or `MERGE-AFTER-FIXES` on the final tree
-    (reviewed-slices, item 3, as russ settled it on 2026-11-05).
+    two families (part 3) both give a deciding verdict of `MERGE` or
+    `MERGE-AFTER-FIXES` on the final tree (reviewed-slices, item 3, as russ
+    settled it on 2026-11-05).
 - **Re-review scope (decided by Main, 2026-11-05).** Every round re-runs
   every applicable slice on the whole change, as mechanized checks already
   do. Knuth's measurement suggested scoping a round after a fix to the fix's
@@ -187,7 +188,19 @@ This is the specification. The names are new and are written for checking.
     three. Without the floor, at 13 rules (39 trials, at most 3 misses) a
     slice passes 87% of the time at recall 0.95, 44% at 0.90 and 3% at
     0.80. At 8 rules (24 trials, at most 2 misses) the figures are 88%, 56%
-    and 11% (binomial, recomputed by Church).
+    and 11% (binomial, recomputed by Church). Knuth's derivation
+    (`docs/plan/notes/slice-screen-bar-2026-11-06.md`) keeps
+    this bar: it proves slice recall of at least 0.81 at 95% confidence.
+  - **Two families per round.** At that recall one model per round leaves
+    about 0.3 escapes per change (0.9 with a 5% blind spot per model),
+    because a change merges after one clean pass. So each applicable slice
+    is answered in every round by two screened model families, and the
+    change merges only when both are clean: about 0.05 to 0.11 escapes per
+    change for no more seeds. The aim is 0.05 to 0.1 escapes per change
+    (Main, 2026-11-06, adopting Knuth's derivation, which settles the bar
+    without russ: it was derived, not chosen). Reviewers reach "every rule
+    every time" only through mechanization (part 1, Backus); slices bound
+    the escapes of what is left, they do not remove them.
   - **B.** It is measured with the same mutants inside slices of 4, 8, 13
     and 20 rules, paired by mutant and model, with the diff size held fixed.
     The fit is recall against size (logistic, or McNemar between adjacent
@@ -197,7 +210,13 @@ This is the specification. The names are new and are written for checking.
     against git and the rules before use, since a unit keyed clean can hold
     a real should-fix (Knuth, 2026-11-05). A picky finding in the spirit of
     the rules is real and goes into the key, not into the false alarms
-    (russ, 2026-11-05).
+    (russ, 2026-11-05). The twin's false-alarm bar is loose in the screen,
+    since one twin per slice proves only a per-answer false-alarm rate of
+    at most 0.21; the rate that matters is at most 0.5/N, N being the rule
+    answers per round (0.019 at 26, 0.0064 at 78), and it is measured from
+    the ledger's declined findings (Knuth's derivation). A twin's flag is
+    checked by hand before it counts: on the C2 screen Opus flagged 6 of 8
+    presumed-clean merged units, and all 6 were real.
   - **Natural escapes.** Seeded mutants are easier than natural defects. So
     each slice is also calibrated on harvested escapes (F5, and the
     review-findings rows marked fixed), both recalls are reported, and the
@@ -208,6 +227,10 @@ This is the specification. The names are new and are written for checking.
 
   The chain for a slice lists only models that pass its bar, the cheapest
   first. Where none does, Opus included, the slice is split further.
+
+  The blind fraction and the fix-introduced rate the bar assumes are
+  measured (from harvested escapes and the per-round findings) before any
+  retune of the bar or of the two families (Main, 2026-11-06).
 
 ## Phases
 
@@ -240,17 +263,11 @@ Until phase 5 lands, reviews run as they do now.
 ## Open
 
 - B, per diff-size band, from phase 6.
-- The bar accepts a residual per-rule miss rate of about 8%. That is a
-  bound on "sampling should not occur", so it is derived, not chosen: the
-  model-quality foreman (Knuth) derives it from this design and the measured
-  per-pass recall and fix-introduced rates before phase 6 sets it (Main,
-  2026-11-06, after russ: "I want our statistician (Hoare?) to figure out the
-  right answer and not just ask us to make something up.").
 - The 87 late findings Knuth could not classify, because their steps were
   squashed: the shares above are of the other 51.
 - Whether the 220 Google guide rules keep the style-review audience at all,
   or are mostly mechanized by formatters and linters (phase 2 decides each
   section).
-- Cost: N slices per change multiplies the runs. It is bounded by
-  applicability and paid on free or local routes. Knuth's screens say which
-  routes those are.
+- Cost: N slices per change, each answered by two families, multiplies the
+  runs. It is bounded by applicability and paid on free or local routes.
+  Knuth's screens say which routes those are.
