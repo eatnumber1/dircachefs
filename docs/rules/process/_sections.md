@@ -101,6 +101,7 @@ Bazel admission is always on: the gate has no switch (F214; see
 - **No backward compatibility until the first deployment** (russ,
   2026-10-10/11): moved to `docs/design.md`, "Assumptions".
 <!-- rules: order-of-work -->
+<!-- rules: tests-and-tooling-first -->
 <!-- rules: agent-runs-style-checks -->
 <!-- rules: style-review-decides -->
 <!-- rules: deepseek-deciding-role -->
@@ -142,6 +143,7 @@ What every agent that works a step does, wherever its brief is silent:
 <!-- rules: worker-readable-scratch -->
 
 <!-- rules: no-bash-bazel-cache -->
+<!-- rules: bazel-output-bases -->
 
 <!-- rules: report-design-decisions -->
 <!-- rules: foreground-commands -->
@@ -193,6 +195,13 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
 <!-- rules: nonreproducible-failure-ratchet -->
 <!-- rules: review-is-bottleneck -->
 <!-- rules: principle-settles-question -->
+<!-- rules: fix-repeated-mistakes-now -->
+<!-- rules: no-trust-gate-bypass -->
+<!-- rules: push-notifications -->
+<!-- rules: quiet-dashboard -->
+<!-- rules: outcome-not-mechanism -->
+<!-- rules: no-hurry -->
+<!-- rules: descriptive-names -->
 <!-- rules: formal-methods-proposals -->
 <!-- rules: track-review-findings -->
 <!-- rules: effort-per-dispatch -->
@@ -362,5 +371,6 @@ first.
 ## Foremen and Main (Main, 2026-11-02)
 
 <!-- rules: escalate-to-main -->
+<!-- rules: foreman-names -->
 <!-- rules: slice-table -->
 <!-- rules: sub-foremen -->

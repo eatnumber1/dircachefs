@@ -195,6 +195,15 @@ file may be missing only at its default path):
   `--state PATH`. A provider or one model is marked exhausted until a time,
   with a reason.
 
+Main changes the model chain file without asking russ (russ, 2026-10-24: "Go
+ahead and change the model chains. No need to ask me."): chain changes follow
+from screen results and pool availability, which Main already weighs. Main
+keeps a dated backup of the file, cites the evidence in a comment at its top,
+checks it with `python3 -I tools/agents/model_chain.py show`, and tells russ
+what changed. "No need to ask" is about russ's approval, not review (Main's
+reading, 2026-11-05): a chain kept in the repository changes by a reviewed,
+landed commit like any other file.
+
 The orchestrator runs `python3 -I tools/agents/model_chain.py pick ROLE`
 before each dispatch: line 1 is the model to pass as `model:`, and each
 `non-deciding MODEL` line is an extra, separate dispatch to triage but not

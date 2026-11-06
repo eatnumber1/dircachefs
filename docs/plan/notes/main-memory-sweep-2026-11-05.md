@@ -34,7 +34,8 @@ file, `docs/philosophy.md` or `docs/plan/orchestrator.md`.
 | repo-shape-through-bazel | "Why do we need a fallback? Shouldn't these tests always run through bazel?" (2026-10-25) | style, beside everything-through-bazel |
 | ask-freely-check-first (the half not homed) | "You should feel free to ask me questions without beauraucracy." (2026-10-27) | amend principle-settles-question |
 | chain-edits-no-ask | "Go ahead and change the model chains. No need to ask me." (2026-10-24; Main's reading, 2026-11-05, below) | orchestrator |
-| sub-orchestrators-are-foremen (the half not homed) | "Ghibli is for machines. Pick a theme, but not Ghibli" (2026-11-01) | amend sub-foremen |
+| sub-orchestrators-are-foremen (the half not homed) | "Ghibli is for machines. Pick a theme, but not Ghibli" (2026-11-01) | new foreman-names |
+| priorities-not-starts (written 2026-11-05, after the inventory) | "Ok" (2026-11-05, approving Main's fix) | process, beside routing-duty |
 
 ## Owned elsewhere
 
@@ -59,7 +60,22 @@ principles collide, find a rule that serves both, then propose it), or is
 the concrete ratchet (`nonreproducible-failure-ratchet.md`) enough? Sent to
 Main on 2026-11-05; Main is asking russ.
 
+## Second inventory (2026-11-06)
+
+A second free-route inventory (Gemini `gemini-3.8-flash-high`, read-only) over
+the memory files found 19 that bind an agent and are not homed in a rule file.
+Church read each. Eleven are rows above (it judged own-bazel-output-dirs and
+chain-edits-no-ask not binding; the table keeps them). priorities-not-starts
+was new and is added above. quota-is-the-bottleneck is F351's and
+reconcile-principles-dont-trade waits for russ (both above). The other five are
+homed elsewhere: argue-from-cs-not-convention and closure-over-all-software in
+`docs/philosophy.md` ("Real computer science", "Closure, not sampling"),
+delete-process-first there too ("Verify the product, keep the process small"),
+reviews-must-not-sample in F527's design note and rules-get-reviewed in the
+rules-review rule (F517), both in review.
+
 ## State
 
-Inventory checked; rule files not written yet (they wait for the Max reset,
-2026-11-06T08:00Z).
+Rule files written on branch `rules-sweep`, 2026-11-06, for every row of the
+table, own-bazel-output-dirs as `bazel-output-bases`; they go through the
+rules reviewer before they land.

@@ -166,6 +166,8 @@ file may be missing only at its default path):
   `--state PATH`. A provider or one model is marked exhausted until a time,
   with a reason.
 
+<!-- rules: chain-edits -->
+
 The orchestrator runs `python3 -I tools/agents/model_chain.py pick ROLE`
 before each dispatch: line 1 is the model to pass as `model:`, and each
 `non-deciding MODEL` line is an extra, separate dispatch to triage but not

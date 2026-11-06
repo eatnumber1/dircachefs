@@ -662,6 +662,15 @@ from the orchestrator on 2026-10-31).
   not the phase numbers: the spare-disk trial first, then budgets, the
   slowness, the atomicity contract, then the rest by what the trial
   teaches. New phases are frozen; a new idea goes into the parked list.
+- **Tests, formal models and tooling come before the feature work they serve**
+  (russ, 2026-10-19, declining a milestone-first order that capped tooling:
+  "Tooling and tests saves us from maintenance headaches later. I want to
+  prioritize the tooling, and the tests. For example, in the TDD mindset, 12.16
+  should come before 25.10, to prove that atomicity is missing, then we
+  implement it and it goes green."). Within the [order of
+  work](/docs/rules/process/order-of-work.md), and still in dependency order, a
+  step that writes the failing test or model property goes before the step that
+  makes it pass.
 - **The agent that wrote the code runs the style checks on it** (russ,
   2026-10-10: "Make sure coders run clang-tidy before being shut down.
   Don't want to lose their context!"). Every coding agent's last act
@@ -876,6 +885,17 @@ Bash `find` over it (F207-cov), the second denial of this kind since F256 put
 the sentence in every prompt; four workers in one week were denied for copying
 a test log out of `bazel-testlogs` (F256). A prompt line was not enough, so
 the hook refuses the command before it runs, with the fix in the message.
+- **Main may clean, without asking, the Bazel output base of a checkout that
+  will never be used again** (russ, 2026-10-25: "From now on: you own the bazel
+  output directories, meaning you can clean them at your discretion.", and "You
+  probably should only clean the output base on lanes that are not being ever
+  used again."). Why: the root filesystem ran out of inodes that day, one lane's
+  output base holding 6.4 million of them, while Main waited to ask before
+  deleting. First check that no build or run uses the output base. A live
+  lane's output base is left alone, since the next agent there pays a full
+  rebuild; for inode pressure in a live lane, remove the specific waste instead.
+  Cleaning goes through Bazel: a Bash command may not name the cache
+  ([no Bash on the Bazel cache](/docs/rules/process/no-bash-bazel-cache.md)).
 
 - A design decision you make inside a step that has a real alternative (one
   russ might choose differently) goes in your report for the step's As built
@@ -1266,7 +1286,71 @@ its observability merged.
   the earlier rulings. If they settle it, rule, record it with the principle
   cited, and report it as decided. A recorded code comment giving a convenience
   reason is not a reason to ask. Ask only when principles conflict, none applies
-  or the cost is out of proportion, and say which.
+  or the cost is out of proportion, and say which. Asking needs no formal
+  gate or question list (russ, 2026-10-27, declining questions generated from
+  the follow-up rows: "I'm concerned you'll follow it too strictly. You should
+  feel free to ask me questions without beauraucracy."): the check is a quick
+  look at the row, `docs/plan/log.md` or the transcript for a ruling russ
+  already gave (that day Main had asked whether to run a review russ approved
+  the day before: "you asked me if you should do something I already told you
+  to do"). The same look comes before offering russ an option, for a ruling
+  that excludes it (russ, 2026-10-28, on an option a row ruled out: "No.
+  Hermeticity is a firm rule.").
+- **The guard against a mistake you keep repeating is started now, not queued
+  behind other work** (russ, 2026-10-25, when Main filed the orchestrator's
+  checklists as one high-priority step: "No, not H priority. You keep repeating
+  the same mistake. Mistakes are fine, repeating the same mistake is not. Let's
+  do the checklists now using a foreman."). The guard (a checklist, a hook, a
+  check) is cheap, and every repeat while it waits costs more.
+- **A workspace gets its permission rules only by russ accepting its trust
+  prompt in person** (russ, 2026-10-28: "don't automate the trust prompts").
+  That rules out every route to the same result, not only editing the trust
+  flag: when Main offered having `foreman.py` pass `--allowedTools` as the
+  narrowest option, russ asked: "How is option 3 _not_ doing exactly what I told
+  you not to do: automate the trust prompt?" A workaround is judged by what it
+  gets past, not by how. Settings at user level are russ's own decision.
+- **Main sends russ a push notification only for an event that needs him**
+  (russ, 2026-11-05, approving Main's proposed criteria: "Yeah, that sounds
+  good. Please do that."): something only russ can fix is down and work is
+  stalled (a model host, a machine); a permission denial or a decision blocks
+  work and only he can clear it; main is broken and merges are frozen; a pool is
+  about to run out in a way that stops the project; or he asked to hear of it.
+  Not routine progress, relayed results, or a decision that can wait for his
+  next check-in. Why: he is not always at the terminal (a model host was down
+  for hours, and a deletion once waited hours on his permission dialog), and a
+  notification costs his attention. The notification is one line, under 200
+  characters, leading with the action.
+- **A dashboard upload is not reported to russ** (russ, 2026-10-18: "Please put
+  a 'last updated' tag on the dashboard ... and then you can stop updating me
+  whenever the dashboard gets updated."). The page shows its own last-updated
+  time. A failed upload, wrong data or a broken page is a problem, not an
+  update, and is reported.
+- **A problem is reported solved when its outcome is observed, not when its
+  mechanism merges** (russ, 2026-10-31: "I thought the namespaces were supposed
+  to prevent foremen from dirtying main."). The lane launcher had merged and
+  Main reported the containment principle held, but no agent ran inside it, and
+  a foreman's stray command dirtied main. The observation tests the intent (a
+  sandboxed process running; a stray write failing with `EROFS`), and a
+  mechanism that has merged but is not deployed is reported as not deployed.
+  This applies [report only what you
+  observed](/docs/rules/process/report-only-observed.md) to a claim that
+  something is fixed.
+- **There is no deadline; speed is not a reason to skip a check** (russ,
+  2026-10-24: "stepping back, take a deep breath, and move carefully. It feels
+  like you're rushing and making mistakes. There's no hurry. We've got no
+  deadline."). That evening's mistakes all came from speed: a merge that landed
+  only a step's tests, two lane collisions, three jobs at once on a
+  rate-limited endpoint, a pattern kill that took out a fix. Before an action
+  that changes state (a dispatch, a kill, a merge, a lane's use), look first:
+  who is in the lane, what a pattern matches, what is committed. A red main or
+  a waiting queue is not a reason to improvise around a result that has not
+  arrived.
+- **A parameter, threshold or bound gets a descriptive name, not a letter**
+  (russ, 2026-10-30, about the test regime's bounds D and K, now the "maximum
+  stale age" and the "maximum unverified changes": "stop referring to it as D
+  and K. Use descriptive names."). A letter makes the reader remember a
+  definition; a name carries its meaning wherever it appears. The same name is
+  used in messages to russ, in notes, in briefs and in code (`max_stale_age`).
 - **Propose formal-methods work unprompted** (russ, 2026-10-09: "The TLA+
   validates itself many times over. I want to expand use of formal methods",
   and "If you come up at any point with ideas for how to do even more with
@@ -1391,6 +1475,14 @@ its observability merged.
   with fit queued work and a free route; its row is the observability
   effort's) is the check's input and covers the first clause's detection, not
   the routing itself.
+- **Main states priorities; admission control decides when work starts**
+  (russ, 2026-11-05, "Ok", approving Main's fix after the sixth swing in pacing
+  in five days: Main had been granting starts on the Max pool directly and
+  launching coordinators and reviews without checking the budget, a main driver
+  of the overspend). The routing foreman's admission control (F430) starts work
+  within each pool's budget, by Main's priorities. Something urgent changes the
+  priorities, not the admission; a new coordinator or a model upgrade is weighed
+  against the pool's budget before Main proposes it.
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
   judgement calls on a case-by-case basis."): prefer a fresh agent with a full
@@ -1872,6 +1964,16 @@ first.
   A refusal escalates only when no compliant route exists or the fix would need
   a change of permissions, which is russ's. Either way, the refused command is
   never retried in any form (`docs/rules/process/stop-on-denial.md`).
+- **A sub-orchestrator is called a foreman, and a foreman has a permanent name,
+  a pioneer of program verification or computer science** (russ, 2026-10-24:
+  "you seem to have forgotten that I want to call sub-orchestrators foremen.";
+  2026-11-01, on names: more memorable than numbers, while "their work will
+  drift over time as the project moves. Maybe use generic names instead", and
+  "Ghibli is for machines. Pick a theme, but not Ghibli"). Numbers need a
+  mapping and names tied to work go stale; Ghibli names belong to russ's
+  machines. An effort keeps its descriptive name, and
+  `docs/plan/efforts/README.md` maps each effort to its current foreman. Session
+  and handoff files keep their numbers, which are identifiers.
 - **Every effort's `docs/plan/efforts/NAME/AGENTS.md` starts with a slice
   table** (russ, 2026-11-02, asking "How can I learn what each slice means?
   For example, what is Slice 4 for Dijkstra?" when nothing on main

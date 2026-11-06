@@ -66,6 +66,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   Grep tool, never with a Bash command (cp, cat, find, grep, ls ...);
   `tools/agents/bash_guard.py` refuses it (Main's ruling in F272, 2026-10-28).
   [process](/docs/rules/process/no-bash-bazel-cache.md)
+- Main may clean, without asking, the Bazel output base of a checkout that will
+  never be used again, once no build or run uses it; not a live lane's (russ,
+  2026-10-25). [process](/docs/rules/process/bazel-output-bases.md)
 - Keep build and test output out of the context window: lanes run Bazel with
   `--config=agent`, the inner loop tests only changed targets, logs are read by
   grep, a subagent returns a summary (russ, 2026-10-18: "In general both pieces
@@ -131,8 +134,34 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   rule, do not ask (russ, 2026-10-17).
   [process](/docs/rules/process/questions-and-rulings.md),
   [process](/docs/rules/process/principle-settles-question.md)
+- The guard against a mistake an agent keeps repeating (a checklist, a hook, a
+  check) is started now, not queued behind other work (russ, 2026-10-25).
+  [process](/docs/rules/process/fix-repeated-mistakes-now.md)
+- A workspace gets its permission rules only by russ accepting its trust prompt
+  in person; no flag, setting or file edit gets the same result for him (russ,
+  2026-10-28). [process](/docs/rules/process/no-trust-gate-bypass.md)
+- Main sends russ a push notification only for an event that needs him: a stall
+  only he can fix, a denial or decision only he can clear, a broken main, a pool
+  about to run out in a way that stops the project, or what he asked to hear of
+  (russ, 2026-11-05). [process](/docs/rules/process/push-notifications.md)
+- A dashboard upload is not reported to russ; the page shows when it was last
+  updated (russ, 2026-10-18). [process](/docs/rules/process/quiet-dashboard.md)
+- A problem is reported solved only when its outcome is observed against the
+  intent, not when the parts of its mechanism have merged; a mechanism not yet
+  deployed is named as such (russ, 2026-10-31).
+  [process](/docs/rules/process/outcome-not-mechanism.md)
+- There is no deadline: speed is not a reason to skip a check, and before an
+  action that changes state (a dispatch, a kill, a merge, a lane's use) look
+  first (russ, 2026-10-24). [process](/docs/rules/process/no-hurry.md)
+- A parameter, threshold or bound gets a descriptive name, not a letter, in
+  messages, notes, briefs and code (russ, 2026-10-30).
+  [process](/docs/rules/process/descriptive-names.md)
 - The order of work is README.md's Queue section (russ, 2026-10-11).
   [process](/docs/rules/process/order-of-work.md)
+- Within the order of work, tests, formal models and tooling come before the
+  feature work they serve, and a step that proves a property missing comes
+  before the step that adds it (russ, 2026-10-19).
+  [process](/docs/rules/process/tests-and-tooling-first.md)
 - Parallelism and budget: no limit on the number of lanes or foremen running
   (the Bazel gate holds the load); quota pacing, per-lane command caps and the
   inode budget stay (russ, 2026-10-31).
@@ -231,6 +260,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   hears only exceptions, among them no fitting route and a priority conflict
   (escalate-to-main) (russ, 2026-11-05: "Isn't Lamport supposed to be doing
   that?"). [process](/docs/rules/process/routing-duty.md)
+- Main states priorities and the routing foreman's admission control decides
+  when work starts within each pool's budget; urgency changes the priorities,
+  not the admission (russ, 2026-11-05).
+  [process](/docs/rules/process/priorities-not-starts.md)
 - Model chains: fall back to the same tier or higher, never silently down. The
   orchestrator's proposal, 2026-10-21, which russ accepted when he asked for the
   tool ("with fallback logic in case we run out of credits?").
@@ -245,6 +278,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   which russ accepted when he asked for the tool ("with fallback logic in case
   we run out of credits?").
   [orchestrator](/docs/rules/orchestrator/chain-non-deciding.md)
+- Main changes the model chain file without asking russ, saying what changed and
+  why (russ, 2026-10-24).
+  [orchestrator](/docs/rules/orchestrator/chain-edits.md)
 - Read the docs before using a new thing (russ, 2026-10-23).
   [AGENTS.md](/docs/rules/agents/read-the-docs.md)
 - Promises and deferrals go into docs/plan/followups.tsv, not memory;

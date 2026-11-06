@@ -22,6 +22,10 @@ task.
 - Every effort's AGENTS.md starts with a table of its current and next slices,
   each with the id foremen use, a plain line, its state and its row (russ,
   2026-11-02). [process](/docs/rules/process/slice-table.md)
+- A sub-orchestrator is a foreman; a foreman has a permanent name, a pioneer of
+  program verification or computer science, and its effort keeps a descriptive
+  name (russ, 2026-10-24 and 2026-11-01).
+  [process](/docs/rules/process/foreman-names.md)
 - A foreman may start a sub-foreman for a distinct sub-subject that needs its
   own tailored context; the sub-foreman is named for a pioneer of program
   verification or computer science whom no foreman has used, registered under

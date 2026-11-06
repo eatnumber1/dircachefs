@@ -20,7 +20,7 @@ An index of links, not copies: rules are homed once. The restart point is
 | S10 | F300: audit checks against rules, two-way check | queued | F300 |
 | S11 | Root principles on new and touched rules | queued | F508 |
 | S12 | The rule report every N merges | queued | F509 |
-| S13 | Main's private-memory rulings become rule files: [plan](/docs/plan/notes/main-memory-sweep-2026-11-05.md) | running | F511 |
+| S13 | Main's private-memory rulings become rule files: [plan](/docs/plan/notes/main-memory-sweep-2026-11-05.md) | in review | F511 |
 | S14 | Clean-boot rule, drill cover Main and interactive foremen | queued | F512 |
 | S15 | Routing duty rule for the observability effort | merged 624c5d5e | F513 |
 | S16 | Rules review role, then run on the unlanded rules of 2026-11-05 | in review | F517 |
