@@ -1711,4 +1711,4 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F527	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1501	outcomes said only fixed; commit hashes added	could	fixed 684a1709
 2026-11-06	F527	5	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1511	round-4 outcomes said only fixed; now fixed 684a1709	could	fixed 4f3cac17
 2026-11-06	F527	6	dcfs-style-reviewer/gpt-6.1-sol/high	none	none			round 6 on de868a58: no findings	no	none
-2026-11-06	F527	7	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	numbers-cite-their-source	docs/plan/notes/review-without-sampling-2026-11-05.md:76	the recall range 0.13 to 0.93 left out the upper bounds of 1.0 in the nit-rounds table (25.83-S1, 26.46)	could	fixed
+2026-11-06	F527	7	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	numbers-cite-their-source	docs/plan/notes/review-without-sampling-2026-11-05.md:76	the recall range 0.13 to 0.93 left out the upper bounds of 1.0 in the nit-rounds table (25.83-S1, 26.46)	could	fixed f366ce62
