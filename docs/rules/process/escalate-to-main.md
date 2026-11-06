@@ -10,7 +10,7 @@ layout: bullet
 title: Escalate to Main
 index: foreman
 index_order: 10
-index_text: Main hears only decisions needed, priority conflicts, russ-only items, restarts and ownerless failures, plus the observability foreman's exceptions-only digest; never an acknowledgement or progress; find the owner and the rule first; foremen reach each other with `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; a refusal whose fix is to comply with its rule is the foreman's to settle (Main, 2026-11-02, 2026-11-03 and 2026-11-05; russ, 2026-11-06).
+index_text: Main hears only decisions needed, priority conflicts, russ-only items, restarts, ownerless failures and answers to Main's own questions, plus the observability foreman's exceptions-only digest; never an acknowledgement or progress; find the owner and the rule first; foremen reach each other with `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; a refusal whose fix is to comply with its rule is the foreman's to settle (Main, 2026-11-02, 2026-11-03 and 2026-11-05; russ, 2026-11-06).
 ---
 
 **Main hears only decisions needed, priority conflicts, russ-only items,
@@ -22,7 +22,9 @@ needed, priority conflicts, russ-only items, restarts and ownerless failures,
 plus one exceptions-only digest per Lamport check"; Main, 2026-11-02, before
 it: since `escalate1` merged, foremen and sweeps sent confirmation-only
 messages, and each one wakes Main on Opus). A foreman sends `SendMessage` to
-"Dircachefs Main" for exactly these. Never an acknowledgement, a progress
+"Dircachefs Main" for exactly these, and for an answer to a question Main put
+to that foreman (Main, 2026-11-06: russ's "Yes." covered acknowledgements and
+progress, not answers Main asked for). Never an acknowledgement, a progress
 report, a status, a thanks, an "ok", a "done", or a note that something was
 merged: the row in `docs/plan/followups.tsv` and the landed commit are the
 record. The digest is [route, do not

@@ -12,9 +12,9 @@ own effort's `AGENTS.md`. `AGENTS.md` says which indexes to read for which
 task.
 
 - Main hears only decisions needed, priority conflicts, russ-only items,
-  restarts and ownerless failures, plus the observability foreman's
-  exceptions-only digest; never an acknowledgement or progress; find the owner
-  and the rule first; foremen reach each other with
+  restarts, ownerless failures and answers to Main's own questions, plus the
+  observability foreman's exceptions-only digest; never an acknowledgement or
+  progress; find the owner and the rule first; foremen reach each other with
   `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; a refusal
   whose fix is to comply with its rule is the foreman's to settle (Main,
   2026-11-02, 2026-11-03 and 2026-11-05; russ, 2026-11-06).

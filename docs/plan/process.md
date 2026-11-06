@@ -1796,7 +1796,9 @@ first.
   plus one exceptions-only digest per Lamport check"; Main, 2026-11-02, before
   it: since `escalate1` merged, foremen and sweeps sent confirmation-only
   messages, and each one wakes Main on Opus). A foreman sends `SendMessage` to
-  "Dircachefs Main" for exactly these. Never an acknowledgement, a progress
+  "Dircachefs Main" for exactly these, and for an answer to a question Main put
+  to that foreman (Main, 2026-11-06: russ's "Yes." covered acknowledgements and
+  progress, not answers Main asked for). Never an acknowledgement, a progress
   report, a status, a thanks, an "ok", a "done", or a note that something was
   merged: the row in `docs/plan/followups.tsv` and the landed commit are the
   record. The digest is [route, do not
