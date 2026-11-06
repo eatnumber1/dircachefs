@@ -56,9 +56,10 @@ exact, with the floor): at 13 rules, 0.87 at p = 0.95, 0.62 at 0.92, 0.44 at
 better", not of 0.95.
 
 **Escapes per change.** A simulation of the rounds (100,000 changes per
-row; v violations at round 1; each found violation's fix adds a new one with
-probability beta; "blind" is the fraction of violations a model never sees;
-the code is in the appendix):
+row; v violations at round 1, 3 for a small change and 8 for a large one,
+both assumed, since no ledger counts a change's slice violations; each
+found violation's fix adds a new one with probability beta; "blind" is the
+fraction of violations a model never sees; the code is in the appendix):
 
 | Recall p | v | beta | blind | One model per round | Two families per round |
 |---|---|---|---|---|---|
@@ -129,7 +130,8 @@ until the natural-escape calibration exists.
 ## Appendix: the computation
 
 Python 3, standard library. Saved as `calc.py`, `python3 -I calc.py` prints
-every figure of this note in about a minute and a half.
+every figure of this note in about a minute and a half (91 s wall, Python
+3.12, on 8 cores at load 9, 2026-11-06).
 
 ```python
 import math, random
