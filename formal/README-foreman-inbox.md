@@ -269,7 +269,7 @@ second listing are enough.
 | `SendNeverBlocks` | a send's step can be taken now, or it waits for the sequence lock another send holds | all |
 | `NothingStranded` | with no crash, no message waits once no send and no drainer runs | all |
 | `OneMessagePerName`, `TypeOK` | the shapes | all |
-| `EveryMessageRead` | every linked message is read, if every process runs and, after a crash, a later call tries the lock; with `LongSpec` also while a turn never ends | `MC_foreman_inbox{,_crash,_stream}.cfg` |
+| `EveryMessageRead` | every linked message is read, if every process runs and, after a crash, a later call tries the lock; with `Timers` also while a turn never ends (a wakeup the CLI keeps) | `MC_foreman_inbox{,_crash,_stream}.cfg` |
 
 `got`, the sequence of what the coordinator read, is the total order per
 recipient; `OneTurnAtATime` keeps it one sequence.
@@ -284,11 +284,15 @@ From TLC, 2026-11-01:
   176,910 distinct states (580,281 generated, depth 64), 2 minutes on one
   worker.
 
-- `MC_foreman_inbox_stream.cfg`: `LongSpec`, a turn that never ends (no
-  fairness for `TurnEnd`), no crash. The drainer lists the inbox again
-  while the turn runs and writes the batch to the CLI's stdin (`Relist`,
-  `Stream`, `Unstream`; F534): every message is read although the turn
-  never ends.
+- `MC_foreman_inbox_stream.cfg`: `Timers`, a turn that may hold a wakeup for
+  ever (`Schedule`; `Wake` is not fair), no crash. The drainer lists the
+  inbox again while the turn runs and writes the batch to the CLI's stdin
+  (`Relist`, `Stream`); the CLI echoes it (`Echo`) or exits before
+  (`EchoLost`: the batch stays in the mark and is read again as one that may
+  repeat); the drainer ends stdin (`CloseStdin`) only with nothing waiting
+  and no wakeup held, and the CLI exits when stdin has ended and no wakeup is
+  held (`TurnEnd`). F534: every message is read although the turn never
+  ends.
 
 Each known bug has the configuration of the same constants as its control.
 With `MC_foreman_inbox.cfg`:
@@ -296,6 +300,10 @@ With `MC_foreman_inbox.cfg`:
 - `noStream` (control `MC_foreman_inbox_stream.cfg`): the drainer reads only
   when the turn has ended, as before F534. With a turn that never ends,
   `EveryMessageRead` fails.
+- `closeIdle` (control `MC_foreman_inbox_stream.cfg`): the drainer ends stdin
+  at an idle result although the turn left a wakeup (review finding F1 of
+  F534). The CLI lives on with stdin closed, and a message that lands after
+  is never read: `EveryMessageRead` fails.
 
 - `blockingSend`: the send waits on `flock(LOCK_EX)` of the session lock, as
   today. `SendNeverBlocks` fails.

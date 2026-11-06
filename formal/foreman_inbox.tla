@@ -80,11 +80,12 @@ CONSTANTS
                  \* free again once the drainer releases the lock or dies
     MaxCrashes,  \* crashes of senders and drainers, in all
     Redrive,     \* TRUE: a sweep tries the lock and drains while messages wait
+    Timers,      \* TRUE: a turn may schedule a wakeup (ScheduleWakeup)
     Bug          \* "none", "noRecheck", "blockingSend", "noStart",
                  \* "inlineTurn", "ackFirst", "noKill", "noTurnLock",
                  \* "lockPassed", "lockNotInherited", "noMark",
                  \* "renameOverwrites", "noSeqLock", "linkAfterUnlock",
-                 \* "noStream"
+                 \* "noStream", "closeIdle"
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
@@ -106,12 +107,14 @@ VARIABLES
     sidx,       \* the index of a sender's current message
     spick,      \* the name a sender took from the counter
     dpc,        \* a drainer's step: "off" (none), "list", "read", "stream",
-                \* "ack",
+                \* "echo" (written, not yet echoed), "ack",
                 \* "clear", "wait" or "release"
     batch,      \* a drainer's listing, in name order
     tags,       \* the names of its listing the old mark held
     ai,         \* how many of its batch it has deleted
     live,       \* its CLI turn runs, holding the turn lock
+    closed,     \* its stdin has ended (CloseStdin); the CLI may still run
+    timer,      \* its CLI holds a wakeup (Schedule) until it fires (Wake)
     orphans,    \* turns still running whose drainer died, each holding the
                 \* turn lock until its kill lands (OrphanEnd)
     stray,      \* lockPassed: a process a turn started holds the lock
@@ -128,7 +131,7 @@ VARIABLES
     named       \* ghost: the name each message was linked under (0: none)
 
 senderVars == <<spc, sidx, spick, counter, seqHold>>
-drainerVars == <<dpc, batch, tags, ai, live>>
+drainerVars == <<dpc, batch, tags, ai, live, closed, timer>>
 releasedVars == <<rechecks, retries>>
 lockVars == <<sendHold, drainHold, wakeHold>>
 ghostVars == <<published, returned, prior, named>>
@@ -160,6 +163,7 @@ Init ==
     /\ dpc = [d \in Slots |-> "off"] /\ batch = [d \in Slots |-> <<>>]
     /\ tags = [d \in Slots |-> {}] /\ ai = [d \in Slots |-> 0]
     /\ live = [d \in Slots |-> FALSE] /\ orphans = 0 /\ stray = FALSE
+    /\ closed = [d \in Slots |-> FALSE] /\ timer = [d \in Slots |-> FALSE]
     /\ rechecks = 0 /\ retries = 0
     /\ sendHold = {} /\ drainHold = {} /\ wakeHold = "idle" /\ crashes = 0
     /\ published = {} /\ returned = {} /\ prior = [m \in Msgs |-> {}]
@@ -280,8 +284,8 @@ Spawn(s) ==
             /\ UNCHANGED <<sidx, returned>>
        ELSE Return(s)
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   spick, counter, seqHold, batch, tags, ai, live, wakeHold,
-                   published, prior, named>>
+                   spick, counter, seqHold, batch, tags, ai, live, closed, timer, published,
+                   prior, named>>
 
 \* inlineTurn: the drain the send runs has released the lock.
 Finish(s) ==
@@ -322,7 +326,7 @@ List(d) ==
                                          ELSE IF live[d] THEN "stream"
                                          ELSE "read"]
     /\ UNCHANGED <<releasedVars, inbox, got, orphans, stray, crashes,
-                   senderVars, ai, live, lockVars, ghostVars>>
+                   senderVars, ai, live, closed, timer, lockVars, ghostVars>>
 
 \* The drainer's child takes the turn lock, fcntl(F_SETLKW), which waits
 \* while an older CLI holds it, and execs the CLI, which keeps it: record
@@ -343,6 +347,8 @@ Read(d) ==
                          <<batch[d][i][2],
                            batch[d][i][1] \in tags[d] /\ Bug # "noMark">>]
     /\ live' = [live EXCEPT ![d] = TRUE]
+    /\ closed' = [closed EXCEPT ![d] = Bug \in {"noStream", "ackFirst"}]
+    /\ timer' = [timer EXCEPT ![d] = FALSE]
     /\ dpc' = [dpc EXCEPT ![d] = IF Bug = "ackFirst" THEN "wait" ELSE "ack"]
     /\ UNCHANGED <<releasedVars, inbox, mark, orphans, crashes, senderVars,
                    batch, tags, ai, lockVars, ghostVars>>
@@ -357,7 +363,7 @@ Relist(d) ==
     /\ tags' = [tags EXCEPT ![d] = {}]
     /\ ai' = [ai EXCEPT ![d] = 0]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   senderVars, live, lockVars, ghostVars>>
+                   senderVars, live, closed, timer, lockVars, ghostVars>>
 
 \* Write the batch to the running CLI's stdin as a user message: the turn
 \* reads it as it would read a first prompt; a name the old mark held is
@@ -367,9 +373,27 @@ Stream(d) ==
     /\ got' = got \o [i \in DOMAIN batch[d] |->
                          <<batch[d][i][2],
                            batch[d][i][1] \in tags[d] /\ Bug # "noMark">>]
-    /\ dpc' = [dpc EXCEPT ![d] = "ack"]
+    /\ dpc' = [dpc EXCEPT ![d] = "echo"]
     /\ UNCHANGED <<releasedVars, inbox, mark, orphans, stray, crashes,
-                   senderVars, batch, tags, ai, live, lockVars, ghostVars>>
+                   senderVars, batch, tags, ai, live, closed, timer, lockVars, ghostVars>>
+
+\* The CLI echoes the message (--replay-user-messages) when its turn picks it
+\* up: that is its read, and the ack follows.
+Echo(d) ==
+    /\ dpc[d] = "echo" /\ live[d]
+    /\ dpc' = [dpc EXCEPT ![d] = "ack"]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, batch, tags, ai, live, closed, timer, lockVars,
+                   ghostVars>>
+
+\* The CLI ended before the echo: the batch is not acked; the mark and the
+\* inbox keep it, and the next listing reads it again as one that may repeat.
+EchoLost(d) ==
+    /\ dpc[d] = "echo" /\ ~live[d]
+    /\ dpc' = [dpc EXCEPT ![d] = "wait"]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, batch, tags, ai, live, closed, timer, lockVars,
+                   ghostVars>>
 
 \* The turn ended after the listing: the write found no reader, and the
 \* batch starts the next turn (Read).
@@ -377,7 +401,7 @@ Unstream(d) ==
     /\ dpc[d] = "stream" /\ ~live[d]
     /\ dpc' = [dpc EXCEPT ![d] = "read"]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   senderVars, batch, tags, ai, live, lockVars, ghostVars>>
+                   senderVars, batch, tags, ai, live, closed, timer, lockVars, ghostVars>>
 
 \* Delete one message of the batch, in order.
 Ack(d) ==
@@ -387,14 +411,14 @@ Ack(d) ==
     /\ dpc' = [dpc EXCEPT ![d] = IF ai[d] + 1 = Len(batch[d]) THEN "clear"
                                  ELSE "ack"]
     /\ UNCHANGED <<releasedVars, mark, got, orphans, stray, crashes, senderVars,
-                   batch, tags, live, lockVars, ghostVars>>
+                   batch, tags, live, closed, timer, lockVars, ghostVars>>
 
 Clear(d) ==
     /\ dpc[d] = "clear"
     /\ mark' = {}
     /\ dpc' = [dpc EXCEPT ![d] = IF Bug = "ackFirst" THEN "read" ELSE "wait"]
     /\ UNCHANGED <<releasedVars, inbox, got, orphans, stray, crashes,
-                   senderVars, batch, tags, ai, live, lockVars, ghostVars>>
+                   senderVars, batch, tags, ai, live, closed, timer, lockVars, ghostVars>>
 
 Wait(d) ==
     /\ dpc[d] = "wait" /\ ~live[d]
@@ -403,11 +427,41 @@ Wait(d) ==
     /\ tags' = [tags EXCEPT ![d] = {}]
     /\ ai' = [ai EXCEPT ![d] = 0]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   senderVars, live, lockVars, ghostVars>>
+                   senderVars, live, closed, timer, lockVars, ghostVars>>
 
-\* The CLI's turn ends (whether it succeeded is outside the model).
+\* The drainer ends the CLI's stdin at a result with nothing waiting (or
+\* with a batch the CLI has not echoed): the CLI exits when its stdin ends,
+\* unless it holds a wakeup (the ScheduleWakeup loop of F534), which keeps it
+\* running. closeIdle: it ends stdin with a wakeup held; no message can be
+\* streamed after that, and the loop does not end.
+CloseStdin(d) ==
+    /\ live[d] /\ ~closed[d]
+    /\ (dpc[d] = "wait" /\ inbox = {}) \/ dpc[d] = "echo"
+    /\ Bug = "closeIdle" \/ ~timer[d]
+    /\ closed' = [closed EXCEPT ![d] = TRUE]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, dpc, batch, tags, ai, live, timer, lockVars,
+                   ghostVars>>
+
+\* The coordinator schedules a wakeup, and it fires.
+Schedule(d) ==
+    /\ Timers /\ live[d] /\ ~timer[d]
+    /\ timer' = [timer EXCEPT ![d] = TRUE]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, dpc, batch, tags, ai, live, closed, lockVars,
+                   ghostVars>>
+
+Wake(d) ==
+    /\ live[d] /\ timer[d]
+    /\ timer' = [timer EXCEPT ![d] = FALSE]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, dpc, batch, tags, ai, live, closed, lockVars,
+                   ghostVars>>
+
+\* The CLI's turn ends (whether it succeeded is outside the model): stdin
+\* has ended and no wakeup is held.
 TurnEnd(d) ==
-    /\ live[d]
+    /\ live[d] /\ closed[d] /\ ~timer[d]
     /\ live' = [live EXCEPT ![d] = FALSE]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, dpc, batch, tags, ai, lockVars, ghostVars>>
@@ -423,7 +477,7 @@ Release(d) ==
     /\ dpc' = [dpc EXCEPT ![d] = "off"]
     /\ rechecks' = rechecks + (IF Bug = "noRecheck" THEN 0 ELSE 1)
     /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars, batch,
-                   tags, ai, live, retries, sendHold, wakeHold, ghostVars>>
+                   tags, ai, live, closed, timer, retries, sendHold, ghostVars>>
 
 \* List the inbox once more; exit if it is empty.
 Recheck ==
@@ -442,7 +496,7 @@ Retry ==
             /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
        ELSE UNCHANGED <<drainHold, dpc>>
     /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars, batch,
-                   tags, ai, live, rechecks, sendHold, wakeHold, ghostVars>>
+                   tags, ai, live, closed, timer, rechecks, sendHold, ghostVars>>
 
 \* The drainer dies; the kernel closes its files, which frees the session
 \* lock (exit_files), before it sends its CLI the SIGKILL (exit_notify), so
@@ -454,6 +508,8 @@ CrashDrainer(d) ==
     /\ drainHold' = drainHold \ {d}
     /\ orphans' = orphans + (IF live[d] THEN 1 ELSE 0)
     /\ live' = [live EXCEPT ![d] = FALSE]
+    /\ closed' = [closed EXCEPT ![d] = FALSE]
+    /\ timer' = [timer EXCEPT ![d] = FALSE]
     /\ batch' = [batch EXCEPT ![d] = <<>>]
     /\ tags' = [tags EXCEPT ![d] = {}]
     /\ ai' = [ai EXCEPT ![d] = 0]
@@ -487,27 +543,7 @@ RedriveStep ==
     /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
     /\ drainHold' = {NewSlot}
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   senderVars, batch, tags, ai, live, sendHold, wakeHold,
-                   ghostVars>>
-
-\* The old wake (wake_orchestrator.py, F539), which exists only as the bug
-\* wakeNoLock: it resumed the session with a turn of its own, taking neither
-\* the session lock nor the turn lock, so it starts beside a drainer's turn,
-\* and a drainer starts beside it. The wake of the code now is a send
-\* (foreman_session.py STATE MESSAGE), which the Senders model: it takes no
-\* turn of its own. WakeStart is therefore enabled under the bug only.
-WakeStart ==
-    /\ Bug = "wakeNoLock"
-    /\ wakeHold = "idle"
-    /\ wakeHold' = "live"
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   senderVars, drainerVars, sendHold, drainHold, ghostVars>>
-
-\* The lockless wake's turn ends. It holds no lock, so no listing follows.
-WakeEnd ==
-    /\ wakeHold = "live" /\ wakeHold' = "spent"
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   senderVars, drainerVars, sendHold, drainHold, ghostVars>>
+                   senderVars, batch, tags, ai, live, closed, timer, sendHold, ghostVars>>
 
 InSend(s) ==
     \/ SeqLock(s) \/ Claim(s) \/ Store(s) \/ Link(s) \/ Bump(s) \/ Try(s)
@@ -515,10 +551,12 @@ InSend(s) ==
 SenderStep(s) == Begin(s) \/ InSend(s)
 DrainerStep(d) ==
     List(d) \/ Read(d) \/ Ack(d) \/ Clear(d) \/ Wait(d) \/ Release(d)
-    \/ Relist(d) \/ Stream(d) \/ Unstream(d)
+    \/ Relist(d) \/ Stream(d) \/ Unstream(d) \/ Echo(d) \/ EchoLost(d)
+    \/ CloseStdin(d)
 Next ==
     \/ \E s \in Senders : SenderStep(s) \/ CrashSender(s)
     \/ \E d \in Slots : DrainerStep(d) \/ TurnEnd(d) \/ CrashDrainer(d)
+                         \/ Schedule(d) \/ Wake(d)
     \/ Recheck \/ Retry \/ CrashReleased \/ OrphanEnd \/ RedriveStep
     \/ WakeStart \/ WakeEnd
 Spec == Init /\ [][Next]_vars
@@ -533,14 +571,9 @@ FairSpec ==
     /\ WF_vars(Recheck) /\ WF_vars(Retry)
     /\ Bug # "noKill" => WF_vars(OrphanEnd)
     /\ WF_vars(RedriveStep)
-\* A turn that never ends (F534): FairSpec without the fairness of TurnEnd.
-LongSpec ==
-    /\ Spec
-    /\ \A s \in Senders : WF_vars(SenderStep(s))
-    /\ \A d \in Slots : WF_vars(DrainerStep(d))
-    /\ WF_vars(Recheck) /\ WF_vars(Retry)
-    /\ Bug # "noKill" => WF_vars(OrphanEnd)
-    /\ WF_vars(RedriveStep)
+\* A turn that never ends (F534) is a CLI that holds a wakeup (Timers,
+\* Schedule): Wake is not fair, so the wakeup may stay for ever, and stdin
+\* stays open for the messages that land.
 
 (***************************************************************************)
 (* Properties. got is the one order the coordinator reads in, a total      *)
@@ -558,12 +591,13 @@ TypeOK ==
     /\ spc \in [Senders -> {"idle", "clash", "dead"} \cup SendSteps]
     /\ \A s \in Senders : sidx[s] \in 1..Count[s] + 1
     /\ spick \in [Senders -> 0..Cardinality(Msgs)]
-    /\ dpc \in [Slots -> {"off", "list", "read", "stream", "ack", "clear",
+    /\ dpc \in [Slots -> {"off", "list", "read", "stream", "echo", "ack", "clear",
                           "wait",
                           "release"}]
     /\ \A d \in Slots : batch[d] \in Seq(Names \X Msgs)
     /\ tags \in [Slots -> SUBSET Names]
     /\ ai \in [Slots -> 0..Cardinality(Msgs)]
+    /\ closed \in [Slots -> BOOLEAN] /\ timer \in [Slots -> BOOLEAN]
     /\ live \in [Slots -> BOOLEAN] /\ orphans \in 0..MaxCrashes
     /\ stray \in BOOLEAN
     /\ rechecks \in Nat /\ retries \in Nat
