@@ -1,0 +1,6 @@
+# The jobs dcfs runs from cron, installed by tools/agents/cron_install.py
+# (README.md, "cron_install"). NAME, SCHEDULE, COMMAND from the repository
+# root, LOG under ~/.cache/dcfs; fields are separated by tabs.
+sweeps-weekly	30 1 * * 5	python3 -I tools/agents/sweeps.py weekly	sweeps.cron.log
+sweeps-daily	30 1 * * 0-4,6	python3 -I tools/agents/sweeps.py daily	sweeps.cron.log
+foreman-11-liveness	41 */2 * * *	python3 -I tools/agents/foreman_session.py ~/.cache/dcfs/foreman-11.session.json "Scheduled check (cron, every 2 h): foremen liveness, stalled rows, main clean, pacing per pool, health, Yubaba, CPU; escalate only exceptions to Main."	foreman-11.cron.log

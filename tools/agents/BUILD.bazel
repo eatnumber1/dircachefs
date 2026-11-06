@@ -1482,6 +1482,34 @@ py_test(
     ],
 )
 
+# The crontab installer (slice 5 of the cold-boot move, F445): installs
+# cron.tsv. See README.md in this directory.
+py_library(
+    name = "cron_install_lib",
+    srcs = ["cron_install.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "cron_install",
+    srcs = ["cron_install.py"],
+    data = ["cron.tsv"],
+    main = "cron_install.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":cron_install_lib"],
+)
+
+py_test(
+    name = "cron_install_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cron_install_test.py"],
+    data = ["cron.tsv"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":cron_install_lib"],
+)
+
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",

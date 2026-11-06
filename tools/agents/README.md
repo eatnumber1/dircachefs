@@ -5303,6 +5303,27 @@ a line with a timestamp, the route, the message and the outcome to
 `//tools/agents:wake_orchestrator_test`, with an injected runner; no real
 `claude` or `opencode` runs there.
 
+## cron_install
+
+`python3 -I tools/agents/cron_install.py [--dry-run | --check]` installs
+`tools/agents/cron.tsv`, the jobs dcfs runs from cron, into the user's
+crontab. A row is NAME, a five-field SCHEDULE, COMMAND (run from the
+repository root, so it names `tools/...` paths) and LOG (a file name under
+`~/.cache/dcfs`), separated by tabs. Each row becomes one line that `cd`s
+into the checkout, sets a `PATH` with `~/.local/bin` and
+`~/.npm-packages/bin` (cron's lacks `claude` and `opencode`), appends output
+to the log and ends in the marker `# dcfs-cron: NAME`. The tool owns the
+marked lines only: it replaces or removes them, keeps every other line and
+installs nothing twice. If an unmarked line already runs a table command it
+refuses and names that line; remove it by hand once, so a job never runs
+twice. `--dry-run` prints the crontab it would write; `--check` exits 1 when
+the installed one differs. A job whose message names a quota source, a plan
+or a price (the dated one-off wakeups) is not a table row: it stays in the
+local crontab. `wake_orchestrator.py` is called directly, so
+`~/.config/dcfs/wake-orchestrator.sh` is not needed. The tests are
+`//tools/agents:cron_install_test`, with a fake `crontab` program; the real
+crontab is never touched.
+
 ## followups
 
 `docs/plan/followups.tsv` lists every promise and deferral (id, date, owner,
