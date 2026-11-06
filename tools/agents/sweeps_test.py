@@ -43,6 +43,7 @@ class FakeHost:
         self.reports = dict(SEEDED)
         self.shutdown_rc = 0
         self.failing_git = set()  # git subcommands that exit 1
+        self.dying_git = {}  # git subcommand: stdout, then exit 1
         self.output_base = "/home/t/.cache/bazel/_bazel_t/0123abcd"
         self.dirs_at_shutdown = []
 
@@ -53,6 +54,9 @@ class FakeHost:
         if argv[0] == "git":
             if self.failing_git & set(argv):
                 return 1, "", "forced failure"
+            for subcommand, printed in self.dying_git.items():
+                if subcommand in argv:
+                    return 1, printed, "died after printing"
             done = subprocess.run(argv, cwd=cwd, capture_output=True,
                                   text=True, check=False,
                                   env={**os.environ,
@@ -464,14 +468,38 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertIn("step-4.4", lane_fixture.git(self.lane, "branch"))
         self.assertIn("not an ancestor", self.summary("daily"))
 
-    def test_keeps_a_step_branch_when_git_cherry_fails(self):
+    def landed_branch(self):
+        """A branch whose one commit main has as a cherry-pick."""
         lane_fixture.git(self.lane, "checkout", "-q", "-b", "step-4.4")
         work = lane_fixture.commit(self.lane, "4.4: work", "four", "4\n")
         lane_fixture.git(self.lane, "checkout", "-q", "--detach")
         lane_fixture.commit(self.main, "4.0: other", "other", "o\n")
         lane_fixture.git(self.main, "fetch", "-q", self.lane, "step-4.4")
         lane_fixture.git(self.main, "cherry-pick", work)
+
+    def test_keeps_a_step_branch_when_git_cherry_fails(self):
+        self.landed_branch()
         self.host.failing_git = {"cherry"}
+
+        self.sweep("daily")
+
+        self.assertIn("step-4.4", lane_fixture.git(self.lane, "branch"))
+
+    def test_keeps_a_step_branch_when_git_rev_list_fails(self):
+        # With no merge-commit listing a failing rev-list would leave
+        # `merges` empty and git cherry would then say `-`.
+        self.landed_branch()
+        self.host.failing_git = {"rev-list"}
+
+        self.sweep("daily")
+
+        self.assertIn("step-4.4", lane_fixture.git(self.lane, "branch"))
+
+    def test_keeps_a_step_branch_when_git_cherry_dies_after_printing(self):
+        # git cherry can print `-` lines and then die: the lines alone
+        # must not say the branch landed.
+        self.landed_branch()
+        self.host.dying_git = {"cherry": "- 0123456789abcdef\n"}
 
         self.sweep("daily")
 
