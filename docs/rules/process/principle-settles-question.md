@@ -2,7 +2,7 @@
 id: rule-principle-settles-question
 kind: local
 mechanized: none
-audience: [orchestrator]
+audience: [orchestrator, rules]
 strength: rule
 section: principle-settles-question
 order: 10

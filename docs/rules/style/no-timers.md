@@ -2,7 +2,7 @@
 id: rule-no-timers
 kind: local
 mechanized: none
-audience: [author, style-review]
+audience: [author, style-review, rules]
 strength: rule
 section: 1.11
 order: 10

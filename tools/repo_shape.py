@@ -3034,7 +3034,8 @@ def waiting_loops(root, tracked=None):
 
 CHECKLIST_ANCHOR = "docs/rules/agents/end-of-work-checklists.md"
 CHECKLIST_DIR = "docs/rules"
-CHECKLIST_ROLES = ("coder", "reviewer", "orchestrator")
+CHECKLIST_ROLES = ("coder", "reviewer", "orchestrator",
+                   "rules-reviewer")
 CHECKLIST_QUESTIONS = (8, 13)
 ORCHESTRATOR_MOMENTS = (
     "before-dispatch", "before-merge", "run-ended", "before-stop",
@@ -3110,9 +3111,10 @@ def checklist_link_problems(path, number, lines, rules, followup_links=None):
 
 def checklists(root):
     """The end-of-work checklists (step 25.99): one file per role under
-    docs/rules/, 8 to 13 questions for coder/reviewer, 1 to 13 per orchestrator
-    moment. Each question links a rule file or the pending follow-up row its
-    link text names. The orchestrator notes name the orchestrator checklist."""
+    docs/rules/, 8 to 13 questions for coder/reviewer/rules-reviewer, 1 to 13
+    per orchestrator moment. Each question links a rule file or the pending
+    follow-up row its link text names. The orchestrator notes name the
+    orchestrator checklist."""
     problems = []
     rules = set(rule_files(root))
     followups = (read(root, "docs/plan/followups.tsv").splitlines()

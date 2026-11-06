@@ -13,7 +13,7 @@ A rule is one Markdown file, docs/rules/<topic>/<name>.md, with front matter
   `//pkg:target` (a Bazel target), `repo_shape:<check>` or
   `style_matcher:<name>`;
 - audience: who reads the rule (author, style-review, fact-check,
-  correctness, protocol, orchestrator);
+  correctness, protocol, orchestrator, rules);
 - strength: rule or guidance;
 - section and order: where the rule sits in the guide page (the section key
   names a `<!-- rules: KEY -->` slot of docs/rules/<topic>/_sections.md; rules
@@ -92,7 +92,7 @@ WRITE_COMMAND = "bazel run //tools:rules_gen -- --write"
 KINDS = ("local", "enforces", "overrides", "law")
 STRENGTHS = ("rule", "guidance")
 AUDIENCES = ("author", "style-review", "fact-check", "correctness",
-             "protocol", "orchestrator")
+             "protocol", "orchestrator", "rules")
 NO_REVIEWER_INDEX = ("author", "orchestrator")
 INDEX_KEYS = ("index", "index_order", "index_text", "index_with",
               "index_label", "index_note")

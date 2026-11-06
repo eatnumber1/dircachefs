@@ -237,6 +237,10 @@ by russ.
 | Omit `STATX_BTIME` through dcfs when the backing reports it? | Answered by Main (R4) | Record the temporary divergence: `dcfs/fuse_ops.cc`'s `MakeFuseOps` sets no `statx` op; serving btime is deferred. | Plan step 25.40, "Support FUSE_STATX" (`docs/plan/phases/25-style-convergence.md`). |
 | After 25.40, keep serving the last btime when the backing stops reporting it for a live object, rather than clear it? | Answered by Main (R2) | Keep known identity evidence on omission, as the kernel does for a FUSE inode; see the rule above for the kernel citation. | The object's lifetime; a continuing decision, not ended by 25.40. |
 
+## Rules review (russ, 2026-11-05)
+
+<!-- rules: rules-review -->
+
 ## Using Gemini through `agy` (2026-10-16)
 
 russ is on Google AI Pro: the Antigravity quota is part of a paid

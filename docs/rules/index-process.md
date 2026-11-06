@@ -307,6 +307,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   value in a diff and refuses the commit unless it carries a Weakens: trailer
   with a reason for russ to judge (russ, 2026-10-29: "yes"; reopened 2026-11-04:
   "Yes, I agree"). [process](/docs/rules/process/test-weakening.md)
+- A rule change goes to a rules reviewer before it lands, who judges whether it
+  is overly restrictive and whether it can be made more mechanizable, and
+  proposes the adjusted text (russ, 2026-11-05 and 2026-11-06).
+  [process](/docs/rules/process/rules-review.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.

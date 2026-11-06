@@ -2,7 +2,7 @@
 id: rule-rules-homed-once
 kind: local
 mechanized: none
-audience: [author]
+audience: [author, rules]
 strength: rule
 section: rules-homed-once
 order: 10

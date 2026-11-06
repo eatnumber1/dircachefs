@@ -2,8 +2,8 @@
 name: dcfs-review-briefs
 description: >-
   Write the brief for a dcfs review pass (correctness reviewer, style
-  reviewer, document fact-checker) and read its report. Use when you
-  dispatch a review of a slice, a step or a document.
+  reviewer, document fact-checker, rules reviewer) and read its report. Use
+  when you dispatch a review of a slice, a step, a document or a rule change.
 ---
 
 # Review and fact-check briefs
@@ -22,6 +22,7 @@ indexes below, and "read-only: change nothing". Name the effort
 | Correctness | `dcfs-reviewer` | [correctness](/docs/rules/reviewer-correctness.md), [protocol review](/docs/rules/reviewer-protocol.md), and the topic indexes [code](/docs/rules/index-code.md), [tests](/docs/rules/index-tests.md), [protocol](/docs/rules/index-protocol.md) and [process](/docs/rules/index-process.md) | invariants, races, crash safety, test quality, drift from the plan: the checklist in [`rule-step-review`](/docs/rules/process/step-review.md) |
 | Style | `dcfs-style-reviewer` | [style review](/docs/rules/reviewer-style-review.md), and the topic indexes [code](/docs/rules/index-code.md) and [tests](/docs/rules/index-tests.md) | `docs/style.md`; findings against the written rule, questions where the guide is silent |
 | Fact check | a cheaper model | [fact check](/docs/rules/reviewer-fact-check.md), and the indexes its brief names | citations, doc claims, comments, naming ([`rule-reviewed-slices`](/docs/rules/process/reviewed-slices.md)) |
+| Rules | the model [`rule-rules-review`](/docs/rules/process/rules-review.md) names | [rules review](/docs/rules/reviewer-rules.md), the [checklist](/docs/rules/checklist-rules-reviewer.md) and the [process](/docs/rules/index-process.md) index | a rule change: overly restrictive, mechanizable, adjusted text; the brief quotes russ's words and their context |
 
 The reviewer indexes are generated from the rule files' `audience:` tags
 (`bazel run //tools:rules_gen -- --write`) and list only the rules no check

@@ -2,7 +2,7 @@
 id: rule-agent-timers
 kind: local
 mechanized: none
-audience: [author, orchestrator]
+audience: [author, orchestrator, rules]
 strength: rule
 section: agent-timers
 order: 10
