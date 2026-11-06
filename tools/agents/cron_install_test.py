@@ -39,9 +39,13 @@ else:
     open(store, "w").write(sys.stdin.read())
 """
 
-FAILING_CRONTAB = """#!/usr/bin/env python3
+UNWRITABLE_CRONTAB = """#!/usr/bin/env python3
 import sys
-sys.exit(1 if sys.argv[1] == "-l" else 3)
+if sys.argv[1] == "-l":
+    sys.stderr.write("no crontab for test\\n")
+    sys.exit(1)
+sys.stderr.write("cannot write the spool\\n")
+sys.exit(3)
 """
 
 
@@ -197,13 +201,40 @@ class CronInstallTest(unittest.TestCase):
         self.seed("1 * * * * python3 tools/agents/s.py /x/a.session.json\n")
         self.assertEqual(self.run_main()[0], 1)
 
-    def test_a_lane_is_not_a_default_repository(self):
+    def test_a_lane_or_a_runfiles_tree_is_not_a_default_repository(self):
+        lane = "/home/u/dircachefs/lanes/lane-3"
         self.assertIsNone(cron_install.default_repo(
-            "/home/u/dircachefs/lanes/lane-3/tools/agents/cron_install.py",
-            {}))
+            lane + "/tools/agents/cron_install.py", {}))
+        self.assertIsNone(cron_install.default_repo(
+            "/anywhere/x.py", {"BUILD_WORKSPACE_DIRECTORY": lane}))
+        self.assertIsNone(cron_install.default_repo(
+            "/b/bin/tools/agents/cron_install.runfiles/_main/tools/agents/"
+            "cron_install.py", {}))
         self.assertEqual(cron_install.default_repo(
             "/anywhere/runfiles/x.py", {"BUILD_WORKSPACE_DIRECTORY": "/m"}),
             "/m")
+        self.assertEqual(cron_install.default_repo(
+            "/m/tools/agents/cron_install.py", {}), "/m")
+
+    def test_a_relative_repository_is_made_absolute(self):
+        out = io.StringIO()
+        cron_install.main(
+            ["--table", self.table, "--repo", ".", "--home", "/h",
+             "--crontab", self.crontab, "--backup-dir", self.backups,
+             "--dry-run"], out, io.StringIO())
+        self.assertIn(f"cd {os.getcwd()} &&", out.getvalue())
+
+    def test_the_backup_is_private_to_the_user(self):
+        self.seed("0 0 * * * keep-me\n")
+        self.run_main()
+        path = os.path.join(self.backups, os.listdir(self.backups)[0])
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+
+    def test_the_backup_is_saved_before_the_crontab_is_read_again(self):
+        self.seed("0 0 * * * keep-me\n")
+        os.environ["FAKE_CRONTAB_CHANGE_ON_READ"] = "1"
+        self.run_main()
+        self.assertEqual(len(os.listdir(self.backups)), 1)
 
     def test_the_repository_and_paths_are_quoted(self):
         out = io.StringIO()
@@ -236,14 +267,16 @@ class CronInstallTest(unittest.TestCase):
         os.remove(self.table)
         status, _, err = self.run_main()
         self.assertEqual(status, 1)
-        self.assertIn("cannot read", err)
+        self.assertIn("cannot read the table", err)
 
     def test_a_crontab_that_cannot_be_written_is_an_error(self):
         with open(self.crontab, "w", encoding="utf-8") as f:
-            f.write(FAILING_CRONTAB)
+            f.write(UNWRITABLE_CRONTAB)
         status, _, err = self.run_main()
         self.assertEqual(status, 1)
-        self.assertIn("crontab", err)
+        self.assertIn("the crontab: ", err)
+        self.assertIn("cannot write the spool", err)
+        self.assertFalse(os.path.exists(self.store))
 
     def test_the_checked_in_table_is_valid(self):
         here = os.path.dirname(os.path.abspath(cron_install.__file__))

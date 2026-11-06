@@ -5318,7 +5318,7 @@ stands, drops those whose NAME left the table, appends new rows and keeps
 every other line, so lines appended later do not make `--check` fail.
 `crontab -l` exits 1 for any error, so only its "no crontab for USER"
 message counts as an empty crontab; any other failure stops the run. Before
-it replaces a crontab that has content it saves the old one to
+it replaces a crontab that has content, it saves the old one to
 `~/.cache/dcfs/crontab.before-STAMP` and prints the path, and it writes
 nothing if the crontab changed since it read it. If an unmarked line already
 runs a table command (the script and its first argument), it refuses and
@@ -5326,7 +5326,8 @@ names that line; remove it by hand once. That check is a best-effort guard:
 a job run through a wrapper is not seen. The repository defaults to
 `$BUILD_WORKSPACE_DIRECTORY`, else the checkout the file is in; a lane is not
 accepted as a default, so pass `--repo`. `--dry-run` prints the crontab it
-would write; `--check` exits 1 when the installed one differs.
+would write; `--check` exits 1 when the installed one differs. To pause a
+job, remove its row and run the installer again.
 
 A job whose message names a quota source, a plan or a price (the dated
 one-off wakeups) is not a table row: it stays in the local crontab. Those

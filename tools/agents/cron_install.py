@@ -15,10 +15,10 @@ Each job becomes one crontab line ending in the marker `# dcfs-cron: NAME`.
 marker as one.) The installer owns the lines that end in the marker and no
 others: it replaces each where it stands, drops those whose NAME left the
 table, appends the new rows, and keeps every other line as it is. Before it
-replaces a crontab that has content it saves the old one under
+replaces a crontab that has content, it saves the old one under
 ~/.cache/dcfs and prints the path. It refuses to write a crontab that
 changed since it read it. As a best-effort guard against a job running
-twice it also refuses when an unmarked line already runs a table command;
+twice, it also refuses when an unmarked line already runs a table command;
 remove that line by hand once.
 
 The repository defaults to $BUILD_WORKSPACE_DIRECTORY, else the checkout this
@@ -43,6 +43,8 @@ PATH_DIRS = (".local/bin", ".npm-packages/bin")
 PATH_SYSTEM = "/usr/local/bin:/usr/bin:/bin"
 DEFAULT_TABLE = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "cron.tsv")
+# A crontab can hold a mail address and the arguments of private jobs.
+BACKUP_MODE = 0o600
 FIELDS = 4
 SCHEDULE_FIELDS = 5
 
@@ -160,16 +162,20 @@ def merge(existing, rows, repo, home):
     return "\n".join(lines) + "\n", clashes
 
 
+def usable_repo(path):
+    """Whether cron may cd into `path`: a lane is gone when its work is
+    merged, and a runfiles tree only exists while Bazel keeps it."""
+    parts = path.split(os.sep)
+    return "lanes" not in parts and not any(
+        part.endswith(".runfiles") for part in parts)
+
+
 def default_repo(script, environ):
     """The repository cron should cd into, or None when only a lane or a
     runfiles tree is known and --repo must say."""
-    if environ.get("BUILD_WORKSPACE_DIRECTORY"):
-        return environ["BUILD_WORKSPACE_DIRECTORY"]
-    root = os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.abspath(script))))
-    if "lanes" in root.split(os.sep):
-        return None
-    return root
+    root = environ.get("BUILD_WORKSPACE_DIRECTORY") or os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(script))))
+    return root if usable_repo(root) else None
 
 
 def read_crontab(program):
@@ -201,7 +207,9 @@ def save_backup(directory, text):
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime(
         "%Y%m%dT%H%M%S%fZ")
     path = os.path.join(directory, f"crontab.before-{stamp}")
-    with open(path, "x", encoding="utf-8") as f:
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                         BACKUP_MODE)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as f:
         f.write(text)
     return path
 
@@ -219,7 +227,8 @@ def main(argv, out=None, err=None):
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
-    repo = args.repo or default_repo(__file__, os.environ)
+    repo = (os.path.abspath(args.repo) if args.repo
+            else default_repo(__file__, os.environ))
     if not repo:
         print("cron_install: this is a lane or a runfiles tree, not the "
               "main checkout; pass --repo", file=err)
@@ -228,12 +237,16 @@ def main(argv, out=None, err=None):
     try:
         with open(args.table, encoding="utf-8") as f:
             rows = parse_table(f.read())
-        existing = read_crontab(args.crontab)
     except OSError as e:
-        print(f"cron_install: cannot read {e}", file=err)
+        print(f"cron_install: cannot read the table: {e}", file=err)
         return 1
     except TableError as e:
         print(f"cron_install: {e}", file=err)
+        return 1
+    try:
+        existing = read_crontab(args.crontab)
+    except OSError as e:
+        print(f"cron_install: the crontab: {e}", file=err)
         return 1
     text, clashes = merge(existing, rows, repo, args.home)
     for name, line in clashes:
@@ -252,16 +265,16 @@ def main(argv, out=None, err=None):
               file=err)
         return 1
     try:
+        if existing:
+            print(f"cron_install: old crontab saved to "
+                  f"{save_backup(backup_dir, existing)}", file=out)
         if read_crontab(args.crontab) != existing:
             print("cron_install: the crontab changed while it was being "
                   "merged; nothing written, run again", file=err)
             return 1
-        if existing:
-            print(f"cron_install: old crontab saved to "
-                  f"{save_backup(backup_dir, existing)}", file=out)
         write_crontab(args.crontab, text)
     except OSError as e:
-        print(f"cron_install: crontab: {e}", file=err)
+        print(f"cron_install: the crontab: {e}", file=err)
         return 1
     print(f"cron_install: installed {len(rows)} jobs", file=out)
     return 0
