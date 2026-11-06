@@ -1215,7 +1215,9 @@ or unmodelled and the planned step that would address it, if there is one.
 - `bazel test //tools:repo_shape_test` sees only what Bazel's sandbox sees;
   untracked files in the workspace are not part of the sandbox's inputs. The
   check that sees untracked files is `python3 -I tools/repo_shape.py` run from
-  the checkout.
+  the checkout, a direct route that [everything goes through
+  Bazel](/docs/rules/style/everything-through-bazel.md) allows only until F568
+  gives the check a Bazel route.
 
 ## How to check these claims yourself
 

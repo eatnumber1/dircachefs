@@ -1289,8 +1289,13 @@ its observability merged.
   cited, and report it as decided. A recorded code comment giving a convenience
   reason is not a reason to ask. Ask only when principles conflict, none applies
   or the cost is out of proportion, and say which. A question no principle or
-  ruling settles is asked freely. Asking needs no formal gate or question list
-  (russ, 2026-10-27, declining questions generated from the follow-up rows: "I'm
+  ruling settles is asked freely, once derivation and measurement are tried: a
+  question whose answer can be derived or measured goes to the subject expert
+  first, and russ gets only what no principle or measurement settles (Main,
+  2026-11-06, after russ, on a threshold Main had put to him: "I want our
+  statistician (Hoare?) to figure out the right answer and not just ask us to
+  make something up."). Asking needs no formal gate or question list (russ,
+  2026-10-27, declining questions generated from the follow-up rows: "I'm
   concerned you'll follow it too strictly. You should feel free to ask me
   questions without beauraucracy."): the check is a quick look at the row,
   `docs/plan/log.md` or the transcript for a ruling russ already gave (that day
