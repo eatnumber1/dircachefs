@@ -189,8 +189,10 @@ def session_state(kind, target, session_dir):
 def session_route(kind, target, session_dir, dispatcher_state):
     """(state file, error) of a dispatcher route: the foreman session's state
     file when the route is a persistent coordinator's and one is found, the
-    DCFS_DISPATCHER_STATE first (it must be a file, else an error), then one
-    beside the log; (None, None) when the route is resumed as before."""
+    DCFS_DISPATCHER_STATE first (it must be a file, else an error; unlike
+    session_state it is the operator's explicit choice and its `session` is
+    not compared with the route's id), then one beside the log; (None, None)
+    when the route is resumed as before."""
     if kind not in SESSION_KINDS:
         return None, None
     if dispatcher_state:

@@ -37,7 +37,7 @@ class WakeTest(unittest.TestCase):
         self.pending = os.path.join(tmp.name, "sub", "pending")
 
     def write_switch(self, text):
-        with open(self.switch, "w") as f:
+        with open(self.switch, "w", encoding="utf-8") as f:
             f.write(text)
 
     def wake(self, runner, message="hello"):
@@ -153,7 +153,7 @@ class WakeTest(unittest.TestCase):
     def unwritable_log(self):
         # A regular file where the log's directory should be.
         blocker = os.path.join(os.path.dirname(self.switch), "blocker")
-        with open(blocker, "w"):
+        with open(blocker, "w", encoding="utf-8"):
             pass
         self.log = os.path.join(blocker, "wake.log")
 
@@ -194,7 +194,7 @@ class WakeTest(unittest.TestCase):
         directory = os.path.join(os.path.dirname(self.log), "sessions")
         os.makedirs(directory)
         state = os.path.join(directory, "foreman-3.session.json")
-        with open(state, "w") as f:
+        with open(state, "w", encoding="utf-8") as f:
             json.dump({"lane": "/lane", "model": "opus", "backend": "claude",
                        "session": session}, f)
         return directory, state
@@ -221,7 +221,7 @@ class WakeTest(unittest.TestCase):
         state = os.path.join(os.path.dirname(self.log),
                              "foreman-3.session.json")
         os.makedirs(os.path.dirname(state))
-        with open(state, "w") as f:
+        with open(state, "w", encoding="utf-8") as f:
             json.dump({"session": "abc-123"}, f)
         runner = FakeRunner(0, "")
 
@@ -239,7 +239,7 @@ class WakeTest(unittest.TestCase):
         # that file, with no state file beside the log to find.
         state = os.path.join(os.path.dirname(self.log), "mine.json")
         os.makedirs(os.path.dirname(state))
-        with open(state, "w") as f:
+        with open(state, "w", encoding="utf-8") as f:
             json.dump({"session": "abc-123"}, f)
         runner = FakeRunner(0, "")
 
@@ -265,6 +265,7 @@ class WakeTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("DCFS_DISPATCHER_STATE", err.getvalue())
         self.assertEqual(runner.calls, [])
+        self.assertTrue(os.listdir(self.pending))
 
     def test_a_failed_send_is_kept_like_a_failed_delivery(self):
         directory, _ = self.sessions()
