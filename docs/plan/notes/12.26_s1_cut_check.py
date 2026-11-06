@@ -250,7 +250,13 @@ def run_self_checks(modules_by_name, base_bytes):
             "dcfs_ns_reads.tla: body has 75 lines, expected 85",
         )
     except AssertionError as err:
-        results.append(("wrong_reason_rejected", f"PASS: {err}"))
+        msg = str(err)
+        if "failed for wrong reason" not in msg:
+            raise AssertionError(
+                "self-check wrong_reason_rejected caught wrong "
+                f"AssertionError: expected 'failed for wrong reason' in {msg!r}"
+            ) from err
+        results.append(("wrong_reason_rejected", f"PASS: {msg}"))
     else:
         raise AssertionError(
             "self-check wrong_reason_rejected failed to catch wrong reason"
