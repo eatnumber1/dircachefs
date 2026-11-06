@@ -489,6 +489,26 @@ TEST_F(MigrateTest, AFailedV6UpgradeLeavesTheDatabaseAtV6) {
               IsOkAndHolds(2));
 }
 
+// The same when the script succeeds and the version it wrote cannot be read
+// back: a trigger deletes the cache_state row as the version becomes 7.
+TEST_F(MigrateTest, AV6UpgradeWhoseVersionCannotBeReadLeavesTheDatabaseAtV6) {
+  RootIdentity root = TestRoot();
+  ASSERT_THAT(Migrate(db_, root), IsOk());
+  ASSERT_THAT(DowngradeToV6(db_), IsOk());
+  ASSERT_THAT(db_.ExecScript(R"sql(
+    CREATE TRIGGER drop_state AFTER UPDATE OF schema_version ON cache_state
+        WHEN NEW.schema_version = 7 BEGIN
+      DELETE FROM cache_state;
+    END;
+  )sql"),
+              IsOk());
+
+  EXPECT_THAT(Migrate(db_, root),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(6));
+}
+
 TEST_F(MigrateTest, WrongSchemaVersionFailsPrecondition) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());

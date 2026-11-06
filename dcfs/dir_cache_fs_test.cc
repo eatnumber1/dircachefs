@@ -5830,7 +5830,7 @@ TEST_F(DirCacheFSTest, IdentityCheckRefusesAnotherBirthTimeBehindTheHandle) {
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * doctor,
       db_.Prepared("UPDATE inodes SET btime_s = ?, btime_ns = ? WHERE id = ?"));
-  ASSERT_THAT(doctor->BindAll(static_cast<int64_t>(0), int64_t{5}, f), IsOk());
+  ASSERT_THAT(doctor->BindAll(int64_t{0}, int64_t{5}, f), IsOk());
   ASSERT_THAT(doctor->ExecuteOnce(), IsOk());
 
   EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
@@ -5859,9 +5859,20 @@ TEST_F(DirCacheFSTest, IdentityCheckRefusesABirthTimeOffByANanosecond) {
   Forget(f, 1);
 }
 
+// The inodes whose out-of-band change dcfs noticed (ReconcileAttrs).
+class OutOfBandRecorder final : public ProtocolEvents {
+ public:
+  void OutOfBandChange(Context &, events::Ino id) override {
+    noticed.push_back(id);
+  }
+  std::vector<events::Ino> noticed;
+};
+
 // A listing that finds the row's inode and generation but another birth
 // time (a nanosecond off) does not reuse the row: the name gets a new
-// object.
+// object. The row's size is doctored too, so that reusing the row would be
+// seen: ReconcileAttrs would notice the size and report an out-of-band
+// change of the row.
 TEST_F(DirCacheFSTest, ListingDoesNotReuseARowWithAnotherBirthTime) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/x"));
@@ -5873,19 +5884,24 @@ TEST_F(DirCacheFSTest, ListingDoesNotReuseARowWithAnotherBirthTime) {
   ASSERT_NE(btime.tv_sec, 0) << "ext4 reports birth times";
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * doctor,
-      db_.Prepared("UPDATE inodes SET btime_ns = ? WHERE id = ?"));
+      db_.Prepared("UPDATE inodes SET btime_ns = ?, size = size + 1 "
+                   "WHERE id = ?"));
   ASSERT_THAT(doctor->BindAll(static_cast<int64_t>(btime.tv_nsec ^ 1), x),
               IsOk());
   ASSERT_THAT(doctor->ExecuteOnce(), IsOk());
+  OutOfBandRecorder recorder;
+  observers_->Add(&recorder);
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE directories SET "
                                     "children_complete = 0 WHERE inode = ",
                                     d)),
               IsOk());
 
-  EXPECT_THAT(List(d, false),
-              IsOkAndHolds(UnorderedElementsAre(".", "..", "x")));
+  absl::StatusOr<std::vector<std::string>> names = List(d, false);
   ASSERT_OK_AND_ASSIGN(InodeId x_again, Id("x", d));
+  observers_->Remove(&recorder);
+  EXPECT_THAT(names, IsOkAndHolds(UnorderedElementsAre(".", "..", "x")));
   EXPECT_NE(x_again, x);
+  EXPECT_THAT(recorder.noticed, Not(Contains(x)));
 }
 
 // ... and a file replaced behind dcfs's back (unlinked and created again,
