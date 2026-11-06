@@ -601,9 +601,8 @@ py_test(
     deps = [":citation_screen_lib"],
 )
 
-# Checks the citations of a research note (URLs, arXiv titles, quoted numbers,
-# repository lines) before a fact-checker reads it. The tests inject the
-# fetcher: no test touches the network. See README.md in this directory.
+# Scores narrow slice screens on the keyed defect, with one-sided
+# Clopper-Pearson bounds. See README.md in this directory.
 py_library(
     name = "slice_score_lib",
     srcs = ["slice_score.py"],
@@ -627,6 +626,9 @@ py_test(
     deps = [":slice_score_lib"],
 )
 
+# Checks the citations of a research note (URLs, arXiv titles, quoted numbers,
+# repository lines) before a fact-checker reads it. The tests inject the
+# fetcher: no test touches the network. See README.md in this directory.
 py_library(
     name = "research_check_lib",
     srcs = ["research_check.py"],

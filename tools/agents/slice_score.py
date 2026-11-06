@@ -22,11 +22,13 @@ A clean unit whose verdict is not MERGE is an alarm. Its findings go to the
 error stream for a person to adjudicate. A unit with no VERDICT line is
 unanswered.
 
-Prints one TSV row per (TAG, slice) of KEYS, with exact Clopper-Pearson 95%
-bounds: recall_lo for hits/positives and alarm_hi for alarms/cleans. The bar
-these feed is docs/plan/notes/slice-screen-bar-2026-11-06.md.
+Prints one TSV row per (TAG, slice) of KEYS, with exact one-sided
+Clopper-Pearson 95% bounds: recall_lo for hits/positives and alarm_hi for
+alarms/cleans. The bar these feed is
+docs/plan/notes/slice-screen-bar-2026-11-06.md.
 """
 
+import argparse
 import csv
 import dataclasses
 import math
@@ -35,10 +37,10 @@ import re
 import sys
 
 # A finding row of the review format: "should | path:line | text", optionally
-# after a list marker.
-FINDING = re.compile(r"^\W{0,3}(blocker|must|should)\s*\|\s*([^|]*)\|(.*)$")
-VERDICT = re.compile(r"VERDICT\W{0,20}(MERGE|FIX|BLOCK)")
-# Two-sided 95% intervals, as in the bar note.
+# after a list marker. \W skips markup but never a word.
+FINDING = re.compile(r"^\W*(blocker|must|should)\s*\|\s*([^|]*)\|(.*)$")
+VERDICT = re.compile(r"VERDICT\W*(MERGE|FIX|BLOCK)")
+# One-sided 95% bounds, as the bar note's cp_lower: each tail holds 5%.
 ALPHA = 0.05
 COLUMNS = ("model", "slice", "hits", "positives", "recall_lo", "alarms",
            "cleans", "alarm_hi", "verdict_fix", "unanswered")
@@ -60,34 +62,38 @@ def binomial_cdf(k, n, p):
 
 
 def bisect(f, target):
-    """The p in [0, 1] where the increasing function f reaches target."""
+    """The p in [0, 1] where the increasing function f reaches target.
+
+    Halves until the midpoint equals an end: no float lies between them.
+    """
     lo, hi = 0.0, 1.0
-    for _ in range(100):
+    while True:
         mid = (lo + hi) / 2
+        if mid in (lo, hi):
+            return mid
         if f(mid) < target:
             lo = mid
         else:
             hi = mid
-    return (lo + hi) / 2
 
 
 def clopper_pearson(k, n):
-    """The exact two-sided 95% interval of k successes in n, or (None, None)."""
+    """The exact one-sided 95% lower and upper bounds of k in n, or Nones."""
     if n == 0:
         return None, None
     lo = 0.0
     if k > 0:
-        lo = bisect(lambda p: 1 - binomial_cdf(k - 1, n, p), ALPHA / 2)
+        lo = bisect(lambda p: 1 - binomial_cdf(k - 1, n, p), ALPHA)
     hi = 1.0
     if k < n:
-        hi = bisect(lambda p: 1 - binomial_cdf(k, n, p), 1 - ALPHA / 2)
+        hi = bisect(lambda p: 1 - binomial_cdf(k, n, p), 1 - ALPHA)
     return lo, hi
 
 
 def read_answer(path):
     """The last verdict of a worker.out, or None, and its findings."""
     try:
-        with open(path, errors="replace") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
     except FileNotFoundError:
         return None, []
@@ -105,7 +111,7 @@ def names_defect(findings, row):
 
 def score(keys, runs, tag, err):
     """Scores TAG's runs against KEYS: a dict of slice name to Slice."""
-    with open(keys, newline="") as f:
+    with open(keys, encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
     result = {}
     for row in rows:
@@ -136,10 +142,13 @@ def bound(value):
 
 
 def main(argv, out=sys.stdout, err=sys.stderr):
-    if len(argv) < 3:
-        print("usage: slice_score.py KEYS RUNS TAG...", file=err)
-        return 2
-    keys, runs, tags = argv[0], argv[1], argv[2:]
+    parser = argparse.ArgumentParser(
+        description="Keyed per-slice scoring of narrow screen runs.")
+    parser.add_argument("keys", help="the keys TSV")
+    parser.add_argument("runs", help="the directory of the runs")
+    parser.add_argument("tags", nargs="+", help="the runs' tags")
+    args = parser.parse_args(argv)
+    keys, runs, tags = args.keys, args.runs, args.tags
     writer = csv.writer(out, delimiter="\t", lineterminator="\n")
     writer.writerow(COLUMNS)
     for tag in tags:

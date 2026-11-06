@@ -23,22 +23,23 @@ def other(unit, slice_name, kind, file_re="", text_re=""):
 class ClopperPearsonTest(unittest.TestCase):
 
     def test_zero_successes_has_the_closed_form_upper_bound(self):
-        # For k = 0 the upper bound is 1 - (alpha/2)^(1/n).
+        # One-sided, as the bar note: for k = 0 the upper bound is
+        # 1 - alpha^(1/n).
         lo, hi = slice_score.clopper_pearson(0, 4)
         self.assertEqual(lo, 0.0)
-        self.assertAlmostEqual(hi, 1 - 0.025 ** (1 / 4), places=6)
+        self.assertAlmostEqual(hi, 1 - 0.05 ** (1 / 4), places=6)
 
     def test_all_successes_has_the_closed_form_lower_bound(self):
-        # For k = n the lower bound is (alpha/2)^(1/n), about 0.753 for 13.
+        # For k = n the lower bound is alpha^(1/n), about 0.794 for 13.
         lo, hi = slice_score.clopper_pearson(13, 13)
-        self.assertAlmostEqual(lo, 0.025 ** (1 / 13), places=6)
+        self.assertAlmostEqual(lo, 0.05 ** (1 / 13), places=6)
         self.assertEqual(hi, 1.0)
 
     def test_interior_bounds_match_the_beta_quantiles(self):
-        # scipy.stats.beta.ppf(0.025, 1, 12) and beta.ppf(0.975, 2, 11).
+        # scipy.stats.beta.ppf(0.05, 1, 12) and beta.ppf(0.95, 2, 11).
         lo, hi = slice_score.clopper_pearson(1, 12)
-        self.assertAlmostEqual(lo, 0.0021081, places=5)
-        self.assertAlmostEqual(hi, 0.3847979, places=5)
+        self.assertAlmostEqual(lo, 0.0042653, places=5)
+        self.assertAlmostEqual(hi, 0.3386807, places=5)
 
     def test_no_trials_has_no_bounds(self):
         self.assertEqual(slice_score.clopper_pearson(0, 0), (None, None))
@@ -53,13 +54,14 @@ class ScoreTest(unittest.TestCase):
 
     def keys(self, rows):
         path = os.path.join(self.runs, "keys.tsv")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(HEADER + "".join("\t".join(r) + "\n" for r in rows))
         return path
 
     def worker(self, run, unit, text):
         os.makedirs(os.path.join(self.runs, run, unit))
-        with open(os.path.join(self.runs, run, unit, "worker.out"), "w") as f:
+        with open(os.path.join(self.runs, run, unit, "worker.out"), "w",
+                  encoding="utf-8") as f:
             f.write(text)
 
     def score(self, rows, tag="m"):
@@ -127,6 +129,12 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(lines[0].split("\t")[:4],
                          ["model", "slice", "hits", "positives"])
         self.assertEqual(lines[1].split("\t")[:4], ["m", "tests", "1", "1"])
+
+    def test_main_without_a_tag_is_a_usage_error(self):
+        keys = self.keys([pos("c10", "tests", "x", "y")])
+        with self.assertRaises(SystemExit) as raised:
+            slice_score.main([keys, self.runs], io.StringIO(), io.StringIO())
+        self.assertEqual(raised.exception.code, 2)
 
 
 if __name__ == "__main__":

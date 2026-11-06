@@ -5238,8 +5238,9 @@ should whose location matches `file_re` and whose text matches `text_re`. A
 mention in the per-rule summary or in a nit does not count. A clean unit with
 a verdict other than MERGE is an alarm, and its findings go to stderr for a
 person to adjudicate. The output is one TSV row per tag and slice: hits,
-positives, `recall_lo`, alarms, cleans, `alarm_hi` (exact Clopper-Pearson 95%
-bounds), the FIX verdicts and the unanswered units. The bar the bounds are
+positives, `recall_lo`, alarms, cleans, `alarm_hi` (exact one-sided Clopper-Pearson
+95% bounds), the non-MERGE verdicts on positive units and the unanswered
+units. The bar the bounds are
 read against is `docs/plan/notes/slice-screen-bar-2026-11-06.md`.
 
 The tests are `//tools/agents:slice_score_test`.
