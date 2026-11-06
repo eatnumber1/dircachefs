@@ -72,6 +72,7 @@ add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
+| `dcfs/syscalls.cc` | `if (::uname(&names) == -1) return ErrnoToStatus(errno, "uname");` | uname(2) fails only with EFAULT for a bad pointer, and the buffer is a local struct |
 | `dcfs/metadata_cache.cc` | `RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2,` | binding an integer to a parameter of a statement that was just prepared fails only on SQLITE_RANGE or SQLITE_NOMEM, neither of which a test can cause without fault injection |
 | `dcfs/metadata_cache.cc` | `RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2, std::nullopt));` | binding NULL to a parameter of a statement that was just prepared fails only on SQLITE_RANGE or SQLITE_NOMEM, which no test can cause without fault injection |
 | `tools/agents/foreman_history.cc` | `(no coverage record)` | its tests run git, bash and python3 (foreman_history_test, host cc_tests with HOST_ONLY_COMPATIBLE), which the guest's busybox rootfs does not have, and the coverage build skips host-only tests; foreman_finish_test, foreman_prompt_test and foreman_opencode_test are guest tests and have records (F108 slice 1) |
