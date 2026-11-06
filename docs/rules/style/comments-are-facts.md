@@ -8,6 +8,7 @@ section: 1.6a
 order: 70
 layout: bullet
 title: Comments are facts at the line
+slice: [facts]
 index: style
 index_order: 940
 index_with: adl-hooks-hidden-friends

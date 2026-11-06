@@ -8,6 +8,7 @@ section: 2
 order: 80
 layout: bullet
 title: EXPECT, not ASSERT
+slice: [tests]
 index: tests
 index_order: 270
 index_with: test-against-minimum-kernel

@@ -8,6 +8,7 @@ section: 1.6b
 order: 20
 layout: bullet
 title: Tests may crash on what is not under test
+slice: [tests]
 index: tests
 index_order: 100
 index_text: Tests may crash on what is not under test, but ASSERT/EXPECT only the property under test (russ, 2026-10-09/11).

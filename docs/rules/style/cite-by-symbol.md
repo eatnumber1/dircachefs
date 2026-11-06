@@ -8,6 +8,7 @@ section: 1.9
 order: 75
 layout: block
 title: Cite this repository by symbol, not by line
+slice: [facts]
 index: style
 index_order: 825
 index_text: Durable text that cites this repository (notes, docs, READMEs, code comments) cites a path and a symbol, never a line; an external source at an immutable pin keeps path:line and its version; a review or report cites file:line (russ, 2026-11-01).

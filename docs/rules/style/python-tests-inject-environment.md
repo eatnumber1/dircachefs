@@ -8,6 +8,7 @@ section: 5
 order: 40
 layout: bullet
 title: Python tests inject the environment
+slice: [tests]
 index: style
 index_order: 870
 index_text: Python, split out of a larger rule:

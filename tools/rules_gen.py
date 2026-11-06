@@ -3,7 +3,7 @@
 
 A rule is one Markdown file, docs/rules/<topic>/<name>.md, with front matter
 (a small YAML subset: `key: value`, and `[a, b]` for the list keys
-`mechanized` and `audience`; any other value is a string):
+`mechanized`, `audience` and `slice`; any other value is a string):
 
 - id: `rule-<name>`, the file name with a prefix;
 - kind: local, enforces, overrides or law;
@@ -14,6 +14,8 @@ A rule is one Markdown file, docs/rules/<topic>/<name>.md, with front matter
   `style_matcher:<name>`;
 - audience: who reads the rule (author, style-review, fact-check,
   correctness, protocol, orchestrator, rules);
+- slice: optional, the reviewer slices the rule is in (a list of names, each
+  with a template docs/rules/slices/_NAME.md; see below);
 - strength: rule or guidance;
 - section and order: where the rule sits in the guide page (the section key
   names a `<!-- rules: KEY -->` slot of docs/rules/<topic>/_sections.md; rules
@@ -34,6 +36,13 @@ A rule is one Markdown file, docs/rules/<topic>/<name>.md, with front matter
 - the topic indexes are written from the templates docs/rules/_index-<name>.md:
   the text around the list, which stands where the `<!-- index list -->` line
   is.
+
+A slice is a named set of rules one reviewer checks in full (F577,
+docs/plan/notes/review-without-sampling-2026-11-05.md, part 2). Its template,
+docs/rules/slices/_NAME.md, is written by hand: front matter with
+`applies_to` (a list of path globs, matched against the paths a change
+touches) and `screen` (`unscreened`, until a slice has passed a screen), then
+a short text saying what the slice covers. The directory is not a topic.
 
 A stub is a rule file of a topic with no guide page (docs/rules/google/): it
 has `source: <guide>#<anchor>` (a section of a pinned external guide) in
@@ -56,7 +65,10 @@ with the committed files, in `--check` mode:
   check enforces (the orchestrator's rules are read through index-process.md
   and have no reviewer index);
 - docs/rules/index-<name>.md: each topic index, from its template;
-- docs/rules/mechanized.md: each rule with the checks that enforce it.
+- docs/rules/mechanized.md: each rule with the checks that enforce it;
+- docs/rules/slices/NAME.md: for each slice template, the template's text, the
+  full text of each rule that names the slice (by rule id) and the report the
+  slice's reviewer answers with. It is the reviewer's whole rule set.
 
 `bazel run //tools:rules_gen -- --write` rewrites them.
 """
@@ -87,6 +99,11 @@ INDEX_TEMPLATE = RULES_DIR + "/_index-%s.md"
 INDEX_PAGE = RULES_DIR + "/index-%s.md"
 INDEX_TEMPLATE_RE = re.compile(r"^_index-([a-z0-9-]+)\.md$")
 INDEX_SLOT = "<!-- index list -->"
+SLICES_DIR = RULES_DIR + "/slices"
+SLICE_TEMPLATE_RE = re.compile(r"^_([a-z0-9-]+)\.md$")
+SLICE_PAGE = SLICES_DIR + "/%s.md"
+SCREENS = ("unscreened",)
+SLICE_REQUIRED = ("applies_to", "screen")
 WRITE_COMMAND = "bazel run //tools:rules_gen -- --write"
 
 KINDS = ("local", "enforces", "overrides", "law")
@@ -101,7 +118,7 @@ REQUIRED = ("id", "kind", "mechanized", "audience", "strength", "section",
             "order", "layout", "title")
 STUB_REQUIRED = ("id", "kind", "source", "mechanized", "audience", "strength",
                  "section", "order", "title")
-LIST_KEYS = ("mechanized", "audience")
+LIST_KEYS = ("mechanized", "audience", "slice", "applies_to")
 SOURCE_RE = re.compile(r"^[a-z]+#[^\s#]+$")
 NAME_RE = re.compile(r"^[a-z0-9-]+$")
 SLOT_RE = re.compile(r"^<!-- rules: (\S+) -->$")
@@ -111,6 +128,7 @@ UNBREAKABLE_SPACE = "\0"
 WIDTH = 80
 
 Rule = collections.namedtuple("Rule", "path topic name fields body")
+Slice = collections.namedtuple("Slice", "path name fields body")
 
 
 def rule_id(rule):
@@ -128,8 +146,8 @@ def checks(rule):
 def parse_front_matter(text):
     """(fields, body) of a rule file; ValueError if it has no front matter.
 
-    A value is a string, or for `mechanized` and `audience` a list of strings
-    (`none` is the empty list for `mechanized`).
+    A value is a string, or for the LIST_KEYS a list of strings (`none` is
+    the empty list for `mechanized`).
     """
     if not text.startswith("---\n"):
         raise ValueError("has no front matter")
@@ -169,7 +187,8 @@ def rule_problems(path, name, fields):
     if not NAME_RE.match(name):
         problems.append("%s: the file name is not lowercase letters, digits "
                         "and hyphens" % path)
-    allowed = set(required) | (set() if stub else set(INDEX_KEYS))
+    allowed = set(required) | (set() if stub else set(INDEX_KEYS) |
+                               {"slice"})
     for key in sorted(set(fields) - allowed):
         problems.append("%s: unknown key %s" % (path, key))
     if fields["id"] != "rule-" + name:
@@ -215,7 +234,8 @@ def topic_dirs(root):
     if not os.path.isdir(base):
         return []
     return sorted(name for name in os.listdir(base)
-                  if os.path.isdir(os.path.join(base, name)))
+                  if os.path.isdir(os.path.join(base, name)) and
+                  RULES_DIR + "/" + name != SLICES_DIR)
 
 
 def read_text(root, path):
@@ -306,6 +326,54 @@ def index_problems(root, rules):
     return problems
 
 
+def slice_templates(root):
+    """{name: path} of the slice templates, docs/rules/slices/_NAME.md."""
+    base = os.path.join(root, SLICES_DIR)
+    if not os.path.isdir(base):
+        return {}
+    found = {}
+    for name in sorted(os.listdir(base)):
+        match = SLICE_TEMPLATE_RE.match(name)
+        if match:
+            found[match.group(1)] = "%s/%s" % (SLICES_DIR, name)
+    return found
+
+
+def read_slices(root):
+    """({name: Slice}, [problem]) for the valid slice templates of the tree."""
+    slices, problems = {}, []
+    for name, path in slice_templates(root).items():
+        try:
+            fields, body = parse_front_matter(read_text(root, path))
+        except ValueError as error:
+            problems.append("%s: %s" % (path, error))
+            continue
+        missing = [k for k in SLICE_REQUIRED if k not in fields]
+        found = (["%s: front matter lacks %s" % (path, ", ".join(missing))]
+                 if missing else [])
+        found += ["%s: unknown key %s" % (path, key)
+                  for key in sorted(set(fields) - set(SLICE_REQUIRED))]
+        if not missing:
+            if not isinstance(fields["applies_to"], list) or not (
+                    fields["applies_to"]):
+                found.append("%s: applies_to is not a non-empty list" % path)
+            if fields["screen"] not in SCREENS:
+                found.append("%s: screen %s is not one of %s" %
+                             (path, fields["screen"], ", ".join(SCREENS)))
+        problems += found
+        if not found:
+            slices[name] = Slice(path, name, fields, body)
+    return slices, problems
+
+
+def slice_problems(root, rules):
+    """The rules that name a slice with no template."""
+    templates = slice_templates(root)
+    return ["%s: slice %s has no %s/_%s.md" % (r.path, name, SLICES_DIR, name)
+            for r in rules for name in r.fields.get("slice", [])
+            if name not in templates]
+
+
 def read_rules(root):
     """([Rule], [problem]) for every topic directory under docs/rules/."""
     rules, problems = [], []
@@ -348,7 +416,8 @@ def read_rules(root):
             problems += found
             if not found:
                 rules.append(Rule(path, topic, name, fields, body))
-    return rules, problems + index_problems(root, rules)
+    return rules, (problems + index_problems(root, rules) +
+                   slice_problems(root, rules))
 
 
 def ordered(rules):
@@ -531,6 +600,41 @@ def index_page(root, name, rules):
             template.replace(INDEX_SLOT, "\n".join(lines)))
 
 
+REPORT_FORMAT = """\
+## Report
+
+Answer with one line for each rule above, in this order, each rule once:
+
+    RULE-ID pass|finding|n/a evidence
+
+- `pass`: the change follows the rule; the evidence is the file:line you
+  looked at.
+- `finding`: the change breaks the rule; the evidence is the file:line and
+  what is wrong.
+- `n/a`: the rule does not apply to this change; the evidence says why.
+
+A rule left out of the report is a refusal, not a pass.
+"""
+
+
+def slice_page(root, one, rules):
+    members = sorted(
+        (r for r in rules if one.name in r.fields.get("slice", [])),
+        key=rule_id)
+    out = [header("%s/_%s.md and the rules' front matter" %
+                  (SLICES_DIR, one.name)),
+           "# Slice: %s\n\n%s" % (one.name, one.body.rstrip("\n")),
+           "Applies to: " + ", ".join("`%s`" % g
+                                      for g in one.fields["applies_to"]) + ".",
+           "## Rules"]
+    for rule in members:
+        out.append("### %s (`%s`)\n\nFile: %s" %
+                   (title(rule), rule_id(rule), rule.path))
+        out.append(rule.body.rstrip("\n"))
+    out.append(REPORT_FORMAT.rstrip("\n"))
+    return "\n\n".join(out) + "\n"
+
+
 def generate(root):
     """{path: text} of every generated file for the rule files under root."""
     rules, _ = read_rules(root)
@@ -548,6 +652,8 @@ def generate(root):
     out[MECHANIZED_TABLE] = mechanized_table(rules)
     for name in index_templates(root):
         out[INDEX_PAGE % name] = index_page(root, name, rules)
+    for name, one in read_slices(root)[0].items():
+        out[SLICE_PAGE % name] = slice_page(root, one, rules)
     return out
 
 
@@ -567,6 +673,12 @@ def stale(root):
             path = "%s/%s" % (RULES_DIR, name)
             if REVIEWER_RE.match(path) and path not in expected:
                 found.append((path, "is generated from no rule"))
+        base = os.path.join(root, SLICES_DIR)
+        for name in sorted(os.listdir(base) if os.path.isdir(base) else ()):
+            path = "%s/%s" % (SLICES_DIR, name)
+            if name.endswith(".md") and not name.startswith("_") and (
+                    path not in expected):
+                found.append((path, "is generated from no template"))
     return found
 
 
@@ -577,7 +689,7 @@ def write(root, expected):
         with open(full, "w", encoding="utf-8") as f:
             f.write(text)
     for path, reason in stale(root):
-        if reason == "is generated from no rule":
+        if reason.startswith("is generated from no "):
             os.remove(os.path.join(root, path))
 
 
@@ -592,6 +704,7 @@ def main(argv):
                       help="fail if a generated file is not current")
     args = parser.parse_args(argv)
     _, problems = read_rules(args.root)
+    problems += read_slices(args.root)[1]
     for message in problems:
         print(message)
     if problems:

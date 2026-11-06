@@ -8,6 +8,7 @@ section: report-only-observed
 order: 10
 layout: bullet
 title: Report only observed
+slice: [evidence]
 index: process
 index_order: 140
 index_with: two-failures-stop

@@ -8,6 +8,7 @@ section: 1.6a
 order: 20
 layout: bullet
 title: Do the thing, handle the failure, go on
+slice: [errors]
 index: style
 index_order: 770
 index_text: Function shape, split out of larger rules:

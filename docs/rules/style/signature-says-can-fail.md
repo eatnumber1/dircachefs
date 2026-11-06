@@ -8,6 +8,7 @@ section: 1.6a
 order: 60
 layout: bullet
 title: The signature says whether a call can fail
+slice: [errors]
 index: style
 index_order: 410
 index_with: function-shape

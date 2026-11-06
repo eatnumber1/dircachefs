@@ -8,6 +8,7 @@ section: 2
 order: 150
 layout: bullet
 title: Test tiers
+slice: [tests]
 index: tests
 index_order: 130
 index_text: Test sizes are tiers: every test declares `size` and `timeout`; `small` runs constantly, `medium` before submitting, `large` and `enormous` in CI.

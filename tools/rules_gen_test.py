@@ -793,6 +793,94 @@ class IndexTest(unittest.TestCase):
              for key in ("index", "index_order", "index_text")], found)
 
 
+class SliceTest(unittest.TestCase):
+    """Slice templates (docs/rules/slices/_NAME.md) and the slice files
+    generated from them and from the rules' `slice:` key (F577)."""
+
+    TEMPLATE = ("---\napplies_to: [dcfs/**/*.cc, tools/*.py]\n"
+                "screen: unscreened\n---\n\nThe tests slice covers tests.\n")
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        fixture(self.root)
+        write(self.root, "docs/rules/slices/_tests.md", self.TEMPLATE)
+        write(self.root, "docs/rules/style/alpha.md",
+              rule_text("alpha", order=20, body="**Alpha** is first.\n",
+                        extra="slice: [tests, errors]\n"))
+        write(self.root, "docs/rules/style/beta.md",
+              rule_text("beta", order=30, layout="bullet",
+                        body="**Beta** is a bullet.\n",
+                        extra="slice: tests\n"))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_slice_is_a_list_key(self):
+        rules, _ = rules_gen.read_rules(self.root)
+        alpha = [r for r in rules if r.name == "alpha"][0]
+        self.assertEqual(["tests", "errors"], alpha.fields["slice"])
+
+    def test_a_slice_with_no_template_is_reported(self):
+        _, problems = rules_gen.read_rules(self.root)
+        self.assertEqual(
+            ["docs/rules/style/alpha.md: slice errors has no "
+             "docs/rules/slices/_errors.md"], problems)
+
+    def test_the_slice_file_has_the_intro_the_rules_and_the_report(self):
+        write(self.root, "docs/rules/slices/_errors.md", self.TEMPLATE)
+        out = rules_gen.generate(self.root)
+        page = out["docs/rules/slices/tests.md"]
+        self.assertIn("The tests slice covers tests.", page)
+        self.assertIn("`dcfs/**/*.cc`", page)
+        positions = [page.index(s) for s in (
+            "The tests slice covers tests.", "Alpha", "**Alpha** is first.",
+            "**Beta** is a bullet.", "pass", "finding", "n/a")]
+        self.assertEqual(sorted(positions), positions)
+        self.assertIn("rule-alpha", page)
+        self.assertNotIn("**Beta**", out["docs/rules/slices/errors.md"])
+        self.assertNotIn("applies_to", page)
+
+    def test_the_slice_file_is_written_checked_and_stale_when_edited(self):
+        write(self.root, "docs/rules/slices/_errors.md", self.TEMPLATE)
+        self.assertEqual(0, rules_gen.main(["--root", self.root, "--write"]))
+        self.assertEqual(0, rules_gen.main(["--root", self.root, "--check"]))
+        write(self.root, "docs/rules/slices/tests.md", "by hand\n")
+        self.assertIn(("docs/rules/slices/tests.md", "is stale"),
+                      rules_gen.stale(self.root))
+
+    def test_a_slice_file_with_no_template_is_removed_by_write(self):
+        write(self.root, "docs/rules/slices/_errors.md", self.TEMPLATE)
+        rules_gen.main(["--root", self.root, "--write"])
+        os.remove(os.path.join(self.root, "docs/rules/slices/_errors.md"))
+        write(self.root, "docs/rules/style/alpha.md",
+              rule_text("alpha", order=20, extra="slice: tests\n"))
+        self.assertIn(("docs/rules/slices/errors.md",
+                       "is generated from no template"),
+                      rules_gen.stale(self.root))
+        rules_gen.main(["--root", self.root, "--write"])
+        self.assertFalse(os.path.exists(
+            os.path.join(self.root, "docs/rules/slices/errors.md")))
+
+    def test_the_slice_directory_is_not_a_topic(self):
+        write(self.root, "docs/rules/slices/_errors.md", self.TEMPLATE)
+        self.assertEqual([], rules_gen.read_rules(self.root)[1])
+
+    def test_a_template_without_applies_to_or_with_a_bad_screen(self):
+        write(self.root, "docs/rules/slices/_errors.md",
+              "---\nscreen: sampled\n---\n\nBody.\n")
+        slices, problems = rules_gen.read_slices(self.root)
+        self.assertEqual(
+            ["docs/rules/slices/_errors.md: front matter lacks applies_to",
+             ], problems[:1])
+        write(self.root, "docs/rules/slices/_errors.md",
+              "---\napplies_to: [a]\nscreen: sampled\n---\n\nBody.\n")
+        _, problems = rules_gen.read_slices(self.root)
+        self.assertEqual(
+            ["docs/rules/slices/_errors.md: screen sampled is not one of "
+             "unscreened"], problems)
+
+
 class CommandLineTest(unittest.TestCase):
 
     def setUp(self):

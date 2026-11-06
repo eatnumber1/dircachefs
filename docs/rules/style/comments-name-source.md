@@ -8,6 +8,7 @@ section: 1.9
 order: 60
 layout: bullet
 title: Code added for a reason names its source
+slice: [facts]
 index: style
 index_order: 490
 index_with: comments-self-explanatory

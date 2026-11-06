@@ -8,6 +8,7 @@ section: 1.12
 order: 25
 layout: bullet
 title: Measure, do not estimate
+slice: [facts]
 index: code
 index_order: 265
 index_text: Do not estimate what can be measured directly; before saying a thing has no meter, read the provider's documentation and try it (russ, 2026-11-01).

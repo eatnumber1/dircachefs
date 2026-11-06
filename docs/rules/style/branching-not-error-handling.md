@@ -8,6 +8,7 @@ section: 1.10
 order: 30
 layout: bullet
 title: Branching is not error handling
+slice: [errors]
 index: code
 index_order: 440
 index_with: backing-syscalls-only-in-backing

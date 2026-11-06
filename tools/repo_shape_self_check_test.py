@@ -4215,6 +4215,7 @@ MUTATIONS = {
     "rule_indexes_stale": lambda root: (
         add_rules(root),
         write(root, "docs/rules/mechanized.md", "edited by hand\n")),
+    "rule_slices": lambda root: add_slices(root, 14),
     "stub_audience": lambda root: add_stubs(
         root, {"cpp-naming": ("cpp#Naming", "[]")}),
     "stub_source_anchor": lambda root: add_stubs(
@@ -4222,6 +4223,97 @@ MUTATIONS = {
 }
 
 HASH = hashlib.sha256(b"int main(void) { return 0; }\n").hexdigest()
+
+
+def add_slices(root, rules_per_slice=1, **template):
+    """A slice `tests` (template and `rules_per_slice` rule files in it) over
+    the tree of add_rules, and the generated files."""
+    add_rules(root)
+    keys = {"applies_to": "[dcfs/**/*.cc]", "screen": "unscreened"}
+    keys.update(template)
+    write(root, "docs/rules/slices/_tests.md",
+          "---\n" + "".join("%s: %s\n" % kv for kv in keys.items() if kv[1])
+          + "---\n\nThe tests slice.\n")
+    index = ["- Timers. [style 1.11](/docs/rules/style/no-timers.md)\n"]
+    for number in range(rules_per_slice):
+        name = "in-slice-%d" % number
+        write(root, "docs/rules/style/%s.md" % name,
+              rule_file(name).replace("order: 10", "order: %d" % (20 + number))
+              .replace("layout: block", "layout: block\nslice: [tests]"))
+        index.append("- S. [style](/docs/rules/style/%s.md)\n" % name)
+    write(root, "docs/rules/index-style.md", "".join(index))
+    write_generated(root)
+
+
+class RuleSlicesTest(unittest.TestCase):
+    """repo_shape.rule_slices (F577): every slice has a valid template and
+    between SLICE_RULES rules; a rule's slice name with no template is
+    reported by rule_front_matter."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        good_tree(self.root)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def only(self, problems, *texts):
+        self.assertEqual(1, len(problems), problems)
+        for text in texts:
+            self.assertIn(text, problems[0])
+        self.assertIn("; fix: ", problems[0])
+
+    def test_a_good_slice_has_no_problems(self):
+        add_slices(self.root)
+        self.assertEqual([], repo_shape.rule_slices(self.root))
+        self.assertEqual([], repo_shape.rule_front_matter(self.root))
+        self.assertEqual([], repo_shape.rule_indexes_stale(self.root))
+
+    def test_a_tree_without_slices_has_no_problems(self):
+        add_rules(self.root)
+        self.assertEqual([], repo_shape.rule_slices(self.root))
+
+    def test_the_largest_slice_is_thirteen_rules(self):
+        self.assertEqual((1, 13), repo_shape.SLICE_RULES)
+        add_slices(self.root, 13)
+        self.assertEqual([], repo_shape.rule_slices(self.root))
+
+    def test_a_slice_of_fourteen_rules_is_reported(self):
+        add_slices(self.root, 14)
+        self.only(repo_shape.rule_slices(self.root),
+                  "docs/rules/slices/_tests.md: slice tests has 14 rules, "
+                  "more than 13")
+
+    def test_a_slice_of_no_rules_is_reported(self):
+        add_slices(self.root, 0)
+        self.only(repo_shape.rule_slices(self.root),
+                  "slice tests has 0 rules, fewer than 1")
+
+    def test_a_slice_name_with_no_template_is_reported(self):
+        add_slices(self.root)
+        os.remove(os.path.join(self.root, "docs/rules/slices/_tests.md"))
+        self.only(repo_shape.rule_front_matter(self.root),
+                  "docs/rules/style/in-slice-0.md: slice tests has no "
+                  "docs/rules/slices/_tests.md")
+
+    def test_a_template_without_applies_to_is_reported(self):
+        add_slices(self.root, applies_to="")
+        self.only(repo_shape.rule_slices(self.root),
+                  "docs/rules/slices/_tests.md: front matter lacks "
+                  "applies_to")
+
+    def test_a_template_with_an_unknown_screen_is_reported(self):
+        add_slices(self.root, screen="sampled")
+        self.only(repo_shape.rule_slices(self.root),
+                  "docs/rules/slices/_tests.md: screen sampled is not one "
+                  "of unscreened")
+
+    def test_a_stale_slice_file_is_reported(self):
+        add_slices(self.root)
+        write(self.root, "docs/rules/slices/tests.md", "by hand\n")
+        self.only(repo_shape.rule_indexes_stale(self.root),
+                  "docs/rules/slices/tests.md: is stale")
 
 
 class ShellInTheTreeTest(unittest.TestCase):

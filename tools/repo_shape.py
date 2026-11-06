@@ -68,6 +68,9 @@ Each function takes the root of a source tree and returns a list of problems
 - rule_indexes_stale: the files tools/rules_gen.py generates (the guide pages,
   the authors' guide, the reviewer indexes, the topic indexes and the table
   of checked rules) are what it writes now from the rule files;
+- rule_slices: every slice template, docs/rules/slices/_NAME.md, has
+  `applies_to` and a valid `screen`, and every slice has 1 to 13 rules
+  (SLICE_RULES; F577);
 - stub_audience: every stub rule file under docs/rules/google/ (a rule file
   with a `source:` into a pinned Google guide) has an audience; a re-pin
   that adds sections writes stubs with none, until the one reviewed table,
@@ -209,6 +212,7 @@ Commit subjects are checked by .github/ci/commit_subjects.sh, not here.
 
 import argparse
 import ast
+import collections
 import fnmatch
 import glob
 import hashlib
@@ -1522,7 +1526,7 @@ def stub_source_anchor(root, pinned=None):
 def rule_indexes_stale(root):
     """The generated files are what tools/rules_gen.py writes now. A rule
     file that does not parse is reported by rule_front_matter alone."""
-    if rules_gen.read_rules(root)[1]:
+    if rules_gen.read_rules(root)[1] or rules_gen.read_slices(root)[1]:
         return []
     return [
         problem(path, reason,
@@ -1530,6 +1534,40 @@ def rule_indexes_stale(root):
                 RULE_INDEX_FILE)
         for path, reason in rules_gen.stale(root)
     ]
+
+
+# The fewest and the most rules of a slice. 13 is the design's starting B, the
+# size of the largest end-of-work checklist (CHECKLIST_QUESTIONS), a limit on
+# attention that Knuth's paired-size screens will measure
+# (docs/plan/notes/review-without-sampling-2026-11-05.md, part 3, "B").
+SLICE_RULES = (1, 13)
+
+
+def rule_slices(root):
+    """Every slice template (docs/rules/slices/_NAME.md) has `applies_to` and
+    a valid `screen`, and every slice has SLICE_RULES rules. A slice name with
+    no template is reported by rule_front_matter. TODO(F577): every
+    unmechanized reviewer-audience rule is in some slice, once the whole
+    style-review index is cut."""
+    slices, found = rules_gen.read_slices(root)
+    problems = [rule_problem(message, "write the template as "
+                             "tools/rules_gen.py describes")
+                for message in found]
+    members = collections.Counter(
+        name for rule in rules_gen.read_rules(root)[0]
+        for name in rule.fields.get("slice", []))
+    low, high = SLICE_RULES
+    for name, one in slices.items():
+        count = members[name]
+        if not low <= count <= high:
+            problems.append(problem(
+                one.path, "slice %s has %d rules, %s than %d" %
+                (name, count, "fewer" if count < low else "more",
+                 low if count < low else high),
+                "give the slice %d to %d rules (split it, or add the "
+                "`slice: %s` key to a rule file)" % (low, high, name),
+                RULE_INDEX_FILE))
+    return problems
 
 
 def rule_indexes(root):
@@ -4370,6 +4408,7 @@ CHECKS = (
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     ascii_only, kernel_citation_form, explicit_test_tier,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
+    rule_slices,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
     research_notes_fact_checked, followups_shape, xfstests_slow_shards,
     formal_model_registry, bazel_through_the_gate, slice_tables,
