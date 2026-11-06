@@ -43,6 +43,11 @@ inline absl::StatusOr<FileDescriptor> OpenFlightPort() {
   return port;
 }
 
+// Waits until the port's output has drained (tcdrain(3), TCSBRK with 1).
+inline absl::Status DrainFlightPort(const FileDescriptor &port) {
+  return backing::Ioctl(port, TCSBRK, 1).status();
+}
+
 // Sends the whole pattern through `port`, then waits for the output to drain.
 inline absl::Status SendPatternAndDrain(const FileDescriptor &port) {
   std::string pattern = FlightPattern(kFlightPatternBytes);
@@ -52,7 +57,7 @@ inline absl::Status SendPatternAndDrain(const FileDescriptor &port) {
                                                     pattern.size() - done));
     done += written;
   }
-  return backing::Ioctl(port, TCSBRK, 1).status();
+  return DrainFlightPort(port);
 }
 
 }  // namespace dcfs::testonly

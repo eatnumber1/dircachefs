@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: MIT
+#include "test/qemu/flight_recorder_check.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "test/qemu/flight_stream.h"
+
+namespace dcfs::testonly {
+namespace {
+
+// The counters of a stats line, in the order WriteFlightStatsRecord writes
+// them (test/qemu/guest/flight_reader.cc).
+constexpr std::string_view kCounters[] = {"read_events", "dropped", "overrun",
+                                          "commit_overrun"};
+
+constexpr std::string_view kCpuPrefix = "cpu";
+
+// A decimal number that fits in 64 bits, and nothing else: no sign, no space.
+std::optional<uint64_t> ParseCount(std::string_view text) {
+  uint64_t value = 0;
+  if (text.empty() || !absl::c_all_of(text, absl::ascii_isdigit) ||
+      !absl::SimpleAtoi(text, &value)) {
+    return std::nullopt;
+  }
+  return value;
+}
+
+// The value of the first line "<key>=<value>" of a record's text.
+std::optional<std::string_view> FindValue(std::string_view text,
+                                          std::string_view key) {
+  const std::string prefix = absl::StrCat(key, "=");
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (line.starts_with(prefix)) return line.substr(prefix.size());
+  }
+  return std::nullopt;
+}
+
+// What the stats record says of one CPU; a counter that is not there, repeated
+// or not a number has no value (and a failure).
+struct CpuCounters {
+  std::optional<uint64_t> read_events;
+  std::optional<uint64_t> dropped;
+};
+
+// Parses one stats line "cpuN key=value ..." into `counters`; every problem is
+// added to `failures`.
+void ParseStatsLine(std::string_view line, std::map<int, CpuCounters> *counters,
+                    std::vector<std::string> *failures) {
+  std::vector<std::string_view> words =
+      absl::StrSplit(line, ' ', absl::SkipEmpty());
+  std::optional<uint64_t> cpu_number;
+  if (!words.empty() && words[0].starts_with(kCpuPrefix)) {
+    cpu_number = ParseCount(words[0].substr(kCpuPrefix.size()));
+  }
+  if (!cpu_number.has_value()) {
+    failures->push_back(
+        absl::StrCat("stats line \"", line, "\" is not a cpuN line"));
+    return;
+  }
+  const int cpu = static_cast<int>(*cpu_number);
+  const std::string name = absl::StrCat(kCpuPrefix, cpu);
+  if (counters->contains(cpu)) {
+    failures->push_back(absl::StrCat("the stats record has ", name, " twice"));
+    return;
+  }
+  CpuCounters &mine = (*counters)[cpu];
+  for (std::string_view counter : kCounters) {
+    const std::string prefix = absl::StrCat(counter, "=");
+    int found = 0;
+    std::optional<uint64_t> value;
+    std::string_view text;
+    for (std::string_view word : std::span(words).subspan(1)) {
+      if (!word.starts_with(prefix)) continue;
+      ++found;
+      text = word.substr(prefix.size());
+      value = ParseCount(text);
+    }
+    if (found == 0) {
+      failures->push_back(
+          absl::StrCat(name, ": counter \"", counter, "\" is missing"));
+    } else if (found > 1) {
+      failures->push_back(
+          absl::StrCat(name, ": counter \"", counter, "\" appears twice"));
+      value = std::nullopt;
+    } else if (!value.has_value()) {
+      failures->push_back(absl::StrCat(name, ": counter \"", counter,
+                                       "\" is not a number: \"", text, "\""));
+    }
+    if (counter == "read_events") mine.read_events = value;
+    if (counter == "dropped") mine.dropped = value;
+  }
+}
+
+// The cpus count of the setup record, checking it and the uname on the way.
+std::optional<uint64_t> CheckSetup(const FlightStream &stream,
+                                   std::vector<std::string> *failures) {
+  if (!stream.setup.has_value()) {
+    failures->push_back("no setup record");
+    return std::nullopt;
+  }
+  std::optional<std::string_view> uname = FindValue(*stream.setup, "uname");
+  if (!uname.has_value() || uname->empty()) {
+    failures->push_back("the setup record has no uname");
+  }
+  std::optional<std::string_view> cpus_text = FindValue(*stream.setup, "cpus");
+  std::optional<uint64_t> cpus;
+  if (cpus_text.has_value()) cpus = ParseCount(*cpus_text);
+  if (!cpus.has_value() || *cpus == 0) {
+    failures->push_back("the setup record has no cpus");
+    return std::nullopt;
+  }
+  return cpus;
+}
+
+}  // namespace
+
+absl::Status CheckRecorderStream(std::string_view bytes) {
+  absl::StatusOr<FlightStream> stream = DecodeFlightStream(bytes);
+  if (!stream.ok()) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "the stream does not decode: ", stream.status().message()));
+  }
+  std::vector<std::string> failures;
+  std::optional<uint64_t> cpus = CheckSetup(*stream, &failures);
+  if (stream->cut) failures.push_back("the stream is cut");
+  if (stream->events.empty()) failures.push_back("the stream has no events");
+
+  std::map<int, uint64_t> decoded;
+  for (const FlightFrameEvent &event : stream->events) ++decoded[event.cpu];
+
+  std::map<int, CpuCounters> counters;
+  if (!stream->stats.has_value()) {
+    failures.push_back("no stats record");
+  } else {
+    for (std::string_view line : absl::StrSplit(*stream->stats, '\n')) {
+      if (!absl::StripAsciiWhitespace(line).empty()) {
+        ParseStatsLine(line, &counters, &failures);
+      }
+    }
+  }
+
+  // Every CPU the setup names, the stats list or an event came from.
+  std::set<int> all_cpus;
+  for (uint64_t cpu = 0; cpu < cpus.value_or(0); ++cpu) {
+    all_cpus.insert(static_cast<int>(cpu));
+  }
+  for (const auto &[cpu, count] : decoded) all_cpus.insert(cpu);
+  for (const auto &[cpu, mine] : counters) all_cpus.insert(cpu);
+  for (int cpu : all_cpus) {
+    const std::string name = absl::StrCat(kCpuPrefix, cpu);
+    const uint64_t events = decoded.contains(cpu) ? decoded.at(cpu) : 0;
+    const bool in_setup =
+        cpus.has_value() && static_cast<uint64_t>(cpu) < *cpus;
+    if (!counters.contains(cpu)) {
+      // Only a stats record that is there can lack a CPU.
+      if (stream->stats.has_value()) {
+        failures.push_back(
+            events > 0
+                ? absl::StrCat(name, ": decoded ", events,
+                               " events, but the stats record has no ", name)
+                : absl::StrCat("the stats record has no ", name));
+      }
+      continue;
+    }
+    if (cpus.has_value() && !in_setup) {
+      failures.push_back(absl::StrCat("the stats record has ", name,
+                                      ", the setup record has cpus=", *cpus));
+    }
+    const CpuCounters &mine = counters.at(cpu);
+    if (mine.read_events.has_value() && *mine.read_events != events) {
+      failures.push_back(
+          absl::StrCat(name, ": decoded ", events,
+                       " events, stats say read_events=", *mine.read_events));
+    }
+    if (mine.dropped.has_value() && *mine.dropped != 0) {
+      failures.push_back(absl::StrCat(name, ": dropped=", *mine.dropped));
+    }
+  }
+  if (failures.empty()) return absl::OkStatus();
+  return absl::InvalidArgumentError(absl::StrJoin(failures, "; "));
+}
+
+absl::Status CheckNoRecorderStream(std::string_view bytes) {
+  if (bytes.empty()) return absl::OkStatus();
+  return absl::InvalidArgumentError(
+      absl::StrCat("the failed recorder sent ", bytes.size(), " bytes"));
+}
+
+}  // namespace dcfs::testonly

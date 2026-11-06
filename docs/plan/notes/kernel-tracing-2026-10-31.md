@@ -732,7 +732,18 @@ verdict (S1); on a validation run the host tool turns it into the
   lines, the failure matches, the I/O counts and the CPU within the tolerance.
   The flight-recorder trace spec comes here, and the gap line comes off. The
   time-limit kill and the two-boot file names, moved from S1.1's test (2),
-  come here too.
+  come here too. S1.2d2 (the recorder program and its init wiring) is
+  `test/qemu/guest/flight_recorder.cc`: `flight_recorder start` stands where
+  init printed `boot: kernel ...` and `stop` where `finish()` ran `sync`, so
+  that `guest/init` keeps its shell-line count (the cap only shrinks);
+  `start` returns once the recorder's setup is done, `stop` waits on a pidfd
+  for the recorder, which has drained the port by then. Without a filter on
+  its own pid the recorder records its own context switches and never goes
+  idle (a 3.3 MB stream from a test that wrote 600 markers), so the
+  `sched_switch` filter excludes it. The command-line word
+  `dcfs_flight_recorder=off` (the channel tests, which use the port
+  themselves) or `=fail` (the test that the recorder does not change a
+  verdict) sets what it does.
 - **S2 `unique` in `events::Request`**, in two slices: S2a the slot and the
   events (merged), S2b the trace line and the real receive point. From
   `SessionLoop::ServeNext`'s header read, through the recorder's frame, and

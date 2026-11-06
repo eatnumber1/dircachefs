@@ -79,6 +79,7 @@ def qemu_cc_test(
         cov_objects = [],
         env = {},
         flight_check = None,
+        flight_recorder = None,
         kill_on = None,
         cpus = 1,
         **kwargs):
@@ -126,6 +127,12 @@ def qemu_cc_test(
             test, S1.1): the guest gets a virtio console whose file run-qemu.sh
             passes to it after QEMU exits, and a failing check fails the run.
             The device takes one of the microvm's four virtio-mmio slots.
+        flight_recorder: what the flight recorder that guest/init starts in a
+            guest with the virtio console (flight_check) does: unset, it
+            records (test/qemu/guest/flight_recorder.cc); "off", none is
+            started (the channel tests, which send their own bytes through the
+            port); "fail", it fails at once, to show that it does not change
+            the verdict (the kernel command-line word dcfs_flight_recorder).
         kill_on: one word the guest prints on a line of its own (run-qemu.sh
             --kill-on; Bazel splits args on spaces): QEMU is killed with
             SIGKILL when it is read, as in a power cut, and the run passes
@@ -164,6 +171,9 @@ def qemu_cc_test(
     data_pairs = ["%s:$(location %s)" % (_relpath(d), d) for d in data]
     # Data paths are relative to /test/data; these programs belong in /bin.
     data_pairs.append("../../bin/cost_report:$(location //test/qemu:cost_report)")
+
+    # guest/init calls the flight recorder's start and stop in every guest.
+    data_pairs.append("../../bin/flight_recorder:$(location //test/qemu:flight_recorder)")
     attribution_data = []
     if cost_attribution:
         attribution_data = [
@@ -188,6 +198,7 @@ def qemu_cc_test(
             "//test/qemu:guest/init",
             "//test/qemu:guest/cost_lib.sh",
             "//test/qemu:cost_report",
+            "//test/qemu:flight_recorder",
             ":" + bin_name,
         ] + data + dcfs_label + attribution_data,
         outs = [initramfs_out],
@@ -257,6 +268,8 @@ def qemu_cc_test(
     if flight_check:
         flight_location = "$(location " + flight_check + ")"
         flight_args = ["--flight-check", flight_location]
+    if flight_recorder:
+        flight_args = flight_args + ["--cmdline", "dcfs_flight_recorder=" + flight_recorder]
     cpus_args = ["--cpus", str(cpus)] if cpus > 1 else []
     cpu_tag = "cpu:%d" % cpus
     kill_args = []

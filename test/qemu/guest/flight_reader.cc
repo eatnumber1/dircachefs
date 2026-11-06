@@ -36,11 +36,11 @@ constexpr size_t kReadBytes = 4096;
 // Writes one whole frame to `out`: write(2) may write short, or fail EINTR
 // after writing nothing; both are completed inside. Any other error, a
 // closed pipe's EPIPE among them, is the caller's.
-absl::Status WriteFrame(const BorrowedFd &out, std::string_view frame) {
+absl::Status WriteFrame(const FileDescriptor &out, std::string_view frame) {
   size_t done = 0;
   while (done < frame.size()) {
     absl::StatusOr<size_t> written =
-        backing::Write(out.get(), frame.data() + done, frame.size() - done);
+        backing::Write(out, frame.data() + done, frame.size() - done);
     if (written.ok()) {
       done += *written;
       continue;
@@ -54,7 +54,7 @@ absl::Status WriteFrame(const BorrowedFd &out, std::string_view frame) {
 // Drains one CPU's trace_pipe_raw. EAGAIN, or EWOULDBLOCK which is the same
 // number on Linux, is "no more data now"; a read of 0 bytes is the same.
 absl::Status DrainCpuPipe(std::string_view pipe_path, int cpu,
-                          const BorrowedFd &out, FlightDrainStats *stats) {
+                          const FileDescriptor &out, FlightDrainStats *stats) {
   ASSIGN_OR_RETURN(FileDescriptor pipe, backing::Openat(DirFd::Cwd(), pipe_path,
                                                         O_RDONLY | O_NONBLOCK));
   absl::FixedArray<char> buf(kReadBytes);
@@ -72,28 +72,6 @@ absl::Status DrainCpuPipe(std::string_view pipe_path, int cpu,
     stats->bytes += *page;
     ++stats->per_cpu_frames[cpu];
   }
-}
-
-// Returns the CPU numbers found in the instance's per_cpu directory, sorted
-// numerically. Each entry must be "cpuN" with N >= 0.
-absl::StatusOr<std::vector<int>> ListInstanceCpus(const Tracefs &tracefs) {
-  ASSIGN_OR_RETURN(std::vector<std::string> entries,
-                   ListDirectory(tracefs.Path("per_cpu")));
-  std::vector<int> cpus;
-  cpus.reserve(entries.size());
-  constexpr std::string_view kCpuPrefix = "cpu";
-  for (const std::string &entry : entries) {
-    int cpu = -1;
-    std::string_view digits(entry);
-    if (!digits.starts_with(kCpuPrefix) ||
-        !absl::SimpleAtoi(digits.substr(kCpuPrefix.size()), &cpu) || cpu < 0) {
-      return absl::InvalidArgumentError(
-          absl::StrCat("unexpected tracefs per_cpu entry: ", entry));
-    }
-    cpus.push_back(cpu);
-  }
-  absl::c_sort(cpus);
-  return cpus;
 }
 
 // The value of the one line "<name>: <decimal>" of a stats file; no such
@@ -125,6 +103,26 @@ absl::Status ParseCounter(std::string_view text, std::string_view name,
 
 }  // namespace
 
+absl::StatusOr<std::vector<int>> ListFlightCpus(const Tracefs &tracefs) {
+  ASSIGN_OR_RETURN(std::vector<std::string> entries,
+                   ListDirectory(tracefs.Path("per_cpu")));
+  std::vector<int> cpus;
+  cpus.reserve(entries.size());
+  constexpr std::string_view kCpuPrefix = "cpu";
+  for (const std::string &entry : entries) {
+    int cpu = -1;
+    std::string_view digits(entry);
+    if (!digits.starts_with(kCpuPrefix) ||
+        !absl::SimpleAtoi(digits.substr(kCpuPrefix.size()), &cpu) || cpu < 0) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("unexpected tracefs per_cpu entry: ", entry));
+    }
+    cpus.push_back(cpu);
+  }
+  absl::c_sort(cpus);
+  return cpus;
+}
+
 absl::StatusOr<FlightCpuStats> ParseFlightCpuStats(std::string_view text) {
   FlightCpuStats stats;
   RETURN_IF_ERROR(ParseCounter(text, "read events", &stats.read_events));
@@ -134,10 +132,9 @@ absl::StatusOr<FlightCpuStats> ParseFlightCpuStats(std::string_view text) {
   return stats;
 }
 
-absl::Status DrainFlightPages(const Tracefs &tracefs, int out_fd,
+absl::Status DrainFlightPages(const Tracefs &tracefs, const FileDescriptor &out,
                               FlightDrainStats *stats) {
-  ASSIGN_OR_RETURN(std::vector<int> cpus, ListInstanceCpus(tracefs));
-  BorrowedFd out(out_fd);
+  ASSIGN_OR_RETURN(std::vector<int> cpus, ListFlightCpus(tracefs));
   for (int cpu : cpus) {
     RETURN_IF_ERROR(DrainCpuPipe(
         tracefs.Path(absl::StrCat("per_cpu/cpu", cpu, "/trace_pipe_raw")), cpu,
@@ -146,18 +143,32 @@ absl::Status DrainFlightPages(const Tracefs &tracefs, int out_fd,
   return absl::OkStatus();
 }
 
-absl::Status WriteFlightSetupRecord(const Tracefs &tracefs, int out_fd,
+absl::Status DrainFlightPages(const Tracefs &tracefs, int out_fd,
+                              FlightDrainStats *stats) {
+  BorrowedFd out(out_fd);
+  return DrainFlightPages(tracefs, out.get(), stats);
+}
+
+absl::Status WriteFlightSetupRecord(const Tracefs &tracefs,
+                                    const FileDescriptor &out,
                                     std::string_view uname_release) {
-  ASSIGN_OR_RETURN(std::vector<int> cpus, ListInstanceCpus(tracefs));
+  ASSIGN_OR_RETURN(std::vector<int> cpus, ListFlightCpus(tracefs));
   std::string text =
       absl::StrCat("uname=", uname_release, "\ncpus=", cpus.size(), "\n");
   ASSIGN_OR_RETURN(std::string frame,
                    EncodeFlightRecord(FlightRecordKind::kSetup, text));
-  return WriteFrame(BorrowedFd(out_fd), frame);
+  return WriteFrame(out, frame);
 }
 
-absl::Status WriteFlightStatsRecord(const Tracefs &tracefs, int out_fd) {
-  ASSIGN_OR_RETURN(std::vector<int> cpus, ListInstanceCpus(tracefs));
+absl::Status WriteFlightSetupRecord(const Tracefs &tracefs, int out_fd,
+                                    std::string_view uname_release) {
+  BorrowedFd out(out_fd);
+  return WriteFlightSetupRecord(tracefs, out.get(), uname_release);
+}
+
+absl::Status WriteFlightStatsRecord(const Tracefs &tracefs,
+                                    const FileDescriptor &out) {
+  ASSIGN_OR_RETURN(std::vector<int> cpus, ListFlightCpus(tracefs));
   std::string text;
   for (int cpu : cpus) {
     std::string stats_path =
@@ -171,7 +182,12 @@ absl::Status WriteFlightStatsRecord(const Tracefs &tracefs, int out_fd) {
   }
   ASSIGN_OR_RETURN(std::string frame,
                    EncodeFlightRecord(FlightRecordKind::kStats, text));
-  return WriteFrame(BorrowedFd(out_fd), frame);
+  return WriteFrame(out, frame);
+}
+
+absl::Status WriteFlightStatsRecord(const Tracefs &tracefs, int out_fd) {
+  BorrowedFd out(out_fd);
+  return WriteFlightStatsRecord(tracefs, out.get());
 }
 
 }  // namespace dcfs::testonly

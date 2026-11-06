@@ -152,7 +152,15 @@ for scsi_disk in /sys/block/sd*; do
   ln -s "/dev/${scsi_disk##*/}" "/dev/dcfs-scsi/sd$(printf "\\$(printf %03o $((97 + scsi_lun)))")"
 done
 
-echo "boot: kernel $(uname -r)"
+# `flight_recorder start` prints the line `boot: kernel <release>` and, in a
+# guest with the virtio console (run-qemu.sh --flight-check), starts the
+# flight recorder (test/qemu/guest/flight_recorder.cc); finish() stops it.
+# Both calls stand in for lines this file had (this one, and finish()'s `sync`)
+# because the file is at its shell-line cap
+# (tools/repo_shape_guest_shell_lines.txt), which only shrinks. The recorder
+# never changes a verdict; flight_recorder is in /bin of every initramfs init
+# runs in (test/qemu/qemu_cc_test.bzl, BUILD.bazel).
+flight_recorder start
 
 # run-qemu.sh's accelerator (kvm or tcg) as DCFS_ACCEL, for the rare check
 # whose wall-clock or CPU-time budget has to scale with emulation speed
@@ -387,7 +395,10 @@ dump_profraw() {
 }
 
 finish() {
-  sync
+  # The recorder first: it sends its last pages and counters and drains the
+  # console port before it ends, which this waits for, then runs `sync`
+  # (test/qemu/guest/flight_recorder.cc).
+  flight_recorder stop
   # `sync` flushes the block devices, not the serial console: the line
   # just echoed (DCFS-TEST-EXIT=.../ALL-TESTS-PASSED/TEST-FAILED, or even
   # the TEST ...PASS/FAIL line right before it) is still working its way

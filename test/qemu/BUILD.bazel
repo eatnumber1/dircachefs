@@ -128,6 +128,7 @@ config_setting(
         "@xfstests//:replay-log",  # step 12.14
         ":crash_states",  # step 12.14
         ":cost_report",
+        ":flight_recorder",  # S1.2d2: guest/init calls its start and stop
         "@alpine_busybox//:root/bin/busybox.static",
         "@alpine_strace//:root",  # step 26.3: /usr/bin/strace and musl
         "@alpine_dmsetup//:root",  # step 11.1: /sbin/dmsetup and libdevmapper
@@ -425,6 +426,24 @@ cc_binary(
     features = ["-coverage"],
     deps = [
         ":flight_channel_pattern",
+        ":flight_check_main",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The two calls run-qemu.sh makes of a flight check binary (--flight-check),
+# with the naming of the boot's file: shared by flight_channel_check and
+# flight_recorder_check.
+cc_library(
+    name = "flight_check_main",
+    testonly = 1,
+    srcs = ["flight_check_main.cc"],
+    hdrs = ["flight_check_main.h"],
+    deps = [
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
 )
@@ -448,12 +467,184 @@ cc_test(
     ],
 )
 
+# The flight recorder's host check (S1.2d2): what the stream the recorder sent
+# must hold.
+cc_library(
+    name = "flight_recorder_check_lib",
+    testonly = 1,
+    srcs = ["flight_recorder_check.cc"],
+    hdrs = ["flight_recorder_check.h"],
+    deps = [
+        ":flight_stream",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# Run on the host by run-qemu.sh inside a test: no coverage profile (see
+# flight_channel_check).
+cc_binary(
+    name = "flight_recorder_check",
+    testonly = 1,
+    srcs = ["flight_recorder_check_main.cc"],
+    features = ["-coverage"],
+    deps = [
+        ":flight_check_main",
+        ":flight_recorder_check_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The check of the test of a guest whose recorder fails: the stream is empty.
+cc_binary(
+    name = "flight_recorder_failed_check",
+    testonly = 1,
+    srcs = ["flight_recorder_failed_check_main.cc"],
+    features = ["-coverage"],
+    deps = [
+        ":flight_check_main",
+        ":flight_recorder_check_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "flight_check_binaries_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flight_check_binaries_test.cc"],
+    data = [
+        ":flight_recorder_check",
+        ":flight_recorder_failed_check",
+    ],
+    env = {
+        "FLIGHT_RECORDER_CHECK": "$(rootpath :flight_recorder_check)",
+        "FLIGHT_RECORDER_FAILED_CHECK":
+            "$(rootpath :flight_recorder_failed_check)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":flight_decoder_test_helpers",
+        ":flight_stream",
+        "//dcfs:subprocess",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The recorder, in every guest's initramfs (guest/init calls its start and
+# stop): the e2e initramfs and the unit tests' (qemu_cc_test.bzl) put it in
+# /bin, as cost_report.
+cc_library(
+    name = "flight_recorder_names",
+    testonly = 1,
+    hdrs = ["guest/flight_recorder.h"],
+)
+
+cc_binary(
+    name = "flight_recorder",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = ["guest/flight_recorder.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    deps = [
+        ":flight_channel_sender",
+        ":flight_reader",
+        ":flight_recorder_names",
+        ":tracefs",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+    ],
+)
+
+# S1.2d2: the guest test writes markers while the recorder (started by init)
+# streams them; init stops it at the end and the host check decides on the
+# file. Two vCPUs: markers are pinned to each.
+qemu_cc_test(
+    name = "flight_recorder_test",
+    cpus = 2,
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flight_recorder_test.cc"],
+    cov_objects = [":flight_recorder"],
+    flight_check = ":flight_recorder_check",
+    deps = [
+        ":flight_recorder_names",
+        ":tracefs",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The recorder does not change the verdict: its start is made to fail
+# (flight_recorder = "fail"), and the guest still prints its PASS.
+qemu_cc_test(
+    name = "flight_recorder_failed_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flight_recorder_failed_test.cc"],
+    cov_objects = [":flight_recorder"],
+    flight_check = ":flight_recorder_failed_check",
+    flight_recorder = "fail",
+    deps = [
+        ":flight_recorder_names",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "flight_recorder_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flight_recorder_check_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":flight_decoder_test_helpers",
+        ":flight_recorder_check_lib",
+        ":flight_stream",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
 qemu_cc_test(
     name = "flight_channel_test",
     size = "small",
     timeout = "short",
     srcs = ["guest/flight_channel_test.cc"],
     flight_check = ":flight_channel_check",
+    flight_recorder = "off",  # the test sends its own bytes through the port
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
@@ -488,6 +679,7 @@ qemu_cc_test(
     srcs = ["guest/flight_channel_kill_test.cc"],
     kill_on = "DCFS-FLIGHT-CUT-NOW",
     flight_check = ":flight_channel_check",
+    flight_recorder = "off",  # the test sends its own bytes through the port
     deps = [
         ":flight_channel_sender",
         "//dcfs:syscalls",
@@ -2187,6 +2379,7 @@ genrule(
     name = "initramfs_traced",
     srcs = [
         ":cost_report",
+        ":flight_recorder",
         "//dcfs:main_static_traced",
         "//tools:fhtest",
         "//tools:testutil",
@@ -3266,93 +3459,6 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "flight_check_binaries_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["flight_check_binaries_test.cc"],
-    data = [
-        ":flight_recorder_check",
-        ":flight_recorder_failed_check",
-    ],
-    env = {
-        "FLIGHT_RECORDER_CHECK": "$(rootpath :flight_recorder_check)",
-        "FLIGHT_RECORDER_FAILED_CHECK":
-            "$(rootpath :flight_recorder_failed_check)",
-    },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":flight_decoder_test_helpers",
-        ":flight_stream",
-        "//dcfs:subprocess",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# S1.2d2: the guest test writes markers while the recorder (started by init)
-# streams them; init stops it at the end and the host check decides on the
-# file. Two vCPUs: markers are pinned to each.
-qemu_cc_test(
-    name = "flight_recorder_test",
-    cpus = 2,
-    size = "small",
-    timeout = "short",
-    srcs = ["guest/flight_recorder_test.cc"],
-    cov_objects = [":flight_recorder"],
-    flight_check = ":flight_recorder_check",
-    deps = [
-        ":flight_recorder_names",
-        ":tracefs",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls_process",
-        "//dcfs/testonly:files",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings:str_format",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The recorder does not change the verdict: its start is made to fail
-# (flight_recorder = "fail"), and the guest still prints its PASS.
-qemu_cc_test(
-    name = "flight_recorder_failed_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["guest/flight_recorder_failed_test.cc"],
-    cov_objects = [":flight_recorder"],
-    flight_check = ":flight_recorder_failed_check",
-    flight_recorder = "fail",
-    deps = [
-        ":flight_recorder_names",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "flight_recorder_check_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["flight_recorder_check_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":flight_decoder_test_helpers",
-        ":flight_recorder_check_lib",
-        ":flight_stream",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
     ],
 )

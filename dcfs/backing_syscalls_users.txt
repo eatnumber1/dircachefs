@@ -66,6 +66,8 @@
 //dcfs:dir_cache_fs_fault_create_syscall_before_phase1_test_bin
 //dcfs:dir_cache_fs_fault_sites_test_bin
 //dcfs:dir_cache_fs_interrupt_sweep_test_bin
+//test/qemu:flight_recorder
+//test/qemu:flight_recorder_test_bin
 //test/qemu:flight_pages_test_bin
 //test/qemu:flight_probe_test_bin
 //test/qemu:flight_reader_test_bin
