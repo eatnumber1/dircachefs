@@ -24,8 +24,9 @@ one (Kimi K3 is $3.00 in and $15.00 out a million tokens,
 `docs/plan/notes/kimi-deepseek-capacity-2026-11-04.md`), so most reviews go to
 DeepSeek and "the DeepSeek credit pool is last in every chain"
 (`docs/plan/efforts/observability/AGENTS.md`, Rulings) gives way here. Its
-MERGE follows the screen clause of `deepseek-deciding-role.md`; on the C2
-screen kimi-k3 fails it (Main, 2026-11-06).
+MERGE follows the screen clause of `deepseek-deciding-role.md`; its C2 run
+stopped early, and until its rerun on 2026-11-24 its MERGE is treated as
+DeepSeek's is (Main, 2026-11-06; Knuth, 2026-11-06).
 
 Why: the seats of DeepSeek v4 pro and kimi-k3 rest on russ's rulings of
 2026-11-04, not on the five-unit screen, which cannot tell a reviewer from a

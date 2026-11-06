@@ -44,14 +44,17 @@ measured keeps the seat its own rule gives it (Church's reading, 2026-11-06:
 Main's decision names Opus, not yet scored, as a deciding reviewer). On
 Knuth's rescored C2 screen (key 20 FIX, 8 MERGE; Main, 2026-11-06, relaying
 Knuth; F562 adds the note's path), gpt-6.1-sol caught 18 of 20 FIX with 1
-false alarm in 8 and passes; DeepSeek v4 pro caught 5 of 20 and kimi-k3 6 of
-20, with no false alarm, and fail. So a DeepSeek or kimi-k3 FIX stands, and
-its MERGE is followed by a deciding review from the next entry of the
-`dcfs-reviewer` chain whose screen passes (Main, 2026-11-06: Sol first, then
-Opus, on agy then Max). Until F562 makes land check this rule, the foreman
-whose deciding review is such a MERGE requests the follow-up review itself;
-F532 removed land's second-MERGE check, and the refusal of the excluded steps
-stays. kimi-k3 holds the same seat under `kimi-deciding-role.md`.
+false alarm in 8 and passes; DeepSeek v4 pro caught 5 of 20, with no false
+alarm, and fails. kimi-k3's run stopped at unit c22 and answered 12 of the 20
+FIX units, catching 6 of them; Main holds its decision until a rerun on
+2026-11-24 (Knuth, 2026-11-06), and until then its MERGE is treated as
+DeepSeek's is. So a DeepSeek or kimi-k3 FIX stands, and its MERGE is followed
+by a deciding review from the next entry of the `dcfs-reviewer` chain whose
+screen passes (Main, 2026-11-06: Sol first, then Opus, on agy then Max). Until
+F562 makes land check this rule, the foreman whose deciding review is such a
+MERGE requests the follow-up review itself; F532 removed land's second-MERGE
+check, and the refusal of the excluded steps stays. kimi-k3 holds the same
+seat under `kimi-deciding-role.md`.
 
 Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right on the
 key as first written and 3 of 5 on the re-checked key
