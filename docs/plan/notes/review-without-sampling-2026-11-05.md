@@ -65,9 +65,8 @@ the rule files:
 
 A round-2 finding is not always one round 1 skipped, since the fix may have
 introduced it. Knuth's nit-round measurement
-(`docs/plan/notes/nit-rounds-2026-11-05.md`, not yet on main: branch
-knuth-nitround, f79ab5605) separates the cases for the 51 of 138 late
-findings it could classify:
+(`docs/plan/notes/nit-rounds-2026-11-05.md`) separates the cases for the 51 of
+138 late findings it could classify:
 
 - About 45% were missed by an earlier pass.
 - About 40% were introduced by fixes.
@@ -242,8 +241,11 @@ Until phase 5 lands, reviews run as they do now.
 
 - B, per diff-size band, from phase 6.
 - The bar accepts a residual per-rule miss rate of about 8%. That is a
-  bound on "sampling should not occur" that russ has not ruled on; it goes
-  to him through Main before phase 6 sets it.
+  bound on "sampling should not occur", so it is derived, not chosen: the
+  model-quality foreman (Knuth) derives it from this design and the measured
+  per-pass recall and fix-introduced rates before phase 6 sets it (Main,
+  2026-11-06, after russ: "I want our statistician (Hoare?) to figure out the
+  right answer and not just ask us to make something up.").
 - The 87 late findings Knuth could not classify, because their steps were
   squashed: the shares above are of the other 51.
 - Whether the 220 Google guide rules keep the style-review audience at all,
