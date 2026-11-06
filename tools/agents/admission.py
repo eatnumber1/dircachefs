@@ -312,9 +312,10 @@ def expand(path):
 
 
 def read_pools(path):
-    """The [[pool]] tables of the pools file. A file that does not exist or
-    cannot be read is an InputError, which main answers with a refusal: a
-    wrong DCFS_POOLS would otherwise turn off every limit."""
+    """The [[pool]] tables of the pools file, over the seed's. A named file
+    that does not exist or cannot be read is an InputError, which main
+    answers with a refusal: a wrong DCFS_POOLS would otherwise turn off every
+    limit. Only the default file may be missing (the seed then stands)."""
     real = expand(path)
     try:
         if real is None:

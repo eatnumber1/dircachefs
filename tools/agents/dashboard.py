@@ -1832,7 +1832,7 @@ def collect_ledger(env, state):
 
 def collect_chains(env, state):
     """Each role's lead model, the first that is available, and a warning."""
-    chains = model_chain.load_chains(env.chains)
+    chains = model_chain.load_chains(env.chains, env.environ)
     avail = model_chain.Availability(env.availability)
     now = now_of(env)
     pools = {p["provider"]: p for p in state["pools"] if p.get("provider")}
@@ -2356,7 +2356,8 @@ def collect_plan(env, state):
         ledger, runs, readings, merged, now, pool_price.DEFAULT_WINDOW_DAYS,
         (path, text), notes)
     try:
-        chains, avail = cost_data.load_chains(env.chains, env.availability)
+        chains, avail = cost_data.load_chains(
+            env.chains, env.availability, env.environ)
     except model_chain.ChainError as e:
         chains = avail = None
         notes.append("%s; no role's pick is shown" % e)

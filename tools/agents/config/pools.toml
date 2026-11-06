@@ -31,7 +31,7 @@ lane_roots = ["~/Sources/dircachefs/lanes"]
 servers = ["yubaba", "totoro", "nvidia"]
 
 # The programs the dashboard runs, by path: the systemd timer's PATH lacks
-# ~/.npm-packages/bin and ~/.local/bin (step 25.100).
+# ~/.npm-packages/bin and ~/.local/bin.
 opencode = "~/.npm-packages/bin/opencode"
 claude = "~/.local/bin/claude"
 agy = "~/.local/bin/agy"

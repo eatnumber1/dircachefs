@@ -3,8 +3,8 @@
 # Rules: docs/plan/orchestrator.md, "Model chains".
 # Order within a role: fit first, then cost (russ, 2026-10-22): free
 # third-party, yubaba/totoro, subscriptions (Claude Max, agy, OpenCode
-# Go), paid credit. max/... and agy/... are foreman's own routes (25.124);
-# every other provider runs on foreman's opencode backend (25.118).
+# Go), paid credit. max/... and agy/... are foreman's own routes;
+# every other provider runs on foreman's opencode backend.
 # google/* (russ's metered key) is left out: paused (2026-10-22).
 # Rewritten 2026-10-24 (russ: "Go ahead and change the model chains"):
 # Go retired Argon (gemini-4-argon-contributor) that morning; its seats go
@@ -32,7 +32,7 @@
 # provider is opencode-go, the flat-rate Go subscription (foreman.py's refusal
 # is of the providers anthropic and google, "the paid API accounts", README
 # "OpenCode backend"). Kept because Go is perishable and comes before paid
-# credit; dead while the Go windows read 100% (2026-11-01). The anthropic/*
+# credit. The anthropic/*
 # entries were the ones inside the rule.
 # The anthropic/* entries were deleted 2026-11-01 (Main: never anthropic/*
 # through OpenCode, no purchased credit);
@@ -226,9 +226,8 @@ non_deciding = ["nvidia/deepseek-ai/deepseek-v4.1-flash", "openai/gpt-6.1-sol"]
 models = [
   # No agy Opus here (Main 2026-11-01): protocol jobs are orchestrated and
   # Opus-heavy, and agy's Claude/GPT pool is shared and cost-weighted (one
-  # such job, inbox2, took its five-hour window and half its week:
-  # docs/plan/notes/agy-quota-2026-11-01.md). Small deciding reviews stay on
-  # agy Opus in dcfs-reviewer.
+  # such job is costly: docs/plan/notes/agy-quota-2026-11-01.md). Small
+  # deciding reviews stay on agy Opus in dcfs-reviewer.
   "max/claude-opus-5-5#high",
   "opencode-go/kimi-k3",
 ]

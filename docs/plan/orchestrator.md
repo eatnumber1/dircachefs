@@ -181,7 +181,8 @@ Rules for every chain:
   are triaged but who decides nothing (a model shadowing a role until it
   graduates).
 
-Files, both outside the repository:
+Files, read over the checked-in seeds in `tools/agents/config/` (the local
+file may be missing only at its default path):
 
 - The chain file, TOML, default `~/.config/dcfs/model_chains.toml`, or the
   path in `$DCFS_MODEL_CHAINS`, or `--chains PATH`. A `[providers]` table may

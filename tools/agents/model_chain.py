@@ -323,8 +323,9 @@ def chains_path(flag, environ):
 
 
 def default_chains_path(environ):
-    """The chain file of the HOME in `environ`: the only one that may be
-    missing (load_config)."""
+    """The default chain file of the HOME in `environ`.
+
+    It is the only chain file that may be missing (load_config)."""
     home = environ.get("HOME", "/")
     return os.path.join(home, ".config", "dcfs", "model_chains.toml")
 
@@ -585,6 +586,7 @@ def parse_chains(text, path, data=None):
 
 
 def config_seed(name):
+    """The path of the checked-in seed `name` in tools/agents/config."""
     return os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "config", name)
 
@@ -632,8 +634,10 @@ def merge_config(seed, local):
 
 
 def load_chains(path, environ=None):
-    """The chains of `path` over the seed; `environ` (default: the process's)
-    names the HOME whose default chain file may be missing."""
+    """The chains of `path` over the seed.
+
+    `environ` (default: the process's) names the HOME whose default chain
+    file may be missing."""
     try:
         data = load_config(
             config_seed("model_chains.toml"), path,

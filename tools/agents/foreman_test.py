@@ -97,9 +97,11 @@ def wake_messages(wake_path):
 _HOME = tempfile.TemporaryDirectory()
 # A pools file for every run through main(): admission.py refuses without one
 # (a wrong DCFS_POOLS would turn the limits off), and the sandbox has no
-# ~/.config/dcfs/pools.toml. It names no pool.
-with open(os.path.join(_HOME.name, "pools.toml"), "w", encoding="utf-8"):
-    pass
+# ~/.config/dcfs/pools.toml. It names no pool of its own and the seed's
+# pools stand under it, so it says pool = [] only to be a valid file.
+with open(os.path.join(_HOME.name, "pools.toml"), "w",
+          encoding="utf-8") as f:
+    f.write("pool = []\n")
 os.environ["DCFS_POOLS"] = os.path.join(_HOME.name, "pools.toml")
 
 

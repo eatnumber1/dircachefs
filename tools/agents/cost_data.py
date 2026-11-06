@@ -930,10 +930,11 @@ def load_runs(directory, notes):
     return runs
 
 
-def load_chains(chains_path, availability_path):
+def load_chains(chains_path, availability_path, environ=None):
     """(chains, availability); raises model_chain.ChainError if the chain
-    file or the availability file cannot be read."""
-    return (model_chain.load_chains(chains_path),
+    file or the availability file cannot be read. `environ` names the HOME
+    whose default chain file may be missing."""
+    return (model_chain.load_chains(chains_path, environ),
             model_chain.Availability(availability_path))
 
 

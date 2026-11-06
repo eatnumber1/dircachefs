@@ -1269,8 +1269,9 @@ opencode); `--model` checks every pool the entry's provider is in;
 whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
 and its parent's). foreman.py refuses with exit 2 when admission refuses, does
 not answer within 90 s (F485) or exits 0 without the line `admitted: ENTRY`.
-The pools file (`--pools`, `$DCFS_POOLS`) must exist: a missing one is no
-answer, not "no pools".
+A pools file named by `--pools` or `$DCFS_POOLS` must exist: a missing one is
+no answer, not "no pools". Only the default file may be missing; the seed
+pools then stand.
 
 - With `--model`, a live model_chain mark on the model's provider, on the
   model or on its variant refuses the job, named or picked (Main's rule for
