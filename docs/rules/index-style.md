@@ -121,10 +121,10 @@ the whole guide on one page.
   [style 1.9](/docs/rules/style/comments-name-source.md)
 - Comment length (orchestrator ruling, 2026-10-18).
   [style 1.9](/docs/rules/style/comments-length.md)
-- No plan-step number in a code comment or docstring, nor a follow-up row's
-  sub-step form such as F207.2 (plan step 25.45 item 4, 2026-10-18, the entry's
-  words, not russ's; docstrings and sub-step forms added by Church, the rules
-  foreman, 2026-11-06).
+- No plan-step number in a code comment, nor a follow-up row's sub-step form
+  such as F207.2; a module docstring names its plan step as python-modules says
+  (plan step 25.45 item 4, 2026-10-18, the entry's words, not russ's; sub-step
+  forms and the docstring boundary by Church, the rules foreman, 2026-11-06).
   [style 1.9](/docs/rules/style/no-step-numbers-in-comments.md)
 - No first person in the style guide and the reference docs (plan step 25.45
   item 4, 2026-10-18; the entry's words, not russ's).
