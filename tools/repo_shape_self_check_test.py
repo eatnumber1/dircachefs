@@ -1490,6 +1490,19 @@ class CommentRulesTest(unittest.TestCase):
                         {"dcfs/a.cc": "// " + path_text + "\n"}),
                     "dcfs/a.cc")
 
+    def test_other_spellings_of_the_host_tree_are_reported(self):
+        for path_text in ("/usr/src/linux-6.12/fs/ext4/namei.c:12",
+                          "$HOME/Sources/linux/fs/ext4/namei.c:12",
+                          "~/src/linux/mm/filemap.c"):
+            with self.subTest(path_text=path_text):
+                self.assert_one_citation_problem(
+                    self.citation_problems({"docs/a.md": path_text + "\n"}),
+                    "docs/a.md")
+
+    def test_libfuse_lib_and_our_tools_paths_are_not_kernel_paths(self):
+        self.assertEqual([], self.citation_problems({
+            "docs/a.md": "lib/fuse_lowlevel.c tools/lib/bpf/libbpf.c\n"}))
+
     def test_a_host_path_on_the_line_of_a_kernel_path_is_reported(self):
         self.assert_one_citation_problem(
             self.citation_problems(
@@ -1576,7 +1589,10 @@ class CommentRulesTest(unittest.TestCase):
                           "net/socket.c", "drivers/md/dm-log-writes.c",
                           "io_uring/io_uring.c", "init/main.c",
                           "crypto/api.c", "virt/kvm/kvm_main.c",
-                          "Documentation/filesystems/vfs.rst"):
+                          "Documentation/filesystems/vfs.rst",
+                          "include/trace/events/sched.h",
+                          "include/net/sock.h",
+                          "include/asm-generic/io.h"):
             with self.subTest(path_text=path_text):
                 self.assert_one_citation_problem(
                     self.citation_problems({"docs/a.md": path_text + "\n"}),
