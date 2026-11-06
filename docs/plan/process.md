@@ -735,12 +735,10 @@ from the orchestrator on 2026-10-31).
   non-protocol step only: never a protocol, model, concurrency or guard step
   (russ's list; the protocol part is the protocol row of `AGENTS.md` and
   `docs/rules/index-protocol.md`), which stay on Opus. Its FIX and its MERGE
-  count like any deciding reviewer's (russ, 2026-11-05: "Ok. We can remove
-  the restriction and let Knuth refine as it goes."). The restriction was a
-  second reviewer for its MERGE, resting on the five-unit F211 screen; Knuth's
-  nit-round measurement shows single-pass misses for every model
-  (`docs/plan/notes/nit-rounds-2026-11-05.md`, branch knuth-nitround,
-  f79ab5605). F532 removed the second-MERGE check from
+  count like any deciding reviewer's (Main relaying russ, 2026-11-05: "Ok. We
+  can remove the restriction and let Knuth refine as it goes."). The
+  restriction was a second reviewer for its MERGE, resting on the five-unit
+  F211 screen. F532 removed the second-MERGE check from
   `review_verdict.judge` (F493, `tools/agents/README.md`); the refusal of the
   excluded steps stays. kimi-k3 holds the same seat under `kimi-deciding-role.md`.
 
