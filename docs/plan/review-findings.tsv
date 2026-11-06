@@ -1667,3 +1667,4 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F532	3	rules-reviewer/claude-opus-5-5/default	nit	docs	rules-review	docs/rules/process/deepseek-deciding-role.md:38	"current" suggests expiry; say "latest"	no	fixed 9dcc7c70
 2026-11-06	F532	3	rules-reviewer/claude-opus-5-5/default	nit	docs	rules-homed-once	docs/rules/process/kimi-deciding-role.md:40	obligation in the Why paragraph restates the DeepSeek rule; move it and point to it	no	fixed 9dcc7c70
 2026-11-06	F532	3	rules-reviewer/claude-opus-5-5/default	nit	docs	-	docs/plan/efforts/rules/AGENTS.md:26	S20 title says the opposite of what lands	no	fixed 9dcc7c70
+2026-11-06	F532	4	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1510	round-3 outcomes said only fixed; now fixed 9dcc7c70	could	fixed 87758ca7
