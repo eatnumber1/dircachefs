@@ -270,6 +270,7 @@ py_test(
     size = "small",
     timeout = "moderate",
     srcs = ["foreman_session_test.py"],
+    data = ["testdata/claude_stream_replay.jsonl"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":foreman_lib",

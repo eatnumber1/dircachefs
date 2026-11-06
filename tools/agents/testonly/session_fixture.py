@@ -115,10 +115,22 @@ if kind == "claude":
         sys.stderr.write("late error\n")
         sys.exit(1)
     hold()
+    if mode == "wake":
+        # The turn schedules a wakeup, as a coordinator ends a turn with
+        # ScheduleWakeup (tests t1 and t2 of foreman-session-design): the
+        # CLI then stays alive while its stdin is open.
+        emit({"type": "assistant", "message": {"role": "assistant",
+              "content": [{"type": "tool_use", "id": "toolu_1",
+                           "name": "ScheduleWakeup",
+                           "input": {"delaySeconds": 60}}]}})
     emit({"type": "result", "subtype": "success", "is_error": quota,
           "result": "quota exceeded" if quota else "waiting",
           "permission_denials": [{"tool_name": "Bash", "tool_input": {
               "command": "rm -rf x"}}] if deny else []})
+    if mode == "wake":
+        # Tells a test that the first result is out.
+        with open(me + ".idle", "w", encoding="utf-8") as f:
+            f.write("idle\n")
     # The next user message of the stream: logged, replayed, answered; the
     # CLI exits when stdin ends.
     while not quota:
@@ -132,7 +144,9 @@ if kind == "claude":
                 "ppid": os.getppid(), "sid": os.getsid(0),
                 "cwd": os.getcwd(), "dispatcher": None, "state": state,
                 "saved_session": saved}) + "\n")
-        emit({"type": "user", "message": {"role": "user", "content": text}})
+        if mode != "noecho":
+            emit({"type": "user",
+                  "message": {"role": "user", "content": text}})
         emit({"type": "result", "subtype": "success", "is_error": False,
               "result": "waiting", "permission_denials": []})
 elif kind == "agy":
@@ -182,6 +196,10 @@ def make_fake(path, kind):
         and waits on NAME.never, which only a failed test's cleanup opens;
       unmark (claude): deletes STATE.mark before its read event, so the
         drainer's ack fails;
+      wake (claude): the first turn calls ScheduleWakeup before its result
+        and writes NAME.idle after it; later turns call no tool;
+      noecho (claude): a streamed line is logged and answered but not
+        replayed;
       lateerr (claude): after its read event closes its stdout, waits for
         the release, then writes "late error" on stderr and exits 1.
     A claude fake reads stdin as a stream: each line it reads is also

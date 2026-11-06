@@ -22,6 +22,8 @@ import foreman_session
 import session_fixture as fixture
 import wake_orchestrator
 
+TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "testdata")
 MAY_REPEAT = ("may repeat one you already read; if you acted on it, do not "
               "act again")
 
@@ -190,6 +192,174 @@ class InboxTest(unittest.TestCase):
         self.set_mode(files.state, "interactive")
         with feed.lock:
             self.assertFalse(feed.deliver())
+        self.assertEqual(len(fixture.inbox_names(files.state)), 1)
+
+    def streaming_feed(self, text="late"):
+        """A LiveFeed on a pipe CLI with `text` queued and armed: (feed,
+        files, read end of the CLI's stdin)."""
+        state, _ = self.coordinator()
+        files = foreman_session.Files(state)
+        foreman_session.queue(files, text)
+        read, write = os.pipe()
+        self.addCleanup(os.close, read)
+        feed = foreman_session.LiveFeed(files, set(), set())
+        feed.stdin = os.fdopen(write, "w", encoding="utf-8")
+        self.addCleanup(feed.close)
+        feed.armed = True
+        return feed, files, read
+
+    @staticmethod
+    def echo(text):
+        return {"type": "user", "message": {"role": "user", "content": text}}
+
+    def test_stdin_stays_open_while_a_turn_holds_a_wakeup(self):
+        # Review F1: a ScheduleWakeup turn ends with a result, and the CLI
+        # lives on in its wakeup loop; with stdin closed a later message
+        # waits for the loop, which is the incident of F534.
+        state, fake = self.coordinator()
+        fixture.set_mode(fake, "wake")
+        watch = fixture.watch_closes(self, os.path.dirname(fake))
+        first = self.start_send(state, fake, "m1")
+        while not os.path.exists(fake + ".idle"):
+            fixture.wait_closed(self, watch, os.path.basename(fake) + ".idle")
+        self.assertEqual(self.send(state, fake, "m2").returncode, 0)
+        while len(fixture.received(fake)) < 2:
+            fixture.wait_closed(self, watch, os.path.basename(fake) + ".recv")
+        self.assertIn("m2", fixture.received(fake)[1])
+        # The wakeup turn that answers m2 calls no tool: stdin ends, the
+        # CLI exits.
+        self.assertEqual(first.wait(fixture.HANG_GUARD_SECONDS), 0)
+        fixture.wait_drained(state)
+        turn1, turn2 = fixture.calls(fake)
+        self.assertEqual(turn1["pid"], turn2["pid"])
+        self.assertEqual(fixture.inbox_names(state), [])
+
+    def test_the_echo_of_the_first_prompt_acks_no_streamed_batch(self):
+        # Review F2: the first prompt's echo arms the feed, which may
+        # stream a batch at once; the same event must not ack that batch.
+        feed, files, read = self.streaming_feed("late")
+        result = foreman_session.Outcome()
+        foreman_session.Turn.acknowledge(result, lambda: None, feed)
+        self.assertIsNotNone(feed.pending)
+        foreman_session.Turn.stream_event(feed, self.echo("first prompt"))
+        self.assertEqual(len(fixture.inbox_names(files.state)), 1)
+        self.assertTrue(os.path.exists(files.mark))
+
+    def test_only_the_echo_of_the_streamed_message_acks_it(self):
+        # Review F3: claude also replays messages it did not get from
+        # stdin (a finished background task); only the written text counts.
+        feed, files, read = self.streaming_feed("late")
+        feed.deliver()
+        written = os.read(read, 1 << 16).decode("utf-8")
+        text = json.loads(written)["message"]["content"]
+        foreman_session.Turn.stream_event(
+            feed, self.echo("<task-notification>done</task-notification>"))
+        self.assertEqual(len(fixture.inbox_names(files.state)), 1)
+        foreman_session.Turn.stream_event(feed, self.echo(text))
+        self.assertEqual(fixture.inbox_names(files.state), [])
+        self.assertFalse(os.path.exists(files.mark))
+
+    def test_a_real_claude_replays_the_streamed_text_and_a_tool_result_not(
+            self):
+        # Recorded from claude 2.1.x (claude-haiku-5-5, stream-json in and
+        # out, --replay-user-messages): a first message that runs a tool, a
+        # second one written while it runs. The replay of each carries
+        # isReplay and the text written; the tool result is a user event
+        # whose content is a list; the second message joined the first
+        # turn, so one result ends both.
+        feed, files, read = self.streaming_feed("TWO")
+        feed.deliver()
+        os.read(read, 1 << 16)
+        with open(os.path.join(TESTDATA, "claude_stream_replay.jsonl"),
+                  encoding="utf-8") as f:
+            events = [json.loads(line) for line in f]
+        replays = [e for e in events if e.get("isReplay")]
+        self.assertEqual(len(replays), 2)
+        feed.pending = (feed.pending[0], feed.pending[1],
+                        replays[1]["message"]["content"])
+        for event in events:
+            if event is replays[1]:
+                self.assertEqual(len(fixture.inbox_names(files.state)), 1)
+            foreman_session.Turn.stream_event(feed, event)
+            if event is replays[1]:
+                self.assertEqual(fixture.inbox_names(files.state), [])
+        self.assertIsNone(feed.stdin)
+
+    def test_a_missing_echo_neither_hangs_the_turn_nor_loses_the_message(
+            self):
+        # Review F4 and F5: the CLI answers a streamed message without
+        # replaying it. The result ends stdin, the batch is not acked and
+        # the next turn reads it as one that may repeat.
+        state, fake = self.coordinator()
+        fixture.set_mode(fake, "noecho")
+        fixture.hold_next_turn(fake)
+        watch = fixture.watch_closes(self, os.path.dirname(fake))
+        first = self.start_send(state, fake, "m1")
+        fixture.wait_held(self, fake)
+        self.assertEqual(self.send(state, fake, "m2").returncode, 0)
+        while len(fixture.received(fake)) < 2:
+            fixture.wait_closed(self, watch, os.path.basename(fake) + ".recv")
+        fixture.release_turn(fake)
+        try:
+            self.assertEqual(first.wait(fixture.HANG_GUARD_SECONDS), 0)
+        except subprocess.TimeoutExpired:
+            self.fail("the turn waited for an echo that never came")
+        fixture.wait_drained(state)
+        calls = fixture.calls(fake)
+        self.assertIn("m2", calls[-1]["text"])
+        self.assertIn(MAY_REPEAT, calls[-1]["text"])
+        self.assertEqual(fixture.inbox_names(state), [])
+
+    def test_a_write_that_blocks_does_not_hold_the_feed_lock(self):
+        # Review F6: a full pipe blocks the watcher's write; the stdout
+        # loop needs the lock to read the CLI's events, which is what would
+        # free the CLI to read stdin.
+        state, _ = self.coordinator()
+        files = foreman_session.Files(state)
+        read, write = os.pipe()
+        os.set_blocking(write, False)
+        try:
+            while True:
+                os.write(write, b"x" * 4096)
+        except BlockingIOError:
+            pass
+        os.set_blocking(write, True)
+        feed = foreman_session.LiveFeed(files, set(), set())
+        feed.attach(os.fdopen(write, "w", encoding="utf-8"))
+        # Cleanups run last first: closing the read end fails the blocked
+        # write, so that finish can join the watcher.
+        self.addCleanup(feed.finish)
+        self.addCleanup(os.close, read)
+        feed.armed = True
+        foreman_session.queue(files, "late")
+        self.assertTrue(feed.writing.wait(fixture.HANG_GUARD_SECONDS))
+        got = feed.lock.acquire(timeout=fixture.HANG_GUARD_SECONDS)
+        if got:
+            feed.lock.release()
+        self.assertTrue(got, "the feed lock was held by a blocked write")
+
+    def test_an_ack_that_fails_is_not_streamed_again_at_once(self):
+        # Review F7.
+        feed, files, read = self.streaming_feed("late")
+        feed.deliver()
+        text = json.loads(os.read(read, 1 << 16).decode("utf-8"))[
+            "message"]["content"]
+        with unittest.mock.patch.object(
+                foreman_session, "ack", side_effect=OSError("disk")):
+            foreman_session.Turn.stream_event(feed, self.echo(text))
+        self.assertIsNotNone(feed.ack_error)
+        os.set_blocking(read, False)
+        with self.assertRaises(BlockingIOError):
+            os.read(read, 1 << 16)
+        self.assertTrue(feed.unread)
+
+    def test_a_result_with_permission_denials_ends_stdin(self):
+        # Review F9: claude_turn_error counts denials as a failed turn.
+        feed, files, read = self.streaming_feed("late")
+        foreman_session.Turn.stream_event(feed, {
+            "type": "result", "is_error": False,
+            "permission_denials": [{"tool_name": "Bash"}]})
+        self.assertIsNone(feed.stdin)
         self.assertEqual(len(fixture.inbox_names(files.state)), 1)
 
     # An interactive session (a live session of russ's, F-row of message
