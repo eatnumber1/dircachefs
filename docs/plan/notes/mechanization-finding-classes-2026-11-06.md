@@ -35,10 +35,27 @@ the gaps (finding line numbers in `review-findings.tsv`):
   markdown the check covers, so those two came from a review before the
   check ran on the branch: the linter must run before any review.
 
+## State after the first pieces (Backus, 2026-11-06)
+
+Church's rulings (2026-11-06) changed two of the gaps above:
+
+- Python module docstrings stay out of the step-number rule (the
+  python-modules rule has a module docstring name its plan step), so lines
+  994 to 996 and 1273 were against the rules, not misses of the check. Only
+  the sub-step forms (`F207.2`, `F207-w2`) in comments are to be added: F571.
+- The line limit is for Markdown only; `.tsv`, `.cfg`, `.txt` and `.tla` have
+  no column limit, so lines 1336 and 1403 are not a gap of `long_lines`.
+
+Landed on main since: `ascii_only` (F554), `kernel_citation_form` (F554,
+11fb598c8; rule left `mechanized: none`, since symbol and version are still a
+reviewer matter), `explicit_test_tier` (F579, 98b637a9c; Knuth's screen c10,
+the missing explicit timeout; the rule is `mechanized: none`, one clause of
+several).
+
 ## Next rows
 
-1. Step-number check: docstrings and `F<number>` forms.
-2. Line-length check: `.txt`, `.cfg`, `.tla`, `.tsv`, commit bodies.
-3. `kernel-citation-form` and `cite-by-symbol` (path:line, dead targets) in
-   the doc linter, F554.
+1. Step-number check: the sub-step forms in comments (F571).
+2. Stale `file:line` citations of this repository under cite-by-symbol
+   (F580; Knuth's screen c22), with Church's list of report paths exempt.
+3. Dead targets of links and paths in the doc linter (F554).
 4. A second Gemini pass over the 351 `could` rows to classify them.
