@@ -1857,3 +1857,9 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F577	2	foreman-style/gemini-4-argon/high	none				clean review	no	open
 2026-11-06	F577	2	foreman-correctness/gemini-4-argon/high	none				clean review	no	open
 2026-11-06	F577	3	foreman-style/gemini-4-argon/high	none				clean review	no	open
+2026-11-06	F577	1	dcfs-reviewer/claude-opus-5-5/medium	should	correctness		tools/agents/slice_score.py:39	FINDING missed numbered or markup-wrapped severities; confirm the screen prompts' verdict and severity words before trusting the numbers	could	fixed 1efaaa331
+2026-11-06	F577	2	dcfs-reviewer/claude-opus-5-5/medium	should	correctness		tools/agents/slice_score.py:124	read_answer kept only lines after the last VERDICT, so findings-then-VERDICT answers scored no hit; tests lost the old order	no	fixed dc587f54d
+2026-11-06	F577	2	dcfs-reviewer/claude-opus-5-5/medium	should	contract-claim		tools/agents/slice_score.py:177	deciding asked alarm_hi <= 0.5/78, an example N the note does not fix and unreachable with one twin per slice	no	fixed dc587f54d
+2026-11-06	F577	2	dcfs-reviewer/claude-opus-5-5/medium	should	correctness		tools/agents/slice_score.py:150	bounds written to 2 decimals, so alarm_hi beside a 4-decimal alarm_bar misreads	no	fixed dc587f54d
+2026-11-06	F577	2	dcfs-reviewer/claude-opus-5-5/medium	nit	correctness		tools/agents/slice_score.py:190	write_table did not check the header, replaced only the first duplicate row and wrote in place	no	fixed dc587f54d
+2026-11-06	F577	2	dcfs-reviewer/claude-opus-5-5/medium	nit	test-gap		tools/agents/slice_score_test.py:155	no boundary tests at the recall and alarm bars	no	fixed dc587f54d
