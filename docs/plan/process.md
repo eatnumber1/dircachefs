@@ -88,14 +88,14 @@ checkout made for a step or a run** (russ, 2026-10-31: "why do you seem to
 have ephemeral 'runs'? Is that ephemeral lanes? The point of lanes was to have
 a warm Bazel cache."; to Main's proposal of no ephemeral worktrees and
 persistent lanes: "Yes do 1 and 2"). Main's reading (2026-11-06), in answer to
-russ's "How can we prevent these continued deviations? This is the ~third
-time this has happened.": the persistent lanes are the numbered lanes
+russ's "How can we prevent these continued deviations? This is the ~third time
+this has happened.": the persistent lanes are the numbered lanes
 `~/Sources/dircachefs/lanes/lane-N` that russ has trusted, and a fresh clone,
-a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is
-a checkout made for a run. Land's `<lane>.gate` is the one other checkout a
-lane has ("2" in the proposal russ approved). What bounds the lanes now is
-that trusted set and Hopper's disk budget, not a count per foreman: the cap in
-`parallelism-and-budget.md` has lapsed by its own terms (Main, 2026-11-06).
+a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is a
+checkout made for a run. Land's `<lane>.gate` is the one other checkout a lane
+has ("2" in the proposal russ approved). No count per foreman bounds them: the
+cap in `parallelism-and-budget.md` has lapsed by its own terms, and that file
+says what bounds the lanes now (Main, 2026-11-06).
 
 The trusted lanes are 1 to 26 as of 2026-11-06 (russ, 2026-11-06: "I think
 the issue was that you set up new lanes that I hadn't told Claude Code to
@@ -672,14 +672,17 @@ Bazel admission is always on: the gate has no switch (F214; see
     `docs/plan/notes/time-analysis-2026-10-18.md` section 7: a lane
     without the cap ran uncapped and agents spent 40% of their active
     hours in Bazel on an oversubscribed host).
-  - **The inode budget**: at most three warm checkouts per foreman, plus
-    their gate checkouts, until the Bazel cache has its own filesystem
-    (russ, 2026-10-31); about 900k inodes per Bazel output base. Met
-    2026-11-05: `~/.cache/bazel` is a 400 GB loop-mounted xfs of its own, so
-    the cap has lapsed (Main, 2026-11-06); the lanes are bounded by
-    `numbered-trusted-lanes.md` and Hopper's disk budget.
   - Prefer `SendMessage` follow-ups to new agents. Shut down agents,
     background loops and Bazel servers that are no longer needed.
+
+  What has lapsed: **the per-foreman cap**, at most three warm checkouts per
+  foreman plus their gate checkouts, until the Bazel cache has its own
+  filesystem (russ, 2026-10-31; about 900k inodes per Bazel output base). The
+  condition was met on 2026-11-05, when `~/.cache/bazel` became a 400 GB
+  loop-mounted xfs of its own. The cap has lapsed, and the lanes are bounded by
+  `numbered-trusted-lanes.md` and Hopper's disk budget (Main, 2026-11-06; in
+  Main's words "F541's free-space floor and the per-lane output-base budget",
+  neither yet in the repository).
 **Every Bazel invocation in the repository's tools, CI and tests goes through
 the Bazel gate, so the machine-wide limit on concurrent Bazel runs holds.** A
 script or tool that runs Bazel runs it as

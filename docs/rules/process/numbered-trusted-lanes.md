@@ -18,14 +18,14 @@ checkout made for a step or a run** (russ, 2026-10-31: "why do you seem to
 have ephemeral 'runs'? Is that ephemeral lanes? The point of lanes was to have
 a warm Bazel cache."; to Main's proposal of no ephemeral worktrees and
 persistent lanes: "Yes do 1 and 2"). Main's reading (2026-11-06), in answer to
-russ's "How can we prevent these continued deviations? This is the ~third
-time this has happened.": the persistent lanes are the numbered lanes
+russ's "How can we prevent these continued deviations? This is the ~third time
+this has happened.": the persistent lanes are the numbered lanes
 `~/Sources/dircachefs/lanes/lane-N` that russ has trusted, and a fresh clone,
-a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is
-a checkout made for a run. Land's `<lane>.gate` is the one other checkout a
-lane has ("2" in the proposal russ approved). What bounds the lanes now is
-that trusted set and Hopper's disk budget, not a count per foreman: the cap in
-`parallelism-and-budget.md` has lapsed by its own terms (Main, 2026-11-06).
+a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is a
+checkout made for a run. Land's `<lane>.gate` is the one other checkout a lane
+has ("2" in the proposal russ approved). No count per foreman bounds them: the
+cap in `parallelism-and-budget.md` has lapsed by its own terms, and that file
+says what bounds the lanes now (Main, 2026-11-06).
 
 The trusted lanes are 1 to 26 as of 2026-11-06 (russ, 2026-11-06: "I think
 the issue was that you set up new lanes that I hadn't told Claude Code to

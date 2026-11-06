@@ -46,11 +46,14 @@ What stays:
   `docs/plan/notes/time-analysis-2026-10-18.md` section 7: a lane
   without the cap ran uncapped and agents spent 40% of their active
   hours in Bazel on an oversubscribed host).
-- **The inode budget**: at most three warm checkouts per foreman, plus
-  their gate checkouts, until the Bazel cache has its own filesystem
-  (russ, 2026-10-31); about 900k inodes per Bazel output base. Met
-  2026-11-05: `~/.cache/bazel` is a 400 GB loop-mounted xfs of its own, so
-  the cap has lapsed (Main, 2026-11-06); the lanes are bounded by
-  `numbered-trusted-lanes.md` and Hopper's disk budget.
 - Prefer `SendMessage` follow-ups to new agents. Shut down agents,
   background loops and Bazel servers that are no longer needed.
+
+What has lapsed: **the per-foreman cap**, at most three warm checkouts per
+foreman plus their gate checkouts, until the Bazel cache has its own
+filesystem (russ, 2026-10-31; about 900k inodes per Bazel output base). The
+condition was met on 2026-11-05, when `~/.cache/bazel` became a 400 GB
+loop-mounted xfs of its own. The cap has lapsed, and the lanes are bounded by
+`numbered-trusted-lanes.md` and Hopper's disk budget (Main, 2026-11-06; in
+Main's words "F541's free-space floor and the per-lane output-base budget",
+neither yet in the repository).
