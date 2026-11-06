@@ -125,8 +125,8 @@ Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
   that a guest run writes nothing (`WritesOnlyDeclared` and `NoCrossWrite`, with
   `guest` among the worker's operations in `MC_lane_containment.cfg` and
   `MC_lane_containment_all_ops.cfg`), and the code shows the rest: the
-  launcher's strict `--dev-bind` of a character device (`lane_sandbox.cc:ResolveDevice`,
-  `BuildBwrapArgv`) and the guest test's `EROFS` for main under foreman's flags
+  launcher's strict `--dev-bind` of a character device
+  (`lane_sandbox.cc:ResolveDevice`, `BuildBwrapArgv`) and the guest test's `EROFS` for main under foreman's flags
   (`lane_sandbox_guest_test.cc:ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`).
 
 Liveness, with fairness (`LiveSpec`): `RanOrKilled`, `KilledThenDead`,
