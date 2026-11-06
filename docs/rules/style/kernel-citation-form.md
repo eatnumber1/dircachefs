@@ -1,7 +1,7 @@
 ---
 id: rule-kernel-citation-form
 kind: local
-mechanized: repo_shape:kernel_citation_form
+mechanized: none
 audience: [author, style-review]
 strength: rule
 section: 1.9

@@ -109,10 +109,13 @@ Each function takes the root of a source tree and returns a list of problems
   unmodified carried copies, generated pages (their rule files are), approved
   binaries and captured outputs. The one micro sign the rule allows in
   docs/design.md is allowed in the rule file that page gets it from;
-- kernel_citation_form: a kernel citation gives the path, the line, and
-  never a path on a developer's machine (docs/rules/style/
-  kernel-citation-form.md), except those counted in
-  tools/repo_shape_kernel_citations.txt, a list that only shrinks;
+- kernel_citation_form: a kernel path (fs/, mm/, kernel/, include/, net/,
+  drivers/ and the other top-level kernel directories, or Documentation/
+  *.rst) in prose, in a comment or in a Python docstring carries a `:line`,
+  and a path on a developer's machine into the kernel tree is never a
+  citation (docs/rules/style/kernel-citation-form.md), except those counted
+  in tools/repo_shape_kernel_citations.txt, a list that only shrinks. It
+  does not check the symbol or the kernel version; a reviewer does;
 - step_numbers_in_comments: no `step N.M` in a comment (not a Python
   docstring) of a *.cc, *.h, *.py, *.sh, *.bzl or BUILD file, except the known
   ones counted per file in tools/repo_shape_step_numbers.txt, a list that only
@@ -1910,11 +1913,23 @@ MAX_COMMENT_BLOCK = 10
 # of its lines hold one (docs/style.md 1.9).
 MAX_CITATION_BLOCK = 20
 CITATION_RE = re.compile(r"[\w./-]+\.[a-z]+:\d+")
+# The top-level directories of the kernel tree. QEMU also has block/ and net/,
+# so a citation of QEMU source reads as a kernel one; it is cited at its pin
+# with a line, as the rule says, so only an unlined one is reported.
+KERNEL_SUBTREES = (r"(?:fs|mm|kernel|include/linux|include/uapi|net|ipc|"
+                   r"security|block|arch|drivers|io_uring|init|crypto|virt)")
 KERNEL_PATH_RE = re.compile(
-    r"(?<![\w/.-])(?:fs|mm|kernel|include/linux|include/uapi|net|ipc|"
-    r"security|block|arch)/[A-Za-z0-9_./+-]*[A-Za-z0-9_]\.[ch]\b")
-HOST_PATH_RE = re.compile(
-    r"~/Sources/linux|/home/[a-z0-9_-]+/.*linux|/usr/src/linux")
+    r"(?<![\w/.-])(?:" + KERNEL_SUBTREES + r"/[A-Za-z0-9_./+-]*[A-Za-z0-9_]"
+    r"\.[ch]|Documentation/[A-Za-z0-9_./+-]*[A-Za-z0-9_]\.rst)\b")
+# Where a developer keeps the kernel tree: `linux` as a whole path segment.
+HOST_ROOT = (r"(?:~/Sources/linux|/home/[a-z0-9_-]+/(?:[\w.-]+/)*linux|"
+             r"/usr/src/linux)(?![\w.-])")
+# A host path cited into the tree, or a host path and a kernel path on one
+# line. Naming the tree (`do not modify ~/Sources/linux`) cites nothing.
+HOST_CITATION_RE = re.compile(
+    HOST_ROOT + r"/(?:" + KERNEL_SUBTREES + r"|Documentation)/")
+HOST_ROOT_RE = re.compile(HOST_ROOT)
+LINE_NUMBER_RE = re.compile(r":\d+")
 # `I` and `we`, `our` and `us` as whole words; not I/O, I-node or us-ascii.
 FIRST_PERSON_RE = re.compile(r"\b(?:I|[Ww]e|[Oo]ur|[Uu]s)\b(?![/-])")
 CODE_SPAN_RE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
@@ -2077,31 +2092,69 @@ def ascii_only(root, tracked=None):
 
 def citation_files(root, tracked):
     """Tracked files whose comments or prose are checked for kernel citation
-    form: Markdown, C/C++, Python, shell, Starlark and BUILD files, except
-    unmodified carried copies."""
+    form: Markdown, C/C++, Python, shell, Starlark, BUILD and TLA+ files,
+    except unmodified carried copies."""
     exempt = unmodified_copies(root)
     return sorted(
         p for p in tracked_files(root, tracked)
-        if (p.endswith((".md", ".c", ".cc", ".h", ".py", ".sh", ".bzl")) or
+        if (p.endswith((".md", ".c", ".cc", ".h", ".py", ".sh", ".bzl",
+                     ".tla")) or
             os.path.basename(p) in ("BUILD", "BUILD.bazel")) and
         p not in exempt)
 
 
 def citation_problem_line(line):
-    """Whether `line` holds a kernel citation without a line number or a path
-    on a developer's machine."""
-    if HOST_PATH_RE.search(line):
+    """Whether `line` holds a kernel path without a line number, or a path on
+    a developer's machine cited into the kernel tree."""
+    if HOST_CITATION_RE.search(line):
         return True
+    host = HOST_ROOT_RE.search(line)
     for match in KERNEL_PATH_RE.finditer(line):
-        rest = line[match.end():]
-        if not re.match(r"^:\d+", rest):
+        if host or not LINE_NUMBER_RE.match(line, match.end()):
             return True
     return False
 
 
+def python_docstring_lines(text):
+    """[(line number, line text, False)] for each line of a module, class or
+    function docstring; none if the file does not parse."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return []
+    lines = text.split("\n")
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                                 ast.AsyncFunctionDef)):
+            continue
+        body = node.body[0] if node.body else None
+        if (isinstance(body, ast.Expr) and
+                isinstance(body.value, ast.Constant) and
+                isinstance(body.value.value, str)):
+            for number in range(body.lineno, body.end_lineno + 1):
+                found.append((number, lines[number - 1], False))
+    return found
+
+
+TLA_COMMENT_RE = re.compile(r"\(\*.*?\*\)|\\\*[^\n]*", re.DOTALL)
+
+
+def tla_comment_lines(text):
+    """[(line number, comment text, False)] for each line a `\\*` or
+    `(* *)` comment touches. A scan, not a parser: a string holding `\\*`
+    is read as a comment."""
+    found = []
+    for match in TLA_COMMENT_RE.finditer(text):
+        first = text.count("\n", 0, match.start()) + 1
+        for offset, piece in enumerate(match.group(0).split("\n")):
+            found.append((first + offset, piece, False))
+    return found
+
+
 def count_citation_problems(path, text):
-    """How many lines of `path` hold a kernel citation without a line number
-    or a developer host path."""
+    """How many lines of `path` hold a kernel path without a line number or
+    a host path cited into the kernel tree."""
     if text.startswith(GENERATED_MARKER):
         return 0
     problem_lines = set()
@@ -2110,18 +2163,24 @@ def count_citation_problems(path, text):
             if prose and citation_problem_line(line):
                 problem_lines.add(number)
     else:
-        for number, piece, _ in comment_lines(path, text):
+        if path.endswith(".tla"):
+            found = tla_comment_lines(text)
+        else:
+            found = comment_lines(path, text)
+            if path.endswith(".py"):
+                found += python_docstring_lines(text)
+        for number, piece, _ in found:
             if citation_problem_line(piece):
                 problem_lines.add(number)
     return len(problem_lines)
 
 
 def kernel_citation_form(root, tracked=None):
-    """A kernel citation gives the path in the kernel tree, the line, the
-    symbol, and the kernel version it was read at; never a path on a
-    developer's machine (docs/rules/style/kernel-citation-form.md), except
-    the known lines counted per file in tools/repo_shape_kernel_citations.txt
-    (a list that only shrinks). The bytes are read, so a file that is not
+    """A kernel path in prose, a comment or a docstring carries a `:line`,
+    and a developer's path into the kernel tree is no citation
+    (docs/rules/style/kernel-citation-form.md); the symbol and the kernel
+    version are not checked. The known lines are counted per file in
+    tools/repo_shape_kernel_citations.txt (a list that only shrinks). The bytes are read, so a file that is not
     UTF-8 is read too. A file that starts with the marker of a generated
     page is skipped: its rule files are read instead."""
     actual = {}
