@@ -1,0 +1,33 @@
+INFO: Invocation ID: a5fbd3c5-53bf-4b3b-a90d-ff3ec1e02dca
+INFO: Analyzed target //formal:dcfs_modules_test (3 packages loaded, 1912 targets configured, 17 aspect applications).
+FAIL: //formal:dcfs_modules_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log)
+INFO: From Testing //formal:dcfs_modules_test:
+==================== Test output for //formal:dcfs_modules_test:
+F.....
+======================================================================
+FAIL: test_ten_module_chain_and_source_lists (__main__.RealChainTest.test_ten_module_chain_and_source_lists)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/95/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 274, in test_ten_module_chain_and_source_lists
+    self.assertEqual(problems, [])
+AssertionError: Lists differ: ['missing module file formal/dcfs_base.tla[69696 chars]tla'] != []
+
+First list contains 234 additional elements.
+First extra element 0:
+'missing module file formal/dcfs_base.tla'
+
+Diff is 76594 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.255s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 6.853s, Critical Path: 1.51s
+INFO: 8 processes: 1525 action cache hit, 1 disk cache hit, 6 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 8 total actions
+//formal:dcfs_modules_test                                               FAILED in 0.5s
+  /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

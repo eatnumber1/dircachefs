@@ -1,0 +1,35 @@
+INFO: Invocation ID: a375a387-82bf-4318-8e0b-2ed39f749ba8
+INFO: Analyzed target //formal:dcfs_modules_test (0 packages loaded, 0 targets configured).
+FAIL: //formal:dcfs_modules_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log)
+INFO: From Testing //formal:dcfs_modules_test:
+==================== Test output for //formal:dcfs_modules_test:
+.....F..F......
+======================================================================
+FAIL: test_trace_bzl_action_inputs_not_runfiles_fails (__main__.UnitChecksTest.test_trace_bzl_action_inputs_not_runfiles_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/9/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 952, in test_trace_bzl_action_inputs_not_runfiles_fails
+    self.assertIn(
+AssertionError: 'formal/trace.bzl: _tla_trace_test_impl does not pass ctx.files._dcfs_tla to runfiles or inputs' not found in []
+
+======================================================================
+FAIL: test_trace_bzl_for_body_not_reached_fails (__main__.UnitChecksTest.test_trace_bzl_for_body_not_reached_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/9/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 938, in test_trace_bzl_for_body_not_reached_fails
+    self.assertIn(
+AssertionError: 'formal/trace.bzl: _tla_trace_test_impl does not pass ctx.files._dcfs_tla to runfiles or inputs' not found in []
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.229s
+
+FAILED (failures=2)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 1.212s, Critical Path: 0.65s
+INFO: 3 processes: 142 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//formal:dcfs_modules_test                                               FAILED in 0.4s
+  /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

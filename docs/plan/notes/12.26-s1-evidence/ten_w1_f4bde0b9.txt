@@ -1,0 +1,81 @@
+4:==================== Test output for //formal:known_bug_interrupt_ignored_test:
+6:Running breadth-first search Model-Checking with fp 26 and seed -2093187367845580050 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+26:Progress(27) at 2026-11-06 23:06:21: 5,532 states generated, 2,410 distinct states found, 0 states left on queue.
+28:Error: Temporal properties were violated.
+30:Error: The following behavior constitutes a counter-example:
+1134:5532 states generated, 2410 distinct states found, 0 states left on queue.
+1136:tlc_test: TLC exited with status 13
+1137:tlc_test: PASS: found the expected violation: Temporal properties were violated
+1140:==================== Test output for //formal:known_bug_rename_stale_source_nolock_small_test:
+1142:Running breadth-first search Model-Checking with fp 29 and seed -458053854109101206 with 1 worker on 8 cores with 964MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+1162:Error: Invariant CacheNeverWrong is violated.
+1163:Error: The behavior up to this point is:
+3643:268585 states generated, 109577 distinct states found, 15231 states left on queue.
+3644:The depth of the complete state graph search is 17.
+3647:tlc_test: TLC exited with status 12
+3648:tlc_test: PASS: found the expected violation: Invariant CacheNeverWrong is violated
+3651:==================== Test output for //formal:premise_dot_dot_follows_d_test:
+3653:Running breadth-first search Model-Checking with fp 38 and seed -8600278654093210248 with 1 worker on 8 cores with 964MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+3674:Error: Invariant DotDotFollows is violated.
+3675:Error: The behavior up to this point is:
+6200:226086 states generated, 126090 distinct states found, 15322 states left on queue.
+6201:The depth of the complete state graph search is 17.
+6204:tlc_test: TLC exited with status 12
+6205:tlc_test: PASS: found the expected violation: Invariant DotDotFollows is violated
+6208:==================== Test output for //formal:known_bug_interrupt_not_replied_test:
+6210:Running breadth-first search Model-Checking with fp 15 and seed 1771260034617792246 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+6230:Progress(26) at 2026-11-06 23:07:03: 14,426 states generated, 4,084 distinct states found, 0 states left on queue.
+6232:Error: Temporal properties were violated.
+6234:Error: The following behavior constitutes a counter-example:
+6898:14426 states generated, 4084 distinct states found, 0 states left on queue.
+6900:tlc_test: TLC exited with status 13
+6901:tlc_test: PASS: found the expected violation: Temporal properties were violated
+6904:==================== Test output for //formal:known_bug_interrupt_after_syscall_test:
+6906:Running breadth-first search Model-Checking with fp 109 and seed 5300412398317525589 with 1 worker on 8 cores with 964MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+6926:Error: Invariant CacheNeverWrong is violated.
+6927:Error: The behavior up to this point is:
+8329:586820 states generated, 143700 distinct states found, 68143 states left on queue.
+8330:The depth of the complete state graph search is 10.
+8333:tlc_test: TLC exited with status 12
+8334:tlc_test: PASS: found the expected violation: Invariant CacheNeverWrong is violated
+8337:==================== Test output for //formal:premise_cache_learns_at_commit_test:
+8339:Running breadth-first search Model-Checking with fp 75 and seed 6713384549677353062 with 1 worker on 8 cores with 964MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+8359:Error: Action property CacheLearnsAtCommit is violated.
+8360:Error: The behavior up to this point is:
+9609:1058947 states generated, 277527 distinct states found, 138119 states left on queue.
+9610:The depth of the complete state graph search is 9.
+9613:tlc_test: TLC exited with status 13
+9614:tlc_test: PASS: found the expected violation: Action property CacheLearnsAtCommit is violated
+9617:==================== Test output for //formal:known_bug_rename_cross_fast_path_test:
+9619:Running breadth-first search Model-Checking with fp 116 and seed -5163837769786938623 with 1 worker on 8 cores with 964MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+9640:Error: Invariant RenameCrashAtomic is violated.
+9641:Error: The behavior up to this point is:
+12492:781798 states generated, 221483 distinct states found, 60849 states left on queue.
+12493:The depth of the complete state graph search is 18.
+12496:tlc_test: TLC exited with status 12
+12497:tlc_test: PASS: found the expected violation: Invariant RenameCrashAtomic is violated
+12500:==================== Test output for //formal:known_bug_rename_stale_source_test:
+12502:Running breadth-first search Model-Checking with fp 94 and seed 3958649224738997842 with 1 worker on 8 cores with 964MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+12528:Error: Invariant CacheNeverWrong is violated.
+12529:Error: The behavior up to this point is:
+15009:5551378 states generated, 1075818 distinct states found, 228676 states left on queue.
+15010:The depth of the complete state graph search is 17.
+15013:tlc_test: TLC exited with status 12
+15014:tlc_test: PASS: found the expected violation: Invariant CacheNeverWrong is violated
+15017:==================== Test output for //formal:known_bug_atime_fill_no_touch_test:
+15019:Running breadth-first search Model-Checking with fp 90 and seed 5201590851882403064 with 1 worker on 8 cores with 964MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+15043:Error: Invariant CrashSafe is violated.
+15044:Error: The behavior up to this point is:
+18215:6524071 states generated, 951031 distinct states found, 255604 states left on queue.
+18216:The depth of the complete state graph search is 16.
+18219:tlc_test: TLC exited with status 12
+18220:tlc_test: PASS: found the expected violation: Invariant CrashSafe is violated
+18223:==================== Test output for //formal:known_bug_interrupt_undo_test:
+18225:Running breadth-first search Model-Checking with fp 1 and seed 8997871251268341309 with 1 worker on 8 cores with 964MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+18246:Error: Invariant TriState is violated.
+18247:Error: The behavior up to this point is:
+19628:2113584 states generated, 509732 distinct states found, 232198 states left on queue.
+19629:The depth of the complete state graph search is 10.
+19632:tlc_test: TLC exited with status 12
+19633:tlc_test: PASS: found the expected violation: Invariant TriState is violated
+19640:Executed 10 out of 10 tests: 10 tests pass.

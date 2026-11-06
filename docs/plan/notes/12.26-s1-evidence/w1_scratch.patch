@@ -1,0 +1,55 @@
+diff --git a/formal/BUILD.bazel b/formal/BUILD.bazel
+index fc0ff9b8..6d951fe8 100644
+--- a/formal/BUILD.bazel
++++ b/formal/BUILD.bazel
+@@ -638,6 +638,7 @@ tlc_test(
+     expect_violation = "Invariant CacheNeverWrong is violated",
+     spec = "known_bugs/rename_stale_source.tla",
+     srcs = MODEL,
++    workers = 1,
+ )
+ 
+ # P6-S1: and in MC_rename_nolock's bounds: 99,496 distinct states before
+@@ -707,6 +708,18 @@ KNOWN_BUG_TIMEOUTS = {"rename_stale_source": "long"}
+         expect_violation = violation,
+         spec = "known_bugs/%s.tla" % bug,
+         srcs = MODEL,
++        tlc_args = ["-lncheck", "final"] if bug in [
++            "interrupt_ignored",
++            "interrupt_not_replied",
++        ] else [],
++        workers = 1 if bug in [
++            "interrupt_after_syscall",
++            "interrupt_ignored",
++            "interrupt_not_replied",
++            "interrupt_undo",
++            "rename_cross_fast_path",
++            "rename_stale_source",
++        ] else None,
+     )
+     for bug, violation in KNOWN_BUGS.items()
+ ]
+@@ -852,6 +865,7 @@ PREMISES = {
+         expect_violation = violation,
+         spec = "known_bugs/%s.tla" % bug,
+         srcs = MODEL,
++        workers = 1 if premise == "dot_dot_follows_d" else None,
+     )
+     for premise, (bug, violation) in PREMISES.items()
+ ]
+@@ -890,6 +904,7 @@ tlc_test(
+     expect_violation = "Invariant CrashSafe is violated",
+     spec = "known_bugs/atime_fill_no_touch.tla",
+     srcs = MODEL,
++    workers = 1,
+ )
+ 
+ # What the backing filesystem's crash consistency leaves to the caller
+@@ -3009,6 +3024,7 @@ ORACLE_PREMISES = {
+         expect_violation = violation,
+         spec = spec,
+         srcs = srcs,
++        workers = 1 if premise == "cache_learns_at_commit" else None,
+     )
+     for premise, (spec, srcs, violation) in ORACLE_PREMISES.items()
+ ]

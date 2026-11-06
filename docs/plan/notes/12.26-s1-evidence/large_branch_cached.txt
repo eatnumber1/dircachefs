@@ -1,0 +1,43 @@
+9:==================== Test output for //formal:interrupt_liveness_slots_test:
+73:Progress(30) at 2026-11-06 13:21:40: 946,361 states generated, 219,611 distinct states found, 0 states left on queue.
+81:946361 states generated, 219611 distinct states found, 0 states left on queue.
+82:The depth of the complete state graph search is 30.
+85:tlc_test: TLC exited with status 0
+86:tlc_test: PASS: no error found
+90:==================== Test output for //formal:interrupt_muts2_test:
+140:5313630 states generated, 1755235 distinct states found, 0 states left on queue.
+141:The depth of the complete state graph search is 45.
+144:tlc_test: TLC exited with status 0
+145:tlc_test: PASS: no error found
+149:==================== Test output for //formal:interrupt_nolock_test:
+199:8546670 states generated, 1776679 distinct states found, 0 states left on queue.
+200:The depth of the complete state graph search is 38.
+203:tlc_test: TLC exited with status 0
+204:tlc_test: PASS: no error found
+208:==================== Test output for //formal:large_test:
+277:66921550 states generated, 10239570 distinct states found, 0 states left on queue.
+278:The depth of the complete state graph search is 55.
+281:tlc_test: TLC exited with status 0
+282:tlc_test: PASS: no error found
+286:==================== Test output for //formal:nolock_test:
+342:25966525 states generated, 5258902 distinct states found, 0 states left on queue.
+343:The depth of the complete state graph search is 42.
+346:tlc_test: TLC exited with status 0
+347:tlc_test: PASS: no error found
+351:==================== Test output for //formal:rename2_nolock_test:
+420:22189160 states generated, 8510627 distinct states found, 0 states left on queue.
+421:The depth of the complete state graph search is 56.
+424:tlc_test: TLC exited with status 0
+425:tlc_test: PASS: no error found
+429:==================== Test output for //formal:rename2_test:
+491:26865739 states generated, 5488887 distinct states found, 0 states left on queue.
+492:The depth of the complete state graph search is 54.
+495:tlc_test: TLC exited with status 0
+496:tlc_test: PASS: no error found
+500:==================== Test output for //formal:small_coverage_test:
+32594:10359465 states generated, 1942244 distinct states found, 0 states left on queue.
+32595:The depth of the complete state graph search is 49.
+32598:tlc_test: TLC exited with status 0
+32599:tlc_test: coverage (action, states generated):
+32680:tlc_test: PASS: no error found
+32683:Executed 0 out of 8 tests: 8 tests pass.

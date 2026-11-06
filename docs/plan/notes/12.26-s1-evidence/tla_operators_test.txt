@@ -1,0 +1,16 @@
+INFO: Invocation ID: 33914609-1176-4a69-84ca-11e475b7bcd8
+INFO: Analyzed target //tools/mutation:tla_operators_test (0 packages loaded, 10 targets configured).
+INFO: From Testing //tools/mutation:tla_operators_test:
+==================== Test output for //tools/mutation:tla_operators_test:
+...............................................
+----------------------------------------------------------------------
+Ran 47 tests in 1.034s
+
+OK
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 3.396s, Critical Path: 2.57s
+INFO: 2 processes: 9 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
+
+Executed 1 out of 1 test: 1 test passes.

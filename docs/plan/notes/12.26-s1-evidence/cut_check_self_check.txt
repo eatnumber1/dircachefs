@@ -1,0 +1,6 @@
+PASS: 10 modules in formal/ match f4bde0b9:formal/dcfs.tla byte for byte (159110 bytes, 3062 lines).
+SELF-CHECK dropped_line: FAIL as expected: body mismatch against base dcfs.tla at line 1394: got b'\\* of the dirty set is implied: D only becomes dirty through a phase 1,\n', expected b"\\* cache::BeginSync (the guards' clock, in `snap`; D's row in the snapshot\n" (reconstructed 3061 lines / 159035 bytes, base 3062 lines / 159110 bytes)
+SELF-CHECK moved_definition: FAIL as expected: dcfs_ns_reads.tla: body has 75 lines, expected 85 (lines 830-914); dcfs_phase1.tla: body has 102 lines, expected 92 (lines 915-1006)
+SELF-CHECK extra_extends: FAIL as expected: dcfs_ns_mutations.tla: expected exactly 1 EXTENDS line, found 2: [(3, b'EXTENDS dcfs_phase1\n'), (4, b'EXTENDS TLC\n')]
+SELF-CHECK wrong_module_name: FAIL as expected: dcfs_atime.tla: wrong module name 'dcfs_wrong' (expected 'dcfs_atime')
+SELF-CHECK wrong_reason_rejected: PASS: self-check moved_definition failed for wrong reason: expected 'dcfs_ns_reads.tla: body has 75 lines, expected 85' in 'body mismatch against base dcfs.tla at line 832: got b\'\\\\* root needs none); Readdirplus replies "." with EntryFor(D), which\\n\', expected b\'(***************************************************************************)\\n\' (reconstructed 3062 lines / 159110 bytes, base 3062 lines / 159110 bytes)'

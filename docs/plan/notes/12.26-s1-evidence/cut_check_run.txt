@@ -1,0 +1,1 @@
+PASS: 10 modules in formal/ match f4bde0b9:formal/dcfs.tla byte for byte (159110 bytes, 3062 lines).

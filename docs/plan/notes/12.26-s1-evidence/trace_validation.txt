@@ -1,0 +1,33 @@
+4:==================== Test output for //formal:trace_attr_change_end_skipped_test:
+5:trace_validate.sh: 6 trace lines
+6:trace_validate.sh: 0 file trace lines
+7:trace_validate.sh: 0 nodeid trace lines
+8:trace_validate.sh: 0 identity trace lines
+9:trace_validate.sh: 0 lane-containment trace lines
+10:trace_validate.sh: rejected: t@2: the model explains 2 of 5 events; the first it cannot (event 3):
+11:  {"i":4,"c":"AttrsStatted","ev":"stat","p":"p1","db":{"dent":[["a","k:15.1791425945.75000000"]],"complete":true,"epoch":0,"valid":false,"dirty":true,"clean":true,"durable":true,"inflight":1}}
+12:trace_validate.sh: action coverage (states that matched an event, over the valid traces):
+75:trace_validate.sh: 0 valid, 0 invalid, 0 TLC errors, 0 without events
+76:trace_validate.sh: PASS: t@2 was rejected at the expected event
+79:==================== Test output for //formal:trace_recover_crash_test:
+80:trace_validate.sh: 25 trace lines
+81:trace_validate.sh: 0 file trace lines
+82:trace_validate.sh: 0 nodeid trace lines
+83:trace_validate.sh: 0 identity trace lines
+84:trace_validate.sh: 0 lane-containment trace lines
+85:trace_validate.sh: valid: t@1 (24 events, TLC 06s)
+86:trace_validate.sh: action coverage (states that matched an event, over the valid traces):
+149:trace_validate.sh: 1 valid, 0 invalid, 0 TLC errors, 0 without events
+150:trace_validate.sh: PASS
+153:==================== Test output for //formal:trace_recover_crash_split_test:
+154:trace_validate.sh: 25 trace lines
+155:trace_validate.sh: 0 file trace lines
+156:trace_validate.sh: 0 nodeid trace lines
+157:trace_validate.sh: 0 identity trace lines
+158:trace_validate.sh: 0 lane-containment trace lines
+159:trace_validate.sh: rejected: t@1: the model explains 4 of 24 events; the first it cannot (event 5):
+160:  {"i":6,"c":"Recovered","ev":"recover","dirty_keys":["k:13.1791421296.0","k:14.1791421296.1000000"],"db":{"dent":[],"complete":false,"epoch":1,"valid":false,"dirty":true,"clean":false,"durable":false,"inflight":0}}
+161:trace_validate.sh: action coverage (states that matched an event, over the valid traces):
+224:trace_validate.sh: 0 valid, 0 invalid, 0 TLC errors, 0 without events
+225:trace_validate.sh: PASS: t@1 was rejected at the expected event
+232:Executed 3 out of 3 tests: 3 tests pass.

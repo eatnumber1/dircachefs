@@ -1,0 +1,23 @@
+4:==================== Test output for //formal:interrupt_muts2_test:
+38:5313630 states generated, 1755235 distinct states found, 0 states left on queue.
+39:The depth of the complete state graph search is 45.
+42:tlc_test: TLC exited with status 0
+43:tlc_test: PASS: no error found
+46:==================== Test output for //formal:interrupt_liveness_slots_test:
+97:Progress(30) at 2026-11-06 20:44:29: 946,361 states generated, 219,611 distinct states found, 0 states left on queue.
+105:946361 states generated, 219611 distinct states found, 0 states left on queue.
+106:The depth of the complete state graph search is 30.
+109:tlc_test: TLC exited with status 0
+110:tlc_test: PASS: no error found
+113:==================== Test output for //formal:interrupt_nolock_test:
+148:8546670 states generated, 1776679 distinct states found, 0 states left on queue.
+149:The depth of the complete state graph search is 38.
+152:tlc_test: TLC exited with status 0
+153:tlc_test: PASS: no error found
+156:==================== Test output for //formal:small_coverage_test:
+37461:10359088 states generated, 1942244 distinct states found, 0 states left on queue.
+37462:The depth of the complete state graph search is 49.
+37465:tlc_test: TLC exited with status 0
+37466:tlc_test: coverage (action, states generated):
+37547:tlc_test: PASS: no error found
+37554:Executed 0 out of 4 tests: 4 tests pass.

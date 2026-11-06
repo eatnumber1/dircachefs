@@ -1,0 +1,199 @@
+4:==================== Test output for //formal:interrupt_reach_C_sys_test:
+7:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/InterruptReach.tla
+8:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/MC.tla
+9:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/dcfs.tla
+10:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/dcfs_steps.tla
+11:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/dcfs_borndirty.tla
+12:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/dcfs_atime.tla
+13:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/dcfs_interrupt.tla
+14:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/dcfs_sync.tla
+15:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/dcfs_ns_mutations.tla
+16:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/dcfs_phase1.tla
+17:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/dcfs_ns_reads.tla
+18:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tlc/dcfs_base.tla
+19:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tmp/Naturals.tla
+20:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tmp/FiniteSets.tla
+21:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tmp/Sequences.tla
+22:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/23/execroot/_main/_tmp/d3fd0ff85dba96aa755dba712889cd26/tmp/TLC.tla
+23:Semantic processing of module Naturals
+24:Semantic processing of module Sequences
+25:Semantic processing of module FiniteSets
+26:Semantic processing of module TLC
+27:Semantic processing of module dcfs_base
+28:Semantic processing of module dcfs_ns_reads
+29:Semantic processing of module dcfs_phase1
+30:Semantic processing of module dcfs_ns_mutations
+31:Semantic processing of module dcfs_sync
+32:Semantic processing of module dcfs_interrupt
+33:Semantic processing of module dcfs_atime
+34:Semantic processing of module dcfs_borndirty
+35:Semantic processing of module dcfs_steps
+36:Semantic processing of module dcfs
+37:Semantic processing of module MC
+38:Semantic processing of module InterruptReach
+43:Error: Invariant NeverInterruptedAt_C_sys is violated.
+44:Error: The behavior up to this point is:
+339:107 states generated, 84 distinct states found, 73 states left on queue.
+340:The depth of the complete state graph search is 3.
+343:tlc_test: TLC exited with status 12
+344:tlc_test: PASS: found the expected violation: Invariant NeverInterruptedAt_C_sys is violated
+347:==================== Test output for //formal:limitation_litmus_replace_ext4_test:
+350:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/crash_litmus.tla
+351:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/MClitmus.tla
+352:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/MC.tla
+353:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/dcfs.tla
+354:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/dcfs_steps.tla
+355:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/dcfs_borndirty.tla
+356:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/dcfs_atime.tla
+357:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/dcfs_interrupt.tla
+358:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/dcfs_sync.tla
+359:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/dcfs_ns_mutations.tla
+360:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/dcfs_phase1.tla
+361:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/dcfs_ns_reads.tla
+362:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tlc/dcfs_base.tla
+363:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tmp/Naturals.tla
+364:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tmp/FiniteSets.tla
+365:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tmp/Sequences.tla
+366:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/22/execroot/_main/_tmp/1430db785c64275a704fa571884d1953/tmp/TLC.tla
+367:Semantic processing of module Naturals
+368:Semantic processing of module Sequences
+369:Semantic processing of module FiniteSets
+370:Semantic processing of module TLC
+371:Semantic processing of module dcfs_base
+372:Semantic processing of module dcfs_ns_reads
+373:Semantic processing of module dcfs_phase1
+374:Semantic processing of module dcfs_ns_mutations
+375:Semantic processing of module dcfs_sync
+376:Semantic processing of module dcfs_interrupt
+377:Semantic processing of module dcfs_atime
+378:Semantic processing of module dcfs_borndirty
+379:Semantic processing of module dcfs_steps
+380:Semantic processing of module dcfs
+381:Semantic processing of module MC
+382:Semantic processing of module MClitmus
+383:Semantic processing of module crash_litmus
+387:Error: Invariant LitmusOK is violated.
+388:Error: The behavior up to this point is:
+2665:1341 states generated, 683 distinct states found, 88 states left on queue.
+2666:The depth of the complete state graph search is 17.
+2669:tlc_test: TLC exited with status 12
+2670:tlc_test: PASS: found the expected violation: Invariant LitmusOK is violated
+2673:==================== Test output for //formal:limitation_atime_power_loss_while_open_test:
+2676:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/atime_limits.tla
+2677:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/MC.tla
+2678:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/dcfs.tla
+2679:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/dcfs_steps.tla
+2680:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/dcfs_borndirty.tla
+2681:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/dcfs_atime.tla
+2682:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/dcfs_interrupt.tla
+2683:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/dcfs_sync.tla
+2684:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/dcfs_ns_mutations.tla
+2685:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/dcfs_phase1.tla
+2686:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/dcfs_ns_reads.tla
+2687:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tlc/dcfs_base.tla
+2688:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tmp/Naturals.tla
+2689:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tmp/FiniteSets.tla
+2690:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tmp/Sequences.tla
+2691:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/24/execroot/_main/_tmp/6edaf0d0b1dba66fb7b82186d41b6043/tmp/TLC.tla
+2692:Semantic processing of module Naturals
+2693:Semantic processing of module Sequences
+2694:Semantic processing of module FiniteSets
+2695:Semantic processing of module TLC
+2696:Semantic processing of module dcfs_base
+2697:Semantic processing of module dcfs_ns_reads
+2698:Semantic processing of module dcfs_phase1
+2699:Semantic processing of module dcfs_ns_mutations
+2700:Semantic processing of module dcfs_sync
+2701:Semantic processing of module dcfs_interrupt
+2702:Semantic processing of module dcfs_atime
+2703:Semantic processing of module dcfs_borndirty
+2704:Semantic processing of module dcfs_steps
+2705:Semantic processing of module dcfs
+2706:Semantic processing of module MC
+2707:Semantic processing of module atime_limits
+2711:Error: Invariant FileExactStrict is violated.
+2712:Error: The behavior up to this point is:
+3873:1999 states generated, 588 distinct states found, 103 states left on queue.
+3874:The depth of the complete state graph search is 11.
+3877:tlc_test: TLC exited with status 12
+3878:tlc_test: PASS: found the expected violation: Invariant FileExactStrict is violated
+3881:==================== Test output for //formal:litmus_replace_seq_test:
+3884:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/MClitmus.tla
+3885:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/MC.tla
+3886:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/dcfs.tla
+3887:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/dcfs_steps.tla
+3888:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/dcfs_borndirty.tla
+3889:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/dcfs_atime.tla
+3890:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/dcfs_interrupt.tla
+3891:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/dcfs_sync.tla
+3892:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/dcfs_ns_mutations.tla
+3893:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/dcfs_phase1.tla
+3894:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/dcfs_ns_reads.tla
+3895:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tlc/dcfs_base.tla
+3896:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tmp/Naturals.tla
+3897:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tmp/FiniteSets.tla
+3898:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tmp/Sequences.tla
+3899:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/27/execroot/_main/_tmp/1feb143bfc64fee3a84af340534e2eb4/tmp/TLC.tla
+3900:Semantic processing of module Naturals
+3901:Semantic processing of module Sequences
+3902:Semantic processing of module FiniteSets
+3903:Semantic processing of module TLC
+3904:Semantic processing of module dcfs_base
+3905:Semantic processing of module dcfs_ns_reads
+3906:Semantic processing of module dcfs_phase1
+3907:Semantic processing of module dcfs_ns_mutations
+3908:Semantic processing of module dcfs_sync
+3909:Semantic processing of module dcfs_interrupt
+3910:Semantic processing of module dcfs_atime
+3911:Semantic processing of module dcfs_borndirty
+3912:Semantic processing of module dcfs_steps
+3913:Semantic processing of module dcfs
+3914:Semantic processing of module MC
+3915:Semantic processing of module MClitmus
+3923:3580 states generated, 1874 distinct states found, 0 states left on queue.
+3924:The depth of the complete state graph search is 49.
+3927:tlc_test: TLC exited with status 0
+3928:tlc_test: PASS: no error found
+3931:==================== Test output for //formal:known_bug_crash_f1_phase1_not_durable_test:
+3934:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/crash_f1_phase1_not_durable.tla
+3935:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/MC.tla
+3936:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/dcfs.tla
+3937:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/dcfs_steps.tla
+3938:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/dcfs_borndirty.tla
+3939:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/dcfs_atime.tla
+3940:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/dcfs_interrupt.tla
+3941:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/dcfs_sync.tla
+3942:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/dcfs_ns_mutations.tla
+3943:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/dcfs_phase1.tla
+3944:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/dcfs_ns_reads.tla
+3945:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tlc/dcfs_base.tla
+3946:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tmp/Naturals.tla
+3947:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tmp/FiniteSets.tla
+3948:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tmp/Sequences.tla
+3949:Parsing file /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/25/execroot/_main/_tmp/88ab00b4d83a2a731f7516cc4048db92/tmp/TLC.tla
+3950:Semantic processing of module Naturals
+3951:Semantic processing of module Sequences
+3952:Semantic processing of module FiniteSets
+3953:Semantic processing of module TLC
+3954:Semantic processing of module dcfs_base
+3955:Semantic processing of module dcfs_ns_reads
+3956:Semantic processing of module dcfs_phase1
+3957:Semantic processing of module dcfs_ns_mutations
+3958:Semantic processing of module dcfs_sync
+3959:Semantic processing of module dcfs_interrupt
+3960:Semantic processing of module dcfs_atime
+3961:Semantic processing of module dcfs_borndirty
+3962:Semantic processing of module dcfs_steps
+3963:Semantic processing of module dcfs
+3964:Semantic processing of module MC
+3965:Semantic processing of module crash_f1_phase1_not_durable
+3971:Error: Invariant CacheNeverWrong is violated.
+3972:Error: The behavior up to this point is:
+5510:183420 states generated, 43208 distinct states found, 18558 states left on queue.
+5511:The depth of the complete state graph search is 11.
+5514:tlc_test: TLC exited with status 12
+5515:tlc_test: PASS: found the expected violation: Invariant CacheNeverWrong is violated
+5518:==================== Test output for //formal/spec_check:spec_check_test:
+5521:Ran 1 test in 255.089s
+5523:OK
+5530:Executed 6 out of 6 tests: 6 tests pass.

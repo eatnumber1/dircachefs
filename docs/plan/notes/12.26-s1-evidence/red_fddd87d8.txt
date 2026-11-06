@@ -1,0 +1,51 @@
+INFO: Invocation ID: ae2539e2-4d7e-4876-8aae-93566c644e7e
+INFO: Analyzed target //formal:dcfs_modules_test (2 packages loaded, 934 targets configured).
+FAIL: //formal:dcfs_modules_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log)
+INFO: From Testing //formal:dcfs_modules_test:
+==================== Test output for //formal:dcfs_modules_test:
+....FF..FF...
+======================================================================
+FAIL: test_query_missing_mutation_target_without_small_test_fails (__main__.UnitChecksTest.test_query_missing_mutation_target_without_small_test_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/100/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 673, in test_query_missing_mutation_target_without_small_test_fails
+    self.assertIn(
+AssertionError: 'dcfs_consumers_query: missing //tools/mutation:tla_operators_test' not found in []
+
+======================================================================
+FAIL: test_trace_bzl_dead_files_ref_fails (__main__.UnitChecksTest.test_trace_bzl_dead_files_ref_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/100/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 712, in test_trace_bzl_dead_files_ref_fails
+    self.assertIn(
+AssertionError: 'formal/trace.bzl: _tla_trace_test_impl does not pass ctx.files._dcfs_tla to runfiles or inputs' not found in []
+
+======================================================================
+FAIL: test_trace_sh_cp_after_exit_fails (__main__.UnitChecksTest.test_trace_sh_cp_after_exit_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/100/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 779, in test_trace_sh_cp_after_exit_fails
+    self.assertIn(
+AssertionError: 'formal/trace_validate.sh: no `cp ... "$work/tlc/"` staging dcfs modules' not found in []
+
+======================================================================
+FAIL: test_trace_sh_unreachable_function_cp_fails (__main__.UnitChecksTest.test_trace_sh_unreachable_function_cp_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/100/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 762, in test_trace_sh_unreachable_function_cp_fails
+    self.assertTrue(
+AssertionError: False is not true : []
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.409s
+
+FAILED (failures=4)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 2.346s, Critical Path: 1.21s
+INFO: 6 processes: 164 action cache hit, 5 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 6 total actions
+//formal:dcfs_modules_test                                               FAILED in 0.7s
+  /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

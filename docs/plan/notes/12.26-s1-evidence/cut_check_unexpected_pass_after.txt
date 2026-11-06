@@ -1,0 +1,20 @@
+PASS: 10 modules in formal/ match f4bde0b9:formal/dcfs.tla byte for byte (159110 bytes, 3062 lines).
+Traceback (most recent call last):
+  File "/home/russ/Sources/dircachefs/lanes/lane-25/docs/plan/notes/12.26_s1_cut_check.py", line 243, in run_self_checks
+    _expect_failure(
+  File "/home/russ/Sources/dircachefs/lanes/lane-25/docs/plan/notes/12.26_s1_cut_check.py", line 168, in _expect_failure
+    raise AssertionError(f"self-check {check_name} unexpectedly passed")
+AssertionError: self-check moved_definition unexpectedly passed
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/russ/Sources/dircachefs/lanes/lane-25/docs/plan/notes/12.26_s1_cut_check.py", line 307, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/russ/Sources/dircachefs/lanes/lane-25/docs/plan/notes/12.26_s1_cut_check.py", line 302, in main
+    for check_name, outcome in run_self_checks(modules_by_name, base_bytes):
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/Sources/dircachefs/lanes/lane-25/docs/plan/notes/12.26_s1_cut_check.py", line 252, in run_self_checks
+    raise AssertionError(
+AssertionError: self-check wrong_reason_rejected caught wrong AssertionError: expected 'failed for wrong reason' in 'self-check moved_definition unexpectedly passed'
