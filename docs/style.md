@@ -563,10 +563,11 @@ use it as design guidance rather than firm rules."
   rule covers every tracked file but vendored code under `third_party/`,
   displayed strings and `docs/plan/` included, and it has no exception
   (Church, the rules foreman, 2026-11-06, answering Backus's question; the two
-  micro signs in the design sources became "microseconds"). About 25 tracked
-  files still hold non-ASCII text (em dashes, section signs, a set-union
-  sign); F554's `ascii_only` check in `tools/repo_shape.py` refuses new
-  non-ASCII text and lists the old, a list that only shrinks.
+  micro signs in the design sources became "microseconds"). The tracked files
+  that still hold non-ASCII text (em dashes, section signs, a set-union sign)
+  are listed in `tools/repo_shape_non_ascii.txt`; F554's `ascii_only` check in
+  `tools/repo_shape.py` refuses new non-ASCII text and lists the old, a list that
+  only shrinks.
 - **No exceptions** (0 `throw`/`catch`); a status dropped on purpose is
   `.IgnoreError()` (15). russ approved `-fno-exceptions` throughout the
   build on 2026-11-03: "Yes" to Main's recommendation (F471).
@@ -2115,8 +2116,8 @@ necessary, but if you think one is necessary, come to me."
   no periodic forced rerun: flake hunting is a targeted `--runs_per_test` on the
   changed tests). One direct route remains until F568 replaces it:
   `python3 -I tools/repo_shape.py`, run from the checkout, is the only check that
-  sees untracked files (`docs/testing.md`); F568 gives that check a Bazel route and
-  removes the direct one. Lanes run Bazel with `--config=agent` from their
+  sees untracked files (`docs/testing.md`); F568 gives that check a Bazel route
+  and removes the direct one. Lanes run Bazel with `--config=agent` from their
   user.bazelrc, so agents see only warnings, errors and failing tests, plus the
   exit status.
   Shut down Bazel servers you started in temporary worktrees when you are

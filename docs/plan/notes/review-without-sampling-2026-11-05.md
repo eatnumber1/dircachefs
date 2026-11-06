@@ -121,8 +121,9 @@ This is the specification. The names are new and are written for checking.
   rules, written in the rule's front matter as `slice: NAME`. Each
   unmechanized rule with a reviewer audience is in at least one slice.
 - **Applies to.** Each slice declares the paths it applies to
-  (`applies_to:` globs in a slice file `docs/rules/slices/NAME.md`, which
-  `rules_gen` generates with the slice's rules). A slice runs on a change
+  (`applies_to:` globs in the slice's template `docs/rules/slices/_NAME.md`,
+  from which `rules_gen` generates `docs/rules/slices/NAME.md` with the
+  slice's rules). A slice runs on a change
   when the change touches a matching path. A docs-only change runs only the
   docs slices, and a Python change does not run the C++ slices.
 - **Sized by measurement.** A slice is as large as its reviewer can check in
