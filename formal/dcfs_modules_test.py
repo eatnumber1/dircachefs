@@ -361,73 +361,51 @@ def _expr_has_dcfs_runfiles(node, tainted_files, tainted_runfiles):
 
 def _impl_passes_dcfs_tla(fn):
     """Return True if rule implementation `fn` passes `ctx.files._dcfs_tla`
-    into returned `DefaultInfo(runfiles=...)` or
-    `ctx.actions.run*(inputs=...)`."""
+    into returned `DefaultInfo(runfiles=...)` through top-level statements."""
     tainted_files = set()
     tainted_runfiles = set()
     passed = False
-
-    def walk_stmts(stmts):
-        nonlocal passed
-        for stmt in stmts:
-            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
-                target = stmt.targets[0]
-                if isinstance(target, ast.Name):
-                    if _expr_has_dcfs_files(stmt.value, tainted_files):
-                        tainted_files.add(target.id)
-                    else:
-                        tainted_files.discard(target.id)
-                    if _expr_has_dcfs_runfiles(
-                        stmt.value, tainted_files, tainted_runfiles
-                    ):
-                        tainted_runfiles.add(target.id)
-                    else:
-                        tainted_runfiles.discard(target.id)
-            elif (
-                isinstance(stmt, ast.AugAssign)
-                and isinstance(stmt.op, ast.Add)
-                and isinstance(stmt.target, ast.Name)
-            ):
+    for stmt in fn.body:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+            target = stmt.targets[0]
+            if isinstance(target, ast.Name):
                 if _expr_has_dcfs_files(stmt.value, tainted_files):
-                    tainted_files.add(stmt.target.id)
-            elif isinstance(stmt, ast.For):
-                walk_stmts(stmt.body)
-            elif isinstance(stmt, ast.Expr) and isinstance(
-                stmt.value, ast.Call
-            ):
-                call = stmt.value
-                if _is_attr_access(
-                    call.func, ("ctx", "actions", "run")
-                ) or _is_attr_access(
-                    call.func, ("ctx", "actions", "run_shell")
+                    tainted_files.add(target.id)
+                else:
+                    tainted_files.discard(target.id)
+                if _expr_has_dcfs_runfiles(
+                    stmt.value, tainted_files, tainted_runfiles
                 ):
-                    for kw in call.keywords:
-                        if kw.arg == "inputs" and _expr_has_dcfs_files(
-                            kw.value, tainted_files
+                    tainted_runfiles.add(target.id)
+                else:
+                    tainted_runfiles.discard(target.id)
+        elif (
+            isinstance(stmt, ast.AugAssign)
+            and isinstance(stmt.op, ast.Add)
+            and isinstance(stmt.target, ast.Name)
+        ):
+            if _expr_has_dcfs_files(stmt.value, tainted_files):
+                tainted_files.add(stmt.target.id)
+        elif isinstance(stmt, ast.Return) and stmt.value is not None:
+            ret_elts = (
+                stmt.value.elts
+                if isinstance(stmt.value, (ast.List, ast.Tuple))
+                else [stmt.value]
+            )
+            for elt in ret_elts:
+                if (
+                    isinstance(elt, ast.Call)
+                    and isinstance(elt.func, ast.Name)
+                    and elt.func.id == "DefaultInfo"
+                ):
+                    for kw in elt.keywords:
+                        if kw.arg == "runfiles" and (
+                            _expr_has_dcfs_runfiles(
+                                kw.value, tainted_files, tainted_runfiles
+                            )
                         ):
                             passed = True
-            elif isinstance(stmt, ast.Return) and stmt.value is not None:
-                ret_elts = (
-                    stmt.value.elts
-                    if isinstance(stmt.value, (ast.List, ast.Tuple))
-                    else [stmt.value]
-                )
-                for elt in ret_elts:
-                    if (
-                        isinstance(elt, ast.Call)
-                        and isinstance(elt.func, ast.Name)
-                        and elt.func.id == "DefaultInfo"
-                    ):
-                        for kw in elt.keywords:
-                            if kw.arg == "runfiles" and (
-                                _expr_has_dcfs_runfiles(
-                                    kw.value, tainted_files, tainted_runfiles
-                                )
-                            ):
-                                passed = True
-                break
-
-    walk_stmts(fn.body)
+            break
     return passed
 
 
