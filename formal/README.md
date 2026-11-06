@@ -48,34 +48,35 @@ This file assumes no TLA+ background.
 Contents:
 
 1. [Running it](#running-it)
-2. [TLA+ in five minutes](#tla-in-five-minutes)
-3. [What is modelled, and what is not](#what-is-modelled-and-what-is-not)
-4. [Variables](#variables)
-5. [Actions](#actions)
-6. [Properties](#properties)
-7. [Configurations](#configurations)
-8. [Known bugs: the model's own tests](#known-bugs-the-models-own-tests)
-9. [Findings](#findings)
-10. [Trace validation](#trace-validation)
-11. [Reading a counterexample](#reading-a-counterexample)
-12. [Access times of a file (step 23.8)](#access-times-of-a-file-step-238)
-13. [Born-dirty create (step 23.11)](#born-dirty-create-step-2311)
-14. [Timely interrupts (step 22.5)](#timely-interrupts-step-225)
-15. [Changing the model](#changing-the-model)
-16. [The revalidation model](#the-revalidation-model)
-17. [The lifetime model](#the-lifetime-model)
-18. [The identity model](#the-identity-model)
-19. [The durability model](#the-durability-model)
-20. [The instance model](#the-instance-model)
-21. [The foreman model](#the-foreman-model)
-22. [The gate model](#the-gate-model)
-23. [The merge gate model](#the-merge-gate-model)
+2. [Modules](#modules)
+3. [TLA+ in five minutes](#tla-in-five-minutes)
+4. [What is modelled, and what is not](#what-is-modelled-and-what-is-not)
+5. [Variables](#variables)
+6. [Actions](#actions)
+7. [Properties](#properties)
+8. [Configurations](#configurations)
+9. [Known bugs: the model's own tests](#known-bugs-the-models-own-tests)
+10. [Findings](#findings)
+11. [Trace validation](#trace-validation)
+12. [Reading a counterexample](#reading-a-counterexample)
+13. [Access times of a file (step 23.8)](#access-times-of-a-file-step-238)
+14. [Born-dirty create (step 23.11)](#born-dirty-create-step-2311)
+15. [Timely interrupts (step 22.5)](#timely-interrupts-step-225)
+16. [Changing the model](#changing-the-model)
+17. [The revalidation model](#the-revalidation-model)
+18. [The lifetime model](#the-lifetime-model)
+19. [The identity model](#the-identity-model)
+20. [The durability model](#the-durability-model)
+21. [The instance model](#the-instance-model)
+22. [The foreman model](#the-foreman-model)
+23. [The gate model](#the-gate-model)
+24. [The merge gate model](#the-merge-gate-model)
     ([the combined merge gate model](#the-combined-merge-gate-model))
-24. [The allocator model](README-allocator.md)
-25. [The lane-containment model](README-lane-containment.md)
-26. [The flight-recorder model](README-flight-recorder.md)
-27. [The land-hold model](README-land-hold.md)
-28. [The land-lock model](README-land-lock.md)
+25. [The allocator model](README-allocator.md)
+26. [The lane-containment model](README-lane-containment.md)
+27. [The flight-recorder model](README-flight-recorder.md)
+28. [The land-hold model](README-land-hold.md)
+29. [The land-lock model](README-land-lock.md)
 
 ## Running it
 
@@ -114,6 +115,38 @@ mkdir -p /tmp/tlc && cp formal/*.tla formal/*.cfg /tmp/tlc && cd /tmp/tlc
 `-coverage 1` adds how often each action fired (an action that never fires
 is a sign that part of the model is dead). For a known bug, copy
 `known_bugs/*` into the same directory and name its module instead of `MC`.
+
+## Modules
+
+`dcfs.tla` is the head of a ten-module `EXTENDS` chain (step 12.26 item 5;
+[`docs/plan/notes/dcfs-tla-split-2026-11-06.md`](../docs/plan/notes/dcfs-tla-split-2026-11-06.md)):
+
+`dcfs_base` -> `dcfs_ns_reads` -> `dcfs_phase1` -> `dcfs_ns_mutations` ->
+`dcfs_sync` -> `dcfs_interrupt` -> `dcfs_atime` -> `dcfs_borndirty` ->
+`dcfs_steps` -> `dcfs`
+
+`dcfs_base` extends `Naturals`, `FiniteSets`, `Sequences` and `TLC`; each
+later module extends only its predecessor, and `MC`, `Trace`, the limitation
+modules and the known-bug modules extend `dcfs`.
+
+| Module | Section | Steward |
+|---|---|---|
+| `dcfs_base.tla` | constants, variables, values, cache reader, request-step primitives | Gray (durability) |
+| `dcfs_ns_reads.tla` | readdir, readdirplus, getattr of D | Liskov (namespace) |
+| `dcfs_phase1.tla` | mutations, phase 1 | Gray (durability) |
+| `dcfs_ns_mutations.tla` | create, D's attributes, unlink, rmdir, rename | Liskov (namespace) |
+| `dcfs_sync.tla` | sync point, fsync, write | Gray (durability) |
+| `dcfs_interrupt.tla` | FUSE_INTERRUPT | kernel boundary (Brooks until its sub-foreman exists) |
+| `dcfs_atime.tla` | access times | file semantics (Brooks until its sub-foreman exists) |
+| `dcfs_borndirty.tla` | born-dirty create | file semantics (Brooks until its sub-foreman exists) |
+| `dcfs_steps.tla` | arrival, `RequestStep`, crashes, recovery, shutdown, `Init`, `Next`, `Spec` | Gray (durability) |
+| `dcfs.tla` | properties (general, born-dirty, effect points, replies, rename, interrupts) | Brooks (product) |
+
+A module's steward keeps the file, not every definition in it: durability
+(Gray) owns the write-through protocol's definitions and invariants wherever
+they sit in the chain, and a change to one needs Gray's review whoever's
+module holds it (Main, 2026-11-05;
+[`docs/plan/notes/dcfs-tla-split-2026-11-06.md`](../docs/plan/notes/dcfs-tla-split-2026-11-06.md)).
 
 ## TLA+ in five minutes
 
@@ -277,9 +310,9 @@ on the detail:
   read before the release, and `metadata_cache_test` each half of the sync
   point's protection.
 - R13 across directories is not modelled: E's listing is never complete or
-  populated (`formal/dcfs.tla:140`), so E staying complete after a rename
-  across D and E, and a negative answer that comes from E being complete,
-  are unchecked (P6-S7; follow-up F475).
+  populated (`formal/dcfs_base.tla:ENames`), so E staying complete after a
+  rename across D and E, and a negative answer that comes from E being
+  complete, are unchecked (P6-S7; follow-up F475).
 - Child objects' records and hard links are not modelled, so the model
   cannot find the stale-resolve gap that `RemoveChild` had (review of R4,
   finding 2: a rename onto the name between the unlink's resolve and its
@@ -1642,7 +1675,7 @@ State 1: <Initial predicate>
 /\ bCur = [names |-> [a |-> "-", b |-> "-"], ver |-> 0]
 /\ dbCur = [ dirty |-> FALSE, epoch |-> 0, dent |-> [a |-> "none", b |-> "none"], ... ]
 ...
-State 2: <Arrive line 630, col 5 to line 667, col 34 of module dcfs>
+State 2: <Arrive line 31, col 5 to line 150, col 34 of module dcfs_steps>
 ...
 ```
 
