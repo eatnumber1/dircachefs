@@ -82,16 +82,17 @@
 (* stays, its flock is gone unless the merge child holds it); Reap = a     *)
 (* waiter unlinks a dead claim.                                            *)
 (*                                                                         *)
-(* NeverReused: no number is linked twice. MutualExclusion: at most one   *)
-(* process group holds the queue. Fifo: the                                *)
-(* holder has the lowest live ticket. NoStaleMerge: what merged was gated  *)
-(* on the main it merged onto; it comes from merge_lane's fast-forward     *)
-(* check, not from the lock (the bug noFFCheck). NoRaceLoss: no gate went  *)
-(* stale because another land merged. Termination: every land ends merged *)
-(* and released, failed or dead. It assumes no live holder hangs: land.py  *)
-(* has no timeout, and the way out is that someone kills the land (Die),   *)
-(* which the claim list shows; and it assumes at most MaxMoves outside     *)
-(* moves, which bound the regates. The bugs are in the cfgs of             *)
+(* NeverReused: no number is linked twice. NoRefusal: no land is refused  *)
+(* by EEXIST or an unreadable seq. MutualExclusion: at most one process    *)
+(* group holds the queue. Fifo: the holder has the lowest live ticket.    *)
+(* NoStaleMerge: what merged was gated on the main it merged onto; it     *)
+(* comes from merge_lane's fast-forward check, not from the lock (the bug *)
+(* noFFCheck). NoRaceLoss: no gate went stale because another land        *)
+(* merged. Termination: every land ends merged and released, failed,      *)
+(* refused or dead. It assumes no live holder hangs: land.py has no       *)
+(* timeout, and the way out is that someone kills the land (Die), which   *)
+(* the claim list shows; and it assumes at most MaxMoves outside moves,   *)
+(* which bound the regates. The bugs are in the cfgs of                   *)
 (* known_bugs/land_lock_*.cfg.                                             *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
@@ -307,17 +308,13 @@ WriteSeq(l) ==
                    base, baseMerges, gatedOn, raced, killed, mergedOn, waited,
                    wake>>
 
-\* The claim is linked under the number read, and seq.lock released. EEXIST
-\* refuses: the land fails. Bug "linkAfterUnlock": the lock goes first (sec3
-\* then links). Bug "lockAfterLink": the claim is linked but not yet locked.
-Link(l) ==
-    /\ \/ pc[l] = "sec2" /\ Bug # "linkAfterUnlock"
-       \/ pc[l] = "sec3"
+\* The claim is linked under the number read, the land going on to pc `to`;
+\* EEXIST refuses: the land is `refused`.
+LinkAs(l, to) ==
     /\ IF \E m \in Lands : ticket[m] = pick[l]
          THEN /\ pc' = [pc EXCEPT ![l] = "refused"]
               /\ UNCHANGED <<hist, ticket, waited>>
-         ELSE /\ pc' = [pc EXCEPT ![l] = IF Bug = "lockAfterLink"
-                                           THEN "linked" ELSE "queued"]
+         ELSE /\ pc' = [pc EXCEPT ![l] = to]
               /\ ticket' = [ticket EXCEPT ![l] = pick[l]]
               /\ waited' = [waited EXCEPT ![l] =
                                 \E m \in Lands \ {l} : Holds(m)]
@@ -325,22 +322,24 @@ Link(l) ==
     /\ UNCHANGED <<main, moves, landMerges, deaths, fails, next, pick, base,
                    baseMerges, gatedOn, raced, killed, mergedOn, wake>>
 
+\* The link, and seq.lock released with it. Bug "linkAfterUnlock": the lock
+\* goes first (sec3 then links). Bug "lockAfterLink": the claim is linked but
+\* not yet locked.
+Link(l) ==
+    /\ \/ pc[l] = "sec2" /\ Bug # "linkAfterUnlock"
+       \/ pc[l] = "sec3"
+    /\ LinkAs(l, IF Bug = "lockAfterLink" THEN "linked" ELSE "queued")
+
 \* Bug "linkBeforeWrite": the claim is linked before `seq` is written (WriteSeq
-\* follows from sec1l). A kill in between leaves a dead claim k with seq = k;
-\* every later land reads k and refuses on EEXIST.
+\* follows from sec1l). A kill in between leaves a locked claim, dead once
+\* the kernel drops the lock, with seq = k; every later land reads k and
+\* refuses on EEXIST. "For ever" holds of the design, where a refused land
+\* reaps nothing; the model reaps the dead claim and reuses the number, so it
+\* shows the refusal (NoRefusal), not the for ever.
 LinkEarly(l) ==
     /\ Bug = "linkBeforeWrite"
     /\ pc[l] = "sec1"
-    /\ IF \E m \in Lands : ticket[m] = pick[l]
-         THEN /\ pc' = [pc EXCEPT ![l] = "refused"]
-              /\ UNCHANGED <<hist, ticket, waited>>
-         ELSE /\ pc' = [pc EXCEPT ![l] = "sec1l"]
-              /\ ticket' = [ticket EXCEPT ![l] = pick[l]]
-              /\ waited' = [waited EXCEPT ![l] =
-                                \E m \in Lands \ {l} : Holds(m)]
-              /\ Record(pick[l])
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, next, pick, base,
-                   baseMerges, gatedOn, raced, killed, mergedOn, wake>>
+    /\ LinkAs(l, "sec1l")
 
 \* Bug "linkAfterUnlock": seq.lock goes before the link.
 Unlock(l) ==
@@ -520,8 +519,9 @@ Fail(l) ==
 \* it exits (only the land's process died, which the flag records).
 \* A land cannot die in "merged" before its Release in a way that matters: it
 \* would be Release plus Reap. Killed in the ticket section it holds no lock
-\* and no claim, or in the bug a claim not yet locked, and `seq` is as the
-\* last step left it.
+\* and no claim; in the bug linkBeforeWrite (sec1l) it leaves a locked claim,
+\* dead once the lock drops, and in lockAfterLink (linked) a claim not yet
+\* locked. `seq` is as the last step left it.
 Die(l) ==
     /\ pc[l] \in {"idle", "picked", "sec1", "sec1t", "sec1l", "sec2", "sec3",
                   "linked", "queued", "gating", "gated", "merging"}

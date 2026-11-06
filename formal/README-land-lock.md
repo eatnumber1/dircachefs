@@ -35,22 +35,27 @@ Lamport queued lands by hand.
   looks dead: `lockAfterLink`), link before unlock (else a later ticket can
   link and enter first: `linkAfterUnlock`), `seq` written before the link
   (else a kill between leaves a dead claim k with `seq` = k and every later
-  land refuses on `EEXIST` for ever: `linkBeforeWrite`, caught by
-  `NoRefusal`, which `Termination` cannot see because a refusal ends a land).
-  `EEXIST` from the link, or a `seq` that does not parse, refuses: the land
-  fails and does not retry (`refused`). Fsync of the temporary file before the
+  land refuses on `EEXIST` for ever in the design, where a refused land reaps
+  nothing; the model reaps the dead claim and reuses the number, so it shows
+  the refusal and not the for ever: `linkBeforeWrite`, caught by `NoRefusal`,
+  which `Termination` cannot see because a refusal ends a land). A missing
+  `seq` means 1; an empty or unparsable one, or `EEXIST` from the link,
+  refuses (`read_counter`'s reading of a missing file as 0): the land fails
+  and does not retry (`refused`). Fsync of the temporary file before the
   rename and of the directory after the rename and after the link keeps a
   power loss from leaving `seq` empty or short, which would refuse every land;
   if that happens anyway the operator removes the dead claims and `seq` by
-  hand (the lands queued behind them have ended), and the next land starts at
-  1. The number comes from `seq`, never from the files present, so a number is
-  never reused (the bug `reuse`, the pick-then-create race). The claim appears
-  whole, already locked, with no empty moment, so no reader sees a claim
-  without a holder. A land killed inside the section holds no lock after it
-  (the kernel drops it); it leaves no claim if it died before the link, a gap
-  in the numbers if it died after the `seq` write, and a whole dead claim,
-  reaped as any, if it died after the link and before it closed `seq.lock`.
-  Claim names are compared as numbers, not as strings (`10` after `9`).
+  hand, only with no land running (every claim's flock can be taken): removing
+  `seq` beside a live claim lets the next land reuse its number and breaks
+  `MutualExclusion`. The next land then starts at 1. The number comes from
+  `seq`, never from the files present, so a number is never reused (the bug
+  `reuse`, the pick-then-create race). The claim appears whole, already
+  locked, with no empty moment, so no reader sees a claim without a holder. A
+  land killed inside the section holds no lock after it (the kernel drops it);
+  it leaves no claim if it died before the link, a gap in the numbers if it
+  died after the `seq` write, and a whole dead claim, reaped as any, if it
+  died after the link and before it closed `seq.lock`. Claim names are
+  compared as numbers, not as strings (`10` after `9`).
 - **Liveness.** A claim is live while a process holds its flock: the land, and
   during step 5 the `merge_lane` child, which inherits the descriptor
   (`pass_fds`). The kernel drops the lock when the last holder dies. There is
@@ -133,8 +138,8 @@ killed land and `Reap` the unlink of a dead claim. A land killed while
   `merge_lane`'s fast-forward check at work, not the lock's (the bug
   `noFFCheck`).
 - `NoRaceLoss`: no gate went stale because another land merged.
-- `Termination`: every land ends merged and released, failed or dead. `Fail`
-  is outside the fairness set, so a stuck land is not made to fail. It
+- `Termination`: every land ends merged and released, failed, refused or dead.
+  `Fail` is outside the fairness set, so a stuck land is not made to fail. It
   assumes that no live holder hangs (`land.py` has no timeout: the way out is
   that someone kills the land, `Die`, and the claim list says who holds the
   queue) and that main moves outside the lands at most `MaxMoves` times, which
