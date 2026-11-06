@@ -132,6 +132,13 @@ Each function takes the root of a source tree and returns a list of problems
   tools/repo_shape_test_tiers.txt, a list that only shrinks. A BUILD call
   of a macro that takes no size is not read (the test inside the macro
   is). Whether the tier fits the measured duration is not checked;
+- repo_line_citations: prose, a comment or a docstring that cites a tracked
+  file of this repository as path:LINE (a range, or a tail of the path too)
+  is reported (docs/rules/style/cite-by-symbol.md), except the known lines
+  counted per file in tools/repo_shape_line_citations.txt, a list that only
+  shrinks. Not read: reviews and reports (docs/plan/review-fixes.md,
+  audits/, notes named *report*, *audit* or *review-*, run logs), generated
+  pages and unmodified carried copies. An external pin keeps its line;
 - step_numbers_in_comments: no `step N.M` in a comment (not a Python
   docstring) of a *.cc, *.h, *.py, *.sh, *.bzl or BUILD file, except the known
   ones counted per file in tools/repo_shape_step_numbers.txt, a list that only
@@ -1963,6 +1970,7 @@ def split_code_spans(root, tracked=None):
 NON_ASCII_LIST = ("tools", "repo_shape_non_ascii.txt")
 KERNEL_CITATIONS_LIST = ("tools", "repo_shape_kernel_citations.txt")
 TEST_TIERS_LIST = ("tools", "repo_shape_test_tiers.txt")
+LINE_CITATIONS_LIST = ("tools", "repo_shape_line_citations.txt")
 STEP_NUMBERS_LIST = ("tools", "repo_shape_step_numbers.txt")
 COMMENT_BLOCKS_LIST = ("tools", "repo_shape_comment_blocks.txt")
 FIRST_PERSON_LIST = ("tools", "repo_shape_first_person.txt")
@@ -2195,27 +2203,28 @@ def tla_comment_lines(text):
     return found
 
 
+def prose_lines(path, text):
+    """[(line number, text)] of the prose of a Markdown file (not its fenced
+    blocks), or of the comments and docstrings of a code file."""
+    if path.endswith(".md"):
+        return [(number, line) for number, line, prose in
+                unfenced_lines(text, True) if prose]
+    if path.endswith(".tla"):
+        found = tla_comment_lines(text)
+    else:
+        found = comment_lines(path, text)
+        if path.endswith(".py"):
+            found += python_docstring_lines(text)
+    return [(number, piece) for number, piece, _ in found]
+
+
 def count_citation_problems(path, text):
     """How many lines of `path` hold a kernel path without a line number or
     a host path cited into the kernel tree."""
     if text.startswith(GENERATED_MARKER):
         return 0
-    problem_lines = set()
-    if path.endswith(".md"):
-        for number, line, prose in unfenced_lines(text, True):
-            if prose and citation_problem_line(line):
-                problem_lines.add(number)
-    else:
-        if path.endswith(".tla"):
-            found = tla_comment_lines(text)
-        else:
-            found = comment_lines(path, text)
-            if path.endswith(".py"):
-                found += python_docstring_lines(text)
-        for number, piece, _ in found:
-            if citation_problem_line(piece):
-                problem_lines.add(number)
-    return len(problem_lines)
+    return len({number for number, line in prose_lines(path, text)
+                if citation_problem_line(line)})
 
 
 def kernel_citation_form(root, tracked=None):
@@ -2351,6 +2360,57 @@ def explicit_test_tier(root, tracked=None):
         "set size and timeout on the test, the tier picked from its "
         "measured duration",
         lambda path: "docs/rules/style/test-tiers.md", root)
+
+
+# A review or a report describes one commit, so it keeps file:line
+# (docs/rules/style/cite-by-symbol.md item 3; Church, 2026-11-06).
+LINE_CITATION_EXEMPT = (
+    "docs/plan/review-findings.tsv", "docs/plan/review-fixes.md",
+    "docs/plan/audits/*", "docs/plan/notes/*/runs/*",
+    "docs/plan/notes/*report*", "docs/plan/notes/*audit*",
+    "docs/plan/notes/*review-*")
+LINE_CITATION_RE = re.compile(
+    r"(?<![\w/.+-])([\w./+-]+\.[A-Za-z0-9]+):\d+(?:-\d+)?\b")
+
+
+def path_suffixes(paths):
+    """Every tail of each path from a `/` on, and the path itself: how a text
+    names a file (`dcfs/backing.cc`, `backing.cc`)."""
+    names = set()
+    for path in paths:
+        parts = path.split("/")
+        names.update("/".join(parts[i:]) for i in range(len(parts)))
+    return names
+
+
+def repo_line_citations(root, tracked=None):
+    """Durable text cites this repository by path and symbol, never by line
+    (docs/rules/style/cite-by-symbol.md): a line of prose, a comment or a
+    docstring that gives `path:LINE` (or a range) of a tracked file, by its
+    path or by a tail of it, is reported, except the known lines counted per
+    file in tools/repo_shape_line_citations.txt (a list that only shrinks).
+    Not read: a review or a report (LINE_CITATION_EXEMPT), generated pages
+    and unmodified carried copies. A file that is not tracked (an external
+    pin: libfuse, QEMU, the kernel) keeps its lines."""
+    names = path_suffixes(tracked_files(root, tracked))
+    actual = {}
+    for path in citation_files(root, tracked):
+        if any(fnmatch.fnmatch(path, glob) for glob in LINE_CITATION_EXEMPT):
+            continue
+        text = read_bytes_text(root, path)
+        if text.startswith(GENERATED_MARKER):
+            continue
+        count = len({number for number, line in prose_lines(path, text)
+                     if any(match.group(1) in names
+                            for match in LINE_CITATION_RE.finditer(line))})
+        if count:
+            actual[path] = count
+    return compare_counts(
+        actual, known_counts(root, LINE_CITATIONS_LIST),
+        "tools/repo_shape_line_citations.txt",
+        "line(s) citing a line of a file of this repository",
+        "cite the path and a symbol, not a line",
+        lambda path: "docs/rules/style/cite-by-symbol.md", root)
 
 
 def step_numbers_in_comments(root, tracked=None):
@@ -4742,7 +4802,7 @@ CHECKS = (
     agent_rule_indexes, spdx_licenses, long_lines, split_code_spans,
     scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
-    ascii_only, kernel_citation_form, explicit_test_tier,
+    ascii_only, kernel_citation_form, explicit_test_tier, repo_line_citations,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
     rule_slices,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
