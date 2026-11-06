@@ -162,9 +162,12 @@ def add_one_copy(root, changed=None):
 def good_tree(root):
     write(root, "third_party/pin/README.md")
     write(root, "test/qemu/BUILD.bazel",
-          'qemu_test(name = "a_test", guest_script = "guest/a.sh")\n'
-          'qemu_test(name = "s", guest_script = "guest/shard_%s.sh" % x)\n'
-          'qemu_test(name = "l", guest_script = "guest/legacy.sh")\n'
+          'qemu_test(name = "a_test", guest_script = "guest/a.sh",\n'
+          '          size = "small", timeout = "short")\n'
+          'qemu_test(name = "s", guest_script = "guest/shard_%s.sh" % x,\n'
+          '          size = "small", timeout = "short")\n'
+          'qemu_test(name = "l", guest_script = "guest/legacy.sh",\n'
+          '          size = "small", timeout = "short")\n'
           'XFSTESTS_SLOW_SHARDS = {"ext4": 1, "xfs": 1, "btrfs": 1}\n')
     write(root, "test/qemu/guest/xfstests.slow", "generic/476 heavy\n")
     for fstype in ("ext4", "xfs", "btrfs"):
@@ -3033,12 +3036,12 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
                          (code, out.splitlines()))
 
     def test_a_new_test_without_a_timeout_fails(self):
-        write(self.root, "dcfs/BUILD.bazel",
+        write(self.root, "tools/BUILD.bazel",
               "# SPDX-License-Identifier: MIT\n"
               'sh_test(name = "a", size = "small")\n')
         code, out = self.run_cli()
         self.assertEqual((1, [
-            "dcfs/BUILD.bazel: has 1 test target(s) with no explicit size "
+            "tools/BUILD.bazel: has 1 test target(s) with no explicit size "
             "and timeout, 0 known (the list tools/repo_shape_test_tiers.txt "
             "does not grow); fix: set size and timeout on the test, the "
             "tier picked from its measured duration; "
@@ -4093,7 +4096,7 @@ MUTATIONS = {
     "kernel_citation_form": lambda root: write(
         root, "dcfs/cite.cc", "// fs/ext4/namei.c\n"),
     "explicit_test_tier": lambda root: write(
-        root, "dcfs/BUILD.bazel", 'sh_test(name = "a", size = "small")\n'),
+        root, "tools/BUILD.bazel", 'sh_test(name = "a", size = "small")\n'),
     "long_comment_blocks": lambda root: write(
         root, "dcfs/block.cc", "// c\n" * 11 + "int x;\n"),
     "first_person_in_docs": lambda root: write(

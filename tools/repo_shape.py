@@ -121,6 +121,12 @@ Each function takes the root of a source tree and returns a list of problems
   tools/ are not kernel paths on purpose: they are libfuse's lib/ and this
   repository's tools/. It does not check the symbol or the kernel version;
   a reviewer does;
+- explicit_test_tier: every test target of a BUILD file, and every macro call
+  in a .bzl file that sets a size, sets a size and a timeout explicitly
+  (docs/rules/style/test-tiers.md; Bazel fills a missing timeout from the
+  size, so only the text tells), except the known ones counted per file in
+  tools/repo_shape_test_tiers.txt, a list that only shrinks. Whether the
+  tier fits the measured duration is not checked;
 - step_numbers_in_comments: no `step N.M` in a comment (not a Python
   docstring) of a *.cc, *.h, *.py, *.sh, *.bzl or BUILD file, except the known
   ones counted per file in tools/repo_shape_step_numbers.txt, a list that only
@@ -1909,6 +1915,7 @@ def split_code_spans(root, tracked=None):
 
 NON_ASCII_LIST = ("tools", "repo_shape_non_ascii.txt")
 KERNEL_CITATIONS_LIST = ("tools", "repo_shape_kernel_citations.txt")
+TEST_TIERS_LIST = ("tools", "repo_shape_test_tiers.txt")
 STEP_NUMBERS_LIST = ("tools", "repo_shape_step_numbers.txt")
 COMMENT_BLOCKS_LIST = ("tools", "repo_shape_comment_blocks.txt")
 FIRST_PERSON_LIST = ("tools", "repo_shape_first_person.txt")
@@ -2205,6 +2212,62 @@ def kernel_citation_form(root, tracked=None):
         "cite path:line and the kernel version (Linux vX.Y.Z, symbol) as the "
         "rule says; never a host path",
         lambda path: "docs/rules/style/kernel-citation-form.md", root)
+
+
+def undeclared_test_tiers(path, text):
+    """How many test declarations of the BUILD or .bzl file `path` (its
+    `text`) lack a size or a timeout: in a BUILD file each call of a
+    `*_test` rule or macro; in a .bzl file each call of one, or of
+    `test_rule`, that passes a size. A call that forwards `**kwargs` is not
+    read, and a file that does not parse counts none."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return 0
+    in_build = os.path.basename(path) in ("BUILD", "BUILD.bazel")
+    count = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = (func.id if isinstance(func, ast.Name) else
+                func.attr if isinstance(func, ast.Attribute) else "")
+        keywords = {keyword.arg for keyword in node.keywords}
+        if None in keywords or not (
+                name.endswith("_test") or name == "test_rule"):
+            continue
+        if not in_build and "size" not in keywords:
+            continue
+        if not {"size", "timeout"} <= keywords:
+            count += 1
+    return count
+
+
+def explicit_test_tier(root, tracked=None):
+    """Every test declares `size` and `timeout`
+    (docs/rules/style/test-tiers.md), except the known declarations counted
+    per file in tools/repo_shape_test_tiers.txt (a list that only shrinks).
+    The text of the BUILD and .bzl files is read, since Bazel fills a
+    missing timeout from the size. Unmodified carried copies are not read."""
+    exempt = unmodified_copies(root)
+    actual = {}
+    for path in tracked_files(root, tracked):
+        if path in exempt or not (
+                path.endswith(".bzl") or
+                os.path.basename(path) in ("BUILD", "BUILD.bazel")):
+            continue
+        with open(os.path.join(root, path), "rb") as f:
+            text = f.read().decode("utf-8", errors="replace")
+        count = undeclared_test_tiers(path, text)
+        if count:
+            actual[path] = count
+    return compare_counts(
+        actual, known_counts(root, TEST_TIERS_LIST),
+        "tools/repo_shape_test_tiers.txt",
+        "test target(s) with no explicit size and timeout",
+        "set size and timeout on the test, the tier picked from its "
+        "measured duration",
+        lambda path: "docs/rules/style/test-tiers.md", root)
 
 
 def step_numbers_in_comments(root, tracked=None):
@@ -4249,7 +4312,7 @@ CHECKS = (
     agent_rule_indexes, spdx_licenses, long_lines, split_code_spans,
     scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
-    ascii_only, kernel_citation_form,
+    ascii_only, kernel_citation_form, explicit_test_tier,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
     research_notes_fact_checked, followups_shape, xfstests_slow_shards,
