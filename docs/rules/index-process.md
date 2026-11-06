@@ -228,9 +228,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   foreman that has fit queued work (routes it by model_chain from what is
   available now, admits it, tells it through its inbox) and fills a perishable
   pool under pace while fit work waits; liveness lines say what it did; Main
-  hears only of no fitting route or a priority conflict (russ, 2026-11-05:
-  "Isn't Lamport supposed to be doing that?").
-  [process](/docs/rules/process/routing-duty.md)
+  hears only exceptions, among them no fitting route and a priority conflict
+  (escalate-to-main) (russ, 2026-11-05: "Isn't Lamport supposed to be doing
+  that?"). [process](/docs/rules/process/routing-duty.md)
 - Model chains: fall back to the same tier or higher, never silently down. The
   orchestrator's proposal, 2026-10-21, which russ accepted when he asked for the
   tool ("with fallback logic in case we run out of credits?").

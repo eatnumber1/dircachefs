@@ -17,7 +17,7 @@ task.
   progress; find the owner and the rule first; foremen reach each other with
   `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; a refusal
   whose fix is to comply with its rule is the foreman's to settle (Main,
-  2026-11-02, 2026-11-03 and 2026-11-05; russ, 2026-11-06).
+  2026-11-02, 2026-11-03, 2026-11-05 and 2026-11-06; russ, 2026-11-06).
   [process](/docs/rules/process/escalate-to-main.md)
 - Every effort's AGENTS.md starts with a table of its current and next slices,
   each with the id foremen use, a plain line, its state and its row (russ,

@@ -1788,8 +1788,9 @@ first.
 ## Foremen and Main (Main, 2026-11-02)
 
 - **Main hears only decisions needed, priority conflicts, russ-only items,
-  restarts and ownerless failures, plus at most one digest per check of the
-  observability foreman (Lamport), sent only when the check found an exception**
+  restarts, ownerless failures and answers to its own questions, plus at most
+  one digest per check of the observability foreman (Lamport), sent only when
+  the check found an exception**
   (russ, 2026-11-06: "Yes.", to Main's proposal as Main relayed it: "foremen
   stop sending Main acknowledgements and progress; Main hears only decisions
   needed, priority conflicts, russ-only items, restarts and ownerless failures,
