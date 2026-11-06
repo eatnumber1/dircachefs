@@ -216,7 +216,9 @@ def ledger_rows(repo, main, commit, path):
         return "git could not diff it"
     added, removed, in_hunk = [], 0, False
     for line in diff.split(b"\n")[:-1] if diff else []:
-        if line.startswith(b"@@ "):
+        if line.startswith(b"diff --git "):
+            in_hunk = False
+        elif line.startswith(b"@@ "):
             in_hunk = True
         elif not in_hunk:
             if not line.decode("utf-8", "replace").startswith(

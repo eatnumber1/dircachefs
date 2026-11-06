@@ -725,14 +725,14 @@ class LedgerRebasedTest(Repo):
         git(self.repo, "checkout", "-q", "main")
         self.ledger(["--x"] + self.current())
         git(self.repo, "commit", "-q", "-a", "-m", "1.7: a --x row")
-        old, new = self.side_removing_first_row(drop_in_new=True)
+        old, new = self.side_removing_first_row()
 
         code, _, err = self.carry_side(old, new)
 
         self.assertEqual(code, 1)
         self.assertIn("removed or changed", err)
 
-    def side_removing_first_row(self, drop_in_new):
+    def side_removing_first_row(self):
         git(self.repo, "checkout", "-q", "-b", "minus", "main")
         rows = ["--x"] + self.current()
         self.ledger(rows + ["added"])
@@ -740,7 +740,7 @@ class LedgerRebasedTest(Repo):
         old = git(self.repo, "rev-parse", "HEAD")
         self.recorded(commit_id=old)
         self.style(commit_id=old)
-        self.ledger(rows[1:] + ["added"] if drop_in_new else rows + ["added"])
+        self.ledger(rows[1:] + ["added"])
         git(self.repo, "commit", "-q", "-a", "--amend", "--no-edit")
         return old, git(self.repo, "rev-parse", "HEAD")
 
@@ -751,7 +751,7 @@ class LedgerRebasedTest(Repo):
         code, _, err = self.carry_side(old, new)
 
         self.assertEqual(code, 1)
-        self.assertIn("mode", err)
+        self.assertIn("old mode", err)
 
     def test_a_failing_patch_id_is_no_answer_whatever_the_ledger_says(self):
         real = review_verdict.git
@@ -802,7 +802,7 @@ class LedgerRebasedTest(Repo):
 
     def test_a_row_removed_on_the_old_side_is_refused(self):
         old, new = self.side(self.base_bytes([b"row\n"], drop=["r2"]),
-                             self.base_bytes([b"row2\n"], drop=["r2"]))
+                             self.base_bytes([b"row\n"]))
 
         code, _, err = self.carry_side(old, new)
 
