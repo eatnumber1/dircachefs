@@ -3983,6 +3983,57 @@ tlc_test(
     srcs = ["land_hold.tla"],
 )
 
+# land_lock.tla: lands queue for main (F587). A claim per land, the lowest live
+# ticket proceeds; Scope "345" holds the queue from the presubmit to the merge,
+# "45" only for the check and the merge, which loses gates to the merges of
+# other lands (known bug scope45). Each known bug has its control
+# (MC_land_lock.cfg, same constants).
+tlc_test(
+    name = "land_lock_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_land_lock.cfg",
+    spec = "MCland_lock.tla",
+    srcs = ["land_lock.tla"],
+)
+
+[
+    tlc_test(
+        name = "known_bug_land_lock_%s_test" % name,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/land_lock_%s.cfg" % name,
+        expect_violation = violation,
+        spec = "MCland_lock.tla",
+        srcs = ["land_lock.tla"],
+    )
+    for name, violation in [
+        ("scope45", "Invariant NoRaceLoss is violated"),
+        ("no_lock", "Invariant MutualExclusion is violated"),
+        ("lifo", "Invariant Fifo is violated"),
+        ("never_dead", "Temporal properties were violated"),
+    ]
+]
+
+[
+    tlc_test(
+        name = "land_lock_reach_%s_test" % name,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_land_lock_reach_%s.cfg" % name,
+        expect_violation = "Invariant %s is violated" % inv,
+        spec = "MCland_lock.tla",
+        srcs = ["land_lock.tla"],
+    )
+    for name, inv in [
+        ("two_merges", "ReachTwoMerges"),
+        ("takeover", "ReachTakeover"),
+    ]
+]
+
 # The inbox of a persistent foreman coordinator (formal/README-foreman-
 # inbox.md): a send names its message from a counter under a sequence lock,
 # links it into the recipient's inbox and tries the session lock without
