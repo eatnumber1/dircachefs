@@ -463,8 +463,10 @@ Wake(d) ==
 TurnEnd(d) ==
     /\ live[d] /\ closed[d] /\ ~timer[d]
     /\ live' = [live EXCEPT ![d] = FALSE]
+    /\ closed' = [closed EXCEPT ![d] = FALSE]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   senderVars, dpc, batch, tags, ai, lockVars, ghostVars>>
+                   senderVars, dpc, batch, tags, ai, timer, lockVars,
+                   ghostVars>>
 
 (***************************************************************************)
 (* Release and the second listing. A drainer that released the lock keeps  *)
