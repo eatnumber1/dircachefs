@@ -10,7 +10,7 @@ layout: bullet
 title: Parallelism and budget
 index: process
 index_order: 430
-index_text: Parallelism and budget: no limit on the number of lanes or foremen running (the Bazel gate holds the load); quota pacing and per-lane command caps stay (russ, 2026-10-31); the inode budget's per-foreman cap lapsed when the Bazel cache got its own filesystem (Main, 2026-11-06).
+index_text: Parallelism and budget: no limit on the number of lanes or foremen running (the Bazel gate holds the load); quota pacing and per-lane command caps stay (russ, 2026-10-31); the per-foreman cap ended, its reason, machine overload, gone (russ, 2026-11-06).
 ---
 
 **There is no limit on the number of lanes, foremen or agents running at
@@ -49,11 +49,11 @@ What stays:
 - Prefer `SendMessage` follow-ups to new agents. Shut down agents,
   background loops and Bazel servers that are no longer needed.
 
-What has lapsed: **the per-foreman cap**, at most three warm checkouts per
-foreman plus their gate checkouts, until the Bazel cache has its own
-filesystem (russ, 2026-10-31; about 900k inodes per Bazel output base). The
-condition was met on 2026-11-05, when `~/.cache/bazel` became a 400 GB
-loop-mounted xfs of its own. The cap has lapsed, and the lanes are bounded by
-`numbered-trusted-lanes.md` and Hopper's disk budget (Main, 2026-11-06; in
-Main's words "F541's free-space floor and the per-lane output-base budget",
-neither yet in the repository).
+What has ended: **the per-foreman cap**, at most three warm checkouts per
+foreman plus their gate checkouts (russ, 2026-10-31; about 900k inodes per
+Bazel output base). russ ended it on 2026-11-06: "The intent of the lane limit
+was to prevent machine overload. That reason is now gone entirely." The Bazel
+gate's slots bound the machine's load, not a count of lanes; the lanes are the
+trusted set of `numbered-trusted-lanes.md`, and their disk is Hopper's budget
+(Main, 2026-11-06; in Main's words "F541's free-space floor and the per-lane
+output-base budget", neither yet in the repository).

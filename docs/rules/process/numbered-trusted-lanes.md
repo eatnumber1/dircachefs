@@ -23,9 +23,9 @@ this has happened.": the persistent lanes are the numbered lanes
 `~/Sources/dircachefs/lanes/lane-N` that russ has trusted, and a fresh clone,
 a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is a
 checkout made for a run. Land's `<lane>.gate` is the one other checkout a lane
-has ("2" in the proposal russ approved). No count per foreman bounds them: the
-cap in `parallelism-and-budget.md` has lapsed by its own terms, and that file
-says what bounds the lanes now (Main, 2026-11-06).
+has ("2" in the proposal russ approved). No count per foreman bounds them: russ
+ended the cap in `parallelism-and-budget.md`, and that file says what bounds
+the lanes now.
 
 The trusted lanes are 1 to 26 as of 2026-11-06 (russ, 2026-11-06: "I think
 the issue was that you set up new lanes that I hadn't told Claude Code to
