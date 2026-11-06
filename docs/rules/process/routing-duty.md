@@ -37,6 +37,11 @@ some available route fits. In every scheduled check:
   F284 to Sol"), not what is waiting ("needs a non-Ollama route"). What
   stays listed is only what it could not resolve, named as a blocker or as
   an escalation to Main.
+- **The digest to Main is at most one message per check, sent only when
+  the check found an exception**: a restart, an item only russ can decide,
+  a priority conflict or a failure with no owner (russ, 2026-11-06: "Yes.";
+  [escalate to Main](/docs/rules/process/escalate-to-main.md)). A check
+  with no exception sends Main nothing.
 
 Not mechanized yet: Hopper's liveness flag (a foreman quiet for over an hour
 with fit queued work and a free route; its row is the observability

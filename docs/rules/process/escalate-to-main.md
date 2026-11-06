@@ -10,17 +10,24 @@ layout: bullet
 title: Escalate to Main
 index: foreman
 index_order: 10
-index_text: Message Main only to escalate, decide or deliver what Main asked for, never to confirm; find the owner and the rule first; foremen reach each other with `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; a refusal whose fix is to comply with its rule is the foreman's to settle (Main, 2026-11-02, 2026-11-03 and 2026-11-05).
+index_text: Main hears only decisions needed, priority conflicts, russ-only items, restarts and ownerless failures, plus the observability foreman's exceptions-only digest; never an acknowledgement or progress; find the owner and the rule first; foremen reach each other with `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; a refusal whose fix is to comply with its rule is the foreman's to settle (Main, 2026-11-02, 2026-11-03 and 2026-11-05; russ, 2026-11-06).
 ---
 
-**Message Main only to escalate, to decide, or to deliver a result Main asked
-for** (Main, 2026-11-02: since `escalate1` merged, foremen and sweeps sent
-confirmation-only messages, and each one wakes Main on Opus). A foreman sends
-`SendMessage` to "Dircachefs Main" for exactly these: a restart, an item only
-russ can decide, a conflict of priorities, a failure that has no owner, and a
-result Main asked for. Never a status, a thanks, an "ok", a "done" that nobody
-waits on, or a note that something was merged: the row in
-`docs/plan/followups.tsv` and the landed commit are the record.
+**Main hears only decisions needed, priority conflicts, russ-only items,
+restarts and ownerless failures, plus at most one digest per check of the
+observability foreman (Lamport), sent only when the check found an exception**
+(russ, 2026-11-06: "Yes.", to Main's proposal as Main relayed it: "foremen
+stop sending Main acknowledgements and progress; Main hears only decisions
+needed, priority conflicts, russ-only items, restarts and ownerless failures,
+plus one exceptions-only digest per Lamport check"; Main, 2026-11-02, before
+it: since `escalate1` merged, foremen and sweeps sent confirmation-only
+messages, and each one wakes Main on Opus). A foreman sends `SendMessage` to
+"Dircachefs Main" for exactly these. Never an acknowledgement, a progress
+report, a status, a thanks, an "ok", a "done", or a note that something was
+merged: the row in `docs/plan/followups.tsv` and the landed commit are the
+record. The digest is [route, do not
+report](/docs/rules/process/routing-duty.md)'s. Why: messages to Main were
+mostly status, and they pulled Main into operational fixes (Main, 2026-11-06).
 
 Before you escalate, look for the owner and the rule. A failure belongs to the
 row's owner or the area's foreman (`docs/plan/efforts/*/AGENTS.md`: tooling,
@@ -46,7 +53,8 @@ foreman's to settle** (Main, 2026-11-03, from two of Milner's denials that
 waited on Main for a fix the rule already named). When a worker's command is
 refused and the refusal names the rule (read the file with the Read or Grep
 tool, keep scratch in the lane's `.review/`, and so on), the foreman fixes the
-brief, carries on, records the denial in the row, and sends Main one line.
+brief, carries on and records the denial in the row; Main hears nothing
+of it.
 A refusal escalates only when no compliant route exists or the fix would need
 a change of permissions, which is russ's. Either way, the refused command is
 never retried in any form (`docs/rules/process/stop-on-denial.md`).

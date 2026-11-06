@@ -23,6 +23,7 @@ An index of links, not copies: rules are homed once. The restart point is
 | S13 | Main's private-memory rulings become rule files: [plan](/docs/plan/notes/main-memory-sweep-2026-11-05.md) | running | F511 |
 | S14 | Clean-boot rule, drill cover Main and interactive foremen | queued | F512 |
 | S15 | Routing duty rule for the observability effort | merged 624c5d5e | F513 |
+| S21 | Main hears no acknowledgements or progress; the digest | in review | F567 |
 
 ## Where the work is
 

@@ -11,11 +11,13 @@ reasoning. A foreman also reads the [process](index-process.md) index and its
 own effort's `AGENTS.md`. `AGENTS.md` says which indexes to read for which
 task.
 
-- Message Main only to escalate, decide or deliver what Main asked for, never to
-  confirm; find the owner and the rule first; foremen reach each other with
+- Main hears only decisions needed, priority conflicts, russ-only items,
+  restarts and ownerless failures, plus the observability foreman's
+  exceptions-only digest; never an acknowledgement or progress; find the owner
+  and the rule first; foremen reach each other with
   `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; a refusal
   whose fix is to comply with its rule is the foreman's to settle (Main,
-  2026-11-02, 2026-11-03 and 2026-11-05).
+  2026-11-02, 2026-11-03 and 2026-11-05; russ, 2026-11-06).
   [process](/docs/rules/process/escalate-to-main.md)
 - Every effort's AGENTS.md starts with a table of its current and next slices,
   each with the id foremen use, a plain line, its state and its row (russ,
