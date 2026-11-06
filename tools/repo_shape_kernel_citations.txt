@@ -3,7 +3,6 @@
 # plan row F554). tools/repo_shape.py: a file may have no more than its count
 # here, and the count must equal the file's (the list only shrinks). FORMAT:
 # path count
-
 README.md 2
 dcfs/backing.h 1
 dcfs/backing_test.cc 1
@@ -22,9 +21,33 @@ dcfs/syscalls_test.cc 1
 dcfs/testonly/invariant_checker.h 1
 docs/conformance.md 2
 docs/plan/README.md 4
+docs/plan/audits/crash.md 1
+docs/plan/audits/races.md 7
+docs/plan/audits/tristate.md 1
 docs/plan/efforts/durability/brief.md 1
 docs/plan/history.md 4
 docs/plan/log.md 3
+docs/plan/notes/26.46-round2-map-2026-10-22.md 2
+docs/plan/notes/btime-design-2026-11-02.md 14
+docs/plan/notes/cancellation-inventory-2026-10-08.md 1
+docs/plan/notes/citation-screen-2026-10-24.md 2
+docs/plan/notes/contract-audit-2026-10-17.md 11
+docs/plan/notes/external-fs-test-suites-2026-11-02.md 15
+docs/plan/notes/fuse-features-survey-2026-10-18.md 2
+docs/plan/notes/guard-parity-research-2026-11-01.md 1
+docs/plan/notes/handoff-2026-10-18.md 1
+docs/plan/notes/kernel-bugs-2026-10-09.md 2
+docs/plan/notes/kernel-cache-invalidation-2026-10-17.md 3
+docs/plan/notes/kernel-facts.md 7
+docs/plan/notes/kernel-patches.md 2
+docs/plan/notes/kernel-tracing-2026-10-31.md 11
+docs/plan/notes/lane-containment-model-2026-10-30.md 2
+docs/plan/notes/model-trial-2026-10-21/t1-scores.md 2
+docs/plan/notes/p6-rename-tests-design-2026-10-31.md 3
+docs/plan/notes/p6-s7-evidence-2026-11-02.md 1
+docs/plan/notes/passthrough-write-cost-17.2c.md 2
+docs/plan/notes/product-subject-split-2026-11-05.md 8
+docs/plan/notes/site-decider-2026-10-24.md 1
 docs/plan/phases/03-drop-kernel-patch-and-build-test-kernel.md 2
 docs/plan/phases/12-formal-model-and-trace-validation.md 1
 docs/plan/phases/13-connected-backing-fds.md 2

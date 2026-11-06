@@ -1915,7 +1915,6 @@ KERNEL_PATH_RE = re.compile(
     r"security|block|arch)/[A-Za-z0-9_./+-]*[A-Za-z0-9_]\.[ch]\b")
 HOST_PATH_RE = re.compile(
     r"~/Sources/linux|/home/[a-z0-9_-]+/.*linux|/usr/src/linux")
-CITATION_EXEMPT_DIRS = ("third_party/", "docs/plan/notes/", "docs/plan/audits/")
 # `I` and `we`, `our` and `us` as whole words; not I/O, I-node or us-ascii.
 FIRST_PERSON_RE = re.compile(r"\b(?:I|[Ww]e|[Oo]ur|[Uu]s)\b(?![/-])")
 CODE_SPAN_RE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
@@ -2079,14 +2078,12 @@ def ascii_only(root, tracked=None):
 def citation_files(root, tracked):
     """Tracked files whose comments or prose are checked for kernel citation
     form: Markdown, C/C++, Python, shell, Starlark and BUILD files, except
-    third_party/, docs/plan/notes/, docs/plan/audits/ and unmodified
-    carried copies."""
+    unmodified carried copies."""
     exempt = unmodified_copies(root)
     return sorted(
         p for p in tracked_files(root, tracked)
         if (p.endswith((".md", ".c", ".cc", ".h", ".py", ".sh", ".bzl")) or
             os.path.basename(p) in ("BUILD", "BUILD.bazel")) and
-        not p.startswith(CITATION_EXEMPT_DIRS) and
         p not in exempt)
 
 
@@ -2124,11 +2121,13 @@ def kernel_citation_form(root, tracked=None):
     symbol, and the kernel version it was read at; never a path on a
     developer's machine (docs/rules/style/kernel-citation-form.md), except
     the known lines counted per file in tools/repo_shape_kernel_citations.txt
-    (a list that only shrinks). A file that starts with the marker of a
-    generated page is skipped: its rule files are read instead."""
+    (a list that only shrinks). The bytes are read, so a file that is not
+    UTF-8 is read too. A file that starts with the marker of a generated
+    page is skipped: its rule files are read instead."""
     actual = {}
     for path in citation_files(root, tracked):
-        text = read(root, path)
+        with open(os.path.join(root, path), "rb") as f:
+            text = f.read().decode("utf-8", errors="replace")
         count = count_citation_problems(path, text)
         if count:
             actual[path] = count
