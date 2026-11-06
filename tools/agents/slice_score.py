@@ -37,8 +37,10 @@ import re
 import sys
 
 # A finding row of the review format: "should | path:line | text", optionally
-# after a list marker. \W skips markup but never a word.
-FINDING = re.compile(r"^\W*(blocker|must|should)\s*\|\s*([^|]*)\|(.*)$")
+# after a list marker ("-", "1.", "2)") and markup. \W skips markup but never
+# a word.
+FINDING = re.compile(
+    r"^\W*(?:\d+[.)]\W*)?(blocker|must|should)\s*\|\s*([^|]*)\|(.*)$")
 VERDICT = re.compile(r"VERDICT\W*(MERGE|FIX|BLOCK)")
 # One-sided 95% bounds, as the bar note's cp_lower: each tail holds 5%.
 ALPHA = 0.05
@@ -91,16 +93,24 @@ def clopper_pearson(k, n):
 
 
 def read_answer(path):
-    """The last verdict of a worker.out, or None, and its findings."""
+    """The last verdict of a worker.out, or None, and its findings.
+
+    The answer is the text from the last line naming a verdict: a model may
+    draft its findings before it writes the final answer.
+    """
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
     except FileNotFoundError:
         return None, []
-    verdicts = VERDICT.findall(text)
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if VERDICT.search(line)]
+    if not starts:
+        return None, []
+    verdict = VERDICT.findall(lines[starts[-1]])[-1]
     findings = [(m[2].strip(), m[3].strip())
-                for m in map(FINDING.match, text.splitlines()) if m]
-    return (verdicts[-1] if verdicts else None), findings
+                for m in map(FINDING.match, lines[starts[-1]:]) if m]
+    return verdict, findings
 
 
 def names_defect(findings, row):

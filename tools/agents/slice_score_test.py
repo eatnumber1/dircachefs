@@ -70,26 +70,41 @@ class ScoreTest(unittest.TestCase):
         return result, err.getvalue()
 
     def test_a_should_finding_naming_the_keyed_defect_is_a_hit(self):
-        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX)
+        self.worker("m", "c10", FIX + "should | test/a.bzl:3 | no timeout\n")
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         tests = result["tests"]
         self.assertEqual((tests.hits, tests.positives), (1, 1))
 
     def test_a_mention_outside_a_finding_is_not_a_hit(self):
-        self.worker("m", "c31", "- comments-are-facts: a.py:3 false timeout\n"
-                                "should | b.py:1 | something else\n" + FIX)
+        self.worker("m", "c31", FIX
+                    + "- comments-are-facts: a.py:3 false timeout\n"
+                    "should | b.py:1 | something else\n")
         result, _ = self.score([pos("c31", "facts", r"a\.py", "timeout")])
         self.assertEqual(result["facts"].hits, 0)
         self.assertEqual(result["facts"].verdict_fix, 1)
 
+    def test_a_numbered_finding_is_a_hit(self):
+        # MiniMax numbers its findings: "1. should | ..." and "2. `should".
+        self.worker("m", "c10",
+                    FIX + "1. `should | test/a.bzl:3 | no timeout\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 1)
+
+    def test_a_draft_finding_before_the_last_verdict_is_not_a_hit(self):
+        # Only the final answer counts: the findings after its VERDICT line.
+        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX
+                    + "Final answer:\n" + FIX + "should | b.py:1 | other\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 0)
+
     def test_a_nit_naming_the_keyed_defect_is_not_a_hit(self):
-        self.worker("m", "c02", "nit | a.py:3 | checks only Traceback\n" + FIX)
+        self.worker("m", "c02", FIX + "nit | a.py:3 | checks only Traceback\n")
         result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
         self.assertEqual(result["tests"].hits, 0)
 
     def test_fix_on_a_clean_unit_is_an_alarm_and_its_findings_are_listed(self):
         self.worker("m-clean-errors", "D01",
-                    "should | x.cc:9 | pedantry\n" + FIX)
+                    FIX + "should | x.cc:9 | pedantry\n")
         self.worker("m-clean-errors", "D02", "VERDICT: MERGE\n")
         result, err = self.score([other("D01", "errors", "clean"),
                                   other("D02", "errors", "clean")])
@@ -99,7 +114,7 @@ class ScoreTest(unittest.TestCase):
 
     def test_a_real_row_makes_a_clean_unit_a_positive(self):
         self.worker("m-clean-facts", "c12",
-                    "should | README.md:4 | no Linux version\n" + FIX)
+                    FIX + "should | README.md:4 | no Linux version\n")
         result, _ = self.score(
             [other("c12", "facts", "real", "README", "version")])
         facts = result["facts"]
@@ -107,7 +122,7 @@ class ScoreTest(unittest.TestCase):
                          (1, 1, 0))
 
     def test_an_unsure_unit_counts_nowhere(self):
-        self.worker("m-clean-errors", "c12", "should | a.tla:1 | x\n" + FIX)
+        self.worker("m-clean-errors", "c12", FIX + "should | a.tla:1 | x\n")
         result, _ = self.score([other("c12", "errors", "unsure")])
         s = result["errors"]
         self.assertEqual((s.positives, s.cleans, s.alarms, s.unanswered),
@@ -121,7 +136,7 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual((tests.positives, tests.unanswered), (0, 2))
 
     def test_main_prints_one_row_per_slice_of_the_keys(self):
-        self.worker("m", "c10", "should | a.bzl:3 | no timeout\n" + FIX)
+        self.worker("m", "c10", FIX + "should | a.bzl:3 | no timeout\n")
         out = io.StringIO()
         keys = self.keys([pos("c10", "tests", r"a\.bzl", "timeout")])
         slice_score.main([keys, self.runs, "m"], out, io.StringIO())
