@@ -82,10 +82,11 @@ land | tools/agents/land.py | formal/land_hold.tla | -
 gap: land | land.py emits no events a *Trace.tla replays; its regate (F549) is the policy land_hold.tla models, and its refusal of a branch whose base main left was the known bug refuse; //tools/agents:land_test checks the steps against real repositories
 
 # land.py: the queue of lands for main (F587). land_lock.tla models the claim
-# files, the tickets, the dead holder and the scope of the claim; the code is
-# not written yet and emits no trace.
+# files, the tickets, the flock that says a claim is live, the merge child and
+# the scope of the claim (formal/README-land-lock.md); the code is not written
+# yet and will emit no trace.
 land_queue | tools/agents/land.py | formal/land_lock.tla | -
-gap: land_queue | land.py has no queue yet (F587): the model comes first, the code follows test first; no trace is emitted, //tools/agents:land_test checks the queue against real repositories
+gap: land_queue | land.py has no queue yet (F587): the model comes first, the code follows test first; it will emit no events a *Trace.tla replays, and //tools/agents:land_test will check the queue against real repositories (F587 decides whether land emits a trace)
 
 # premerge.py: the pre-merge record of a lane's passing run, consulted by the
 # merge gate.

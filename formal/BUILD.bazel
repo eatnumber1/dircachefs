@@ -3983,11 +3983,12 @@ tlc_test(
     srcs = ["land_hold.tla"],
 )
 
-# land_lock.tla: lands queue for main (F587). A claim per land, the lowest live
-# ticket proceeds; Scope "345" holds the queue from the presubmit to the merge,
-# "45" only for the check and the merge, which loses gates to the merges of
-# other lands (known bug scope45). Each known bug has its control
-# (MC_land_lock.cfg, same constants).
+# land_lock.tla: lands queue for main (F587). A claim file per land, a ticket
+# from a counter, a flock for liveness; the lowest live ticket proceeds. Scope
+# "345" holds the queue from the presubmit to the merge; "45" (steps 4-5) loses
+# gates to the merges of other lands (known bug scope45). Each known bug has its
+# control (MC_land_lock.cfg, same constants).
+# land_lock_test: 43,778 distinct states, 12 s (2026-11-06).
 tlc_test(
     name = "land_lock_test",
     resources = "small",
@@ -4014,6 +4015,11 @@ tlc_test(
         ("no_lock", "Invariant MutualExclusion is violated"),
         ("lifo", "Invariant Fifo is violated"),
         ("never_dead", "Temporal properties were violated"),
+        ("reuse", "Invariant MutualExclusion is violated"),
+        ("pid_liveness", "Invariant NoRaceLoss is violated"),
+        ("release_early", "Invariant NoRaceLoss is violated"),
+        ("edge_wake", "Temporal properties were violated"),
+        ("no_ff_check", "Invariant NoStaleMerge is violated"),
     ]
 ]
 
@@ -4029,7 +4035,7 @@ tlc_test(
         srcs = ["land_lock.tla"],
     )
     for name, inv in [
-        ("two_merges", "ReachTwoMerges"),
+        ("waited_merge", "ReachWaitedMerge"),
         ("takeover", "ReachTakeover"),
     ]
 ]

@@ -75,6 +75,7 @@ Contents:
 25. [The lane-containment model](README-lane-containment.md)
 26. [The flight-recorder model](README-flight-recorder.md)
 27. [The land-hold model](README-land-hold.md)
+28. [The land-lock model](README-land-lock.md)
 
 ## Running it
 
