@@ -24,11 +24,11 @@ index_text: Lanes: steps run in the lane clones, with a `cd` into the lane in ev
    an agent's git mistakes cannot touch `main` or the other lanes. For a
    new step the orchestrator runs, in the lane:
    `git fetch origin && git checkout -B step-N.M origin/main`.
-   Reusing the lane keeps its Bazel output directory and server, so a
-   step rebuilds only what changed; all checkouts share the disk cache
-   (`.bazelrc`) and Bazel's download cache. Each lane has a git-ignored
-   `user.bazelrc` with `startup --max_idle_secs=10800`, so its server
-   stays warm between steps but exits after three idle hours. Do not
-   create a new checkout per step. (Not the agent tool's automatic
-   worktree isolation: on russ's machine it picked the home-directory
-   dotfiles repository and triggered ssh prompts.)
+   Reusing the lane keeps its Bazel output directory and server, so a step
+   rebuilds only what changed; all checkouts share the disk cache (`.bazelrc`)
+   and Bazel's download cache. Each lane has a git-ignored `user.bazelrc` with
+   `startup --max_idle_secs=10800`, so its server stays warm between steps but
+   exits after three idle hours. No checkout is made per step
+   (`numbered-trusted-lanes.md`). (Not the agent tool's automatic worktree
+   isolation: on russ's machine it picked the home-directory dotfiles
+   repository and triggered ssh prompts.)
