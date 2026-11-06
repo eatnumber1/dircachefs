@@ -122,8 +122,8 @@ class InboxTest(unittest.TestCase):
         turn1, turn2 = fixture.calls(fake)
         self.assertIn("m1", turn1["text"])
         self.assertIn("m2", turn2["text"])
-        # The drainer's listing after the turn read m2: one drainer ran
-        # both turns, and no sender did.
+        # m2 streamed into the live turn (one CLI answered both messages):
+        # one drainer ran it, and no sender did.
         self.assertEqual(turn1["ppid"], turn2["ppid"])
         self.assertNotIn(turn1["ppid"], (first.pid, second.pid))
 

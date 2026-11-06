@@ -14,7 +14,8 @@ coordinator's turns, one CLI process per turn with every message waiting, and
 reports a turn that fails in STATE.drain.log. A message that lands during a
 claude turn is written to that CLI's stdin (LiveFeed, F534). A call without
 a message is a sweep: it starts a drainer if messages wait and none runs. The
-design is the model formal/foreman_inbox.tla (formal/README-foreman-inbox.md). The files of
+design is the model formal/foreman_inbox.tla
+(formal/README-foreman-inbox.md). The files of
 a coordinator STATE:
   STATE              lane, model, backend and, after the first turn, session
   STATE.inbox/       the messages, named by a 20-digit counter

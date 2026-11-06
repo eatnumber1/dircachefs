@@ -2745,10 +2745,10 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   every message waiting, in the order the calls queued them. A message sent
   while a turn runs waits in the inbox and no call waits for a turn: an
   opencode or agy turn reads it in the next turn, and a Claude turn takes it
-  on its stdin while it runs (below, "Live turns"). The design is the model `formal/foreman_inbox.tla`
-  (`formal/README-foreman-inbox.md`); `foreman_session.py`'s docstring lists
-  the files (`STATE.inbox/`, `STATE.seq`, `STATE.lock`, `STATE.turn`,
-  `STATE.mark`, `STATE.drain.log`).
+  on its stdin while it runs (below, "Live turns"). The design is the model
+  `formal/foreman_inbox.tla` (`formal/README-foreman-inbox.md`);
+  `foreman_session.py`'s docstring lists the files (`STATE.inbox/`,
+  `STATE.seq`, `STATE.lock`, `STATE.turn`, `STATE.mark`, `STATE.drain.log`).
 - Read is ack: a turn's messages are deleted once its CLI has read the
   prompt (claude: the user message `--replay-user-messages` echoes; agy: the
   `user_input` step; opencode, whose documentation names no such event: a
