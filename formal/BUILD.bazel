@@ -1802,8 +1802,12 @@ tlc_test(
 )
 
 # The callers' intent liveness: every job a caller dispatches eventually
-# runs, the lane each caller passes being a lane checkout. Also the control
-# of the sweep's known bug below.
+# runs, the lane each caller passes being a lane checkout. It holds by
+# definition (with Bug = "none" the lane is the constant "lane", so the
+# sandbox's answer is "ran" and WF(JobAnswer) gives the property): the
+# check that does the work is trace_lane_sweep_main_lane_test, which
+# rejects a main-checkout dispatch. Also the control of the sweep's known
+# bug below.
 tlc_test(
     name = "lane_containment_callers_liveness_test",
     resources = "small",
@@ -1862,8 +1866,8 @@ tlc_test(
 
 # The sweep's job as it was before main's fix passes the MAIN checkout
 # (sweeps.py run_foreman, config.repo), the sandbox refuses it and it never
-# runs: the temporal property fails. The
-# control is lane_containment_callers_liveness_test.
+# runs: the temporal property fails. The control is
+# lane_containment_callers_liveness_test.
 tlc_test(
     name = "known_bug_lane_containment_sweep_lane_main_test",
     resources = "small",
@@ -2808,9 +2812,9 @@ tla_trace_log_test(
 
 # The callers (lane_containment.tla, "The callers"): a coordinator turn's
 # job and the sweep's job dispatched in a lane and answered ran; and the
-# sweep as written today, its dispatch line naming the main checkout,
-# rejected there (the design's caller table gives every caller a lane
-# checkout; the bug's model is what explains it).
+# sweep as it was before main's fix, its dispatch line naming the main
+# checkout, rejected there (the design's caller table gives every caller a
+# lane checkout; the bug's model is what explains it).
 tla_trace_log_test(
     name = "trace_lane_callers_test",
     size = "small",

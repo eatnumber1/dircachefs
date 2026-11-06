@@ -132,6 +132,12 @@ Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
 Liveness, with fairness (`LiveSpec`): `RanOrKilled`, `KilledThenDead`,
 `EveryRequestAnswered` (the runner's) and `EveryDispatchedJobRuns` (the
 callers', "Callers" below). The note's section 4 states the first two.
+`EveryDispatchedJobRuns` holds by definition: with `Bug = "none"` the lane a
+caller passes is the constant `"lane"`, the sandbox's answer is `"ran"` and
+`WF(JobAnswer)` gives the property, so a pass proves nothing about the
+callers. `trace_lane_sweep_main_lane_test`, which rejects a dispatch whose lane
+is the main checkout, is the check that does the work; the known bug
+`sweep_lane_main` fails the property.
 
 Fairness: before a stop was asked for, the worker exits or the stop comes; the
 kernel's steps and the foreman's are taken. Nothing makes the worker exit after
@@ -154,7 +160,7 @@ coverage reports (`coverage/`) for them. All are in the small band but
 | `lane_containment_all_ops_test` | every operation but `submit`, spawn and a guest run too, one file operation | no error | 107,881 (624,499 generated; 41 s) |
 | `lane_containment_runner_test` | submit, write; one runner crash; every invariant | no error | 7,641 (23,983 generated) |
 | `lane_containment_runner_liveness_test` | submit; `LiveSpec`, `EveryRequestAnswered` | no error | see the test log |
-| `lane_containment_callers_liveness_test` | the callers' dispatch; `LiveSpec`, `EveryDispatchedJobRuns` | no error | 2,187 (12,880 generated; 7 s) |
+| `lane_containment_callers_liveness_test` | the callers' dispatch; `LiveSpec`, `EveryDispatchedJobRuns`; holds by definition (see below) | no error | 2,187 (12,880 generated; 7 s) |
 | `lane_containment_liveness_test` | spawn, exit, crash; `LiveSpec` | no error | 1,241 (4,997 generated) |
 | `lane_containment_<bug>_control_test` | the bug's constants, `Bug = "none"` | no error | 3 to 492 |
 | `lane_containment_reach_*_test` | `Bug = "none"` | the expected `Reach*` violation | 3 to 96 |

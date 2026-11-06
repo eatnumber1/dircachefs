@@ -157,8 +157,8 @@ Procs == {"L", "I", "W", "S1", "S2"}   \* launcher/monitor, init, payload, kids
 NsOthers == {"W", "S1", "S2"}          \* the PID namespace besides init
 Isolated == Bug # "daemon_survives_kill"   \* the lane has a PID namespace
 
-\* The callers ("The callers" below, next to their
-\* actions): the kinds of starter of jobs outside the modelled lane.
+\* The callers ("The callers" below, next to their actions): the kinds of
+\* starter of jobs outside the modelled lane.
 Callers == {"sweep", "cron", "wake", "foreman_session", "collector"}
 JobStates == {"idle", "asked", "ran", "refused"}
 \* The lane a caller's job passes: "lane" (a lane checkout) or "main" (the
@@ -831,7 +831,11 @@ EveryRequestAnswered == (rv.st # "none") ~> (rv.st = "answered")
 \* Every job a caller dispatched eventually runs: the sandbox accepted the
 \* lane it passed. A job whose lane is the main checkout is refused and
 \* never runs, whatever the caller re-dispatches (the sweep that passed the
-\* main checkout, 2026-11-04).
+\* main checkout, 2026-11-04). With Bug = "none" it holds by definition (the
+\* lane is the constant "lane", JobRes is "ran", WF(JobAnswer) does the
+\* rest), so a pass proves nothing about the callers: the check that does
+\* the work is trace_lane_sweep_main_lane_test, which rejects a dispatch
+\* whose lane is the main checkout.
 EveryDispatchedJobRuns ==
     \A c \in Callers : (jb[c] = "asked") ~> (jb[c] = "ran")
 
