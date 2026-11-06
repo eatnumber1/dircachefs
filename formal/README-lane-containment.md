@@ -126,7 +126,8 @@ Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
   `guest` among the worker's operations in `MC_lane_containment.cfg` and
   `MC_lane_containment_all_ops.cfg`), and the code shows the rest: the
   launcher's strict `--dev-bind` of a character device
-  (`lane_sandbox.cc:ResolveDevice`, `BuildBwrapArgv`) and the guest test's `EROFS` for main under foreman's flags
+  (`lane_sandbox.cc:ResolveDevice`, `BuildBwrapArgv`) and the guest test's
+  `EROFS` for main under foreman's flags
   (`lane_sandbox_guest_test.cc:ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`).
 
 Liveness, with fairness (`LiveSpec`): `RanOrKilled`, `KilledThenDead`,
@@ -160,7 +161,7 @@ coverage reports (`coverage/`) for them. All are in the small band but
 | `lane_containment_all_ops_test` | every operation but `submit`, spawn and a guest run too, one file operation | no error | 107,881 (624,499 generated; 41 s) |
 | `lane_containment_runner_test` | submit, write; one runner crash; every invariant | no error | 7,641 (23,983 generated) |
 | `lane_containment_runner_liveness_test` | submit; `LiveSpec`, `EveryRequestAnswered` | no error | see the test log |
-| `lane_containment_callers_liveness_test` | the callers' dispatch; `LiveSpec`, `EveryDispatchedJobRuns`; holds by definition (see below) | no error | 2,187 (12,880 generated; 7 s) |
+| `lane_containment_callers_liveness_test` | the callers' dispatch; `LiveSpec`, `EveryDispatchedJobRuns`; holds by definition (see Liveness above) | no error | 2,187 (12,880 generated; 7 s) |
 | `lane_containment_liveness_test` | spawn, exit, crash; `LiveSpec` | no error | 1,241 (4,997 generated) |
 | `lane_containment_<bug>_control_test` | the bug's constants, `Bug = "none"` | no error | 3 to 492 |
 | `lane_containment_reach_*_test` | `Bug = "none"` | the expected `Reach*` violation | 3 to 96 |
