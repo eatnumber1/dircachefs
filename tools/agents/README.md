@@ -2768,12 +2768,18 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   timer). Once the first batch is read and acked, a message that links is
   written as a stream-json user message; its echo (`--replay-user-messages`)
   is its read and its ack, one streamed batch at a time, so the mark is that
-  batch's. A `result` with nothing outstanding and nothing waiting (or an
-  error result) closes stdin, and the CLI exits. A write to a CLI that has
-  ended leaves the message and the old mark for the next turn. An
-  interactive session is not written to. The model is `Relist`, `Stream`
-  and `Unstream` of `formal/foreman_inbox.tla`; opencode and agy keep one
-  prompt per turn.
+  batch's; only a replay with the text written counts (claude also replays
+  other messages, such as a finished background task). A `result` with
+  nothing outstanding and nothing waiting closes stdin, and the CLI exits,
+  unless the turn called `ScheduleWakeup` or `CronCreate`: that CLI lives on
+  in its wakeup loop, so stdin stays open until a turn ends without one. A
+  result that follows an error or a permission denial closes stdin, and so
+  does the second result of a batch the CLI never echoed; that batch is not
+  acked, and the next turn reads it again as one that may repeat. A write to
+  a CLI that has ended leaves the message and the old mark for the next
+  turn. An interactive session is not written to. The model is `Relist`,
+  `Stream`, `Echo`, `EchoLost`, `CloseStdin` and `Unstream` of
+  `formal/foreman_inbox.tla`; opencode and agy keep one prompt per turn.
 - The first call (`--lane` and `--model`, an opencode `provider/model`, the
   same refusals as the opencode backend) saves lane, model and backend in
   STATE; the first drainer runs a turn that only says READY, to learn the

@@ -451,19 +451,39 @@ def batch(files, reported):
     return names, legacy, set(names) | ({LEGACY} if legacy else set())
 
 
+# The tools with which a turn leaves a timer that wakes the CLI later: while
+# its stdin is open the CLI lives on and the wakeup starts a turn (design
+# note foreman-session-design-2026-11-01, tests t1 and t2).
+TIMER_TOOLS = ("ScheduleWakeup", "CronCreate")
+
+
 class LiveFeed:
     """Messages written to a running claude CLI's stdin: the model's Relist,
-    Stream and Unstream (formal/foreman_inbox.tla, F534).
+    Stream, Echo, EchoLost, CloseStdin and Unstream (formal/foreman_inbox.tla,
+    F534).
 
     A turn can last for hours, and the CLI reads stdin while it works
     (`claude --help`: --input-format stream-json is "realtime streaming
     input"), so the drainer keeps the pipe open and writes each batch that
     lands as one user message. The watcher thread blocks on an inotify
-    descriptor of the inbox (no timer); each event, the replay of a streamed
+    descriptor of the inbox (no timer); each event, the echo of a streamed
     message and each result calls deliver, which lists the inbox as a drain
     does. One streamed batch is outstanding at a time, so the mark is the
-    outstanding batch's. A result with nothing outstanding and nothing
-    waiting closes stdin, and the CLI exits. All of it runs under `lock`.
+    outstanding batch's; the CLI's replay of that message, with the text
+    written, is its read and the ack (--replay-user-messages: "re-emit
+    user messages ... on stdout"; a real claude marks it isReplay, and it
+    replays other messages too, a finished background task for one).
+
+    A result ends stdin, and the CLI exits, unless the turn left a timer
+    (TIMER_TOOLS): then the CLI lives on in its wakeup loop and stdin stays
+    open for the messages that land (the closeIdle bug of the model). A
+    result after an error, or the second result of a batch the CLI never
+    echoed, ends stdin too; the batch stays in the mark and the next turn
+    reads it again as one that may repeat.
+
+    `lock` guards the state, never a write to the pipe: a full pipe blocks
+    the write until the CLI reads, and the CLI may be waiting for this
+    drainer to read its stdout (`writing` is set meanwhile).
     """
 
     def __init__(self, files, unread, reported):
@@ -474,6 +494,9 @@ class LiveFeed:
         self.stdin = None
         self.armed = False
         self.pending = None
+        self.scheduled = False
+        self.waited = 0
+        self.writing = threading.Event()
         self.ack_error = None
         self.wake = None
         self.thread = None
@@ -505,15 +528,15 @@ class LiveFeed:
                 if self.wake[0] in ready:
                     return
                 os.read(inotify, INOTIFY_READ_SIZE)
-                with self.lock:
-                    self.deliver()
+                self.deliver()
         except (OSError, ValueError) as e:
             report(f"live delivery stopped: {e}")
         finally:
             os.close(inotify)
 
     def stop(self):
-        """Ends the watcher; call it once the CLI has exited."""
+        """Ends the watcher; call it once the CLI has exited, so that no
+        thread is left when the next CLI forks (Turn.start's preexec_fn)."""
         if self.thread is not None:
             os.write(self.wake[1], b"x")
             self.thread.join()
@@ -523,13 +546,14 @@ class LiveFeed:
 
     def arm(self):
         """The first batch is read and acked: later messages may stream."""
-        self.armed = True
+        with self.lock:
+            self.armed = True
         self.deliver()
 
     def deliver(self):
-        """Writes the messages now waiting to the CLI; True if it did. Call
-        with `lock` held. A failure is reported and leaves the messages
-        queued for the next turn."""
+        """Writes the messages now waiting to the CLI; True if it did. A
+        failure is reported and leaves the messages queued for the next
+        turn."""
         try:
             return self._deliver()
         except OSError as e:
@@ -537,59 +561,92 @@ class LiveFeed:
             return False
 
     def _deliver(self):
-        if not self.armed or self.stdin is None or self.pending is not None:
-            return False
-        if interactive(self.files):
-            return False
-        names, legacy, keys = batch(self.files, self.reported)
-        if keys <= self.unread:
-            return False
-        old_mark = read_mark(self.files)
-        write_durably(self.files.mark,
-                      "".join(key + "\n" for key in sorted(keys)))
-        line = foreman.claude_user_line(
-            prompt_of(self.files, names, legacy, keys & old_mark))
+        with self.lock:
+            if (not self.armed or self.stdin is None
+                    or self.pending is not None):
+                return False
+            if interactive(self.files):
+                return False
+            names, legacy, keys = batch(self.files, self.reported)
+            if keys <= self.unread:
+                return False
+            old_mark = read_mark(self.files)
+            write_durably(self.files.mark,
+                          "".join(key + "\n" for key in sorted(keys)))
+            prompt = prompt_of(self.files, names, legacy, keys & old_mark)
+            line = foreman.claude_user_line(prompt)
+            stdin = self.stdin
+            self.pending = (names, legacy, prompt)
+            self.waited = 0
+            self.writing.set()
         try:
-            self.stdin.buffer.write(line.encode("utf-8", "surrogateescape"))
-            self.stdin.buffer.flush()
+            stdin.buffer.write(line.encode("utf-8", "surrogateescape"))
+            stdin.buffer.flush()
         except (OSError, ValueError):
             # The CLI ended after the listing (Unstream): the batch waits
             # for the next turn, and the mark is what it was.
-            if old_mark:
-                write_durably(self.files.mark,
-                              "".join(k + "\n" for k in sorted(old_mark)))
-            else:
-                os.unlink(self.files.mark)
-                fsync_directory(self.files.directory)
-            self.stdin = None
+            with self.lock:
+                self.pending = None
+                self.stdin = None
+                if old_mark:
+                    write_durably(self.files.mark, "".join(
+                        k + "\n" for k in sorted(old_mark)))
+                else:
+                    os.unlink(self.files.mark)
+                    fsync_directory(self.files.directory)
             return False
-        self.pending = (names, legacy)
+        finally:
+            self.writing.clear()
         return True
 
-    def replayed(self):
-        """The CLI echoed the streamed message: read is ack."""
+    def replayed(self, text):
+        """The CLI replayed a user message: the streamed one, by its text,
+        is read and acked (a replay of anything else is no read of it)."""
         with self.lock:
-            if self.pending is None:
+            if self.pending is None or text != self.pending[2]:
                 return
-            names, legacy = self.pending
+            names, legacy, _ = self.pending
             self.pending = None
             try:
                 ack(self.files, names, legacy)
             except OSError as e:
+                # Not streamed again at once: the keys wait for a new
+                # message, as in drain_held.
                 self.ack_error = e
-            self.deliver()
+                self.unread |= set(names) | ({LEGACY} if legacy else set())
+        self.deliver()
+
+    def timer(self):
+        """The turn called a tool that leaves a timer."""
+        with self.lock:
+            self.scheduled = True
 
     def result(self, failed):
-        """A turn ended. With nothing outstanding or waiting, or after an
-        error, end stdin, so that the CLI exits."""
+        """A turn ended. With nothing outstanding or waiting and no timer
+        left, or after an error, end stdin, so that the CLI exits."""
         with self.lock:
-            if self.stdin is None or self.pending is not None:
+            scheduled, self.scheduled = self.scheduled, False
+            if self.stdin is None or self.writing.is_set():
                 return
-            if not failed and self.deliver():
+            if failed:
+                self.close()
                 return
-            self.close()
+            if self.pending is not None:
+                # A message written during this turn is read by the next
+                # one; only a batch still not echoed after that turn is
+                # lost to the CLI.
+                self.waited += 1
+                if self.waited >= 2:
+                    self.close()
+                return
+        if self.deliver():
+            return
+        with self.lock:
+            if not scheduled and self.pending is None:
+                self.close()
 
     def close(self):
+        """Ends stdin; call it with `lock` held."""
         if self.stdin is not None:
             try:
                 self.stdin.close()
@@ -598,13 +655,12 @@ class LiveFeed:
             self.stdin = None
 
     def finish(self):
-        """The CLI has exited: a streamed batch it never echoed is acked if
-        it ended well, like a prompt (Turn.run), and left otherwise."""
+        """The CLI has exited. A streamed batch it never echoed is not
+        acked, whatever the exit: the mark holds it, and the next turn
+        reads it again as one that may repeat (Turn.run)."""
         self.stop()
         with self.lock:
             self.close()
-            pending, self.pending = self.pending, None
-        return pending
 
 
 def drain_held(files, environ, bins, unread, reported):
@@ -788,6 +844,7 @@ class Turn:
                 except OSError as e:
                     cli.kill()
                     cli.wait()
+                    cli.stdout.close()
                     feed.finish()
                     result.error = str(e)
                     return result
@@ -827,26 +884,27 @@ class Turn:
             self.acknowledge(result, on_read, feed)
         if feed is not None:
             result.ack_error = result.ack_error or feed.ack_error
-            outstanding = feed.finish()
-            if outstanding and not result.error:
-                # A streamed batch the CLI never echoed, in a turn that
-                # ended well, was read like a prompt.
-                try:
-                    ack(self.files, *outstanding)
-                except OSError as e:
-                    result.ack_error = result.ack_error or e
+            feed.finish()
         return result
 
     @staticmethod
     def stream_event(feed, event):
-        """An event after the first batch's read: the echo of a streamed
-        message (the user message with a text content; a tool result's is
-        a list) is its read, and a result ends a turn of the stream."""
+        """An event of the stream, after the first batch's read: a replay
+        of a user message with a text content (a tool result's is a list)
+        may be the echo of a streamed message, a tool call that leaves a
+        timer keeps stdin open, and a result ends a turn of the stream."""
         content = (event.get("message") or {}).get("content")
         if event.get("type") == "user" and isinstance(content, str):
-            feed.replayed()
+            feed.replayed(content)
+        elif event.get("type") == "assistant" and isinstance(content, list):
+            if any(block.get("name") in TIMER_TOOLS for block in content
+                   if isinstance(block, dict)
+                   and block.get("type") == "tool_use"):
+                feed.timer()
         elif event.get("type") == "result":
-            feed.result(bool(event.get("is_error")))
+            # claude_turn_error counts a refused tool call as a failed turn.
+            feed.result(bool(event.get("is_error")
+                             or event.get("permission_denials")))
 
     @staticmethod
     def acknowledge(result, on_read, feed=None):
@@ -860,9 +918,11 @@ class Turn:
             else:
                 with feed.lock:
                     on_read()
-                    feed.arm()
         except OSError as e:
             result.ack_error = e
+            return
+        if feed is not None:
+            feed.arm()
 
     def start(self, cmd, stdin, stderr):
         """Starts the CLI, which takes the turn lock before it runs.
