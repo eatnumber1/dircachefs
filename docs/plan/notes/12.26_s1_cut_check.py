@@ -168,11 +168,17 @@ def run_self_checks(modules_by_name, base_bytes):
     else:
         raise AssertionError("self-check dropped_line unexpectedly passed")
 
-    # 2. A moved definition (swap two definitions in dcfs_phase1).
+    # 2. A moved definition (move FillAttrsAndReply across the
+    # dcfs_ns_reads / dcfs_phase1 module boundary, preserving the
+    # concatenation's bytes and line count so the per-slice size check is
+    # what rejects it).
     bad_moved = dict(modules_by_name)
+    nr_lines = bad_moved["dcfs_ns_reads"].splitlines(keepends=True)
     p1_lines = bad_moved["dcfs_phase1"].splitlines(keepends=True)
+    moved_def = nr_lines[78:88]
+    bad_moved["dcfs_ns_reads"] = b"".join(nr_lines[:78] + nr_lines[88:])
     bad_moved["dcfs_phase1"] = b"".join(
-        p1_lines[:10] + p1_lines[12:14] + p1_lines[10:12] + p1_lines[14:]
+        p1_lines[:3] + moved_def + p1_lines[3:]
     )
     try:
         check_cut(bad_moved, base_bytes)
