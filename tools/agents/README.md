@@ -1368,7 +1368,13 @@ merge and the change of NEW over its merge base with `--main` is the
 change of OLD over its own, as `git patch-id --verbatim` of the two diffs
 says (git-patch-id(1): the ID of a patch, with line numbers ignored and no
 whitespace stripped, since indentation is code in Python, YAML and
-Makefiles). A rebase that had to change the patch (a conflict resolved, a
+Makefiles). The append-only ledgers (`docs/plan/followups.tsv`,
+`docs/plan/review-findings.tsv`) are left out of the patch-id, because a
+rebase onto a moved main changes the context lines of the rows a branch adds
+to them (F573); they are compared as rows: the same rows added in the same
+order, and no row removed or changed, else the carry is refused. A branch
+that only adds rows has no patch-id and is carried on its rows alone. A
+rebase that had to change the patch (a conflict resolved, a
 line re-indented) is refused, and the new tree needs a review. Every
 carried record is checked against NEW's records before any is written, so a
 carry refused at one record (NEW holds its role and round with another

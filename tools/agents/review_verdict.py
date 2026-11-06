@@ -151,9 +151,16 @@ def writable_path(directory, entry):
     return path
 
 
+# The append-only ledgers: a rebase onto a moved main changes the context
+# lines of the rows a branch adds to them, and the patch-id keeps context, so
+# they are compared as rows added (ledger_problem), the rest by patch-id.
+LEDGERS = ("docs/plan/followups.tsv", "docs/plan/review-findings.tsv")
+
+
 def patch_id(repo, main, commit):
     """`git patch-id --verbatim` of the change `commit` makes over its merge
-    base with `main`, or None when the change is empty or git fails.
+    base with `main`, outside the ledgers, or None when that change is empty
+    or git fails.
     git-patch-id(1): `--verbatim` does "not strip any whitespace" and
     "Implies --stable and forbids --unstable" (the git 2.43 page installed
     here lacks that sentence; its synopsis lists `--stable | --unstable |
@@ -165,23 +172,73 @@ def patch_id(repo, main, commit):
         return None
     status, diff = git(repo, "diff", "--no-color", "--no-ext-diff",
                        "--no-renames", "--full-index", "--binary", base,
-                       commit)
+                       commit, "--", ".",
+                       *[":(exclude)" + path for path in LEDGERS])
     if status != 0 or not diff:
         return None
     status, out = git(repo, "patch-id", "--verbatim", stdin=diff + "\n")
     return out.split()[0] if status == 0 and out else None
 
 
+def ledger_rows(repo, main, commit, path):
+    """(the rows `commit` adds to the ledger `path` over its merge base with
+    `main`, in order; the count of lines it removes or changes), or None
+    when git fails. A row is a whole line."""
+    status, base = git(repo, "merge-base", main, commit)
+    if status != 0:
+        return None
+    status, diff = git(repo, "diff", "--no-color", "--no-ext-diff",
+                       "--no-renames", "--unified=0", base, commit, "--",
+                       path)
+    if status != 0:
+        return None
+    added, removed = [], 0
+    for line in diff.splitlines():
+        if line.startswith("+++") or line.startswith("---"):
+            continue
+        if line.startswith("+"):
+            added.append(line[1:])
+        elif line.startswith("-"):
+            removed += 1
+    return added, removed
+
+
+def ledger_problem(repo, main, old, new):
+    """Why the ledgers of `new` are not those of `old` rebased, or None: the
+    same rows added, in order, and none removed or changed."""
+    for path in LEDGERS:
+        before = ledger_rows(repo, main, old, path)
+        after = ledger_rows(repo, main, new, path)
+        if before is None or after is None:
+            return "git could not diff the ledger %s" % path
+        if before[1] or after[1]:
+            return ("%s has a row removed or changed: a ledger only grows" %
+                    path)
+        if before[0] != after[0]:
+            return ("%s: the rows %s adds are not those of %s: a rebase "
+                    "that changed the ledger needs a review of the new "
+                    "tree" % (path, new[:12], old[:12]))
+    return None
+
+
 def same_patch_problem(repo, main, old, new):
     """Why `new` is no rebase of `old` onto `main` that keeps its patch, or
-    None."""
+    None. The ledgers are compared as rows added, the rest by patch-id; a
+    change with no part outside the ledgers has no patch-id on either side."""
     before, after = patch_id(repo, main, old), patch_id(repo, main, new)
-    if before is None or before != after:
+    if before != after or (before is None and not ledger_changed(
+            repo, main, old)):
         return ("the change of %s over its merge base with %s is not that of "
                 "%s (git patch-id --verbatim: %s, %s): a rebase that changed "
                 "the patch needs a review of the new tree" % (
                     new[:12], main, old[:12], after, before))
-    return None
+    return ledger_problem(repo, main, old, new)
+
+
+def ledger_changed(repo, main, commit):
+    """Whether `commit` changes a ledger over its merge base with `main`."""
+    return any(ledger_rows(repo, main, commit, path) not in (None, ([], 0))
+               for path in LEDGERS)
 
 
 def make_entry(repo, commit, model, role, verdict, round_number, reviewed,

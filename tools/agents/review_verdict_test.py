@@ -540,6 +540,121 @@ class DeepseekTest(Repo):
         self.assertIsNone(self.judge()[0])
 
 
+LEDGER = "docs/plan/followups.tsv"
+
+
+class LedgerRebasedTest(Repo):
+    """A rebase onto a moved main changes the context lines of the rows a
+    branch adds to an append-only ledger, which the patch-id keeps: the
+    ledger is compared as rows added instead (F573), the rest by patch-id."""
+
+    def ledger(self, rows):
+        write(os.path.join(self.repo, LEDGER),
+              "".join("%s\n" % row for row in rows))
+
+    def setUp(self):
+        super().setUp()
+        git(self.repo, "checkout", "-q", "main")
+        self.rows = ["r%d" % n for n in range(1, 9)]
+        self.ledger(self.rows)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.3: ledger")
+        git(self.repo, "checkout", "-q", "step")
+        git(self.repo, "rebase", "-q", "main")
+        # The branch inserts its row after r4 (and changes a code file).
+        self.ledger(self.rows[:4] + ["new"] + self.rows[4:])
+        write(os.path.join(self.repo, "file"), "3\n")
+        git(self.repo, "commit", "-q", "-a", "-m", "1.4: a row")
+        self.tip = git(self.repo, "rev-parse", "HEAD")
+        self.recorded(commit_id=self.tip)
+        self.style(commit_id=self.tip)
+        # Main inserts a row after r6: two lines from the branch's hunk, so
+        # the rebase is clean and the row's context lines change.
+        git(self.repo, "checkout", "-q", "main")
+        self.ledger(self.rows[:6] + ["main"] + self.rows[6:])
+        git(self.repo, "commit", "-q", "-a", "-m", "1.5: main row")
+        git(self.repo, "checkout", "-q", "step")
+        git(self.repo, "rebase", "-q", "main")
+        self.rebased = git(self.repo, "rev-parse", "HEAD")
+
+    def carry(self, new=None):
+        return self.run_main(
+            ["record", "--repo", self.repo, "--main", "main",
+             "--commit", new or self.rebased, "--rebased-from", self.tip])
+
+    def amended(self, rows):
+        self.ledger(rows)
+        git(self.repo, "commit", "-q", "-a", "--amend", "--no-edit")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def current(self):
+        return (self.rows[:4] + ["new"] + self.rows[4:6] + ["main"]
+                + self.rows[6:])
+
+    def test_a_ledger_context_change_carries_the_verdicts(self):
+        code, _, err = self.carry()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIsNone(self.judge(self.rebased)[0])
+
+    def test_a_branch_that_only_adds_a_row_carries_too(self):
+        # The F572 shape: nothing outside the ledger, so no patch-id.
+        git(self.repo, "checkout", "-q", "-b", "rowonly", "main~1")
+        self.ledger(self.rows[:4] + ["only"] + self.rows[4:])
+        git(self.repo, "commit", "-q", "-a", "-m", "1.6: a row only")
+        old = git(self.repo, "rev-parse", "HEAD")
+        self.recorded(commit_id=old)
+        self.style(commit_id=old)
+        git(self.repo, "rebase", "-q", "main")
+        new = git(self.repo, "rev-parse", "HEAD")
+
+        code, _, err = self.run_main(
+            ["record", "--repo", self.repo, "--main", "main",
+             "--commit", new, "--rebased-from", old])
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIsNone(self.judge(new)[0])
+
+    def test_a_changed_ledger_row_is_refused(self):
+        rows = self.current()
+        rows[2] = "r3 edited"
+        changed = self.amended(rows)
+
+        code, _, err = self.carry(new=changed)
+
+        self.assertEqual(code, 1)
+        self.assertIn("ledger", err)
+
+    def test_a_removed_ledger_row_is_refused(self):
+        rows = self.current()
+        rows.remove("r2")
+        removed = self.amended(rows)
+
+        code, _, err = self.carry(new=removed)
+
+        self.assertEqual(code, 1)
+        self.assertIn("ledger", err)
+
+    def test_an_added_ledger_row_is_refused(self):
+        rows = self.current() + ["extra"]
+        added = self.amended(rows)
+
+        code, _, err = self.carry(new=added)
+
+        self.assertEqual(code, 1)
+        self.assertIn("ledger", err)
+
+    def test_another_patch_beside_the_ledger_is_refused(self):
+        write(os.path.join(self.repo, "file"), "changed\n")
+        git(self.repo, "commit", "-q", "-a", "--amend", "--no-edit")
+        changed = git(self.repo, "rev-parse", "HEAD")
+
+        code, _, err = self.carry(new=changed)
+
+        self.assertEqual(code, 1)
+        self.assertIn("git patch-id --verbatim", err)
+
+
 class RebasedTest(Repo):
     """A rebase onto a moved main makes a new tree; its verdicts are those of
     the reviewed commit when the patch is the same."""
