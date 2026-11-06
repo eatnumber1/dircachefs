@@ -12,11 +12,23 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":combined.bzl", "combined_tests")
 load(":tlc_classes.bzl", "tlc_class")
 
+DCFS_MODULES = [
+    "dcfs_base.tla",
+    "dcfs_ns_reads.tla",
+    "dcfs_phase1.tla",
+    "dcfs_ns_mutations.tla",
+    "dcfs_sync.tla",
+    "dcfs_interrupt.tla",
+    "dcfs_atime.tla",
+    "dcfs_borndirty.tla",
+    "dcfs_steps.tla",
+    "dcfs.tla",
+]
+
 MODEL = [
     "MC.tla",
     "MClitmus.tla",
-    "dcfs.tla",
-]
+] + DCFS_MODULES
 
 # The real model. MC_small: every request kind and invariant, today's
 # kernel locking. MC_liveness: RecoveryTerminates. Timeout of small_test:
@@ -35,7 +47,7 @@ tlc_test(
     timeout = "long",
     config = "MC_small.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # Step 12.24: a name longer than the backing's f_namelen is never answered
@@ -48,7 +60,7 @@ tlc_test(
     timeout = "moderate",
     config = "MC_long_names.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # Step 12.12a (the audit's G4): without the kernel's lock, small enough for
@@ -63,7 +75,7 @@ tlc_test(
     timeout = "long",
     config = "MC_nolock_small.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # An unlink's or rename's phase 1 is never refused under the kernel's lock,
@@ -76,7 +88,7 @@ tlc_test(
     timeout = "long",
     config = "MC_phase1.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # P6 S1: rename's atomicity (docs/plan/notes/
@@ -90,7 +102,7 @@ tlc_test(
     size = "medium",
     config = "MC_rename_nolock.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # rename_test: 208,736 distinct states, 44 s alone (2026-10-31).
@@ -100,7 +112,7 @@ tlc_test(
     size = "medium",
     config = "MC_rename.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # rename_liveness_test: 15,556 distinct states, 15 s alone (2026-10-31).
@@ -110,7 +122,7 @@ tlc_test(
     size = "small",
     config = "MC_rename_liveness.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # rename_fail_liveness_test: RenameReplies with creates, so that a rename's
@@ -122,7 +134,7 @@ tlc_test(
     size = "medium",
     config = "MC_rename_fail_liveness.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # P6-S7: a rename between two directories (followups row F331; the design
@@ -138,7 +150,7 @@ tlc_test(
     timeout = "eternal",
     config = "MC_rename2_nolock.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 tlc_test(
@@ -148,7 +160,7 @@ tlc_test(
     timeout = "eternal",
     config = "MC_rename2.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # The two above in smaller bounds, as nolock_small_test is to nolock_test:
@@ -160,7 +172,7 @@ tlc_test(
     size = "medium",
     config = "MC_rename2_small_nolock.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # Two plain renames, in slimmer shapes than the two large configurations
@@ -174,7 +186,7 @@ tlc_test(
     size = "medium",
     config = "MC_rename2_twice.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 tlc_test(
@@ -184,7 +196,7 @@ tlc_test(
     timeout = "long",
     config = "MC_rename2_twice_nolock.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 tlc_test(
@@ -193,7 +205,7 @@ tlc_test(
     size = "medium",
     config = "MC_rename2_small.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 tlc_test(
@@ -203,7 +215,7 @@ tlc_test(
     timeout = "moderate",
     config = "MC_recovery.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 tlc_test(
@@ -212,7 +224,7 @@ tlc_test(
     size = "medium",
     config = "MC_liveness.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # FUSE_INTERRUPT (Phase 22): the Interrupt action, with the kernel's lock,
@@ -230,7 +242,7 @@ tlc_test(
     timeout = "long",
     config = "MC_interrupt.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # Step 22.5: an interrupted request eventually replies, EINTR at an
@@ -245,7 +257,7 @@ tlc_test(
     timeout = "long",
     config = "MC_interrupt_liveness.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 tlc_test(
@@ -255,7 +267,7 @@ tlc_test(
     timeout = "eternal",
     config = "MC_interrupt_liveness_slots.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # Since step 22.5: interrupt_muts2 1,755,235 distinct states (892,708
@@ -270,7 +282,7 @@ tlc_test(
     timeout = "eternal",
     config = "MC_interrupt_muts2.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 tlc_test(
@@ -280,7 +292,7 @@ tlc_test(
     timeout = "eternal",
     config = "MC_interrupt_nolock.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # Step 22.5: FUSE_INTERRUPT for F's requests and a file's data (F's
@@ -293,7 +305,7 @@ tlc_test(
     timeout = "long",
     config = "MC_interrupt_files.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 tlc_test(
@@ -303,7 +315,7 @@ tlc_test(
     timeout = "long",
     config = "MC_interrupt_borndirty.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # Step 22.5: every interruption point is reached by an interrupted request
@@ -361,7 +373,7 @@ tlc_test(
     timeout = "long",
     config = "MC_atime.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 tlc_test(
@@ -371,7 +383,7 @@ tlc_test(
     timeout = "moderate",
     config = "MC_atime_crash.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 tlc_test(
@@ -381,7 +393,7 @@ tlc_test(
     timeout = "long",
     config = "MC_atime_concurrent.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # Larger bounds. Timeout: 10,239,570 distinct states since step 12.7b's
@@ -397,7 +409,7 @@ tlc_test(
     timeout = "eternal",
     config = "MC_large.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # Without the kernel's directory lock (the coroutine future). Timeout:
@@ -412,7 +424,7 @@ tlc_test(
     timeout = "eternal",
     config = "MC_nolock.cfg",
     spec = "MC.tla",
-    srcs = ["dcfs.tla"],
+    srcs = DCFS_MODULES,
 )
 
 # The backing filesystem's crash consistency (step 12.8; README.md, "The
@@ -429,7 +441,7 @@ tlc_test(
         timeout = "moderate",
         config = "MC_crash_%s.cfg" % regime,
         spec = "MC.tla",
-        srcs = ["dcfs.tla"],
+        srcs = DCFS_MODULES,
     )
     for regime in [
         "ext4",
@@ -449,7 +461,7 @@ tlc_test(
         timeout = "moderate",
         config = "MC_borndirty%s.cfg" % suffix,
         spec = "MC.tla",
-        srcs = ["dcfs.tla"],
+        srcs = DCFS_MODULES,
     )
     for config, suffix in [
         ("seq", ""),
@@ -471,10 +483,7 @@ tlc_test(
         timeout = "short",
         config = "MC_litmus_%s.cfg" % litmus,
         spec = "MClitmus.tla",
-        srcs = [
-            "MC.tla",
-            "dcfs.tla",
-        ],
+        srcs = ["MC.tla"] + DCFS_MODULES,
     )
     for litmus in [
         "replace_seq",
@@ -501,10 +510,7 @@ tlc_test(
         config = "no_stronger/%s.cfg" % config,
         expect_violation = "Invariant LitmusOK is violated",
         spec = "MClitmus.tla",
-        srcs = [
-            "MC.tla",
-            "dcfs.tla",
-        ],
+        srcs = ["MC.tla"] + DCFS_MODULES,
     )
     for config in [
         "ext4_fsync_file_loses_entry",  # with fsync_file_ext4
@@ -2273,14 +2279,13 @@ exports_files(
         "Trace.tla",
         "GateTrace.cfg",
         "GateTrace.tla",
-        "dcfs.tla",
         "gate.tla",
         "ident.tla",
         "lane_containment.tla",
         "lifetime.tla",
         "reval.tla",
         "trace_validate.sh",
-    ],
+    ] + DCFS_MODULES,
     visibility = ["//visibility:public"],
 )
 
@@ -2896,10 +2901,7 @@ tla_trace_log_test(
         timeout = "eternal",
         config = "view_bisect/MC_atime_%s.cfg" % variant,
         spec = "MCview.tla",
-        srcs = [
-            "MC.tla",
-            "dcfs.tla",
-        ],
+        srcs = ["MC.tla"] + DCFS_MODULES,
         tags = ["manual"],
         workers = workers,
     )
@@ -3087,7 +3089,7 @@ COVERAGE_TIERS = {
         config = "MC_%s.cfg" % name,
         coverage = "coverage/MC_%s.txt" % name,
         spec = "MC.tla",
-        srcs = ["dcfs.tla"],
+        srcs = DCFS_MODULES,
         tlc_args = [
             "-coverage",
             "1",

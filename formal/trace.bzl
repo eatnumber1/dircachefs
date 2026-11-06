@@ -20,6 +20,20 @@ load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
 load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 
+# The ten-module chain of formal/dcfs.tla (step 12.26).
+DCFS_TLA_FILES = [
+    "//formal:dcfs_base.tla",
+    "//formal:dcfs_ns_reads.tla",
+    "//formal:dcfs_phase1.tla",
+    "//formal:dcfs_ns_mutations.tla",
+    "//formal:dcfs_sync.tla",
+    "//formal:dcfs_interrupt.tla",
+    "//formal:dcfs_atime.tla",
+    "//formal:dcfs_borndirty.tla",
+    "//formal:dcfs_steps.tla",
+    "//formal:dcfs.tla",
+]
+
 # The lane-containment trace spec, its configuration and the model it extends.
 LANE_TRACE_FILES = [
     "//formal:LaneContainmentTrace.tla",
@@ -121,7 +135,6 @@ def _tla_trace_test_impl(ctx):
         ctx.file._community_modules,
         ctx.file._trace_tla,
         ctx.file._trace_cfg,
-        ctx.file._dcfs_tla,
         ctx.file._reval_trace_tla,
         ctx.file._reval_trace_cfg,
         ctx.file._reval_tla,
@@ -131,7 +144,7 @@ def _tla_trace_test_impl(ctx):
         ctx.file._ident_trace_tla,
         ctx.file._ident_trace_cfg,
         ctx.file._ident_tla,
-    ] + ctx.files._lane_trace
+    ] + ctx.files._dcfs_tla + ctx.files._lane_trace
     runfiles = ctx.runfiles(files = files, transitive_files = runtime.files)
     for dep in [ctx.attr._qemu, ctx.attr._mke2fs, ctx.attr._mkfs_xfs, ctx.attr._mkfs_btrfs]:
         runfiles = runfiles.merge(dep[DefaultInfo].default_runfiles)
@@ -203,7 +216,11 @@ _tla_trace_test = rule(
         ),
         "_trace_tla": attr.label(default = "//formal:Trace.tla", allow_single_file = True),
         "_trace_cfg": attr.label(default = "//formal:Trace.cfg", allow_single_file = True),
-        "_dcfs_tla": attr.label(default = "//formal:dcfs.tla", allow_single_file = True),
+        "_dcfs_tla": attr.label_list(
+            default = DCFS_TLA_FILES,
+            allow_files = True,
+            doc = "The ten-module dcfs chain (ctx.files._dcfs_tla).",
+        ),
         "_reval_trace_tla": attr.label(default = "//formal:RevalTrace.tla", allow_single_file = True),
         "_reval_trace_cfg": attr.label(default = "//formal:RevalTrace.cfg", allow_single_file = True),
         "_reval_tla": attr.label(default = "//formal:reval.tla", allow_single_file = True),
@@ -371,7 +388,6 @@ def _tla_trace_log_test_impl(ctx):
         ctx.file._community_modules,
         ctx.file._trace_tla,
         ctx.file._trace_cfg,
-        ctx.file._dcfs_tla,
         ctx.file._reval_trace_tla,
         ctx.file._reval_trace_cfg,
         ctx.file._reval_tla,
@@ -381,7 +397,7 @@ def _tla_trace_log_test_impl(ctx):
         ctx.file._ident_trace_tla,
         ctx.file._ident_trace_cfg,
         ctx.file._ident_tla,
-    ] + ctx.files._lane_trace + [
+    ] + ctx.files._dcfs_tla + ctx.files._lane_trace + [
         cfg
         for cfg in [
             ctx.file.reval_cfg,
@@ -446,7 +462,11 @@ _tla_trace_log_test = rule(
         "_validate": attr.label(default = "//formal:trace_validate.sh", allow_single_file = True),
         "_trace_tla": attr.label(default = "//formal:Trace.tla", allow_single_file = True),
         "_trace_cfg": attr.label(default = "//formal:Trace.cfg", allow_single_file = True),
-        "_dcfs_tla": attr.label(default = "//formal:dcfs.tla", allow_single_file = True),
+        "_dcfs_tla": attr.label_list(
+            default = DCFS_TLA_FILES,
+            allow_files = True,
+            doc = "The ten-module dcfs chain (ctx.files._dcfs_tla).",
+        ),
         "_reval_trace_tla": attr.label(default = "//formal:RevalTrace.tla", allow_single_file = True),
         "_reval_trace_cfg": attr.label(default = "//formal:RevalTrace.cfg", allow_single_file = True),
         "_reval_tla": attr.label(default = "//formal:reval.tla", allow_single_file = True),

@@ -240,7 +240,12 @@ awk -v dir="$work/lane" '
     print json > (dir "/" safe($2) ".jsonl")
   }' "$work/lane_lines"
 
-cp "$spec_dir/Trace.tla" "$spec_dir/Trace.cfg" "$spec_dir/dcfs.tla" \
+cp "$spec_dir/Trace.tla" "$spec_dir/Trace.cfg" \
+  "$spec_dir/dcfs_base.tla" "$spec_dir/dcfs_ns_reads.tla" \
+  "$spec_dir/dcfs_phase1.tla" "$spec_dir/dcfs_ns_mutations.tla" \
+  "$spec_dir/dcfs_sync.tla" "$spec_dir/dcfs_interrupt.tla" \
+  "$spec_dir/dcfs_atime.tla" "$spec_dir/dcfs_borndirty.tla" \
+  "$spec_dir/dcfs_steps.tla" "$spec_dir/dcfs.tla" \
   "$spec_dir/RevalTrace.tla" "$spec_dir/reval.tla" \
   "$spec_dir/LifetimeTrace.tla" "$spec_dir/lifetime.tla" \
   "$spec_dir/IdentTrace.tla" "$spec_dir/ident.tla" \
