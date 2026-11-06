@@ -1,0 +1,830 @@
+\* SPDX-License-Identifier: MIT
+----------------------------- MODULE dcfs_base ------------------------------
+(***************************************************************************)
+(* A model of dcfs's write-through protocol (docs/design.md, "The          *)
+(* write-through protocol", "Crashes, power loss and recovery",            *)
+(* "Concurrency, today and with coroutines").                              *)
+(*                                                                         *)
+(* What is modelled: one cached directory D (the root) whose entries are   *)
+(* the names in `Names`; the backing filesystem's view of D (name ->       *)
+(* object, and D's own attributes, abstracted to a version stamp); the     *)
+(* cache database's view of D (one dentry row per name, the completeness   *)
+(* flag and its epoch, D's cached attributes, D's row in the dirty set,    *)
+(* the clean-shutdown flag); for both disks, which of their states a crash *)
+(* may leave (for the backing filesystem, the sequence of its states since *)
+(* its last durable point, and a crash-consistency regime that says which  *)
+(* states a power loss may make of it: step 12.8); and the daemon's        *)
+(* in-memory state (fill guards, the durable part of the dirty set,        *)
+(* requests in flight).                                                    *)
+(*                                                                         *)
+(* Requests run concurrently, interleaving at every backing syscall: the   *)
+(* coroutine architecture the design prepares for. A request's code        *)
+(* between two syscalls runs without interruption by other requests (as    *)
+(* it does on one thread with synchronous SQLite), but a crash can happen  *)
+(* between any two of its transactions.                                    *)
+(*                                                                         *)
+(* formal/README.md explains every variable and action, names the dcfs     *)
+(* function each one stands for, and lists the abstractions.               *)
+(*                                                                         *)
+(* The Bug* constants re-introduce one historical bug each (see            *)
+(* docs/plan/audits/ and formal/README.md); every real configuration sets  *)
+(* them all FALSE. They exist so that formal/known_bugs/ can show the      *)
+(* model is fine-grained enough to find those bugs.                        *)
+(***************************************************************************)
+EXTENDS Naturals, FiniteSets, Sequences, TLC
+
+CONSTANTS
+    Names,          \* the names in D, e.g. {"a", "b"}
+    Procs,          \* request slots: at most this many requests in flight
+    Requests,       \* the request kinds the model issues (subset of AllKinds)
+    MaxMutations,   \* bound: mutations started over a whole behavior
+    MaxCrashes,     \* bound: crashes over a whole behavior
+    KernelDirLock,  \* the kernel serializes D's namespace ops, lookups, readdirs
+    Interrupts,     \* FUSE_INTERRUPT is modelled (Phase 22: Interrupt)
+    \* The backing filesystem's crash consistency (step 12.8, Ferrite and
+    \* DFSCQ; see "The backing filesystem's crash consistency" below):
+    Reorder,        \* "seq", "metaprefix" or "ext4": which states a power
+                    \* loss may leave of the writes since the last syncfs
+    DirFsyncPersistsFiles,  \* an fsync of D also persists the data of the
+                            \* files D names (FALSE: only D's own metadata)
+    LongNames,      \* the names longer than the backing's f_namelen
+                    \* (Context::name_max): never answered from the cache
+    BugPhase1NotDurable,        \* crash F1
+    BugCreateKeepsParentAttrs,  \* crash F3
+    BugUnguardedFills,          \* tri-state F1
+    BugRestoreComplete,         \* tri-state F4
+    BugSyncIgnoresMutations,    \* finding sync_during_mutation (R4)
+    BugReaddirplusUnlocked,     \* finding readdirplus_unlocked (R4)
+    BugRenameStaleSource,       \* finding rename_stale_source (R4)
+    \* Interrupts (Phase 22; none historical, known_bugs/interrupt_*):
+    BugInterruptAfterSyscall,   \* interruptible after the backing syscall
+    BugInterruptUndo,           \* an interrupt puts the resolved name back
+    BugInterruptLeaksGuard      \* an interrupted mutation never Ends
+
+AllKinds == {"lookup", "readdir", "readdirplus", "getattr",
+             "create", "linkcreate", "unlink", "rename", "attrchange", "sync"}
+\* The requests of a regular file F (step 23.8; "Access times of a file"
+\* below). Not in AllKinds: the configurations that leave them out keep
+\* F's state constant, and their state counts.
+FileKinds == {"fopen", "frelease", "fgetattr", "fset", "fcreate", "flookup"}
+\* (Step 23.11: "fcreate", the create of F under its name in D, and
+\* "flookup", a lookup of that name: "Born-dirty create" below.)
+\* The requests that touch a file's data or make it durable (step 12.8): a
+\* write to the file a name holds, through a writable open (passthrough),
+\* the kernel's FSYNC of it, and its FSYNCDIR of D (step 25.28b). No record
+\* of D's changes at any; they exist so that the backing filesystem's crash
+\* regimes have data to reorder and barriers to reorder it against (the
+\* litmus configurations, MClitmus.tla). Not in AllKinds: the
+\* configurations without them keep their state spaces.
+DataKinds == {"write", "fsync", "fsyncdir"}
+\* The requests that sync: the periodic sync point ("sync"), and the
+\* kernel's FSYNC of a file and FSYNCDIR of D, each the backing filesystem's
+\* fsync and the cache's durable point (step 25.28b: sync points that run no
+\* syncfs).
+SyncKinds == {"sync", "fsync", "fsyncdir"}
+\* The guard events of D that the kernel does not exclude by D's lock
+\* (EntriesKinds below; NotRefusedUnderTheLock): "drename", a rename of D
+\* itself within its parent (cache::BeginRename marks D's attributes
+\* unknown and is in flight on D; vfs_rename locks a moved directory only
+\* when it changes parent), and "prune", the prune of the fill guards
+\* (Touch of any other inode, at FillGuards::max_touched entries), which
+\* raises the floor under every snapshot of D and F. Not in AllKinds: the
+\* configurations without them keep their state spaces.
+UnlockedDKinds == {"drename", "prune"}
+Regimes == {"seq", "metaprefix", "ext4"}
+
+ASSUME /\ LongNames \subseteq Names
+       /\ Names # {} /\ IsFiniteSet(Names) /\ Names \cap {"F@D", "F#"} = {}
+       /\ Procs # {} /\ IsFiniteSet(Procs)
+       /\ Requests \subseteq AllKinds \cup FileKinds \cup DataKinds
+                              \cup UnlockedDKinds
+       /\ Reorder \in Regimes /\ DirFsyncPersistsFiles \in BOOLEAN
+       /\ MaxMutations \in Nat /\ MaxCrashes \in Nat
+       /\ \A b \in {KernelDirLock, Interrupts, BugPhase1NotDurable,
+                    BugCreateKeepsParentAttrs, BugUnguardedFills,
+                    BugRestoreComplete, BugSyncIgnoresMutations,
+                    BugReaddirplusUnlocked, BugRenameStaleSource,
+                    BugInterruptAfterSyscall, BugInterruptUndo,
+                    BugInterruptLeaksGuard} :
+              b \in BOOLEAN
+
+-----------------------------------------------------------------------------
+(* Values *)
+
+NoObj   == "-"        \* backing: no object under this name
+NoRow   == "none"     \* cache: no dentry row (read through `complete`)
+Unknown == "unknown"  \* cache: dentry row in state 'unknown'
+Absent  == "absent"   \* cache: dentry row in state 'absent' (negative entry)
+None    == "_"        \* an unused name or label
+
+NumNames == Cardinality(Names)
+NameOrder == CHOOSE f \in [1..NumNames -> Names] :
+                 \A i, j \in 1..NumNames : i # j => f[i] # f[j]
+\* Backing objects are identities (inode number + generation): never reused.
+\* Objects o1..oN can exist initially (one per name); every create makes the
+\* next fresh one, o(N+1), o(N+2), ...
+Obj(i) == "o" \o ToString(i)
+InitObj(n) == Obj(CHOOSE i \in 1..NumNames : NameOrder[i] = n)
+MaxStamp == NumNames + MaxMutations
+Objs == {Obj(i) : i \in 1..MaxStamp}
+\* A dentry row: present (the object), absent, unknown, or no row at all.
+DentVals == Objs \cup {NoRow, Unknown, Absent}
+
+(* A second directory E (P6-S7, the two-directory rename model; followups  *)
+(* row F331): the names of `Names` in ENames are E's, the others D's        *)
+(* (DNames). A rename may move an object between D and E (Cross); every    *)
+(* other request names D's names only, but for a lookup, which may name   *)
+(* E's. D and E are siblings in one parent (the root's), and the model     *)
+(* keeps E's cache state as D's: its dentries are rows of `dent` under its *)
+(* names, its attributes (`eattrValid`, `eattr`), its dirty row (`edirty`) *)
+(* and its fill guards (`ge`) are their own. E's listing is never complete *)
+(* and never populated: a lookup of one of its names resolves the name     *)
+(* alone (backing::ResolveName). With ENames = {} (every configuration but *)
+(* the two-directory ones) nothing of E changes and D is what it was.      *)
+(* DirObjs are the objects that are directories: what a rename's types     *)
+(* (ENOTDIR, EISDIR) and the `..` of a moved directory (DotDotFollows)     *)
+(* read. A configuration overrides both (ENames <- ..., DirObjs <- ...).   *)
+ENames == {}
+DNames == Names \ ENames
+DirObjs == {}
+IsDir(o) == o \in DirObjs
+\* The directory of name x, and whether rename (or request) r names E.
+DirOf(x) == IF x \in ENames THEN "E" ELSE "D"
+Cross(r) == {r.n, r.m} \cap ENames # {}
+
+ASSUME /\ ENames \subseteq Names /\ ENames \cap LongNames = {}
+       /\ DNames # {}
+
+\* A state of the backing filesystem: D's entries, and D's attributes
+\* (mtime/ctime/nlink), abstracted to the stamp of the last change to D;
+\* F's attributes (its access time above all), the stamp of the last
+\* change to F (a read through passthrough, a setattr, its create); `fs`,
+\* the stamp of the last of those that was not a read (step 23.11, from
+\* step 23.10: a ghost, so that F's cached attributes can be checked for
+\* being behind as well as ahead, all but the access time); `fn`, whether
+\* F exists, under its name in D (step 23.11: F may be created; a name
+\* apart from Names, like 23.10's); and each named
+\* object's data (its contents: 0 empty, else the stamp of the write that
+\* wrote them, or the object's number for the contents an initial object
+\* starts with; one block, written whole by each write: step 12.8).
+\* (P6-S7: `ever`, E's attributes, as `ver` is D's.)
+BStates == [names : [Names -> Objs \cup {NoObj}], ver : 0..MaxStamp,
+            ever : 0..MaxStamp,
+            f : 0..MaxStamp, fs : 0..MaxStamp, fn : BOOLEAN,
+            data : [Objs -> 0..MaxStamp]]
+\* The contents objects start with: an initial object (o1..oN) has some
+\* (its number), a created one none. Only the write requests change them.
+InitData == [o \in Objs |-> IF \E i \in 1..NumNames : o = Obj(i)
+                            THEN CHOOSE i \in 1..NumNames : o = Obj(i)
+                            ELSE 0]
+\* The metadata of a backing state: D's entries and attributes, and F's
+\* attributes (what the cache's records describe; a crash state of the
+\* metadata, MetaCrash, is one of these).
+Meta(b) == [names |-> b.names, ver |-> b.ver, ever |-> b.ever, f |-> b.f,
+            fs |-> b.fs, fn |-> b.fn]
+\* D's part of it (what Observed reads): its entries, F's name with them
+\* (and E's entries and attributes).
+DMeta(m) == [names |-> m.names, ver |-> m.ver, ever |-> m.ever, fn |-> m.fn]
+\* A cached dentry of F's name in D: present, absent, or unknown (no row).
+FDentVals == {"present", "absent", "unknown"}
+\* F's row in the `dirty` table: none, atime_only = 1, or a mutation's.
+FDirtyVals == {"no", "atime", "mut"}
+\* A state of the cache database, as far as D (and F) is concerned.
+DBStates == [dent : [Names -> DentVals],  \* dentries rows (parent = D)
+             complete : BOOLEAN,          \* directories.children_complete
+             epoch : Nat,                 \* directories.epoch
+             attrValid : BOOLEAN,         \* inodes.attrs_valid of D
+             attr : 0..MaxStamp,          \* D's cached attributes (0 while
+                                          \* unknown: the stale hint the code
+                                          \* keeps is never served)
+             dirty : BOOLEAN,             \* D is in the `dirty` table
+             clean : BOOLEAN,             \* cache_state.clean_shutdown
+             fRow : BOOLEAN,              \* F has a row in `inodes` (23.11)
+             fDent : FDentVals,           \* F's dentry in D (23.11)
+             fValid : BOOLEAN,            \* F's inodes.attrs_valid
+             fAttr : 0..MaxStamp,         \* F's cached attributes (0 while
+                                          \* unknown)
+             fDirty : FDirtyVals,         \* F's `dirty` row: none, or its
+                                          \* atime_only reason
+             eattrValid : BOOLEAN,        \* E's inodes.attrs_valid (P6-S7)
+             eattr : 0..MaxStamp,         \* E's cached attributes
+             edirty : BOOLEAN]            \* E is in the `dirty` table
+
+\* What a request answered: an entry (found/neg), a listing, attributes.
+NoRes == [k |-> "none", name |-> None, o |-> NoObj, s |-> {}, v |-> 0]
+
+(* What a request replies (the reply ghost, step 12.7b): an errno class    *)
+(* and the answers the reply carries, a set of answers as above (a         *)
+(* lookup's entry or negative entry; a listing; D's attributes; a          *)
+(* readdirplus carries a listing and D's attributes; a mutation, a sync    *)
+(* or an error carries none), and the kind of the request that replied     *)
+(* (`k`, set by Reply). The classes are the errnos the model's             *)
+(* requests reply: "ok" (a negative entry is a successful reply),          *)
+(* "ENOENT", "EEXIST", "EAGAIN", "EINTR" and "EREFUSED", a rename's        *)
+(* syscall's every other error (RenameCanRefuse: ENOTEMPTY, EACCES, EXDEV, *)
+(* ...), which the model does not tell apart. Every other errno of every   *)
+(* other request is one the model never replies; a trace with one is cut   *)
+(* there (README, "Trace validation").                                     *)
+Errnos == {"ok", "ENOENT", "EEXIST", "EAGAIN", "EINTR", "EREFUSED",
+           "ENOTDIR", "EISDIR"}
+Rep(e, a) == [e |-> e, a |-> a, k |-> None]
+NoRep == Rep(None, {})
+
+Modes == {"up", "down", "recover", "start", "probe",
+          "stop_sync", "stop_clear", "stop_ckpt", "stop_flag"}
+
+-----------------------------------------------------------------------------
+VARIABLES
+    bCur,        \* the backing filesystem as the kernel sees it now
+    bSeq,        \* the backing filesystem's states since its last durable
+                 \* point, in order: bSeq[1] is durable, the last is bCur
+                 \* (step 12.8; which states a power loss may leave of them
+                 \* is the regime's: BCrash)
+    dbCur,       \* the cache database as the daemon sees it now
+    dbOpts,      \* database states a crash may leave: the last fsynced
+                 \* commit and every later commit (a prefix of the WAL).
+                 \* Read it only universally (\A s \in dbOpts, or a choice
+                 \* among all of them): MC_large/MC_nolock leave
+                 \* CacheDurable out on that ground (MC.tla).
+    mode,        \* the daemon: "up" serving, "down", or a start/stop step
+    seq,         \* FillGuards::seq (D is the only inode tracked: README)
+    inflight,    \* FillGuards::inflight[D]
+    eseq,        \* the clock of D's entries: advanced by the phase 1 and the
+                 \* end of each mutation that changes them (see EntriesKinds)
+    durableD,    \* D \in Context::dirty.durable
+    running,     \* the request running code between two syscalls, or None
+    ps,          \* per request slot: what it is doing (see IdleProc)
+    servedWrong, \* history: some answer served from the cache was wrong
+    fm,          \* F in the daemon's memory and the kernel (see NoF)
+    stamp,       \* next fresh object / attribute stamp (history)
+    muts,        \* mutations started so far (for the MaxMutations bound)
+    crashes,     \* crashes so far (for the MaxCrashes bound)
+    ge           \* E's FillGuards::touched[E], inflight[E], and E in
+                 \* Context::dirty.durable (P6-S7; NoE)
+
+vars == <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
+          running, ps, servedWrong, fm, stamp, muts, crashes, ge>>
+
+\* E in the daemon's memory: its guard's clock (touched[E]: every guard
+\* event of E is a cross-directory rename's phase 1 or End, so the clock
+\* counts those, as `seq` counts D's), the mutations in flight on it, and
+\* whether it is durably dirty since the last sync point.
+NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
+
+\* F (step 23.8): `opens`, the kernel's open files of F (only through one
+\* can it read F); `held`, dcfs's opens of F (BackingFile::refs: dcfs holds
+\* F's backing descriptor while it is above 0; the kernel's RELEASE comes
+\* once its file is gone, so `opens` drops first); `seq`/`inflight`,
+\* FillGuards::touched[F] and inflight[F]; `durable`, F in
+\* Context::dirty.durable; `expired`, F's atime-only row is older than the
+\* kernel's dirtytime expiry (Context::dirty.atime_since and atime_expiry:
+\* it drives a sync point then); `lost`, history: a power loss left F's cached
+\* attributes behind the backing filesystem's (README: "Access times of a
+\* file"), until the next record of them.
+NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
+         durable |-> FALSE, lost |-> FALSE, expired |-> FALSE]
+
+\* A request slot's local state. `pc` is where its code is; `locked` whether
+\* it holds the kernel's lock on D; `lk`/`cont` are the name and the
+\* continuation of a LookupOrPopulate in progress, `res` its answer; `snap`/
+\* `esnap` a fill's FillSnapshot and D's epoch at that time (`snap`: also a
+\* sync point's BeginSync snapshot); `rd*` what a
+\* syscall read; `mseq` the seq of the mutation's phase 1 (Mutation::Owns);
+\* `src` and `dst` a rename's resolved source and destination, `fl` its
+\* flags (RenameFlags), `rsnap` D's entries clock when a rename or unlink
+\* arrived (ResolveSnapshot); `attempts` whether a readdir
+\* populated (1); `was` the pre-phase-1
+\* completeness (BugRestoreComplete only). Fields are reset once used, so
+\* that slots doing the same thing are the same state.
+\*
+\* For ReplyObservable (step 12.7b; ghosts, which no step of the code
+\* reads): `eff` what the backing filesystem answered at the request's
+\* effect point, its mutation's syscall ("ok", "EEXIST", "ENOENT"; None
+\* before it); `win` the answers the backing gave to the request's queries
+\* (BAns) at earlier instants since its call, that it no longer gives
+\* (Remember); and, on an idle slot, `rep` the reply of the last request
+\* that held it, and `rb`, flipped at every reply. A readdirplus also keeps
+\* the listing it replies in `res` across its statx.
+\*
+\* Step 22.5: `intr`, whether the request's FUSE_INTERRUPT has arrived
+\* (InterruptArrives), and `nsys`, a ghost: how many backing syscalls the
+\* request has taken since (InterruptBound).
+IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
+             locked |-> FALSE, lk |-> None, cont |-> None, res |-> NoRes,
+             snap |-> 0, esnap |-> 0, rdObj |-> NoObj,
+             rdList |-> [x \in Names |-> NoObj], rdVer |-> 0,
+             mseq |-> 0, src |-> NoObj, dst |-> NoObj, fl |-> "none",
+             rsnap |-> 0, attempts |-> 0,
+             was |-> FALSE, eff |-> None, win |-> {}, rep |-> NoRep,
+             rb |-> FALSE, fsnap |-> 0, fheld |-> FALSE, frel |-> 0,
+             fdirty |-> FALSE, rdLink |-> FALSE, intr |-> FALSE,
+             nsys |-> 0, emseq |-> 0, snapE |-> 0]
+
+TypeOK ==
+    /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>
+    /\ bSeq[Len(bSeq)] = bCur
+    /\ dbCur \in DBStates /\ dbOpts \subseteq DBStates /\ dbCur \in dbOpts
+    /\ mode \in Modes
+    /\ seq \in Nat /\ inflight \in Nat /\ eseq \in Nat /\ durableD \in BOOLEAN
+    /\ running \in Procs \cup {None}
+    /\ \A p \in Procs : ps[p].locked \in BOOLEAN
+    /\ Cardinality({p \in Procs : ps[p].locked}) <= 1
+    /\ \A p \in Procs : /\ ps[p].eff \in Errnos \cup {None}
+                       /\ ps[p].rep.e \in Errnos \cup {None}
+                       /\ ps[p].intr \in BOOLEAN /\ ps[p].nsys \in Nat
+    /\ servedWrong \in BOOLEAN
+    /\ fm \in [opens : Nat, held : Nat, seq : Nat, inflight : Nat,
+              durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN]
+    /\ fm.opens <= fm.held
+    /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations
+    /\ crashes \in 0..MaxCrashes
+    /\ ge \in [seq : Nat, inflight : Nat, durable : BOOLEAN]
+
+-----------------------------------------------------------------------------
+(* Reading the cache: cache::Lookup's three-way answer. *)
+
+\* A name with no row is absent if the listing is complete, else unknown.
+\* (D's listing: E's is never complete, P6-S7.)
+ReadState(d, n) ==
+    IF d.dent[n] = NoRow
+    THEN (IF d.complete /\ n \notin ENames THEN Absent ELSE Unknown)
+    ELSE d.dent[n]
+
+\* cache::IsDirComplete: complete, and no row is unknown.
+DirListable(d) == d.complete /\ \A x \in DNames : d.dent[x] # Unknown
+
+\* cache::ListDir: the present rows.
+Listing(d) == {x \in DNames : d.dent[x] \in Objs}
+
+FoundOrNeg(n, o) ==
+    IF o = NoObj THEN [NoRes EXCEPT !.k = "neg", !.name = n]
+    ELSE [NoRes EXCEPT !.k = "found", !.name = n, !.o = o]
+ListRes(s) == [NoRes EXCEPT !.k = "list", !.s = s]
+AttrRes(v) == [NoRes EXCEPT !.k = "attr", !.v = v]
+
+\* Whether answer r agrees with backing state b.
+AnswerOK(r, b) ==
+    CASE r.k = "found" -> b.names[r.name] = r.o
+      [] r.k = "neg"   -> b.names[r.name] = NoObj
+      [] r.k = "list"  -> r.s = {x \in DNames : b.names[x] # NoObj}
+      [] r.k = "attr"  -> r.v = b.ver
+      [] OTHER         -> TRUE
+
+\* The names backing state b has in D.
+BListing(b) == {x \in DNames : b.names[x] # NoObj}
+
+\* The answers backing state b gives to the queries a request (slot state
+\* r) can still reply an answer to: a lookup's name; an unlink's or a
+\* rename's (source) name until its phase 1 or syscall (its reply is then
+\* the syscall's, or EINTR), and a RENAME_EXCHANGE's destination too (its
+\* ENOENT if that is missing); D's attributes for a getattr; the listing
+\* for a readdir; both for a readdirplus. None for a create or a sync,
+\* which reply no answer.
+BAns(r, b) ==
+    CASE r.kind = "lookup" -> {FoundOrNeg(r.n, b.names[r.n])}
+      [] r.kind \in {"unlink", "rename"} /\ r.mseq = 0 /\ r.eff = None ->
+           {FoundOrNeg(r.n, b.names[r.n])}
+             \cup (IF r.fl = "exchange" THEN {FoundOrNeg(r.m, b.names[r.m])}
+                   ELSE {})
+      [] r.kind = "getattr" -> {AttrRes(b.ver)}
+      [] r.kind = "readdir" -> {ListRes(BListing(b))}
+      [] r.kind = "readdirplus" -> {ListRes(BListing(b)), AttrRes(b.ver)}
+      [] OTHER -> {}
+
+(* Writing: a commit appends to the WAL. A kSync commit (phase 1, startup,  *)
+(* shutdown) fsyncs it, so every earlier commit is durable too; a normal    *)
+(* commit may or may not survive a power loss.                              *)
+(* That holds only while no fsync of the WAL has failed: after one, Linux   *)
+(* returns 0 to later fsyncs while the pages it could not write may never   *)
+(* reach the disk, and SQLite's recovery stops at the gap, so no later      *)
+(* commit is durable (docs/design.md, "The cache's durable point";          *)
+(* durability.tla's `failed`). Not modelled here: step 25.28d's model work  *)
+(* covers it (a failed durable point ends the run, the cache discarded).    *)
+Commit(new, sync) ==
+    /\ dbCur' = new
+    /\ dbOpts' = IF sync THEN {new} ELSE dbOpts \cup {new}
+
+(***************************************************************************)
+(* The backing filesystem's crash consistency (step 12.8; Ferrite:         *)
+(* Bornholt et al., "Specifying and checking file system crash-consistency *)
+(* models", ASPLOS 2016; DFSCQ: Chen et al., SOSP 2017). `bSeq` holds the  *)
+(* backing states since the last durable point in the order the syscalls   *)
+(* made them (DFSCQ's tree sequence): bSeq[1] is durable, each later one   *)
+(* is one syscall's change more. A power loss leaves a state made of them  *)
+(* (BCrash), and which ones is the regime, `Reorder`:                      *)
+(*                                                                         *)
+(*   "seq"         sequential crash consistency (Ferrite's SCC): one of    *)
+(*                 them, i.e. a prefix of the writes, in order;            *)
+(*   "metaprefix"  DFSCQ's metadata-prefix: the metadata (D's entries and  *)
+(*                 attributes, F's attributes) as in one of them, and each *)
+(*                 named file's data any *)
+(*                 value it had in them (DFSCQ applies a data write to     *)
+(*                 every tree, so data and metadata reorder freely);       *)
+(*   "ext4"        an over-approximation of Ferrite's ext4 model (its     *)
+(*                 Definition 7, data=ordered), which keeps two writes in  *)
+(*                 program order only if (1) both change the same file's   *)
+(*                 metadata, (2) both write the same block of a file, (3)  *)
+(*                 both change the directory at an overlapping name, or    *)
+(*                 (4) a write precedes an extend of the same file. D's    *)
+(*                 entries follow (3) exactly (a create or an unlink of n  *)
+(*                 touches {n}, a rename of n over m {n, m}); a file's     *)
+(*                 data, one block, follows (2) and (4); D's attributes    *)
+(*                 may come from any state of the sequence, more than the  *)
+(*                 definition allows (a create can persist without its own *)
+(*                 mtime change), and so may F's attributes (by (1) F's    *)
+(*                 setattrs and access times persist in order, against    *)
+(*                 nothing else). Anything else may persist in either      *)
+(*                 order: changes of different names of D, D's attributes *)
+(*                 against its entries, data against entries.              *)
+(*                                                                         *)
+(* A completed barrier makes what it orders durable: syncfs everything     *)
+(* (Syncfs, what every sync point of dcfs runs); an fsync less (FsyncOnly, *)
+(* what the kernel's FSYNC and FSYNCDIR pass through, step 25.28b).        *)
+(***************************************************************************)
+
+\* A backing syscall that changes D or a file's data: durable only after a
+\* later syncfs; until then it is one more state in the sequence.
+BWrite(new) == bCur' = new /\ bSeq' = Append(bSeq, new)
+
+\* The names the change from bSeq[i-1] to bSeq[i] touched.
+\* (Step 23.11: and F's name in D, "F@D", and F's attributes, "F#", as
+\* items of their own: Items.)
+Touched(i) ==
+    {x \in Names : bSeq[i].names[x] # bSeq[i-1].names[x]}
+    \cup (IF bSeq[i].fn # bSeq[i-1].fn THEN {"F@D"} ELSE {})
+    \cup (IF bSeq[i].f # bSeq[i-1].f \/ bSeq[i].fs # bSeq[i-1].fs
+          THEN {"F#"} ELSE {})
+Items == Names \cup {"F@D", "F#"}
+
+\* "metaprefix" and "ext4": the data of each file a power loss may leave,
+\* any value it had in the sequence (only the files whose data changed
+\* choose).
+DataOpts(o) == {bSeq[i].data[o] : i \in 1..Len(bSeq)}
+DataMoved == {o \in Objs : DataOpts(o) # {bCur.data[o]}}
+DataCrash ==
+    {[o \in Objs |-> IF o \in DataMoved THEN g[o] ELSE bCur.data[o]] :
+       g \in {g \in [DataMoved -> 0..MaxStamp] :
+                \A o \in DataMoved : g[o] \in DataOpts(o)}}
+
+\* "ext4": D's entries a power loss may leave. Each name x keeps its changes
+\* up to some point, pos[x], the last kept change of x (1: none), because
+\* rule (3) orders every change of x after the earlier ones; a change that
+\* touches two names (a rename) is kept for both or for neither. Then x
+\* holds what it held after its last kept change: every change it depends
+\* on (the earlier changes of the names it touched) is kept too.
+\* (Step 23.11, from step 23.10: each item's points are chosen among its
+\* own changes, PosOpts, item by item, so that TLC enumerates only those:
+\* the same set as all functions from the items to 1..Len(bSeq) restricted
+\* to them, which it would enumerate whole. F's attributes persist in order
+\* by rule (1) and F's name by rule (3); its create changes both, so it is
+\* kept for both or for neither. Before step 23.11 F had no name, and its
+\* attributes came from any state of the sequence.)
+PosOpts(x) == {1} \cup {i \in 2..Len(bSeq) : x \in Touched(i)}
+RECURSIVE Choices(_)
+Choices(S) ==
+    IF S = {} THEN {[x \in {} |-> 1]}
+    ELSE LET x == CHOOSE y \in S : TRUE
+         IN {[y \in S |-> IF y = x THEN i ELSE g[y]] :
+               i \in PosOpts(x), g \in Choices(S \ {x})}
+NamePos == {pos \in Choices(Items) :
+              \A i \in 2..Len(bSeq) : \A x, y \in Touched(i) :
+                (i <= pos[x]) = (i <= pos[y])}
+
+\* The states of the metadata a power loss may leave ("ext4": D's entries,
+\* F's name and F's attributes as rules (1) and (3) allow, D's attributes
+\* (and E's, P6-S7, each on its own) as in any state of the sequence;
+\* otherwise all as in one state of the sequence).
+EverOpts == IF ENames = {} THEN {1} ELSE 1..Len(bSeq)
+MetaCrash ==
+    IF Reorder = "ext4"
+    THEN {[names |-> [x \in Names |-> bSeq[pos[x]].names[x]],
+           ver |-> bSeq[k].ver, ever |-> bSeq[k2].ever,
+           f |-> bSeq[pos["F#"]].f, fs |-> bSeq[pos["F#"]].fs,
+           fn |-> bSeq[pos["F@D"]].fn] :
+            pos \in NamePos, k \in 1..Len(bSeq), k2 \in EverOpts}
+    ELSE {Meta(bSeq[k]) : k \in 1..Len(bSeq)}
+
+\* The backing states a power loss may leave.
+BCrash ==
+    IF Reorder = "seq" THEN {bSeq[k] : k \in 1..Len(bSeq)}
+    ELSE {[names |-> t.names, ver |-> t.ver, ever |-> t.ever, f |-> t.f,
+           fs |-> t.fs, fn |-> t.fn, data |-> d] :
+            t \in MetaCrash, d \in DataCrash}
+
+\* syncfs(2): everything written is durable.
+Syncfs == <<bCur>>
+
+\* The sequence without repeated states (a barrier below can make two
+\* neighbours equal; a crash may leave the same states either way).
+Squash(s) ==
+    LET keep == {i \in 1..Len(s) : i = 1 \/ s[i] # s[i - 1]}
+        nth(j) == CHOOSE i \in keep : Cardinality({k \in keep : k <= i}) = j
+    IN [j \in 1..Cardinality(keep) |-> s[nth(j)]]
+
+\* A completed barrier that makes durable D's metadata (if `meta`), F's
+\* attributes (if `fmeta`) and the data of the files `objs`: every state
+\* of the sequence takes them from bCur, so a power loss leaves them as
+\* they are now. Under "seq" a completed barrier makes durable everything
+\* before it (the writes persist in order, so a crash that keeps it keeps
+\* them all).
+Force(meta, fmeta, objs) ==
+    IF Reorder = "seq" THEN <<bCur>>
+    ELSE Squash([i \in 1..Len(bSeq) |->
+                  [names |-> IF meta THEN bCur.names ELSE bSeq[i].names,
+                   ver |-> IF meta THEN bCur.ver ELSE bSeq[i].ver,
+                   ever |-> IF meta THEN bCur.ever ELSE bSeq[i].ever,
+                   f |-> IF fmeta THEN bCur.f ELSE bSeq[i].f,
+                   fs |-> IF fmeta THEN bCur.fs ELSE bSeq[i].fs,
+                   fn |-> IF meta THEN bCur.fn ELSE bSeq[i].fn,
+                   data |-> [o \in Objs |-> IF o \in objs THEN bCur.data[o]
+                                            ELSE bSeq[i].data[o]]]])
+
+\* The files D names now.
+NamedObjs == {bCur.names[x] : x \in DNames} \ {NoObj}
+
+\* The fsync that the kernel's FSYNC or FSYNCDIR asked for, which dcfs
+\* passes through (step 25.28b; FsyncFrom): what it makes durable, nothing
+\* more. An fsync of D (an FSYNCDIR's; every kind but "fsync" takes this
+\* branch, the periodic sync point too where a configuration makes this its
+\* barrier) makes durable D's metadata (DFSCQ: an fsync of a directory
+\* flushes all pending metadata; Ferrite: every update of D is ordered
+\* before it) and, with DirFsyncPersistsFiles, the data of the files D
+\* names (and under "metaprefix" all metadata, F's attributes too). An
+\* fsync of a file ("fsync") makes durable its data, and under
+\* "metaprefix" all metadata too (DFSCQ's fsync ends the tree sequence);
+\* under "ext4" not D's entry for it (Definition 7 orders before an fsync
+\* of f only the updates of f, and creating f is an update of D).
+FsyncOnly(r) ==
+    LET all == Reorder = "metaprefix" IN
+    IF r.kind = "fsync"
+    THEN Force(all, all,
+               IF bCur.names[r.n] = NoObj THEN {} ELSE {bCur.names[r.n]})
+    ELSE Force(TRUE, all, IF DirFsyncPersistsFiles THEN NamedObjs ELSE {})
+
+\* The barrier of sync point r's request, before it clears the dirty set:
+\* syncfs (backing::SyncBacking).
+SyncBarrier(r) == Syncfs
+
+\* The backing filesystem changes from bCur to b2: request r remembers the
+\* answers its queries had until now and no longer have (ReplyObservable:
+\* the answers its reply may carry are those, and the ones they have now).
+Remember(r, b2) == [r EXCEPT !.win = r.win \cup (BAns(r, bCur) \ BAns(r, b2))]
+
+(* The fill guard (cache::CanFill) and mutation ownership                    *)
+(* (cache::Mutation::Owns), for D. Every phase 1 and every end of a         *)
+(* mutation touches D here (every modelled mutation names D), so            *)
+(* FillGuards::touched[D] is always `seq` and "touched[D] <= snapshot" is   *)
+(* "seq <= snapshot".                                                       *)
+CanFill(s) == BugUnguardedFills \/ (inflight = 0 /\ seq <= s)
+Owns(r) == inflight = 1 /\ seq = r.mseq
+\* E's (P6-S7): its own touched[E] and inflight[E], `ge`; a request's
+\* snapshot of E's clock, and a rename's `emseq`, are its own too.
+CanFillE(s) == BugUnguardedFills \/ (ge.inflight = 0 /\ ge.seq <= s)
+CanFillAt(n, s) == IF n \in ENames THEN CanFillE(s) ELSE CanFill(s)
+OwnsE(r) == ge.inflight = 1 /\ ge.seq = r.emseq
+
+(* D's entries: what a name of D holds changes only by a mutation that     *)
+(* changes D's entries, one of EntriesKinds (cache::MarkUnknown of D: its  *)
+(* BeginCreate, BeginRemove, BeginRename and BeginLink). `eseq` is their   *)
+(* clock, as `seq` is every guard event's; an attribute change of D, a      *)
+(* rename of D itself in its parent ("drename") and a prune of the guards  *)
+(* ("prune") move `seq` and not `eseq`. With KernelDirLock the kernel     *)
+(* holds D's lock across each of EntriesKinds, so none of them begins or   *)
+(* ends while an unlink or a rename of D resolves its names: what it       *)
+(* resolved is what the names hold at its phase 1 (NotRefusedUnderTheLock). *)
+EntriesKinds == {"create", "linkcreate", "unlink", "rename", "fcreate"}
+EntriesInFlight ==
+    \E q \in Procs : ps[q].mseq # 0 /\ ps[q].kind \in EntriesKinds
+\* What an unlink or a rename records at its arrival (`rsnap`), and its
+\* phase 1's test of it (U1, R1): no change of D's entries began or ended
+\* since, and none is in flight. The code has no such test: it relies on the
+\* kernel's lock, under which the test always holds (NotRefusedUnderTheLock);
+\* the model keeps it for the configurations without the lock, a dcfs that
+\* would need it, where it stops what rename_stale_source would make of an
+\* overlap. known_bugs/phase1_reads_every_guard_event overrides both with
+\* the old test, of every guard event of D.
+ResolveSnapshot == eseq
+Phase1Verifies(r) == ~EntriesInFlight /\ eseq <= r.rsnap
+\* Not the code: the test of every guard event of D, as CanFill's.
+GuardSnapshot == seq
+Phase1VerifiesGuards(r) == inflight = 0 /\ seq <= r.rsnap
+
+-----------------------------------------------------------------------------
+(* Request steps. A step runs only while no other request is between two  *)
+(* syscalls (`running`): a step that ends just before a syscall releases   *)
+(* it, a step followed directly by more code keeps it. Syscall steps touch *)
+(* only the backing filesystem and the slot's own state, and commute with  *)
+(* every other request's code, so letting them wait for `running` too     *)
+(* loses no behavior. (Two of them, ResolveProbe and PopulateRead, also    *)
+(* take the fill snapshot the code takes just before the syscall, at the   *)
+(* start of a stretch of code; between other requests' stretches is where  *)
+(* that happens.)                                                          *)
+(*                                                                         *)
+(* Each step is written as XFrom(p, r): what slot p does with local state *)
+(* r. X(p) applies it to the slot's current state; Arrive applies the     *)
+(* first step of a request to a fresh one. The frame conditions for       *)
+(* `mode`, `muts` and `crashes` are left to those callers.                *)
+
+Free(p) == running \in {None, p}
+
+\* The interruption points (the Interrupt section below): the pcs whose step
+\* comes right after a CheckInterrupted in the code. D's: a lookup's probe
+\* or population (a readdir's too), between the population's probe
+\* batches, a mutation's syscall, a getattr's refresh; F's (step 22.5): its
+\* create's, setattr's and write's syscall, its getattr's held fill or
+\* refresh. Not a readdirplus's refresh of "." (RDP_stat): a listing
+\* builds its first entry whatever comes, as the kernel's getdents does.
+InterruptPcs == {"RN_probe", "PD_read", "PD_commit", "C_sys", "U_sys", "R_sys",
+                 "A_sys", "GA_stat", "FC_sys", "FS_sys", "W_sys", "FG_stat",
+                 "FG_rstat"}
+\* Whether the interruption points see request r's interrupt: once it has
+\* arrived (Interrupts::Interrupted). known_bugs/interrupt_ignored
+\* overrides it.
+Sees(r) == r.intr
+\* The step from slot p's pc may run: unless it is an interruption point
+\* that sees the request's interrupt, where Interrupt(p) is the only step
+\* (step 22.5).
+Proceeds(p) == ~(ps[p].pc \in InterruptPcs /\ Sees(ps[p]))
+
+At(p, label) == ps[p].pc = label /\ Free(p) /\ mode = "up" /\ Proceeds(p)
+
+\* The idle slot after request r (in slot state old) replied v: it keeps
+\* the reply with r's kind (`rep`) and flips `rb`, so that a reply is
+\* always a step that changes the state (ReplyObservable checks it).
+\* (MC_liveness.cfg, which checks no reply property and has no VIEW to
+\* merge idle slots, turns the reply ghost off with ForgetReply;
+\* MC_interrupt_liveness.cfg keeps of it only whether the reply was EINTR,
+\* which InterruptActedOn reads, with RecordEintr.)
+RecordReply(old, r, v) ==
+    [IdleProc EXCEPT !.rep = [v EXCEPT !.k = r.kind], !.rb = ~old.rb]
+ForgetReply(old, r, v) == IdleProc
+RecordEintr(old, r, v) ==
+    IF v.e = "EINTR" THEN [IdleProc EXCEPT !.rep = Rep("EINTR", {})]
+    ELSE IdleProc
+\* Request r (slot p's state, or the request arriving in it) replies v and
+\* is done (releasing the kernel's lock if held).
+Reply(p, r, v) ==
+    /\ ps' = [ps EXCEPT ![p] = RecordReply(ps[p], r, v)]
+    /\ running' = None
+
+\* What a failed mutation replies, after re-resolving its names: the error
+\* its syscall returned. (known_bugs/reply_after_failed_syscall overrides
+\* it with FailedReplyOK.)
+FailedReply(r) == Rep(r.eff, {})
+\* Not the code: a failed mutation that replies success.
+FailedReplyOK(r) == Rep("ok", {})
+
+\* The reply at the end of a LookupOrPopulate whose continuation is the
+\* reply: a lookup's answer, or a failed mutation's error.
+ReplyAt(r) == IF r.kind = "lookup" THEN Rep("ok", {r.res}) ELSE FailedReply(r)
+
+\* More code follows directly (or the reply, if r.pc = "Reply").
+Then(p, r) ==
+    IF r.pc = "Reply" THEN Reply(p, r, ReplyAt(r))
+    ELSE ps' = [ps EXCEPT ![p] = r] /\ running' = p
+\* A syscall follows.
+Syscall(p, r) == ps' = [ps EXCEPT ![p] = r] /\ running' = None
+\* The slot after a backing syscall step: one more since its interrupt
+\* arrived, if it has (InterruptBound counts them). Every step that is a
+\* backing syscall of the slot's goes through AfterSyscall or MutSyscall;
+\* the three that are a request's first step (S1From's syncfs, FLookupFrom's
+\* probe, FsyncFrom's fsync) come before any arrival can (InterruptArrives).
+Counted(r) == IF r.intr THEN [r EXCEPT !.nsys = @ + 1] ELSE r
+\* This step was a syscall.
+AfterSyscall(p, r) == ps' = [ps EXCEPT ![p] = Counted(r)] /\ UNCHANGED running
+\* This step was a mutation's syscall, which changed D to b2; every other
+\* request in flight remembers what its queries answered before.
+MutSyscall(p, r, b2) ==
+    /\ BWrite(b2)
+    /\ ps' = [q \in Procs |-> IF q = p THEN Counted(r)
+                             ELSE Remember(ps[q], b2)]
+    /\ UNCHANGED running
+
+\* Serving answer r from the cache: record whether it was wrong.
+Serve(r) == servedWrong' = (servedWrong \/ ~AnswerOK(r, bCur))
+NoServe == UNCHANGED servedWrong
+
+UnchangedBacking == UNCHANGED <<bCur, bSeq>>
+UnchangedDB == UNCHANGED <<dbCur, dbOpts>>
+UnchangedGuards == UNCHANGED <<seq, inflight, eseq, durableD, ge, fm>>
+
+(***************************************************************************)
+(* backing::LookupOrPopulate(D, r.lk), then continue at r.cont with the   *)
+(* answer in `res`.                                                       *)
+(***************************************************************************)
+
+\* The cache lookup. A known answer is served from the cache; an unknown
+\* name is resolved alone (backing::ResolveName) if the listing is
+\* complete, else the directory is listed (backing::PopulateDirectory).
+\* A name in LongNames (longer than the backing's f_namelen) is not looked
+\* up in the cache at all: it is resolved alone whatever the listing, and
+\* nothing is populated (the backing may answer ENAMETOOLONG, which records
+\* nothing; RNCommit's record of Absent is an ENOENT answer).
+\* Both begin with OpenNode(D), a syscall.
+\* (P6-S7: a name of E, whose listing is never complete and never
+\* populated, is resolved alone.)
+LKFrom(p, r) ==
+    /\ LET n == r.lk
+           v == dbCur.dent[n]
+           ans == FoundOrNeg(n, IF v \in Objs THEN v ELSE NoObj)
+       IN IF n \notin LongNames /\ ReadState(dbCur, n) # Unknown
+          THEN /\ Serve(ans)
+               /\ Then(p, [r EXCEPT !.pc = r.cont, !.res = ans,
+                                    !.lk = None, !.cont = None])
+          ELSE /\ NoServe
+               /\ Syscall(p, [r EXCEPT !.pc = IF dbCur.complete
+                                                \/ n \in LongNames
+                                                \/ n \in ENames
+                                               THEN "RN_probe"
+                                               ELSE "PD_read"])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED stamp
+
+\* ResolveName: the fill snapshot (cache::BeginFill, after OpenNode), and
+\* the probe of the name (openat(D, name, O_PATH), statx, ...). (The
+\* snapshot of E's guard clock for a name of E.)
+RNProbe(p) ==
+    /\ At(p, "RN_probe")
+    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "RN_commit",
+                                     !.snap = IF ps[p].lk \in ENames
+                                              THEN ge.seq ELSE seq,
+                                     !.rdObj = bCur.names[ps[p].lk]])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
+
+\* ResolveName: record the name (present or absent) if CanFill(D), and
+\* answer from what the probe read either way.
+RNCommit(p) ==
+    /\ At(p, "RN_commit")
+    /\ LET r == ps[p]
+           n == r.lk
+           o == r.rdObj
+       IN /\ IF CanFillAt(n, r.snap)
+             THEN Commit([dbCur EXCEPT !.dent[n] = IF o = NoObj THEN Absent
+                                                   ELSE o], FALSE)
+             ELSE UnchangedDB
+          /\ Then(p, [r EXCEPT !.pc = r.cont, !.res = FoundOrNeg(n, o),
+                               !.lk = None, !.cont = None, !.snap = 0,
+                               !.rdObj = NoObj])
+    /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>
+
+\* PopulateDirectory: the fill snapshot and D's epoch (after OpenNode),
+\* and phase A: getdents64 and a probe of every child (D's: no name of E).
+PDRead(p) ==
+    /\ At(p, "PD_read")
+    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "PD_commit", !.snap = seq,
+                                     !.esnap = dbCur.epoch,
+                                     !.rdList = [x \in Names |->
+                                                  IF x \in ENames THEN NoObj
+                                                  ELSE bCur.names[x]]])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
+
+\* What LookupOrPopulate answers for name n when its population could not
+\* be recorded: what the listing l read. (known_bugs/
+\* reply_unknown_as_negative overrides it with UnknownAsNegative.)
+UnrecordedAnswer(n, l) == FoundOrNeg(n, l[n])
+\* Not the code: the cache's answer instead, an unknown name taken for a
+\* negative one.
+UnknownAsNegative(n, l) ==
+    FoundOrNeg(n, IF dbCur.dent[n] \in Objs THEN dbCur.dent[n] ELSE NoObj)
+
+\* PopulateDirectory phase B: if CanFill(D) and the epoch did not move,
+\* link every listed child, prune every other row (PruneDentriesNotIn) and
+\* mark D complete, in one transaction. Then LookupOrPopulate answers from
+\* the cache if the listing was recorded, else from the listing itself;
+\* readdir (ListCached) checks again or retries. Its interruption point
+\* stands for the code's checks between the population's probe batches
+\* only: the code's other ones, before its first read and each getdents64,
+\* are PD_read's.
+PDCommit(p) ==
+    /\ At(p, "PD_commit")
+    /\ LET r == ps[p]
+           l == r.rdList
+           ok == CanFill(r.snap) /\ dbCur.epoch = r.esnap
+           new == [dbCur EXCEPT !.dent = [x \in Names |->
+                                            IF x \in ENames THEN dbCur.dent[x]
+                                            ELSE IF l[x] # NoObj THEN l[x]
+                                            ELSE NoRow],
+                                !.complete = TRUE]
+           n == r.lk
+           cached == FoundOrNeg(n, IF new.dent[n] \in Objs THEN new.dent[n]
+                                   ELSE NoObj)
+           r2 == [r EXCEPT !.snap = 0, !.esnap = 0,
+                           !.rdList = [x \in Names |-> NoObj]]
+       IN /\ IF ok THEN Commit(new, FALSE) ELSE UnchangedDB
+          /\ IF r.kind \in {"readdir", "readdirplus"}
+             THEN NoServe /\ Then(p, [r2 EXCEPT !.pc = "RD"])
+             ELSE IF ok
+             THEN /\ Serve(cached)
+                  /\ Then(p, [r2 EXCEPT !.pc = r.cont, !.res = cached,
+                                        !.lk = None, !.cont = None])
+             ELSE /\ NoServe
+                  /\ Then(p, [r2 EXCEPT !.pc = r.cont,
+                                        !.res = UnrecordedAnswer(n, l),
+                                        !.lk = None, !.cont = None])
+    /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
+
+LK(p) == At(p, "LK") /\ LKFrom(p, ps[p])
+
+=============================================================================
