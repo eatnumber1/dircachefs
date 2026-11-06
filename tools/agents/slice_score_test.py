@@ -152,5 +152,104 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(raised.exception.code, 2)
 
 
+class StatusTest(unittest.TestCase):
+
+    def test_a_pass_on_both_bars_is_deciding(self):
+        # 40 of 40 proves recall >= 0.928; 0 of 500 proves f <= 0.00597.
+        s = slice_score.Slice(hits=40, positives=40, alarms=0, cleans=500)
+        self.assertEqual(slice_score.status(s), "deciding")
+
+    def test_too_few_clean_answers_is_advisory(self):
+        s = slice_score.Slice(hits=40, positives=40, alarms=0, cleans=13)
+        self.assertEqual(slice_score.status(s), "advisory")
+
+    def test_low_recall_is_advisory(self):
+        s = slice_score.Slice(hits=1, positives=6, alarms=0, cleans=500)
+        self.assertEqual(slice_score.status(s), "advisory")
+
+    def test_no_hit_is_refused(self):
+        s = slice_score.Slice(hits=0, positives=6, alarms=0, cleans=4)
+        self.assertEqual(slice_score.status(s), "refused")
+
+
+class ModelNameTest(unittest.TestCase):
+
+    def test_the_chain_entry_keeps_its_effort(self):
+        self.assertEqual(slice_score.model_name("yubaba/qwen3.8-27b#medium"),
+                         "yubaba-qwen3.8-27b-medium")
+
+    def test_runs_of_other_characters_collapse(self):
+        self.assertEqual(
+            slice_score.model_name(
+                "cloudflare-workers-ai/@cf/nvidia/nemotron-3-120b-a12b"),
+            "cloudflare-workers-ai-cf-nvidia-nemotron-3-120b-a12b")
+
+
+class WriteTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.runs = self.dir.name
+        self.keys = os.path.join(self.runs, "keys.tsv")
+        with open(self.keys, "w", encoding="utf-8") as f:
+            f.write(HEADER + "\t".join(pos("c10", "tests", "a", "t")) + "\n"
+                    + "\t".join(pos("c13", "errors", "b", "e")) + "\n")
+        os.makedirs(os.path.join(self.runs, "m", "c10"))
+        with open(os.path.join(self.runs, "m", "c10", "worker.out"), "w",
+                  encoding="utf-8") as f:
+            f.write(FIX + "should | a.py:1 | t\n")
+        self.table = os.path.join(self.runs, "slice-screen.tsv")
+
+    def write(self, *tags):
+        return slice_score.main(
+            [self.keys, self.runs, *tags, "--write", self.table,
+             "--entry", "agy/gemini-4-argon-high", "--corpus", "C2n",
+             "--measured", "2026-11-06", "--evidence", "note.md"],
+            io.StringIO(), io.StringIO())
+
+    def rows(self):
+        with open(self.table, encoding="utf-8") as f:
+            return [line.split("\t") for line in f.read().splitlines()]
+
+    def test_a_new_table_has_the_header_and_one_row_per_slice(self):
+        self.assertEqual(self.write("m"), 0)
+        rows = self.rows()
+        self.assertEqual(rows[0], list(slice_score.TABLE_COLUMNS))
+        self.assertEqual([r[:2] for r in rows[1:]],
+                         [["agy-gemini-4-argon-high", "tests"],
+                          ["agy-gemini-4-argon-high", "errors"]])
+        tests = dict(zip(rows[0], rows[1]))
+        self.assertEqual((tests["hits"], tests["positives"], tests["status"],
+                          tests["alarm_bar"], tests["evidence"]),
+                         ("1", "1", "advisory", "0.0064", "note.md"))
+
+    def test_a_row_of_the_model_and_slice_is_replaced_in_place(self):
+        other = ["max-claude-sonnet-5-5-high", "tests"] + ["x"] * 11
+        old = ["agy-gemini-4-argon-high", "tests"] + ["old"] * 11
+        with open(self.table, "w", encoding="utf-8") as f:
+            for row in (slice_score.TABLE_COLUMNS, other, old):
+                f.write("\t".join(row) + "\n")
+        self.write("m")
+        rows = self.rows()
+        self.assertEqual(rows[1], other)
+        self.assertEqual(rows[2][:4],
+                         ["agy-gemini-4-argon-high", "tests", "C2n", "1"])
+        self.assertEqual(rows[3][:2], ["agy-gemini-4-argon-high", "errors"])
+        self.assertEqual(len(rows), 4)
+
+    def test_writing_takes_exactly_one_tag(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.write("m", "n")
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_writing_needs_the_row_facts(self):
+        with self.assertRaises(SystemExit) as raised:
+            slice_score.main([self.keys, self.runs, "m", "--write", self.table,
+                              "--entry", "agy/x"], io.StringIO(), io.StringIO())
+        self.assertEqual(raised.exception.code, 2)
+        self.assertFalse(os.path.exists(self.table))
+
+
 if __name__ == "__main__":
     unittest.main()

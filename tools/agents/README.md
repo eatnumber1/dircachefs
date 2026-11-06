@@ -5243,6 +5243,23 @@ Clopper-Pearson 95% bounds), the non-MERGE verdicts on positive units and
 the unanswered units. The bar the bounds are
 read against is `docs/plan/notes/slice-screen-bar-2026-11-06.md`.
 
+With `--write TABLE --entry ENTRY --corpus C --measured DATE --evidence
+NOTE` and one tag, it writes those rows into the table land reads,
+`docs/plan/slice-screen.tsv` (format agreed with Fagan, 2026-11-06), instead
+of printing them. A row is one model and slice: the model is the chain entry
+with each run of characters outside `[A-Za-z0-9._-]` turned into one `-`
+(`yubaba/qwen3.8-27b#medium` is `yubaba-qwen3.8-27b-medium`), and a new row
+replaces the old row of its model and slice in place. Its `status` is
+`deciding` when `recall_lo` is at least 0.81 and `alarm_hi` at most
+`alarm_bar` (0.5 / 78, both from the bar note), `advisory` when the model
+found at least one keyed defect, and `refused` otherwise.
+
+```sh
+bazel run //tools/agents:slice_score -- KEYS RUNS c2n-gemini-4-argon-high \
+    --write $PWD/docs/plan/slice-screen.tsv --entry agy/gemini-4-argon-high \
+    --corpus C2n-2026-11-06 --measured 2026-11-06 --evidence NOTE
+```
+
 The tests are `//tools/agents:slice_score_test`.
 
 ## site_edit

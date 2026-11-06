@@ -26,6 +26,14 @@ Prints one TSV row per (TAG, slice) of KEYS, with exact one-sided
 Clopper-Pearson 95% bounds: recall_lo for hits/positives and alarm_hi for
 alarms/cleans. The bar these feed is
 docs/plan/notes/slice-screen-bar-2026-11-06.md.
+
+With --write TABLE and one TAG, it writes the rows instead into the table
+land reads (docs/plan/slice-screen.tsv), one row per (model, slice), each
+replacing the row of its model and slice in place. The model is the chain
+entry (--entry) with every run of characters outside [A-Za-z0-9._-] turned
+into one "-". The status is deciding when recall_lo and alarm_hi both meet
+the bar, advisory when the model found at least one keyed defect, and
+refused otherwise.
 """
 
 import argparse
@@ -44,8 +52,18 @@ FINDING = re.compile(
 VERDICT = re.compile(r"VERDICT\W*(MERGE|FIX|BLOCK)")
 # One-sided 95% bounds, as the bar note's cp_lower: each tail holds 5%.
 ALPHA = 0.05
+# The bar note's screen of 13 rules x 3 passes at 36 of 39, which proves
+# recall >= 0.81 ("What a pass of the screen proves").
+RECALL_BAR = 0.81
+# The bar note holds false findings to half a finding per round, f <= 0.5 / N,
+# at N = 78 rule answers a round ("The clean twin's false-alarm bar").
+ALARM_BAR = 0.5 / 78
 COLUMNS = ("model", "slice", "hits", "positives", "recall_lo", "alarms",
            "cleans", "alarm_hi", "verdict_fix", "unanswered")
+# The table land reads, in the format agreed with Fagan (2026-11-06).
+TABLE_COLUMNS = ("model", "slice", "corpus", "hits", "positives",
+                 "recall_lo", "alarms", "cleans", "alarm_hi", "alarm_bar",
+                 "status", "measured", "evidence")
 
 
 @dataclasses.dataclass
@@ -151,14 +169,68 @@ def bound(value):
     return "" if value is None else f"{value:.2f}"
 
 
+def status(s):
+    """deciding, advisory or refused, from the bar note's two bars."""
+    recall_lo, _ = clopper_pearson(s.hits, s.positives)
+    _, alarm_hi = clopper_pearson(s.alarms, s.cleans)
+    if (recall_lo is not None and recall_lo >= RECALL_BAR
+            and alarm_hi is not None and alarm_hi <= ALARM_BAR):
+        return "deciding"
+    return "advisory" if s.hits else "refused"
+
+
+def model_name(entry):
+    """The chain entry as the table's model: other characters become "-"."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", entry).strip("-")
+
+
+def table_row(model, name, s, args):
+    recall_lo, _ = clopper_pearson(s.hits, s.positives)
+    _, alarm_hi = clopper_pearson(s.alarms, s.cleans)
+    return [model, name, args.corpus, str(s.hits), str(s.positives),
+            bound(recall_lo), str(s.alarms), str(s.cleans), bound(alarm_hi),
+            f"{ALARM_BAR:.4f}", status(s), args.measured, args.evidence]
+
+
+def write_table(path, rows):
+    """Replaces each row's (model, slice) row of the table in place."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            table = [line.split("\t") for line in f.read().splitlines()[1:]]
+    except FileNotFoundError:
+        table = []
+    new = {tuple(row[:2]): row for row in rows}
+    table = [new.pop(tuple(row[:2]), row) for row in table]
+    table += [row for row in rows if tuple(row[:2]) in new]
+    with open(path, "w", encoding="utf-8") as f:
+        for row in [list(TABLE_COLUMNS)] + table:
+            f.write("\t".join(row) + "\n")
+
+
 def main(argv, out=sys.stdout, err=sys.stderr):
     parser = argparse.ArgumentParser(
         description="Keyed per-slice scoring of narrow screen runs.")
     parser.add_argument("keys", help="the keys TSV")
     parser.add_argument("runs", help="the directory of the runs")
     parser.add_argument("tags", nargs="+", help="the runs' tags")
+    parser.add_argument("--write", metavar="TABLE",
+                        help="write one TAG's rows into TABLE")
+    parser.add_argument("--entry", help="the chain entry of the TAG's model")
+    parser.add_argument("--corpus", help="the key the runs were scored on")
+    parser.add_argument("--measured", help="the UTC date of the runs")
+    parser.add_argument("--evidence", help="the result note of the runs")
     args = parser.parse_args(argv)
     keys, runs, tags = args.keys, args.runs, args.tags
+    if args.write:
+        needed = (args.entry, args.corpus, args.measured, args.evidence)
+        if len(tags) != 1 or not all(needed):
+            parser.error("--write takes one TAG and --entry, --corpus, "
+                         "--measured and --evidence")
+        model = model_name(args.entry)
+        write_table(args.write,
+                    [table_row(model, name, s, args) for name, s in
+                     score(keys, runs, tags[0], err).items()])
+        return 0
     writer = csv.writer(out, delimiter="\t", lineterminator="\n")
     writer.writerow(COLUMNS)
     for tag in tags:
