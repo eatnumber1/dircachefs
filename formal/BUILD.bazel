@@ -1860,8 +1860,9 @@ tlc_test(
     spec = "lane_containment.tla",
 )
 
-# The sweep's job passes the MAIN checkout (sweeps.py run_foreman), the
-# sandbox refuses it and it never runs: the temporal property fails. The
+# The sweep's job as it was before main's fix passes the MAIN checkout
+# (sweeps.py run_foreman, config.repo), the sandbox refuses it and it never
+# runs: the temporal property fails. The
 # control is lane_containment_callers_liveness_test.
 tlc_test(
     name = "known_bug_lane_containment_sweep_lane_main_test",

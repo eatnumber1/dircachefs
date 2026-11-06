@@ -157,14 +157,16 @@ Procs == {"L", "I", "W", "S1", "S2"}   \* launcher/monitor, init, payload, kids
 NsOthers == {"W", "S1", "S2"}          \* the PID namespace besides init
 Isolated == Bug # "daemon_survives_kill"   \* the lane has a PID namespace
 
-\* The callers (lane_containment.tla, "The callers" below, next to their
+\* The callers ("The callers" below, next to their
 \* actions): the kinds of starter of jobs outside the modelled lane.
 Callers == {"sweep", "cron", "wake", "foreman_session", "collector"}
 JobStates == {"idle", "asked", "ran", "refused"}
 \* The lane a caller's job passes: "lane" (a lane checkout) or "main" (the
 \* main checkout). In the design every caller passes a lane checkout (a job
 \* runs in the lane it serves); the bug sweep_lane_main is the sweep as
-\* written, whose job passes the main checkout (config.repo).
+\* written before main's fix (sweeps.py run_foreman passed config.repo, the main
+\* checkout, the regression of S4, as no_worker_kvm is the regression of the
+\* device list); today warm_lane gives the sweep lanes/lane-sweeps.
 CallerLane(c) ==
     IF Bug = "sweep_lane_main" /\ c = "sweep" THEN "main" ELSE "lane"
 \* The sandbox's answer to a job: the run starts ("ran") or the lane is
@@ -310,7 +312,7 @@ Guest ==
     /\ io' = [io EXCEPT !.guest = GuestRes]
     /\ ops' = ops + 1
     /\ last' = <<"guest", GuestRes>>
-    /\ UNCHANGED <<rv, mnt, pst, sess, chk, fm>>
+    /\ UNCHANGED <<rv, mnt, pst, sess, chk, fm, jb>>
 
 (***************************************************************************)
 (* The Bazel gate (bazel_gate.py): a gate takes one of the host's slots by   *)
@@ -743,9 +745,10 @@ RunnerWork ==
 (* has the table and the rule):                                             *)
 (*  "sweep"           tools/agents/sweeps.py run_foreman (step 25.69): a    *)
 (*                    `foreman --single --read-only` job whose lane is the  *)
-(*                    checkout sweeps.py is given -- config.repo, the main  *)
-(*                    checkout, as it is written today (the bug             *)
-(*                    sweep_lane_main); the design puts the job in a lane.  *)
+(*                    lane warm_lane gives it (lanes/lane-sweeps). Before   *)
+(*                    main's fix the job passed config.repo, the main       *)
+(*                    checkout, the regression of S4 (the bug               *)
+(*                    sweep_lane_main).                                     *)
 (*  "cron"            a cron line's own job (russ's crontab: the sweeps,    *)
 (*                    Lamport's check at :41, the dated wake of F38): the   *)
 (*                    lane the scheduled job serves.                        *)

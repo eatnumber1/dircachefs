@@ -8,6 +8,8 @@
 #
 # Taken by no step here, and why:
 # - Spawn: WorkerOps lacks "spawn" (MC_lane_containment_all_ops.cfg has it).
+# - Dispatch and JobAnswer: WorkerOps lacks "dispatch"
+#   (MC_lane_containment_callers_liveness.cfg has it).
 # - Submit and every Runner* action: WorkerOps lacks "submit"
 #   (MC_lane_containment_runner.cfg has it;
 #   coverage/MC_lane_containment_runner.txt). NsZap and MonitorExits show 0

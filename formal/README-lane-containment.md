@@ -280,7 +280,7 @@ the model does not name is the gap that hid the sweep.
 
 | Kind | Stands for | The job | Lane in the model |
 |---|---|---|---|
-| `sweep` | `tools/agents/sweeps.py` `run_foreman` (step 25.69), whether a cron line or a hand run starts it | the sweep's `foreman --single --read-only` job | a lane checkout; as written today the main checkout (`config.repo`), the bug below |
+| `sweep` | `tools/agents/sweeps.py` `run_foreman` (step 25.69), whether a cron line or a hand run starts it | the sweep's `foreman --single --read-only` job | a lane checkout (`lanes/lane-sweeps`, `warm_lane`); before main's fix the main checkout (`config.repo`), the bug below |
 | `cron` | a cron line's own job (russ's crontab: Lamport's check at :41 every 2 h, the dated wake of F38; the sweeps' lines are the `sweep` caller's job) | the script the line runs | the lane the scheduled job serves |
 | `wake` | the run-end wake (`foreman.py`'s `wake-orchestrator.sh` call; `followups.wake_new` from the dashboard's refresh) | the wake delivery | the lane the woken session runs in |
 | `foreman_session` | `foreman_session.py` `send()`, a coordinator's turn, `cwd` the lane it saved | the turn | that lane |
@@ -300,8 +300,8 @@ Known bug:
 
 The callers' lanes are the design's (a job runs in the lane it serves), not
 a measured map of today's processes: the refresh and the cron-started
-scripts run host-side, unwrapped, today, and the sweep's job is in the main
-checkout (the bug). A change that adds or rewires a caller updates its row
+scripts run host-side, unwrapped, today; the sweep's job ran in the main
+checkout before main's fix (the bug, the regression of S4). A change that adds or rewires a caller updates its row
 here in the same commit; where the change moves a job into the sandbox, the
 model then says which lane it passes and whether the job still runs.
 
