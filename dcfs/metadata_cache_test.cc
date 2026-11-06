@@ -896,6 +896,9 @@ TEST_F(MetadataCacheTest, SameAttrsComparesTheBirthTime) {
   stx.stx_btime.tv_nsec -= 1;
   EXPECT_FALSE(SameAttrs(attr, stx));
   EXPECT_FALSE(SameAttrs(attr, WithoutBtime(stx)));
+  stx = Stx(kBtimeIno, S_IFREG);
+  stx.stx_ctime.tv_nsec -= 1;
+  EXPECT_FALSE(SameAttrs(attr, stx));
 }
 
 // T15: a stub refused again with attributes that carry no birth time takes

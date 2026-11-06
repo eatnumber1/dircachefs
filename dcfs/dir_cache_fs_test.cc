@@ -5869,39 +5869,59 @@ class OutOfBandRecorder final : public ProtocolEvents {
 };
 
 // A listing that finds the row's inode and generation but another birth
-// time (a nanosecond off) does not reuse the row: the name gets a new
-// object. The row's size is doctored too, so that reusing the row would be
-// seen: ReconcileAttrs would notice the size and report an out-of-band
+// time (a nanosecond off, or a second) does not reuse the row: the name gets
+// a new object. The row's size is doctored too, so that reusing the row would
+// be seen: ReconcileAttrs would notice the size and report an out-of-band
 // change of the row.
 TEST_F(DirCacheFSTest, ListingDoesNotReuseARowWithAnotherBirthTime) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/x"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, x));
-  struct timespec btime = cache::BtimeOrZero(attr);
-  ASSERT_NE(btime.tv_sec, 0) << "ext4 reports birth times";
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * doctor,
-      db_.Prepared("UPDATE inodes SET btime_ns = ?, size = size + 1 "
-                   "WHERE id = ?"));
-  ASSERT_THAT(doctor->BindAll(static_cast<int64_t>(btime.tv_nsec ^ 1), x),
-              IsOk());
-  ASSERT_THAT(doctor->ExecuteOnce(), IsOk());
-  OutOfBandRecorder recorder;
-  observers_->Add(&recorder);
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE directories SET "
-                                    "children_complete = 0 WHERE inode = ",
-                                    d)),
+  for (const std::string &doctoring : std::vector<std::string>{
+           "btime_ns = btime_ns + 1", "btime_s = btime_s + 1"}) {
+    ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
+    ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, x));
+    ASSERT_TRUE(attr.valid);
+    ASSERT_NE(cache::BtimeOrZero(attr).tv_sec, 0) << "ext4 reports birth times";
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET ", doctoring,
+                                      ", size = size + 1 WHERE id = ", x)),
+                IsOk());
+    OutOfBandRecorder recorder;
+    observers_->Add(&recorder);
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE directories SET "
+                                      "children_complete = 0 WHERE inode = ",
+                                      d)),
+                IsOk());
+
+    absl::StatusOr<std::vector<std::string>> names = List(d, false);
+    ASSERT_OK_AND_ASSIGN(InodeId x_again, Id("x", d));
+    observers_->Remove(&recorder);
+    EXPECT_THAT(names, IsOkAndHolds(UnorderedElementsAre(".", "..", "x")))
+        << doctoring;
+    EXPECT_NE(x_again, x) << doctoring;
+    EXPECT_THAT(recorder.noticed, Not(Contains(x))) << doctoring;
+  }
+}
+
+// A row that holds no birth time (NULL) cannot tell the object from another
+// by it: the check goes by the inode number and the generation, and the
+// reopen succeeds.
+TEST_F(DirCacheFSTest, IdentityCheckPassesARowWithoutABirthTime) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET btime_s = NULL, "
+                                    "btime_ns = NULL WHERE id = ",
+                                    f)),
               IsOk());
 
-  absl::StatusOr<std::vector<std::string>> names = List(d, false);
-  ASSERT_OK_AND_ASSIGN(InodeId x_again, Id("x", d));
-  observers_->Remove(&recorder);
-  EXPECT_THAT(names, IsOkAndHolds(UnorderedElementsAre(".", "..", "x")));
-  EXPECT_NE(x_again, x);
-  EXPECT_THAT(recorder.noticed, Not(Contains(x)));
+  EXPECT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  EXPECT_TRUE(attr.valid);
+  Forget(f, 1);
 }
 
 // ... and a file replaced behind dcfs's back (unlinked and created again,
