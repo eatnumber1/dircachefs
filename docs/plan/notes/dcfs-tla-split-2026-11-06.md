@@ -99,10 +99,12 @@ the access-time holds), and a pure cut must not move a definition.
 
 Stage 2 is later, and each subject's own: moving a definition to another
 module, when a sub-foreman needs it. A move changes no definition's text,
-only its module, so its proof is that the set of definitions (each name
-with its text) is unchanged, every module still defines each operator
-after what it uses (SANY parses every root), and the roots resolve the
-same names; section 4's items 2 and 3 run again. No move is planned now.
+only its module, so its evidence compares the model immediately before and
+after the move, not with the pre-split file (section 4.2 is S1's alone):
+the set of units (each name with its text, the `ASSUME`s and the
+`RECURSIVE` group) is unchanged, every module still defines each operator
+after what it uses (SANY parses every root), and the roots resolve the same
+names; section 4's items 3 and 4 run again. No move is planned now.
 
 ## 4. How it is shown to change nothing
 
