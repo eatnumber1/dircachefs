@@ -316,7 +316,7 @@ CrashSender(s) ==
 \* (temporary file, rename) and keep the names the old mark held.
 List(d) ==
     /\ dpc[d] = "list"
-    /\ IF inbox = {}
+    /\ IF inbox = {} \/ (live[d] /\ closed[d])
        THEN /\ dpc' = [dpc EXCEPT ![d] = IF live[d] THEN "wait"
                                          ELSE "release"]
             /\ UNCHANGED <<mark, batch, tags>>
@@ -357,7 +357,7 @@ Read(d) ==
 \* The turn runs and the inbox holds a message: list it again. noStream: the
 \* drainer waits for the turn to end.
 Relist(d) ==
-    /\ dpc[d] = "wait" /\ live[d] /\ inbox # {}
+    /\ dpc[d] = "wait" /\ live[d] /\ ~closed[d] /\ inbox # {}
     /\ Bug \notin {"noStream", "ackFirst"}
     /\ dpc' = [dpc EXCEPT ![d] = "list"]
     /\ batch' = [batch EXCEPT ![d] = <<>>]
