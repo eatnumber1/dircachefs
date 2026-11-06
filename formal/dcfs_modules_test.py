@@ -258,14 +258,11 @@ def check_query_xml(query_xml):
     problems = []
     root = ET.fromstring(query_xml)
     chain_set = set(CHAIN_LABELS)
-    saw_tlc_runs = False
     saw_mutation_test = False
     for rule in root.findall("rule"):
         rclass = rule.get("class")
         name = rule.get("name")
         if rclass == "_tlc_test":
-            if name == "//formal:small_test":
-                saw_tlc_runs = True
             srcs = []
             for lst in rule.findall("list"):
                 if lst.get("name") == "srcs":
@@ -302,7 +299,7 @@ def check_query_xml(query_xml):
                     f"{name}: args has dcfs modules {used_args}, "
                     f"want {list(CHAIN_LABELS)}"
                 )
-    if saw_tlc_runs and len(root.findall("rule")) > 1 and not saw_mutation_test:
+    if not saw_mutation_test:
         problems.append(
             "dcfs_consumers_query: missing //tools/mutation:tla_operators_test"
         )
@@ -319,11 +316,126 @@ def _is_attr_access(node, chain):
     return isinstance(node, ast.Name) and node.id == chain[0]
 
 
+def _expr_has_dcfs_files(node, tainted_files):
+    """Return True if `node` evaluates to a file list containing
+    `ctx.files._dcfs_tla`."""
+    if node is None:
+        return False
+    if _is_attr_access(node, ("ctx", "files", "_dcfs_tla")):
+        return True
+    if isinstance(node, ast.Name):
+        return node.id in tainted_files
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _expr_has_dcfs_files(
+            node.left, tainted_files
+        ) or _expr_has_dcfs_files(node.right, tainted_files)
+    return False
+
+
+def _expr_has_dcfs_runfiles(node, tainted_files, tainted_runfiles):
+    """Return True if `node` evaluates to a runfiles object containing
+    `ctx.files._dcfs_tla`."""
+    if node is None:
+        return False
+    if isinstance(node, ast.Name):
+        return node.id in tainted_runfiles
+    if isinstance(node, ast.Call):
+        if _is_attr_access(node.func, ("ctx", "runfiles")):
+            for kw in node.keywords:
+                if kw.arg in ("files", "transitive_files") and (
+                    _expr_has_dcfs_files(kw.value, tainted_files)
+                ):
+                    return True
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "merge":
+            if _expr_has_dcfs_runfiles(
+                node.func.value, tainted_files, tainted_runfiles
+            ):
+                return True
+            if any(
+                _expr_has_dcfs_runfiles(arg, tainted_files, tainted_runfiles)
+                for arg in node.args
+            ):
+                return True
+    return False
+
+
+def _impl_passes_dcfs_tla(fn):
+    """Return True if rule implementation `fn` passes `ctx.files._dcfs_tla`
+    into returned `DefaultInfo(runfiles=...)` or
+    `ctx.actions.run*(inputs=...)`."""
+    tainted_files = set()
+    tainted_runfiles = set()
+    passed = False
+
+    def walk_stmts(stmts):
+        nonlocal passed
+        for stmt in stmts:
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                target = stmt.targets[0]
+                if isinstance(target, ast.Name):
+                    if _expr_has_dcfs_files(stmt.value, tainted_files):
+                        tainted_files.add(target.id)
+                    else:
+                        tainted_files.discard(target.id)
+                    if _expr_has_dcfs_runfiles(
+                        stmt.value, tainted_files, tainted_runfiles
+                    ):
+                        tainted_runfiles.add(target.id)
+                    else:
+                        tainted_runfiles.discard(target.id)
+            elif (
+                isinstance(stmt, ast.AugAssign)
+                and isinstance(stmt.op, ast.Add)
+                and isinstance(stmt.target, ast.Name)
+            ):
+                if _expr_has_dcfs_files(stmt.value, tainted_files):
+                    tainted_files.add(stmt.target.id)
+            elif isinstance(stmt, ast.For):
+                walk_stmts(stmt.body)
+            elif isinstance(stmt, ast.Expr) and isinstance(
+                stmt.value, ast.Call
+            ):
+                call = stmt.value
+                if _is_attr_access(
+                    call.func, ("ctx", "actions", "run")
+                ) or _is_attr_access(
+                    call.func, ("ctx", "actions", "run_shell")
+                ):
+                    for kw in call.keywords:
+                        if kw.arg == "inputs" and _expr_has_dcfs_files(
+                            kw.value, tainted_files
+                        ):
+                            passed = True
+            elif isinstance(stmt, ast.Return) and stmt.value is not None:
+                ret_elts = (
+                    stmt.value.elts
+                    if isinstance(stmt.value, (ast.List, ast.Tuple))
+                    else [stmt.value]
+                )
+                for elt in ret_elts:
+                    if (
+                        isinstance(elt, ast.Call)
+                        and isinstance(elt.func, ast.Name)
+                        and elt.func.id == "DefaultInfo"
+                    ):
+                        for kw in elt.keywords:
+                            if kw.arg == "runfiles" and (
+                                _expr_has_dcfs_runfiles(
+                                    kw.value, tainted_files, tainted_runfiles
+                                )
+                            ):
+                                passed = True
+                break
+
+    walk_stmts(fn.body)
+    return passed
+
+
 def check_trace_bzl(trace_bzl_text):
     """Check that formal/trace.bzl defines DCFS_TLA_FILES with all ten labels,
     that both _tla_trace_test and _tla_trace_log_test set _dcfs_tla's default
-    to the ten-module list, and that both rule implementations read
-    ctx.files._dcfs_tla."""
+    to the ten-module list, and that both rule implementations pass
+    ctx.files._dcfs_tla to runfiles or inputs."""
     problems = []
     tree = ast.parse(trace_bzl_text, filename="formal/trace.bzl")
     constants = {}
@@ -404,14 +516,10 @@ def check_trace_bzl(trace_bzl_text):
             problems.append(f"formal/trace.bzl: missing {impl_name}")
             continue
         fn = impl_defs[impl_name]
-        has_files = any(
-            _is_attr_access(n, ("ctx", "files", "_dcfs_tla"))
-            for n in ast.walk(fn)
-        )
-        if not has_files:
+        if not _impl_passes_dcfs_tla(fn):
             problems.append(
-                f"formal/trace.bzl: {impl_name} does not read "
-                "ctx.files._dcfs_tla"
+                f"formal/trace.bzl: {impl_name} does not pass "
+                "ctx.files._dcfs_tla to runfiles or inputs"
             )
     for node in ast.walk(tree):
         if _is_attr_access(node, ("ctx", "file", "_dcfs_tla")):
@@ -421,52 +529,83 @@ def check_trace_bzl(trace_bzl_text):
     return problems
 
 
-def _strip_sh_comment(line):
-    """Strip an unquoted `# ...` shell comment from a single physical line."""
+def _logical_sh_lines(text):
+    """Yield comment-stripped, backslash- and quote-joined logical commands."""
+    buf = []
     in_single = False
     in_double = False
-    escaped = False
-    for i, ch in enumerate(line):
-        if escaped:
-            escaped = False
-            continue
-        if ch == "\\" and not in_single:
-            escaped = True
-            continue
-        if ch == "'" and not in_double:
-            in_single = not in_single
-        elif ch == '"' and not in_single:
-            in_double = not in_double
-        elif ch == "#" and not in_single and not in_double:
-            if i == 0 or line[i - 1].isspace():
-                return line[:i]
-    return line
-
-
-def _logical_sh_lines(text):
-    """Yield comment-stripped, backslash-joined logical lines of `text`."""
-    buf = ""
     for raw in text.splitlines():
-        clean = _strip_sh_comment(raw).rstrip()
-        if clean.endswith("\\"):
-            buf += clean[:-1] + " "
-        else:
-            buf += clean
-            if buf.strip():
-                yield buf.strip()
-            buf = ""
-    if buf.strip():
-        yield buf.strip()
+        escaped = False
+        cut = len(raw)
+        for i, ch in enumerate(raw):
+            if escaped:
+                escaped = False
+                continue
+            if ch == "\\" and not in_single:
+                escaped = True
+                continue
+            if ch == "'" and not in_double:
+                in_single = not in_single
+            elif ch == '"' and not in_single:
+                in_double = not in_double
+            elif ch == "#" and not in_single and not in_double:
+                if i == 0 or raw[i - 1].isspace():
+                    cut = i
+                    break
+        clean = raw[:cut].rstrip()
+        if not in_single and not in_double and clean.endswith("\\"):
+            buf.append(clean[:-1] + " ")
+            continue
+        if in_single or in_double:
+            buf.append(clean + "\n")
+            continue
+        buf.append(clean)
+        joined = "".join(buf).strip()
+        buf = []
+        if joined:
+            yield joined
+    joined = "".join(buf).strip()
+    if joined:
+        yield joined
 
 
 def check_trace_sh(trace_sh_text):
     """Check that formal/trace_validate.sh copies all ten modules into
-    $work/tlc/ via an actual `cp` command (ignoring comments)."""
+    $work/tlc/ via an actual reachable top-level `cp` command."""
     problems = []
     want = tuple(f"$spec_dir/{fname}" for fname in CHAIN_FILES)
     want_set = set(want)
-    cp_dcfs_args = None
+    cp_dcfs_runs = []
+    func_depth = 0
+    control_depth = 0
     for line in _logical_sh_lines(trace_sh_text):
+        if func_depth > 0:
+            if (
+                re.match(
+                    r"^(?:function\s+)?[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)\s*\{",
+                    line,
+                )
+                or re.match(r"^function\s+[A-Za-z_][A-Za-z0-9_]*\s*\{", line)
+                or line == "{"
+            ):
+                func_depth += 1
+            if line == "}" or line.endswith("; }"):
+                func_depth -= 1
+            continue
+        if re.match(
+            r"^(?:function\s+)?[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)\s*\{", line
+        ) or re.match(r"^function\s+[A-Za-z_][A-Za-z0-9_]*\s*\{", line):
+            if not (line.endswith("}") and "{" in line):
+                func_depth = 1
+            continue
+        if re.match(r"^(?:if|while|for|until|case)\b", line):
+            control_depth += 1
+        elif re.match(r"^(?:fi|done|esac)\b", line):
+            control_depth = max(0, control_depth - 1)
+        if control_depth > 0:
+            continue
+        if re.match(r"^(?:exit|exec|return)\b", line):
+            break
         if not (line == "cp" or line.startswith("cp ")):
             continue
         try:
@@ -485,18 +624,19 @@ def check_trace_sh(trace_sh_text):
                 if s in want_set or (s.endswith(".tla") and "/dcfs" in s)
             )
             if dcfs_srcs:
-                cp_dcfs_args = dcfs_srcs
-                break
-    if cp_dcfs_args is None:
+                cp_dcfs_runs.append(dcfs_srcs)
+    if not cp_dcfs_runs:
         problems.append(
             "formal/trace_validate.sh: no `cp ... \"$work/tlc/\"` staging "
             "dcfs modules"
         )
-    elif cp_dcfs_args != want:
-        problems.append(
-            f"formal/trace_validate.sh: `cp ... \"$work/tlc/\"` stages "
-            f"{list(cp_dcfs_args)}, want {list(want)}"
-        )
+    else:
+        for cp_dcfs_args in cp_dcfs_runs:
+            if cp_dcfs_args != want:
+                problems.append(
+                    f"formal/trace_validate.sh: `cp ... \"$work/tlc/\"` "
+                    f"stages {list(cp_dcfs_args)}, want {list(want)}"
+                )
     return problems
 
 
