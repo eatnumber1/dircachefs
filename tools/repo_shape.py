@@ -109,13 +109,18 @@ Each function takes the root of a source tree and returns a list of problems
   unmodified carried copies, generated pages (their rule files are), approved
   binaries and captured outputs. The one micro sign the rule allows in
   docs/design.md is allowed in the rule file that page gets it from;
-- kernel_citation_form: a kernel path (fs/, mm/, kernel/, include/, net/,
-  drivers/ and the other top-level kernel directories, or Documentation/
-  *.rst) in prose, in a comment or in a Python docstring carries a `:line`,
-  and a path on a developer's machine into the kernel tree is never a
-  citation (docs/rules/style/kernel-citation-form.md), except those counted
-  in tools/repo_shape_kernel_citations.txt, a list that only shrinks. It
-  does not check the symbol or the kernel version; a reviewer does;
+- kernel_citation_form: a kernel path (fs/, mm/, kernel/, net/, ipc/,
+  security/, block/, arch/, drivers/, io_uring/, init/, crypto/, virt/,
+  include/linux, include/uapi, include/trace, include/net,
+  include/asm-generic, or Documentation/*.rst) in prose, in a comment, in
+  a Python docstring or in a TLA+ comment (a nested one ends at the first
+  `*)`) carries a `:line`, and a path on a developer's machine into the
+  kernel tree is never a citation (docs/rules/style/
+  kernel-citation-form.md), except those counted in
+  tools/repo_shape_kernel_citations.txt, a list that only shrinks. lib/ and
+  tools/ are not kernel paths on purpose: they are libfuse's lib/ and this
+  repository's tools/. It does not check the symbol or the kernel version;
+  a reviewer does;
 - step_numbers_in_comments: no `step N.M` in a comment (not a Python
   docstring) of a *.cc, *.h, *.py, *.sh, *.bzl or BUILD file, except the known
   ones counted per file in tools/repo_shape_step_numbers.txt, a list that only
@@ -1917,13 +1922,14 @@ CITATION_RE = re.compile(r"[\w./-]+\.[a-z]+:\d+")
 # so a citation of QEMU source reads as a kernel one; it is cited at its pin
 # with a line, as the rule says, so only an unlined one is reported.
 KERNEL_SUBTREES = (r"(?:fs|mm|kernel|include/linux|include/uapi|net|ipc|"
-                   r"security|block|arch|drivers|io_uring|init|crypto|virt)")
+                   r"security|block|arch|drivers|io_uring|init|crypto|virt|"
+                   r"include/trace|include/net|include/asm-generic)")
 KERNEL_PATH_RE = re.compile(
     r"(?<![\w/.-])(?:" + KERNEL_SUBTREES + r"/[A-Za-z0-9_./+-]*[A-Za-z0-9_]"
     r"\.[ch]|Documentation/[A-Za-z0-9_./+-]*[A-Za-z0-9_]\.rst)\b")
 # Where a developer keeps the kernel tree: `linux` as a whole path segment.
-HOST_ROOT = (r"(?:~/Sources/linux|/home/[a-z0-9_-]+/(?:[\w.-]+/)*linux|"
-             r"/usr/src/linux)(?![\w.-])")
+HOST_ROOT = (r"(?:(?:~|\$HOME|/home/[a-z0-9_-]+)/(?:[\w.-]+/)*linux|"
+             r"/usr/src/linux)(?:-[0-9][\w.]*)?(?![\w.-])")
 # A host path cited into the tree, or a host path and a kernel path on one
 # line. Naming the tree (`do not modify ~/Sources/linux`) cites nothing.
 HOST_CITATION_RE = re.compile(
@@ -2098,7 +2104,7 @@ def citation_files(root, tracked):
     return sorted(
         p for p in tracked_files(root, tracked)
         if (p.endswith((".md", ".c", ".cc", ".h", ".py", ".sh", ".bzl",
-                     ".tla")) or
+                        ".tla")) or
             os.path.basename(p) in ("BUILD", "BUILD.bazel")) and
         p not in exempt)
 
@@ -2143,7 +2149,7 @@ TLA_COMMENT_RE = re.compile(r"\(\*.*?\*\)|\\\*[^\n]*", re.DOTALL)
 def tla_comment_lines(text):
     """[(line number, comment text, False)] for each line a `\\*` or
     `(* *)` comment touches. A scan, not a parser: a string holding `\\*`
-    is read as a comment."""
+    is read as a comment, and a nested comment ends at the first `*)`."""
     found = []
     for match in TLA_COMMENT_RE.finditer(text):
         first = text.count("\n", 0, match.start()) + 1
@@ -2180,9 +2186,10 @@ def kernel_citation_form(root, tracked=None):
     and a developer's path into the kernel tree is no citation
     (docs/rules/style/kernel-citation-form.md); the symbol and the kernel
     version are not checked. The known lines are counted per file in
-    tools/repo_shape_kernel_citations.txt (a list that only shrinks). The bytes are read, so a file that is not
-    UTF-8 is read too. A file that starts with the marker of a generated
-    page is skipped: its rule files are read instead."""
+    tools/repo_shape_kernel_citations.txt (a list that only shrinks). The
+    bytes are read, so a file that is not UTF-8 is read too. A file that
+    starts with the marker of a generated page is skipped: its rule files
+    are read instead."""
     actual = {}
     for path in citation_files(root, tracked):
         with open(os.path.join(root, path), "rb") as f:

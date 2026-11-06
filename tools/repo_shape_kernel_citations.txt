@@ -38,7 +38,7 @@ docs/plan/notes/kernel-bugs-2026-10-09.md 2
 docs/plan/notes/kernel-cache-invalidation-2026-10-17.md 2
 docs/plan/notes/kernel-facts.md 7
 docs/plan/notes/kernel-patches.md 2
-docs/plan/notes/kernel-tracing-2026-10-31.md 14
+docs/plan/notes/kernel-tracing-2026-10-31.md 20
 docs/plan/notes/lane-containment-model-2026-10-30.md 2
 docs/plan/notes/p6-rename-tests-design-2026-10-31.md 3
 docs/plan/notes/passthrough-write-cost-17.2c.md 2
