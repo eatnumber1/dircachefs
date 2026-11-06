@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/strings/str_format.h"
 #include "test/qemu/flight_decoder.h"
 
 namespace dcfs::testonly {
@@ -40,6 +41,20 @@ inline std::string PrintEvent(uint32_t time_delta, std::string_view text8) {
   PutU32(e, 1234);                   // pid
   PutU64(e, 0xffffffff81302010ULL);  // ip
   e += std::string(text8);
+  return e;
+}
+
+// The print event that flight_recorder_test.cc's marker `seq` of `cpu` makes:
+// 9 words, the trace_entry, the ip, and the 19 bytes of text with the NUL the
+// kernel's trace_marker stores (20 in all).
+inline std::string MarkerEvent(int cpu, int seq) {
+  std::string e;
+  PutU32(e, Header(9, 0));
+  e.push_back(5);  // the trace_entry: type 5 (print), flags, preempt, pid
+  e.append(7, '\0');
+  PutU64(e, 0xffffffff81302010ULL);  // ip
+  e += absl::StrFormat("flight-cpu%d-%06d\n", cpu, seq);
+  e.push_back('\0');
   return e;
 }
 

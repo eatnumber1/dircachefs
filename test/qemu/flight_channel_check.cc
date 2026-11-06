@@ -20,7 +20,7 @@ namespace {
 
 // The bytes must be the pattern.
 absl::StatusOr<std::string> CheckPattern(std::string_view got) {
-  const std::string want =
+  std::string want =
       dcfs::testonly::FlightPattern(dcfs::testonly::kFlightPatternBytes);
   size_t common = got.size() < want.size() ? got.size() : want.size();
   for (size_t i = 0; i < common; ++i) {

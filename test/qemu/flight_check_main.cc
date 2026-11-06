@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "test/qemu/flight_check_main.h"
 
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -11,6 +10,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/strip.h"
 
 namespace dcfs::testonly {
@@ -48,33 +48,30 @@ int RunFlightCheck(std::string_view program, int argc, char **argv,
   std::filesystem::path log = argc == 3 ? argv[2] : "";
   std::optional<std::string> name = BootFileName(log.filename().string());
   if ((!qemu_args && !check_mode) || !name.has_value()) {
-    std::fprintf(stderr, "usage: %s --qemu-args LOG | --check LOG\n",
-                 std::string(program).c_str());
+    absl::FPrintF(stderr, "usage: %s --qemu-args LOG | --check LOG\n", program);
     return kUsageError;
   }
   std::string file = (log.parent_path() / *name).string();
   if (qemu_args) {
-    std::printf(
+    absl::PrintF(
         "-device virtio-serial-device -chardev file,id=flight,path=%s "
         "-device virtconsole,chardev=flight\n",
-        file.c_str());
+        file);
     return 0;
   }
   std::ifstream in(file, std::ios::binary);
   if (!in) {
-    std::fprintf(stderr, "%s: cannot open %s\n", std::string(program).c_str(),
-                 file.c_str());
+    absl::FPrintF(stderr, "%s: cannot open %s\n", program, file);
     return 1;
   }
-  const std::string got((std::istreambuf_iterator<char>(in)),
-                        std::istreambuf_iterator<char>());
+  std::string got((std::istreambuf_iterator<char>(in)),
+                  std::istreambuf_iterator<char>());
   absl::StatusOr<std::string> verdict = check(got);
   if (!verdict.ok()) {
-    std::fprintf(stderr, "%s: %s\n", std::string(program).c_str(),
-                 std::string(verdict.status().message()).c_str());
+    absl::FPrintF(stderr, "%s: %s\n", program, verdict.status().message());
     return 1;
   }
-  std::printf("%s: %s\n", std::string(program).c_str(), verdict->c_str());
+  absl::PrintF("%s: %s\n", program, *verdict);
   return 0;
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/syscalls.h"
 
+// include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
 #include <linux/capability.h>
@@ -11,7 +12,7 @@
 #include <sched.h>
 // include-cleaner looks for pthread_sigmask and sigset_t in <signal.h>, not
 // <csignal>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
+// NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header
 #include <signal.h>
 #include <sys/fsuid.h>
 #include <sys/inotify.h>
@@ -308,6 +309,16 @@ absl::StatusOr<FileDescriptor> pidfd_open(pid_t pid) {
     return ErrnoToStatus(errno, absl::StrCat("pidfd_open(", pid, ")"));
   }
   return FdAccess::Wrap(fd);
+}
+
+absl::Status pidfd_send_signal(const FileDescriptor &pidfd, int sig) {
+  if (::syscall(SYS_pidfd_send_signal, FdAccess::Get(pidfd), sig, nullptr, 0) ==
+      -1) {
+    return ErrnoToStatus(
+        errno, absl::StrCat("pidfd_send_signal(", FdAccess::Get(pidfd), ", ",
+                            sig, ")"));
+  }
+  return absl::OkStatus();
 }
 
 absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,

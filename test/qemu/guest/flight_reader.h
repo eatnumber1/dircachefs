@@ -13,11 +13,8 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 #include "test/qemu/guest/tracefs.h"
-
-namespace dcfs {
-class FileDescriptor;
-}
 
 namespace dcfs::testonly {
 
@@ -30,6 +27,7 @@ struct FlightDrainStats {
 
 // The counters of one per_cpu/cpuN/stats file the stats record carries.
 struct FlightCpuStats {
+  uint64_t entries = 0;  // what is still in the ring (0 after the last drain)
   uint64_t read_events = 0;
   uint64_t dropped = 0;
   uint64_t overrun = 0;
@@ -42,7 +40,8 @@ struct FlightCpuStats {
 absl::StatusOr<std::vector<int>> ListFlightCpus(const Tracefs &tracefs);
 
 // Parses the text of per_cpu/cpuN/stats (Documentation/trace/ftrace.rst,
-// Linux v6.18.59). A counter that is absent, repeated or not a decimal
+// Linux v6.18.59): entries, overrun, commit overrun, dropped events and read
+// events. A counter that is absent, repeated or not a decimal
 // number that fits in 64 bits is an error: a stream whose loss count cannot be
 // read has no answer, and must not read as lossless.
 absl::StatusOr<FlightCpuStats> ParseFlightCpuStats(std::string_view text);
@@ -55,8 +54,6 @@ absl::StatusOr<FlightCpuStats> ParseFlightCpuStats(std::string_view text);
 // write error, a closed pipe's EPIPE among them, is the returned status).
 absl::Status DrainFlightPages(const Tracefs &tracefs, const FileDescriptor &out,
                               FlightDrainStats *stats);
-absl::Status DrainFlightPages(const Tracefs &tracefs, int out_fd,
-                              FlightDrainStats *stats);
 
 // Writes a setup record whose text is "uname=<release>\ncpus=<N>\n" with N
 // the instance's per_cpu cpuN count. Short writes and EINTR are completed
@@ -64,16 +61,13 @@ absl::Status DrainFlightPages(const Tracefs &tracefs, int out_fd,
 absl::Status WriteFlightSetupRecord(const Tracefs &tracefs,
                                     const FileDescriptor &out,
                                     std::string_view uname_release);
-absl::Status WriteFlightSetupRecord(const Tracefs &tracefs, int out_fd,
-                                    std::string_view uname_release);
 
 // Reads each per_cpu/cpuN/stats and writes a stats record whose text is one
 // line per CPU: "cpuN read_events=<n> dropped=<n> overrun=<n>
-// commit_overrun=<n>\n", the numbers from that file. Short writes and EINTR are
-// completed inside; any other write error is the returned status.
+// commit_overrun=<n> entries=<n>\n", the numbers from that file. Short writes
+// and EINTR are completed inside; any other write error is the returned status.
 absl::Status WriteFlightStatsRecord(const Tracefs &tracefs,
                                     const FileDescriptor &out);
-absl::Status WriteFlightStatsRecord(const Tracefs &tracefs, int out_fd);
 
 }  // namespace dcfs::testonly
 

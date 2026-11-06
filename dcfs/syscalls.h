@@ -148,6 +148,11 @@ absl::StatusOr<int> poll(std::span<PollEntry> fds, absl::Duration timeout);
 // process has exited.
 absl::StatusOr<FileDescriptor> pidfd_open(pid_t pid);
 
+// pidfd_send_signal(2) (no siginfo, no flags): signal `sig` to the process
+// `pidfd` refers to, never to another that has since taken its pid. Signal 0
+// only checks that the process is there.
+absl::Status pidfd_send_signal(const FileDescriptor &pidfd, int sig);
+
 // pidfd_getfd(2) (no flags): a copy, in this process, of descriptor
 // `targetfd` of the process `pidfd` refers to (a number in that process's
 // table, which is why it is an int). The copy shares the open file

@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
-// The flight recorder (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.2d2):
-// sets up a tracefs instance, streams its per-CPU trace_pipe_raw pages through
-// hvc0 to the host, and at SIGTERM sends the last pages, the counters and
-// drains the port. It waits on events only (poll(2) on the pipes and a
-// signalfd): no timeout, retry or thread. guest/init, at its shell-line cap,
-// calls `flight_recorder start` where it printed the boot line and
-// `flight_recorder stop` where finish() ran `sync`; the verdict never depends
-// on the recorder.
+// The flight recorder (docs/plan/notes/kernel-tracing-2026-10-31.md): sets up a
+// tracefs instance, streams its per-CPU trace_pipe_raw pages through hvc0 to
+// the host, and at SIGTERM sends the last pages, the counters and drains the
+// port. It waits on events only (poll(2) on the pipes and a signalfd): no
+// timeout, retry or thread. guest/init, at its shell-line cap, calls
+// `flight_recorder start` where it printed the boot line and `flight_recorder
+// stop` where finish() ran `sync`. A recorder that fails changes no verdict (it
+// only says so on the console); one that hangs at its stop is caught by the
+// test's watchdog, as any hang is.
 #include "test/qemu/guest/flight_recorder.h"
 
+// include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -101,7 +103,8 @@ absl::Status WriteNewFile(std::string_view path, std::string_view text) {
 // full ring drops the newest event, which the counters show; the note's S1
 // "When kept"), buffer_percent 0 (a poll wakes on any data, not at half a
 // buffer; ftrace.rst "buffer_percent", trace.c trace_poll and
-// ring_buffer_poll_wait, Linux v7.3-rc7), the events, and then tracing.
+// ring_buffer_poll_wait; read in Linux v7.3-rc7, the pinned v6.18.59's source
+// is not in the repository), the events, and then tracing.
 absl::Status SetUpInstance(const Tracefs &tracefs) {
   RETURN_IF_ERROR(NewInstance());
   RETURN_IF_ERROR(Write(tracefs.Path("trace_clock"), "counter"));
@@ -262,7 +265,7 @@ absl::Status StopRecorder() {
     return StatusToErrno(pidfd.status()) == ESRCH ? absl::OkStatus()
                                                   : pidfd.status();
   }
-  RETURN_IF_ERROR(syscalls::kill(pid, SIGTERM));
+  RETURN_IF_ERROR(syscalls::pidfd_send_signal(*pidfd, SIGTERM));
   return syscalls::poll(*pidfd, POLLIN, -1).status();
 }
 

@@ -110,7 +110,6 @@ cc_library(
       ":ret_check",
       ":status",
       "@absl//absl/algorithm:container",
-      "@absl//absl/cleanup",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/functional:function_ref",
       "@absl//absl/log",
@@ -420,6 +419,7 @@ qemu_cc_test(
       "@googletest//:gtest_main",
     ],
 )
+
 # uname, pthread_sigmask, signalfd and pidfd_send_signal, the wrappers the
 # flight recorder (//test/qemu:flight_recorder) needs.
 qemu_cc_test(
@@ -439,7 +439,6 @@ qemu_cc_test(
         "@googletest//:gtest_main",
     ],
 )
-
 
 qemu_cc_test(
     name = "syscalls_process_test",
@@ -526,6 +525,7 @@ SYSCALLS_TEST_DEPS = [
       "//dcfs/testonly:capabilities",
       "//dcfs/testonly:files",
       "@absl//absl/algorithm:container",
+      "@absl//absl/cleanup",
       "@absl//absl/container:fixed_array",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -1677,6 +1677,7 @@ TRACE_GROUP_FILTERS = {
             "//test/qemu:guest/init",
             "//test/qemu:guest/cost_lib.sh",
             "//test/qemu:cost_report",
+            "//test/qemu:flight_recorder",
             ":dir_cache_fs_test_bin",
         ],
         outs = ["dir_cache_fs_trace_%s.cpio.gz" % group],
@@ -1692,6 +1693,7 @@ TRACE_GROUP_FILTERS = {
             "vdb:ext4",
             "'--gtest_filter=%s'" % filt,
             "../../bin/cost_report:$(location //test/qemu:cost_report)",
+            "../../bin/flight_recorder:$(location //test/qemu:flight_recorder)",
         ]),
         tools = ["//test/qemu:scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
     )

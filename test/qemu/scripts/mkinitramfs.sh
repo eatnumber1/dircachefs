@@ -19,8 +19,9 @@
 #       again. Step 26.3: the files of @alpine_strace//:root (matched by
 #       their "alpine_strace/root/" path) land at their Alpine paths; so
 #       (step 11.1) do dmsetup's, "alpine_dmsetup/root/". xfstests' fsstress,
-#       fsx and replay-log, //test/qemu:crash_states and //test/qemu:flight_recorder
-#       (guest/init runs its start and stop) go to /bin.
+#       fsx and replay-log, //test/qemu:crash_states and
+#       //test/qemu:flight_recorder (guest/init runs its start and stop) go
+#       to /bin.
 #       Step 12.18b: SibylFS's fs_test_posix and fs_test_check (with their
 #       glibc) go to /sibylfs/bin and its test suite tarball to
 #       /sibylfs/test-suite.tar.gz.
@@ -307,7 +308,7 @@ else
       ;;
     */pjdfstest) cp "$f" "$ROOT/pjdfstest/pjdfstest" ;;
     *xfstests*/fsstress | *xfstests*/fsx | *xfstests*/replay-log | \
-    */test/qemu/crash_states | */test/qemu/cost_report | */test/qemu/flight_recorder)
+    */test/qemu/crash_states | */test/qemu/cost_report | */qemu/flight_recorder)
       # step 11.2b: xfstests' fsstress and fsx (//third_party/xfstests);
       # step 12.14: its replay-log and our crash_states.
       cp "$f" "$ROOT/bin/$(basename "$f")"

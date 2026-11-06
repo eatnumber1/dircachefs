@@ -125,6 +125,7 @@ absl::StatusOr<std::vector<int>> ListFlightCpus(const Tracefs &tracefs) {
 
 absl::StatusOr<FlightCpuStats> ParseFlightCpuStats(std::string_view text) {
   FlightCpuStats stats;
+  RETURN_IF_ERROR(ParseCounter(text, "entries", &stats.entries));
   RETURN_IF_ERROR(ParseCounter(text, "read events", &stats.read_events));
   RETURN_IF_ERROR(ParseCounter(text, "dropped events", &stats.dropped));
   RETURN_IF_ERROR(ParseCounter(text, "overrun", &stats.overrun));
@@ -143,12 +144,6 @@ absl::Status DrainFlightPages(const Tracefs &tracefs, const FileDescriptor &out,
   return absl::OkStatus();
 }
 
-absl::Status DrainFlightPages(const Tracefs &tracefs, int out_fd,
-                              FlightDrainStats *stats) {
-  BorrowedFd out(out_fd);
-  return DrainFlightPages(tracefs, out.get(), stats);
-}
-
 absl::Status WriteFlightSetupRecord(const Tracefs &tracefs,
                                     const FileDescriptor &out,
                                     std::string_view uname_release) {
@@ -158,12 +153,6 @@ absl::Status WriteFlightSetupRecord(const Tracefs &tracefs,
   ASSIGN_OR_RETURN(std::string frame,
                    EncodeFlightRecord(FlightRecordKind::kSetup, text));
   return WriteFrame(out, frame);
-}
-
-absl::Status WriteFlightSetupRecord(const Tracefs &tracefs, int out_fd,
-                                    std::string_view uname_release) {
-  BorrowedFd out(out_fd);
-  return WriteFlightSetupRecord(tracefs, out.get(), uname_release);
 }
 
 absl::Status WriteFlightStatsRecord(const Tracefs &tracefs,
@@ -178,16 +167,12 @@ absl::Status WriteFlightStatsRecord(const Tracefs &tracefs,
     ASSIGN_OR_RETURN(FlightCpuStats stats, ParseFlightCpuStats(content));
     absl::StrAppend(&text, "cpu", cpu, " read_events=", stats.read_events,
                     " dropped=", stats.dropped, " overrun=", stats.overrun,
-                    " commit_overrun=", stats.commit_overrun, "\n");
+                    " commit_overrun=", stats.commit_overrun,
+                    " entries=", stats.entries, "\n");
   }
   ASSIGN_OR_RETURN(std::string frame,
                    EncodeFlightRecord(FlightRecordKind::kStats, text));
   return WriteFrame(out, frame);
-}
-
-absl::Status WriteFlightStatsRecord(const Tracefs &tracefs, int out_fd) {
-  BorrowedFd out(out_fd);
-  return WriteFlightStatsRecord(tracefs, out.get());
 }
 
 }  // namespace dcfs::testonly

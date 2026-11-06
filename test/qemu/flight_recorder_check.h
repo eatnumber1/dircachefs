@@ -14,10 +14,20 @@ namespace dcfs::testonly {
 // Ok when the stream has a setup record with a uname and a cpus count, a stats
 // record with every counter of each of the setup's CPUs, is not cut, holds at
 // least one event, has for each CPU as many decoded events as that CPU's
-// read_events, and has dropped=0 everywhere. Otherwise InvalidArgument, naming
+// read_events, says no event was missed, and has dropped, overrun,
+// commit_overrun and entries (what the ring still holds after the last drain)
+// all 0 everywhere. Otherwise InvalidArgument, naming
 // every one of those that failed, separated by "; ". A counter that is missing
 // or is not a decimal number is a failure, never a zero.
 absl::Status CheckRecorderStream(std::string_view bytes);
+
+// Ok when CheckRecorderStream-style decoding of `bytes` finds, for each CPU
+// 0..cpus-1, the markers "flight-cpuC-NNNNNN"
+// (test/qemu/guest/flight_recorder.h has how many) for NNNNNN = 0..per_cpu-1,
+// each once, in counter order, and each on the CPU its text names. Otherwise
+// InvalidArgument naming the first failure of each CPU. It does not check the
+// stream's records: CheckRecorderStream does.
+absl::Status CheckMarkers(std::string_view bytes, int cpus, int per_cpu);
 
 // Ok when the stream is empty: the check of a guest whose recorder was made to
 // fail (dcfs_flight_recorder=fail, test/qemu/guest/flight_recorder.cc), which

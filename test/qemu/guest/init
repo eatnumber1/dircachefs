@@ -157,9 +157,9 @@ done
 # flight recorder (test/qemu/guest/flight_recorder.cc); finish() stops it.
 # Both calls stand in for lines this file had (this one, and finish()'s `sync`)
 # because the file is at its shell-line cap
-# (tools/repo_shape_guest_shell_lines.txt), which only shrinks. The recorder
-# never changes a verdict; flight_recorder is in /bin of every initramfs init
-# runs in (test/qemu/qemu_cc_test.bzl, BUILD.bazel).
+# (tools/repo_shape_guest_shell_lines.txt), which only shrinks. A recorder that
+# fails changes no verdict; flight_recorder is in /bin of every initramfs that
+# runs this init (test/qemu/qemu_cc_test.bzl, BUILD.bazel, dcfs/BUILD.bazel).
 flight_recorder start
 
 # run-qemu.sh's accelerator (kvm or tcg) as DCFS_ACCEL, for the rare check

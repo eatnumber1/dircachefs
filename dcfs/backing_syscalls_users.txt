@@ -37,6 +37,7 @@
 //test/qemu:cost_report
 //test/qemu:flight_channel_sender
 //test/qemu:flight_reader
+//test/qemu:flight_recorder
 //test/qemu:guest
 //test/qemu:guest_test_bin
 //test/qemu:kernel_facts_lib
@@ -66,11 +67,10 @@
 //dcfs:dir_cache_fs_fault_create_syscall_before_phase1_test_bin
 //dcfs:dir_cache_fs_fault_sites_test_bin
 //dcfs:dir_cache_fs_interrupt_sweep_test_bin
-//test/qemu:flight_recorder
-//test/qemu:flight_recorder_test_bin
 //test/qemu:flight_pages_test_bin
 //test/qemu:flight_probe_test_bin
 //test/qemu:flight_reader_test_bin
+//test/qemu:flight_recorder_test_bin
 //test/qemu:rename_observer_test_bin
 //test/qemu:rename_observer_test_btrfs_bin
 //test/qemu:rename_observer_test_xfs_bin
@@ -96,6 +96,7 @@
 //dcfs:session_loop_test_bin
 //dcfs:startup_channel_test_bin
 //dcfs:syscalls_process_test_bin
+//dcfs:syscalls_signals_test_bin
 //dcfs:syscalls_tcg_test_bin
 //dcfs:syscalls_test_bin
 //dcfs:umount_helper_test_bin

@@ -23,6 +23,14 @@ inline constexpr std::string_view kFlightRecorderFailureFile =
 // runs in a guest that has the virtio console (kFlightPort).
 inline constexpr std::string_view kFlightRecorderWord = "dcfs_flight_recorder";
 
+// The markers flight_recorder_test.cc writes, and the vCPUs it pins them to
+// (cpus = 2 in test/qemu/BUILD.bazel): flight_recorder_markers_check wants all
+// of them. 300 markers fill several pages: a print event takes about 44 bytes
+// of a 4096-byte page (flight_pages_test.cc), so about three pages and a
+// partial one.
+inline constexpr int kFlightMarkerCpus = 2;
+inline constexpr int kFlightMarkersPerCpu = 300;
+
 }  // namespace dcfs::testonly
 
 #endif  // TEST_QEMU_GUEST_FLIGHT_RECORDER_H_

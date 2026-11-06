@@ -173,7 +173,9 @@ def qemu_cc_test(
     data_pairs.append("../../bin/cost_report:$(location //test/qemu:cost_report)")
 
     # guest/init calls the flight recorder's start and stop in every guest.
-    data_pairs.append("../../bin/flight_recorder:$(location //test/qemu:flight_recorder)")
+    data_pairs.append(
+        "../../bin/flight_recorder:$(location //test/qemu:flight_recorder)",
+    )
     attribution_data = []
     if cost_attribution:
         attribution_data = [
@@ -269,7 +271,10 @@ def qemu_cc_test(
         flight_location = "$(location " + flight_check + ")"
         flight_args = ["--flight-check", flight_location]
     if flight_recorder:
-        flight_args = flight_args + ["--cmdline", "dcfs_flight_recorder=" + flight_recorder]
+        flight_args = flight_args + [
+            "--cmdline",
+            "dcfs_flight_recorder=" + flight_recorder,
+        ]
     cpus_args = ["--cpus", str(cpus)] if cpus > 1 else []
     cpu_tag = "cpu:%d" % cpus
     kill_args = []
