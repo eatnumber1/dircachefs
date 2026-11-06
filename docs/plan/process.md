@@ -94,8 +94,8 @@ this has happened.": the persistent lanes are the numbered lanes
 a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is a
 checkout made for a run. Land's `<lane>.gate` is the one other checkout a lane
 has ("2" in the proposal russ approved). No count per foreman bounds them: russ
-ended the cap in `parallelism-and-budget.md`, and that file says what bounds
-the lanes now.
+ended the cap that `parallelism-and-budget.md` set (2026-11-06), and that file
+says what bounds the lanes now.
 
 The trusted lanes are 1 to 26 as of 2026-11-06 (russ, 2026-11-06: "I think
 the issue was that you set up new lanes that I hadn't told Claude Code to
@@ -676,12 +676,12 @@ Bazel admission is always on: the gate has no switch (F214; see
     background loops and Bazel servers that are no longer needed.
 
   What has ended: **the per-foreman cap**, at most three warm checkouts per
-  foreman plus their gate checkouts (russ, 2026-10-31; about 900k inodes per
-  Bazel output base). russ ended it on 2026-11-06: "The intent of the lane limit
-  was to prevent machine overload. That reason is now gone entirely." The Bazel
-  gate's slots bound the machine's load, not a count of lanes; the lanes are the
-  trusted set of `numbered-trusted-lanes.md`, and their disk is Hopper's budget
-  (Main, 2026-11-06; in Main's words "F541's free-space floor and the per-lane
+  foreman plus their gate checkouts (russ, 2026-10-31). russ ended it on
+  2026-11-06: "The intent of the lane limit was to prevent machine overload.
+  That reason is now gone entirely." The Bazel gate's slots bound the machine's
+  load, not a count of lanes; the lanes are the trusted set of
+  `numbered-trusted-lanes.md`, and their disk is Hopper's budget (Main,
+  2026-11-06; in Main's words "F541's free-space floor and the per-lane
   output-base budget", neither yet in the repository).
 **Every Bazel invocation in the repository's tools, CI and tests goes through
 the Bazel gate, so the machine-wide limit on concurrent Bazel runs holds.** A
