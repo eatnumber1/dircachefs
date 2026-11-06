@@ -295,6 +295,19 @@ def delete_branch(config, host, path, name, is_lane, branch, sha):
                        sha)[0], "git update-ref -d refs/heads/%s" % branch)
 
 
+def landed_rebased(host, path, main_sha, sha):
+    """Whether every commit of the branch at sha has an equal patch on main.
+
+    land rebases a step and adds trailers, so its tip is not an ancestor of
+    main although the work is: `git cherry` marks such a commit `-` (F563).
+    A squash-merge still shows as not landed.
+    """
+    rc, out = git(host, path, "cherry", main_sha, sha)
+    lines = out.splitlines()
+    return rc == 0 and bool(lines) and all(
+        line.startswith("- ") for line in lines)
+
+
 def plan_branches(config, host, plan):
     repos = [("main checkout", config.repo, False)]
     if os.path.isdir(config.lanes_root):
@@ -333,6 +346,8 @@ def plan_branches(config, host, plan):
             where = "%s:%s" % (name, branch)
             on_main = host.run(["git", "merge-base", "--is-ancestor", sha,
                                 main_sha], cwd=path)[0] == 0
+            if not on_main:
+                on_main = landed_rebased(host, path, main_sha, sha)
             if branch == current:
                 plan.leave(where, "checked out", True)
             elif not on_main:

@@ -435,6 +435,32 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertNotIn("step-1.1", lane_fixture.git(self.main, "branch"))
         self.assertNotIn("step-1.1", lane_fixture.git(self.lane, "branch"))
 
+    def test_deletes_a_step_branch_whose_commits_landed_rebased(self):
+        # land rebases a step and adds trailers, so the branch tip is not
+        # an ancestor of main although every commit is on main (F563).
+        lane_fixture.git(self.lane, "checkout", "-q", "-b", "step-4.4")
+        work = lane_fixture.commit(self.lane, "4.4: work", "four", "4\n")
+        lane_fixture.git(self.lane, "checkout", "-q", "--detach")
+        lane_fixture.commit(self.main, "4.0: other", "other", "o\n")
+        lane_fixture.git(self.main, "fetch", "-q", self.lane, "step-4.4")
+        lane_fixture.git(self.main, "cherry-pick", work)
+
+        self.sweep("daily")
+
+        self.assertNotIn("step-4.4", lane_fixture.git(self.lane, "branch"))
+        self.assertNotIn("not an ancestor", self.summary("daily"))
+
+    def test_keeps_a_step_branch_with_a_commit_main_lacks(self):
+        lane_fixture.git(self.lane, "checkout", "-q", "-b", "step-4.4")
+        lane_fixture.commit(self.lane, "4.4: work", "four", "4\n")
+        lane_fixture.git(self.lane, "checkout", "-q", "--detach")
+        lane_fixture.commit(self.main, "4.0: other", "other", "o\n")
+
+        self.sweep("daily")
+
+        self.assertIn("step-4.4", lane_fixture.git(self.lane, "branch"))
+        self.assertIn("not an ancestor", self.summary("daily"))
+
     def test_keeps_unmerged_and_checked_out_branches_and_reports_them(self):
         lane_fixture.git(self.lane, "checkout", "-q", "-b", "step-9.9")
         lane_fixture.commit(self.lane, "9.9: work")
