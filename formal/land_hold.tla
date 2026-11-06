@@ -41,7 +41,7 @@
 (* which today's land breaks. Termination: every land ends merged or       *)
 (* refused. The bugs are in the cfgs of known_bugs/land_hold_*.cfg.        *)
 (***************************************************************************)
-EXTENDS Naturals, Integers
+EXTENDS Integers
 
 CONSTANTS
     Lands,      \* the branches that land
@@ -149,8 +149,7 @@ Stale(l) ==
                      /\ UNCHANGED <<main, moves, gatedOn, mergedOn, reason>>
          ELSE /\ pc' = [pc EXCEPT ![l] = "refused"]
               /\ reason' = [reason EXCEPT ![l] =
-                    IF Policy = "refuse" THEN "movedAgain"
-                    ELSE IF ~Clean[l] THEN "conflict"
+                    IF ~Clean[l] THEN "conflict"
                     ELSE IF ~Carries[l] THEN "uncarried"
                     ELSE "movedAgain"]
               /\ UNCHANGED <<main, moves, base, gatedOn, mergedOn, passes>>
@@ -179,8 +178,10 @@ OnePass == \A l \in Lands : passes[l] <= 1
 
 \* A branch is refused only for a reason, and the reason holds: a conflict,
 \* verdicts that do not carry, or main moved again after the one pass (so the
-\* gated base is behind main). Today's land (Policy = "refuse") says
-\* "movedAgain" after no pass at all, which fails the passes >= 1 test.
+\* gated base is behind main). The reason is computed the same under both
+\* policies, so only a refusal the policy had no reason for fails: today's
+\* land (Policy = "refuse") says "movedAgain" for a carried land after no
+\* pass at all, which fails the passes >= 1 test.
 RefusedForAReason ==
     \A l \in Lands :
         pc[l] = "refused" =>
