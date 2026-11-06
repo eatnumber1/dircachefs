@@ -8,7 +8,7 @@ An index of links, not copies: rules are homed once. The restart point is
 | Slice | What it does | State | Row |
 |---|---|---|---|
 | S0 | Brief, effort index, README row | in review | F553 |
-| S1 | Doc linter: line length, wrapping, citation forms, link validity, banned phrasings | queued | F554 |
+| S1 | Doc linter: line length, wrapping, citation forms, link validity, banned phrasings; first piece `ascii_only` (shrink-only list, rule ascii-only) | in review | F554 |
 | S2 | F300 mapping: each check names its rule file and the rule's `mechanized:` names the check, with a two-way `repo_shape` check (Church owns the rule side) | queued | F555 |
 | S3 | F301: rank the recurring finding classes of `review-findings.tsv` (with Knuth's recall data) and mechanize the most frequent; ranking done, [note](/docs/plan/notes/mechanization-finding-classes-2026-11-06.md) | running | F552 |
 | S4 | Clang-tidy configuration audit: which rules a stock check already covers | queued | F556 |
