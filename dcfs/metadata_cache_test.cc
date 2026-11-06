@@ -885,7 +885,8 @@ TEST_F(MetadataCacheTest, UpsertKeepsABirthTimeWithZeroSeconds) {
 
 // SameAttrs compares the birth time with the other attributes: a birth time
 // that differs in its nanoseconds alone is a difference, and the same one is
-// not.
+// not. A change time that alone differs is one too (the comparison before
+// the birth time's).
 TEST_F(MetadataCacheTest, SameAttrsComparesTheBirthTime) {
   constexpr uint64_t kBtimeIno = 44;
   struct statx stx = Stx(kBtimeIno, S_IFREG);

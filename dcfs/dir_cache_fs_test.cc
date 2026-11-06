@@ -5889,6 +5889,9 @@ TEST_F(DirCacheFSTest, ListingDoesNotReuseARowWithAnotherBirthTime) {
                 IsOk());
     OutOfBandRecorder recorder;
     observers_->Add(&recorder);
+    absl::Cleanup drop_recorder = [this, &recorder] {
+      observers_->Remove(&recorder);
+    };
     ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE directories SET "
                                       "children_complete = 0 WHERE inode = ",
                                       d)),
@@ -5896,7 +5899,6 @@ TEST_F(DirCacheFSTest, ListingDoesNotReuseARowWithAnotherBirthTime) {
 
     absl::StatusOr<std::vector<std::string>> names = List(d, false);
     ASSERT_OK_AND_ASSIGN(InodeId x_again, Id("x", d));
-    observers_->Remove(&recorder);
     EXPECT_THAT(names, IsOkAndHolds(UnorderedElementsAre(".", "..", "x")))
         << doctoring;
     EXPECT_NE(x_again, x) << doctoring;
@@ -5913,14 +5915,18 @@ TEST_F(DirCacheFSTest, IdentityCheckPassesARowWithoutABirthTime) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr before, cache::GetAttr(ctx_, f));
+  ASSERT_NE(cache::BtimeOrZero(before).tv_sec, 0) << "ext4 reports birth times";
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET btime_s = NULL, "
                                     "btime_ns = NULL WHERE id = ",
                                     f)),
               IsOk());
 
-  EXPECT_EQ(Open(f, O_RDONLY).first.error, 0);
+  auto [open, fh] = Open(f, O_RDONLY);
+  EXPECT_EQ(open.error, 0);
   ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
+  EXPECT_EQ(Release(f, fh).error, 0);
   Forget(f, 1);
 }
 
