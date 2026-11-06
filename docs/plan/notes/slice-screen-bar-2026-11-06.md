@@ -104,6 +104,41 @@ kept 13, after reading the code once per seed or so.
 4. **Mechanize the rule.** No escapes for that rule; a cost per rule in
    tooling, already Church's part 1.
 
+## The clean twin's false-alarm bar
+
+Church's design screens each slice on one clean twin, answered per rule, and
+sets no bar on its false alarms (Church, 2026-11-06: "that is part of what to
+derive"). Let f be the chance that one rule's answer on a clean change is a
+false finding, and N the rule answers in one round: rules per slice, times
+the slices that apply, times the families per round (13 x 3 x 2 = 78, say).
+
+**What a false alarm costs.** A change merges only on a round with no
+finding, so a change with no violation still merges on its first round only
+with probability (1 - f)^N, and each false finding costs an adjudication or
+a fix (and a fix may add a violation, beta above):
+
+| N | f = 0.005 | f = 0.01 | f = 0.02 |
+|---|---|---|---|
+| 26 | 0.88 clean, 0.13 false per round | 0.77, 0.26 | 0.59, 0.52 |
+| 78 | 0.68, 0.39 | 0.46, 0.78 | 0.21, 1.56 |
+| 156 | 0.46, 0.78 | 0.21, 1.56 | 0.04, 3.12 |
+
+So the bar on f is set by N, not by the slice: holding false findings to
+about half a finding per round needs f <= 0.5 / N, that is 0.019 at N = 26,
+0.0064 at 78 and 0.0032 at 156.
+
+**What a screen can prove.** No false alarm in n clean answers proves
+f <= 1 - 0.05^(1/n), about 3 / n: 0.21 for one twin of 13 rules, 0.074 for
+39 answers, 0.023 for 130, 0.0064 for 470. Proving the bar at N = 78 takes
+about 470 clean answers, 36 twins of 13 rules, per model: one twin per slice
+proves only that a model does not flag everything.
+
+**What C2 showed.** A clean twin must be clean. On C2 (2026-11-06), Opus
+flagged six of the eight units the corpus took as clean, merged changes;
+all six flags were real, checked at each unit's tip. A flag on a twin
+counts as a false alarm only after a hand check, and a twin built from a
+merged change needs that check before it is used.
+
 ## Recommendation
 
 - Keep Church's per-slice screen (1); it fairly separates models near 0.9
@@ -119,6 +154,12 @@ kept 13, after reading the code once per seed or so.
   natural escapes Church already plans, per model), and beta (fixes per
   round, a ledger column). Recompute this table when either is measured;
   the bar changes only if the measured escapes per change miss the target.
+- Bar the clean twin loosely in the screen (no rule of the slice flagged on
+  its twin; it catches a model that over-flags), and measure f where it is
+  cheap: every declined finding in the ledger is a false alarm, one per rule
+  answer of a real round. Hold the measured f to 0.5 / N for the N the
+  slicing gives, and drop or retune a model or a rule's wording that misses
+  it.
 
 ## Limits
 
@@ -207,4 +248,11 @@ if __name__ == "__main__":
         print(f"escapes p={p} v={v} blind={blind}: one {one:.2f}, two {two:.2f}")
     print(f"alternating two, p=0.79 v=8 blind=0.05: "
           f"{rounds(0.79, 8, 0.4, 0.05, 2, alternate=True):.2f}")
+    for n in (13, 39, 130, 470):
+        print(f"no false alarm in {n} answers: f <= {1 - 0.05 ** (1 / n):.4f}")
+    for big_n in (26, 78, 156):
+        for f in (0.005, 0.01, 0.02):
+            print(f"N={big_n} f={f}: clean round {(1 - f) ** big_n:.2f}, "
+                  f"false per round {f * big_n:.2f}")
+        print(f"N={big_n}: f <= {0.5 / big_n:.4f}")
 ```
