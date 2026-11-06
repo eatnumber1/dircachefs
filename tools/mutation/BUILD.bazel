@@ -98,6 +98,7 @@ py_test(
     deps = [":mutate_lib"],
 )
 
+# The ten-module chain of formal/dcfs.tla, parsed by tla_operators_test.
 DCFS_MODULES = [
     "//formal:dcfs_base.tla",
     "//formal:dcfs_ns_reads.tla",

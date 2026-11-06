@@ -12,6 +12,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":combined.bzl", "combined_tests")
 load(":tlc_classes.bzl", "tlc_class")
 
+# The ten-module dcfs.tla chain; srcs of every tlc_test.
 DCFS_MODULES = [
     "dcfs_base.tla",
     "dcfs_ns_reads.tla",
@@ -25,6 +26,7 @@ DCFS_MODULES = [
     "dcfs.tla",
 ]
 
+# The model's sources: the MC roots plus the chain.
 MODEL = [
     "MC.tla",
     "MClitmus.tla",
