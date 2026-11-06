@@ -15,37 +15,66 @@ Lamport queued lands by hand.
   `merge_lane.with_untracked_of` lists and copies untracked files, and a claim
   that vanished between the two would refuse the holder's own merge). It holds
   one claim file per land, named by its ticket, and a file `seq`.
-- **The ticket.** A land takes a ticket in one critical section under a flock
-  of `seq.lock`: it creates a claim file (a temporary name) and locks it,
-  reads `seq`, writes `seq + 1`, links the claim in as `<ticket>` and releases
-  `seq.lock`. The number comes from `seq`, never from the files present, so a
-  number is never reused: a land that read an empty directory and stalled
-  cannot create a ticket that an earlier land already released (the bug
-  `reuse`, the pick-then-create race). The claim appears whole, already
-  locked, with no empty moment (publishing is `link(2)` of a finished file, or
-  `renameat2` with `RENAME_NOREPLACE`), so no reader sees a claim without a
-  holder. A land killed inside the section leaves no claim and holds no lock.
-  Claim names are compared as numbers, not as strings (`10` after `9`).
+- **The ticket.** A land takes a ticket in the section that
+  `tools/agents/foreman_session.py` already implements and
+  `formal/foreman_inbox.tla` models (one way to do each thing: land reuses
+  that code path, it does not write a second). Under a flock of `seq.lock`
+  ([flock(2)]) it opens an unnamed file (`O_TMPFILE`, [open(2)]) and locks it,
+  reads `seq`, writes `seq + 1` to a temporary file and renames it over `seq`
+  ([rename(2)]; never an in-place truncate and write, which a kill between
+  leaves empty so that the numbers start again: the bug `inPlaceSeq`, caught
+  by `NeverReused`), links the file in as `<ticket>` ([linkat(2)]) and only
+  then releases `seq.lock`: lock before link (a linked claim not yet locked
+  looks dead: `lockAfterLink`), link before unlock (else a later ticket can
+  link and enter first: `linkAfterUnlock`). `EEXIST` from the link, or a
+  `seq` that does not parse, refuses: the land fails and does not retry. The
+  number comes from `seq`, never from the files present, so a number is never
+  reused (the bug `reuse`, the pick-then-create race). The claim appears
+  whole, already locked, with no empty moment, so no reader sees a claim
+  without a holder. A land killed inside the section holds no lock after it
+  (the kernel drops it); it leaves no claim if it died before the link, a gap
+  in the numbers if it died after the `seq` write, and a whole dead claim,
+  reaped as any, if it died after the link. Claim names are compared as
+  numbers, not as strings (`10` after `9`).
 - **Liveness.** A claim is live while a process holds its flock: the land, and
   during step 5 the `merge_lane` child, which inherits the descriptor
   (`pass_fds`). The kernel drops the lock when the last holder dies. There is
   no pid, no pid file, no start time: those fail in another pid namespace, on
   a recycled pid and for a child that outlives its parent (the bug
-  `pidLiveness`). The lock is taken after `land.py`'s `hand_over` (its
-  `execvp` closes close-on-exec descriptors), so the ticket is taken at the
-  start of the handed-over process, before step 1 runs.
+  `pidLiveness`). The lock is taken after `land.py`'s `hand_over` returns
+  (`land.py:682-686` runs step 1 and then `hand_over` in every process, and
+  its `execvp` would close a lock taken earlier or leave a first claim dead),
+  so the ticket is taken after `hand_over` and before step 2 or 3. What the
+  flock needs of the code, each an error that makes a claim wrongly live
+  (blocks for ever) or wrongly dead (breaks mutual exclusion):
+  - `flock(2)`, never `lockf` or `fcntl` record locks: a record lock drops
+    when the process closes any descriptor of the file and a forked child does
+    not inherit it;
+  - a woken waiter closes the descriptor it was woken on before it looks
+    again: flock conflicts between two descriptions of one process, so a
+    re-look that opens the claim again would wait on itself; a prober or
+    reaper unlinks and then closes at once;
+  - the descriptor is non-inheritable except across the `merge_lane` command:
+    `run_step_command` (`land.py:227-234`) also runs Bazel, so `pass_fds` is
+    passed per call; a copy in the Bazel server or in a detached `git gc`
+    keeps a dead claim live; `merge_lane`'s `run` keeps the default
+    `close_fds`;
+  - the claim directory is on a local filesystem (flock(2) NOTES: on NFS it
+    is emulated with byte-range locks).
 - **The wait.** A land proceeds when no live claim has a lower ticket. It waits
   with a blocking flock on the next lower live claim, which the kernel wakes on
   release or death; it then looks again. There is no polling, and no event to
   lose: an inotify wait would lose a release between the look and the sleep,
   and a dead holder makes no event at all (the bug `edgeWake`).
 - **Removal.** A claim is unlinked once `merge_lane` has exited, including its
-  reset path (`Release`; the bug `releaseEarly`), by the land or, when the land
-  was killed, by the exit of the child. A land that fails (red presubmit,
-  conflict, verdicts that do not carry) unlinks its own claim (`Fail`). A
-  waiter that can take the flock of a claim exclusively knows the owner is dead
-  and unlinks it (`Reap`); two reapers are harmless (unlink of a missing
-  file), and none can remove a live claim, since it would not get the flock.
+  reset path (`Release`; the bug `releaseEarly`), by the land. When the land was
+  killed, `merge_lane` knows no claims: the exit of the child drops the lock,
+  the claim is dead and a waiter reaps it (`Reap`). A land that fails (red
+  presubmit, conflict, verdicts that do not carry) unlinks its own claim
+  (`Fail`). A waiter that can take the flock of a claim exclusively knows
+  the owner is dead and unlinks it (`Reap`); two reapers are harmless (unlink
+  of a missing file), and none can remove a live claim, since it would not
+  get the flock.
 - **Scope.** `"345"` (the design): the claim covers the presubmit (step 3),
   the check (4) and the merge (5), and the land rebases onto main when it
   enters, so it gates on the main it merges onto. `"45"` covers the check and
@@ -63,11 +92,14 @@ lands: russ's own commits, a direct `merge_lane` run or a land still running
 the `land.py` of before the queue. A land that finds main moved gates again
 whatever the scope (F549, F584), which is not counted as a loss to a race.
 
-The actions: `Start` is the ticket section, `Enter` the wait that ends when the
-claim is the lowest live one, `Gate` is `run_presubmit` and `run_check`,
+The actions: `Lock`, `WriteSeq` and `Link` are the ticket section, `Enter` the
+wait that ends when the claim is the lowest live one, `Gate` is
+`run_presubmit` and `run_check`,
 `BeginMerge` starts `merge_lane` (when main is the gated base), `FinishMerge` is
 its `git merge --ff-only` and exit, `MergeRefused` its refusal when main moved
-since it started, `Release` the unlink, `Stale` the refusal of step 4 or 5 that
+since it started (today `land.py` fails on a refusal, `land.py:512-515`; the
+model regates a live land, a choice the code must make, and a killed land's
+claim is dead), `Release` the unlink, `Stale` the refusal of step 4 or 5 that
 F549/F584 turn into a regate, `Fail` a failure of the land's own, `Die` a
 killed land and `Reap` the unlink of a dead claim. A land killed while
 `merge_lane` runs keeps its claim live: the child goes on, and moves main.
@@ -75,12 +107,14 @@ killed land and `Reap` the unlink of a dead claim. A land killed while
 ## What it checks
 
 - `MutualExclusion`: at most one process group holds the queue.
+- `NeverReused`: no number is linked twice (a history set).
 - `Fifo`: the holder has the lowest live ticket.
 - `NoStaleMerge`: what merged was gated on the main it merged onto. This is
   `merge_lane`'s fast-forward check at work, not the lock's (the bug
   `noFFCheck`).
 - `NoRaceLoss`: no gate went stale because another land merged.
-- `Termination`: every land ends merged and released, failed or dead. It
+- `Termination`: every land ends merged and released, failed or dead. `Fail`
+  is outside the fairness set, so a stuck land is not made to fail. It
   assumes that no live holder hangs (`land.py` has no timeout: the way out is
   that someone kills the land, `Die`, and the claim list says who holds the
   queue) and that main moves outside the lands at most `MaxMoves` times, which
@@ -100,6 +134,9 @@ killed land and `Reap` the unlink of a dead claim. A land killed while
 | `release_early` | the claim goes when `merge_lane` starts | `NoRaceLoss` |
 | `edge_wake` | a waiter sleeps on a release event | `Termination` |
 | `no_ff_check` | `merge_lane` merges without the fast-forward check | `NoStaleMerge` |
+| `in_place_seq` | `seq` truncated, then written in place | `NeverReused` |
+| `link_after_unlock` | `seq.lock` released before the link | `MutualExclusion` |
+| `lock_after_link` | the claim linked before it is locked | `MutualExclusion` |
 
 Two witnesses (`MC_land_lock_reach_*.cfg`) are expected violated: a land merges
 after it waited behind another (`waited` is a history variable), and a land
@@ -113,3 +150,8 @@ The model has no clean/carries cases (`land_hold.tla` has them) and bounds the
 regates by `MaxMoves` alone. A claim is an exact oracle of liveness in the
 model (the flock); what the flock needs of the code is above: take it before
 publishing, keep it in the child, take it after `hand_over`.
+
+[flock(2)]: https://man7.org/linux/man-pages/man2/flock.2.html
+[open(2)]: https://man7.org/linux/man-pages/man2/open.2.html
+[rename(2)]: https://man7.org/linux/man-pages/man2/rename.2.html
+[linkat(2)]: https://man7.org/linux/man-pages/man2/link.2.html

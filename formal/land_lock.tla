@@ -15,14 +15,19 @@
 (*    by its ticket (compared as a number), and a file `seq` with the next *)
 (*    ticket;                                                              *)
 (*  - a land takes its ticket in one critical section under a flock of     *)
-(*    `seq.lock`: it locks a new file, reads `seq`, writes `seq + 1`,      *)
-(*    links the file in as `<ticket>` (the claim appears whole, already    *)
-(*    locked, with no empty moment) and releases `seq.lock`. The number    *)
-(*    comes from `seq`, never from the files present, so a number is never *)
-(*    reused. A land killed inside the section leaves no claim and holds   *)
-(*    no lock: the section is atomic for the others, which is why Start is *)
-(*    one step (the bug "reuse" replaces it with the pick-then-create of a *)
-(*    number derived from the files);                                      *)
+(*    `seq.lock` (the section of tools/agents/foreman_session.py, modeled  *)
+(*    in formal/foreman_inbox.tla): it opens an O_TMPFILE and locks it,    *)
+(*    reads `seq`, writes `seq + 1` to a temporary file and renames it     *)
+(*    over `seq` (never in place), links the file in as `<ticket>` (the    *)
+(*    claim appears whole, already locked; an existing name, EEXIST,       *)
+(*    refuses) and only then releases `seq.lock`. An unreadable `seq`      *)
+(*    refuses. The number comes from `seq`, never from the files present, *)
+(*    so a number is never reused. A land killed inside the section holds  *)
+(*    no lock and leaves no claim, at worst a gap in the numbers. The      *)
+(*    steps are Lock (with the read), WriteSeq, Link; the bugs are         *)
+(*    "inPlaceSeq" (truncate, then write), "linkAfterUnlock" (release,     *)
+(*    then link), "lockAfterLink" (link, then lock the file) and "reuse"   *)
+(*    (a number derived from the files, picked and then created);          *)
 (*  - a claim is LIVE while a process holds its flock: the land, and after *)
 (*    step 5 starts, the merge_lane child that inherits the file          *)
 (*    descriptor. The kernel drops the lock when the last holder dies.    *)
@@ -33,8 +38,10 @@
 (*    a blocking flock on the next lower live claim, which the kernel      *)
 (*    wakes on release or death, so there is no polling and no lost       *)
 (*    wake-up (the bug "edgeWake" waits on an event instead);              *)
-(*  - the claim is removed after merge_lane has exited (Release), by the   *)
-(*    land or, when the land was killed, by the exit of the child.         *)
+(*  - the claim is removed after merge_lane has exited (Release) by the    *)
+(*    land. When the land was killed, merge_lane knows no claims: the exit *)
+(*    of the child drops the lock, the claim is dead and a waiter reaps    *)
+(*    it (Reap).                                                           *)
 (*                                                                         *)
 (* Scope says how much of the land the claim covers:                       *)
 (*   "345": from the presubmit (step 3) through the merge (step 5). The    *)
@@ -51,20 +58,25 @@
 (* loss to a race. A loss to a race is a stale gate whose base was left by *)
 (* another land's merge.                                                   *)
 (*                                                                         *)
-(* The actions stand for: Start = the ticket section (after land.py's      *)
-(* hand_over, whose execvp would close a lock taken earlier); Enter = the  *)
+(* The actions stand for: Lock, WriteSeq, Link = the ticket section (after *)
+(* land.py's hand_over returns, which runs after step 1 in every process;  *)
+(* an execvp would close a lock taken earlier); Enter = the                *)
 (* wait that ends when the claim is the lowest live one; Gate =            *)
 (* run_presubmit and run_check; BeginMerge = merge_lane starts as a child  *)
 (* of the land (it starts when main is the gated base); FinishMerge = it   *)
 (* moves main by `git merge --ff-only` and exits, MergeRefused if main     *)
-(* moved since it started; Release = the claim is unlinked; Stale = the    *)
+(* moved since it started (the land fails then, as land.py does at         *)
+(* lines 512-515; a refused merge of a killed land ends with the child, its *)
+(* claim dead); Release = the claim is unlinked; Stale = the               *)
 (* refusal of step 4 or 5 that F549/F584 turn into a regate; Fail = a red  *)
 (* presubmit, a conflict or uncarried verdicts: the                        *)
-(* land removes its own claim and ends; Die = a killed land (its claim     *)
+(* land removes its own claim and ends (not in the fairness set: a stuck   *)
+(* land is not made to fail); Die = a killed land (its claim               *)
 (* stays, its flock is gone unless the merge child holds it); Reap = a     *)
 (* waiter unlinks a dead claim.                                            *)
 (*                                                                         *)
-(* MutualExclusion: at most one process group holds the queue. Fifo: the   *)
+(* NeverReused: no number is linked twice. MutualExclusion: at most one   *)
+(* process group holds the queue. Fifo: the                                *)
 (* holder has the lowest live ticket. NoStaleMerge: what merged was gated  *)
 (* on the main it merged onto; it comes from merge_lane's fast-forward     *)
 (* check, not from the lock (the bug noFFCheck). NoRaceLoss: no gate went  *)
@@ -95,7 +107,13 @@ CONSTANTS
     \*                  has exited;
     \*   "edgeWake":    a waiter sleeps until an event of a release, and a
     \*                  release between its look and its sleep is lost;
-    \*   "noFFCheck":   merge_lane merges without the fast-forward check.
+    \*   "noFFCheck":   merge_lane merges without the fast-forward check;
+    \*   "inPlaceSeq":  `seq` is truncated and then written in place, so a
+    \*                  land killed between leaves it empty and the numbers
+    \*                  start again;
+    \*   "linkAfterUnlock": the claim is linked after seq.lock is released;
+    \*   "lockAfterLink":  the claim is linked, then locked, so it looks dead
+    \*                  for a moment.
     Bug
 
 VARIABLES
@@ -116,18 +134,23 @@ VARIABLES
     killed,      \* [Lands -> BOOLEAN]: the land's process was killed
     mergedOn,    \* [Lands -> Nat]: the main the fast-forward moved (0 before)
     waited,      \* [Lands -> BOOLEAN]: the land queued behind a holder
-    wake         \* [Lands -> {"awake", "looked", "asleep"}] (bug "edgeWake")
+    wake,        \* [Lands -> {"awake", "looked", "asleep"}] (bug "edgeWake")
+    hist         \* [set |-> numbers linked so far, bad |-> linked twice]
 
 vars == <<main, moves, landMerges, deaths, fails, pc, ticket, next, pick, base,
-          baseMerges, gatedOn, raced, killed, mergedOn, waited, wake>>
+          baseMerges, gatedOn, raced, killed, mergedOn, waited, wake, hist>>
 
-Pcs == {"idle", "picked", "queued", "gating", "gated", "merging", "merged",
-        "failed", "dead"}
+Pcs == {"idle", "picked", "sec1", "sec1t", "sec2", "sec3", "linked", "queued",
+        "gating", "gated", "merging", "merged", "failed", "dead"}
+
+\* The land holds seq.lock (the ticket section, before the unlock).
+InSection(l) == pc[l] \in {"sec1", "sec1t", "sec2"}
+SectionHeld == \E m \in Lands : InSection(m)
 
 \* The land has ended; a dead land's claim may still stand.
 Done(l) ==
     \/ pc[l] \in {"failed", "dead"}
-    \/ pc[l] = "merged" /\ ticket[l] = 0
+    \/ pc[l] = "merged" /\ (ticket[l] = 0 \/ killed[l])
 
 \* The claim is live: a process holds its flock. A land killed during step 5
 \* still has its merge child holding it, unless liveness comes from the pid.
@@ -135,10 +158,18 @@ LiveClaim(m) ==
     /\ ticket[m] > 0
     /\ IF Bug = "neverDead" THEN TRUE
        ELSE IF Bug = "pidLiveness" THEN ~killed[m]
-       ELSE pc[m] # "dead"
+       ELSE /\ pc[m] # "dead"
+            \* the child of a killed land has exited
+            /\ ~(pc[m] = "merged" /\ killed[m])
+            \* the claim is linked and not yet locked (bug "lockAfterLink")
+            /\ ~(pc[m] = "linked")
 
 \* The land holds the queue: it gates, or merge_lane runs for it.
-Holds(l) == ticket[l] > 0 /\ pc[l] \in {"gating", "gated", "merging", "merged"}
+Holds(l) ==
+    /\ ticket[l] > 0
+    /\ pc[l] \in {"gating", "gated", "merging", "merged"}
+    \* a killed land's child has exited
+    /\ ~(pc[l] = "merged" /\ killed[l])
 
 \* No live claim stands in front of l.
 Lowest(l) == \A m \in Lands \ {l} : ~LiveClaim(m) \/ ticket[m] > ticket[l]
@@ -174,6 +205,7 @@ TypeOK ==
     /\ mergedOn \in [Lands -> Nat]
     /\ waited \in [Lands -> BOOLEAN]
     /\ wake \in [Lands -> {"awake", "looked", "asleep"}]
+    /\ hist.set \subseteq Nat /\ hist.bad \in BOOLEAN
 
 Init ==
     /\ main = 0
@@ -193,14 +225,16 @@ Init ==
     /\ mergedOn = [l \in Lands |-> 0]
     /\ waited = [l \in Lands |-> FALSE]
     /\ wake = [l \in Lands |-> "awake"]
+    /\ hist = [set |-> {}, bad |-> FALSE]
 
 \* Another commit reaches main.
 Move ==
     /\ moves < MaxMoves
     /\ moves' = moves + 1
     /\ main' = main + 1
-    /\ UNCHANGED <<landMerges, deaths, fails, pc, ticket, next, pick, base,
-                   baseMerges, gatedOn, raced, killed, mergedOn, waited, wake>>
+    /\ UNCHANGED <<hist, landMerges, deaths, fails, pc, ticket, next, pick,
+                   base, baseMerges, gatedOn, raced, killed, mergedOn, waited,
+                   wake>>
 
 \* Release wakes the waiters that sleep on an event (bug "edgeWake").
 WakeAll ==
@@ -217,17 +251,83 @@ TakeTicket(l) ==
 \* the main it finds, with no claim.
 Start(l) ==
     /\ pc[l] = "idle"
+    /\ Scope = "45"
+    /\ pc' = [pc EXCEPT ![l] = "gating"]
+    /\ base' = [base EXCEPT ![l] = main]
+    /\ baseMerges' = [baseMerges EXCEPT ![l] = landMerges]
+    /\ UNCHANGED <<hist, ticket, next, waited, main, moves, landMerges,
+                   deaths, fails, pick, gatedOn, raced, killed, wake,
+                   mergedOn>>
+
+\* The ticket section of Scope "345", in steps. Lock: seq.lock is taken (one
+\* holder; the kernel drops it if the holder dies) and `seq` is read.
+Lock(l) ==
+    /\ pc[l] = "idle"
+    /\ Scope = "345"
     /\ Bug # "reuse"
-    /\ IF Scope = "345"
-         THEN /\ pc' = [pc EXCEPT ![l] = "queued"]
-              /\ TakeTicket(l)
-              /\ UNCHANGED <<base, baseMerges>>
-         ELSE /\ pc' = [pc EXCEPT ![l] = "gating"]
-              /\ base' = [base EXCEPT ![l] = main]
-              /\ baseMerges' = [baseMerges EXCEPT ![l] = landMerges]
-              /\ UNCHANGED <<ticket, next, waited>>
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, pick, gatedOn,
-                   raced, killed, wake, mergedOn>>
+    /\ ~SectionHeld
+    /\ pc' = [pc EXCEPT ![l] = "sec1"]
+    /\ pick' = [pick EXCEPT ![l] = next]
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, ticket, next,
+                   base, baseMerges, gatedOn, raced, killed, mergedOn, waited,
+                   wake>>
+
+\* Bug "inPlaceSeq": `seq` is truncated first; read as empty it counts from 1.
+Truncate(l) ==
+    /\ Bug = "inPlaceSeq"
+    /\ pc[l] = "sec1"
+    /\ pc' = [pc EXCEPT ![l] = "sec1t"]
+    /\ next' = 1
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, ticket, pick,
+                   base, baseMerges, gatedOn, raced, killed, mergedOn, waited,
+                   wake>>
+
+\* `seq + 1` is written: a temporary file renamed over `seq`, one step (in the
+\* bug, the write that follows the truncate).
+WriteSeq(l) ==
+    /\ \/ pc[l] = "sec1" /\ Bug # "inPlaceSeq"
+       \/ pc[l] = "sec1t"
+    /\ pc' = [pc EXCEPT ![l] = "sec2"]
+    /\ next' = pick[l] + 1
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, ticket, pick,
+                   base, baseMerges, gatedOn, raced, killed, mergedOn, waited,
+                   wake>>
+
+\* The claim is linked under the number read, and seq.lock released. EEXIST
+\* refuses: the land fails. Bug "linkAfterUnlock": the lock goes first (sec3
+\* then links). Bug "lockAfterLink": the claim is linked but not yet locked.
+Link(l) ==
+    /\ \/ pc[l] = "sec2" /\ Bug # "linkAfterUnlock"
+       \/ pc[l] = "sec3"
+    /\ IF \E m \in Lands : ticket[m] = pick[l]
+         THEN /\ pc' = [pc EXCEPT ![l] = "failed"]
+              /\ UNCHANGED <<hist, ticket, waited>>
+         ELSE /\ pc' = [pc EXCEPT ![l] = IF Bug = "lockAfterLink"
+                                           THEN "linked" ELSE "queued"]
+              /\ ticket' = [ticket EXCEPT ![l] = pick[l]]
+              /\ waited' = [waited EXCEPT ![l] =
+                                \E m \in Lands \ {l} : Holds(m)]
+              /\ hist' = [set |-> hist.set \cup {pick[l]},
+                          bad |-> hist.bad \/ pick[l] \in hist.set]
+    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, next, pick, base,
+                   baseMerges, gatedOn, raced, killed, mergedOn, wake>>
+
+\* Bug "linkAfterUnlock": seq.lock goes before the link.
+Unlock(l) ==
+    /\ Bug = "linkAfterUnlock"
+    /\ pc[l] = "sec2"
+    /\ pc' = [pc EXCEPT ![l] = "sec3"]
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, ticket, next,
+                   pick, base, baseMerges, gatedOn, raced, killed, mergedOn,
+                   waited, wake>>
+
+\* Bug "lockAfterLink": the claim is locked after it was linked.
+LockLate(l) ==
+    /\ pc[l] = "linked"
+    /\ pc' = [pc EXCEPT ![l] = "queued"]
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, ticket, next,
+                   pick, base, baseMerges, gatedOn, raced, killed, mergedOn,
+                   waited, wake>>
 
 \* Bug "reuse": the land reads the directory and picks the highest number
 \* plus one; the claim is created later, and fails if the number is taken.
@@ -237,21 +337,22 @@ StartPick(l) ==
     /\ pc[l] = "idle"
     /\ pc' = [pc EXCEPT ![l] = "picked"]
     /\ pick' = [pick EXCEPT ![l] = Highest + 1]
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, ticket, next, base,
-                   baseMerges, gatedOn, raced, killed, mergedOn, waited, wake>>
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, ticket, next,
+                   base, baseMerges, gatedOn, raced, killed, mergedOn, waited,
+                   wake>>
 
 StartCreate(l) ==
     /\ Bug = "reuse"
     /\ pc[l] = "picked"
     /\ IF \E m \in Lands : ticket[m] = pick[l]
          THEN /\ pc' = [pc EXCEPT ![l] = "idle"]
-              /\ UNCHANGED <<ticket, waited>>
+              /\ UNCHANGED <<hist, ticket, waited>>
          ELSE /\ pc' = [pc EXCEPT ![l] = "queued"]
               /\ ticket' = [ticket EXCEPT ![l] = pick[l]]
               /\ waited' = [waited EXCEPT ![l] =
                                 \E m \in Lands \ {l} : Holds(m)]
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, next, pick, base,
-                   baseMerges, gatedOn, raced, killed, mergedOn, wake>>
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, next, pick,
+                   base, baseMerges, gatedOn, raced, killed, mergedOn, wake>>
 
 \* The claim is the first in the queue: in "345" the land rebases onto main
 \* and gates; in "45" it holds the queue for the check and the merge. With
@@ -266,9 +367,9 @@ Enter(l) ==
               /\ baseMerges' = [baseMerges EXCEPT ![l] = landMerges]
               /\ UNCHANGED gatedOn
          ELSE /\ pc' = [pc EXCEPT ![l] = "gated"]
-              /\ UNCHANGED <<base, baseMerges, gatedOn>>
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, ticket, next, pick,
-                   raced, killed, mergedOn, waited, wake>>
+              /\ UNCHANGED <<hist, base, baseMerges, gatedOn>>
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, ticket, next,
+                   pick, raced, killed, mergedOn, waited, wake>>
 
 \* Bug "edgeWake": the land looks at the queue and sees a live claim in
 \* front, then goes to sleep until an event of a release. The look and the
@@ -279,17 +380,17 @@ Look(l) ==
     /\ wake[l] = "awake"
     /\ ~Lowest(l)
     /\ wake' = [wake EXCEPT ![l] = "looked"]
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, pc, ticket, next,
-                   pick, base, baseMerges, gatedOn, raced, killed, mergedOn,
-                   waited>>
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, pc, ticket,
+                   next, pick, base, baseMerges, gatedOn, raced, killed,
+                   mergedOn, waited>>
 
 Sleep(l) ==
     /\ Bug = "edgeWake"
     /\ wake[l] = "looked"
     /\ wake' = [wake EXCEPT ![l] = "asleep"]
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, pc, ticket, next,
-                   pick, base, baseMerges, gatedOn, raced, killed, mergedOn,
-                   waited>>
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, pc, ticket,
+                   next, pick, base, baseMerges, gatedOn, raced, killed,
+                   mergedOn, waited>>
 
 \* The presubmit and the check pass on the base. In "45" the presubmit has
 \* run without the queue, and the land takes a ticket for the check.
@@ -297,11 +398,11 @@ Gate(l) ==
     /\ pc[l] = "gating"
     /\ IF Scope = "345"
          THEN /\ pc' = [pc EXCEPT ![l] = "gated"]
-              /\ UNCHANGED <<ticket, next, waited>>
+              /\ UNCHANGED <<hist, ticket, next, waited>>
          ELSE /\ pc' = [pc EXCEPT ![l] = "queued"]
               /\ TakeTicket(l)
     /\ gatedOn' = [gatedOn EXCEPT ![l] = base[l]]
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, pick, base,
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, pick, base,
                    baseMerges, raced, killed, wake, mergedOn>>
 
 \* merge_lane starts. It fast-forwards main only if main is the gated base
@@ -314,8 +415,9 @@ BeginMerge(l) ==
     /\ pc' = [pc EXCEPT ![l] = "merging"]
     /\ ticket' = [ticket EXCEPT ![l] =
                     IF Bug = "releaseEarly" THEN 0 ELSE ticket[l]]
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, next, pick, base,
-                   baseMerges, gatedOn, raced, killed, mergedOn, waited, wake>>
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, next, pick,
+                   base, baseMerges, gatedOn, raced, killed, mergedOn, waited,
+                   wake>>
 
 \* merge_lane exits after it moved main. Whether the land is alive or was
 \* killed meanwhile, the child runs to its end.
@@ -326,29 +428,34 @@ FinishMerge(l) ==
     /\ mergedOn' = [mergedOn EXCEPT ![l] = main]
     /\ main' = main + 1
     /\ landMerges' = landMerges + 1
-    /\ UNCHANGED <<moves, deaths, fails, ticket, next, pick, base, baseMerges,
-                   gatedOn, raced, killed, waited, wake>>
+    /\ UNCHANGED <<hist, moves, deaths, fails, ticket, next, pick, base,
+                   baseMerges, gatedOn, raced, killed, waited, wake>>
 
-\* merge_lane's `git merge --ff-only` refuses: main moved since the gate. The
-\* land is back at its gated state and rebases again (Stale).
+\* merge_lane's `git merge --ff-only` refuses: main moved since the gate. A
+\* live land goes back to its gated state and rebases again (Stale): that is a
+\* choice the code must make, since today land.py fails on a refusal
+\* (land.py:512-515) and does not regate. A killed land's child exits and
+\* its claim is dead.
 MergeRefused(l) ==
     /\ pc[l] = "merging"
     /\ Bug # "noFFCheck"
     /\ gatedOn[l] # main
-    /\ pc' = [pc EXCEPT ![l] = "gated"]
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, ticket, next, pick,
-                   base, baseMerges, gatedOn, raced, killed, mergedOn, waited,
-                   wake>>
+    /\ pc' = [pc EXCEPT ![l] = IF killed[l] THEN "dead" ELSE "gated"]
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, ticket, next,
+                   pick, base, baseMerges, gatedOn, raced, killed, mergedOn,
+                   waited, wake>>
 
-\* The claim is unlinked once merge_lane has exited: by the land, or by the
-\* exit of the child when the land was killed.
+\* The claim is unlinked once merge_lane has exited, by the land. A killed
+\* land's claim is dead once the child exited and is reaped (Reap).
 Release(l) ==
     /\ pc[l] = "merged"
+    /\ ~killed[l]
     /\ ticket[l] > 0
     /\ ticket' = [ticket EXCEPT ![l] = 0]
     /\ WakeAll
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, pc, next, pick, base,
-                   baseMerges, gatedOn, raced, killed, mergedOn, waited>>
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, pc, next,
+                   pick, base, baseMerges, gatedOn, raced, killed, mergedOn,
+                   waited>>
 
 \* Main moved past the gated base: the land rebases onto it and gates again
 \* (F549, F584). In "345" it keeps its claim; in "45" it leaves the queue,
@@ -362,8 +469,8 @@ Stale(l) ==
     /\ baseMerges' = [baseMerges EXCEPT ![l] = landMerges]
     /\ raced' = [raced EXCEPT ![l] = raced[l] \/ baseMerges[l] # landMerges]
     /\ ticket' = [ticket EXCEPT ![l] = IF Scope = "345" THEN ticket[l] ELSE 0]
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, next, pick, gatedOn,
-                   killed, mergedOn, waited, wake>>
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, next, pick,
+                   gatedOn, killed, mergedOn, waited, wake>>
 
 \* A live land ends by a failure of its own (a red presubmit, a conflict,
 \* verdicts that do not carry): it unlinks its claim.
@@ -374,42 +481,51 @@ Fail(l) ==
     /\ pc' = [pc EXCEPT ![l] = "failed"]
     /\ ticket' = [ticket EXCEPT ![l] = 0]
     /\ WakeAll
-    /\ UNCHANGED <<main, moves, landMerges, deaths, next, pick, base,
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, next, pick, base,
                    baseMerges, gatedOn, raced, killed, mergedOn, waited>>
 
 \* A land is killed. Before merge_lane starts its claim stays and its flock
 \* is gone. While merge_lane runs, the child goes on and keeps the lock until
 \* it exits (only the land's process died, which the flag records).
+\* A land cannot die in "merged" before its Release in a way that matters: it
+\* would be Release plus Reap. Killed in the ticket section it holds no lock
+\* and no claim, or in the bug a claim not yet locked, and `seq` is as the
+\* last step left it.
 Die(l) ==
-    /\ pc[l] \in {"idle", "picked", "queued", "gating", "gated", "merging"}
+    /\ pc[l] \in {"idle", "picked", "sec1", "sec1t", "sec2", "sec3", "linked",
+                  "queued", "gating", "gated", "merging"}
     /\ deaths < MaxDeaths
     /\ deaths' = deaths + 1
     /\ killed' = [killed EXCEPT ![l] = TRUE]
     /\ pc' = [pc EXCEPT ![l] = IF pc[l] = "merging" THEN "merging" ELSE "dead"]
-    /\ UNCHANGED <<main, moves, landMerges, fails, ticket, next, pick, base,
-                   baseMerges, gatedOn, raced, mergedOn, waited, wake>>
+    /\ UNCHANGED <<hist, main, moves, landMerges, fails, ticket, next, pick,
+                   base, baseMerges, gatedOn, raced, mergedOn, waited, wake>>
 
 \* A waiter takes the flock of a dead claim and unlinks it.
 Reap(m) ==
-    /\ pc[m] = "dead"
+    /\ Bug # "neverDead"
+    /\ \/ pc[m] = "dead"
+       \/ pc[m] = "merged" /\ killed[m]
     /\ ticket[m] > 0
     /\ ticket' = [ticket EXCEPT ![m] = 0]
-    /\ UNCHANGED <<main, moves, landMerges, deaths, fails, pc, next, pick, base,
-                   baseMerges, gatedOn, raced, killed, mergedOn, waited, wake>>
+    /\ UNCHANGED <<hist, main, moves, landMerges, deaths, fails, pc, next,
+                   pick, base, baseMerges, gatedOn, raced, killed, mergedOn,
+                   waited, wake>>
 
 Steps(l) ==
-    Start(l) \/ StartPick(l) \/ StartCreate(l) \/ Enter(l) \/ Look(l)
+    Start(l) \/ Lock(l) \/ Truncate(l) \/ WriteSeq(l) \/ Link(l) \/ Unlock(l)
+    \/ LockLate(l) \/ StartPick(l) \/ StartCreate(l) \/ Enter(l) \/ Look(l)
     \/ Sleep(l) \/ Gate(l) \/ BeginMerge(l) \/ FinishMerge(l)
     \/ MergeRefused(l) \/ Release(l)
-    \/ Stale(l) \/ Fail(l)
+    \/ Stale(l)
 
 Next ==
     \/ Move
-    \/ \E l \in Lands : Steps(l) \/ Die(l) \/ Reap(l)
+    \/ \E l \in Lands : Steps(l) \/ Fail(l) \/ Die(l) \/ Reap(l)
 
 Spec == Init /\ [][Next]_vars
-\* Weak fairness per land, for its own steps (not Die, not Reap). Move is
-\* bounded.
+\* Weak fairness per land, for its own steps (not Fail, Die or Reap: a stuck
+\* land is not made to fail). Move is bounded.
 FairSpec == Spec /\ \A l \in Lands : WF_vars(Steps(l))
 
 \* At most one process group holds the queue.
@@ -418,8 +534,10 @@ MutualExclusion == Cardinality({l \in Lands : Holds(l)}) <= 1
 \* The holder has the lowest live ticket: first come, first served.
 Fifo ==
     \A l \in Lands : Holds(l) =>
-        \A m \in Lands \ {l} : ~(ticket[m] > 0 /\ pc[m] # "dead")
-                               \/ ticket[m] > ticket[l]
+        \A m \in Lands \ {l} : ~LiveClaim(m) \/ ticket[m] > ticket[l]
+
+\* A number is linked once.
+NeverReused == ~hist.bad
 
 \* What merged was gated on the main it merged onto. This is merge_lane's
 \* fast-forward check at work, not the lock's.

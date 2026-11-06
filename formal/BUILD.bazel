@@ -3988,7 +3988,7 @@ tlc_test(
 # "345" holds the queue from the presubmit to the merge; "45" (steps 4-5) loses
 # gates to the merges of other lands (known bug scope45). Each known bug has its
 # control (MC_land_lock.cfg, same constants).
-# land_lock_test: 43,778 distinct states, 12 s (2026-11-06).
+# land_lock_test: 68,846 distinct states, 23 s (2026-11-06).
 tlc_test(
     name = "land_lock_test",
     resources = "small",
@@ -4020,6 +4020,9 @@ tlc_test(
         ("release_early", "Invariant NoRaceLoss is violated"),
         ("edge_wake", "Temporal properties were violated"),
         ("no_ff_check", "Invariant NoStaleMerge is violated"),
+        ("in_place_seq", "Invariant NeverReused is violated"),
+        ("link_after_unlock", "Invariant MutualExclusion is violated"),
+        ("lock_after_link", "Invariant MutualExclusion is violated"),
     ]
 ]
 
