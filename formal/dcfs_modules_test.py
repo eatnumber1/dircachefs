@@ -413,7 +413,7 @@ def check_trace_bzl(trace_bzl_text):
     """Check that formal/trace.bzl defines DCFS_TLA_FILES with all ten labels,
     that both _tla_trace_test and _tla_trace_log_test set _dcfs_tla's default
     to the ten-module list, and that both rule implementations pass
-    ctx.files._dcfs_tla to runfiles or inputs."""
+    ctx.files._dcfs_tla to DefaultInfo runfiles."""
     problems = []
     tree = ast.parse(trace_bzl_text, filename="formal/trace.bzl")
     constants = {}
@@ -497,7 +497,7 @@ def check_trace_bzl(trace_bzl_text):
         if not _impl_passes_dcfs_tla(fn):
             problems.append(
                 f"formal/trace.bzl: {impl_name} does not pass "
-                "ctx.files._dcfs_tla to runfiles or inputs"
+                "ctx.files._dcfs_tla to DefaultInfo runfiles"
             )
     for node in ast.walk(tree):
         if _is_attr_access(node, ("ctx", "file", "_dcfs_tla")):
@@ -829,7 +829,7 @@ class UnitChecksTest(unittest.TestCase):
         ).replace(" + ctx.files._dcfs_tla", "", 1)
         self.assertIn(
             "formal/trace.bzl: _tla_trace_test_impl does not pass "
-            "ctx.files._dcfs_tla to runfiles or inputs",
+            "ctx.files._dcfs_tla to DefaultInfo runfiles",
             check_trace_bzl(dead_1),
         )
 
@@ -849,7 +849,7 @@ class UnitChecksTest(unittest.TestCase):
         )
         self.assertIn(
             "formal/trace.bzl: _tla_trace_log_test_impl does not pass "
-            "ctx.files._dcfs_tla to runfiles or inputs",
+            "ctx.files._dcfs_tla to DefaultInfo runfiles",
             check_trace_bzl(dead_2),
         )
 
@@ -915,7 +915,7 @@ class UnitChecksTest(unittest.TestCase):
         )
         self.assertIn(
             "formal/trace.bzl: _tla_trace_test_impl does not pass "
-            "ctx.files._dcfs_tla to runfiles or inputs",
+            "ctx.files._dcfs_tla to DefaultInfo runfiles",
             check_trace_bzl(dead_for),
         )
 
@@ -929,7 +929,7 @@ class UnitChecksTest(unittest.TestCase):
         )
         self.assertIn(
             "formal/trace.bzl: _tla_trace_test_impl does not pass "
-            "ctx.files._dcfs_tla to runfiles or inputs",
+            "ctx.files._dcfs_tla to DefaultInfo runfiles",
             check_trace_bzl(dead_action),
         )
 
