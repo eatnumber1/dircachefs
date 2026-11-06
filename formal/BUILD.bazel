@@ -4444,6 +4444,30 @@ genquery(
     visibility = ["//formal/spec_check:__pkg__"],
 )
 
+# Step 12.26 (section 4.3): the ten-module dcfs.tla chain and its Bazel and
+# trace source lists.
+py_test(
+    name = "dcfs_modules_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["dcfs_modules_test.py"],
+    args = [
+        "build=$(rootpath BUILD.bazel)",
+        "query=$(rootpath :tlc_runs_query)",
+        "trace_bzl=$(rootpath trace.bzl)",
+        "trace_sh=$(rootpath trace_validate.sh)",
+        "\"files=$(rootpaths :model_files)\"",
+    ],
+    data = [
+        "BUILD.bazel",
+        "trace.bzl",
+        "trace_validate.sh",
+        ":model_files",
+        ":tlc_runs_query",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Trace validation of the Bazel gate (README.md, "Trace validation of the
 # gate"): the unit tests of tools/agents/bazel_gate.py run with the gate's
 # trace on, and TLC checks each test's trace against GateTrace.tla; every
