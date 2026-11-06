@@ -5250,9 +5250,12 @@ of printing them. A row is one model and slice: the model is the chain entry
 with each run of characters outside `[A-Za-z0-9._-]` turned into one `-`
 (`yubaba/qwen3.8-27b#medium` is `yubaba-qwen3.8-27b-medium`), and a new row
 replaces the old row of its model and slice in place. Its `status` is
-`deciding` when `recall_lo` is at least 0.81 and `alarm_hi` at most
-`alarm_bar` (0.5 / 78, both from the bar note), `advisory` when the model
-found at least one keyed defect, and `refused` otherwise.
+`deciding` when `recall_lo` is at least 0.81 and the slice's clean answers,
+at least one, raised at most `alarm_bar` alarms (0: the bar note's loose twin
+bar), `advisory` when the model found at least one keyed defect, and
+`refused` otherwise. The note's floor, no rule missed on all three of its
+forms, is not checked: the keys hold one form per defect. A table with other
+columns is refused and left as it was.
 
 ```sh
 bazel run //tools/agents:slice_score -- KEYS RUNS c2n-gemini-4-argon-high \

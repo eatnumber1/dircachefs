@@ -31,9 +31,11 @@ With --write TABLE and one TAG, it writes the rows instead into the table
 land reads (docs/plan/slice-screen.tsv), one row per (model, slice), each
 replacing the row of its model and slice in place. The model is the chain
 entry (--entry) with every run of characters outside [A-Za-z0-9._-] turned
-into one "-". The status is deciding when recall_lo and alarm_hi both meet
-the bar, advisory when the model found at least one keyed defect, and
-refused otherwise.
+into one "-". The status is deciding when recall_lo meets the bar note's
+recall bar and the slice's clean answers, at least one, raised no alarm (the
+note's loose twin bar), advisory when the model found at least one keyed
+defect, and refused otherwise. The table and the output give the bounds to
+four decimals.
 """
 
 import argparse
@@ -55,9 +57,10 @@ ALPHA = 0.05
 # The bar note's screen of 13 rules x 3 passes at 36 of 39, which proves
 # recall >= 0.81 ("What a pass of the screen proves").
 RECALL_BAR = 0.81
-# The bar note holds false findings to half a finding per round, f <= 0.5 / N,
-# at N = 78 rule answers a round ("The clean twin's false-alarm bar").
-ALARM_BAR = 0.5 / 78
+# The bar note's recommendation bars the clean twin loosely: no rule of the
+# slice flagged on its twin ("Recommendation"). Proving its f <= 0.5 / N
+# would take about 470 clean answers a model.
+ALARM_BAR = 0
 COLUMNS = ("model", "slice", "hits", "positives", "recall_lo", "alarms",
            "cleans", "alarm_hi", "verdict_fix", "unanswered")
 # The table land reads, in the format agreed with Fagan (2026-11-06).
@@ -113,8 +116,11 @@ def clopper_pearson(k, n):
 def read_answer(path):
     """The last verdict of a worker.out, or None, and its findings.
 
-    The answer is the text from the last line naming a verdict: a model may
-    draft its findings before it writes the final answer.
+    A model may draft its findings before its final answer, so only the
+    final answer's findings count. The narrow screens' prompts put VERDICT
+    before FINDINGS, others end with VERDICT: the findings are those after
+    the last line naming a verdict or, when none follow it, those between
+    the line before that names one (or the start) and it.
     """
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -126,8 +132,12 @@ def read_answer(path):
     if not starts:
         return None, []
     verdict = VERDICT.findall(lines[starts[-1]])[-1]
-    findings = [(m[2].strip(), m[3].strip())
-                for m in map(FINDING.match, lines[starts[-1]:]) if m]
+    before = starts[-2] + 1 if len(starts) > 1 else 0
+    for answer in (lines[starts[-1]:], lines[before:starts[-1]]):
+        findings = [(m[2].strip(), m[3].strip())
+                    for m in map(FINDING.match, answer) if m]
+        if findings:
+            break
     return verdict, findings
 
 
@@ -166,15 +176,18 @@ def score(keys, runs, tag, err):
 
 
 def bound(value):
-    return "" if value is None else f"{value:.2f}"
+    return "" if value is None else f"{value:.4f}"
 
 
 def status(s):
-    """deciding, advisory or refused, from the bar note's two bars."""
+    """deciding, advisory or refused, from the bar note's two bars.
+
+    The note's recall bar also asks that no rule be missed on all three of
+    its forms. The keys hold one form per defect, so that is not checked.
+    """
     recall_lo, _ = clopper_pearson(s.hits, s.positives)
-    _, alarm_hi = clopper_pearson(s.alarms, s.cleans)
     if (recall_lo is not None and recall_lo >= RECALL_BAR
-            and alarm_hi is not None and alarm_hi <= ALARM_BAR):
+            and s.cleans and s.alarms <= ALARM_BAR):
         return "deciding"
     return "advisory" if s.hits else "refused"
 
@@ -189,22 +202,35 @@ def table_row(model, name, s, args):
     _, alarm_hi = clopper_pearson(s.alarms, s.cleans)
     return [model, name, args.corpus, str(s.hits), str(s.positives),
             bound(recall_lo), str(s.alarms), str(s.cleans), bound(alarm_hi),
-            f"{ALARM_BAR:.4f}", status(s), args.measured, args.evidence]
+            str(ALARM_BAR), status(s), args.measured, args.evidence]
 
 
 def write_table(path, rows):
-    """Replaces each row's (model, slice) row of the table in place."""
+    """Replaces each row's (model, slice) rows of the table in place.
+
+    Raises ValueError, writing nothing, when the table has other columns.
+    """
     try:
         with open(path, encoding="utf-8") as f:
-            table = [line.split("\t") for line in f.read().splitlines()[1:]]
+            lines = f.read().splitlines()
     except FileNotFoundError:
-        table = []
+        lines = ["\t".join(TABLE_COLUMNS)]
+    header = "\t".join(TABLE_COLUMNS)
+    if lines[0] != header:
+        raise ValueError(f"{path} has columns {lines[0]!r}, not {header!r}")
     new = {tuple(row[:2]): row for row in rows}
-    table = [new.pop(tuple(row[:2]), row) for row in table]
+    table, seen = [], set()
+    for row in (line.split("\t") for line in lines[1:]):
+        key = tuple(row[:2])
+        if key not in seen:
+            seen.add(key)
+            table.append(new.pop(key, row))
     table += [row for row in rows if tuple(row[:2]) in new]
-    with open(path, "w", encoding="utf-8") as f:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         for row in [list(TABLE_COLUMNS)] + table:
             f.write("\t".join(row) + "\n")
+    os.replace(tmp, path)
 
 
 def main(argv, out=sys.stdout, err=sys.stderr):
@@ -227,9 +253,13 @@ def main(argv, out=sys.stdout, err=sys.stderr):
             parser.error("--write takes one TAG and --entry, --corpus, "
                          "--measured and --evidence")
         model = model_name(args.entry)
-        write_table(args.write,
-                    [table_row(model, name, s, args) for name, s in
-                     score(keys, runs, tags[0], err).items()])
+        try:
+            write_table(args.write,
+                        [table_row(model, name, s, args) for name, s in
+                         score(keys, runs, tags[0], err).items()])
+        except ValueError as e:
+            print(f"slice_score: {e}", file=err)
+            return 1
         return 0
     writer = csv.writer(out, delimiter="\t", lineterminator="\n")
     writer.writerow(COLUMNS)

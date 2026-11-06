@@ -97,6 +97,25 @@ class ScoreTest(unittest.TestCase):
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         self.assertEqual(result["tests"].hits, 0)
 
+    def test_a_verdict_first_draft_before_the_final_answer_is_not_a_hit(self):
+        # MiniMax drafts a whole answer, verdict first, then gives it again.
+        self.worker("m", "c10", FIX + "should | test/a.bzl:3 | no timeout\n"
+                    + FIX + "should | b.py:1 | other\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 0)
+
+    def test_findings_before_a_closing_verdict_are_a_hit(self):
+        # Many of the project's prompts end the answer with its VERDICT.
+        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX)
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 1)
+
+    def test_a_draft_before_a_closing_final_answer_is_not_a_hit(self):
+        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX
+                    + "should | b.py:1 | other\n" + FIX)
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 0)
+
     def test_a_nit_naming_the_keyed_defect_is_not_a_hit(self):
         self.worker("m", "c02", FIX + "nit | a.py:3 | checks only Traceback\n")
         result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
@@ -154,17 +173,26 @@ class ScoreTest(unittest.TestCase):
 
 class StatusTest(unittest.TestCase):
 
-    def test_a_pass_on_both_bars_is_deciding(self):
-        # 40 of 40 proves recall >= 0.928; 0 of 500 proves f <= 0.00597.
-        s = slice_score.Slice(hits=40, positives=40, alarms=0, cleans=500)
+    def test_the_worst_passing_score_with_a_clean_twin_is_deciding(self):
+        # 36 of 39 proves recall >= 0.813, the bar note's worst pass.
+        s = slice_score.Slice(hits=36, positives=39, alarms=0, cleans=4)
         self.assertEqual(slice_score.status(s), "deciding")
 
-    def test_too_few_clean_answers_is_advisory(self):
-        s = slice_score.Slice(hits=40, positives=40, alarms=0, cleans=13)
+    def test_one_hit_fewer_is_advisory(self):
+        # 35 of 39 proves only recall >= 0.780.
+        s = slice_score.Slice(hits=35, positives=39, alarms=0, cleans=4)
+        self.assertEqual(slice_score.status(s), "advisory")
+
+    def test_an_alarm_on_the_twin_is_advisory(self):
+        s = slice_score.Slice(hits=36, positives=39, alarms=1, cleans=4)
+        self.assertEqual(slice_score.status(s), "advisory")
+
+    def test_no_clean_answer_is_advisory(self):
+        s = slice_score.Slice(hits=36, positives=39, alarms=0, cleans=0)
         self.assertEqual(slice_score.status(s), "advisory")
 
     def test_low_recall_is_advisory(self):
-        s = slice_score.Slice(hits=1, positives=6, alarms=0, cleans=500)
+        s = slice_score.Slice(hits=1, positives=6, alarms=0, cleans=4)
         self.assertEqual(slice_score.status(s), "advisory")
 
     def test_no_hit_is_refused(self):
@@ -221,8 +249,9 @@ class WriteTest(unittest.TestCase):
                           ["agy-gemini-4-argon-high", "errors"]])
         tests = dict(zip(rows[0], rows[1]))
         self.assertEqual((tests["hits"], tests["positives"], tests["status"],
-                          tests["alarm_bar"], tests["evidence"]),
-                         ("1", "1", "advisory", "0.0064", "note.md"))
+                          tests["recall_lo"], tests["alarm_bar"],
+                          tests["evidence"]),
+                         ("1", "1", "advisory", "0.0500", "0", "note.md"))
 
     def test_a_row_of_the_model_and_slice_is_replaced_in_place(self):
         other = ["max-claude-sonnet-5-5-high", "tests"] + ["x"] * 11
@@ -237,6 +266,29 @@ class WriteTest(unittest.TestCase):
                          ["agy-gemini-4-argon-high", "tests", "C2n", "1"])
         self.assertEqual(rows[3][:2], ["agy-gemini-4-argon-high", "errors"])
         self.assertEqual(len(rows), 4)
+
+    def test_every_duplicate_row_of_the_model_and_slice_is_replaced(self):
+        old = ["agy-gemini-4-argon-high", "tests"] + ["old"] * 11
+        with open(self.table, "w", encoding="utf-8") as f:
+            for row in (slice_score.TABLE_COLUMNS, old, old):
+                f.write("\t".join(row) + "\n")
+        self.write("m")
+        self.assertEqual([r[:3] for r in self.rows()[1:]],
+                         [["agy-gemini-4-argon-high", "tests", "C2n"],
+                          ["agy-gemini-4-argon-high", "errors", "C2n"]])
+
+    def test_a_table_of_other_columns_is_refused_and_left_alone(self):
+        with open(self.table, "w", encoding="utf-8") as f:
+            f.write("model\tslice\tscore\nx\ttests\t1\n")
+        err = io.StringIO()
+        code = slice_score.main(
+            [self.keys, self.runs, "m", "--write", self.table, "--entry", "a/b",
+             "--corpus", "C", "--measured", "D", "--evidence", "E"],
+            io.StringIO(), err)
+        self.assertEqual(code, 1)
+        self.assertIn("columns", err.getvalue())
+        with open(self.table, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "model\tslice\tscore\nx\ttests\t1\n")
 
     def test_writing_takes_exactly_one_tag(self):
         with self.assertRaises(SystemExit) as raised:
