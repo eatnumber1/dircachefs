@@ -1519,3 +1519,8 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	12.26	3	dcfs-reviewer/openai-gpt-6.1-sol/default	none				clean review	no	open
 2026-11-06	F297	1	dcfs-style-reviewer/yubaba-qwen3.8-27b/medium	nit	docs	docs/rules/process/track-review-findings.md	docs/plan/review-findings.tsv:1519	The clean round-3 correctness review of 12.26's design had no none row	no	fixed 4afdb9d3
 2026-11-06	F297	3	dcfs-style-reviewer/yubaba-qwen3.8-27b/medium	nit	docs	docs/rules/process/track-review-findings.md	docs/plan/review-findings.tsv:1520	The F297 row's anchor into the ledger went stale when the rebase put main's rows ahead	no	fixed d4fca513
+2026-11-06	F527	1	dcfs-style-reviewer/qwen3.8-27b/medium	should	docs	numbers-cite-their-source	docs/plan/notes/slice-screen-bar-2026-11-06.md:129	The appendix code had no driver, so it printed nothing, and it lacked the alternating-models case	no	fixed c43a2459f
+2026-11-06	F527	1	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	prose	docs/plan/notes/slice-screen-bar-2026-11-06.md:65	Four cells of the two-families column were blank, unexplained	no	fixed c43a2459f
+2026-11-06	F527	1	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	numbers-cite-their-source	docs/plan/notes/slice-screen-bar-2026-11-06.md:83	The seed cost figures named no source or date	no	fixed c43a2459f
+2026-11-06	F527	2	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	prose	docs/plan/notes/slice-screen-bar-2026-11-06.md:132	The appendix's run time had no date or environment	no	fixed 25973a6b0
+2026-11-06	F527	3	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	prose	docs/plan/notes/slice-screen-bar-2026-11-06.md:107	The review brief listed three commits; main..HEAD has four (the fourth was reviewed and found clean)	no	declined
