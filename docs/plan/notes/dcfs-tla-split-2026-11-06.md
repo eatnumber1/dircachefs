@@ -86,9 +86,9 @@ the one before, holding the sections above in their order, with not one
 definition moved or edited. The last keeps the name `dcfs`, so `MC`,
 `Trace`, the known-bug modules and every `.cfg` stay as they are:
 
-`dcfs_base` → `dcfs_ns_reads` → `dcfs_phase1` → `dcfs_ns_mutations` →
-`dcfs_sync` → `dcfs_interrupt` → `dcfs_atime` → `dcfs_borndirty` →
-`dcfs_steps` → `dcfs`
+`dcfs_base` -> `dcfs_ns_reads` -> `dcfs_phase1` -> `dcfs_ns_mutations` ->
+`dcfs_sync` -> `dcfs_interrupt` -> `dcfs_atime` -> `dcfs_borndirty` ->
+`dcfs_steps` -> `dcfs`
 
 `dcfs_base` keeps the file's
 `EXTENDS Naturals, FiniteSets, Sequences, TLC`; every other module extends
@@ -116,7 +116,7 @@ argument:
 
 1. **The preservation lemma.** For a module M whose body is a sequence of
    units (declarations, `ASSUME`s, definitions, `RECURSIVE` groups), a
-   chain of modules M1 → ... → Mk with `EXTENDS` only of the predecessor
+   chain of modules M1 -> ... -> Mk with `EXTENDS` only of the predecessor
    (and M1 of M's own standard modules), whose bodies concatenate to M's
    body, defines in Mk the same names with the same meanings, inherits
    every `ASSUME`, and so has the same behaviours for every root that
