@@ -168,8 +168,7 @@ class InboxTest(unittest.TestCase):
         stdin = tempfile.TemporaryFile("w+", encoding="utf-8")
         stdin.close()
         feed, files = self.live_feed(stdin)
-        with feed.lock:
-            self.assertFalse(feed.deliver())
+        self.assertFalse(feed.deliver())
         self.assertEqual(len(fixture.inbox_names(files.state)), 1)
         self.assertFalse(os.path.exists(files.mark))
         self.assertIsNone(feed.stdin)
@@ -180,8 +179,7 @@ class InboxTest(unittest.TestCase):
         feed, files = self.live_feed(stdin)
         with open(files.mark, "w", encoding="utf-8") as f:
             f.write("old\n")
-        with feed.lock:
-            self.assertFalse(feed.deliver())
+        self.assertFalse(feed.deliver())
         with open(files.mark, encoding="utf-8") as f:
             self.assertEqual(f.read(), "old\n")
 
@@ -190,8 +188,7 @@ class InboxTest(unittest.TestCase):
         self.addCleanup(stdin.close)
         feed, files = self.live_feed(stdin)
         self.set_mode(files.state, "interactive")
-        with feed.lock:
-            self.assertFalse(feed.deliver())
+        self.assertFalse(feed.deliver())
         self.assertEqual(len(fixture.inbox_names(files.state)), 1)
 
     def streaming_feed(self, text="late"):
