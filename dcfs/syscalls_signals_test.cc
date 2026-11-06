@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+// The wrappers the flight recorder needs (uname, pthread_sigmask, signalfd and
+// pidfd_send_signal) of dcfs/syscalls.h, which dcfs/syscalls_test.cc has the
+// others of.
+#include <bits/types/sigset_t.h>
+// include-cleaner looks for sigset_t and the SIG* macros in <signal.h>, not
+// <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <signal.h>
+// WIFSIGNALED and WTERMSIG: misc-include-cleaner attributes the POSIX macros to
+// this C header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdlib.h>
+#include <sys/poll.h>
+#include <sys/signalfd.h>
+#include <sys/socket.h>
+#include <sys/utsname.h>
+
+#include <cerrno>
+#include <cstdint>
+#include <string>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status_matchers.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+
+// The signal goes to the process the descriptor names, which is not the
+// caller's; a descriptor that is not a pidfd is EBADF, a signal the kernel does
+// not know EINVAL.
+TEST(SyscallsWrapperTest, PidfdSendSignalSignalsTheProcessThePidfdNames) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  auto &[mine, other] = pair;
+  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+  if (child == 0) {
+    char byte = 0;
+    backing::Read(other, &byte, 1).IgnoreError();  // blocks until killed
+    syscalls::_exit(0);
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(child));
+  EXPECT_THAT(syscalls::pidfd_send_signal(pidfd, 0), IsOk());
+  EXPECT_THAT(syscalls::poll(pidfd, POLLIN, 0), IsOkAndHolds(0));
+  EXPECT_THAT(syscalls::pidfd_send_signal(pidfd, SIGKILL), IsOk());
+  EXPECT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  int wait_status = 0;
+  EXPECT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
+  EXPECT_TRUE(WIFSIGNALED(wait_status));
+  EXPECT_EQ(WTERMSIG(wait_status), SIGKILL);
+  EXPECT_EQ(StatusToErrno(syscalls::pidfd_send_signal(mine, 0)), EBADF);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor self,
+                       syscalls::pidfd_open(syscalls::getpid()));
+  EXPECT_EQ(StatusToErrno(syscalls::pidfd_send_signal(self, -1)), EINVAL);
+}
+
+// uname(2) and /proc/sys/kernel/osrelease are the same field of the kernel
+// (`uname -r` and the file print it).
+TEST(SyscallsWrapperTest, UnameReleaseIsTheKernelsOsrelease) {
+  ASSERT_OK_AND_ASSIGN(struct utsname names, syscalls::uname());
+  ASSERT_OK_AND_ASSIGN(
+      std::string osrelease,
+      testonly::ReadFileToString("/proc/sys/kernel/osrelease"));
+  EXPECT_EQ(std::string(names.release) + "\n", osrelease);
+}
+
+// A blocked signal waits to be read from the descriptor, one structure per
+// signal; a `how` the kernel does not know is EINVAL.
+TEST(SyscallsWrapperTest, SignalfdReadsABlockedSignal) {
+  sigset_t mask;
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGUSR1);
+  ASSERT_THAT(syscalls::pthread_sigmask(SIG_BLOCK, mask), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::signalfd(mask));
+  // However the test ends, SIGUSR1 is not left blocked for the tests after it,
+  // nor unblocked while it is pending (the default action ends the process).
+  absl::Cleanup restore = [&] {
+    struct signalfd_siginfo discarded = {};
+    if (syscalls::poll(fd, POLLIN, 0).value_or(0) == POLLIN) {
+      backing::Read(fd, &discarded, sizeof(discarded)).IgnoreError();
+    }
+    syscalls::pthread_sigmask(SIG_UNBLOCK, mask).IgnoreError();
+  };
+  EXPECT_THAT(syscalls::poll(fd, POLLIN, 0), IsOkAndHolds(0));
+  ASSERT_THAT(syscalls::kill(syscalls::getpid(), SIGUSR1), IsOk());
+  EXPECT_THAT(syscalls::poll(fd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  struct signalfd_siginfo info = {};
+  EXPECT_THAT(backing::Read(fd, &info, sizeof(info)),
+              IsOkAndHolds(sizeof(info)));
+  EXPECT_EQ(info.ssi_signo, static_cast<uint32_t>(SIGUSR1));
+  EXPECT_EQ(StatusToErrno(syscalls::pthread_sigmask(-1, mask)), EINVAL);
+  EXPECT_THAT(syscalls::pthread_sigmask(SIG_UNBLOCK, mask), IsOk());
+}
+
+}  // namespace
+}  // namespace dcfs

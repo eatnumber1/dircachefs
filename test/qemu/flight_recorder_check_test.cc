@@ -26,8 +26,8 @@ using ::testing::HasSubstr;
 
 constexpr std::string_view kSetup = "uname=6.18.55-0-virt\ncpus=2\n";
 constexpr std::string_view kStats =
-    "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0\n"
-    "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0\n";
+    "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0 entries=0\n"
+    "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0 entries=0\n";
 
 std::string Record(FlightRecordKind kind, std::string_view text) {
   return EncodeFlightRecord(kind, text).value();
@@ -99,18 +99,22 @@ TEST(FlightRecorderCheckTest, RefusesACutStream) {
 
 TEST(FlightRecorderCheckTest, RefusesAStreamWithNoEvents) {
   EXPECT_THAT(
-      Check(kSetup, "",
-            "cpu0 read_events=0 dropped=0 overrun=0 commit_overrun=0\n"
-            "cpu1 read_events=0 dropped=0 overrun=0 commit_overrun=0\n"),
+      Check(
+          kSetup, "",
+          "cpu0 read_events=0 dropped=0 overrun=0 commit_overrun=0 entries=0\n"
+          "cpu1 read_events=0 dropped=0 overrun=0 commit_overrun=0 "
+          "entries=0\n"),
       StatusIs(absl::StatusCode::kInvalidArgument,
                HasSubstr("the stream has no events")));
 }
 
 TEST(FlightRecorderCheckTest, RefusesACountThatDiffersFromReadEvents) {
   EXPECT_THAT(
-      Check(kSetup, Pages(),
-            "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0\n"
-            "cpu1 read_events=2 dropped=0 overrun=0 commit_overrun=0\n"),
+      Check(
+          kSetup, Pages(),
+          "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0 entries=0\n"
+          "cpu1 read_events=2 dropped=0 overrun=0 commit_overrun=0 "
+          "entries=0\n"),
       StatusIs(absl::StatusCode::kInvalidArgument,
                AllOf(HasSubstr("cpu1: decoded 1 events"),
                      HasSubstr("read_events=2"))));
@@ -119,9 +123,11 @@ TEST(FlightRecorderCheckTest, RefusesACountThatDiffersFromReadEvents) {
 TEST(FlightRecorderCheckTest, RefusesEventsThatTheStatsSayWereNotRead) {
   // CPU 1 decoded one event, its stats say none were read.
   EXPECT_THAT(
-      Check(kSetup, Pages(),
-            "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0\n"
-            "cpu1 read_events=0 dropped=0 overrun=0 commit_overrun=0\n"),
+      Check(
+          kSetup, Pages(),
+          "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0 entries=0\n"
+          "cpu1 read_events=0 dropped=0 overrun=0 commit_overrun=0 "
+          "entries=0\n"),
       StatusIs(absl::StatusCode::kInvalidArgument,
                HasSubstr("cpu1: decoded 1 events")));
 }
@@ -136,18 +142,21 @@ TEST(FlightRecorderCheckTest, RefusesAnEventOnACpuNotInTheSetup) {
 
 TEST(FlightRecorderCheckTest, RefusesNonzeroDropped) {
   EXPECT_THAT(
-      Check(kSetup, Pages(),
-            "cpu0 read_events=2 dropped=3 overrun=0 commit_overrun=0\n"
-            "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0\n"),
+      Check(
+          kSetup, Pages(),
+          "cpu0 read_events=2 dropped=3 overrun=0 commit_overrun=0 entries=0\n"
+          "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0 "
+          "entries=0\n"),
       StatusIs(absl::StatusCode::kInvalidArgument,
                HasSubstr("cpu0: dropped=3")));
 }
 
 TEST(FlightRecorderCheckTest, RefusesAMissingCounter) {
   EXPECT_THAT(
-      Check(kSetup, Pages(),
-            "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0\n"
-            "cpu1 read_events=1 overrun=0 commit_overrun=0\n"),
+      Check(
+          kSetup, Pages(),
+          "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0 entries=0\n"
+          "cpu1 read_events=1 overrun=0 commit_overrun=0 entries=0\n"),
       StatusIs(absl::StatusCode::kInvalidArgument,
                AllOf(HasSubstr("cpu1"), HasSubstr("counter \"dropped\""),
                      HasSubstr("missing"))));
@@ -156,8 +165,10 @@ TEST(FlightRecorderCheckTest, RefusesAMissingCounter) {
 TEST(FlightRecorderCheckTest, RefusesAnUnparsableCounter) {
   EXPECT_THAT(
       Check(kSetup, Pages(),
-            "cpu0 read_events=two dropped=0 overrun=0 commit_overrun=0\n"
-            "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0\n"),
+            "cpu0 read_events=two dropped=0 overrun=0 commit_overrun=0 "
+            "entries=0\n"
+            "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0 "
+            "entries=0\n"),
       StatusIs(absl::StatusCode::kInvalidArgument,
                AllOf(HasSubstr("cpu0"), HasSubstr("counter \"read_events\""),
                      HasSubstr("not a number"))));
@@ -167,8 +178,9 @@ TEST(FlightRecorderCheckTest, RefusesACounterThatDoesNotFitIn64Bits) {
   EXPECT_THAT(
       Check(kSetup, Pages(),
             "cpu0 read_events=2 dropped=18446744073709551616 overrun=0 "
-            "commit_overrun=0\n"
-            "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0\n"),
+            "commit_overrun=0 entries=0\n"
+            "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0 "
+            "entries=0\n"),
       StatusIs(absl::StatusCode::kInvalidArgument,
                AllOf(HasSubstr("cpu0"), HasSubstr("counter \"dropped\""),
                      HasSubstr("not a number"))));
@@ -178,28 +190,127 @@ TEST(FlightRecorderCheckTest, RefusesARepeatedCounter) {
   EXPECT_THAT(
       Check(kSetup, Pages(),
             "cpu0 read_events=2 dropped=0 dropped=0 overrun=0 "
-            "commit_overrun=0\n"
-            "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0\n"),
+            "commit_overrun=0 entries=0\n"
+            "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0 "
+            "entries=0\n"),
       StatusIs(absl::StatusCode::kInvalidArgument,
                AllOf(HasSubstr("cpu0"), HasSubstr("counter \"dropped\""),
                      HasSubstr("twice"))));
 }
 
 TEST(FlightRecorderCheckTest, RefusesAStatsLineThatIsNotACpu) {
-  EXPECT_THAT(Check(kSetup, Pages(),
-                    "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0\n"
-                    "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0\n"
-                    "total read_events=3\n"),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("stats line \"total read_events=3\"")));
+  EXPECT_THAT(
+      Check(
+          kSetup, Pages(),
+          "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0 entries=0\n"
+          "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0 entries=0\n"
+          "total read_events=3\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("stats line \"total read_events=3\"")));
 }
 
 TEST(FlightRecorderCheckTest, RefusesStatsThatMissACpuOfTheSetup) {
+  EXPECT_THAT(Check(kSetup, Pages(),
+                    "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0 "
+                    "entries=0\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("stats record has no cpu1")));
+}
+
+TEST(FlightRecorderCheckTest, RefusesNonzeroOverrun) {
+  EXPECT_THAT(Check(kSetup, Pages(),
+                    "cpu0 read_events=2 dropped=0 overrun=4 commit_overrun=0 "
+                    "entries=0\n"
+                    "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0 "
+                    "entries=0\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("cpu0: overrun=4")));
+}
+
+TEST(FlightRecorderCheckTest, RefusesNonzeroCommitOverrun) {
+  EXPECT_THAT(Check(kSetup, Pages(),
+                    "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0 "
+                    "entries=0\n"
+                    "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=5 "
+                    "entries=0\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("cpu1: commit_overrun=5")));
+}
+
+// The last drain leaves nothing in the ring: entries is what is still in it.
+TEST(FlightRecorderCheckTest, RefusesEntriesLeftInTheRingAfterTheLastDrain) {
+  EXPECT_THAT(Check(kSetup, Pages(),
+                    "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0 "
+                    "entries=7\n"
+                    "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0 "
+                    "entries=0\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("cpu0: entries=7")));
+}
+
+TEST(FlightRecorderCheckTest, RefusesAStreamThatSaysItMissedEvents) {
+  std::string pages =
+      Pages() + EncodeFlightFrame(0, Page(13, "", kMissedEvents));
+  EXPECT_THAT(
+      Check(kSetup, pages, kStats),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("missed events")));
+}
+
+TEST(FlightRecorderCheckTest, RefusesACpuNumberThatWrapsOntoARealOne) {
+  // 2^32 as an int is CPU 0, which the stats record has already.
   EXPECT_THAT(
       Check(kSetup, Pages(),
-            "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0\n"),
-      StatusIs(absl::StatusCode::kInvalidArgument,
-               HasSubstr("stats record has no cpu1")));
+            std::string(kStats) +
+                "cpu4294967296 read_events=0 dropped=0 overrun=0 "
+                "commit_overrun=0 entries=0\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("cpu4294967296")));
+}
+
+// Two CPUs with `count` markers each, one page per CPU.
+std::string MarkerPages(int count) {
+  std::string pages;
+  for (int cpu = 0; cpu < 2; ++cpu) {
+    std::string records;
+    for (int i = 0; i < count; ++i) records += MarkerEvent(cpu, i);
+    pages += EncodeFlightFrame(cpu, Page(20 + cpu, records));
+  }
+  return pages;
+}
+
+TEST(FlightRecorderMarkersTest, AcceptsEveryMarkerOnItsCpuInOrder) {
+  EXPECT_THAT(CheckMarkers(MarkerPages(3), 2, 3), IsOk());
+}
+
+TEST(FlightRecorderMarkersTest, RefusesAMissingMarker) {
+  EXPECT_THAT(CheckMarkers(MarkerPages(2), 2, 3),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("cpu0 has 2 markers, want 3")));
+}
+
+TEST(FlightRecorderMarkersTest, RefusesAMarkerOnTheWrongCpu) {
+  std::string wrong =
+      EncodeFlightFrame(0, Page(20, MarkerEvent(1, 0) + MarkerEvent(0, 1))) +
+      EncodeFlightFrame(1, Page(21, MarkerEvent(1, 1)));
+  EXPECT_THAT(CheckMarkers(wrong, 2, 2),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("flight-cpu1-000000 came on cpu0")));
+}
+
+TEST(FlightRecorderMarkersTest, RefusesMarkersOutOfOrder) {
+  std::string swapped =
+      EncodeFlightFrame(0, Page(20, MarkerEvent(0, 1) + MarkerEvent(0, 0))) +
+      EncodeFlightFrame(1, Page(21, MarkerEvent(1, 0) + MarkerEvent(1, 1)));
+  EXPECT_THAT(CheckMarkers(swapped, 2, 2),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("cpu0: marker 1 where 0 was due")));
+}
+
+TEST(FlightRecorderMarkersTest, RefusesAStreamThatDoesNotDecode) {
+  std::string bytes = MarkerPages(1);
+  bytes[0] ^= 0x01;
+  EXPECT_THAT(CheckMarkers(bytes, 2, 1),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("the stream does not decode")));
 }
 
 TEST(FlightRecorderCheckTest, RefusesAStreamThatDoesNotDecode) {

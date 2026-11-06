@@ -420,6 +420,26 @@ qemu_cc_test(
       "@googletest//:gtest_main",
     ],
 )
+# uname, pthread_sigmask, signalfd and pidfd_send_signal, the wrappers the
+# flight recorder (//test/qemu:flight_recorder) needs.
+qemu_cc_test(
+    name = "syscalls_signals_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["syscalls_signals_test.cc"],
+    deps = [
+        ":backing_syscalls",
+        ":status",
+        ":syscalls",
+        ":syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
 
 qemu_cc_test(
     name = "syscalls_process_test",

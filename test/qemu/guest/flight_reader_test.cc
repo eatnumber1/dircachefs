@@ -68,6 +68,7 @@ using ::dcfs::testonly::Write;
 using ::dcfs::testonly::WriteFlightSetupRecord;
 using ::dcfs::testonly::WriteFlightStatsRecord;
 using ::testing::AnyOf;
+using ::testing::ContainsRegex;
 using ::testing::Eq;
 using ::testing::Gt;
 using ::testing::HasSubstr;
@@ -197,8 +198,7 @@ absl::StatusOr<DrainArtifact> DrainToFile(std::string_view path) {
       backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
                       testonly::kFileMode));
   DrainArtifact artifact;
-  RETURN_IF_ERROR(DrainFlightPages(Tracefs(), testonly::DescriptorNumber(fd),
-                                   &artifact.stats));
+  RETURN_IF_ERROR(DrainFlightPages(Tracefs(), fd, &artifact.stats));
   RETURN_IF_ERROR(fd.Close());
   ASSIGN_OR_RETURN(artifact.wire, testonly::ReadFileToString(path));
   return artifact;
@@ -336,8 +336,7 @@ TEST(FlightReaderTest, AClosedReadEndAnswersTheWriteError) {
   ASSERT_THAT(ends.first.Close(), IsOk());
 
   FlightDrainStats stats;
-  absl::Status status = DrainFlightPages(
-      Tracefs(), testonly::DescriptorNumber(ends.second), &stats);
+  absl::Status status = DrainFlightPages(Tracefs(), ends.second, &stats);
   EXPECT_THAT(StatusToErrno(status), Eq(EPIPE));
 }
 
@@ -350,8 +349,7 @@ TEST(FlightReaderTest, SetupRecordReportsOnlineCpuCount) {
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
                       testonly::kFileMode));
-  ASSERT_THAT(WriteFlightSetupRecord(Tracefs(), testonly::DescriptorNumber(fd),
-                                     "test-kernel-release"),
+  ASSERT_THAT(WriteFlightSetupRecord(Tracefs(), fd, "test-kernel-release"),
               IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
 
@@ -374,32 +372,37 @@ TEST(FlightReaderTest, ListsTheInstancesCpusInOrder) {
   EXPECT_EQ(cpus, want);
 }
 
+// The counters of a stats file in the order of the kernel's file, with the
+// value each has unless a test overrides it.
+constexpr std::pair<std::string_view, std::string_view> kStatsDefaults[] = {
+    {"entries", "5"},           {"overrun", "0"},
+    {"commit overrun", "0"},    {"bytes", "100"},
+    {"oldest event ts", "1.5"}, {"now ts", "2.5"},
+    {"dropped events", "7"},    {"read events", "7"},
+};
+
 // A per_cpu/cpuN/stats file (ftrace.rst) with the four counters the stats
 // record carries replaced by `overrides`, a line each, and the rest as is.
 std::string StatsFile(
     const absl::flat_hash_map<std::string, std::string> &overrides = {}) {
-  std::string text = "entries: 5\n";
-  for (std::string_view key : {"overrun", "commit overrun"}) {
+  std::string text;
+  for (const auto &[key, value] : kStatsDefaults) {
     auto it = overrides.find(std::string(key));
-    absl::StrAppend(&text, key, ": ", it == overrides.end() ? "0" : it->second,
-                    "\n");
-  }
-  absl::StrAppend(&text, "bytes: 100\noldest event ts: 1.5\nnow ts: 2.5\n");
-  for (std::string_view key : {"dropped events", "read events"}) {
-    auto it = overrides.find(std::string(key));
-    absl::StrAppend(&text, key, ": ", it == overrides.end() ? "7" : it->second,
-                    "\n");
+    absl::StrAppend(&text, key, ": ",
+                    it == overrides.end() ? value : it->second, "\n");
   }
   return text;
 }
 
-TEST(FlightReaderTest, ParsesTheFourCounters) {
+TEST(FlightReaderTest, ParsesTheFiveCounters) {
   ASSERT_OK_AND_ASSIGN(FlightCpuStats stats,
                        ParseFlightCpuStats(StatsFile(
-                           {{"overrun", "1"},
+                           {{"entries", "9"},
+                            {"overrun", "1"},
                             {"commit overrun", "2"},
                             {"dropped events", "3"},
                             {"read events", "18446744073709551615"}})));
+  EXPECT_EQ(stats.entries, 9u);
   EXPECT_EQ(stats.overrun, 1u);
   EXPECT_EQ(stats.commit_overrun, 2u);
   EXPECT_EQ(stats.dropped, 3u);
@@ -407,8 +410,8 @@ TEST(FlightReaderTest, ParsesTheFourCounters) {
 }
 
 TEST(FlightReaderTest, ACounterThatIsNotANumberIsAnErrorNotZero) {
-  for (std::string_view key :
-       {"overrun", "commit overrun", "dropped events", "read events"}) {
+  for (std::string_view key : {"entries", "overrun", "commit overrun",
+                               "dropped events", "read events"}) {
     for (std::string_view bad :
          {"abc", "-1", "", "99999999999999999999", "1 2", "0x10"}) {
       EXPECT_THAT(ParseFlightCpuStats(
@@ -421,8 +424,8 @@ TEST(FlightReaderTest, ACounterThatIsNotANumberIsAnErrorNotZero) {
 }
 
 TEST(FlightReaderTest, AMissingOrRepeatedCounterIsAnError) {
-  for (std::string_view key :
-       {"overrun", "commit overrun", "dropped events", "read events"}) {
+  for (std::string_view key : {"entries", "overrun", "commit overrun",
+                               "dropped events", "read events"}) {
     std::string text = StatsFile();
     size_t at = text.find(absl::StrCat(key, ": "));
     ASSERT_NE(at, std::string::npos);
@@ -455,11 +458,8 @@ TEST(FlightReaderTest, StatsRecordSumsToDecodedEventCount) {
       backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
                       testonly::kFileMode));
   FlightDrainStats drain_stats;
-  ASSERT_THAT(
-      DrainFlightPages(Tracefs(), testonly::DescriptorNumber(fd), &drain_stats),
-      IsOk());
-  ASSERT_THAT(WriteFlightStatsRecord(Tracefs(), testonly::DescriptorNumber(fd)),
-              IsOk());
+  ASSERT_THAT(DrainFlightPages(Tracefs(), fd, &drain_stats), IsOk());
+  ASSERT_THAT(WriteFlightStatsRecord(Tracefs(), fd), IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(std::string wire, testonly::ReadFileToString(path));
@@ -480,8 +480,37 @@ TEST(FlightReaderTest, StatsRecordSumsToDecodedEventCount) {
     uint64_t count = 0;
     ASSERT_TRUE(absl::SimpleAtoi(rest.substr(0, space), &count));
     total_read_events += count;
+    EXPECT_THAT(line, HasSubstr(" entries=0")) << "the ring was drained";
   }
   EXPECT_EQ(total_read_events, stream.events.size());
+}
+
+// entries is what is still in the ring: the host check wants it 0 after the
+// last drain, so the record must carry the kernel's number, not a constant.
+TEST(FlightReaderTest, StatsRecordCarriesTheEntriesLeftInTheRing) {
+  ASSERT_THAT(StartInstance(), IsOk());
+  absl::Cleanup cleanup = [] { RemoveInstance(); };
+  for (int cpu = 0; cpu < kCpus; ++cpu) {
+    ASSERT_THAT(WriteMarkers(cpu, kMarkersPerCpu), IsOk());
+  }
+  ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
+
+  std::string path = absl::StrCat(kTestTmpDir, "/flight_reader_entries.raw");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
+                      testonly::kFileMode));
+  ASSERT_THAT(WriteFlightStatsRecord(Tracefs(), fd), IsOk());
+  ASSERT_THAT(fd.Close(), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(std::string wire, testonly::ReadFileToString(path));
+  ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(wire));
+  ASSERT_TRUE(stream.stats.has_value());
+  std::string stats_text = stream.stats.value_or("");
+  for (int cpu = 0; cpu < kCpus; ++cpu) {
+    EXPECT_THAT(stats_text,
+                ContainsRegex(absl::StrCat("cpu", cpu, ".* entries=[1-9]")));
+  }
 }
 
 }  // namespace

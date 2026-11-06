@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
-// Host-side test of the two flight recorder check programs run-qemu.sh calls
+// Host-side test of the three flight recorder check programs run-qemu.sh calls
 // (--qemu-args, --check, both taking the path of the boot's serial log):
-// flight_recorder_check refuses what is not a recorder stream that is an
-// answer, flight_recorder_failed_check what is not empty, and both name the
-// boot's file as the channel check does (their driver is
-// test/qemu/flight_check_main.h; flight_channel_check_test.cc has the naming
-// cases).
+// flight_recorder_check refuses a stream that is not an answer,
+// flight_recorder_markers_check also one without the markers of
+// flight_recorder_test.cc, flight_recorder_failed_check one that is not empty.
+// All three name the boot's file as the channel check does
+// (test/qemu/flight_check_main.h; flight_channel_check_test.cc has the cases).
 #include <stdlib.h>
 #include <sys/wait.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -24,6 +25,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/flight_decoder_test_helpers.h"
 #include "test/qemu/flight_stream.h"
+#include "test/qemu/guest/flight_recorder.h"
 
 namespace dcfs {
 namespace {
@@ -94,10 +96,11 @@ std::string GoodStream() {
              0, testonly::Page(10, testonly::PrintEvent(0, "aaaaaaaa"))) +
          testonly::EncodeFlightFrame(
              1, testonly::Page(11, testonly::PrintEvent(0, "bbbbbbbb"))) +
-         testonly::EncodeFlightRecord(
-             testonly::FlightRecordKind::kStats,
-             "cpu0 read_events=1 dropped=0 overrun=0 commit_overrun=0\n"
-             "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0\n")
+         testonly::EncodeFlightRecord(testonly::FlightRecordKind::kStats,
+                                      "cpu0 read_events=1 dropped=0 overrun=0 "
+                                      "commit_overrun=0 entries=0\n"
+                                      "cpu1 read_events=1 dropped=0 overrun=0 "
+                                      "commit_overrun=0 entries=0\n")
              .value();
 }
 
@@ -135,6 +138,58 @@ TEST_F(FlightRecorderCheckBinaryTest, QemuArgsNameTheBootsFile) {
   EXPECT_EQ(result.status, 0);
   EXPECT_THAT(result.out, HasSubstr(absl::StrCat("path=", work_.string(),
                                                  "/flight-boot2.raw ")));
+}
+
+// The stream of a two-CPU guest that ran flight_recorder_test: `per_cpu`
+// markers on each CPU, 90 to a page (a page holds 4096 bytes, a marker 40).
+std::string MarkerStream(int per_cpu) {
+  constexpr int kMarkersPerPage = 90;
+  std::string pages;
+  uint64_t time_stamp = 10;
+  for (int first = 0; first < per_cpu; first += kMarkersPerPage) {
+    for (int cpu = 0; cpu < testonly::kFlightMarkerCpus; ++cpu) {
+      std::string records;
+      for (int i = first; i < per_cpu && i < first + kMarkersPerPage; ++i) {
+        records += testonly::MarkerEvent(cpu, i);
+      }
+      pages +=
+          testonly::EncodeFlightFrame(cpu, testonly::Page(time_stamp, records));
+    }
+    time_stamp += 1000;
+  }
+  return testonly::EncodeFlightRecord(testonly::FlightRecordKind::kSetup,
+                                      "uname=6.18.55-0-virt\ncpus=2\n")
+             .value() +
+         pages +
+         testonly::EncodeFlightRecord(
+             testonly::FlightRecordKind::kStats,
+             absl::StrCat("cpu0 read_events=", per_cpu,
+                          " dropped=0 overrun=0 commit_overrun=0 entries=0\n",
+                          "cpu1 read_events=", per_cpu,
+                          " dropped=0 overrun=0 commit_overrun=0 entries=0\n"))
+             .value();
+}
+
+TEST_F(FlightRecorderCheckBinaryTest, TheMarkersCheckAcceptsEveryMarker) {
+  WriteFile("flight.raw", MarkerStream(testonly::kFlightMarkersPerCpu));
+  Result result = Run("FLIGHT_RECORDER_MARKERS_CHECK", "--check", "serial.log");
+  EXPECT_EQ(result.status, 0) << result.err;
+  EXPECT_THAT(result.out, StartsWith("flight_recorder_markers_check: "));
+}
+
+TEST_F(FlightRecorderCheckBinaryTest, TheMarkersCheckRefusesALostMarker) {
+  WriteFile("flight.raw", MarkerStream(testonly::kFlightMarkersPerCpu - 1));
+  Result result = Run("FLIGHT_RECORDER_MARKERS_CHECK", "--check", "serial.log");
+  EXPECT_EQ(result.status, 1);
+  EXPECT_THAT(result.err, HasSubstr("cpu0 has 299 markers, want 300"));
+}
+
+TEST_F(FlightRecorderCheckBinaryTest, TheMarkersCheckRefusesAPlainStream) {
+  // The stream of flight_recorder_check's tests: well formed, no markers.
+  WriteFile("flight.raw", GoodStream());
+  Result result = Run("FLIGHT_RECORDER_MARKERS_CHECK", "--check", "serial.log");
+  EXPECT_EQ(result.status, 1);
+  EXPECT_THAT(result.err, HasSubstr("markers, want"));
 }
 
 TEST_F(FlightRecorderCheckBinaryTest, TheFailedCheckAcceptsAnEmptyFileOnly) {
