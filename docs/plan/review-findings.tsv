@@ -1706,6 +1706,6 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F527	3	rules-reviewer/claude-opus-5-5/default	should	docs	numbers-cite-their-source	docs/plan/notes/review-without-sampling-2026-11-05.md:66	cites a note not on main; marked not yet on main	could	fixed dbbbde3f
 2026-11-06	F527	3	rules-reviewer/claude-opus-5-5/default	nit	docs	-	docs/plan/notes/review-without-sampling-2026-11-05.md:239	B from phase 6, not 5	no	fixed dbbbde3f
 2026-11-06	F527	3	rules-reviewer/claude-opus-5-5/default	nit	docs	-	docs/plan/notes/review-without-sampling-2026-11-05.md:143	exactly one / equals stricter than needed; at least one / include	checked	fixed dbbbde3f
-2026-11-06	F527	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	slice-table	docs/plan/efforts/rules/AGENTS.md:26	state awaits rules review is not in the vocabulary; in review	checked	fixed
-2026-11-06	F527	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	-	docs/plan/followups.tsv:277	F301 and F300 cited parts that do not exist; now part 1 and phase 2	could	fixed
-2026-11-06	F527	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1501	outcomes said only fixed; commit hashes added	could	fixed
+2026-11-06	F527	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	slice-table	docs/plan/efforts/rules/AGENTS.md:26	state awaits rules review is not in the vocabulary; in review	checked	fixed 684a1709
+2026-11-06	F527	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	-	docs/plan/followups.tsv:277	F301 and F300 cited parts that do not exist; now part 1 and phase 2	could	fixed 684a1709
+2026-11-06	F527	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1501	outcomes said only fixed; commit hashes added	could	fixed 684a1709
