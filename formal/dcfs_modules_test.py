@@ -7,14 +7,16 @@ Checks that:
 2. Each module's header names the module, its single EXTENDS line names only
    its predecessor (`dcfs_base` names `Naturals, FiniteSets, Sequences, TLC`),
    and it closes with a `====` line.
-3. Every Bazel source list (`formal/BUILD.bazel`, the evaluated `tlc_runs`
-   query, and `formal/trace.bzl`) and `formal/trace_validate.sh` carry the
-   whole ten-module chain rather than a single `dcfs.tla`.
+3. Every Bazel source list (`formal/BUILD.bazel`, `tools/mutation/BUILD.bazel`,
+   the evaluated `dcfs_consumers_query`, and `formal/trace.bzl`) and
+   `formal/trace_validate.sh` carry the whole ten-module chain rather than a
+   single `dcfs.tla` or a partial subset.
 """
 
 import ast
 import os
 import re
+import shlex
 import sys
 import unittest
 import xml.etree.ElementTree as ET
@@ -180,71 +182,315 @@ def check_build_ast(build_text):
     return problems
 
 
-def check_query_xml(query_xml):
-    """Check that every _tlc_test in tlc_runs_query that includes any dcfs*.tla
-    in `srcs` includes the entire ten-module chain in order."""
+def check_mutation_build_ast(mutation_build_text):
+    """Check that tools/mutation/BUILD.bazel defines DCFS_MODULES as the ten
+    //formal:dcfs*.tla labels, never names a bare dcfs*.tla string literal
+    outside DCFS_MODULES, and passes DCFS_MODULES to tla_operators_test's
+    `args` and `data`."""
     problems = []
-    root = ET.fromstring(query_xml)
-    chain_set = set(CHAIN_LABELS)
-    for rule in root.findall("rule"):
-        if rule.get("class") != "_tlc_test":
-            continue
-        name = rule.get("name")
-        srcs = []
-        for lst in rule.findall("list"):
-            if lst.get("name") == "srcs":
-                srcs = [el.get("value") for el in lst.findall("label")]
-        used = [s for s in srcs if s in chain_set]
-        if used and tuple(used) != CHAIN_LABELS:
-            problems.append(
-                f"{name}: srcs has dcfs modules {used}, want {list(CHAIN_LABELS)}"
-            )
-    return problems
-
-
-def check_trace_bzl(trace_bzl_text):
-    """Check that formal/trace.bzl defines DCFS_TLA_FILES with all ten labels
-    and both trace rules use it as a label_list."""
-    problems = []
-    tree = ast.parse(trace_bzl_text, filename="formal/trace.bzl")
-    found_const = False
+    tree = ast.parse(mutation_build_text, filename="tools/mutation/BUILD.bazel")
+    dcfs_modules_node = None
+    found_tla_ops_test = False
     for stmt in tree.body:
         if isinstance(stmt, ast.Assign):
             for target in stmt.targets:
-                if (
-                    isinstance(target, ast.Name)
-                    and target.id == "DCFS_TLA_FILES"
-                ):
-                    found_const = True
+                if isinstance(target, ast.Name) and target.id == "DCFS_MODULES":
+                    dcfs_modules_node = stmt.value
                     vals = _literal_string_list(stmt.value)
                     if vals != CHAIN_LABELS:
                         problems.append(
-                            f"formal/trace.bzl: DCFS_TLA_FILES is {vals}, "
-                            f"want {CHAIN_LABELS}"
+                            "tools/mutation/BUILD.bazel: DCFS_MODULES is "
+                            f"{vals}, want {CHAIN_LABELS}"
                         )
-    if not found_const:
-        problems.append("formal/trace.bzl: missing DCFS_TLA_FILES list")
-    if "ctx.file._dcfs_tla" in trace_bzl_text:
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            call = stmt.value
+            if isinstance(call.func, ast.Name) and call.func.id == "py_test":
+                kw_by_name = {
+                    kw.arg: kw.value for kw in call.keywords if kw.arg
+                }
+                name_node = kw_by_name.get("name")
+                if (
+                    isinstance(name_node, ast.Constant)
+                    and name_node.value == "tla_operators_test"
+                ):
+                    found_tla_ops_test = True
+                    for attr_name in ("args", "data"):
+                        node = kw_by_name.get(attr_name)
+                        refs = [
+                            n.id
+                            for n in ast.walk(node)
+                            if isinstance(n, ast.Name)
+                        ] if node is not None else []
+                        if "DCFS_MODULES" not in refs:
+                            problems.append(
+                                "tools/mutation/BUILD.bazel: "
+                                f"tla_operators_test.{attr_name} does not "
+                                "reference DCFS_MODULES"
+                            )
+    if dcfs_modules_node is None:
+        problems.append("tools/mutation/BUILD.bazel: missing DCFS_MODULES list")
+    if not found_tla_ops_test:
         problems.append(
-            "formal/trace.bzl: still uses singular ctx.file._dcfs_tla"
+            "tools/mutation/BUILD.bazel: missing tla_operators_test rule"
         )
-    if trace_bzl_text.count("ctx.files._dcfs_tla") < 4:
+
+    allowed_ids = (
+        {id(elt) for elt in dcfs_modules_node.elts}
+        if isinstance(dcfs_modules_node, (ast.List, ast.Tuple))
+        else set()
+    )
+    chain_set = set(CHAIN_FILES) | set(CHAIN_LABELS)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if node.value in chain_set and id(node) not in allowed_ids:
+                problems.append(
+                    f"tools/mutation/BUILD.bazel:{node.lineno}: bare "
+                    f"{node.value!r} outside DCFS_MODULES"
+                )
+    return problems
+
+
+def check_query_xml(query_xml):
+    """Check that every _tlc_test in the query that includes any dcfs*.tla in
+    `srcs` includes the entire ten-module chain in order, and that
+    //tools/mutation:tla_operators_test carries the entire ten-module chain in
+    both `data` and `args`."""
+    problems = []
+    root = ET.fromstring(query_xml)
+    chain_set = set(CHAIN_LABELS)
+    saw_tlc_runs = False
+    saw_mutation_test = False
+    for rule in root.findall("rule"):
+        rclass = rule.get("class")
+        name = rule.get("name")
+        if rclass == "_tlc_test":
+            if name == "//formal:small_test":
+                saw_tlc_runs = True
+            srcs = []
+            for lst in rule.findall("list"):
+                if lst.get("name") == "srcs":
+                    srcs = [el.get("value") for el in lst.findall("label")]
+            used = [s for s in srcs if s in chain_set]
+            if used and tuple(used) != CHAIN_LABELS:
+                problems.append(
+                    f"{name}: srcs has dcfs modules {used}, "
+                    f"want {list(CHAIN_LABELS)}"
+                )
+        elif name == "//tools/mutation:tla_operators_test":
+            saw_mutation_test = True
+            data = []
+            args = []
+            for lst in rule.findall("list"):
+                if lst.get("name") == "data":
+                    data = [el.get("value") for el in lst.findall("label")]
+                elif lst.get("name") == "args":
+                    args = [el.get("value") for el in lst.findall("string")]
+            used_data = [s for s in data if s in chain_set]
+            if tuple(used_data) != CHAIN_LABELS:
+                problems.append(
+                    f"{name}: data has dcfs modules {used_data}, "
+                    f"want {list(CHAIN_LABELS)}"
+                )
+            arg_text = " ".join(args)
+            used_args = [
+                m
+                for m in re.findall(r"//formal:[A-Za-z0-9_]+\.tla", arg_text)
+                if m in chain_set
+            ]
+            if tuple(used_args) != CHAIN_LABELS:
+                problems.append(
+                    f"{name}: args has dcfs modules {used_args}, "
+                    f"want {list(CHAIN_LABELS)}"
+                )
+    if saw_tlc_runs and len(root.findall("rule")) > 1 and not saw_mutation_test:
         problems.append(
-            "formal/trace.bzl: both trace rules must stage and add "
-            "ctx.files._dcfs_tla to runfiles"
+            "dcfs_consumers_query: missing //tools/mutation:tla_operators_test"
         )
     return problems
 
 
-def check_trace_sh(trace_sh_text):
-    """Check that formal/trace_validate.sh stages all ten modules into the TLC
-    working directory."""
+def _is_attr_access(node, chain):
+    """Return True if `node` is an AST attribute access matching `chain`
+    (e.g. ('ctx', 'files', '_dcfs_tla'))."""
+    for attr in reversed(chain[1:]):
+        if not isinstance(node, ast.Attribute) or node.attr != attr:
+            return False
+        node = node.value
+    return isinstance(node, ast.Name) and node.id == chain[0]
+
+
+def check_trace_bzl(trace_bzl_text):
+    """Check that formal/trace.bzl defines DCFS_TLA_FILES with all ten labels,
+    that both _tla_trace_test and _tla_trace_log_test set _dcfs_tla's default
+    to the ten-module list, and that both rule implementations read
+    ctx.files._dcfs_tla."""
     problems = []
-    for fname in CHAIN_FILES:
-        if not re.search(r"\b" + re.escape(fname) + r"\b", trace_sh_text):
+    tree = ast.parse(trace_bzl_text, filename="formal/trace.bzl")
+    constants = {}
+    rule_calls = {}
+    impl_defs = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    vals = _literal_string_list(stmt.value)
+                    if vals is not None:
+                        constants[target.id] = vals
+                    if (
+                        isinstance(stmt.value, ast.Call)
+                        and isinstance(stmt.value.func, ast.Name)
+                        and stmt.value.func.id == "rule"
+                    ):
+                        rule_calls[target.id] = stmt.value
+        elif isinstance(stmt, ast.FunctionDef):
+            impl_defs[stmt.name] = stmt
+
+    if "DCFS_TLA_FILES" not in constants:
+        problems.append("formal/trace.bzl: missing DCFS_TLA_FILES list")
+    elif constants["DCFS_TLA_FILES"] != CHAIN_LABELS:
+        problems.append(
+            f"formal/trace.bzl: DCFS_TLA_FILES is "
+            f"{constants['DCFS_TLA_FILES']}, want {CHAIN_LABELS}"
+        )
+
+    for rule_name in ("_tla_trace_test", "_tla_trace_log_test"):
+        if rule_name not in rule_calls:
+            problems.append(f"formal/trace.bzl: missing {rule_name} rule")
+            continue
+        call = rule_calls[rule_name]
+        attrs_node = None
+        for kw in call.keywords:
+            if kw.arg == "attrs" and isinstance(kw.value, ast.Dict):
+                attrs_node = kw.value
+        if attrs_node is None:
+            problems.append(f"formal/trace.bzl: {rule_name} missing attrs dict")
+            continue
+        dcfs_attr = None
+        for k, v in zip(attrs_node.keys, attrs_node.values):
+            if isinstance(k, ast.Constant) and k.value == "_dcfs_tla":
+                dcfs_attr = v
+        if dcfs_attr is None or not isinstance(dcfs_attr, ast.Call):
             problems.append(
-                f"formal/trace_validate.sh: does not stage {fname}"
+                f"formal/trace.bzl: {rule_name} missing _dcfs_tla attribute"
             )
+            continue
+        if not _is_attr_access(dcfs_attr.func, ("attr", "label_list")):
+            problems.append(
+                f"formal/trace.bzl: {rule_name}._dcfs_tla is not "
+                "attr.label_list"
+            )
+            continue
+        default_node = None
+        for kw in dcfs_attr.keywords:
+            if kw.arg == "default":
+                default_node = kw.value
+        if default_node is None:
+            problems.append(
+                f"formal/trace.bzl: {rule_name}._dcfs_tla missing default"
+            )
+            continue
+        if isinstance(default_node, ast.Name):
+            resolved = constants.get(default_node.id)
+        else:
+            resolved = _literal_string_list(default_node)
+        if resolved != CHAIN_LABELS:
+            problems.append(
+                f"formal/trace.bzl: {rule_name}._dcfs_tla default resolves "
+                f"to {resolved}, want {CHAIN_LABELS}"
+            )
+
+    for impl_name in ("_tla_trace_test_impl", "_tla_trace_log_test_impl"):
+        if impl_name not in impl_defs:
+            problems.append(f"formal/trace.bzl: missing {impl_name}")
+            continue
+        fn = impl_defs[impl_name]
+        has_files = any(
+            _is_attr_access(n, ("ctx", "files", "_dcfs_tla"))
+            for n in ast.walk(fn)
+        )
+        if not has_files:
+            problems.append(
+                f"formal/trace.bzl: {impl_name} does not read "
+                "ctx.files._dcfs_tla"
+            )
+    for node in ast.walk(tree):
+        if _is_attr_access(node, ("ctx", "file", "_dcfs_tla")):
+            problems.append(
+                "formal/trace.bzl: still uses singular ctx.file._dcfs_tla"
+            )
+    return problems
+
+
+def _strip_sh_comment(line):
+    """Strip an unquoted `# ...` shell comment from a single physical line."""
+    in_single = False
+    in_double = False
+    escaped = False
+    for i, ch in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and not in_single:
+            escaped = True
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "#" and not in_single and not in_double:
+            if i == 0 or line[i - 1].isspace():
+                return line[:i]
+    return line
+
+
+def _logical_sh_lines(text):
+    """Yield comment-stripped, backslash-joined logical lines of `text`."""
+    buf = ""
+    for raw in text.splitlines():
+        clean = _strip_sh_comment(raw).rstrip()
+        if clean.endswith("\\"):
+            buf += clean[:-1] + " "
+        else:
+            buf += clean
+            if buf.strip():
+                yield buf.strip()
+            buf = ""
+    if buf.strip():
+        yield buf.strip()
+
+
+def check_trace_sh(trace_sh_text):
+    """Check that formal/trace_validate.sh copies all ten modules into
+    $work/tlc/ via an actual `cp` command (ignoring comments)."""
+    problems = []
+    want = tuple(f"$spec_dir/{fname}" for fname in CHAIN_FILES)
+    want_set = set(want)
+    cp_dcfs_args = None
+    for line in _logical_sh_lines(trace_sh_text):
+        if not (line == "cp" or line.startswith("cp ")):
+            continue
+        try:
+            tokens = shlex.split(line)
+        except ValueError:
+            continue
+        if len(tokens) >= 3 and tokens[0] == "cp" and tokens[-1] == "$work/tlc/":
+            srcs = tokens[1:-1]
+            dcfs_srcs = tuple(
+                s for s in srcs if s in want_set or s.endswith(".tla") and "/dcfs" in s
+            )
+            if dcfs_srcs:
+                cp_dcfs_args = dcfs_srcs
+                break
+    if cp_dcfs_args is None:
+        problems.append(
+            "formal/trace_validate.sh: no `cp ... \"$work/tlc/\"` staging "
+            "dcfs modules"
+        )
+    elif cp_dcfs_args != want:
+        problems.append(
+            f"formal/trace_validate.sh: `cp ... \"$work/tlc/\"` stages "
+            f"{list(cp_dcfs_args)}, want {list(want)}"
+        )
     return problems
 
 
@@ -267,6 +513,7 @@ class RealChainTest(unittest.TestCase):
         problems = (
             check_chain_modules(files_by_name)
             + check_build_ast(read_text(ARGS["build"]))
+            + check_mutation_build_ast(read_text(ARGS["mutation_build"]))
             + check_query_xml(read_text(ARGS["query"]))
             + check_trace_bzl(read_text(ARGS["trace_bzl"]))
             + check_trace_sh(read_text(ARGS["trace_sh"]))
@@ -366,17 +613,27 @@ class UnitChecksTest(unittest.TestCase):
             "</rule></query>"
         )
         self.assertTrue(check_query_xml(bad_xml))
+        bad_mutation_build = read_text(ARGS["mutation_build"]).replace(
+            '    "//formal:dcfs_sync.tla",\n', ""
+        )
+        self.assertTrue(check_mutation_build_ast(bad_mutation_build))
 
     def test_trace_bzl_empty_default_fails(self):
         bad_trace_bzl = read_text(ARGS["trace_bzl"]).replace(
             "default = DCFS_TLA_FILES", "default = []", 1
         )
         self.assertTrue(check_trace_bzl(bad_trace_bzl))
+        bad_trace_bzl_2 = (
+            read_text(ARGS["trace_bzl"])
+            .replace("default = DCFS_TLA_FILES", "default = []")
+            .replace("default = []", "default = DCFS_TLA_FILES", 1)
+        )
+        self.assertTrue(check_trace_bzl(bad_trace_bzl_2))
 
     def test_trace_sh_comment_only_module_fails(self):
         bad_trace_sh = (
             read_text(ARGS["trace_sh"]).replace(
-                '    "$spec_dir/dcfs_sync.tla" \\\n', ""
+                '"$spec_dir/dcfs_sync.tla" ', ""
             )
             + "\n# dcfs_sync.tla\n"
         )
@@ -387,7 +644,14 @@ if __name__ == "__main__":
     argv = [sys.argv[0]]
     for arg in sys.argv[1:]:
         k, sep, v = arg.partition("=")
-        if sep and k in ("files", "build", "query", "trace_bzl", "trace_sh"):
+        if sep and k in (
+            "files",
+            "build",
+            "mutation_build",
+            "query",
+            "trace_bzl",
+            "trace_sh",
+        ):
             ARGS[k] = v
         else:
             argv.append(arg)

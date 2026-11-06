@@ -9,6 +9,7 @@ load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 # --mutants mutants.json --result result.json [--sample N]`. Not a test: it
 # starts Bazel on a copy of the tree for every mutant.
 exports_files([
+    "BUILD.bazel",
     "arid.txt",
     "equivalent.txt",
     "fixture.cc",
@@ -130,6 +131,7 @@ py_test(
         "tla_sets.txt",
         "testdata/snippets.tla",
     ] + DCFS_MODULES,
+    visibility = ["//formal:__pkg__"],
     deps = [":mutate_lib"],
 )
 

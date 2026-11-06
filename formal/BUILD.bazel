@@ -4448,6 +4448,19 @@ genquery(
     visibility = ["//formal/spec_check:__pkg__"],
 )
 
+genquery(
+    name = "dcfs_consumers_query",
+    expression = "tests(//formal:tlc_runs) + //tools/mutation:tla_operators_test",
+    opts = [
+        "--output=xml",
+        "--noimplicit_deps",
+    ],
+    scope = [
+        ":tlc_runs",
+        "//tools/mutation:tla_operators_test",
+    ],
+)
+
 # The ten-module dcfs.tla chain and its Bazel and trace source lists.
 py_test(
     name = "dcfs_modules_test",
@@ -4456,7 +4469,8 @@ py_test(
     srcs = ["dcfs_modules_test.py"],
     args = [
         "build=$(rootpath BUILD.bazel)",
-        "query=$(rootpath :tlc_runs_query)",
+        "mutation_build=$(rootpath //tools/mutation:BUILD.bazel)",
+        "query=$(rootpath :dcfs_consumers_query)",
         "trace_bzl=$(rootpath trace.bzl)",
         "trace_sh=$(rootpath trace_validate.sh)",
         "\"files=$(rootpaths :model_files)\"",
@@ -4465,8 +4479,9 @@ py_test(
         "BUILD.bazel",
         "trace.bzl",
         "trace_validate.sh",
+        ":dcfs_consumers_query",
         ":model_files",
-        ":tlc_runs_query",
+        "//tools/mutation:BUILD.bazel",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
