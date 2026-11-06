@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/syscalls.h"
 
+#include <bits/types/sigset_t.h>
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fs.h>
@@ -8,16 +9,22 @@
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <sched.h>
+// include-cleaner looks for sigset_t and the SIG* macros in <signal.h>, not
+// <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <signal.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
 #include <sys/poll.h>
 #include <sys/resource.h>
+#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 #include <syslog.h>
 
 #include <cerrno>
@@ -768,6 +775,35 @@ TEST(SyscallsWrapperTest, PidfdGetfdCopiesADescriptorOfThisProcess) {
   EXPECT_THAT(syscalls::read(copy, &byte, 1), IsOkAndHolds(1u));
   EXPECT_EQ(byte, 'x');
   EXPECT_EQ(StatusToErrno(syscalls::pidfd_getfd(self, -1).status()), EBADF);
+}
+
+// uname(2) and /proc/sys/kernel/osrelease are the same field of the kernel
+// (`uname -r` and the file print it).
+TEST(SyscallsWrapperTest, UnameReleaseIsTheKernelsOsrelease) {
+  ASSERT_OK_AND_ASSIGN(struct utsname names, syscalls::uname());
+  ASSERT_OK_AND_ASSIGN(
+      std::string osrelease,
+      testonly::ReadFileToString("/proc/sys/kernel/osrelease"));
+  EXPECT_EQ(std::string(names.release) + "\n", osrelease);
+}
+
+// A blocked signal waits to be read from the descriptor, one structure per
+// signal; a `how` the kernel does not know is EINVAL.
+TEST(SyscallsWrapperTest, SignalfdReadsABlockedSignal) {
+  sigset_t mask;
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGUSR1);
+  ASSERT_THAT(syscalls::pthread_sigmask(SIG_BLOCK, mask), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::signalfd(mask));
+  EXPECT_THAT(syscalls::poll(fd, POLLIN, 0), IsOkAndHolds(0));
+  ASSERT_THAT(syscalls::kill(syscalls::getpid(), SIGUSR1), IsOk());
+  EXPECT_THAT(syscalls::poll(fd, POLLIN, -1), IsOkAndHolds(POLLIN));
+  struct signalfd_siginfo info = {};
+  EXPECT_THAT(backing::Read(fd, &info, sizeof(info)),
+              IsOkAndHolds(sizeof(info)));
+  EXPECT_EQ(info.ssi_signo, static_cast<uint32_t>(SIGUSR1));
+  EXPECT_EQ(StatusToErrno(syscalls::pthread_sigmask(-1, mask)), EINVAL);
+  EXPECT_THAT(syscalls::pthread_sigmask(SIG_UNBLOCK, mask), IsOk());
 }
 
 // In a child: the ids stay changed for the rest of the process's life.

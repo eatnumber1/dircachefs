@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
@@ -57,6 +58,7 @@ using ::dcfs::testonly::FlightCpuStats;
 using ::dcfs::testonly::FlightDrainStats;
 using ::dcfs::testonly::FlightFrameEvent;
 using ::dcfs::testonly::FlightStream;
+using ::dcfs::testonly::ListFlightCpus;
 using ::dcfs::testonly::NewInstance;
 using ::dcfs::testonly::ParseFlightCpuStats;
 using ::dcfs::testonly::Path;
@@ -359,6 +361,17 @@ TEST(FlightReaderTest, SetupRecordReportsOnlineCpuCount) {
   EXPECT_THAT(stream.events, IsEmpty());
   EXPECT_EQ(stream.setup,
             absl::StrCat("uname=test-kernel-release\ncpus=", kCpus, "\n"));
+}
+
+// The recorder polls one descriptor for each CPU of this list.
+TEST(FlightReaderTest, ListsTheInstancesCpusInOrder) {
+  ASSERT_THAT(StartInstance(), IsOk());
+  absl::Cleanup cleanup = [] { RemoveInstance(); };
+  ASSERT_OK_AND_ASSIGN(std::vector<int> cpus, ListFlightCpus(Tracefs()));
+  std::vector<int> want;
+  want.reserve(kCpus);
+  for (int cpu = 0; cpu < kCpus; ++cpu) want.push_back(cpu);
+  EXPECT_EQ(cpus, want);
 }
 
 // A per_cpu/cpuN/stats file (ftrace.rst) with the four counters the stats

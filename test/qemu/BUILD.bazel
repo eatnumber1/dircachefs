@@ -3269,3 +3269,90 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "flight_check_binaries_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flight_check_binaries_test.cc"],
+    data = [
+        ":flight_recorder_check",
+        ":flight_recorder_failed_check",
+    ],
+    env = {
+        "FLIGHT_RECORDER_CHECK": "$(rootpath :flight_recorder_check)",
+        "FLIGHT_RECORDER_FAILED_CHECK":
+            "$(rootpath :flight_recorder_failed_check)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":flight_decoder_test_helpers",
+        ":flight_stream",
+        "//dcfs:subprocess",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# S1.2d2: the guest test writes markers while the recorder (started by init)
+# streams them; init stops it at the end and the host check decides on the
+# file. Two vCPUs: markers are pinned to each.
+qemu_cc_test(
+    name = "flight_recorder_test",
+    cpus = 2,
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flight_recorder_test.cc"],
+    cov_objects = [":flight_recorder"],
+    flight_check = ":flight_recorder_check",
+    deps = [
+        ":flight_recorder_names",
+        ":tracefs",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The recorder does not change the verdict: its start is made to fail
+# (flight_recorder = "fail"), and the guest still prints its PASS.
+qemu_cc_test(
+    name = "flight_recorder_failed_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flight_recorder_failed_test.cc"],
+    cov_objects = [":flight_recorder"],
+    flight_check = ":flight_recorder_failed_check",
+    flight_recorder = "fail",
+    deps = [
+        ":flight_recorder_names",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "flight_recorder_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flight_recorder_check_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":flight_decoder_test_helpers",
+        ":flight_recorder_check_lib",
+        ":flight_stream",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
