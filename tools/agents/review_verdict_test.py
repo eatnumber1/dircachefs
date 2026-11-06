@@ -604,7 +604,7 @@ class LedgerRebasedTest(Repo):
         self.assertIsNone(self.judge(self.rebased)[0])
 
     def test_a_branch_that_only_adds_a_row_carries_too(self):
-        # The F572 shape: nothing outside the ledger, so no patch-id.
+        # Nothing outside the ledger, so no patch-id.
         git(self.repo, "checkout", "-q", "-b", "rowonly", "main~1")
         self.ledger(self.rows[:4] + ["only"] + self.rows[4:])
         git(self.repo, "commit", "-q", "-a", "-m", "1.6: a row only")
