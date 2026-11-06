@@ -5218,6 +5218,32 @@ status and a string search are used).
 The tests (`//tools/agents:research_check_test`) inject the fetcher and make
 no network request.
 
+## slice_score
+
+Scores a model's narrow screen runs (F577: review slices tests, errors, facts,
+evidence) against a key: for each slice, whether the model's findings name the
+keyed defects, and whether it raises false alarms on slice-clean units.
+
+```bash
+bazel run //tools/agents:slice_score -- KEYS RUNS TAG...
+```
+
+KEYS is a TSV (`unit slice kind file_re text_re note`), kept outside the
+repository with the screen corpus so that no model under screen can read it.
+Its `kind` is `pos` (a keyed defect for the slice), `real` (a clean unit
+re-keyed with a defect), `clean` or `unsure` (counts nowhere). The run of a
+`pos` unit is `RUNS/TAG/<unit>/worker.out`. The others are under
+`RUNS/TAG-clean-<slice>/`. A hit needs a finding of severity blocker, must or
+should whose location matches `file_re` and whose text matches `text_re`. A
+mention in the per-rule summary or in a nit does not count. A clean unit with
+a verdict other than MERGE is an alarm, and its findings go to stderr for a
+person to adjudicate. The output is one TSV row per tag and slice: hits,
+positives, `recall_lo`, alarms, cleans, `alarm_hi` (exact Clopper-Pearson 95%
+bounds), the FIX verdicts and the unanswered units. The bar the bounds are
+read against is `docs/plan/notes/slice-screen-bar-2026-11-06.md`.
+
+The tests are `//tools/agents:slice_score_test`.
+
 ## site_edit
 
 Lists the sites of a rule that a mechanical edit fixes (plan steps 25.97,
