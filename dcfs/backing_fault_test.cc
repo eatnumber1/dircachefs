@@ -4,8 +4,12 @@
 // that follows (and a thread's group list between getgroups(2)'s count and
 // its read), and no real filesystem can be made to do that
 // deterministically; for a symlink target longer than any this kernel's test
-// filesystems hold, or that fills its buffer; and for a capget(2) that
-// fails, which only an LSM policy makes it do. A separate binary (see
+// filesystems hold, or that fills its buffer; for a capget(2) that
+// fails, which only an LSM policy makes it do; and for the birth time a
+// statx(2) reports (BtimeFault: a dummy under a clear bit, an omitted one,
+// a reported epoch), which no real filesystem reports wrongly (the btime
+// design note's fault tests, on the backing stack of BackingBtimeFaultTest
+// below, as backing_test.cc's BackingTest). A separate binary (see
 // BUILD.bazel) because its link-time symbol wrapping (-Wl,--wrap=...) rewrites
 // every reference to the wrapped symbols in the whole binary it links into.
 //
@@ -24,22 +28,37 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/container/fixed_array.h"
+#include "absl/random/random.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/fd.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/migrate.h"
+#include "dcfs/mount_fds.h"
+#include "dcfs/protocol_events.h"
+#include "dcfs/sqlite.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/trace_recorder.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -49,8 +68,27 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using cache::InodeId;
+using ::testing::AllOf;
+using ::testing::Contains;
 using ::testing::Field;
+using ::testing::HasSubstr;
 using ::testing::Optional;
+
+// The dummy a poisoned birth time holds (btime design note, section 0):
+// statx(2) man-pages 6.7, a filesystem that does not support a field "will
+// fill in a dummy value ... if one is available". chosen: a value no real
+// birth time holds (the test files are created at run time), so a stored
+// dummy never reads as reported.
+constexpr int64_t kDummyBtimeSeconds = 1;
+constexpr uint32_t kDummyBtimeNanoseconds = 2;
+
+// What statx(2) reports for the birth time while `btime_fault` is armed
+// (the btime design note's fault tests): kPoison, the STATX_BTIME bit is
+// clear and the field holds a nonzero dummy; kOmit, the bit is clear and
+// the field is 0,0; kKnownZero, the bit is set and the field is 0,0 (a
+// reported epoch, ruling R1). Reset with the rest of FaultState.
+enum class BtimeFault { kNone, kPoison, kOmit, kKnownZero };
 
 // Shared, test-local state the __wrap_* functions below consult. Reset by
 // BackingFaultTest::TearDown() after every test, so tests never leak their
@@ -96,6 +134,9 @@ struct FaultState {
   // and reads with size 0. `getgroups_calls` counts every call.
   bool getgroups_list_grew = false;
   int getgroups_calls = 0;
+
+  // statx: the birth time the kernel reports while armed (BtimeFault).
+  BtimeFault btime_fault = BtimeFault::kNone;
 };
 
 FaultState &GetFaultState() {
@@ -177,6 +218,26 @@ int __wrap_statx(int dirfd, const char *pathname, int flags, unsigned int mask,
                  struct statx *statxbuf) {
   dcfs::FaultState &st = dcfs::GetFaultState();
   int rc = __real_statx(dirfd, pathname, flags, mask, statxbuf);
+  if (rc == 0) {
+    // The birth time fault (see BtimeFault): what the kernel reports for it.
+    switch (st.btime_fault) {
+      case dcfs::BtimeFault::kPoison:
+        statxbuf->stx_mask &= ~STATX_BTIME;
+        statxbuf->stx_btime = {.tv_sec = dcfs::kDummyBtimeSeconds,
+                               .tv_nsec = dcfs::kDummyBtimeNanoseconds};
+        break;
+      case dcfs::BtimeFault::kOmit:
+        statxbuf->stx_mask &= ~STATX_BTIME;
+        statxbuf->stx_btime = {.tv_sec = 0, .tv_nsec = 0};
+        break;
+      case dcfs::BtimeFault::kKnownZero:
+        statxbuf->stx_mask |= STATX_BTIME;
+        statxbuf->stx_btime = {.tv_sec = 0, .tv_nsec = 0};
+        break;
+      case dcfs::BtimeFault::kNone:
+        break;
+    }
+  }
   if (rc == 0 && st.fake_statx_size.has_value() && dirfd == st.fake_link_fd &&
       pathname != nullptr && std::string_view(pathname).empty()) {
     statxbuf->stx_size = *st.fake_statx_size;
@@ -389,6 +450,256 @@ TEST_F(BackingFaultTest, TheCapFsetidCheckFailsWhereCapgetFails) {
   absl::Status checked = backing::RequireCapFsetid("dcfs");
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(checked), EACCES) << checked;
+}
+
+// --- The birth time a statx reports (the btime design note's fault tests) ---
+
+// The backing stack on a real directory (as backing_test.cc's BackingTest):
+// a source tree of one file, the cache database, and FaultState's statx
+// fault, beside the descriptor fixtures the base class SetUp opens. A test
+// arms the fault it needs and clears it; TearDown resets both.
+class BackingBtimeFaultTest : public BackingFaultTest {
+ protected:
+  void SetUp() override {
+    ASSERT_NO_FATAL_FAILURE(BackingFaultTest::SetUp());
+    ASSERT_OK_AND_ASSIGN(
+        source_, syscalls::mkdtemp(absl::StrCat(TmpDir(), "/btime_XXXXXX")));
+    WriteFile("file", "hello");
+
+    ASSERT_OK_AND_ASSIGN(db_,
+                         sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+    // A real (non-O_PATH) fd, as backing_test.cc's fixture: InitRoot
+    // registers it as the source filesystem's mount fd, which
+    // FileHandle::Open opens handles through (dcfs/file_handle.cc).
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor owned,
+        backing::Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root, backing::ProbeRoot(ctx_, owned));
+    ASSERT_THAT(Migrate(db_, root), IsOk());
+    ASSERT_THAT(backing::InitRoot(ctx_, std::move(owned)), IsOk());
+  }
+
+  void TearDown() override {
+    ctx_.events = &NoProtocolEvents();
+    BackingFaultTest::TearDown();
+    if (!source_.empty()) testonly::RemoveAll(source_);
+  }
+
+  // TEST_TMPDIR, from the base fixture's descriptor: no getenv here (the
+  // checks' findings for it are the base SetUp's, already counted).
+  std::string TmpDir() const { return ProcFdPath(tmpdir_fd_); }
+
+  std::string Path(std::string_view rel) const {
+    return absl::StrCat(source_, "/", rel);
+  }
+
+  void WriteFile(std::string_view rel, std::string_view contents) {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         backing::Openat(DirFd::Cwd(), Path(rel),
+                                         O_WRONLY | O_CREAT | O_TRUNC, 0644));
+    ASSERT_THAT(backing::Write(fd, contents.data(), contents.size()),
+                IsOkAndHolds(contents.size()));
+  }
+
+  // The inode of `name` in the root, populating the root if it is unknown.
+  absl::StatusOr<InodeId> Id(std::string_view name) {
+    ASSIGN_OR_RETURN(cache::LookupResult result,
+                     backing::LookupOrPopulate(ctx_, cache::kRootInode, name));
+    if (result.kind != cache::LookupResult::Kind::kFound) {
+      return absl::NotFoundError(absl::StrCat(name, " not found"));
+    }
+    return result.id;
+  }
+
+  // The btime columns of the root row (id 1), through SQL: nullopt when
+  // they are NULL.
+  using BtimeValue = std::optional<std::pair<int64_t, int64_t>>;
+  absl::StatusOr<BtimeValue> RootBtime() {
+    ASSIGN_OR_RETURN(
+        sqlite3::Statement * stmt,
+        db_.Prepared("SELECT btime_s, btime_ns FROM inodes WHERE id = 1"));
+    ASSIGN_OR_RETURN(bool has_row, stmt->Step());
+    if (!has_row) {
+      return absl::NotFoundError("the root row is missing");
+    }
+    std::optional<std::pair<int64_t, int64_t>> btime;
+    if (!stmt->ColumnIsNull(0)) {
+      btime = {stmt->Column<int64_t>(0), stmt->Column<int64_t>(1)};
+    }
+    RETURN_IF_ERROR(stmt->Reset());
+    return btime;
+  }
+
+  // The identity lines of nodeid `id` written so far.
+  std::vector<std::string> IdentLines(InodeId id) {
+    std::vector<std::string> lines;
+    absl::StatusOr<std::string> contents = testonly::ReadFileToString(path_);
+    EXPECT_THAT(contents, IsOk());
+    for (std::string_view line :
+         absl::StrSplit(contents.value_or(""), '\n', absl::SkipEmpty())) {
+      if (absl::StartsWith(line, absl::StrCat("DCFS-IDENT test ", id, " "))) {
+        lines.emplace_back(line);
+      }
+    }
+    return lines;
+  }
+
+  std::string source_;
+  sqlite3::Connection db_;
+  MountFds mounts_;
+  // Fixed seed: generations are random, but tests should be reproducible.
+  absl::BitGen bitgen_{std::seed_seq{4, 10}};
+  Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
+  // The identity trace of IdentityResolvedTellsAnEpochZeroRowFromAnother,
+  // declared before recorder_, which writes to it.
+  std::string path_;
+  FileDescriptor fd_;
+  std::unique_ptr<testonly::TraceRecorder> recorder_;
+};
+
+// Birth-time design note T2 (C1b): a lookup whose probe statx is poisoned
+// stores no birth time, so the object's row survives its next reopen. Today
+// the dummy is stored over the row's birth time and the reopen answers
+// ESTALE.
+TEST_F(BackingBtimeFaultTest, PoisonedProbeDoesNotStaleALiveObject) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  ASSERT_THAT(cache::MarkUnknown(ctx_, cache::kRootInode,
+                                 std::vector<std::string>{"file"}),
+              IsOk());
+  GetFaultState().btime_fault = BtimeFault::kPoison;
+  ASSERT_OK_AND_ASSIGN(
+      cache::LookupResult looked,
+      backing::LookupOrPopulate(ctx_, cache::kRootInode, "file"));
+  GetFaultState().btime_fault = BtimeFault::kNone;
+  ASSERT_EQ(looked.kind, cache::LookupResult::Kind::kFound);
+  EXPECT_THAT(backing::OpenNode(ctx_, file, O_PATH), IsOk());
+}
+
+// Birth-time design note T4 (C1c): a listing whose child statx is poisoned
+// stores no birth time, so the child survives its reopen. Today the
+// listing's upsert stores the dummy and the reopen answers ESTALE.
+TEST_F(BackingBtimeFaultTest, PoisonedListingDoesNotStaleALiveObject) {
+  GetFaultState().btime_fault = BtimeFault::kPoison;
+  ASSERT_OK_AND_ASSIGN(
+      cache::LookupResult looked,
+      backing::LookupOrPopulate(ctx_, cache::kRootInode, "file"));
+  GetFaultState().btime_fault = BtimeFault::kNone;
+  ASSERT_EQ(looked.kind, cache::LookupResult::Kind::kFound);
+  EXPECT_THAT(backing::OpenNode(ctx_, looked.id, O_PATH), IsOk());
+}
+
+// Birth-time design note T9 (C3): a probe reporting a known 0,0 (the epoch,
+// R1) stores a known birth time, so the reopen of an object whose identity
+// statx reports another known birth time is ESTALE. Today the stored 0
+// reads as unknown and the object is served.
+TEST_F(BackingBtimeFaultTest, VerifyTellsAnEpochZeroBirthTimeFromAnother) {
+  // The errno by name: include-cleaner cannot tell which header the
+  // kernel's ESTALE comes from, and the checks' list does not grow.
+  ASSERT_OK_AND_ASSIGN(int stale, ErrorNameToErrno("ESTALE"));
+  GetFaultState().btime_fault = BtimeFault::kKnownZero;
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  GetFaultState().btime_fault = BtimeFault::kNone;
+  absl::StatusOr<FileDescriptor> reopened =
+      backing::OpenNode(ctx_, file, O_PATH);
+  EXPECT_EQ(StatusToErrno(reopened.status()), stale) << reopened.status();
+}
+
+// Birth-time design note T10 (C4): a GETATTR whose attribute statx is
+// poisoned stores no birth time, so the object survives its reopen. Today
+// the dummy is stored and the reopen answers ESTALE.
+TEST_F(BackingBtimeFaultTest, PoisonedRefreshDoesNotStaleALiveObject) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  GetFaultState().btime_fault = BtimeFault::kPoison;
+  ASSERT_THAT(backing::RefreshAttrs(ctx_, file, nullptr), IsOk());
+  GetFaultState().btime_fault = BtimeFault::kNone;
+  EXPECT_THAT(backing::OpenNode(ctx_, file, O_PATH), IsOk());
+}
+
+// The seam that observes a resolve's probe: ProtocolEvents::ResolveProbed,
+// which backing::ResolveName calls with ProbeOf's result, the events::Probe
+// of the statx the probe read.
+class ProbeCapture final : public ProtocolEvents {
+ public:
+  // The probe of the last ResolveProbed (nullopt before it).
+  std::optional<events::Probe> probe;
+
+  void ResolveProbed(Context & /*ctx*/, events::Ino /*parent*/,
+                     std::string_view /*name*/,
+                     const events::Probe &probed) override {
+    probe = probed;
+  }
+};
+
+// Birth-time design note T21 (C8): the probe a resolve reports carries no
+// birth time the backing did not report: on a poisoned statx its btime is
+// 0,0. Today ProbeOf copies the dummy. (Asserted today as "btime 0"; once
+// events::Probe carries S2's known flag, as "unknown".)
+TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
+  ASSERT_THAT(Id("file"), IsOk());
+  ASSERT_THAT(cache::MarkUnknown(ctx_, cache::kRootInode,
+                                 std::vector<std::string>{"file"}),
+              IsOk());
+  ProbeCapture capture;
+  ctx_.events = &capture;
+  GetFaultState().btime_fault = BtimeFault::kPoison;
+  ASSERT_THAT(backing::LookupOrPopulate(ctx_, cache::kRootInode, "file"),
+              IsOk());
+  GetFaultState().btime_fault = BtimeFault::kNone;
+  EXPECT_THAT(capture.probe,
+              Optional(AllOf(Field(&events::Probe::btime_sec, 0),
+                             Field(&events::Probe::btime_nsec, 0u))));
+}
+
+// Birth-time design note T27 (C9d, C9e): a refresh of the root row records
+// only a reported birth time: a poisoned one is not stored, and one the
+// reply omits keeps the reported value. Today the dummy, then NULL, is
+// stored in the root row.
+TEST_F(BackingBtimeFaultTest, RootRefreshKeepsOnlyAReportedBirthTime) {
+  using BtimeValue = std::optional<std::pair<int64_t, int64_t>>;
+  ASSERT_THAT(backing::RefreshAttrs(ctx_, cache::kRootInode, nullptr), IsOk());
+  ASSERT_OK_AND_ASSIGN(BtimeValue reported, RootBtime());
+  ASSERT_TRUE(reported.has_value()) << "the backing reports no birth time";
+  GetFaultState().btime_fault = BtimeFault::kPoison;
+  ASSERT_THAT(backing::RefreshAttrs(ctx_, cache::kRootInode, nullptr), IsOk());
+  GetFaultState().btime_fault = BtimeFault::kNone;
+  ASSERT_OK_AND_ASSIGN(BtimeValue poisoned, RootBtime());
+  EXPECT_EQ(poisoned, reported);
+  GetFaultState().btime_fault = BtimeFault::kOmit;
+  ASSERT_THAT(backing::RefreshAttrs(ctx_, cache::kRootInode, nullptr), IsOk());
+  GetFaultState().btime_fault = BtimeFault::kNone;
+  ASSERT_OK_AND_ASSIGN(poisoned, RootBtime());
+  EXPECT_EQ(poisoned, reported);
+}
+
+// Birth-time design note T28 (C8): a reopen of a row whose birth time is a
+// known 0,0 (set through SQL, distinct from NULL) whose identity statx
+// reports another known birth time records a resolve line whose "bt" is
+// "other". Today IdentityResolved reads the 0,0 row as unknown.
+TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  path_ = absl::StrCat(TmpDir(), "/ident_trace");
+  ASSERT_OK_AND_ASSIGN(
+      fd_,
+      backing::Openat(DirFd::Cwd(), path_, O_WRONLY | O_CREAT | O_TRUNC, 0600));
+  recorder_ = std::make_unique<testonly::TraceRecorder>(
+      fd_, "test", /*files=*/false, /*lifetimes=*/false, /*identities=*/true);
+  ctx_.events = recorder_.get();
+  recorder_->BeginAll(ctx_);
+  // An identity trace begins at the entry reply dcfs counts first; the
+  // backing layer runs no FUSE requests, so the test steps it.
+  recorder_->LifetimeChanged(ctx_, file, events::LifetimeStep::kLookup, 0,
+                             [] { return events::Lifetime{.lookups = 1}; });
+  // The row's birth time, a known epoch: 0,0, distinct from NULL (S4).
+  ASSERT_THAT(
+      db_.ExecScript(absl::StrCat(
+          "UPDATE inodes SET btime_s = 0, btime_ns = 0 WHERE id = ", file)),
+      IsOk());
+  // The reopen is the fault-free one: the identity statx reports the
+  // object's own birth time, another known value than 0,0.
+  backing::OpenNode(ctx_, file, O_PATH).IgnoreError();
+  std::vector<std::string> lines = IdentLines(file);
+  ASSERT_THAT(lines, Contains(HasSubstr("\"ev\":\"resolve\"")));
+  EXPECT_THAT(lines, Contains(HasSubstr("\"bt\":\"other\"")));
 }
 
 }  // namespace

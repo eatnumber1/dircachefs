@@ -900,6 +900,42 @@ TEST_F(TraceRecorderTest, LookupReplyLineCarriesItsAnswer) {
                              HasSubstr("\"errno\":0,\"ans\":\"neg\""))));
 }
 
+// Birth-time design note T22 (C8): a lookup's answer key tells a row whose
+// birth time is NULL (unknown) from one whose is 0,0 (the epoch, R1): the
+// two keys differ. Today KeyOf reads both through BtimeOrZero and spells
+// them "k:<ino>.0.0". The row's btime is set through SQL, as the note says;
+// the key is reached through the reply line's "ans" (LookupAnswered).
+TEST_F(TraceRecorderTest, KeyTellsAnUnknownBirthTimeFromEpochZero) {
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId f, Make(80, S_IFREG | 0644));
+  ASSERT_THAT(cache::LinkDentry(ctx_, d, "f", f), IsOk());
+  std::vector<std::string> answers;
+  for (std::string_view btime : {"NULL, btime_ns = NULL", "0, btime_ns = 0"}) {
+    ASSERT_THAT(db_.ExecScript(absl::StrCat(
+                    "UPDATE inodes SET btime_s = ", btime, " WHERE id = ", f)),
+                IsOk());
+    // A new trace per reading: a row changed under a running trace is
+    // an unexplained change and cuts it.
+    StartTrace();
+    events::RequestScope request(
+        *ctx_.events, ctx_, {.op = events::Op::kLookup, .ino = d, .name = "f"});
+    events::Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
+                         &ProtocolEvents::LookupEnd, d, std::string_view("f"));
+    ctx_.events->LookupDecided(ctx_, d, "f", events::LookupOutcome::kFound, f);
+    ctx_.events->LookupAnswered(ctx_, d, "f", events::LookupOutcome::kFound, f);
+  }
+  for (const std::string &line : Lines(d)) {
+    constexpr std::string_view kAns = R"("ans":")";
+    size_t at = line.find(kAns);
+    if (at != std::string::npos) {
+      size_t start = at + kAns.size();
+      answers.push_back(line.substr(start, line.find('"', start) - start));
+    }
+  }
+  ASSERT_THAT(answers, SizeIs(2));
+  EXPECT_NE(answers[0], answers[1]);
+}
+
 // --- Startup lines ---------------------------------------------------------
 
 // A start in the same process after a clean shutdown (FinishRun, then

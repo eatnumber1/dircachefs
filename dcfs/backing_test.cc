@@ -943,6 +943,29 @@ TEST_F(BackingTest, UnchangedNodesReportNothing) {
   EXPECT_THAT(cache::ListXattrs(ctx_, file), IsOkAndHolds(Optional(_)));
 }
 
+// Birth-time design note T3 (C1c): the listing's compare of a child row
+// (RecordChild) is BtimesAgree, so a row whose birth time is unknown still
+// gets an out-of-band mtime change reconciled: the negative dentry inside is
+// forgotten. Today the compare reads the raw fields, calls the unknown row
+// and the reply different, and skips ReconcileAttrs.
+TEST_F(BackingTest, ListingReconcilesARowWithAnUnknownBirthTime) {
+  ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
+  // The row's birth time, unknown: the columns are NULL (schema v7).
+  ASSERT_THAT(db_.ExecScript(absl::StrCat(
+                  "UPDATE inodes SET btime_s = NULL, btime_ns = NULL WHERE"
+                  " id = ",
+                  dir)),
+              IsOk());
+  ASSERT_THAT(cache::SetNegative(ctx_, dir, "gone"), IsOk());
+  WaitForNextTimestamp();
+  WriteFile(Path("dir/appeared"), "x");
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  // The reconcile forgot the negative dentry and marked `dir` incomplete,
+  // so the name reads unknown; today it is still cached absent.
+  EXPECT_THAT(cache::Lookup(ctx_, dir, "gone"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
+}
+
 // --- Durability: sync points and recovery (step 4.10) -----------------------
 
 TEST_F(BackingTest, SyncBackingClearsTheDirtySetExceptOpenWriters) {

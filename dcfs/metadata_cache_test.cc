@@ -844,6 +844,29 @@ struct statx WithoutBtime(struct statx stx) {
   return stx;
 }
 
+// A poisoned reply (btime design note, section 0): the bit is clear and the
+// field holds a nonzero dummy, as statx(2) allows (man-pages 6.7, statx: a
+// filesystem that does not support a field "will fill in a dummy value ...
+// if one is available"). chosen: a value no real birth time holds (the test
+// files are created at run time), so a stored dummy never reads as
+// reported.
+constexpr int64_t kDummyBtimeSeconds = 1;
+constexpr uint32_t kDummyBtimeNanoseconds = 2;
+
+struct statx PoisonBtime(struct statx stx) {
+  stx.stx_mask &= ~static_cast<uint32_t>(STATX_BTIME);
+  stx.stx_btime = {.tv_sec = kDummyBtimeSeconds,
+                   .tv_nsec = kDummyBtimeNanoseconds};
+  return stx;
+}
+
+// The btime columns Stx stores for `ino`, as a WHERE fragment for CountRows.
+std::string StxBtimeColumns(uint64_t ino) {
+  struct statx stx = Stx(ino, S_IFREG);
+  return absl::StrCat("btime_s = ", stx.stx_btime.tv_sec,
+                      " AND btime_ns = ", stx.stx_btime.tv_nsec);
+}
+
 // Birth-time design note T17: a birth time the backing did not report is
 // stored as NULL, not as 0,0.
 TEST_F(MetadataCacheTest, UpsertStoresNullForAnUnreportedBirthTime) {
@@ -914,6 +937,175 @@ TEST_F(MetadataCacheTest, SetRefusedOverwritesAnotherRootsBirthTime) {
       CountRows(db_, absl::StrCat("stubs WHERE id = ", mp,
                                   " AND btime_s IS NULL AND btime_ns IS NULL")),
       IsOkAndHolds(1));
+}
+
+// --- Birth-time design note, S2's red tests ---------------------------------
+
+// T1 (C1a): a poisoned upsert stores no birth time, so the reported upsert
+// of the same object finds its row again instead of making a new one.
+TEST_F(MetadataCacheTest, UpsertIgnoresAnUnreportedBirthTime) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult first,
+                       UpsertInode(ctx_, Handle(kSource, "h45"),
+                                   PoisonBtime(Stx(45, S_IFREG)), 0));
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult second,
+      UpsertInode(ctx_, Handle(kSource, "h45"), Stx(45, S_IFREG), 0));
+  EXPECT_FALSE(second.created);
+  EXPECT_EQ(second.id, first.id);
+}
+
+// T5 (C2a): an upsert whose reply omits the birth time keeps the row's
+// known one (R2).
+TEST_F(MetadataCacheTest, UpsertKeepsAKnownBirthTimeOnOmission) {
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h46"), Stx(46, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(UpsertResult again,
+                       UpsertInode(ctx_, Handle(kSource, "h46"),
+                                   WithoutBtime(Stx(46, S_IFREG, 5)), 0));
+  ASSERT_FALSE(again.created);
+  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id, " AND ",
+                                          StxBtimeColumns(46))),
+              IsOkAndHolds(1));
+}
+
+// T6 (C2b): an attribute statx without a birth time keeps the row's known
+// one (R2), as the writers that use kAttrAssignments keep it.
+TEST_F(MetadataCacheTest, UpdateAttrKeepsAKnownBirthTime) {
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h47"), Stx(47, S_IFREG), 0));
+  ASSERT_THAT(UpdateAttr(ctx_, row.id, WithoutBtime(Stx(47, S_IFREG, 5))),
+              IsOk());
+  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id, " AND ",
+                                          StxBtimeColumns(47))),
+              IsOkAndHolds(1));
+}
+
+// T7 (C2b): SameAttrs of a row that knows a birth time and a reply without
+// one is no difference: the held fill skips instead of writing 0 over it.
+TEST_F(MetadataCacheTest, SameAttrsIgnoresAnOmittedBirthTime) {
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h48"), Stx(48, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  EXPECT_TRUE(SameAttrs(attr, WithoutBtime(Stx(48, S_IFREG))));
+}
+
+// T8 (C3): a reported birth time of 0,0 (the epoch, R1) is a known value:
+// another known birth time on the same identity is another object.
+TEST_F(MetadataCacheTest, UpsertTellsAnEpochZeroBirthTimeFromAnother) {
+  // chosen: the epoch, and another known birth time a nanosecond later, on
+  // one identity (Stx's own birth time differs from both).
+  constexpr uint64_t kEpochIno = 49;
+  struct statx epoch = Stx(kEpochIno, S_IFREG);
+  epoch.stx_btime = {.tv_sec = 0, .tv_nsec = 0};
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult first,
+      UpsertInode(ctx_, Handle(kSource, absl::StrCat("h", kEpochIno)), epoch,
+                  0));
+  struct statx another = Stx(kEpochIno, S_IFREG);
+  another.stx_btime = {.tv_sec = 0, .tv_nsec = 1};
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult second,
+      UpsertInode(ctx_, Handle(kSource, absl::StrCat("h", kEpochIno)), another,
+                  0));
+  EXPECT_TRUE(second.created);
+  EXPECT_NE(second.id, first.id);
+}
+
+// T11 (C4): a poisoned attribute statx stores no birth time.
+TEST_F(MetadataCacheTest, UpdateAttrIgnoresAnUnreportedBirthTime) {
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h50"), Stx(50, S_IFREG), 0));
+  ASSERT_THAT(UpdateAttr(ctx_, row.id, PoisonBtime(Stx(50, S_IFREG, 5))),
+              IsOk());
+  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
+                                          " AND btime_s IS NULL AND"
+                                          " btime_ns IS NULL")),
+              IsOkAndHolds(1));
+}
+
+// T12 (C4): SameAttrs of a row that knows a birth time and a poisoned reply
+// is no difference: the held fill does not write the dummy.
+TEST_F(MetadataCacheTest, SameAttrsIgnoresAnUnreportedBirthTime) {
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h51"), Stx(51, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  EXPECT_TRUE(SameAttrs(attr, PoisonBtime(Stx(51, S_IFREG))));
+}
+
+// T13 (C5a): a poisoned boundary root's statx stores no birth time in the
+// stub, new or refused again.
+TEST_F(MetadataCacheTest, SetRefusedIgnoresAnUnreportedBirthTime) {
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 52));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId mp,
+      SetRefused(ctx_, dir, "mp", PoisonBtime(Stx(2, S_IFDIR | 0755))));
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("stubs WHERE id = ", mp,
+                                  " AND btime_s IS NULL AND btime_ns IS NULL")),
+      IsOkAndHolds(1));
+  ASSERT_THAT(
+      SetRefused(ctx_, dir, "mp", PoisonBtime(Stx(2, S_IFDIR | 0755, 5))),
+      IsOkAndHolds(mp));
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("stubs WHERE id = ", mp,
+                                  " AND btime_s IS NULL AND btime_ns IS NULL")),
+      IsOkAndHolds(1));
+}
+
+// T23 (C9a, C9b): UpsertRoot stores only a reported birth time: a poisoned
+// one is not stored, and one the reply omits keeps the reported value.
+TEST_F(MetadataCacheTest, UpsertRootKeepsOnlyAReportedBirthTime) {
+  ASSERT_THAT(UpsertRoot(ctx_, Handle(kSource, "root"),
+                         PoisonBtime(Stx(kRootIno, S_IFDIR)), 0),
+              IsOk());
+  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", kRootInode,
+                                          " AND btime_s IS NULL AND"
+                                          " btime_ns IS NULL")),
+              IsOkAndHolds(1));
+  ASSERT_THAT(
+      UpsertRoot(ctx_, Handle(kSource, "root"), Stx(kRootIno, S_IFDIR), 0),
+      IsOk());
+  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", kRootInode,
+                                          " AND ", StxBtimeColumns(kRootIno))),
+              IsOkAndHolds(1));
+  ASSERT_THAT(UpsertRoot(ctx_, Handle(kSource, "root"),
+                         WithoutBtime(Stx(kRootIno, S_IFDIR, 5)), 0),
+              IsOk());
+  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", kRootInode,
+                                          " AND ", StxBtimeColumns(kRootIno))),
+              IsOkAndHolds(1));
+}
+
+// T24 (C9c): a poisoned statx reinstates the row with no birth time.
+TEST_F(MetadataCacheTest, ReinstateInodeIgnoresAnUnreportedBirthTime) {
+  // chosen: an id and an identity nothing else in this test holds;
+  // ReinstateInode is an INSERT, so both must be free (schema.sql's
+  // inodes: the id's primary key, the identity's UNIQUE).
+  ASSERT_THAT(ReinstateInode(ctx_, 777, 7, Handle(kSource, "h777"),
+                             PoisonBtime(Stx(777, S_IFREG)), 0),
+              IsOk());
+  EXPECT_THAT(CountRows(db_,
+                        "inodes WHERE id = 777 AND btime_s IS NULL AND"
+                        " btime_ns IS NULL"),
+              IsOkAndHolds(1));
+}
+
+// T25, a guard with no case: SameAttrs of a row with no birth time and a
+// reply with one is a difference, so the held fill still learns a birth
+// time once WithStatx keeps the row's known one (it keeps only when the
+// reply has none).
+TEST_F(MetadataCacheTest, SameAttrsLearnsAReportedBirthTime) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle(kSource, "h53"),
+                                   WithoutBtime(Stx(53, S_IFREG)), 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  ASSERT_THAT(attr.btime, Eq(std::nullopt));
+  EXPECT_FALSE(SameAttrs(attr, Stx(53, S_IFREG)));
 }
 
 // Step 23.5: a refused dentry's stub. SetRefused records it with the
