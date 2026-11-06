@@ -1070,8 +1070,8 @@ Its one write to the branch is the tip's message in step 2.
 1. **ancestor**: `git fetch -q origin`, then origin/main must be an ancestor
    of HEAD (`git merge-base --is-ancestor`, exit status 1 means no) and the
    tree clean (`git status --porcelain` empty). Else step 1 fails naming
-   "rebase onto origin/main in the lane and run land again": land NEVER
-   rebases, a rebase is the foreman's decision.
+   "rebase onto origin/main in the lane and run land again": step 1 never
+   rebases; the one rebase land does is the regate of step 5.
 2. **review**: the branch adds a commit to origin/main, and the review
    verdicts recorded for the tree of HEAD pass against origin/main
    (`review_verdict`, below: no record, no `dcfs-style-reviewer` verdict, or
@@ -1108,10 +1108,19 @@ Its one write to the branch is the tip's message in step 2.
    checkout's `merge_lane.py` runs as `python3 -I`, in the gate checkout, with
    the flags `--check`, `--lane`, `--branch`, `--test-graph`, `--test-list`
    and `--pinned-file`, those `bazel run //tools/agents:merge_lane` gives it.
-5. **merge**: first the ancestor test of step 1 again, no fetch (the lane's
-   origin/main is whatever the last fetch in it left, so a main that moved
-   while the presubmit ran is refused here, with the merge not attempted:
-   "main moved: rebase and run land again"); then the gate checkout is moved
+5. **merge**: first a fetch and the ancestor test of step 1 again. A main
+   that moved while the presubmit and the check ran is the **regate**
+   (F549; `formal/README-land-hold.md` models it): land rebases the branch
+   onto origin/main in the lane (`git rebase`; a conflict is aborted and
+   refused), carries the verdict records of the old tip to the new one
+   (`review_verdict.rebased_entries`, the `record --rebased-from` rule: a
+   rebase that changed the patch, or an old tip whose verdicts no longer
+   pass, is refused and the branch put back), and runs steps 2 to 5 again,
+   which move the gate checkout to the new main. Once: a main that moves
+   again is refused ("main moved again after the regate"). Verdicts of
+   commits below the tip are not carried, so a branch whose earlier commits
+   carry `Reviewed-By` trailers fails step 2 after a regate, naming the
+   commit. Then the gate checkout is moved
    to origin/main again, the inputs are built again and the
    merge itself runs as in step 4 without `--check`, whose merged line land
    prints on success.

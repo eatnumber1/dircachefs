@@ -73,13 +73,13 @@ except one, and a test that expects its violation:
 
 How long a gate takes, which lands run at once (the Bazel gate's fair queue,
 `gate.tla`), a gate that fails (a refusal with no pass, whatever `Clean` and
-`Carries` say), a conflict that only shows when the rebase runs, and the code
-it will change: land.py's charter says it never rebases (docstring and README),
-which F549 reverses. Two races of the code are not moves of main: F546's
-`FETCH_HEAD` ("moved while it was fetched") must not burn the pass, and
-`merge_lane`'s `reset --keep` after a failed repo_shape sends main forward and
-back, so a land that rebased onto that short-lived tip burns its pass (safe:
-the fast-forward check refuses it).
+`Carries` say), a conflict that only shows when the rebase runs (the code
+refuses it and puts the branch back), and the code: land.py's charter said it
+never rebases; step 5's regate (docstring and README) is the one rebase. Two
+races of the code are not moves of main: F546's `FETCH_HEAD` ("moved while it
+was fetched") must not burn the pass, and `merge_lane`'s `reset --keep` after a
+failed repo_shape sends main forward and back, so a land that rebased onto that
+short-lived tip burns its pass (safe: the fast-forward check refuses it).
 
 A queue is the other choice F549 named. A lock before `Start` serializes the
 whole presubmit, the most expensive form; if refusals after a pass prove

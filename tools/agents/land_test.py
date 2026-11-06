@@ -71,23 +71,38 @@ if argv[1] == "build":
     sys.exit(1 if os.environ.get("LAND_FAKE_FAIL") == "build" else 0)
 for i in range(1, int(os.environ.get("LAND_FAKE_LINES", "0")) + 1):
     print("presubmit line %d" % i)
-if os.environ.get("LAND_FAKE_MOVE"):
+out = os.environ["LAND_FAKE_OUT"]
+counter = os.path.join(out, "moves")
+done = 0
+if os.path.exists(counter):
+    with open(counter, encoding="utf-8") as f:
+        done = int(f.read())
+if done < int(os.environ.get("LAND_FAKE_MOVE", "0")):
     identity = dict(os.environ, GIT_AUTHOR_NAME="t",
                     GIT_AUTHOR_EMAIL="t@example.com",
                     GIT_COMMITTER_NAME="t",
-                    GIT_COMMITTER_EMAIL="t@example.com")
+                    GIT_COMMITTER_EMAIL="t@example.com",
+                    GIT_INDEX_FILE=os.path.join(out, "moved.index"))
 
-    def git(*args):
+    def git(*args, stdin=None):
         run = subprocess.run(["git", *args], capture_output=True, text=True,
-                             check=True, env=identity)
+                             check=True, env=identity, input=stdin)
         return run.stdout.strip()
 
-    # A commit on top of the branch's tip: origin/main moves past HEAD while
-    # the presubmit runs, which the re-check before the merge must refuse.
-    # (with origin/main's tree, so the gate checkout keeps main's tools).
-    moved = git("commit-tree", git("rev-parse", "origin/main^{tree}"),
-                "-p", "HEAD", "-m", "moved")
-    git("update-ref", "refs/remotes/origin/main", moved)
+    # A commit on origin's main while the presubmit runs: a new file, or the
+    # file LAND_FAKE_MOVE_PATH, which the branch adds too (a conflict).
+    origin = git("config", "remote.origin.url")
+    git("-C", origin, "read-tree", "main")
+    blob = git("-C", origin, "hash-object", "-w", "--stdin",
+               stdin="moved %d\\n" % done)
+    git("-C", origin, "update-index", "--add", "--cacheinfo",
+        "100644,%s,%s" % (blob, os.environ.get("LAND_FAKE_MOVE_PATH",
+                                               "moved-%d" % done)))
+    moved = git("-C", origin, "commit-tree", git("-C", origin, "write-tree"),
+                "-p", "main", "-m", "moved")
+    git("-C", origin, "update-ref", "refs/heads/main", moved)
+    with open(counter, "w", encoding="utf-8") as f:
+        f.write(str(done + 1))
 sys.exit(1 if os.environ.get("LAND_FAKE_FAIL") == "presubmit" else 0)
 """
 
@@ -211,13 +226,16 @@ class LandTest(LandFixture):
     def message(self, rev="HEAD"):
         return git(self.lane, "log", "-1", "--format=%B", rev)
 
-    def land(self, fail=None, move=False, lines=0, lane="3", gate=False):
+    def land(self, fail=None, move=0, lines=0, lane="3", gate=False,
+             move_path=None):
         wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
                   "LAND_FAKE_LANE": self.lane}
         if fail:
             wanted["LAND_FAKE_FAIL"] = fail
         if move:
-            wanted["LAND_FAKE_MOVE"] = "1"
+            wanted["LAND_FAKE_MOVE"] = str(move)
+        if move_path:
+            wanted["LAND_FAKE_MOVE_PATH"] = move_path
         if lines:
             wanted["LAND_FAKE_LINES"] = str(lines)
         if gate:
@@ -751,17 +769,77 @@ class LandTest(LandFixture):
                          [self.PRESUBMIT, self.CHECK, self.MERGE])
         self.assertNotIn("merged ", out)
 
-    def test_main_moving_during_the_presubmit_is_refused_at_step_5(self):
-        code, out, err = self.land(move=True)
+    def origin_main(self):
+        return git(self.main, "rev-parse", "main")
+
+    def test_main_moving_during_the_presubmit_is_regated_once(self):
+        old_tip = git(self.lane, "rev-parse", "HEAD")
+
+        code, out, err = self.land(move=1)
+
+        self.assertEqual((code, err), (0, ""))
+        # The first pass's merge was never attempted: the fetch in step 5
+        # saw the move, the branch was rebased and steps 2 to 5 ran again.
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK, self.PRESUBMIT,
+                          self.CHECK, self.MERGE])
+        self.assertIn("land: regate: main moved", out)
+        new_tip = git(self.lane, "rev-parse", "HEAD")
+        self.assertNotEqual(new_tip, old_tip)
+        self.assertEqual(git(self.lane, "rev-parse", "step-1"), new_tip)
+        self.assertEqual(git(self.lane, "rev-parse", "step-1~1"),
+                         self.origin_main())
+        # The gate checkout the merge ran from is the new main.
+        self.assertEqual(git(self.gate, "rev-parse", "HEAD"),
+                         self.origin_main())
+        # The records of the old tip came along: the new tip carries them.
+        self.assertIn("Reviewed-By:", self.message())
+        self.assertIn("land: review: ", out)
+
+    def assert_not_rebased(self, base):
+        """The branch is still on its old base, checked out, tree clean:
+        land's own step-2 rewrite of the tip is the only change."""
+        self.assertEqual(git(self.lane, "rev-parse", "step-1~1"), base)
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"),
+                         git(self.lane, "rev-parse", "step-1"))
+        self.assertEqual(git(self.lane, "status", "--porcelain"), "")
+
+    def test_a_conflicting_regate_is_refused_and_changes_nothing(self):
+        base = git(self.lane, "rev-parse", "HEAD~1")
+
+        code, out, err = self.land(move=1, move_path=".gitignore")
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 5 (merge) failed: main moved: rebase and "
-                      "run land again", err)
-        self.assertIn(
-            "$ git merge-base --is-ancestor origin/main HEAD\n", err)
-        # The merge itself never ran: the re-check refused first.
+        self.assertIn("regate: rebase onto origin/main conflicted", err)
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK])
+        self.assert_not_rebased(base)
+        self.assertEqual(git(self.lane, "status", "--porcelain"), "")
+
+    def test_a_regate_whose_verdicts_cannot_be_carried_is_refused(self):
+        base = git(self.lane, "rev-parse", "HEAD~1")
+        error = review_verdict.RecordError("the patch differs")
+
+        with mock.patch.object(review_verdict, "rebased_entries",
+                               side_effect=error):
+            code, out, err = self.land(move=1)
+
+        self.assertEqual(code, 1)
+        self.assertIn("regate: the verdicts cannot be carried: the patch "
+                      "differs", err)
+        self.assert_not_rebased(base)
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK])
+
+    def test_main_moving_again_after_the_regate_is_refused(self):
+        code, out, err = self.land(move=2)
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 5 (merge) failed: main moved again after "
+                      "the regate: " + land.REBASE_ADVICE, err)
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK, self.PRESUBMIT,
+                          self.CHECK])
 
     def test_a_failure_shows_the_last_20_lines_of_the_log(self):
         code, out, err = self.land(fail="presubmit", lines=30)
