@@ -5243,8 +5243,8 @@ Clopper-Pearson 95% bounds), the non-MERGE verdicts on positive units and
 the unanswered units. The bar the bounds are
 read against is `docs/plan/notes/slice-screen-bar-2026-11-06.md`.
 
-With `--write TABLE --entry ENTRY --corpus C --measured DATE --evidence
-NOTE` and one tag, it writes those rows into the table land reads,
+With `--write TABLE`, `--entry ENTRY`, `--corpus C`, `--measured DATE`,
+`--evidence NOTE` and one tag, it writes those rows into the table land reads,
 `docs/plan/slice-screen.tsv` (format agreed with Fagan, 2026-11-06), instead
 of printing them. A row is one model and slice: the model is the chain entry
 with each run of characters outside `[A-Za-z0-9._-]` turned into one `-`
