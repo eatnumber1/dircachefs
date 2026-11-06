@@ -6,7 +6,7 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| D1 24.9 | Extra root fsync only where the kernel needs it | queued behind the moratorium's lift | F297 |
+| D1 24.9 | Extra root fsync only where the kernel needs it | queued: first, from Gray's launch | F297 |
 | D2 24.10 | A backing probe in `formal/` can fail without answering | queued behind D1 | F297 |
 | D3 24.8 | Idle ext4 journal abort and the sync contract | queued behind D2 | F297 |
 | D4 24.7 | btrfs lookup-read-error on the minimum kernel; then 24.2's merge | queued behind D3 | F39 |
