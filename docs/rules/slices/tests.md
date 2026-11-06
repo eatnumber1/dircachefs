@@ -8,7 +8,8 @@ crash on, test-first, the Python test conventions and the test tiers. It
 applies to a change that touches a test source, a test script or a BUILD
 file (where a test declares its size and timeout).
 
-Applies to: `**/*_test.cc`, `**/*_test.py`, `**/*_test.sh`, `test/**`, `**/BUILD.bazel`.
+Applies to: `**/*_test.cc`, `**/*_test.py`, `**/*_test.sh`, `test/**`,
+`**/BUILD.bazel`.
 
 ## Rules
 
@@ -82,7 +83,9 @@ about.
 
 Answer with one line for each rule above, in this order, each rule once:
 
-    RULE-ID pass|finding|n/a evidence
+```text
+RULE-ID pass|finding|n/a evidence
+```
 
 - `pass`: the change follows the rule; the evidence is the file:line you
   looked at.

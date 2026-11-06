@@ -153,7 +153,9 @@ returning `Status` or `StatusOr` does not, the type already is (1.2).
 
 Answer with one line for each rule above, in this order, each rule once:
 
-    RULE-ID pass|finding|n/a evidence
+```text
+RULE-ID pass|finding|n/a evidence
+```
 
 - `pass`: the change follows the rule; the evidence is the file:line you
   looked at.

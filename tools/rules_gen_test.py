@@ -887,6 +887,37 @@ class SliceTest(unittest.TestCase):
             ["docs/rules/slices/_errors.md: screen sampled is not one of "
              "unscreened"], problems)
 
+    def test_a_template_with_bad_front_matter_is_reported(self):
+        cases = {
+            "Body with no front matter.\n": "front matter",
+            "---\napplies_to: [a]\nscreen: unscreened\nowner: x\n---\n\nB.\n":
+                "_errors.md: unknown key owner",
+            "---\napplies_to: [a]\n---\n\nB.\n":
+                "_errors.md: front matter lacks screen",
+            "---\napplies_to: []\nscreen: unscreened\n---\n\nB.\n":
+                "_errors.md: applies_to is not a non-empty list",
+        }
+        for text, problem in cases.items():
+            with self.subTest(problem=problem):
+                write(self.root, "docs/rules/slices/_errors.md", text)
+                slices, problems = rules_gen.read_slices(self.root)
+                self.assertNotIn("errors", slices)
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn(problem, problems[0])
+
+    def test_the_slice_file_wraps_a_long_applies_to_list(self):
+        globs = ", ".join("dcfs/part%d/**/*_test.cc" % i for i in range(6))
+        write(self.root, "docs/rules/slices/_tests.md",
+              self.TEMPLATE.replace("dcfs/**/*.cc, tools/*.py", globs))
+        page = rules_gen.generate(self.root)["docs/rules/slices/tests.md"]
+        self.assertEqual([], [line for line in page.splitlines()
+                              if len(line) > 80])
+        self.assertIn("`dcfs/part5/**/*_test.cc`.", page)
+
+    def test_the_slice_report_format_is_a_fenced_text_block(self):
+        page = rules_gen.generate(self.root)["docs/rules/slices/tests.md"]
+        self.assertIn("```text\nRULE-ID pass|finding|n/a evidence\n```", page)
+
 
 class CommandLineTest(unittest.TestCase):
 

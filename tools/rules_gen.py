@@ -354,8 +354,7 @@ def read_slices(root):
         found += ["%s: unknown key %s" % (path, key)
                   for key in sorted(set(fields) - set(SLICE_REQUIRED))]
         if not missing:
-            if not isinstance(fields["applies_to"], list) or not (
-                    fields["applies_to"]):
+            if not fields["applies_to"]:
                 found.append("%s: applies_to is not a non-empty list" % path)
             if fields["screen"] not in SCREENS:
                 found.append("%s: screen %s is not one of %s" %
@@ -605,7 +604,9 @@ REPORT_FORMAT = """\
 
 Answer with one line for each rule above, in this order, each rule once:
 
-    RULE-ID pass|finding|n/a evidence
+```text
+RULE-ID pass|finding|n/a evidence
+```
 
 - `pass`: the change follows the rule; the evidence is the file:line you
   looked at.
@@ -629,8 +630,9 @@ def slice_page(root, one, rules):
     out = [header("%s/_%s.md and the rules' front matter" %
                   (SLICES_DIR, one.name)),
            "# Slice: %s\n\n%s" % (one.name, one.body.rstrip("\n")),
-           "Applies to: " + ", ".join("`%s`" % g
-                                      for g in one.fields["applies_to"]) + ".",
+           textwrap.fill("Applies to: " + ", ".join(
+               "`%s`" % g for g in one.fields["applies_to"]) + ".",
+               width=80, break_long_words=False, break_on_hyphens=False),
            "## Rules"]
     for rule in members:
         out.append("### %s (`%s`)\n\nFile: %s" %
