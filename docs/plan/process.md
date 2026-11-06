@@ -108,9 +108,9 @@ Why: foremen had made a fresh worktree per step, each with a cold Bazel output
 base, which gave cold builds and three inode emergencies
 (`docs/plan/notes/main-handoff-2026-10-31.md`, row d). On 2026-11-06 new
 checkouts russ had not trusted denied agents their permissions, and Knuth's
-`lane-15.s1` and `.s2` were the fifth ephemeral checkout Main counted. Until
-the checks of F594 refuse an untrusted or ephemeral checkout, the rule is
-applied from this file.
+`lane-15.s1` and `.s2` were the fifth case of an ephemeral checkout Main
+counted. Until the checks of F594 refuse an untrusted or ephemeral checkout,
+the rule is applied from this file.
 2. **Dispatch.** The subagent's prompt contains: the worktree path and
    branch; the commit-subject prefix (the plan step, `N.M:`; never a
    review-finding label: eight `N4:` commits reached main on 2026-10-08
