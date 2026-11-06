@@ -301,8 +301,8 @@ Known bug:
 The callers' lanes are the design's (a job runs in the lane it serves), not
 a measured map of today's processes: the refresh and the cron-started
 scripts run host-side, unwrapped, today; the sweep's job ran in the main
-checkout before main's fix (the bug, the regression of S4). A change that adds or rewires a caller updates its row
-here in the same commit; where the change moves a job into the sandbox, the
+checkout before main's fix (the bug, the regression of S4). A change that
+adds or rewires a caller updates its row here in the same commit; where the change moves a job into the sandbox, the
 model then says which lane it passes and whether the job still runs.
 
 ## What it does not cover
