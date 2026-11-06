@@ -1477,10 +1477,10 @@ class CommentRulesTest(unittest.TestCase):
             "docs/a.md": "```\nfs/ext4/namei.c\n```\n",
         }))
 
-    def test_host_paths_are_reported(self):
-        for path_text in ("~/Sources/linux",
-                          "/home/developer/Sources/linux",
-                          "/usr/src/linux"):
+    def test_host_paths_cited_into_the_kernel_tree_are_reported(self):
+        for path_text in ("~/Sources/linux/fs/ext4/namei.c",
+                          "/home/developer/Sources/linux/mm/filemap.c",
+                          "/usr/src/linux/include/linux/fs.h"):
             with self.subTest(path_text=path_text):
                 self.assert_one_citation_problem(
                     self.citation_problems({"docs/a.md": path_text + "\n"}),
@@ -1489,6 +1489,50 @@ class CommentRulesTest(unittest.TestCase):
                     self.citation_problems(
                         {"dcfs/a.cc": "// " + path_text + "\n"}),
                     "dcfs/a.cc")
+
+    def test_a_host_path_on_the_line_of_a_kernel_path_is_reported(self):
+        self.assert_one_citation_problem(
+            self.citation_problems(
+                {"docs/a.md": "In ~/Sources/linux, fs/ext4/namei.c:12.\n"}),
+            "docs/a.md")
+
+    def test_naming_the_host_tree_is_not_a_citation(self):
+        # A rule that says where the tree is, or not to modify it, cites
+        # nothing; neither does a home path with `linux` inside a name.
+        self.assertEqual([], self.citation_problems({
+            "docs/a.md": ("Do not modify `~/Sources/linux`.\n"
+                          "Read /usr/src/linux or /home/me/Sources/linux.\n"
+                          "/home/me/.cache/x86_64-linux-gnu/lib.so\n"),
+            "dcfs/a.cc": "// Never edit ~/Sources/linux.\n",
+        }))
+
+    def test_kernel_citation_reads_modified_and_ours_carried_copies(self):
+        write(self.root, "tools/carried_copies.txt",
+              "dcfs/mod.c | modified | x | y | " + "0" * 64 + "\n"
+              "dcfs/our.c | ours | x | y | " + "0" * 64 + "\n")
+        for path in ("dcfs/mod.c", "dcfs/our.c"):
+            with self.subTest(path=path):
+                self.assert_one_citation_problem(
+                    self.citation_problems({path: "/* fs/ext4/namei.c */\n"}),
+                    path)
+
+    def test_python_docstrings_are_read(self):
+        text = ('"""Module for fs/ext4/namei.c."""\n\n\n'
+                'def f():\n    """Calls\n    fs/ext4/namei.c:12 and\n'
+                '    mm/filemap.c."""\n')
+        # Line 1 and line 7 lack a line number; line 6 has one.
+        problems = self.citation_problems({"tools/a.py": text})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("has 2 line(s)", problems[0])
+
+    def test_tla_comments_are_read(self):
+        text = ("---- MODULE m ----\n"
+                "\\* see kernel/pid_namespace.c here\n"
+                "(* and fs/fuse/dev.c\n   in a block *)\n"
+                "x == \"fs/ext4/namei.c\"\n")
+        problems = self.citation_problems({"formal/m.tla": text})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("has 2 line(s)", problems[0])
 
     def test_kernel_citation_skips_generated_pages_and_carried_copies(self):
         write(self.root, "tools/carried_copies.txt",
@@ -1529,7 +1573,10 @@ class CommentRulesTest(unittest.TestCase):
 
     def test_paths_in_other_kernel_subtrees_are_reported(self):
         for path_text in ("mm/filemap.c", "include/linux/fs.h",
-                          "net/socket.c"):
+                          "net/socket.c", "drivers/md/dm-log-writes.c",
+                          "io_uring/io_uring.c", "init/main.c",
+                          "crypto/api.c", "virt/kvm/kvm_main.c",
+                          "Documentation/filesystems/vfs.rst"):
             with self.subTest(path_text=path_text):
                 self.assert_one_citation_problem(
                     self.citation_problems({"docs/a.md": path_text + "\n"}),
