@@ -1,7 +1,7 @@
 ---
 id: rule-ascii-only
 kind: local
-mechanized: none
+mechanized: repo_shape:ascii_only
 audience: [author, style-review]
 strength: rule
 section: 1.2
