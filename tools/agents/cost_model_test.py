@@ -1636,7 +1636,6 @@ class PlanCommandTest(unittest.TestCase):
 
     def test_a_chain_file_that_cannot_be_read_is_a_usage_error(self):
         os.remove(self.chains)
-        os.mkdir(self.chains)
         code, out, err = self.run_main()
         self.assertEqual(code, 2)
         self.assertIn("model_chains.toml", err)

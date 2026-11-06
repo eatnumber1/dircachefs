@@ -32,7 +32,6 @@ import datetime
 import json
 import os
 import sys
-import tomllib
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -320,8 +319,9 @@ def read_pools(path):
     try:
         if real is None:
             raise FileNotFoundError(path)
-        with open(real, "rb") as f:
-            return tomllib.load(f).get("pool", [])
+        return model_chain.load_config(
+            model_chain.config_seed("pools.toml"), real,
+            expand(DEFAULT_POOLS)).get("pool", [])
     except (OSError, ValueError) as error:
         raise InputError("pools file", error) from error
 

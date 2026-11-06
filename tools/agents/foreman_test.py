@@ -10084,8 +10084,7 @@ class OpencodeBackendTest(unittest.TestCase):
                 "rc x"]
         chains = os.path.join(self.root, "model_chains.toml")
         with open(chains, "w", encoding="utf-8") as f:
-            f.write(f'[dcfs-reviewer]\nmodels = ["{GO_HAIKU}"]\n'
-                    'tiers = [0]\n')
+            f.write(f'[dcfs-reviewer]\nmodels = ["{GO_HAIKU}"]\n')
         with mock.patch.object(foreman, "run_foreman",
                                return_value=0) as run:
             with mock.patch.object(foreman, "refresh_dashboard"), \
@@ -10595,7 +10594,6 @@ models = ["opencode-go/implementer-only"]
 
     def test_an_unreadable_chain_file_is_a_refusal(self):
         self.environ["DCFS_MODEL_CHAINS"] = os.path.join(self.root, "none")
-        os.mkdir(self.environ["DCFS_MODEL_CHAINS"])
         code, err, _ = self._main("--model", "opencode-go/kimi-k2.7-code")
         self.assertEqual(code, 2)
         self.assertIn("cannot read chain file", err)

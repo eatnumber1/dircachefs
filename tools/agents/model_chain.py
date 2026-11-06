@@ -319,6 +319,12 @@ def chains_path(flag, environ):
         return flag
     if environ.get("DCFS_MODEL_CHAINS"):
         return environ["DCFS_MODEL_CHAINS"]
+    return default_chains_path(environ)
+
+
+def default_chains_path(environ):
+    """The chain file of the HOME in `environ`: the only one that may be
+    missing (load_config)."""
     home = environ.get("HOME", "/")
     return os.path.join(home, ".config", "dcfs", "model_chains.toml")
 
@@ -583,10 +589,12 @@ def config_seed(name):
                         "config", name)
 
 
-def load_config(seed, overlay):
-    """Loads the required seed and the optional overlay (merge_config).
+def load_config(seed, overlay, default=None):
+    """Loads the required seed and the overlay (merge_config).
 
-    Only a missing overlay is ignored.
+    The overlay may be missing only when it is `default`, the path under
+    ~/.config/dcfs: a path someone named (--chains, $DCFS_MODEL_CHAINS,
+    $DCFS_POOLS) that does not exist is a typo, not the seed.
     """
     with open(seed, "rb") as f:
         data = tomllib.load(f)
@@ -594,6 +602,9 @@ def load_config(seed, overlay):
         with open(overlay, "rb") as f:
             local = tomllib.load(f)
     except FileNotFoundError:
+        if default is None or os.path.normpath(overlay) != os.path.normpath(
+                default):
+            raise
         return data
     return merge_config(data, local)
 
@@ -611,17 +622,22 @@ def merge_config(seed, local):
         if isinstance(value, dict) and isinstance(result.get(key), dict):
             merged = merge_config(result[key], value)
             if "models" in value and "tiers" not in value:
-                merged.pop("tiers", None)
-                merged.pop("tier_penalty", None)
-                merged.pop("non_deciding", None)
+                # Only the seed's keys go: the local table's own stay.
+                for dropped in ("tiers", "tier_penalty", "non_deciding"):
+                    if dropped not in value:
+                        merged.pop(dropped, None)
             value = merged
         result[key] = value
     return result
 
 
-def load_chains(path):
+def load_chains(path, environ=None):
+    """The chains of `path` over the seed; `environ` (default: the process's)
+    names the HOME whose default chain file may be missing."""
     try:
-        data = load_config(config_seed("model_chains.toml"), path)
+        data = load_config(
+            config_seed("model_chains.toml"), path,
+            default_chains_path(os.environ if environ is None else environ))
         try:
             with open(path, encoding="utf-8") as f:
                 text = f.read()
@@ -1296,7 +1312,7 @@ def main(
             return cmd_clear(args, avail, out)
         if args.command == "exhausted":
             return cmd_exhausted(args, avail, now, out, err)
-        chains = load_chains(chains_path(args.chains, environ))
+        chains = load_chains(chains_path(args.chains, environ), environ)
         gates = (GoGate(go_meter, err), CodexGate(codex_read, err))
         cost_path = dashboard_state_path(args.dashboard_state, environ)
         if args.command == "pick":

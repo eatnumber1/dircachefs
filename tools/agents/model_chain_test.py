@@ -84,8 +84,9 @@ class RoutingConfigTest(unittest.TestCase):
             local = os.path.join(root, "local.toml")
             with open(seed, "w", encoding="utf-8") as f:
                 f.write('[role]\na = 1\nb = 2\n')
-            self.assertEqual(model_chain.load_config(seed, local),
-                             {"role": {"a": 1, "b": 2}})
+            self.assertEqual(
+                model_chain.load_config(seed, local, default=local),
+                {"role": {"a": 1, "b": 2}})
             with open(local, "w", encoding="utf-8") as f:
                 f.write('[role]\na = 3\nc = 4\n')
             self.assertEqual(model_chain.load_config(seed, local),
@@ -97,10 +98,43 @@ class RoutingConfigTest(unittest.TestCase):
                       "tier_penalty": 1.0, "non_deciding": ["b"], "k": 1}},
             {"role": {"models": ["c"]}}),
                          {"role": {"models": ["c"], "k": 1}})
+        # The local file's own non_deciding and tier_penalty stay: only the
+        # seed's go.
+        self.assertEqual(model_chain.merge_config(
+            {"role": {"models": ["a", "b"], "tiers": [0, 1],
+                      "tier_penalty": 1.0, "non_deciding": ["b"]}},
+            {"role": {"models": ["c"], "non_deciding": ["c"]}}),
+                         {"role": {"models": ["c"], "non_deciding": ["c"]}})
+        self.assertEqual(model_chain.merge_config(
+            {"role": {"models": ["a", "b"], "tiers": [0, 1],
+                      "tier_penalty": 1.0, "non_deciding": ["b"]}},
+            {"role": {"models": ["c"], "tier_penalty": 2.0}}),
+                         {"role": {"models": ["c"], "tier_penalty": 2.0}})
         self.assertEqual(model_chain.merge_config(
             {"role": {"models": ["a", "b"], "tiers": [0, 1]}},
             {"role": {"models": ["c"], "tiers": [2]}}),
                          {"role": {"models": ["c"], "tiers": [2]}})
+
+    def test_a_missing_explicit_overlay_is_an_error(self):
+        with tempfile.TemporaryDirectory() as root:
+            seed = os.path.join(root, "seed.toml")
+            with open(seed, "w", encoding="utf-8") as f:
+                f.write("a = 1\n")
+            typo = os.path.join(root, "typo.toml")
+            with self.assertRaises(FileNotFoundError):
+                model_chain.load_config(seed, typo)
+            with self.assertRaises(FileNotFoundError):
+                model_chain.load_config(
+                    seed, typo, default=os.path.join(root, "other.toml"))
+
+    def test_a_typoed_chains_flag_is_an_error_not_the_seed(self):
+        with tempfile.TemporaryDirectory() as home:
+            out, err = io.StringIO(), io.StringIO()
+            code = model_chain.main(
+                ["--chains", os.path.join(home, "typo.toml"), "show"],
+                stdout=out, stderr=err, environ={"HOME": home})
+            self.assertEqual(code, 2)
+            self.assertIn("typo.toml", err.getvalue())
 
     def test_missing_seed_names_its_path(self):
         with tempfile.TemporaryDirectory() as root:
@@ -134,6 +168,7 @@ class RoutingConfigTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 model_chain.load_config(
                     model_chain.config_seed("model_chains.toml"), local)
+
 
 class ModelChainTest(unittest.TestCase):
 
@@ -467,9 +502,8 @@ class ModelChainTest(unittest.TestCase):
             "[dcfs-mechanical] must be a table, not int",
         )
 
-    def test_unreadable_chain_file_names_path(self):
-        path = os.path.join(self.dir, "directory.toml")
-        os.mkdir(path)
+    def test_missing_chain_file_names_path(self):
+        path = os.path.join(self.dir, "absent.toml")
         code, _, err = self.run_tool("show", chains=path)
         self.assertEqual(code, 2)
         self.assertIn(path, err)
@@ -2191,8 +2225,7 @@ class ForemanInteropTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         chains = os.path.join(tmp.name, "chains.toml")
         with open(chains, "w", encoding="utf-8") as f:
-            f.write('[dcfs-reviewer]\nmodels = ["agy/gemini-3.8-flash-high"]\n'
-                    'tiers = [0]\n')
+            f.write('[dcfs-reviewer]\nmodels = ["agy/gemini-3.8-flash-high"]\n')
         out = io.StringIO()
         code = model_chain.main(
             ["--chains", chains, "--state", os.path.join(tmp.name, "s.json"),

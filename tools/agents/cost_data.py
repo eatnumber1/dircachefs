@@ -119,7 +119,8 @@ COST_USD = "usd"
 # few hundred pixels and lands on the reset itself.
 CURVE_SAMPLES = 12
 PLAN_SOURCES = base.SHARE_SOURCES + [
-    "docs/plan/README.md", "~/.config/dcfs/model_chains.toml",
+    "docs/plan/README.md", "tools/agents/config/model_chains.toml",
+    "~/.config/dcfs/model_chains.toml",
     "~/.cache/dcfs/model_availability.json"]
 PLAN_NOTES = [
     "the pick is the choice by expected cost that model_chain.py pick makes "

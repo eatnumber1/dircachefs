@@ -393,7 +393,7 @@ def deciding_refusal(backend, model, environ):
     default."""
     path = model_chain.chains_path(None, environ)
     try:
-        chains = model_chain.load_chains(path)
+        chains = model_chain.load_chains(path, environ)
     except model_chain.ChainError as e:
         return f"cannot tell the deciding reviewers: {e}"
     entries = deciding_entries(chains)

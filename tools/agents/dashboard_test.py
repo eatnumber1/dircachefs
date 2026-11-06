@@ -3064,9 +3064,8 @@ class ChainsTest(Fixture):
     def test_roles_without_a_chain_are_not_listed(self):
         self.assertNotIn("dcfs-protocol", self.chains())
 
-    def test_an_unreadable_chain_file_is_an_error(self):
+    def test_a_missing_chain_file_is_an_error(self):
         os.unlink(self.chains_path)
-        os.mkdir(self.chains_path)
         state = dashboard.refresh(self.env)
         self.assertIn("chains", state["stale"])
         self.assertTrue(any(e.startswith("chains:") for e in state["errors"]),
@@ -3876,9 +3875,8 @@ class PlanCollectTest(Fixture):
         self.assertTrue(any("chain order" in n and "expected cost" in n
                             for n in plan["notes"]), plan["notes"])
 
-    def test_with_an_unreadable_chain_file_the_pools_are_still_planned(self):
+    def test_without_a_chain_file_the_pools_are_still_planned(self):
         os.remove(self.chains_path)
-        os.mkdir(self.chains_path)
         plan = self.plan()
         self.assertEqual(plan["picks"], [])
         self.assertTrue(any("model_chains.toml" in n for n in plan["notes"]),

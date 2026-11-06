@@ -4511,12 +4511,15 @@ with no cited run) or accept.
 
 `config/model_chains.toml` and `config/pools.toml` are checked-in cold-boot
 seeds. `model_chain.py:load_config` loads the required seed first, then
-merges the optional local overlay by table key; local values win. Missing
-local files are fine; a missing seed is an error naming its path. Arrays,
+merges the local overlay by table key; local values win. Only the default
+overlay under `~/.config/dcfs` may be missing; a path someone names
+(`--chains`, `$DCFS_MODEL_CHAINS`, `$DCFS_POOLS`) that does not exist is an
+error, not the seed. A missing seed is an error naming its path. Arrays,
 including `models`, `tiers` and `[[pool]]`, replace as a whole rather than
-appending. A local table that sets `models` without `tiers` drops the
-seed's `tiers`, `tier_penalty` and `non_deciding`, which would no longer
-match.
+appending, so a local file cannot remove one seed entry: it replaces the
+whole list. A local table that sets `models` without `tiers` drops the
+seed's `tiers`, `tier_penalty` and `non_deciding` (not its own), which
+would no longer match.
 
 The chain overlay is `~/.config/dcfs/model_chains.toml`, with
 `$DCFS_MODEL_CHAINS` or `--chains` selecting another overlay. The pool overlay

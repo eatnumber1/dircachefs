@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import admission
 
@@ -416,6 +417,18 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("concurrency", err)
 
+    def test_a_partial_local_pools_file_keeps_the_seed_pools(self):
+        with open(self.pools, "w", encoding="utf-8") as f:
+            f.write('lane_roots = ["~/x"]\n')
+
+        code, _, err = self.run_main(
+            "--model", "ollama-cloud/x", "--priority", "3",
+            "--running", "ollama-cloud/a", "--running", "ollama-cloud/b",
+            "--running", "ollama-cloud/c")
+
+        self.assertEqual(code, 1)
+        self.assertIn("concurrency", err)
+
     def test_a_missing_pools_file_is_no_answer_and_refuses(self):
         os.remove(self.pools)
 
@@ -477,6 +490,14 @@ class MarkTest(unittest.TestCase):
         self.pools = os.path.join(tmp.name, "pools.toml")
         self.history = os.path.join(tmp.name, "pools_history.json")
         self.marks = os.path.join(tmp.name, "model_availability.json")
+        # These cases judge marks alone: no pools, not the seed's.
+        seed = os.path.join(tmp.name, "seed.toml")
+        with open(seed, "w", encoding="utf-8") as f:
+            f.write("")
+        patch = mock.patch.object(admission.model_chain, "config_seed",
+                                  return_value=seed)
+        patch.start()
+        self.addCleanup(patch.stop)
         with open(self.pools, "w", encoding="utf-8") as f:
             f.write("")
         with open(self.history, "w", encoding="utf-8") as f:

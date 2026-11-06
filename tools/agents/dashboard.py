@@ -302,8 +302,10 @@ def check_number(pool, key, index):
 
 def load_pools(path, home=None):
     """The pools config: {"lane_roots": [...], "pools": [...]}."""
-    raw = model_chain.load_config(model_chain.config_seed("pools.toml"), path)
     home = home or os.path.expanduser("~")
+    raw = model_chain.load_config(
+        model_chain.config_seed("pools.toml"), path,
+        os.path.join(home, ".config", "dcfs", "pools.toml"))
     pools = []
     seen = set()
     for index, pool in enumerate(raw.get("pool", []), 1):
