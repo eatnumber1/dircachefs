@@ -603,9 +603,22 @@ class UnitChecksTest(unittest.TestCase):
             '<list name="srcs"><label value="//formal:dcfs.tla"/></list>'
             "</rule></query>"
         )
-        self.assertTrue(check_query_xml(bad_xml))
-        self.assertTrue(check_trace_bzl("x = 1\n"))
-        self.assertTrue(check_trace_sh("cp dcfs.tla work/\n"))
+        self.assertTrue(
+            any(
+                "//formal:small_test: srcs has dcfs modules "
+                "['//formal:dcfs.tla']" in p
+                for p in check_query_xml(bad_xml)
+            )
+        )
+        self.assertIn(
+            "formal/trace.bzl: missing DCFS_TLA_FILES list",
+            check_trace_bzl("x = 1\n"),
+        )
+        self.assertIn(
+            'formal/trace_validate.sh: no `cp ... "$work/tlc/"` staging '
+            "dcfs modules",
+            check_trace_sh("cp dcfs.tla work/\n"),
+        )
 
     def test_mutation_list_missing_module_fails(self):
         dropped = [m for m in CHAIN_LABELS if m != "//formal:dcfs_sync.tla"]
@@ -618,23 +631,109 @@ class UnitChecksTest(unittest.TestCase):
             f'<list name="args">{args}</list>'
             "</rule></query>"
         )
-        self.assertTrue(check_query_xml(bad_xml))
+        xml_problems = check_query_xml(bad_xml)
+        self.assertTrue(
+            any(
+                "//tools/mutation:tla_operators_test: data has dcfs modules"
+                in p
+                for p in xml_problems
+            ),
+            xml_problems,
+        )
+        self.assertTrue(
+            any(
+                "//tools/mutation:tla_operators_test: args has dcfs modules"
+                in p
+                for p in xml_problems
+            ),
+            xml_problems,
+        )
         bad_mutation_build = read_text(ARGS["mutation_build"]).replace(
             '    "//formal:dcfs_sync.tla",\n', ""
         )
-        self.assertTrue(check_mutation_build_ast(bad_mutation_build))
+        build_problems = check_mutation_build_ast(bad_mutation_build)
+        self.assertTrue(
+            any(
+                "tools/mutation/BUILD.bazel: DCFS_MODULES is" in p
+                for p in build_problems
+            ),
+            build_problems,
+        )
+
+    def test_query_missing_mutation_target_without_small_test_fails(self):
+        labels = "".join(f'<label value="{m}"/>' for m in CHAIN_LABELS)
+        xml_no_small = (
+            "<query>"
+            '<rule class="_tlc_test" name="//formal:recovery_test">'
+            f'<list name="srcs">{labels}</list></rule>'
+            '<rule class="_tlc_test" name="//formal:liveness_test">'
+            f'<list name="srcs">{labels}</list></rule>'
+            "</query>"
+        )
+        self.assertIn(
+            "dcfs_consumers_query: missing "
+            "//tools/mutation:tla_operators_test",
+            check_query_xml(xml_no_small),
+        )
 
     def test_trace_bzl_empty_default_fails(self):
         bad_trace_bzl = read_text(ARGS["trace_bzl"]).replace(
             "default = DCFS_TLA_FILES", "default = []", 1
         )
-        self.assertTrue(check_trace_bzl(bad_trace_bzl))
+        problems_1 = check_trace_bzl(bad_trace_bzl)
+        self.assertTrue(
+            any(
+                "_tla_trace_test._dcfs_tla default resolves to ()" in p
+                for p in problems_1
+            ),
+            problems_1,
+        )
         bad_trace_bzl_2 = (
             read_text(ARGS["trace_bzl"])
             .replace("default = DCFS_TLA_FILES", "default = []")
             .replace("default = []", "default = DCFS_TLA_FILES", 1)
         )
-        self.assertTrue(check_trace_bzl(bad_trace_bzl_2))
+        problems_2 = check_trace_bzl(bad_trace_bzl_2)
+        self.assertTrue(
+            any(
+                "_tla_trace_log_test._dcfs_tla default resolves to ()" in p
+                for p in problems_2
+            ),
+            problems_2,
+        )
+
+    def test_trace_bzl_dead_files_ref_fails(self):
+        orig = read_text(ARGS["trace_bzl"])
+        dead_1 = orig.replace(
+            "def _tla_trace_test_impl(ctx):\n",
+            "def _tla_trace_test_impl(ctx):\n    _ = ctx.files._dcfs_tla\n",
+            1,
+        ).replace(" + ctx.files._dcfs_tla", "", 1)
+        self.assertIn(
+            "formal/trace.bzl: _tla_trace_test_impl does not pass "
+            "ctx.files._dcfs_tla to runfiles or inputs",
+            check_trace_bzl(dead_1),
+        )
+
+        dead_2 = (
+            orig.replace(
+                "def _tla_trace_log_test_impl(ctx):\n",
+                "def _tla_trace_log_test_impl(ctx):\n"
+                "    _ = ctx.files._dcfs_tla\n",
+                1,
+            )
+            .replace(" + ctx.files._dcfs_tla", "")
+            .replace(
+                "] + ctx.files._lane_trace\n",
+                "] + ctx.files._dcfs_tla + ctx.files._lane_trace\n",
+                1,
+            )
+        )
+        self.assertIn(
+            "formal/trace.bzl: _tla_trace_log_test_impl does not pass "
+            "ctx.files._dcfs_tla to runfiles or inputs",
+            check_trace_bzl(dead_2),
+        )
 
     def test_trace_sh_comment_only_module_fails(self):
         bad_trace_sh = (
@@ -643,7 +742,45 @@ class UnitChecksTest(unittest.TestCase):
             )
             + "\n# dcfs_sync.tla\n"
         )
-        self.assertTrue(check_trace_sh(bad_trace_sh))
+        problems = check_trace_sh(bad_trace_sh)
+        self.assertTrue(
+            any(
+                'formal/trace_validate.sh: `cp ... "$work/tlc/"` stages' in p
+                for p in problems
+            ),
+            problems,
+        )
+
+    def test_trace_sh_unreachable_function_cp_fails(self):
+        orig = read_text(ARGS["trace_sh"])
+        all_ten = " ".join(f'"$spec_dir/{f}"' for f in CHAIN_FILES)
+        dead_fn_sh = (
+            f'unused_copy() {{\n  cp {all_ten} "$work/tlc/"\n}}\n'
+            + orig.replace('"$spec_dir/dcfs_sync.tla" ', "")
+        )
+        fn_problems = check_trace_sh(dead_fn_sh)
+        self.assertTrue(
+            any(
+                'formal/trace_validate.sh: `cp ... "$work/tlc/"` stages' in p
+                for p in fn_problems
+            ),
+            fn_problems,
+        )
+
+    def test_trace_sh_cp_after_exit_fails(self):
+        orig = read_text(ARGS["trace_sh"])
+        all_ten = " ".join(f'"$spec_dir/{f}"' for f in CHAIN_FILES)
+        no_dcfs_sh = orig
+        for fname in CHAIN_FILES:
+            no_dcfs_sh = no_dcfs_sh.replace(f'"$spec_dir/{fname}"', "")
+        after_exit_sh = (
+            no_dcfs_sh + f'\nexit 0\ncp {all_ten} "$work/tlc/"\n'
+        )
+        self.assertIn(
+            'formal/trace_validate.sh: no `cp ... "$work/tlc/"` staging '
+            "dcfs modules",
+            check_trace_sh(after_exit_sh),
+        )
 
 
 if __name__ == "__main__":
