@@ -34,6 +34,10 @@ the rule files:
   - orchestrator: 98
   - protocol: 19
   - fact-check: 5
+
+  The 107 unmechanized rules for authors or the orchestrator only are
+  applied from memory and have no reviewer; this design does not cover them.
+  F559 mechanizes them or moves them to checklists.
 - **What the style reviewer is asked to do.** One style reviewer is asked to
   apply up to 377 rules to every change. That is sampling by construction.
 - **Findings.** The ledger has 1494 rows over 115 steps (2026-10-17 to
@@ -61,9 +65,9 @@ the rule files:
 
 A round-2 finding is not always one round 1 skipped, since the fix may have
 introduced it. Knuth's nit-round measurement
-(`docs/plan/notes/nit-rounds-2026-11-05.md`, branch knuth-nitround,
-f79ab5605) separates the cases for the 51 of 138 late findings it could
-classify:
+(`docs/plan/notes/nit-rounds-2026-11-05.md`, not yet on main: branch
+knuth-nitround, f79ab5605) separates the cases for the 51 of 138 late
+findings it could classify:
 
 - About 45% were missed by an earlier pass.
 - About 40% were introduced by fixes.
@@ -116,7 +120,7 @@ This is the specification. The names are new and are written for checking.
 - **Slice.** One reviewer per coherent rule family, such as error handling,
   tests, citations or protocol invariants: a named set of unmechanized
   rules, written in the rule's front matter as `slice: NAME`. Each
-  unmechanized rule with a reviewer audience is in exactly one slice.
+  unmechanized rule with a reviewer audience is in at least one slice.
 - **Applies to.** Each slice declares the paths it applies to
   (`applies_to:` globs in a slice file `docs/rules/slices/NAME.md`, which
   `rules_gen` generates with the slice's rules). A slice runs on a change
@@ -134,13 +138,13 @@ This is the specification. The names are new and are written for checking.
   its slice: the rule id, then `pass`, `finding` or `n/a`, then the evidence
   (the file:line it looked at, or why the rule does not apply).
 - **Invariants**, each checkable by a tool:
-  - **Coverage.** Every unmechanized reviewer-audience rule is in exactly
+  - **Coverage.** Every unmechanized reviewer-audience rule is in at least
     one slice, and each slice has passed its screen or is marked
     unscreened. `repo_shape` checks this.
   - **Completeness.** A slice report answers every rule id of its slice,
     once. `review_verdict` refuses to record a verdict from a report that
     leaves one out, so a skipped rule is a refusal, not a silent sample.
-  - **Applicability.** For a change, the set of slices run equals the set
+  - **Applicability.** For a change, the slices run include every slice
     whose `applies_to:` matches a changed path. land checks this against
     the recorded verdicts.
   - **Convergence.** The change merges only when every applicable slice's
@@ -204,7 +208,7 @@ This is the specification. The names are new and are written for checking.
     significance test.
 
   The chain for a slice lists only models that pass its bar, the cheapest
-  first, and Opus where none does.
+  first. Where none does, Opus included, the slice is split further.
 
 ## Phases
 
@@ -236,7 +240,10 @@ Until phase 5 lands, reviews run as they do now.
 
 ## Open
 
-- B, per diff-size band, from phase 5.
+- B, per diff-size band, from phase 6.
+- The bar accepts a residual per-rule miss rate of about 8%. That is a
+  bound on "sampling should not occur" that russ has not ruled on; it goes
+  to him through Main before phase 6 sets it.
 - The 87 late findings Knuth could not classify, because their steps were
   squashed: the shares above are of the other 51.
 - Whether the 220 Google guide rules keep the style-review audience at all,
