@@ -189,18 +189,23 @@ This is the specification. The names are new and are written for checking.
     slice passes 87% of the time at recall 0.95, 44% at 0.90 and 3% at
     0.80. At 8 rules (24 trials, at most 2 misses) the figures are 88%, 56%
     and 11% (binomial, recomputed by Church). Knuth's derivation
-    (`docs/plan/notes/slice-screen-bar-2026-11-06.md`) keeps
-    this bar: it proves slice recall of at least 0.81 at 95% confidence.
-  - **Two families per round.** At that recall one model per round leaves
-    about 0.3 escapes per change (0.9 with a 5% blind spot per model),
-    because a change merges after one clean pass. So each applicable slice
-    is answered in every round by two screened model families, and the
-    change merges only when both are clean: about 0.05 to 0.11 escapes per
-    change for no more seeds. The aim is 0.05 to 0.1 escapes per change
-    (Main, 2026-11-06, adopting Knuth's derivation, which settles the bar
-    without russ: it was derived, not chosen). Reviewers reach "every rule
-    every time" only through mechanization (part 1, Backus); slices bound
-    the escapes of what is left, they do not remove them.
+    (`docs/plan/notes/slice-screen-bar-2026-11-06.md`) keeps this bar. What
+    a pass proves depends on the slice's size (one-sided 95% Clopper-Pearson
+    bounds on the worst passing score): slice recall of at least 0.81 at 13
+    rules (36 of 39), 0.76 at 8 (22 of 24) and 0.66 at 4 (11 of 12).
+  - **Two families per round.** At the 13-rule bound (Knuth's simulation takes
+    recall 0.79 and a 0.4 chance that a fix adds a violation) one model per
+    round leaves about 0.3 escapes per change with 3 violations and no blind
+    spot, and 0.93 with 8 violations and a 5% blind spot per model, because a
+    change merges after one clean pass. So each applicable slice is answered
+    in every round by two screened model families, and the change merges only
+    when both are clean: 0.05 and 0.11 escapes per change in the same two
+    cases, for no more seeds. Smaller slices prove less, so their escapes are
+    higher at the bound. The aim is 0.05 to 0.1 escapes per change (Main,
+    2026-11-06, adopting Knuth's derivation, which settles the bar without
+    russ: it was derived, not chosen). Reviewers reach "every rule every time"
+    only through mechanization (part 1, Backus); slices bound the escapes of
+    what is left, they do not remove them.
   - **B.** It is measured with the same mutants inside slices of 4, 8, 13
     and 20 rules, paired by mutant and model, with the diff size held fixed.
     The fit is recall against size (logistic, or McNemar between adjacent
