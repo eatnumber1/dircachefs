@@ -151,16 +151,33 @@ def writable_path(directory, entry):
     return path
 
 
-# The append-only ledgers: a rebase onto a moved main changes the context
-# lines of the rows a branch adds to them, and the patch-id keeps context, so
-# they are compared as rows added (ledger_problem), the rest by patch-id.
+# The ledgers: a rebase onto a moved main changes the context lines of the
+# rows a branch adds to them, and the patch-id keeps context, so they are
+# compared as rows added (ledger_problem), the rest by patch-id. A ledger is
+# not append-only (a closing step edits a row's status), but a branch that
+# changes or removes a row is never carried. A row's position is ignored.
 LEDGERS = ("docs/plan/followups.tsv", "docs/plan/review-findings.tsv")
+
+# What patch_id says of a change with nothing outside the ledgers.
+EMPTY = ""
+
+# The lines a ledger diff may have before its first hunk, by prefix; any
+# other header (a mode, a new or deleted file, a type change, `Binary
+# files`, a rename) is no answer.
+LEDGER_HEADERS = ("diff --git ", "index ", "--- ", "+++ ")
+
+
+def git_bytes(repo, *args):
+    """git in `repo`; (status, stdout as bytes)."""
+    done = subprocess.run(["git", "-C", repo, *args], capture_output=True,
+                          check=False)
+    return done.returncode, done.stdout
 
 
 def patch_id(repo, main, commit):
     """`git patch-id --verbatim` of the change `commit` makes over its merge
-    base with `main`, outside the ledgers, or None when that change is empty
-    or git fails.
+    base with `main`, outside the ledgers; EMPTY when nothing outside them
+    changes, None when git fails (no answer).
     git-patch-id(1): `--verbatim` does "not strip any whitespace" and
     "Implies --stable and forbids --unstable" (the git 2.43 page installed
     here lacks that sentence; its synopsis lists `--stable | --unstable |
@@ -174,31 +191,43 @@ def patch_id(repo, main, commit):
                        "--no-renames", "--full-index", "--binary", base,
                        commit, "--", ".",
                        *[":(exclude)" + path for path in LEDGERS])
-    if status != 0 or not diff:
+    if status != 0:
         return None
+    if not diff:
+        return EMPTY
     status, out = git(repo, "patch-id", "--verbatim", stdin=diff + "\n")
     return out.split()[0] if status == 0 and out else None
 
 
 def ledger_rows(repo, main, commit, path):
     """(the rows `commit` adds to the ledger `path` over its merge base with
-    `main`, in order; the count of lines it removes or changes), or None
-    when git fails. A row is a whole line."""
+    `main`, in order, as bytes split on b"\n" alone; the count of lines it
+    removes or changes), or a string saying why the diff is no answer (git
+    failed, a binary file, a mode change or another header, a `\\ No newline`
+    marker). A row is a whole line."""
     status, base = git(repo, "merge-base", main, commit)
     if status != 0:
-        return None
-    status, diff = git(repo, "diff", "--no-color", "--no-ext-diff",
-                       "--no-renames", "--unified=0", base, commit, "--",
-                       path)
+        return "git could not find the merge base"
+    status, diff = git_bytes(
+        repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+        "--text", "--no-renames", "--unified=0", "--full-index", base,
+        commit, "--", path)
     if status != 0:
-        return None
-    added, removed = [], 0
-    for line in diff.splitlines():
-        if line.startswith("+++") or line.startswith("---"):
-            continue
-        if line.startswith("+"):
+        return "git could not diff it"
+    added, removed, in_hunk = [], 0, False
+    for line in diff.split(b"\n")[:-1] if diff else []:
+        if line.startswith(b"@@ "):
+            in_hunk = True
+        elif not in_hunk:
+            if not line.decode("utf-8", "replace").startswith(
+                    LEDGER_HEADERS):
+                return "its diff has a header %r (binary, mode, rename)" % (
+                    line[:40],)
+        elif line.startswith(b"\\"):
+            return "its diff has a `\\ No newline` marker"
+        elif line.startswith(b"+"):
             added.append(line[1:])
-        elif line.startswith("-"):
+        elif line.startswith(b"-"):
             removed += 1
     return added, removed
 
@@ -209,11 +238,13 @@ def ledger_problem(repo, main, old, new):
     for path in LEDGERS:
         before = ledger_rows(repo, main, old, path)
         after = ledger_rows(repo, main, new, path)
-        if before is None or after is None:
-            return "git could not diff the ledger %s" % path
+        for commit, rows in ((old, before), (new, after)):
+            if isinstance(rows, str):
+                return "%s of %s: %s (no answer, %s)" % (
+                    path, commit[:12], rows, premerge.NO_ANSWER)
         if before[1] or after[1]:
-            return ("%s has a row removed or changed: a ledger only grows" %
-                    path)
+            return ("%s has a row removed or changed: a branch that edits "
+                    "a ledger row is never carried" % path)
         if before[0] != after[0]:
             return ("%s: the rows %s adds are not those of %s: a rebase "
                     "that changed the ledger needs a review of the new "
@@ -224,10 +255,15 @@ def ledger_problem(repo, main, old, new):
 def same_patch_problem(repo, main, old, new):
     """Why `new` is no rebase of `old` onto `main` that keeps its patch, or
     None. The ledgers are compared as rows added, the rest by patch-id; a
-    change with no part outside the ledgers has no patch-id on either side."""
+    change with nothing outside the ledgers is EMPTY on both sides and needs
+    a ledger change to be a change at all."""
     before, after = patch_id(repo, main, old), patch_id(repo, main, new)
-    if before != after or (before is None and not ledger_changed(
-            repo, main, old)):
+    if before is None or after is None:
+        return ("git could not give the patch-id of %s or of %s over its "
+                "merge base with %s (no answer, %s)" % (
+                    old[:12], new[:12], main, premerge.NO_ANSWER))
+    if before != after or (before == EMPTY
+                           and not ledger_changed(repo, main, old)):
         return ("the change of %s over its merge base with %s is not that of "
                 "%s (git patch-id --verbatim: %s, %s): a rebase that changed "
                 "the patch needs a review of the new tree" % (
@@ -236,9 +272,10 @@ def same_patch_problem(repo, main, old, new):
 
 
 def ledger_changed(repo, main, commit):
-    """Whether `commit` changes a ledger over its merge base with `main`."""
-    return any(ledger_rows(repo, main, commit, path) not in (None, ([], 0))
-               for path in LEDGERS)
+    """Whether `commit` changes a ledger over its merge base with `main`; a
+    diff that is no answer counts as a change (ledger_problem refuses it)."""
+    return any(isinstance(rows, str) or rows != ([], 0) for rows in (
+        ledger_rows(repo, main, commit, path) for path in LEDGERS))
 
 
 def make_entry(repo, commit, model, role, verdict, round_number, reviewed,

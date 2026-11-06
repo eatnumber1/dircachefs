@@ -7,6 +7,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from lane_fixture import commit, git, write
 import review_verdict
@@ -552,11 +553,16 @@ class LedgerRebasedTest(Repo):
         write(os.path.join(self.repo, LEDGER),
               "".join("%s\n" % row for row in rows))
 
+    def other_ledger(self, rows):
+        write(os.path.join(self.repo, "docs/plan/review-findings.tsv"),
+              "".join("%s\n" % row for row in rows))
+
     def setUp(self):
         super().setUp()
         git(self.repo, "checkout", "-q", "main")
         self.rows = ["r%d" % n for n in range(1, 9)]
         self.ledger(self.rows)
+        self.other_ledger(self.rows)
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "1.3: ledger")
         git(self.repo, "checkout", "-q", "step")
@@ -623,7 +629,7 @@ class LedgerRebasedTest(Repo):
         code, _, err = self.carry(new=changed)
 
         self.assertEqual(code, 1)
-        self.assertIn("ledger", err)
+        self.assertIn("removed or changed", err)
 
     def test_a_removed_ledger_row_is_refused(self):
         rows = self.current()
@@ -633,7 +639,7 @@ class LedgerRebasedTest(Repo):
         code, _, err = self.carry(new=removed)
 
         self.assertEqual(code, 1)
-        self.assertIn("ledger", err)
+        self.assertIn("removed or changed", err)
 
     def test_an_added_ledger_row_is_refused(self):
         rows = self.current() + ["extra"]
@@ -642,7 +648,166 @@ class LedgerRebasedTest(Repo):
         code, _, err = self.carry(new=added)
 
         self.assertEqual(code, 1)
-        self.assertIn("ledger", err)
+        self.assertIn("are not those of", err)
+
+    def side(self, old_bytes, new_bytes, path=LEDGER, mode=None):
+        """A branch off main~1 that commits `old_bytes` as the ledger `path`
+        (verdicts recorded for it) and then, amended, `new_bytes`: (old,
+        new), a carry that needs no rebase."""
+        git(self.repo, "checkout", "-q", "-b", "side%d" % len(old_bytes),
+            "main~1")
+        full = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as f:
+            f.write(old_bytes)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.6: side")
+        old = git(self.repo, "rev-parse", "HEAD")
+        self.recorded(commit_id=old)
+        self.style(commit_id=old)
+        with open(full, "wb") as f:
+            f.write(new_bytes)
+        if mode is not None:
+            os.chmod(full, mode)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "--amend", "--no-edit")
+        return old, git(self.repo, "rev-parse", "HEAD")
+
+    def base_bytes(self, extra=(), drop=()):
+        rows = [row for row in self.rows if row not in drop]
+        return ("".join("%s\n" % row for row in rows)).encode() + b"".join(
+            extra)
+
+    def carry_side(self, old, new):
+        return self.run_main(
+            ["record", "--repo", self.repo, "--main", "main",
+             "--commit", new, "--rebased-from", old])
+
+    def test_a_ledger_with_a_nul_is_compared_as_bytes(self):
+        old, new = self.side(self.base_bytes([b"a\0x\n"]),
+                             self.base_bytes([b"a\0y\n"]))
+
+        code, _, err = self.carry_side(old, new)
+
+        self.assertEqual(code, 1)
+        self.assertIn("are not those of", err)
+
+    def test_rows_that_differ_only_after_a_unicode_line_break_differ(self):
+        old, new = self.side(
+            self.base_bytes(["abc\u2028X\n".encode()]),
+            self.base_bytes(["abc\u2028Y\n".encode()]))
+
+        code, _, err = self.carry_side(old, new)
+
+        self.assertEqual(code, 1)
+        self.assertIn("are not those of", err)
+
+    def test_a_row_that_gains_a_carriage_return_differs(self):
+        old, new = self.side(self.base_bytes([b"x\n"]),
+                             self.base_bytes([b"x\r\n"]))
+
+        code, _, err = self.carry_side(old, new)
+
+        self.assertEqual(code, 1)
+        self.assertIn("are not those of", err)
+
+    def test_an_added_row_that_starts_with_plus_signs_is_counted(self):
+        old, new = self.side(self.base_bytes([b"++x\n", b"ok\n"]),
+                             self.base_bytes([b"ok\n"]))
+
+        code, _, err = self.carry_side(old, new)
+
+        self.assertEqual(code, 1)
+        self.assertIn("are not those of", err)
+
+    def test_a_removed_row_that_starts_with_minus_signs_is_counted(self):
+        # --x in the base is a row; removing it leaves the added rows equal.
+        git(self.repo, "checkout", "-q", "main")
+        self.ledger(["--x"] + self.current())
+        git(self.repo, "commit", "-q", "-a", "-m", "1.7: a --x row")
+        old, new = self.side_removing_first_row(drop_in_new=True)
+
+        code, _, err = self.carry_side(old, new)
+
+        self.assertEqual(code, 1)
+        self.assertIn("removed or changed", err)
+
+    def side_removing_first_row(self, drop_in_new):
+        git(self.repo, "checkout", "-q", "-b", "minus", "main")
+        rows = ["--x"] + self.current()
+        self.ledger(rows + ["added"])
+        git(self.repo, "commit", "-q", "-a", "-m", "1.8: adds")
+        old = git(self.repo, "rev-parse", "HEAD")
+        self.recorded(commit_id=old)
+        self.style(commit_id=old)
+        self.ledger(rows[1:] + ["added"] if drop_in_new else rows + ["added"])
+        git(self.repo, "commit", "-q", "-a", "--amend", "--no-edit")
+        return old, git(self.repo, "rev-parse", "HEAD")
+
+    def test_a_ledger_mode_change_is_refused(self):
+        old, new = self.side(self.base_bytes([b"x\n"]),
+                             self.base_bytes([b"x\n"]), mode=0o755)
+
+        code, _, err = self.carry_side(old, new)
+
+        self.assertEqual(code, 1)
+        self.assertIn("mode", err)
+
+    def test_a_failing_patch_id_is_no_answer_whatever_the_ledger_says(self):
+        real = review_verdict.git
+
+        def failing(repo, *args, **kwargs):
+            if args and args[0] == "patch-id":
+                return 1, ""
+            return real(repo, *args, **kwargs)
+
+        with mock.patch.object(review_verdict, "git", failing):
+            code, _, err = self.carry()
+
+        self.assertEqual(code, 1)
+        self.assertIn("no answer", err)
+
+    def moved_row(self, at):
+        rows = list(self.rows)
+        rows.insert(at, "row")
+        return ("".join("%s\n" % row for row in rows)).encode()
+
+    def test_the_review_findings_ledger_is_compared_as_rows_too(self):
+        path = "docs/plan/review-findings.tsv"
+        # The same row at another place carries (row position is ignored).
+        old, new = self.side(self.moved_row(2), self.moved_row(5), path=path)
+        code, _, err = self.carry_side(old, new)
+        self.assertEqual((code, err), (0, ""))
+        old2, new2 = self.side(self.base_bytes([b"row\n", b"two\n"]),
+                               self.base_bytes([b"row\n", b"TWO\n"]),
+                               path=path)
+
+        code, _, err = self.carry_side(old2, new2)
+
+        self.assertEqual(code, 1)
+        self.assertIn("are not those of", err)
+
+    def test_the_same_rows_plus_code_are_refused(self):
+        old, new = self.side(self.base_bytes([b"row\n"]),
+                             self.base_bytes([b"row\n"]))
+        write(os.path.join(self.repo, "code"), "x\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "--amend", "--no-edit")
+        plus = git(self.repo, "rev-parse", "HEAD")
+
+        code, _, err = self.carry_side(old, plus)
+
+        self.assertEqual(code, 1)
+        self.assertIn("git patch-id --verbatim", err)
+
+    def test_a_row_removed_on_the_old_side_is_refused(self):
+        old, new = self.side(self.base_bytes([b"row\n"], drop=["r2"]),
+                             self.base_bytes([b"row2\n"], drop=["r2"]))
+
+        code, _, err = self.carry_side(old, new)
+
+        self.assertEqual(code, 1)
+        self.assertIn("removed or changed", err)
 
     def test_another_patch_beside_the_ledger_is_refused(self):
         write(os.path.join(self.repo, "file"), "changed\n")
@@ -766,7 +931,7 @@ class RebasedTest(Repo):
              "--commit", self.rebased, "--rebased-from", self.second])
 
         self.assertEqual(code, 1)
-        self.assertIn("git patch-id --verbatim: None, None", err)
+        self.assertIn("no answer", err)
 
     def test_judge_refuses_when_the_old_trees_verdicts_are_gone(self):
         self.assertEqual(self.carry()[0], 0)
