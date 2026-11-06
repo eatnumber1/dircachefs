@@ -47,7 +47,7 @@ keeps anything mid-slice.
   approved by russ).
 - The key-path rule and check (F503).
 - The tooling pulls-its-weight rule and its `payoff:` check (F504).
-- The reviewer re-review-scope row (F490).
+- The reviewer re-review-scope row (F490; superseded by F519).
 - The commit-subject `process:` prefix gap (F505).
 - The slice-table check covering every effort index (F506).
 - The standards survey of which dcfs checks apply to tools, C++ and Python

@@ -13,7 +13,6 @@ An index of links, not copies: rules are homed once. The restart point is
 | S3 | Timer and retry allowlist rule and check | queued | F502 |
 | S4 | Key-path rule and check | queued | F503 |
 | S5 | Tooling pulls its weight rule and the `payoff:` check | queued | F504 |
-| S6 | Reviewer re-review-scope row in the checklist | queued | F490 |
 | S7 | Commit-subject `process:` prefix gap | queued | F505 |
 | S8 | Slice-table check covers every effort index | queued | F506 |
 | S9 | Standards survey: which dcfs checks apply to tools | queued | F507 |
@@ -25,7 +24,7 @@ An index of links, not copies: rules are homed once. The restart point is
 | S15 | Routing duty rule for the observability effort | merged 624c5d5e | F513 |
 | S16 | Rules review role, then run on the unlanded rules of 2026-11-05 | in review | F517 |
 | S17 | Rules review check in merge_lane | queued | F518 |
-| S18 | Reviewed slices: reviews to convergence, MERGE-AFTER-FIXES, picky reviewers wanted | awaits rules review | F519 |
+| S18 | Reviewed slices: reviews to convergence, MERGE-AFTER-FIXES, picky reviewers wanted | in review | F519 |
 | S21 | Main hears no acknowledgements or progress; the digest | in review | F567 |
 
 ## Where the work is
