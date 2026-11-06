@@ -3923,6 +3923,65 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
 # test: 176,910, 2 min on one worker (2026-11-01), hence "default" (two
 # workers) and a long timeout.
 
+# land_hold.tla: a land keeps its place against main (F549). Main moves while
+# land gates a branch; the policy rebases and gates again once when the rebase
+# is clean and the verdicts carry, and refuses with a reason otherwise. Each
+# known bug has its control (MC_land_hold.cfg, same constants); "refuse" is
+# today's land, whose refusal of a clean carried branch RefusedForAReason shows.
+tlc_test(
+    name = "land_hold_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_land_hold.cfg",
+    spec = "MCland_hold.tla",
+    srcs = ["land_hold.tla"],
+)
+
+tlc_test(
+    name = "known_bug_land_hold_noRegate_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/land_hold_noRegate.cfg",
+    expect_violation = "Invariant NoStaleMerge is violated",
+    spec = "MCland_hold.tla",
+    srcs = ["land_hold.tla"],
+)
+
+tlc_test(
+    name = "known_bug_land_hold_loop_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/land_hold_loop.cfg",
+    expect_violation = "Invariant OnePass is violated",
+    spec = "MCland_hold.tla",
+    srcs = ["land_hold.tla"],
+)
+
+tlc_test(
+    name = "known_bug_land_hold_uncarried_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/land_hold_uncarried.cfg",
+    expect_violation = "Invariant CarriedOnly is violated",
+    spec = "MCland_hold.tla",
+    srcs = ["land_hold.tla"],
+)
+
+tlc_test(
+    name = "known_bug_land_hold_refuse_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/land_hold_refuse.cfg",
+    expect_violation = "Invariant RefusedForAReason is violated",
+    spec = "MCland_hold.tla",
+    srcs = ["land_hold.tla"],
+)
+
 tlc_test(
     name = "foreman_inbox_test",
     resources = "small",
