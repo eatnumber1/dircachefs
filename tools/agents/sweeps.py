@@ -299,9 +299,16 @@ def landed_rebased(host, path, main_sha, sha):
     """Whether every commit of the branch at sha has an equal patch on main.
 
     land rebases a step and adds trailers, so its tip is not an ancestor of
-    main although the work is: `git cherry` marks such a commit `-` (F563).
+    main although the work is: `git cherry` marks such a commit `-` (F563;
+    git-cherry(1)). It compares patch-ids, which ignore whitespace and line
+    numbers, and it skips merge commits (git-cherry(1): only commits with
+    one parent), so a branch with a merge commit is never judged landed.
     A squash-merge still shows as not landed.
     """
+    rc, merges = git(host, path, "rev-list", "--min-parents=2",
+                     main_sha + ".." + sha)
+    if rc != 0 or merges:
+        return False
     rc, out = git(host, path, "cherry", main_sha, sha)
     lines = out.splitlines()
     return rc == 0 and bool(lines) and all(

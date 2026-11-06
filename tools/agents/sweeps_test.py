@@ -450,6 +450,54 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertNotIn("step-4.4", lane_fixture.git(self.lane, "branch"))
         self.assertNotIn("not an ancestor", self.summary("daily"))
 
+    def test_keeps_a_step_branch_when_main_took_only_its_first_commit(self):
+        lane_fixture.git(self.lane, "checkout", "-q", "-b", "step-4.4")
+        first = lane_fixture.commit(self.lane, "4.4: a", "four", "4\n")
+        lane_fixture.commit(self.lane, "4.4: b", "five", "5\n")
+        lane_fixture.git(self.lane, "checkout", "-q", "--detach")
+        lane_fixture.commit(self.main, "4.0: other", "other", "o\n")
+        lane_fixture.git(self.main, "fetch", "-q", self.lane, "step-4.4")
+        lane_fixture.git(self.main, "cherry-pick", first)
+
+        self.sweep("daily")
+
+        self.assertIn("step-4.4", lane_fixture.git(self.lane, "branch"))
+        self.assertIn("not an ancestor", self.summary("daily"))
+
+    def test_keeps_a_step_branch_when_git_cherry_fails(self):
+        lane_fixture.git(self.lane, "checkout", "-q", "-b", "step-4.4")
+        work = lane_fixture.commit(self.lane, "4.4: work", "four", "4\n")
+        lane_fixture.git(self.lane, "checkout", "-q", "--detach")
+        lane_fixture.commit(self.main, "4.0: other", "other", "o\n")
+        lane_fixture.git(self.main, "fetch", "-q", self.lane, "step-4.4")
+        lane_fixture.git(self.main, "cherry-pick", work)
+        self.host.failing_git = {"cherry"}
+
+        self.sweep("daily")
+
+        self.assertIn("step-4.4", lane_fixture.git(self.lane, "branch"))
+
+    def test_keeps_a_step_branch_that_has_a_merge_commit(self):
+        # git cherry skips merge commits, so equal patches say nothing
+        # about what a merge brought in.
+        lane_fixture.git(self.lane, "checkout", "-q", "-b", "step-side")
+        side = lane_fixture.commit(self.lane, "4.3: side", "six", "6\n")
+        lane_fixture.git(self.lane, "checkout", "-q", "-b", "step-4.4",
+                         "main")
+        work = lane_fixture.commit(self.lane, "4.4: work", "four", "4\n")
+        lane_fixture.git(self.lane, "merge", "-q", "--no-ff", "-m",
+                         "4.4: merge", "step-side")
+        lane_fixture.git(self.lane, "branch", "-q", "-D", "step-side")
+        lane_fixture.git(self.lane, "checkout", "-q", "--detach")
+        lane_fixture.commit(self.main, "4.0: other", "other", "o\n")
+        lane_fixture.git(self.main, "fetch", "-q", self.lane, "step-4.4")
+        lane_fixture.git(self.main, "cherry-pick", work)
+        lane_fixture.git(self.main, "cherry-pick", side)
+
+        self.sweep("daily")
+
+        self.assertIn("step-4.4", lane_fixture.git(self.lane, "branch"))
+
     def test_keeps_a_step_branch_with_a_commit_main_lacks(self):
         lane_fixture.git(self.lane, "checkout", "-q", "-b", "step-4.4")
         lane_fixture.commit(self.lane, "4.4: work", "four", "4\n")
