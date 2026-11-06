@@ -1322,8 +1322,10 @@ its observability merged.
   as the narrowest option, russ asked: "How is option 3 _not_ doing exactly what
   I told you not to do: automate the trust prompt?" A workaround is judged by
   what it gets past, not by how. Settings at user level are russ's own decision.
-  Whether `foreman.py`'s fixed tool list per role is inside this ruling is a
-  question for russ (asked through Main, 2026-11-06).
+  A fixed tool list per role, such as `foreman.py`'s `CLAUDE_READ_ONLY_TOOLS`
+  and `CLAUDE_WRITE_TOOLS` passed by `claude_command`, is outside the ruling
+  (russ, 2026-11-06: "Fixed tool lists for each role does not violate trust
+  prompt automation"): it carries no workspace's own rules into a lane.
 - **Main sends russ a push notification only for an event that needs him**
   (russ, 2026-11-05, approving Main's proposed criteria: "Yeah, that sounds
   good. Please do that."): something only russ can fix is down and work is

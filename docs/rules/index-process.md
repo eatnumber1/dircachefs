@@ -141,7 +141,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - In a workspace russ has not trusted, an agent gets that workspace's own
   permission rules only by russ accepting its trust prompt in person; no edit of
   the trust flag and no `--allowedTools` or `--settings` carrying those rules
-  (russ, 2026-10-28). [process](/docs/rules/process/no-trust-gate-bypass.md)
+  (russ, 2026-10-28); a fixed tool list per role is outside it (russ,
+  2026-11-06). [process](/docs/rules/process/no-trust-gate-bypass.md)
 - Main sends russ a push notification only for an event that needs him: a stall
   only he can fix, a denial or decision only he can clear, a broken main, a pool
   about to run out in a way that stops the project, or what he asked to hear of
