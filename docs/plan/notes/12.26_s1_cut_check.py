@@ -153,39 +153,56 @@ def check_cut(modules_by_name, base_bytes):
         raise ValueError("; ".join(size_errors))
 
 
+def _expect_failure(check_name, modules, base_bytes, expected_substr):
+    """Verify `check_cut` raises ValueError containing `expected_substr`."""
+    try:
+        check_cut(modules, base_bytes)
+    except ValueError as err:
+        msg = str(err)
+        if expected_substr not in msg:
+            raise AssertionError(
+                f"self-check {check_name} failed for wrong reason: "
+                f"expected {expected_substr!r} in {msg!r}"
+            ) from err
+        return (check_name, f"FAIL as expected: {msg}")
+    raise AssertionError(f"self-check {check_name} unexpectedly passed")
+
+
 def run_self_checks(modules_by_name, base_bytes):
-    """Run the four known-bad self-checks and verify each fails check_cut."""
+    """Run the self-checks and assert each expected error substring."""
     results = []
 
     # 1. A dropped line.
     bad_dropped = dict(modules_by_name)
     sync_lines = bad_dropped["dcfs_sync"].splitlines(keepends=True)
     bad_dropped["dcfs_sync"] = b"".join(sync_lines[:10] + sync_lines[11:])
-    try:
-        check_cut(bad_dropped, base_bytes)
-    except ValueError as err:
-        results.append(("dropped_line", f"FAIL as expected: {err}"))
-    else:
-        raise AssertionError("self-check dropped_line unexpectedly passed")
+    results.append(
+        _expect_failure(
+            "dropped_line",
+            bad_dropped,
+            base_bytes,
+            "body mismatch against base dcfs.tla at line 1394",
+        )
+    )
 
-    # 2. A moved definition (move FillAttrsAndReply across the
-    # dcfs_ns_reads / dcfs_phase1 module boundary, preserving the
-    # concatenation's bytes and line count so the per-slice size check is
-    # what rejects it).
+    # 2. A moved definition (shifts a slice boundary while keeping total
+    # concatenation identical).
     bad_moved = dict(modules_by_name)
     nr_lines = bad_moved["dcfs_ns_reads"].splitlines(keepends=True)
     p1_lines = bad_moved["dcfs_phase1"].splitlines(keepends=True)
-    moved_def = nr_lines[78:88]
-    bad_moved["dcfs_ns_reads"] = b"".join(nr_lines[:78] + nr_lines[88:])
+    moved_chunk = nr_lines[-11:-1]
+    bad_moved["dcfs_ns_reads"] = b"".join(nr_lines[:-11] + [nr_lines[-1]])
     bad_moved["dcfs_phase1"] = b"".join(
-        p1_lines[:3] + moved_def + p1_lines[3:]
+        p1_lines[:3] + moved_chunk + p1_lines[3:]
     )
-    try:
-        check_cut(bad_moved, base_bytes)
-    except ValueError as err:
-        results.append(("moved_definition", f"FAIL as expected: {err}"))
-    else:
-        raise AssertionError("self-check moved_definition unexpectedly passed")
+    results.append(
+        _expect_failure(
+            "moved_definition",
+            bad_moved,
+            base_bytes,
+            "dcfs_ns_reads.tla: body has 75 lines, expected 85",
+        )
+    )
 
     # 3. An extra EXTENDS.
     bad_extends = dict(modules_by_name)
@@ -193,12 +210,14 @@ def run_self_checks(modules_by_name, base_bytes):
     bad_extends["dcfs_ns_mutations"] = b"".join(
         ns_lines[:3] + [b"EXTENDS TLC\n"] + ns_lines[3:]
     )
-    try:
-        check_cut(bad_extends, base_bytes)
-    except ValueError as err:
-        results.append(("extra_extends", f"FAIL as expected: {err}"))
-    else:
-        raise AssertionError("self-check extra_extends unexpectedly passed")
+    results.append(
+        _expect_failure(
+            "extra_extends",
+            bad_extends,
+            base_bytes,
+            "dcfs_ns_mutations.tla: expected exactly 1 EXTENDS line, found 2",
+        )
+    )
 
     # 4. A wrong module name.
     bad_name = dict(modules_by_name)
@@ -208,12 +227,34 @@ def run_self_checks(modules_by_name, base_bytes):
         b"----------------------------\n"
     )
     bad_name["dcfs_atime"] = b"".join(atime_lines)
+    results.append(
+        _expect_failure(
+            "wrong_module_name",
+            bad_name,
+            base_bytes,
+            "dcfs_atime.tla: wrong module name 'dcfs_wrong' "
+            "(expected 'dcfs_atime')",
+        )
+    )
+
+    # 5. A wrong-reason failure is rejected by _expect_failure.
+    bad_wrong_reason = dict(modules_by_name)
+    swap_lines = bad_wrong_reason["dcfs_ns_reads"].splitlines(keepends=True)
+    swap_lines[5:10], swap_lines[10:15] = swap_lines[10:15], swap_lines[5:10]
+    bad_wrong_reason["dcfs_ns_reads"] = b"".join(swap_lines)
     try:
-        check_cut(bad_name, base_bytes)
-    except ValueError as err:
-        results.append(("wrong_module_name", f"FAIL as expected: {err}"))
+        _expect_failure(
+            "moved_definition",
+            bad_wrong_reason,
+            base_bytes,
+            "dcfs_ns_reads.tla: body has 75 lines, expected 85",
+        )
+    except AssertionError as err:
+        results.append(("wrong_reason_rejected", f"PASS: {err}"))
     else:
-        raise AssertionError("self-check wrong_module_name unexpectedly passed")
+        raise AssertionError(
+            "self-check wrong_reason_rejected failed to catch wrong reason"
+        )
 
     return results
 
