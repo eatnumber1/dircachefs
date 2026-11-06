@@ -5190,8 +5190,14 @@ log (`foreman-N.session.json` with the same `session` id) is never resumed by
 the wake: the notice goes through `foreman_session.py STATE MESSAGE`, which
 queues it and starts a drainer only while it holds the session lock. Resumed
 by the wake, a run that ended beside a drainer's turn gave two live agents on
-one session file (Knuth, 2026-11-05, F539). A route with no state file is
-resumed as before.
+one session file (Knuth, 2026-11-05, F539). `DCFS_DISPATCHER_STATE`, when
+set (a foreman session sets it), names that state file; otherwise the wake
+looks for one beside the log. Still lockless (the model's `wakeNoLock` is
+live there): a route with no state file, resumed as before, and a
+`claude --resume ID` or an `agy --conversation ID` run by hand on a foreman
+session. A notice can reach the session twice, when the wake dies after the
+send and before it deletes its `pending` file; it can repeat and must not be
+lost.
 
 `DCFS_DISPATCHER` (a line in the same two forms) overrides the switch file:
 foreman sets it for the runs a foreman session launches ("Foreman sessions",

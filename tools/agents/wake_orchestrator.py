@@ -37,12 +37,17 @@ current directory, which must be the coordinator's lane (a Claude session is
 stored per directory). A foreman session also sets DCFS_DISPATCHER_STATE, and
 then a run's end goes through foreman_session.py, which knows lane and model.
 
-A claude or agy route whose session has a state file beside the log
-(foreman-N.session.json, the same `session` id) is not resumed here: the
-notice goes through foreman_session.py, which queues it and starts a drainer
-only while it holds the session lock, so a wake never runs a turn beside
-another (F539; formal/foreman_inbox.tla, `wakeNoLock`). A route with no state
-file is resumed as above.
+A claude or agy route whose session has a state file (DCFS_DISPATCHER_STATE
+when set, else a foreman-N.session.json beside the log with the same
+`session` id) is not resumed here: the notice goes through foreman_session.py,
+which queues it and starts a drainer only while it holds the session lock, so
+a wake never runs a turn beside another (F539). The wake is then a send, which
+formal/foreman_inbox.tla models as a sender; its bug `wakeNoLock` is the
+lockless resume. Still lockless, `wakeNoLock` live there: a route with no state
+file, resumed as above, and a `claude --resume ID` or `agy --conversation ID`
+run by hand on a foreman session. A DCFS_DISPATCHER_STATE that is no file is an
+error. A notice can reach the session twice, when the wake dies after the send
+and before it deletes its `pending` file; it can repeat and must not be lost.
 
 A notice that cannot be delivered to a DCFS_DISPATCHER route (an expired
 `claude` login, say) is kept in the `pending` directory beside the log, one
@@ -68,6 +73,8 @@ DEFAULT_SWITCH = "~/.config/dcfs/orchestrator"
 DEFAULT_LOG = "~/.cache/dcfs/wake-orchestrator.log"
 SWITCH_KINDS = ("opencode",)
 ROUTE_KINDS = ("opencode", "claude", "agy")
+# The routes of a persistent coordinator (foreman_session.py).
+SESSION_KINDS = ("claude", "agy")
 # Words after the kind: claude and agy routes name the model as well.
 ROUTE_WORDS = {"opencode": 1, "claude": 2, "agy": 2}
 SENT = "WAKE-SENT"
@@ -130,7 +137,7 @@ def deliver(kind, target, message, run):
             return None
         return (f"claude-code send to {target!r} gave no {SENT} "
                 f"(exit {rc}): {out.strip()}")
-    if kind in ("claude", "agy"):
+    if kind in SESSION_KINDS:
         # The flags of a foreman_session.py turn, from foreman.py. Imported
         # here: foreman.py is large and only these routes need it.
         import foreman
@@ -158,7 +165,7 @@ def session_state(kind, target, session_dir):
     """The state file of the foreman session a `claude` or `agy` route names
     (foreman-N.session.json in `session_dir`, whose `session` is the route's
     id), or None."""
-    if kind not in ("claude", "agy") or not session_dir:
+    if kind not in SESSION_KINDS or not session_dir:
         return None
     try:
         names = sorted(os.listdir(session_dir))
@@ -177,6 +184,20 @@ def session_state(kind, target, session_dir):
                 target.split()[0]:
             return path
     return None
+
+
+def session_route(kind, target, session_dir, dispatcher_state):
+    """(state file, error) of a dispatcher route: the foreman session's state
+    file when the route is a persistent coordinator's and one is found, the
+    DCFS_DISPATCHER_STATE first (it must be a file, else an error), then one
+    beside the log; (None, None) when the route is resumed as before."""
+    if kind not in SESSION_KINDS:
+        return None, None
+    if dispatcher_state:
+        if os.path.isfile(dispatcher_state):
+            return dispatcher_state, None
+        return None, f"DCFS_DISPATCHER_STATE {dispatcher_state} is no file"
+    return session_state(kind, target, session_dir), None
 
 
 def send_to_session(state, message, run):
@@ -231,14 +252,15 @@ def write_pending(path, notices):
 
 
 def wake(message, switch_path, log_path, run, now, dispatcher=None,
-         pending_dir=None, session_dir=None):
+         pending_dir=None, session_dir=None, dispatcher_state=None):
     """Delivers message; returns None on success, else the error text.
 
     With a dispatcher route and a pending_dir, notices kept by earlier failed
     deliveries to the route go first, and a failure keeps this one too.
     A route of a foreman session that has a state file in `session_dir` is
     sent through foreman_session.py and never resumed here: a resume would
-    run a turn beside the drainer's.
+    run a turn beside the drainer's. `dispatcher_state`
+    (DCFS_DISPATCHER_STATE), when set, is that state file and must exist.
     """
     pending_path = None
     lock = None
@@ -262,11 +284,15 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
                 kept = True
         else:
             kind, target = parse_switch(switch_path)
-        state = session_state(kind, target, session_dir) if dispatcher else None
-        if state:
-            error = send_to_session(state, "\n".join(notices), run)
-        else:
-            error = deliver(kind, target, "\n".join(notices), run)
+        state, error = None, None
+        if dispatcher:
+            state, error = session_route(
+                kind, target, session_dir, dispatcher_state)
+        if error is None:
+            if state:
+                error = send_to_session(state, "\n".join(notices), run)
+            else:
+                error = deliver(kind, target, "\n".join(notices), run)
         route = f"{kind} {target}"
         if pending_path and error is None:
             write_pending(pending_path, [])
@@ -312,7 +338,8 @@ def main(argv, env, run, log_path):
         lambda: datetime.datetime.now().isoformat(timespec="seconds"),
         dispatcher=env.get("DCFS_DISPATCHER"),
         pending_dir=os.path.join(os.path.dirname(log_path), "pending"),
-        session_dir=os.path.dirname(log_path))
+        session_dir=os.path.dirname(log_path),
+        dispatcher_state=env.get("DCFS_DISPATCHER_STATE"))
     if error is None:
         return 0
     print(f"wake_orchestrator: {error}", file=sys.stderr)

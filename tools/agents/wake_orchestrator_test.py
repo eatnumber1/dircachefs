@@ -215,15 +215,56 @@ class WakeTest(unittest.TestCase):
         self.assertEqual(os.path.basename(argv[-3]), "foreman_session.py")
         self.assertEqual(argv[-2:], [state, "run A finished"])
 
-    def test_two_wakes_of_one_session_start_no_agent(self):
-        directory, _ = self.sessions()
+    def test_main_looks_for_the_state_file_beside_the_log(self):
+        # main() passes the log's directory as the session directory: with
+        # None the wake would resume the session beside the drainer (F539).
+        state = os.path.join(os.path.dirname(self.log),
+                             "foreman-3.session.json")
+        os.makedirs(os.path.dirname(state))
+        with open(state, "w") as f:
+            json.dump({"session": "abc-123"}, f)
         runner = FakeRunner(0, "")
-        for message in ("run A finished", "run B finished"):
-            self.assertIsNone(self.wake_to_session(
-                runner, message, "claude abc-123 opus", directory))
-        self.assertEqual(len(runner.calls), 2)
-        for argv, _ in runner.calls:
-            self.assertNotIn("claude", [os.path.basename(a) for a in argv])
+
+        rc = wake_orchestrator.main(
+            ["run A finished"], {"DCFS_DISPATCHER": "claude abc-123 opus"},
+            runner, self.log)
+
+        self.assertEqual(rc, 0)
+        (argv, _), = runner.calls
+        self.assertNotIn("--resume", argv)
+        self.assertEqual(argv[-2:], [state, "run A finished"])
+
+    def test_the_dispatcher_state_names_the_state_file(self):
+        # A foreman session sets DCFS_DISPATCHER_STATE: the wake sends to
+        # that file, with no state file beside the log to find.
+        state = os.path.join(os.path.dirname(self.log), "mine.json")
+        os.makedirs(os.path.dirname(state))
+        with open(state, "w") as f:
+            json.dump({"session": "abc-123"}, f)
+        runner = FakeRunner(0, "")
+
+        rc = wake_orchestrator.main(
+            ["run A finished"],
+            {"DCFS_DISPATCHER": "claude abc-123 opus",
+             "DCFS_DISPATCHER_STATE": state}, runner, self.log)
+
+        self.assertEqual(rc, 0)
+        (argv, _), = runner.calls
+        self.assertEqual(argv[-2:], [state, "run A finished"])
+
+    def test_a_dispatcher_state_that_is_no_file_is_an_error(self):
+        runner = FakeRunner(0, "")
+        err = io.StringIO()
+
+        with contextlib.redirect_stderr(err):
+            rc = wake_orchestrator.main(
+                ["m"], {"DCFS_DISPATCHER": "claude abc-123 opus",
+                        "DCFS_DISPATCHER_STATE": "/nonexistent/s.json"},
+                runner, self.log)
+
+        self.assertEqual(rc, 1)
+        self.assertIn("DCFS_DISPATCHER_STATE", err.getvalue())
+        self.assertEqual(runner.calls, [])
 
     def test_a_failed_send_is_kept_like_a_failed_delivery(self):
         directory, _ = self.sessions()
