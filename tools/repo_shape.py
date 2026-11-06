@@ -112,8 +112,7 @@ Each function takes the root of a source tree and returns a list of problems
   ascii-only.md), except the known lines counted per file in
   tools/repo_shape_non_ascii.txt, a list that only shrinks. Not read:
   unmodified carried copies, generated pages (their rule files are), approved
-  binaries and captured outputs. The one micro sign the rule allows in
-  docs/design.md is allowed in the rule file that page gets it from;
+  binaries and captured outputs;
 - kernel_citation_form: a kernel path (fs/, mm/, kernel/, net/, ipc/,
   security/, block/, arch/, drivers/, io_uring/, init/, crypto/, virt/,
   include/linux, include/uapi, include/trace, include/net,
@@ -2091,13 +2090,6 @@ ASCII_DATA_FILES = frozenset({
     "tools/agents/testdata/opencode_edit_probe_absolute_form.jsonl",
     "tools/agents/testdata/opencode_edit_probe_relative_form.jsonl",
 })
-# The rule allows one micro sign in docs/design.md. That page is generated,
-# so the sign is allowed on one line of the rule file it comes from. The
-# page has a second one, from docs/rules/design/_sections.md, which is
-# counted in tools/repo_shape_non_ascii.txt until the rule or the text
-# changes.
-MICRO_SIGN = "\u00b5".encode("utf-8")
-MICRO_SIGN_LINES = {"docs/rules/design/power-loss-recovery.md": 1}
 
 
 def ascii_files(root, tracked):
@@ -2112,20 +2104,10 @@ def ascii_files(root, tracked):
         not any(fnmatch.fnmatch(p, pat) for pat in ASCII_DATA_PATTERNS))
 
 
-def count_non_ascii_lines(data, micro_lines=0):
-    """How many lines of `data` (bytes) hold a byte above 0x7F. A line whose
-    only such bytes are one micro sign is free, up to `micro_lines` of
-    them."""
-    count = 0
-    for line in data.split(b"\n"):
-        if not any(byte > 0x7F for byte in line):
-            continue
-        if micro_lines and line.count(MICRO_SIGN) == 1 and not any(
-                byte > 0x7F for byte in line.replace(MICRO_SIGN, b"")):
-            micro_lines -= 1
-            continue
-        count += 1
-    return count
+def count_non_ascii_lines(data):
+    """How many lines of `data` (bytes) hold a byte above 0x7F."""
+    return sum(1 for line in data.split(b"\n")
+               if any(byte > 0x7F for byte in line))
 
 
 def ascii_only(root, tracked=None):
@@ -2140,7 +2122,7 @@ def ascii_only(root, tracked=None):
             data = f.read()
         if data.startswith(GENERATED_MARKER.encode()):
             continue
-        count = count_non_ascii_lines(data, MICRO_SIGN_LINES.get(path, 0))
+        count = count_non_ascii_lines(data)
         if count:
             actual[path] = count
     return compare_counts(

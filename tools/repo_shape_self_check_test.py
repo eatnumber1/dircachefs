@@ -1561,32 +1561,22 @@ class CommentRulesTest(unittest.TestCase):
         problems = repo_shape.ascii_only(self.root, tracked=["dcfs/a.cc"])
         self.assert_one_non_ascii_line(problems, "dcfs/a.cc")
 
-    def test_one_micro_sign_is_allowed_in_the_design_source(self):
-        # docs/design.md is generated; the rule allows one micro sign in it,
-        # on one line of docs/rules/design/power-loss-recovery.md.
-        self.assertEqual([], self.ascii_problems({
-            "docs/rules/design/power-loss-recovery.md":
-                "Latency is 10-20 \u00b5s each.\n"}))
+    def test_a_micro_sign_in_a_design_source_is_reported(self):
+        # docs/rules/style/ascii-only.md has no exception: not one micro
+        # sign.
+        for path in ("docs/rules/design/power-loss-recovery.md",
+                     "docs/rules/design/_sections.md"):
+            with self.subTest(path=path):
+                self.assert_one_non_ascii_line(
+                    self.ascii_problems({path: "Latency is 10 \u00b5s.\n"}),
+                    path)
 
-    def test_a_second_micro_sign_in_the_design_source_is_reported(self):
-        micro = "Latency is 10-20 \u00b5s each.\n"
-        self.assert_one_non_ascii_line(
-            self.ascii_problems({
-                "docs/rules/design/power-loss-recovery.md": micro + micro}),
-            "docs/rules/design/power-loss-recovery.md")
-
-    def test_two_micro_signs_on_one_line_are_reported(self):
+    def test_two_micro_signs_on_one_line_are_one_line(self):
         self.assert_one_non_ascii_line(
             self.ascii_problems({
                 "docs/rules/design/power-loss-recovery.md":
                     "10 \u00b5s to 20 \u00b5s each.\n"}),
             "docs/rules/design/power-loss-recovery.md")
-
-    def test_a_micro_sign_in_another_design_source_is_reported(self):
-        self.assert_one_non_ascii_line(
-            self.ascii_problems({"docs/rules/design/_sections.md":
-                                 "Latency is 10 \u00b5s.\n"}),
-            "docs/rules/design/_sections.md")
 
     def test_a_micro_sign_with_another_character_is_reported(self):
         self.assert_one_non_ascii_line(
