@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/syscalls.h"
 
+#include <bits/types/sigset_t.h>
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/limits.h>
@@ -8,6 +9,10 @@
 #include <linux/stat.h>
 #include <poll.h>
 #include <sched.h>
+// include-cleaner looks for pthread_sigmask and sigset_t in <signal.h>, not
+// <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
+#include <signal.h>
 #include <sys/fsuid.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
@@ -15,6 +20,7 @@
 #include <sys/poll.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -22,6 +28,7 @@
 #include <sys/syscall.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 #include <sys/xattr.h>
 #include <syslog.h>
 #include <unistd.h>
@@ -312,6 +319,26 @@ absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,
         errno, absl::StrCat("pidfd_getfd(", FdAccess::Get(pidfd), ", ",
                             targetfd, ")"));
   }
+  return FdAccess::Wrap(fd);
+}
+
+absl::StatusOr<struct utsname> uname() {
+  struct utsname names = {};
+  if (::uname(&names) == -1) return ErrnoToStatus(errno, "uname");
+  return names;
+}
+
+absl::Status pthread_sigmask(int how, const sigset_t &set) {
+  int rc = ::pthread_sigmask(how, &set, nullptr);
+  if (rc != 0) {
+    return ErrnoToStatus(rc, absl::StrCat("pthread_sigmask(", how, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<FileDescriptor> signalfd(const sigset_t &mask) {
+  int fd = ::signalfd(-1, &mask, SFD_CLOEXEC);
+  if (fd == -1) return ErrnoToStatus(errno, "signalfd");
   return FdAccess::Wrap(fd);
 }
 

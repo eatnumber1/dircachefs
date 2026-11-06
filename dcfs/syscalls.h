@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <linux/prctl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/resource.h>
@@ -13,6 +14,7 @@
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 #include <time.h>
 
 #include <cerrno>
@@ -153,6 +155,18 @@ absl::StatusOr<FileDescriptor> pidfd_open(pid_t pid);
 // the copy is open.
 absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,
                                            int targetfd);
+
+// uname(2): the kernel's names; `release` is what `uname -r` prints.
+absl::StatusOr<struct utsname> uname();
+
+// pthread_sigmask(3): changes the blocked signals of the calling thread by
+// `set` as `how` says (SIG_BLOCK, SIG_UNBLOCK or SIG_SETMASK).
+absl::Status pthread_sigmask(int how, const sigset_t &set);
+
+// signalfd(2) of a new descriptor that reads the signals of `mask`, which the
+// caller has blocked with pthread_sigmask, as signalfd_siginfo structures;
+// SFD_CLOEXEC is added. The descriptor polls readable while one is pending.
+absl::StatusOr<FileDescriptor> signalfd(const sigset_t &mask);
 
 // setresuid(2)/setresgid(2) for the whole process, as glibc does. A process
 // that has given up root cannot take it back (EPERM).
