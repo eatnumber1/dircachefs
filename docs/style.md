@@ -559,8 +559,14 @@ use it as design guidance rather than firm rules."
   logic. Unpaired by design: `main.cc`, `errno.cc` (the errno table behind
   `status.h`), `protocol_events_main.cc`. A module's header comment says
   what it is for and which layering rule it obeys (`dcfs/backing.h:27-52`).
-- **ASCII only** in code and prose (one micro sign in `docs/design.md`); a
-  comment's dash is ` -- ` (219 uses).
+- **ASCII only** in code and prose; a comment's dash is ` -- ` (219 uses). The
+  rule covers every tracked file but vendored code under `third_party/`,
+  displayed strings and `docs/plan/` included, and it has no exception
+  (Church, the rules foreman, 2026-11-06, answering Backus's question; the two
+  micro signs in the design sources became "microseconds"). About 25 tracked
+  files still hold non-ASCII text (em dashes, section signs, a set-union
+  sign); F554's `ascii_only` check in `tools/repo_shape.py` refuses new
+  non-ASCII text and lists the old, a list that only shrinks.
 - **No exceptions** (0 `throw`/`catch`); a status dropped on purpose is
   `.IgnoreError()` (15). russ approved `-fno-exceptions` throughout the
   build on 2026-11-03: "Yes" to Main's recommendation (F471).
@@ -1577,7 +1583,10 @@ the obvious what or how." Apply the core principles:
   `context.h:37`), the conformance case ("found via pjdfstest's chmod/02.t:
   a name one byte past NAME_MAX got ENOENT ... instead of ENAMETOOLONG",
   `backing.cc:1185`), the model step (`// Model: UnlinkPhase1's ENOENT
-  branch`, `dir_cache_fs.cc:836`) or the commit (`fuse_request_channel_
+  branch`, `dir_cache_fs.cc:836`), the follow-up row whose decision it carries
+  out (a bare id such as `F207`, whose row stays in
+  `docs/plan/followups.tsv`; Church, the rules foreman, 2026-11-06) or the
+  commit (`fuse_request_channel_
   test.cc:1`: "Regression test for 0795d12").
 - **A kernel citation gives the path in the kernel tree, the line, the symbol,
   and the kernel version it was read at (once per comment), e.g.
@@ -1627,16 +1636,23 @@ files that hold them are touched, not in a sweep.
   `tools/repo_shape_comment_blocks.txt`, a list that only shrinks. It reads
   the comments of `.c`, `.cc`, `.h`, `.py`, `.sh` and `.bzl` files and BUILD
   files; a `.tla` comment is not scanned.
-- **No plan-step number in a code comment** (`.c`, `.cc`, `.h`, `.py`, `.sh`,
-  `.bzl` and BUILD files): "step 23.2" is a ledger reference that goes stale and
-  tells the reader nothing about the code; the commit that introduced the
-  line names the step, and the comment says the non-obvious why. A Python
-  docstring is a string, not a comment, and is not checked.
-  `tools/repo_shape.py` refuses a new one, except those counted in
-  `tools/repo_shape_step_numbers.txt`, a list that only shrinks. Source: plan
-  step 25.45 item 4, from the 2026-10-18 analysis of the review-findings
-  ledger (the entry's words, not russ's); it replaces the plan step this
-  section once listed as a source.
+- **No plan-step number in a code comment or a docstring** (`.c`, `.cc`, `.h`,
+  `.py`, `.sh`, `.bzl` and BUILD files): "step 23.2" is a ledger reference
+  that goes stale and tells the reader nothing about the code; the commit that
+  introduced the line names the step, and the comment says the non-obvious
+  why. The same holds for a follow-up row's sub-step forms (`F207.2`,
+  `F207-w2`) and for a Python docstring, which reviewers flag for the same
+  reason (five findings after 2026-10-24,
+  `docs/plan/notes/mechanization-finding-classes-2026-11-06.md`; Church, the
+  rules foreman, 2026-11-06, answering Backus's question). A bare row id
+  (`F207`) is allowed: it is one of the sources [comments name their
+  source](/docs/rules/style/comments-name-source.md) lists.
+  `tools/repo_shape.py` refuses a new step number in a comment, except those
+  counted in `tools/repo_shape_step_numbers.txt`, a list that only shrinks;
+  F571 widens the check to docstrings and sub-step forms, and the rule is
+  mechanized again when it does. Source: plan step 25.45 item 4, from the
+  2026-10-18 analysis of the review-findings ledger (the entry's words, not
+  russ's); it replaces the plan step this section once listed as a source.
 - `/* */` only for argument names (`/*is_dir=*/false`) and in `tools/*.c`.
 - **Sync-point terms** (russ, 2026-10-18,
   "Sorry, what? fsync _is_ a sync point, just not a syncfs point."). `FSYNC`
@@ -2404,13 +2420,17 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   person, except those counted in `tools/repo_shape_first_person.txt`, a list
   that only shrinks. Source: plan step 25.45 item 4, 2026-10-18 (the entry's
   words, not russ's).
-- **Markdown follows Google's docguide**: ATX headings (`#`), one H1 per
-  file, `-` bullets, 80-column wrap (tables, links and code excepted), no
-  trailing whitespace, and fenced code blocks with the language declared
-  (`bash`, `text`, `c++`, `python`, `starlark`; `text` for output). The tree
-  already uses ATX only (0 setext), `-` only (0 `*`), no trailing
-  whitespace and no tabs in 24 docs outside `docs/plan/`; D1, D2 are the
-  rest.
+- **Markdown follows Google's docguide**: ATX headings (`#`), one H1 per file,
+  `-` bullets, 80-column wrap (tables, links and code excepted), no trailing
+  whitespace, and fenced code blocks with the language declared (`bash`, `text`,
+  `c++`, `python`, `starlark`; `text` for output). The tree already uses ATX
+  only (0 setext), `-` only (0 `*`), no trailing whitespace and no tabs in 24
+  docs outside `docs/plan/`; D1, D2 are the rest. The rule covers Markdown;
+  other files are wrapped by their own language's guide, and a file of rows
+  (`.tsv`) or another format with no such guide (`.cfg`, `.txt`, `.tla`) has no
+  column limit here (Church, the rules foreman, 2026-11-06, answering Backus's
+  question; `tools/repo_shape.py`'s `long_lines` already checks only Markdown,
+  Python, shell and Bazel files, each against its own rule).
 - **Commit subject**: `N.M: area: what changed` for a plan step (`23.4:
   copy_file_range, the ioctl allowlist and O_TMPFILE`); `plan:`, `notes:`
   and `agents:` for orchestrator edits, notes and agent instructions, and

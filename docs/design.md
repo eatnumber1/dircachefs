@@ -1584,37 +1584,36 @@ The durable dirty set closes both:
   removed them since).
 
 At startup, if `clean_shutdown` is 0 or the dirty set is not empty,
-`cache::RecoverDirty` forgets everything cached about each dirty inode, in
-one transaction: attributes unknown, xattr rows deleted and the set
-incomplete, the symlink target dropped, every dentry in it (as a
-directory) forgotten and the listing incomplete (a lost change may have
-added names), and every dentry pointing at it unknown (its name may have
-changed). Inode rows are kept, so NFS handles still resolve and are
-verified when next opened. The dirty set is kept, and a WARNING reports
-the count and whether `boot_id` changed. Then, once the mount fds
-exist (`backing::Startup`, which main.cc and the tests call: `StartRun`,
-`InitRoot`, `StartupPurge`, then the probe), every inode that was in the
-set (except the root) is probed by handle (`ProbeRecoveredRows`, step
-12.4b): a crash between a removal's backing syscall and its phase 3
-leaves the removed object's row, which no name leads to any more (recovery
-made them unknown) and whose recorded link count is not 0; if the object is
-gone (`ESTALE`) or has no link left, the row goes, a directory's too. One
-that still exists keeps its row, its attributes unknown for the next access
-to read. The probe is bounded by the dirty set and costs one
-`open_by_handle_at` and `statx` per dirty inode: after a daemon crash (same
-boot) the inodes are in the backing filesystem's cache, about 10-20 µs each;
-after a power loss each is an inode-table read, which on a spinning disk
-can take seconds for thousands of dirty inodes. Start-up after a crash is
-slower by that much (`BM_Recovery`'s numbers move with it). The probed
-inodes stay in the dirty set, as every recovered one does: after a daemon
-crash the crashed run's backing changes may be in the page cache only, and
-a power loss before the next `syncfs` could still undo them, so only the
-first sync point (`syncfs`, then `ClearDirty`; `ctx.dirty.any` makes one
-run) takes them out. Recovery may therefore crash and start again any
-number of times: a crash during the probe leaves the inodes not yet probed
-to the next start, which recovers them again (the second pass finds them
-already unknown) and probes them (step 12.6b; before it the dirty set was
-emptied with recovery, and such a crash lost them:
+`cache::RecoverDirty` forgets everything cached about each dirty inode, in one
+transaction: attributes unknown, xattr rows deleted and the set incomplete,
+the symlink target dropped, every dentry in it (as a directory) forgotten and
+the listing incomplete (a lost change may have added names), and every dentry
+pointing at it unknown (its name may have changed). Inode rows are kept, so
+NFS handles still resolve and are verified when next opened. The dirty set is
+kept, and a WARNING reports the count and whether `boot_id` changed. Then,
+once the mount fds exist (`backing::Startup`, which main.cc and the tests
+call: `StartRun`, `InitRoot`, `StartupPurge`, then the probe), every inode
+that was in the set (except the root) is probed by handle
+(`ProbeRecoveredRows`, step 12.4b): a crash between a removal's backing
+syscall and its phase 3 leaves the removed object's row, which no name leads
+to any more (recovery made them unknown) and whose recorded link count is not
+0; if the object is gone (`ESTALE`) or has no link left, the row goes, a
+directory's too. One that still exists keeps its row, its attributes unknown
+for the next access to read. The probe is bounded by the dirty set and costs
+one `open_by_handle_at` and `statx` per dirty inode: after a daemon crash
+(same boot) the inodes are in the backing filesystem's cache, about 10-20
+microseconds each; after a power loss each is an inode-table read, which on a
+spinning disk can take seconds for thousands of dirty inodes. Start-up after a
+crash is slower by that much (`BM_Recovery`'s numbers move with it). The
+probed inodes stay in the dirty set, as every recovered one does: after a
+daemon crash the crashed run's backing changes may be in the page cache only,
+and a power loss before the next `syncfs` could still undo them, so only the
+first sync point (`syncfs`, then `ClearDirty`; `ctx.dirty.any` makes one run)
+takes them out. Recovery may therefore crash and start again any number of
+times: a crash during the probe leaves the inodes not yet probed to the next
+start, which recovers them again (the second pass finds them already unknown)
+and probes them (step 12.6b; before it the dirty set was emptied with
+recovery, and such a crash lost them:
 `formal/known_bugs/lifetime_probe_list_in_memory`).
 
 So a power loss costs re-reading the entries mutated since the last sync
@@ -1907,11 +1906,11 @@ discards the cache and ends the daemon.
   1 needs to be durable.
 
 Measured during development, in QEMU on a virtual disk: about 3.3 ms per
-create with the fast path, against 9.4 ms when every phase 1 flushed. For
-real devices the race audit estimated one WAL flush at 20 to 60 µs on an
-SSD with power-loss protection, 0.2 to 2 ms on a consumer NVMe drive
-without it, and 1 to 5 ms on a SATA SSD; an untar-like workload issues two
-to four phase-1 commits per file.
+create with the fast path, against 9.4 ms when every phase 1 flushed. For real
+devices the race audit estimated one WAL flush at 20 to 60 microseconds on an
+SSD with power-loss protection, 0.2 to 2 ms on a consumer NVMe drive without
+it, and 1 to 5 ms on a SATA SSD; an untar-like workload issues two to four
+phase-1 commits per file.
 
 ### What the clean-shutdown flag adds
 

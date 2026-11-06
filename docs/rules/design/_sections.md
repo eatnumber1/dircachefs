@@ -1002,11 +1002,11 @@ unknown, and, by design, nothing else.
   1 needs to be durable.
 
 Measured during development, in QEMU on a virtual disk: about 3.3 ms per
-create with the fast path, against 9.4 ms when every phase 1 flushed. For
-real devices the race audit estimated one WAL flush at 20 to 60 µs on an
-SSD with power-loss protection, 0.2 to 2 ms on a consumer NVMe drive
-without it, and 1 to 5 ms on a SATA SSD; an untar-like workload issues two
-to four phase-1 commits per file.
+create with the fast path, against 9.4 ms when every phase 1 flushed. For real
+devices the race audit estimated one WAL flush at 20 to 60 microseconds on an
+SSD with power-loss protection, 0.2 to 2 ms on a consumer NVMe drive without
+it, and 1 to 5 ms on a SATA SSD; an untar-like workload issues two to four
+phase-1 commits per file.
 
 ### What the clean-shutdown flag adds
 
