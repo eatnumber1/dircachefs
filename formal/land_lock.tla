@@ -72,9 +72,9 @@
 (* of the land (it starts when main is the gated base); FinishMerge = it   *)
 (* moves main by `git merge --ff-only` and exits, MergeRefused if main     *)
 (* moved since it started (a live land goes back to gated and regates,    *)
-(* which today's land.py does not do, lines 512-515; a refused merge of a   *)
-(* killed land ends with the child, its claim dead); Release = the claim   *)
-(* is unlinked; Stale = the                                                *)
+(* which today's land.py does not do: run_merge_lane fails; a refused      *)
+(* merge of a killed land ends with the child, its claim dead); Release =  *)
+(* the claim is unlinked; Stale = the                                      *)
 (* refusal of step 4 or 5 that F549/F584 turn into a regate; Fail = a red  *)
 (* presubmit, a conflict or uncarried verdicts: the                        *)
 (* land removes its own claim and ends (not in the fairness set: a stuck   *)
@@ -120,7 +120,8 @@ CONSTANTS
     \*                  start again;
     \*   "linkAfterUnlock": the claim is linked after seq.lock is released;
     \*   "lockAfterLink":  the claim is linked, then locked, so it looks dead
-    \*                  for a moment.
+    \*                  for a moment;
+    \*   "linkBeforeWrite": the claim is linked before `seq` is written.
     Bug
 
 VARIABLES
@@ -129,8 +130,7 @@ VARIABLES
     landMerges,  \* how many lands merged
     deaths,      \* how many lands were killed
     fails,       \* how many lands failed
-    pc,          \* [Lands -> {"idle", "picked", "queued", "gating", "gated",
-                 \*            "merging", "merged", "failed", "dead"}]
+    pc,          \* [Lands -> Pcs]
     ticket,      \* [Lands -> Nat]: the claim's number, 0 without a claim
     next,        \* the contents of `seq`: the next ticket
     pick,        \* [Lands -> Nat]: the number a land picked (bug "reuse")
@@ -465,7 +465,7 @@ FinishMerge(l) ==
 \* merge_lane's `git merge --ff-only` refuses: main moved since the gate. A
 \* live land goes back to its gated state and rebases again (Stale): that is a
 \* choice the code must make, since today land.py fails on a refusal
-\* (land.py:512-515) and does not regate. A killed land's child exits and
+\* (run_merge_lane) and does not regate. A killed land's child exits and
 \* its claim is dead.
 MergeRefused(l) ==
     /\ pc[l] = "merging"

@@ -38,28 +38,26 @@ Lamport queued lands by hand.
   land refuses on `EEXIST` for ever: `linkBeforeWrite`, caught by
   `NoRefusal`, which `Termination` cannot see because a refusal ends a land).
   `EEXIST` from the link, or a `seq` that does not parse, refuses: the land
-  fails and does not retry (`refused`). Fsync of the temporary file before
-  the rename and of the directory after the rename and after the link keeps a
-  power loss from leaving `seq` empty or short, which would refuse every
-  land; if that happens anyway the operator removes the dead claims and
-  `seq` by hand (the lands queued behind them have ended), and the next land
-  starts at 1. The
-  number comes from `seq`, never from the files present, so a number is never
-  reused (the bug `reuse`, the pick-then-create race). The claim appears
+  fails and does not retry (`refused`). Fsync of the temporary file before the
+  rename and of the directory after the rename and after the link keeps a
+  power loss from leaving `seq` empty or short, which would refuse every land;
+  if that happens anyway the operator removes the dead claims and `seq` by
+  hand (the lands queued behind them have ended), and the next land starts at
+  1. The number comes from `seq`, never from the files present, so a number is
+  never reused (the bug `reuse`, the pick-then-create race). The claim appears
   whole, already locked, with no empty moment, so no reader sees a claim
   without a holder. A land killed inside the section holds no lock after it
   (the kernel drops it); it leaves no claim if it died before the link, a gap
   in the numbers if it died after the `seq` write, and a whole dead claim,
   reaped as any, if it died after the link and before it closed `seq.lock`.
-  Claim names are compared as
-  numbers, not as strings (`10` after `9`).
+  Claim names are compared as numbers, not as strings (`10` after `9`).
 - **Liveness.** A claim is live while a process holds its flock: the land, and
   during step 5 the `merge_lane` child, which inherits the descriptor
   (`pass_fds`). The kernel drops the lock when the last holder dies. There is
   no pid, no pid file, no start time: those fail in another pid namespace, on
   a recycled pid and for a child that outlives its parent (the bug
   `pidLiveness`). The lock is taken after `land.py`'s `hand_over` returns
-  (`land.py:682-686` runs step 1 and then `hand_over` in every process, and
+  (`land.py` runs step 1 and then `hand_over` in every process, and
   its `execvp` would close a lock taken earlier or leave a first claim dead),
   so the ticket is taken after `hand_over` and before step 3. What the
   flock needs of the code, each an error that makes a claim wrongly live
@@ -76,7 +74,7 @@ Lamport queued lands by hand.
     and the owner's own unlink would meet `ENOENT`, which must not fail a land
     that merged (the unlink of a missing file is harmless in any case);
   - the descriptor is non-inheritable except across the `merge_lane` command:
-    `run_step_command` (`land.py:227-234`) also runs Bazel, so `pass_fds` is
+    `run_step_command` also runs Bazel, so `pass_fds` is
     passed per call; a copy in the Bazel server or in a detached `git gc`
     keeps a dead claim live; `merge_lane`'s `run` keeps the default
     `close_fds`;
@@ -118,7 +116,7 @@ wait that ends when the claim is the lowest live one, `Gate` is
 `run_presubmit` and `run_check`,
 `BeginMerge` starts `merge_lane` (when main is the gated base), `FinishMerge` is
 its `git merge --ff-only` and exit, `MergeRefused` its refusal when main moved
-since it started (today `land.py` fails on a refusal, `land.py:512-515`; the
+since it started (today `run_merge_lane` fails on a refusal; the
 model regates a live land, a choice the code must make, and a killed land's
 claim is dead), `Release` the unlink, `Stale` the refusal of step 4 or 5 that
 F549/F584 turn into a regate, `Fail` a failure of the land's own, `Die` a
