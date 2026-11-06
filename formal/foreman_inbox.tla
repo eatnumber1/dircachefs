@@ -284,7 +284,8 @@ Spawn(s) ==
             /\ UNCHANGED <<sidx, returned>>
        ELSE Return(s)
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   spick, counter, seqHold, batch, tags, ai, live, closed, timer, published,
+                   spick, counter, seqHold, batch, tags, ai, live, closed,
+                   timer, published,
                    prior, named>>
 
 \* inlineTurn: the drain the send runs has released the lock.
@@ -370,19 +371,20 @@ Relist(d) ==
 \* told that it may repeat.
 Stream(d) ==
     /\ dpc[d] = "stream" /\ live[d]
+    /\ dpc' = [dpc EXCEPT ![d] = "echo"]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, batch, tags, ai, live, closed, timer, lockVars,
+                   ghostVars>>
+
+\* The CLI echoes the message (--replay-user-messages) when its turn picks it
+\* up: that is its read (got), and the ack follows.
+Echo(d) ==
+    /\ dpc[d] = "echo" /\ live[d]
     /\ got' = got \o [i \in DOMAIN batch[d] |->
                          <<batch[d][i][2],
                            batch[d][i][1] \in tags[d] /\ Bug # "noMark">>]
-    /\ dpc' = [dpc EXCEPT ![d] = "echo"]
-    /\ UNCHANGED <<releasedVars, inbox, mark, orphans, stray, crashes,
-                   senderVars, batch, tags, ai, live, closed, timer, lockVars, ghostVars>>
-
-\* The CLI echoes the message (--replay-user-messages) when its turn picks it
-\* up: that is its read, and the ack follows.
-Echo(d) ==
-    /\ dpc[d] = "echo" /\ live[d]
     /\ dpc' = [dpc EXCEPT ![d] = "ack"]
-    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+    /\ UNCHANGED <<releasedVars, inbox, mark, orphans, stray, crashes,
                    senderVars, batch, tags, ai, live, closed, timer, lockVars,
                    ghostVars>>
 
@@ -401,7 +403,8 @@ Unstream(d) ==
     /\ dpc[d] = "stream" /\ ~live[d]
     /\ dpc' = [dpc EXCEPT ![d] = "read"]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   senderVars, batch, tags, ai, live, closed, timer, lockVars, ghostVars>>
+                   senderVars, batch, tags, ai, live, closed, timer, lockVars,
+                   ghostVars>>
 
 \* Delete one message of the batch, in order.
 Ack(d) ==
@@ -418,7 +421,8 @@ Clear(d) ==
     /\ mark' = {}
     /\ dpc' = [dpc EXCEPT ![d] = IF Bug = "ackFirst" THEN "read" ELSE "wait"]
     /\ UNCHANGED <<releasedVars, inbox, got, orphans, stray, crashes,
-                   senderVars, batch, tags, ai, live, closed, timer, lockVars, ghostVars>>
+                   senderVars, batch, tags, ai, live, closed, timer, lockVars,
+                   ghostVars>>
 
 Wait(d) ==
     /\ dpc[d] = "wait" /\ ~live[d]
@@ -498,7 +502,8 @@ Retry ==
             /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
        ELSE UNCHANGED <<drainHold, dpc>>
     /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars, batch,
-                   tags, ai, live, closed, timer, rechecks, sendHold, ghostVars>>
+                   tags, ai, live, closed, timer, rechecks, sendHold,
+                   ghostVars>>
 
 \* The drainer dies; the kernel closes its files, which frees the session
 \* lock (exit_files), before it sends its CLI the SIGKILL (exit_notify), so
@@ -545,7 +550,8 @@ RedriveStep ==
     /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
     /\ drainHold' = {NewSlot}
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
-                   senderVars, batch, tags, ai, live, closed, timer, sendHold, ghostVars>>
+                   senderVars, batch, tags, ai, live, closed, timer, sendHold,
+                   ghostVars>>
 
 InSend(s) ==
     \/ SeqLock(s) \/ Claim(s) \/ Store(s) \/ Link(s) \/ Bump(s) \/ Try(s)
@@ -593,9 +599,8 @@ TypeOK ==
     /\ spc \in [Senders -> {"idle", "clash", "dead"} \cup SendSteps]
     /\ \A s \in Senders : sidx[s] \in 1..Count[s] + 1
     /\ spick \in [Senders -> 0..Cardinality(Msgs)]
-    /\ dpc \in [Slots -> {"off", "list", "read", "stream", "echo", "ack", "clear",
-                          "wait",
-                          "release"}]
+    /\ dpc \in [Slots -> {"off", "list", "read", "stream", "echo", "ack",
+                          "clear", "wait", "release"}]
     /\ \A d \in Slots : batch[d] \in Seq(Names \X Msgs)
     /\ tags \in [Slots -> SUBSET Names]
     /\ ai \in [Slots -> 0..Cardinality(Msgs)]

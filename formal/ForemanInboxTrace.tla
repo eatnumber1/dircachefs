@@ -18,6 +18,15 @@ VARIABLE l
 traceVars == <<vars, l>>
 TraceInit == Init /\ l = 1
 E == Events[l]
+\* A recorded turn_end covers the end of stdin that precedes it, which the
+\* recorder does not see: CloseStdin and TurnEnd as one step.
+TurnEndTrace(d) ==
+    /\ live[d] /\ ~timer[d]
+    /\ live' = [live EXCEPT ![d] = FALSE]
+    /\ closed' = [closed EXCEPT ![d] = FALSE]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, dpc, batch, tags, ai, timer, lockVars,
+                   ghostVars>>
 Action ==
     CASE E[1] = "begin" -> Begin(E[2])
       [] E[1] = "seq_lock" -> SeqLock(E[2])
@@ -35,7 +44,7 @@ Action ==
       [] E[1] = "read" -> Read(E[2]) /\ Len(batch[E[2]]) = E[3]
       [] E[1] = "ack" -> Ack(E[2]) /\ batch[E[2]][ai[E[2]] + 1][1] = E[3]
       [] E[1] = "clear" -> Clear(E[2])
-      [] E[1] = "turn_end" -> TurnEnd(E[2])
+      [] E[1] = "turn_end" -> TurnEndTrace(E[2])
       [] E[1] = "wait" -> Wait(E[2])
       [] E[1] = "release" -> Release(E[2])
       [] E[1] = "recheck" -> Recheck /\ Cardinality(inbox) = E[3]
