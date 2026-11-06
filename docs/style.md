@@ -1647,10 +1647,11 @@ files that hold them are touched, not in a sweep.
   [comments name their source](/docs/rules/style/comments-name-source.md)
   lists. A Python module docstring is not a comment here:
   [Python modules](/docs/rules/style/python-modules.md) has it name the file's
-  plan step, so of that note's four module-docstring findings, the two that
-  asked for a missing step (review-findings lines 995 and 996) followed the
-  rules and the two that flagged a step (lines 994 and 1273) went against them
-  (Church, the rules foreman, 2026-11-06, answering Backus's question).
+  plan step, so of that note's four module-docstring findings, the two of step
+  25.97c that asked for a lost step (`site_edit.py` and `site_edit_test.py`)
+  followed the rules, and the two that flagged a step (25.97c in
+  `site_edit.py`, F207.2 in `cov_objects_test.py`) went against them (Church,
+  the rules foreman, 2026-11-06, answering Backus's question).
   `tools/repo_shape.py` refuses a new step number in a comment, except those
   counted in `tools/repo_shape_step_numbers.txt`, a list that only shrinks;
   F571 widens the check to the sub-step forms, and the rule is mechanized
