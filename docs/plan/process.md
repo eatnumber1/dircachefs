@@ -93,8 +93,9 @@ time this has happened.": the persistent lanes are the numbered lanes
 `~/Sources/dircachefs/lanes/lane-N` that russ has trusted, and a fresh clone,
 a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is
 a checkout made for a run. Land's `<lane>.gate` is the one other checkout a
-lane has ("2" in the proposal russ approved). The per-foreman cap is
-`parallelism-and-budget.md`'s.
+lane has ("2" in the proposal russ approved). What bounds the lanes now is
+that trusted set and Hopper's disk budget, not a count per foreman: the cap in
+`parallelism-and-budget.md` has lapsed by its own terms (Main, 2026-11-06).
 
 The trusted lanes are 1 to 26 as of 2026-11-06 (russ, 2026-11-06: "I think
 the issue was that you set up new lanes that I hadn't told Claude Code to
@@ -673,7 +674,10 @@ Bazel admission is always on: the gate has no switch (F214; see
     hours in Bazel on an oversubscribed host).
   - **The inode budget**: at most three warm checkouts per foreman, plus
     their gate checkouts, until the Bazel cache has its own filesystem
-    (russ, 2026-10-31); about 900k inodes per Bazel output base.
+    (russ, 2026-10-31); about 900k inodes per Bazel output base. Met
+    2026-11-05: `~/.cache/bazel` is a 400 GB loop-mounted xfs of its own, so
+    the cap has lapsed (Main, 2026-11-06); the lanes are bounded by
+    `numbered-trusted-lanes.md` and Hopper's disk budget.
   - Prefer `SendMessage` follow-ups to new agents. Shut down agents,
     background loops and Bazel servers that are no longer needed.
 **Every Bazel invocation in the repository's tools, CI and tests goes through

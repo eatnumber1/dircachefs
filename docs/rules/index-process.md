@@ -169,8 +169,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   before the step that adds it (russ, 2026-10-19).
   [process](/docs/rules/process/tests-and-tooling-first.md)
 - Parallelism and budget: no limit on the number of lanes or foremen running
-  (the Bazel gate holds the load); quota pacing, per-lane command caps and the
-  inode budget stay (russ, 2026-10-31).
+  (the Bazel gate holds the load); quota pacing and per-lane command caps stay
+  (russ, 2026-10-31); the inode budget's per-foreman cap lapsed when the Bazel
+  cache got its own filesystem (Main, 2026-11-06).
   [process](/docs/rules/process/parallelism-and-budget.md),
   [process](/docs/rules/process/resource-ready-work.md),
   [process](/docs/rules/process/pause-after-three-runs.md),

@@ -10,7 +10,7 @@ layout: bullet
 title: Parallelism and budget
 index: process
 index_order: 430
-index_text: Parallelism and budget: no limit on the number of lanes or foremen running (the Bazel gate holds the load); quota pacing, per-lane command caps and the inode budget stay (russ, 2026-10-31).
+index_text: Parallelism and budget: no limit on the number of lanes or foremen running (the Bazel gate holds the load); quota pacing and per-lane command caps stay (russ, 2026-10-31); the inode budget's per-foreman cap lapsed when the Bazel cache got its own filesystem (Main, 2026-11-06).
 ---
 
 **There is no limit on the number of lanes, foremen or agents running at
@@ -48,6 +48,9 @@ What stays:
   hours in Bazel on an oversubscribed host).
 - **The inode budget**: at most three warm checkouts per foreman, plus
   their gate checkouts, until the Bazel cache has its own filesystem
-  (russ, 2026-10-31); about 900k inodes per Bazel output base.
+  (russ, 2026-10-31); about 900k inodes per Bazel output base. Met
+  2026-11-05: `~/.cache/bazel` is a 400 GB loop-mounted xfs of its own, so
+  the cap has lapsed (Main, 2026-11-06); the lanes are bounded by
+  `numbered-trusted-lanes.md` and Hopper's disk budget.
 - Prefer `SendMessage` follow-ups to new agents. Shut down agents,
   background loops and Bazel servers that are no longer needed.
