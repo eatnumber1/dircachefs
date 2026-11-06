@@ -167,10 +167,10 @@ EMPTY = ""
 LEDGER_HEADERS = ("diff --git ", "index ", "--- ", "+++ ")
 
 
-def git_bytes(repo, *args):
-    """git in `repo`; (status, stdout as bytes)."""
-    done = subprocess.run(["git", "-C", repo, *args], capture_output=True,
-                          check=False)
+def git_bytes(repo, *args, stdin=None):
+    """git in `repo`; (status, stdout as bytes). `stdin` is bytes too."""
+    done = subprocess.run(["git", "-C", repo, *args], input=stdin,
+                          capture_output=True, check=False)
     return done.returncode, done.stdout
 
 
@@ -187,16 +187,19 @@ def patch_id(repo, main, commit):
     status, base = git(repo, "merge-base", main, commit)
     if status != 0:
         return None
-    status, diff = git(repo, "diff", "--no-color", "--no-ext-diff",
-                       "--no-renames", "--full-index", "--binary", base,
-                       commit, "--", ".",
-                       *[":(exclude)" + path for path in LEDGERS])
+    # Bytes, not text: text mode folds CR and CRLF into a line feed and
+    # refuses a diff that is not UTF-8.
+    status, diff = git_bytes(repo, "diff", "--no-color", "--no-ext-diff",
+                             "--no-renames", "--full-index", "--binary", base,
+                             commit, "--", ".",
+                             *[":(exclude)" + path for path in LEDGERS])
     if status != 0:
         return None
     if not diff:
         return EMPTY
-    status, out = git(repo, "patch-id", "--verbatim", stdin=diff + "\n")
-    return out.split()[0] if status == 0 and out else None
+    status, out = git_bytes(repo, "patch-id", "--verbatim", stdin=diff)
+    words = out.split()
+    return words[0].decode("ascii") if status == 0 and words else None
 
 
 def ledger_rows(repo, main, commit, path):

@@ -754,14 +754,14 @@ class LedgerRebasedTest(Repo):
         self.assertIn("old mode", err)
 
     def test_a_failing_patch_id_is_no_answer_whatever_the_ledger_says(self):
-        real = review_verdict.git
+        real = review_verdict.git_bytes
 
         def failing(repo, *args, **kwargs):
             if args and args[0] == "patch-id":
-                return 1, ""
+                return 1, b""
             return real(repo, *args, **kwargs)
 
-        with mock.patch.object(review_verdict, "git", failing):
+        with mock.patch.object(review_verdict, "git_bytes", failing):
             code, _, err = self.carry()
 
         self.assertEqual(code, 1)
@@ -878,6 +878,33 @@ class RebasedTest(Repo):
         self.assertIn("git patch-id --verbatim", err)
         self.assertFalse(os.path.exists(os.path.join(
             self.dashboard, "review", self.tree_of(indented))))
+
+    def amended(self, content):
+        """The rebased commit with `file` holding the bytes `content`."""
+        with open(os.path.join(self.repo, "file"), "wb") as f:
+            f.write(content)
+        git(self.repo, "commit", "-q", "-a", "--amend", "--no-edit")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def test_a_patch_changed_only_in_a_carriage_return_is_refused(self):
+        # The reviewers read "2" followed by a line feed.
+        crlf = self.amended(b"2\r\n")
+
+        code, _, err = self.carry(new=crlf)
+
+        self.assertEqual(code, 1)
+        self.assertIn("git patch-id --verbatim", err)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.dashboard, "review", self.tree_of(crlf))))
+
+    def test_a_code_diff_that_is_not_utf8_is_refused_not_a_traceback(self):
+        latin = self.amended(b"\xff\xfe\n")
+
+        code, _, err = self.carry(new=latin)
+
+        self.assertEqual(code, 1)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.dashboard, "review", self.tree_of(latin))))
 
     def test_a_commit_whose_tree_may_not_merge_is_refused(self):
         self.recorded(verdict="FIX", round_number="2")
