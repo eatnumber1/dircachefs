@@ -734,13 +734,19 @@ from the orchestrator on 2026-10-31).
   Main relaying russ, 2026-11-04) may be the deciding reviewer of a
   non-protocol step only: never a protocol, model, concurrency or guard step
   (russ's list; the protocol part is the protocol row of `AGENTS.md` and
-  `docs/rules/index-protocol.md`), which stay on Opus. Its FIX and its MERGE
-  count like any deciding reviewer's (Main relaying russ, 2026-11-05: "Ok. We
-  can remove the restriction and let Knuth refine as it goes."). The
-  restriction was a second reviewer for its MERGE, resting on the five-unit
-  F211 screen. F532 removed the second-MERGE check from
-  `review_verdict.judge` (F493, `tools/agents/README.md`); the refusal of the
-  excluded steps stays. kimi-k3 holds the same seat under `kimi-deciding-role.md`.
+  `docs/rules/index-protocol.md`), which stay on Opus. Its FIX counts like
+  any deciding reviewer's. A MERGE decides a review only from a model whose
+  current model-quality screen passes the bar the model-quality foreman sets;
+  the rule follows the screen, not the model (Main, 2026-11-06, under russ's
+  ruling of 2026-11-05: "Ok. We can remove the restriction and let Knuth
+  refine as it goes."). On Knuth's rescored C2 screen (key 20 FIX, 8 MERGE),
+  gpt-6.1-sol caught 18 of 20 FIX with 1 false alarm in 8 and passes;
+  DeepSeek v4 pro caught 5 of 20 and kimi-k3 6 of 20, with no false alarm,
+  and fail. So a DeepSeek or kimi-k3 FIX stands, and its MERGE is followed by
+  a deciding review from a model that passes: Sol first, then Opus (agy, then
+  Max). F532 removed land's second-MERGE check; F562 makes land check this
+  rule; the refusal of the excluded steps stays. kimi-k3 holds the same seat
+  under `kimi-deciding-role.md`.
 
   Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right on the
   key as first written and 3 of 5 on the re-checked key
@@ -749,8 +755,9 @@ from the orchestrator on 2026-10-31).
   constant FIX, and missed a FIX on U4 (both keys) and on U1 (re-checked key);
   it cost $0.81 for five units, about $0.16 a review
   (`docs/plan/notes/f211-blind-screen-2026-11-04.md`). That screen
-  was too small to tell one model's MERGE from another's, and the model-quality
-  foreman refines the seat as measurements come in (russ, 2026-11-05).
+  was too small to tell one model's MERGE from another's; the larger C2 screen
+  did, and the model-quality foreman refines the seat as measurements come in
+  (russ, 2026-11-05).
   The Ollama entry is the same model on Ollama Pro's perishable credit; it
   comes before the prepaid entry in the chain, because Ollama's credit expires
   and the prepaid one does not, and Ollama allows 3 requests at once (both:
@@ -786,8 +793,9 @@ from the orchestrator on 2026-10-31).
   first scoring, on the old key). The land check of F493 matches `deepseek` in
   the model id only; until F499 extends its `SENSITIVE_PATHS` refusal to kimi,
   the foreman keeps the protocol, model, concurrency and guard steps off
-  kimi-k3, as `deepseek-deciding-role.md` excludes them. Its MERGE needs no
-  second reviewer (russ, 2026-11-05; see that rule).
+  kimi-k3, as `deepseek-deciding-role.md` excludes them. Its MERGE decides
+  only while its screen passes the bar, which on the C2 screen it does not
+  (Main, 2026-11-06; see that rule).
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An

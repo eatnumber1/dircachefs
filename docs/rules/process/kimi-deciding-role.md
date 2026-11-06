@@ -37,5 +37,6 @@ against the re-checked key"; the F211 note's 4 of 5 for DeepSeek was the
 first scoring, on the old key). The land check of F493 matches `deepseek` in
 the model id only; until F499 extends its `SENSITIVE_PATHS` refusal to kimi,
 the foreman keeps the protocol, model, concurrency and guard steps off
-kimi-k3, as `deepseek-deciding-role.md` excludes them. Its MERGE needs no
-second reviewer (russ, 2026-11-05; see that rule).
+kimi-k3, as `deepseek-deciding-role.md` excludes them. Its MERGE decides
+only while its screen passes the bar, which on the C2 screen it does not
+(Main, 2026-11-06; see that rule).

@@ -97,8 +97,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/style-review-decides.md)
 - DeepSeek v4 pro (on any route, until the 30-unit evaluation replaces the seat;
   the prepaid credit entry ends 2026-11-24) carries deciding reviews, never of
-  protocol, model, concurrency or guard steps; its FIX and its MERGE count like
-  any deciding reviewer's (Main relaying russ, 2026-11-04 and 2026-11-05).
+  protocol, model, concurrency or guard steps; its FIX counts like any deciding
+  reviewer's, and a MERGE decides only from a model whose current screen passes
+  the bar, which DeepSeek's does not, so its MERGE is followed by a deciding
+  review from one that does (Main relaying russ, 2026-11-04; Main, 2026-11-06).
   [process](/docs/rules/process/deepseek-deciding-role.md)
 - kimi-k3 holds a deciding seat on the DeepSeek terms, until the 30-unit
   evaluation replaces it, after the DeepSeek entries in the dcfs-reviewer chain
