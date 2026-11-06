@@ -1620,89 +1620,6 @@ class CommentRulesTest(unittest.TestCase):
             {"dcfs/a.cc": "// fs/ext4/namei.c\n"}, "dcfs/a.cc 2\n")
         self.assertIn("lists 2 for dcfs/a.cc, which has 1", problems[0])
 
-    def tier_problems(self, files, allow=""):
-        return self.problems(repo_shape.explicit_test_tier,
-                             "repo_shape_test_tiers.txt", files, allow)
-
-    def assert_one_tier_problem(self, problems, path):
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn(
-            "%s: has 1 test target(s) with no explicit size and timeout, "
-            "0 known" % path, problems[0])
-
-    def test_a_test_without_an_explicit_timeout_is_reported(self):
-        # Bazel fills the timeout from the size, so only the BUILD text
-        # tells whether it was set (the refusals_test_suite case).
-        for call in ('sh_test(name = "a", size = "small")',
-                     'py_test(name = "a", srcs = ["a.py"], size = "small")',
-                     'cc_test(name = "a", timeout = "short")',
-                     'tlc_test(name = "a")'):
-            with self.subTest(call=call):
-                self.assert_one_tier_problem(
-                    self.tier_problems({"tools/BUILD.bazel": call + "\n"}),
-                    "tools/BUILD.bazel")
-
-    def test_a_test_with_a_size_and_a_timeout_is_clean(self):
-        self.assertEqual([], self.tier_problems({
-            "tools/BUILD.bazel": (
-                'sh_test(name = "a", size = "small", timeout = "short")\n'
-                'cc_library(name = "b")\n'),
-            "test/BUILD": 'py_test(name = "c", size = "large", '
-                          'timeout = "long")\n',
-        }))
-
-    def test_a_call_that_forwards_keywords_is_not_read(self):
-        self.assertEqual([], self.tier_problems({
-            "tools/BUILD.bazel": 'sh_test(name = "a", **kwargs)\n'}))
-
-    def test_a_macro_that_sets_a_size_and_no_timeout_is_reported(self):
-        self.assert_one_tier_problem(
-            self.tier_problems({"test/qemu/m.bzl": (
-                "def suite(name):\n"
-                "    test_rule(name = name, size = \"small\")\n")}),
-            "test/qemu/m.bzl")
-
-    def test_a_bzl_call_without_a_size_is_not_a_test_declaration(self):
-        self.assertEqual([], self.tier_problems({"test/qemu/m.bzl": (
-            "def suite(name):\n"
-            "    helper_test(name = name)\n"
-            "    native.sh_test(name = name, size = \"small\","
-            " timeout = \"short\")\n")}))
-
-    def test_each_call_counts_once_per_file(self):
-        problems = self.tier_problems({"tools/BUILD.bazel": (
-            'sh_test(name = "a", size = "small")\n'
-            'sh_test(name = "b", size = "small")\n')})
-        self.assertIn("has 2 test target(s)", problems[0])
-
-    def test_a_listed_test_tier_is_accepted_stale_and_above_reported(self):
-        files = {"tools/BUILD.bazel": (
-            'sh_test(name = "a", size = "small")\n'
-            'sh_test(name = "b", size = "small")\n')}
-        self.assertEqual([], self.tier_problems(files, "tools/BUILD.bazel 2\n"))
-        self.assertIn(
-            "has 2 test target(s) with no explicit size and timeout, 1 known",
-            self.tier_problems(files, "tools/BUILD.bazel 1\n")[0])
-        problems = self.tier_problems(
-            {"tools/BUILD.bazel": 'sh_test(name = "a", size = "small")\n'},
-            "tools/BUILD.bazel 2\n")
-        self.assertIn("lists 2 for tools/BUILD.bazel, which has 1",
-                      problems[0])
-
-    def test_a_carried_unmodified_copy_and_other_files_are_not_read(self):
-        write(self.root, "tools/carried_copies.txt",
-              "third_party/p/BUILD.bazel | unmodified | x | y | " +
-              "0" * 64 + "\n")
-        self.assertEqual([], self.tier_problems({
-            "third_party/p/BUILD.bazel": 'sh_test(name = "a")\n',
-            "docs/a.md": 'sh_test(name = "a")\n',
-            "tools/a.py": 'sh_test(name = "a")\n',
-        }))
-
-    def test_a_build_file_that_does_not_parse_is_skipped(self):
-        self.assertEqual([], self.tier_problems({
-            "tools/BUILD.bazel": "sh_test(name = \n"}))
-
     def block_problems(self, files, allow=""):
         return self.problems(repo_shape.long_comment_blocks,
                              "repo_shape_comment_blocks.txt", files, allow)
@@ -2864,6 +2781,164 @@ class RealModelRegistryTest(unittest.TestCase):
         # host's root (S3), so no row or gap names them.
         text = repo_shape.read(REAL["root"], MODELS_LIST)
         self.assertNotIn("lane_rootfs", text)
+
+
+class TestTierTest(unittest.TestCase):
+    """explicit_test_tier: every test target declares a size and a timeout
+    (docs/rules/style/test-tiers.md)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def problems(self, check, list_name, files, allow=""):
+        write(self.root, "tools/" + list_name, "# known\n" + allow)
+        for path, text in files.items():
+            write(self.root, path, text)
+        return check(self.root, tracked=sorted(files))
+
+    def tier_problems(self, files, allow=""):
+        return self.problems(repo_shape.explicit_test_tier,
+                             "repo_shape_test_tiers.txt", files, allow)
+
+    def assert_one_tier_problem(self, problems, path):
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(
+            "%s: has 1 test target(s) with no explicit size and timeout, "
+            "0 known" % path, problems[0])
+
+    def test_a_test_without_an_explicit_timeout_is_reported(self):
+        # Bazel fills the timeout from the size, so only the BUILD text
+        # tells whether it was set (the refusals_test_suite case).
+        for call in ('sh_test(name = "a", size = "small")',
+                     'py_test(name = "a", srcs = ["a.py"], size = "small")',
+                     'cc_test(name = "a", timeout = "short")',
+                     'tlc_test(name = "a")'):
+            with self.subTest(call=call):
+                self.assert_one_tier_problem(
+                    self.tier_problems({"tools/BUILD.bazel": call + "\n"}),
+                    "tools/BUILD.bazel")
+
+    def test_a_test_with_a_size_and_a_timeout_is_clean(self):
+        self.assertEqual([], self.tier_problems({
+            "tools/BUILD.bazel": (
+                'sh_test(name = "a", size = "small", timeout = "short")\n'
+                'cc_library(name = "b")\n'),
+            "test/BUILD": 'py_test(name = "c", size = "large", '
+                          'timeout = "long")\n',
+        }))
+
+    def test_a_call_that_forwards_keywords_is_not_read(self):
+        self.assertEqual([], self.tier_problems({
+            "tools/BUILD.bazel": 'sh_test(name = "a", **kwargs)\n'}))
+
+    def test_a_macro_that_sets_a_size_and_no_timeout_is_reported(self):
+        self.assert_one_tier_problem(
+            self.tier_problems({"test/qemu/m.bzl": (
+                "def suite(name):\n"
+                "    test_rule(name = name, size = \"small\")\n")}),
+            "test/qemu/m.bzl")
+
+    def test_a_bzl_call_without_a_name_declares_no_target(self):
+        # A helper that builds the arguments of a test (refusals_test.bzl
+        # _qemu_test(size = None)) names no target.
+        self.assertEqual([], self.tier_problems({"test/qemu/m.bzl": (
+            "def suite(name):\n"
+            "    helper_test(size = None)\n"
+            "    native.sh_test(name = name, size = \"small\","
+            " timeout = \"short\")\n")}))
+
+    def test_every_named_bzl_test_call_needs_both(self):
+        for call in ("native.sh_test(name = name)",
+                     "native.sh_test(name = name, timeout = \"short\")",
+                     "helper_test(name = name, size = \"small\")"):
+            with self.subTest(call=call):
+                self.assert_one_tier_problem(
+                    self.tier_problems({"test/qemu/m.bzl": (
+                        "def suite(name):\n    " + call + "\n")}),
+                    "test/qemu/m.bzl")
+
+    def test_a_loop_variable_that_holds_a_test_rule_is_read_by_its_size(self):
+        self.assert_one_tier_problem(
+            self.tier_problems({"test/qemu/m.bzl": (
+                "def suite(names):\n"
+                "    for test_rule in rules:\n"
+                "        test_rule(name = \"a\", size = \"small\")\n")}),
+            "test/qemu/m.bzl")
+
+    MACRO = ("def memory_test(name, target):\n"
+             "    _memory_test(name = name, size = \"small\", "
+             "timeout = \"short\")\n")
+
+    def test_a_macro_that_takes_no_size_is_judged_by_its_own_test(self):
+        # Passing a size to it would be an unexpected keyword, so its BUILD
+        # calls are clean; the test inside it sets both.
+        self.assertEqual([], self.tier_problems({
+            "test/qemu/memory_test.bzl": self.MACRO,
+            "test/qemu/BUILD.bazel": 'memory_test(name = "a", target = "t")\n',
+        }))
+
+    def test_the_test_inside_a_macro_that_takes_no_size_is_still_read(self):
+        self.assert_one_tier_problem(
+            self.tier_problems({
+                "test/qemu/memory_test.bzl": (
+                    "def memory_test(name, target):\n"
+                    "    _memory_test(name = name, size = \"small\")\n"),
+                "test/qemu/BUILD.bazel":
+                    'memory_test(name = "a", target = "t")\n',
+            }), "test/qemu/memory_test.bzl")
+
+    def test_a_macro_that_takes_a_size_or_kwargs_is_read_at_the_call(self):
+        for header in ("def memory_test(name, size = None):",
+                       "def memory_test(name, **kwargs):"):
+            with self.subTest(header=header):
+                self.assert_one_tier_problem(
+                    self.tier_problems({
+                        "test/qemu/memory_test.bzl": (
+                            header + "\n    _memory_test(name = name, "
+                            "size = size, timeout = \"short\")\n"),
+                        "test/qemu/BUILD.bazel": 'memory_test(name = "a")\n',
+                    }), "test/qemu/BUILD.bazel")
+
+    def test_each_call_counts_once_per_file(self):
+        problems = self.tier_problems({"tools/BUILD.bazel": (
+            'sh_test(name = "a", size = "small")\n'
+            'sh_test(name = "b", size = "small")\n')})
+        self.assertIn("has 2 test target(s)", problems[0])
+
+    def test_a_listed_test_tier_is_accepted_stale_and_above_reported(self):
+        files = {"tools/BUILD.bazel": (
+            'sh_test(name = "a", size = "small")\n'
+            'sh_test(name = "b", size = "small")\n')}
+        self.assertEqual([], self.tier_problems(files, "tools/BUILD.bazel 2\n"))
+        self.assertIn(
+            "has 2 test target(s) with no explicit size and timeout, 1 known",
+            self.tier_problems(files, "tools/BUILD.bazel 1\n")[0])
+        problems = self.tier_problems(
+            {"tools/BUILD.bazel": 'sh_test(name = "a", size = "small")\n'},
+            "tools/BUILD.bazel 2\n")
+        self.assertIn("lists 2 for tools/BUILD.bazel, which has 1",
+                      problems[0])
+
+    def test_a_carried_unmodified_copy_and_other_files_are_not_read(self):
+        write(self.root, "tools/carried_copies.txt",
+              "third_party/p/BUILD.bazel | unmodified | x | y | " +
+              "0" * 64 + "\n")
+        self.assertEqual([], self.tier_problems({
+            "third_party/p/BUILD.bazel": 'sh_test(name = "a")\n',
+            "docs/a.md": 'sh_test(name = "a")\n',
+            "tools/a.py": 'sh_test(name = "a")\n',
+        }))
+
+    def test_a_build_file_that_does_not_parse_is_reported(self):
+        problems = self.tier_problems({
+            "tools/BUILD.bazel": "sh_test(name = \n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/BUILD.bazel: does not parse", problems[0])
+        self.assertIn("see docs/rules/style/test-tiers.md", problems[0])
 
 
 # The shrink-only lists of the comment rules.
