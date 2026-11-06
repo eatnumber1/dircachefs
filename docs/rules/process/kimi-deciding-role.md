@@ -14,16 +14,18 @@ index_text: kimi-k3 holds a deciding seat on the DeepSeek terms, until the 30-un
 ---
 
 **kimi-k3 holds a deciding seat on the terms of `deepseek-deciding-role.md`,
-sunset included** (Main relaying russ, 2026-11-04: "For the Kimi question:
-yes I agree."): kimi-k3 on any route (`ollama-cloud/kimi-k3` and
+sunset included** (Main relaying russ, 2026-11-04: "For the Kimi question: yes
+I agree."): kimi-k3 on any route (`ollama-cloud/kimi-k3` and
 `opencode-go/kimi-k3` are in the chain) is a deciding entry of
 `dcfs-reviewer`, for the steps that rule allows and with the trust it gives
-DeepSeek. One difference: kimi-k3's entries come after the DeepSeek entries
-in the `dcfs-reviewer` chain, because a kimi review costs more than a
-DeepSeek one (Kimi K3 is $3.00 in and $15.00 out a million tokens,
-`docs/plan/notes/kimi-deepseek-capacity-2026-11-04.md`), so most reviews go
-to DeepSeek and "the DeepSeek credit pool is last in every chain"
-(`docs/plan/efforts/observability/AGENTS.md`, Rulings) gives way here.
+DeepSeek. One difference: kimi-k3's entries come after the DeepSeek entries in
+the `dcfs-reviewer` chain, because a kimi review costs more than a DeepSeek
+one (Kimi K3 is $3.00 in and $15.00 out a million tokens,
+`docs/plan/notes/kimi-deepseek-capacity-2026-11-04.md`), so most reviews go to
+DeepSeek and "the DeepSeek credit pool is last in every chain"
+(`docs/plan/efforts/observability/AGENTS.md`, Rulings) gives way here. Its
+MERGE follows the screen clause of `deepseek-deciding-role.md`; on the C2
+screen kimi-k3 fails it (Main, 2026-11-06).
 
 Why: the seats of DeepSeek v4 pro and kimi-k3 rest on russ's rulings of
 2026-11-04, not on the five-unit screen, which cannot tell a reviewer from a
@@ -37,6 +39,4 @@ against the re-checked key"; the F211 note's 4 of 5 for DeepSeek was the
 first scoring, on the old key). The land check of F493 matches `deepseek` in
 the model id only; until F499 extends its `SENSITIVE_PATHS` refusal to kimi,
 the foreman keeps the protocol, model, concurrency and guard steps off
-kimi-k3, as `deepseek-deciding-role.md` excludes them. Its MERGE decides
-only while its screen passes the bar, which on the C2 screen it does not
-(Main, 2026-11-06; see that rule).
+kimi-k3, as `deepseek-deciding-role.md` excludes them.
