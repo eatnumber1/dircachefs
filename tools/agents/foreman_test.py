@@ -246,8 +246,9 @@ if log_file:
 if "-p" in args and "/usage" in args:
     pct = os.environ.get("FAKE_AGY_WEEKLY_PCT", "50%")
     sys.stdout.write(
-        "Gemini Models\\tFive Hour Limit Remaining\\t99%\\t"
-        "2026-10-19T03:00:00Z\\n"
+        "Gemini Models\\tFive Hour Limit Remaining\\t"
+        + os.environ.get("FAKE_AGY_GEMINI_5H_PCT", "99%")
+        + "\\t2026-10-19T03:00:00Z\\n"
         "Gemini Models\\tWeekly Limit Remaining\\t" + pct
         + "\\t2026-10-24T03:07:32Z\\n"
         "Claude and GPT models\\tWeekly Limit Remaining\\t"
@@ -2616,6 +2617,32 @@ else:
                                  "FAKE_AGY_WEEKLY_PCT": "0%"})
         self.assertEqual(ret, 2)
         self.assertIn("Gemini weekly pool", stderr.getvalue())
+
+    def test_an_agy_argon_job_refuses_on_a_spent_gemini_five_hour_window(
+            self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = self._run(single=True, model="gemini-4-argon-high",
+                            env={"FAKE_AGY_NO_ARGON": "1",
+                                 "FAKE_AGY_GEMINI_5H_PCT": "0%"})
+        self.assertEqual(ret, 2)
+        self.assertIn("five-hour", stderr.getvalue())
+
+    def test_an_agy_argon_job_refuses_on_an_unreadable_meter_without_a_row(
+            self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = self._run(single=True, model="gemini-4-argon-high",
+                            env={"FAKE_AGY_NO_ARGON": "1",
+                                 "FAKE_AGY_WEEKLY_PCT": "n/a"})
+        self.assertEqual(ret, 2)
+        self.assertIn("cannot read the Gemini weekly pool",
+                      stderr.getvalue())
+
+    def test_an_empty_meter_reading_puts_argon_in_the_gemini_pool(self):
+        self.assertEqual(
+            foreman.agy_pool_group("gemini-4-argon-high", ""),
+            "Gemini Models")
 
     def test_quota_refusal_reads_the_models_own_pool(self):
         text = (
