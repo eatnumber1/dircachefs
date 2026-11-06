@@ -2,9 +2,9 @@
 // The wrappers the flight recorder needs (uname, pthread_sigmask, signalfd and
 // pidfd_send_signal) of dcfs/syscalls.h, which dcfs/syscalls_test.cc has the
 // others of.
+// include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
-// include-cleaner looks for sigset_t and the SIG* macros in <signal.h>, not
-// <csignal>.
+// include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <signal.h>
 // WIFSIGNALED and WTERMSIG: misc-include-cleaner attributes the POSIX macros to
@@ -47,6 +47,7 @@ TEST(SyscallsWrapperTest, PidfdSendSignalSignalsTheProcessThePidfdNames) {
   auto &[mine, other] = pair;
   ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
   if (child == 0) {
+    mine.Close().IgnoreError();  // else it keeps the read below from EOF
     char byte = 0;
     backing::Read(other, &byte, 1).IgnoreError();  // blocks until killed
     syscalls::_exit(0);
@@ -54,7 +55,7 @@ TEST(SyscallsWrapperTest, PidfdSendSignalSignalsTheProcessThePidfdNames) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(child));
   EXPECT_THAT(syscalls::pidfd_send_signal(pidfd, 0), IsOk());
   EXPECT_THAT(syscalls::poll(pidfd, POLLIN, 0), IsOkAndHolds(0));
-  EXPECT_THAT(syscalls::pidfd_send_signal(pidfd, SIGKILL), IsOk());
+  ASSERT_THAT(syscalls::pidfd_send_signal(pidfd, SIGKILL), IsOk());
   EXPECT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
   int wait_status = 0;
   EXPECT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
@@ -83,16 +84,18 @@ TEST(SyscallsWrapperTest, SignalfdReadsABlockedSignal) {
   sigemptyset(&mask);
   sigaddset(&mask, SIGUSR1);
   ASSERT_THAT(syscalls::pthread_sigmask(SIG_BLOCK, mask), IsOk());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::signalfd(mask));
+  FileDescriptor fd;
   // However the test ends, SIGUSR1 is not left blocked for the tests after it,
   // nor unblocked while it is pending (the default action ends the process).
+  // Made before the signalfd, so a signalfd that fails is covered too.
   absl::Cleanup restore = [&] {
     struct signalfd_siginfo discarded = {};
-    if (syscalls::poll(fd, POLLIN, 0).value_or(0) == POLLIN) {
+    if (fd.valid() && syscalls::poll(fd, POLLIN, 0).value_or(0) == POLLIN) {
       backing::Read(fd, &discarded, sizeof(discarded)).IgnoreError();
     }
     syscalls::pthread_sigmask(SIG_UNBLOCK, mask).IgnoreError();
   };
+  ASSERT_OK_AND_ASSIGN(fd, syscalls::signalfd(mask));
   EXPECT_THAT(syscalls::poll(fd, POLLIN, 0), IsOkAndHolds(0));
   ASSERT_THAT(syscalls::kill(syscalls::getpid(), SIGUSR1), IsOk());
   EXPECT_THAT(syscalls::poll(fd, POLLIN, -1), IsOkAndHolds(POLLIN));

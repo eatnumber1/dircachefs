@@ -6,6 +6,9 @@
 // flight_recorder_test.cc, flight_recorder_failed_check one that is not empty.
 // All three name the boot's file as the channel check does
 // (test/qemu/flight_check_main.h; flight_channel_check_test.cc has the cases).
+// WIFEXITED and WEXITSTATUS: misc-include-cleaner attributes the POSIX macros
+// to this C header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
 #include <sys/wait.h>
 

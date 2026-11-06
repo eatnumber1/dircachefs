@@ -487,6 +487,9 @@ TEST(FlightReaderTest, StatsRecordSumsToDecodedEventCount) {
 
 // entries is what is still in the ring: the host check wants it 0 after the
 // last drain, so the record must carry the kernel's number, not a constant.
+// tracing_on=0 does not wait for a write in flight on another CPU, so a
+// stray entry is possible in principle (the markers are written by this
+// thread before it, which leaves the window empty here).
 TEST(FlightReaderTest, StatsRecordCarriesTheEntriesLeftInTheRing) {
   ASSERT_THAT(StartInstance(), IsOk());
   absl::Cleanup cleanup = [] { RemoveInstance(); };
@@ -507,10 +510,14 @@ TEST(FlightReaderTest, StatsRecordCarriesTheEntriesLeftInTheRing) {
   ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(wire));
   ASSERT_TRUE(stream.stats.has_value());
   std::string stats_text = stream.stats.value_or("");
-  for (int cpu = 0; cpu < kCpus; ++cpu) {
-    EXPECT_THAT(stats_text,
-                ContainsRegex(absl::StrCat("cpu", cpu, ".* entries=[1-9]")));
+  // One line per CPU: a pattern over the whole text would match across lines.
+  int lines_with_entries = 0;
+  for (std::string_view line :
+       absl::StrSplit(stats_text, '\n', absl::SkipEmpty())) {
+    EXPECT_THAT(std::string(line), ContainsRegex(" entries=[1-9]")) << line;
+    ++lines_with_entries;
   }
+  EXPECT_EQ(lines_with_entries, kCpus);
 }
 
 }  // namespace
