@@ -868,6 +868,37 @@ TEST_F(MetadataCacheTest, SetRefusedStoresNullForAnUnknownBirthTime) {
       IsOkAndHolds(1));
 }
 
+constexpr uint64_t kZeroSecondsIno = 43;
+constexpr uint32_t kNanoseconds = 5;
+constexpr uint64_t kBtimeIno = 44;
+
+// A birth time of 0 seconds and some nanoseconds is a reported one: it is
+// stored as it is, and not as NULL.
+TEST_F(MetadataCacheTest, UpsertKeepsABirthTimeWithZeroSeconds) {
+  struct statx stx = Stx(kZeroSecondsIno, S_IFREG);
+  stx.stx_btime = {.tv_sec = 0, .tv_nsec = kNanoseconds};
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle(kSource, "h43"), stx, 0));
+  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
+                                          " AND btime_s = 0 AND btime_ns = ",
+                                          kNanoseconds)),
+              IsOkAndHolds(1));
+}
+
+// SameAttrs compares the birth time with the other attributes: a birth time
+// that differs in its nanoseconds alone is a difference, and the same one is
+// not.
+TEST_F(MetadataCacheTest, SameAttrsComparesTheBirthTime) {
+  struct statx stx = Stx(kBtimeIno, S_IFREG);
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle(kSource, "h44"), stx, 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  EXPECT_TRUE(SameAttrs(attr, stx));
+  stx.stx_btime.tv_nsec -= 1;
+  EXPECT_FALSE(SameAttrs(attr, stx));
+  EXPECT_FALSE(SameAttrs(attr, WithoutBtime(stx)));
+}
+
 // T15: a stub refused again with attributes that carry no birth time takes
 // none; it does not keep the birth time it had.
 TEST_F(MetadataCacheTest, SetRefusedOverwritesAnotherRootsBirthTime) {

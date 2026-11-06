@@ -463,6 +463,32 @@ TEST_F(MigrateTest, V6RowWithZeroBirthTimeReadsUnknown) {
   EXPECT_THAT(CountRows(db_, "stubs WHERE id = -6"), IsOkAndHolds(0));
 }
 
+// The upgrade runs in one transaction: a step that fails leaves the database
+// as it was, at version 6, with its zero birth time still 0,0 and its
+// triggers still there. Here the step's scratch table already exists.
+TEST_F(MigrateTest, AFailedV6UpgradeLeavesTheDatabaseAtV6) {
+  RootIdentity root = TestRoot();
+  ASSERT_THAT(Migrate(db_, root), IsOk());
+  ASSERT_THAT(DowngradeToV6(db_), IsOk());
+  ASSERT_THAT(db_.Exec("UPDATE inodes SET btime_s = 0, btime_ns = 0 "
+                       "WHERE id = 1"),
+              IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TABLE stubs_v7 (x INTEGER)"), IsOk());
+
+  EXPECT_THAT(Migrate(db_, root), Not(IsOk()));
+
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(6));
+  EXPECT_THAT(CountRows(db_,
+                        "inodes WHERE id = 1 AND btime_s = 0 AND "
+                        "btime_ns = 0"),
+              IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_,
+                        "sqlite_master WHERE type = 'trigger' AND name "
+                        "IN ('dentries_unrefused', "
+                        "'dentries_refused_deleted')"),
+              IsOkAndHolds(2));
+}
+
 TEST_F(MigrateTest, WrongSchemaVersionFailsPrecondition) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());

@@ -5815,6 +5815,79 @@ TEST_F(DirCacheFSTest, IdentityCheckRefusesAnotherObjectBehindTheHandle) {
   Forget(static_cast<InodeId>(again_entry.nodeid), 1);
 }
 
+// The birth time tells apart objects that share an inode number and a
+// generation: a row whose birth time differs from the object's in its
+// nanoseconds alone, or whose seconds are 0, is another object's.
+TEST_F(DirCacheFSTest, IdentityCheckRefusesAnotherBirthTimeBehindTheHandle) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  struct timespec btime = cache::BtimeOrZero(attr);
+  ASSERT_NE(btime.tv_sec, 0) << "ext4 reports birth times";
+  ASSERT_OK_AND_ASSIGN(
+      sqlite3::Statement * doctor,
+      db_.Prepared("UPDATE inodes SET btime_s = ?, btime_ns = ? WHERE id = ?"));
+  ASSERT_THAT(doctor->BindAll(static_cast<int64_t>(0), int64_t{5}, f), IsOk());
+  ASSERT_THAT(doctor->ExecuteOnce(), IsOk());
+
+  EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
+  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  Forget(f, 1);
+}
+
+TEST_F(DirCacheFSTest, IdentityCheckRefusesABirthTimeOffByANanosecond) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  struct timespec btime = cache::BtimeOrZero(attr);
+  ASSERT_NE(btime.tv_sec, 0) << "ext4 reports birth times";
+  ASSERT_OK_AND_ASSIGN(
+      sqlite3::Statement * doctor,
+      db_.Prepared("UPDATE inodes SET btime_ns = ? WHERE id = ?"));
+  ASSERT_THAT(doctor->BindAll(static_cast<int64_t>(btime.tv_nsec ^ 1), f),
+              IsOk());
+  ASSERT_THAT(doctor->ExecuteOnce(), IsOk());
+
+  EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
+  Forget(f, 1);
+}
+
+// A listing that finds the row's inode and generation but another birth
+// time (a nanosecond off) does not reuse the row: the name gets a new
+// object.
+TEST_F(DirCacheFSTest, ListingDoesNotReuseARowWithAnotherBirthTime) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/x"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, x));
+  struct timespec btime = cache::BtimeOrZero(attr);
+  ASSERT_NE(btime.tv_sec, 0) << "ext4 reports birth times";
+  ASSERT_OK_AND_ASSIGN(
+      sqlite3::Statement * doctor,
+      db_.Prepared("UPDATE inodes SET btime_ns = ? WHERE id = ?"));
+  ASSERT_THAT(doctor->BindAll(static_cast<int64_t>(btime.tv_nsec ^ 1), x),
+              IsOk());
+  ASSERT_THAT(doctor->ExecuteOnce(), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE directories SET "
+                                    "children_complete = 0 WHERE inode = ",
+                                    d)),
+              IsOk());
+
+  EXPECT_THAT(List(d, false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "x")));
+  ASSERT_OK_AND_ASSIGN(InodeId x_again, Id("x", d));
+  EXPECT_NE(x_again, x);
+}
+
 // ... and a file replaced behind dcfs's back (unlinked and created again,
 // which on ext4 usually recycles its inode number): its handle is stale
 // (open_by_handle_at: ESTALE, the handle's generation or a freed inode),
