@@ -6,6 +6,7 @@
 docs/abseil-utilities.md 20
 docs/maintainability.md 18
 docs/plan/log.md 29
+docs/rules/checklist-orchestrator.md 11
 docs/plan/notes/24.10-integration-2026-10-26.md 1
 docs/plan/notes/25.44-survey-2026-10-24.md 28
 docs/plan/notes/25.69-survey-2026-10-24.md 27
@@ -112,5 +113,4 @@ tools/agents/README.md 1
 tools/agents/foreman.py 2
 tools/gate_trace_validate_main.cc 1
 tools/mutation/README.md 17
-tools/repo_shape_self_check_test.py 1
 tools/stress_phase.cc 1

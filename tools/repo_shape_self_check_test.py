@@ -3455,7 +3455,7 @@ class CiteBySymbolTest(unittest.TestCase):
             "tools/a.py": '"""See dcfs/backing.cc:12."""\n'})), "tools/a.py")
 
     def test_a_range_and_a_bare_file_name_are_reported(self):
-        # Knuth's c22: docs/style.md cited `syscalls.h:34`.
+        # Knuth's c22: a rule cited a function by a bare file and a line.
         for text in ("dcfs/backing.cc:12-20", "syscalls.h:34",
                      "backing.cc:7"):
             with self.subTest(text=text):
@@ -3463,6 +3463,30 @@ class CiteBySymbolTest(unittest.TestCase):
                     self.problems(self.with_target(
                         {"docs/a.md": "It is at " + text + ".\n"})),
                     "docs/a.md")
+
+    def test_a_hyphenated_word_after_a_number_is_not_a_range(self):
+        self.assertEqual([], self.problems(self.with_target({
+            "docs/a.md": "See dcfs/backing.cc:19-comments and "
+                         "dcfs/backing.cc:19x.\n"})))
+
+    def test_anchors_and_path_prefixes_are_reported(self):
+        for text in ("dcfs/backing.cc#L12", "dcfs/backing.cc#L12-L20",
+                     "/dcfs/backing.cc:12", "./dcfs/backing.cc:12",
+                     "../dcfs/backing.cc:12", "../../dcfs/backing.cc:12"):
+            with self.subTest(text=text):
+                self.assert_one_problem(
+                    self.problems(self.with_target(
+                        {"docs/a.md": "It is at " + text + ".\n"})),
+                    "docs/a.md")
+
+    def test_text_that_only_looks_like_a_citation_is_clean(self):
+        for text in ("http://localhost:8080/dcfs/backing.cc", "at 10:30",
+                     "a::b", "dcfs/backing.cc#section-2", "dcfs/backing.cc:",
+                     "https://example.com/x/backing.cc:12",
+                     "fs/ext4/backing.cc:12"):
+            with self.subTest(text=text):
+                self.assertEqual([], self.problems(self.with_target(
+                    {"docs/a.md": "See " + text + ".\n"})))
 
     def test_a_symbol_citation_is_clean(self):
         self.assertEqual([], self.problems(self.with_target({
