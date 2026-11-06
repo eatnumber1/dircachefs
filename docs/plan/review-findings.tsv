@@ -1628,7 +1628,12 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F519	3	rules-reviewer/claude-opus-5-5/default	should	docs	one-way-to-do-each-thing	tools/agents/README.md:1196	NITS-FIXED and MERGE-AFTER-FIXES name one verdict; rename added to F526	could	fixed ff22a1b2
 2026-11-06	F519	3	rules-reviewer/claude-opus-5-5/default	should	docs	rule-reviewed-slices	docs/rules/checklist-reviewer.md:53	reviewers not told to list fixes; folded into question 12 (13-question cap)	could	fixed ff22a1b2
 2026-11-06	F519	3	rules-reviewer/claude-opus-5-5/default	nit	docs	mechanize-rules	docs/rules/process/reviewed-slices.md:4	split item 3 into its own mechanized rule once F526 lands; added to F526	could	fixed ff22a1b2
-2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	should	docs	-	docs/plan/followups.tsv:423	F490 cited a note not on this branch; now cites reviewed-slices item 3	could	fixed
-2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	should	docs	slice-table	docs/plan/efforts/rules/AGENTS.md:16	S6 still queued the superseded F490; row removed, brief annotated	could	fixed
-2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	slice-table	docs/plan/efforts/rules/AGENTS.md	state awaits rules review is not in the vocabulary; in review	checked	fixed
-2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv	outcomes said only fixed; commit hashes added	could	fixed
+2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	should	docs	-	docs/plan/followups.tsv:423	F490 cited a note not on this branch; now cites reviewed-slices item 3	could	fixed a44ebb2b
+2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	should	docs	slice-table	docs/plan/efforts/rules/AGENTS.md:16	S6 still queued the superseded F490; row removed, brief annotated	could	fixed a44ebb2b
+2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	slice-table	docs/plan/efforts/rules/AGENTS.md	state awaits rules review is not in the vocabulary; in review	checked	fixed a44ebb2b
+2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv	outcomes said only fixed; commit hashes added	could	fixed a44ebb2b
+2026-11-06	F519	5	dcfs-style-reviewer/gpt-6.1-sol/high	none	none			round 5 on f042c7c1 (before the rebase): no findings	no	none
+2026-11-06	F519	6	dcfs-style-reviewer/gpt-6.1-sol/high	should	docs	process/reviewed-slices	docs/plan/followups.tsv:481	F570 asks to refuse every NITS-FIXED whose fixes touch docs, contradicting item 3 and F526; mark it superseded by F526	could	open
+2026-11-06	F519	6	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	process/track-review-findings	docs/plan/review-findings.tsv:1522	eleven round-1/3 findings appear twice after the rebase's union merge, once with bare fixed outcomes; drop the bare copies	could	open
+2026-11-06	F519	6	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	process/track-review-findings	docs/plan/review-findings.tsv:1544	the four round-4 outcomes say only fixed; name the fixing commits	could	open
+2026-11-06	F519	6	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	process/track-review-findings	docs/plan/review-findings.tsv:1547	round 5's clean review has no none row	could	open
