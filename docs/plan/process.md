@@ -758,16 +758,16 @@ from the orchestrator on 2026-10-31).
   refusal of the excluded steps stays. kimi-k3 holds the same seat under
   `kimi-deciding-role.md`.
 
-  Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right on the
-  key as first written and 3 of 5 on the re-checked key
+  Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right on the key
+  as first written and 3 of 5 on the re-checked key
   (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, section 1), no
-  false FIX on either, though the screen cannot tell a reviewer from a
-  constant FIX, and missed a FIX on U4 (both keys) and on U1 (re-checked key);
-  it cost $0.81 for five units, about $0.16 a review
-  (`docs/plan/notes/f211-blind-screen-2026-11-04.md`). That screen
-  was too small to tell one model's MERGE from another's; the larger C2 screen
-  did, and the model-quality foreman refines the seat as measurements come in
-  (russ, 2026-11-05).
+  false FIX on either, though the screen cannot tell a reviewer from a constant
+  FIX, and missed a FIX on U4 (both keys) and on U1 (re-checked key); it cost
+  $0.81 for five units, about $0.16 a review
+  (`docs/plan/notes/f211-blind-screen-2026-11-04.md`). That screen was too small
+  to tell one model's MERGE from another's; the larger C2 screen did, and the
+  model-quality foreman refines the seat as measurements come in (russ,
+  2026-11-05).
   The Ollama entry is the same model on Ollama Pro's perishable credit; it
   comes before the prepaid entry in the chain, because Ollama's credit expires
   and the prepaid one does not, and Ollama allows 3 requests at once (both:

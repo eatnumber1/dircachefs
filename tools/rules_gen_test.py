@@ -878,10 +878,10 @@ class SliceTest(unittest.TestCase):
     def test_a_template_without_applies_to_or_with_a_bad_screen(self):
         write(self.root, "docs/rules/slices/_errors.md",
               "---\nscreen: sampled\n---\n\nBody.\n")
-        slices, problems = rules_gen.read_slices(self.root)
+        _, problems = rules_gen.read_slices(self.root)
         self.assertEqual(
-            ["docs/rules/slices/_errors.md: front matter lacks applies_to",
-             ], problems[:1])
+            ["docs/rules/slices/_errors.md: front matter lacks applies_to"],
+            problems)
         write(self.root, "docs/rules/slices/_errors.md",
               "---\napplies_to: [a]\nscreen: sampled\n---\n\nBody.\n")
         _, problems = rules_gen.read_slices(self.root)

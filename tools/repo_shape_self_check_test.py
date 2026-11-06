@@ -4247,7 +4247,7 @@ def add_slices(root, rules_per_slice=1, **template):
 
 class RuleSlicesTest(unittest.TestCase):
     """repo_shape.rule_slices (F577): every slice has a valid template and
-    between SLICE_RULES rules; a rule's slice name with no template is
+    SLICE_RULES (1 to 13) rules; a rule's slice name with no template is
     reported by rule_front_matter."""
 
     def setUp(self):

@@ -632,7 +632,7 @@ def slice_page(root, one, rules):
            "# Slice: %s\n\n%s" % (one.name, one.body.rstrip("\n")),
            textwrap.fill("Applies to: " + ", ".join(
                "`%s`" % g for g in one.fields["applies_to"]) + ".",
-               width=80, break_long_words=False, break_on_hyphens=False),
+               width=WIDTH, break_long_words=False, break_on_hyphens=False),
            "## Rules"]
     for rule in members:
         out.append("### %s (`%s`)\n\nFile: %s" %

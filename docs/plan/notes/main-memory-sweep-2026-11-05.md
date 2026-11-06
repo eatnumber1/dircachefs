@@ -69,12 +69,12 @@ the memory files found 19 that bind an agent and are not homed in a rule file.
 Church read each. Eleven are rows above (it judged own-bazel-output-dirs and
 chain-edits-no-ask not binding; the table keeps them). priorities-not-starts
 was new and is added above. quota-is-the-bottleneck is F351's and
-reconcile-principles-dont-trade waits for russ (both above). The other five are
-homed elsewhere: argue-from-cs-not-convention and closure-over-all-software in
-`docs/philosophy.md` ("Real computer science", "Closure, not sampling"),
-delete-process-first there too ("Verify the product, keep the process small"),
-reviews-must-not-sample in F527's design note and rules-get-reviewed in the
-rules-review rule (F517), both in review.
+reconcile-principles-dont-trade was answered by russ (both above). The other
+five are homed elsewhere: argue-from-cs-not-convention and
+closure-over-all-software in `docs/philosophy.md` ("Real computer science",
+"Closure, not sampling"), delete-process-first there too ("Verify the product,
+keep the process small"), reviews-must-not-sample in F527's design note and
+rules-get-reviewed in the rules-review rule (F517), both in review.
 
 ## State
 

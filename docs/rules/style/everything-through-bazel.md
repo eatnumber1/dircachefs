@@ -21,13 +21,12 @@ repository shape check directly: "Why do we need a fallback? Shouldn't
 these tests always run through bazel?"). That is what makes Bazel's
 caching of builds and test results sound, locally and in CI (the
 restored disk cache lets unchanged tests count as passed, and there is
-no periodic forced rerun: flake hunting is a targeted `--runs_per_test`
-on the changed tests). One direct route remains until F568 replaces it:
-`python3 -I tools/repo_shape.py`, run from the checkout, is the only
-check that sees untracked files (`docs/testing.md`); F568 gives that
-check a Bazel route and removes the direct one. Lanes run Bazel with
-`--config=agent` from their
-user.bazelrc, so agents see only warnings, errors and failing tests,
-plus the exit status.
+no periodic forced rerun: flake hunting is a targeted `--runs_per_test` on the
+changed tests). One direct route remains until F568 replaces it:
+`python3 -I tools/repo_shape.py`, run from the checkout, is the only check that
+sees untracked files (`docs/testing.md`); F568 gives that check a Bazel route and
+removes the direct one. Lanes run Bazel with `--config=agent` from their
+user.bazelrc, so agents see only warnings, errors and failing tests, plus the
+exit status.
 Shut down Bazel servers you started in temporary worktrees when you are
 done with them.

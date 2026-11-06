@@ -1,8 +1,8 @@
 # Review without sampling (design, 2026-11-05)
 
 Church (rules effort), at Main's request. Status: a design, to be checked by
-the rules reviewer (`docs/rules/process/rules-review.md`, once it lands) and
-by Hopper (tooling) and Knuth (model quality) before any of it is built.
+the rules reviewer (`docs/rules/process/rules-review.md`) and by Hopper
+(tooling) and Knuth (model quality) before any of it is built.
 
 ## Intent
 
