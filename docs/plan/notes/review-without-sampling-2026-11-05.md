@@ -73,7 +73,7 @@ introduced it. Knuth's nit-round measurement
 - About 15% were repeats after a change.
 - Moving goalposts were two cases.
 
-Single-pass recall ranged from 0.13 to 0.93 per step. The missed findings
+Round-1 recall, given per step as bounds, spans 0.13 to 1.0. The missed findings
 fall in the classes counted above: needed tests (6), comments (5), macros
 (2), naming and duplicate code (2).
 
