@@ -123,6 +123,30 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(turn1["ppid"], turn2["ppid"])
         self.assertNotIn(turn1["ppid"], (first.pid, second.pid))
 
+    def test_a_message_sent_during_a_turn_is_streamed_into_the_running_cli(
+            self):
+        # F534: a turn can last for hours; its inbox must not wait for it.
+        state, fake = self.coordinator()
+        fixture.hold_next_turn(fake)
+        watch = fixture.watch_closes(self, os.path.dirname(fake))
+        first = self.start_send(state, fake, "m1")
+        fixture.wait_held(self, fake)
+        self.assertEqual(self.send(state, fake, "m2").returncode, 0)
+        # The held CLI has read m2 from its stdin, the turn still running.
+        while len(fixture.received(fake)) < 2:
+            fixture.wait_closed(self, watch, os.path.basename(fake) + ".recv")
+        self.assertIn("m2", fixture.received(fake)[1])
+        self.assertEqual(len(fixture.calls(fake)), 1)
+        fixture.release_turn(fake)
+        self.assertEqual(first.wait(), 0)
+        fixture.wait_drained(state)
+        turn1, turn2 = fixture.calls(fake)
+        self.assertIn("m1", turn1["text"])
+        self.assertIn("m2", turn2["text"])
+        self.assertEqual(turn1["pid"], turn2["pid"])
+        self.assertEqual(fixture.inbox_names(state), [])
+        self.assertFalse(os.path.exists(state + ".mark"))
+
     # An interactive session (a live session of russ's, F-row of message
     # 206): its state file says so, and no drainer writes to it.
 

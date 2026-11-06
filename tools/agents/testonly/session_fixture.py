@@ -38,11 +38,25 @@ INOTIFY_READ_SIZE = struct.calcsize(INOTIFY_EVENT) + 255 + 1
 LIBC = ctypes.CDLL(None, use_errno=True)
 
 # The fake coordinator of make_fake; KIND is claude, agy or opencode.
-FAKE_CLI = r'''import json, os, signal, sys
+FAKE_CLI = r'''import json, os, queue, signal, sys, threading
 # __file__ is NAME.py of the fake NAME (python_script.py).
 me = os.path.splitext(os.path.abspath(__file__))[0]
 kind = "KIND"
-raw = sys.stdin.read()
+lines = queue.Queue()
+if kind == "claude":
+    # claude reads user messages from stdin as they come, also while a turn
+    # runs: a thread takes each line, notes it in NAME.recv at once and
+    # queues it for the turns.
+    def pump():
+        for line in sys.stdin:
+            with open(me + ".recv", "a", encoding="utf-8") as f:
+                f.write(line)
+            lines.put(line)
+        lines.put(None)
+    threading.Thread(target=pump, daemon=True).start()
+    raw = lines.get()
+else:
+    raw = sys.stdin.read()
 text = raw if kind == "opencode" else json.loads(raw)["message"]["content"]
 mode = "ok"
 if os.path.exists(me + ".mode"):
@@ -105,6 +119,22 @@ if kind == "claude":
           "result": "quota exceeded" if quota else "waiting",
           "permission_denials": [{"tool_name": "Bash", "tool_input": {
               "command": "rm -rf x"}}] if deny else []})
+    # The next user message of the stream: logged, replayed, answered; the
+    # CLI exits when stdin ends.
+    while not quota:
+        line = lines.get()
+        if line is None:
+            break
+        text = json.loads(line)["message"]["content"]
+        with open(me + ".log", "a", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "argv": sys.argv[1:], "text": text, "pid": os.getpid(),
+                "ppid": os.getppid(), "sid": os.getsid(0),
+                "cwd": os.getcwd(), "dispatcher": None, "state": state,
+                "saved_session": saved}) + "\n")
+        emit({"type": "user", "message": {"role": "user", "content": text}})
+        emit({"type": "result", "subtype": "success", "is_error": False,
+              "result": "waiting", "permission_denials": []})
 elif kind == "agy":
     if mode != "noid":
         emit({"event": "init", "conversation_id": "conv-1", "init": {}})
@@ -154,6 +184,10 @@ def make_fake(path, kind):
         drainer's ack fails;
       lateerr (claude): after its read event closes its stdout, waits for
         the release, then writes "late error" on stderr and exits 1.
+    A claude fake reads stdin as a stream: each line it reads is also
+    appended to NAME.recv at once, and after its first result it answers
+    each further line (a call in the log, a replay, a result) until stdin
+    ends.
     With the fifos NAME.ready and NAME.release (hold_next_turn), a turn
     writes its pid to the first and waits for the second, after its read
     event, then removes both.
@@ -167,6 +201,15 @@ def calls(fake):
     try:
         with open(fake + ".log", encoding="utf-8") as f:
             return [json.loads(line) for line in f]
+    except FileNotFoundError:
+        return []
+
+
+def received(fake):
+    """The stdin lines a claude fake has read, oldest first."""
+    try:
+        with open(fake + ".recv", encoding="utf-8") as f:
+            return f.read().splitlines()
     except FileNotFoundError:
         return []
 
