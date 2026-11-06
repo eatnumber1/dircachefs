@@ -107,8 +107,8 @@ VARIABLES
     rechecks,   \* drainers that released the lock and list once more
     retries,    \* drainers that found a message then and try the lock
     sendHold,   \* the senders holding the session lock
-    wakeHold,   \* a wake: "idle", "live" (its turn runs, holding the session
-                \* lock) or "spent" (one wake is modelled, F539)
+    wakeHold,   \* wakeNoLock only: a lockless wake, "idle", "live" (its turn
+                \* runs, holding no lock) or "spent" (one is modelled, F539)
     drainHold,  \* the drainers holding the session lock
     crashes,    \* crashes so far
     published,  \* ghost: the messages linked into the inbox
@@ -135,7 +135,7 @@ First(m) == CHOOSE i \in DOMAIN got :
                 got[i][1] = m /\ \A j \in DOMAIN got : j < i => got[j][1] # m
 Cur(s) == <<s, sidx[s]>>
 \* flock(2): free when no open file of the lock is left (man 2 flock).
-LockFree == sendHold = {} /\ drainHold = {} /\ ~stray /\ wakeHold # "live"
+LockFree == sendHold = {} /\ drainHold = {} /\ ~stray
 \* The turn lock: each running CLI holds it, a live drainer's or an orphan.
 TurnLockFree == orphans = 0 /\ \A d \in Slots : ~live[d]
 FreeSlots == {d \in Slots : dpc[d] = "off" /\ ~live[d]}
@@ -445,28 +445,24 @@ RedriveStep ==
                    senderVars, batch, tags, ai, live, sendHold, wakeHold,
                    ghostVars>>
 
-\* A wake (wake_orchestrator.py) resumes the session with a turn of its own.
-\* It takes the session lock, flock(LOCK_EX|LOCK_NB), for the whole turn, and
-\* waits for the turn lock as a drainer's child does (an orphan of a dead
-\* drainer may hold it); a
-\* wake that finds the lock held queues its notice as a send does (the sender
-\* model) and starts nothing. wakeNoLock: today's wake starts the turn
-\* without the lock, beside a drainer's turn (F539).
+\* The old wake (wake_orchestrator.py, F539), which exists only as the bug
+\* wakeNoLock: it resumed the session with a turn of its own, taking neither
+\* the session lock nor the turn lock, so it starts beside a drainer's turn,
+\* and a drainer starts beside it. The wake of the code now is a send
+\* (foreman_session.py STATE MESSAGE), which the Senders model: it takes no
+\* turn of its own. WakeStart is therefore enabled under the bug only.
 WakeStart ==
+    /\ Bug = "wakeNoLock"
     /\ wakeHold = "idle"
-    /\ (Bug = "wakeNoLock" \/ (LockFree /\ TurnLockFree))
     /\ wakeHold' = "live"
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, drainerVars, sendHold, drainHold, ghostVars>>
 
-\* The wake's turn ends and the lock is let go; like a drainer's Release, it
-\* is followed by the second listing (Recheck), for a message that came
-\* while the wake held the lock.
+\* The lockless wake's turn ends. It holds no lock, so no listing follows.
 WakeEnd ==
     /\ wakeHold = "live" /\ wakeHold' = "spent"
-    /\ rechecks' = rechecks + 1
-    /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars,
-                   drainerVars, sendHold, drainHold, retries, ghostVars>>
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, drainerVars, sendHold, drainHold, ghostVars>>
 
 InSend(s) ==
     \/ SeqLock(s) \/ Claim(s) \/ Store(s) \/ Link(s) \/ Bump(s) \/ Try(s)
