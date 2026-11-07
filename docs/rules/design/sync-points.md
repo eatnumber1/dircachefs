@@ -96,8 +96,8 @@ The kernel's `FSYNC` and `FSYNCDIR` are sync points that run no `syncfs`
 (step 25.28b, russ's decision: a caller that asks for an fsync does not
 expect a `syncfs`). dcfs passes the fsync through (`backing::FsyncFd`,
 `FsyncDir`) and, before the reply, makes the cache durable (its durable
-point, below) if anything committed since the last one: what dcfs cached about the file,
-its inode number (which an NFS client's handle carries) among it, is then
+point, below) if anything committed since the last one: what dcfs cached
+about the file, its inode number (which an NFS client's handle carries) among it, is then
 as durable as the file. Nothing more: no `syncfs`, the dirty set stays
 until the next sync point, and the sync interval goes on from the last
 one. The caller gets exactly what the backing filesystem's own fsync gives
