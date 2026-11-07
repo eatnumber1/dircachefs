@@ -7,6 +7,8 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/algorithm/container.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 
 namespace dcfs {
@@ -16,8 +18,7 @@ namespace {
 constexpr std::pair<int, int> kSyncfsReportsStoppedExt4From = {6, 13};
 
 bool IsDigits(std::string_view text) {
-  return !text.empty() &&
-         text.find_first_not_of("0123456789") == std::string_view::npos;
+  return !text.empty() && absl::c_all_of(text, absl::ascii_isdigit);
 }
 
 }  // namespace

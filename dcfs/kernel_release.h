@@ -17,7 +17,7 @@ namespace dcfs {
 // at v6.12). No 6.12.y release carries it, to 6.12.114 (2026-10-21; where
 // that was looked for: docs/design.md, "A crashed backing filesystem"), and
 // kernel_facts_test (StoppedExt4FactsTest) would fail on a 6.12.y that does
-// (F613: it needs the 6.12 tier). What does not start with a major and a minor
+// (it needs the 6.12 tier). What does not start with a major and a minor
 // number is not known to have the change.
 bool SyncfsReportsStoppedExt4(std::string_view release);
 

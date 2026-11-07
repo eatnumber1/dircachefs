@@ -1640,7 +1640,11 @@ so on a kernel before 6.13 a sync point fsyncs a writable source's root
 after its `syncfs`. Nothing clears the shutdown flag while the superblock
 lives (ext4 at v6.12 only sets it: `fs/ext4/ioctl.c:825-836`,
 `fs/ext4/super.c:704`), so an fsync that succeeds after the `syncfs` means
-the filesystem was not stopped while the `syncfs` ran. From 6.13 on
+the filesystem was not stopped while the `syncfs` ran. It does not cover a
+stop inside `sync_filesystem` itself, after `ext4_sync_fs` looked at the
+flag and before `syncfs` returns: that window is the same on every kernel
+(the fsync only narrows it on 6.12) and is the idle-abort case that step
+24.8 (D3) owns. From 6.13 on
 the fsync is not made for an ext4 source (russ, 2026-10-24: "let's only do
 that on 6.12 and not 6.13"): Linux 150c174a6053 (v6.13-rc1) made a stopped
 ext4's `syncfs` fail itself, so there the fsync would only cost a backing
@@ -1653,15 +1657,13 @@ release (`uname`) and which filesystem from the source's `f_type`, both read
 once at the start (`SyncfsFailsOnStoppedSource`): no probe can stop the
 user's filesystem to ask. No 6.12.y release carries the change, to 6.12.114
 (2026-10-21; the commit has no `Cc: stable` tag): git.kernel.org refused the
-fetch, and the
-stable tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux`
+fetch, and the stable tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux`
 (to 6.12.113), has no backport among its commits to ext4's super-block source,
 whose `ext4_sync_fs` still returns 0, and 6.12.114's `ChangeLog-6.12.114`
 and patch from 6.12.113 (`cdn.kernel.org`) do not touch the file; on
 6.12.114 `backing_test`'s stopped ext4 keeps its dirty set only through the
 fsync. `kernel_facts_test` would fail on a 6.12.y that carries it. A read-only
-source is not fsynced: it has nothing to make
-durable, and some read-only filesystems have no fsync of a directory
+source is not fsynced: it has nothing to make durable, and some read-only filesystems have no fsync of a directory
 (erofs, `fs/erofs/dir.c:125` at v7.3-rc7: `EINVAL`) (`SyncfsMadeDurable` in
 `backing::SyncBacking`, step 24.4: before it, `fault_shutdown_test_ext4`
 on 6.12 found the dirty set cleared by the clean shutdown, and after the
@@ -1722,20 +1724,18 @@ point, and no `syncfs`.
 
 `backing::SyncBacking`: `syncfs(2)` on every mount fd, each checked for the
 two known successes that made nothing durable (a filesystem that went
-read-only during the run, and a stopped ext4 on Linux 6.12 or a stopped
-f2fs, whose root then fails `fsync(2)`: [A crashed backing
+read-only during the run, and a stopped ext4 on Linux 6.12, whose root then
+fails `fsync(2)`: [A crashed backing
 filesystem](#a-power-loss-or-kernel-crash)), then, if all succeeded, empty
 the dirty set in one transaction, except inodes with an open outstanding
 (the kernel may still be writing to them, or reading them, through
 passthrough) and rows the `syncfs` may not cover. On a failure nothing is
 cleared. The fsync of a writable source's root, made unless the source is
 an ext4 on Linux 6.13 or later (there a stopped ext4's `syncfs` fails
-itself), costs a
-busy ext4 one journal commit per sync point, and an idle one nothing: ext4
-forces a full commit for an fsync of anything but a regular file
-(`ext4_fsync_journal`,
-`fs/ext4/fsync.c:104-109` at v6.12), and with no running transaction that
-commit has nothing to do.
+itself), costs a busy ext4 one journal commit per sync point, and an idle
+one nothing: ext4 forces a full commit for an fsync of anything but a
+regular file (`ext4_fsync_journal`, `fs/ext4/fsync.c:104-109` at v6.12),
+and with no running transaction that commit has nothing to do.
 
 A dirty row may go only once a `syncfs` that began after its mutation's
 backing syscall has returned. So the sync point first takes a snapshot
@@ -1793,17 +1793,18 @@ Sync points run:
   of either kind is left.
 
 The kernel's `FSYNC` and `FSYNCDIR` are sync points that run no `syncfs`
-(step 25.28b, russ's decision: a caller that asks for an fsync does not expect a
-`syncfs`). dcfs passes the fsync through (`backing::FsyncFd`, `FsyncDir`) and,
-before the reply, makes the cache durable (its durable point, below) if anything
-committed since the last one: what dcfs cached about the file, its inode number
-(which an NFS client's handle carries) among it, is then as durable as the file.
-Nothing more: no `syncfs`, the dirty set stays until the next sync point, and
-the sync interval goes on from the last one. The caller gets exactly what the
-backing filesystem's own fsync gives (`formal/no_stronger/` pins what that
-leaves possible, such as a new file's entry lost after the file's fsync under
-Ferrite's ext4 model), and an fsync costs the backing fsync and at most one
-fsync of the cache's WAL (`syscall_budgets.txt`'s `fsync` and `fsync-clean`).
+(step 25.28b, russ's decision: a caller that asks for an fsync does not
+expect a `syncfs`). dcfs passes the fsync through (`backing::FsyncFd`, `FsyncDir`)
+and, before the reply, makes the cache durable (its durable point, below)
+if anything committed since the last one: what dcfs cached about the file,
+its inode number (which an NFS client's handle carries) among it, is then
+as durable as the file. Nothing more: no `syncfs`, the dirty set stays
+until the next sync point, and the sync interval goes on from the last
+one. The caller gets exactly what the backing filesystem's own fsync gives
+(`formal/no_stronger/` pins what that leaves possible, such as a new
+file's entry lost after the file's fsync under Ferrite's ext4 model), and
+an fsync costs the backing fsync and at most one fsync of the cache's WAL
+(`syscall_budgets.txt`'s `fsync` and `fsync-clean`).
 
 An `atime_only` row does not make a sync point run on its own until it is
 older than the kernel's dirtytime expiry: the sync point's `syncfs` would

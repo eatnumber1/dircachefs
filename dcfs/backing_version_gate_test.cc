@@ -66,8 +66,8 @@ TEST_F(BackingTest, InitRootReadsWhetherSyncfsFailsOnTheStoppedSource) {
 
 // A source that is not ext4 keeps the sync point's fsync on every kernel, the
 // release saying what it will: InitRoot must read the source's f_type, not
-// only the release (the review of 24.9, F1: a stopped f2fs answers syncfs with
-// 0 and fails fsync). The fake is set before SetUp, which runs InitRoot.
+// only the release (a stopped f2fs answers syncfs with 0 and fails fsync). The
+// fake is set before SetUp, which runs InitRoot.
 class NotExt4SourceTest : public BackingTest {
  protected:
   void SetUp() override {
@@ -81,6 +81,9 @@ class NotExt4SourceTest : public BackingTest {
 };
 
 TEST_F(NotExt4SourceTest, InitRootKeepsTheFsyncOnAnyKernel) {
+  // The wrap took effect: the source reports f2fs, not the disk's ext4.
+  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, Fstatfs(SourceFd()));
+  ASSERT_EQ(static_cast<int64_t>(source_fs.f_type), F2FS_SUPER_MAGIC);
   EXPECT_FALSE(ctx_.syncfs_fails_if_stopped);
   BackingCallNames calls;
   ctx_.events = &calls;

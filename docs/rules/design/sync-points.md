@@ -22,20 +22,18 @@ point, and no `syncfs`.
 
 `backing::SyncBacking`: `syncfs(2)` on every mount fd, each checked for the
 two known successes that made nothing durable (a filesystem that went
-read-only during the run, and a stopped ext4 on Linux 6.12 or a stopped
-f2fs, whose root then fails `fsync(2)`: [A crashed backing
+read-only during the run, and a stopped ext4 on Linux 6.12, whose root then
+fails `fsync(2)`: [A crashed backing
 filesystem](#a-power-loss-or-kernel-crash)), then, if all succeeded, empty
 the dirty set in one transaction, except inodes with an open outstanding
 (the kernel may still be writing to them, or reading them, through
 passthrough) and rows the `syncfs` may not cover. On a failure nothing is
 cleared. The fsync of a writable source's root, made unless the source is
 an ext4 on Linux 6.13 or later (there a stopped ext4's `syncfs` fails
-itself), costs a
-busy ext4 one journal commit per sync point, and an idle one nothing: ext4
-forces a full commit for an fsync of anything but a regular file
-(`ext4_fsync_journal`,
-`fs/ext4/fsync.c:104-109` at v6.12), and with no running transaction that
-commit has nothing to do.
+itself), costs a busy ext4 one journal commit per sync point, and an idle
+one nothing: ext4 forces a full commit for an fsync of anything but a
+regular file (`ext4_fsync_journal`, `fs/ext4/fsync.c:104-109` at v6.12),
+and with no running transaction that commit has nothing to do.
 
 A dirty row may go only once a `syncfs` that began after its mutation's
 backing syscall has returned. So the sync point first takes a snapshot
@@ -93,17 +91,18 @@ Sync points run:
   of either kind is left.
 
 The kernel's `FSYNC` and `FSYNCDIR` are sync points that run no `syncfs`
-(step 25.28b, russ's decision: a caller that asks for an fsync does not expect a
-`syncfs`). dcfs passes the fsync through (`backing::FsyncFd`, `FsyncDir`) and,
-before the reply, makes the cache durable (its durable point, below) if anything
-committed since the last one: what dcfs cached about the file, its inode number
-(which an NFS client's handle carries) among it, is then as durable as the file.
-Nothing more: no `syncfs`, the dirty set stays until the next sync point, and
-the sync interval goes on from the last one. The caller gets exactly what the
-backing filesystem's own fsync gives (`formal/no_stronger/` pins what that
-leaves possible, such as a new file's entry lost after the file's fsync under
-Ferrite's ext4 model), and an fsync costs the backing fsync and at most one
-fsync of the cache's WAL (`syscall_budgets.txt`'s `fsync` and `fsync-clean`).
+(step 25.28b, russ's decision: a caller that asks for an fsync does not
+expect a `syncfs`). dcfs passes the fsync through (`backing::FsyncFd`, `FsyncDir`)
+and, before the reply, makes the cache durable (its durable point, below)
+if anything committed since the last one: what dcfs cached about the file,
+its inode number (which an NFS client's handle carries) among it, is then
+as durable as the file. Nothing more: no `syncfs`, the dirty set stays
+until the next sync point, and the sync interval goes on from the last
+one. The caller gets exactly what the backing filesystem's own fsync gives
+(`formal/no_stronger/` pins what that leaves possible, such as a new
+file's entry lost after the file's fsync under Ferrite's ext4 model), and
+an fsync costs the backing fsync and at most one fsync of the cache's WAL
+(`syscall_budgets.txt`'s `fsync` and `fsync-clean`).
 
 An `atime_only` row does not make a sync point run on its own until it is
 older than the kernel's dirtytime expiry: the sync point's `syncfs` would

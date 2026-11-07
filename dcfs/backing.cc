@@ -787,6 +787,8 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
               : (vfs.f_flag & ST_RELATIME) ? AtimePolicy::kRelative
                                            : AtimePolicy::kStrict;
   ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
+  // ctx.mounts holds only the source's filesystem (submounts are refused), so
+  // this one value serves every mount fd the sync point visits.
   ASSIGN_OR_RETURN(struct utsname kernel, syscalls::uname());
   ctx.syncfs_fails_if_stopped =
       SyncfsFailsOnStoppedSource(kernel.release, probe.identity.fstype);

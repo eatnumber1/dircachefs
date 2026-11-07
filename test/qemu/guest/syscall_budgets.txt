@@ -118,7 +118,8 @@ held-stat sql_txns 2
 # answers its syncfs with success. That fsync is made for an ext4 source
 # before Linux 6.13 only, so the pinned 6.18 makes 3 and 2 again for the
 # ext4 source (guest/sync_point.golden says which), and the budgets are the
-# pinned kernel's.
+# pinned kernel's. A 6.12 tier (F613, the 24.2 branch) makes the fsync and
+# needs 4 and 3 there.
 sync-point backing 3
 sync-point procfd 0
 sync-point sync 2

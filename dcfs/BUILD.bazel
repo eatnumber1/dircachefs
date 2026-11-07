@@ -205,10 +205,13 @@ cc_library(
     visibility = ["//test/qemu:__pkg__"],
     hdrs = ["kernel_release.h"],
     srcs = ["kernel_release.cc"],
-    deps = ["@absl//absl/strings"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
 )
 
-# The predicate SyncfsReportsStoppedExt4's tests (dcfs/kernel_release.h).
+# The tests of the predicates of dcfs/kernel_release.h.
 qemu_cc_test(
     name = "kernel_release_test",
     size = "small",
