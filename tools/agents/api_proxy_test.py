@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for api_proxy.py: the local forwarder that keeps the Anthropic API
-key out of the sandbox. A fake upstream stands in for api.anthropic.com; no
-test reaches the network or holds a real key."""
+key out of the sandbox (plan step F611). A fake upstream stands in for
+api.anthropic.com; no test reaches the network or holds a real key."""
 
 import contextlib
 import datetime
@@ -727,7 +727,8 @@ class FailurePathTest(ProxyCase):
         self.assertEqual(self.upstream.requests, [])
 
     def test_an_empty_marker_refuses(self):
-        open(self.ledger + api_credit.POISON_SUFFIX, "w").close()
+        open(self.ledger + api_credit.POISON_SUFFIX, "w",
+             encoding="utf-8").close()
 
         self.assert_marker_refuses()
 
@@ -1443,7 +1444,7 @@ class ReserveTest(ProxyCase):
         made = os.path.join(os.path.realpath(self.dir.name), "made")
         os.mkdir(made)
         self.ledger = os.path.join(made, "ledger.jsonl")
-        open(self.ledger, "x").close()
+        open(self.ledger, "x", encoding="utf-8").close()
 
         self.assert_durable_before_the_request()
 

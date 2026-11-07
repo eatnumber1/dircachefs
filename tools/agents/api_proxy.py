@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """A local forwarder that lets a sandboxed Claude CLI use the Anthropic API
-key without ever holding it.
+key without ever holding it (plan step F611).
 
 foreman starts one Proxy per API run. The CLI is given
 ANTHROPIC_BASE_URL=http://127.0.0.1:PORT and, as its ANTHROPIC_API_KEY, the

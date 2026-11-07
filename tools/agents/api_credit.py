@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""The monthly Anthropic API credit: what our own API runs have spent of it.
+"""The monthly Anthropic API credit: what our own API runs have spent of it
+(plan step F611).
 
 The credit is assumed to renew on the 7th of each month at 00:00 UTC, and
 what is left at the renewal to be lost. That instant is an ASSUMPTION

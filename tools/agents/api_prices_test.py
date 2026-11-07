@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""Tests for api_prices.py: one test per model, against the figures read from
-the pricing page on 2026-11-07 (typed here from that reading, not computed)."""
+"""Tests for api_prices.py (plan step F611): one test per model, against the
+figures read from the pricing page on 2026-11-07 (typed here from that
+reading, not computed)."""
 
 import unittest
 

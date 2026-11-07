@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """The Anthropic API prices api_proxy.py charges by, in dollars per million
-tokens.
+tokens (plan step F611).
 
 Read from https://platform.claude.com/docs/en/about-claude/pricing on
 2026-11-07 (the page shows no last-updated text) by a fetch, and checked

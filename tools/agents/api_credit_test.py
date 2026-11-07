@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Tests for api_credit.py: the spend of the monthly API credit, from the
-cost each of our own API runs reported."""
+cost each of our own API runs reported (plan step F611)."""
 
 import datetime
 import io
