@@ -623,6 +623,72 @@ class FailurePathTest(ProxyCase):
         self.assertEqual(status, 503)
         self.assertIn("poison marker", err.getvalue())
 
+    def test_the_marker_is_written_before_the_cost_row(self):
+        # A run that reads the ledger after the cost row must find the
+        # marker too.
+        proxy = self.start()
+        record = api_credit.record
+        seen = []
+
+        def recording(path, *args, **kwargs):
+            seen.append(api_credit.poisoned(path))
+            return record(path, *args, **kwargs)
+        with mock.patch.object(api_credit, "record", recording):
+            self.post(proxy, body=dict(BODY, max_tokens=1))
+
+        self.assertEqual(seen, [api_proxy.OVER_RESERVE])
+
+    def test_a_marker_written_while_admit_waited_refuses(self):
+        # Another proxy poisons the ledger while this one waits for its
+        # flock: the check must be made under the flock.
+        proxy = self.start()
+        locked = api_credit.locked
+
+        @contextlib.contextmanager
+        def poisoned_meanwhile(path, *args, **kwargs):
+            api_credit.poison(path, "poisoned by another run")
+            with locked(path, *args, **kwargs):
+                yield
+        with mock.patch.object(api_credit, "locked", poisoned_meanwhile):
+            status, text = self.post(proxy)
+
+        self.assertEqual(status, 503)
+        self.assertIn("poisoned by another run", text)
+        self.assertEqual(self.upstream.requests, [])
+
+    def assert_marker_refuses(self):
+        self.assertIsNotNone(api_credit.poisoned(self.ledger))
+        status, _ = self.post(self.start())
+        self.assertEqual(status, 503)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_an_empty_marker_refuses(self):
+        open(self.ledger + api_credit.POISON_SUFFIX, "w").close()
+
+        self.assert_marker_refuses()
+
+    def test_a_directory_at_the_marker_refuses(self):
+        os.mkdir(self.ledger + api_credit.POISON_SUFFIX)
+
+        self.assert_marker_refuses()
+
+    def test_a_marker_that_is_not_utf8_refuses(self):
+        with open(self.ledger + api_credit.POISON_SUFFIX, "wb") as f:
+            f.write(b"\xff\xfe")
+
+        self.assert_marker_refuses()
+
+    def test_a_short_reservation_write_says_it_could_not_write(self):
+        proxy = self.start()
+
+        with mock.patch.object(api_credit.os, "write", return_value=0), \
+                contextlib.redirect_stderr(io.StringIO()):
+            status, text = self.post(proxy)
+
+        self.assertEqual(status, 503)
+        self.assertIn("cannot be written", text)
+        self.assertEqual(self.upstream.requests, [])
+
     def test_a_failed_log_does_not_skip_the_charge(self):
         self.log = os.path.join(self.dir.name, "nodir", "proxy.log")
         proxy = self.start()

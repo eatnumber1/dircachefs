@@ -610,26 +610,36 @@ class Proxy:
         reservation are one step for every proxy that shares the ledger,
         and the spend read counts each reservation still open, a request in
         flight in any run."""
-        reason = self.poisoned or api_credit.poisoned(self.ledger)
-        if reason:
-            return None, (503, "the proxy stopped charging: " + reason)
         reservation = Reservation(secrets.token_hex(16), model, micro)
         try:
             with api_credit.locked(self.ledger):
-                start, end = api_credit.period(self.now())
-                spent = api_credit.spent(self.ledger, start, end)
-                if spent + reservation.usd > self.ceiling_usd:
-                    return None, (403, (
-                        "API credit ceiling reached: $%.2f spent or "
-                        "reserved of $%.2f this month; this request "
-                        "reserves $%.2f"
-                        % (spent, self.ceiling_usd, reservation.usd)))
-                api_credit.reserve(self.ledger, self.now(), model,
-                                   reservation.usd, self.run,
-                                   reservation.key)
+                return self.admit_locked(reservation)
+        except OSError:
+            return None, (503, "the credit ledger's lock cannot be taken: "
+                          "refused")
+
+    def admit_locked(self, reservation):
+        """admit(), under the ledger's flock."""
+        # Read under the flock: settle() writes a marker before its cost
+        # row, under the same flock, so no run admits on a ledger whose
+        # poisoning it could have seen.
+        reason = self.poisoned or api_credit.poisoned(self.ledger)
+        if reason:
+            return None, (503, "the proxy stopped charging: " + reason)
+        try:
+            start, end = api_credit.period(self.now())
+            spent = api_credit.spent(self.ledger, start, end)
         except api_credit.CreditError:
             return None, (503, "the credit ledger is unreadable: refused")
-        except OSError:
+        if spent + reservation.usd > self.ceiling_usd:
+            return None, (403, (
+                "API credit ceiling reached: $%.2f spent or reserved of "
+                "$%.2f this month; this request reserves $%.2f"
+                % (spent, self.ceiling_usd, reservation.usd)))
+        try:
+            api_credit.reserve(self.ledger, self.now(), reservation.model,
+                               reservation.usd, self.run, reservation.key)
+        except (OSError, api_credit.CreditError):
             self.poison("a ledger write failed")
             return None, (503, "the credit ledger cannot be written: "
                           "refused")
@@ -638,18 +648,20 @@ class Proxy:
     def settle(self, reservation, cost, poison=None):
         """Writes a request's cost to the ledger, which closes its
         reservation; a failed write, a cost over the reserve (the bound
-        failed), or a reply whose cost the ledger cannot know (`poison`,
-        the reason), stops the proxy (503 from then on)."""
+        failed), or a reply the table cannot price (`poison`, the reason),
+        stops the proxy (503 from then on)."""
         if cost > reservation.usd:
             poison = poison or OVER_RESERVE
         try:
             with api_credit.locked(self.ledger):
+                # The marker before the cost row: a run that reads the row
+                # finds the marker too.
+                if poison:
+                    self.poison(poison)
                 api_credit.record(self.ledger, self.now(), reservation.model,
                                   cost, self.run, settles=reservation.key)
         except (OSError, api_credit.CreditError):
-            poison = "a ledger write failed"
-        if poison:
-            self.poison(poison)
+            self.poison("a ledger write failed")
 
     def poison(self, reason):
         """Stops charging: this proxy at once, and every proxy on the
