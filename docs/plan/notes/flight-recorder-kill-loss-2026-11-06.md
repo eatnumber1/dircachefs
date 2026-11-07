@@ -1,0 +1,76 @@
+# Flight recorder: a killed run's file lacks its last events
+
+(Evidence, 2026-11-06.)
+
+Owner: foreman-10 (Floyd). Status: measured on branch `f10-s12e`
+(diagnostic commits, not for landing). Decision wanted from russ through Main:
+see "Options".
+
+## What was tested
+
+`//test/qemu:flight_recorder_kill_test` (branch `f10-s12e`): a guest child
+takes the name `dcfs-hung` and blocks in a read; the test waits until
+`/proc/PID/stat` says `S`, until the instance's `per_cpu/cpu0/stats` says
+`entries: 0`, then prints the `--kill-on` word; the host kills QEMU; the host
+check (`CheckKilledStream`) wants the child's `sched_switch` in the cut file.
+Run with `--runs_per_test=30` on the `fast` config (30 guests at once), and
+alone (about 1 failure in 10).
+
+## Where the events are lost: numbers
+
+Guest recorder's own count of what it wrote to `/dev/hvc0`
+(`/run/flight_recorder.diag`, updated after each batch) against the host file
+at the kill, `buffer_percent` 0, failing runs:
+
+| guest wire bytes | host file bytes | host events decoded |
+|---|---|---|
+| 932516 | 942820 | 561 (cut by the kill) |
+| 1170780 | 1179036 | 740 |
+
+The host file is always at least the guest's last count (the guest count is
+taken at the end of the last batch) and every frame decodes. Nothing is lost
+after the recorder's write: not in hvc, not in QEMU's chardev, not in the host
+decoder. The file's last events are boot-time `rcu_preempt`, `kworker` and
+`migration` switches; none is of the test binary or `dcfs-hung`, while the
+ring still held `entries: 1` to `5` at the kill. A wait of 0.5 s or 3 s after
+`entries: 0`, and a `tcdrain` of the port after every batch, changed nothing.
+`per_cpu/cpu0/buffer_percent` does not exist in the pinned 6.18.59 (the
+top-level file is the only one).
+
+## Two regimes of `buffer_percent`
+
+- **0** (what the recorder sets): the recorder wakes on almost every event
+  and the stream floods: 227 to 1000 frames, each a 4 KiB page holding about
+  1.5 events (1 to 4 MB in a few seconds). The newest events still sit unread
+  when the guest goes quiet; 6 to 14 of 30 runs lacked the hung task's switch.
+  Before the filter excluded `khvcd` (the console driver thread, whose own
+  switches the port traffic fed back) the flood was worse.
+- **1**: the stream shrinks 5 to 10 times (35 to 105 frames). The failures
+  change kind: the ring never reaches the watermark and the test's wait for
+  `entries: 0` times out (3 of 30). Events under the watermark wait
+  indefinitely.
+
+## Conclusion
+
+A wake-only recorder (no timeout) holds a killed run's events only up to the
+last wake. The normal stop flushes the rest, so every normal-end test passes.
+
+## Options
+
+(a) Keep wake-only; S1.2e promises "up to the last wake" for a killed run and
+adds a flush hook: SIGUSR1 makes the recorder drain its pages and its port and
+acknowledge; the kill test calls it before the kill marker (and init's
+watchdog path can too). No timeout, no sleep.
+(b) A poll timeout (100 ms) in the recorder: bounded loss, but breaks the
+no-timeout rule; needs russ.
+
+Floyd recommends (a).
+
+## Outcome (2026-11-06)
+
+Main chose (a). `flight_recorder flush` (SIGUSR1 to the recorder, which drains
+its pages and its port and answers with SIGUSR2) is called by the kill test
+before the kill marker. Without the call 3 of 30 runs lacked the event; with
+two flushes 3 of 100; with five flushes 0 of 100. The guest `init` has no
+watchdog of its own (the host kills QEMU at the time limit), so there is no
+init path to call it from.

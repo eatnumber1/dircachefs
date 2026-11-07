@@ -2,12 +2,12 @@
 // The flight recorder (docs/plan/notes/kernel-tracing-2026-10-31.md): sets up a
 // tracefs instance, streams its per-CPU trace_pipe_raw pages through hvc0 to
 // the host, and at SIGTERM sends the last pages, the counters and drains the
-// port. It waits on events only (poll(2) on the pipes and a signalfd): no
-// timeout, retry or thread. guest/init, at its shell-line cap, calls
-// `flight_recorder start` where it printed the boot line and `flight_recorder
-// stop` where finish() ran `sync`. A recorder that fails changes no verdict (it
-// only says so on the console); one that hangs at its stop is caught by the
-// test's watchdog, as any hang is.
+// port; at SIGUSR1 (`flush`) it sends the pages it holds, drains the port and
+// answers the sender with SIGUSR2, so that a killed run's file ends at a known
+// event. It waits on events only (poll(2) on the pipes and a signalfd): no
+// timeout, retry or thread. guest/init calls `start` and `stop`. A recorder
+// that fails changes no verdict (it only says so on the console); one that
+// hangs at its stop is caught by the test's watchdog, as any hang is.
 #include "test/qemu/guest/flight_recorder.h"
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
@@ -19,6 +19,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <signal.h>
 #include <sys/poll.h>
+#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
@@ -115,11 +116,14 @@ absl::Status SetUpInstance(const Tracefs &tracefs) {
   // The recorder's own context switches are not recorded: each drain makes two
   // (it blocks in poll, then runs again), which wake it again, so that a
   // recorder that records itself never goes idle (observed with this filter
-  // absent: a 3.3 MB stream, from a guest test that wrote 600 markers).
+  // absent: a 3.3 MB stream, from a guest test that wrote 600 markers). The
+  // console driver's thread, khvcd, feeds back the same way.
   pid_t self = syscalls::getpid();
   RETURN_IF_ERROR(
       Write(tracefs.Path("events/sched/sched_switch/filter"),
-            absl::StrFormat("prev_pid != %d && next_pid != %d", self, self)));
+            absl::StrFormat("prev_pid != %d && next_pid != %d && "
+                            "prev_comm != \"khvcd\" && next_comm != \"khvcd\"",
+                            self, self)));
   for (std::string_view event : kEvents) {
     RETURN_IF_ERROR(
         Write(tracefs.Path(absl::StrCat("events/", event, "/enable")), "1"));
@@ -136,6 +140,7 @@ absl::Status RecordUntilStopped(Mode mode, FileDescriptor &ready) {
   sigset_t term;
   sigemptyset(&term);
   sigaddset(&term, SIGTERM);
+  sigaddset(&term, SIGUSR1);
   RETURN_IF_ERROR(syscalls::pthread_sigmask(SIG_BLOCK, term));
   ASSIGN_OR_RETURN(FileDescriptor stop, syscalls::signalfd(term));
   if (mode == Mode::kFail) {
@@ -177,7 +182,17 @@ absl::Status RecordUntilStopped(Mode mode, FileDescriptor &ready) {
     }
     entries.push_back({.fd = stop, .events = POLLIN});
     RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
-    if (entries.back().revents != 0) break;
+    if (entries.back().revents != 0) {
+      struct signalfd_siginfo info = {};
+      RETURN_IF_ERROR(backing::Read(stop, &info, sizeof(info)).status());
+      if (info.ssi_signo == SIGTERM) break;
+      // SIGUSR1, a flush: what the rings hold now goes to the host, the port
+      // is drained, and the sender is told. A sender that is gone is no error.
+      RETURN_IF_ERROR(DrainFlightPages(tracefs, port, &stats));
+      RETURN_IF_ERROR(DrainFlightPort(port));
+      syscalls::kill(static_cast<pid_t>(info.ssi_pid), SIGUSR2).IgnoreError();
+      continue;
+    }
     RETURN_IF_ERROR(DrainFlightPages(tracefs, port, &stats));
   }
 
@@ -269,6 +284,47 @@ absl::Status StopRecorder() {
   return syscalls::poll(*pidfd, POLLIN, -1).status();
 }
 
+// What `flight_recorder flush` does: asks the recorder (SIGUSR1) to send what
+// it holds and waits for its answer (SIGUSR2). Returns at once when no
+// recorder was started, and when the recorder dies before it answers.
+absl::Status FlushRecorder() {
+  absl::StatusOr<std::string> text = ReadFileToString(kFlightRecorderPidFile);
+  if (!text.ok()) {
+    return absl::IsNotFound(text.status()) ? absl::OkStatus() : text.status();
+  }
+  int pid = 0;
+  if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(*text), &pid)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat(kFlightRecorderPidFile, " holds \"", *text, "\""));
+  }
+  // The answer is blocked before the request, so that it waits at the signalfd.
+  sigset_t answer;
+  sigemptyset(&answer);
+  sigaddset(&answer, SIGUSR2);
+  RETURN_IF_ERROR(syscalls::pthread_sigmask(SIG_BLOCK, answer));
+  ASSIGN_OR_RETURN(FileDescriptor reply, syscalls::signalfd(answer));
+  absl::StatusOr<FileDescriptor> pidfd = syscalls::pidfd_open(pid);
+  if (!pidfd.ok()) {
+    return StatusToErrno(pidfd.status()) == ESRCH ? absl::OkStatus()
+                                                  : pidfd.status();
+  }
+  RETURN_IF_ERROR(syscalls::pidfd_send_signal(*pidfd, SIGUSR1));
+  std::vector<syscalls::PollEntry> entries = {{.fd = reply, .events = POLLIN},
+                                              {.fd = *pidfd, .events = POLLIN}};
+  RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
+  if (entries[0].revents == 0) return absl::OkStatus();  // it died
+  struct signalfd_siginfo info = {};
+  return backing::Read(reply, &info, sizeof(info)).status();
+}
+
+// `flight_recorder flush`.
+int Flush() {
+  absl::Status status = FlushRecorder();
+  if (status.ok()) return 0;
+  absl::FPrintF(stderr, "flight_recorder: %s\n", status.ToString());
+  return 1;
+}
+
 // `flight_recorder stop`.
 int Stop() {
   absl::Status status = StopRecorder();
@@ -285,6 +341,7 @@ int main(int argc, char **argv) {
   std::string_view command = argc == 2 ? argv[1] : "";
   if (command == "start") return dcfs::testonly::Start();
   if (command == "stop") return dcfs::testonly::Stop();
-  absl::FPrintF(stderr, "usage: flight_recorder start | stop\n");
+  if (command == "flush") return dcfs::testonly::Flush();
+  absl::FPrintF(stderr, "usage: flight_recorder start | stop | flush\n");
   return 2;
 }

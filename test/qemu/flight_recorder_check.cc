@@ -224,6 +224,26 @@ absl::Status CheckRecorderStream(std::string_view bytes) {
   return absl::InvalidArgumentError(absl::StrJoin(failures, "; "));
 }
 
+absl::Status CheckKilledStream(std::string_view bytes, std::string_view comm) {
+  absl::StatusOr<FlightStream> stream = DecodeFlightStream(bytes);
+  if (!stream.ok()) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "the stream does not decode: ", stream.status().message()));
+  }
+  std::vector<std::string> failures;
+  if (!stream->setup.has_value()) failures.push_back("no setup record");
+  if (stream->stats.has_value()) {
+    failures.push_back("has a stats record, so the recorder stopped");
+  }
+  if (!absl::c_any_of(stream->events, [&](const FlightFrameEvent &event) {
+        return event.payload.find(comm) != std::string::npos;
+      })) {
+    failures.push_back(absl::StrCat("no event of ", comm));
+  }
+  if (failures.empty()) return absl::OkStatus();
+  return absl::InvalidArgumentError(absl::StrJoin(failures, "; "));
+}
+
 absl::Status CheckMarkers(std::string_view bytes, int cpus, int per_cpu) {
   absl::StatusOr<FlightStream> stream = DecodeFlightStream(bytes);
   if (!stream.ok()) {

@@ -8,6 +8,10 @@
 
 namespace dcfs::testonly {
 
+// The program (guest/init runs its start and stop; the kill test its flush).
+inline constexpr std::string_view kFlightRecorderProgram =
+    "/bin/flight_recorder";
+
 // The recorder's pid, written once its setup is done (the stop reads it).
 inline constexpr std::string_view kFlightRecorderPidFile =
     "/run/flight_recorder.pid";
@@ -30,6 +34,12 @@ inline constexpr std::string_view kFlightRecorderWord = "dcfs_flight_recorder";
 // partial one.
 inline constexpr int kFlightMarkerCpus = 2;
 inline constexpr int kFlightMarkersPerCpu = 300;
+
+// The kill test (flight_recorder_kill_test.cc): the name its hung child takes,
+// and the line run-qemu.sh kills QEMU on (--kill-on in the test's BUILD rule).
+// The name is at most 15 bytes, the length of a task's comm.
+inline constexpr std::string_view kFlightHungComm = "dcfs-hung";
+inline constexpr std::string_view kFlightKillMarker = "DCFS-FLIGHT-KILL-NOW";
 
 }  // namespace dcfs::testonly
 

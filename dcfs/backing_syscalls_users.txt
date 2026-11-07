@@ -70,6 +70,7 @@
 //test/qemu:flight_pages_test_bin
 //test/qemu:flight_probe_test_bin
 //test/qemu:flight_reader_test_bin
+//test/qemu:flight_recorder_kill_test_bin
 //test/qemu:flight_recorder_test_bin
 //test/qemu:rename_observer_test_bin
 //test/qemu:rename_observer_test_btrfs_bin

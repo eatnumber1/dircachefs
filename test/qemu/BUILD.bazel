@@ -714,6 +714,23 @@ cc_binary(
     ],
 )
 
+# The check of the kill test: the killed run's file holds the hung task.
+cc_binary(
+    name = "flight_recorder_killed_check",
+    testonly = 1,
+    srcs = ["flight_recorder_killed_check_main.cc"],
+    features = ["-coverage"],
+    deps = [
+        ":flight_check_main",
+        ":flight_recorder_check_lib",
+        ":flight_recorder_names",
+        ":flight_stream",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 cc_test(
     name = "flight_check_binaries_test",
     size = "small",
@@ -815,6 +832,29 @@ qemu_cc_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A child hangs, the host kills QEMU at the marker, and the file the recorder
+# had streamed holds the child's last sched_switch (S1.2's kill test).
+qemu_cc_test(
+    name = "flight_recorder_kill_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flight_recorder_kill_test.cc"],
+    flight_check = ":flight_recorder_killed_check",
+    kill_on = "DCFS-FLIGHT-KILL-NOW",
+    deps = [
+        ":flight_recorder_names",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
     ],

@@ -335,5 +335,52 @@ TEST(FlightRecorderCheckTest, TheFailedRecorderCheckWantsAnEmptyStream) {
                        HasSubstr("the failed recorder sent")));
 }
 
+// The check of a run that was killed
+// (test/qemu/guest/flight_recorder_kill_test.cc): the recorder never got to
+// stop, so there is no stats record, and the event of the task that hung is the
+// answer.
+TEST(FlightRecorderKilledTest, AcceptsACutStreamWithTheHungTasksEvent) {
+  std::string bytes = Record(FlightRecordKind::kSetup, kSetup) +
+                      EncodeFlightFrame(0, Page(10, PrintEvent(0, "hungtask")));
+  EXPECT_THAT(CheckKilledStream(bytes, "hungtask"), IsOk());
+  // The kill may land in the middle of a frame: the whole frames still answer.
+  bytes +=
+      EncodeFlightFrame(1, Page(11, PrintEvent(0, "cccccccc"))).substr(0, 7);
+  EXPECT_THAT(CheckKilledStream(bytes, "hungtask"), IsOk());
+}
+
+TEST(FlightRecorderKilledTest, RefusesAStreamWithoutTheHungTasksEvent) {
+  EXPECT_THAT(CheckKilledStream(Stream(kSetup, Pages(), ""), "hungtask"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("no event of hungtask")));
+}
+
+TEST(FlightRecorderKilledTest, RefusesAStreamWithNoSetupRecord) {
+  EXPECT_THAT(CheckKilledStream(
+                  EncodeFlightFrame(0, Page(10, PrintEvent(0, "hungtask"))),
+                  "hungtask"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("no setup record")));
+}
+
+TEST(FlightRecorderKilledTest, RefusesAStreamThatWasStoppedBeforeTheKill) {
+  EXPECT_THAT(
+      CheckKilledStream(
+          Stream(kSetup,
+                 EncodeFlightFrame(0, Page(10, PrintEvent(0, "hungtask"))),
+                 kStats),
+          "hungtask"),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("has a stats record")));
+}
+
+TEST(FlightRecorderKilledTest, RefusesAStreamThatDoesNotDecode) {
+  std::string bytes = Stream(kSetup, Pages(), "");
+  bytes[0] ^= 0x01;
+  EXPECT_THAT(CheckKilledStream(bytes, "hungtask"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("the stream does not decode")));
+}
+
 }  // namespace
 }  // namespace dcfs::testonly

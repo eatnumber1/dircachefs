@@ -29,6 +29,14 @@ absl::Status CheckRecorderStream(std::string_view bytes);
 // stream's records: CheckRecorderStream does.
 absl::Status CheckMarkers(std::string_view bytes, int cpus, int per_cpu);
 
+// Ok when the stream of a run that was killed (QEMU ended by --kill-on or the
+// time limit, so the recorder never stopped) has a setup record, no stats
+// record, and an event whose payload holds `comm`: the hung task's
+// sched_switch, whose prev_comm or next_comm is its name. Whole frames count
+// and a frame cut by the kill is ignored. Otherwise InvalidArgument naming
+// every one of those that failed, separated by "; ".
+absl::Status CheckKilledStream(std::string_view bytes, std::string_view comm);
+
 // Ok when the stream is empty: the check of a guest whose recorder was made to
 // fail (dcfs_flight_recorder=fail, test/qemu/guest/flight_recorder.cc), which
 // must have sent nothing.
