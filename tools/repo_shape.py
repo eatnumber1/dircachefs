@@ -4495,8 +4495,8 @@ def check_capture_file(site, capture, cap_lines):
                 site,
                 "quotes capture=%s, whose header before '---' has a line "
                 "not in 'key: value' form (%r)" % (capture, hline),
-                "write only command:, cwd:, exit: and date: header lines "
-                "before '---' in %s" % capture,
+                "write each header line of %s before '---' as 'key: value'"
+                % capture,
                 EVIDENCE_CAPTURES_RULE), None
         fields[m.group(1)] = m.group(2)
     missing = [k + ":" for k in CAPTURE_HEADER_KEYS
