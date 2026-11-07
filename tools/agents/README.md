@@ -1858,7 +1858,7 @@ admission: a gate that can take it again and again takes it.
 **The queue in front of admission** (`gate_queue.py`, `gate_queue_test.py`;
 2026-11-07). The wake-up order of admission left a land's full claim waiting
 two hours on 2026-11-06 (19 gates competing, nothing landed for three). A claim
-now takes a ticket (a file in `queue/`, or `queue-land/` for the pre-merge
+takes a ticket (a file in `queue/`, or `queue-land/` for the pre-merge
 run, with an exclusive flock held while the claim lives) and calls for
 admission only when no live ticket of its class is below its own; it waits on
 the nearest live one with a blocking flock, and the kernel wakes it when that
@@ -1868,8 +1868,8 @@ admitted, and any other claim takes it exclusive, at the head of its queue,
 before it calls for admission: it passes only while no land waits. So a land
 waits for at most the claim that already called for admission. The waits are
 not steps of `formal/gate.tla` (they stutter); `formal/gate_order.tla` models
-them, with the two known bugs `unordered` (today's race) and `fifoOnly` (no
-land priority). The refinement of the model by the code is checked by the
+them, with the two known bugs `unordered` (any waiter passes) and `fifoOnly`
+(no land priority). The refinement of the model by the code is checked by the
 tests, not by TLC.
 
 **The wait.** The call that waits is the kernel's own: a blocked

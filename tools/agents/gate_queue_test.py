@@ -37,7 +37,15 @@ class TurnTest(unittest.TestCase):
         self.directory = os.path.join(tmp.name, "slots")
         self.threads = []
         self.turns = threading.Condition()
+        self.releases = []
         self.addCleanup(self.join)
+        # Cleanups run last in, first out: the releases are set before the
+        # join, so a failed assertion ends the claims instead of hanging.
+        self.addCleanup(self.release_all)
+
+    def release_all(self):
+        for release in self.releases:
+            release.set()
 
     def join(self):
         for thread in self.threads:
@@ -49,6 +57,7 @@ class TurnTest(unittest.TestCase):
         from elapsed time). `entered` gets the name when the claim has its
         turn; the claim keeps it until `release` is set."""
         blocked = Blocked(self.turns)
+        self.releases.append(release)
 
         def flock(fd, operation):
             path = os.readlink("/proc/self/fd/%d" % fd)

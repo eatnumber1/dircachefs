@@ -526,9 +526,12 @@ if sys.argv[4] == "join":
             lands.append(land)
             raise Stop
 
-        for argv, land in ((["bazel", "test", "--config=presubmit", "//..."],
-                            True),
-                           (["bazel", "test", "//tools/..."], False)):
+        # A Bazel that is not there: weight() reads the arguments and runs no
+        # query for a label that names one package, and no command runs.
+        missing = "/missing/bazel"
+        for argv, land in (
+                ([missing, "test", "--config=presubmit", "//..."], True),
+                ([missing, "test", "//tools/agents:x"], False)):
             with self.subTest(argv=argv):
                 lands.clear()
                 with mock.patch.object(self.gate, "reserve", reserve):

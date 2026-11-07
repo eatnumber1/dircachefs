@@ -19,7 +19,7 @@ ends its ticket. The choice under test is who may `Pass`:
 | Bug | Who passes | Fails |
 |---|---|---|
 | none | the head of `nlq`, while the land does not wait; the land at once | nothing |
-| `unordered` | any waiter (today's race) | `LandRuns` |
+| `unordered` | any waiter | `LandRuns` |
 | `fifoOnly` | the head of `nlq`, whether or not the land waits | `LandAhead` |
 
 `LandAhead`: no non-land passes while the land waits. `OneAhead`: at most one

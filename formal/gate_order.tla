@@ -18,9 +18,9 @@
 (* (at most one non-land has passed and not been admitted: the claim the   *)
 (* land may have to wait for), LandRuns (the land runs, though the small   *)
 (* claims come back for ever) and OtherRuns (they run too: the land comes  *)
-(* once). Bug "unordered" is today's race (any waiter passes): LandRuns    *)
-(* fails. Bug "fifoOnly" has no land priority (the head passes though the  *)
-(* land waits): LandAhead fails. Every step is weakly fair.                *)
+(* once). Bug "unordered" is the wake-up order (any waiter passes):        *)
+(* LandRuns fails. Bug "fifoOnly" has no land priority (the head passes    *)
+(* though the land waits): LandAhead fails. Every step is weakly fair.     *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 

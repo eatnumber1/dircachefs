@@ -55,7 +55,8 @@ def _wait_for_turn(queue, mine, flock):
                 live.append(before)
                 continue
             # Its owner is gone: remove the file while holding its lock (a
-            # claim that found it first has removed it already).
+            # claim that found it first, or the owner, has removed it
+            # already).
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(os.path.join(queue, entry))
             before.close()
