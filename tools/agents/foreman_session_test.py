@@ -39,6 +39,12 @@ class InboxTest(unittest.TestCase):
         self.lane = os.path.join(self.root, "lane")
         os.makedirs(self.lane)
         self.environ = {"PATH": os.environ["PATH"], "HOME": self.root}
+        # No test here runs a real scan (/proc, Main's checkout, the ledger
+        # flock) unless it patches after_event itself.
+        patcher = unittest.mock.patch.object(
+            liveness_scan, "after_event", lambda cache_dir, environ: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def coordinator(self, kind="claude", session=True):
         """A saved coordinator of `kind` and its fake CLI: (state, fake)."""
@@ -749,6 +755,18 @@ class InboxTest(unittest.TestCase):
 
         turn, = fixture.calls(fake)
         self.assertIn("m1", turn["text"])
+
+    def test_a_drainer_started_by_a_suppressed_send_still_scans(self):
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        lock = foreman_session.try_lock(files)
+        environ = dict(self.environ, **{liveness_scan.SUPPRESS: "1"})
+        bins = {"opencode": fake, "claude": fake, "agy": fake}
+        with unittest.mock.patch.object(
+                foreman_session.subprocess, "Popen") as popen:
+            foreman_session.start_drainer(files, lock, environ, bins)
+        self.assertNotIn(liveness_scan.SUPPRESS, popen.call_args.kwargs["env"])
+        self.assertEqual("1", environ[liveness_scan.SUPPRESS])
 
     def test_a_send_scans_after_it_queued_its_message(self):
         state, fake = self.coordinator()

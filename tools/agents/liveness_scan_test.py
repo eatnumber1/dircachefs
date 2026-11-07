@@ -47,7 +47,7 @@ class Fixture(unittest.TestCase):
 
     def foreman(self, name="foreman-9", mode=None, unread=(), marked=(),
                 events=({"type": "result"},), log=(), turns_newer=True,
-                lane="/l"):
+                lane="/l", unread_at=4000):
         """A session of NAME; returns its STATE path."""
         state = os.path.join(self.dir, name + ".session.json")
         data = {"lane": lane, "model": "m", "backend": "claude",
@@ -59,7 +59,9 @@ class Fixture(unittest.TestCase):
         inbox = state + ".inbox"
         os.makedirs(inbox, exist_ok=True)
         for n in list(unread) + list(marked):
-            open(os.path.join(inbox, "%020d" % n), "w").close()
+            name = os.path.join(inbox, "%020d" % n)
+            open(name, "w").close()
+            os.utime(name, (unread_at,) * 2)
         with open(state + ".mark", "w") as f:
             f.write(" ".join("%020d" % n for n in marked))
         with open(state + ".turns.jsonl", "w") as f:
@@ -91,7 +93,14 @@ class HeldTest(Fixture):
         [f] = self.found([drainer(10, state), claude(11, 10)], "P1")
         self.assertEqual(("foreman-9", "foreman-18"),
                          (f.foreman, f.owner))
-        self.assertEqual(("kill", 11), f.remedy)
+        self.assertEqual(("kill", claude(11, 10)), f.remedy)
+
+    def test_a_message_that_arrived_after_the_result_is_not_held(self):
+        # A broadcast reaches foremen one by one; the drainer has yet to
+        # read this one, so the idle CLI is not stuck.
+        state = self.foreman(unread=[1], unread_at=7000)
+        self.assertEqual([], self.found([drainer(10, state),
+                                         claude(11, 10)], "P1"))
 
     def test_a_live_tool_child_means_not_idle(self):
         state = self.foreman(unread=[1])
@@ -273,7 +282,7 @@ class ScanTest(Fixture):
         self.assertEqual([], self.sent + self.killed)
         self.run_scan(procs)
         self.run_scan(procs)
-        self.assertEqual([11], self.killed)
+        self.assertEqual([claude(11, 10)], self.killed)
         [(to, text)] = self.sent
         self.assertEqual(LAMPORT, to)
         self.assertIn("foreman-9", text)
@@ -317,6 +326,22 @@ class ScanTest(Fixture):
                       self.ledger, self.log, LAMPORT, send=flaky,
                       kill=self.killed.append)
         self.assertEqual(1, len(self.sent))
+
+    def test_a_turn_that_ended_between_report_and_kill_is_left_alone(self):
+        state = self.foreman(unread=[1])
+        procs = [drainer(10, state), claude(11, 10)]
+        self.run_scan(procs)
+
+        def send(to, text):
+            self.sent.append((to, text))
+            with open(state + ".turns.jsonl", "a") as f:
+                f.write(json.dumps({"type": "result"}) + "\n")
+
+        scan.scan(self.dir, procs, (), scan.MainInfo(MAIN, MAIN_MTIME),
+                  self.ledger, self.log, LAMPORT, send=send,
+                  kill=self.killed.append)
+        self.assertEqual(1, len(self.sent))
+        self.assertEqual([], self.killed)
 
 
 class HookTest(Fixture):
@@ -377,6 +402,17 @@ class ClaimedRunTest(Fixture):
         self.assertEqual(1, len(self.found([drainer(10, state), cli],
                                            "P7")))
 
+    def test_a_lane_spelled_through_a_symlink_matches_the_real_cwd(self):
+        real = os.path.join(self.dir, "real")
+        os.makedirs(real)
+        link = os.path.join(self.dir, "link")
+        os.symlink(real, link)
+        state = self.foreman(events=[{"type": "result", "result": CLAIM}],
+                             lane=link)
+        procs = [drainer(10, state), claude(11, 10),
+                 Proc(40, 1, 2003.0, ["make"], real)]
+        self.assertEqual([], self.found(procs, "P7"))
+
     def test_a_process_of_another_lane_is_not_a_run(self):
         state = self.claiming()
         other = Proc(99, 1, 2003.0, ["bazel", "test"], cwd="/lane/90")
@@ -399,16 +435,17 @@ class ClaimedRunTest(Fixture):
 
 class VerifiedKillTest(unittest.TestCase):
 
-    def run_kill(self, procs):
+    def run_kill(self, procs, proc=None):
         killed = []
         error = None
         try:
-            scan.verified_kill(11, lambda: procs, killed.append)
+            scan.verified_kill(proc or claude(11, 10), lambda: procs,
+                               killed.append)
         except OSError as e:
             error = e
         return killed, error
 
-    def test_a_cli_child_of_a_drainer_is_killed(self):
+    def test_the_cli_seen_is_killed(self):
         killed, error = self.run_kill([drainer(10, "/s"), claude(11, 10)])
         self.assertEqual(([11], None), (killed, error))
 
@@ -418,8 +455,18 @@ class VerifiedKillTest(unittest.TestCase):
         self.assertEqual([], killed)
         self.assertIsNotNone(error)
 
-    def test_a_cli_whose_parent_is_no_drainer_is_not_killed(self):
-        killed, error = self.run_kill([tool(10, 1, ["sh"]), claude(11, 10)])
+    def test_a_pid_reused_as_another_drainers_cli_is_not_killed(self):
+        # Foreman A's CLI exited; foreman B's drainer started a new CLI
+        # under the same pid, with a later start time and another parent.
+        procs = [drainer(10, "/a"), drainer(20, "/b"),
+                 claude(11, 20, start=2500.0)]
+        killed, error = self.run_kill(procs)
+        self.assertEqual([], killed)
+        self.assertIsNotNone(error)
+
+    def test_a_cli_with_a_child_now_is_not_killed(self):
+        procs = [drainer(10, "/s"), claude(11, 10), tool(12, 11)]
+        killed, error = self.run_kill(procs)
         self.assertEqual([], killed)
         self.assertIsNotNone(error)
 
