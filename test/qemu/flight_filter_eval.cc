@@ -100,16 +100,16 @@ class Evaluator {
                             &number)) {
         return Error("expected a number");
       }
-      matches = (field == "prev_pid" ? event_.prev_pid : event_.next_pid) ==
-                number;
+      matches =
+          (field == "prev_pid" ? event_.prev_pid : event_.next_pid) == number;
     } else if (field == "prev_comm" || field == "next_comm") {
       if (!Eat("\"")) return Error("expected a quoted string");
       size_t end = text_.find('"', pos_);
       if (end == std::string_view::npos) return Error("unterminated string");
       std::string_view value = text_.substr(pos_, end - pos_);
       pos_ = end + 1;
-      matches = (field == "prev_comm" ? event_.prev_comm : event_.next_comm) ==
-                value;
+      matches =
+          (field == "prev_comm" ? event_.prev_comm : event_.next_comm) == value;
     } else {
       return Error(absl::StrCat("unknown field ", field));
     }

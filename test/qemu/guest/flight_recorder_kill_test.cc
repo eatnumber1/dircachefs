@@ -69,11 +69,14 @@ TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
   ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
   if (child == 0) {
     mine.Close().IgnoreError();
+    // A name that did not take would leave the file without the event, as a
+    // flake would: the child ends at once instead (the parent still holds the
+    // pair's other end, so its read then waits for the test's time limit).
     auto comm = backing::Openat(DirFd::Cwd(), "/proc/self/comm", O_WRONLY);
-    if (comm.ok()) {
-      backing::Write(*comm, testonly::kFlightHungComm.data(),
-                     testonly::kFlightHungComm.size())
-          .IgnoreError();
+    if (!comm.ok() || !backing::Write(*comm, testonly::kFlightHungComm.data(),
+                                      testonly::kFlightHungComm.size())
+                           .ok()) {
+      syscalls::_exit(1);
     }
     // Named: tell the parent, then block in a read nobody answers.
     char byte = 'r';

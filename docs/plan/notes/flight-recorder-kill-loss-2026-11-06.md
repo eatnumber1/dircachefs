@@ -74,3 +74,18 @@ before the kill marker. Without the call 3 of 30 runs lacked the event; with
 two flushes 3 of 100; with five flushes 0 of 100. The guest `init` has no
 watchdog of its own (the host kills QEMU at the time limit), so there is no
 init path to call it from.
+
+## Cause of the remaining misses (2026-11-07)
+
+The misses that five flushes left (2 to 6 runs in 100) were not a loss in the
+recorder, the port or QEMU: the ring was empty after every flush and the host
+decoded as many events as the guest had read. The recorder's own filter
+dropped the event. It excluded every switch whose next task was `khvcd` (to
+break the recorder-to-`khvcd` feedback), and the hung child's block is such a
+switch whenever `khvcd` runs next, which depends on scheduling and host load.
+The filter now keeps a switch to `khvcd` only from the kill test's named child
+(`FlightSchedSwitchFilter`, test/qemu/guest/flight_recorder.h); the host test
+test/qemu/flight_filter_test.cc pins it. The cause is from the filter's text
+and the kernel's commit-time discard (trace_events_filter.c, Linux v6.18.59),
+read by a model and not re-read here; the kill test has one passing run on the
+fix and no rate is claimed.

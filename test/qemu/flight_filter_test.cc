@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // The recorder's sched_switch filter (test/qemu/guest/flight_recorder.h,
-// FlightSchedSwitchFilter) must keep the switch that ends a task's run when
-// the console driver's thread runs next, and drop the recorder's own switches
-// and the idle task's wake of the console driver (S1.2e: the kill test lost
-// its hung task's last switch in 2 to 6 runs in 100, when khvcd ran next).
+// FlightSchedSwitchFilter) must keep the kill test's hung task's switch to the
+// console driver's thread (the kill test lost it in 2 to 6 runs in 100, when
+// khvcd ran next), and drop every other switch to khvcd, the recorder's own
+// switches among them: a busy task's switch to khvcd would wake the recorder,
+// whose write wakes khvcd again, for as long as the task runs.
 #include <sys/types.h>
 
 #include <string>
@@ -31,6 +32,14 @@ TEST(FlightFilterTest, KeepsTheHungTasksSwitchToTheConsoleDriver) {
                         .prev_comm = std::string(kFlightHungComm),
                         .next_comm = "khvcd"};
   EXPECT_THAT(FilterAdmits(Filter(), event), IsOkAndHolds(true));
+}
+
+TEST(FlightFilterTest, DropsABusyTasksSwitchToTheConsoleDriver) {
+  SwitchFields event = {.prev_pid = 91,
+                        .next_pid = kKhvcdPid,
+                        .prev_comm = "run",
+                        .next_comm = "khvcd"};
+  EXPECT_THAT(FilterAdmits(Filter(), event), IsOkAndHolds(false));
 }
 
 TEST(FlightFilterTest, KeepsAnOrdinarySwitch) {
