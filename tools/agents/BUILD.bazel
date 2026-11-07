@@ -414,6 +414,29 @@ py_test(
     deps = [":minimax_meter_lib"],
 )
 
+# The local forwarder that lets a sandboxed Claude CLI use the Anthropic API
+# key without holding it, and charges each reply to the credit ledger. The
+# test uses a fake upstream and a sentinel key; no network, no real key.
+py_library(
+    name = "api_proxy_lib",
+    srcs = ["api_proxy.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":api_credit_lib"],
+)
+
+py_test(
+    name = "api_proxy_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["api_proxy_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":api_credit_lib",
+        ":api_proxy_lib",
+    ],
+)
+
 # The monthly Anthropic API credit: the cost of each of our API runs, summed
 # since the credit last renewed (the 7th). The test reaches no network.
 py_library(

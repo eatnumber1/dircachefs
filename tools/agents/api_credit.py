@@ -102,8 +102,13 @@ def record(path, when, model, cost_usd, run):
     row = {"when": format_time(when), "model": model,
            "cost_usd": cost_usd, "run": run}
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row, sort_keys=True) + "\n")
+    line = (json.dumps(row, sort_keys=True) + "\n").encode()
+    # One write on an O_APPEND descriptor: concurrent runs do not interleave.
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(fd, line)
+    finally:
+        os.close(fd)
 
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
