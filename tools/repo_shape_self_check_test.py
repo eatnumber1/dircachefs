@@ -2949,6 +2949,157 @@ class TestTierTest(unittest.TestCase):
         self.assertIn("see docs/rules/style/test-tiers.md", problems[0])
 
 
+class EvidenceFromCapturesTest(unittest.TestCase):
+    """evidence_from_captures: every `capture=PATH` fenced block in a tracked
+    Markdown file under docs/ is a consecutive, byte-identical excerpt of the
+    tracked capture file `PATH`
+    (docs/rules/process/evidence-from-captures.md)."""
+
+    RULE = "docs/rules/process/evidence-from-captures.md"
+    CAPTURE = "docs/plan/notes/n/captures/run.txt"
+    DOC = "docs/plan/notes/n.md"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = self.dir.name
+
+    @staticmethod
+    def capture_text(body="line one\nline two\nline three\n",
+                     command="echo ok", cwd="/tmp/lane", exit_code="0",
+                     date="2026-11-06T00:00:00Z", keys=None):
+        fields = [("command", command), ("cwd", cwd), ("exit", exit_code),
+                  ("date", date)]
+        if keys is not None:
+            fields = [(k, v) for k, v in fields if k in keys]
+        header = "".join("%s: %s\n" % kv for kv in fields)
+        return header + "---\n" + body
+
+    @classmethod
+    def fence(cls, block, info=None):
+        if info is None:
+            info = "capture=" + cls.CAPTURE
+        return "# Note\n\n```%s\n%s```\n" % (info, block)
+
+    def problems(self, files, tracked=None):
+        for path, text in files.items():
+            write(self.root, path, text)
+        if tracked is None:
+            tracked = sorted(files)
+        return repo_shape.evidence_from_captures(self.root, tracked=tracked)
+
+    def one_problem(self, files, *needles, tracked=None, line=3):
+        problems = self.problems(files, tracked=tracked)
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(
+            problems[0].startswith("%s:%d: " % (self.DOC, line)),
+            problems[0])
+        for needle in needles + ("; fix: ", "; see " + self.RULE):
+            self.assertIn(needle, problems[0])
+        return problems[0]
+
+    def test_a_clean_quoted_block_passes(self):
+        doc = (self.fence("line one\nline two\n") +
+               "\n```capture=%s\nline three\n```\n" % self.CAPTURE)
+        self.assertEqual([], self.problems({
+            self.DOC: doc,
+            self.CAPTURE: self.capture_text(),
+        }))
+
+    def test_a_retyped_line_is_reported(self):
+        self.one_problem({
+            self.DOC: self.fence("line one\nline TWO\n"),
+            self.CAPTURE: self.capture_text(),
+        }, self.CAPTURE, "byte-identical")
+
+    def test_a_crlf_difference_is_reported(self):
+        self.one_problem({
+            self.DOC: self.fence("line one\nline two\n"),
+            self.CAPTURE: self.capture_text(
+                body="line one\r\nline two\r\nline three\r\n"),
+        }, self.CAPTURE, "byte-identical")
+
+    def test_a_block_spanning_two_non_adjacent_runs_is_reported(self):
+        self.one_problem({
+            self.DOC: self.fence("line one\nline three\n"),
+            self.CAPTURE: self.capture_text(),
+        }, self.CAPTURE, "consecutive")
+
+    def test_a_missing_capture_is_reported(self):
+        gone = "docs/plan/notes/n/captures/gone.txt"
+        self.one_problem({
+            self.DOC: self.fence("line one\n", "capture=" + gone),
+        }, gone, "not a tracked file")
+
+    def test_an_untracked_capture_is_reported(self):
+        self.one_problem({
+            self.DOC: self.fence("line one\n"),
+            self.CAPTURE: self.capture_text(),
+        }, self.CAPTURE, "not a tracked file", tracked=[self.DOC])
+
+    def test_an_empty_block_is_reported(self):
+        self.one_problem({
+            self.DOC: self.fence(""),
+            self.CAPTURE: self.capture_text(),
+        }, self.CAPTURE, "empty")
+
+    def test_a_header_missing_each_of_the_four_keys_is_reported(self):
+        all_keys = ("command", "cwd", "exit", "date")
+        for missing in all_keys:
+            with self.subTest(missing=missing):
+                kept = [k for k in all_keys if k != missing]
+                self.one_problem({
+                    self.DOC: self.fence("line one\n"),
+                    self.CAPTURE: self.capture_text(keys=kept),
+                }, self.CAPTURE, missing + ":")
+        self.one_problem({
+            self.DOC: self.fence("line one\n"),
+            self.CAPTURE: "line one\n",
+        }, self.CAPTURE, "---")
+
+    def test_a_bazel_capture_requires_per_target_lines(self):
+        commands = (
+            "bazel test //tools:repo_shape_self_check_test",
+            "python3 -I tools/agents/bazel_gate.py bazel test //tools:x_test",
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                self.one_problem({
+                    self.DOC: self.fence("INFO: Build completed\n"),
+                    self.CAPTURE: self.capture_text(
+                        body="INFO: Build completed\n", command=command),
+                }, self.CAPTURE, "PASSED")
+                self.assertEqual([], self.problems({
+                    self.DOC: self.fence(
+                        "//tools:x_test (cached) PASSED in 0.1s\n"),
+                    self.CAPTURE: self.capture_text(
+                        body="//tools:x_test (cached) PASSED in 0.1s\n",
+                        command=command),
+                }))
+
+    def test_a_non_bazel_capture_needs_no_bazel_status_line(self):
+        self.assertEqual([], self.problems({
+            self.DOC: self.fence("M tools/repo_shape.py\n"),
+            self.CAPTURE: self.capture_text(
+                body="M tools/repo_shape.py\n", command="git status -s"),
+        }))
+
+    def test_an_unmarked_fence_and_an_unrelated_info_string_are_clean(self):
+        doc = ("# Note\n\n```\nretyped output\n```\n\n"
+               "```python\nprint('ok')\n```\n")
+        self.assertEqual([], self.problems({self.DOC: doc}))
+
+    def test_a_block_in_a_generated_page_or_carried_copy_is_skipped(self):
+        write(self.root, "tools/carried_copies.txt",
+              "docs/up.md | unmodified | x | y | " + "0" * 64 + "\n")
+        bad = self.fence("retyped\n", "capture=docs/gone.txt")
+        self.assertEqual([], self.problems({
+            "docs/style.md": repo_shape.GENERATED_MARKER + " -->\n" + bad,
+            "docs/up.md": bad,
+            "README.md": bad,
+        }))
+
+
 # The shrink-only lists of the comment rules.
 NEW_LISTS = ("repo_shape_step_numbers.txt", "repo_shape_comment_blocks.txt",
              "repo_shape_first_person.txt", "repo_shape_shell_files.txt",
@@ -3130,6 +3281,16 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
             "tier picked from its measured duration; "
             "see docs/rules/style/test-tiers.md"]),
                          (code, out.splitlines()))
+
+    def test_a_marked_capture_block_with_a_missing_capture_fails(self):
+        write(self.root, "docs/a.md",
+              "# Note\n\n```capture=docs/captures/gone.txt\nout\n```\n")
+        code, out = self.run_cli()
+        self.assertEqual(1, code, out)
+        self.assertEqual(1, len(out.splitlines()), out)
+        self.assertTrue(out.startswith("docs/a.md:3: "), out)
+        self.assertIn("docs/captures/gone.txt", out)
+        self.assertIn("see docs/rules/process/evidence-from-captures.md", out)
 
     def test_a_new_long_comment_block_fails(self):
         write(self.root, "dcfs/a.cc", "// SPDX-License-Identifier: MIT\n\n" +
@@ -4124,7 +4285,7 @@ TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans",
                      "rule_anchor_links", "waiting_loops",
                      "bazel_through_the_gate", "shell_in_the_tree",
                      "model_ids", "ascii_only", "kernel_citation_form",
-                     "explicit_test_tier"})
+                     "explicit_test_tier", "evidence_from_captures"})
 EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
@@ -4190,6 +4351,8 @@ MUTATIONS = {
         root, "dcfs/cite.cc", "// fs/ext4/namei.c\n"),
     "explicit_test_tier": lambda root: write(
         root, "tools/BUILD.bazel", 'sh_test(name = "a", size = "small")\n'),
+    "evidence_from_captures": lambda root: write(
+        root, "docs/x.md", "```capture=docs/gone.txt\nx\n```\n"),
     "long_comment_blocks": lambda root: write(
         root, "dcfs/block.cc", "// c\n" * 11 + "int x;\n"),
     "first_person_in_docs": lambda root: write(
