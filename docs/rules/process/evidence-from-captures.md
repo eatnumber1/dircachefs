@@ -23,9 +23,9 @@ quotes its capture or names its path, and pastes nothing from memory.
 
 - **The capture.** Made by `tee` or by the capture helper, never by hand.
   Its header records the command, the working directory, the exit status and
-  the date, and nothing else. A Bazel test capture also keeps Bazel's own
-  per-target lines in its body, which say whether a test ran or was served
-  from the cache ("(cached) PASSED"); no header field says it.
+  the date. A Bazel test capture also keeps Bazel's own per-target lines in
+  its body, which say whether a test ran or was served from the cache
+  ("(cached) PASSED"); no header field says it.
 - **Where it lives.** `docs/plan/notes/NAME/captures/` for a note
   `docs/plan/notes/NAME.md`; beside any other document in a `captures/`
   directory of its own.
