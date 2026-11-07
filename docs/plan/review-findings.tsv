@@ -1862,3 +1862,7 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-07	F577	3	dcfs-reviewer/claude-opus-5-5/low	nit	correctness		tools/agents/slice_score.py:219	write_table raised IndexError on an empty table file	no	fixed 098656306
 2026-11-07	F577	3	dcfs-reviewer/claude-opus-5-5/low	nit	correctness		tools/agents/slice_score.py:229	a failed write left the .tmp file behind	no	fixed 098656306
 2026-11-07	F577	4	dcfs-style-reviewer/glm-5.3-flash/default	none				clean review	no	open
+2026-11-07	0.0-external-suites-brief	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	7 Prose (decision names maker and date)	docs/plan/efforts/external-suites/brief.md:3	"russ's approval (Yes to all)" has no date for russ's reply	no	fixed e28475d4
+2026-11-07	0.0-external-suites-brief	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	7 Prose / effort index links not copies	docs/plan/efforts/external-suites/brief.md:13	rule behave-like-backing not linked	no	fixed e28475d4
+2026-11-07	0.0-external-suites-brief	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	7 Markdown style (code spans for paths)	docs/plan/efforts/external-suites/brief.md:46	Reading list gives paths bare	could	fixed e28475d4
+2026-11-07	0.0-external-suites-brief	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	question: brief restates slice state and standing rules (Q1)	docs/plan/efforts/external-suites/brief.md:18	prose slice state duplicates the slice table	no	question
