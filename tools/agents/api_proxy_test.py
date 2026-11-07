@@ -303,10 +303,9 @@ class ForwardTest(ProxyCase):
             dict(body, service_tier="standard_only"), separators=(",", ":"),
             ensure_ascii=False).encode())
 
-
     def test_a_lone_surrogate_goes_up_escaped(self):
         # JSON lets a string hold "\ud800", which has no UTF-8 bytes: the
-        # body goes up with ASCII escapes, as the client sent it.
+        # body goes up in ASCII escapes.
         body = {**BODY, "messages": [{"role": "user", "content": "\ud800"}]}
         proxy = self.start()
 
@@ -316,6 +315,7 @@ class ForwardTest(ProxyCase):
         self.assertEqual(self.upstream.requests[0][3], json.dumps(
             dict(body, service_tier="standard_only"),
             separators=(",", ":")).encode())
+
 
 class LedgerTest(ProxyCase):
 
