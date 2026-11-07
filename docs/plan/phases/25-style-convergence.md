@@ -1357,38 +1357,47 @@ the benchmark checks its cost, and the result goes in a note under
   load cannot move; wall-clock time may be reported but never decides).
   `/sys/block/<disk>/stat` counts completed requests and flushes after request
   merging and flush coalescing (which vary with host load) and has no `REQ_FUA`
-  counter. Instead, capture in the guest around the sync-point call via tracefs
-  (`test/qemu/guest/tracefs.h:Tracefs`, filtered to the backing device) and
-  `/proc/vmstat`:
-  - client file data pages written back (`/proc/vmstat` `nr_written` delta and
-    non-`REQ_META` write sectors at `block:block_bio_queue`), to show
-    `syncfs`'s unrelated writeback (`0` pages for `N x fsync(dir_fd)` vs all
-    dirty client pages for `syncfs`);
+  counter, while `/proc/vmstat` `nr_written` is global across devices and counts
+  btrfs `btree_inode` metadata extent buffers alongside regular-file data.
+  Instead, capture in the guest around the sync-point call via tracefs
+  (`test/qemu/guest/tracefs.h:Tracefs`, filtered to the backing device):
+  - client regular-file data written back (non-`REQ_META` write sectors, `'W'`
+    without `'M'` in `rwbs` at `block:block_bio_queue`, and `sum(wrote)` from
+    `writeback:writeback_single_inode` on the backing BDI), to show `syncfs`'s
+    unrelated writeback (`0` sectors / `0` pages for `N x fsync(dir_fd)` vs all
+    dirty client pages for `syncfs` on ext4, xfs and btrfs);
   - bios at submission (`block:block_bio_queue`, before plug merging, scheduler
-    merging, splitting or flush coalescing) with their flags (`REQ_PREFLUSH`
-    and `REQ_FUA` in `rwbs`) and write sectors (`nr_sector`);
+    merging, splitting or flush coalescing) with their flags (`REQ_PREFLUSH`,
+    `REQ_FUA` and `REQ_META` in `rwbs`) and write sectors (`nr_sector`);
   - filesystem journal, log and tree-log commits (`jbd2:jbd2_start_commit` on
     ext4, `xfs:xfs_log_force` and `xfs:xlog_iclog_write` on xfs,
     `btrfs:btrfs_sync_log_enter` and `btrfs:btrfs_transaction_commit` on
     btrfs).
 - Defer or disable timer-driven and background kernel work before formatting and
-  mounting (page-cache writeback and XFS syncd/blockgc sysctls, `mkfs` and
-  mount options disabling lazy init, periodic commits and async discard, and a
-  256 MiB XFS log so dirty metadata stays below the CIL and AIL push thresholds
+  mounting (load `xfs` before writing `fs.xfs.*` sysctls, set page-cache
+  writeback and XFS syncd/blockgc sysctls, pass `mkfs` and mount options
+  disabling lazy init, periodic commits and async discard on ext4 and btrfs, and
+  format a 256 MiB XFS log so dirty metadata stays below the 25% AIL threshold
   and `xfsaild`'s push target remains zero; see
   [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md) for the
   kernel paths and settings). Fail the run if any tracefs ring-buffer overrun
-  or dropped event occurs, if any write bio, commit or dirty-page drop occurs
-  during setup before the sync-point window, if any bio in the window comes
-  from a background worker `comm` (`ext4lazyinit`, `xfsaild/*`,
-  `kworker/*-xfs-sync/*`, `kworker/*-xfs-reclaim/*`,
-  `kworker/*-xfs-blockgc/*`, `btrfs-transacti`, `btrfs-cleaner`,
-  `kworker/*-btrfs-discard*`), if any `kworker/*-writeback` bio or `nr_written`
-  delta occurs during `N x fsync(dir_fd)`, or during `syncfs` if any
-  `writeback:writeback_start` has `reason != "sync"` or ext4 records more than
-  one `jbd2:jbd2_start_commit` (the 100 ms `writeback_inodes_sb` cutoff or
-  unwritten-extent conversion split). Two runs of each case must give identical
-  deciding counts.
+  or dropped event occurs, if any write bio, commit (`jbd2:jbd2_start_commit`,
+  `xfs:xlog_iclog_write` including any background CIL push over
+  `XLOG_CIL_SPACE_LIMIT`, `btrfs:btrfs_transaction_commit`) or inode writeback
+  (`writeback:writeback_single_inode`) occurs during setup before the
+  sync-point window, if any bio in the window has a dedicated background
+  kthread `comm` (`ext4lazyinit`, `xfsaild/*`, `btrfs-transacti`,
+  `btrfs-cleaner`), if `workqueue:workqueue_execute_start` runs a background
+  worker (`ext4_discard_work`, `update_super_work`, `xfs_log_worker`,
+  `xfs_reclaim_worker`, `xfs_blockgc_worker`, `xfs_inodegc_worker`,
+  `btrfs_discard_workfn`, or `xfs:xfs_blockgc_worker` /
+  `xfs:xfs_inodegc_worker`), if during `N x fsync(dir_fd)` `wb_workfn`,
+  `writeback:writeback_start`, `writeback:writeback_pages_written`,
+  `writeback:writeback_single_inode` or non-`REQ_META` write bios fire, or
+  during `syncfs` if any `writeback:writeback_start` has `reason != "sync"` or
+  ext4 records more than one `jbd2:jbd2_start_commit` (the 100 ms
+  `writeback_inodes_sb` cutoff or unwritten-extent conversion split). Two runs
+  of each case must give identical deciding counts.
 - Verify the kernel paths traced in
   [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md): on
   ext4 and xfs the first directory `fsync` commits the running journal

@@ -51,7 +51,7 @@ and merge gates), and wall-clock time is a report.
 | Worst-case inputs | each operation has a listed worst-case family; a search finds the unlisted ones | the slope tests | model later: the worst state from 12.22 item 1 becomes a named family | 26.41 item 2a; 12.22 |
 | Query plans | no full-table SCAN without a recorded reason | the query-plan check | no | 26.41 item 1b (merged, `bcdcb173`) |
 | Working memory per request | zero slope in allocations or peak bytes between two sizes | allocation counts | yes: the model bounds the items buffered per request (`formal/README.md`, "Changing the model") | 26.41 item 3b |
-| Device I/O dcfs causes | per-test gates count at the syscall layer (not `/sys/block` completions); kernel-cost design benchmarks count submission-time bios (`block:block_bio_queue` flags and sectors), filesystem commits and `nr_written` pages with timer-driven work deferred and checked fail-closed | the cgroup and `/sys/block` counts redefined (gates); tracefs and `/proc/vmstat` (`25.28f.1`) | no | 25.28f.1; 26.41 item 6 |
+| Device I/O dcfs causes | per-test gates count at the syscall layer (not `/sys/block` completions); kernel-cost design benchmarks count submission-time bios (`block:block_bio_queue` flags and sectors), filesystem commits and client data writeback (`REQ_META`-filtered write sectors and `writeback:writeback_single_inode`) with timer-driven work deferred and checked fail-closed | the cgroup and `/sys/block` counts redefined (gates); tracefs (`25.28f.1`) | no | 25.28f.1; 26.41 item 6 |
 | CPU work | instructions retired, in a few dedicated scenarios; unheld without a PMU | the benchmark scenarios | no | 26.41 item 3; 17.4 |
 | Wall clock against main | a ratio from interleaved A/B runs on one host; reported only, never decides a design or gates a merge | the A/B benchmark | no | 26.41 item 4 |
 | Wall clock against the backing | a ratio per scenario, reported only, never decides or gates; the deciding measure is question 1's exact count (a warm hit makes no backing call) | `bench/` as it is today | no | none yet |
@@ -81,27 +81,34 @@ the code alone and start with their test.
    `syncfs` counts are known in advance (`N` against `1`); what decides the
    question is the exact submission-time and filesystem-level counts from
    [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md),
-   captured in the guest via tracefs (`test/qemu/guest/tracefs.h:Tracefs`) and
-   `/proc/vmstat`: client file data pages written back (`nr_written` delta and
-   non-`REQ_META` write sectors at `block:block_bio_queue`, showing `syncfs`'s
-   unrelated writeback), bios at submission (`block:block_bio_queue`, before
-   request merging and flush coalescing, with their `REQ_PREFLUSH` and
-   `REQ_FUA` flags and write sectors), and filesystem journal, log and
-   tree-log commits (`jbd2:jbd2_start_commit`, `xfs:xfs_log_force` and
-   `xfs:xlog_iclog_write`, `btrfs:btrfs_sync_log_enter` and
-   `btrfs:btrfs_transaction_commit`). The deciding measure must not depend on
-   load (russ, 2026-11-07: "Remember, it must not be load dependent"; "Only
-   deciding measures"); wall-clock time may be reported alongside the counts
-   but never decides. Pre-window setup defers or disables timer-driven and
-   background kernel work before formatting and mounting (including a 256 MiB
-   XFS log and `fs.xfs.xfssyncd_centisecs` set before mount so `xfsaild`'s
-   push target stays zero), and the guest harness fails closed on any tracefs
-   overrun, pre-sync write or commit, background worker bio (`ext4lazyinit`,
-   `xfsaild/*`, `xfs-sync`, `btrfs-transacti`, `btrfs-cleaner`, `writeback`)
-   or `syncfs` 100 ms writeback split, repeating each case for identical
-   deciding counts (the entry and research note have the details). Its
-   benchmark runs in a guest from Brooks's shell (workers' sandboxes have no
-   `/dev/kvm`); a worker writes it.
+   captured in the guest via tracefs (`test/qemu/guest/tracefs.h:Tracefs`):
+   client regular-file data written back (non-`REQ_META` write sectors at
+   `block:block_bio_queue` and `wrote` pages in
+   `writeback:writeback_single_inode`, showing `syncfs`'s unrelated writeback
+   without `/proc/vmstat` `nr_written`'s btrfs `btree_inode` metadata counts),
+   bios at submission (`block:block_bio_queue`, before request merging and
+   flush coalescing, with their `REQ_PREFLUSH`, `REQ_FUA` and `REQ_META` flags
+   and write sectors), and filesystem journal, log and tree-log commits
+   (`jbd2:jbd2_start_commit`, `xfs:xfs_log_force` and `xfs:xlog_iclog_write`,
+   `btrfs:btrfs_sync_log_enter` and `btrfs:btrfs_transaction_commit`). The
+   deciding measure must not depend on load (russ, 2026-11-07: "Remember, it
+   must not be load dependent"; "Only deciding measures"); wall-clock time may
+   be reported alongside the counts but never decides. Pre-window setup defers
+   or disables timer-driven and background kernel work before formatting and
+   mounting (loading `xfs` before setting `fs.xfs.xfssyncd_centisecs` and
+   sizing a 256 MiB XFS log so `xfsaild`'s push target stays zero), and the
+   guest harness fails closed on any tracefs overrun, pre-sync write or commit,
+   dedicated background kthread `comm` in `block:block_bio_queue`
+   (`ext4lazyinit`, `xfsaild/*`, `btrfs-transacti`, `btrfs-cleaner`),
+   background workqueue execution in `workqueue:workqueue_execute_start`
+   (`wb_workfn`, `ext4_discard_work`, `update_super_work`, `xfs_log_worker`,
+   `xfs_reclaim_worker`, `xfs_blockgc_worker`, `xfs_inodegc_worker`,
+   `btrfs_discard_workfn`) or writeback tracepoints (`writeback:writeback_start`,
+   `writeback:writeback_pages_written`, `writeback:writeback_single_inode`), or
+   `syncfs` 100 ms writeback split, repeating each case for identical deciding
+   counts (the entry and research note have the details). Its benchmark runs in
+   a guest from Brooks's shell (workers' sandboxes have no `/dev/kvm`); a
+   worker writes it.
 2. **12.20c (M1),** the cost invariants, after 12.20a (the kernel-boundary
    subject's).
 3. **26.41 (M2),** in its approved slice order (item 6 with 1c, then 1, 2,
