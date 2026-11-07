@@ -17,7 +17,7 @@ stay local. Handoffs are dated snapshots, not replacements for current rules.
 | Effort | Foreman |
 |---|---|
 | tooling | Hopper (was foreman-5) |
-| trial | Liskov (was foreman-7) |
+| namespace (was trial) | Liskov (was foreman-7; sub-foreman of Brooks from 2026-11-06) |
 | tests | Hoare (was foreman-8) |
 | containment | Dijkstra (was foreman-9) |
 | tracing | Floyd (was foreman-10) |
