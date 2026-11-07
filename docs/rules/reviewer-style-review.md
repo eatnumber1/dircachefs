@@ -300,6 +300,8 @@ the guide. A rule a check enforces is in
 
 ## Rules for every agent
 
+- [Quoted evidence comes from a committed
+  capture](/docs/rules/process/evidence-from-captures.md)
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
 
 ## dcfs style guide

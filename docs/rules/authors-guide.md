@@ -462,6 +462,8 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Two failures stop](/docs/rules/process/two-failures-stop.md)
 - [Report only observed](/docs/rules/process/report-only-observed.md)
+- [Quoted evidence comes from a committed
+  capture](/docs/rules/process/evidence-from-captures.md)
 - [Lane bazel server stays](/docs/rules/process/lane-bazel-server-stays.md)
 - [Stay in lane](/docs/rules/process/stay-in-lane.md)
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)

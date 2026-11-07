@@ -62,6 +62,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/report-design-decisions.md),
   [process](/docs/rules/process/lane-bazel-server-stays.md),
   [process](/docs/rules/process/foreground-commands.md)
+- Command output quoted in a committed document is a byte-exact excerpt of a
+  capture file committed beside it, in a fence whose info string is
+  capture=PATH, never retyped; a Bazel capture records whether each test ran or
+  was cached (Main, 2026-11-06, F597).
+  [process](/docs/rules/process/evidence-from-captures.md)
 - A writing worker reads only its lane and the approved trees; downloads, logs
   and scratch belong under the lane's .review/, and foreman gives every worker a
   lane-local TMPDIR (russ, 2026-10-25, approved "OK" in F190).

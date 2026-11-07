@@ -1,0 +1,43 @@
+---
+id: rule-evidence-from-captures
+kind: local
+mechanized: none
+audience: [author, orchestrator, style-review]
+strength: rule
+section: evidence-from-captures
+order: 10
+layout: block
+slice: [evidence]
+title: Quoted evidence comes from a committed capture
+index: process
+index_order: 145
+index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597).
+---
+
+**Command output quoted in a committed document is copied, byte for byte,
+from a capture file committed beside it, and never retyped** (Main,
+2026-11-06, `docs/plan/followups.tsv` row F597: "removes evidence retyped or
+fabricated findings"). This covers every Markdown file under `docs/`: output,
+diffs, tracebacks, test summaries and timings. A report that is not committed
+names its capture's path instead of pasting from memory.
+
+- **The capture.** Made by `tee` or by the capture helper, never by hand.
+  Its header records the command, the working directory, the exit status and
+  the date. A Bazel capture also keeps Bazel's own per-target lines, which say
+  whether a test ran or was served from the cache ("(cached) PASSED"); no
+  other capture needs a cache field.
+- **Where it lives.** `docs/plan/notes/NAME/captures/` for a note
+  `docs/plan/notes/NAME.md`; beside any other document in a `captures/`
+  directory of its own.
+- **The marker.** A fenced block whose info string is `capture=PATH`, PATH
+  relative to the repository root. Its lines are one run of consecutive lines
+  of that capture, unchanged; a second excerpt is a second block.
+- **Unmarked output.** Quoted output with no marker is a review finding, so
+  older documents need no baseline: only a marked block is checked.
+
+Why: Brooks's S1 worker retyped command output into its report. A quoted
+diff was not the patch it applied and named a symbol that does not exist; a
+traceback named another lane's output base; cached test results were shown
+as fresh runs. A capture taken by a tool and quoted by marker can be
+checked, and retyped text cannot. Until the check of F597 compares each
+marked block with its capture, reviewers apply the rule from this file.
