@@ -643,6 +643,60 @@ class UnpricedUsageTest(ProxyCase):
             self.assertIn("price", text)
         self.assertEqual(self.upstream.requests, [])
 
+    def test_a_request_for_a_non_standard_tier_or_beta_is_refused(self):
+        proxy = self.start()
+        cases = (
+            ({**BODY, "service_tier": "auto"}, {}),
+            ({**BODY, "service_tier": "priority"}, {}),
+            ({**BODY, "inference_geo": "us"}, {}),
+            ({**BODY, "inference_geo": "global"}, {}),
+            ({**BODY, "speed": "fast"}, {}),
+            (BODY, {"anthropic-beta": "fast-mode-2026-02-01"}),
+            (BODY, {"anthropic-beta": "some-new-beta-2026-10-01"}),
+        )
+        for body, headers in cases:
+            status, text = self.post(proxy, body=body, headers=headers)
+            self.assertEqual(status, 400, (body, headers))
+            self.assertIn("price", text)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_standard_only_request_goes_through(self):
+        proxy = self.start()
+
+        status, _ = self.post(proxy, body={**BODY,
+                                           "service_tier": "standard_only"})
+
+        self.assertEqual(status, 200)
+
+    def test_standard_usage_fields_are_priced(self):
+        usage = {"input_tokens": 1, "output_tokens": 60,
+                 "cache_creation_input_tokens": 5,
+                 "cache_read_input_tokens": 0,
+                 "cache_creation": {"ephemeral_5m_input_tokens": 5,
+                                    "ephemeral_1h_input_tokens": 0},
+                 "output_tokens_details": {"thinking_tokens": 50},
+                 "server_tool_use": {"web_search_requests": 0,
+                                     "web_fetch_requests": 0,
+                                     "code_execution_requests": 0},
+                 "service_tier": "standard", "inference_geo": "global",
+                 "speed": "standard"}
+        self.assertFalse(api_proxy.unpriced_usage(usage))
+        for key in ("service_tier", "inference_geo", "speed"):
+            self.assertFalse(api_proxy.unpriced_usage({key: None}), key)
+
+    def test_non_standard_usage_fields_are_unpriced(self):
+        for extra in ({"service_tier": "priority"},
+                      {"service_tier": "batch"},
+                      {"inference_geo": "us"},
+                      {"speed": "fast"},
+                      {"some_new_field": "on"},
+                      {"some_new_list": [1]},
+                      {"cache_creation": {"ephemeral_1h_input_tokens": 3}},
+                      {"server_tool_use": {"web_fetch_requests": 1}},
+                      {"output_tokens_details": {"other_tokens": 2}}):
+            usage = {"input_tokens": 1, "output_tokens": 1, **extra}
+            self.assertTrue(api_proxy.unpriced_usage(usage), extra)
+
     def test_a_reply_with_an_unpriced_usage_key_poisons_the_proxy(self):
         self.upstream.content_type = "application/json"
         self.upstream.body = json.dumps({"usage": {

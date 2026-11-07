@@ -33,10 +33,13 @@ What it does, and refuses:
 - The model of a request must have a price in the table, else 400: an
   unknown model is refused, not charged as zero. So is a request for what
   the table does not price: a server tool (web_search, web_fetch,
-  code_execution, mcp_servers), the one-hour cache write, the 1M-context
-  beta. A reply whose usage still carries a non-zero key the table does not
-  cover is charged what the table covers and then poisons the proxy: later
-  requests are 503, because the ledger would under-count. Poisoning writes
+  code_execution, mcp_servers), the one-hour cache write, any anthropic-beta
+  token not in ALLOWED_BETAS (none), and a service_tier, inference_geo or
+  speed other than the standard (STANDARD_REQUEST). A reply whose usage
+  still carries what the table does not price (a non-zero count it does not
+  cover, a tier other than the standard, a value of an unknown shape:
+  unpriced_usage) is charged what the table covers and then poisons the
+  proxy: later requests are 503, because the ledger would under-count. Poisoning writes
   a marker beside the ledger (api_credit.poison), so every later run on the
   ledger refuses too, until a human sets the ledger right and deletes it
   (api_credit.py, "Poisoned").
@@ -109,6 +112,30 @@ KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 # Reply headers passed back: a client that retries needs them.
 PASSED_BACK = ("retry-after", "x-should-retry", "request-id")
 SERVER_TOOLS = ("web_search", "web_fetch", "code_execution")
+# The anthropic-beta tokens passed on: none. Fast mode
+# (fast-mode-2026-02-01) is priced above the table, and a beta not read
+# about could be too; a token is added here only once its pricing is read
+# (https://platform.claude.com/docs/en/about-claude/pricing, 2026-11-07).
+ALLOWED_BETAS = ()
+# Request fields that pick a price, and the values the table prices; an
+# absent field is the standard. service_tier "auto" may use priority, whose
+# price is not documented; inference_geo "us" costs 1.1x; speed "fast" costs
+# a premium (https://platform.claude.com/docs/en/api/service-tiers and
+# https://platform.claude.com/docs/en/about-claude/pricing, read
+# 2026-11-07).
+STANDARD_REQUEST = {"service_tier": ("standard_only",),
+                    "inference_geo": (), "speed": ()}
+# The usage strings and the values priced at the table's rates (the same
+# pages): service_tier "priority" and "batch" (50% off) and inference_geo
+# "us" are not, nor is any other value; null is no tier.
+STANDARD_USAGE = {"service_tier": ("standard", None),
+                  "inference_geo": ("global", None),
+                  "speed": ("standard", None)}
+# Counts inside a usage object that a priced key already holds: the
+# five-minute cache write is cache_creation_input_tokens, and thinking
+# tokens are output_tokens.
+COUNTED_ELSEWHERE = {"cache_creation": ("ephemeral_5m_input_tokens",),
+                     "output_tokens_details": ("thinking_tokens",)}
 # Why a reply poisons the proxy.
 UNPRICED = "a reply used what the price table lacks"
 UNKNOWN = "a reply ended before its whole usage was seen"
@@ -175,8 +202,12 @@ def price_cost(prices, model, usage):
 
 def unpriced_request(body, headers):
     """Why the table cannot price this request, or None."""
-    if "context-1m" in (headers.get("anthropic-beta") or ""):
-        return "the 1M-context beta"
+    for beta in (headers.get("anthropic-beta") or "").split(","):
+        if beta.strip() and beta.strip() not in ALLOWED_BETAS:
+            return "the beta " + beta.strip()
+    for key, allowed in STANDARD_REQUEST.items():
+        if key in body and body[key] not in allowed:
+            return "%s %s" % (key, json.dumps(body[key]))
     if "mcp_servers" in body:
         return "mcp_servers"
     for tool in body.get("tools") or ():
@@ -196,19 +227,26 @@ def unpriced_request(body, headers):
     return None
 
 
+def is_zero_count(value):
+    return isinstance(value, (int, float)) and not isinstance(
+        value, bool) and value == 0
+
+
 def unpriced_usage(usage):
-    """True if `usage` has a non-zero count the table does not cover."""
+    """True if `usage` has what the table does not price: a non-zero count
+    it does not cover, a non-standard tier, or a value of a shape it does
+    not know."""
     for key, value in usage.items():
         if key in USAGE_KEYS:
             continue
-        if key == "cache_creation":
-            value = {k: v for k, v in (value or {}).items()
-                     if k != "ephemeral_5m_input_tokens"}
-        if isinstance(value, dict):
-            if unpriced_usage(value):
+        if key in STANDARD_USAGE:
+            if value not in STANDARD_USAGE[key]:
                 return True
-        elif isinstance(value, (int, float)) and not isinstance(
-                value, bool) and value:
+        elif isinstance(value, dict):
+            if unpriced_usage({k: v for k, v in value.items()
+                               if k not in COUNTED_ELSEWHERE.get(key, ())}):
+                return True
+        elif not (value is None or is_zero_count(value)):
             return True
     return False
 
