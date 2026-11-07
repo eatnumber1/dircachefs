@@ -40,5 +40,6 @@ Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
 traceback named another lane's output base; cached test results were shown
 as fresh runs. A capture taken by a tool and quoted by marker can be
-checked, and retyped text cannot. Until the check of F597 compares each
-marked block with its capture, reviewers apply the rule from this file.
+checked, and retyped text cannot. The check of F597 compares each
+marked block with the body of its capture; reviewers enforce the rest, the
+unmarked-output clause above.

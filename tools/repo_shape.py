@@ -4554,7 +4554,8 @@ def check_capture_block(root, tracked_set, site, capture, block):
             "quote one consecutive, byte-identical run of lines from %s" %
             capture,
             EVIDENCE_CAPTURES_RULE)
-    if not is_consecutive_run(block, cap_lines):
+    sep = [line.rstrip("\r") for line in cap_lines].index("---")
+    if not is_consecutive_run(block, cap_lines[sep + 1:]):
         return problem(
             site,
             "is not one consecutive, byte-identical run of lines from %s" %
@@ -4580,10 +4581,11 @@ def evidence_from_captures(root, tracked=None):
         ---
         <captured output>
     The block's lines must be a non-empty, consecutive, byte-identical run of
-    lines from PATH, the capture sits in `captures/` beside the document
-    (`docs/plan/notes/NAME/captures/` for a note), and a capture whose
-    `command:` runs `bazel test` or `bazel coverage` must have a body line
-    containing `PASSED`, `FAILED` or `Executed`."""
+    lines from the body of PATH (after its header), the capture sits in
+    `captures/` beside the document (`docs/plan/notes/NAME/captures/` for a
+    note), and a capture whose `command:` runs `bazel test` or
+    `bazel coverage` must have a body line containing `PASSED`, `FAILED` or
+    `Executed`."""
     tracked_set = set(tracked_files(root, tracked))
     exempt = unmodified_copies(root)
     problems = []
