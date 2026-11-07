@@ -9,12 +9,14 @@ import os
 import tempfile
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
 import admission
 import agent_guard
 
+REAL = {}
 NOW = datetime.datetime(2026, 11, 7, 20, 0, 0, tzinfo=datetime.timezone.utc)
 
 
@@ -105,6 +107,13 @@ class DecisionTest(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("no answer", err)
 
+    def test_a_failure_to_answer_says_the_hook_fails_closed(self):
+        code, err, _ = run(hook(model="opus"), lambda argv: 1 / 0)
+
+        self.assertEqual(code, 2)
+        self.assertIn("failing closed", err)
+        self.assertIn("ZeroDivisionError", err)
+
     def test_an_admission_that_cannot_be_imported_refuses(self):
         with mock.patch.dict(sys.modules, {"admission": None}):
             err = io.StringIO()
@@ -174,6 +183,14 @@ class AdmissionTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("Claude week", err)
 
+    def test_admission_answers_far_inside_the_hooks_timeout(self):
+        admit = self.admit(used_now=60)
+        started = time.monotonic()
+
+        run(hook(model="opus"), admit)
+
+        self.assertLess(time.monotonic() - started, 1.0)
+
     def test_a_deciding_subagent_with_no_reading_is_refused(self):
         admit = self.admit(used_now=10, readings=0)
 
@@ -182,6 +199,25 @@ class AdmissionTest(unittest.TestCase):
 
         self.assertEqual(code, 2)
         self.assertIn("Claude week", err)
+
+
+class SettingsTest(unittest.TestCase):
+    """The hook is registered, and a failure of it blocks the call."""
+
+    def test_the_agent_hook_blocks_the_call_when_it_fails(self):
+        # onFailure "block" (Claude Code 2.1.295+, the hooks reference,
+        # "Block the action when a hook fails"): without it a crash or a
+        # timeout lets the subagent start.
+        with open(os.path.join(REAL["root"], ".claude", "settings.json"),
+                  encoding="utf-8") as f:
+            groups = json.load(f)["hooks"]["PreToolUse"]
+
+        ours = [h for g in groups if g["matcher"] == "Agent"
+                for h in g["hooks"] if "agent_guard.py" in h["command"]]
+
+        self.assertEqual(len(ours), 1)
+        self.assertEqual(ours[0].get("onFailure"), "block")
+        self.assertLessEqual(ours[0]["timeout"], 10)
 
 
 class CommandTest(unittest.TestCase):
@@ -216,5 +252,16 @@ class CommandTest(unittest.TestCase):
         self.assertEqual((done.returncode, done.stderr), (0, ""))
 
 
+def main():
+    rest = []
+    for arg in sys.argv[1:]:
+        if arg.startswith("anchor="):
+            REAL["root"] = os.path.dirname(
+                os.path.realpath(arg[len("anchor="):]))
+        else:
+            rest.append(arg)
+    unittest.main(argv=[sys.argv[0]] + rest)
+
+
 if __name__ == "__main__":
-    unittest.main()
+    main()
