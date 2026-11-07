@@ -1397,14 +1397,15 @@ its observability merged.
   prompt automation"). Main's reading (2026-11-06): such a list is the
   launcher's own, the same in every lane; an `--allowedTools` or `--settings`
   built from a workspace's `.claude/settings.json` stays ruled out.
-- **russ's Claude Console cookies are read only through the tool made for
-  them** (russ, 2026-11-07: "Make a tool that I can put my cookies in to read
-  it. This won't be bypassing any rules since it's my cookies and I'll be
-  installing them."). The tool is Erlang's meter for the API credit balance on
-  the Claude Console billing page; russ installs the cookies himself, at
-  `~/.config/dcfs/anthropic-console.cookies`. An agent uses those cookies only
-  by running that tool. It never prints, copies, logs or sends them, and no
-  other program reads that file.
+- **russ's Claude Console cookies are used only by the tool made for them**
+  (russ, 2026-11-07: "Make a tool that I can put my cookies in to read it. This
+  won't be bypassing any rules since it's my cookies and I'll be installing
+  them."). The tool is Erlang's meter for the API credit balance on the Claude
+  Console billing page; russ installs the cookies himself, at
+  `~/.config/dcfs/anthropic-console.cookies`. (Reading, not russ's words:) an
+  agent uses those cookies only by running that tool, which sends them only to
+  the Console; an agent never prints, copies or logs them, and no other code in
+  this repository reads that file.
 - **Main sends russ a push notification only for an event that needs him**
   (russ, 2026-11-05, approving Main's proposed criteria: "Yeah, that sounds
   good. Please do that."): something only russ can fix is down and work is
