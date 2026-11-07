@@ -2623,25 +2623,108 @@ TEST(CheckTest, ATestWhoseNameOnlyBoundsAChangedStatementsNameIsNotCredited) {
               Contains(HasSubstr("no test the slice adds fails at the first")));
 }
 
-TEST(CheckTest, ATestAMacroMakesIsCreditedOnlyUnderTheStatementsName) {
-  // buildozer sees the statement `x` and not the rules the macro makes, so a
-  // test the macro names x_inner is no target the slice's statements add by
-  // name: the known limit of the syntax-level model (25.83, S3).
-  ScriptedRunner runner = BzlRunner();
-  runner.graph = TestsNamed("//dcfs:x_inner\n");
-  ScriptDcfsRules(runner,
-                  {{.kind = "x_test", .name = "x", .lines = kStatementLines}},
-                  {{.kind = "x_test",
-                    .name = "x",
-                    .others = {{"args", "[\"a\"]", "[a]"}},
-                    .lines = kEditedLines}});
+// The slice edits the statement `x` of dcfs/BUILD.bazel (it makes tests named
+// x_<case>, which buildozer cannot see), beside the statements `others`, which
+// it leaves as they are (each one is at kLaterSliceLine or after).
+void ScriptEditedX(ScriptedRunner &runner,
+                   const std::vector<FileRule> &others) {
+  std::vector<FileRule> parent = {
+      {.kind = "x_test", .name = "x", .lines = kStatementLines}};
+  std::vector<FileRule> first = {{.kind = "x_test",
+                                  .name = "x",
+                                  .others = {{"args", "[\"a\"]", "[a]"}},
+                                  .lines = kEditedLines}};
+  parent.insert(parent.end(), others.begin(), others.end());
+  first.insert(first.end(), others.begin(), others.end());
+  ScriptDcfsRules(runner, parent, first);
   ScriptDcfsHunks(runner, {Hunk(kInsideLine, 1)});
+}
+
+// The statement `x` that the slice changes makes the tests x_<case>, which
+// buildozer cannot see, so a failure of one is credited to the statement (the
+// old limit refused such a slice). The credit is for a failure only and one
+// failure is enough: the generated tests that pass at the first commit are not
+// the slice's and are not required to fail.
+TEST(CheckTest, AFailureOfATestAMacroTheSliceTouchesGeneratesIsCredited) {
+  ScriptedRunner runner = BzlRunner();
+  runner.graph = TestsNamed("//dcfs:x_inner\n//dcfs:x_old\n");
+  ScriptEditedX(runner, {});
   runner.test_results[kFirstSha] =
-      Exit(kBazelTestsFailed, "//dcfs:x_inner                 FAILED in 1s\n");
+      Exit(kBazelTestsFailed,
+           "//dcfs:x_inner                 FAILED in 1s\n"
+           "//dcfs:x_old                   PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+TEST(CheckTest, ATestWhoseNameOnlyStartsLikeATouchedStatementIsNotCredited) {
+  ScriptedRunner runner = BzlRunner();
+  runner.graph = TestsNamed("//dcfs:xy_inner\n");
+  ScriptEditedX(runner, {});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:xy_inner                FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, AStatementOfThePackageNamedLikeAGeneratedTestIsNotCredited) {
+  // x_other is a statement of its own that the slice does not touch, red
+  // already or broken by the test file: it is no test the macro of `x` makes.
+  ScriptedRunner runner = BzlRunner();
+  runner.graph = TestsNamed("//dcfs:x_other\n");
+  ScriptEditedX(runner, {{.kind = "cc_test",
+                          .name = "x_other",
+                          .line = kLaterSliceLine,
+                          .lines = kSliceLines}});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:x_other                 FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, ATestAnUntouchedMacroStatementMakesIsNotCreditedToATouchedOne) {
+  // x_util is a statement the slice leaves alone and x_util_case a test it
+  // makes: the longest statement it starts with is x_util, not the touched x.
+  ScriptedRunner runner = BzlRunner();
+  runner.graph = TestsNamed("//dcfs:x_util_case\n");
+  ScriptEditedX(runner, {{.kind = "x_test",
+                          .name = "x_util",
+                          .line = kLaterSliceLine,
+                          .lines = kSliceLines}});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:x_util_case              FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, AFailureInAnotherPackageIsNotCreditedToATouchedStatement) {
+  ScriptedRunner runner = BzlRunner();
+  runner.graph = TestsNamed("//other:x_inner\n");
+  ScriptEditedX(runner, {});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//other:x_inner                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test target owns the test files")));
+}
+
+TEST(CheckTest, AMacroTheSliceTouchesWhoseGeneratedTestsAllPassIsRefused) {
+  ScriptedRunner runner = BzlRunner();
+  runner.graph = TestsNamed("//dcfs:x_old\n");
+  ScriptEditedX(runner, {});
+  runner.test_results[kFirstSha] =
+      Exit(0, "//dcfs:x_old                   PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("every test passed at the first commit")));
 }
 
 TEST(CheckTest, ABuildFileOfAPackageThatDoesNotLoadIsReviewedAtTheFirstCommit) {
