@@ -526,9 +526,9 @@ if sys.argv[4] == "join":
             lands.append(land)
             raise Stop
 
-        # A Bazel that is not there: weight() prices a target of
-        # //tools/agents at one unit from the arguments alone (no query),
-        # and the presubmit one is full without a query.
+        # A Bazel that is not there: bazel_gate.py:weight prices a target
+        # under //tools/agents: at one unit from the arguments alone (no
+        # query), and the presubmit one is full without a query.
         missing = "/missing/bazel"
         for argv, land in (
                 ([missing, "test", "--config=presubmit", "//..."], True),
