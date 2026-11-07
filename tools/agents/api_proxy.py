@@ -110,11 +110,13 @@ UPSTREAM_HOST = "api.anthropic.com"
 # Bounds an upstream call that cannot say it is stuck
 # (docs/rules/style/no-timers.md); a model turn can take minutes.
 UPSTREAM_TIMEOUT_S = 600
-# A chosen bound on a request body, below the API's own limit of 128 MB
-# for Messages and count_tokens ("Request size limits",
-# https://platform.claude.com/docs/en/api/errors, read 2026-11-07): the
-# body is held in memory and parsed whole.
-MAX_BODY = 32 * 1024 * 1024
+# The API's own limit on a request body: "Messages API | 128 MB" and
+# "Token Counting API | 128 MB" ("Request size limits",
+# https://platform.claude.com/docs/en/api/errors, read 2026-11-07), read
+# as the smaller, 128,000,000 bytes; past it the API answers 413 too. A
+# body is held in memory and parsed whole, so up to MAX_CLIENTS of them
+# can be held at once.
+MAX_BODY = 128 * 1000 * 1000
 # A chosen size for one read of the upstream reply and one write to the
 # client; read1 returns less when less has arrived.
 CHUNK = 8192

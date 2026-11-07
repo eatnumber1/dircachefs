@@ -459,6 +459,16 @@ class FailurePathTest(ProxyCase):
         self.assertIn(" 413 ", line)
         self.assertEqual(self.upstream.requests, [])
 
+    def test_a_body_the_api_takes_is_not_refused_for_its_size(self):
+        # Over 32 MiB, the old chosen bound, and under the API's 128 MB.
+        proxy = self.start()
+        big = {**BODY, "messages": [{"role": "user",
+                                     "content": "x" * (33 << 20)}]}
+
+        status, _ = self.post(proxy, body=big)
+
+        self.assertEqual(status, 200)
+
     def test_a_request_with_no_model_is_400(self):
         proxy = self.start()
         for body in ({"messages": []}, {"model": ["x"]}, {"model": {"a": 1}},
