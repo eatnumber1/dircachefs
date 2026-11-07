@@ -1213,13 +1213,19 @@ class ReserveTest(ProxyCase):
     def test_a_prompt_seen_only_in_a_malformed_usage_is_not_seen(self):
         # message_start's cache reads are malformed, so its 10,000 input
         # tokens ($0.10) are no whole prompt, even after a whole
-        # message_delta: the reply is charged its reserve, not that prompt
-        # with max_tokens of output ($0.60), over it.
-        self.assert_lost(BODY, self.started(
-            {"input_tokens": 10_000, "cache_read_input_tokens": "x",
-             "output_tokens": 1}) + (
-            'event: message_delta\ndata: {"type":"message_delta",'
-            '"usage":{"output_tokens":5}}\n\n'), 0)
+        # message_delta, with the cumulative input_tokens or without: the
+        # reply is charged its reserve, not that prompt with max_tokens of
+        # output ($0.60), over it.
+        for delta in ('{"output_tokens":5}',
+                      '{"input_tokens":10000,"output_tokens":5}'):
+            with self.subTest(delta=delta):
+                self.setUp()
+
+                self.assert_lost(BODY, self.started(
+                    {"input_tokens": 10_000, "cache_read_input_tokens": "x",
+                     "output_tokens": 1}) + (
+                    'event: message_delta\ndata: {"type":"message_delta",'
+                    '"usage":' + delta + '}\n\n'), 0)
 
     def test_an_image_counts_its_tokens_not_its_bytes(self):
         # A 300 KB screenshot costs at most 4,784 tokens, not 300,000.
