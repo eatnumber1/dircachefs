@@ -103,6 +103,9 @@ if mode == "kill":
     sys.exit(3)
 quota = mode == "quota"
 deny = mode == "deny"
+# bash_guard refuses a Bash call with a message that names the permitted
+# alternative (a comply refusal); "complymix" adds a real denial to it.
+comply = mode in ("comply", "complymix")
 if kind == "claude":
     if mode != "noid":
         emit({"type": "system", "subtype": "init", "session_id": "sess-1"})
@@ -117,6 +120,24 @@ if kind == "claude":
         sys.stderr.write("late error\n")
         sys.exit(1)
     hold()
+    denials = [{"tool_name": "Bash", "tool_input": {
+        "command": "rm -rf x"}}] if deny else []
+    if comply:
+        # The shape of a real turns.jsonl: the refusal is the text of an
+        # is_error tool_result; the result's permission_denials names the
+        # call only (tool_name, tool_use_id, tool_input).
+        emit({"type": "user", "message": {"role": "user", "content": [{
+            "type": "tool_result", "is_error": True,
+            "tool_use_id": "toolu_c1", "content": "PreToolUse:Bash hook "
+            "error: [bash_guard.py]: bash_guard: refused "
+            "(rule-no-bash-bazel-cache, see "
+            "docs/rules/process/no-bash-bazel-cache.md): `grep` names the "
+            "Bazel cache. Fix: read it with the Read or Grep tool.\n"}]}})
+        denials = [{"tool_name": "Bash", "tool_use_id": "toolu_c1",
+                    "tool_input": {"command": "grep x ~/.cache/bazel/y"}}]
+        if mode == "complymix":
+            denials.append({"tool_name": "Write", "tool_use_id": "toolu_h1",
+                            "tool_input": {"file_path": "/etc/x"}})
     if mode == "wake":
         # The turn schedules a wakeup, as a coordinator ends a turn with
         # ScheduleWakeup (tests t1 and t2 of
@@ -128,8 +149,7 @@ if kind == "claude":
                            "input": {"delaySeconds": 60}}]}})
     emit({"type": "result", "subtype": "success", "is_error": quota,
           "result": "quota exceeded" if quota else "waiting",
-          "permission_denials": [{"tool_name": "Bash", "tool_input": {
-              "command": "rm -rf x"}}] if deny else []})
+          "permission_denials": denials})
     if mode == "wake":
         # Tells a test that the first result is out.
         with open(me + ".idle", "w", encoding="utf-8") as f:

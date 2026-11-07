@@ -563,6 +563,86 @@ class InboxTest(unittest.TestCase):
         self.assertIsNone(feed.stdin)
         self.assertEqual(len(fixture.inbox_names(files.state)), 1)
 
+    @staticmethod
+    def refusal_result(tool_use_id="t1", text=None):
+        """The user event of a tool_result that a hook refused."""
+        return {"type": "user", "message": {"role": "user", "content": [{
+            "type": "tool_result", "is_error": True,
+            "tool_use_id": tool_use_id,
+            "content": text or "PreToolUse:Bash hook error: bash_guard: "
+            "refused (rule-no-bash-bazel-cache, see x.md): use the Read "
+            "tool.\n"}]}}
+
+    def test_a_comply_refusal_does_not_fail_the_turn(self):
+        # Main 91: bash_guard names the permitted alternative; the agent
+        # goes on, so stdin stays open for the next message.
+        feed, files, read = self.streaming_feed("late")
+        foreman_session.Turn.stream_event(feed, self.refusal_result())
+        foreman_session.Turn.stream_event(feed, {
+            "type": "result", "is_error": False,
+            "permission_denials": [{"tool_name": "Bash",
+                                    "tool_use_id": "t1"}]})
+        self.assertIsNotNone(feed.stdin)
+
+    def test_a_denial_beside_a_comply_refusal_still_fails_the_turn(self):
+        feed, files, read = self.streaming_feed("late")
+        foreman_session.Turn.stream_event(feed, self.refusal_result())
+        foreman_session.Turn.stream_event(feed, {
+            "type": "result", "is_error": False,
+            "permission_denials": [
+                {"tool_name": "Bash", "tool_use_id": "t1"},
+                {"tool_name": "Write", "tool_use_id": "t2"}]})
+        self.assertIsNone(feed.stdin)
+
+    def test_a_refusal_of_another_hook_is_a_hard_denial(self):
+        feed, files, read = self.streaming_feed("late")
+        foreman_session.Turn.stream_event(feed, self.refusal_result(
+            text="PreToolUse:Bash hook error: some other hook said no\n"))
+        foreman_session.Turn.stream_event(feed, {
+            "type": "result", "is_error": False,
+            "permission_denials": [{"tool_name": "Bash",
+                                    "tool_use_id": "t1"}]})
+        self.assertIsNone(feed.stdin)
+
+    def test_a_refusal_without_is_error_is_a_hard_denial(self):
+        event = self.refusal_result()
+        event["message"]["content"][0]["is_error"] = False
+        feed, files, read = self.streaming_feed("late")
+        foreman_session.Turn.stream_event(feed, event)
+        foreman_session.Turn.stream_event(feed, {
+            "type": "result", "is_error": False,
+            "permission_denials": [{"tool_name": "Bash",
+                                    "tool_use_id": "t1"}]})
+        self.assertIsNone(feed.stdin)
+
+    def test_a_comply_refusal_is_logged_and_the_batch_is_acked_once(self):
+        state, fake = self.coordinator()
+        fixture.set_mode(fake, "comply")
+
+        done = self.send(state, fake, "m1")
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        fixture.wait_drained(state)
+        log = fixture.drain_log(state)
+        self.assertIn(
+            "comply refusal rule-no-bash-bazel-cache, turn continues", log)
+        self.assertNotIn("permission denied", log)
+        self.assertEqual(fixture.inbox_names(state), [])
+        self.assertEqual(len(fixture.calls(fake)), 1)
+
+    def test_a_real_denial_beside_a_comply_refusal_is_reported(self):
+        state, fake = self.coordinator()
+        fixture.set_mode(fake, "complymix")
+
+        self.send(state, fake, "m1")
+        fixture.wait_drained(state)
+
+        log = fixture.drain_log(state)
+        self.assertIn("permission denied: Write", log)
+        self.assertNotIn("permission denied: Bash", log)
+        self.assertIn(
+            "comply refusal rule-no-bash-bazel-cache, turn continues", log)
+
     # An interactive session (a live session of russ's, F-row of message
     # 206): its state file says so, and no drainer writes to it.
 
