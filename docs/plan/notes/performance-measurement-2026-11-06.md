@@ -46,7 +46,7 @@ time is a report.
 | Device I/O dcfs causes | counted at the syscall layer, not the block layer | the cgroup and `/sys/block` counts, redefined | no | 26.41 item 6 |
 | CPU work | instructions retired, in a few dedicated scenarios; unheld without a PMU | the benchmark scenarios | no | 26.41 item 3; 17.4 |
 | Wall clock against main | a ratio from interleaved A/B runs on one host; reported, not gated | the A/B benchmark | no | 26.41 item 4 |
-| Wall clock against the backing | a ratio per scenario, reported; the gate is question 1's count (a warm hit makes no backing call) | `bench/` as it is today | no | none yet; 27.2 measures the in-memory case |
+| Wall clock against the backing | a ratio per scenario, reported; the gate is question 1's count (a warm hit makes no backing call) | `bench/` as it is today | no | none yet |
 | Throughput with concurrent requests | to be decided with the concurrency design (row F333) | | yes: the concurrency design's model | after M1 |
 
 "Model first" means the bound is a property of the protocol, so the model
