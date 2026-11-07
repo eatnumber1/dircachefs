@@ -54,15 +54,17 @@ What it does, and refuses:
   usage comes last. A charged reply that ends before its whole usage is
   seen (an overloaded_error mid-stream, a reset, the upstream timeout, or a
   usage that is malformed) is charged its reserve, or the cost seen if that
-  is more: the ledger may count more than was spent, never less. Such a
-  break is routine, so it does not poison the proxy; only what makes the
-  ledger untrustworthy does (a ledger write that fails, a reply over its
-  reserve, a usage the table does not price). stop() waits for each
-  request in flight to be charged.
-- The ceiling: a request must name max_tokens, and its reserve is the most
-  it can cost (reserve_micro: max_tokens at the model's highest output price
-  plus a token per body byte at its highest prompt price, from
-  api_prices.py). It is admitted only if the spend of the credit period plus
+  is more. Such a break is routine, so it does not poison the proxy,
+  except where the reserve may not bound the request: one with tools or a
+  base64 document whose usage was never seen (reserve_micro). Otherwise
+  only what makes the ledger untrustworthy poisons (a ledger write that
+  fails, a reply over its reserve, a usage the table does not price).
+  stop() waits for each request in flight to be charged.
+- The ceiling: a request must name max_tokens, and its reserve stands for
+  the most it can cost (reserve_micro: max_tokens at the model's highest
+  output price plus a token per body byte at its highest prompt price, from
+  api_prices.py; where that is no bound, reserve_micro says how it is
+  checked). It is admitted only if the spend of the credit period plus
   its reserve is within `ceiling_usd`; else 403. The spend counts every
   reservation still open in the ledger, a request in flight in this run or
   in any other that shares the ledger. The check and the reservation are
@@ -169,6 +171,8 @@ COUNTED_ELSEWHERE = {"cache_creation": ("ephemeral_5m_input_tokens",),
 # Why a reply poisons the proxy.
 UNPRICED = "a reply used what the price table lacks"
 OVER_RESERVE = "a reply cost more than its reserve"
+LOST_UNBOUNDED = ("a reply whose prompt can outrun its reserve ended before "
+                  "any usage was seen")
 USAGE_KEYS = ("input_tokens", "output_tokens",
               "cache_creation_input_tokens", "cache_read_input_tokens")
 
@@ -262,6 +266,20 @@ def fetched_source(node):
     return None
 
 
+def outruns_bytes(body):
+    """Why the prompt of `body` can cost more tokens than its bytes, or
+    None (reserve_micro): it defines tools, or holds a base64 document."""
+    if body.get("tools"):
+        return "it defines tools"
+    for block in objects([body.get("system"), body.get("messages")],
+                         skip=is_tool_use):
+        source = block.get("source")
+        if block.get("type") == "document" and isinstance(source, dict) \
+                and source.get("type") == "base64":
+            return "it holds a base64 document"
+    return None
+
+
 def unpriced_request(body, headers):
     """Why the table cannot price this request, or None."""
     for beta in (headers.get("anthropic-beta") or "").split(","):
@@ -333,6 +351,8 @@ class UsageReader:
         self.streamed = streamed
         self.usage = {}
         self.final = False
+        # True once any usage object was taken, message_start's included.
+        self.seen = False
         self.malformed = False
         self.unpriced = False
         self.buffer = b""
@@ -368,6 +388,7 @@ class UsageReader:
             self.malformed = True
         self.unpriced = self.unpriced or unpriced_usage(usage)
         self.final = self.final or final
+        self.seen = True
 
     def finish(self):
         if self.streamed:
@@ -394,19 +415,25 @@ def reserve_micro(price, body_bytes, max_tokens):
     cache write or cache read), each over every tier of `price`
     (api_prices.py). max_tokens bounds the output, thinking included.
 
-    A token per body byte is an ASSUMPTION, stated here and checked:
-    settle() poisons the proxy on a reply that costs more than its reserve.
-    Text takes fewer tokens than bytes. Only what the body holds is
-    counted, since a source the body does not hold is refused
-    (INLINE_SOURCES). A base64 image costs ceil(w/28) * ceil(h/28) tokens
-    (https://platform.claude.com/docs/en/build-with-claude/vision) and a
-    PDF about 1,500-3,000 tokens a page
+    A token per body byte bounds the prompt only for text and images:
+    text takes fewer tokens than bytes, and a base64 image costs
+    ceil(w/28) * ceil(h/28) tokens
+    (https://platform.claude.com/docs/en/build-with-claude/vision), fewer
+    than the base64 bytes of an ordinary image. It is no bound where the
+    docs price input the body does not carry (read 2026-11-07): a PDF page
+    costs 1,500-3,000 text tokens plus an image of the page
     (https://platform.claude.com/docs/en/build-with-claude/pdf-support),
-    both read 2026-11-07: for an ordinary image or page that is fewer
-    tokens than its base64 bytes, but a small file of a large, plain image
-    or of a page of dense text can cost more. The slack of max_tokens
-    output, rarely all used, absorbs that excess in practice; the check
-    is what makes it safe."""
+    from a page that can take about a hundred bytes; and any tool adds a
+    tool-use system prompt of 286-804 tokens, bash 325 more and the
+    computer and browser tool sets thousands, from a few dozen bytes
+    (https://platform.claude.com/docs/en/about-claude/pricing). A source
+    the body does not hold is refused (INLINE_SOURCES). Where the bound
+    fails, it is checked: a reply whose usage was seen and costs more than
+    its reserve poisons the proxy (OVER_RESERVE); and a request with tools
+    or a base64 document (outruns_bytes) whose usage was never seen is
+    charged its reserve and poisons the proxy (LOST_UNBOUNDED), since a
+    client that repeats it would otherwise be charged too little each time,
+    without end."""
     tiers = [price] + ([price["long"]] if "long" in price else [])
     output = max(tier["output"] for tier in tiers)
     prompt = max(tier[kind] for tier in tiers
@@ -457,6 +484,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reservation = None
         # True once the upstream has a request it may bill.
         self.sent = False
+        # Why this request's prompt can cost more than its body's bytes
+        # (outruns_bytes), or None.
+        self.outruns = None
         try:
             self.post()
         except (OSError, http.client.HTTPException):
@@ -478,7 +508,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         not known."""
         if self.reservation is None:
             return
-        self.charge(self.reservation.usd if self.sent else 0.0)
+        if self.sent:
+            self.charge(self.reservation.usd, self.lost_usage_poison(False))
+        else:
+            self.charge(0.0)
+
+    def lost_usage_poison(self, seen):
+        """The poison for a reply whose whole usage is unknown, or None.
+        The reserve bounds it only where a token per body byte bounds the
+        prompt, or where the prompt's tokens were seen (message_start), so
+        that a reply over the reserve poisons as OVER_RESERVE. Otherwise a
+        client that repeats such a request would be charged too little each
+        time, without end (reserve_micro)."""
+        return LOST_UNBOUNDED if self.outruns and not seen else None
 
     def charge(self, cost, poison=None):
         self.server.proxy.settle(self.reservation, cost, poison)
@@ -551,6 +593,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None, (400, "request has no max_tokens: its cost has no "
                           "bound")
         parsed["service_tier"] = STANDARD_ONLY
+        self.outruns = outruns_bytes(parsed)
         data = json.dumps(parsed).encode()
         self.reservation, refusal = proxy.admit(model, reserve_micro(
             proxy.prices[model], len(data), max_tokens))
@@ -601,9 +644,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 # The usage is unknown, a routine break (an overloaded_error
                 # mid-stream, a reset, the upstream timeout): charge what
-                # bounds the request, so the ledger never counts less than
-                # was spent, and go on.
-                self.charge(max(seen, self.reservation.usd))
+                # bounds the request, and go on unless the reserve may not
+                # bound it (lost_usage_poison).
+                self.charge(max(seen, self.reservation.usd),
+                            self.lost_usage_poison(reader.seen))
         proxy.note("%s %s -> %d" % (
             self.command, self.path.split("?")[0], reply.status))
 

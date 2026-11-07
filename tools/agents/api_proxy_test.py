@@ -162,6 +162,13 @@ class ProxyCase(unittest.TestCase):
         conn.close()
         return reply.status, text
 
+    def post_cut(self, proxy, body=None):
+        """Posts for a client whose connection fails under it."""
+        try:
+            return self.post(proxy, body=body)
+        except (OSError, http.client.HTTPException):
+            return None, ""
+
     def raw(self, proxy, data):
         """Sends raw bytes; returns the reply's first line."""
         with socket.create_connection(("127.0.0.1", proxy.port)) as sock:
@@ -511,13 +518,6 @@ class FailurePathTest(ProxyCase):
         proxy.stop()
 
         self.assertAlmostEqual(self.spent(), SSE_COST)
-
-    def post_cut(self, proxy):
-        """Posts for a client whose connection fails under it."""
-        try:
-            return self.post(proxy)
-        except (OSError, http.client.HTTPException):
-            return None, ""
 
     def test_a_plain_reply_cut_off_by_the_client_is_still_charged(self):
         # The usage is at the end of a body much longer than one read: the
@@ -1001,6 +1001,54 @@ class ReserveTest(ProxyCase):
         second, _ = self.post(proxy)
 
         self.assertEqual((first, second), (502, 200))
+
+    TOOLS = {**BODY, "tools": [{"name": "x", "description": "d",
+                                "input_schema": {"type": "object"}}]}
+    PDF = {**BODY, "messages": [{"role": "user", "content": [{
+        "type": "document", "source": {
+            "type": "base64", "media_type": "application/pdf",
+            "data": "AA=="}}]}]}
+
+    def assert_lost_usage_poisons(self, body):
+        """A request whose prompt can outrun its bytes, whose usage was
+        never seen: charged its reserve, and the proxy stops."""
+        proxy = self.start()
+
+        first, _ = self.post_cut(proxy, body=body)
+        self.assertAlmostEqual(self.spent(), reserve_of(body))
+        self.upstream.raises = self.upstream.fail = None
+        self.upstream.body = SSE
+        second, _ = self.post(proxy)
+
+        self.assertEqual(second, 503)
+
+    def test_a_lost_reply_to_a_request_with_tools_poisons(self):
+        self.upstream.raises = api_proxy.UpstreamLost("reset")
+
+        self.assert_lost_usage_poisons(self.TOOLS)
+
+    def test_a_lost_reply_to_a_request_with_a_pdf_poisons(self):
+        self.upstream.raises = api_proxy.UpstreamLost("reset")
+
+        self.assert_lost_usage_poisons(self.PDF)
+
+    def test_a_stream_cut_before_its_usage_with_tools_poisons(self):
+        self.upstream.body = ""
+        self.upstream.fail = http.client.IncompleteRead(b"")
+
+        self.assert_lost_usage_poisons(self.TOOLS)
+
+    def test_a_stream_cut_after_message_start_with_tools_does_not(self):
+        # The prompt's tokens were seen: the reserve check still holds.
+        self.upstream.body = SSE.split("event: message_delta")[0]
+        self.upstream.fail = http.client.IncompleteRead(b"")
+        proxy = self.start()
+
+        self.post_cut(proxy, body=self.TOOLS)
+        self.upstream.body, self.upstream.fail = SSE, None
+        status, _ = self.post(proxy)
+
+        self.assertEqual(status, 200)
 
     def test_a_reservation_that_cannot_be_written_refuses_and_poisons(self):
         proxy = self.start()
