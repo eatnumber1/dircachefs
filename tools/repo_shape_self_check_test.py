@@ -3467,6 +3467,16 @@ class ModelIdsTest(unittest.TestCase):
         self.assertIn("docs/rules/process/route-before-dispatch.md",
                       problems[0])
 
+    def test_the_api_price_table_names_its_models(self):
+        self.assertEqual(
+            [], self.problems(
+                {"tools/agents/api_prices.py": '"claude-opus-5-5": {}\n'}))
+
+    def test_only_the_exact_price_table_path_is_exempt(self):
+        problems = self.problems(
+            {"tools/agents/api_prices_extra.py": '"claude-opus-5-5": {}\n'})
+        self.assertEqual(1, len(problems), problems)
+
     def test_an_allowlisted_file_passes(self):
         self.assertEqual(
             [], self.problems(
