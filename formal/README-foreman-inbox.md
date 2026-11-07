@@ -383,11 +383,22 @@ controls do not pass for want of those paths.
   cannot start the turn must leave the messages for the next listing (no ack),
   and a CLI that never starts one keeps them for ever. Neither is modelled.
 - **A hung CLI turn.** `TurnEnd` is weakly fair: the model assumes every turn
-  ends. A turn that never ends keeps its drainer, and so the lock, for ever;
-  every later message is linked and waits, and nothing drains it. An orphan
-  that `SIGKILL` cannot end (uninterruptible sleep) blocks the inbox the same
-  way, with the new drainer holding the session lock. The design has no timer
-  to notice; who sees a hung turn is the Python step's question.
+  ends. Since F534 a message that links during a turn streams into it, so a
+  turn that never ends no longer strands the messages, but it keeps its
+  drainer, and so the lock, for ever (see the next item for the one case
+  the code makes on purpose). An orphan that `SIGKILL` cannot end
+  (uninterruptible sleep) blocks the inbox the same way, with the new
+  drainer holding the session lock. The design has no timer to notice; who
+  sees a hung turn is the Python step's question.
+- **A CLI that is never ended.** `CloseStdin` is fair and guards the real
+  `timer`; the code cannot see the timer. Once a turn has called
+  `ScheduleWakeup` or `CronCreate` it never ends stdin, because no turn
+  shows that the wakeup fired and left none (a finished background task, a
+  recurring timer, a second timer). The model's `Wake` clears the timer, so
+  the model ends such a CLI and the code does not: a drainer with a held
+  wakeup lives as long as its CLI. Nothing is lost (streaming goes on); ending
+  the CLI is a kill by the pid that F_GETLK on STATE.turn names. An end
+  condition for a coordinator's wakeups is open.
 - **What the turn does.** Its success, its output and its failure after the
   read are outside the model. Under read is ack, a failed turn's messages are
   not read again.
