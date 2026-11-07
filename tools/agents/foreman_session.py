@@ -105,9 +105,10 @@ COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS = 300_000
 CLAUDE_CROSS_SESSION_TOOLS = ("SendMessage", "ListAgents", "ToolSearch")
 # include/uapi/linux/prctl.h (~/Sources/linux, v6.8).
 PR_SET_PDEATHSIG = 1
-# include/uapi/linux/inotify.h (~/Sources/linux, v6.8): a name linked into a
-# directory (linkat) is IN_CREATE, one renamed in IN_MOVED_TO; IN_CLOEXEC is
-# O_CLOEXEC. man 7 inotify: "a buffer of size sizeof(struct inotify_event) +
+# A name linked into a directory (linkat) is IN_CREATE, one renamed in
+# IN_MOVED_TO; IN_CLOEXEC is O_CLOEXEC:
+# include/uapi/linux/inotify.h:37-38,72 (Linux v6.8, IN_MOVED_TO, IN_CREATE,
+# IN_CLOEXEC). man 7 inotify: "a buffer of size sizeof(struct inotify_event) +
 # NAME_MAX + 1 will be sufficient to read at least one event".
 IN_MOVED_TO = 0x00000080
 IN_CREATE = 0x00000100
