@@ -90,3 +90,10 @@ a model read it in the v6.18.59 source (not re-read here); the kill test has
 one passing run on the fix and no rate is claimed. The host test of the
 killed check (test/qemu/flight_check_binaries_test.cc) covers only the refuse
 case; the accept case is the guest kill test.
+
+Why the host test evaluates the filter's text and does not ask the kernel:
+the host cannot ask the kernel which events a filter admits, and a guest
+test cannot make `khvcd` the next task deterministically (the scheduler picks
+it). The evaluator (test/qemu/flight_filter_eval.h) pins the text of the
+filter; the kernel's side is covered by the guest tests, in which a filter
+that does not parse (EINVAL) fails the recorder.
