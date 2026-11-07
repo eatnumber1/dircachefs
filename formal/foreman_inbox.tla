@@ -447,9 +447,13 @@ CloseStdin(d) ==
                    senderVars, dpc, batch, tags, ai, live, timer, lockVars,
                    ghostVars>>
 
-\* The coordinator schedules a wakeup, and it fires.
+\* The coordinator schedules a wakeup, and it fires. Only a turn whose
+\* stdin is open can schedule: once the drainer ended stdin the CLI has
+\* emitted its result and runs no more turns, except in the old code
+\* (noStream), where stdin was a file at EOF and the loop ran on.
 Schedule(d) ==
     /\ Timers /\ live[d] /\ ~timer[d]
+    /\ ~closed[d] \/ Bug = "noStream"
     /\ timer' = [timer EXCEPT ![d] = TRUE]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, dpc, batch, tags, ai, live, closed, lockVars,
@@ -579,9 +583,9 @@ FairSpec ==
     /\ WF_vars(Recheck) /\ WF_vars(Retry)
     /\ Bug # "noKill" => WF_vars(OrphanEnd)
     /\ WF_vars(RedriveStep)
-\* A turn that never ends (F534) is a CLI that holds a wakeup (Timers,
-\* Schedule): Wake is not fair, so the wakeup may stay for ever, and stdin
-\* stays open for the messages that land.
+\* A turn that holds a wakeup for ever (F534) is a CLI that keeps
+\* rescheduling: Wake is not fair, so the wakeup may stay for ever, and
+\* stdin stays open for the messages that land.
 
 (***************************************************************************)
 (* Properties. got is the one order the coordinator reads in, a total      *)
