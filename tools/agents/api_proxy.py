@@ -180,11 +180,11 @@ USAGE_KEYS = ("input_tokens", "output_tokens",
               "cache_creation_input_tokens", "cache_read_input_tokens")
 # The prompt tokens a request's bytes do not bound (prompt_tokens), from
 # the docs read 2026-11-07. A base64 image costs ceil(w/28) * ceil(h/28)
-# tokens after it is downscaled, at most 4,784 on the high-resolution
-# models (Claude 4.7 and later) and 1,568 on the others
-# (https://platform.claude.com/docs/en/build-with-claude/vision). That
-# page was read as summary rows and its table of tiers was cut off, so
-# 4,784 is the largest cap it showed, taken for every model. A request
+# tokens after it is downscaled to its model's limit, and the table of
+# limits has two rows: "High-resolution | Claude 4.7 and later models |
+# 2,576 px | 4,784" and "Standard | All other models | 1,568 px | 1,568"
+# (https://platform.claude.com/docs/en/build-with-claude/vision,
+# "Resolution and token cost"). 4,784 is taken for every model. A request
 # holds up to 600 images, but no cap on the count is needed: 210 images
 # pass MAX_PROMPT_TOKENS.
 IMAGE_TOKENS = 4784
@@ -197,21 +197,27 @@ IMAGE_TOKENS = 4784
 # bound that holds for it.
 PDF_PAGE_TOKENS = 600 * (3000 + IMAGE_TOKENS)
 # Tool use adds a system prompt whose tokens depend on the model and on
-# tool_choice (auto or none / any or tool): Opus 5.5 286, Opus 5 286/406,
-# Sonnet 5.5 286, Sonnet 5 354/474, Haiku 5.5 286/406, and the Fable
-# models were not found on the page; the most it lists is 804
-# (https://platform.claude.com/docs/en/about-claude/pricing, tool use
-# pricing; the same on
+# tool_choice (auto or none / any or tool): Opus 5.5 286/blank, Opus 5
+# 286/406, Sonnet 5.5 286/blank, Sonnet 5 354/474, Haiku 5.5 286/406; the
+# most the table lists is 804, Opus 4.7's any/tool
+# (https://platform.claude.com/docs/en/about-claude/pricing, "Tool use
+# pricing"; the same on
 # https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview).
-# 804 is taken for every model and either tool_choice, and a tool_choice
-# with no tools counts as tool use.
+# The Fable and Mythos models have no row, and two any/tool cells are
+# blank: for those, 804 is assumed, not read. It is taken for every model
+# and either tool_choice, and a tool_choice with no tools counts too.
 TOOL_SYSTEM_TOKENS = 804
 # A built-in tool adds tokens its definition's bytes do not hold (the same
-# pages): bash 325 (244 before Claude 4.7) and the text editor 974, so a
-# chosen 1,000 each; the computer tool set about 4,500 (4,590 on Sonnet 5)
-# and the browser tool set about 6,600 (6,670 on Sonnet 5, and about 880
-# for its members), so a chosen 7,500 for those and any other built-in
-# type, read or not. A custom tool's definition is in the body's bytes.
+# page, "Specific tool pricing"), on top of TOOL_SYSTEM_TOKENS: bash 325
+# (244 before Claude 4.7) and the text editor 974 (745 before), so a
+# chosen 1,000 each. The computer tool set adds about 4,500 (about 4,590
+# on Sonnet 5), its older versions 466-499 of system prompt and about 735
+# per definition; the browser tool set about 6,600 (about 6,670 on Sonnet
+# 5) and about 880 more with all its optional members. The tool sets'
+# figures include the tool-use system prompt, so a chosen 7,500, with
+# TOOL_SYSTEM_TOKENS added too (8,304), bounds the largest, 6,670 + 880 =
+# 7,550; it is taken for those and any other built-in type, read or not.
+# A custom tool's definition is in the body's bytes.
 SMALL_TOOL_TOKENS = 1000
 SMALL_TOOLS = ("bash_", "text_editor_")
 TOOL_SET_TOKENS = 7500
