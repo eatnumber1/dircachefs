@@ -1113,7 +1113,8 @@ class ReserveTest(ProxyCase):
         self.assertEqual((first, second), (503, 503))
         self.assertEqual(self.upstream.requests, [])
 
-    def test_the_reservation_is_durable_before_the_request_goes_up(self):
+    def synced_before_upstream(self):
+        """The paths fsynced before the one request posted goes upstream."""
         events = []
         inner = self.upstream
 
@@ -1121,7 +1122,6 @@ class ReserveTest(ProxyCase):
             events.append("upstream")
             return inner(*args)
         self.upstream = upstream
-        ledger = os.path.realpath(self.ledger)
         fsync = os.fsync
 
         def recording(fd):
@@ -1132,35 +1132,52 @@ class ReserveTest(ProxyCase):
         with mock.patch.object(api_credit.os, "fsync", recording):
             self.post(proxy)
 
-        self.assertIn(ledger, events)
-        self.assertLess(events.index(ledger), events.index("upstream"))
+        return events[:events.index("upstream")]
+
+    def assert_durable_before_the_request(self):
+        """The ledger and every directory up to / were synced before the
+        request went upstream, whatever made them."""
+        before = self.synced_before_upstream()
+
+        path = self.ledger
+        while True:
+            self.assertIn(path, before)
+            if path == "/":
+                break
+            path = os.path.dirname(path)
+
+    def test_the_reservation_is_durable_before_the_request_goes_up(self):
+        self.ledger = os.path.realpath(self.ledger)
+
+        self.assert_durable_before_the_request()
 
     def test_a_new_ledger_directory_is_durable_before_the_request(self):
         # The first request of all, on a ledger in a directory that does
-        # not exist yet: the ledger's entry and the directory's entry are
-        # synced before the request goes up.
-        base = os.path.realpath(self.dir.name)
-        self.ledger = os.path.join(base, "new", "ledger.jsonl")
-        events = []
-        inner = self.upstream
+        # not exist yet.
+        self.ledger = os.path.join(os.path.realpath(self.dir.name), "new",
+                                   "ledger.jsonl")
 
-        def upstream(*args):
-            events.append("upstream")
-            return inner(*args)
-        self.upstream = upstream
-        fsync = os.fsync
+        self.assert_durable_before_the_request()
 
-        def recording(fd):
-            events.append(os.readlink("/proc/self/fd/%d" % fd))
-            fsync(fd)
-        proxy = self.start()
+    def test_a_directory_another_writer_made_is_durable_too(self):
+        # Another writer made the directory and has not synced its parent
+        # yet (it failed part way, or is about to): this request does not
+        # rely on it.
+        made = os.path.join(os.path.realpath(self.dir.name), "made")
+        os.mkdir(made)
+        self.ledger = os.path.join(made, "ledger.jsonl")
 
-        with mock.patch.object(api_credit.os, "fsync", recording):
-            self.post(proxy)
+        self.assert_durable_before_the_request()
 
-        before = events[:events.index("upstream")]
-        for synced in (self.ledger, os.path.dirname(self.ledger), base):
-            self.assertIn(synced, before)
+    def test_a_ledger_a_writer_left_unsynced_is_durable_too(self):
+        # A writer created the ledger and died before it synced the
+        # directory: the file exists, and its entry may not survive.
+        made = os.path.join(os.path.realpath(self.dir.name), "made")
+        os.mkdir(made)
+        self.ledger = os.path.join(made, "ledger.jsonl")
+        open(self.ledger, "x").close()
+
+        self.assert_durable_before_the_request()
 
     def test_a_reply_that_costs_more_than_its_reserve_poisons(self):
         proxy = self.start()

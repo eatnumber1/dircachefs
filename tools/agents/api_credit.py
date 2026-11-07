@@ -166,40 +166,38 @@ def spent(path, start, end):
                if start <= when < end)
 
 
-def sync_directory(path):
-    """fsyncs the directory that holds `path`, so a file created in it
-    survives a crash (fsync(2): syncing a file does not sync its directory
-    entry; https://man7.org/linux/man-pages/man2/fsync.2.html)."""
-    fd = os.open(os.path.dirname(os.path.abspath(path)),
-                 os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+def sync_directories(path):
+    """fsyncs each directory that holds `path`, its own first, up to /: a
+    file synced is durable only once its directory entry is, and that
+    directory's own entry, up to the root (fsync(2): syncing a file does
+    not sync its directory entry;
+    https://man7.org/linux/man-pages/man2/fsync.2.html). Nothing is taken
+    of a directory that was there before: another writer may have made it,
+    or created the ledger, and died or failed before it synced them. A
+    directory with nothing new to write is cheap to sync: about 10
+    microseconds each on the maintainer's machine, measured 2026-11-07."""
+    head = os.path.abspath(path)
+    while head != "/":
+        head = os.path.dirname(head)
+        fd = os.open(head, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 def make_directory(path):
-    """Makes the directory that holds `path`, and any parent it lacks, and
-    syncs the parent of each directory it made, so they survive a crash
-    with the ledger (fsync(2), as in sync_directory)."""
-    head = os.path.dirname(os.path.abspath(path))
-    missing = []
-    # Up the path to the first directory that exists; "/" always does.
-    while not os.path.isdir(head):
-        missing.append(head)
-        head = os.path.dirname(head)
+    """Makes the directory that holds `path`, and any parent it lacks; the
+    writer that relies on them syncs them (sync_directories)."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    for made in reversed(missing):
-        sync_directory(made)
 
 
 def append(path, row):
-    """Appends one row to the ledger with one write, synced before it
-    returns: a reservation is durable before its request goes upstream."""
+    """Appends one row to the ledger with one write, synced with every
+    directory on its path before it returns: a reservation is durable
+    before its request goes upstream."""
     make_directory(path)
     line = (json.dumps(row, sort_keys=True) + "\n").encode()
-    # Writers hold the flock, so no other writer creates it meanwhile.
-    created = not os.path.exists(path)
     # One write on an O_APPEND descriptor: concurrent writers do not
     # interleave. A short write leaves a torn row, which the reader refuses.
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
@@ -209,8 +207,7 @@ def append(path, row):
         os.fsync(fd)
     finally:
         os.close(fd)
-    if created:
-        sync_directory(path)
+    sync_directories(path)
 
 
 def reserve(path, when, model, reserve_usd, run, key):
@@ -250,7 +247,7 @@ def poison(path, reason):
         os.fsync(fd)
     finally:
         os.close(fd)
-    sync_directory(path)
+    sync_directories(path)
 
 
 def poisoned(path):

@@ -151,6 +151,15 @@ def recording_fsync(synced):
     return record
 
 
+def up_to_root(path):
+    """The directories that hold `path`, its own first, up to /."""
+    chain = []
+    while path != "/":
+        path = os.path.dirname(path)
+        chain.append(path)
+    return chain
+
+
 class DurableTest(unittest.TestCase):
 
     def setUp(self):
@@ -159,7 +168,9 @@ class DurableTest(unittest.TestCase):
         self.ledger = os.path.join(os.path.realpath(self.dir.name),
                                    "ledger.jsonl")
 
-    def test_a_new_ledger_is_synced_then_its_directory(self):
+    def test_each_row_is_synced_then_every_directory_up_to_the_root(self):
+        # Every append, not only the one that creates the ledger: a writer
+        # that created it may have died before it synced a directory.
         synced = []
         with mock.patch.object(api_credit.os, "fsync",
                                recording_fsync(synced)):
@@ -168,17 +179,17 @@ class DurableTest(unittest.TestCase):
             api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
                               1.0, "r", settles="id-1")
 
-        self.assertEqual(synced, [self.ledger, os.path.dirname(self.ledger),
-                                  self.ledger])
+        chain = up_to_root(self.ledger)
+        self.assertEqual(synced, [self.ledger, *chain, self.ledger, *chain])
 
-    def test_the_marker_is_synced_then_its_directory(self):
+    def test_the_marker_is_synced_then_every_directory_up_to_the_root(self):
         synced = []
         with mock.patch.object(api_credit.os, "fsync",
                                recording_fsync(synced)):
             api_credit.poison(self.ledger, "why")
 
         self.assertEqual(synced, [self.ledger + api_credit.POISON_SUFFIX,
-                                  os.path.dirname(self.ledger)])
+                                  *up_to_root(self.ledger)])
 
 
 class PoisonTest(unittest.TestCase):
