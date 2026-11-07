@@ -130,6 +130,12 @@ class ScoreTest(unittest.TestCase):
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         self.assertEqual(result["tests"].hits, 1)
 
+    def test_a_closing_verdict_then_other_text_keeps_its_findings(self):
+        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX
+                    + "Done.\n```\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 1)
+
     def test_a_nit_naming_the_keyed_defect_is_not_a_hit(self):
         self.worker("m", "c02", FIX + "nit | a.py:3 | checks only Traceback\n")
         result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])

@@ -52,6 +52,8 @@ import sys
 FINDING = re.compile(
     r"^\W*(?:\d+[.)]\W*)?(blocker|must|should)\s*\|\s*([^|]*)\|(.*)$")
 VERDICT = re.compile(r"VERDICT\W*(MERGE|FIX|BLOCK)")
+# The heading of a findings list: "FINDINGS:", "2. FINDINGS", "**Findings**".
+FINDINGS = re.compile(r"^\W*(?:\d+[.)]\W*)?FINDINGS\b", re.I)
 # One-sided 95% bounds, as the bar note's cp_lower: each tail holds 5%.
 ALPHA = 0.05
 # The bar note's screen of 13 rules x 3 passes at 36 of 39, which proves
@@ -119,9 +121,9 @@ def read_answer(path):
     A model may draft its findings before its final answer, so only the
     final answer's findings count. The narrow screens' prompts put VERDICT
     before FINDINGS, others end with VERDICT: the findings are those after
-    the last line naming a verdict. Only when that line closes the output
-    (nothing but JOB-COMPLETE and blank lines follow) are they those between
-    the line before that names one (or the start) and it.
+    the last line naming a verdict. Only when no findings line follows it
+    (neither a finding nor a FINDINGS heading, such as "FINDINGS: none") are
+    they those between the line before that names one (or the start) and it.
     """
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -133,8 +135,8 @@ def read_answer(path):
     if not starts:
         return None, []
     verdict = VERDICT.findall(lines[starts[-1]])[-1]
-    after = [line.strip() for line in lines[starts[-1] + 1:]]
-    if any(line not in ("", "JOB-COMPLETE") for line in after):
+    after = lines[starts[-1] + 1:]
+    if any(FINDING.match(line) or FINDINGS.match(line) for line in after):
         answer = lines[starts[-1]:]
     else:
         answer = lines[starts[-2] + 1 if len(starts) > 1 else 0:starts[-1] + 1]
