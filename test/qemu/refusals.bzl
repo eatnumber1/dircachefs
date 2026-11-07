@@ -87,10 +87,85 @@ def qemu_cc_test_refusal(name, size, timeout):
         return "qemu_cc_test(%s): %s" % (name, _TIER)
     return None
 
+_LETTERS = "abcdefghijklmnopqrstuvwxyz"
+
 def virtio_devices(disks, ram_disks, rootfs, systemd_image, flight_check):
-    """The virtio-mmio devices a guest receives (stub: counts nothing)."""
-    return []
+    """The virtio-mmio devices a guest receives, in slot order.
+
+    The microvm machine has four usable virtio-mmio slots (the fifth shares
+    IRQ 8 with the RTC: genirq "Flags mismatch irq 8"). Every guest gets the
+    coverage disk's slot, which only `bazel coverage` fills but every target
+    must leave free (test/qemu/coverage.bzl:coverage_args). A vd<letter> spec
+    takes the slot of its letter, with fillers below the highest letter
+    (test/qemu/scripts/run-qemu.sh); sd<letter> specs share one virtio-scsi
+    controller; ram_disks guests have no vd devices.
+    """
+    devices = []
+    letters = {}
+    scsi = False
+    for d in disks:
+        # A name that is neither vd<letter> nor sd<letter> is counted as
+        # nothing here because run-qemu.sh refuses the call (the `case "$dev"`
+        # over the disk specs: "is not a disk name").
+        name = d[0]
+        if len(name) == 3 and name[2].isalpha():
+            if name.startswith("vd"):
+                letters[name[2]] = name
+            elif name.startswith("sd"):
+                scsi = True
+    if letters and not ram_disks:
+        highest = sorted(letters.keys())[-1]
+        for index in range(_LETTERS.index(highest) + 1):
+            letter = _LETTERS[index]
+            if letter in letters:
+                devices.append(letters[letter])
+            elif index == 0:
+                devices.append("vda filler")
+            else:
+                devices.append("filler%d" % index)
+    if scsi:
+        devices.append("virtio-scsi controller")
+    if rootfs:
+        devices.append("rootfs")
+    if systemd_image:
+        devices.append("systemd image")
+    if flight_check:
+        devices.append("virtio console")
+    devices.append("coverage disk")
+    return devices
+
+_MAX_VIRTIO_DEVICES = 4
 
 def device_refusal(label, devices, known):
-    """Why a target needing `devices` is refused (stub: refuses nothing)."""
+    """Why a target needing `devices` is refused, or None.
+
+    `known` maps the labels of targets that already exceed the limit to the
+    count each may not exceed (test/qemu/device_limit.bzl); it only shrinks.
+    """
+    count = len(devices)
+    allowed = known.get(label)
+    if allowed == None:
+        if count <= _MAX_VIRTIO_DEVICES:
+            return None
+        return (
+            "%s needs %d virtio-mmio devices (%s), more than the %d a " +
+            "microvm guest has: the fifth collides with the RTC (genirq: " +
+            "Flags mismatch irq 8); move disks behind the virtio-scsi " +
+            "controller, or list the target in test/qemu/device_limit.bzl"
+        ) % (label, count, ", ".join(devices), _MAX_VIRTIO_DEVICES)
+    if count <= _MAX_VIRTIO_DEVICES:
+        return (
+            "%s needs %d virtio-mmio devices and is listed in " +
+            "test/qemu/device_limit.bzl: remove it from the list"
+        ) % (label, count)
+    if count < allowed:
+        return (
+            "%s needs %d virtio-mmio devices and is listed at %d in " +
+            "test/qemu/device_limit.bzl: lower the entry to %d"
+        ) % (label, count, allowed, count)
+    if count > allowed:
+        return (
+            "%s needs %d virtio-mmio devices, more than the %d the known " +
+            "list (test/qemu/device_limit.bzl) allows it: the list only shrinks"
+        ) % (label, count, allowed)
     return None

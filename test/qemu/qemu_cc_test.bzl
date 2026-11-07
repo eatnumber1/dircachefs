@@ -39,7 +39,13 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
-load("//test/qemu:refusals.bzl", "qemu_cc_test_refusal")
+load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
+load(
+    "//test/qemu:refusals.bzl",
+    "device_refusal",
+    "qemu_cc_test_refusal",
+    "virtio_devices",
+)
 load("//test/qemu:qemu_test.bzl", "BUDGET_ARGS", "BUDGET_DATA", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "sanitizer_args")
 
 # Keep the full ASan quarantine and budget its resident shadow, not the huge
@@ -147,6 +153,13 @@ def qemu_cc_test(
             copts).
     """
     refusal = qemu_cc_test_refusal(name, size, timeout)
+    if refusal:
+        fail(refusal)
+    refusal = device_refusal(
+        "//%s:%s" % (native.package_name(), name),
+        virtio_devices(disks, False, None, None, flight_check),
+        KNOWN_OVER_LIMIT,
+    )
     if refusal:
         fail(refusal)
     bin_name = name + "_bin"

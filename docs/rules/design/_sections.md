@@ -2431,6 +2431,10 @@ the call chain added.
 
 <!-- rules: design-everything-in-qemu -->
 
+### A guest has four virtio devices
+
+<!-- rules: design-virtio-device-limit -->
+
 ### Test-first
 
 <!-- rules: design-test-first -->

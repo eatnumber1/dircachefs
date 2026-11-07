@@ -14,7 +14,16 @@ test/qemu/guest/init for the guest side.
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:coverage.bzl", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
-load("//test/qemu:refusals.bzl", "initramfs_refusal", "mem_refusal", "qemu_test_matrix_refusal", "qemu_test_refusal")
+load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
+load(
+    "//test/qemu:refusals.bzl",
+    "device_refusal",
+    "initramfs_refusal",
+    "mem_refusal",
+    "qemu_test_matrix_refusal",
+    "qemu_test_refusal",
+    "virtio_devices",
+)
 
 # Guest memory (step 6.2). Every guest has an allowance, in MiB, passed to
 # run-qemu.sh as --mem; the defaults below are for a test that is no bigger
@@ -231,6 +240,13 @@ def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootf
             before this parameter existed.
     """
     refusal = qemu_test_refusal(name, size, timeout, kernel_failure, systemd_image, rootfs, boots, power_cut, ram_disks, mem, disks)
+    if refusal:
+        fail(refusal)
+    refusal = device_refusal(
+        "//%s:%s" % (native.package_name(), name),
+        virtio_devices(disks, ram_disks, rootfs, systemd_image, None),
+        KNOWN_OVER_LIMIT,
+    )
     if refusal:
         fail(refusal)
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.
