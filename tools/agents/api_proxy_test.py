@@ -545,9 +545,13 @@ class FailurePathTest(ProxyCase):
 
         self.assertAlmostEqual(self.spent(), SSE_COST)
 
+    # A prompt of 7,000 bytes, which bound the 7,000 prompt tokens SSE's
+    # message_start shows: within its reserve once that prompt is seen.
+    WORDY = {**BODY, "messages": [{"role": "user", "content": "x" * 7000}]}
+
     def assert_charged_the_reserve_and_not_poisoned(self, proxy):
-        self.post_cut(proxy)
-        self.assertAlmostEqual(self.spent(), RESERVE)
+        self.post_cut(proxy, body=self.WORDY)
+        self.assertAlmostEqual(self.spent(), reserve_of(self.WORDY))
         # A routine break (an overloaded_error mid-stream, a reset, the
         # upstream timeout) does not stop the next request.
         self.upstream.body, self.upstream.fail = SSE, None
@@ -1080,6 +1084,87 @@ class ReserveTest(ProxyCase):
         self.upstream.fail = http.client.IncompleteRead(b"")
 
         self.assert_lost_usage_charges_the_reserve(self.TOOLS, 804)
+
+    # Thinking sent back: the server rebuilds it from the signature, so
+    # its tokens are in no byte of the body.
+    THINKING = {**BODY, "messages": [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "", "signature": "c2ln"},
+            {"type": "text", "text": "x"}]},
+        {"role": "user", "content": "go"}]}
+
+    @staticmethod
+    def started(usage):
+        """A stream cut after its message_start, which carries `usage`."""
+        return ('event: message_start\ndata: ' + json.dumps({
+            "type": "message_start", "message": {
+                "model": "claude-opus-5-5", "usage": usage}}) + '\n\n')
+
+    def lose(self, how):
+        """Makes the upstream lose its reply `how`: "reset" after the
+        request went, "cut" before any event, or a stream to cut after."""
+        if how == "reset":
+            self.upstream.raises = api_proxy.UpstreamLost("reset")
+        else:
+            self.upstream.body = "" if how == "cut" else how
+            self.upstream.fail = http.client.IncompleteRead(b"")
+
+    def assert_lost(self, body, how, poison):
+        """A reply lost `how` is charged the reserve of `body`, and poisons
+        the ledger with `poison` (None: not at all)."""
+        self.lose(how)
+        proxy = self.start()
+
+        self.post_cut(proxy, body=body)
+
+        self.assertAlmostEqual(self.spent(), reserve_of(body))
+        self.assertEqual(api_credit.poisoned(self.ledger), poison)
+
+    def test_thinking_lost_before_its_prompt_was_seen_poisons(self):
+        redacted = {**self.THINKING, "messages": [
+            {"role": "assistant", "content": [
+                {"type": "redacted_thinking", "data": "c2ln"}]},
+            {"role": "user", "content": "go"}]}
+        no_input = self.started({"output_tokens": 1})
+        null_input = self.started({"input_tokens": None, "output_tokens": 1})
+        for body, how in ((self.THINKING, "reset"), (self.THINKING, "cut"),
+                          (redacted, "reset"), (self.THINKING, no_input),
+                          (self.THINKING, null_input)):
+            with self.subTest(how=how, body=body):
+                self.setUp()
+
+                self.assert_lost(body, how, api_proxy.LOST_THINKING)
+
+    def test_a_lost_reply_without_thinking_does_not_poison(self):
+        in_tool_input = {**BODY, "messages": [{"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t", "name": "n",
+             "input": {"type": "thinking", "signature": "c2ln"}}]}]}
+        for body in (BODY, in_tool_input):
+            for how in ("reset", "cut"):
+                with self.subTest(how=how, body=body):
+                    self.setUp()
+
+                    self.assert_lost(body, how, None)
+
+    def test_thinking_whose_prompt_was_seen_is_charged_by_it(self):
+        # message_start gave the prompt: the most the reply can cost is
+        # its prompt and max_tokens of output; within the reserve that is
+        # the reserve, and nothing poisons.
+        self.assert_lost(self.THINKING, self.started(
+            {"input_tokens": 10, "output_tokens": 1}), None)
+
+    def test_a_prompt_seen_over_the_reserve_poisons_as_over_reserve(self):
+        # 100,000 hidden prompt tokens at 10, and 10,000 output tokens at
+        # 50, per million: $1.50, more than the reserve.
+        self.lose(self.started({"input_tokens": 100_000, "output_tokens": 1}))
+        proxy = self.start()
+
+        self.post_cut(proxy, body=self.THINKING)
+
+        self.assertAlmostEqual(self.spent(), 1.5)
+        self.assertEqual(api_credit.poisoned(self.ledger),
+                         api_proxy.OVER_RESERVE)
 
     def test_the_prompt_bound_adds_what_the_bytes_do_not_bound(self):
         def blocks(*content):

@@ -28,15 +28,17 @@ ledger, is no answer: the reader exits 1 and says so
 (docs/rules/process/fail-no-answer.md).
 
 Poisoned: when a reply used what the price table lacks, when a reply costs
-more than its reserve, or when a ledger write fails, the proxy writes the
-reason to the marker beside the ledger (POISON_SUFFIX). From then on every
-proxy on that ledger refuses with 503, and `read` exits 1, since the ledger
-may count less than was spent. (A reply whose usage was not seen whole is
-charged its reserve, which bounds it, and poisons nothing:
-api_proxy.reserve_micro.) A human clears it: read the reason and the proxy
-logs, set the ledger right by hand against the console's usage page
-(correct or add the cost row of each request in doubt, keeping one row per
-line), and only then delete the marker.
+(or could cost) more than its reserve, when a reply to a request that sends
+thinking back is lost before its prompt's usage is seen, or when a ledger
+write fails, the proxy writes the reason to the marker beside the ledger
+(POISON_SUFFIX). From then on every proxy on that ledger refuses with 503,
+and `read` exits 1, since the ledger may count less than was spent. (Any
+other reply whose usage was not seen whole is charged its reserve, which
+bounds it, and poisons nothing: api_proxy.reserve_micro.) A human clears
+it: read the reason and the proxy logs, set the ledger right by hand
+against the console's usage page (correct or add the cost row of each
+request in doubt, keeping one row per line), and only then delete the
+marker.
 """
 
 import argparse
