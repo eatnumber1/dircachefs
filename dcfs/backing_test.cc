@@ -1082,9 +1082,14 @@ TEST_F(BackingTest, StartRefusesARootWithAnotherBirthTime) {
 // check moved in S7): a generation of 0 on either side is unknown and
 // agrees, two known generations must be equal, a root row without a handle
 // is accepted, a handle that differs is refused, and the refusal names an
-// unknown birth time as such.
+// unknown birth time as such. Three tests reach the error paths: a root row
+// that is missing, a stored handle that cannot be read, and a source that
+// cannot name handles.
 class RootCheckTest : public BackingTest {
  protected:
+  static constexpr uint64_t kGen = 5;
+  static constexpr uint64_t kOtherGen = 6;
+
   void SetUp() override {
     BackingTest::SetUp();
     ASSERT_OK_AND_ASSIGN(fd_,
@@ -1095,9 +1100,6 @@ class RootCheckTest : public BackingTest {
   absl::Status Check() {
     return CheckRootMatchesCache(ctx_, fd_, root_, "cache.db");
   }
-
-  static constexpr uint64_t kGen = 5;
-  static constexpr uint64_t kOtherGen = 6;
 
   void Sql(const std::string &sql) {
     ASSERT_THAT(db_.ExecScript(sql), IsOk()) << sql;
@@ -1112,15 +1114,15 @@ TEST_F(RootCheckTest, GenerationsOfZeroAgreeWithAnything) {
                    kRootInode));
   root_.backing_gen = kGen;
   EXPECT_THAT(Check(), IsOk());
-  Sql(absl::StrCat("UPDATE inodes SET backing_gen = 5 WHERE id = ",
-                   kRootInode));
+  Sql(absl::StrCat("UPDATE inodes SET backing_gen = ", kGen,
+                   " WHERE id = ", kRootInode));
   root_.backing_gen = 0;
   EXPECT_THAT(Check(), IsOk());
 }
 
 TEST_F(RootCheckTest, KnownGenerationsMustBeEqual) {
-  Sql(absl::StrCat("UPDATE inodes SET backing_gen = 5 WHERE id = ",
-                   kRootInode));
+  Sql(absl::StrCat("UPDATE inodes SET backing_gen = ", kGen,
+                   " WHERE id = ", kRootInode));
   root_.backing_gen = kGen;
   EXPECT_THAT(Check(), IsOk());
   root_.backing_gen = kOtherGen;
@@ -1154,7 +1156,8 @@ TEST_F(RootCheckTest, ARefusalNamesAnUnknownBirthTime) {
 
 TEST_F(RootCheckTest, AMissingRootRowIsAnError) {
   Sql("PRAGMA foreign_keys=OFF; DELETE FROM inodes;");
-  EXPECT_THAT(Check(), Not(IsOk()));
+  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kNotFound,
+                                HasSubstr("No cached inode")));
 }
 
 TEST_F(RootCheckTest, AHandleThatCannotBeReadIsAnError) {
@@ -1162,16 +1165,16 @@ TEST_F(RootCheckTest, AHandleThatCannotBeReadIsAnError) {
       absl::StrCat("PRAGMA foreign_keys=OFF; UPDATE inodes SET device_id = "
                    "X'00' WHERE id = ",
                    kRootInode));
-  absl::Status status = Check();
-  EXPECT_THAT(status, Not(IsOk()));
-  EXPECT_FALSE(absl::IsFailedPrecondition(status)) << status;
+  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kInvalidArgument,
+                                HasSubstr("DeviceId::Parse")));
 }
 
 TEST_F(RootCheckTest, ASourceThatCannotNameHandlesIsAnError) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor proc,
                        Openat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(CheckRootMatchesCache(ctx_, proc, root_, "cache.db"),
-              Not(IsOk()));
+              StatusIs(absl::StatusCode::kUnimplemented,
+                       HasSubstr("name_to_handle_at")));
 }
 
 TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
