@@ -1774,3 +1774,12 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-07	12.26-P5	4	foreman/gemini-3.8-flash/high	none				clean review	no	open
 2026-11-07	12.26-P5	5	dcfs-reviewer/claude-opus-5-5/high	none				clean review	no	open
 2026-11-07	12.26-P5	2	dcfs-style-reviewer/gemini-3.8-flash/high	none				clean review	no	open
+2026-11-06	P5-perf	1	dcfs-reviewer/claude-opus-5-5/high	should	model-gap		docs/plan/notes/performance-measurement-2026-11-06.md:40	transactions marked not model-first, but 12.20c's cost invariants count per-request commits	no	fixed 6c93e18a
+2026-11-06	P5-perf	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		docs/plan/notes/performance-measurement-2026-11-06.md:39	fsync count is one per dirty directory, not constant in mutations; count bound is 12.20c's, 25.28f models the ClearDirty guard	no	fixed 6c93e18a
+2026-11-06	P5-perf	1	dcfs-reviewer/claude-opus-5-5/high	should	contract-claim		docs/plan/notes/performance-measurement-2026-11-06.md:70	25.28f.1 restated as fsync/syncfs counts; the step asks for block-layer writes and flushes with client data dirty	no	fixed 6c93e18a
+2026-11-06	P5-perf	1	dcfs-reviewer/claude-opus-5-5/high	should	contract-claim		docs/plan/notes/performance-measurement-2026-11-06.md:51	"model first before the test" contradicts growth/worst-case rows: 12.22 is after M3, 26.41 items 2/2a are M2	no	fixed 6c93e18a
+2026-11-06	P5-perf	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs		docs/plan/notes/performance-measurement-2026-11-06.md:48	wall clock against the backing cited to 26.41 item 4, which is main-vs-candidate A/B only	no	fixed 6c93e18a
+2026-11-06	P5-perf	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs		docs/plan/notes/performance-measurement-2026-11-06.md:75	17.4 given a prerequisite (26.41 item 3 scenarios) its entry lacks; item 3 has no slice	no	fixed 6c93e18a
+2026-11-06	P5-perf	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs		docs/plan/notes/performance-measurement-2026-11-06.md:67	order omits 27.2's measurement, listed in subject 7's open work	no	fixed 6c93e18a
+2026-11-06	P5-perf	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs		docs/plan/notes/performance-measurement-2026-11-06.md:48	wall clock against the backing credits 27.2 with "the in-memory case"; 27.2 compares dcfs's cache with the kernel's caches, not with the backing	no	fixed 8f1a5ba7
+2026-11-06	P5-perf	1	dcfs-style-reviewer/gemini-3.8-flash-high/high	none				clean review	no	open
