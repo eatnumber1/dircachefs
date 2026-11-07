@@ -1094,6 +1094,15 @@ class ReserveTest(ProxyCase):
                                  "name": "computer"}]}, 804 + 7500),
             ({**BODY, "tools": [{"type": "some_new_toolset",
                                  "name": "y"}]}, 804 + 7500),
+            ({**BODY, "tools": [{"type": 5, "name": "y"}]}, 804 + 7500),
+            ({**BODY, "tools": [dict(custom, type="custom")]}, 804),
+            ({**BODY, "tools": ["not a tool"]}, 804),
+            # Counted wherever it is, a tool's schema too: more, never less.
+            ({**BODY, "tools": [dict(custom, input_schema=image)]},
+             804 + 4784),
+            (blocks({"type": "document", "source": {
+                "type": "text", "media_type": "text/plain",
+                "data": "x"}}), 0),
             # A tool's input names no image: it is the model's own JSON.
             (blocks({"type": "tool_use", "id": "t", "name": "n",
                      "input": {"type": "image", "source": {

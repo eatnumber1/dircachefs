@@ -173,9 +173,12 @@ def sync_directories(path):
     not sync its directory entry;
     https://man7.org/linux/man-pages/man2/fsync.2.html). Nothing is taken
     of a directory that was there before: another writer may have made it,
-    or created the ledger, and died or failed before it synced them. A
-    directory with nothing new to write is cheap to sync: about 10
-    microseconds each on the maintainer's machine, measured 2026-11-07."""
+    or created the ledger, and died or failed before it synced them
+    (api_proxy_test.py:ReserveTest's
+    test_a_directory_another_writer_made_is_durable_too and
+    test_a_ledger_a_writer_left_unsynced_is_durable_too). A directory with
+    nothing new to write is cheap to sync: about 10 microseconds each on
+    the maintainer's machine, measured 2026-11-07."""
     head = os.path.abspath(path)
     while head != "/":
         head = os.path.dirname(head)

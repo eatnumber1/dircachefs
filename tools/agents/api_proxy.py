@@ -314,7 +314,8 @@ def prompt_tokens(body, body_bytes):
     (IMAGE_TOKENS on). Every base64 image or document in the body counts,
     one in a tool definition too (more than it costs, never less), but
     not one in a tool_use input, the model's own JSON sent back as text,
-    which its bytes bound."""
+    which its bytes bound (api_proxy_test.py:ReserveTest.
+    test_the_prompt_bound_adds_what_the_bytes_do_not_bound)."""
     extra = 0
     if "tools" in body or "tool_choice" in body:
         extra += TOOL_SYSTEM_TOKENS
