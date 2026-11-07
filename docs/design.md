@@ -1652,7 +1652,8 @@ the `fstatvfs` guard does not see it. Which kernel it is comes from its
 release (`uname`) and which filesystem from the source's `f_type`, both read
 once at the start (`SyncfsFailsOnStoppedSource`): no probe can stop the
 user's filesystem to ask. No 6.12.y release carries the change, to 6.12.114
-(2026-10-21; the commit has no `Cc: stable` tag): git.kernel.org refused the fetch, and the
+(2026-10-21; the commit has no `Cc: stable` tag): git.kernel.org refused the
+fetch, and the
 stable tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux`
 (to 6.12.113), has no backport among its commits to ext4's super-block source,
 whose `ext4_sync_fs` still returns 0, and 6.12.114's `ChangeLog-6.12.114`
@@ -1794,8 +1795,8 @@ Sync points run:
 The kernel's `FSYNC` and `FSYNCDIR` are sync points that run no `syncfs`
 (step 25.28b, russ's decision: a caller that asks for an fsync does not
 expect a `syncfs`). dcfs passes the fsync through (`backing::FsyncFd`,
-`FsyncDir`) and, before the reply, makes the cache durable (its durable point, below)
-if anything committed since the last one: what dcfs cached about the file,
+`FsyncDir`) and, before the reply, makes the cache durable (its durable
+point, below) if anything committed since the last one: what dcfs cached about the file,
 its inode number (which an NFS client's handle carries) among it, is then
 as durable as the file. Nothing more: no `syncfs`, the dirty set stays
 until the next sync point, and the sync interval goes on from the last
