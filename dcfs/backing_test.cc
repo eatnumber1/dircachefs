@@ -1062,13 +1062,13 @@ TEST_F(BackingTest, SyncPointKeepsAMutationInFlightDirty) {
 
 // Birth-time design note T20 (C7): the start's root check refuses a cache
 // whose root row holds another known birth time than the source's, with
-// the same inode number, generation and handle. Today it ignores the
-// birth time and accepts the swapped-in backing.
+// the same inode number, generation and handle: the swapped-in backing
+// is another object.
 TEST_F(BackingTest, StartRefusesARootWithAnotherBirthTime) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, fd));
-  ASSERT_TRUE(root.btime.has_value()) << "the source reports no birth time";
+  ASSERT_THAT(root.btime, Optional(_)) << "the source reports no birth time";
   ASSERT_THAT(CheckRootMatchesCache(ctx_, fd, root, "cache.db"), IsOk());
   ASSERT_THAT(
       db_.ExecScript(absl::StrCat(
