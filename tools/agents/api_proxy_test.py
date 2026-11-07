@@ -778,6 +778,21 @@ class UnpricedUsageTest(ProxyCase):
         self.assertIn("no price for output_config.format", text)
         self.assertEqual(self.upstream.requests, [])
 
+    def test_strict_tool_use_is_refused(self):
+        # Strict tool use is the other half of structured outputs, whose
+        # added system prompt has no size on the page.
+        proxy = self.start()
+        tool = {"name": "x", "input_schema": {"type": "object"}}
+
+        status, text = self.post(proxy, body={
+            **BODY, "tools": [dict(tool, strict=True)]})
+        statuses = [self.post(proxy, body={**BODY, "tools": [t]})[0]
+                    for t in (dict(tool, strict=False), tool)]
+
+        self.assertEqual(status, 400)
+        self.assertIn("no price for strict tool use", text)
+        self.assertEqual(statuses, [200, 200])
+
     def test_a_request_for_a_non_standard_tier_or_beta_is_refused(self):
         proxy = self.start()
         cases = (
