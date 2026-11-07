@@ -735,6 +735,7 @@ absl::Status CheckRootMatchesCache(Context &ctx,
   bool same = stored_root.backing_ino == root.backing_ino &&
               (stored_root.backing_gen == 0 || root.backing_gen == 0 ||
                stored_root.backing_gen == root.backing_gen) &&
+              cache::BtimesAgree(stored_root.btime, root.btime) &&
               (!stored_handle.ok() || *stored_handle == handle);
   if (!same) {
     return FailedPreconditionErrorBuilder()
