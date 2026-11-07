@@ -205,8 +205,8 @@ Each function takes the root of a source tree and returns a list of problems
   string is `capture=PATH` quotes one consecutive, byte-identical run of
   lines from the tracked capture file PATH, whose header before `---` has
   `command:`, `cwd:`, `exit:` and `date:` fields, and whose body, when the
-  command runs `bazel`, has a line containing PASSED, FAILED or Executed
-  (docs/rules/process/evidence-from-captures.md).
+  command runs `bazel test` or `bazel coverage`, has a line containing
+  PASSED, FAILED or Executed (docs/rules/process/evidence-from-captures.md).
 
 `python3 -I tools/repo_shape.py [--pinned-guides=DIR] [root]` prints the
 problems of every check in `CHECKS` (the list //tools:repo_shape_test runs)
@@ -4403,10 +4403,11 @@ CAPTURE_HEADER_KEYS = ("command", "cwd", "exit", "date")
 CAPTURE_HEADER_FIELD_RE = re.compile(r"^([a-z]+): (.*)$")
 CAPTURE_FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 CAPTURE_INFO_RE = re.compile(r"^capture=(\S+)$")
-BAZEL_CAPTURE_PREFIXES = (
-    "bazel",
-    "python3 -I tools/agents/bazel_gate.py bazel",
-)
+# A command that runs Bazel tests (`bazel test`, `bazel coverage`, through the
+# gate or by path), whose per-target lines say whether each test ran or was
+# cached; a build, a query or a run has none.
+BAZEL_TEST_COMMAND_RE = re.compile(
+    r"(?:^|\s)(?:\S*/)?bazel\s+(?:-\S+\s+)*(?:test|coverage)\b")
 BAZEL_TARGET_MARKERS = ("PASSED", "FAILED", "Executed")
 
 
@@ -4499,19 +4500,28 @@ def check_capture_file(site, capture, cap_lines):
             "write command:, cwd:, exit: and date: header lines before "
             "'---' in %s" % capture,
             EVIDENCE_CAPTURES_RULE)
-    command = fields["command"].lstrip()
-    if command.startswith(BAZEL_CAPTURE_PREFIXES):
+    if BAZEL_TEST_COMMAND_RE.search(fields["command"]):
         body = stripped[sep + 1:]
         if not any(marker in bline for bline in body
                    for marker in BAZEL_TARGET_MARKERS):
             return problem(
                 site,
-                "quotes capture=%s, a Bazel capture whose body has no line "
-                "containing PASSED, FAILED or Executed" % capture,
+                "quotes capture=%s, a Bazel test capture whose body has no "
+                "line containing PASSED, FAILED or Executed" % capture,
                 "keep Bazel's per-target PASSED, FAILED or Executed lines "
                 "in %s" % capture,
                 EVIDENCE_CAPTURES_RULE)
     return None
+
+
+def capture_directories(doc):
+    """Where the captures of the document `doc` live: `captures/` beside it,
+    or for a note `docs/plan/notes/NAME.md`, `docs/plan/notes/NAME/captures/`
+    (docs/rules/process/evidence-from-captures.md)."""
+    folder, name = os.path.split(doc)
+    if folder == "docs/plan/notes":
+        return {"%s/%s/captures" % (folder, name[:-len(".md")])}
+    return {folder + "/captures"}
 
 
 def check_capture_block(root, tracked_set, site, capture, block):
@@ -4523,6 +4533,15 @@ def check_capture_block(root, tracked_set, site, capture, block):
             "quotes capture=%s, which is not a tracked file" % capture,
             "record the output in %s and track it with git add before "
             "quoting it" % capture,
+            EVIDENCE_CAPTURES_RULE)
+    where = capture_directories(site.rsplit(":", 1)[0])
+    if os.path.dirname(capture) not in where:
+        return problem(
+            site,
+            "quotes capture=%s, which is not in a captures/ directory "
+            "beside the document" % capture,
+            "keep the capture in %s" % " or ".join(sorted(
+                d + "/" for d in where)),
             EVIDENCE_CAPTURES_RULE)
     cap_lines = raw_lines(read_bytes_text(root, capture))
     cap_err = check_capture_file(site, capture, cap_lines)
@@ -4561,8 +4580,9 @@ def evidence_from_captures(root, tracked=None):
         ---
         <captured output>
     The block's lines must be a non-empty, consecutive, byte-identical run of
-    lines from PATH, and a capture whose `command:` starts with `bazel` or
-    `python3 -I tools/agents/bazel_gate.py bazel` must have a body line
+    lines from PATH, the capture sits in `captures/` beside the document
+    (`docs/plan/notes/NAME/captures/` for a note), and a capture whose
+    `command:` runs `bazel test` or `bazel coverage` must have a body line
     containing `PASSED`, `FAILED` or `Executed`."""
     tracked_set = set(tracked_files(root, tracked))
     exempt = unmodified_copies(root)
