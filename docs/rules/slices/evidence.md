@@ -38,21 +38,22 @@ from a capture file committed beside it, and never retyped** (Main,
 2026-11-06, `docs/plan/followups.tsv` row F597: "removes evidence retyped or
 fabricated findings"). This covers every Markdown file under `docs/`: output,
 diffs, tracebacks, test summaries and timings. A report that is not committed
-names its capture's path instead of pasting from memory.
+quotes its capture or names its path, and pastes nothing from memory.
 
 - **The capture.** Made by `tee` or by the capture helper, never by hand.
   Its header records the command, the working directory, the exit status and
-  the date. A Bazel capture also keeps Bazel's own per-target lines, which say
-  whether a test ran or was served from the cache ("(cached) PASSED"); no
-  other capture needs a cache field.
+  the date. A Bazel test capture also keeps Bazel's own per-target lines,
+  which say whether a test ran or was served from the cache ("(cached)
+  PASSED"); no other capture needs a cache field.
 - **Where it lives.** `docs/plan/notes/NAME/captures/` for a note
   `docs/plan/notes/NAME.md`; beside any other document in a `captures/`
   directory of its own.
 - **The marker.** A fenced block whose info string is `capture=PATH`, PATH
   relative to the repository root. Its lines are one run of consecutive lines
   of that capture, unchanged; a second excerpt is a second block.
-- **Unmarked output.** Quoted output with no marker is a review finding, so
-  older documents need no baseline: only a marked block is checked.
+- **Unmarked output.** Quoted output with no marker is a review finding. The
+  check reads only marked blocks, so it needs no baseline for older
+  documents.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a

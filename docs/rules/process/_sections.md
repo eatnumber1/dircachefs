@@ -142,7 +142,9 @@ Bazel admission is always on: the gate has no switch (F214; see
 What every agent that works a step does, wherever its brief is silent:
 <!-- rules: two-failures-stop -->
 <!-- rules: report-only-observed -->
+
 <!-- rules: evidence-from-captures -->
+
 <!-- rules: lane-bazel-server-stays -->
 <!-- rules: stay-in-lane -->
 
