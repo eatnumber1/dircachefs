@@ -51,14 +51,15 @@ inline constexpr std::string_view kFlightKillMarker = "DCFS-FLIGHT-KILL-NOW";
 // (it blocks in poll, then runs again), which wake it again, so that a recorder
 // that records itself never goes idle (observed with the filter absent: a 3.3
 // MB stream from 600 markers). The console driver's thread, khvcd, feeds back
-// the same way, so no switch to or from it is recorded, except the kill test's
-// hung task's (kFlightHungComm): it blocks once and cannot repeat, and the
-// kill test lost that switch in 2 to 6 runs in 100 when khvcd ran next.
+// the same way, so no switch to or from it is recorded. Both exclusions give
+// way to the kill test's hung task (kFlightHungComm) leaving the CPU: it blocks
+// once and cannot repeat, and its switch was lost when the recorder or khvcd
+// ran next.
 inline std::string FlightSchedSwitchFilter(pid_t self) {
   return absl::StrFormat(
-      "prev_pid != %d && next_pid != %d && prev_comm != \"khvcd\" && "
-      "(next_comm != \"khvcd\" || prev_comm == \"%s\")",
-      self, self, kFlightHungComm);
+      "prev_comm == \"%s\" || (prev_pid != %d && next_pid != %d && "
+      "prev_comm != \"khvcd\" && next_comm != \"khvcd\")",
+      kFlightHungComm, self, self);
 }
 
 }  // namespace dcfs::testonly

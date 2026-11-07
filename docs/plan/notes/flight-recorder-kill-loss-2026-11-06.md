@@ -97,3 +97,26 @@ test cannot make `khvcd` the next task deterministically (the scheduler picks
 it). The evaluator (test/qemu/flight_filter_eval.h) pins the text of the
 filter; the kernel's side is covered by the guest tests, in which a filter
 that does not parse (EINVAL) fails the recorder.
+
+## The second miss (2026-11-07): the switch to the recorder
+
+The kill test failed once more on the khvcd fix (1.0 s, "no event of
+dcfs-hung", the stream decoded with its setup record and no stats record; the
+lines are in .review/s12e-research/kill-fail-serial.txt). From the test and
+the filter, not from a trace (that run printed no ring counters):
+
+- The ring cannot have been empty because the child's switch was not yet made.
+  The guest has one vCPU (qemu_cc_test.bzl, `cpus = 1`), the child renames
+  itself before it writes its byte, and the parent reads that byte only after
+  the child has left the CPU. So a switch with prev_comm dcfs-hung was made.
+- That switch was dropped by the filter: if the recorder was runnable (the
+  events before it had woken it, buffer_percent being 0), the scheduler may
+  run it next, and `next_pid != <recorder>` drops that switch. The cause is
+  the filter's text; that the recorder was the next task in the failing run
+  is inferred from it, not seen.
+- The stats record is written only when the recorder stops (SIGTERM), so a
+  killed run never has one: its absence says nothing.
+
+The fix lets the hung task's switch through whatever runs next
+(`prev_comm == "dcfs-hung"` first, in the filter): the child blocks once, so
+no loop reopens. The red test is KeepsTheHungTasksSwitchToTheRecorder.

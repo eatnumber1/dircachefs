@@ -98,7 +98,7 @@ TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
   for (int round = 0; round < kFlushRounds; ++round) {
     ASSERT_THAT(RunFlush(), IsOk());
   }
-  absl::PrintF("%s\n", testonly::kFlightKillMarker);
+  ASSERT_GT(absl::PrintF("%s\n", testonly::kFlightKillMarker), 0);
   ASSERT_EQ(std::fflush(stdout), 0);
   // The host kills QEMU now; a pause that returns would be a pass.
   while (true) {
