@@ -4459,6 +4459,37 @@ tlc_test(
     spec = "admission.tla",
 )
 
+# gate_order.tla: who bazel_gate.py admits next. Today's admission is an
+# flock race that small claims that come back can win for ever against a
+# land's full claim; the design is a queue with the land ahead. The control is
+# MC_gate_order.cfg, the bugs "unordered" (the race) and "fifoOnly" (no land
+# priority) fail it in one property each.
+tlc_test(
+    name = "gate_order_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_gate_order.cfg",
+    spec = "MCgate_order.tla",
+    srcs = ["gate_order.tla"],
+)
+
+[
+    tlc_test(
+        name = "known_bug_gate_order_%s_test" % name,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/gate_order_%s.cfg" % name,
+        expect_violation = violation,
+        spec = "MCgate_order.tla",
+        srcs = ["gate_order.tla"],
+    )
+    for name, violation in [
+        ("unordered", "Temporal properties were violated"),
+        ("fifo_only", "Invariant LandAhead is violated"),
+    ]
+]
 
 # The dedup of the liveness scan (liveness_scan.tla, docs/plan/notes/
 # liveness-scan-2026-11-07.md): two scans at once under the ledger lock, a
@@ -4839,35 +4870,3 @@ test_suite(
     name = "every_test",
     visibility = ["//tools:__pkg__"],
 )
-
-# gate_order.tla: who bazel_gate.py admits next. Today's admission is an
-# flock race that small claims that come back can win for ever against a
-# land's full claim; the design is a queue with the land ahead. The control is
-# MC_gate_order.cfg, the bugs "unordered" (the race) and "fifoOnly" (no land
-# priority) fail it in one property each.
-tlc_test(
-    name = "gate_order_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "MC_gate_order.cfg",
-    spec = "MCgate_order.tla",
-    srcs = ["gate_order.tla"],
-)
-
-[
-    tlc_test(
-        name = "known_bug_gate_order_%s_test" % name,
-        resources = "small",
-        size = "small",
-        timeout = "short",
-        config = "known_bugs/gate_order_%s.cfg" % name,
-        expect_violation = violation,
-        spec = "MCgate_order.tla",
-        srcs = ["gate_order.tla"],
-    )
-    for name, violation in [
-        ("unordered", "Temporal properties were violated"),
-        ("fifo_only", "Invariant LandAhead is violated"),
-    ]
-]
