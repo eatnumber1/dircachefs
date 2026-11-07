@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import cost_data
+import foreman
 import pool_draws
 
 UTC = datetime.timezone.utc
@@ -41,6 +43,27 @@ def run(root, name, sessions, ended_hours_ago, started_hours_ago=None):
         with open(before, "w", encoding="utf-8") as f:
             f.write("")
         os.utime(before, (stamp(started_hours_ago),) * 2)
+
+
+class AgentOfTest(unittest.TestCase):
+
+    def test_the_backend_is_the_one_foreman_recorded(self):
+        for extra in ({}, {"cost_usd": 1.0},
+                      {"cost_usd": 1.0, "backend": "opencode"}):
+            found = session("glm-5", 1, **extra)
+
+            self.assertEqual(
+                pool_draws.agent_of(found),
+                cost_data.BACKEND_AGENTS[foreman.session_backend(found)],
+                extra)
+
+    def test_an_opencode_session_draws_the_go_pool(self):
+        found = session("opencode-go/glm-5", 1, cost_usd=1.0,
+                        backend="opencode")
+
+        self.assertEqual(
+            cost_data.pool_label(pool_draws.agent_of(found), found["model"]),
+            "OpenCode Go week")
 
 
 class DrawsTest(unittest.TestCase):
