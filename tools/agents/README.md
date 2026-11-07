@@ -2189,6 +2189,33 @@ command; query-only invocations do not require the wrapper.
 
 Tests: `//tools/agents:bash_guard_test`.
 
+## agent_guard
+
+A PreToolUse hook on `Agent` that makes a subagent started through Claude
+Code's Agent tool (a foreman's review agents, for one) pass admission before
+it draws the Claude pools; foreman.py was the only caller of admission, so
+these ran on Max unjudged. Claude Code passes the call as JSON on stdin
+(`tool_input.model`, `tool_input.subagent_type`); the hook runs
+`admission.py check --model MODEL --priority P`, as foreman.py does, and a
+refusal is exit code 2 with admission's reason on stderr, which Claude Code
+shows the agent in place of the subagent, as bash_guard's
+([PreToolUse](https://code.claude.com/docs/en/hooks#pretooluse-decision-control),
+read 2026-10-25).
+
+MODEL is `tool_input.model`, else the `model:` of
+`.claude/agents/SUBAGENT_TYPE.md`, else `claude`: the provider is all the
+Claude pools tell apart. `dcfs-reviewer` and `dcfs-style-reviewer` are deciding
+reviews (priority 1, `--deciding`: no burn-rate refusal, but the ceiling
+holds); any other subagent is priority 3. Admission that cannot answer
+refuses; a hook input that is not JSON is allowed. The hook does not count a
+subagent's own spend: the pool's reading does, at the next refresh.
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/tools/agents/agent_guard.py", "timeout": 10}]}]}}
+```
+
+Tests: `//tools/agents:agent_guard_test`.
+
 ## dashboard
 
 Mission Control, the second dashboard (step 25.94). It replaces the claude.ai

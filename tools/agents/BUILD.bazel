@@ -3263,3 +3263,25 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":liveness_scan_lib"],
 )
+
+# The PreToolUse hook that makes an Agent-tool subagent pass admission. See
+# README.md in this directory ("agent_guard").
+py_library(
+    name = "agent_guard_lib",
+    srcs = ["agent_guard.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":admission_lib"],
+)
+
+py_test(
+    name = "agent_guard_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["agent_guard_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":admission_lib",
+        ":agent_guard_lib",
+    ],
+)
