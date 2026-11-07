@@ -14,7 +14,7 @@
 (* each FORGET (the lookups left), each reopen of its handle               *)
 (* (IdentityResolved: the outcome, and how what it reached compares with   *)
 (* the row), its row going, DESTROY and the starts. Each line carries      *)
-(* whether the row exists.                                                 *)
+(* whether the row exists and whether its birth time is known (st.bt).     *)
 (*                                                                         *)
 (* What it checks, in ident.tla's terms: a nodeid's replies all carry one  *)
 (* generation (NoBadInode, OneHandleOneObject for its own references); a  *)
