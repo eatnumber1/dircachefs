@@ -391,7 +391,9 @@ struct IdentityCheck {
   int64_t row_btime_sec = 0;
   int64_t row_btime_nsec = 0;
   // The reopened object's (kStaleHandle: none). found_gen is 0 if it was
-  // not read: another inode number, or a row without a generation.
+  // not read: another inode number, or a row without a generation. An
+  // unreported birth time zeroes found_btime_sec and found_btime_nsec
+  // with its flag, as Probe's fields do above.
   uint64_t found_ino = 0;
   uint64_t found_gen = 0;
   bool found_btime_known = false;

@@ -702,5 +702,37 @@ TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
   EXPECT_THAT(lines, Contains(HasSubstr("\"bt\":\"other\"")));
 }
 
+// The seam that observes a reopen's identity check: ProtocolEvents::
+// IdentityResolved, which backing::OpenNode reports with its decision.
+class IdentityCapture final : public ProtocolEvents {
+ public:
+  // The last IdentityResolved (nullopt before one).
+  std::optional<events::IdentityCheck> check;
+
+  void IdentityResolved(Context & /*ctx*/, events::Ino /*id*/,
+                        const events::IdentityCheck &resolved) override {
+    check = resolved;
+  }
+};
+
+// The found side of an identity check carries its birth time only when it
+// is known: an unreported one zeroes the fields, as events::Probe does, so
+// a poisoned statx's dummy is never read as a value.
+TEST_F(BackingBtimeFaultTest, IdentityCheckZeroesAnUnreportedBirthTime) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  IdentityCapture capture;
+  ctx_.events = &capture;
+  GetFaultState().btime_fault = BtimeFault::kPoison;
+  ASSERT_THAT(backing::OpenNode(ctx_, file, O_PATH), IsOk());
+  GetFaultState().btime_fault = BtimeFault::kNone;
+  EXPECT_THAT(
+      capture.check,
+      Optional(AllOf(Field(&events::IdentityCheck::outcome,
+                           events::IdentityCheck::Outcome::kServed),
+                     Field(&events::IdentityCheck::found_btime_known, false),
+                     Field(&events::IdentityCheck::found_btime_sec, 0),
+                     Field(&events::IdentityCheck::found_btime_nsec, 0))));
+}
+
 }  // namespace
 }  // namespace dcfs

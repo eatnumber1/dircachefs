@@ -871,8 +871,12 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
   // it. BtimesAgree (the model's BtAgree): unknown on either side agrees,
   // and two known ones -- a reported epoch included -- only when equal.
   struct timespec row_btime = cache::BtimeOrZero(attr);
+  // The found side's birth time, as ProbeOf's (events::Probe): carried
+  // only when the statx reports one, zeroed otherwise, so an unreported
+  // one is never read as a value.
+  const std::optional<struct timespec> found_btime = cache::KnownBtime(stx);
   if (same) {
-    same = cache::BtimesAgree(attr.btime, cache::KnownBtime(stx));
+    same = cache::BtimesAgree(attr.btime, found_btime);
   }
   // Model: the identity model's resolution (formal/ident.tla's Resolve),
   // before a mismatched row is forgotten.
@@ -887,9 +891,9 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
        .row_btime_nsec = row_btime.tv_nsec,
        .found_ino = stx.stx_ino,
        .found_gen = gen,
-       .found_btime_known = cache::KnownBtime(stx).has_value(),
-       .found_btime_sec = stx.stx_btime.tv_sec,
-       .found_btime_nsec = stx.stx_btime.tv_nsec});
+       .found_btime_known = found_btime.has_value(),
+       .found_btime_sec = found_btime ? found_btime->tv_sec : 0,
+       .found_btime_nsec = found_btime ? found_btime->tv_nsec : 0});
   if (!same) {
     LOG(WARNING) << "inode " << id
                  << ": out-of-band change on the backing filesystem "
