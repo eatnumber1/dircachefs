@@ -3298,7 +3298,10 @@ py_library(
     srcs = ["pool_draws.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":cost_data_lib"],
+    deps = [
+        ":cost_data_lib",
+        ":foreman_lib",
+    ],
 )
 
 py_binary(
@@ -3315,5 +3318,9 @@ py_test(
     timeout = "short",
     srcs = ["pool_draws_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":pool_draws_lib"],
+    deps = [
+        ":cost_data_lib",
+        ":foreman_lib",
+        ":pool_draws_lib",
+    ],
 )

@@ -1319,20 +1319,26 @@ default (the freeze exception of
 
 ## pool_draws
 
-`pool_draws.py [--runs DIR] [--hours N]` prints which step drew how many
-tokens from which pool, and when: one JSON record per line,
-`{pool, run, step, start, end, tokens}`, for each pool a foreman run in the
-last N hours (default 6) drew from. It reads the runs' `tokens.json`
-(`~/.cache/dcfs/foreman-runs/*/`). `end` is the time `tokens.json` was
-written; `start` is the time `usage.before` was written, else `end` less the
-sessions' durations. `step` is the plan step the run's name starts with, null
-for a run named otherwise. `tokens` is the ledger's count, cache reads
-included, so compare it between runs of one pool, not between pools. A free
-or local model draws no pool and is left out. A run still going has no
-`tokens.json` and is not seen; a file that is unreadable or of another shape
-is dropped whole with a note on stderr, as is a missing runs directory. The
-backend of a session is not in `tokens.json`, so the pool is guessed from the
-model and a list price (`agent_of`).
+```sh
+python3 -I tools/agents/pool_draws.py [--runs DIR] [--hours N]
+```
+
+Prints which step drew how many tokens from which pool, and when: one JSON
+record per line, `{pool, run, step, start, end, tokens}`, for each pool a
+foreman run in the last N hours (default 6) drew from. It reads the runs'
+`tokens.json` (`~/.cache/dcfs/foreman-runs/*/`). `end` is the time
+`tokens.json` was written; `start` is the time `usage.before` was written,
+else `end` less the sessions' durations (an upper bound on the span: the
+sessions may have run at once). `step` is the plan step the run's name starts
+with, null for a run named otherwise. `tokens` is the ledger's count, cache
+reads included, so compare it between runs of one pool, not between pools. A
+free or local model draws no pool and is left out. The pool is judged as
+`cost_data` judges it, from the backend foreman recorded in each session
+(`foreman.session_backend`). A run still going has no `tokens.json` and is not
+seen; a file that is unreadable or of another shape is dropped whole with a
+note on stderr, as is a missing runs directory.
+
+The tests are `//tools/agents:pool_draws_test`.
 
 ## review_verdict
 

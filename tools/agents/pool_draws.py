@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Which step drew how many tokens from which pool, and when.
+"""Which step drew how many tokens from which pool, and when (F615).
 
 Reads the foreman runs' tokens.json (~/.cache/dcfs/foreman-runs/*/) and
 prints one JSON record per line for each pool a run drew from in the last
@@ -8,7 +8,8 @@ HOURS hours:
     {"pool", "run", "step", "start", "end", "tokens"}
 
 `end` is the time tokens.json was written; `start` is the time usage.before
-was written, or `end` less the sessions' durations where the run has none.
+was written, or `end` less the sessions' durations where the run has none
+(an upper bound on the span: the sessions may have run at once).
 `step` is the plan step the run's name starts with, null for a run that
 names none. Tokens are the ledger's count (cost_data.tokens_of_session). A
 free or local model draws no pool and is left out. A run still going has no
@@ -27,19 +28,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cost_data  # noqa: E402
 import dashboard_base as base  # noqa: E402
+import foreman  # noqa: E402
 
 DEFAULT_RUNS = "~/.cache/dcfs/foreman-runs"
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
 def agent_of(session):
-    """The backend agent column of a session, as cost_data.pool_label wants
-    it. tokens.json does not record the backend, so it is guessed: a session
-    with a list price is a claude one, a model with a route (`a/b`) an
-    opencode one, any other an agy one."""
-    if "cost_usd" in session:
-        return cost_data.CLAUDE_AGENT
-    return "opencode" if "/" in session["model"] else "agy"
+    """The agent column of a session, as cost_data.pool_label wants it: the
+    backend foreman recorded in tokens.json (foreman.session_backend)."""
+    return cost_data.BACKEND_AGENTS[foreman.session_backend(session)]
 
 
 def stamp(seconds):
@@ -63,15 +61,15 @@ def read_sessions(path):
     return sessions
 
 
-def run_draws(runs, name, notes):
-    """The draws of the run `name` as ([(pool, tokens)], start, end). It
+def run_draws(path, notes):
+    """The draws of the run whose tokens.json is `path` as
+    ([(pool, tokens)], start, end). It
     raises OSError or ValueError for a tokens.json it cannot read or whose
     shape is not foreman's; `notes` gets a note per session without a token
     count, only for a run that is read."""
-    path = os.path.join(runs, name, "tokens.json")
     end = os.path.getmtime(path)
     sessions = read_sessions(path)
-    before = os.path.join(runs, name, "usage.before")
+    before = os.path.join(os.path.dirname(path), "usage.before")
     if os.path.isfile(before):
         start = os.path.getmtime(before)
     else:
@@ -113,7 +111,7 @@ def draws(runs, now, hours, notes=None):
             continue
         mine = []
         try:
-            pools, start, end = run_draws(runs, name, mine)
+            pools, start, end = run_draws(path, mine)
         except (OSError, ValueError) as e:
             notes.append("%s: %s" % (path, type(e).__name__))
             continue
