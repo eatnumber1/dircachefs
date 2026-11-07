@@ -125,8 +125,5 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 4. Is the repository notebook current and unpublished?
    [notebook](/docs/rules/agents/repo-is-the-notebook.md),
    [never push](/docs/rules/process/never-push.md)
-5. Is every script that decides something durable (a score, a model term,
-   a ledger number, a scheduled check) checked in under `tools/`, not kept
-   in `~/.cache` or a run's scratch?
-   [scratch becomes a tool](/docs/rules/style/scratch-becomes-a-tool.md),
-   [repository tools](/docs/rules/process/repository-tools.md)
+5. Is every script that something durable depends on checked in as a tool?
+   [scratch becomes a tool](/docs/rules/style/scratch-becomes-a-tool.md)

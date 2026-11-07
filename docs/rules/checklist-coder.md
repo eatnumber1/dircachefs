@@ -53,8 +53,8 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
    [behave like the backing](/docs/rules/design/behave-like-backing.md),
    [reachable cause](/docs/rules/style/reachable-cause.md)
 8. Does the change copy a limit another component owns, add a branch where
-   an existing path would do, or depend on a script kept outside the
-   repository?
+   an existing path would do, or depend on a scratch script that is not
+   checked in?
    [reuse existing paths](/docs/rules/design/reuse-existing-paths.md),
    [scratch becomes a tool](/docs/rules/style/scratch-becomes-a-tool.md)
 9. Did you read `docs/abseil-utilities.md` before writing code it covers?
