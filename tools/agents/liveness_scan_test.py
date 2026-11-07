@@ -1,0 +1,341 @@
+# SPDX-License-Identifier: MIT
+"""Tests for liveness_scan: the predicates P1 to P6 over fixture session
+directories and process tables, and the dedup of their findings.
+
+docs/plan/notes/liveness-scan-2026-11-07.md defines each predicate. Nothing
+here reads /proc, the real clock or a real foreman: a process is a Proc(pid,
+ppid, start, argv) with `start` in epoch seconds, a lock is a Lock(holder,
+waiters), and the session directory is a temporary one.
+"""
+
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+import liveness_scan as scan
+from liveness_scan import Lock, Proc
+
+MAIN = "/main/tools/agents/foreman_session.py"
+MAIN_MTIME = 1000.0
+LAMPORT = "foreman-11"
+DENIED = ('foreman_session: message(s) 7: permission denied: Bash '
+          '{"command": "cat x"}; read, so not sent again')
+COMPLY = "foreman_session: comply refusal rule-no-bash-bazel-cache, " \
+         "turn continues"
+
+
+def drainer(pid, state, path=MAIN, start=2000.0):
+    return Proc(pid, 1, start, ["python3", "-I", path, state,
+                                "--drain-fd", "5"])
+
+
+def claude(pid, ppid, start=2001.0):
+    return Proc(pid, ppid, start, ["claude", "-p", "--resume", "S1"])
+
+
+def tool(pid, ppid, argv=("sleep", "100")):
+    return Proc(pid, ppid, 2002.0, list(argv))
+
+
+class Fixture(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def foreman(self, name="foreman-9", mode=None, unread=(), marked=(),
+                events=({"type": "result"},), log=(), turns_newer=True):
+        """A session of NAME; returns its STATE path."""
+        state = os.path.join(self.dir, name + ".session.json")
+        data = {"lane": "/l", "model": "m", "backend": "claude",
+                "session": "S1"}
+        if mode:
+            data["mode"] = mode
+        with open(state, "w") as f:
+            json.dump(data, f)
+        inbox = state + ".inbox"
+        os.makedirs(inbox, exist_ok=True)
+        for n in list(unread) + list(marked):
+            open(os.path.join(inbox, "%020d" % n), "w").close()
+        with open(state + ".mark", "w") as f:
+            f.write(" ".join("%020d" % n for n in marked))
+        with open(state + ".turns.jsonl", "w") as f:
+            f.write("not json\n")
+            for event in events:
+                f.write(json.dumps(event) + "\n")
+        with open(state + ".drain.log", "w") as f:
+            f.write("".join(line + "\n" for line in log))
+        older, newer = 5000, 6000
+        os.utime(state + ".drain.log",
+                 (older if turns_newer else newer,) * 2)
+        os.utime(state + ".turns.jsonl",
+                 (newer if turns_newer else older,) * 2)
+        return state
+
+    def evaluate(self, procs, locks=(), mtime=MAIN_MTIME):
+        return scan.evaluate(scan.read_foremen(self.dir), procs, locks,
+                             scan.MainInfo(MAIN, mtime))
+
+    def found(self, procs, predicate, **kw):
+        return [f for f in self.evaluate(procs, **kw)
+                if f.predicate == predicate]
+
+
+class HeldTest(Fixture):
+
+    def test_idle_cli_with_unread_is_held_and_killed_by_pid(self):
+        state = self.foreman(unread=[1])
+        [f] = self.found([drainer(10, state), claude(11, 10)], "P1")
+        self.assertEqual(("foreman-9", "foreman-18"),
+                         (f.foreman, f.owner))
+        self.assertEqual(("kill", 11), f.remedy)
+
+    def test_a_live_tool_child_means_not_idle(self):
+        state = self.foreman(unread=[1])
+        procs = [drainer(10, state), claude(11, 10),
+                 tool(12, 11, ["python3", "bazel_gate.py", "bazel"]),
+                 tool(13, 12, ["bazel", "test"])]
+        self.assertEqual([], self.found(procs, "P1"))
+
+    def test_last_event_not_a_result_is_not_held(self):
+        state = self.foreman(unread=[1], events=[{"type": "result"},
+                                                 {"type": "assistant"}])
+        self.assertEqual([], self.found([drainer(10, state),
+                                         claude(11, 10)], "P1"))
+
+    def test_no_unread_is_not_held(self):
+        state = self.foreman(unread=[], marked=[1])
+        self.assertEqual([], self.found([drainer(10, state),
+                                         claude(11, 10)], "P1"))
+
+    def test_two_clis_are_reported_without_a_remedy(self):
+        state = self.foreman(unread=[1])
+        [f] = self.found([drainer(10, state), claude(11, 10),
+                          claude(12, 10)], "P1")
+        self.assertIsNone(f.remedy)
+
+    def test_only_a_direct_child_of_the_drainer_is_the_cli(self):
+        state = self.foreman(unread=[1])
+        [f] = self.found([drainer(10, state), tool(20, 10, ["sh"]),
+                          claude(21, 20)], "P1")
+        self.assertIsNone(f.remedy)
+
+
+class StaleTest(Fixture):
+
+    def test_a_drainer_from_another_path(self):
+        state = self.foreman()
+        [f] = self.found([drainer(10, state, path="/lane/x.py")], "P2")
+        self.assertEqual("foreman-18", f.owner)
+        self.assertIsNone(f.remedy)
+
+    def test_a_drainer_older_than_main_s_file(self):
+        state = self.foreman()
+        self.assertEqual(1, len(self.found([drainer(10, state, start=900.0)],
+                                           "P2")))
+
+    def test_a_current_drainer_of_main_is_fine(self):
+        state = self.foreman()
+        self.assertEqual([], self.found([drainer(10, state)], "P2"))
+
+
+class DeliveryTest(Fixture):
+
+    def test_unread_and_no_drainer_is_undelivered(self):
+        self.foreman(unread=[3])
+        [f] = self.found([], "P3")
+        self.assertEqual("foreman-18", f.owner)
+
+    def test_a_drainer_alive_is_not_undelivered(self):
+        state = self.foreman(unread=[3])
+        self.assertEqual([], self.found([drainer(10, state)], "P3"))
+
+    def test_interactive_is_a_missing_reader_not_undelivered(self):
+        self.foreman(name="foreman-15", mode="interactive", unread=[3])
+        self.assertEqual([], self.found([], "P3"))
+        [f] = self.found([], "P5")
+        self.assertEqual("foreman-15", f.foreman)
+
+    def test_no_unread_no_finding(self):
+        self.foreman()
+        self.assertEqual([], self.evaluate([]))
+
+
+class DeniedTest(Fixture):
+
+    def test_a_hard_denial_as_the_last_line_is_a_stopped_foreman(self):
+        self.foreman(log=["x", DENIED], turns_newer=False)
+        [f] = self.found([], "P4")
+        self.assertEqual("foreman-9", f.owner)
+
+    def test_a_later_turn_clears_it(self):
+        self.foreman(log=[DENIED], turns_newer=True)
+        self.assertEqual([], self.found([], "P4"))
+
+    def test_a_later_log_line_clears_it(self):
+        self.foreman(log=[DENIED, "foreman_session: turn ended"],
+                     turns_newer=False)
+        self.assertEqual([], self.found([], "P4"))
+
+    def test_a_comply_refusal_is_not_a_denial(self):
+        self.foreman(log=[COMPLY], turns_newer=False)
+        self.assertEqual([], self.found([], "P4"))
+
+
+class GateWaitTest(Fixture):
+
+    def test_waiting_on_a_lock_another_foreman_holds(self):
+        a = self.foreman(name="foreman-9")
+        b = self.foreman(name="foreman-8")
+        procs = [drainer(10, a), claude(11, 10), tool(12, 11, ["gate"]),
+                 drainer(20, b), claude(21, 20), tool(22, 21, ["bazel"])]
+        [f] = self.found(procs, "P6", locks=[Lock(22, [12])])
+        self.assertEqual("foreman-9", f.foreman)
+        self.assertEqual("foreman-8", f.owner)
+        self.assertIn("bazel", " ".join(f.evidence))
+
+    def test_no_waiter_no_finding(self):
+        a = self.foreman()
+        procs = [drainer(10, a), claude(11, 10), tool(12, 11)]
+        self.assertEqual([], self.found(procs, "P6", locks=[Lock(12, [])]))
+
+    def test_a_waiter_that_is_no_foreman_s_is_ignored(self):
+        a = self.foreman()
+        procs = [drainer(10, a), claude(11, 10), tool(99, 1)]
+        self.assertEqual([], self.found(procs, "P6", locks=[Lock(12, [99])]))
+
+
+class DedupTest(unittest.TestCase):
+
+    def finding(self, fingerprint="f1", remedy=None):
+        return scan.Finding("foreman-9", "P3", "foreman-18", fingerprint,
+                            ["unread 3"], remedy)
+
+    def test_confirmed_at_the_second_sighting_only(self):
+        first, ledger = scan.confirm([self.finding()], {})
+        self.assertEqual([], first)
+        second, ledger = scan.confirm([self.finding()], ledger)
+        self.assertEqual(1, len(second))
+
+    def test_reported_once_per_fingerprint(self):
+        ledger = {}
+        confirmed = []
+        for _ in range(5):
+            new, ledger = scan.confirm([self.finding()], ledger)
+            confirmed += new
+        self.assertEqual(1, len(confirmed))
+
+    def test_a_changed_fingerprint_starts_again(self):
+        _, ledger = scan.confirm([self.finding("f1")], {})
+        new, ledger = scan.confirm([self.finding("f2")], ledger)
+        self.assertEqual([], new)
+        new, ledger = scan.confirm([self.finding("f2")], ledger)
+        self.assertEqual(1, len(new))
+
+    def test_a_cleared_state_makes_the_next_occurrence_new(self):
+        ledger = {}
+        for _ in range(2):
+            _, ledger = scan.confirm([self.finding()], ledger)
+        _, ledger = scan.confirm([], ledger)
+        new, ledger = scan.confirm([self.finding()], ledger)
+        self.assertEqual([], new)
+        new, ledger = scan.confirm([self.finding()], ledger)
+        self.assertEqual(1, len(new))
+
+    def test_the_input_ledger_is_not_changed(self):
+        ledger = {}
+        scan.confirm([self.finding()], ledger)
+        self.assertEqual({}, ledger)
+
+
+class ScanTest(Fixture):
+
+    def setUp(self):
+        super().setUp()
+        self.sent, self.killed = [], []
+        self.ledger = os.path.join(self.dir, "ledger.json")
+        self.log = os.path.join(self.dir, "scan.log")
+
+    def run_scan(self, procs, locks=()):
+        return scan.scan(self.dir, procs, locks,
+                         scan.MainInfo(MAIN, MAIN_MTIME), self.ledger,
+                         self.log, LAMPORT,
+                         send=lambda to, text: self.sent.append((to, text)),
+                         kill=self.killed.append)
+
+    def test_report_goes_to_lamport_once_and_p1_is_killed_once(self):
+        state = self.foreman(unread=[1])
+        procs = [drainer(10, state), claude(11, 10)]
+        self.run_scan(procs)
+        self.assertEqual([], self.sent + self.killed)
+        self.run_scan(procs)
+        self.run_scan(procs)
+        self.assertEqual([11], self.killed)
+        [(to, text)] = self.sent
+        self.assertEqual(LAMPORT, to)
+        self.assertIn("foreman-9", text)
+        self.assertIn("P1", text)
+        self.assertIn("foreman-18", text)
+
+    def test_the_log_records_each_report_and_remedy(self):
+        state = self.foreman(unread=[1])
+        procs = [drainer(10, state), claude(11, 10)]
+        self.run_scan(procs)
+        self.run_scan(procs)
+        text = open(self.log).read()
+        self.assertEqual(2, len(text.splitlines()))
+        self.assertIn("kill 11", text)
+
+    def test_a_report_only_predicate_is_never_killed(self):
+        self.foreman(unread=[3])
+        for _ in range(3):
+            self.run_scan([])
+        self.assertEqual([], self.killed)
+        self.assertEqual(1, len(self.sent))
+
+    def test_a_state_that_goes_away_between_scans_is_not_reported(self):
+        state = self.foreman(unread=[3])
+        self.run_scan([])
+        self.run_scan([drainer(10, state)])
+        self.run_scan([])
+        self.assertEqual([], self.sent)
+
+    def test_a_failed_send_is_retried_at_the_next_scan(self):
+        self.foreman(unread=[3])
+        calls = []
+
+        def flaky(to, text):
+            calls.append(to)
+            if len(calls) == 1:
+                raise OSError("inbox")
+            self.sent.append((to, text))
+        for _ in range(3):
+            scan.scan(self.dir, [], [], scan.MainInfo(MAIN, MAIN_MTIME),
+                      self.ledger, self.log, LAMPORT, send=flaky,
+                      kill=self.killed.append)
+        self.assertEqual(1, len(self.sent))
+
+
+class HookTest(Fixture):
+
+    def test_the_scan_is_suppressed_inside_its_own_send(self):
+        called = []
+        scan.after_event(self.dir, {scan.SUPPRESS: "1"},
+                         run=lambda *a: called.append(a))
+        self.assertEqual([], called)
+
+    def test_the_hook_runs_the_scan_otherwise(self):
+        called = []
+        scan.after_event(self.dir, {}, run=lambda *a: called.append(a))
+        self.assertEqual(1, len(called))
+
+    def test_a_scan_that_fails_never_fails_the_event(self):
+        def boom(*a):
+            raise RuntimeError("scan")
+        scan.after_event(self.dir, {}, run=boom)  # does not raise
+
+
+if __name__ == "__main__":
+    unittest.main()

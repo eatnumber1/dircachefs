@@ -3239,3 +3239,22 @@ qemu_cc_test(
 )
 
 style_findings_here()
+
+# The liveness scan: P1 to P6 over session directories and the process table,
+# run after every foreman_session send and turn end. See
+# docs/plan/notes/liveness-scan-2026-11-07.md.
+py_library(
+    name = "liveness_scan_lib",
+    srcs = ["liveness_scan.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "liveness_scan_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["liveness_scan_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":liveness_scan_lib"],
+)
