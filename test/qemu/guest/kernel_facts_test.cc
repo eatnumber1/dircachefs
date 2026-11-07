@@ -1186,11 +1186,13 @@ TEST_F(StoppedExt4FactsTest, FsyncOfItsRootFails) {
 
 // Linux 150c174a6053 ("ext4: return error on syncfs after shutdown",
 // v6.13-rc1) made ext4_sync_fs fail once the shutdown flag is set: it
-// returned 0 (fs/ext4/super.c:6303-6304 at v6.12), EIO from 6.13
-// (super.c:6350-6351 at v6.13), and since 6.15 ext4_emergency_state's EIO or
-// EROFS (super.c:6472-6474 at v7.3-rc7), which syncfs returns (fs/sync.c:159
-// and 164). SyncfsReportsStoppedExt4 says which, by the release: a 6.12.y
-// that took the change fails here, and then the version gate must move.
+// returned 0 at fs/ext4/super.c:6303-6304 (ext4_sync_fs, Linux v6.12), EIO
+// from 6.13 at fs/ext4/super.c:6350-6351 (ext4_sync_fs, Linux v6.13), and
+// since 6.15 ext4_emergency_state's EIO or EROFS at
+// fs/ext4/super.c:6472-6474 (ext4_emergency_state, Linux v7.3-rc7), which
+// syncfs returns at fs/sync.c:159 and :164 (ksys_syncfs, Linux v7.3-rc7).
+// SyncfsReportsStoppedExt4 says which, by the release: a 6.12.y that took
+// the change fails here, and then the version gate must move.
 TEST_F(StoppedExt4FactsTest, SyncfsFailsFromLinux6Point13On) {
   ASSERT_EQ(Result(backing::Syncfs(root_)), "ok");
   ASSERT_NO_FATAL_FAILURE(Stop());

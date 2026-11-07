@@ -512,7 +512,6 @@ dcfs/syscalls_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|bugprone-macro-parentheses|2
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|misc-include-cleaner|2
-dcfs/testonly/backing_fixture.h|SetUp|char_pointer_string|1
 dcfs/testonly/backing_fixture.h|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|concurrency-mt-unsafe|1
 dcfs/testonly/cost_counter.cc|CostCounter::BackingCall|misc-unused-parameters|3
@@ -740,6 +739,7 @@ dcfs/sqlite_test.cc|TestTmpFile|char_pointer_string|1
 dcfs/status_test.cc|TEST|char_pointer_string|1
 dcfs/syscalls.h|<file scope>|char_pointer_string|6
 dcfs/syscalls_test.cc|SetUp|char_pointer_string|1
+dcfs/testonly/backing_fixture.h|SetUp|char_pointer_string|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|char_pointer_string|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|char_pointer_string|2
 dcfs/testonly/invariant_checker.h|<file scope>|char_pointer_string|2

@@ -308,7 +308,8 @@ else
       ;;
     */pjdfstest) cp "$f" "$ROOT/pjdfstest/pjdfstest" ;;
     *xfstests*/fsstress | *xfstests*/fsx | *xfstests*/replay-log | \
-    */test/qemu/crash_states | */test/qemu/cost_report | */qemu/flight_recorder | */golden_expand)
+    */test/qemu/crash_states | */test/qemu/cost_report | \
+    */qemu/flight_recorder | */golden_expand)
       # step 11.2b: xfstests' fsstress and fsx (//third_party/xfstests);
       # step 12.14: its replay-log and our crash_states; our golden_expand
       # (guest/golden.h).
@@ -329,7 +330,8 @@ else
       cp "$f" "$ROOT/sibylfs/$(basename "$f")"
       ;;
     *.sh) cp "$f" "$ROOT/tests/$(basename "$f")" ;;
-    */syscall_budgets.txt | */request_budgets.txt | */sync_point.golden | */fault_ace_mixed.expected_failures)
+    */syscall_budgets.txt | */request_budgets.txt | \
+    */sync_point.golden | */fault_ace_mixed.expected_failures)
       cp "$f" "$ROOT/tests/$(basename "$f")"
       ;;
     esac

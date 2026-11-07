@@ -215,8 +215,8 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["kernel_release_test.cc"],
     deps = [
-      ":kernel_release",
-      "@googletest//:gtest_main",
+        ":kernel_release",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -2353,15 +2353,15 @@ qemu_cc_test(
     # tmpfs doesn't support.
     disks = [("vdb", "ext4", "32M")],
     deps = [
-      ":backing",
-      ":context",
-      ":kernel_release",
-      ":protocol_events",
-      ":syscalls",
-      "//dcfs/testonly:assert_ok_and_assign",
-      "//dcfs/testonly:backing_fixture",
-      "@absl//absl/status:status_matchers",
-      "@googletest//:gtest_main",
+        ":backing",
+        ":context",
+        ":kernel_release",
+        ":protocol_events",
+        ":syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:backing_fixture",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
     ],
 )
 
