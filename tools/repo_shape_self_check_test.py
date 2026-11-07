@@ -3020,6 +3020,7 @@ class EvidenceFromCapturesTest(unittest.TestCase):
         for command in (
                 "bazel test //tools:x",
                 "bazel --config=fast test //tools:x",
+                "bazel --output_base /x test //tools:x",
                 "bazel coverage //tools:x",
                 "/usr/bin/bazel test //tools:x",
                 "python3 tools/agents/bazel_gate.py bazel test //tools:x",
@@ -3062,6 +3063,59 @@ class EvidenceFromCapturesTest(unittest.TestCase):
                     self.DOC: self.fence(quoted),
                     self.CAPTURE: self.capture_text(),
                 }, self.CAPTURE, "byte-identical")
+
+    def test_a_header_line_that_is_not_key_value_is_reported(self):
+        capture = ("command: echo ok\ncwd: /tmp/lane\nexit: 0\n"
+                   "date: 2026-11-06\nnot a field\n---\nline one\n")
+        self.one_problem({
+            self.DOC: self.fence("line one\n"),
+            self.CAPTURE: capture,
+        }, self.CAPTURE, "key: value")
+
+    def test_an_extra_header_key_is_accepted(self):
+        capture = ("command: echo ok\ncwd: /tmp/lane\nexit: 0\n"
+                   "date: 2026-11-06\nhost: x\n---\nline one\n")
+        self.assertEqual([], self.problems({
+            self.DOC: self.fence("line one\n"),
+            self.CAPTURE: capture,
+        }))
+
+    def test_a_block_open_at_the_end_of_the_file_is_still_checked(self):
+        capture = self.capture_text()
+        self.assertEqual([], self.problems({
+            self.DOC: "# Note\n\n```capture=%s\nline one\n" % self.CAPTURE,
+            self.CAPTURE: capture}))
+        self.one_problem({
+            self.DOC: "# Note\n\n```capture=%s\nline ONE\n" % self.CAPTURE,
+            self.CAPTURE: capture}, self.CAPTURE, "byte-identical")
+
+    def test_a_tilde_fence_is_a_fence(self):
+        doc = "# Note\n\n~~~capture=%s\nline one\n~~~\n" % self.CAPTURE
+        self.assertEqual([], self.problems({
+            self.DOC: doc, self.CAPTURE: self.capture_text()}))
+        self.one_problem({
+            self.DOC: doc.replace("line one", "line ONE"),
+            self.CAPTURE: self.capture_text()}, self.CAPTURE, "byte-identical")
+
+    def test_a_marker_inside_an_outer_fence_is_an_example(self):
+        doc = ("# Note\n\n````markdown\n```capture=%s\nnot output\n```\n"
+               "````\n" % self.CAPTURE)
+        self.assertEqual([], self.problems({
+            self.DOC: doc, self.CAPTURE: self.capture_text()}))
+
+    def test_different_invalid_bytes_are_different(self):
+        write(self.root, self.DOC, "")
+        os.makedirs(os.path.dirname(os.path.join(self.root, self.CAPTURE)))
+        head = self.capture_text(body="").encode()
+        with open(os.path.join(self.root, self.CAPTURE), "wb") as f:
+            f.write(head + b"bad \xff byte\n")
+        with open(os.path.join(self.root, self.DOC), "wb") as f:
+            f.write(("# Note\n\n```capture=%s\n" % self.CAPTURE).encode() +
+                    b"bad \xfe byte\n```\n")
+        problems = repo_shape.evidence_from_captures(
+            self.root, tracked=[self.DOC, self.CAPTURE])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("byte-identical", problems[0])
 
     def test_a_retyped_line_is_reported(self):
         self.one_problem({
