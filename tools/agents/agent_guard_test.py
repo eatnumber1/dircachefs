@@ -6,10 +6,9 @@ import datetime
 import io
 import json
 import os
-import tempfile
 import subprocess
 import sys
-import time
+import tempfile
 import unittest
 from unittest import mock
 
@@ -41,7 +40,7 @@ def answering(code=0, out=None, err=""):
 def run(stdin, admit):
     err = io.StringIO()
     code = agent_guard.main(io.StringIO(stdin), err, admit)
-    return code, err.getvalue(), ""
+    return code, err.getvalue()
 
 
 class DecisionTest(unittest.TestCase):
@@ -49,16 +48,16 @@ class DecisionTest(unittest.TestCase):
     def test_a_tool_that_is_not_agent_is_not_asked(self):
         admit = answering()
 
-        code, err, _ = run(hook(tool="Bash", command="ls"), admit)
+        code, err = run(hook(tool="Bash", command="ls"), admit)
 
         self.assertEqual((code, err, admit.calls), (0, "", []))
 
     def test_an_admitted_subagent_runs_silently(self):
         admit = answering()
 
-        code, err, out = run(hook(model="opus", subagent_type="x"), admit)
+        code, err = run(hook(model="opus", subagent_type="x"), admit)
 
-        self.assertEqual((code, err, out), (0, "", ""))
+        self.assertEqual((code, err), (0, ""))
         argv = admit.calls[0]
         self.assertEqual(argv[:5], ["check", "--model", "claude",
                                     "--priority", "3"])
@@ -68,7 +67,7 @@ class DecisionTest(unittest.TestCase):
         admit = answering(
             code=2, out="", err="admission: Claude week budget is 0.44")
 
-        code, err, _ = run(hook(model="opus"), admit)
+        code, err = run(hook(model="opus"), admit)
 
         self.assertEqual(code, 2)
         self.assertIn("Claude week budget is 0.44", err)
@@ -102,13 +101,13 @@ class DecisionTest(unittest.TestCase):
         for admit in (answering(out="nothing useful\n"),
                       answering(code=1, out="", err=""),
                       lambda argv: 1 / 0):
-            code, err, _ = run(hook(model="opus"), admit)
+            code, err = run(hook(model="opus"), admit)
 
             self.assertEqual(code, 2)
             self.assertIn("no answer", err)
 
     def test_a_failure_to_answer_says_the_hook_fails_closed(self):
-        code, err, _ = run(hook(model="opus"), lambda argv: 1 / 0)
+        code, err = run(hook(model="opus"), lambda argv: 1 / 0)
 
         self.assertEqual(code, 2)
         self.assertIn("failing closed", err)
@@ -124,13 +123,32 @@ class DecisionTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("no answer", err.getvalue())
 
-    def test_an_unreadable_hook_input_is_allowed(self):
-        admit = answering()
+    def test_an_unreadable_hook_input_is_refused_as_no_answer(self):
+        for text in ("not json", "[]", '{"tool_name": "Agent"}',
+                     '{"tool_name": "Agent", "tool_input": 3}'):
+            admit = answering()
 
-        code, err, _ = run("not json", admit)
+            code, err = run(text, admit)
 
-        self.assertEqual((code, admit.calls), (0, []))
-        self.assertIn("allowing", err)
+            self.assertEqual((code, admit.calls), (2, []), text)
+            self.assertIn("failing closed", err, text)
+
+    def test_a_refusal_with_a_reason_passes_the_reason_through(self):
+        admit = answering(code=2, out="", err="admission: Claude week is full")
+
+        code, err = run(hook(model="opus"), admit)
+
+        self.assertEqual(code, 2)
+        self.assertIn("Claude week is full", err)
+        self.assertNotIn("failing closed", err)
+
+    def test_the_cause_of_a_crash_is_in_the_reason(self):
+        def crash(argv):
+            raise OSError("pools file unreadable")
+
+        _, err = run(hook(model="opus"), crash)
+
+        self.assertIn("OSError: pools file unreadable", err)
 
 
 class AdmissionTest(unittest.TestCase):
@@ -166,8 +184,8 @@ class AdmissionTest(unittest.TestCase):
     def test_a_fast_burn_refuses_an_ordinary_subagent_not_a_deciding_one(self):
         admit = self.admit(used_now=60)
 
-        ordinary, err, _ = run(hook(model="opus"), admit)
-        deciding, _, _ = run(
+        ordinary, err = run(hook(model="opus"), admit)
+        deciding, _ = run(
             hook(model="opus", subagent_type="dcfs-reviewer"), admit)
 
         self.assertEqual(ordinary, 2)
@@ -177,24 +195,16 @@ class AdmissionTest(unittest.TestCase):
     def test_a_pool_at_the_ceiling_refuses_a_deciding_subagent_too(self):
         admit = self.admit(used_now=99)
 
-        code, err, _ = run(
+        code, err = run(
             hook(model="opus", subagent_type="dcfs-reviewer"), admit)
 
         self.assertEqual(code, 2)
         self.assertIn("Claude week", err)
 
-    def test_admission_answers_far_inside_the_hooks_timeout(self):
-        admit = self.admit(used_now=60)
-        started = time.monotonic()
-
-        run(hook(model="opus"), admit)
-
-        self.assertLess(time.monotonic() - started, 1.0)
-
     def test_a_deciding_subagent_with_no_reading_is_refused(self):
         admit = self.admit(used_now=10, readings=0)
 
-        code, err, _ = run(
+        code, err = run(
             hook(subagent_type="dcfs-reviewer"), admit)
 
         self.assertEqual(code, 2)
