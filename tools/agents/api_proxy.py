@@ -474,6 +474,22 @@ def unpriced_usage(usage):
     return False
 
 
+def serialize(parsed):
+    """The bytes of a parsed body to send upstream, which are the bytes its
+    reserve counts, a token per byte: compact, and in UTF-8 rather than
+    \\uXXXX escapes (6 bytes for a character of at most 3). A string with a
+    lone surrogate, which JSON allows and UTF-8 cannot encode, goes up in
+    ASCII escapes instead. Not byte for byte what the client sent: a
+    number may come out longer (1E2 is 100.0), so a body near MAX_BODY can
+    leave over the API's limit: its 413 is charged nothing, as any error
+    reply is."""
+    try:
+        return json.dumps(parsed, separators=(",", ":"),
+                          ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        return json.dumps(parsed, separators=(",", ":")).encode()
+
+
 def is_count(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -730,7 +746,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             parsed["service_tier"] = STANDARD_ONLY
             output, _ = top_prices(self.server.proxy.prices[model])
             self.max_output_usd = parsed["max_tokens"] * output / 1e6
-        data = json.dumps(parsed).encode()
+        data = serialize(parsed)
         if not charged:
             return data, None
         proxy = self.server.proxy

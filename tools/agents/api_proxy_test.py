@@ -48,7 +48,9 @@ def reserve_of(body, overhead=0):
     the bytes do not bound, the two together at most 1,000,000; in whole
     micro-dollars rounded up, as dollars."""
     sent = dict(body, service_tier="standard_only")
-    prompt = min(len(json.dumps(sent).encode()) + overhead, 1_000_000)
+    prompt = min(len(json.dumps(sent, separators=(",", ":"),
+                                ensure_ascii=False).encode()) + overhead,
+                 1_000_000)
     micro = body["max_tokens"] * 50 + prompt * 12.5
     return -(-micro // 1) / 1e6
 
@@ -288,6 +290,32 @@ class ForwardTest(ProxyCase):
                 self.assertNotIn(SENTINEL, f.read())
         self.assertNotIn(SENTINEL, text)
 
+    def test_the_body_goes_up_compact_in_utf8(self):
+        # The bytes the reserve counts are the bytes sent: no spaces, and a
+        # character in its UTF-8 bytes, not a 6-byte \uXXXX escape, so a
+        # body under the API's limit stays under it.
+        body = {**BODY, "messages": [{"role": "user", "content": "caf\u00e9"}]}
+        proxy = self.start()
+
+        self.post(proxy, body=body)
+
+        self.assertEqual(self.upstream.requests[0][3], json.dumps(
+            dict(body, service_tier="standard_only"), separators=(",", ":"),
+            ensure_ascii=False).encode())
+
+
+    def test_a_lone_surrogate_goes_up_escaped(self):
+        # JSON lets a string hold "\ud800", which has no UTF-8 bytes: the
+        # body goes up with ASCII escapes, as the client sent it.
+        body = {**BODY, "messages": [{"role": "user", "content": "\ud800"}]}
+        proxy = self.start()
+
+        status, _ = self.post(proxy, body=body)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(self.upstream.requests[0][3], json.dumps(
+            dict(body, service_tier="standard_only"),
+            separators=(",", ":")).encode())
 
 class LedgerTest(ProxyCase):
 
