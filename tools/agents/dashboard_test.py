@@ -610,6 +610,18 @@ class LoadPoolsTest(Fixture):
         with self.assertRaises(ValueError):
             dashboard.load_pools(self.pools_path)
 
+    def test_the_codex_meter_pool_names_its_quota_row_and_needs_one(self):
+        self.write(self.pools_path, pool_toml(
+            dict(name="ChatGPT Plus week", kind="weekly", meter="codex",
+                 reading="ChatGPT Plus week", target=99,
+                 providers=["openai"])))
+        config = dashboard.load_pools(self.pools_path)
+        self.assertEqual(config["pools"][0]["meter"], "codex")
+        self.write(self.pools_path, pool_toml(
+            dict(name="ChatGPT Plus week", kind="weekly", meter="codex")))
+        with self.assertRaises(ValueError):
+            dashboard.load_pools(self.pools_path)
+
     def test_lane_roots_use_the_environments_home_directory(self):
         self.write(self.pools_path, pool_toml(
             weekly(), lane_roots=["~/x/lanes"]))
@@ -639,6 +651,19 @@ class CollectPoolsTest(Fixture):
         self.assertEqual(pool["read_at"], iso(HOUR))
         self.assertIn("a/usage.after", pool["source"])
         self.assertEqual(pool["resets"], "2026-10-30T08:00:00Z")
+
+    def test_a_codex_pool_takes_its_reading_from_the_quota_record(self):
+        self.write(self.pools_path, pool_toml(
+            dict(name="ChatGPT Plus week", kind="weekly", meter="codex",
+                 reading="ChatGPT Plus week", target=99,
+                 providers=["openai"], plan="ChatGPT Plus", plan_usd=20)))
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+            {"pool": "ChatGPT Plus week", "used_pct": 83,
+             "resets": "2026-11-11T10:42:00Z"}]), age=HOUR)
+        pool = self.pool(dashboard.refresh(self.env), "ChatGPT Plus week")
+        self.assertEqual(pool["used_pct"], 83)
+        self.assertEqual(pool["target"], 99)
+        self.assertEqual(pool["resets"], "2026-11-11T10:42:00Z")
 
     def test_a_subscription_pool_without_a_plan_is_flagged(self):
         self.write(self.pools_path, pool_toml(weekly()))

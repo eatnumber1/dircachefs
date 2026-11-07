@@ -1655,6 +1655,13 @@ and `MiniMax week` (`parse_minimax_usage`: exactly those two lines), and
 and `reading` the row. The tests are
 `//tools/agents:minimax_meter_test`, with a fake opener (no network).
 
+`pools.toml` names the ChatGPT Plus rows with `meter = "codex"` and `reading`
+the row (`ChatGPT Plus week`, `ChatGPT Plus five-hour`). They come from
+`codex_meter.py --json` (`parse_codex_usage`). The subscription is one account:
+foreman's `CodexGate` and `model_chain.CODEX_PROVIDER = "openai"` meter every
+`openai/*` model, the `codex` backend and OpenCode's `openai/*` routes alike,
+on this one meter, so no route draws it unmetered.
+
 ## ollama_meter
 
 Reads the Ollama Pro included allowance (a perishable monthly credit) with
