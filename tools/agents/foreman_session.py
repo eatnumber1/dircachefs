@@ -30,9 +30,14 @@ A coordinator whose session russ talks to live is marked in STATE with
 `"mode": "interactive"` (F520, stage 1): it gets no headless turn and its
 messages stay queued. Mark by hand so that no turn writes the session at
 the same time: write STATE atomically (a temporary file, then `mv`); start
-the live session only when no `--drain-fd` process holds STATE.lock; to go
+the live session only when no `--drain-fd` process holds STATE.lock. A
+drainer whose CLI holds a wakeup (`ScheduleWakeup`, `CronCreate`) keeps
+that lock for as long as the CLI lives, so end the CLI first: F_GETLK on
+STATE.turn names the CLI's pid; kill it, and the drainer ends. To go
 headless again, close the live session first, remove the mark, then run a
-sweep. A sender running a copy from before F520 ignores the mark.
+sweep; the messages that linked while the session was live wait for the
+next link or sweep (a sweep that finds the lock held leaves them). A
+sender running a copy from before F520 ignores the mark.
 
 Three CLIs run a coordinator, one process per turn, each resumed by the ID
 its first turn reported:
@@ -475,16 +480,17 @@ class LiveFeed:
     user messages ... on stdout"; a real claude marks it isReplay, and it
     replays other messages too, a finished background task for one).
 
-    A result ends stdin, and the CLI exits, unless the turn left a timer
-    (TIMER_TOOLS): then the CLI lives on in its wakeup loop and stdin stays
-    open for the messages that land (the closeIdle bug of the model). A
-    result after an error, or the second result of a batch the CLI never
-    echoed, ends stdin too; the batch stays in the mark and the next turn
-    reads it again as one that may repeat.
+    A result ends stdin, and the CLI exits, unless a wakeup is held (a turn
+    called a TIMER_TOOLS tool): then the CLI lives on in its wakeup loop
+    and stdin stays open for the messages that land (the closeIdle bug of
+    the model), until the CLI is ended. A result after an error, or
+    the second result of a batch the CLI never echoed, ends stdin too, if
+    no wakeup is held; the batch stays in the mark and the next turn reads
+    it again as one that may repeat.
 
     `lock` guards the state, never a write to the pipe: a full pipe blocks
     the write until the CLI reads, and the CLI may be waiting for this
-    drainer to read its stdout (`writing` is set meanwhile).
+    drainer to read its stdout (`writing` is set while any write is in flight).
     """
 
     def __init__(self, files, unread, reported):
@@ -496,8 +502,10 @@ class LiveFeed:
         self.armed = False
         self.pending = None
         self.scheduled = False
+        self.held = False
         self.waited = 0
         self.writing = threading.Event()
+        self.writes = 0
         self.ack_error = None
         self.wake = None
         self.thread = None
@@ -514,13 +522,18 @@ class LiveFeed:
             if LIBC.inotify_add_watch(inotify, os.fsencode(self.files.inbox),
                                       IN_CREATE | IN_MOVED_TO) < 0:
                 raise OSError(ctypes.get_errno(), "inotify_add_watch")
-        except OSError:
+            self.wake = os.pipe()
+            self.thread = threading.Thread(
+                target=self._watch, args=(inotify,), daemon=True)
+            self.thread.start()
+        except (OSError, RuntimeError):
             os.close(inotify)
+            if self.wake is not None:
+                os.close(self.wake[0])
+                os.close(self.wake[1])
+                self.wake = None
+            self.thread = None
             raise
-        self.wake = os.pipe()
-        self.thread = threading.Thread(
-            target=self._watch, args=(inotify,), daemon=True)
-        self.thread.start()
 
     def _watch(self, inotify):
         """Wake the feed whenever the recipient's directory changes."""
@@ -580,6 +593,7 @@ class LiveFeed:
             stdin = self.stdin
             self.pending = (names, legacy, prompt)
             self.waited = 0
+            self.writes += 1
             self.writing.set()
         try:
             stdin.buffer.write(line.encode("utf-8", "surrogateescape"))
@@ -598,7 +612,10 @@ class LiveFeed:
                     fsync_directory(self.files.directory)
             return False
         finally:
-            self.writing.clear()
+            with self.lock:
+                self.writes -= 1
+                if not self.writes:
+                    self.writing.clear()
         return True
 
     def replayed(self, text):
@@ -615,6 +632,7 @@ class LiveFeed:
                 # Not streamed again at once: the keys wait for a new
                 # message, as in drain_held.
                 self.ack_error = e
+                report(f"ack of a streamed batch failed: {e}")
                 self.unread |= set(names) | ({LEGACY} if legacy else set())
         self.deliver()
 
@@ -624,27 +642,42 @@ class LiveFeed:
             self.scheduled = True
 
     def result(self, failed):
-        """A turn ended. With nothing outstanding or waiting and no timer
-        left, or after an error, end stdin, so that the CLI exits."""
+        """A turn ended. With nothing outstanding or waiting and no wakeup
+        held, end stdin, so that the CLI exits; so after an error, if no
+        wakeup is held.
+
+        A wakeup is held from the first turn that calls a TIMER_TOOLS tool
+        to the end of the CLI. No turn shows that the wakeup fired and left
+        none: a turn that no message started may be a finished background
+        task, a recurring timer fires again, and a second timer may still
+        be held. A drainer that ends stdin with a ScheduleWakeup held leaves
+        the CLI in its loop for ever (closeIdle of the model); one that
+        never ends stdin loses no message, since streaming goes on."""
         with self.lock:
-            scheduled, self.scheduled = self.scheduled, False
-            if self.stdin is None or self.writing.is_set():
+            if self.scheduled:
+                self.held = True
+            self.scheduled = False
+            if self.stdin is None or self.writes:
                 return
             if failed:
-                self.close()
+                if self.held:
+                    report("a turn failed while a wakeup is held: stdin "
+                           "stays open, the CLI is not ended")
+                else:
+                    self.close()
                 return
             if self.pending is not None:
                 # A message written during this turn is read by the next
                 # one; only a batch still not echoed after that turn is
                 # lost to the CLI.
                 self.waited += 1
-                if self.waited >= 2:
+                if self.waited >= 2 and not self.held:
                     self.close()
                 return
         if self.deliver():
             return
         with self.lock:
-            if not scheduled and self.pending is None:
+            if not self.held and self.pending is None:
                 self.close()
 
     def close(self):
@@ -711,8 +744,8 @@ def ack(files, names, legacy):
     fsync_directory(files.directory)
 
 
-def run_batch(files, environ, bins, names, legacy, repeated, unread=None,
-              reported=None):
+def run_batch(files, environ, bins, names, legacy, repeated, unread,
+              reported):
     """One turn with every listed message; returns whether it read them."""
     ids = [f"pending-{i}" for i in range(1, len(legacy or ()) + 1)]
     ids += [str(int(name)) for name in names]
@@ -746,9 +779,7 @@ def run_batch(files, environ, bins, names, legacy, repeated, unread=None,
         dashboard_lanes.write_atomic(files.state, json.dumps(state) + "\n")
     # A claude turn takes later messages on its stdin; the other CLIs read
     # one prompt (README, "Live turns").
-    feed = (LiveFeed(files, unread if unread is not None else set(),
-                     reported if reported is not None else set())
-            if backend == "claude" else None)
+    feed = LiveFeed(files, unread, reported) if backend == "claude" else None
     result = turn.run(prompt_of(files, names, legacy, repeated),
                       state["session"], lambda: ack(files, names, legacy),
                       feed)
@@ -843,34 +874,48 @@ class Turn:
                     cli.stdin.buffer.write(
                         stdin.encode("utf-8", "surrogateescape"))
                     cli.stdin.buffer.flush()
-                except OSError as e:
+                except (OSError, RuntimeError) as e:
                     cli.kill()
                     cli.wait()
                     cli.stdout.close()
                     feed.finish()
                     result.error = str(e)
                     return result
-            with cli:
-                with open(self.files.turns, "a",
-                          encoding="utf-8") as record:
-                    for line in cli.stdout:
-                        record.write(line)
-                        result.output += line
-                        event = parse(line)
-                        if event is None:
-                            continue
-                        result.events.append(event)
-                        if on_read and not result.read and (
-                                is_read(event) or (
-                                    feed is not None
-                                    and event.get("type") == "result"
-                                    and not event.get("is_error"))):
-                            self.acknowledge(result, on_read, feed)
-                        if feed is not None:
-                            self.stream_event(feed, event)
-                # A CLI may close its stdout and write its error after, so
-                # the error is read once the CLI has exited.
-                cli.wait()
+            try:
+                with cli:
+                    try:
+                        with open(self.files.turns, "a",
+                                  encoding="utf-8") as record:
+                            for line in cli.stdout:
+                                record.write(line)
+                                result.output += line
+                                event = parse(line)
+                                if event is None:
+                                    continue
+                                result.events.append(event)
+                                if on_read and not result.read and (
+                                        is_read(event) or (
+                                            feed is not None
+                                            and event.get("type") == "result"
+                                            and not event.get("is_error"))):
+                                    self.acknowledge(result, on_read, feed)
+                                if feed is not None:
+                                    self.stream_event(feed, event)
+                        # A CLI may close its stdout and write its error
+                        # after, so the error is read once the CLI has
+                        # exited.
+                        cli.wait()
+                    except BaseException:
+                        # Popen.__exit__ waits for the CLI, which a held
+                        # wakeup keeps alive.
+                        cli.kill()
+                        raise
+            except BaseException:
+                # The watcher thread and the pipe's descriptors end with
+                # the turn, whatever ended it.
+                if feed is not None:
+                    feed.finish()
+                raise
             errors.seek(0)
             stderr = errors.read().decode("utf-8", "replace")
         if stderr:

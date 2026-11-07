@@ -2771,13 +2771,18 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   batch's; only a replay with the text written counts (claude also replays
   other messages, such as a finished background task). A `result` with
   nothing outstanding and nothing waiting closes stdin, and the CLI exits,
-  unless the turn called `ScheduleWakeup` or `CronCreate`: that CLI lives on
-  in its wakeup loop, so stdin stays open until a turn ends without one. A
+  unless a turn called `ScheduleWakeup` or `CronCreate`: that CLI lives on
+  in its wakeup loop, and stdin stays open until the CLI is ended, since no
+  turn shows that the wakeup fired and left none (a drainer that never ends
+  stdin loses no message; one that ends it leaves the CLI in its loop). Such
+  a drainer lives as long as its CLI and holds the session lock; end the CLI
+  by its pid (F_GETLK on STATE.turn names it) and the drainer ends. A
   result that follows an error or a permission denial closes stdin, and so
-  does the second result of a batch the CLI never echoed; that batch is not
-  acked, and the next turn reads it again as one that may repeat. A write to
-  a CLI that has ended leaves the message and the old mark for the next
-  turn. An interactive session is not written to. The model is `Relist`,
+  does the second result of a batch the CLI never echoed, unless a wakeup is
+  held (the failure is then reported at once); that batch is not acked, and
+  the next turn reads it again as one that may repeat. A write to a CLI that
+  has ended leaves the message and the old mark for the next turn. An
+  interactive session is not written to. The model is `Relist`,
   `Stream`, `Echo`, `EchoLost`, `CloseStdin` and `Unstream` of
   `formal/foreman_inbox.tla`; opencode and agy keep one prompt per turn.
 - The first call (`--lane` and `--model`, an opencode `provider/model`, the
