@@ -3053,6 +3053,16 @@ class EvidenceFromCapturesTest(unittest.TestCase):
                     self.assertEqual(1, len(problems), problems)
                     self.assertIn("captures/ directory", problems[0])
 
+    def test_a_block_quoting_the_header_is_reported(self):
+        # The header says how the capture was made; it is not output.
+        for quoted in ("exit: 0\n", "command: echo ok\n---\nline one\n",
+                       "---\n"):
+            with self.subTest(quoted=quoted):
+                self.one_problem({
+                    self.DOC: self.fence(quoted),
+                    self.CAPTURE: self.capture_text(),
+                }, self.CAPTURE, "byte-identical")
+
     def test_a_retyped_line_is_reported(self):
         self.one_problem({
             self.DOC: self.fence("line one\nline TWO\n"),
