@@ -36,22 +36,24 @@ time is a report.
 |---|---|---|---|---|
 | FUSE requests per operation | exact count, pinned | `request_budgets.txt` | no: the kernel's choice, recorded | 26.41 item 1 |
 | Backing operations per operation, by kind and costly field | exact count, pinned; zero for a warm hit | `syscall_budgets.txt`, renamed `backing_budgets.txt` | yes: each model action declares its backing calls (12.21's abstraction map); 12.20c's cost invariants | 26.41 items 1, 1a, 1c |
-| fsync, syncfs and WAL fsyncs per sync point | exact; constant in the number of mutations since the last sync point | `backing_budgets.txt`, the slope tests | yes: durability's invariant, stated in the model by 25.28f | 25.28f.1, 26.41 item 1 |
-| SQL statements, transactions and `sqlite3_stmt_status` counters | exact count, pinned | the step counters | no | 26.41 items 1, 3a |
-| Growth with size, per operation class | exactly collinear at geometric sizes (10 to 10,000 or more), slope a and constant b pinned, a = 0 for constant operations | the slope tests | yes, where a property: TLC proves `cost <= f(size)` in bounds or returns the worst state (12.22 item 1) | 26.41 items 2, 2a; 12.22 |
-| Worst-case inputs | each operation has a listed worst-case family; a search finds the unlisted ones | the slope tests | yes: the worst state from 12.22 item 1 becomes a named family | 26.41 item 2a; 12.22 |
+| fsync, syncfs and WAL fsyncs per sync point | exact: one fsync per dirty directory plus one WAL fsync, however many mutations each directory had; syncfs only on FUSE_SYNCFS | `backing_budgets.txt`, the slope tests | yes: 25.28f's per-directory durable step and ClearDirty guard; the count as a 12.20c cost invariant | 25.28f, 26.41 item 1 |
+| SQLite commits per request | exact count, pinned | the step counters | yes: 12.20c's per-request commit counter | 12.20c, 26.41 item 1 |
+| SQL statements and `sqlite3_stmt_status` counters | exact count, pinned | the step counters | no | 26.41 items 1, 3a |
+| Growth with size, per operation class | exactly collinear at geometric sizes (10 to 10,000 or more), slope a and constant b pinned, a = 0 for constant operations | the slope tests | model later: after M3, 12.22 item 1 has TLC prove `cost <= f(size)` in bounds or return the worst state, beyond 26.41's families | 26.41 items 2, 2a; 12.22 |
+| Worst-case inputs | each operation has a listed worst-case family; a search finds the unlisted ones | the slope tests | model later: the worst state from 12.22 item 1 becomes a named family | 26.41 item 2a; 12.22 |
 | Query plans | no full-table SCAN without a recorded reason | the query-plan check | no | 26.41 item 1b (merged, `bcdcb173`) |
 | Working memory per request | zero slope in allocations or peak bytes between two sizes | allocation counts | yes: the model bounds the items buffered per request (`formal/README.md`, "Changing the model") | 26.41 item 3b |
 | Device I/O dcfs causes | counted at the syscall layer, not the block layer | the cgroup and `/sys/block` counts, redefined | no | 26.41 item 6 |
 | CPU work | instructions retired, in a few dedicated scenarios; unheld without a PMU | the benchmark scenarios | no | 26.41 item 3; 17.4 |
 | Wall clock against main | a ratio from interleaved A/B runs on one host; reported, not gated | the A/B benchmark | no | 26.41 item 4 |
-| Wall clock against the backing | a ratio per scenario, reported; the gate is question 1's count (a warm hit makes no backing call) | `bench/` | no | 26.41 item 4 |
+| Wall clock against the backing | a ratio per scenario, reported; the gate is question 1's count (a warm hit makes no backing call) | `bench/` as it is today | no | none yet; 27.2 measures the in-memory case |
 | Throughput with concurrent requests | to be decided with the concurrency design (row F333) | | yes: the concurrency design's model | after M1 |
 
 "Model first" means the bound is a property of the protocol, so the model
 states it as an invariant before a test holds the code to it, and trace
-validation ties the two. The other rows are properties of the code alone and
-start with their test.
+validation ties the two. "Model later" rows start with their test, and the
+model's search joins them when its step comes. The other rows are properties of
+the code alone and start with their test.
 
 ## 3. What is not measured
 
@@ -67,16 +69,21 @@ start with their test.
 1. **25.28f.1, now (M1).** The periodic sync point's cost: per-directory
    fsync against one syncfs, on ext4, xfs and btrfs, with 1, 100 and 10,000
    dirty directories. 25.28f, durability's M1 step (Gray), waits on it. The
-   counts (fsyncs, syncfs calls) are exact; the time is an interleaved
-   comparison on one host. Its benchmark runs in a guest from Brooks's shell
-   (workers' sandboxes have no `/dev/kvm`); a worker writes it.
+   fsync and syncfs counts are known in advance (N against 1); what decides
+   the question is what the entry asks for: the backing's block-layer writes
+   and flushes, and the time, with client file data dirty on the backing, to
+   show syncfs's unrelated writeback. It is an investigation, not a gate, so
+   section 3 does not apply to it; the time is an interleaved comparison on
+   one host. Its benchmark runs in a guest from Brooks's shell (workers'
+   sandboxes have no `/dev/kvm`); a worker writes it.
 2. **12.20c (M1),** the cost invariants, after 12.20a (the kernel-boundary
    subject's).
 3. **26.41 (M2),** in its approved slice order (item 6 with 1c, then 1, 2,
    2a, 3a with 3b, 4), after 24.2 merges, which durability carries (D4).
-4. **17.4,** the metadata-storm CPU profile, when 26.41 item 3's scenarios
-   exist.
-5. **12.23 after M1; 12.22 after M3;** phase 20 (statistics) design first.
+4. **17.4,** the metadata-storm CPU profile, as its entry schedules it.
+5. **27.2's measurement (M2.5),** what dcfs's cache adds over the kernel's
+   caches when both are in memory.
+6. **12.23 after M1; 12.22 after M3;** phase 20 (statistics) design first.
 
 Each step brings its evidence as exact counts with the commands that produced
 them, kept as files beside its note.
