@@ -238,14 +238,33 @@ class ReconcileTest(unittest.TestCase):
         self.assertAlmostEqual(one_dollar, 1.0)
         self.assertAlmostEqual(self.left(), -self.margin)
 
-    def test_a_reading_no_newer_than_the_last_correction_is_ignored(self):
+    def test_a_reading_older_than_the_last_correction_is_ignored(self):
         self.reconcile(150.0)
 
-        for read_at in (self.READ_AT, at("2026-11-08T12:00:00Z")):
-            with self.subTest(read_at=read_at):
-                self.reconcile(100.0, read_at=read_at)
+        self.reconcile(100.0, read_at=at("2026-11-08T12:00:00Z"))
 
-                self.assertAlmostEqual(self.left(), 150.0 - self.margin)
+        self.assertAlmostEqual(self.left(), 150.0 - self.margin)
+
+    def test_a_lower_reading_at_the_last_corrections_time_lowers(self):
+        # Two readings through the same second: the lower one counted more.
+        self.reconcile(150.0)
+
+        self.reconcile(100.0)
+
+        self.assertAlmostEqual(self.left(), 100.0 - self.margin)
+
+    def test_a_reading_again_at_the_last_corrections_time_adds_nothing(self):
+        # A retry of the same reading, or a higher one, of the same second.
+        self.reconcile(150.0)
+        with open(self.ledger, "rb") as f:
+            before = f.read()
+
+        for remaining in (150.0, 160.0):
+            with self.subTest(remaining=remaining):
+                self.assertIsNone(self.reconcile(remaining))
+
+                with open(self.ledger, "rb") as f:
+                    self.assertEqual(f.read(), before)
 
 
 class DurableTest(unittest.TestCase):

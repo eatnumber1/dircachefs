@@ -265,23 +265,31 @@ def reconcile(path, remaining_micro, read_at, ceiling_usd):
     MARGIN_MICRO, and never raises it. Returns the correction in dollars,
     or None.
 
-    `read_at` is the time through which the reading counts usage: a cost
-    the console has not counted yet must be dated after it. Only the cost
-    rows dated before it count as in the reading; every other row, one at
-    `read_at` itself, a later one, or a reservation still open (its cost
-    may come after), counts on top of the correction, more than was
-    spent if the reading had it already, never less. A reading no newer
-    than the last correction is ignored: that one already took the costs
-    up to its own time. The correction is a cost row dated `read_at`,
-    which `spent` counts like any other."""
+    `read_at` is the time through which the reading counts usage, not
+    when it was fetched: a cost the console has not counted yet must be
+    dated after it. The cost rows dated before it count as in the
+    reading, and so do the corrections dated `read_at` itself, from
+    readings through the same second: the same reading again adds
+    nothing, and a lower one adds the difference. Every other row, a cost
+    at `read_at`, a later one, or a reservation still open (its cost may
+    come after), counts on top of the correction, more than was spent if
+    the reading had it already, never less. A reading older than the last
+    correction is ignored: that one already took the costs up to its own
+    time. The correction is a cost row dated `read_at`, which `spent`
+    counts like any other."""
     with locked(path):
         costs, _, _ = read_rows(path)
-        last = latest_reading(path)
-        if last is not None and read_at <= last:
+        corrections = readings(path)
+        if any(read_at < when for when, _ in corrections):
             return None
         start, _ = period(read_at)
         before = sum(cost for when, cost in costs if start <= when < read_at)
-        left_micro = ceiling_usd * 1e6 - before * 1e6
+        # A correction is a whole number of micro-dollars, the ceiling of
+        # what was over, so the same reading again computes the same
+        # left_micro less at least that excess, exactly: nothing is added.
+        taken = sum(round(cost * 1e6) for when, cost in corrections
+                    if when == read_at)
+        left_micro = ceiling_usd * 1e6 - before * 1e6 - taken
         target_micro = remaining_micro - MARGIN_MICRO
         if left_micro <= target_micro:
             return None
@@ -291,17 +299,16 @@ def reconcile(path, remaining_micro, read_at, ceiling_usd):
         return correction
 
 
-def latest_reading(path):
-    """The `when` of the latest correction row in the ledger (reconcile),
-    or None. read_rows has read the ledger whole first, so every row
-    parses."""
+def readings(path):
+    """The correction rows of the ledger (reconcile), as (time, dollars).
+    read_rows has read the ledger whole first, so every row parses."""
     try:
         with open(path, encoding="utf-8") as f:
             rows = [json.loads(line) for line in f]
     except FileNotFoundError:
-        return None
-    return max((parse_time(row["when"]) for row in rows
-                if "remaining_micro" in row), default=None)
+        return []
+    return [(parse_time(row["when"]), float(row["cost_usd"]))
+            for row in rows if "remaining_micro" in row]
 
 
 def poison(path, reason):
