@@ -6,10 +6,14 @@ test reaches the network or holds a real key."""
 import datetime
 import http.client
 import json
+import io
 import os
+import contextlib
+import socket
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import api_credit
 import api_proxy
@@ -38,23 +42,31 @@ class FakeUpstream:
     def __init__(self, status=200, body=SSE,
                  content_type="text/event-stream"):
         self.status, self.body, self.content_type = status, body, content_type
+        self.headers, self.fail, self.raises = {}, None, None
         self.requests = []
 
     def __call__(self, method, path, headers, body):
         self.requests.append((method, path, dict(headers), body))
-        return FakeReply(self.status, self.body, self.content_type)
+        if self.raises is not None:
+            raise self.raises
+        return FakeReply(self.status, self.body, self.content_type,
+                         self.headers, self.fail)
 
 
 class FakeReply:
-    def __init__(self, status, body, content_type):
+    def __init__(self, status, body, content_type, headers=None, fail=None):
         self.status = status
         self._body = body.encode()
         self.content_type = content_type
+        self.headers = headers or {}
+        self.fail = fail
         self._pos = 0
 
     def read(self, size):
         chunk = self._body[self._pos:self._pos + size]
         self._pos += len(chunk)
+        if not chunk and self.fail is not None:
+            raise self.fail
         return chunk
 
     def close(self):
@@ -77,11 +89,11 @@ class ProxyCase(unittest.TestCase):
             f.write(text + "\n")
         os.chmod(self.key, 0o600)
 
-    def start(self, ceiling=100.0, prices=PRICES):
+    def start(self, ceiling=100.0, prices=PRICES, reserve_usd=0.5):
         proxy = api_proxy.Proxy(
             key_file=self.key, ledger=self.ledger, prices=prices,
             ceiling_usd=ceiling, upstream=self.upstream, run="run-1",
-            log_path=self.log, now=lambda: NOW)
+            log_path=self.log, now=lambda: NOW, reserve_usd=reserve_usd)
         proxy.start()
         self.addCleanup(proxy.stop)
         return proxy
@@ -99,6 +111,13 @@ class ProxyCase(unittest.TestCase):
         text = reply.read().decode()
         conn.close()
         return reply.status, text
+
+    def raw(self, proxy, data):
+        """Sends raw bytes; returns the reply's first line."""
+        with socket.create_connection(("127.0.0.1", proxy.port),
+                                      timeout=10) as sock:
+            sock.sendall(data)
+            return sock.makefile("rb").readline().decode()
 
     def spent(self):
         return api_credit.spent(
@@ -297,6 +316,286 @@ class CeilingTest(ProxyCase):
 
         self.assertEqual(status, 503)
         self.assertEqual(self.upstream.requests, [])
+
+
+class KeyLeakTest(ProxyCase):
+
+    def run_captured(self, proxy):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                status, text = self.post(proxy)
+            except (OSError, http.client.HTTPException):
+                status, text = None, ""
+            proxy.stop()
+        return status, text, err.getvalue()
+
+    def test_a_key_with_an_inner_newline_is_unreadable_and_never_printed(self):
+        self.write_key("sk-ant-SENTINELKEY\nsecond-line")
+        proxy = self.start()
+
+        status, text, err = self.run_captured(proxy)
+
+        self.assertEqual(status, 503)
+        self.assertEqual(self.upstream.requests, [])
+        for out in (text, err):
+            self.assertNotIn("SENTINELKEY", out)
+
+    def test_a_key_with_odd_characters_is_unreadable(self):
+        for bad in ("a b", "k\x00y", "k\u00e9y", ""):
+            self.write_key(bad)
+            proxy = self.start()
+            self.assertIsNone(proxy.read_key(), repr(bad))
+
+    def test_an_internal_error_prints_no_exception_text(self):
+        proxy = self.start()
+        proxy.prices = None  # makes the handler raise on `in`
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                self.post(proxy)
+            except (OSError, http.client.HTTPException):
+                pass
+            proxy.stop()
+
+        self.assertNotIn("Traceback", err.getvalue())
+        self.assertNotIn("NoneType", err.getvalue())
+
+
+class FailurePathTest(ProxyCase):
+
+    def test_a_missing_content_length_is_411(self):
+        proxy = self.start()
+        line = self.raw(proxy, ("POST /v1/messages HTTP/1.1\r\nx-api-key: %s"
+                                "\r\n\r\n" % proxy.token).encode())
+        self.assertIn(" 411 ", line)
+
+    def test_a_malformed_or_negative_length_is_411(self):
+        proxy = self.start()
+        for length in ("1_0", "-5", "+3", "\u0661"):
+            line = self.raw(proxy, ("POST /v1/messages HTTP/1.1\r\nx-api-key:"
+                                    " %s\r\nContent-Length: %s\r\n\r\n"
+                                    % (proxy.token, length)).encode())
+            self.assertIn(" 411 ", line, length)
+
+    def test_a_body_over_the_limit_is_413(self):
+        proxy = self.start()
+        line = self.raw(proxy, ("POST /v1/messages HTTP/1.1\r\nx-api-key: %s"
+                                "\r\nContent-Length: %d\r\n\r\n"
+                                % (proxy.token,
+                                   api_proxy.MAX_BODY + 1)).encode())
+        self.assertIn(" 413 ", line)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_request_with_no_model_is_400(self):
+        proxy = self.start()
+        for body in ({"messages": []}, {"model": ["x"]}, {"model": {"a": 1}},
+                     [1, 2]):
+            status, _ = self.post(proxy, body=body)
+            self.assertEqual(status, 400, body)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_duplicate_model_key_cannot_split_the_parsers(self):
+        proxy = self.start()
+        text = ('{"model": "claude-new-9", "model": "claude-opus-5-5"}')
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
+        conn.request("POST", "/v1/messages", body=text, headers={
+            "x-api-key": proxy.token, "content-type": "application/json"})
+        conn.getresponse().read()
+        conn.close()
+
+        for _, _, _, body in self.upstream.requests:
+            self.assertEqual(json.loads(body)["model"], "claude-opus-5-5")
+            self.assertEqual(body.count(b'"model"'), 1)
+
+    def test_an_upstream_failure_is_502_and_charges_nothing(self):
+        self.upstream.raises = ConnectionRefusedError("down")
+        proxy = self.start()
+
+        status, text = self.post(proxy)
+
+        self.assertEqual(status, 502)
+        self.assertEqual(self.spent(), 0.0)
+
+    def test_an_empty_key_file_is_503(self):
+        self.write_key("")
+        proxy = self.start()
+
+        status, _ = self.post(proxy)
+
+        self.assertEqual(status, 503)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_truncated_stream_charges_what_was_seen(self):
+        self.upstream.fail = http.client.IncompleteRead(b"")
+        proxy = self.start()
+
+        try:
+            self.post(proxy)
+        except (OSError, http.client.HTTPException):
+            pass
+
+        self.assertAlmostEqual(self.spent(), SSE_COST)
+
+    def test_a_client_that_disconnects_is_still_charged(self):
+        self.upstream.body = SSE + "x" * 2_000_000
+        proxy = self.start()
+        with socket.create_connection(("127.0.0.1", proxy.port),
+                                      timeout=10) as sock:
+            data = json.dumps({"model": "claude-opus-5-5"})
+            sock.sendall(("POST /v1/messages HTTP/1.1\r\nx-api-key: %s\r\n"
+                          "Content-Length: %d\r\n\r\n%s"
+                          % (proxy.token, len(data), data)).encode())
+            sock.recv(100)
+        proxy.stop()
+
+        self.assertAlmostEqual(self.spent(), SSE_COST)
+
+    def test_a_failed_charge_poisons_the_proxy(self):
+        proxy = self.start()
+
+        with mock.patch.object(api_credit, "record",
+                               side_effect=OSError("disk full")):
+            self.post(proxy)
+        status, text = self.post(proxy)
+
+        self.assertEqual(status, 503)
+        self.assertEqual(len(self.upstream.requests), 1)
+
+    def test_a_failed_log_does_not_skip_the_charge(self):
+        self.log = os.path.join(self.dir.name, "nodir", "proxy.log")
+        proxy = self.start()
+
+        try:
+            self.post(proxy)
+        except (OSError, http.client.HTTPException):
+            pass
+        proxy.stop()
+
+        self.assertAlmostEqual(self.spent(), SSE_COST)
+
+    def test_retry_after_is_passed_on(self):
+        self.upstream.status = 429
+        self.upstream.content_type = "application/json"
+        self.upstream.body = "{}"
+        self.upstream.headers = {"retry-after": "7", "x-should-retry": "true",
+                                 "set-cookie": "no"}
+        proxy = self.start()
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
+        conn.request("POST", "/v1/messages", body='{"model":"claude-opus-5-5"}',
+                     headers={"x-api-key": proxy.token})
+        reply = conn.getresponse()
+        reply.read()
+        conn.close()
+
+        self.assertEqual(reply.getheader("retry-after"), "7")
+        self.assertEqual(reply.getheader("x-should-retry"), "true")
+        self.assertIsNone(reply.getheader("set-cookie"))
+
+
+class UnpricedUsageTest(ProxyCase):
+
+    def test_a_request_for_an_unpriced_feature_is_refused(self):
+        proxy = self.start()
+        cases = (
+            ({"model": "claude-opus-5-5", "tools": [
+                {"type": "web_search_20250305", "name": "web_search"}]}, {}),
+            ({"model": "claude-opus-5-5", "messages": [{"content": [
+                {"type": "text", "text": "x",
+                 "cache_control": {"type": "ephemeral", "ttl": "1h"}}]}]},
+             {}),
+            ({"model": "claude-opus-5-5"},
+             {"anthropic-beta": "context-1m-2025-08-07"}),
+        )
+        for body, headers in cases:
+            status, text = self.post(proxy, body=body, headers=headers)
+            self.assertEqual(status, 400, body)
+            self.assertIn("price", text)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_reply_with_an_unpriced_usage_key_poisons_the_proxy(self):
+        self.upstream.content_type = "application/json"
+        self.upstream.body = json.dumps({"usage": {
+            "input_tokens": 1, "output_tokens": 1,
+            "server_tool_use": {"web_search_requests": 3}}})
+        proxy = self.start()
+
+        self.post(proxy)
+        status, _ = self.post(proxy)
+
+        self.assertEqual(status, 503)
+        self.assertEqual(len(self.upstream.requests), 1)
+
+
+class ReserveTest(ProxyCase):
+
+    def test_in_flight_requests_reserve_their_maximum(self):
+        gate = threading.Event()
+        started = threading.Semaphore(0)
+        inner = self.upstream
+
+        class Slow:
+            requests = inner.requests
+
+            def __call__(self, *args):
+                started.release()
+                gate.wait(10)
+                return inner(*args)
+        self.upstream = Slow()
+        proxy = api_proxy.Proxy(
+            key_file=self.key, ledger=self.ledger, prices=PRICES,
+            ceiling_usd=1.0, upstream=self.upstream, run="r",
+            log_path=self.log, now=lambda: NOW, reserve_usd=0.6)
+        proxy.start()
+        self.addCleanup(proxy.stop)
+        first = threading.Thread(target=self.post, args=(proxy,))
+        first.start()
+        started.acquire(timeout=10)
+
+        status, text = self.post(proxy)
+        gate.set()
+        first.join()
+
+        self.assertEqual(status, 403)
+        self.assertIn("ceiling", text)
+        self.assertEqual(len(inner.requests), 1)
+
+    def test_the_reserve_is_released_when_the_reply_ends(self):
+        proxy = api_proxy.Proxy(
+            key_file=self.key, ledger=self.ledger, prices=PRICES,
+            ceiling_usd=1.0, upstream=self.upstream, run="r",
+            log_path=self.log, now=lambda: NOW, reserve_usd=0.6)
+        proxy.start()
+        self.addCleanup(proxy.stop)
+
+        for _ in range(3):
+            status, _ = self.post(proxy)
+            self.assertEqual(status, 200)
+        self.assertEqual(proxy.reserved, 0.0)
+
+
+class ClientBoundTest(ProxyCase):
+
+    def test_a_silent_client_is_dropped_by_a_socket_timeout(self):
+        self.assertGreater(api_proxy.Handler.timeout, 0)
+
+    def test_connections_beyond_the_cap_are_dropped(self):
+        proxy = self.start()
+        proxy.slots = threading.BoundedSemaphore(1)
+        proxy.slots.acquire()
+
+        self.assertEqual(self.raw(proxy, b"POST /v1/messages HTTP/1.1\r\n"
+                                         b"\r\n"), "")
+
+
+class TimerDocTest(unittest.TestCase):
+
+    def test_the_wait_for_shutdown_is_justified_not_denied(self):
+        self.assertNotIn("nothing polls", api_proxy.__doc__)
+        self.assertIn("poll_interval", api_proxy.__doc__)
+
+    def test_the_token_reaches_the_cli_by_inherited_env(self):
+        self.assertIn("inherited environment", api_proxy.__doc__)
 
 
 class LifetimeTest(ProxyCase):
