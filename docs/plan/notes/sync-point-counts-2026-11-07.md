@@ -808,7 +808,10 @@ benchmark harness must therefore load the `xfs` module before writing
      `xfs_inode_needs_inactive` at `fs/xfs/xfs_inode.c:1291-1336`, called at
      `fs/xfs/xfs_icache.c:2252`, `v7.3-rc7`).
    - **Prevent / fail**: No inode's link count reaches zero in the benchmark
-     (section 4.1 step 4 unlinks only one of two hard links), so
+     (section 4.1 step 4 unlinks only one of two hard links), and no inode is
+     evicted in the window, since the benchmark keeps the client files open
+     through it (an evicted inode with post-EOF or CoW blocks also needs
+     inactivation), so
      `xfs_inodegc_worker` is never queued. Even so, the harness checks both
      `workqueue:workqueue_execute_start` (`function == xfs_inodegc_worker`) and
      `xfs:xfs_inodegc_worker` (`fs/xfs/xfs_icache.c:1984`,
@@ -1060,7 +1063,8 @@ inside the guest around the sync-point window:
    files, write all $P$ client pages (e.g., $P = 1024$ pages = 4 MiB) and
    call `syncfs` once, so every client block is allocated and written before
    the window. Then perform the $N \in \{1, 100, 10000\}$ directory
-   mutations and overwrite the $P$ client pages without syncing. On ext4 and
+   mutations and overwrite the $P$ client pages without syncing, keeping the
+   client files open until the window ends. On ext4 and
    xfs, overwriting written blocks allocates nothing and converts no
    unwritten extent, so no `ext4_end_io_rsv_work` conversion commit can split
    ext4's `syncfs` (ext4 keeps its default `dioread_nolock`,
