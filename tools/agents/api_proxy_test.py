@@ -6,9 +6,9 @@ test reaches the network or holds a real key."""
 import datetime
 import http.client
 import json
+import contextlib
 import io
 import os
-import contextlib
 import socket
 import tempfile
 import threading
@@ -482,7 +482,8 @@ class FailurePathTest(ProxyCase):
                                  "set-cookie": "no"}
         proxy = self.start()
         conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
-        conn.request("POST", "/v1/messages", body='{"model":"claude-opus-5-5"}',
+        conn.request("POST", "/v1/messages",
+                     body='{"model":"claude-opus-5-5"}',
                      headers={"x-api-key": proxy.token})
         reply = conn.getresponse()
         reply.read()
