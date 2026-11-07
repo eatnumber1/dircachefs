@@ -718,7 +718,8 @@ absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
 // directory was replaced while dcfs was down. The root row keeps the backing
 // identity it was created with (Migrate seeds it from ProbeRoot; InitRoot
 // adds the handle), and reusing it would serve the old directory's cached
-// tree under the new one. The identity includes the birth time (audit F6):
+// tree under the new one, whose handles still decode on this filesystem.
+// The identity includes the birth time (audit F6):
 // the same inode number, generation and handle with another known one is
 // another object.
 absl::Status CheckRootMatchesCache(Context &ctx,
@@ -732,6 +733,7 @@ absl::Status CheckRootMatchesCache(Context &ctx,
   if (!stored_handle.ok() && !absl::IsNotFound(stored_handle.status())) {
     return stored_handle.status();
   }
+  BackingCall(ctx, "FileHandle::FromFd");
   ASSIGN_OR_RETURN(FileHandle handle,
                    FileHandle::FromFd(source_fd, root.device_id));
   bool same = stored_root.backing_ino == root.backing_ino &&

@@ -75,7 +75,8 @@ absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
 
 // Refuses a cache database built for another directory on the same
 // filesystem (audit-crash F4), by inode number, generation, handle and
-// known birth time (audit F6).
+// known birth time (audit F6): the old tree's handles still decode on this
+// filesystem, so they cannot tell it.
 absl::Status CheckRootMatchesCache(Context &ctx,
                                    const FileDescriptor &source_fd,
                                    const RootIdentity &root,
