@@ -36,14 +36,17 @@ STATE_FILE = re.compile(r"(foreman-[0-9]+)\.session\.json")
 CLI_NAMES = ("claude", "agy", "opencode")
 TAIL_BYTES = 1 << 20
 
-Proc = collections.namedtuple("Proc", "pid ppid start argv")
+Proc = collections.namedtuple("Proc", "pid ppid start argv cwd",
+                              defaults=("",))
 Lock = collections.namedtuple("Lock", "holder waiters")
 MainInfo = collections.namedtuple("MainInfo", "script mtime")
 Finding = collections.namedtuple(
     "Finding", "foreman predicate owner fingerprint evidence remedy")
 Foreman = collections.namedtuple(
-    "Foreman", "name state interactive unread last_event last_offset "
-    "last_log turns_mtime log_mtime")
+    "Foreman", "name state lane interactive unread last_event last_offset "
+    "last_result last_log turns_mtime log_mtime")
+CLAIM = re.compile(r"in flight|in the background|wake me|will wake",
+                   re.IGNORECASE)
 
 
 def mtime_of(path):
@@ -71,15 +74,18 @@ def read_tail(path):
 
 
 def last_json_event(path):
-    """(type, byte offset) of the last JSON object line of turns.jsonl."""
+    """(type, byte offset, text of a result) of the last JSON object line
+    of turns.jsonl."""
     for offset, line in reversed(read_tail(path)[1]):
         try:
             event = json.loads(line)
         except ValueError:
             continue
         if isinstance(event, dict):
-            return event.get("type"), offset
-    return None, 0
+            text = event.get("result")
+            return (event.get("type"), offset,
+                    text if isinstance(text, str) else "")
+    return None, 0, ""
 
 
 def last_line(path):
@@ -99,18 +105,20 @@ def read_names(directory):
 def read_foreman(name, state):
     try:
         with open(state, encoding="utf-8") as f:
-            interactive = json.load(f).get("mode") == "interactive"
+            data = json.load(f)
+        interactive = data.get("mode") == "interactive"
+        lane = data.get("lane") or ""
     except (OSError, ValueError, AttributeError):
-        interactive = False
+        interactive, lane = False, ""
     try:
         with open(state + ".mark", encoding="utf-8") as f:
             marked = set(f.read().split())
     except OSError:
         marked = set()
     unread = sorted(read_names(state + ".inbox") - marked)
-    event, offset = last_json_event(state + ".turns.jsonl")
-    return Foreman(name, state, interactive, unread, event, offset,
-                   last_line(state + ".drain.log"),
+    event, offset, result = last_json_event(state + ".turns.jsonl")
+    return Foreman(name, state, lane, interactive, unread, event, offset,
+                   result, last_line(state + ".drain.log"),
                    mtime_of(state + ".turns.jsonl"),
                    mtime_of(state + ".drain.log"))
 
@@ -188,6 +196,34 @@ def held(foreman, drainers, procs):
          f"idle cli pid {pids}"], remedy)
 
 
+def claimed_run(foreman, drainers, procs):
+    """P7: the last result says a run is in flight, and no child of the
+    CLI and no process working in the lane is one. Nothing then delivers
+    the run's end to the foreman."""
+    if (foreman.interactive or foreman.unread or not foreman.lane
+            or foreman.last_event != "result"
+            or not CLAIM.search(foreman.last_result)):
+        return None
+    mine = {d.pid for d, _ in drainers}
+    for drainer, _ in drainers:
+        for proc in descendants(drainer.pid, procs):
+            mine.add(proc.pid)
+            if not is_cli(proc) and proc.ppid != drainer.pid:
+                return None
+    lane = foreman.lane.rstrip("/")
+    for proc in procs:
+        if proc.pid in mine or is_cli(proc):
+            continue
+        if proc.cwd == lane or proc.cwd.startswith(lane + "/"):
+            return None
+    return Finding(
+        foreman.name, "P7", foreman.name,
+        f"claim result@{foreman.last_offset}",
+        [f"the last result at byte {foreman.last_offset} says: "
+         f"{foreman.last_result[:160]!r}",
+         f"no child of the CLI and no process in {foreman.lane} runs"], None)
+
+
 def stale(foreman, drainers, main_info):
     bad = []
     for drainer, script in drainers:
@@ -234,6 +270,7 @@ def evaluate(foremen, procs, locks, main_info):
         drainers = all_drainers[foreman.name]
         findings.append(held(foreman, drainers, procs))
         findings.append(stale(foreman, drainers, main_info))
+        findings.append(claimed_run(foreman, drainers, procs))
         if foreman.unread and not drainers and not foreman.interactive:
             findings.append(Finding(
                 foreman.name, "P3", CORBATO, f"unread {foreman.unread}",
@@ -350,8 +387,12 @@ def read_procs():
                 argv = f.read().decode("utf-8", "replace").split("\0")[:-1]
         except OSError:
             continue
+        try:
+            cwd = os.readlink(f"/proc/{entry}/cwd")
+        except OSError:
+            cwd = ""
         procs.append(Proc(int(entry), int(rest[1]),
-                          boot + int(rest[19]) / ticks, argv))
+                          boot + int(rest[19]) / ticks, argv, cwd))
     return procs
 
 
@@ -398,6 +439,17 @@ def read_main_info():
     return MainInfo(script, max(mtime_of(p) for p in imported_modules(script)))
 
 
+def verified_kill(pid, read, kill):
+    """Kills PID only if, read again now, it is still a CLI whose parent is
+    a drainer: the pid may have been reused since the scan began."""
+    procs = {p.pid: p for p in read()}
+    proc = procs.get(pid)
+    parent = procs.get(proc.ppid) if proc else None
+    if not (proc and is_cli(proc) and parent and "--drain-fd" in parent.argv):
+        raise OSError(f"pid {pid} is no longer a drainer's CLI")
+    kill(pid)
+
+
 def run(cache_dir):
     """The real scan: /proc, /proc/locks and Main's checkout."""
     os.makedirs(cache_dir, exist_ok=True)
@@ -412,7 +464,9 @@ def run(cache_dir):
 
     return scan(cache_dir, read_procs, read_locks, read_main_info,
                 os.path.join(cache_dir, LEDGER), os.path.join(cache_dir, LOG),
-                LAMPORT, send, lambda pid: os.kill(pid, signal.SIGTERM))
+                LAMPORT, send,
+                lambda pid: verified_kill(
+                    pid, read_procs, lambda p: os.kill(p, signal.SIGTERM)))
 
 
 def after_event(cache_dir, environ, run=run):

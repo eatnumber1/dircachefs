@@ -41,6 +41,11 @@ Unread messages of a foreman = names in `STATE.inbox/` minus names in
   Report only. Owner: the foreman itself, then its parent.
 - P5 unread-interactive: unread messages and `mode` interactive. Report only.
   Owner: whoever sits in that session (Brooks; russ).
+- P7 claimed-run: the last result of the turn says a run is in flight
+  ("in flight", "in the background", "wake me"), and no child of the CLI and
+  no process working in the foreman's lane runs, and no message waits. Nothing
+  then delivers the run's end to the foreman (Main, 2026-11-07, after this
+  foreman's own stall). Report only. Owner: the foreman itself.
 - P6 gate-wait: a live descendant of the foreman's CLI is blocked on a gate
   lock (`/proc/locks`). Evidence: the lock's holder pids with the foreman
   each belongs to and its argv, and the other waiters. Report only, when the
