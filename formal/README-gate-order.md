@@ -43,7 +43,9 @@ Two units, a land that needs both and two small claims, the shape of the
 starvation. The implementation (a ticket per claim, a wait on the next live
 ticket as in `land_lock.tla`, and a file that a land holds shared while it
 waits and that the others take exclusively before they queue) is the next
-step; its refinement of this model is not checked here.
+step; its refinement of this model is checked by `gate_queue_test` and
+`bazel_gate_test` (`tools/agents/README.md`, "The queue in front of
+admission"), not by TLC.
 
 ## Also in the land-throughput design: cheap checks before the slot
 

@@ -310,7 +310,7 @@ class SlotsTest(unittest.TestCase):
             if child.stderr is not None:
                 child.stderr.close()
 
-    def start(self, units, join=False, exit_on_unit_1=False):
+    def start(self, units, join=False, exit_on_unit_1=False, land=False):
         # An instrumented real flock signals the blocking syscall boundary;
         # the test never decides whether a process blocked from elapsed time.
         # Every blocking flock (one per unit the claim waits on) and every
@@ -328,8 +328,12 @@ import bazel_gate
 failing = sys.argv[4] == "fail"
 def observed(fd, operation):
     name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
-    if operation == fcntl.LOCK_EX:
+    if name == "lands-waiting":
+        pass  # the queue's check, not a step of the gate model
+    elif operation == fcntl.LOCK_EX:
         os.write(1, ("wait " + name + "\\n").encode())
+    elif operation == fcntl.LOCK_SH:
+        os.write(1, ("queue " + name + "\\n").encode())
     elif operation == fcntl.LOCK_UN and name != "admission":
         os.write(1, ("unlock " + name + "\\n").encode())
         if failing:
@@ -346,7 +350,7 @@ def exiting():
 if failing:
     atexit.register(exiting)
 with bazel_gate.reserve(pathlib.Path(sys.argv[2]), int(sys.argv[3]),
-                        flock=observed):
+                        flock=observed, land=sys.argv[5] == "land"):
     print("acquired", flush=True)
     sys.stdin.read(1)
 if sys.argv[4] == "join":
@@ -358,7 +362,8 @@ if sys.argv[4] == "join":
         child = subprocess.Popen(
             [sys.executable, "-I", "-c", code,
              str(pathlib.Path(self.gate.__file__).parent), str(self.directory),
-             str(units), mode], stdin=subprocess.PIPE,
+             str(units), mode, "land" if land else "other"],
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if exit_on_unit_1 else None, text=True)
         self.children.append(child)
@@ -374,6 +379,12 @@ if sys.argv[4] == "join":
     def acquired(self, child):
         self.assertEqual(child.stdout.readline().strip(), "wait admission")
         self.assertEqual(child.stdout.readline().strip(), "acquired")
+
+    def queued(self, child):
+        """`child` waits for the ticket of the claim before it: a claim calls
+        for admission only when its turn comes (gate_queue)."""
+        self.assertRegex(child.stdout.readline().strip(),
+                         r"^queue [0-9]{12}$")
 
     def finish(self, child):
         child.stdin.write("x")
@@ -412,7 +423,7 @@ if sys.argv[4] == "join":
         waiter = self.start(self.gate.UNITS)
         self.blocked_on_a_unit(waiter)
         light = self.start(1)
-        self.assertEqual(light.stdout.readline().strip(), "wait admission")
+        self.queued(light)
         self.finish(first)
         self.claimed(waiter)
         self.finish(waiter)
@@ -451,6 +462,8 @@ if sys.argv[4] == "join":
             self.assertTrue(line, "the claimant ended before it acquired")
             if line == "acquired":
                 return lines
+            if line == "wait admission":
+                continue  # a claim that queued calls for it when its turn comes
             if drops and line.startswith("unlock unit-"):
                 self.assertIn("wait " + line[len("unlock "):], lines)
                 continue
@@ -489,7 +502,7 @@ if sys.argv[4] == "join":
             with self.assertRaises(BlockingIOError):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         late = self.start(1)
-        self.assertEqual(late.stdout.readline().strip(), "wait admission")
+        self.queued(late)
         self.finish(lights[0])
         # The waiter, not the later light, takes the unit that is free now.
         self.claimed(full)
@@ -497,6 +510,28 @@ if sys.argv[4] == "join":
         self.claimed(late, drops=True)
         for child in (late, lights[1], lights[2]):
             self.finish(child)
+
+    def test_a_land_is_admitted_ahead_of_the_claims_queued_before_it(self):
+        # formal/gate_order.tla: the first claim in the queue called for
+        # admission and waits for the units; the second is behind its ticket;
+        # a land that comes last passes the second (a claim passes
+        # `lands-waiting` only while no land waits).
+        holder = self.start(self.gate.UNITS)
+        self.acquired(holder)
+        head = self.start(self.gate.UNITS)
+        self.blocked_on_a_unit(head)
+        behind = self.start(self.gate.UNITS)
+        self.queued(behind)
+        land = self.start(self.gate.UNITS, land=True)
+        self.assertEqual(land.stdout.readline().strip(), "wait admission")
+        self.finish(holder)
+        self.claimed(head)
+        self.finish(head)
+        # The land, not the claim queued before it, has the units next.
+        self.claimed(land)
+        self.finish(land)
+        self.claimed(behind)
+        self.finish(behind)
 
     def test_four_light_invocations_share_the_budget(self):
         children = []
@@ -792,7 +827,7 @@ if sys.argv[4] == "join":
 
         def fake(fd, operation):
             name = self.name_of(fd)
-            if name == "admission":
+            if name in ("admission", "lands-waiting"):
                 return fcntl.flock(fd, operation)
             if operation & fcntl.LOCK_NB:
                 raise BlockingIOError
@@ -834,7 +869,7 @@ if sys.argv[4] == "join":
 
         def fake(fd, operation):
             name = self.name_of(fd)
-            if name == "admission":
+            if name in ("admission", "lands-waiting"):
                 return fcntl.flock(fd, operation)
             if operation & fcntl.LOCK_NB:
                 raise BlockingIOError
@@ -861,6 +896,9 @@ if sys.argv[4] == "join":
                     pass
 
         def fail(fd, operation):
+            # The admission lock fails; the queue's locks (gate_queue) work.
+            if self.name_of(fd) != "admission":
+                return fcntl.flock(fd, operation)
             raise OSError("flock failed")
 
         with self.assertRaisesRegex(OSError, "flock failed"):
@@ -1050,7 +1088,8 @@ reserve = bazel_gate.reserve
 def observed(fd, operation):
     if operation == fcntl.LOCK_EX:
         name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
-        os.write(1, ("wait " + name + "\\n").encode())
+        if name != "lands-waiting":
+            os.write(1, ("wait " + name + "\\n").encode())
     return fcntl.flock(fd, operation)
 def no_read(*args):
     raise AssertionError("the claim read a descriptor to wait")
@@ -2226,7 +2265,7 @@ class ExecLoopTest(unittest.TestCase):
         source = pathlib.Path(bash_guard.bazel_gate.__file__).resolve().parent
         self.gate_dir = self.root / "gate"
         self.gate_dir.mkdir()
-        for name in ("bazel_gate.py", "premerge.py"):
+        for name in ("bazel_gate.py", "gate_queue.py", "premerge.py"):
             copy = self.gate_dir / name
             shutil.copy(source / name, copy)
             copy.chmod(0o755)

@@ -22,6 +22,7 @@ exports_files(
 exports_files(
     [
         "bazel_gate.py",
+        "gate_queue.py",
         "premerge.py",
     ],
     visibility = ["//tools:__pkg__"],
@@ -170,6 +171,7 @@ py_library(
         "openrouter_meter.py",
         "pick_cost.py",
         "pool_price.py",
+        "gate_queue.py",
         "premerge.py",
         "quota_share.py",
         "review_findings.py",
@@ -843,9 +845,21 @@ py_test(
     ],
 )
 
+py_test(
+    name = "gate_queue_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["gate_queue_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":bazel_gate_lib"],
+)
+
 py_library(
     name = "bazel_gate_lib",
-    srcs = ["bazel_gate.py"],
+    srcs = [
+        "bazel_gate.py",
+        "gate_queue.py",
+    ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     # merge_lane's TestGraph: the affected tests of the coverage step are its
@@ -933,6 +947,7 @@ py_test(
     ],
     data = [
         "bazel_gate.py",
+        "gate_queue.py",
         "premerge.py",
         "//:.github/ci/shard.sh",
         "//:.github/ci/test.sh",

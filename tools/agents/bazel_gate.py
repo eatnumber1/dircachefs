@@ -28,6 +28,7 @@ import threading
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gate_queue  # noqa: E402
 import premerge  # noqa: E402
 
 
@@ -492,7 +493,8 @@ def client_args(argv, units, script=None):
 
 
 @contextlib.contextmanager
-def reserve(directory, units, flock=fcntl.flock, actor=None, marker=None):
+def reserve(directory, units, flock=fcntl.flock, actor=None, marker=None,
+            land=False):
     """Claims atomically under admission and holds admission while it waits.
 
     A claim that does not fit keeps the units it took and admission, and
@@ -510,6 +512,12 @@ def reserve(directory, units, flock=fcntl.flock, actor=None, marker=None):
     a gate its client started (main refuses such a gate: claim_holder). See
     README, "bazel_gate", for what the head-of-line blocking costs.
 
+    A claim calls for admission only when its turn comes (gate_queue): the
+    claims of a class are served in the order of their tickets, and a land
+    (`land`: the pre-merge run) is served ahead of the claims that have not
+    called for admission yet, so that a land is not left to the wake-up order
+    of flock for hours (formal/gate_order.tla).
+
     `marker`: what main made of DCFS_GATE_CLAIM when it was set and named no
     holder ("stale" or "malformed"); it goes on the begin line.
     """
@@ -519,7 +527,7 @@ def reserve(directory, units, flock=fcntl.flock, actor=None, marker=None):
     parent = os.environ.get(TRACE_PARENT_ENV)
     trace(actor, "begin", w=units, **({"parent": parent} if parent else {}),
           **({"marker": marker} if marker else {}))
-    with _claim(directory, units, flock, actor) as held:
+    with _claim(directory, units, flock, actor, land) as held:
         try:
             yield held
         finally:
@@ -529,7 +537,7 @@ def reserve(directory, units, flock=fcntl.flock, actor=None, marker=None):
 
 
 @contextlib.contextmanager
-def _claim(directory, units, flock, actor):
+def _claim(directory, units, flock, actor, land=False):
     """The claim of reserve, held until its caller leaves the with block."""
     if units == 0:
         yield []
@@ -547,6 +555,9 @@ def _claim(directory, units, flock, actor):
         with open(directory / "admission", "a", encoding="utf-8") as admission:
             names = {lock.fileno(): pathlib.Path(lock.name).name
                      for lock in locks + [admission]}
+            # The waits of the queue are not steps of formal/gate.tla
+            # (gate_order.tla models them), so they are not traced.
+            queue_flock = flock
             if os.environ.get(TRACE_ENV):
                 flock = traced_flock(flock, actor, names)
 
@@ -595,7 +606,10 @@ def _claim(directory, units, flock, actor):
                         waits.stop()
                 flock(admission.fileno(), fcntl.LOCK_UN)
 
-            claim()
+            # The ticket is let go of with admission, and not before: the
+            # next claim of the class calls for admission then.
+            with gate_queue.turn(directory, land, queue_flock):
+                claim()
         yield list(held)
 
 
@@ -870,7 +884,7 @@ def main(argv, directory=LOCK_DIRECTORY):
                 script = pathlib.Path(handlers.enter_context(
                     tempfile.TemporaryDirectory(prefix="bazel_gate_"))
                                       ) / "run.sh"
-            with reserve(directory, units, actor=actor,
+            with reserve(directory, units, actor=actor, land=recorded,
                          **({"marker": marker} if marker != "unset" else {})):
                 # Python open's CLOEXEC default and Popen's close_fds keep
                 # server lifetimes out of flock ownership (flock(2), README).
