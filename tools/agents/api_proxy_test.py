@@ -1227,6 +1227,24 @@ class ReserveTest(ProxyCase):
                     'event: message_delta\ndata: {"type":"message_delta",'
                     '"usage":' + delta + '}\n\n'), 0)
 
+    def test_a_malformed_usage_lowers_no_count_the_bound_uses(self):
+        # message_start, whole, gives the prompt: 10 input tokens and
+        # 900,000 cache reads ($0.90). A malformed message_delta's 0 cache
+        # reads is no reason to think them fewer: the reply is charged that
+        # prompt with max_tokens of output ($0.50), over the reserve.
+        self.lose(self.started(
+            {"input_tokens": 10, "cache_read_input_tokens": 900_000,
+             "output_tokens": 1}) + (
+            'event: message_delta\ndata: {"type":"message_delta","usage":'
+            '{"cache_read_input_tokens":0,"output_tokens":"x"}}\n\n'))
+        proxy = self.start()
+
+        self.post_cut(proxy)
+
+        self.assertAlmostEqual(self.spent(), 1.4001)
+        self.assertEqual(api_credit.poisoned(self.ledger),
+                         api_proxy.OVER_RESERVE)
+
     def test_an_image_counts_its_tokens_not_its_bytes(self):
         # A 300 KB screenshot costs at most 4,784 tokens, not 300,000.
         data = "A" * 300_000

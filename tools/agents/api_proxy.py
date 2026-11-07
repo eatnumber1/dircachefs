@@ -478,13 +478,17 @@ def is_count(value):
 
 
 def merge_usage(total, usage):
-    """Copies the priced counts of `usage` into `total`; False if one is
-    neither an integer nor null, a count the reply did not give."""
+    """Raises each priced count of `total` to that of `usage`; False if one
+    is neither an integer nor null, a count the reply did not give.
+
+    A stream's counts are cumulative, so the larger is the later, and no
+    usage, whole or malformed, lowers a count once seen: what is charged
+    from `total` is at least every count the reply gave."""
     whole = True
     for key in USAGE_KEYS:
         value = usage.get(key)
         if is_count(value):
-            total[key] = value
+            total[key] = max(total.get(key, 0), value)
         elif value is not None:
             whole = False
     return whole
