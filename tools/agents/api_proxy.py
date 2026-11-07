@@ -55,13 +55,12 @@ What it does, and refuses:
   seen (an overloaded_error mid-stream, a reset, the upstream timeout, or a
   usage that is malformed) is charged its reserve, or more if the cost seen
   or the prompt seen with max_tokens of output is more. Such a break is
-  routine, so it does not poison the proxy, but for one case the reserve
-  does not bound: a request that sends thinking back, lost before its
-  prompt's usage was seen (LOST_THINKING, sends_thinking). So a tool loop
-  with thinking, which sends each turn's thinking back, poisons the proxy
-  on any reply lost before its message_start; a reserve that bounds that
-  case would be the 1,000,000-token cap on every such request, and the
-  choice between the two is Main's. Otherwise only what makes the ledger
+  routine, and the reserve bounds it, so it does not poison the proxy: a
+  request that sends thinking back, whose tokens no byte bounds, reserves
+  the 1,000,000-token cap (prompt_tokens, sends_thinking), so a reply to it
+  that is lost is charged the cap. A poison would stop every proxy on the
+  ledger until a human clears it; the cap never under-counts and never
+  stops (Main's ruling, 2026-11-07). Only what makes the ledger
   untrustworthy poisons (a ledger write that fails, a reply over its
   reserve, a usage the table does not price).
   stop() waits for each request in flight to be charged.
@@ -186,8 +185,6 @@ COUNTED_ELSEWHERE = {"cache_creation": ("ephemeral_5m_input_tokens",),
 # Why a reply poisons the proxy.
 UNPRICED = "a reply used what the price table lacks"
 OVER_RESERVE = "a reply cost more than its reserve"
-LOST_THINKING = ("a reply to a request that sends thinking back was lost "
-                 "before its prompt's usage was seen")
 USAGE_KEYS = ("input_tokens", "output_tokens",
               "cache_creation_input_tokens", "cache_read_input_tokens")
 # The prompt tokens a request's bytes do not bound (prompt_tokens), from
@@ -320,7 +317,8 @@ def is_tool_use(node):
 
 def sends_thinking(body):
     """True if `body` sends a thinking or redacted_thinking block back,
-    whose tokens no byte count bounds (reserve_micro). "The server decrypts
+    whose tokens no byte count bounds, so its prompt is taken at the cap
+    (prompt_tokens). "The server decrypts
     the `signature` to reconstruct the original thinking for prompt
     construction", a redacted block's `data` is encrypted the same way, and
     kept thinking is "billed as input tokens like the rest of the
@@ -377,20 +375,21 @@ def image_data_bytes(messages):
 
 
 def prompt_tokens(body, body_bytes):
-    """The most prompt tokens `body` can cost, sent as `body_bytes` bytes:
-    a token per byte, but for the data of an image (image_data_bytes), plus
-    what the bytes do not bound, capped at MAX_PROMPT_TOKENS. It is no
-    bound for thinking sent back (sends_thinking), whose tokens no byte
-    holds: a reply to that, lost before its prompt is seen, poisons the
-    proxy (LOST_THINKING). That a byte of the JSON bounds a token of
-    text is taken, not read: a token is at least one byte of the text, and
-    the JSON of a text is no shorter than it, its framing included. Images,
-    PDFs and tools are priced beyond their bytes from the docs
-    (IMAGE_TOKENS on). Every base64 image or document in the body counts,
-    one in a tool definition too (more than it costs, never less), but
-    not one in a tool_use input, the model's own JSON sent back as text,
-    which its bytes bound (api_proxy_test.py:ReserveTest.
+    """The most prompt tokens `body` can cost, sent as `body_bytes` bytes: a
+    token per byte, but for the data of an image (image_data_bytes), plus
+    what the bytes do not bound, capped at MAX_PROMPT_TOKENS. A body that
+    sends thinking back (sends_thinking), whose tokens no byte holds, is the
+    cap itself. That a byte of the JSON bounds a token of text is taken, not
+    read: a token is at least one byte of the text, and the JSON of a text
+    is no shorter than it, its framing included. Images, PDFs and tools are
+    priced beyond their bytes from the docs (IMAGE_TOKENS on). Every base64
+    image or document in the body counts, one in a tool definition too (more
+    than it costs, never less), but not one in a tool_use input, the model's
+    own JSON sent back as text, which its bytes bound
+    (api_proxy_test.py:ReserveTest.
     test_the_prompt_bound_adds_what_the_bytes_do_not_bound)."""
+    if sends_thinking(body):
+        return MAX_PROMPT_TOKENS
     extra = 0
     if "tools" in body or "tool_choice" in body:
         extra += TOOL_SYSTEM_TOKENS
@@ -572,13 +571,11 @@ def reserve_micro(price, prompt, max_tokens):
     or cache read), each over every tier of `price` (api_prices.py).
     max_tokens bounds the output, thinking included.
 
-    The bound rests on the docs prompt_tokens cites, and does not hold for
-    thinking sent back, whose tokens are in no byte of the body
-    (sends_thinking). Where a reply's prompt is seen, the bound is checked:
-    a reply that costs more than its reserve, or whose prompt with
-    max_tokens of output could, poisons the proxy (OVER_RESERVE). A reply
-    whose prompt is never seen is charged its reserve, and poisons only if
-    its request sends thinking back (LOST_THINKING)."""
+    The bound rests on the docs prompt_tokens cites. Where a reply's prompt
+    is seen, the bound is checked: a reply that costs more than its
+    reserve, or whose prompt with max_tokens of output could, poisons the
+    proxy (OVER_RESERVE). A reply whose usage is never seen whole is
+    charged its reserve, and poisons nothing."""
     output, top = top_prices(price)
     return math.ceil(max_tokens * output + prompt * top)
 
@@ -635,8 +632,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reservation = None
         # True once the upstream has a request it may bill.
         self.sent = False
-        # True if the request sends thinking back (sends_thinking).
-        self.thinking = False
         # What max_tokens of output can cost at most, in dollars.
         self.max_output_usd = 0.0
         try:
@@ -661,15 +656,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.reservation is None:
             return
         if self.sent:
-            self.charge(self.reservation.usd, self.lost_poison(False))
+            self.charge(self.reservation.usd)
         else:
             self.charge(0.0)
-
-    def lost_poison(self, prompt_seen):
-        """The poison for a reply lost before its usage was whole, or None.
-        The reserve bounds it, except for the thinking a request sends back
-        (sends_thinking) while the prompt's usage has not been seen."""
-        return LOST_THINKING if self.thinking and not prompt_seen else None
 
     def charge(self, cost, poison=None):
         self.server.proxy.settle(self.reservation, cost, poison)
@@ -734,7 +723,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if refusal:
                 return None, refusal
             parsed["service_tier"] = STANDARD_ONLY
-            self.thinking = sends_thinking(parsed)
             output, _ = top_prices(self.server.proxy.prices[model])
             self.max_output_usd = parsed["max_tokens"] * output / 1e6
         data = json.dumps(parsed).encode()
@@ -801,7 +789,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 # The usage is unknown, a routine break (an overloaded_error
                 # mid-stream, a reset, the upstream timeout): charge what
-                # bounds the request, and go on (lost_poison). Once the
+                # bounds the request, and go on. Once the
                 # prompt was seen, the reply costs at most that prompt and
                 # max_tokens of output: charged that if it is more than the
                 # reserve, so the bound that failed poisons (OVER_RESERVE).
@@ -810,8 +798,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     bound = max(bound, self.max_output_usd + price_cost(
                         proxy.prices, model, dict(reader.usage,
                                                   output_tokens=0)))
-                self.charge(max(seen, bound),
-                            self.lost_poison(reader.prompt_seen))
+                self.charge(max(seen, bound))
         proxy.note("%s %s -> %d" % (
             self.command, self.path.split("?")[0], reply.status))
 

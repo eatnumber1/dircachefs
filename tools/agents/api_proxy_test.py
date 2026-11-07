@@ -1136,26 +1136,32 @@ class ReserveTest(ProxyCase):
             self.upstream.body = "" if how == "cut" else how
             self.upstream.fail = http.client.IncompleteRead(b"")
 
-    def assert_lost(self, body, how, poison):
-        """A reply lost `how` is charged the reserve of `body`, and poisons
-        the ledger with `poison` (None: not at all)."""
+    def assert_lost(self, body, how, overhead):
+        """A reply lost `how` is charged the reserve of `body` with
+        `overhead` (reserve_of), poisons nothing, and the proxy goes on."""
         self.lose(how)
         proxy = self.start()
 
         self.post_cut(proxy, body=body)
+        self.assertAlmostEqual(self.spent(), reserve_of(body, overhead))
+        self.upstream.raises = self.upstream.fail = None
+        self.upstream.body = SSE
+        status, _ = self.post(proxy)
 
-        self.assertAlmostEqual(self.spent(), reserve_of(body))
-        self.assertEqual(api_credit.poisoned(self.ledger), poison)
+        self.assertIsNone(api_credit.poisoned(self.ledger))
+        self.assertEqual(status, 200)
 
-    def test_thinking_lost_before_its_prompt_was_seen_poisons(self):
+    def test_a_lost_reply_to_thinking_is_charged_the_cap(self):
+        # Its prompt's tokens are in no byte, so its reserve is the
+        # 1,000,000-token cap, whatever was or was not seen of its usage.
         redacted = {**self.THINKING, "messages": [
             {"role": "assistant", "content": [
                 {"type": "redacted_thinking", "data": "c2ln"}]},
             {"role": "user", "content": "go"}]}
         no_input = self.started({"output_tokens": 1})
         null_input = self.started({"input_tokens": None, "output_tokens": 1})
-        # A malformed message_start, then a whole message_delta: the
-        # prompt's cache reads were never seen.
+        seen = self.started({"input_tokens": 10, "output_tokens": 1})
+        # A malformed message_start, then a whole message_delta.
         malformed_start = self.started(
             {"input_tokens": 10, "cache_read_input_tokens": "x",
              "output_tokens": 1}) + (
@@ -1163,14 +1169,14 @@ class ReserveTest(ProxyCase):
             '"usage":{"output_tokens":5}}\n\n')
         for body, how in ((self.THINKING, "reset"), (self.THINKING, "cut"),
                           (redacted, "reset"), (self.THINKING, no_input),
-                          (self.THINKING, null_input),
+                          (self.THINKING, null_input), (self.THINKING, seen),
                           (self.THINKING, malformed_start)):
             with self.subTest(how=how, body=body):
                 self.setUp()
 
-                self.assert_lost(body, how, api_proxy.LOST_THINKING)
+                self.assert_lost(body, how, 1_000_000)
 
-    def test_a_lost_reply_without_thinking_does_not_poison(self):
+    def test_a_lost_reply_without_thinking_is_charged_its_reserve(self):
         in_tool_input = {**BODY, "messages": [{"role": "assistant", "content": [
             {"type": "tool_use", "id": "t", "name": "n",
              "input": {"type": "thinking", "signature": "c2ln"}}]}]}
@@ -1179,26 +1185,41 @@ class ReserveTest(ProxyCase):
                 with self.subTest(how=how, body=body):
                     self.setUp()
 
-                    self.assert_lost(body, how, None)
+                    self.assert_lost(body, how, 0)
 
-    def test_thinking_whose_prompt_was_seen_is_charged_by_it(self):
-        # message_start gave the prompt: the most the reply can cost is
-        # its prompt and max_tokens of output; within the reserve that is
-        # the reserve, and nothing poisons.
-        self.assert_lost(self.THINKING, self.started(
-            {"input_tokens": 10, "output_tokens": 1}), None)
+    def test_thinking_is_refused_where_the_cap_passes_the_ceiling(self):
+        # The cap is 10,000 output tokens at 50 and 1,000,000 prompt tokens
+        # at 12.5, per million: $13.
+        proxy = self.start(ceiling=5.0)
+
+        thinking, _ = self.post(proxy, body=self.THINKING)
+        plain, _ = self.post(proxy)
+
+        self.assertEqual((thinking, plain), (403, 200))
 
     def test_a_prompt_seen_over_the_reserve_poisons_as_over_reserve(self):
-        # 100,000 hidden prompt tokens at 10, and 10,000 output tokens at
-        # 50, per million: $1.50, more than the reserve.
+        # 100,000 prompt tokens at 10, and 10,000 output tokens at 50, per
+        # million: $1.50, more than a reserve of a hundred-odd bytes; the
+        # bytes did not bound the prompt.
         self.lose(self.started({"input_tokens": 100_000, "output_tokens": 1}))
         proxy = self.start()
 
-        self.post_cut(proxy, body=self.THINKING)
+        self.post_cut(proxy)
 
         self.assertAlmostEqual(self.spent(), 1.5)
         self.assertEqual(api_credit.poisoned(self.ledger),
                          api_proxy.OVER_RESERVE)
+
+    def test_a_prompt_seen_only_in_a_malformed_usage_is_not_seen(self):
+        # message_start's cache reads are malformed, so its 10,000 input
+        # tokens ($0.10) are no whole prompt, even after a whole
+        # message_delta: the reply is charged its reserve, not that prompt
+        # with max_tokens of output ($0.60), over it.
+        self.assert_lost(BODY, self.started(
+            {"input_tokens": 10_000, "cache_read_input_tokens": "x",
+             "output_tokens": 1}) + (
+            'event: message_delta\ndata: {"type":"message_delta",'
+            '"usage":{"output_tokens":5}}\n\n'), 0)
 
     def test_an_image_counts_its_tokens_not_its_bytes(self):
         # A 300 KB screenshot costs at most 4,784 tokens, not 300,000.
@@ -1258,6 +1279,7 @@ class ReserveTest(ProxyCase):
         custom = {"name": "x", "input_schema": {"type": "object"}}
         cases = (
             (BODY, 0),
+            (self.THINKING, 1_000_000),
             # Each image's 4 bytes of data ("AA==") count as the image.
             (self.IMAGE, 4784 - 4),
             (blocks(image, image), 2 * (4784 - 4)),
