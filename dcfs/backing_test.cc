@@ -721,8 +721,6 @@ TEST_F(BackingTest, FsyncDirFdReportsTheFsyncsFailure) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, syscalls::dup(SourceFd()));
   EXPECT_THAT(FsyncDirFd(source, false), IsOk());
   EXPECT_THAT(FsyncDirFd(source, true), IsOk());
-  // procfs has no export operations, so name_to_handle_at fails with
-  // EOPNOTSUPP there (see file_handle_test.cc).
   ASSERT_OK_AND_ASSIGN(FileDescriptor proc,
                        Openat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY));
   absl::Status failed = FsyncDirFd(proc, false);
@@ -1173,6 +1171,8 @@ TEST_F(RootCheckTest, AHandleThatCannotBeReadIsAnError) {
 }
 
 TEST_F(RootCheckTest, ASourceThatCannotNameHandlesIsAnError) {
+  // procfs has no export operations, so name_to_handle_at fails with
+  // EOPNOTSUPP there (see file_handle_test.cc).
   ASSERT_OK_AND_ASSIGN(FileDescriptor proc,
                        Openat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(CheckRootMatchesCache(ctx_, proc, root_, "cache.db"),
