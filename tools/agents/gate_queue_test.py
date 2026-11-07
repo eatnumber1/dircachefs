@@ -6,6 +6,7 @@ import os
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import gate_queue
 
@@ -96,7 +97,8 @@ class TurnTest(unittest.TestCase):
         third.set()
 
     def wait_for(self, entered, count):
-        """Returns when `entered` has `count` names."""
+        """Returns when `entered` has `count` names. A regression that never
+        gets there is a hang, which the test's Bazel timeout ends."""
         with self.turns:
             self.turns.wait_for(lambda: len(entered) >= count)
 
@@ -165,6 +167,33 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(
             os.listdir(os.path.join(self.directory, "queue")),
             [gate_queue.COUNTER_LOCK])
+
+    def test_a_ticket_that_cannot_be_locked_is_closed_and_removed(self):
+        queue = os.path.join(self.directory, "queue")
+        real = fcntl.flock
+        calls = []
+
+        def flock(fd, operation):
+            calls.append(fd)
+            if len(calls) == 2:  # the counter lock goes first
+                raise OSError("no lock")
+            return real(fd, operation)
+
+        before = len(os.listdir("/proc/self/fd"))
+        with mock.patch.object(gate_queue.fcntl, "flock", flock):
+            with self.assertRaises(OSError):
+                gate_queue._ticket(queue)
+        self.assertEqual(os.listdir(queue), [gate_queue.COUNTER_LOCK])
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+    def test_a_ticket_gone_since_the_listing_is_skipped(self):
+        queue = os.path.join(self.directory, "queue")
+        os.makedirs(queue)
+        # The listing names tickets whose owners ended and removed them
+        # before the claim opened them.
+        with mock.patch.object(gate_queue.os, "listdir",
+                               return_value=["%012d" % 1, "%012d" % 2]):
+            gate_queue._wait_for_turn(queue, "%012d" % 9, fcntl.flock)
 
 
 if __name__ == "__main__":

@@ -4463,7 +4463,8 @@ tlc_test(
 # (README-gate-order.md). The control, MC_gate_order.cfg, finds 165 distinct
 # states and passes in 2 s (2026-11-07, alone through the gate); the bugs
 # "unordered" (the race) and "fifoOnly" (no land priority) fail it in one
-# property each.
+# property each, and "returning_land" (Main's land priority, the land comes
+# back each time) fails OtherRuns: the known limitation.
 tlc_test(
     name = "gate_order_test",
     resources = "small",
@@ -4488,6 +4489,8 @@ tlc_test(
     for name, violation in [
         ("unordered", "Temporal properties were violated"),
         ("fifo_only", "Invariant LandAhead is violated"),
+        ("fifo_only_lands", "Temporal properties were violated"),
+        ("returning_land", "Temporal properties were violated"),
     ]
 ]
 

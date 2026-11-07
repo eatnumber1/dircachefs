@@ -34,7 +34,14 @@ def _ticket(queue):
         # that scans the directory sees the ticket live.
         ticket = open(os.path.join(queue, "%012d" % number), "a",
                       encoding="utf-8")
-        fcntl.flock(ticket.fileno(), fcntl.LOCK_EX)
+        try:
+            fcntl.flock(ticket.fileno(), fcntl.LOCK_EX)
+        except BaseException:
+            # Not locked: no claim owns the file, and none may find it live.
+            ticket.close()
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(ticket.name)
+            raise
     return ticket
 
 

@@ -329,7 +329,13 @@ failing = sys.argv[4] == "fail"
 def observed(fd, operation):
     name = pathlib.Path(os.readlink("/proc/self/fd/" + str(fd))).name
     if name == "lands-waiting":
-        pass  # the queue's check, not a step of the gate model
+        # The queue's check, not a step of the gate model; it is told only
+        # when a land makes it block.
+        if operation == fcntl.LOCK_EX:
+            try:
+                return fcntl.flock(fd, operation | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.write(1, b"wait lands-waiting\\n")
     elif operation == fcntl.LOCK_EX:
         os.write(1, ("wait " + name + "\\n").encode())
     elif operation == fcntl.LOCK_SH:
@@ -556,6 +562,10 @@ if sys.argv[4] == "join":
         self.finish(holder)
         self.claimed(head)
         self.finish(head)
+        # The claim queued before the land is at the head of its queue now,
+        # and the land that waits makes it block on `lands-waiting`.
+        self.assertEqual(behind.stdout.readline().strip(),
+                         "wait lands-waiting")
         # The land, not the claim queued before it, has the units next.
         self.claimed(land)
         self.finish(land)

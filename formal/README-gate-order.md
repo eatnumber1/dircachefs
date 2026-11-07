@@ -2,9 +2,10 @@
 # gate_order: who the Bazel gate admits next
 
 `gate_order.tla` models the order in which `tools/agents/bazel_gate.py`
-admits claims through `tools/agents/gate_queue.py`: a starvation-free gate
-with land priority (Main, 2026-11-06, F632). It does not model the
-flocks: `gate.tla` does. The problem, the design and its mapping to the code
+admits claims through `tools/agents/gate_queue.py`: a gate in which a land
+goes ahead of the other claims and no claim is let in by the wake-up order of
+a flock (Main, 2026-11-06, F632). It does not model the flocks: `gate.tla`
+does. The problem, the design and its mapping to the code
 are in `tools/agents/README.md`, "The queue in front of admission".
 
 ## The model
@@ -24,11 +25,16 @@ ends its ticket. The choice under test is who may `Pass`:
 
 `LandAhead`: no non-land passes while the land waits. `OneAhead`: at most one
 non-land has passed and not been admitted, the claim the land may have to wait
-for. `LandRuns` is a liveness property under weak fairness of every step;
-`OtherRuns` holds because the land arrives once: lands ahead of everything is a
-priority, so a stream of lands would starve the other claims, and the design
-accepts that. The control cfg checks all four; each known bug fails the one
-property above.
+for. `LandRuns` is a liveness property under weak fairness of every step.
+`OtherRuns` holds because the land arrives once. Lands ahead of every other
+claim is Main's order (land throughput first, 2026-11-06), so the other claims
+are not starvation-free: while a land waits, the head of the others waits, and
+a land that comes back each time keeps it waiting. That is the known
+limitation: `Returning` lets the land come back, and
+`known_bugs/gate_order_returning_land.cfg` fails `OtherRuns` for it. The
+control cfg checks all four properties with one land; `unordered` fails
+`LandRuns`, `fifoOnly` fails `LandAhead` and, in
+`known_bugs/gate_order_fifo_only_lands.cfg` (the property alone), `LandRuns`.
 
 ## Scope
 

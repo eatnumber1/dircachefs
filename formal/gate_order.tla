@@ -21,19 +21,26 @@
 (* once). Bug "unordered" is the wake-up order (any waiter passes):        *)
 (* LandRuns fails. Bug "fifoOnly" has no land priority (the head passes    *)
 (* though the land waits): LandAhead fails. Every step is weakly fair.     *)
+(*                                                                         *)
+(* Lands ahead of every other claim is Main's order (land throughput      *)
+(* first, 2026-11-06), so the other claims are not starvation-free: with   *)
+(* Returning, the land comes back each time, and OtherRuns fails (the      *)
+(* known limitation, known_bugs/gate_order_returning_land.cfg).            *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
     Clients,    \* the claims that come back for ever, and the land
-    Land,       \* the one land: it arrives once
+    Land,       \* the land: it arrives once, or again if Returning
     Weight,     \* Weight[c]: the units c needs, at most Units
     Units,      \* the units the gate has
-    Bug         \* "none", "unordered" or "fifoOnly"
+    Bug,        \* "none", "unordered" or "fifoOnly"
+    Returning   \* whether the land comes back after it has run
 
 ASSUME Land \in Clients
 ASSUME \A c \in Clients : Weight[c] \in 1..Units
 ASSUME Bug \in {"none", "unordered", "fifoOnly"}
+ASSUME Returning \in BOOLEAN
 
 VARIABLES
     st,         \* st[c]: "idle", "wait" (arrived, not yet admitted), "run"
@@ -69,7 +76,7 @@ Init ==
 (* A claim arrives; a non-land takes a ticket. *)
 Arrive(c) ==
     /\ st[c] = "idle"
-    /\ (c = Land => ~arrived)
+    /\ (c = Land => (Returning \/ ~arrived))
     /\ st' = [st EXCEPT ![c] = "wait"]
     /\ nlq' = IF c = Land THEN nlq ELSE Append(nlq, c)
     /\ arrived' = (arrived \/ c = Land)

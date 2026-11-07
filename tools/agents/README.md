@@ -1866,11 +1866,14 @@ owner ends (a ticket of a dead claim is a lock anyone can take, and is
 removed). A land holds `lands-waiting` shared from its arrival until it is
 admitted, and any other claim takes it exclusive, at the head of its queue,
 before it calls for admission: it passes only while no land waits. So a land
-waits for at most the claim that already called for admission. The waits are
-not steps of `formal/gate.tla` (they stutter); `formal/gate_order.tla` models
-them, with the two known bugs `unordered` (any waiter passes) and `fifoOnly`
-(no land priority). The refinement of the model by the code is checked by the
-tests, not by TLC.
+waits for at most the claim that already called for admission. Lands go
+ahead of every other claim (Main, 2026-11-06), so the others are not
+starvation-free: while a land waits, the head of the others waits, and a land
+that comes back each time keeps it waiting (the model's `Returning`). The
+waits are not steps of `formal/gate.tla` (they stutter);
+`formal/gate_order.tla` models them, with the two known bugs `unordered`
+(any waiter passes) and `fifoOnly` (no land priority). The refinement of the
+model by the code is checked by the tests, not by TLC.
 
 **The wait.** The call that waits is the kernel's own: a blocked
 `flock(LOCK_EX)` is woken when the lock is released, by the holder's exit or
