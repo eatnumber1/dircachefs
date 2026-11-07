@@ -1769,3 +1769,5 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	12.26-P5	1	dcfs-reviewer/claude-opus-5-5/high	nit	commit-hygiene	style 7 commit body	77f975438	commit body repeats the subject and gives no why	no	fixed 9e0219d0
 2026-11-06	12.26-P5	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs		docs/plan/efforts/namespace/brief.md:46	order 1 says "F332's fix slices S4 ..." then "S4, S5 and F332 S0b and S1 are merged" without the P6- prefix; a reader can take the merged S4 for F332-S4; write P6-S4, P6-S5 as the table does	no	fixed 3d5e9fa7
 2026-11-06	12.26-P5	1	dcfs-style-reviewer/gemini-3.8-flash-high/high	none				clean review	no	open
+2026-11-07	12.26-P5	3	foreman/gemini-3.8-flash/high	blocker	docs	rule-slice-table	docs/plan/efforts/namespace/AGENTS.md:15	claims S2 merged ahead of S4 and leaves S4 queued when S4 merged at ce2ef9f27	could	fixed ef15b2114
+2026-11-07	12.26-P5	3	foreman/gemini-3.8-flash/high	blocker	docs	rule-slice-table	docs/plan/efforts/namespace/brief.md:46	brief lists S4 as an open slice in section 6 order when S4 already merged at ce2ef9f27	could	fixed ef15b2114
