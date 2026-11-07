@@ -79,49 +79,17 @@ the code alone and start with their test.
    10,000 dirty directories and dirty client file pages in the backing page
    cache. 25.28f, durability's M1 step (Gray), waits on it. The `fsync` and
    `syncfs` counts are known in advance (`N` against `1`); what decides the
-   question is the exact submission-time and filesystem-level counts from
-   [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md),
-   captured in the guest via tracefs (`test/qemu/guest/tracefs.h:Tracefs`):
-   client regular-file data written back (non-`REQ_META` write sectors at
-   `block:block_bio_queue` and `wrote` pages in
-   `writeback:writeback_single_inode`, showing `syncfs`'s unrelated writeback
-   without `/proc/vmstat` `nr_written`'s btrfs `btree_inode` metadata counts),
-   bios at submission (`block:block_bio_queue`, before request merging and
-   flush coalescing, under the precondition that the backing disk has
-   write-back cache enabled so `submit_bio_noacct` does not strip
-   `REQ_PREFLUSH | REQ_FUA`, verified by
-   `/sys/block/<disk>/queue/write_cache == "write back\n"`, with their
-   `REQ_PREFLUSH`, `REQ_FUA` and `REQ_META` flags and write sectors), and
-   filesystem journal, log and tree-log commits (`jbd2:jbd2_start_commit` and
-   `jbd2:jbd2_update_log_tail`, `xfs:xfs_log_force` -- firing twice per force,
-   at `xfs_log_force_seq`/`xfs_log_force` and `xlog_cil_force_seq` -- and
-   `xfs:xlog_iclog_write`, `btrfs:btrfs_sync_log_enter` and
-   `btrfs:btrfs_transaction_commit` filtered to
-   `state == TRANS_STATE_COMPLETED`). The deciding measure must not depend on
-   load (russ, 2026-11-07: "Remember, it must not be load dependent"; "Only
-   deciding measures"); wall-clock time may be reported alongside the counts
-   but never decides. Pre-window setup verifies
-   `/sys/block/<disk>/queue/write_cache == "write back\n"` and defers or
-   disables timer-driven and background kernel work before formatting and
-   mounting (loading `xfs` before setting `fs.xfs.xfssyncd_centisecs` and
-   sizing a 256 MiB XFS log so `xfsaild`'s push target stays zero), and the
-   guest harness fails closed on any write-cache mismatch, tracefs overrun,
-   pre-sync write or commit, dedicated background kthread `comm` in
-   `block:block_bio_queue` (`ext4lazyinit`, `xfsaild/*`, `btrfs-transacti`,
-   `btrfs-cleaner`), background or completion workqueue execution in
-   `workqueue:workqueue_execute_start` (`ext4_discard_work`,
-   `update_super_work`, `ext4_end_io_rsv_work`, `xfs_log_worker`,
-   `xfs_reclaim_worker`, `xfs_blockgc_worker`, `xfs_inodegc_worker`,
-   `xfs_end_io`, `btrfs_discard_workfn`,
-   `btrfs_async_reclaim_metadata_space`, `btrfs_async_reclaim_data_space`,
-   `btrfs_preempt_reclaim_metadata_space`), `btrfs:btrfs_work_sched`
-   (`func == finish_ordered_fn` on the backing `fsid`), or BDI-scoped writeback
-   tracepoints (`writeback:writeback_start`, `writeback:writeback_single_inode`
-   on the backing BDI), or `syncfs` 100 ms writeback / unwritten-extent
-   conversion split, repeating each case for identical deciding counts (the
-   entry and research note have the details). Its benchmark runs in a guest
-   from Brooks's shell (workers' sandboxes have no `/dev/kvm`); a worker writes
-   it.
+   question is the exact counts, and for ext4's `syncfs` flushes the
+   source-read bounds, of
+   [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md)
+   (russ, 2026-11-07: "Remember, it must not be load dependent"; "Only
+   deciding measures"): client data written back, bios at submission with
+   their flush and FUA flags, and journal, log and tree-log commits.
+   Wall-clock time may be reported beside them but never decides. Its setup,
+   capture and fail-closed checks are that note's section 4, and the plan
+   entry's cases (one vCPU, overwritten client data, the two mutation mixes)
+   are 25.28f's. Its benchmark runs in a guest from Brooks's shell (workers'
+   sandboxes have no `/dev/kvm`); a worker writes it.
 2. **12.20c (M1),** the cost invariants, after 12.20a (the kernel-boundary
    subject's).
 3. **26.41 (M2),** in its approved slice order (item 6 with 1c, then 1, 2,

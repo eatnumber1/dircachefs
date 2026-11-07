@@ -513,7 +513,9 @@ writes across `ext4`, `xfs`, and `btrfs`:
   - For `N x fsync(dir_fd)`: **exact** (`ext4` = `1`; `xfs` = `1`, or `2` if
     the CIL checkpoint spans multiple iclogs; `btrfs` = $N$).
   - For `syncfs(backing_fd)`: **exact** on `xfs` (`1` or `2`) and `btrfs`
-    (`1`); on `ext4`, `1`..`3` because `jbd2_trans_will_send_data_barrier`
+    (`1`); on `ext4` not exact but **bounded**, `1`..`3`, and the bounds, read
+    from the source, are what decides (a value outside them fails the run),
+    because `jbd2_trans_will_send_data_barrier`
     (`fs/jbd2/journal.c:602-644`, `v7.3-rc7`) races with `kjournald2`
     reaching `T_COMMIT_JFLUSH` (`fs/ext4/super.c:6501-6504`, `v7.3-rc7`).
 
@@ -734,8 +736,9 @@ benchmark harness must therefore load the `xfs` module before writing
      `v7.3-rc7`). If `XFS_AIL_OPSTATE_PUSH_ALL` is not set (only set by
      `xfs_ail_push_all` in `xfs_log_worker` at `fs/xfs/xfs_log.c:1318` or
      `xfs_ail_push_all_sync` at `fs/xfs/xfs_log.c:983, 1184`, `v7.3-rc7`)
-     and free log space is at least 75% (`free_bytes >= log->l_logsize >> 2`
-     at `fs/xfs/xfs_trans_ail.c:447-448`, `v7.3-rc7`),
+     and free log space is at least 25% of the log
+     (`free_bytes >= log->l_logsize >> 2` at `fs/xfs/xfs_trans_ail.c:447-448`,
+     `v7.3-rc7`),
      `xfs_ail_calc_push_target` returns the previous `ailp->ail_target`. On
      a fresh mount where `xfs_log_worker` has never run and log usage is
      `< 25%` of `l_logsize`, `ailp->ail_target` remains `0`, so
@@ -1053,16 +1056,26 @@ inside the guest around the sync-point window:
      64 MiB at `fs/xfs/xfs_trans_ail.c:447`, `v7.3-rc7`).
    - **`btrfs`**: mount `-o commit=3600,nodiscard`
      (`fs/btrfs/super.c:486-491, 578-586`, `v7.3-rc7`).
-4. Create the baseline directories, call `syncfs` once to start from a clean
-   mounted state, then perform the $N \in \{1, 100, 10000\}$ directory
-   mutations and write the $P$ dirty client file pages (e.g., $P = 1024$
-   pages = 4 MiB) without syncing.
+4. In a guest with one vCPU, create the baseline directories and the client
+   files, write all $P$ client pages (e.g., $P = 1024$ pages = 4 MiB) and
+   call `syncfs` once, so every client block is allocated and written before
+   the window. Then perform the $N \in \{1, 100, 10000\}$ directory
+   mutations and overwrite the $P$ client pages without syncing. Overwriting
+   written blocks allocates nothing and converts no unwritten extent, so no
+   `ext4_end_io_rsv_work` conversion commit can split ext4's `syncfs` (ext4
+   keeps its default `dioread_nolock`, `fs/ext4/super.c:4458`, `v7.3-rc7`).
+   The mutations are two cases, run separately: creates only; and creates
+   with one unlink and one rename, which on btrfs makes the caller's own
+   `fsync` force one full transaction commit (section 1.2).
 
 ### 4.2 What to Capture in the Guest (Deciding Counts)
 
 Using tracefs (`test/qemu/guest/tracefs.h:Tracefs`, following
 `test/qemu/guest/flight_recorder.cc:SetUpInstance`), enable
-`block:block_bio_queue` (filtered to `dev == MKDEV(major, minor)`),
+`block:block_bio_queue` (filtered to `dev == MKDEV(major, minor)` of the
+whole disk: `bio_dev` is `disk_devt(bio->bi_bdev->bd_disk)`,
+`include/linux/bio.h:541-542`, `v7.3-rc7`, so give the backing its own
+unpartitioned disk),
 `writeback:writeback_single_inode`, `writeback:writeback_start`,
 `workqueue:workqueue_execute_start`, and the per-filesystem commit/worker
 events around the sync-point call:
@@ -1159,7 +1172,10 @@ the following holds:
      `function` matching `ext4_end_io_rsv_work` or `xfs_end_io`, any
      `btrfs:btrfs_work_sched` on the backing `fsid` with
      `func == finish_ordered_fn`, any `btrfs:btrfs_transaction_commit` (of any
-     `state`), any `writeback:writeback_start` on the backing BDI
+     `state`) in the creates-only case, or in the unlink-and-rename case any
+     such event whose task (the trace header's `common_pid`) is not the
+     benchmark's own or more than one with `state == TRANS_STATE_COMPLETED`,
+     any `writeback:writeback_start` on the backing BDI
      (`name == bdi_dev_name(wb->bdi)`), any `writeback:writeback_single_inode`
      on the backing BDI with `wrote != 0`, or
      `sectors_data(block_bio_queue) != 0` (`'W'` without `'M'` in `rwbs`).
@@ -1169,6 +1185,8 @@ the following holds:
      `sectors_data(block_bio_queue) != 8 * P`, `sum(wrote) != P` in
      `writeback:writeback_single_inode` on the backing BDI, or on `ext4`
      `jbd2:jbd2_start_commit` count `> 1` (which detects the 100 ms
-     `writeback_inodes_sb` cutoff at `fs/fs-writeback.c:2162, 2195`, `v7.3-rc7`
-     or the `ext4_sync_fs(sb, 0)` vs `sbi->rsv_conversion_wq` split at
-     `fs/ext4/page-io.c:242-261`, `v7.3-rc7`).
+     `writeback_inodes_sb` cutoff at `fs/fs-writeback.c:2162, 2195`,
+     `v7.3-rc7`; the `ext4_sync_fs(sb, 0)` vs `sbi->rsv_conversion_wq` split
+     at `fs/ext4/page-io.c:242-261`, `v7.3-rc7`, cannot occur, since section
+     4.1 overwrites written blocks), or an ext4 `REQ_PREFLUSH` count outside
+     section 1.4's bounds `1`..`3`.

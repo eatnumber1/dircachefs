@@ -1349,69 +1349,27 @@ the benchmark checks its cost, and the result goes in a note under
 - Benchmark the periodic sync point on ext4, xfs and btrfs with 1, 100 and
   10,000 dirty directories and dirty client file pages in the backing page
   cache: per-directory `fsync` against one `syncfs`.
-- The deciding measures are the exact submission-time and filesystem-level
-  counts in [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md)
-  (russ, 2026-11-07: "Remember, it must not be load dependent"; and, asked
-  whether that covers every performance report, "Only deciding measures": a
-  measure that decides a design or gates a merge is an exact count that host
-  load cannot move; wall-clock time may be reported but never decides).
-  `/sys/block/<disk>/stat` counts completed requests and flushes after request
-  merging and flush coalescing (which vary with host load) and has no `REQ_FUA`
-  counter, while `/proc/vmstat` `nr_written` is global across devices and counts
-  btrfs `btree_inode` metadata extent buffers alongside regular-file data.
-  Instead, capture in the guest around the sync-point call via tracefs
-  (`test/qemu/guest/tracefs.h:Tracefs`, filtered to the backing device):
-  - client regular-file data written back (non-`REQ_META` write sectors, `'W'`
-    without `'M'` in `rwbs` at `block:block_bio_queue`, and `sum(wrote)` from
-    `writeback:writeback_single_inode` on the backing BDI), to show `syncfs`'s
-    unrelated writeback (`0` sectors / `0` pages for `N x fsync(dir_fd)` vs all
-    dirty client pages for `syncfs` on ext4, xfs and btrfs);
-  - bios at submission (`block:block_bio_queue`, before plug merging, scheduler
-    merging, splitting or flush coalescing, under the precondition that the
-    backing disk has write-back cache enabled so `submit_bio_noacct` does not
-    strip `REQ_PREFLUSH | REQ_FUA`, verified by
-    `/sys/block/<disk>/queue/write_cache == "write back\n"`) with their flags
-    (`REQ_PREFLUSH`, `REQ_FUA` and `REQ_META` in `rwbs`) and write sectors
-    (`nr_sector`);
-  - filesystem journal, log and tree-log commits (`jbd2:jbd2_start_commit` and
-    `jbd2:jbd2_update_log_tail` on ext4, `xfs:xfs_log_force` -- which fires
-    twice per force, at `xfs_log_force_seq`/`xfs_log_force` and
-    `xlog_cil_force_seq` -- and `xfs:xlog_iclog_write` on xfs,
-    `btrfs:btrfs_sync_log_enter` and `btrfs:btrfs_transaction_commit` filtered
-    to `state == TRANS_STATE_COMPLETED` on btrfs).
-- Defer or disable timer-driven and background kernel work before formatting and
-  mounting (verify `/sys/block/<disk>/queue/write_cache` is `"write back\n"`
-  under QEMU's default write-back cache / `config-wce=on`, load `xfs` before
-  writing `fs.xfs.*` sysctls, set page-cache writeback and XFS syncd/blockgc
-  sysctls, pass `mkfs` and mount options disabling lazy init, periodic commits
-  and async discard on ext4 and btrfs, and format a 256 MiB XFS log so dirty
-  metadata stays below the 25% AIL threshold and `xfsaild`'s push target
-  remains zero; see
-  [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md) for the
-  kernel paths and settings). Fail the run if
-  `/sys/block/<disk>/queue/write_cache` is not `"write back\n"`, if any tracefs
-  ring-buffer overrun or dropped event occurs, if any write bio, commit
-  (`jbd2:jbd2_start_commit`, `xfs:xlog_iclog_write` including any background CIL
-  push over `XLOG_CIL_SPACE_LIMIT`, `btrfs:btrfs_transaction_commit` of any
-  `state`) or inode writeback (`writeback:writeback_single_inode` on the backing
-  BDI) occurs during setup before the sync-point window, if any bio in the
-  window has a dedicated background kthread `comm` (`ext4lazyinit`,
-  `xfsaild/*`, `btrfs-transacti`, `btrfs-cleaner`), if
-  `workqueue:workqueue_execute_start` runs a background worker
-  (`ext4_discard_work`, `update_super_work`, `xfs_log_worker`,
-  `xfs_reclaim_worker`, `xfs_blockgc_worker`, `xfs_inodegc_worker`,
-  `btrfs_discard_workfn`, `btrfs_async_reclaim_metadata_space`,
-  `btrfs_async_reclaim_data_space`, `btrfs_preempt_reclaim_metadata_space`, or
-  `xfs:xfs_blockgc_worker` / `xfs:xfs_inodegc_worker`), if during
-  `N x fsync(dir_fd)` `ext4_end_io_rsv_work`, `xfs_end_io`,
-  `btrfs:btrfs_work_sched` (`func == finish_ordered_fn` on the backing `fsid`),
-  `btrfs:btrfs_transaction_commit` (of any `state`),
-  `writeback:writeback_start` or `writeback:writeback_single_inode` (`wrote != 0`)
-  on the backing BDI, or non-`REQ_META` write bios fire, or during `syncfs` if
-  any `writeback:writeback_start` on the backing BDI has `reason != "sync"` or
-  ext4 records more than one `jbd2:jbd2_start_commit` (the 100 ms
-  `writeback_inodes_sb` cutoff or unwritten-extent conversion split). Two runs
-  of each case must give identical deciding counts.
+- The deciding measures are the counts that
+  [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md),
+  section 1, marks exact, and for ext4's `syncfs` flushes the bounds it states
+  from the source; the run fails on a value outside them (russ, 2026-11-07:
+  "Remember, it must not be load dependent"; and, asked whether that covers
+  every performance report, "Only deciding measures": a measure that decides a
+  design or gates a merge is an exact count, or a bound read from the source,
+  that host load cannot move; wall-clock time may be reported but never
+  decides). Counts the note does not trace to the source, such as `REQ_META`
+  bios and metadata sectors on btrfs `syncfs`, are reported, not deciding.
+- The guest has one vCPU. The client data dirty in the window overwrites
+  blocks written and synced before it, so no allocation or unwritten-extent
+  conversion runs in the window on any backing (ext4 keeps its default
+  `dioread_nolock`). The mutations that dirty the directories are of two
+  mixes, run as separate cases: creates only, and creates with an unlink and a
+  rename (on btrfs the second forces a full transaction commit from the
+  caller's own fsync).
+- Setup, the capture through tracefs and the fail-closed checks are those of
+  [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md),
+  section 4; this entry does not restate them. Two runs of each case must give
+  identical exact counts.
 - Verify the kernel paths traced in
   [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md): on
   ext4 and xfs the first directory `fsync` commits the running journal
