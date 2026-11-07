@@ -1750,3 +1750,6 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F511	28	dcfs-style-reviewer/opus/medium	should	contract-claim	rules-review	docs/plan/followups.tsv:517	F602 still attributed the cap's end to Main's 'lapsed' reading	no	fixed 4b74916e
 2026-11-06	F511	28	dcfs-style-reviewer/opus/medium	nit	style-other	plain-english	docs/rules/process/numbered-trusted-lanes.md:26	'ended the cap in parallelism-and-budget.md' ambiguous and undated	no	fixed 4b74916e
 2026-11-06	F511	28	dcfs-style-reviewer/opus/medium	nit	style-other	plain-english	docs/rules/process/parallelism-and-budget.md:13	index_text had no verb before 'gone'	no	fixed 4b74916e
+2026-11-06	F511	29	dcfs-style-reviewer/opus/medium	should	contract-claim	rules-review	docs/rules/checklist-orchestrator.md:122	end-of-turn Q5 restated the rule with its own list and trigger	no	fixed 26d15718
+2026-11-06	F511	29	dcfs-style-reviewer/opus/medium	should	contract-claim	rules-review	docs/rules/checklist-orchestrator.md:125	linked repository-tools.md, which allows read-only scratch	no	fixed 26d15718
+2026-11-06	F511	29	dcfs-style-reviewer/opus/medium	nit	style-other	plain-english	docs/rules/checklist-coder.md:46	'script kept outside the repository' did not match the rule's subject, scratch	no	fixed 26d15718
