@@ -116,13 +116,15 @@ release (`uname`) and which filesystem from the source's `f_type`, both read
 once at the start (`SyncfsFailsOnStoppedSource`): no probe can stop the
 user's filesystem to ask. No 6.12.y release carries the change, to 6.12.114
 (2026-10-21; the commit has no `Cc: stable` tag): git.kernel.org refused the
-fetch, and the stable tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux`
+fetch, and the stable tree's `linux-6.12.y`, read at its mirror
+`github.com/gregkh/linux`
 (to 6.12.113), has no backport among its commits to ext4's super-block source,
 whose `ext4_sync_fs` still returns 0, and 6.12.114's `ChangeLog-6.12.114`
 and patch from 6.12.113 (`cdn.kernel.org`) do not touch the file; on
 6.12.114 `backing_test`'s stopped ext4 keeps its dirty set only through the
 fsync. `kernel_facts_test` would fail on a 6.12.y that carries it. A read-only
-source is not fsynced: it has nothing to make durable, and some read-only filesystems have no fsync of a directory
+source is not fsynced: it has nothing to make durable, and some read-only
+filesystems have no fsync of a directory
 (erofs, `fs/erofs/dir.c:125` at v7.3-rc7: `EINVAL`) (`SyncfsMadeDurable` in
 `backing::SyncBacking`, step 24.4: before it, `fault_shutdown_test_ext4`
 on 6.12 found the dirty set cleared by the clean shutdown, and after the
