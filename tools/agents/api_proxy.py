@@ -328,9 +328,42 @@ def fetched_source(node):
     return None
 
 
+def image_data_bytes(messages):
+    """The bytes of the base64 data of the images `messages` sends, those in
+    a content list: a message's, a tool_result's, or a document's content
+    source. Those are images, priced as IMAGE_TOKENS, not as text. An image
+    elsewhere (a tool's schema, say) may be read as text, so it is not
+    here. json.dumps writes a base64 string's characters one byte each,
+    and any other character in more, so no more is counted than was
+    sent."""
+    total = 0
+    contents = [message["content"] for message in
+                (messages if isinstance(messages, list) else ())
+                if isinstance(message, dict)
+                and isinstance(message.get("content"), list)]
+    while contents:
+        for block in contents.pop():
+            if not isinstance(block, dict):
+                continue
+            kind = block.get("type")
+            source = block.get("source")
+            source = source if isinstance(source, dict) else {}
+            if kind == "image" and source.get("type") == "base64" and \
+                    isinstance(source.get("data"), str):
+                total += len(source["data"])
+            elif kind == "tool_result" and \
+                    isinstance(block.get("content"), list):
+                contents.append(block["content"])
+            elif kind == "document" and source.get("type") == "content" and \
+                    isinstance(source.get("content"), list):
+                contents.append(source["content"])
+    return total
+
+
 def prompt_tokens(body, body_bytes):
     """The most prompt tokens `body` can cost, sent as `body_bytes` bytes:
-    a token per byte plus what the bytes do not bound, capped at
+    a token per byte, but for the data of an image (image_data_bytes), plus
+    what the bytes do not bound, capped at
     MAX_PROMPT_TOKENS, except for thinking sent back (sends_thinking),
     which it does not bound. That a byte of the JSON bounds a token of
     text is taken, not read: a token is at least one byte of the text, and
@@ -359,7 +392,8 @@ def prompt_tokens(body, body_bytes):
             extra += IMAGE_TOKENS
         elif block.get("type") == "document":
             extra += PDF_PAGE_TOKENS
-    return min(body_bytes + extra, MAX_PROMPT_TOKENS)
+    text_bytes = body_bytes - image_data_bytes(body.get("messages"))
+    return min(text_bytes + extra, MAX_PROMPT_TOKENS)
 
 
 def unpriced_request(body, headers):

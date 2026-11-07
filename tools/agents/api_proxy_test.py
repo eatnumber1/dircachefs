@@ -1077,7 +1077,8 @@ class ReserveTest(ProxyCase):
     def test_a_lost_reply_to_a_request_with_an_image_charges_more(self):
         self.upstream.raises = api_proxy.UpstreamLost("reset")
 
-        self.assert_lost_usage_charges_the_reserve(self.IMAGE, 4784)
+        # The image's 4 bytes of data count as the image, not as text.
+        self.assert_lost_usage_charges_the_reserve(self.IMAGE, 4784 - 4)
 
     def test_a_stream_cut_before_its_usage_with_tools_charges_more(self):
         self.upstream.body = ""
@@ -1166,6 +1167,56 @@ class ReserveTest(ProxyCase):
         self.assertEqual(api_credit.poisoned(self.ledger),
                          api_proxy.OVER_RESERVE)
 
+    def test_an_image_counts_its_tokens_not_its_bytes(self):
+        # A 300 KB screenshot costs at most 4,784 tokens, not 300,000.
+        data = "A" * 300_000
+
+        def image():
+            return {"type": "image", "source": {
+                "type": "base64", "media_type": "image/png", "data": data}}
+
+        def tool_result(*content):
+            return {"type": "tool_result", "tool_use_id": "t",
+                    "content": list(content)}
+
+        def document(*content):
+            return {"type": "document", "source": {
+                "type": "content", "content": list(content)}}
+        for content in ([image()], [tool_result(image())],
+                        [document(image())],
+                        [tool_result(document(image()))],
+                        ["not a block", image()]):
+            body = {**BODY, "messages": [{"role": "user",
+                                          "content": content}]}
+            size = len(json.dumps(body).encode())
+            with self.subTest(content=json.dumps(content)[:60]):
+                self.assertEqual(api_proxy.prompt_tokens(body, size),
+                                 size - len(data) + 4784)
+
+    def test_an_image_outside_a_content_list_counts_its_bytes_too(self):
+        # In a tool's schema it is text the model reads: its bytes count,
+        # and so does the image it might be.
+        data = "A" * 300_000
+        image = {"type": "image", "source": {"type": "base64",
+                                             "data": data}}
+        body = {**BODY, "tools": [{"name": "x", "input_schema": {
+            "type": "object", "examples": [image]}}]}
+        size = len(json.dumps(body).encode())
+
+        self.assertEqual(api_proxy.prompt_tokens(body, size),
+                         size + 804 + 4784)
+
+    def test_a_malformed_message_list_takes_no_bytes_off(self):
+        # The API refuses these; until it does, every byte counts.
+        not_data = {"type": "image", "source": {"type": "base64",
+                                                "data": 5}}
+        # Data that is no string is still an image to the walk that adds.
+        for messages, image in (("x", 0), (["x"], 0),
+                                ([{"content": [not_data]}], 4784)):
+            with self.subTest(messages=messages):
+                self.assertEqual(api_proxy.prompt_tokens(
+                    {**BODY, "messages": messages}, 10_000), 10_000 + image)
+
     def test_the_prompt_bound_adds_what_the_bytes_do_not_bound(self):
         def blocks(*content):
             return {**BODY, "messages": [{"role": "user",
@@ -1174,8 +1225,9 @@ class ReserveTest(ProxyCase):
         custom = {"name": "x", "input_schema": {"type": "object"}}
         cases = (
             (BODY, 0),
-            (self.IMAGE, 4784),
-            (blocks(image, image), 2 * 4784),
+            # Each image's 4 bytes of data ("AA==") count as the image.
+            (self.IMAGE, 4784 - 4),
+            (blocks(image, image), 2 * (4784 - 4)),
             # 600 PDF pages of 3,000 text tokens and a 4,784-token image
             # each pass the 1,000,000 cap.
             (self.PDF, 1_000_000),
