@@ -935,14 +935,14 @@ TEST_F(MetadataCacheTest, SameAttrsComparesUnknownAndNanosecondBirthTimes) {
   ASSERT_OK_AND_ASSIGN(UpsertResult row,
                        UpsertInode(ctx_, Handle(kSource, "h46"), stx, 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
-  ASSERT_FALSE(attr.btime.has_value());
+  EXPECT_THAT(attr.btime, Eq(std::nullopt));
   EXPECT_TRUE(SameAttrs(attr, stx));
   ASSERT_OK_AND_ASSIGN(
       UpsertResult known,
       UpsertInode(ctx_, Handle(kSource, "h47"), Stx(kKnownIno, S_IFREG), 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr known_attr, GetAttr(ctx_, known.id));
   struct statx other = Stx(kKnownIno, S_IFREG);
-  other.stx_btime.tv_nsec += 1;
+  other.stx_btime.tv_nsec -= 1;
   EXPECT_FALSE(SameAttrs(known_attr, other));
 }
 

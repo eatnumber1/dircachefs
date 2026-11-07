@@ -985,6 +985,7 @@ TEST_F(BackingTest, RecordNewLinkLeavesASourceAnotherMutationOwns) {
   EXPECT_THAT(cache::Lookup(ctx_, kRootInode, "lnk"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   other.End();
+  link.End();
 }
 
 // --- Durability: sync points and recovery (step 4.10) -----------------------
