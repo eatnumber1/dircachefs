@@ -570,23 +570,17 @@ class FailurePathTest(ProxyCase):
 
         self.assert_charged_the_reserve_and_not_poisoned(self.start())
 
-    def test_a_model_whose_price_went_charges_the_reserve_and_poisons(self):
-        prices = {"claude-opus-5-5": PRICES["claude-opus-5-5"]}
-        inner = self.upstream
-
-        def drop_price(*args):
-            # The price goes between admission and the reply.
-            prices.clear()
-            return inner(*args)
-        self.upstream = drop_price
+    def test_the_price_table_is_the_one_given_at_start(self):
+        prices = {"claude-opus-5-5": dict(PRICES["claude-opus-5-5"])}
         proxy = self.start(prices=prices)
+        # A change by the caller after start does not reach the proxy.
+        prices["claude-opus-5-5"]["output"] = 0.0
+        del prices["claude-opus-5-5"]
 
-        self.post_cut(proxy)
-        prices.update(PRICES)
         status, _ = self.post(proxy)
 
-        self.assertAlmostEqual(self.spent(), RESERVE)
-        self.assertEqual(status, 503)
+        self.assertEqual(status, 200)
+        self.assertAlmostEqual(self.spent(), SSE_COST)
 
     def test_a_failed_charge_poisons_the_proxy(self):
         proxy = self.start()

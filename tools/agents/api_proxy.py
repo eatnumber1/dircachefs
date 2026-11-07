@@ -82,6 +82,7 @@ What it does, and refuses:
   socket timeout and the upstream timeout.
 """
 
+import copy
 import hmac
 import http.client
 import http.server
@@ -94,6 +95,7 @@ import selectors
 import ssl
 import sys
 import threading
+import types
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -212,13 +214,11 @@ def https_upstream(method, path, headers, body):
 
 
 def price_cost(prices, model, usage):
-    """Dollars for `usage` on `model` (`prices` holds dollars per million
-    tokens: input, output, cache_write, cache_read), or None for a model
-    with no price. A price with a `long` entry (api_prices.py) switches to it
-    when the whole prompt is over `long_over_tokens`."""
-    price = prices.get(model)
-    if price is None:
-        return None
+    """Dollars for `usage` on `model`, a model `prices` holds (dollars per
+    million tokens: input, output, cache_write, cache_read). A price with a
+    `long` entry (api_prices.py) switches to it when the whole prompt is
+    over `long_over_tokens`."""
+    price = prices[model]
     if "long" in price:
         prompt = (usage.get("input_tokens", 0)
                   + usage.get("cache_creation_input_tokens", 0)
@@ -635,11 +635,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.charge(0.0)
         elif self.reservation is not None:
             seen = price_cost(proxy.prices, model, reader.usage)
-            if seen is None:
-                # The model lost its price after admission: the table can
-                # no longer be trusted.
-                self.charge(self.reservation.usd, UNPRICED)
-            elif reader.final and not reader.malformed:
+            if reader.final and not reader.malformed:
                 self.charge(seen, UNPRICED if reader.unpriced else None)
             else:
                 # The usage is unknown, a routine break (an overloaded_error
@@ -688,7 +684,9 @@ class Proxy:
                  run, log_path, now):
         self.key_file = key_file
         self.ledger = ledger
-        self.prices = prices
+        # A copy that cannot change: a model admitted has its price when
+        # its reply is charged.
+        self.prices = types.MappingProxyType(copy.deepcopy(prices))
         self.ceiling_usd = ceiling_usd
         self.upstream = upstream
         self.run = run
