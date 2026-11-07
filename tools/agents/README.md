@@ -1655,13 +1655,6 @@ and `MiniMax week` (`parse_minimax_usage`: exactly those two lines), and
 and `reading` the row. The tests are
 `//tools/agents:minimax_meter_test`, with a fake opener (no network).
 
-`pools.toml` names the ChatGPT Plus rows with `meter = "codex"` and `reading`
-the row (`ChatGPT Plus week`, `ChatGPT Plus five-hour`). They come from
-`codex_meter.py --json` (`parse_codex_usage`). The subscription is one account:
-foreman's `CodexGate` and `model_chain.CODEX_PROVIDER = "openai"` meter every
-`openai/*` model, the `codex` backend and OpenCode's `openai/*` routes alike,
-on this one meter, so no route draws it unmetered.
-
 ## ollama_meter
 
 Reads the Ollama Pro included allowance (a perishable monthly credit) with
@@ -5092,6 +5085,18 @@ python3 -I tools/agents/codex_meter.py [--db PATH] [--json | --reset]
   The tests (`//tools/agents:codex_meter_test`) run the parsing on it and the
   credential on a temporary SQLite file with OpenCode's `credential` schema;
   the HTTP call is injected, so nothing in Bazel reaches the network.
+
+`pools.toml` names the ChatGPT Plus rows with `meter = "codex"` and `reading`
+the row (`ChatGPT Plus week`, `ChatGPT Plus five-hour`). They come from
+`codex_meter.py --json` (`parse_codex_usage`) through the quota record
+(`dashboard_lanes.py quota`); `refresh --read-meters` reads only `claude_usage`
+and `agy` live. The subscription is one account: foreman's `CodexGate` and
+`model_chain.CODEX_PROVIDER = "openai"` meter every `openai/*` model, the
+`codex` backend and OpenCode's `openai/*` routes alike, on this one meter, so
+no route draws it unmetered. The week row has `providers = ["openai"]`, so
+admission also gates every `openai/*` job on that row's reading, a second gate
+beside `CodexGate`, not a second count: a quota record older than a day
+refuses `openai/*` jobs until `quota` records a fresh one.
 
 ## citation_screen
 
