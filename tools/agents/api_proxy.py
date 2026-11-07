@@ -29,7 +29,7 @@ What it does, and refuses:
   other file content is "unreadable" (503), so no header-building error can
   quote it. A missing or unreadable key is 503, nothing is forwarded or
   charged. The key appears in no log, ledger row or error text, and the
-  server prints no exception text at all (handle_error).
+  server prints no exception text at all (handle_error, serve).
 - The model of a request must have a price in the table, else 400: an
   unknown model is refused, not charged as zero. So is a request for what
   the table does not price: a server tool (web_search, web_fetch,
@@ -37,12 +37,12 @@ What it does, and refuses:
   document source the body does not hold (a url or file: INLINE_SOURCES),
   any anthropic-beta token not in ALLOWED_BETAS (none), and an
   inference_geo, a speed or a service_tier other than "auto" or
-  "standard_only" (STANDARD_REQUEST). Every forwarded request is set to
-  service_tier "standard_only", since the API's default is "auto". A reply whose usage
-  still carries what the table does not price (a non-zero count it does not
-  cover, a tier other than the standard, a value of an unknown shape:
-  unpriced_usage) is charged what the table covers and then poisons the
-  proxy: later requests are 503, because the ledger would under-count.
+  "standard_only" (STANDARD_REQUEST). Every charged request goes up with
+  service_tier "standard_only", since the API's default is "auto". A reply
+  whose usage still carries what the table does not price (a non-zero count
+  it does not cover, a tier other than the standard, a value of an unknown
+  shape: unpriced_usage) is charged what the table covers and then poisons
+  the proxy: later requests are 503, because the ledger would under-count.
   Poisoning writes a marker beside the ledger (api_credit.poison), so every
   later run on the ledger refuses too, until a human sets the ledger right
   and deletes it (api_credit.py, "Poisoned").
