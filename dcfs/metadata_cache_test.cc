@@ -926,6 +926,26 @@ TEST_F(MetadataCacheTest, SameAttrsComparesTheBirthTime) {
   EXPECT_FALSE(SameAttrs(attr, stx));
 }
 
+// Both sides unknown agree; two known birth times that differ only in the
+// nanoseconds do not.
+TEST_F(MetadataCacheTest, SameAttrsComparesUnknownAndNanosecondBirthTimes) {
+  constexpr uint64_t kBtimeIno = 46;
+  constexpr uint64_t kKnownIno = 47;
+  struct statx stx = WithoutBtime(Stx(kBtimeIno, S_IFREG));
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle(kSource, "h46"), stx, 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  ASSERT_FALSE(attr.btime.has_value());
+  EXPECT_TRUE(SameAttrs(attr, stx));
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult known,
+      UpsertInode(ctx_, Handle(kSource, "h47"), Stx(kKnownIno, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr known_attr, GetAttr(ctx_, known.id));
+  struct statx other = Stx(kKnownIno, S_IFREG);
+  other.stx_btime.tv_nsec += 1;
+  EXPECT_FALSE(SameAttrs(known_attr, other));
+}
+
 // T15: a stub refused again with attributes that carry no birth time takes
 // none; it does not keep the birth time it had.
 TEST_F(MetadataCacheTest, SetRefusedOverwritesAnotherRootsBirthTime) {

@@ -966,6 +966,27 @@ TEST_F(BackingTest, ListingReconcilesARowWithAnUnknownBirthTime) {
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }
 
+// RecordNewLink writes the link source's attributes only while its
+// mutation still Owns the source: another mutation of the source that began
+// after the link's phase 1 keeps its row as that mutation left it, and the
+// new dentry (of the parent, which the link still owns) is recorded.
+TEST_F(BackingTest, RecordNewLinkLeavesASourceAnotherMutationOwns) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  ASSERT_OK_AND_ASSIGN(cache::Mutation link,
+                       cache::BeginLink(ctx_, file, kRootInode, "lnk"));
+  ASSERT_THAT(LinkAt(ctx_, file, kRootInode, "lnk"), IsOk());
+  ASSERT_OK_AND_ASSIGN(cache::Mutation other,
+                       cache::BeginAttrChange(ctx_, file));
+  ASSERT_FALSE(link.Owns(file));
+  ASSERT_TRUE(link.Owns(kRootInode));
+  ASSERT_THAT(RecordNewLink(ctx_, link, file, kRootInode, "lnk"), IsOk());
+  EXPECT_THAT(cache::GetAttr(ctx_, file),
+              IsOkAndHolds(Field(&cache::CachedAttr::valid, false)));
+  EXPECT_THAT(cache::Lookup(ctx_, kRootInode, "lnk"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  other.End();
+}
+
 // --- Durability: sync points and recovery (step 4.10) -----------------------
 
 TEST_F(BackingTest, SyncBackingClearsTheDirtySetExceptOpenWriters) {

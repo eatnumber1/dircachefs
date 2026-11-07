@@ -734,5 +734,21 @@ TEST_F(BackingBtimeFaultTest, IdentityCheckZeroesAnUnreportedBirthTime) {
                      Field(&events::IdentityCheck::found_btime_nsec, 0))));
 }
 
+// A mismatch found while the backing reports no birth time still forgets
+// the object (ESTALE) and its warning names the found birth time unknown.
+TEST_F(BackingBtimeFaultTest, MismatchWithAnUnreportedBirthTimeIsEstale) {
+  ASSERT_OK_AND_ASSIGN(int stale, ErrorNameToErrno("ESTALE"));
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  ASSERT_THAT(
+      db_.ExecScript(absl::StrCat(
+          "UPDATE inodes SET backing_ino = backing_ino + 1 WHERE id = ", file)),
+      IsOk());
+  GetFaultState().btime_fault = BtimeFault::kOmit;
+  absl::StatusOr<FileDescriptor> reopened =
+      backing::OpenNode(ctx_, file, O_PATH);
+  GetFaultState().btime_fault = BtimeFault::kNone;
+  EXPECT_EQ(StatusToErrno(reopened.status()), stale) << reopened.status();
+}
+
 }  // namespace
 }  // namespace dcfs
