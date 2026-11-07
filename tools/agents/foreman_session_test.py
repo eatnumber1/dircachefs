@@ -94,11 +94,13 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(first.wait(), 0)
         fixture.wait_drained(state)
         turns = [call["text"] for call in fixture.calls(fake)]
-        self.assertEqual(len(turns), 2, turns)
         self.assertIn("m1", turns[0])
-        positions = [turns[1].index(text)
+        # F534: the messages that landed during the turn stream into it, in
+        # one or more writes; they are read in send order either way.
+        later = "\n\n".join(turns[1:])
+        positions = [later.index(text)
                      for text in ("m2 from A", "m3 from B", "m4 from A")]
-        self.assertEqual(positions, sorted(positions), turns[1])
+        self.assertEqual(positions, sorted(positions), later)
         self.assertEqual(fixture.inbox_names(state), [])
 
     def test_a_message_sent_during_a_turn_is_read_by_the_same_drainer(self):
@@ -146,6 +148,49 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(turn1["pid"], turn2["pid"])
         self.assertEqual(fixture.inbox_names(state), [])
         self.assertFalse(os.path.exists(state + ".mark"))
+
+    def live_feed(self, stdin):
+        """A LiveFeed on a state with one queued message; returns (feed,
+        files)."""
+        state, _ = self.coordinator()
+        files = foreman_session.Files(state)
+        foreman_session.queue(files, "late")
+        feed = foreman_session.LiveFeed(files, set(), set())
+        feed.stdin = stdin
+        feed.armed = True
+        return feed, files
+
+    def test_a_write_to_a_cli_that_ended_leaves_the_message_and_the_mark(
+            self):
+        # The model's Unstream: the turn ended after the listing.
+        stdin = tempfile.TemporaryFile("w+", encoding="utf-8")
+        stdin.close()
+        feed, files = self.live_feed(stdin)
+        with feed.lock:
+            self.assertFalse(feed.deliver())
+        self.assertEqual(len(fixture.inbox_names(files.state)), 1)
+        self.assertFalse(os.path.exists(files.mark))
+        self.assertIsNone(feed.stdin)
+
+    def test_a_write_to_a_cli_that_ended_restores_the_old_mark(self):
+        stdin = tempfile.TemporaryFile("w+", encoding="utf-8")
+        stdin.close()
+        feed, files = self.live_feed(stdin)
+        with open(files.mark, "w", encoding="utf-8") as f:
+            f.write("old\n")
+        with feed.lock:
+            self.assertFalse(feed.deliver())
+        with open(files.mark, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "old\n")
+
+    def test_an_interactive_session_is_not_streamed_into(self):
+        stdin = tempfile.TemporaryFile("w+", encoding="utf-8")
+        self.addCleanup(stdin.close)
+        feed, files = self.live_feed(stdin)
+        self.set_mode(files.state, "interactive")
+        with feed.lock:
+            self.assertFalse(feed.deliver())
+        self.assertEqual(len(fixture.inbox_names(files.state)), 1)
 
     # An interactive session (a live session of russ's, F-row of message
     # 206): its state file says so, and no drainer writes to it.

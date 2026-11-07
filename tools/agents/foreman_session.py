@@ -11,9 +11,10 @@ directory and model. Ending a turn is waiting; no completion marker is used.
 A call queues MESSAGE in the coordinator's inbox and returns: its exit status
 says only whether the message is durably queued. A detached drainer runs the
 coordinator's turns, one CLI process per turn with every message waiting, and
-reports a turn that fails in STATE.drain.log. A call without a message is a
-sweep: it starts a drainer if messages wait and none runs. The design is the
-model formal/foreman_inbox.tla (formal/README-foreman-inbox.md). The files of
+reports a turn that fails in STATE.drain.log. A message that lands during a
+claude turn is written to that CLI's stdin (LiveFeed, F534). A call without
+a message is a sweep: it starts a drainer if messages wait and none runs. The
+design is the model formal/foreman_inbox.tla (formal/README-foreman-inbox.md). The files of
 a coordinator STATE:
   STATE              lane, model, backend and, after the first turn, session
   STATE.inbox/       the messages, named by a 20-digit counter
@@ -53,10 +54,12 @@ import fcntl
 import json
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
@@ -96,6 +99,14 @@ COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS = 300_000
 CLAUDE_CROSS_SESSION_TOOLS = ("SendMessage", "ListAgents", "ToolSearch")
 # include/uapi/linux/prctl.h (~/Sources/linux, v6.8).
 PR_SET_PDEATHSIG = 1
+# include/uapi/linux/inotify.h (~/Sources/linux, v6.8): a name linked into a
+# directory (linkat) is IN_CREATE, one renamed in IN_MOVED_TO; IN_CLOEXEC is
+# O_CLOEXEC. man 7 inotify: "a buffer of size sizeof(struct inotify_event) +
+# NAME_MAX + 1 will be sufficient to read at least one event".
+IN_MOVED_TO = 0x00000080
+IN_CREATE = 0x00000100
+IN_CLOEXEC = os.O_CLOEXEC
+INOTIFY_READ_SIZE = 16 + 255 + 1
 # man 3 dlopen: a NULL filename's handle searches "the main program, followed
 # by all shared objects loaded at program startup", the C library among them;
 # use_errno keeps errno (the ctypes docs, "Loading shared libraries").
@@ -440,6 +451,162 @@ def batch(files, reported):
     return names, legacy, set(names) | ({LEGACY} if legacy else set())
 
 
+class LiveFeed:
+    """Messages written to a running claude CLI's stdin: the model's Relist,
+    Stream and Unstream (formal/foreman_inbox.tla, F534).
+
+    A turn can last for hours, and the CLI reads stdin while it works
+    (`claude --help`: --input-format stream-json is "realtime streaming
+    input"), so the drainer keeps the pipe open and writes each batch that
+    lands as one user message. The watcher thread blocks on an inotify
+    descriptor of the inbox (no timer); each event, the replay of a streamed
+    message and each result calls deliver, which lists the inbox as a drain
+    does. One streamed batch is outstanding at a time, so the mark is the
+    outstanding batch's. A result with nothing outstanding and nothing
+    waiting closes stdin, and the CLI exits. All of it runs under `lock`.
+    """
+
+    def __init__(self, files, unread, reported):
+        self.files = files
+        self.unread = unread
+        self.reported = reported
+        self.lock = threading.Lock()
+        self.stdin = None
+        self.armed = False
+        self.pending = None
+        self.ack_error = None
+        self.wake = None
+        self.thread = None
+
+    def attach(self, stdin):
+        """Takes the CLI's stdin and starts watching the inbox, before the
+        first batch is written, so that no message links unseen."""
+        self.stdin = stdin
+        inotify = LIBC.inotify_init1(IN_CLOEXEC)
+        if inotify < 0:
+            raise OSError(ctypes.get_errno(), "inotify_init1")
+        try:
+            os.makedirs(self.files.inbox, exist_ok=True)
+            if LIBC.inotify_add_watch(inotify, os.fsencode(self.files.inbox),
+                                      IN_CREATE | IN_MOVED_TO) < 0:
+                raise OSError(ctypes.get_errno(), "inotify_add_watch")
+        except OSError:
+            os.close(inotify)
+            raise
+        self.wake = os.pipe()
+        self.thread = threading.Thread(
+            target=self.watch, args=(inotify,), daemon=True)
+        self.thread.start()
+
+    def watch(self, inotify):
+        try:
+            while True:
+                ready, _, _ = select.select([inotify, self.wake[0]], [], [])
+                if self.wake[0] in ready:
+                    return
+                os.read(inotify, INOTIFY_READ_SIZE)
+                with self.lock:
+                    self.deliver()
+        except (OSError, ValueError) as e:
+            report(f"live delivery stopped: {e}")
+        finally:
+            os.close(inotify)
+
+    def stop(self):
+        """Ends the watcher; call it once the CLI has exited."""
+        if self.thread is not None:
+            os.write(self.wake[1], b"x")
+            self.thread.join()
+            os.close(self.wake[0])
+            os.close(self.wake[1])
+            self.thread = None
+
+    def arm(self):
+        """The first batch is read and acked: later messages may stream."""
+        self.armed = True
+        self.deliver()
+
+    def deliver(self):
+        """Writes the messages now waiting to the CLI; True if it did. Call
+        with `lock` held. A failure is reported and leaves the messages
+        queued for the next turn."""
+        try:
+            return self._deliver()
+        except OSError as e:
+            report(f"live delivery failed: {e}; the messages stay queued")
+            return False
+
+    def _deliver(self):
+        if not self.armed or self.stdin is None or self.pending is not None:
+            return False
+        if interactive(self.files):
+            return False
+        names, legacy, keys = batch(self.files, self.reported)
+        if keys <= self.unread:
+            return False
+        old_mark = read_mark(self.files)
+        write_durably(self.files.mark,
+                      "".join(key + "\n" for key in sorted(keys)))
+        line = foreman.claude_user_line(
+            prompt_of(self.files, names, legacy, keys & old_mark))
+        try:
+            self.stdin.buffer.write(line.encode("utf-8", "surrogateescape"))
+            self.stdin.buffer.flush()
+        except (OSError, ValueError):
+            # The CLI ended after the listing (Unstream): the batch waits
+            # for the next turn, and the mark is what it was.
+            if old_mark:
+                write_durably(self.files.mark,
+                              "".join(k + "\n" for k in sorted(old_mark)))
+            else:
+                os.unlink(self.files.mark)
+                fsync_directory(self.files.directory)
+            self.stdin = None
+            return False
+        self.pending = (names, legacy)
+        return True
+
+    def replayed(self):
+        """The CLI echoed the streamed message: read is ack."""
+        with self.lock:
+            if self.pending is None:
+                return
+            names, legacy = self.pending
+            self.pending = None
+            try:
+                ack(self.files, names, legacy)
+            except OSError as e:
+                self.ack_error = e
+            self.deliver()
+
+    def result(self, failed):
+        """A turn ended. With nothing outstanding or waiting, or after an
+        error, end stdin, so that the CLI exits."""
+        with self.lock:
+            if self.stdin is None or self.pending is not None:
+                return
+            if not failed and self.deliver():
+                return
+            self.close()
+
+    def close(self):
+        if self.stdin is not None:
+            try:
+                self.stdin.close()
+            except OSError:
+                pass
+            self.stdin = None
+
+    def finish(self):
+        """The CLI has exited: a streamed batch it never echoed is acked if
+        it ended well, like a prompt (Turn.run), and left otherwise."""
+        self.stop()
+        with self.lock:
+            self.close()
+            pending, self.pending = self.pending, None
+        return pending
+
+
 def drain_held(files, environ, bins, unread, reported):
     """Runs a turn per listing until one is empty. `unread` gathers the
     keys of turns that ended before their read (the CLI failed to start the
@@ -455,7 +622,7 @@ def drain_held(files, environ, bins, unread, reported):
         old_mark = read_mark(files)
         write_durably(files.mark, "".join(key + "\n" for key in sorted(keys)))
         if not run_batch(files, environ, bins, names, legacy,
-                         keys & old_mark):
+                         keys & old_mark, unread, reported):
             unread |= keys
 
 
@@ -486,7 +653,8 @@ def ack(files, names, legacy):
     fsync_directory(files.directory)
 
 
-def run_batch(files, environ, bins, names, legacy, repeated):
+def run_batch(files, environ, bins, names, legacy, repeated, unread=None,
+              reported=None):
     """One turn with every listed message; returns whether it read them."""
     ids = [f"pending-{i}" for i in range(1, len(legacy or ()) + 1)]
     ids += [str(int(name)) for name in names]
@@ -518,8 +686,14 @@ def run_batch(files, environ, bins, names, legacy, repeated):
             return False
         state["session"] = session
         dashboard_lanes.write_atomic(files.state, json.dumps(state) + "\n")
+    # A claude turn takes later messages on its stdin; the other CLIs read
+    # one prompt (README, "Live turns").
+    feed = (LiveFeed(files, unread if unread is not None else set(),
+                     reported if reported is not None else set())
+            if backend == "claude" else None)
     result = turn.run(prompt_of(files, names, legacy, repeated),
-                      state["session"], lambda: ack(files, names, legacy))
+                      state["session"], lambda: ack(files, names, legacy),
+                      feed)
     # The mark is cleared last, so a message a failed ack left is still in
     # it: a later turn reads it as one that may repeat. This drainer does
     # not try it again, as after a turn that did not read.
@@ -580,8 +754,10 @@ class Turn:
         return foreman.opencode_command(
             self.bins["opencode"], self.state["model"], session), prompt
 
-    def run(self, prompt, session, on_read):
-        """Runs one turn; calls on_read once the CLI has read the prompt."""
+    def run(self, prompt, session, on_read, feed=None):
+        """Runs one turn; calls on_read once the CLI has read the prompt.
+        With `feed`, the CLI's stdin stays open for the messages that land
+        during the turn (LiveFeed)."""
         if session:
             # claude and agy routes carry the model too: a route-only wake
             # (wake_orchestrator.py) has no state file to read it from.
@@ -598,10 +774,23 @@ class Turn:
             given.write(stdin.encode("utf-8", "surrogateescape"))
             given.seek(0)
             try:
-                cli = self.start(cmd, given, errors)
+                cli = self.start(cmd, subprocess.PIPE if feed else given,
+                                 errors)
             except (OSError, subprocess.SubprocessError) as e:
                 result.error = str(e)
                 return result
+            if feed is not None:
+                try:
+                    feed.attach(cli.stdin)
+                    cli.stdin.buffer.write(
+                        stdin.encode("utf-8", "surrogateescape"))
+                    cli.stdin.buffer.flush()
+                except OSError as e:
+                    cli.kill()
+                    cli.wait()
+                    feed.finish()
+                    result.error = str(e)
+                    return result
             with cli:
                 with open(self.files.turns, "a",
                           encoding="utf-8") as record:
@@ -612,8 +801,14 @@ class Turn:
                         if event is None:
                             continue
                         result.events.append(event)
-                        if on_read and not result.read and is_read(event):
-                            self.acknowledge(result, on_read)
+                        if on_read and not result.read and (
+                                is_read(event) or (
+                                    feed is not None
+                                    and event.get("type") == "result"
+                                    and not event.get("is_error"))):
+                            self.acknowledge(result, on_read, feed)
+                        if feed is not None:
+                            self.stream_event(feed, event)
                 # A CLI may close its stdout and write its error after, so
                 # the error is read once the CLI has exited.
                 cli.wait()
@@ -629,17 +824,43 @@ class Turn:
         if on_read and not result.read and not result.error:
             # A turn that ended well has read its prompt; for opencode this
             # is the read (read_event).
-            self.acknowledge(result, on_read)
+            self.acknowledge(result, on_read, feed)
+        if feed is not None:
+            result.ack_error = result.ack_error or feed.ack_error
+            outstanding = feed.finish()
+            if outstanding and not result.error:
+                # A streamed batch the CLI never echoed, in a turn that
+                # ended well, was read like a prompt.
+                try:
+                    ack(self.files, *outstanding)
+                except OSError as e:
+                    result.ack_error = result.ack_error or e
         return result
 
     @staticmethod
-    def acknowledge(result, on_read):
+    def stream_event(feed, event):
+        """An event after the first batch's read: the echo of a streamed
+        message (the user message with a text content; a tool result's is
+        a list) is its read, and a result ends a turn of the stream."""
+        content = (event.get("message") or {}).get("content")
+        if event.get("type") == "user" and isinstance(content, str):
+            feed.replayed()
+        elif event.get("type") == "result":
+            feed.result(bool(event.get("is_error")))
+
+    @staticmethod
+    def acknowledge(result, on_read, feed=None):
         """Calls on_read, the ack, once. An ack that fails is kept in
         result.ack_error: the turn runs on, since its CLI has read the
         prompt, and the drainer reports it after the turn."""
         result.read = True
         try:
-            on_read()
+            if feed is None:
+                on_read()
+            else:
+                with feed.lock:
+                    on_read()
+                    feed.arm()
         except OSError as e:
             result.ack_error = e
 

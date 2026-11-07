@@ -2743,8 +2743,9 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   status says only whether the message is durably queued, never how a turn
   went. A detached drainer runs the turns: one CLI process per turn, with
   every message waiting, in the order the calls queued them. A message sent
-  while a turn runs waits in the inbox and is read by the next turn; no call
-  waits for a turn. The design is the model `formal/foreman_inbox.tla`
+  while a turn runs waits in the inbox and no call waits for a turn: an
+  opencode or agy turn reads it in the next turn, and a Claude turn takes it
+  on its stdin while it runs (below, "Live turns"). The design is the model `formal/foreman_inbox.tla`
   (`formal/README-foreman-inbox.md`); `foreman_session.py`'s docstring lists
   the files (`STATE.inbox/`, `STATE.seq`, `STATE.lock`, `STATE.turn`,
   `STATE.mark`, `STATE.drain.log`).
@@ -2759,6 +2760,20 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   Claude `result` with `is_error` or `permission_denials`, an agy `result`
   with status `ERROR`, an opencode error event and a non-zero exit are such
   failures.
+- Live turns (F534, a Claude coordinator): a turn can last for hours (a
+  `ScheduleWakeup` loop held foreman-8's for 15.9 h and foreman-9's for 33 h
+  with 48 and 62 messages unread). The drainer keeps the CLI's stdin open
+  (`--input-format stream-json`, "realtime streaming input" of
+  `claude --help`), and a thread blocks on an inotify watch of the inbox (no
+  timer). Once the first batch is read and acked, a message that links is
+  written as a stream-json user message; its echo (`--replay-user-messages`)
+  is its read and its ack, one streamed batch at a time, so the mark is that
+  batch's. A `result` with nothing outstanding and nothing waiting (or an
+  error result) closes stdin, and the CLI exits. A write to a CLI that has
+  ended leaves the message and the old mark for the next turn. An
+  interactive session is not written to. The model is `Relist`, `Stream`
+  and `Unstream` of `formal/foreman_inbox.tla`; opencode and agy keep one
+  prompt per turn.
 - The first call (`--lane` and `--model`, an opencode `provider/model`, the
   same refusals as the opencode backend) saves lane, model and backend in
   STATE; the first drainer runs a turn that only says READY, to learn the
