@@ -20,6 +20,7 @@ import unittest.mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import foreman
 import foreman_session
+import liveness_scan
 import session_fixture as fixture
 import wake_orchestrator
 
@@ -748,6 +749,45 @@ class InboxTest(unittest.TestCase):
 
         turn, = fixture.calls(fake)
         self.assertIn("m1", turn["text"])
+
+    def test_a_send_scans_after_it_queued_its_message(self):
+        state, fake = self.coordinator()
+        self.set_mode(state, "interactive")
+        seen = []
+
+        def after_event(cache_dir, environ):
+            seen.append((cache_dir, environ, fixture.inbox_names(state)))
+
+        with unittest.mock.patch.object(
+                liveness_scan, "after_event", after_event):
+            status = foreman_session.main(
+                [state, "m1", "--claude-bin", fake], self.environ)
+
+        self.assertEqual(status, 0)
+        [(cache_dir, environ, names)] = seen
+        self.assertEqual(cache_dir, self.root)
+        self.assertIs(environ, self.environ)
+        self.assertEqual(len(names), 1)
+
+    def test_a_drainer_scans_after_each_batch(self):
+        state, fake = self.coordinator()
+        self.set_mode(state, "interactive")
+        self.assertEqual(self.send(state, fake, "m1").returncode, 0)
+        self.set_mode(state, None)
+        files = foreman_session.Files(state)
+        lock = foreman_session.try_lock(files)
+        bins = {"opencode": fake, "claude": fake, "agy": fake}
+        seen = []
+
+        def after_event(cache_dir, environ):
+            seen.append((cache_dir, len(fixture.calls(fake)),
+                         fixture.inbox_names(state)))
+
+        with unittest.mock.patch.object(
+                liveness_scan, "after_event", after_event):
+            foreman_session.drain(files, lock, self.environ, bins)
+
+        self.assertEqual(seen, [(self.root, 1, [])])
 
     def test_a_workers_ai_coordinator_is_refused(self):
         # Its turns never read the neuron meter (foreman.py does, per job).
