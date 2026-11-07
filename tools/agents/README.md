@@ -2194,21 +2194,34 @@ Tests: `//tools/agents:bash_guard_test`.
 A PreToolUse hook on `Agent` that makes a subagent started through Claude
 Code's Agent tool (a foreman's review agents, for one) pass admission before
 it draws the Claude pools; foreman.py was the only caller of admission, so
-these ran on Max unjudged. Claude Code passes the call as JSON on stdin
-(`tool_input.model`, `tool_input.subagent_type`); the hook runs
-`admission.py check --model MODEL --priority P`, as foreman.py does, and a
-refusal is exit code 2 with admission's reason on stderr, which Claude Code
-shows the agent in place of the subagent, as bash_guard's
+these ran on Max unjudged. Claude Code passes the call as JSON on stdin; the
+hook runs `admission.py check --model claude --priority P`, as foreman.py
+does, and a refusal is exit code 2 with admission's reason on stderr, which
+Claude Code shows the agent in place of the subagent, as bash_guard's
 ([PreToolUse](https://code.claude.com/docs/en/hooks#pretooluse-decision-control),
 read 2026-10-25).
 
-MODEL is `tool_input.model`, else the `model:` of
-`.claude/agents/SUBAGENT_TYPE.md`, else `claude`: the provider is all the
-Claude pools tell apart. `dcfs-reviewer` and `dcfs-style-reviewer` are deciding
-reviews (priority 1, `--deciding`: no burn-rate refusal, but the ceiling
-holds); any other subagent is priority 3. Admission that cannot answer
-refuses; a hook input that is not JSON is allowed. The hook does not count a
-subagent's own spend: the pool's reading does, at the next refresh.
+Every Agent-tool subagent is a Claude one, so the model is always `claude`
+whatever `tool_input.model` says: the provider is all the Claude pools tell
+apart. A subagent whose `tool_input.subagent_type` is `dcfs-reviewer` or
+`dcfs-style-reviewer` is taken to be a deciding review (priority 1,
+`--deciding`: no burn-rate refusal, but the ceiling holds, and no reading is
+no answer); any other is priority 3. The priority comes from that name alone.
+Admission that cannot answer (it fails, cannot be imported, or does not say
+`admitted: claude`) refuses; a hook input that is not JSON is allowed.
+
+Known gaps:
+
+- A crash of the script itself or a run past the hook's 10 s `timeout` does
+  not block the call: only exit code 2 does (Claude Code hooks reference,
+  "exit code output"). A broken admission configuration (an unreadable
+  `DCFS_POOLS` or pools file) refuses every subagent, in every clone, until
+  it is fixed; a missing default pools file is not broken, the seed stands.
+- Only the Agent tool is gated. A subagent resumed with `SendMessage`, a
+  Workflow's agents and an agent team's teammates are not.
+- Subagents launched in parallel each see the same reading, so they are
+  admitted together; the reading catches up at the next refresh.
+- The hook does not count a subagent's own spend.
 
 ```json
 {"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/tools/agents/agent_guard.py", "timeout": 10}]}]}}

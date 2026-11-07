@@ -38,7 +38,7 @@ def answering(code=0, out=None, err=""):
 
 def run(stdin, admit):
     err = io.StringIO()
-    code = agent_guard.main(io.StringIO(stdin), err, {}, admit)
+    code = agent_guard.main(io.StringIO(stdin), err, admit)
     return code, err.getvalue(), ""
 
 
@@ -110,7 +110,7 @@ class DecisionTest(unittest.TestCase):
             err = io.StringIO()
 
             code = agent_guard.main(
-                io.StringIO(hook(model="opus")), err, {})
+                io.StringIO(hook(model="opus")), err)
 
         self.assertEqual(code, 2)
         self.assertIn("no answer", err.getvalue())
