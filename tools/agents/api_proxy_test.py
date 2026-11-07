@@ -12,6 +12,7 @@ import json
 import os
 import selectors
 import socket
+import sys
 import tempfile
 import threading
 import unittest
@@ -832,11 +833,13 @@ class UnpricedUsageTest(ProxyCase):
         self.assertEqual(self.upstream.requests, [])
 
     def test_a_deeply_nested_source_is_still_refused(self):
-        # Deeper than Python's recursion limit allows a recursive walk,
-        # within what json parses.
+        # Twice as deep as the recursion limit lets a recursive walk go.
+        # json's C scanner keeps its own bound, and on the Python
+        # MODULE.bazel pins (3.12) it parses this depth: if it did not, the
+        # refusal would be "request names no model", and this would fail.
         url = {"type": "url", "url": "https://example.com/big.pdf"}
         content = [{"type": "image", "source": url}]
-        for _ in range(2000):
+        for _ in range(2 * sys.getrecursionlimit()):
             content = [content]
         proxy = self.start()
 
