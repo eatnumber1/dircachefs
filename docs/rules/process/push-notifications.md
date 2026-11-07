@@ -9,7 +9,7 @@ order: 10
 layout: bullet
 title: When to notify russ
 index: process
-index_order: 414
+index_order: 415
 index_text: Main sends russ a push notification only for an event that needs him: a stall only he can fix, a denial or decision only he can clear, a broken main, a pool about to run out in a way that stops the project, or what he asked to hear of (russ, 2026-11-05).
 ---
 

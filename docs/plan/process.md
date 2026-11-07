@@ -1396,7 +1396,17 @@ its observability merged.
   (russ, 2026-11-06: "Fixed tool lists for each role does not violate trust
   prompt automation"). Main's reading (2026-11-06): such a list is the
   launcher's own, the same in every lane; an `--allowedTools` or `--settings`
-  built from a workspace's `.claude/settings.json` stays ruled out.
+  built from a workspace's `.claude/settings.json` stays ruled out. The Gemini
+  CLI's own trust prompt is an exception russ made
+  ([the Gemini CLI may skip its trust prompt](/docs/rules/process/no-trust-gate-bypass-gemini-cli.md)).
+- **The Gemini CLI may run with `--skip-trust`** (russ, 2026-11-07: "You may
+  use --skip-trust"; his message wrote the two hyphens as one dash), the flag
+  that skips its directory-trust prompt (`gemini --help`, Gemini CLI 0.63.0:
+  "Trust the current workspace for this session"). It is for Erlang's Gemini
+  CLI backend. The exception is scoped: it applies to the Gemini CLI only.
+  Claude Code's trust of a lane stays russ's, given by him in person as
+  [no way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
+  says.
 - **Keys stay on this machine** (russ, 2026-11-04, asked by Main where the
   cold-boot state and the screen answer keys may live and whether the keys may
   leave this machine at all: "The keys MUST NOT leave this machine. That part

@@ -9,7 +9,7 @@ order: 10
 layout: bullet
 title: No hurry
 index: process
-index_order: 417
+index_order: 418
 index_text: There is no deadline: speed is not a reason to skip a check, and before an action that changes state (a dispatch, a kill, a merge, a lane's use) look first (russ, 2026-10-24).
 ---
 

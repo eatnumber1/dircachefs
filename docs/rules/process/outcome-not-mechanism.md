@@ -9,7 +9,7 @@ order: 10
 layout: bullet
 title: The outcome, not the mechanism
 index: process
-index_order: 416
+index_order: 417
 index_text: A problem is reported solved only when its outcome is observed against the intent, not when the parts of its mechanism have merged; a mechanism not yet deployed is named as such (russ, 2026-10-31).
 ---
 

@@ -9,7 +9,7 @@ order: 10
 layout: bullet
 title: Descriptive names, not letters
 index: process
-index_order: 418
+index_order: 419
 index_text: A design parameter, threshold or bound gets a descriptive name, not a letter, in messages, notes and briefs (russ, 2026-10-30).
 ---
 

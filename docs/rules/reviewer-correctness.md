@@ -241,6 +241,8 @@ the guide. A rule a check enforces is in
 ## How the orchestrator works with russ
 
 - [No way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
+- [The Gemini CLI may skip its trust
+  prompt](/docs/rules/process/no-trust-gate-bypass-gemini-cli.md)
 - [Keys stay on this machine and go through their
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
 
