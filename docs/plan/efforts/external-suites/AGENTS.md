@@ -8,7 +8,7 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 |---|---|---|---|
 | 2b-i | SQLite rootfs: testfixture, Tcl library, test files | queued: first, waits on the Bazel hold | F360 |
 | 2b-ii | Guest test: run SQLite's test files native and through dcfs | queued behind 2b-i | F360 |
-| 2c | Group list of file-touching SQLite tests, known failures | queued behind 2b | F360 |
+| 2c | Group list of file-touching SQLite tests, known failures | queued behind 2b-ii | F360 |
 | 3 | SQLite tier, shards, CI job, coverage note | queued behind 2c | F360 |
 | F420 | cthon04, nfstest vs knfsd re-exporting dcfs | queued | F420 |
 | F421 | libfuse race tests built from the pinned libfuse | queued | F421 |
