@@ -1348,8 +1348,15 @@ the benchmark checks its cost, and the result goes in a note under
 
 - Benchmark the periodic sync point on ext4, xfs and btrfs with 1, 100 and
   10,000 dirty directories: per-directory fsync against one syncfs.
-- Count backing I/O (block-layer writes and flushes) as well as time, with
-  client file data dirty on the backing, to show syncfs's unrelated writeback.
+- Count backing I/O (block-layer write requests, sectors written, flushes and
+  FUA writes) with client file data dirty on the backing, to show syncfs's
+  unrelated writeback. The answer is these exact counts, not time (russ,
+  2026-11-07: "Remember, it must not be load dependent"): the guest's block
+  layer sees the same requests however loaded the host is. Work the guest
+  kernel schedules by time (journal and log commits, periodic writeback) is
+  pushed past the run by its mount options and sysctls, each cited from its
+  documentation; the run checks that none fired in the measured window and
+  fails if one did; and two runs of each case give identical counts.
 - Expectations to verify, with kernel citations (v7.3-rc7): on ext4 and xfs the
   first directory fsync forces a journal or log commit carrying all pending
   metadata, so later directories already committed are cheap. On btrfs a

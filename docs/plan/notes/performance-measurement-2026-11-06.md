@@ -70,12 +70,14 @@ the code alone and start with their test.
    fsync against one syncfs, on ext4, xfs and btrfs, with 1, 100 and 10,000
    dirty directories. 25.28f, durability's M1 step (Gray), waits on it. The
    fsync and syncfs counts are known in advance (N against 1); what decides
-   the question is what the entry asks for: the backing's block-layer writes
-   and flushes, and the time, with client file data dirty on the backing, to
-   show syncfs's unrelated writeback. It is an investigation, not a gate, so
-   section 3 does not apply to it; the time is an interleaved comparison on
-   one host. Its benchmark runs in a guest from Brooks's shell (workers'
-   sandboxes have no `/dev/kvm`); a worker writes it.
+   the question is the backing's block-layer write requests, sectors, flushes
+   and FUA writes, with client file data dirty on the backing, to show
+   syncfs's unrelated writeback. Time is not measured: the answer must not
+   depend on load (russ, 2026-11-07), and these counts do not. The run pushes
+   the guest kernel's time-driven commits and writeback past its end, fails
+   if one fires in the measured window, and repeats each case for identical
+   counts (the entry has the details). Its benchmark runs in a guest from
+   Brooks's shell (workers' sandboxes have no `/dev/kvm`); a worker writes it.
 2. **12.20c (M1),** the cost invariants, after 12.20a (the kernel-boundary
    subject's).
 3. **26.41 (M2),** in its approved slice order (item 6 with 1c, then 1, 2,
