@@ -229,21 +229,37 @@ def price_cost(prices, model, usage):
             * price["cache_read"]) / 1e6
 
 
+def objects(root, skip=lambda node: False):
+    """Every JSON object in `root`, depth first, except those `skip` names
+    and what they hold. It walks with a list, not by recursion: json parses
+    a body nested deeper than Python's recursion limit allows a recursive
+    walk."""
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(reversed(node))
+        elif isinstance(node, dict) and not skip(node):
+            yield node
+            stack.extend(reversed(list(node.values())))
+
+
+def is_tool_use(node):
+    """A tool_use block, whose input is the model's own JSON, sent back as
+    text: it names nothing to fetch."""
+    return node.get("type") == "tool_use"
+
+
 def fetched_source(node):
     """The first content source in `node` that the body does not hold
-    (INLINE_SOURCES), as the text of a refusal, or None. A tool_use block's
-    input is skipped: it is the model's own JSON, sent back as text, and
-    names nothing to fetch."""
-    if isinstance(node, list):
-        return next(filter(None, map(fetched_source, node)), None)
-    if not isinstance(node, dict) or node.get("type") == "tool_use":
-        return None
-    source = node.get("source")
-    if isinstance(source, dict) and source.get("type") not in \
-            INLINE_SOURCES.get(node.get("type"), ()):
-        return "a %s source of type %s" % (
-            node.get("type"), json.dumps(source.get("type")))
-    return fetched_source(list(node.values()))
+    (INLINE_SOURCES), as the text of a refusal, or None."""
+    for block in objects(node, skip=is_tool_use):
+        source = block.get("source")
+        if isinstance(source, dict) and source.get("type") not in \
+                INLINE_SOURCES.get(block.get("type"), ()):
+            return "a %s source of type %s" % (
+                block.get("type"), json.dumps(source.get("type")))
+    return None
 
 
 def unpriced_request(body, headers):
@@ -263,15 +279,7 @@ def unpriced_request(body, headers):
         kind = tool.get("type") if isinstance(tool, dict) else None
         if isinstance(kind, str) and kind.startswith(SERVER_TOOLS):
             return "the server tool " + kind
-
-    def one_hour(node):
-        if isinstance(node, dict):
-            return node.get("ttl") == "1h" or any(
-                one_hour(v) for v in node.values())
-        if isinstance(node, list):
-            return any(one_hour(v) for v in node)
-        return False
-    if one_hour(body):
+    if any(node.get("ttl") == "1h" for node in objects(body)):
         return "the one-hour cache write"
     return None
 
@@ -494,7 +502,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         parsed = None
         try:
             parsed = json.loads(self.rfile.read(int(length)))
-        except ValueError:
+        except (ValueError, RecursionError):
+            # Not JSON, or nested deeper than json parses: refused below.
             pass
         charged = path == MESSAGES
         model = parsed.get("model") if isinstance(parsed, dict) else None

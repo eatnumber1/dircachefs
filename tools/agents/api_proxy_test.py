@@ -812,6 +812,31 @@ class UnpricedUsageTest(ProxyCase):
         self.assertEqual(status, 400)
         self.assertEqual(self.upstream.requests, [])
 
+    def test_a_deeply_nested_source_is_still_refused(self):
+        # Deeper than Python's recursion limit allows a recursive walk,
+        # within what json parses.
+        url = {"type": "url", "url": "https://example.com/big.pdf"}
+        content = [{"type": "image", "source": url}]
+        for _ in range(2000):
+            content = [content]
+        proxy = self.start()
+
+        status, text = self.post(proxy, body={
+            **BODY, "messages": [{"role": "user", "content": content}]})
+
+        self.assertEqual(status, 400)
+        self.assertIn("price", text)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_body_too_deep_to_parse_is_400(self):
+        data = "[" * 100_000 + "]" * 100_000
+        proxy = self.start()
+        line = self.raw(proxy, ("POST /v1/messages HTTP/1.1\r\nx-api-key: %s"
+                                "\r\nContent-Length: %d\r\n\r\n%s"
+                                % (proxy.token, len(data), data)).encode())
+
+        self.assertIn(" 400 ", line)
+
     def test_a_source_the_body_holds_goes_through(self):
         cases = (
             [{"type": "image", "source": {
