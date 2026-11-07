@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import api_credit
 
@@ -95,6 +96,48 @@ class SpentTest(unittest.TestCase):
                              at("2026-12-07T00:00:00Z")), 2.0)
         with open(self.ledger, encoding="utf-8") as f:
             self.assertEqual(len(f.readlines()), 2)
+
+    def month(self):
+        return api_credit.spent(self.ledger, at("2026-11-07T00:00:00Z"),
+                                at("2026-12-07T00:00:00Z"))
+
+    def test_a_reservation_counts_until_a_cost_settles_it(self):
+        api_credit.reserve(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                           3.0, "run-a", "id-1")
+        self.assertAlmostEqual(self.month(), 3.0)
+
+        api_credit.record(self.ledger, at("2026-11-08T01:05:00Z"), "m", 0.25,
+                          "run-a", settles="id-1")
+
+        self.assertAlmostEqual(self.month(), 0.25)
+
+    def test_a_reservation_no_cost_settles_stays_counted(self):
+        # A proxy that died with a request in flight: its reserve, the most
+        # the request could cost, stays spent.
+        api_credit.reserve(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                           3.0, "run-a", "id-1")
+        api_credit.reserve(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                           2.0, "run-b", "id-2")
+        api_credit.record(self.ledger, at("2026-11-08T01:05:00Z"), "m", 0.5,
+                          "run-b", settles="id-2")
+
+        self.assertAlmostEqual(self.month(), 3.5)
+
+    def test_a_reservation_that_is_not_a_number_is_no_answer(self):
+        for bad in ({"when": "2026-11-08T01:00:00Z", "reserve_usd": "1",
+                     "id": "x"},
+                    {"when": "2026-11-08T01:00:00Z", "reserve_usd": 1.0},
+                    {"when": "2026-11-08T01:00:00Z", "cost_usd": 1.0,
+                     "settles": 7}):
+            self.write(bad)
+            with self.assertRaises(api_credit.CreditError, msg=bad):
+                self.month()
+
+    def test_a_short_write_is_an_error(self):
+        with mock.patch.object(api_credit.os, "write", return_value=3):
+            with self.assertRaises(api_credit.CreditError):
+                api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"),
+                                  "m", 1.0, "r")
 
 
 class MainTest(unittest.TestCase):

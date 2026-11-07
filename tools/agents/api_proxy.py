@@ -47,14 +47,20 @@ What it does, and refuses:
   its reserve, or the cost seen if that is more, and poisons the proxy: the
   ledger may count more than was spent, never less. stop() waits for each
   request in flight to be charged.
-- The ceiling: a request is admitted only if the spend since the credit's
-  renewal, plus the reserves of the requests in flight, plus its own reserve
-  (`reserve_usd`, a per-request maximum) is within `ceiling_usd`; else 403.
-  The check and the reservation are under one lock, and the reserve is
-  settled (replaced by the real cost, written to the ledger) when the reply
-  ends. So the spend stays within the ceiling as long as no reply costs more
-  than the reserve; one that does exceeds the ceiling by the excess alone. An
-  unreadable ledger is 503.
+- The ceiling: a request must name max_tokens, and its reserve is the most
+  it can cost (reserve_micro: max_tokens at the model's highest output price
+  plus a token per body byte at its highest prompt price, from
+  api_prices.py). It is admitted only if the spend of the credit period plus
+  its reserve is within `ceiling_usd`; else 403. The spend counts every
+  reservation still open in the ledger, a request in flight in this run or
+  in any other that shares the ledger. The check and the reservation are
+  one step under the ledger's flock (api_credit.locked), and the request's
+  cost, written before its reply ends, settles its reservation. So the
+  spend stays within the ceiling while each reply costs at most its
+  reserve. A reply that costs more is charged in full and poisons the
+  proxy; the requests then in flight may exceed theirs too, so the ceiling
+  can be passed by the sum of their excesses, over at most MAX_CLIENTS
+  requests per run. An unreadable ledger is 503.
 - It lives and dies with the run: start() and stop(). The server thread is a
   daemon. The only timers are named where they are used: the client socket
   timeout, the upstream timeout and serve_forever's poll_interval (the
@@ -66,6 +72,7 @@ import hmac
 import http.client
 import http.server
 import json
+import math
 import os
 import re
 import secrets
@@ -94,8 +101,6 @@ PASSED_HEADERS = ("content-type", "accept", "anthropic-version",
 # cannot signal, and an unauthenticated local client could hold a thread.
 CLIENT_TIMEOUT_S = 60
 MAX_CLIENTS = 32
-# Per-request maximum cost reserved against the ceiling until the reply ends.
-RESERVE_USD = 2.0
 KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 # Reply headers passed back: a client that retries needs them.
 PASSED_BACK = ("retry-after", "x-should-retry", "request-id")
@@ -103,6 +108,7 @@ SERVER_TOOLS = ("web_search", "web_fetch", "code_execution")
 # Why a reply poisons the proxy.
 UNPRICED = "a reply used what the price table lacks"
 UNKNOWN = "a reply ended before its whole usage was seen"
+OVER_RESERVE = "a reply cost more than its reserve"
 USAGE_KEYS = ("input_tokens", "output_tokens",
               "cache_creation_input_tokens", "cache_read_input_tokens")
 
@@ -115,7 +121,11 @@ def https_upstream(method, path, headers, body):
         UPSTREAM_HOST, timeout=UPSTREAM_TIMEOUT_S,
         context=ssl.create_default_context())
     conn.request(method, path, body=body, headers=headers)
-    reply = conn.getresponse()
+    try:
+        reply = conn.getresponse()
+    except (OSError, http.client.HTTPException):
+        conn.close()
+        raise UpstreamLost("the upstream reply was lost") from None
 
     class Reply:
         status = reply.status
@@ -264,6 +274,38 @@ class UsageReader:
             self.take(body["usage"], final=True)
 
 
+class UpstreamLost(OSError):
+    """The upstream had the whole request, then its reply was lost: what
+    it cost is not known."""
+
+
+def reserve_micro(price, body_bytes, max_tokens):
+    """The most a request can cost, in whole micro-dollars rounded up (a
+    price in dollars per million tokens times tokens is micro-dollars):
+    max_tokens output tokens at the highest output price, plus one prompt
+    token per byte of the JSON body at the highest prompt price (input,
+    cache write or cache read), each over every tier of `price`
+    (api_prices.py). max_tokens bounds the output, thinking included. A
+    prompt of more tokens than body bytes is an ASSUMPTION the docs do not
+    rule out; settle() checks it on every reply, and a reply that costs
+    more than its reserve poisons the proxy."""
+    tiers = [price] + ([price["long"]] if "long" in price else [])
+    output = max(tier["output"] for tier in tiers)
+    prompt = max(tier[kind] for tier in tiers
+                 for kind in ("input", "cache_write", "cache_read"))
+    return math.ceil(max_tokens * output + body_bytes * prompt)
+
+
+class Reservation:
+    """An admitted request's reserve, a row in the ledger until a cost
+    settles it."""
+
+    def __init__(self, key, model, micro):
+        self.key = key
+        self.model = model
+        self.usd = micro / 1e6
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "dcfs-api-proxy"
     timeout = CLIENT_TIMEOUT_S
@@ -281,6 +323,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             slots.release()
 
     def fail(self, status, message):
+        self.close_reservation()
         body = json.dumps({"type": "error", "error": {
             "type": "dcfs_proxy_error", "message": message}}).encode()
         self.send_response(status)
@@ -292,7 +335,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.command, self.path.split("?")[0], status))
 
     def do_POST(self):
-        self.held = 0.0
+        # The reservation of an admitted request, closed by charge() once.
+        self.reservation = None
+        # True once the upstream has a request it may bill.
+        self.sent = False
         try:
             self.post()
         except (OSError, http.client.HTTPException):
@@ -304,10 +350,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except OSError:
                 pass
         finally:
-            self.server.proxy.release(self.held)
+            self.close_reservation()
+
+    def close_reservation(self):
+        """Charges a reservation still open, before any reply ends, so a
+        client sees its charge in the ledger once it has the reply: nothing
+        if nothing went upstream, else the reserve, since what it cost is
+        not known."""
+        if self.reservation is None:
+            return
+        if self.sent:
+            self.charge(self.reservation.usd, UNKNOWN)
+        else:
+            self.charge(0.0)
+
+    def charge(self, cost, poison=None):
+        self.server.proxy.settle(self.reservation, cost, poison)
+        self.reservation = None
 
     def post(self):
-        """Handles one request; self.held is the reserve it holds."""
+        """Handles one request; self.reservation is the reserve it holds."""
         proxy = self.server.proxy
         sent = self.headers.get("x-api-key", "")
         if not hmac.compare_digest(sent.encode(), proxy.token.encode()):
@@ -331,6 +393,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not isinstance(parsed, dict) or (
                 charged and not isinstance(model, str)):
             return self.fail(400, "request names no model")
+        data = json.dumps(parsed).encode()
+        # Read before any reservation, so a missing key touches no ledger.
+        key = proxy.read_key()
+        if key is None:
+            return self.fail(503, "the API key cannot be read: refused")
         if charged:
             if model not in proxy.prices:
                 return self.fail(
@@ -339,27 +406,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if why:
                 return self.fail(
                     400, "no price for %s: refused" % why)
-            refusal = proxy.admit()
+            max_tokens = parsed.get("max_tokens")
+            if not isinstance(max_tokens, int) or isinstance(
+                    max_tokens, bool) or max_tokens <= 0:
+                return self.fail(400, "request has no max_tokens: its cost "
+                                 "has no bound")
+            self.reservation, refusal = proxy.admit(model, reserve_micro(
+                proxy.prices[model], len(data), max_tokens))
             if refusal:
                 return self.fail(*refusal)
-        if charged:
-            self.held = proxy.reserve_usd
-        key = proxy.read_key()
-        if key is None:
-            return self.fail(503, "the API key cannot be read: refused")
         headers = {name: self.headers[name] for name in PASSED_HEADERS
                    if self.headers.get(name)}
         headers["x-api-key"] = key
         headers["accept-encoding"] = "identity"
         # The headers hold the key until this request ends; it is a local.
         try:
-            reply = proxy.upstream(
-                "POST", self.path, headers, json.dumps(parsed).encode())
+            reply = proxy.upstream("POST", self.path, headers, data)
+        except UpstreamLost:
+            # Sent whole, then lost: the upstream may bill it.
+            self.sent = True
+            return self.fail(502, "the upstream reply was lost")
         except (OSError, http.client.HTTPException):
             return self.fail(502, "the upstream request failed")
-        self.forward(reply, charged, model)
+        self.sent = True
+        self.forward(reply, model)
 
-    def forward(self, reply, charged, model):
+    def forward(self, reply, model):
         """Streams the reply and charges what its usage showed."""
         proxy = self.server.proxy
         streamed = "event-stream" in reply.content_type
@@ -390,15 +462,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         finally:
             reply.close()
         reader.finish()
-        if charged and reply.status == 200:
+        if self.reservation is not None and reply.status != 200:
+            # An error reply is not billed.
+            self.charge(0.0)
+        elif self.reservation is not None:
             seen = price_cost(proxy.prices, model, reader.usage)
             if reader.final and not reader.malformed:
-                proxy.settle(model, seen, UNPRICED if reader.unpriced
-                             else None)
+                self.charge(seen, UNPRICED if reader.unpriced else None)
             else:
                 # The usage is unknown: charge what bounds the request and
                 # stop, so the ledger never counts less than was spent.
-                proxy.settle(model, max(seen, self.held), UNKNOWN)
+                self.charge(max(seen, self.reservation.usd), UNKNOWN)
         proxy.note("%s %s -> %d" % (
             self.command, self.path.split("?")[0], reply.status))
 
@@ -432,12 +506,11 @@ class Proxy:
     """One run's forwarder."""
 
     def __init__(self, key_file, ledger, prices, ceiling_usd, upstream,
-                 run, log_path, now, reserve_usd=RESERVE_USD):
+                 run, log_path, now):
         self.key_file = key_file
         self.ledger = ledger
         self.prices = prices
         self.ceiling_usd = ceiling_usd
-        self.reserve_usd = reserve_usd
         self.upstream = upstream
         self.run = run
         self.log_path = log_path
@@ -449,7 +522,6 @@ class Proxy:
         self.thread = None
         self.lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(MAX_CLIENTS)
-        self.reserved = 0.0
         self.poisoned = None
 
     def read_key(self):
@@ -460,42 +532,52 @@ class Proxy:
             return None
         return key if KEY_PATTERN.fullmatch(key) else None
 
-    def admit(self):
-        """Reserves a request's maximum cost, or returns (status, message)
-        for the refusal. The check and the reservation are one step."""
-        with self.lock:
-            if self.poisoned:
-                return 503, "the proxy stopped charging: " + self.poisoned
-            try:
+    def admit(self, model, micro):
+        """Reserves `micro`, a request's most cost in micro-dollars, in the
+        ledger; returns (reservation, None), or (None, (status, message))
+        for a refusal. Under the ledger's flock the check and the
+        reservation are one step for every proxy that shares the ledger,
+        and the spend read counts each reservation still open, a request in
+        flight in any run."""
+        if self.poisoned:
+            return None, (503, "the proxy stopped charging: " + self.poisoned)
+        reservation = Reservation(secrets.token_hex(16), model, micro)
+        try:
+            with api_credit.locked(self.ledger):
                 start, end = api_credit.period(self.now())
                 spent = api_credit.spent(self.ledger, start, end)
-            except api_credit.CreditError:
-                return 503, "the credit ledger is unreadable: refused"
-            if spent + self.reserved + self.reserve_usd > self.ceiling_usd:
-                return 403, (
-                    "API credit ceiling reached: $%.2f spent and $%.2f "
-                    "in flight of $%.2f this month"
-                    % (spent, self.reserved, self.ceiling_usd))
-            self.reserved += self.reserve_usd
-            return None
+                if spent + reservation.usd > self.ceiling_usd:
+                    return None, (403, (
+                        "API credit ceiling reached: $%.2f spent or "
+                        "reserved of $%.2f this month; this request "
+                        "reserves $%.2f"
+                        % (spent, self.ceiling_usd, reservation.usd)))
+                api_credit.reserve(self.ledger, self.now(), model,
+                                   reservation.usd, self.run,
+                                   reservation.key)
+        except api_credit.CreditError:
+            return None, (503, "the credit ledger is unreadable: refused")
+        except OSError:
+            self.poisoned = "a ledger write failed"
+            return None, (503, "the credit ledger cannot be written: "
+                          "refused")
+        return reservation, None
 
-    def release(self, amount):
-        if amount:
-            with self.lock:
-                self.reserved -= amount
-
-    def settle(self, model, cost, poison=None):
-        """Writes a reply's cost to the ledger; a failed write, or a reply
-        whose cost the ledger cannot know (`poison`, the reason), stops the
-        proxy (503 from then on)."""
-        with self.lock:
-            try:
-                api_credit.record(
-                    self.ledger, self.now(), model, cost, self.run)
-            except (OSError, api_credit.CreditError):
-                self.poisoned = "a ledger write failed"
-            if poison and not self.poisoned:
-                self.poisoned = poison
+    def settle(self, reservation, cost, poison=None):
+        """Writes a request's cost to the ledger, which closes its
+        reservation; a failed write, a cost over the reserve (the bound
+        failed), or a reply whose cost the ledger cannot know (`poison`,
+        the reason), stops the proxy (503 from then on)."""
+        if cost > reservation.usd:
+            poison = poison or OVER_RESERVE
+        try:
+            with api_credit.locked(self.ledger):
+                api_credit.record(self.ledger, self.now(), reservation.model,
+                                  cost, self.run, settles=reservation.key)
+        except (OSError, api_credit.CreditError):
+            poison = "a ledger write failed"
+        if poison and not self.poisoned:
+            self.poisoned = poison
 
     def note(self, line):
         with self.lock:

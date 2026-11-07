@@ -34,7 +34,19 @@ SSE = (
     'data: {"type":"message_stop"}\n\n')
 # 1000 * 10 + 2000 * 12.5 + 4000 * 1 + 500 * 50 = 64000 per million tokens.
 SSE_COST = 0.064
-RESERVE = 0.5
+BODY = {"model": "claude-opus-5-5", "messages": [], "max_tokens": 10000}
+
+
+def reserve_of(body):
+    """A request's reserve by the documented formula, typed out here:
+    max_tokens at the output price (50) plus a token per body byte at the
+    highest input-side price (the cache write, 12.5), in whole micro-dollars
+    rounded up, as dollars."""
+    micro = body["max_tokens"] * 50 + len(json.dumps(body).encode()) * 12.5
+    return -(-micro // 1) / 1e6
+
+
+RESERVE = reserve_of(BODY)
 
 
 class FakeUpstream:
@@ -125,11 +137,11 @@ class ProxyCase(unittest.TestCase):
             f.write(text + "\n")
         os.chmod(self.key, 0o600)
 
-    def start(self, ceiling=100.0, prices=PRICES, reserve_usd=0.5):
+    def start(self, ceiling=100.0, prices=PRICES, run="run-1"):
         proxy = api_proxy.Proxy(
             key_file=self.key, ledger=self.ledger, prices=prices,
-            ceiling_usd=ceiling, upstream=self.upstream, run="run-1",
-            log_path=self.log, now=lambda: NOW, reserve_usd=reserve_usd)
+            ceiling_usd=ceiling, upstream=self.upstream, run=run,
+            log_path=self.log, now=lambda: NOW)
         proxy.start()
         self.addCleanup(proxy.stop)
         return proxy
@@ -137,8 +149,7 @@ class ProxyCase(unittest.TestCase):
     def post(self, proxy, path="/v1/messages?beta=true", token=None,
              body=None, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
-        data = json.dumps(body or {"model": "claude-opus-5-5",
-                                   "messages": []})
+        data = json.dumps(body or BODY)
         send = {"content-type": "application/json",
                 "x-api-key": proxy.token if token is None else token}
         send.update(headers or {})
@@ -319,7 +330,8 @@ class LedgerTest(ProxyCase):
             t.join()
 
         with open(self.ledger, encoding="utf-8") as f:
-            self.assertEqual(len(f.readlines()), 8)
+            costs = [row for row in map(json.loads, f) if "cost_usd" in row]
+        self.assertEqual(len(costs), 8)
         self.assertAlmostEqual(self.spent(), 8 * SSE_COST)
 
 
@@ -433,7 +445,8 @@ class FailurePathTest(ProxyCase):
 
     def test_a_duplicate_model_key_cannot_split_the_parsers(self):
         proxy = self.start()
-        text = ('{"model": "claude-new-9", "model": "claude-opus-5-5"}')
+        text = ('{"model": "claude-new-9", "model": "claude-opus-5-5", '
+                '"max_tokens": 10}')
         conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
         conn.request("POST", "/v1/messages", body=text, headers={
             "x-api-key": proxy.token, "content-type": "application/json"})
@@ -478,7 +491,7 @@ class FailurePathTest(ProxyCase):
         proxy = self.start()
         with socket.create_connection(("127.0.0.1", proxy.port),
                                       timeout=10) as sock:
-            data = json.dumps({"model": "claude-opus-5-5"})
+            data = json.dumps(BODY)
             sock.sendall(("POST /v1/messages HTTP/1.1\r\nx-api-key: %s\r\n"
                           "Content-Length: %d\r\n\r\n%s"
                           % (proxy.token, len(data), data)).encode())
@@ -520,7 +533,7 @@ class FailurePathTest(ProxyCase):
         # Only message_start arrives: the final output count is unknown.
         self.upstream.body = SSE.split("event: message_delta")[0]
         self.upstream.fail = http.client.IncompleteRead(b"")
-        proxy = self.start(reserve_usd=RESERVE)
+        proxy = self.start()
 
         self.post_cut(proxy)
         status, text = self.post(proxy)
@@ -532,7 +545,7 @@ class FailurePathTest(ProxyCase):
     def test_a_usage_that_is_not_an_object_charges_the_reserve(self):
         self.upstream.body = SSE.replace('"usage":{"output_tokens":500}',
                                          '"usage":[500]')
-        proxy = self.start(reserve_usd=RESERVE)
+        proxy = self.start()
 
         self.post_cut(proxy)
         status, _ = self.post(proxy)
@@ -572,7 +585,7 @@ class FailurePathTest(ProxyCase):
         proxy = self.start()
         conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
         conn.request("POST", "/v1/messages",
-                     body='{"model":"claude-opus-5-5"}',
+                     body=json.dumps(BODY),
                      headers={"x-api-key": proxy.token})
         reply = conn.getresponse()
         reply.read()
@@ -588,14 +601,13 @@ class UnpricedUsageTest(ProxyCase):
     def test_a_request_for_an_unpriced_feature_is_refused(self):
         proxy = self.start()
         cases = (
-            ({"model": "claude-opus-5-5", "tools": [
+            ({**BODY, "tools": [
                 {"type": "web_search_20250305", "name": "web_search"}]}, {}),
-            ({"model": "claude-opus-5-5", "messages": [{"content": [
+            ({**BODY, "messages": [{"content": [
                 {"type": "text", "text": "x",
                  "cache_control": {"type": "ephemeral", "ttl": "1h"}}]}]},
              {}),
-            ({"model": "claude-opus-5-5"},
-             {"anthropic-beta": "context-1m-2025-08-07"}),
+            (BODY, {"anthropic-beta": "context-1m-2025-08-07"}),
         )
         for body, headers in cases:
             status, text = self.post(proxy, body=body, headers=headers)
@@ -619,49 +631,123 @@ class UnpricedUsageTest(ProxyCase):
 
 class ReserveTest(ProxyCase):
 
-    def test_in_flight_requests_reserve_their_maximum(self):
-        gate = threading.Event()
-        started = threading.Semaphore(0)
+    def hold_upstream(self):
+        """Makes the upstream wait, with no timeout, until the returned
+        `release` is set; `started` is set once a request reaches it."""
+        started, release = threading.Event(), threading.Event()
         inner = self.upstream
 
-        class Slow:
+        class Held:
             requests = inner.requests
 
             def __call__(self, *args):
-                started.release()
-                gate.wait(10)
+                started.set()
+                release.wait()
                 return inner(*args)
-        self.upstream = Slow()
-        proxy = api_proxy.Proxy(
-            key_file=self.key, ledger=self.ledger, prices=PRICES,
-            ceiling_usd=1.0, upstream=self.upstream, run="r",
-            log_path=self.log, now=lambda: NOW, reserve_usd=0.6)
-        proxy.start()
-        self.addCleanup(proxy.stop)
+        self.upstream = Held()
+        return started, release
+
+    def test_a_request_without_max_tokens_is_refused(self):
+        proxy = self.start()
+        for bad in (None, 0, -1, "10", True, 1.5):
+            body = {"model": "claude-opus-5-5", "messages": []}
+            if bad is not None:
+                body["max_tokens"] = bad
+            status, text = self.post(proxy, body=body)
+            self.assertEqual(status, 400, bad)
+            self.assertIn("max_tokens", text)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_the_reserve_is_max_tokens_and_body_bytes_at_top_prices(self):
+        haiku = {"input": 0.10, "output": 0.50, "cache_write": 0.125,
+                 "cache_read": 0.01, "long_over_tokens": 100000,
+                 "long": {"input": 0.50, "output": 2.50, "cache_write": 0.625,
+                          "cache_read": 0.05}}
+        # The long tier's output (2.50) and cache write (0.625) are the top.
+        self.assertEqual(api_proxy.reserve_micro(haiku, 1000, 4000),
+                         4000 * 2.50 + 1000 * 0.625)
+        self.assertEqual(api_proxy.reserve_micro(PRICES["claude-opus-5-5"],
+                                                 3, 1), 50 + 38)
+
+    def test_in_flight_requests_reserve_their_maximum(self):
+        started, release = self.hold_upstream()
+        # Room for one reserve, not two.
+        proxy = self.start(ceiling=RESERVE * 1.5)
         first = threading.Thread(target=self.post, args=(proxy,))
         first.start()
-        started.acquire(timeout=10)
+        started.wait()
 
         status, text = self.post(proxy)
-        gate.set()
+        release.set()
         first.join()
 
         self.assertEqual(status, 403)
         self.assertIn("ceiling", text)
-        self.assertEqual(len(inner.requests), 1)
+        self.assertEqual(len(self.upstream.requests), 1)
 
-    def test_the_reserve_is_released_when_the_reply_ends(self):
-        proxy = api_proxy.Proxy(
-            key_file=self.key, ledger=self.ledger, prices=PRICES,
-            ceiling_usd=1.0, upstream=self.upstream, run="r",
-            log_path=self.log, now=lambda: NOW, reserve_usd=0.6)
-        proxy.start()
-        self.addCleanup(proxy.stop)
+    def test_another_runs_request_in_flight_is_reserved_too(self):
+        started, release = self.hold_upstream()
+        one = self.start(ceiling=RESERVE * 1.5, run="run-1")
+        other = self.start(ceiling=RESERVE * 1.5, run="run-2")
+        first = threading.Thread(target=self.post, args=(one,))
+        first.start()
+        started.wait()
+
+        status, text = self.post(other)
+        release.set()
+        first.join()
+
+        self.assertEqual(status, 403)
+        self.assertIn("ceiling", text)
+
+    def test_the_reserve_is_settled_by_the_cost_when_the_reply_ends(self):
+        proxy = self.start(ceiling=RESERVE * 1.5)
 
         for _ in range(3):
             status, _ = self.post(proxy)
             self.assertEqual(status, 200)
-        self.assertEqual(proxy.reserved, 0.0)
+        self.assertAlmostEqual(self.spent(), 3 * SSE_COST)
+
+    def test_a_refused_upstream_releases_the_reserve(self):
+        self.upstream.raises = ConnectionRefusedError("down")
+        proxy = self.start()
+
+        self.post(proxy)
+
+        self.assertEqual(self.spent(), 0.0)
+
+    def test_a_lost_upstream_reply_charges_the_reserve_and_poisons(self):
+        # The request went whole; the upstream may have billed it.
+        self.upstream.raises = api_proxy.UpstreamLost("reset")
+        proxy = self.start()
+
+        first, _ = self.post(proxy)
+        self.upstream.raises = None
+        second, _ = self.post(proxy)
+
+        self.assertEqual((first, second), (502, 503))
+        self.assertAlmostEqual(self.spent(), RESERVE)
+
+    def test_a_reservation_that_cannot_be_written_refuses_and_poisons(self):
+        proxy = self.start()
+
+        with mock.patch.object(api_credit, "reserve",
+                               side_effect=OSError("disk full")):
+            first, _ = self.post(proxy)
+        second, _ = self.post(proxy)
+
+        self.assertEqual((first, second), (503, 503))
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_reply_that_costs_more_than_its_reserve_poisons(self):
+        proxy = self.start()
+        small = dict(BODY, max_tokens=1)
+
+        self.post(proxy, body=small)
+        status, _ = self.post(proxy)
+
+        self.assertAlmostEqual(self.spent(), SSE_COST)
+        self.assertEqual(status, 503)
 
 
 class ClientBoundTest(ProxyCase):

@@ -9,11 +9,16 @@ later, and until then the period and the "resets" time printed here may be
 off. The account's own cost report needs an admin key, which this machine
 does not have (the standard key's reply to /v1/organizations/cost_report is
 401, Main 2026-11-07), so the spend is the cost that api_proxy.py priced
-from each reply's usage, one JSON row per reply. The proxy is the ledger's
-only writer (`record` is its call, not a command: a second writer would
-count a run's cost twice). The ledger covers only the calls foreman makes:
-spend by anything else on the account is not in it. When an admin key
-appears, the reader switches to the cost report.
+from each reply's usage. The proxy is the ledger's only writer (`record` and
+`reserve` are its calls, not commands: a second writer would count a run's
+cost twice). Its rows are JSON lines of two kinds: a reservation
+(`reserve_usd`, `id`), the most an admitted request can cost, and a cost
+(`cost_usd`, with `settles` naming the reservation it closes). The spend is
+every cost plus every reservation no cost settles, so a request in flight,
+or one whose proxy died, counts at its most. Writers and readers take the
+flock beside the ledger (`locked`). The ledger covers only the calls
+foreman makes: spend by anything else on the account is not in it. When an
+admin key appears, the reader switches to the cost report.
 
     api_credit.py read [--credit-usd 200]
 
@@ -25,6 +30,7 @@ reader exits 1 and says so (docs/rules/process/fail-no-answer.md).
 import argparse
 import contextlib
 import datetime
+import fcntl
 import json
 import math
 import os
@@ -36,6 +42,8 @@ LEDGER = "~/.cache/dcfs/anthropic_api_ledger.jsonl"
 CREDIT_USD = 200.0
 RENEWAL_DAY = 7
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+# Beside the ledger: the flock that orders its writers and readers.
+LOCK_SUFFIX = ".lock"
 
 
 class CreditError(Exception):
@@ -67,54 +75,117 @@ def period(now):
     return renewal(now.year, now.month - 1), this
 
 
+@contextlib.contextmanager
+def locked(path, shared=False):
+    """Holds a flock on the file LOCK_SUFFIX names beside the ledger `path`,
+    exclusive unless `shared`. It waits, with no timeout, for the holder to
+    let go: the kernel releases a flock when its descriptor closes, also
+    when its holder dies (flock(2),
+    https://man7.org/linux/man-pages/man2/flock.2.html; Python's
+    fcntl.flock blocks without LOCK_NB,
+    https://docs.python.org/3/library/fcntl.html#fcntl.flock)."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    fd = os.open(path + LOCK_SUFFIX, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def dollars(row, key, path, number):
+    value = row[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value) or value < 0:
+        raise CreditError("%s line %d: %s is not a number of dollars"
+                          % (path, number, key))
+    return float(value)
+
+
 def read_rows(path):
-    """The rows of the ledger as (time, cost) pairs."""
+    """The ledger as (costs, reserves, settled): costs and reserves are
+    lists of (time, dollars), reserves keyed by id, and settled is the set
+    of the ids a cost row settles."""
     try:
         with open(path, encoding="utf-8") as f:
             lines = f.readlines()
     except FileNotFoundError:
-        return []
+        return [], {}, set()
     except (OSError, UnicodeDecodeError) as e:
         raise CreditError(
             "cannot read %s: %s" % (path, type(e).__name__)) from None
-    rows = []
+    costs, reserves, settled = [], {}, set()
     for number, line in enumerate(lines, 1):
         try:
             row = json.loads(line)
-            cost = row["cost_usd"]
             when = parse_time(row["when"])
+            kind = "reserve_usd" if "reserve_usd" in row else "cost_usd"
+            amount = dollars(row, kind, path, number)
+            key = row["id"] if kind == "reserve_usd" else row.get("settles")
         except (ValueError, TypeError, KeyError):
             raise CreditError(
                 "%s line %d is not a cost row" % (path, number)) from None
-        if isinstance(cost, bool) or not isinstance(cost, (int, float)) \
-                or not math.isfinite(cost) or cost < 0:
-            raise CreditError(
-                "%s line %d: cost_usd is not a number of dollars"
-                % (path, number))
-        rows.append((when, float(cost)))
-    return rows
+        if not isinstance(key, str) and (kind == "reserve_usd"
+                                         or key is not None):
+            raise CreditError("%s line %d: the reservation id is not a "
+                              "string" % (path, number))
+        if kind == "reserve_usd":
+            reserves[key] = (when, amount)
+        else:
+            costs.append((when, amount))
+            if key is not None:
+                settled.add(key)
+    return costs, reserves, settled
 
 
 def spent(path, start, end):
-    """Dollars the ledger records from `start` up to `end`."""
-    return sum(cost for when, cost in read_rows(path)
+    """Dollars the ledger records from `start` up to `end`: every cost, and
+    the reserve of each reservation that no cost settles (a request in
+    flight, or one whose proxy died: the most it could cost stays
+    counted)."""
+    costs, reserves, settled = read_rows(path)
+    open_reserves = [entry for key, entry in reserves.items()
+                     if key not in settled]
+    return sum(cost for when, cost in costs + open_reserves
                if start <= when < end)
 
 
-def record(path, when, model, cost_usd, run):
-    """Appends one reply's cost to the ledger. Only api_proxy.py calls it."""
-    if not math.isfinite(cost_usd) or cost_usd < 0:
-        raise CreditError("cost_usd is not a number of dollars")
-    row = {"when": format_time(when), "model": model,
-           "cost_usd": cost_usd, "run": run}
+def append(path, row):
+    """Appends one row to the ledger with one write."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     line = (json.dumps(row, sort_keys=True) + "\n").encode()
-    # One write on an O_APPEND descriptor: concurrent runs do not interleave.
+    # One write on an O_APPEND descriptor: concurrent writers do not
+    # interleave. A short write leaves a torn row, which the reader refuses.
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
-        os.write(fd, line)
+        if os.write(fd, line) != len(line):
+            raise CreditError("a short write to the ledger")
     finally:
         os.close(fd)
+
+
+def check_dollars(amount):
+    if not math.isfinite(amount) or amount < 0:
+        raise CreditError("the amount is not a number of dollars")
+
+
+def reserve(path, when, model, reserve_usd, run, key):
+    """Appends a reservation: `reserve_usd` counts as spent until a cost row
+    settles `key`. Only api_proxy.py calls it, under `locked`."""
+    check_dollars(reserve_usd)
+    append(path, {"when": format_time(when), "model": model,
+                  "reserve_usd": reserve_usd, "run": run, "id": key})
+
+
+def record(path, when, model, cost_usd, run, settles=None):
+    """Appends one reply's cost, which settles the reservation `settles`.
+    Only api_proxy.py calls it."""
+    check_dollars(cost_usd)
+    row = {"when": format_time(when), "model": model, "cost_usd": cost_usd,
+           "run": run}
+    if settles is not None:
+        row["settles"] = settles
+    append(path, row)
 
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
@@ -138,7 +209,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         if not math.isfinite(args.credit_usd) or args.credit_usd <= 0:
             raise CreditError("--credit-usd is not a positive number")
         start, end = period(now)
-        used = spent(ledger, start, end)
+        with locked(ledger, shared=True):
+            used = spent(ledger, start, end)
     except CreditError as e:
         stderr.write("api_credit: %s\n" % e)
         return 1
