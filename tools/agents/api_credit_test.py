@@ -166,6 +166,88 @@ def up_to_root(path):
             pathlib.PurePosixPath(os.path.realpath(path)).parents]
 
 
+class ReconcileTest(unittest.TestCase):
+    """A console reading of the credit left may lower what the ledger
+    believes is left, to the reading less MARGIN_MICRO, and never raise
+    it."""
+
+    CEILING = 200.0
+    READ_AT = at("2026-11-09T00:00:00Z")
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+        self.margin = api_credit.MARGIN_MICRO / 1e6
+        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                          10.0, "r")
+
+    def left(self):
+        """What the ledger believes is left of the ceiling this period."""
+        start, end = api_credit.period(self.READ_AT)
+        return self.CEILING - api_credit.spent(self.ledger, start, end)
+
+    def reconcile(self, remaining_usd, read_at=READ_AT):
+        return api_credit.reconcile(self.ledger, round(remaining_usd * 1e6),
+                                    read_at, self.CEILING)
+
+    def test_a_reading_below_the_ledger_lowers_it(self):
+        self.reconcile(150.0)
+
+        self.assertAlmostEqual(self.left(), 150.0 - self.margin)
+
+    def test_a_reading_above_the_ledger_does_not_raise_it(self):
+        with open(self.ledger, "rb") as f:
+            before = f.read()
+
+        self.reconcile(190.0 + self.margin + 5.0)
+
+        with open(self.ledger, "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertAlmostEqual(self.left(), 190.0)
+
+    def test_rows_from_the_reading_on_count_on_top(self):
+        # The reading predates them; one at the reading's second may not
+        # be in it either.
+        api_credit.record(self.ledger, self.READ_AT, "m", 1.0, "r")
+        api_credit.record(self.ledger, at("2026-11-09T01:00:00Z"), "m", 5.0,
+                          "r")
+
+        self.reconcile(150.0)
+
+        self.assertAlmostEqual(self.left(), 150.0 - self.margin - 1.0 - 5.0)
+
+    def test_an_open_reservation_counts_on_top_once_settled_too(self):
+        # A request in flight at the reading: its cost may not be in it.
+        api_credit.reserve(self.ledger, at("2026-11-08T02:00:00Z"), "m", 20.0,
+                           "r", "id-1")
+
+        self.reconcile(150.0)
+        open_left = self.left()
+        api_credit.record(self.ledger, at("2026-11-09T01:00:00Z"), "m", 20.0,
+                          "r", settles="id-1")
+
+        self.assertAlmostEqual(open_left, 150.0 - self.margin - 20.0)
+        self.assertAlmostEqual(self.left(), 150.0 - self.margin - 20.0)
+
+    def test_the_ledger_runs_out_while_the_margin_remains(self):
+        self.reconcile(self.margin + 1.0)
+        one_dollar = self.left()
+        self.reconcile(0.0, read_at=at("2026-11-09T01:00:00Z"))
+
+        self.assertAlmostEqual(one_dollar, 1.0)
+        self.assertAlmostEqual(self.left(), -self.margin)
+
+    def test_a_reading_no_newer_than_the_last_correction_is_ignored(self):
+        self.reconcile(150.0)
+
+        for read_at in (self.READ_AT, at("2026-11-08T12:00:00Z")):
+            with self.subTest(read_at=read_at):
+                self.reconcile(100.0, read_at=read_at)
+
+                self.assertAlmostEqual(self.left(), 150.0 - self.margin)
+
+
 class DurableTest(unittest.TestCase):
 
     def setUp(self):

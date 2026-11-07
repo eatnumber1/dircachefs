@@ -27,6 +27,9 @@ admin key appears, the reader switches to the cost report.
 ledger, is no answer: the reader exits 1 and says so
 (docs/rules/process/fail-no-answer.md).
 
+Reconciled: a console reading of the credit left may lower what the
+ledger believes is left, never raise it (reconcile, MARGIN_MICRO).
+
 Poisoned: when a reply used what the price table lacks, when a reply costs
 (or could cost) more than its reserve, or when a ledger write fails, the
 proxy writes the reason to the marker beside the ledger (POISON_SUFFIX).
@@ -54,6 +57,18 @@ LEDGER = "~/.cache/dcfs/anthropic_api_ledger.jsonl"
 CREDIT_USD = 200.0
 RENEWAL_DAY = 7
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+# What a console reading of the credit left is lowered by before the ledger
+# takes it (reconcile), so the pool stops while this much is still left.
+# The docs do not give the order in which a promotional grant and a
+# purchased balance are drawn: they say only that a plan's monthly credits
+# are "Used first. Your monthly credits are spent before any credits
+# you've purchased.", and that purchased credits expire a year after
+# purchase (both read 2026-11-07):
+# https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans
+# https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-api-usage
+# So the ledger must not reach zero on a reading alone. $10 (5% of
+# CREDIT_USD) is chosen, pending a ruling.
+MARGIN_MICRO = 10_000_000
 # Beside the ledger: the flock that orders its writers and readers.
 LOCK_SUFFIX = ".lock"
 # Beside the ledger: the marker of a ledger that may count less than was
@@ -241,6 +256,52 @@ def record(path, when, model, cost_usd, run, settles=None):
     if settles is not None:
         row["settles"] = settles
     append(path, row)
+
+
+def reconcile(path, remaining_micro, read_at, ceiling_usd):
+    """Takes a console reading, `remaining_micro` micro-dollars of the
+    credit left as of `read_at`, into the ledger `path`: it may lower what
+    the ledger believes is left of `ceiling_usd`, to the reading less
+    MARGIN_MICRO, and never raises it. Returns the correction in dollars,
+    or None.
+
+    `read_at` is the time through which the reading counts usage: a cost
+    the console has not counted yet must be dated after it. Only the cost
+    rows dated before it count as in the reading; every other row, one at
+    `read_at` itself, a later one, or a reservation still open (its cost
+    may come after), counts on top of the correction, more than was
+    spent if the reading had it already, never less. A reading no newer
+    than the last correction is ignored: that one already took the costs
+    up to its own time. The correction is a cost row dated `read_at`,
+    which `spent` counts like any other."""
+    with locked(path):
+        costs, _, _ = read_rows(path)
+        last = latest_reading(path)
+        if last is not None and read_at <= last:
+            return None
+        start, _ = period(read_at)
+        before = sum(cost for when, cost in costs if start <= when < read_at)
+        left_micro = ceiling_usd * 1e6 - before * 1e6
+        target_micro = remaining_micro - MARGIN_MICRO
+        if left_micro <= target_micro:
+            return None
+        correction = math.ceil(left_micro - target_micro) / 1e6
+        append(path, {"when": format_time(read_at), "cost_usd": correction,
+                      "remaining_micro": remaining_micro})
+        return correction
+
+
+def latest_reading(path):
+    """The `when` of the latest correction row in the ledger (reconcile),
+    or None. read_rows has read the ledger whole first, so every row
+    parses."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f]
+    except FileNotFoundError:
+        return None
+    return max((parse_time(row["when"]) for row in rows
+                if "remaining_micro" in row), default=None)
 
 
 def poison(path, reason):
