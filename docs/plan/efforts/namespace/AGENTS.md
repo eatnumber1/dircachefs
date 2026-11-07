@@ -12,8 +12,8 @@ design note, S0a, S0b `5b0a94b27`, S6 and S1 `bcb5c3f85`.
 | Slice | What it does | State | Row |
 |---|---|---|---|
 | F332-S4 | btime representation, schema v7 (T14-T19 red first) | queued: first; the schema change is sequenced with durability by Brooks | F332 |
-| F332-S2 | btime refresh and comparison (T1-T13, T21-T25, T27, T28) | queued behind F332-S4 | F332 |
-| F332-S7 | btime seam case C7 (T20) | queued behind F332-S2 | F332 |
+| F332-S2 | btime refresh and comparison (T1-T13, T21-T25, T27, T28) | merged `4a3068e4`, ahead of S4 | F332 |
+| F332-S7 | btime seam case C7 (T20) | queued | F332 |
 | P6-S6 | T3 crash cases | queued | F329 |
 | P6-W | Whiteout fix (overlayfs guest) | queued | F321 |
 | P6-E | ENOSPC and EDQUOT during a rename | queued | F330 |

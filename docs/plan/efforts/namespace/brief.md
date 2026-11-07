@@ -44,11 +44,12 @@ slices; this effort carries them on.
 ## Order of work
 
 1. The open slices: F332's fix slices S4 (schema v7; its schema change is
-   sequenced with durability through Brooks), S2 and S7, in the
+   sequenced with durability through Brooks) and S7, in the
    [btime design](/docs/plan/notes/btime-design-2026-11-02.md)'s section 6
    order; then the P6 remainder: S6 (T3 crash cases, with Gray where a crash
    case touches the protocol), W (whiteout, row F321) and E (ENOSPC/EDQUOT
-   during a rename, row F330). P6-S4, P6-S5 and F332 S0b and S1 are merged (the
+   during a rename, row F330). F332 S2 merged as `4a3068e4`, ahead of S4.
+   P6-S4, P6-S5 and F332 S0b and S1 are merged (the
    [trial evidence packet](/docs/plan/notes/p6-trial-evidence-2026-11-04.md),
    section 1).
 2. Rows F475 (R13 across directories), F487 (extra backing reads after a
