@@ -276,10 +276,14 @@ def reconcile(path, remaining_micro, read_at, ceiling_usd):
     the reading had it already, never less. A reading older than the last
     correction is ignored: that one already took the costs up to its own
     time. The correction is a cost row dated `read_at`, which `spent`
-    counts like any other. `read_at` is taken to its whole second, as the
-    ledger stores every time (TIME_FORMAT): a cost row of that second may
-    have come after any part of it."""
-    read_at = read_at.replace(microsecond=0)
+    counts like any other. `read_at` is taken to UTC and to its whole
+    second, as the ledger stores every time (TIME_FORMAT, which says "Z"
+    whatever the offset): a cost row of that second may have come after
+    any part of it. A `read_at` with no offset is a TypeError: astimezone
+    would take it as local time."""
+    if read_at.utcoffset() is None:
+        raise TypeError("read_at has no UTC offset")
+    read_at = read_at.astimezone(UTC).replace(microsecond=0)
     with locked(path):
         costs, _, _ = read_rows(path)
         corrections = readings(path)

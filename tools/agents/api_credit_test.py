@@ -273,6 +273,17 @@ class ReconcileTest(unittest.TestCase):
 
         self.assertAlmostEqual(self.left(), 100.0 - self.margin)
 
+    def test_a_reading_at_another_offset_is_dated_its_utc_instant(self):
+        plus_two = datetime.timezone(datetime.timedelta(hours=2))
+
+        self.reconcile(150.0, read_at=self.READ_AT.astimezone(plus_two))
+
+        self.assertEqual(api_credit.readings(self.ledger)[0][0], self.READ_AT)
+
+    def test_a_reading_with_no_offset_is_refused(self):
+        with self.assertRaises(TypeError):
+            self.reconcile(150.0, read_at=self.READ_AT.replace(tzinfo=None))
+
     def test_a_reading_older_than_the_last_correction_is_ignored(self):
         self.reconcile(150.0)
 
