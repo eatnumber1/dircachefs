@@ -91,6 +91,7 @@ import copy
 import hmac
 import http.client
 import http.server
+import io
 import json
 import math
 import os
@@ -108,7 +109,8 @@ import api_credit  # noqa: E402
 
 UPSTREAM_HOST = "api.anthropic.com"
 # Bounds an upstream call that cannot say it is stuck
-# (docs/rules/style/no-timers.md); a model turn can take minutes.
+# (docs/rules/style/no-timers.md); a model turn can take minutes. A chosen
+# bound on waiting, not a measurement.
 UPSTREAM_TIMEOUT_S = 600
 # The API's own limit on a request body: "Messages API | 128 MB" and
 # "Token Counting API | 128 MB" ("Request size limits",
@@ -117,9 +119,12 @@ UPSTREAM_TIMEOUT_S = 600
 # body is held in memory and parsed whole, so up to MAX_CLIENTS of them
 # can be held at once.
 MAX_BODY = 128 * 1000 * 1000
-# A chosen size for one read of the upstream reply and one write to the
-# client; read1 returns less when less has arrived.
-CHUNK = 8192
+# The most read of the upstream reply, and written to the client, at once:
+# the io module's "default buffer size used by the module's buffered I/O
+# classes" (https://docs.python.org/3/library/io.html,
+# io.DEFAULT_BUFFER_SIZE, read 2026-11-07); read1 returns "up to size"
+# bytes, less when less has arrived.
+CHUNK = io.DEFAULT_BUFFER_SIZE
 MESSAGES = "/v1/messages"
 COUNT_TOKENS = "/v1/messages/count_tokens"
 ALLOWED_QUERIES = ("", "beta=true")
@@ -130,11 +135,12 @@ PASSED_HEADERS = ("content-type", "accept", "anthropic-version",
 # A drop of a client that goes silent before it has sent a request: it
 # cannot signal, and an unauthenticated local client could hold a thread.
 # 60 seconds is a chosen bound on that hold, and on how long stop() can
-# wait for such a client.
+# wait for such a client: a bound on waiting, not a measurement.
 CLIENT_TIMEOUT_S = 60
-# A chosen bound on the connections served at once (each is a thread): a
-# CLI runs a handful of requests in parallel, and a local user who opens
-# more holds no more than this.
+# A bound on the connections served at once (each is a thread): a CLI
+# runs a handful of requests in parallel, and a local user who opens more
+# holds no more than this. 32 is chosen, pending a ruling: no contract or
+# measurement gives it.
 MAX_CLIENTS = 32
 KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 # Reply headers passed back: a client that retries needs them.
@@ -227,9 +233,13 @@ TOOL_SYSTEM_TOKENS = 804
 SMALL_TOOL_TOKENS = 1000
 SMALL_TOOLS = ("bash_", "text_editor_")
 TOOL_SET_TOKENS = 7500
-# A chosen cap on a prompt, the largest context window of a model the
-# table prices: a longer prompt is refused unbilled. api_prices.py does
-# not hold each model's window, so the largest serves for all.
+# The cap on a prompt, the context window: "Claude 4.6 and later models
+# (except Claude Haiku 5.5) ... include the full 1M token context window"
+# (https://platform.claude.com/docs/en/about-claude/pricing, "Long
+# context pricing", read 2026-11-07), and a prompt longer than its window
+# is taken to be refused, unbilled. For Claude Haiku 5.5 the page gives
+# prices by prompt length, over and under 100,000 tokens, but no window:
+# the cap is applied to it as an assumption.
 MAX_PROMPT_TOKENS = 1_000_000
 
 
