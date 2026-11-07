@@ -3478,7 +3478,9 @@ filegroup(
 style_findings_here()
 
 # Every refusal of qemu_test, qemu_test_matrix and qemu_cc_test (step 25.56).
-refusals_test_suite(name = "refusals_test")
+refusals_test_suite(
+    name = "refusals_test",
+)
 
 qemu_cc_test(
     name = "memory_selection_test_unit_fixture_test",

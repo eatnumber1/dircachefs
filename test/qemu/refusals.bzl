@@ -86,3 +86,11 @@ def qemu_cc_test_refusal(name, size, timeout):
     if size == None or timeout == None:
         return "qemu_cc_test(%s): %s" % (name, _TIER)
     return None
+
+def virtio_devices(disks, ram_disks, rootfs, systemd_image, flight_check):
+    """The virtio-mmio devices a guest receives (stub: counts nothing)."""
+    return []
+
+def device_refusal(label, devices, known):
+    """Why a target needing `devices` is refused (stub: refuses nothing)."""
+    return None

@@ -8,11 +8,13 @@ One skylib unit test per refusal, each asserting the exact message
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load(
     "//test/qemu:refusals.bzl",
+    "device_refusal",
     "initramfs_refusal",
     "mem_refusal",
     "qemu_cc_test_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
+    "virtio_devices",
 )
 
 _OK = {
@@ -212,6 +214,96 @@ def _cc_test_tier_impl(ctx):
     asserts.equals(env, expected, qemu_cc_test_refusal("c", "small", None))
     return unittest.end(env)
 
+_VDC = ("vdc", "ext4", "64")
+_SDA = ("sda", "ext4", "64")
+
+def _devices(**overrides):
+    args = {
+        "disks": [],
+        "flight_check": None,
+        "ram_disks": False,
+        "rootfs": None,
+        "systemd_image": None,
+    }
+    args.update(overrides)
+    return virtio_devices(**args)
+
+def _devices_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # The coverage disk is on every target (coverage.bzl:coverage_args).
+    asserts.equals(env, ["coverage disk"], _devices())
+    asserts.equals(
+        env,
+        ["vda filler", "vdb", "coverage disk"],
+        _devices(disks = [_VDB]),
+    )
+    asserts.equals(
+        env,
+        ["vda filler", "vdb", "vdc", "rootfs", "coverage disk"],
+        _devices(disks = [_VDB, _VDC], rootfs = "//:r"),
+    )
+    asserts.equals(
+        env,
+        ["vda filler", "filler1", "vdc", "coverage disk"],
+        _devices(disks = [_VDC]),
+    )
+    asserts.equals(
+        env,
+        [
+            "virtio-scsi controller",
+            "systemd image",
+            "virtio console",
+            "coverage disk",
+        ],
+        _devices(
+            disks = [_SDA],
+            systemd_image = "//:s",
+            flight_check = "//:f",
+        ),
+    )
+    asserts.equals(
+        env,
+        ["coverage disk"],
+        _devices(disks = [_VDB], ram_disks = True),
+    )
+    return unittest.end(env)
+
+def _device_limit_impl(ctx):
+    env = unittest.begin(ctx)
+    four = ["a", "b", "c", "coverage disk"]
+    five = ["vda filler", "vdb", "vdc", "rootfs", "coverage disk"]
+    asserts.equals(env, None, device_refusal("//t:x", four, {}))
+    asserts.equals(env, None, device_refusal("//t:x", five, {"//t:x": 5}))
+    asserts.equals(
+        env,
+        "//t:x needs 5 virtio-mmio devices and is listed at 6 in " +
+        "test/qemu/device_limit.bzl: lower the entry to 5",
+        device_refusal("//t:x", five, {"//t:x": 6}),
+    )
+    asserts.equals(
+        env,
+        "//t:x needs 5 virtio-mmio devices (vda filler, vdb, vdc, rootfs, " +
+        "coverage disk), more than the 4 a microvm guest has: the fifth " +
+        "collides with the RTC (genirq: Flags mismatch irq 8); move disks " +
+        "behind the virtio-scsi controller, or list the target in " +
+        "test/qemu/device_limit.bzl",
+        device_refusal("//t:x", five, {}),
+    )
+    asserts.equals(
+        env,
+        "//t:x needs 6 virtio-mmio devices, more than the 5 the known list " +
+        "(test/qemu/device_limit.bzl) allows it: the list only shrinks",
+        device_refusal("//t:x", five + ["more"], {"//t:x": 5}),
+    )
+    asserts.equals(
+        env,
+        "//t:x needs 4 virtio-mmio devices and is listed in " +
+        "test/qemu/device_limit.bzl: remove it from the list",
+        device_refusal("//t:x", four, {"//t:x": 5}),
+    )
+    return unittest.end(env)
+
 # unittest.make calls rule(), which only works at the top of a .bzl.
 _accepts_plain_call_test = unittest.make(_accepts_plain_call_impl)
 _accepts_ram_disk_call_test = unittest.make(_accepts_ram_disk_call_impl)
@@ -231,6 +323,8 @@ _mem_test = unittest.make(_mem_impl)
 _matrix_no_disks_test = unittest.make(_matrix_no_disks_impl)
 _matrix_tiers_test = unittest.make(_matrix_tiers_impl)
 _cc_test_tier_test = unittest.make(_cc_test_tier_impl)
+_devices_test = unittest.make(_devices_impl)
+_device_limit_test = unittest.make(_device_limit_impl)
 
 _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
@@ -251,6 +345,8 @@ _TESTS = {
     "matrix_no_disks": _matrix_no_disks_test,
     "matrix_tiers": _matrix_tiers_test,
     "cc_test_tier": _cc_test_tier_test,
+    "devices": _devices_test,
+    "device_limit": _device_limit_test,
 }
 
 def refusals_test_suite(name):
