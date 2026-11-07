@@ -2150,15 +2150,18 @@ def claude_session_id(events):
 # bash_guard's refusals name the permitted alternative (its message ends
 # "Fix: ..."): the agent complies and goes on (Main, 2026-11-03: a refusal
 # whose fix is to comply is the foreman's to settle).
-COMPLY_REFUSAL = re.compile(r"bash_guard: refused \((rule-[A-Za-z0-9_-]+)")
+COMPLY_REFUSAL = re.compile(
+    r"hook error: \[bash_guard\.py\]: bash_guard: refused "
+    r"\((rule-[A-Za-z0-9_-]+)[^\n]* Fix: ")
 
 
 def comply_refusals(event):
     """{tool_use_id: rule} of the comply refusals in one stream event: an
     is_error tool_result of a user event whose text carries bash_guard's
-    `bash_guard: refused (rule-NAME`. The result event's permission_denials
-    name a refused call by tool_use_id only (turns.jsonl), so the text is
-    found here and joined by that id. Any other shape is no comply refusal.
+    `hook error: [bash_guard.py]: bash_guard: refused (rule-NAME` and a
+    `Fix:`. The result event's permission_denials name a refused call by
+    tool_use_id only (turns.jsonl), so the text is found here and joined
+    by that id. Any other shape is no comply refusal.
     """
     found = {}
     content = (event.get("message") or {}).get("content")

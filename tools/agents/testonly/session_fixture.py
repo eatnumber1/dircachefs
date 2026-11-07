@@ -124,7 +124,7 @@ if kind == "claude":
         "command": "rm -rf x"}}] if deny else []
     if comply:
         # The shape of a real turns.jsonl: the refusal is the text of an
-        # is_error tool_result; the result's permission_denials names the
+        # is_error tool_result; the result's permission_denials name the
         # call only (tool_name, tool_use_id, tool_input).
         emit({"type": "user", "message": {"role": "user", "content": [{
             "type": "tool_result", "is_error": True,

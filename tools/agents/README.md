@@ -2771,9 +2771,10 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   Claude `result` with `is_error` or `permission_denials`, an agy `result`
   with status `ERROR`, an opencode error event and a non-zero exit are such
   failures. A denial that is a comply refusal of `bash_guard` is not. Its
-  text is in a tool_result with `is_error` that carries
-  `bash_guard: refused (rule-NAME`; the result's `permission_denials` hold
-  no text, so the two are joined by `tool_use_id`. The refusal names the
+  text is in a tool_result with `is_error` that carries the hook's
+  `hook error: [bash_guard.py]: bash_guard: refused (rule-NAME` and a
+  `Fix:`; the result's `permission_denials` hold no text, so the two are
+  joined by `tool_use_id`. The refusal names the
   permitted alternative, so the agent goes on, and the drain log gets
   `comply refusal rule-NAME, turn continues` once per refusal. Any other
   denial, or one of unknown shape, fails the turn.
