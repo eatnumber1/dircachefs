@@ -692,11 +692,28 @@ class InboxTest(unittest.TestCase):
         with open(state, "w", encoding="utf-8") as f:
             json.dump(saved, f)
 
-    def test_an_interactive_session_gets_no_turn_and_keeps_its_messages(self):
+    def test_a_send_to_an_interactive_session_fails_loudly(self):
+        # Main 100 (Brooks lost 8 messages and 3 hours to an inbox nothing
+        # reads): the send is refused, not queued, until F520 stage 2.
         state, fake = self.coordinator()
         self.set_mode(state, "interactive")
 
         done = self.send(state, fake, "m1")
+
+        self.assertEqual(done.returncode, 3, done.stderr)
+        self.assertIn("use SendMessage to", done.stderr)
+        self.assertEqual(done.stdout, "")
+        fixture.wait_drained(state)
+        self.assertEqual(fixture.calls(fake), [])
+        self.assertEqual(fixture.inbox_names(state), [])
+
+    def test_a_sweep_leaves_messages_queued_before_the_mark(self):
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        foreman_session.queue(files, "m1")
+        self.set_mode(state, "interactive")
+
+        done = self.send(state, fake)
 
         self.assertEqual(done.returncode, 0, done.stderr)
         fixture.wait_drained(state)
@@ -706,9 +723,11 @@ class InboxTest(unittest.TestCase):
     def test_messages_kept_for_an_interactive_session_are_read_once_headless(
             self):
         state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        foreman_session.queue(files, "m1")
+        foreman_session.queue(files, "m2")
         self.set_mode(state, "interactive")
-        self.send(state, fake, "m1")
-        self.send(state, fake, "m2")
+        self.send(state, fake)
         self.set_mode(state, None)
 
         self.send(state, fake)
@@ -724,20 +743,20 @@ class InboxTest(unittest.TestCase):
         first = self.start_send(state, fake, "m1")
         fixture.wait_held(self, fake)
         self.set_mode(state, "interactive")
-        self.assertEqual(self.send(state, fake, "m2").returncode, 0)
+        self.assertEqual(self.send(state, fake, "m2").returncode, 3)
         fixture.release_turn(fake)
         self.assertEqual(first.wait(), 0)
         fixture.wait_drained(state)
 
         turn, = fixture.calls(fake)
         self.assertIn("m1", turn["text"])
-        self.assertEqual(len(fixture.inbox_names(state)), 1)
+        self.assertEqual(fixture.inbox_names(state), [])
 
     def test_a_mark_removed_as_the_drainer_releases_is_not_missed(self):
         state, fake = self.coordinator()
-        self.set_mode(state, "interactive")
-        self.assertEqual(self.send(state, fake, "m1").returncode, 0)
         files = foreman_session.Files(state)
+        foreman_session.queue(files, "m1")
+        self.set_mode(state, "interactive")
         lock = foreman_session.try_lock(files)
         bins = {"opencode": fake, "claude": fake, "agy": fake}
         real = foreman_session.interactive
@@ -770,14 +789,14 @@ class InboxTest(unittest.TestCase):
 
     def test_a_send_scans_after_it_queued_its_message(self):
         state, fake = self.coordinator()
-        self.set_mode(state, "interactive")
         seen = []
 
         def after_event(cache_dir, environ):
             seen.append((cache_dir, environ, fixture.inbox_names(state)))
 
         with unittest.mock.patch.object(
-                liveness_scan, "after_event", after_event):
+                liveness_scan, "after_event", after_event), \
+                unittest.mock.patch.object(foreman_session, "kick"):
             status = foreman_session.main(
                 [state, "m1", "--claude-bin", fake], self.environ)
 
@@ -789,9 +808,9 @@ class InboxTest(unittest.TestCase):
 
     def test_a_drainer_scans_after_each_batch(self):
         state, fake = self.coordinator()
-        self.set_mode(state, "interactive")
-        self.assertEqual(self.send(state, fake, "m1").returncode, 0)
-        self.set_mode(state, None)
+        with unittest.mock.patch.object(foreman_session, "kick"):
+            self.assertEqual(foreman_session.main(
+                [state, "m1", "--claude-bin", fake], self.environ), 0)
         files = foreman_session.Files(state)
         lock = foreman_session.try_lock(files)
         bins = {"opencode": fake, "claude": fake, "agy": fake}
