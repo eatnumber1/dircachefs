@@ -164,6 +164,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/descriptive-names.md)
 - The order of work is README.md's Queue section (russ, 2026-10-11).
   [process](/docs/rules/process/order-of-work.md)
+- russ's Claude Console cookies are read only by the tool made for them (russ,
+  2026-11-07: "Make a tool that I can put my cookies in to read it. This won't
+  be bypassing any rules since it's my cookies and I'll be installing them.");
+  agents never print or copy them.
+  [process](/docs/rules/process/console-cookies-through-the-tool.md)
 - Within the order of work, tests, formal models and tooling come before the
   feature work they serve, and a step that proves a property missing comes
   before the step that adds it (russ, 2026-10-19).

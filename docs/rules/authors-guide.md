@@ -504,6 +504,8 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Non-reproducible failures
   ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md)
 - [No way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
+- [russ's Console cookies only through their
+  tool](/docs/rules/process/console-cookies-through-the-tool.md)
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
 - [Borrowed files in full](/docs/rules/process/borrowed-files-in-full.md)
 

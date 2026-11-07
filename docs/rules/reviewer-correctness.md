@@ -241,6 +241,8 @@ the guide. A rule a check enforces is in
 ## How the orchestrator works with russ
 
 - [No way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
+- [russ's Console cookies only through their
+  tool](/docs/rules/process/console-cookies-through-the-tool.md)
 
 ## 1.6b No intentional crashes
 
