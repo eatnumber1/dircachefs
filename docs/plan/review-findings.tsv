@@ -1755,3 +1755,11 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-06	F511	29	dcfs-style-reviewer/opus/medium	nit	style-other	plain-english	docs/rules/checklist-coder.md:56	'script kept outside the repository' did not match the rule's subject, scratch	no	fixed 26d15718
 2026-11-06	F511	30	dcfs-style-reviewer/claude-opus-5-5/medium	should	contract-claim	rules-review	docs/rules/style/kernel-citation-form.md:27	attribution left out 'the rules foreman', so a reader could not tell it is not russ's word	no	fixed e2584a7c
 2026-11-06	F511	30	dcfs-style-reviewer/claude-opus-5-5/medium	nit	style-other	plain-english	docs/rules/style/kernel-citation-form.md:27	'decoy D01' is the screening corpus's private term	no	fixed e2584a7c
+2026-11-07	F617	1	dcfs-reviewer/gemini-4-argon-high/high	none				rules and style first pass, clean		
+2026-11-07	F617	2	dcfs-reviewer/claude-opus-5-5/medium	should	contract-claim	rules-review	docs/rules/process/bar-is-the-job.md:21	gloss not marked as a reading and kept one direction of 'not the worker' (dropped: not lowered to fit a cheap model)	no	fixed 5574a5dc
+2026-11-07	F617	2	dcfs-reviewer/claude-opus-5-5/medium	should	contract-claim	rules-review	docs/rules/process/bar-is-the-job.md:13	index_text carried the same unmarked one-direction reading	no	fixed 5574a5dc
+2026-11-07	F617	2	dcfs-reviewer/claude-opus-5-5/medium	nit	style-other	plain-english	docs/rules/process/model-choice.md:28	link sentence wordy	no	fixed 5574a5dc
+2026-11-07	F617	3	dcfs-reviewer/claude-opus-5-5/medium	should	contract-claim	rules-review	docs/rules/process/bar-is-the-job.md:16	scope narrowed to screens though russ made it the standing rule for model evaluation	no	fixed 9e967922
+2026-11-07	F617	4	dcfs-reviewer/claude-opus-5-5/medium	nit	contract-claim	rules-review	docs/rules/process/bar-is-the-job.md:13	index_text put Church's reading before russ's attribution, unmarked	no	fixed ffbe1e41
+2026-11-07	F617	4	dcfs-reviewer/claude-opus-5-5/medium	nit	style-other	plain-english	docs/rules/process/model-choice.md:29	pointer said 'set by' where russ said 'based on'	no	fixed ffbe1e41
+2026-11-07	F617	4	dcfs-reviewer/claude-opus-5-5/medium	nit	style-other	rules-review	docs/plan/followups.tsv:520	row F617 still described the narrow screen-only scope	no	fixed ffbe1e41
