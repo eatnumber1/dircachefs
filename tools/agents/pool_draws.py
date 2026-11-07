@@ -36,8 +36,13 @@ STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 def agent_of(session):
     """The agent column of a session, as cost_data.pool_label wants it: the
-    backend foreman recorded in tokens.json (foreman.session_backend)."""
-    return cost_data.BACKEND_AGENTS[foreman.session_backend(session)]
+    backend foreman recorded in tokens.json (foreman.session_backend). A
+    backend cost_data does not know is a ValueError, which draws turns into a
+    note on that run."""
+    backend = foreman.session_backend(session)
+    if backend not in cost_data.BACKEND_AGENTS:
+        raise ValueError("unknown backend %r" % backend)
+    return cost_data.BACKEND_AGENTS[backend]
 
 
 def stamp(seconds):
