@@ -14,6 +14,8 @@ from unittest import mock
 import api_credit
 
 UTC = datetime.timezone.utc
+# A part of a second: the ledger's times are whole seconds.
+FRACTION = datetime.timedelta(milliseconds=300)
 
 
 def at(text):
@@ -237,6 +239,39 @@ class ReconcileTest(unittest.TestCase):
 
         self.assertAlmostEqual(one_dollar, 1.0)
         self.assertAlmostEqual(self.left(), -self.margin)
+
+    def test_a_cost_in_a_fractional_readings_second_counts_on_top(self):
+        # The ledger keeps whole seconds: the cost's row says READ_AT,
+        # though it may have come after 0.3 s past it.
+        api_credit.record(self.ledger, self.READ_AT, "m", 1.0, "r")
+
+        self.reconcile(150.0, read_at=self.READ_AT + FRACTION)
+
+        self.assertAlmostEqual(self.left(), 150.0 - self.margin - 1.0)
+
+    def test_fractional_readings_of_one_second_are_of_that_second(self):
+        self.reconcile(150.0, read_at=self.READ_AT
+                       + datetime.timedelta(milliseconds=700))
+
+        self.reconcile(100.0, read_at=self.READ_AT + FRACTION)
+
+        self.assertAlmostEqual(self.left(), 100.0 - self.margin)
+
+    def test_a_newer_reading_counts_the_costs_after_the_last(self):
+        self.reconcile(150.0)
+        api_credit.record(self.ledger, at("2026-11-09T01:00:00Z"), "m", 5.0,
+                          "r")
+
+        self.reconcile(140.0, read_at=at("2026-11-09T02:00:00Z"))
+
+        self.assertAlmostEqual(self.left(), 140.0 - self.margin)
+
+    def test_a_higher_reading_after_a_lower_of_its_second_adds_nothing(self):
+        self.reconcile(100.0)
+
+        self.reconcile(150.0)
+
+        self.assertAlmostEqual(self.left(), 100.0 - self.margin)
 
     def test_a_reading_older_than_the_last_correction_is_ignored(self):
         self.reconcile(150.0)
