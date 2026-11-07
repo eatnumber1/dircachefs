@@ -451,13 +451,17 @@ def unpriced_usage(usage):
     return False
 
 
+def is_count(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def merge_usage(total, usage):
     """Copies the priced counts of `usage` into `total`; False if one is
     neither an integer nor null, a count the reply did not give."""
     whole = True
     for key in USAGE_KEYS:
         value = usage.get(key)
-        if isinstance(value, int) and not isinstance(value, bool):
+        if is_count(value):
             total[key] = value
         elif value is not None:
             whole = False
@@ -476,8 +480,9 @@ class UsageReader:
         self.streamed = streamed
         self.usage = {}
         self.final = False
-        # True once a whole usage gave the prompt's input_tokens as an
-        # integer (message_start's does): what the prompt cost is known.
+        # True once a whole usage, with none malformed before it, gave the
+        # prompt's input_tokens as an integer (message_start's does): what
+        # the prompt cost is known.
         self.prompt_seen = False
         self.malformed = False
         self.unpriced = False
@@ -512,7 +517,9 @@ class UsageReader:
             return
         if not merge_usage(self.usage, usage):
             self.malformed = True
-        elif "input_tokens" in self.usage:
+        elif not self.malformed and is_count(usage.get("input_tokens")):
+            # From the usage just read, whole, with none malformed before:
+            # the running total also holds counts of a malformed usage.
             self.prompt_seen = True
         self.unpriced = self.unpriced or unpriced_usage(usage)
         self.final = self.final or final

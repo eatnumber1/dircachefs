@@ -1129,9 +1129,17 @@ class ReserveTest(ProxyCase):
             {"role": "user", "content": "go"}]}
         no_input = self.started({"output_tokens": 1})
         null_input = self.started({"input_tokens": None, "output_tokens": 1})
+        # A malformed message_start, then a whole message_delta: the
+        # prompt's cache reads were never seen.
+        malformed_start = self.started(
+            {"input_tokens": 10, "cache_read_input_tokens": "x",
+             "output_tokens": 1}) + (
+            'event: message_delta\ndata: {"type":"message_delta",'
+            '"usage":{"output_tokens":5}}\n\n')
         for body, how in ((self.THINKING, "reset"), (self.THINKING, "cut"),
                           (redacted, "reset"), (self.THINKING, no_input),
-                          (self.THINKING, null_input)):
+                          (self.THINKING, null_input),
+                          (self.THINKING, malformed_start)):
             with self.subTest(how=how, body=body):
                 self.setUp()
 
