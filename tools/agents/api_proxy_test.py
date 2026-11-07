@@ -539,25 +539,47 @@ class FailurePathTest(ProxyCase):
 
         self.assertAlmostEqual(self.spent(), SSE_COST)
 
+    def assert_charged_the_reserve_and_not_poisoned(self, proxy):
+        self.post_cut(proxy)
+        self.assertAlmostEqual(self.spent(), RESERVE)
+        # A routine break (an overloaded_error mid-stream, a reset, the
+        # upstream timeout) does not stop the next request.
+        self.upstream.body, self.upstream.fail = SSE, None
+        status, _ = self.post(proxy)
+        self.assertEqual(status, 200)
+
     def test_a_reply_that_ends_before_its_usage_charges_the_reserve(self):
         # Only message_start arrives: the final output count is unknown.
         self.upstream.body = SSE.split("event: message_delta")[0]
         self.upstream.fail = http.client.IncompleteRead(b"")
-        proxy = self.start()
 
-        self.post_cut(proxy)
-        status, text = self.post(proxy)
-
-        self.assertAlmostEqual(self.spent(), RESERVE)
-        self.assertEqual(status, 503)
-        self.assertEqual(len(self.upstream.requests), 1)
+        self.assert_charged_the_reserve_and_not_poisoned(self.start())
 
     def test_a_usage_that_is_not_an_object_charges_the_reserve(self):
         self.upstream.body = SSE.replace('"usage":{"output_tokens":500}',
                                          '"usage":[500]')
-        proxy = self.start()
+
+        self.assert_charged_the_reserve_and_not_poisoned(self.start())
+
+    def test_a_count_that_is_not_an_integer_charges_the_reserve(self):
+        self.upstream.body = SSE.replace('"usage":{"output_tokens":500}',
+                                         '"usage":{"output_tokens":"500"}')
+
+        self.assert_charged_the_reserve_and_not_poisoned(self.start())
+
+    def test_a_model_whose_price_went_charges_the_reserve_and_poisons(self):
+        prices = {"claude-opus-5-5": PRICES["claude-opus-5-5"]}
+        inner = self.upstream
+
+        def drop_price(*args):
+            # The price goes between admission and the reply.
+            prices.clear()
+            return inner(*args)
+        self.upstream = drop_price
+        proxy = self.start(prices=prices)
 
         self.post_cut(proxy)
+        prices.update(PRICES)
         status, _ = self.post(proxy)
 
         self.assertAlmostEqual(self.spent(), RESERVE)
@@ -807,17 +829,17 @@ class ReserveTest(ProxyCase):
 
         self.assertEqual(self.spent(), 0.0)
 
-    def test_a_lost_upstream_reply_charges_the_reserve_and_poisons(self):
+    def test_a_lost_upstream_reply_charges_the_reserve(self):
         # The request went whole; the upstream may have billed it.
         self.upstream.raises = api_proxy.UpstreamLost("reset")
         proxy = self.start()
 
         first, _ = self.post(proxy)
+        self.assertAlmostEqual(self.spent(), RESERVE)
         self.upstream.raises = None
         second, _ = self.post(proxy)
 
-        self.assertEqual((first, second), (502, 503))
-        self.assertAlmostEqual(self.spent(), RESERVE)
+        self.assertEqual((first, second), (502, 200))
 
     def test_a_reservation_that_cannot_be_written_refuses_and_poisons(self):
         proxy = self.start()

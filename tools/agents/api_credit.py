@@ -27,16 +27,16 @@ admin key appears, the reader switches to the cost report.
 ledger, is no answer: the reader exits 1 and says so
 (docs/rules/process/fail-no-answer.md).
 
-Poisoned: when the proxy charges a request whose cost it cannot know (its
-usage was not seen whole, or it used what the price table lacks), when a
-reply costs more than its reserve, or when a ledger write fails, it writes
+Poisoned: when a reply used what the price table lacks, when a reply
+costs more than its reserve, or when a ledger write fails, the proxy writes
 the reason to the marker beside the ledger (POISON_SUFFIX). From then on
 every proxy on that ledger refuses with 503, and `read` exits 1, since the
-ledger may count less than was spent (or, where a reserve was charged,
-more). A human clears it: read the reason and the proxy logs, set the
-ledger right by hand against the console's usage page (correct or add the
-cost row of each request in doubt, keeping one row per line), and only then
-delete the marker.
+ledger may count less than was spent. (A reply whose usage was not seen
+whole is charged its reserve, which counts more, and poisons nothing.) A
+human clears it: read the reason and the proxy logs, set the ledger right
+by hand against the console's usage page (correct or add the cost row of
+each request in doubt, keeping one row per line), and only then delete the
+marker.
 """
 
 import argparse

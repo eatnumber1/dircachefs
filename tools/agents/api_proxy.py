@@ -49,9 +49,12 @@ What it does, and refuses:
   same way. A client that leaves does not end the charge: the upstream reply
   is still read to its end, with nothing more sent to the client, since its
   usage comes last. A charged reply that ends before its whole usage is
-  seen (the upstream breaks off, or a usage is not an object) is charged
-  its reserve, or the cost seen if that is more, and poisons the proxy: the
-  ledger may count more than was spent, never less. stop() waits for each
+  seen (an overloaded_error mid-stream, a reset, the upstream timeout, or a
+  usage that is malformed) is charged its reserve, or the cost seen if that
+  is more: the ledger may count more than was spent, never less. Such a
+  break is routine, so it does not poison the proxy; only what makes the
+  ledger untrustworthy does (a ledger write that fails, a reply over its
+  reserve, a usage the table does not price). stop() waits for each
   request in flight to be charged.
 - The ceiling: a request must name max_tokens, and its reserve is the most
   it can cost (reserve_micro: max_tokens at the model's highest output price
@@ -149,7 +152,6 @@ COUNTED_ELSEWHERE = {"cache_creation": ("ephemeral_5m_input_tokens",),
                      "output_tokens_details": ("thinking_tokens",)}
 # Why a reply poisons the proxy.
 UNPRICED = "a reply used what the price table lacks"
-UNKNOWN = "a reply ended before its whole usage was seen"
 OVER_RESERVE = "a reply cost more than its reserve"
 USAGE_KEYS = ("input_tokens", "output_tokens",
               "cache_creation_input_tokens", "cache_read_input_tokens")
@@ -263,10 +265,16 @@ def unpriced_usage(usage):
 
 
 def merge_usage(total, usage):
+    """Copies the priced counts of `usage` into `total`; False if one is
+    neither an integer nor null, a count the reply did not give."""
+    whole = True
     for key in USAGE_KEYS:
         value = usage.get(key)
         if isinstance(value, int) and not isinstance(value, bool):
             total[key] = value
+        elif value is not None:
+            whole = False
+    return whole
 
 
 class UsageReader:
@@ -274,7 +282,8 @@ class UsageReader:
     stream (message_start, then message_delta, whose counts are cumulative)
     or one JSON body. `final` is True once the reply's whole usage is known:
     a stream's message_delta usage, or a whole body's usage. A usage that is
-    not an object leaves the reply's cost unknown (`malformed`)."""
+    not an object, or a priced count that is not an integer, leaves the
+    reply's cost unknown (`malformed`)."""
 
     def __init__(self, streamed):
         self.streamed = streamed
@@ -311,7 +320,8 @@ class UsageReader:
         if not isinstance(usage, dict):
             self.malformed = True
             return
-        merge_usage(self.usage, usage)
+        if not merge_usage(self.usage, usage):
+            self.malformed = True
         self.unpriced = self.unpriced or unpriced_usage(usage)
         self.final = self.final or final
 
@@ -413,10 +423,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         not known."""
         if self.reservation is None:
             return
-        if self.sent:
-            self.charge(self.reservation.usd, UNKNOWN)
-        else:
-            self.charge(0.0)
+        self.charge(self.reservation.usd if self.sent else 0.0)
 
     def charge(self, cost, poison=None):
         self.server.proxy.settle(self.reservation, cost, poison)
@@ -521,12 +528,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.charge(0.0)
         elif self.reservation is not None:
             seen = price_cost(proxy.prices, model, reader.usage)
-            if reader.final and not reader.malformed:
+            if seen is None:
+                # The model lost its price after admission: the table can
+                # no longer be trusted.
+                self.charge(self.reservation.usd, UNPRICED)
+            elif reader.final and not reader.malformed:
                 self.charge(seen, UNPRICED if reader.unpriced else None)
             else:
-                # The usage is unknown: charge what bounds the request and
-                # stop, so the ledger never counts less than was spent.
-                self.charge(max(seen, self.reservation.usd), UNKNOWN)
+                # The usage is unknown, a routine break (an overloaded_error
+                # mid-stream, a reset, the upstream timeout): charge what
+                # bounds the request, so the ledger never counts less than
+                # was spent, and go on.
+                self.charge(max(seen, self.reservation.usd))
         proxy.note("%s %s -> %d" % (
             self.command, self.path.split("?")[0], reply.status))
 
