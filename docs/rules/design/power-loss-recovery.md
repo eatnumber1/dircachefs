@@ -110,8 +110,8 @@ fsync (`fs/f2fs/file.c:474-475`, same version), and it is not read-only, so
 the `fstatvfs` guard does not see it. Which kernel it is comes from its
 release (`uname`) and which filesystem from the source's `f_type`, both read
 once at the start (`SyncfsFailsOnStoppedSource`): no probe can stop the
-user's filesystem to ask. No 6.12.y release carries the change, to 6.12.114 (2026-10-21; the
-commit has no `Cc: stable` tag): git.kernel.org refused the fetch, and the
+user's filesystem to ask. No 6.12.y release carries the change, to 6.12.114
+(2026-10-21; the commit has no `Cc: stable` tag): git.kernel.org refused the fetch, and the
 stable tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux`
 (to 6.12.113), has no backport among its commits to ext4's super-block source,
 whose `ext4_sync_fs` still returns 0, and 6.12.114's `ChangeLog-6.12.114`

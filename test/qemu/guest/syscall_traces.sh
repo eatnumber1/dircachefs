@@ -414,8 +414,9 @@ strace_budget budget-held-stat held-stat
 # the real-time clock), with the dirty set non-empty (the chmod's row): the
 # STATFS's own fstatfs; syncfs, the read-only guard's fstatfs and, for an ext4
 # source before Linux 6.13 only, the fsync of the source's root
-# (guest/sync_point.golden says which, by dcfs/kernel_release.h); the dirty set's clearing; and after the
-# reply the cache's durable point (an fsync of its WAL), one per interval.
+# (guest/sync_point.golden says which, by dcfs/kernel_release.h); the dirty
+# set's clearing; and after the reply the cache's durable point (an fsync of
+# its WAL), one per interval.
 date -s "@$(($(date +%s) + 1000001))" >/dev/null
 strace_op sync-point stat -f "$MNT"
 strace_golden sync-point sync-point <<EOT

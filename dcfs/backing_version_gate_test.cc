@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <linux/magic.h>
+#include <sys/statfs.h>
 #include <sys/utsname.h>
-#include <sys/vfs.h>
 
 #include <cstdint>
 #include <optional>
@@ -9,6 +9,7 @@
 
 #include "absl/status/status_matchers.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
 #include "dcfs/kernel_release.h"
@@ -54,7 +55,7 @@ TEST_F(BackingTest, ASyncPointFsyncsTheRootOnlyIfSyncfsMissesAStoppedExt4) {
 // the run's sync points, whatever the Context said before.
 TEST_F(BackingTest, InitRootReadsWhetherSyncfsFailsOnTheStoppedSource) {
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
-  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, syscalls::fstatfs(SourceFd()));
+  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, Fstatfs(SourceFd()));
   bool reports = SyncfsFailsOnStoppedSource(
       uts.release, static_cast<int64_t>(source_fs.f_type));
   ctx_.syncfs_fails_if_stopped = !reports;
@@ -91,8 +92,8 @@ TEST_F(NotExt4SourceTest, InitRootKeepsTheFsyncOnAnyKernel) {
 }  // namespace
 
 extern "C" {
-int __real_fstatfs64(int fd, struct statfs64 *buf);
-int __wrap_fstatfs64(int fd, struct statfs64 *buf) {
+int __real_fstatfs64(int fd, struct statfs *buf);
+int __wrap_fstatfs64(int fd, struct statfs *buf) {
   int rc = __real_fstatfs64(fd, buf);
   if (rc == 0 && g_fake_f_type.has_value()) buf->f_type = *g_fake_f_type;
   return rc;
