@@ -70,6 +70,7 @@ import threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import foreman  # noqa: E402
+import liveness_scan  # noqa: E402
 import wake_orchestrator  # noqa: E402
 
 
@@ -718,6 +719,7 @@ def drain_held(files, environ, bins, unread, reported):
         if not run_batch(files, environ, bins, names, legacy,
                          keys & old_mark, unread, reported):
             unread |= keys
+        liveness_scan.after_event(files.directory, environ)
 
 
 def prompt_of(files, names, legacy, repeated):
@@ -1081,6 +1083,7 @@ def main(argv, environ=os.environ):
     except OSError as e:
         print(f"foreman_session: no drainer started: {e}; the next call "
               "starts one", file=sys.stderr)
+    liveness_scan.after_event(files.directory, environ)
     return status
 
 
