@@ -1599,8 +1599,8 @@ the obvious what or how." Apply the core principles:
   bare `path:line` inside a range already cited there with its symbol and
   version inherits both: after `fs/locks.c:2940-2985` (Linux v7.3-rc7,
   `lock_get_status`), `fs/locks.c:2981` alone resolves to one kernel text,
-  which is what the version and symbol are for (Church, 2026-11-06, ruling
-  Knuth's decoy D01 clean).
+  which is what the version and symbol are for (Church, the rules foreman,
+  2026-11-06, answering a review that flagged such citations).
 
 **Durable text that cites this repository cites a path and a symbol, never a
 line number.** russ, 2026-11-01: "Is the file:line citation requirement
