@@ -926,8 +926,8 @@ TEST_F(MetadataCacheTest, SameAttrsComparesTheBirthTime) {
   EXPECT_FALSE(SameAttrs(attr, stx));
 }
 
-// Both sides unknown agree; two known birth times that differ only in the
-// nanoseconds do not.
+// Both sides unknown agree; two known birth times that differ in the
+// seconds, or only in the nanoseconds, do not.
 TEST_F(MetadataCacheTest, SameAttrsComparesUnknownAndNanosecondBirthTimes) {
   constexpr uint64_t kBtimeIno = 46;
   constexpr uint64_t kKnownIno = 47;
@@ -943,6 +943,9 @@ TEST_F(MetadataCacheTest, SameAttrsComparesUnknownAndNanosecondBirthTimes) {
   ASSERT_OK_AND_ASSIGN(CachedAttr known_attr, GetAttr(ctx_, known.id));
   struct statx other = Stx(kKnownIno, S_IFREG);
   other.stx_btime.tv_nsec -= 1;
+  EXPECT_FALSE(SameAttrs(known_attr, other));
+  other = Stx(kKnownIno, S_IFREG);
+  other.stx_btime.tv_sec -= 1;
   EXPECT_FALSE(SameAttrs(known_attr, other));
 }
 
