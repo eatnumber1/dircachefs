@@ -22,10 +22,13 @@
 (* LandRuns fails. Bug "fifoOnly" has no land priority (the head passes    *)
 (* though the land waits): LandAhead fails. Every step is weakly fair.     *)
 (*                                                                         *)
-(* Lands ahead of every other claim is Main's order (land throughput      *)
+(* Lands ahead of every other claim is Main's order (land throughput       *)
 (* first, 2026-11-06), so the other claims are not starvation-free: with   *)
 (* Returning, the land comes back each time, and OtherRuns fails (the      *)
-(* known limitation, known_bugs/gate_order_returning_land.cfg).            *)
+(* known limitation, known_bugs/gate_order_returning_land.cfg). The        *)
+(* witness is one land that returns; in practice the cost is overlapping   *)
+(* lands of several lanes (the next land holds lands-waiting while the     *)
+(* last one waits or runs), which one Land constant cannot express.        *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 

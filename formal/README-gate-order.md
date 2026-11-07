@@ -31,10 +31,15 @@ claim is Main's order (land throughput first, 2026-11-06), so the other claims
 are not starvation-free: while a land waits, the head of the others waits, and
 a land that comes back each time keeps it waiting. That is the known
 limitation: `Returning` lets the land come back, and
-`known_bugs/gate_order_returning_land.cfg` fails `OtherRuns` for it. The
-control cfg checks all four properties with one land; `unordered` fails
-`LandRuns`, `fifoOnly` fails `LandAhead` and, in
-`known_bugs/gate_order_fifo_only_lands.cfg` (the property alone), `LandRuns`.
+`known_bugs/gate_order_returning_land.cfg` fails `OtherRuns` for it (alone, so
+the failure is its), while `MC_gate_order_returning.cfg` checks that the
+invariants and `LandRuns` still hold. The witness is one land that returns; in
+practice the cost is overlapping lands of several lanes (the next land holds
+`lands-waiting` while the last one waits or runs), which one `Land` cannot
+express. The control cfg checks all four properties with one land.
+`unordered` fails `LandRuns` (its cfg checks nothing else); `fifoOnly` fails
+`LandAhead` and, in `known_bugs/gate_order_fifo_only_lands.cfg` (the property
+alone), `LandRuns`.
 
 ## Scope
 

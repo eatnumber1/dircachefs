@@ -37,7 +37,10 @@ def _ticket(queue):
         try:
             fcntl.flock(ticket.fileno(), fcntl.LOCK_EX)
         except BaseException:
-            # Not locked: no claim owns the file, and none may find it live.
+            # The flock raised (ENOLCK, or a signal handler that raises: PEP
+            # 475 retries the call otherwise, bazel_gate.py cancels this
+            # way). Not locked: no claim owns the file, and none may find it
+            # live.
             ticket.close()
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(ticket.name)

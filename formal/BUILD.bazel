@@ -4475,6 +4475,17 @@ tlc_test(
     srcs = ["gate_order.tla"],
 )
 
+# With a land that comes back, the invariants and LandRuns still hold.
+tlc_test(
+    name = "gate_order_returning_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_gate_order_returning.cfg",
+    spec = "MCgate_order.tla",
+    srcs = ["gate_order.tla"],
+)
+
 [
     tlc_test(
         name = "known_bug_gate_order_%s_test" % name,

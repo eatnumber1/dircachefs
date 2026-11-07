@@ -561,11 +561,13 @@ if sys.argv[4] == "join":
         self.assertEqual(land.stdout.readline().strip(), "wait admission")
         self.finish(holder)
         self.claimed(head)
-        self.finish(head)
-        # The claim queued before the land is at the head of its queue now,
-        # and the land that waits makes it block on `lands-waiting`.
+        # The claim queued before the land is at the head of its queue now
+        # that the head's ticket has gone, and the land that waits makes it
+        # block on `lands-waiting`. The land cannot be admitted before the
+        # head lets go of its units, so this is read before that.
         self.assertEqual(behind.stdout.readline().strip(),
                          "wait lands-waiting")
+        self.finish(head)
         # The land, not the claim queued before it, has the units next.
         self.claimed(land)
         self.finish(land)
