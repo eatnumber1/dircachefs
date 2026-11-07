@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import pool_draws
 
@@ -149,6 +150,14 @@ class DrawsTest(unittest.TestCase):
         self.assertEqual([(d["run"], d["pool"]) for d in draws], [
             ("10.1", "Gemini week"), ("10.2", "Claude week"),
             ("10.2", "Gemini week")])
+
+    def test_a_bug_in_the_pool_logic_is_not_swallowed(self):
+        run(self.root, "11.1", [session("gemini-3.8-flash-high", 5)], 1, 2)
+
+        with mock.patch.object(pool_draws.cost_data, "pool_label",
+                               side_effect=RuntimeError("bug")):
+            with self.assertRaises(RuntimeError):
+                pool_draws.draws(self.root, NOW, hours=6)
 
     def test_a_run_with_no_step_keeps_the_name_and_a_null_step(self):
         run(self.root, "sub-orchestrator-1d",

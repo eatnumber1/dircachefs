@@ -47,15 +47,30 @@ def stamp(seconds):
         seconds, datetime.timezone.utc).strftime(STAMP)
 
 
+def read_sessions(path):
+    """The sessions in the tokens.json at `path`. The shape is checked here,
+    in one place: an object whose `sessions` is a list of objects, each with
+    a string `model` and a `usage` object. Anything else is a ValueError."""
+    with open(path, encoding="utf-8") as f:
+        body = json.load(f)
+    sessions = body.get("sessions") if isinstance(body, dict) else None
+    if not isinstance(sessions, list) or not all(
+            isinstance(s, dict) and isinstance(s.get("model"), str)
+            and isinstance(s.get("usage"), dict)
+            and isinstance(s.get("duration_s") or 0, (int, float))
+            for s in sessions):
+        raise ValueError("not the shape foreman writes")
+    return sessions
+
+
 def run_draws(runs, name, notes):
-    """The draws of the run `name` as [(pool, tokens)], plus its start and
-    end times; None where the run has no readable tokens.json."""
+    """The draws of the run `name` as ([(pool, tokens)], start, end). It
+    raises OSError or ValueError for a tokens.json it cannot read or whose
+    shape is not foreman's; `notes` gets a note per session without a token
+    count, only for a run that is read."""
     path = os.path.join(runs, name, "tokens.json")
     end = os.path.getmtime(path)
-    with open(path, encoding="utf-8") as f:
-        sessions = json.load(f)["sessions"]
-    if not isinstance(sessions, list):
-        raise TypeError("sessions is not a list")
+    sessions = read_sessions(path)
     before = os.path.join(runs, name, "usage.before")
     if os.path.isfile(before):
         start = os.path.getmtime(before)
@@ -96,12 +111,13 @@ def draws(runs, now, hours, notes=None):
         path = os.path.join(runs, name, "tokens.json")
         if not os.path.isfile(path) or os.path.getmtime(path) < since:
             continue
+        mine = []
         try:
-            pools, start, end = run_draws(runs, name, notes)
-        except (OSError, ValueError, KeyError, TypeError,
-                AttributeError) as e:
+            pools, start, end = run_draws(runs, name, mine)
+        except (OSError, ValueError) as e:
             notes.append("%s: %s" % (path, type(e).__name__))
             continue
+        notes.extend(mine)
         for pool, tokens in pools:
             found.append({"pool": pool, "run": name,
                           "step": base.base_step(name), "start": stamp(start),
