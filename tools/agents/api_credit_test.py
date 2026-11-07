@@ -6,6 +6,7 @@ import datetime
 import io
 import json
 import os
+import pathlib
 import tempfile
 import unittest
 from unittest import mock
@@ -140,24 +141,29 @@ class SpentTest(unittest.TestCase):
                                   "m", 1.0, "r")
 
 
+# More syncs than any test's paths hold: a walk that does not end at the
+# root fails at this count instead of hanging.
+MAX_SYNCS = 1000
+
+
 def recording_fsync(synced):
     """A stand-in for os.fsync that records the path of each descriptor
-    it is given, then syncs it."""
+    it is given, then syncs it; it fails after MAX_SYNCS calls."""
     fsync = os.fsync
 
     def record(fd):
+        if len(synced) >= MAX_SYNCS:
+            raise AssertionError("more than %d syncs" % MAX_SYNCS)
         synced.append(os.readlink("/proc/self/fd/%d" % fd))
         fsync(fd)
     return record
 
 
 def up_to_root(path):
-    """The directories that hold `path`, its own first, up to /."""
-    chain = []
-    while path != "/":
-        path = os.path.dirname(path)
-        chain.append(path)
-    return chain
+    """The directories that hold the real path of `path`, its own first, up
+    to /: a finite list, PurePosixPath.parents."""
+    return [str(parent) for parent in
+            pathlib.PurePosixPath(os.path.realpath(path)).parents]
 
 
 class DurableTest(unittest.TestCase):
@@ -190,6 +196,33 @@ class DurableTest(unittest.TestCase):
 
         self.assertEqual(synced, [self.ledger + api_credit.POISON_SUFFIX,
                                   *up_to_root(self.ledger)])
+
+    def assert_synced_up_from_the_real_path(self, ledger):
+        synced = []
+        with mock.patch.object(api_credit.os, "fsync",
+                               recording_fsync(synced)):
+            api_credit.reserve(ledger, at("2026-11-08T01:00:00Z"), "m", 1.0,
+                               "r", "id-1")
+
+        real = os.path.realpath(ledger)
+        self.assertEqual(synced, [real, *up_to_root(real)])
+
+    def test_a_path_that_starts_with_two_slashes_ends_at_the_root(self):
+        # abspath keeps a leading "//" (POSIX leaves it to the system), and
+        # dirname("//") is "//": a walk that waits for "/" never ends.
+        self.assert_synced_up_from_the_real_path("/" + self.ledger)
+
+    def test_a_symlinked_directory_syncs_up_from_its_target(self):
+        # The directory entry of the link's target is in the target's
+        # parent, which the link's own path does not pass through.
+        base = os.path.dirname(self.ledger)
+        os.makedirs(os.path.join(base, "a", "real"))
+        os.mkdir(os.path.join(base, "b"))
+        os.symlink(os.path.join("..", "a", "real"),
+                   os.path.join(base, "b", "link"))
+
+        self.assert_synced_up_from_the_real_path(
+            os.path.join(base, "b", "link", "ledger.jsonl"))
 
 
 class PoisonTest(unittest.TestCase):

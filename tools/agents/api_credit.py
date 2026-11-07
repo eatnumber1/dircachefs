@@ -169,20 +169,29 @@ def spent(path, start, end):
 
 
 def sync_directories(path):
-    """fsyncs each directory that holds `path`, its own first, up to /: a
-    file synced is durable only once its directory entry is, and that
-    directory's own entry, up to the root (fsync(2): syncing a file does
-    not sync its directory entry;
-    https://man7.org/linux/man-pages/man2/fsync.2.html). Nothing is taken
-    of a directory that was there before: another writer may have made it,
-    or created the ledger, and died or failed before it synced them
+    """fsyncs each directory that holds the real path of `path`, its own
+    first, up to the root: a file synced is durable only once its directory
+    entry is, and that directory's own entry, up to the root (fsync(2):
+    syncing a file does not sync its directory entry;
+    https://man7.org/linux/man-pages/man2/fsync.2.html). The real path, so
+    the entry of a symlink's target is synced where it is; a symlink on the
+    way is the human's who made it. Nothing is taken of a directory that
+    was there before: another writer may have made it, or created the
+    ledger, and died or failed before it synced them
     (api_proxy_test.py:ReserveTest's
     test_a_directory_another_writer_made_is_durable_too and
     test_a_ledger_a_writer_left_unsynced_is_durable_too). A directory with
     nothing new to write is cheap to sync: about 10 microseconds each on
-    the maintainer's machine, measured 2026-11-07."""
-    head = os.path.abspath(path)
-    while head != "/":
+    the maintainer's machine, measured 2026-11-07.
+
+    Each directory is opened to be synced, so the proxy must be able to
+    read every directory above the ledger: one it can only search fails
+    here, after the row is written, and the proxy poisons the ledger."""
+    head = os.path.realpath(path)
+    # Each step makes head shorter, or ends the walk where dirname changes
+    # nothing: the root, "/" or "//" (POSIX leaves a leading "//" to the
+    # system, and dirname keeps it).
+    while os.path.dirname(head) != head:
         head = os.path.dirname(head)
         fd = os.open(head, os.O_RDONLY | os.O_DIRECTORY)
         try:
