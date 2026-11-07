@@ -34,8 +34,8 @@ may be quoted in a checked-in note only when those units are retired from
 every future screen; otherwise quoting them is committing the key. The
 units that section 1 of
 `docs/plan/notes/model-quality-calibration-2026-11-04.md` quotes are not
-retired (Knuth, 2026-11-07), so its Key and Re-checked columns come out
-(F642).
+retired (Knuth, 2026-11-07, by message: "NO, not retired."), so its Key
+and Re-checked columns come out (F642).
 
 **russ's Console cookies are used only through the tool built for them**
 (russ, 2026-11-07, of his Claude Console cookies:
