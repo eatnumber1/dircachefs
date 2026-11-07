@@ -1649,7 +1649,8 @@ on 6.12 and not 6.13"): Linux 150c174a6053 (v6.13-rc1) made a stopped ext4's
 point. It is made for every other filesystem on every kernel, because only
 ext4's `syncfs` was fixed: a stopped f2fs answers `syncfs` with 0
 (`f2fs_sync_fs`, `fs/f2fs/super.c:2139-2140` at v7.3-rc7) and fails every fsync
-(`fs/f2fs/file.c:474-475`, same version), and it is not read-only, so the
+(`f2fs_sync_file`, `fs/f2fs/file.c:474-475`, same version), and it is not
+read-only, so the
 `fstatvfs` guard does not see it. Which kernel it is comes from its release
 (`uname`) and which filesystem from the source's `f_type`, both read once at the
 start (`SyncfsFailsOnStoppedSource`): no probe can stop the user's filesystem to

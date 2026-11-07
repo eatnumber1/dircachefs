@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "test/qemu/guest/golden.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -16,14 +16,14 @@
 namespace dcfs {
 namespace {
 
-struct Predicate {
-  std::string_view name;
-  bool (*holds)(std::string_view release);
-};
-
-constexpr Predicate kPredicates[] = {
-    {.name = "SyncfsReportsStoppedExt4", .holds = &SyncfsReportsStoppedExt4},
-};
+// Whether the predicate `name` holds of `release`; nullopt for a name that is
+// not a predicate.
+std::optional<bool> Holds(std::string_view name, std::string_view release) {
+  if (name == "SyncfsReportsStoppedExt4") {
+    return SyncfsReportsStoppedExt4(release);
+  }
+  return std::nullopt;
+}
 
 constexpr std::string_view kUnless = "unless ";
 
@@ -37,15 +37,13 @@ absl::StatusOr<std::string> ExpandGolden(std::string_view golden,
     if (absl::ConsumePrefix(&line, kUnless)) {
       std::pair<std::string_view, std::string_view> split =
           absl::StrSplit(line, absl::MaxSplits(": ", 1));
-      const auto *predicate = absl::c_find_if(
-          kPredicates,
-          [&](const Predicate &p) { return p.name == split.first; });
-      if (split.second.empty() || predicate == std::end(kPredicates)) {
+      std::optional<bool> holds = Holds(split.first, release);
+      if (split.second.empty() || !holds.has_value()) {
         return absl::InvalidArgumentError(
-            absl::StrCat("golden line \"", kUnless, line,
+            absl::StrCat("Golden line \"", kUnless, line,
                          "\" does not name a known predicate and a line"));
       }
-      if (predicate->holds(release)) continue;
+      if (*holds) continue;
       line = split.second;
     }
     absl::StrAppend(&expanded, line, "\n");

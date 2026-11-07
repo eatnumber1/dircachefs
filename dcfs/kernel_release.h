@@ -26,7 +26,8 @@ bool SyncfsReportsStoppedExt4(std::string_view release);
 // (`f_type`, statfs(2)'s, EXT4_SUPER_MAGIC) on a kernel of that release. The
 // others keep the fsync on every kernel: a stopped f2fs answers syncfs with 0
 // (f2fs_sync_fs, fs/f2fs/super.c:2139-2140, Linux v7.3-rc7) and fails every
-// fsync (fs/f2fs/file.c:474-475, same version), and dcfs accepts f2fs sources.
+// fsync (f2fs_sync_file, fs/f2fs/file.c:474-475, same version), and dcfs
+// accepts f2fs sources.
 bool SyncfsFailsOnStoppedSource(std::string_view release, int64_t f_type);
 
 }  // namespace dcfs
