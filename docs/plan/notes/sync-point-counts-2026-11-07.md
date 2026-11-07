@@ -2,7 +2,8 @@
 
 Researched by: agy/gemini-4-argon-high (2026-11-07)
 Fact-checked by: agy/claude-sonnet-5-5-medium (2026-11-07): rounds 1 and 2,
-findings fixed in 0bcddd425 and this commit
+findings fixed in 0bcddd425 and 7a533aaee; yubaba/qwen3.8-27b#medium
+(2026-11-07): round 3, its nit fixed in this commit
 
 Date: 2026-11-07
 Step: `25.28f.1` (`docs/plan/phases/25-style-convergence.md:25-28f`)
@@ -864,7 +865,7 @@ benchmark harness must therefore load the `xfs` module before writing
    - **Distinguish / fail**: Because both are dedicated kthreads, any bio in
      `block:block_bio_queue` with `comm == "btrfs-transacti"` or
      `comm == "btrfs-cleaner"`, or any `btrfs:btrfs_transaction_commit`
-     (`fs/btrfs/transaction.c:2330, 2369, 2425, 2574, 2623, 2640`,
+     (`fs/btrfs/transaction.c:2124, 2330, 2369, 2425, 2574, 2623, 2640`,
      `include/trace/events/btrfs.h:228-249`, `v7.3-rc7`) of any `state` during
      `N x fsync(dir_fd)`, fails the run.
 2. **Async discard (`fs_info->discard_ctl.work`, `btrfs_discard_workfn`)**:
@@ -1118,9 +1119,10 @@ events around the sync-point call:
      (`include/trace/events/btrfs.h:1588-1629`, `fs/btrfs/tree-log.c:3315`,
      `v7.3-rc7`) and `btrfs:btrfs_transaction_commit`
      (`include/trace/events/btrfs.h:120-127, 228-249`,
-     `fs/btrfs/transaction.c:2330, 2369, 2425, 2574, 2623, 2640`, `v7.3-rc7`,
-     filtered to `state == TRANS_STATE_COMPLETED` on line `2640` to count full
-     commits).
+     `fs/btrfs/transaction.c:2124, 2330, 2369, 2425, 2574, 2623, 2640`,
+     `v7.3-rc7`, filtered to `state == TRANS_STATE_COMPLETED` on line `2640`
+     to count full commits; the site at `2124` is `cleanup_transaction`'s
+     abort path, which never reaches that state, so the filter leaves it out).
 
 ### 4.3 Fail-Closed Checks That Detect Timer-Driven or Split Work
 
