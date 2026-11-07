@@ -128,10 +128,17 @@ def https_upstream(method, path, headers, body):
 def price_cost(prices, model, usage):
     """Dollars for `usage` on `model` (`prices` holds dollars per million
     tokens: input, output, cache_write, cache_read), or None for a model
-    with no price."""
+    with no price. A price with a `long` entry (api_prices.py) switches to it
+    when the whole prompt is over `long_over_tokens`."""
     price = prices.get(model)
     if price is None:
         return None
+    if "long" in price:
+        prompt = (usage.get("input_tokens", 0)
+                  + usage.get("cache_creation_input_tokens", 0)
+                  + usage.get("cache_read_input_tokens", 0))
+        if prompt > price["long_over_tokens"]:
+            price = price["long"]
     return (usage.get("input_tokens", 0) * price["input"]
             + usage.get("output_tokens", 0) * price["output"]
             + usage.get("cache_creation_input_tokens", 0)

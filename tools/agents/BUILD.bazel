@@ -440,6 +440,25 @@ py_test(
 # The monthly Anthropic API credit: the cost of each of our API runs, summed
 # since the credit last renewed (the 7th). The test reaches no network.
 py_library(
+    name = "api_prices_lib",
+    srcs = ["api_prices.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "api_prices_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["api_prices_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":api_prices_lib",
+        ":api_proxy_lib",
+    ],
+)
+
+py_library(
     name = "api_credit_lib",
     srcs = ["api_credit.py"],
     imports = ["."],
