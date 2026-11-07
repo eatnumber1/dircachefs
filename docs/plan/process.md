@@ -1490,15 +1490,16 @@ its observability merged.
   decoys, scoring), never by picking a stronger model by judgement. The
   screen's bar is set by the job, not the worker
   ([bar is the job](/docs/rules/process/bar-is-the-job.md)).
-- **The bar a screen sets is based on the job, not the worker** (russ,
+- **In model evaluation the bar is based on the job, not the worker** (russ,
   2026-11-07: "Remember to not raise the bar above what any model can do";
   "Or, to say it differently, the bar should be based on the job, not the
   worker"; "Let's make that the standing rule for model evaluation: the bar is
   based on the job, not the worker"). Context: model screens (screens of
   reviewers, slices, authors and foremen). How to apply (Church's reading,
-  2026-11-07, not russ's words): a screen's pass bar is what the job needs, not
-  what a model under screen reaches, whether strong or cheap; his first words
-  name the case to avoid, a bar raised above what any model can do.
+  2026-11-07, not russ's words): a screen's pass bar, or any bar a model
+  evaluation sets, is what the job needs, not what a model under evaluation
+  reaches, whether strong or cheap; his first words name the case to avoid, a
+  bar raised above what any model can do.
 - **Avoid spending non-perishable credits** (russ, 2026-10-27: "I'll
   broadly leave load balancing our perishable quotas to you. But you
   should generally avoid spending non-perishable (e.g. purchased) credits
