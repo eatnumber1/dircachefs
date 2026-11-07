@@ -20,13 +20,15 @@ ceiling. Any other subagent is priority 3, as foreman.py's new authoring.
 
 Admission that cannot answer (it fails, it cannot be imported, or it does not
 say `admitted: claude`) refuses, as it does for foreman.py. A hook input that
-is not JSON is allowed, as bash_guard allows it: a failing hook can wedge the
-session. A crash of this script itself, or a run past the hook's timeout,
-blocks the call too: settings.json sets `"onFailure": "block"` (Claude Code
-2.1.295 and later; the hooks reference, "Block the action when a hook fails"),
-and Main ruled it so (fail closed, as for a deciding job with no reading).
-Admission reads local files and answers in milliseconds, far inside the
-10 s timeout.
+is not a JSON object with a `tool_input` object is no answer and refuses
+too: blocking an Agent call wedges nothing a fix does not end. A crash of
+this script itself, or a run past the hook's timeout, blocks the call too:
+settings.json sets `"onFailure": "block"` (Claude Code 2.1.295 and later;
+the hooks reference, "Block the action when a hook fails"), and Main ruled it
+so (fail closed, as for a deciding job with no reading).
+Admission reads local files and answers in milliseconds, so the timeout is
+10 s, far under the hooks default of 600 s: a stalled admission is a
+failure to end soon, not wait for.
 """
 
 import io
@@ -63,7 +65,7 @@ def refusal(tool_input, admit):
     try:
         code, out, err = admit(argv)
     except Exception as e:  # noqa: BLE001 - any failure is no answer.
-        return NO_ANSWER % type(e).__name__
+        return NO_ANSWER % ("%s: %s" % (type(e).__name__, e))
     if code != 0:
         return err.strip() or NO_ANSWER % ("exit %s, no reason" % code)
     if "admitted: %s" % MODEL not in out.splitlines():
@@ -76,15 +78,16 @@ def main(stdin, stderr, admit=admit_in_process):
         hook = json.load(stdin)
     except ValueError:
         hook = None
-    if not isinstance(hook, dict):
-        stderr.write("agent_guard: unreadable hook input, allowing\n")
+    tool_input = hook.get("tool_input") if isinstance(hook, dict) else None
+    if not isinstance(tool_input, dict):
+        why = NO_ANSWER % "hook input not a JSON object with a tool_input"
+    elif hook.get("tool_name") != "Agent":
+        # The matcher is `Agent`, so this is not reached from settings.json.
         return 0
-    tool_input = hook.get("tool_input")
-    if hook.get("tool_name") != "Agent" or not isinstance(tool_input, dict):
-        return 0
-    why = refusal(tool_input, admit)
-    if why is None:
-        return 0
+    else:
+        why = refusal(tool_input, admit)
+        if why is None:
+            return 0
     stderr.write("agent_guard: the subagent is not started: %s. A foreman "
                  "job goes through foreman.py, which is judged by the same "
                  "admission.\n" % why)

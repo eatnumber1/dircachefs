@@ -2208,7 +2208,9 @@ apart. A subagent whose `tool_input.subagent_type` is `dcfs-reviewer` or
 `--deciding`: no burn-rate refusal, but the ceiling holds, and no reading is
 no answer); any other is priority 3. The priority comes from that name alone.
 Admission that cannot answer (it fails, cannot be imported, or does not say
-`admitted: claude`) refuses; a hook input that is not JSON is allowed.
+`admitted: claude`) refuses, and so does a hook input that is not a JSON
+object with a `tool_input` object: blocking an Agent call wedges nothing a
+fix does not end.
 
 Known gaps:
 
@@ -2216,12 +2218,16 @@ Known gaps:
   exit or a run past the 10 s `timeout` blocks the call, because the hook sets
   `"onFailure": "block"` (Claude Code 2.1.295 and later; Claude Code hooks
   reference, "Block the action when a hook fails"). Without it only exit code
-  2 blocks. Admission reads local files and answers in milliseconds; a test
-  times it. A broken admission configuration (an unreadable `DCFS_POOLS` or
-  pools file) therefore refuses every subagent, in every clone, until it is
-  fixed; a missing default pools file is not broken, the seed stands. The
-  refusal then says "admission gave no answer (CAUSE); the hook is failing
-  closed", which a scan of the refusals can count.
+  2 blocks. Admission reads local files and answers in milliseconds, so the
+  timeout is short (10 s; the hooks default is 600 s): a stalled admission is a
+  failure to end soon. A broken admission configuration (an unreadable
+  `DCFS_POOLS` or pools file), a missing script and an unset
+  `CLAUDE_PROJECT_DIR` (Python cannot open the script: exit 2) therefore
+  refuse every subagent, in every clone, until fixed; a missing default pools
+  file is not broken, the seed stands. A failure of the hook to answer says
+  "admission gave no answer (CAUSE); the hook is failing closed", which a scan
+  of the refusals can count; admission's own refusal (a pool over budget)
+  passes through with its own reason.
 - Only the Agent tool is gated. A subagent resumed with `SendMessage`, a
   Workflow's agents and an agent team's teammates are not.
 - Subagents launched in parallel each see the same reading, so they are
