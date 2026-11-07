@@ -108,13 +108,10 @@ def locked(path, shared=False):
         os.close(fd)
 
 
-def dollars(row, key, path, number):
-    value = row[key]
-    if isinstance(value, bool) or not isinstance(value, (int, float)) \
-            or not math.isfinite(value) or value < 0:
-        raise CreditError("%s line %d: %s is not a number of dollars"
-                          % (path, number, key))
-    return float(value)
+def is_dollars(value):
+    """True if `value` is a finite, non-negative JSON number."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and value >= 0)
 
 
 def read_rows(path):
@@ -135,11 +132,15 @@ def read_rows(path):
             row = json.loads(line)
             when = parse_time(row["when"])
             kind = "reserve_usd" if "reserve_usd" in row else "cost_usd"
-            amount = dollars(row, kind, path, number)
+            amount = row[kind]
             key = row["id"] if kind == "reserve_usd" else row.get("settles")
         except (ValueError, TypeError, KeyError):
             raise CreditError(
                 "%s line %d is not a cost row" % (path, number)) from None
+        if not is_dollars(amount):
+            raise CreditError("%s line %d: %s is not a number of dollars"
+                              % (path, number, kind))
+        amount = float(amount)
         if not isinstance(key, str) and (kind == "reserve_usd"
                                          or key is not None):
             raise CreditError("%s line %d: the reservation id is not a "
@@ -165,29 +166,43 @@ def spent(path, start, end):
                if start <= when < end)
 
 
+def sync_directory(path):
+    """fsyncs the directory that holds `path`, so a file created in it
+    survives a crash (fsync(2): syncing a file does not sync its directory
+    entry; https://man7.org/linux/man-pages/man2/fsync.2.html)."""
+    fd = os.open(os.path.dirname(os.path.abspath(path)),
+                 os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def append(path, row):
-    """Appends one row to the ledger with one write."""
+    """Appends one row to the ledger with one write, synced before it
+    returns: a reservation is durable before its request goes upstream."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     line = (json.dumps(row, sort_keys=True) + "\n").encode()
+    # Writers hold the flock, so no other writer creates it meanwhile.
+    created = not os.path.exists(path)
     # One write on an O_APPEND descriptor: concurrent writers do not
     # interleave. A short write leaves a torn row, which the reader refuses.
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
         if os.write(fd, line) != len(line):
             raise CreditError("a short write to the ledger")
+        os.fsync(fd)
     finally:
         os.close(fd)
-
-
-def check_dollars(amount):
-    if not math.isfinite(amount) or amount < 0:
-        raise CreditError("the amount is not a number of dollars")
+    if created:
+        sync_directory(path)
 
 
 def reserve(path, when, model, reserve_usd, run, key):
     """Appends a reservation: `reserve_usd` counts as spent until a cost row
     settles `key`. Only api_proxy.py calls it, under `locked`."""
-    check_dollars(reserve_usd)
+    if not is_dollars(reserve_usd):
+        raise CreditError("reserve_usd is not a number of dollars")
     append(path, {"when": format_time(when), "model": model,
                   "reserve_usd": reserve_usd, "run": run, "id": key})
 
@@ -195,7 +210,8 @@ def reserve(path, when, model, reserve_usd, run, key):
 def record(path, when, model, cost_usd, run, settles=None):
     """Appends one reply's cost, which settles the reservation `settles`.
     Only api_proxy.py calls it."""
-    check_dollars(cost_usd)
+    if not is_dollars(cost_usd):
+        raise CreditError("cost_usd is not a number of dollars")
     row = {"when": format_time(when), "model": model, "cost_usd": cost_usd,
            "run": run}
     if settles is not None:
@@ -216,8 +232,10 @@ def poison(path, reason):
     try:
         if os.write(fd, data) != len(data):
             raise CreditError("a short write to the poison marker")
+        os.fsync(fd)
     finally:
         os.close(fd)
+    sync_directory(path)
 
 
 def poisoned(path):

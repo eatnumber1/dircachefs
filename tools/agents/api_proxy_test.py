@@ -918,6 +918,28 @@ class ReserveTest(ProxyCase):
         self.assertEqual((first, second), (503, 503))
         self.assertEqual(self.upstream.requests, [])
 
+    def test_the_reservation_is_durable_before_the_request_goes_up(self):
+        events = []
+        inner = self.upstream
+
+        def upstream(*args):
+            events.append("upstream")
+            return inner(*args)
+        self.upstream = upstream
+        ledger = os.path.realpath(self.ledger)
+        fsync = os.fsync
+
+        def recording(fd):
+            events.append(os.readlink("/proc/self/fd/%d" % fd))
+            fsync(fd)
+        proxy = self.start()
+
+        with mock.patch.object(api_credit.os, "fsync", recording):
+            self.post(proxy)
+
+        self.assertIn(ledger, events)
+        self.assertLess(events.index(ledger), events.index("upstream"))
+
     def test_a_reply_that_costs_more_than_its_reserve_poisons(self):
         proxy = self.start()
         small = dict(BODY, max_tokens=1)

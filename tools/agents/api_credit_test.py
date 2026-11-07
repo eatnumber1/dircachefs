@@ -140,6 +140,47 @@ class SpentTest(unittest.TestCase):
                                   "m", 1.0, "r")
 
 
+def recording_fsync(synced):
+    """A stand-in for os.fsync that records the path of each descriptor
+    it is given, then syncs it."""
+    fsync = os.fsync
+
+    def record(fd):
+        synced.append(os.readlink("/proc/self/fd/%d" % fd))
+        fsync(fd)
+    return record
+
+
+class DurableTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(os.path.realpath(self.dir.name),
+                                   "ledger.jsonl")
+
+    def test_a_new_ledger_is_synced_then_its_directory(self):
+        synced = []
+        with mock.patch.object(api_credit.os, "fsync",
+                               recording_fsync(synced)):
+            api_credit.reserve(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                               1.0, "r", "id-1")
+            api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                              1.0, "r", settles="id-1")
+
+        self.assertEqual(synced, [self.ledger, os.path.dirname(self.ledger),
+                                  self.ledger])
+
+    def test_the_marker_is_synced_then_its_directory(self):
+        synced = []
+        with mock.patch.object(api_credit.os, "fsync",
+                               recording_fsync(synced)):
+            api_credit.poison(self.ledger, "why")
+
+        self.assertEqual(synced, [self.ledger + api_credit.POISON_SUFFIX,
+                                  os.path.dirname(self.ledger)])
+
+
 class PoisonTest(unittest.TestCase):
 
     def setUp(self):
