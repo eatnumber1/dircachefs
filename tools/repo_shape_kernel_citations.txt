@@ -6,7 +6,6 @@
 README.md 2
 bench/dcfs_bench.cc 1
 dcfs/backing.h 1
-dcfs/backing_test.cc 1
 dcfs/device_id.cc 3
 dcfs/device_id_test.cc 2
 dcfs/dir_cache_fs.cc 6

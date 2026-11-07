@@ -1649,7 +1649,7 @@ Which kernel it is comes from its release (`uname`), read once at the start
 ask. No 6.12.y release carries the change, to 6.12.114 (2026-10-21; the
 commit has no `Cc: stable` tag): git.kernel.org refused the fetch, and the
 stable tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux`
-(to 6.12.113), has no backport among its commits to `fs/ext4/super.c`,
+(to 6.12.113), has no backport among its commits to ext4's super-block source,
 whose `ext4_sync_fs` still returns 0, and 6.12.114's `ChangeLog-6.12.114`
 and patch from 6.12.113 (`cdn.kernel.org`) do not touch the file; on
 6.12.114 `backing_test`'s stopped ext4 keeps its dirty set only through the

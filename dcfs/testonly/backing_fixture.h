@@ -119,7 +119,7 @@ class BackingTest : public ::testing::Test {
                          sqlite3::ConnectionFactory{.path = DbPath()}.Open());
     // A real (non-O_PATH) fd: InitRoot registers it as the source
     // filesystem's mount fd, and open_by_handle_at's mount fd argument
-    // rejects O_PATH (fs/fhandle.c get_path_from_fd()).
+    // rejects O_PATH (the call fails with an O_PATH mount fd).
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor owned,
         backing::Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));

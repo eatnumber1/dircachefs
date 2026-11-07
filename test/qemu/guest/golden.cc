@@ -38,7 +38,8 @@ absl::StatusOr<std::string> ExpandGolden(std::string_view golden,
       std::pair<std::string_view, std::string_view> split =
           absl::StrSplit(line, absl::MaxSplits(": ", 1));
       const auto *predicate = absl::c_find_if(
-          kPredicates, [&](const Predicate &p) { return p.name == split.first; });
+          kPredicates,
+          [&](const Predicate &p) { return p.name == split.first; });
       if (split.second.empty() || predicate == std::end(kPredicates)) {
         return absl::InvalidArgumentError(
             absl::StrCat("golden line \"", kUnless, line,
