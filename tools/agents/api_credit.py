@@ -59,16 +59,14 @@ CREDIT_USD = 200.0
 RENEWAL_DAY = 7
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # What a console reading of the credit left is lowered by before the ledger
-# takes it (reconcile), so the pool stops while this much is still left.
-# The docs do not give the order in which a promotional grant and a
-# purchased balance are drawn: they say only that a plan's monthly credits
-# are "Used first. Your monthly credits are spent before any credits
-# you've purchased.", and that purchased credits expire a year after
-# purchase (both read 2026-11-07):
+# takes it (reconcile), so the pool stops while this much is still left:
+# the docs do not give the order in which a promotional grant and a
+# purchased balance are drawn, only that a plan's monthly credits are
+# "Used first" and that purchased credits expire a year after purchase
+# (both read 2026-11-07):
 # https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans
 # https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-api-usage
-# So the ledger must not reach zero on a reading alone. $10 (5% of
-# CREDIT_USD) is chosen, pending a ruling.
+# $10 (5% of CREDIT_USD) is chosen, pending a ruling.
 MARGIN_MICRO = 10_000_000
 # Beside the ledger: the flock that orders its writers and readers.
 LOCK_SUFFIX = ".lock"

@@ -136,20 +136,15 @@ PASSED_HEADERS = ("content-type", "accept", "anthropic-version",
 # 60 seconds is a chosen bound on that hold, and on how long stop() can
 # wait for such a client: a bound on waiting, not a measurement.
 CLIENT_TIMEOUT_S = 60
-# A bound on the connections served at once. The sessions that can reach
-# a proxy at once are at most the lanes in use, a session each (foreman
-# starts one Proxy per run, so one proxy has fewer); lanes are numbered up
-# to 34 on 2026-11-07, so 64 is at least the number of lanes. Each
-# connection is a thread holding two file descriptors (its socket and the
-# upstream's; the key file and the ledger are open only briefly): 128 of
-# RLIMIT_NOFILE, well under the limit (`ulimit -n` is 1,048,576 here,
-# soft and hard). A connection past the bound is closed unanswered, no
-# 503: answering means reading its request first, or the client's data
-# meets a closed socket and the reset "might erase the client's
-# unacknowledged input buffers" (RFC 9112, 9.6 Tear-down). The slot is
-# taken before the token is checked, since it is what bounds the threads
-# left waiting on a client: a local user without the token can hold every
-# slot for CLIENT_TIMEOUT_S, and the run's requests fail until one frees.
+# A bound on the connections served at once: at least the lanes (numbered
+# up to 34 on 2026-11-07), a session each (foreman starts one Proxy per
+# run, so one proxy has fewer). Each holds two file descriptors (its
+# socket and the upstream's): 128, well under RLIMIT_NOFILE (1,048,576
+# here). Past the bound a connection is closed with no 503, which needs
+# its request read first: a close with the client's data unread can reset
+# the reply away (RFC 9112, 9.6 Tear-down). The slot comes before the
+# token check, since it bounds the threads waiting on clients: a local
+# user without the token can hold every slot for CLIENT_TIMEOUT_S.
 MAX_CLIENTS = 64
 KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 # Reply headers passed back: a client that retries needs them.
@@ -229,14 +224,13 @@ TOOL_SYSTEM_TOKENS = 804
 # A built-in tool adds tokens its definition's bytes do not hold (the same
 # page, "Specific tool pricing"), on top of TOOL_SYSTEM_TOKENS: bash 325
 # (244 before Claude 4.7) and the text editor 974 (745 before), so a
-# chosen 1,000 each. The computer tool set adds about 4,500 (about 4,590
-# on Sonnet 5), its older versions 466-499 of system prompt and about 735
-# per definition; the browser tool set about 6,600 (about 6,670 on Sonnet
-# 5) and about 880 more with all its optional members. The tool sets'
-# figures include the tool-use system prompt, so a chosen 7,500, with
-# TOOL_SYSTEM_TOKENS added too (8,304), bounds the largest, 6,670 + 880 =
-# 7,550; it is taken for those and any other built-in type, read or not.
-# A custom tool's definition is in the body's bytes.
+# chosen 1,000 each. The computer tool set adds about 4,500 (4,590 on
+# Sonnet 5), its older versions 466-499 plus about 735 per definition;
+# the browser tool set about 6,600 (6,670 on Sonnet 5) and about 880 more
+# with all its optional members. These include the tool-use system prompt,
+# so a chosen 7,500 (8,304 with TOOL_SYSTEM_TOKENS) bounds the largest,
+# 6,670 + 880 = 7,550, for any built-in type, read or not; a custom tool's
+# definition is in the body's bytes.
 SMALL_TOOL_TOKENS = 1000
 SMALL_TOOLS = ("bash_", "text_editor_")
 TOOL_SET_TOKENS = 7500
