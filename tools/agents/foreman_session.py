@@ -27,8 +27,9 @@ a coordinator STATE:
   STATE.pending.jsonl  notices of the version before the inbox, read first
 
 A coordinator whose session russ talks to live is marked in STATE with
-`"mode": "interactive"` (F520, stage 1): it gets no headless turn and its
-messages stay queued. Mark by hand so that no turn writes the session at
+`"mode": "interactive"` (F520, stage 1): it gets no headless turn, a send
+to it exits 3 (nothing reads its inbox) and messages queued before the
+mark stay queued. Mark by hand so that no turn writes the session at
 the same time: write STATE atomically (a temporary file, then `mv`); start
 the live session only when no `--drain-fd` process holds STATE.lock. A
 drainer whose CLI holds a wakeup (`ScheduleWakeup`, `CronCreate`) keeps
@@ -1071,7 +1072,15 @@ def main(argv, environ=os.environ):
         drain(files, args.drain_fd, environ, bins)
         return 0
     status = 0
-    if args.message is not None:
+    if args.message is not None and interactive(files):
+        # F520 stage 2 has not landed: a live session has no reader or ack
+        # for its inbox, so a queued message would sit unread (Main 100).
+        print(f"foreman_session: {args.state_file} is an interactive "
+              f"session, nothing reads its inbox: {args.message!r} not "
+              "queued; use SendMessage to <session name>",
+              file=sys.stderr)
+        status = 3
+    elif args.message is not None:
         try:
             configure(files, args.lane, args.model, args.backend)
             queue(files, args.message)

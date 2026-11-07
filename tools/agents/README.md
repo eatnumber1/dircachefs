@@ -2855,7 +2855,10 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   `--dangerously-skip-permissions` (`agy_command`). `--claude-bin` and
   `--agy-bin` name the binaries.
 - A session russ talks to live is marked `"mode": "interactive"` in STATE
-  (F520, stage 1): no headless turn runs and the messages stay queued. Write
+  (F520, stage 1): no headless turn runs and a message queued before the
+  mark stays queued. A send with a MESSAGE to it exits 3 and queues nothing,
+  with "use SendMessage to <session name>" on stderr: nothing reads its inbox
+  until F520 stage 2 (Main, 2026-11-07). Write
   STATE atomically (a temporary file, then `mv`); start the live session only
   when no `--drain-fd` process holds STATE.lock; to go headless, close the live
   session, remove the mark, then run a sweep. A sender running a copy from
