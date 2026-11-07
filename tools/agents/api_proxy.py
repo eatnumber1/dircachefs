@@ -764,8 +764,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if why:
             return 400, "no price for %s: refused" % why
         max_tokens = parsed.get("max_tokens")
-        if not isinstance(max_tokens, int) or isinstance(
-                max_tokens, bool) or max_tokens <= 0:
+        if not is_count(max_tokens) or max_tokens <= 0:
             return 400, "request has no max_tokens: its cost has no bound"
         return None
 
