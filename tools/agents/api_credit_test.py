@@ -75,7 +75,10 @@ class SpentTest(unittest.TestCase):
                     json.dumps({"when": "2026-11-08T01:00:00Z",
                                 "cost_usd": "1.0"}) + "\n",
                     json.dumps({"when": "2026-11-08T01:00:00Z",
-                                "cost_usd": -1}) + "\n"):
+                                "cost_usd": -1}) + "\n",
+                    '{"when": "2026-11-08T01:00:00Z", "cost_usd": NaN}\n',
+                    '{"when": "2026-11-08T01:00:00Z", "cost_usd": '
+                    'Infinity}\n'):
             self.write(bad)
             with self.assertRaises(api_credit.CreditError):
                 api_credit.spent(self.ledger, at("2026-11-07T00:00:00Z"),
@@ -126,20 +129,29 @@ class MainTest(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertIn("api_credit:", err)
 
-    def test_record_from_the_command_line(self):
+    def test_the_command_line_has_no_record_command(self):
+        # The proxy is the ledger's only writer (it charges each reply);
+        # a second writer would count a run's cost twice.
+        out, err = io.StringIO(), io.StringIO()
+
+        code = api_credit.main(
+            ["record", "--model", "m", "--cost-usd", "1", "--run", "r"],
+            stdout=out, stderr=err)
+
+        self.assertNotEqual(code, 0)
+
+    def test_a_credit_that_is_not_a_positive_number_is_no_answer(self):
         with tempfile.TemporaryDirectory() as tmp:
             ledger = os.path.join(tmp, "l.jsonl")
-            out, err = io.StringIO(), io.StringIO()
+            for bad in ("nan", "inf", "0", "-5"):
+                code, out, err = self.run_main(
+                    ledger, "--credit-usd", bad)
 
-            code = api_credit.main(
-                ["record", "--ledger", ledger, "--model", "claude-opus-5-5",
-                 "--cost-usd", "3.5", "--run", "r1",
-                 "--now", "2026-11-08T00:00:00Z"], stdout=out, stderr=err)
+                self.assertEqual(code, 1, bad)
+                self.assertEqual(out, "")
 
-            self.assertEqual(code, 0)
-            self.assertAlmostEqual(api_credit.spent(
-                ledger, at("2026-11-07T00:00:00Z"),
-                at("2026-12-07T00:00:00Z")), 3.5)
+    def test_the_renewal_hour_is_documented_as_an_assumption(self):
+        self.assertIn("ASSUMPTION", api_credit.__doc__)
 
 
 if __name__ == "__main__":
