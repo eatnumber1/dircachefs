@@ -30,22 +30,22 @@ What it does, and refuses:
   quote it. A missing or unreadable key is 503, nothing is forwarded or
   charged. The key appears in no log, ledger row or error text, and the
   server prints no exception text at all (handle_error, serve).
-- The model of a request must have a price in the table, else 400: an
-  unknown model is refused, not charged as zero. So is a request for what
-  the table does not price: a server tool (web_search, web_fetch,
-  code_execution, mcp_servers), the one-hour cache write, an image or
-  document source the body does not hold (a url or file: INLINE_SOURCES),
-  any anthropic-beta token not in ALLOWED_BETAS (none), and an
-  inference_geo, a speed or a service_tier other than "auto" or
-  "standard_only" (STANDARD_REQUEST). Every charged request goes up with
-  service_tier "standard_only", since the API's default is "auto". A reply
-  whose usage still carries what the table does not price (a non-zero count
-  it does not cover, a tier other than the standard, a value of an unknown
-  shape: unpriced_usage) is charged what the table covers and then poisons
-  the proxy: later requests are 503, because the ledger would under-count.
-  Poisoning writes a marker beside the ledger (api_credit.poison), so every
-  later run on the ledger refuses too, until a human sets the ledger right
-  and deletes it (api_credit.py, "Poisoned").
+- The model of a request must have a price in the table, else 400: an unknown
+  model is refused, not charged as zero. So is a request for what the table
+  does not price: a server tool (web_search, web_fetch, code_execution,
+  mcp_servers), the one-hour cache write, a structured output
+  (output_config.format), an image or document source the body does not hold
+  (a url or file: INLINE_SOURCES), any anthropic-beta token not in
+  ALLOWED_BETAS (none), and an inference_geo, a speed or a service_tier other
+  than "auto" or "standard_only" (STANDARD_REQUEST). Every charged request
+  goes up with service_tier "standard_only", since the API's default is
+  "auto". A reply whose usage still carries what the table does not price (a
+  non-zero count it does not cover, a tier other than the standard, a value
+  of an unknown shape: unpriced_usage) is charged what the table covers and
+  then poisons the proxy: later requests are 503, because the ledger would
+  under-count. Poisoning writes a marker beside the ledger
+  (api_credit.poison), so every later run on the ledger refuses too, until a
+  human sets the ledger right and deletes it (api_credit.py, "Poisoned").
 - The cost of a reply, from its `usage` block priced by the table, is
   appended to the credit ledger (api_credit.py) with one write; this proxy
   is the ledger's only writer. If that write fails the proxy is poisoned the
@@ -350,6 +350,15 @@ def unpriced_request(body, headers):
         return fetched
     if "mcp_servers" in body:
         return "mcp_servers"
+    # A structured output adds a system prompt upstream that "costs you
+    # tokens like any other system prompt", of a size the page does not
+    # give, so no reserve bounds it
+    # (https://platform.claude.com/docs/en/build-with-claude/
+    # structured-outputs, "Prompt modification and token costs", read
+    # 2026-11-07). Its old name, output_format, needs a beta: refused above.
+    config = body.get("output_config")
+    if isinstance(config, dict) and "format" in config:
+        return "output_config.format"
     for tool in body.get("tools") or ():
         kind = tool.get("type") if isinstance(tool, dict) else None
         if isinstance(kind, str) and kind.startswith(SERVER_TOOLS):

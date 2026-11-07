@@ -762,6 +762,18 @@ class UnpricedUsageTest(ProxyCase):
             self.assertIn("price", text)
         self.assertEqual(self.upstream.requests, [])
 
+    def test_a_structured_output_format_is_refused(self):
+        # Its system prompt is added upstream, of a size no doc gives.
+        proxy = self.start()
+        schema = {"type": "json_schema", "schema": {"type": "object"}}
+
+        status, text = self.post(proxy, body={
+            **BODY, "output_config": {"format": schema}})
+
+        self.assertEqual(status, 400)
+        self.assertIn("no price for output_config.format", text)
+        self.assertEqual(self.upstream.requests, [])
+
     def test_a_request_for_a_non_standard_tier_or_beta_is_refused(self):
         proxy = self.start()
         cases = (
