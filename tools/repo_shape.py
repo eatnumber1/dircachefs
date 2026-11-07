@@ -4405,10 +4405,19 @@ CAPTURE_FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 CAPTURE_INFO_RE = re.compile(r"^capture=(\S+)$")
 # A command that runs Bazel tests (`bazel test`, `bazel coverage`, through the
 # gate or by path), whose per-target lines say whether each test ran or was
-# cached; a build, a query or a run has none.
+# cached; a build, a query or a run has none. The verb is the first `test` or
+# `coverage` word after `bazel`, so a flag's value (`--output_base /x test`)
+# does not hide it, and an argument named `test` would be taken for it.
 BAZEL_TEST_COMMAND_RE = re.compile(
-    r"(?:^|\s)(?:\S*/)?bazel\s+(?:-\S+\s+)*(?:test|coverage)\b")
+    r"(?:^|\s)(?:\S*/)?bazel\b[^|;&]*?\s(?:test|coverage)(?:\s|$)")
 BAZEL_TARGET_MARKERS = ("PASSED", "FAILED", "Executed")
+
+
+def read_raw(root, path):
+    """The text of `path` with one character per byte (Latin-1), so that two
+    different invalid UTF-8 bytes stay different."""
+    with open(os.path.join(root, path), "rb") as f:
+        return f.read().decode("latin-1")
 
 
 def raw_lines(text):
@@ -4422,8 +4431,8 @@ def raw_lines(text):
 
 
 def is_consecutive_run(needle, haystack):
-    """True if `needle` (non-empty) occurs as one consecutive run of identical
-    lines in `haystack`."""
+    """Whether `needle` is a block of lines that all sit together in `haystack`.
+    An empty needle is False: a block that quotes nothing proves nothing."""
     n = len(needle)
     if n == 0 or n > len(haystack):
         return False
@@ -4466,8 +4475,8 @@ def capture_blocks(lines):
 
 
 def check_capture_file(site, capture, cap_lines):
-    """A problem message if `capture`'s header or Bazel body is invalid, else
-    None."""
+    """`(problem, body)`: a problem message if `capture`'s header or Bazel
+    body is invalid, else None, and the lines after the header's `---`."""
     stripped = [line.rstrip("\r") for line in cap_lines]
     if "---" not in stripped:
         return problem(
@@ -4476,7 +4485,7 @@ def check_capture_file(site, capture, cap_lines):
             "terminator" % capture,
             "start %s with command:, cwd:, exit: and date: lines before a "
             "'---' line" % capture,
-            EVIDENCE_CAPTURES_RULE)
+            EVIDENCE_CAPTURES_RULE), None
     sep = stripped.index("---")
     fields = {}
     for hline in stripped[:sep]:
@@ -4488,7 +4497,7 @@ def check_capture_file(site, capture, cap_lines):
                 "not in 'key: value' form (%r)" % (capture, hline),
                 "write only command:, cwd:, exit: and date: header lines "
                 "before '---' in %s" % capture,
-                EVIDENCE_CAPTURES_RULE)
+                EVIDENCE_CAPTURES_RULE), None
         fields[m.group(1)] = m.group(2)
     missing = [k + ":" for k in CAPTURE_HEADER_KEYS
                if not fields.get(k, "").strip()]
@@ -4499,10 +4508,9 @@ def check_capture_file(site, capture, cap_lines):
             (capture, ", ".join(missing)),
             "write command:, cwd:, exit: and date: header lines before "
             "'---' in %s" % capture,
-            EVIDENCE_CAPTURES_RULE)
+            EVIDENCE_CAPTURES_RULE), None
     if BAZEL_TEST_COMMAND_RE.search(fields["command"]):
-        body = stripped[sep + 1:]
-        if not any(marker in bline for bline in body
+        if not any(marker in bline for bline in stripped[sep + 1:]
                    for marker in BAZEL_TARGET_MARKERS):
             return problem(
                 site,
@@ -4510,8 +4518,8 @@ def check_capture_file(site, capture, cap_lines):
                 "line containing PASSED, FAILED or Executed" % capture,
                 "keep Bazel's per-target PASSED, FAILED or Executed lines "
                 "in %s" % capture,
-                EVIDENCE_CAPTURES_RULE)
-    return None
+                EVIDENCE_CAPTURES_RULE), None
+    return None, cap_lines[sep + 1:]
 
 
 def capture_directories(doc):
@@ -4524,8 +4532,10 @@ def capture_directories(doc):
     return {folder + "/captures"}
 
 
-def check_capture_block(root, tracked_set, site, capture, block):
-    """A problem message for one `capture=PATH` block at `site`, else None."""
+def check_capture_block(root, tracked_set, doc, line, capture, block):
+    """A problem message for one `capture=PATH` block opened at line `line` of
+    the document `doc`, else None."""
+    site = "%s:%d" % (doc, line)
     if capture not in tracked_set or not os.path.isfile(
             os.path.join(root, capture)):
         return problem(
@@ -4534,7 +4544,7 @@ def check_capture_block(root, tracked_set, site, capture, block):
             "record the output in %s and track it with git add before "
             "quoting it" % capture,
             EVIDENCE_CAPTURES_RULE)
-    where = capture_directories(site.rsplit(":", 1)[0])
+    where = capture_directories(doc)
     if os.path.dirname(capture) not in where:
         return problem(
             site,
@@ -4543,8 +4553,8 @@ def check_capture_block(root, tracked_set, site, capture, block):
             "keep the capture in %s" % " or ".join(sorted(
                 d + "/" for d in where)),
             EVIDENCE_CAPTURES_RULE)
-    cap_lines = raw_lines(read_bytes_text(root, capture))
-    cap_err = check_capture_file(site, capture, cap_lines)
+    cap_err, body_lines = check_capture_file(
+        site, capture, raw_lines(read_raw(root, capture)))
     if cap_err is not None:
         return cap_err
     if not block:
@@ -4554,8 +4564,7 @@ def check_capture_block(root, tracked_set, site, capture, block):
             "quote one consecutive, byte-identical run of lines from %s" %
             capture,
             EVIDENCE_CAPTURES_RULE)
-    sep = [line.rstrip("\r") for line in cap_lines].index("---")
-    if not is_consecutive_run(block, cap_lines[sep + 1:]):
+    if not is_consecutive_run(block, body_lines):
         return problem(
             site,
             "is not one consecutive, byte-identical run of lines from %s" %
@@ -4594,13 +4603,12 @@ def evidence_from_captures(root, tracked=None):
                 path in exempt or
                 not os.path.isfile(os.path.join(root, path))):
             continue
-        text = read_bytes_text(root, path)
+        text = read_raw(root, path)
         if text.startswith(GENERATED_MARKER):
             continue
         for open_line, capture, block in capture_blocks(raw_lines(text)):
             err = check_capture_block(
-                root, tracked_set, "%s:%d" % (path, open_line), capture,
-                block)
+                root, tracked_set, path, open_line, capture, block)
             if err is not None:
                 problems.append(err)
     return problems

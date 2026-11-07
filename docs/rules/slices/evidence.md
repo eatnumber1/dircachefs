@@ -49,8 +49,10 @@ quotes its capture or names its path, and pastes nothing from memory.
   `docs/plan/notes/NAME.md`; beside any other document in a `captures/`
   directory of its own.
 - **The marker.** A fenced block whose info string is `capture=PATH`, PATH
-  relative to the repository root. Its lines are one run of consecutive lines
-  of that capture, unchanged; a second excerpt is a second block.
+  relative to the repository root. A fence marked `capture=PATH` needs no
+  language; the marker declares the block as output. Its lines are one run of
+  consecutive lines of that capture, unchanged; a second excerpt is a second
+  block.
 - **Unmarked output.** Quoted output with no marker is a review finding. The
   check reads only marked blocks, so it needs no baseline for older
   documents.
@@ -59,7 +61,7 @@ Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
 traceback named another lane's output base; cached test results were shown
 as fresh runs. A capture taken by a tool and quoted by marker can be
-checked, and retyped text cannot. The check of F597 compares each
+checked, and retyped text cannot. `evidence_from_captures` in `tools/repo_shape.py` compares each
 marked block with the body of its capture; reviewers enforce the rest, the
 unmarked-output clause above.
 
