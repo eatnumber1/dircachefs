@@ -1,8 +1,9 @@
 # The backing syscalls of a periodic sync point (guest/syscall_traces.sh), as
 # strace_golden compares them, expanded for the running kernel by
 # golden_expand (guest/golden.h): the syncfs; the read-only guard's fstatfs;
-# the fsync of the source's root, which only a kernel whose syncfs succeeds on
-# a stopped ext4 needs (dcfs/kernel_release.h); the guard's fstatfs.
+# the fsync of the source's root, which an ext4 source (this test's disk is
+# one) needs only on a kernel whose syncfs succeeds on a stopped ext4
+# (dcfs/kernel_release.h); the guard's fstatfs.
 syncfs(backing)
 fstatfs(backing)
 unless SyncfsReportsStoppedExt4: fsync(backing)

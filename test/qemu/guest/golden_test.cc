@@ -48,8 +48,8 @@ TEST(ExpandGoldenTest, AnUnknownPredicateOrAMissingLineIsAnError) {
 }
 
 // The checked-in golden of the sync point, which guest/syscall_traces.sh
-// compares with the daemon's backing syscalls: the fsync of the source's root
-// follows the syncfs before 6.13 only.
+// compares with the daemon's backing syscalls: for an ext4 source, the fsync
+// of the source's root follows the syncfs before 6.13 only.
 TEST(ExpandGoldenTest, TheSyncPointGoldenHasTheFsyncBeforeLinux6Point13Only) {
   ASSERT_OK_AND_ASSIGN(
       std::string golden,
