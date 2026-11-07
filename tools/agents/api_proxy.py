@@ -136,11 +136,21 @@ PASSED_HEADERS = ("content-type", "accept", "anthropic-version",
 # 60 seconds is a chosen bound on that hold, and on how long stop() can
 # wait for such a client: a bound on waiting, not a measurement.
 CLIENT_TIMEOUT_S = 60
-# A bound on the connections served at once (each is a thread): a CLI
-# runs a handful of requests in parallel, and a local user who opens more
-# holds no more than this. 32 is chosen, pending a ruling: no contract or
-# measurement gives it.
-MAX_CLIENTS = 32
+# A bound on the connections served at once. The sessions that can reach
+# a proxy at once are at most the lanes in use, a session each (foreman
+# starts one Proxy per run, so one proxy has fewer); lanes are numbered up
+# to 34 on 2026-11-07, so 64 is at least the number of lanes. Each
+# connection is a thread holding two file descriptors (its socket and the
+# upstream's; the key file and the ledger are open only briefly): 128 of
+# RLIMIT_NOFILE, well under the limit (`ulimit -n` is 1,048,576 here,
+# soft and hard). A connection past the bound is closed unanswered, no
+# 503: answering means reading its request first, or the client's data
+# meets a closed socket and the reset "might erase the client's
+# unacknowledged input buffers" (RFC 9112, 9.6 Tear-down). The slot is
+# taken before the token is checked, since it is what bounds the threads
+# left waiting on a client: a local user without the token can hold every
+# slot for CLIENT_TIMEOUT_S, and the run's requests fail until one frees.
+MAX_CLIENTS = 64
 KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 # Reply headers passed back: a client that retries needs them.
 PASSED_BACK = ("retry-after", "x-should-retry", "request-id")
