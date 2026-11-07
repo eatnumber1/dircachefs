@@ -22,8 +22,11 @@ Admission that cannot answer (it fails, it cannot be imported, or it does not
 say `admitted: claude`) refuses, as it does for foreman.py. A hook input that
 is not JSON is allowed, as bash_guard allows it: a failing hook can wedge the
 session. A crash of this script itself, or a run past the hook's timeout,
-does not block the call (the Claude Code hooks documentation: only exit
-code 2 blocks).
+blocks the call too: settings.json sets `"onFailure": "block"` (Claude Code
+2.1.295 and later; the hooks reference, "Block the action when a hook fails"),
+and Main ruled it so (fail closed, as for a deciding job with no reading).
+Admission reads local files and answers in milliseconds, far inside the
+10 s timeout.
 """
 
 import io
@@ -35,6 +38,7 @@ DECIDING_AGENTS = ("dcfs-reviewer", "dcfs-style-reviewer")
 DECIDING_PRIORITY = 1
 ORDINARY_PRIORITY = 3
 MODEL = "claude"
+NO_ANSWER = "admission gave no answer (%s); the hook is failing closed"
 
 
 def admit_in_process(argv):
@@ -59,12 +63,11 @@ def refusal(tool_input, admit):
     try:
         code, out, err = admit(argv)
     except Exception as e:  # noqa: BLE001 - any failure is no answer.
-        return "admission gave no answer (%s)" % type(e).__name__
+        return NO_ANSWER % type(e).__name__
     if code != 0:
-        return err.strip() or (
-            "admission gave no answer (exit %s, no reason)" % code)
+        return err.strip() or NO_ANSWER % ("exit %s, no reason" % code)
     if "admitted: %s" % MODEL not in out.splitlines():
-        return "admission gave no answer (no `admitted: %s`)" % MODEL
+        return NO_ANSWER % ("no `admitted: %s`" % MODEL)
     return None
 
 

@@ -2212,11 +2212,16 @@ Admission that cannot answer (it fails, cannot be imported, or does not say
 
 Known gaps:
 
-- A crash of the script itself or a run past the hook's 10 s `timeout` does
-  not block the call: only exit code 2 does (Claude Code hooks reference,
-  "exit code output"). A broken admission configuration (an unreadable
-  `DCFS_POOLS` or pools file) refuses every subagent, in every clone, until
-  it is fixed; a missing default pools file is not broken, the seed stands.
+- The hook fails closed (Main's ruling): a crash of the script, a non-0/2
+  exit or a run past the 10 s `timeout` blocks the call, because the hook sets
+  `"onFailure": "block"` (Claude Code 2.1.295 and later; Claude Code hooks
+  reference, "Block the action when a hook fails"). Without it only exit code
+  2 blocks. Admission reads local files and answers in milliseconds; a test
+  times it. A broken admission configuration (an unreadable `DCFS_POOLS` or
+  pools file) therefore refuses every subagent, in every clone, until it is
+  fixed; a missing default pools file is not broken, the seed stands. The
+  refusal then says "admission gave no answer (CAUSE); the hook is failing
+  closed", which a scan of the refusals can count.
 - Only the Agent tool is gated. A subagent resumed with `SendMessage`, a
   Workflow's agents and an agent team's teammates are not.
 - Subagents launched in parallel each see the same reading, so they are
@@ -2224,7 +2229,7 @@ Known gaps:
 - The hook does not count a subagent's own spend.
 
 ```json
-{"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/tools/agents/agent_guard.py", "timeout": 10}]}]}}
+{"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/tools/agents/agent_guard.py", "timeout": 10, "onFailure": "block"}]}]}}
 ```
 
 Tests: `//tools/agents:agent_guard_test`.
