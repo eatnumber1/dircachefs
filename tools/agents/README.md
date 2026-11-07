@@ -2858,7 +2858,9 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   (F520, stage 1): no headless turn runs and a message queued before the
   mark stays queued. A send with a MESSAGE to it exits 3 and queues nothing,
   with "use SendMessage to <session name>" on stderr: nothing reads its inbox
-  until F520 stage 2 (Main, 2026-11-07). Write
+  until F520 stage 2 (Main, 2026-11-07). The run-end notice of
+  `foreman.py` to such a session is dropped the same way (exit 3, only
+  "wake orchestrator: exit 3" in the log), not queued as before. Write
   STATE atomically (a temporary file, then `mv`); start the live session only
   when no `--drain-fd` process holds STATE.lock; to go headless, close the live
   session, remove the mark, then run a sweep. A sender running a copy from

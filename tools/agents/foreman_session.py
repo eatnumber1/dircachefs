@@ -29,8 +29,10 @@ a coordinator STATE:
 A coordinator whose session russ talks to live is marked in STATE with
 `"mode": "interactive"` (F520, stage 1): it gets no headless turn, a send
 to it exits 3 (nothing reads its inbox) and messages queued before the
-mark stay queued. Mark by hand so that no turn writes the session at
-the same time: write STATE atomically (a temporary file, then `mv`); start
+mark stay queued; the check precedes the queueing, so a mark that lands
+between the two is a race and that message stays queued. Mark by hand
+so that no turn writes the session at the same time: write STATE
+atomically (a temporary file, then `mv`); start
 the live session only when no `--drain-fd` process holds STATE.lock. A
 drainer whose CLI holds a wakeup (`ScheduleWakeup`, `CronCreate`) keeps
 that lock for as long as the CLI lives, so end the CLI first: F_GETLK on
