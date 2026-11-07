@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
+#include <linux/magic.h>
 #include <sys/utsname.h>
 #include <sys/vfs.h>
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 #include "absl/status/status_matchers.h"
@@ -19,6 +21,11 @@
 
 namespace dcfs::backing {
 namespace {
+
+// The f_type fstatfs(2) reports for every descriptor while set: a source of
+// another filesystem than the test disk's ext4, which this guest cannot mount
+// (f2fs has no module here).
+std::optional<int64_t> g_fake_f_type;
 
 using ::absl_testing::IsOk;
 using ::testing::ElementsAre;
@@ -56,5 +63,39 @@ TEST_F(BackingTest, InitRootReadsWhetherSyncfsFailsOnTheStoppedSource) {
   EXPECT_EQ(ctx_.syncfs_fails_if_stopped, reports) << uts.release;
 }
 
+// A source that is not ext4 keeps the sync point's fsync on every kernel, the
+// release saying what it will: InitRoot must read the source's f_type, not
+// only the release (the review of 24.9, F1: a stopped f2fs answers syncfs with
+// 0 and fails fsync). The fake is set before SetUp, which runs InitRoot.
+class NotExt4SourceTest : public BackingTest {
+ protected:
+  void SetUp() override {
+    g_fake_f_type = F2FS_SUPER_MAGIC;
+    ASSERT_NO_FATAL_FAILURE(BackingTest::SetUp());
+  }
+  void TearDown() override {
+    BackingTest::TearDown();
+    g_fake_f_type.reset();
+  }
+};
+
+TEST_F(NotExt4SourceTest, InitRootKeepsTheFsyncOnAnyKernel) {
+  EXPECT_FALSE(ctx_.syncfs_fails_if_stopped);
+  BackingCallNames calls;
+  ctx_.events = &calls;
+  EXPECT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs", "fsync"));
+  ctx_.events = &NoProtocolEvents();
+}
+
 }  // namespace
+
+extern "C" {
+int __real_fstatfs64(int fd, struct statfs64 *buf);
+int __wrap_fstatfs64(int fd, struct statfs64 *buf) {
+  int rc = __real_fstatfs64(fd, buf);
+  if (rc == 0 && g_fake_f_type.has_value()) buf->f_type = *g_fake_f_type;
+  return rc;
+}
+}
 }  // namespace dcfs::backing
