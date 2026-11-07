@@ -437,8 +437,8 @@ py_test(
     ],
 )
 
-# The monthly Anthropic API credit: the cost of each of our API runs, summed
-# since the credit last renewed (the 7th). The test reaches no network.
+# The Anthropic API price table api_proxy charges by, as read from the
+# pricing page; the test checks each model's prices.
 py_library(
     name = "api_prices_lib",
     srcs = ["api_prices.py"],
@@ -458,6 +458,8 @@ py_test(
     ],
 )
 
+# The monthly Anthropic API credit: the cost of each of our API runs, summed
+# since the credit last renewed (the 7th). The test reaches no network.
 py_library(
     name = "api_credit_lib",
     srcs = ["api_credit.py"],

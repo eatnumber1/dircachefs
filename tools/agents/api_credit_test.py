@@ -185,7 +185,8 @@ class MainTest(unittest.TestCase):
             code, out, _ = self.run_main(ledger, "--credit-usd", "200")
 
         self.assertEqual(code, 0)
-        self.assertEqual(out, "month  25.0% used  resets 2026-12-07T00:00:00Z\n")
+        self.assertEqual(
+            out, "month  25.0% used  resets 2026-12-07T00:00:00Z\n")
 
     def test_a_bad_ledger_exits_one_and_says_why(self):
         with tempfile.TemporaryDirectory() as tmp:

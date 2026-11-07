@@ -39,10 +39,10 @@ What it does, and refuses:
   still carries what the table does not price (a non-zero count it does not
   cover, a tier other than the standard, a value of an unknown shape:
   unpriced_usage) is charged what the table covers and then poisons the
-  proxy: later requests are 503, because the ledger would under-count. Poisoning writes
-  a marker beside the ledger (api_credit.poison), so every later run on the
-  ledger refuses too, until a human sets the ledger right and deletes it
-  (api_credit.py, "Poisoned").
+  proxy: later requests are 503, because the ledger would under-count.
+  Poisoning writes a marker beside the ledger (api_credit.poison), so every
+  later run on the ledger refuses too, until a human sets the ledger right
+  and deletes it (api_credit.py, "Poisoned").
 - The cost of a reply, from its `usage` block priced by the table, is
   appended to the credit ledger (api_credit.py) with one write; this proxy
   is the ledger's only writer. If that write fails the proxy is poisoned the
@@ -95,7 +95,13 @@ UPSTREAM_HOST = "api.anthropic.com"
 # Bounds an upstream call that cannot say it is stuck
 # (docs/rules/style/no-timers.md); a model turn can take minutes.
 UPSTREAM_TIMEOUT_S = 600
+# A chosen bound on a request body, below the API's own limit of 128 MB
+# for Messages and count_tokens ("Request size limits",
+# https://platform.claude.com/docs/en/api/errors, read 2026-11-07): the
+# body is held in memory and parsed whole.
 MAX_BODY = 32 * 1024 * 1024
+# A chosen size for one read of the upstream reply and one write to the
+# client; read1 returns less when less has arrived.
 CHUNK = 8192
 MESSAGES = "/v1/messages"
 COUNT_TOKENS = "/v1/messages/count_tokens"
@@ -106,7 +112,12 @@ PASSED_HEADERS = ("content-type", "accept", "anthropic-version",
                   "anthropic-beta", "user-agent")
 # A drop of a client that goes silent before it has sent a request: it
 # cannot signal, and an unauthenticated local client could hold a thread.
+# 60 seconds is a chosen bound on that hold, and on how long stop() can
+# wait for such a client.
 CLIENT_TIMEOUT_S = 60
+# A chosen bound on the connections served at once (each is a thread): a
+# CLI runs a handful of requests in parallel, and a local user who opens
+# more holds no more than this.
 MAX_CLIENTS = 32
 KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 # Reply headers passed back: a client that retries needs them.
@@ -384,8 +395,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             self.post()
         except (OSError, http.client.HTTPException):
+            # The client left mid-request: nothing to answer.
             pass
-        except Exception:  # pylint: disable=broad-except
+        except Exception:  # noqa: BLE001 - its text could quote the key
             # No text: an exception can quote what it was building.
             try:
                 self.fail(500, "internal error")

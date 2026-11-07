@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""The Anthropic API prices api_proxy.py charges by, dollars per million tokens.
+"""The Anthropic API prices api_proxy.py charges by, in dollars per million
+tokens.
 
 Read from https://platform.claude.com/docs/en/about-claude/pricing on
 2026-11-07 (the page shows no last-updated text) by a fetch, and checked
@@ -8,9 +9,13 @@ as old as DATE_READ says, and a model not listed here has no price, so the
 proxy refuses it.
 
 `cache_write` is the five-minute write (1.25x the input price); the proxy
-refuses one-hour cache writes. Haiku 5.5 is priced by prompt length: a prompt
-of more than `long_over_tokens` tokens, counting input, cache read and cache
-write tokens, pays the `long` prices on every token of the request.
+refuses one-hour cache writes. The cache read is not one ratio of the input
+price, and the odd ones are as the reading gave them: Fable 5 reads at 1.00
+(0.10x) but Fable 5.1 at 0.25 (0.025x), Opus 5.5 at 0.20 (0.05x), and
+Sonnet 5 at 0.20 (0.10x) but Sonnet 5.5 at 0.10 (0.05x). Haiku 5.5 is
+priced by prompt length: a prompt of more than `long_over_tokens` tokens,
+counting input, cache read and cache write tokens, pays the `long` prices
+on every token of the request.
 """
 
 SOURCE_URL = "https://platform.claude.com/docs/en/about-claude/pricing"

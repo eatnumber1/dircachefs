@@ -37,6 +37,24 @@ class PriceTest(unittest.TestCase):
                     (price["input"], price["output"], price["cache_write"],
                      price["cache_read"]), (inp, out, write, read))
 
+    def test_the_cache_write_is_a_quarter_over_the_input(self):
+        for model, price in api_prices.PRICES.items():
+            for tier in [price] + ([price["long"]] if "long" in price else []):
+                with self.subTest(model=model):
+                    self.assertAlmostEqual(tier["cache_write"],
+                                           1.25 * tier["input"])
+
+    def test_the_odd_cache_read_ratios_are_the_pages(self):
+        # Typed from the page; see api_prices.py on why they differ.
+        ratios = {"claude-fable-5": 0.10, "claude-fable-5-1": 0.025,
+                  "claude-opus-5-5": 0.05, "claude-sonnet-5": 0.10,
+                  "claude-sonnet-5-5": 0.05}
+        for model, ratio in ratios.items():
+            with self.subTest(model=model):
+                price = api_prices.PRICES[model]
+                self.assertAlmostEqual(price["cache_read"] / price["input"],
+                                       ratio)
+
     def test_haiku_over_100k_prompt_pays_the_long_prices(self):
         price = api_prices.PRICES["claude-haiku-5-5"]
         self.assertEqual(price["long_over_tokens"], 100000)
