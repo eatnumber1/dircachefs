@@ -46,10 +46,11 @@ class Fixture(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
 
     def foreman(self, name="foreman-9", mode=None, unread=(), marked=(),
-                events=({"type": "result"},), log=(), turns_newer=True):
+                events=({"type": "result"},), log=(), turns_newer=True,
+                lane="/l"):
         """A session of NAME; returns its STATE path."""
         state = os.path.join(self.dir, name + ".session.json")
-        data = {"lane": "/l", "model": "m", "backend": "claude",
+        data = {"lane": lane, "model": "m", "backend": "claude",
                 "session": "S1"}
         if mode:
             data["mode"] = mode
@@ -335,6 +336,97 @@ class HookTest(Fixture):
         def boom(*a):
             raise RuntimeError("scan")
         scan.after_event(self.dir, {}, run=boom)  # does not raise
+
+
+CLAIM = "A run is in flight; its completion will wake me."
+
+
+class ClaimedRunTest(Fixture):
+    """P7: the turn's result claims a run in flight and nothing runs."""
+
+    LANE = "/lane/9"
+
+    def claiming(self, text=CLAIM, unread=()):
+        return self.foreman(unread=unread, lane=self.LANE,
+                            events=[{"type": "result", "result": text}])
+
+    def test_a_claim_with_nothing_running_is_a_finding(self):
+        state = self.claiming()
+        [f] = self.found([drainer(10, state), claude(11, 10)], "P7")
+        self.assertEqual(("foreman-9", "foreman-9"), (f.foreman, f.owner))
+        self.assertIsNone(f.remedy)
+
+    def test_a_claim_with_no_cli_and_no_drainer_is_a_finding(self):
+        self.claiming()
+        self.assertEqual(1, len(self.found([], "P7")))
+
+    def test_a_child_of_the_cli_is_a_run(self):
+        state = self.claiming()
+        procs = [drainer(10, state), claude(11, 10), tool(12, 11)]
+        self.assertEqual([], self.found(procs, "P7"))
+
+    def test_an_orphan_working_in_the_lane_is_a_run(self):
+        state = self.claiming()
+        orphan = Proc(99, 1, 2003.0, ["bazel", "test"], cwd="/lane/9/x")
+        procs = [drainer(10, state), claude(11, 10), orphan]
+        self.assertEqual([], self.found(procs, "P7"))
+
+    def test_the_cli_in_the_lane_is_not_a_run(self):
+        state = self.claiming()
+        cli = Proc(11, 10, 2001.0, ["claude", "-p"], cwd="/lane/9")
+        self.assertEqual(1, len(self.found([drainer(10, state), cli],
+                                           "P7")))
+
+    def test_a_process_of_another_lane_is_not_a_run(self):
+        state = self.claiming()
+        other = Proc(99, 1, 2003.0, ["bazel", "test"], cwd="/lane/90")
+        self.assertEqual(1, len(self.found([drainer(10, state), other],
+                                           "P7")))
+
+    def test_a_result_without_a_claim_is_not_a_finding(self):
+        state = self.claiming("Done. The queue is empty.")
+        self.assertEqual([], self.found([drainer(10, state)], "P7"))
+
+    def test_unread_messages_belong_to_p1_and_p3(self):
+        state = self.claiming(unread=[1])
+        self.assertEqual([], self.found([drainer(10, state)], "P7"))
+
+    def test_an_interactive_session_is_skipped(self):
+        self.foreman(name="foreman-15", mode="interactive", lane=self.LANE,
+                     events=[{"type": "result", "result": CLAIM}])
+        self.assertEqual([], self.found([], "P7"))
+
+
+class VerifiedKillTest(unittest.TestCase):
+
+    def run_kill(self, procs):
+        killed = []
+        error = None
+        try:
+            scan.verified_kill(11, lambda: procs, killed.append)
+        except OSError as e:
+            error = e
+        return killed, error
+
+    def test_a_cli_child_of_a_drainer_is_killed(self):
+        killed, error = self.run_kill([drainer(10, "/s"), claude(11, 10)])
+        self.assertEqual(([11], None), (killed, error))
+
+    def test_a_reused_pid_is_not_killed(self):
+        killed, error = self.run_kill([drainer(10, "/s"),
+                                       tool(11, 10, ["sleep", "9"])])
+        self.assertEqual([], killed)
+        self.assertIsNotNone(error)
+
+    def test_a_cli_whose_parent_is_no_drainer_is_not_killed(self):
+        killed, error = self.run_kill([tool(10, 1, ["sh"]), claude(11, 10)])
+        self.assertEqual([], killed)
+        self.assertIsNotNone(error)
+
+    def test_a_gone_pid_is_not_killed(self):
+        killed, error = self.run_kill([drainer(10, "/s")])
+        self.assertEqual([], killed)
+        self.assertIsNotNone(error)
 
 
 if __name__ == "__main__":
