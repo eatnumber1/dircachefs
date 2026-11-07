@@ -43,6 +43,7 @@ FAKE_CLI = r'''import json, os, queue, signal, sys, threading
 me = os.path.splitext(os.path.abspath(__file__))[0]
 kind = "KIND"
 lines = queue.Queue()
+eof = threading.Event()
 if kind == "claude":
     # claude reads user messages from stdin as they come, also while a turn
     # runs: a thread takes each line, notes it in NAME.recv at once and
@@ -52,6 +53,7 @@ if kind == "claude":
             with open(me + ".recv", "a", encoding="utf-8") as f:
                 f.write(line)
             lines.put(line)
+        eof.set()
         lines.put(None)
     threading.Thread(target=pump, daemon=True).start()
     raw = lines.get()
@@ -150,6 +152,20 @@ if kind == "claude":
                   "message": {"role": "user", "content": text}})
         emit({"type": "result", "subtype": "success", "is_error": False,
               "result": "waiting", "permission_denials": []})
+        if mode == "wake":
+            # The held wakeup fires after the message turn, if stdin is
+            # still open: a turn that no message started, which schedules
+            # nothing. A real CLI whose stdin ended goes on looping on a
+            # ScheduleWakeup; this fake records the drop to show it.
+            if eof.is_set():
+                with open(me + ".dropped", "w", encoding="utf-8") as f:
+                    f.write("dropped\n")
+                break
+            emit({"type": "result", "subtype": "success",
+                  "is_error": False, "result": "woken",
+                  "permission_denials": []})
+            with open(me + ".fired", "w", encoding="utf-8") as f:
+                f.write("fired\n")
 elif kind == "agy":
     if mode != "noid":
         emit({"event": "init", "conversation_id": "conv-1", "init": {}})

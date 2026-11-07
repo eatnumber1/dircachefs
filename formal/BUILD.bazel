@@ -4368,6 +4368,17 @@ tlc_test(
     srcs = ["foreman_inbox.tla"],
 )
 
+tlc_test(
+    name = "foreman_inbox_reach_unstream_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_foreman_inbox_reach_unstream.cfg",
+    expect_violation = "Invariant ReachUnstream is violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
 # The synthetic traces of MCforemanInboxTrace.tla; no code emits the events
 # yet. ack_after_turn is rejected: TLC deadlocks at its drainer's wait.
 tlc_test(

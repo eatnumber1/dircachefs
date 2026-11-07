@@ -8,6 +8,7 @@ only a hang guard."""
 import fcntl
 import json
 import os
+import signal
 import struct
 import subprocess
 import sys
@@ -223,13 +224,216 @@ class InboxTest(unittest.TestCase):
         while len(fixture.received(fake)) < 2:
             fixture.wait_closed(self, watch, os.path.basename(fake) + ".recv")
         self.assertIn("m2", fixture.received(fake)[1])
-        # The wakeup turn that answers m2 calls no tool: stdin ends, the
-        # CLI exits.
+        # The held wakeup fires after m2's turn, with stdin open, and
+        # schedules nothing. Nothing shows that it was the only one held,
+        # so stdin stays open: a message sent now streams into the same CLI.
+        while not os.path.exists(fake + ".fired"):
+            fixture.wait_closed(self, watch,
+                                os.path.basename(fake) + ".fired")
+        self.assertEqual(self.send(state, fake, "m3").returncode, 0)
+        while len(fixture.received(fake)) < 3:
+            fixture.wait_closed(self, watch, os.path.basename(fake) + ".recv")
+        turn1, turn2, turn3 = fixture.calls(fake)
+        self.assertEqual({turn1["pid"], turn2["pid"]}, {turn3["pid"]})
+        self.assertFalse(os.path.exists(fake + ".dropped"))
+        # The CLI lives on in its wakeup loop until it is ended.
+        os.kill(turn1["pid"], signal.SIGTERM)
         self.assertEqual(first.wait(fixture.HANG_GUARD_SECONDS), 0)
         fixture.wait_drained(state)
-        turn1, turn2 = fixture.calls(fake)
-        self.assertEqual(turn1["pid"], turn2["pid"])
         self.assertEqual(fixture.inbox_names(state), [])
+
+    @staticmethod
+    def tool_turn(name):
+        return {"type": "assistant", "message": {"role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_1",
+                             "name": name, "input": {}}]}}
+
+    @staticmethod
+    def result_event():
+        return {"type": "result", "is_error": False,
+                "permission_denials": []}
+
+    def test_stdin_stays_open_over_a_message_turn_while_a_wakeup_is_held(
+            self):
+        # The wakeup of a first turn is still held when a message turn that
+        # schedules nothing ends: closing stdin there leaves the CLI in its
+        # wakeup loop with no input, and the drainer waits for it (the
+        # closeIdle bug of the model).
+        feed, files, read = self.streaming_feed("m2")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tool_turn("ScheduleWakeup"))
+        stream(feed, self.result_event())
+        text = json.loads(os.read(read, 1 << 16).decode("utf-8"))[
+            "message"]["content"]
+        stream(feed, self.echo(text))
+        stream(feed, self.result_event())
+        self.assertIsNotNone(feed.stdin)
+        # A turn that no message started and that schedules nothing is no
+        # evidence that the wakeup fired (a finished background task starts
+        # one too, a recurring timer fires again): stdin stays open.
+        stream(feed, self.result_event())
+        self.assertIsNotNone(feed.stdin)
+
+    def held_feed(self):
+        """A feed whose first turn scheduled a wakeup and streamed "m2":
+        (feed, the text written to the CLI)."""
+        feed, files, read = self.streaming_feed("m2")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tool_turn("ScheduleWakeup"))
+        stream(feed, self.result_event())
+        text = json.loads(os.read(read, 1 << 16).decode("utf-8"))[
+            "message"]["content"]
+        return feed, text
+
+    def test_an_error_result_keeps_stdin_open_while_a_wakeup_is_held(self):
+        feed, text = self.held_feed()
+        foreman_session.Turn.stream_event(feed, self.echo(text))
+        foreman_session.Turn.stream_event(feed, {
+            "type": "result", "is_error": True, "permission_denials": []})
+        self.assertIsNotNone(feed.stdin)
+
+    def test_two_results_of_an_unechoed_batch_keep_stdin_open_with_a_wakeup(
+            self):
+        feed, _ = self.held_feed()
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.result_event())
+        stream(feed, self.result_event())
+        self.assertIsNotNone(feed.pending)
+        self.assertIsNotNone(feed.stdin)
+
+    def test_a_failed_result_is_reported_at_once_while_a_wakeup_is_held(
+            self):
+        feed, text = self.held_feed()
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.echo(text))
+        with unittest.mock.patch.object(
+                foreman_session, "report") as report:
+            stream(feed, {"type": "result", "is_error": True,
+                          "permission_denials": []})
+        report.assert_called_once()
+        self.assertIn("wakeup is held", report.call_args.args[0])
+        self.assertIsNotNone(feed.stdin)
+
+    def test_an_ack_that_fails_is_reported_at_once(self):
+        feed, text = self.held_feed()
+        with (unittest.mock.patch.object(
+                foreman_session, "ack", side_effect=OSError("disk")),
+                unittest.mock.patch.object(
+                    foreman_session, "report") as report):
+            foreman_session.Turn.stream_event(feed, self.echo(text))
+        report.assert_called_once()
+        self.assertIn("disk", report.call_args.args[0])
+
+    def test_a_watcher_thread_that_cannot_start_ends_the_turn_with_an_error(
+            self):
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        with open(state, encoding="utf-8") as f:
+            saved = json.load(f)
+        turn = foreman_session.Turn(files, saved, self.environ,
+                                    {"claude": fake})
+        feed = foreman_session.LiveFeed(files, set(), set())
+        before = set(os.listdir("/proc/self/fd"))
+        with unittest.mock.patch.object(
+                foreman_session.threading.Thread, "start",
+                side_effect=RuntimeError("can't start new thread")):
+            result = turn.run("prompt", "sess-1", None, feed)
+        self.assertIn("can't start new thread", result.error)
+        self.assertEqual(set(os.listdir("/proc/self/fd")), before)
+
+    def test_a_feed_that_cannot_attach_ends_the_turn_with_an_error(self):
+        # The inbox is a file, so the watch cannot be set: the CLI is
+        # killed, the turn reports it, and nothing was read.
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        with open(files.inbox, "w", encoding="utf-8"):
+            pass
+        with open(state, encoding="utf-8") as f:
+            saved = json.load(f)
+        turn = foreman_session.Turn(files, saved, self.environ,
+                                    {"claude": fake})
+        feed = foreman_session.LiveFeed(files, set(), set())
+        result = turn.run("prompt", "sess-1", None, feed)
+        self.assertIn(files.inbox, result.error)
+        self.assertFalse(result.read)
+        self.assertIsNone(feed.stdin)
+
+    def test_a_watcher_that_fails_reports_it_and_closes_its_descriptor(
+            self):
+        feed, _, _ = self.streaming_feed("late")
+        descriptor = os.open(os.devnull, os.O_RDONLY)
+        feed.wake = os.pipe()
+        self.addCleanup(os.close, feed.wake[0])
+        self.addCleanup(os.close, feed.wake[1])
+        with (unittest.mock.patch.object(
+                foreman_session.select, "select",
+                side_effect=OSError("boom")),
+                unittest.mock.patch.object(
+                    foreman_session, "report") as report):
+            feed._watch(descriptor)
+        report.assert_called_once_with("live delivery stopped: boom")
+        with self.assertRaises(OSError):
+            os.fstat(descriptor)
+
+    def test_a_delivery_during_a_write_leaves_that_write_counted(self):
+        # The CLI echoes the batch while its write call has not returned:
+        # the echo delivers the next message, whose write ends first.
+        feed, files, _ = self.streaming_feed("one")
+        survived = []
+        writes = []
+
+        class Buffer:
+            @staticmethod
+            def write(data):
+                writes.append(data)
+                if len(writes) == 1:
+                    foreman_session.queue(files, "two")
+                    feed.replayed(json.loads(data.decode("utf-8"))[
+                        "message"]["content"])
+                    feed.result(True)
+                    survived.append(feed.stdin is not None)
+
+            @staticmethod
+            def flush():
+                pass
+
+        class Stdin:
+            buffer = Buffer()
+
+            @staticmethod
+            def close():
+                pass
+
+        feed.stdin = Stdin()
+        self.assertTrue(feed.deliver())
+        self.assertEqual(len(writes), 2)
+        self.assertEqual(survived, [True])
+
+    def test_a_turn_that_raises_stops_its_feed(self):
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        with open(state, encoding="utf-8") as f:
+            saved = json.load(f)
+        turn = foreman_session.Turn(files, saved, self.environ,
+                                    {"claude": fake})
+        feed = foreman_session.LiveFeed(files, set(), set())
+        with unittest.mock.patch.object(
+                foreman_session.Turn, "stream_event",
+                side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                turn.run("prompt", "sess-1", None, feed)
+        self.assertIsNone(feed.thread)
+        self.assertIsNone(feed.stdin)
+
+    def test_an_attach_that_fails_leaks_no_descriptor(self):
+        feed, _, _ = self.streaming_feed("late")
+        feed.stdin = None
+        before = set(os.listdir("/proc/self/fd"))
+        with unittest.mock.patch.object(
+                foreman_session.os, "pipe", side_effect=OSError("full")):
+            with self.assertRaises(OSError):
+                feed.attach(None)
+        self.assertEqual(set(os.listdir("/proc/self/fd")), before)
 
     def test_the_echo_of_the_first_prompt_acks_no_streamed_batch(self):
         # Review F2: the first prompt's echo arms the feed, which may
