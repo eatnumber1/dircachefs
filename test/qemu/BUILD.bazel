@@ -1653,7 +1653,6 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         "//dcfs:kernel_release",
-        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
