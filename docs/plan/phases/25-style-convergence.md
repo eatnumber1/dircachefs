@@ -1347,23 +1347,59 @@ the benchmark checks its cost, and the result goes in a note under
 `docs/plan/notes/`.
 
 - Benchmark the periodic sync point on ext4, xfs and btrfs with 1, 100 and
-  10,000 dirty directories: per-directory fsync against one syncfs.
-- Count backing I/O (block-layer write requests, sectors written, flushes and
-  FUA writes) with client file data dirty on the backing, to show syncfs's
-  unrelated writeback. The answer is these exact counts, not time (russ,
-  2026-11-07: "Remember, it must not be load dependent"): the guest's block
-  layer sees the same requests however loaded the host is. Work the guest
-  kernel schedules by time (journal and log commits, periodic writeback) is
-  pushed past the run by its mount options and sysctls, each cited from its
-  documentation; the run checks that none fired in the measured window and
-  fails if one did; and two runs of each case give identical counts.
-- Expectations to verify, with kernel citations (v7.3-rc7): on ext4 and xfs the
-  first directory fsync forces a journal or log commit carrying all pending
-  metadata, so later directories already committed are cheap. On btrfs a
-  directory fsync goes through the log tree and can be costly for large
-  directories, or fall back to a full transaction commit.
-- If btrfs is slow at large counts, fix within the design (ordering, spreading
-  the fsyncs over periods) before any syncfs fallback.
+  10,000 dirty directories and dirty client file pages in the backing page
+  cache: per-directory `fsync` against one `syncfs`.
+- The deciding measures are the exact submission-time and filesystem-level
+  counts in [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md)
+  (russ, 2026-11-07: "Remember, it must not be load dependent"; and, asked
+  whether that covers every performance report, "Only deciding measures": a
+  measure that decides a design or gates a merge is an exact count that host
+  load cannot move; wall-clock time may be reported but never decides).
+  `/sys/block/<disk>/stat` counts completed requests and flushes after request
+  merging and flush coalescing (which vary with host load) and has no `REQ_FUA`
+  counter. Instead, capture in the guest around the sync-point call via tracefs
+  (`test/qemu/guest/tracefs.h:Tracefs`, filtered to the backing device) and
+  `/proc/vmstat`:
+  - client file data pages written back (`/proc/vmstat` `nr_written` delta and
+    non-`REQ_META` write sectors at `block:block_bio_queue`), to show
+    `syncfs`'s unrelated writeback (`0` pages for `N x fsync(dir_fd)` vs all
+    dirty client pages for `syncfs`);
+  - bios at submission (`block:block_bio_queue`, before plug merging, scheduler
+    merging, splitting or flush coalescing) with their flags (`REQ_PREFLUSH`
+    and `REQ_FUA` in `rwbs`) and write sectors (`nr_sector`);
+  - filesystem journal, log and tree-log commits (`jbd2:jbd2_start_commit` on
+    ext4, `xfs:xfs_log_force` and `xfs:xlog_iclog_write` on xfs,
+    `btrfs:btrfs_sync_log_enter` and `btrfs:btrfs_transaction_commit` on
+    btrfs).
+- Defer or disable timer-driven and background kernel work before formatting and
+  mounting (page-cache writeback and XFS syncd/blockgc sysctls, `mkfs` and
+  mount options disabling lazy init, periodic commits and async discard, and a
+  256 MiB XFS log so dirty metadata stays below the CIL and AIL push thresholds
+  and `xfsaild`'s push target remains zero; see
+  [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md) for the
+  kernel paths and settings). Fail the run if any tracefs ring-buffer overrun
+  or dropped event occurs, if any write bio, commit or dirty-page drop occurs
+  during setup before the sync-point window, if any bio in the window comes
+  from a background worker `comm` (`ext4lazyinit`, `xfsaild/*`,
+  `kworker/*-xfs-sync/*`, `kworker/*-xfs-reclaim/*`,
+  `kworker/*-xfs-blockgc/*`, `btrfs-transacti`, `btrfs-cleaner`,
+  `kworker/*-btrfs-discard*`), if any `kworker/*-writeback` bio or `nr_written`
+  delta occurs during `N x fsync(dir_fd)`, or during `syncfs` if any
+  `writeback:writeback_start` has `reason != "sync"` or ext4 records more than
+  one `jbd2:jbd2_start_commit` (the 100 ms `writeback_inodes_sb` cutoff or
+  unwritten-extent conversion split). Two runs of each case must give identical
+  deciding counts.
+- Verify the kernel paths traced in
+  [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md): on
+  ext4 and xfs the first directory `fsync` commits the running journal
+  transaction or CIL sequence (`1` commit or log force and `1` `REQ_FUA` bio
+  for all `N` directories), so the remaining `N - 1` calls do no I/O; on btrfs
+  each directory `fsync` syncs its log tree (`N` `btrfs:btrfs_sync_log_enter`
+  events, `N` `REQ_PREFLUSH` and `N` `REQ_FUA` bios, or `1` full transaction
+  commit if an unlink or rename forces one).
+- If btrfs's per-directory log-tree syncs are too costly at large counts, fix
+  within the design (ordering, spreading the fsyncs over periods) before any
+  `syncfs` fallback.
 
 Consequences to design and model in the same change (AGENTS.md, "The
 protocol has a model"):
