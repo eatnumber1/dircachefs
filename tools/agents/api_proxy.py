@@ -54,27 +54,26 @@ What it does, and refuses:
   usage comes last. A charged reply that ends before its whole usage is
   seen (an overloaded_error mid-stream, a reset, the upstream timeout, or a
   usage that is malformed) is charged its reserve, or the cost seen if that
-  is more. Such a break is routine, so it does not poison the proxy,
-  except where the reserve may not bound the request: one with tools or a
-  base64 document whose usage was never seen (reserve_micro). Otherwise
-  only what makes the ledger untrustworthy poisons (a ledger write that
-  fails, a reply over its reserve, a usage the table does not price).
+  is more. Such a break is routine and the reserve bounds it, so it does
+  not poison the proxy: only what makes the ledger untrustworthy poisons
+  (a ledger write that fails, a reply over its reserve, a usage the table
+  does not price).
   stop() waits for each request in flight to be charged.
 - The ceiling: a request must name max_tokens, and its reserve stands for
   the most it can cost (reserve_micro: max_tokens at the model's highest
-  output price plus a token per body byte at its highest prompt price, from
-  api_prices.py; where that is no bound, reserve_micro says how it is
-  checked). It is admitted only if the spend of the credit period plus
-  its reserve is within `ceiling_usd`; else 403. The spend counts every
-  reservation still open in the ledger, a request in flight in this run or
-  in any other that shares the ledger. The check and the reservation are
-  one step under the ledger's flock (api_credit.locked), and the request's
-  cost, written before its reply ends, settles its reservation. So the
-  spend stays within the ceiling while each reply costs at most its
-  reserve. A reply that costs more is charged in full and poisons the
-  proxy; the requests then in flight may exceed theirs too, so the ceiling
-  can be passed by the sum of their excesses, over at most MAX_CLIENTS
-  requests per run. An unreadable ledger is 503.
+  output price plus prompt_tokens at its highest prompt price, from
+  api_prices.py: a token per body byte, plus what images, PDFs and tools cost
+  beyond their bytes). It is admitted only if the spend of the credit period
+  plus its reserve is within `ceiling_usd`; else 403. The spend counts every
+  reservation still open in the ledger, a request in flight in this run or in
+  any other that shares the ledger. The check and the reservation are one
+  step under the ledger's flock (api_credit.locked), and the request's cost,
+  written before its reply ends, settles its reservation. So the spend stays
+  within the ceiling while each reply costs at most its reserve. A reply that
+  costs more is charged in full and poisons the proxy; the requests then in
+  flight may exceed theirs too, so the ceiling can be passed by the sum of
+  their excesses, over at most MAX_CLIENTS requests per run. An unreadable
+  ledger is 503.
 - It lives and dies with the run: start() and stop(). The serving thread
   waits in a select with no timeout on the listener and a pipe, which
   stop() writes to; stop() then waits for each request in flight to be
@@ -173,10 +172,49 @@ COUNTED_ELSEWHERE = {"cache_creation": ("ephemeral_5m_input_tokens",),
 # Why a reply poisons the proxy.
 UNPRICED = "a reply used what the price table lacks"
 OVER_RESERVE = "a reply cost more than its reserve"
-LOST_UNBOUNDED = ("a reply whose prompt can outrun its reserve ended before "
-                  "any usage was seen")
 USAGE_KEYS = ("input_tokens", "output_tokens",
               "cache_creation_input_tokens", "cache_read_input_tokens")
+# The prompt tokens a request's bytes do not bound (prompt_tokens), from
+# the docs read 2026-11-07. A base64 image costs ceil(w/28) * ceil(h/28)
+# tokens after it is downscaled, at most 4,784 on the high-resolution
+# models (Claude 4.7 and later) and 1,568 on the others
+# (https://platform.claude.com/docs/en/build-with-claude/vision). That
+# page was read as summary rows and its table of tiers was cut off, so
+# 4,784 is the largest cap it showed, taken for every model. A request
+# holds up to 600 images, but no cap on the count is needed: 210 images
+# pass MAX_PROMPT_TOKENS.
+IMAGE_TOKENS = 4784
+# A PDF page "typically uses 1,500-3,000 tokens" of text, a typical figure
+# and not a maximum, and each page is also an image, priced as above; a
+# PDF has at most 600 pages
+# (https://platform.claude.com/docs/en/build-with-claude/pdf-support).
+# Its pages' bytes bound nothing, so a document is taken at 600 pages; at
+# 3,000 + IMAGE_TOKENS a page that passes MAX_PROMPT_TOKENS, which is the
+# bound that holds for it.
+PDF_PAGE_TOKENS = 600 * (3000 + IMAGE_TOKENS)
+# Tool use adds a system prompt whose tokens depend on the model and on
+# tool_choice (auto or none / any or tool): Opus 5.5 286, Opus 5 286/406,
+# Sonnet 5.5 286, Sonnet 5 354/474, Haiku 5.5 286/406, and the Fable
+# models were not found on the page; the most it lists is 804
+# (https://platform.claude.com/docs/en/about-claude/pricing, tool use
+# pricing; the same on
+# https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview).
+# 804 is taken for every model and either tool_choice, and a tool_choice
+# with no tools counts as tool use.
+TOOL_SYSTEM_TOKENS = 804
+# A built-in tool adds tokens its definition's bytes do not hold (the same
+# pages): bash 325 (244 before Claude 4.7) and the text editor 974, so a
+# chosen 1,000 each; the computer tool set about 4,500 (4,590 on Sonnet 5)
+# and the browser tool set about 6,600 (6,670 on Sonnet 5, and about 880
+# for its members), so a chosen 7,500 for those and any other built-in
+# type, read or not. A custom tool's definition is in the body's bytes.
+SMALL_TOOL_TOKENS = 1000
+SMALL_TOOLS = ("bash_", "text_editor_")
+TOOL_SET_TOKENS = 7500
+# A chosen cap on a prompt, the largest context window of a model the
+# table prices: a longer prompt is refused unbilled. api_prices.py does
+# not hold each model's window, so the largest serves for all.
+MAX_PROMPT_TOKENS = 1_000_000
 
 
 def https_upstream(method, path, headers, body):
@@ -266,18 +304,36 @@ def fetched_source(node):
     return None
 
 
-def outruns_bytes(body):
-    """Why the prompt of `body` can cost more tokens than its bytes, or
-    None (reserve_micro): it defines tools, or holds a base64 document."""
-    if body.get("tools"):
-        return "it defines tools"
-    for block in objects([body.get("system"), body.get("messages")],
-                         skip=is_tool_use):
+def prompt_tokens(body, body_bytes):
+    """The most prompt tokens `body` can cost, sent as `body_bytes` bytes:
+    a token per byte plus what the bytes do not bound, capped at
+    MAX_PROMPT_TOKENS. That a byte of the JSON bounds a token of text is
+    taken, not read: a token is at least one byte of the text, and the
+    JSON of a text is no shorter than it, its framing included. Images,
+    PDFs and tools are priced beyond their bytes from the docs
+    (IMAGE_TOKENS on). Every base64 image or document in the body counts,
+    one in a tool definition too (more than it costs, never less), but
+    not one in a tool_use input, the model's own JSON sent back as text,
+    which its bytes bound."""
+    extra = 0
+    if "tools" in body or "tool_choice" in body:
+        extra += TOOL_SYSTEM_TOKENS
+    for tool in body.get("tools") or ():
+        kind = tool.get("type") if isinstance(tool, dict) else None
+        if kind in (None, "custom"):
+            continue
+        extra += (SMALL_TOOL_TOKENS if isinstance(kind, str) and
+                  kind.startswith(SMALL_TOOLS) else TOOL_SET_TOKENS)
+    for block in objects(body, skip=is_tool_use):
         source = block.get("source")
-        if block.get("type") == "document" and isinstance(source, dict) \
-                and source.get("type") == "base64":
-            return "it holds a base64 document"
-    return None
+        if not (isinstance(source, dict) and
+                source.get("type") == "base64"):
+            continue
+        if block.get("type") == "image":
+            extra += IMAGE_TOKENS
+        elif block.get("type") == "document":
+            extra += PDF_PAGE_TOKENS
+    return min(body_bytes + extra, MAX_PROMPT_TOKENS)
 
 
 def unpriced_request(body, headers):
@@ -351,8 +407,6 @@ class UsageReader:
         self.streamed = streamed
         self.usage = {}
         self.final = False
-        # True once any usage object was taken, message_start's included.
-        self.seen = False
         self.malformed = False
         self.unpriced = False
         self.buffer = b""
@@ -388,7 +442,6 @@ class UsageReader:
             self.malformed = True
         self.unpriced = self.unpriced or unpriced_usage(usage)
         self.final = self.final or final
-        self.seen = True
 
     def finish(self):
         if self.streamed:
@@ -407,38 +460,23 @@ class UpstreamLost(OSError):
     it cost is not known."""
 
 
-def reserve_micro(price, body_bytes, max_tokens):
+def reserve_micro(price, prompt, max_tokens):
     """The most a request can cost, in whole micro-dollars rounded up (a
     price in dollars per million tokens times tokens is micro-dollars):
-    max_tokens output tokens at the highest output price, plus one prompt
-    token per byte of the JSON body at the highest prompt price (input,
-    cache write or cache read), each over every tier of `price`
-    (api_prices.py). max_tokens bounds the output, thinking included.
+    max_tokens output tokens at the highest output price, plus `prompt`
+    tokens (prompt_tokens) at the highest prompt price (input, cache write
+    or cache read), each over every tier of `price` (api_prices.py).
+    max_tokens bounds the output, thinking included.
 
-    A token per body byte bounds the prompt only for text and images:
-    text takes fewer tokens than bytes, and a base64 image costs
-    ceil(w/28) * ceil(h/28) tokens
-    (https://platform.claude.com/docs/en/build-with-claude/vision), fewer
-    than the base64 bytes of an ordinary image. It is no bound where the
-    docs price input the body does not carry (read 2026-11-07): a PDF page
-    costs 1,500-3,000 text tokens plus an image of the page
-    (https://platform.claude.com/docs/en/build-with-claude/pdf-support),
-    from a page that can take about a hundred bytes; and any tool adds a
-    tool-use system prompt of 286-804 tokens, bash 325 more and the
-    computer and browser tool sets thousands, from a few dozen bytes
-    (https://platform.claude.com/docs/en/about-claude/pricing). A source
-    the body does not hold is refused (INLINE_SOURCES). Where the bound
-    fails, it is checked: a reply whose usage was seen and costs more than
-    its reserve poisons the proxy (OVER_RESERVE); and a request with tools
-    or a base64 document (outruns_bytes) whose usage was never seen is
-    charged its reserve and poisons the proxy (LOST_UNBOUNDED), since a
-    client that repeats it would otherwise be charged too little each time,
-    without end."""
+    The bound rests on the docs prompt_tokens cites. A reply whose usage is
+    seen and costs more than its reserve shows it failed and poisons the
+    proxy (OVER_RESERVE); a reply whose usage is never seen is charged its
+    reserve, and poisons nothing."""
     tiers = [price] + ([price["long"]] if "long" in price else [])
     output = max(tier["output"] for tier in tiers)
-    prompt = max(tier[kind] for tier in tiers
-                 for kind in ("input", "cache_write", "cache_read"))
-    return math.ceil(max_tokens * output + body_bytes * prompt)
+    top = max(tier[kind] for tier in tiers
+              for kind in ("input", "cache_write", "cache_read"))
+    return math.ceil(max_tokens * output + prompt * top)
 
 
 class Reservation:
@@ -484,9 +522,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reservation = None
         # True once the upstream has a request it may bill.
         self.sent = False
-        # Why this request's prompt can cost more than its body's bytes
-        # (outruns_bytes), or None.
-        self.outruns = None
         try:
             self.post()
         except (OSError, http.client.HTTPException):
@@ -509,18 +544,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.reservation is None:
             return
         if self.sent:
-            self.charge(self.reservation.usd, self.lost_usage_poison(False))
+            self.charge(self.reservation.usd)
         else:
             self.charge(0.0)
-
-    def lost_usage_poison(self, seen):
-        """The poison for a reply whose whole usage is unknown, or None.
-        The reserve bounds it only where a token per body byte bounds the
-        prompt, or where the prompt's tokens were seen (message_start), so
-        that a reply over the reserve poisons as OVER_RESERVE. Otherwise a
-        client that repeats such a request would be charged too little each
-        time, without end (reserve_micro)."""
-        return LOST_UNBOUNDED if self.outruns and not seen else None
 
     def charge(self, cost, poison=None):
         self.server.proxy.settle(self.reservation, cost, poison)
@@ -585,13 +611,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if refusal:
                 return None, refusal
             parsed["service_tier"] = STANDARD_ONLY
-            self.outruns = outruns_bytes(parsed)
         data = json.dumps(parsed).encode()
         if not charged:
             return data, None
         proxy = self.server.proxy
         self.reservation, refusal = proxy.admit(model, reserve_micro(
-            proxy.prices[model], len(data), parsed["max_tokens"]))
+            proxy.prices[model], prompt_tokens(parsed, len(data)),
+            parsed["max_tokens"]))
         return data, refusal
 
     def check(self, parsed, model):
@@ -649,10 +675,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 # The usage is unknown, a routine break (an overloaded_error
                 # mid-stream, a reset, the upstream timeout): charge what
-                # bounds the request, and go on unless the reserve may not
-                # bound it (lost_usage_poison).
-                self.charge(max(seen, self.reservation.usd),
-                            self.lost_usage_poison(reader.seen))
+                # bounds the request, and go on.
+                self.charge(max(seen, self.reservation.usd))
         proxy.note("%s %s -> %d" % (
             self.command, self.path.split("?")[0], reply.status))
 

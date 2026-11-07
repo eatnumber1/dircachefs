@@ -39,14 +39,16 @@ SSE_COST = 0.064
 BODY = {"model": "claude-opus-5-5", "messages": [], "max_tokens": 10000}
 
 
-def reserve_of(body):
+def reserve_of(body, overhead=0):
     """A request's reserve by the documented formula, typed out here:
-    max_tokens at the output price (50) plus a token per byte of the body
-    that goes upstream (with service_tier standard_only) at the highest
-    input-side price (the cache write, 12.5), in whole micro-dollars rounded
-    up, as dollars."""
+    max_tokens at the output price (50) plus, at the highest input-side
+    price (the cache write, 12.5), a token per byte of the body that goes
+    upstream (with service_tier standard_only) and the `overhead` tokens
+    the bytes do not bound, the two together at most 1,000,000; in whole
+    micro-dollars rounded up, as dollars."""
     sent = dict(body, service_tier="standard_only")
-    micro = body["max_tokens"] * 50 + len(json.dumps(sent).encode()) * 12.5
+    prompt = min(len(json.dumps(sent).encode()) + overhead, 1_000_000)
+    micro = body["max_tokens"] * 50 + prompt * 12.5
     return -(-micro // 1) / 1e6
 
 
@@ -1026,46 +1028,79 @@ class ReserveTest(ProxyCase):
             "type": "base64", "media_type": "application/pdf",
             "data": "AA=="}}]}]}
 
-    def assert_lost_usage_poisons(self, body):
-        """A request whose prompt can outrun its bytes, whose usage was
-        never seen: charged its reserve, and the proxy stops."""
+    IMAGE = {**BODY, "messages": [{"role": "user", "content": [{
+        "type": "image", "source": {
+            "type": "base64", "media_type": "image/png", "data": "AA=="}}]}]}
+
+    def assert_lost_usage_charges_the_reserve(self, body, overhead):
+        """A reply whose usage was never seen: charged the reserve, which
+        bounds even what the body's bytes do not, and the proxy goes on."""
         proxy = self.start()
 
-        first, _ = self.post_cut(proxy, body=body)
-        self.assertAlmostEqual(self.spent(), reserve_of(body))
+        self.post_cut(proxy, body=body)
+        self.assertAlmostEqual(self.spent(), reserve_of(body, overhead))
         self.upstream.raises = self.upstream.fail = None
         self.upstream.body = SSE
-        second, _ = self.post(proxy)
-
-        self.assertEqual(second, 503)
-
-    def test_a_lost_reply_to_a_request_with_tools_poisons(self):
-        self.upstream.raises = api_proxy.UpstreamLost("reset")
-
-        self.assert_lost_usage_poisons(self.TOOLS)
-
-    def test_a_lost_reply_to_a_request_with_a_pdf_poisons(self):
-        self.upstream.raises = api_proxy.UpstreamLost("reset")
-
-        self.assert_lost_usage_poisons(self.PDF)
-
-    def test_a_stream_cut_before_its_usage_with_tools_poisons(self):
-        self.upstream.body = ""
-        self.upstream.fail = http.client.IncompleteRead(b"")
-
-        self.assert_lost_usage_poisons(self.TOOLS)
-
-    def test_a_stream_cut_after_message_start_with_tools_does_not(self):
-        # The prompt's tokens were seen: the reserve check still holds.
-        self.upstream.body = SSE.split("event: message_delta")[0]
-        self.upstream.fail = http.client.IncompleteRead(b"")
-        proxy = self.start()
-
-        self.post_cut(proxy, body=self.TOOLS)
-        self.upstream.body, self.upstream.fail = SSE, None
         status, _ = self.post(proxy)
 
         self.assertEqual(status, 200)
+
+    def test_a_lost_reply_to_a_request_with_tools_charges_more(self):
+        self.upstream.raises = api_proxy.UpstreamLost("reset")
+
+        self.assert_lost_usage_charges_the_reserve(self.TOOLS, 804)
+
+    def test_a_lost_reply_to_a_request_with_a_pdf_charges_more(self):
+        self.upstream.raises = api_proxy.UpstreamLost("reset")
+
+        self.assert_lost_usage_charges_the_reserve(self.PDF, 1_000_000)
+
+    def test_a_lost_reply_to_a_request_with_an_image_charges_more(self):
+        self.upstream.raises = api_proxy.UpstreamLost("reset")
+
+        self.assert_lost_usage_charges_the_reserve(self.IMAGE, 4784)
+
+    def test_a_stream_cut_before_its_usage_with_tools_charges_more(self):
+        self.upstream.body = ""
+        self.upstream.fail = http.client.IncompleteRead(b"")
+
+        self.assert_lost_usage_charges_the_reserve(self.TOOLS, 804)
+
+    def test_the_prompt_bound_adds_what_the_bytes_do_not_bound(self):
+        def blocks(*content):
+            return {**BODY, "messages": [{"role": "user",
+                                          "content": list(content)}]}
+        image = self.IMAGE["messages"][0]["content"][0]
+        custom = {"name": "x", "input_schema": {"type": "object"}}
+        cases = (
+            (BODY, 0),
+            (self.IMAGE, 4784),
+            (blocks(image, image), 2 * 4784),
+            # 600 PDF pages of 3,000 text tokens and a 4,784-token image
+            # each pass the 1,000,000 cap.
+            (self.PDF, 1_000_000),
+            (blocks(*[image] * 700), 1_000_000),
+            (self.TOOLS, 804),
+            ({**BODY, "tool_choice": {"type": "any"}}, 804),
+            ({**BODY, "tools": [custom, {"type": "bash_20250124",
+                                         "name": "bash"}]}, 804 + 1000),
+            ({**BODY, "tools": [{"type": "text_editor_20250728",
+                                 "name": "str_replace_based_edit_tool"}]},
+             804 + 1000),
+            ({**BODY, "tools": [{"type": "computer_20250124",
+                                 "name": "computer"}]}, 804 + 7500),
+            ({**BODY, "tools": [{"type": "some_new_toolset",
+                                 "name": "y"}]}, 804 + 7500),
+            # A tool's input names no image: it is the model's own JSON.
+            (blocks({"type": "tool_use", "id": "t", "name": "n",
+                     "input": {"type": "image", "source": {
+                         "type": "base64"}}}), 0),
+        )
+        for body, overhead in cases:
+            with self.subTest(overhead=overhead):
+                self.assertEqual(api_proxy.prompt_tokens(body, 10),
+                                 min(10 + overhead, 1_000_000))
+        self.assertEqual(api_proxy.prompt_tokens(BODY, 2_000_000), 1_000_000)
 
     def test_a_reservation_that_cannot_be_written_refuses_and_poisons(self):
         proxy = self.start()
