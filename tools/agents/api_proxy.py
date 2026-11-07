@@ -577,27 +577,36 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def prepare(self, charged, parsed, model):
         """The bytes to send upstream, or (None, (status, message)) for a
-        refusal. A charged request is checked, set to the standard tier and
-        admitted (self.reservation) on the bytes that go upstream."""
+        refusal. A charged request is checked and set to the standard tier
+        before the body is serialized, once, and admitted
+        (self.reservation) on the bytes that go upstream."""
+        if charged:
+            refusal = self.check(parsed, model)
+            if refusal:
+                return None, refusal
+            parsed["service_tier"] = STANDARD_ONLY
+            self.outruns = outruns_bytes(parsed)
+        data = json.dumps(parsed).encode()
         if not charged:
-            return json.dumps(parsed).encode(), None
+            return data, None
         proxy = self.server.proxy
-        if model not in proxy.prices:
-            return None, (400, "no price for model %s: refused" % model)
+        self.reservation, refusal = proxy.admit(model, reserve_micro(
+            proxy.prices[model], len(data), parsed["max_tokens"]))
+        return data, refusal
+
+    def check(self, parsed, model):
+        """Why a charged request is refused, as (status, message), or
+        None."""
+        if model not in self.server.proxy.prices:
+            return 400, "no price for model %s: refused" % model
         why = unpriced_request(parsed, self.headers)
         if why:
-            return None, (400, "no price for %s: refused" % why)
+            return 400, "no price for %s: refused" % why
         max_tokens = parsed.get("max_tokens")
         if not isinstance(max_tokens, int) or isinstance(
                 max_tokens, bool) or max_tokens <= 0:
-            return None, (400, "request has no max_tokens: its cost has no "
-                          "bound")
-        parsed["service_tier"] = STANDARD_ONLY
-        self.outruns = outruns_bytes(parsed)
-        data = json.dumps(parsed).encode()
-        self.reservation, refusal = proxy.admit(model, reserve_micro(
-            proxy.prices[model], len(data), max_tokens))
-        return data, refusal
+            return 400, "request has no max_tokens: its cost has no bound"
+        return None
 
     def forward(self, reply, model):
         """Streams the reply and charges what its usage showed."""
