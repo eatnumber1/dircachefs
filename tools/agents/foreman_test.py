@@ -4,6 +4,7 @@
 import ast
 import contextlib
 import datetime
+import faulthandler
 import fnmatch
 import inspect
 import io
@@ -1421,7 +1422,10 @@ class ForemanTest(unittest.TestCase):
 # __file__ is NAME.py of the fake NAME (python_script.py).
 me = os.path.splitext(os.path.abspath(__file__))[0]
 kind = "%(kind)s"
-stdin = sys.stdin.read()
+# A claude CLI reads stream-json lines and its stdin stays open while a
+# live feed (foreman_session.LiveFeed) can still send, so it takes one
+# line, not all of stdin; opencode reads its prompt to the end of stdin.
+stdin = sys.stdin.readline() if kind == "claude" else sys.stdin.read()
 text = stdin if kind == "opencode" else json.loads(stdin)["message"]["content"]
 with open(me + ".log", "a", encoding="utf-8") as f:
     f.write(json.dumps({
@@ -10602,4 +10606,8 @@ models = ["opencode-go/implementer-only"]
 
 
 if __name__ == "__main__":
+    # Bazel ends a test that runs over its limit with SIGTERM: dump every
+    # thread's stack first, so the log names the test that hung, then
+    # chain to the default action.
+    faulthandler.register(signal.SIGTERM, all_threads=True, chain=True)
     unittest.main()
