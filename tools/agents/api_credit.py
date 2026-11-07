@@ -188,9 +188,9 @@ def sync_directories(path):
     read every directory above the ledger: one it can only search fails
     here, after the row is written, and the proxy poisons the ledger."""
     head = os.path.realpath(path)
-    # Each step makes head shorter, or ends the walk where dirname changes
-    # nothing: the root, "/" or "//" (POSIX leaves a leading "//" to the
-    # system, and dirname keeps it).
+    # realpath gives one leading slash, so the walk ends at "/". The guard
+    # is dirname's fixed point, not "/", so that no spelling of the root
+    # can make it spin: each step makes head shorter, or ends the walk.
     while os.path.dirname(head) != head:
         head = os.path.dirname(head)
         fd = os.open(head, os.O_RDONLY | os.O_DIRECTORY)

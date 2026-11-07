@@ -209,7 +209,8 @@ class DurableTest(unittest.TestCase):
 
     def test_a_path_that_starts_with_two_slashes_ends_at_the_root(self):
         # abspath keeps a leading "//" (POSIX leaves it to the system), and
-        # dirname("//") is "//": a walk that waits for "/" never ends.
+        # dirname("//") is "//": a walk of the absolute path that waited for
+        # "/" never ended. realpath gives one leading slash.
         self.assert_synced_up_from_the_real_path("/" + self.ledger)
 
     def test_a_symlinked_directory_syncs_up_from_its_target(self):

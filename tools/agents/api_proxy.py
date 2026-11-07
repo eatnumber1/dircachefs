@@ -57,9 +57,13 @@ What it does, and refuses:
   or the prompt seen with max_tokens of output is more. Such a break is
   routine, so it does not poison the proxy, but for one case the reserve
   does not bound: a request that sends thinking back, lost before its
-  prompt's usage was seen (LOST_THINKING, sends_thinking). Otherwise only
-  what makes the ledger untrustworthy poisons (a ledger write that fails, a
-  reply over its reserve, a usage the table does not price).
+  prompt's usage was seen (LOST_THINKING, sends_thinking). So a tool loop
+  with thinking, which sends each turn's thinking back, poisons the proxy
+  on any reply lost before its message_start; a reserve that bounds that
+  case would be the 1,000,000-token cap on every such request, and the
+  choice between the two is Main's. Otherwise only what makes the ledger
+  untrustworthy poisons (a ledger write that fails, a reply over its
+  reserve, a usage the table does not price).
   stop() waits for each request in flight to be charged.
 - The ceiling: a request must name max_tokens, and its reserve stands for
   the most it can cost (reserve_micro: max_tokens at the model's highest
@@ -363,9 +367,10 @@ def image_data_bytes(messages):
 def prompt_tokens(body, body_bytes):
     """The most prompt tokens `body` can cost, sent as `body_bytes` bytes:
     a token per byte, but for the data of an image (image_data_bytes), plus
-    what the bytes do not bound, capped at
-    MAX_PROMPT_TOKENS, except for thinking sent back (sends_thinking),
-    which it does not bound. That a byte of the JSON bounds a token of
+    what the bytes do not bound, capped at MAX_PROMPT_TOKENS. It is no
+    bound for thinking sent back (sends_thinking), whose tokens no byte
+    holds: a reply to that, lost before its prompt is seen, poisons the
+    proxy (LOST_THINKING). That a byte of the JSON bounds a token of
     text is taken, not read: a token is at least one byte of the text, and
     the JSON of a text is no shorter than it, its framing included. Images,
     PDFs and tools are priced beyond their bytes from the docs
