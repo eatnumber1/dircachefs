@@ -1,16 +1,17 @@
 # External-suites effort: brief (McKeeman, foreman-21, sub-foreman of Hoare)
 
-The brief Main gave McKeeman on 2026-11-07, with russ's approval ("Yes to
-all"); the restart point, refreshed at each milestone. It splits the external
-test suites out of Hoare (foreman-8, tests), whose queue had grown too large
-for them. McKeeman is named after William McKeeman, who named differential
-testing: running the same tests against a reference and the system under test
-and comparing.
+The brief Main gave McKeeman on 2026-11-07, with russ's approval (russ,
+reported by Main, 2026-11-07: "Yes to all"); the restart point, refreshed at
+each milestone. It splits the external test suites out of Hoare (foreman-8,
+tests), whose queue had grown too large for them. McKeeman is named after
+William McKeeman, who named differential testing: running the same tests
+against a reference and the system under test and comparing.
 
 ## Why
 
 russ, 2026-10-31: "I want SQLite's tests running through dcfs as part of our
-testing regime." And the project's rule that dcfs behaves like its backing:
+testing regime." And the project's rule that [dcfs behaves like its
+backing](/docs/rules/design/behave-like-backing.md):
 results and behaviour over time match the backing filesystem, only faster.
 
 ## Subject: external test suites run through dcfs, judged against native
@@ -43,9 +44,9 @@ their subjects.
   go through admission, within the share.
 - Numbered lanes russ has trusted, handed out by Lamport (foreman-11); never
   create a checkout. Run agent tools from main, not from a lane's tree.
-- Reading: AGENTS.md; AGENTS.local.md; docs/philosophy.md;
-  docs/rules/index-foreman.md, the tests and process indexes; the design
-  note; docs/plan/efforts/tests/AGENTS.md; followups rows F279, F360, F420,
+- Reading: `AGENTS.md`; `AGENTS.local.md`; `docs/philosophy.md`;
+  `docs/rules/index-foreman.md`, the tests and process indexes; the design
+  note; `docs/plan/efforts/tests/AGENTS.md`; followups rows F279, F360, F420,
   F421, F422.
 - Messages: escalate to Hoare; to Main only for russ-only items, priority
   conflicts, restarts and ownerless failures, and answers to Main's own
