@@ -44,9 +44,9 @@ TEST(SyncfsFailsOnStoppedSourceTest, OnlyExt4WithTheChange) {
   EXPECT_TRUE(SyncfsFailsOnStoppedSource("6.18.58-0-virt", EXT4_SUPER_MAGIC));
   EXPECT_TRUE(SyncfsFailsOnStoppedSource("6.13.0", EXT4_SUPER_MAGIC));
   EXPECT_FALSE(SyncfsFailsOnStoppedSource("6.12.114-0-virt", EXT4_SUPER_MAGIC));
-  for (int64_t f_type : {int64_t{F2FS_SUPER_MAGIC}, int64_t{XFS_SUPER_MAGIC},
-                         int64_t{BTRFS_SUPER_MAGIC}, int64_t{TMPFS_MAGIC},
-                         int64_t{0}}) {
+  for (int64_t f_type :
+       {int64_t{F2FS_SUPER_MAGIC}, int64_t{XFS_SUPER_MAGIC},
+        int64_t{BTRFS_SUPER_MAGIC}, int64_t{TMPFS_MAGIC}, int64_t{0}}) {
     EXPECT_FALSE(SyncfsFailsOnStoppedSource("6.18.58-0-virt", f_type))
         << f_type;
     EXPECT_FALSE(SyncfsFailsOnStoppedSource("7.0.0", f_type)) << f_type;

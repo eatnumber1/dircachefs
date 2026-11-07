@@ -645,8 +645,9 @@ absl::Status StartupPurge(Context &ctx);
 // A sync point: syncfs(2) on every backing filesystem (every fd in
 // ctx.mounts), each checked for the two known successes that made nothing
 // durable (a filesystem that went read-only during the run, and a stopped
-// ext4 on Linux 6.12, whose root then fails fsync(2), and so is fsynced on a
-// kernel before 6.13 only: Context::syncfs_reports_stopped_ext4), then, once
+// ext4 on Linux 6.12 or a stopped f2fs, whose root then fails fsync(2), and
+// so is fsynced unless the source is an ext4 on Linux 6.13 or later:
+// Context::syncfs_fails_if_stopped), then, once
 // all of them succeeded, empties the dirty set in one transaction -- except for
 // inodes in ctx.open_for_write when the first syncfs began or now, which the
 // kernel may have written to (or may still be writing to) through a passthrough

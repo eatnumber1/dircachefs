@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/kernel_release.h"
 
+#include <linux/magic.h>
+
+#include <cstdint>
 #include <string_view>
 #include <utility>
 
@@ -35,6 +38,10 @@ bool SyncfsReportsStoppedExt4(std::string_view release) {
          absl::SimpleAtoi(major_text, &major) &&
          absl::SimpleAtoi(minor_text, &minor) &&
          std::pair(major, minor) >= kSyncfsReportsStoppedExt4From;
+}
+
+bool SyncfsFailsOnStoppedSource(std::string_view release, int64_t f_type) {
+  return f_type == EXT4_SUPER_MAGIC && SyncfsReportsStoppedExt4(release);
 }
 
 }  // namespace dcfs

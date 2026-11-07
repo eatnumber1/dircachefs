@@ -99,20 +99,25 @@ so on a kernel before 6.13 a sync point fsyncs a writable source's root
 after its `syncfs`. Nothing clears the shutdown flag while the superblock
 lives (ext4 at v6.12 only sets it: `fs/ext4/ioctl.c:825-836`,
 `fs/ext4/super.c:704`), so an fsync that succeeds after the `syncfs` means
-the filesystem was not stopped while the `syncfs` ran. From 6.13 on the
-fsync is not made (russ, 2026-10-24: "let's only do that on 6.12 and not
-6.13"): Linux 150c174a6053 (v6.13-rc1) made a stopped ext4's `syncfs` fail
-itself, so there the fsync would only cost a backing call per sync point.
-Which kernel it is comes from its release (`uname`), read once at the start
-(`SyncfsReportsStoppedExt4`): no probe can stop the user's filesystem to
-ask. No 6.12.y release carries the change, to 6.12.114 (2026-10-21; the
+the filesystem was not stopped while the `syncfs` ran. From 6.13 on
+the fsync is not made for an ext4 source (russ, 2026-10-24: "let's only do
+that on 6.12 and not 6.13"): Linux 150c174a6053 (v6.13-rc1) made a stopped
+ext4's `syncfs` fail itself, so there the fsync would only cost a backing
+call per sync point. It is made for every other filesystem on every kernel,
+because only ext4's `syncfs` was fixed: a stopped f2fs answers `syncfs` with
+0 (`f2fs_sync_fs`, `fs/f2fs/super.c:2139-2140` at v7.3-rc7) and fails every
+fsync (`fs/f2fs/file.c:474-475`, same version), and it is not read-only, so
+the `fstatvfs` guard does not see it. Which kernel it is comes from its
+release (`uname`) and which filesystem from the source's `f_type`, both read
+once at the start (`SyncfsFailsOnStoppedSource`): no probe can stop the
+user's filesystem to ask. No 6.12.y release carries the change, to 6.12.114 (2026-10-21; the
 commit has no `Cc: stable` tag): git.kernel.org refused the fetch, and the
 stable tree's `linux-6.12.y`, read at its mirror `github.com/gregkh/linux`
 (to 6.12.113), has no backport among its commits to ext4's super-block source,
 whose `ext4_sync_fs` still returns 0, and 6.12.114's `ChangeLog-6.12.114`
 and patch from 6.12.113 (`cdn.kernel.org`) do not touch the file; on
 6.12.114 `backing_test`'s stopped ext4 keeps its dirty set only through the
-fsync. `kernel_facts_test` fails if a release says otherwise. A read-only
+fsync. `kernel_facts_test` would fail on a 6.12.y that carries it. A read-only
 source is not fsynced: it has nothing to make
 durable, and some read-only filesystems have no fsync of a directory
 (erofs, `fs/erofs/dir.c:125` at v7.3-rc7: `EINVAL`) (`SyncfsMadeDurable` in

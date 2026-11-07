@@ -6361,7 +6361,7 @@ TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartClears) {
 // (in the field: unmounted, checked and mounted again) a sync point clears it.
 TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
   Start();
-  ctx_.syncfs_reports_stopped_ext4 = false;
+  ctx_.syncfs_fails_if_stopped = false;
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
   ASSERT_THAT(Dirty(), Contains(kRootInode));
@@ -6384,6 +6384,7 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
 // EINVAL: fs/sync.c:182; both Linux v7.3-rc7).
 TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartDoesNotFsyncIt) {
   Start();
+  ctx_.syncfs_fails_if_stopped = false;  // As on 6.12: the fsync is due.
   ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
   ctx_.source_read_only_at_start = true;
   StatvfsReadOnly() = true;

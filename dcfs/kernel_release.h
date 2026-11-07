@@ -5,6 +5,7 @@
 #ifndef DCFS_KERNEL_RELEASE_H_
 #define DCFS_KERNEL_RELEASE_H_
 
+#include <cstdint>
 #include <string_view>
 
 namespace dcfs {
@@ -15,9 +16,18 @@ namespace dcfs {
 // v6.13-rc1), where 6.12's ext4_sync_fs returns 0 (fs/ext4/super.c:6303-6304
 // at v6.12). No 6.12.y release carries it, to 6.12.114 (2026-10-21; where
 // that was looked for: docs/design.md, "A crashed backing filesystem"), and
-// kernel_facts_test (StoppedExt4FactsTest) fails if one does. What does not
-// start with a major and a minor number is not known to have the change.
+// kernel_facts_test (StoppedExt4FactsTest) would fail on a 6.12.y that does
+// (F613: it needs the 6.12 tier). What does not start with a major and a minor
+// number is not known to have the change.
 bool SyncfsReportsStoppedExt4(std::string_view release);
+
+// Whether a sync point may skip its fsync of the source's root: only for a
+// filesystem known to fail syncfs(2) once it is stopped, which today is ext4
+// (`f_type`, statfs(2)'s, EXT4_SUPER_MAGIC) on a kernel of that release. The
+// others keep the fsync on every kernel: a stopped f2fs answers syncfs with 0
+// (f2fs_sync_fs, fs/f2fs/super.c:2139-2140, Linux v7.3-rc7) and fails every
+// fsync (fs/f2fs/file.c:474-475, same version), and dcfs accepts f2fs sources.
+bool SyncfsFailsOnStoppedSource(std::string_view release, int64_t f_type);
 
 }  // namespace dcfs
 
