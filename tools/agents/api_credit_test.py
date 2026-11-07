@@ -140,6 +140,33 @@ class SpentTest(unittest.TestCase):
                                   "m", 1.0, "r")
 
 
+class PoisonTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+
+    def test_a_ledger_is_not_poisoned_until_it_is(self):
+        self.assertIsNone(api_credit.poisoned(self.ledger))
+
+        api_credit.poison(self.ledger, "a ledger write failed")
+
+        self.assertEqual(api_credit.poisoned(self.ledger),
+                         "a ledger write failed")
+
+    def test_the_first_reason_is_kept(self):
+        api_credit.poison(self.ledger, "first")
+        api_credit.poison(self.ledger, "second")
+
+        self.assertEqual(api_credit.poisoned(self.ledger), "first")
+
+    def test_a_short_marker_write_is_an_error(self):
+        with mock.patch.object(api_credit.os, "write", return_value=0):
+            with self.assertRaises(api_credit.CreditError):
+                api_credit.poison(self.ledger, "first")
+
+
 class MainTest(unittest.TestCase):
 
     def run_main(self, ledger, *args, now="2026-11-20T00:00:00Z"):
@@ -171,6 +198,17 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out, "")
         self.assertIn("api_credit:", err)
+
+    def test_a_poisoned_ledger_exits_one_and_says_why(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = os.path.join(tmp, "l.jsonl")
+            api_credit.poison(ledger, "a reply cost more than its reserve")
+
+            code, out, err = self.run_main(ledger)
+
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("a reply cost more than its reserve", err)
 
     def test_the_command_line_has_no_record_command(self):
         # The proxy is the ledger's only writer (it charges each reply);

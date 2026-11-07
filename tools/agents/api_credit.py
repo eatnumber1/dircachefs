@@ -23,8 +23,20 @@ admin key appears, the reader switches to the cost report.
     api_credit.py read [--credit-usd 200]
 
 `read` prints one line like the other meters: `month  25.0% used  resets
-2026-12-07T00:00:00Z`. A ledger row that is not a cost is no answer: the
-reader exits 1 and says so (docs/rules/process/fail-no-answer.md).
+2026-12-07T00:00:00Z`. A ledger row that is not a cost, or a poisoned
+ledger, is no answer: the reader exits 1 and says so
+(docs/rules/process/fail-no-answer.md).
+
+Poisoned: when the proxy charges a request whose cost it cannot know (its
+usage was not seen whole, or it used what the price table lacks), when a
+reply costs more than its reserve, or when a ledger write fails, it writes
+the reason to the marker beside the ledger (POISON_SUFFIX). From then on
+every proxy on that ledger refuses with 503, and `read` exits 1, since the
+ledger may count less than was spent (or, where a reserve was charged,
+more). A human clears it: read the reason and the proxy logs, set the
+ledger right by hand against the console's usage page (correct or add the
+cost row of each request in doubt, keeping one row per line), and only then
+delete the marker.
 """
 
 import argparse
@@ -44,6 +56,9 @@ RENEWAL_DAY = 7
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # Beside the ledger: the flock that orders its writers and readers.
 LOCK_SUFFIX = ".lock"
+# Beside the ledger: the marker of a ledger that may count less than was
+# spent, holding the reason. See "Poisoned" in the module text.
+POISON_SUFFIX = ".poisoned"
 
 
 class CreditError(Exception):
@@ -188,6 +203,34 @@ def record(path, when, model, cost_usd, run, settles=None):
     append(path, row)
 
 
+def poison(path, reason):
+    """Marks the ledger `path` as one that may count less than was spent.
+    The first reason stays; the marker stays until a human deletes it."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    data = (reason + "\n").encode()
+    try:
+        fd = os.open(path + POISON_SUFFIX,
+                     os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        return
+    try:
+        if os.write(fd, data) != len(data):
+            raise CreditError("a short write to the poison marker")
+    finally:
+        os.close(fd)
+
+
+def poisoned(path):
+    """The reason the ledger `path` is poisoned, or None."""
+    try:
+        with open(path + POISON_SUFFIX, encoding="utf-8") as f:
+            return f.read().strip() or "the poison marker is empty"
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError):
+        return "the poison marker cannot be read"
+
+
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     parser = argparse.ArgumentParser(
         prog="api_credit", description=__doc__.split("\n")[0])
@@ -210,6 +253,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
             raise CreditError("--credit-usd is not a positive number")
         start, end = period(now)
         with locked(ledger, shared=True):
+            reason = poisoned(ledger)
+            if reason:
+                raise CreditError(
+                    "the ledger is poisoned (%s): see %s" % (
+                        reason, ledger + POISON_SUFFIX))
             used = spent(ledger, start, end)
     except CreditError as e:
         stderr.write("api_credit: %s\n" % e)

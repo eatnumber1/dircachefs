@@ -564,6 +564,33 @@ class FailurePathTest(ProxyCase):
         self.assertEqual(status, 503)
         self.assertEqual(len(self.upstream.requests), 1)
 
+    def test_a_poisoned_proxy_refuses_the_next_runs_too(self):
+        proxy = self.start()
+        with mock.patch.object(api_credit, "record",
+                               side_effect=OSError("disk full")):
+            self.post(proxy)
+        proxy.stop()
+
+        status, text = self.post(self.start(run="run-2"))
+
+        self.assertEqual(status, 503)
+        self.assertIn("a ledger write failed", text)
+        self.assertEqual(len(self.upstream.requests), 1)
+
+    def test_an_unwritable_marker_still_poisons_this_proxy(self):
+        proxy = self.start()
+        err = io.StringIO()
+        with mock.patch.object(api_credit, "record",
+                               side_effect=OSError("disk full")), \
+                mock.patch.object(api_credit, "poison",
+                                  side_effect=OSError("disk full")), \
+                contextlib.redirect_stderr(err):
+            self.post(proxy)
+        status, _ = self.post(proxy)
+
+        self.assertEqual(status, 503)
+        self.assertIn("poison marker", err.getvalue())
+
     def test_a_failed_log_does_not_skip_the_charge(self):
         self.log = os.path.join(self.dir.name, "nodir", "proxy.log")
         proxy = self.start()

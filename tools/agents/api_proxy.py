@@ -36,7 +36,10 @@ What it does, and refuses:
   code_execution, mcp_servers), the one-hour cache write, the 1M-context
   beta. A reply whose usage still carries a non-zero key the table does not
   cover is charged what the table covers and then poisons the proxy: later
-  requests are 503, because the ledger would under-count.
+  requests are 503, because the ledger would under-count. Poisoning writes
+  a marker beside the ledger (api_credit.poison), so every later run on the
+  ledger refuses too, until a human sets the ledger right and deletes it
+  (api_credit.py, "Poisoned").
 - The cost of a reply, from its `usage` block priced by the table, is
   appended to the credit ledger (api_credit.py) with one write; this proxy
   is the ledger's only writer. If that write fails the proxy is poisoned the
@@ -539,8 +542,9 @@ class Proxy:
         reservation are one step for every proxy that shares the ledger,
         and the spend read counts each reservation still open, a request in
         flight in any run."""
-        if self.poisoned:
-            return None, (503, "the proxy stopped charging: " + self.poisoned)
+        reason = self.poisoned or api_credit.poisoned(self.ledger)
+        if reason:
+            return None, (503, "the proxy stopped charging: " + reason)
         reservation = Reservation(secrets.token_hex(16), model, micro)
         try:
             with api_credit.locked(self.ledger):
@@ -558,7 +562,7 @@ class Proxy:
         except api_credit.CreditError:
             return None, (503, "the credit ledger is unreadable: refused")
         except OSError:
-            self.poisoned = "a ledger write failed"
+            self.poison("a ledger write failed")
             return None, (503, "the credit ledger cannot be written: "
                           "refused")
         return reservation, None
@@ -576,8 +580,22 @@ class Proxy:
                                   cost, self.run, settles=reservation.key)
         except (OSError, api_credit.CreditError):
             poison = "a ledger write failed"
-        if poison and not self.poisoned:
-            self.poisoned = poison
+        if poison:
+            self.poison(poison)
+
+    def poison(self, reason):
+        """Stops charging: this proxy at once, and every proxy on the
+        ledger through its marker (api_credit.poison), which a human
+        deletes."""
+        if not self.poisoned:
+            # A plain assignment; a race between two reasons keeps either.
+            self.poisoned = reason
+        try:
+            api_credit.poison(self.ledger, reason)
+        except (OSError, api_credit.CreditError):
+            # This proxy still refuses; the next run will not know.
+            sys.stderr.write("dcfs-api-proxy: the poison marker beside the "
+                             "ledger could not be written\n")
 
     def note(self, line):
         with self.lock:
