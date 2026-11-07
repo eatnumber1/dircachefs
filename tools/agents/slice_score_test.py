@@ -5,6 +5,7 @@ import io
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from tools.agents import slice_score
 
@@ -115,6 +116,19 @@ class ScoreTest(unittest.TestCase):
                     + "should | b.py:1 | other\n" + FIX)
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         self.assertEqual(result["tests"].hits, 0)
+
+    def test_a_draft_before_a_verdict_first_answer_of_none_is_not_a_hit(self):
+        # The final answer has no findings, so the draft must not stand in.
+        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n"
+                    "VERDICT: MERGE\nFINDINGS: none\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 0)
+
+    def test_a_closing_verdict_then_job_complete_keeps_its_findings(self):
+        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX
+                    + "\nJOB-COMPLETE\n\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 1)
 
     def test_a_nit_naming_the_keyed_defect_is_not_a_hit(self):
         self.worker("m", "c02", FIX + "nit | a.py:3 | checks only Traceback\n")
@@ -289,6 +303,26 @@ class WriteTest(unittest.TestCase):
         self.assertIn("columns", err.getvalue())
         with open(self.table, encoding="utf-8") as f:
             self.assertEqual(f.read(), "model\tslice\tscore\nx\ttests\t1\n")
+
+    def test_an_empty_table_is_refused_and_left_alone(self):
+        open(self.table, "w", encoding="utf-8").close()
+        err = io.StringIO()
+        code = slice_score.main(
+            [self.keys, self.runs, "m", "--write", self.table, "--entry", "a/b",
+             "--corpus", "C", "--measured", "D", "--evidence", "E"],
+            io.StringIO(), err)
+        self.assertEqual(code, 1)
+        self.assertIn("columns", err.getvalue())
+        self.assertEqual(os.path.getsize(self.table), 0)
+
+    def test_a_failed_write_leaves_no_temporary_file(self):
+        with mock.patch.object(slice_score.os, "replace",
+                               side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.write("m")
+        self.assertEqual(os.listdir(self.runs).count("slice-screen.tsv.tmp"),
+                         0)
+        self.assertFalse(os.path.exists(self.table))
 
     def test_writing_takes_exactly_one_tag(self):
         with self.assertRaises(SystemExit) as raised:

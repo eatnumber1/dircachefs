@@ -119,7 +119,8 @@ def read_answer(path):
     A model may draft its findings before its final answer, so only the
     final answer's findings count. The narrow screens' prompts put VERDICT
     before FINDINGS, others end with VERDICT: the findings are those after
-    the last line naming a verdict or, when none follow it, those between
+    the last line naming a verdict. Only when that line closes the output
+    (nothing but JOB-COMPLETE and blank lines follow) are they those between
     the line before that names one (or the start) and it.
     """
     try:
@@ -132,13 +133,13 @@ def read_answer(path):
     if not starts:
         return None, []
     verdict = VERDICT.findall(lines[starts[-1]])[-1]
-    before = starts[-2] + 1 if len(starts) > 1 else 0
-    for answer in (lines[starts[-1]:], lines[before:starts[-1]]):
-        findings = [(m[2].strip(), m[3].strip())
-                    for m in map(FINDING.match, answer) if m]
-        if findings:
-            break
-    return verdict, findings
+    after = [line.strip() for line in lines[starts[-1] + 1:]]
+    if any(line not in ("", "JOB-COMPLETE") for line in after):
+        answer = lines[starts[-1]:]
+    else:
+        answer = lines[starts[-2] + 1 if len(starts) > 1 else 0:starts[-1] + 1]
+    return verdict, [(m[2].strip(), m[3].strip())
+                     for m in map(FINDING.match, answer) if m]
 
 
 def names_defect(findings, row):
@@ -216,8 +217,9 @@ def write_table(path, rows):
     except FileNotFoundError:
         lines = ["\t".join(TABLE_COLUMNS)]
     header = "\t".join(TABLE_COLUMNS)
-    if lines[0] != header:
-        raise ValueError(f"{path} has columns {lines[0]!r}, not {header!r}")
+    if not lines or lines[0] != header:
+        first = lines[0] if lines else ""
+        raise ValueError(f"{path} has columns {first!r}, not {header!r}")
     new = {tuple(row[:2]): row for row in rows}
     table, seen = [], set()
     for row in (line.split("\t") for line in lines[1:]):
@@ -227,10 +229,14 @@ def write_table(path, rows):
             table.append(new.pop(key, row))
     table += [row for row in rows if tuple(row[:2]) in new]
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        for row in [list(TABLE_COLUMNS)] + table:
-            f.write("\t".join(row) + "\n")
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            for row in [list(TABLE_COLUMNS)] + table:
+                f.write("\t".join(row) + "\n")
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def main(argv, out=sys.stdout, err=sys.stderr):
