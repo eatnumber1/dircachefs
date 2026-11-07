@@ -44,7 +44,7 @@ Finding = collections.namedtuple(
     "Finding", "foreman predicate owner fingerprint evidence remedy")
 Foreman = collections.namedtuple(
     "Foreman", "name state lane interactive unread last_event last_offset "
-    "last_result last_log turns_mtime log_mtime")
+    "last_result last_log turns_mtime log_mtime unread_mtime")
 CLAIM = re.compile(r"in flight|in the background|wake me|will wake",
                    re.IGNORECASE)
 
@@ -107,7 +107,7 @@ def read_foreman(name, state):
         with open(state, encoding="utf-8") as f:
             data = json.load(f)
         interactive = data.get("mode") == "interactive"
-        lane = data.get("lane") or ""
+        lane = os.path.realpath(data["lane"]) if data.get("lane") else ""
     except (OSError, ValueError, AttributeError):
         interactive, lane = False, ""
     try:
@@ -116,11 +116,13 @@ def read_foreman(name, state):
     except OSError:
         marked = set()
     unread = sorted(read_names(state + ".inbox") - marked)
+    unread_mtime = max([mtime_of(os.path.join(state + ".inbox", n))
+                        for n in unread], default=0.0)
     event, offset, result = last_json_event(state + ".turns.jsonl")
     return Foreman(name, state, lane, interactive, unread, event, offset,
                    result, last_line(state + ".drain.log"),
                    mtime_of(state + ".turns.jsonl"),
-                   mtime_of(state + ".drain.log"))
+                   mtime_of(state + ".drain.log"), unread_mtime)
 
 
 def read_foremen(cache_dir):
@@ -178,6 +180,8 @@ def foreman_of(pid, procs, drainer_owner):
 def held(foreman, drainers, procs):
     if not drainers or foreman.last_event != "result" or not foreman.unread:
         return None
+    if foreman.unread_mtime > foreman.turns_mtime:
+        return None  # arrived after the result: the drainer has yet to read
     clis = []
     for drainer, _ in drainers:
         clis += [p for p in descendants(drainer.pid, procs) if is_cli(p)]
@@ -186,7 +190,7 @@ def held(foreman, drainers, procs):
     remedy = None
     if len(clis) == 1 and len(drainers) == 1 and \
             clis[0].ppid == drainers[0][0].pid:
-        remedy = ("kill", clis[0].pid)
+        remedy = ("kill", clis[0])
     pids = sorted(c.pid for c in clis)
     return Finding(
         foreman.name, "P1", CORBATO,
@@ -342,8 +346,10 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
             ledger = json.loads(f.read() or "{}")
         except ValueError:
             ledger = {}
-        findings = evaluate(read_foremen(cache_dir), resolve(procs),
-                            resolve(locks), resolve(main_info))
+        foremen = read_foremen(cache_dir)
+        seen_at = {x.name: x.last_offset for x in foremen}
+        findings = evaluate(foremen, resolve(procs), resolve(locks),
+                            resolve(main_info))
         confirmed, new = confirm(findings, ledger)
         for finding in confirmed:
             key = f"{finding.foreman}|{finding.predicate}"
@@ -357,17 +363,25 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
             append_log(log_path, f"report {finding.foreman} "
                        f"{finding.predicate} owner {finding.owner}")
             if finding.remedy and finding.remedy[0] == "kill":
-                pid = finding.remedy[1]
+                cli = finding.remedy[1]
+                now = read_foreman(finding.foreman, os.path.join(
+                    cache_dir, finding.foreman + ".session.json"))
+                if (now.last_event != "result" or not now.unread
+                        or now.last_offset != seen_at[finding.foreman]):
+                    append_log(log_path, f"kill {cli.pid} skipped: "
+                               f"{finding.foreman} moved on")
+                    continue
                 try:
-                    kill(pid)
-                    append_log(log_path, f"kill {pid} {finding.foreman} "
+                    kill(cli)
+                    append_log(log_path, f"kill {cli.pid} {finding.foreman} "
                                f"{finding.predicate}")
                 except OSError as e:
-                    append_log(log_path, f"kill {pid} failed: {e}")
+                    append_log(log_path, f"kill {cli.pid} failed: {e}")
         f.seek(0)
         f.truncate()
         f.write(json.dumps(new, sort_keys=True))
         f.flush()
+        os.fsync(f.fileno())
     return confirmed
 
 
@@ -439,15 +453,29 @@ def read_main_info():
     return MainInfo(script, max(mtime_of(p) for p in imported_modules(script)))
 
 
-def verified_kill(pid, read, kill):
-    """Kills PID only if, read again now, it is still a CLI whose parent is
-    a drainer: the pid may have been reused since the scan began."""
-    procs = {p.pid: p for p in read()}
-    proc = procs.get(pid)
-    parent = procs.get(proc.ppid) if proc else None
-    if not (proc and is_cli(proc) and parent and "--drain-fd" in parent.argv):
-        raise OSError(f"pid {pid} is no longer a drainer's CLI")
-    kill(pid)
+def verified_kill(seen, read, kill):
+    """Kills the CLI SEEN by the scan only if, read again now, that pid
+    has the same start time, argv and parent and no child: the pid may
+    have been reused, even as another foreman's CLI, since the scan read
+    it. The caller holds a pidfd of the pid, so no reuse follows this
+    check (see kill_pidfd)."""
+    now = {p.pid: p for p in read()}.get(seen.pid)
+    if (now is None or (now.start, now.argv, now.ppid) !=
+            (seen.start, seen.argv, seen.ppid) or not is_cli(now)
+            or any(p.ppid == seen.pid for p in read())):
+        raise OSError(f"pid {seen.pid} is no longer the idle CLI seen")
+    kill(seen.pid)
+
+
+def kill_pidfd(seen):
+    """SIGTERM to SEEN through a pidfd opened before the check. SIGTERM is
+    never escalated; a process of another user fails with EPERM, logged."""
+    fd = os.pidfd_open(seen.pid)
+    try:
+        verified_kill(seen, read_procs,
+                      lambda _: signal.pidfd_send_signal(fd, signal.SIGTERM))
+    finally:
+        os.close(fd)
 
 
 def run(cache_dir):
@@ -464,9 +492,7 @@ def run(cache_dir):
 
     return scan(cache_dir, read_procs, read_locks, read_main_info,
                 os.path.join(cache_dir, LEDGER), os.path.join(cache_dir, LOG),
-                LAMPORT, send,
-                lambda pid: verified_kill(
-                    pid, read_procs, lambda p: os.kill(p, signal.SIGTERM)))
+                LAMPORT, send, kill_pidfd)
 
 
 def after_event(cache_dir, environ, run=run):

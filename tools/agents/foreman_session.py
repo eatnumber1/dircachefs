@@ -364,7 +364,10 @@ def start_drainer(files, lock, environ, bins):
              "--drain-fd", str(lock), "--opencode-bin", bins["opencode"],
              "--claude-bin", bins["claude"], "--agy-bin", bins["agy"]],
             stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-            pass_fds=(lock,), start_new_session=True, env=environ)
+            pass_fds=(lock,), start_new_session=True,
+            # A send the scan made carries SUPPRESS; the drainer must scan.
+            env={k: v for k, v in environ.items()
+                 if k != liveness_scan.SUPPRESS})
     finally:
         os.close(log)
 
