@@ -27,7 +27,8 @@ TEST(SyncfsReportsStoppedExt4Test, FromLinux6Point13On) {
 // the change, so a sync point keeps its fsync.
 TEST(SyncfsReportsStoppedExt4Test, NotAReleaseIsNotKnownToHaveIt) {
   for (std::string_view release :
-       {"", "7", "7.", ".13", "x.13", "6.x", "7-rc1", "seven.0"}) {
+       {"", "7", "7.", ".13", "x.13", "6.x", "7-rc1", "seven.0", "7-0",
+        "6-13", "+7.0", " 7.0", "7.+0", "7. 0", "-7.0"}) {
     EXPECT_FALSE(SyncfsReportsStoppedExt4(release)) << release;
   }
 }
