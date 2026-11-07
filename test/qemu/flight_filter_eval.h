@@ -24,7 +24,10 @@ struct SwitchFields {
   std::string next_comm;
 };
 
-// Whether `filter` admits `event`.
+// Whether `filter` admits `event`. This reads the filter's text, not the
+// kernel's answer: the host cannot ask the kernel, and a guest test cannot make
+// khvcd the next task (docs/plan/notes/flight-recorder-kill-loss-2026-11-06.md,
+// "Why the host test evaluates the filter's text").
 absl::StatusOr<bool> FilterAdmits(std::string_view filter,
                                   const SwitchFields &event);
 
