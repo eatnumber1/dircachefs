@@ -1,0 +1,72 @@
+# Liveness scan: noticing as code (2026-11-07)
+
+Main and russ, 2026-11-07: "I have to prompt you every few hours to fix it,
+and it doesn't seem to stick. Fix it for good this time." Liveness kept
+failing because an agent had to notice. This note defines the scan that
+notices: state predicates over files and processes, run on events that
+already happen, no timers.
+
+## Inputs (all knowable, read once per scan)
+
+- The foremen: every `~/.cache/dcfs/foreman-N.session.json` (STATE).
+- Per STATE: `STATE.inbox/` (names matching 20 digits), `STATE.mark` (names a
+  turn is reading), `STATE.turns.jsonl` (the CLI's output), `STATE.drain.log`,
+  and `mode` in STATE (`"interactive"` or not).
+- The process table, from `/proc` (pid, ppid, start ticks, argv), passed in as
+  data so a test supplies a fixture.
+- `/proc/locks`, as data: each flock with its holder pid and the pids blocked
+  on the same lock (a line with `->`).
+- Main's `tools/agents/foreman_session.py` and the modules it imports: path
+  and mtime.
+
+Unread messages of a foreman = names in `STATE.inbox/` minus names in
+`STATE.mark`.
+
+## Predicates (a finding is one foreman and one predicate)
+
+- P1 held: a drainer of the foreman is alive; the last JSON event of
+  `turns.jsonl` is a `result`; the CLI (a direct child of the drainer) is
+  alive and has NO live descendant (a tool call: a bazel_gate run, a
+  build, a sleep); and the foreman has unread messages. Remedy: SIGTERM the
+  CLI's pid, verified as a direct child of that drainer. Owner: Corbato.
+  Main, 2026-11-07: Hopper, Erlang and Knuth looked held but were waiting on
+  gate runs; a CLI with a live descendant is not idle.
+- P2 stale: a drainer runs `foreman_session.py` from a path other than main's,
+  or began before the mtime of main's `foreman_session.py` or a module it
+  imports. Report only. Owner: Corbato.
+- P3 undelivered: unread messages, `mode` not interactive, no live drainer.
+  Report only. Owner: Corbato.
+- P4 denied: the last line of `STATE.drain.log` is a hard
+  `permission denied: ...` line and `turns.jsonl` is not newer than the log.
+  Report only. Owner: the foreman itself, then its parent.
+- P5 unread-interactive: unread messages and `mode` interactive. Report only.
+  Owner: whoever sits in that session (Brooks; russ).
+- P6 gate-wait: a live descendant of the foreman's CLI is blocked on a gate
+  lock (`/proc/locks`). Evidence: the lock's holder pids with the foreman
+  each belongs to and its argv, and the other waiters. Report only, when the
+  holders are the same at two consecutive sightings (nothing ahead moved).
+  Owner: the foreman that holds the lock.
+
+## Events and dedup (no timers)
+
+The scan runs after every `foreman_session.py` send and at every turn end,
+over all foremen. A scan started by the scan's own send is suppressed with
+`DCFS_LIVENESS_SCAN=1` in the environment of that send.
+
+A finding is *confirmed* at its second consecutive sighting with the same
+fingerprint (predicate, foreman, the evidence: unread names, the result's
+byte offset, pids). A transient state (a message about to be streamed in)
+vanishes before the second sighting, so it is never reported and the P1
+remedy never fires on it. The ledger (`~/.cache/dcfs/liveness_scan.json`,
+under flock) holds, per (foreman, predicate): the fingerprint last seen and
+its sighting count, and the fingerprint last reported. A confirmed finding is
+reported to Lamport's inbox once per fingerprint; a scan that no longer sees
+the predicate clears the entry, so the next occurrence is new. The remedy of
+P1 is applied once per fingerprint too. Every report and remedy is appended
+to `~/.cache/dcfs/liveness_scan.log`.
+
+Model: `formal/liveness_scan.tla` (concurrent scans under the ledger lock;
+at most one report per fingerprint episode; remedy only after a second
+sighting; a cleared state restarts the episode).
+
+Lamport's two-hourly cron covers total silence (no event at all).
