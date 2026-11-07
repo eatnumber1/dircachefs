@@ -347,7 +347,7 @@ dcfs/metadata_cache.cc|FillAttr|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|FillSymlink|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|FillXattr|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|FillXattrs|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|FindMatchingRows|const_local_value|2
+dcfs/metadata_cache.cc|FindMatchingRows|const_local_value|1
 dcfs/metadata_cache.cc|ForgetUnnamedRows|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|GetFilesystem|bugprone-unchecked-optional-access|1
 dcfs/metadata_cache.cc|GetFilesystem|capturing_mutating_lambda|1
@@ -572,7 +572,6 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::GetattrBegin|readability-function
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|const_local_value|4
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-avoid-nested-conditional-operator|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-function-cognitive-complexity|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentityResolved|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Interrupted|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::ItselfOrUnexplained|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|readability-convert-member-functions-to-static|1

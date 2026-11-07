@@ -653,7 +653,7 @@ absl::StatusOr<MatchingRows> FindMatchingRows(
     const FileHandle &handle, uint64_t backing_gen, const struct statx &stx) {
   ASSIGN_OR_RETURN(Statement * find,
                    Query(ctx, kSqlFindMatchingInodes, Blob(device), ino));
-  const std::optional<struct timespec> probed_btime = KnownBtime(stx);
+  std::optional<struct timespec> probed_btime = KnownBtime(stx);
   MatchingRows rows;
   RETURN_IF_ERROR(find->ForEachRow([&](Statement &row) {
     InodeId id = row.Column<int64_t>(0);

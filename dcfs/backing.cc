@@ -874,7 +874,7 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
   // The found side's birth time, as ProbeOf's (events::Probe): carried
   // only when the statx reports one, zeroed otherwise, so an unreported
   // one is never read as a value.
-  const std::optional<struct timespec> found_btime = cache::KnownBtime(stx);
+  std::optional<struct timespec> found_btime = cache::KnownBtime(stx);
   if (same) {
     same = cache::BtimesAgree(attr.btime, found_btime);
   }
