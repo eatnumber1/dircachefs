@@ -513,8 +513,8 @@ writes across `ext4`, `xfs`, and `btrfs`:
   - For `N x fsync(dir_fd)`: **exact** (`ext4` = `1`; `xfs` = `1`, or `2` if
     the CIL checkpoint spans multiple iclogs; `btrfs` = $N$).
   - For `syncfs(backing_fd)`: **exact** on `xfs` (`1` or `2`) and `btrfs`
-    (`1`); on `ext4` not exact but **bounded**, `1`..`3`, and the bounds, read
-    from the source, are what decides (a value outside them fails the run),
+    (`1`); on `ext4` not exact: it is reported, with the bound `1`..`3` read
+    from the source, which the run checks (a value outside it fails the run),
     because `jbd2_trans_will_send_data_barrier`
     (`fs/jbd2/journal.c:602-644`, `v7.3-rc7`) races with `kjournald2`
     reaching `T_COMMIT_JFLUSH` (`fs/ext4/super.c:6501-6504`, `v7.3-rc7`).
@@ -807,8 +807,8 @@ benchmark harness must therefore load the `xfs` module before writing
      inactivation (e.g., an unlinked inode with `i_nlink == 0`,
      `xfs_inode_needs_inactive` at `fs/xfs/xfs_inode.c:1291-1336`, called at
      `fs/xfs/xfs_icache.c:2252`, `v7.3-rc7`).
-   - **Prevent / fail**: The benchmark setup and sync-point window only create
-     and dirty directories and files without unlinking inodes, so
+   - **Prevent / fail**: No inode's link count reaches zero in the benchmark
+     (section 4.1 step 4 unlinks only one of two hard links), so
      `xfs_inodegc_worker` is never queued. Even so, the harness checks both
      `workqueue:workqueue_execute_start` (`function == xfs_inodegc_worker`) and
      `xfs:xfs_inodegc_worker` (`fs/xfs/xfs_icache.c:1984`,
@@ -1060,13 +1060,20 @@ inside the guest around the sync-point window:
    files, write all $P$ client pages (e.g., $P = 1024$ pages = 4 MiB) and
    call `syncfs` once, so every client block is allocated and written before
    the window. Then perform the $N \in \{1, 100, 10000\}$ directory
-   mutations and overwrite the $P$ client pages without syncing. Overwriting
-   written blocks allocates nothing and converts no unwritten extent, so no
-   `ext4_end_io_rsv_work` conversion commit can split ext4's `syncfs` (ext4
-   keeps its default `dioread_nolock`, `fs/ext4/super.c:4458`, `v7.3-rc7`).
-   The mutations are two cases, run separately: creates only; and creates
-   with one unlink and one rename, which on btrfs makes the caller's own
-   `fsync` force one full transaction commit (section 1.2).
+   mutations and overwrite the $P$ client pages without syncing. On ext4 and
+   xfs, overwriting written blocks allocates nothing and converts no
+   unwritten extent, so no `ext4_end_io_rsv_work` conversion commit can split
+   ext4's `syncfs` (ext4 keeps its default `dioread_nolock`,
+   `fs/ext4/super.c:4458`, `v7.3-rc7`); btrfs overwrites copy on write and
+   allocates new extents, which moves only its reported metadata counts. The
+   mutations are two cases, run separately: creates only; and creates with
+   one unlink and one rename. The unlink removes one name of a file created
+   with two hard links, and the rename moves a name to one that does not
+   exist, so no inode's link count reaches zero and nothing is inactivated on
+   xfs (section 2); btrfs still records the unlink
+   (`btrfs_record_unlink_dir` sets `last_unlink_trans`,
+   `fs/btrfs/tree-log.c:7964`, `v7.3-rc7`), so the caller's own `fsync`
+   forces one full transaction commit (section 1.2).
 
 ### 4.2 What to Capture in the Guest (Deciding Counts)
 
@@ -1189,4 +1196,4 @@ the following holds:
      `v7.3-rc7`; the `ext4_sync_fs(sb, 0)` vs `sbi->rsv_conversion_wq` split
      at `fs/ext4/page-io.c:242-261`, `v7.3-rc7`, cannot occur, since section
      4.1 overwrites written blocks), or an ext4 `REQ_PREFLUSH` count outside
-     section 1.4's bounds `1`..`3`.
+     section 1.4's bound `1`..`3`.

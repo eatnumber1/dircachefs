@@ -79,17 +79,16 @@ the code alone and start with their test.
    10,000 dirty directories and dirty client file pages in the backing page
    cache. 25.28f, durability's M1 step (Gray), waits on it. The `fsync` and
    `syncfs` counts are known in advance (`N` against `1`); what decides the
-   question is the exact counts, and for ext4's `syncfs` flushes the
-   source-read bounds, of
+   question is the exact counts of
    [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md)
    (russ, 2026-11-07: "Remember, it must not be load dependent"; "Only
    deciding measures"): client data written back, bios at submission with
-   their flush and FUA flags, and journal, log and tree-log commits.
+   their flush and FUA flags, and journal, log and tree-log commits; ext4's
+   `syncfs` flush count is reported, with a source-read bound the run checks.
    Wall-clock time may be reported beside them but never decides. Its setup,
-   capture and fail-closed checks are that note's section 4, and the plan
-   entry's cases (one vCPU, overwritten client data, the two mutation mixes)
-   are 25.28f's. Its benchmark runs in a guest from Brooks's shell (workers'
-   sandboxes have no `/dev/kvm`); a worker writes it.
+   capture, fail-closed checks and cases are that note's section 4. Its
+   benchmark runs in a guest from Brooks's shell (workers' sandboxes have no
+   `/dev/kvm`); a worker writes it.
 2. **12.20c (M1),** the cost invariants, after 12.20a (the kernel-boundary
    subject's).
 3. **26.41 (M2),** in its approved slice order (item 6 with 1c, then 1, 2,

@@ -1351,21 +1351,16 @@ the benchmark checks its cost, and the result goes in a note under
   cache: per-directory `fsync` against one `syncfs`.
 - The deciding measures are the counts that
   [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md),
-  section 1, marks exact, and for ext4's `syncfs` flushes the bounds it states
-  from the source; the run fails on a value outside them (russ, 2026-11-07:
-  "Remember, it must not be load dependent"; and, asked whether that covers
-  every performance report, "Only deciding measures": a measure that decides a
-  design or gates a merge is an exact count, or a bound read from the source,
-  that host load cannot move; wall-clock time may be reported but never
-  decides). Counts the note does not trace to the source, such as `REQ_META`
-  bios and metadata sectors on btrfs `syncfs`, are reported, not deciding.
-- The guest has one vCPU. The client data dirty in the window overwrites
-  blocks written and synced before it, so no allocation or unwritten-extent
-  conversion runs in the window on any backing (ext4 keeps its default
-  `dioread_nolock`). The mutations that dirty the directories are of two
-  mixes, run as separate cases: creates only, and creates with an unlink and a
-  rename (on btrfs the second forces a full transaction commit from the
-  caller's own fsync).
+  section 1, marks exact (russ, 2026-11-07: "Remember, it must not be load
+  dependent"; and, asked whether that covers every performance report, "Only
+  deciding measures": a measure that decides a design or gates a merge is an
+  exact count that host load cannot move; wall-clock time may be reported but
+  never decides). ext4's `syncfs` flush count is not exact: it is reported,
+  with the bound the note reads from the source, which the run checks. Counts
+  the note does not trace to the source, such as `REQ_META` bios and metadata
+  sectors on btrfs `syncfs`, are reported, not deciding.
+- The guest has one vCPU; the cases (overwritten client data, the two
+  mutation mixes) are the note's section 4.1, step 4.
 - Setup, the capture through tracefs and the fail-closed checks are those of
   [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md),
   section 4; this entry does not restate them. Two runs of each case must give
