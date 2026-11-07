@@ -1099,8 +1099,8 @@ class RootCheckTest : public BackingTest {
     return CheckRootMatchesCache(ctx_, fd_, root_, "cache.db");
   }
 
-  // Foreign keys are off in the scripts that write what dcfs never would
-  // (a device id no filesystems row has, a deleted root), as fsck_test does.
+  // Foreign keys are off in the script that writes what dcfs never would
+  // (a deleted root), as fsck_test does.
   void Sql(const std::string &sql) {
     ASSERT_THAT(db_.ExecScript(sql), IsOk()) << sql;
   }
@@ -1161,13 +1161,12 @@ TEST_F(RootCheckTest, AMissingRootRowIsAnError) {
                                 HasSubstr("No cached inode")));
 }
 
-TEST_F(RootCheckTest, AHandleThatCannotBeReadIsAnError) {
-  Sql(
-      absl::StrCat("PRAGMA foreign_keys=OFF; UPDATE inodes SET device_id = "
-                   "X'00' WHERE id = ",
-                   kRootInode));
-  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kInvalidArgument,
-                                HasSubstr("DeviceId::Parse")));
+// GetAttr does not select the handle columns, so dropping one fails only
+// GetHandle's query: an error that is not NotFound, which the check returns.
+TEST_F(RootCheckTest, AHandleThatCannotBeQueriedIsAnError) {
+  Sql("ALTER TABLE inodes DROP COLUMN handle;");
+  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kInternal,
+                                HasSubstr("no such column: handle")));
 }
 
 TEST_F(RootCheckTest, ASourceThatCannotNameHandlesIsAnError) {
