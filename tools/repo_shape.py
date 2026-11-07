@@ -4333,7 +4333,7 @@ MODEL_IDS_RULE = "docs/rules/process/route-before-dispatch.md"
 # the models they chain, price or meter.
 MODEL_ID_EXEMPT = frozenset({
     "tools/agents/model_chain.py", "tools/agents/cost_data.py",
-    "tools/agents/pool_price.py"})
+    "tools/agents/pool_price.py", "tools/agents/api_prices.py"})
 
 
 def model_ids(root, tracked=None):
