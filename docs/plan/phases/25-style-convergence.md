@@ -1367,45 +1367,61 @@ the benchmark checks its cost, and the result goes in a note under
     unrelated writeback (`0` sectors / `0` pages for `N x fsync(dir_fd)` vs all
     dirty client pages for `syncfs` on ext4, xfs and btrfs);
   - bios at submission (`block:block_bio_queue`, before plug merging, scheduler
-    merging, splitting or flush coalescing) with their flags (`REQ_PREFLUSH`,
-    `REQ_FUA` and `REQ_META` in `rwbs`) and write sectors (`nr_sector`);
-  - filesystem journal, log and tree-log commits (`jbd2:jbd2_start_commit` on
-    ext4, `xfs:xfs_log_force` and `xfs:xlog_iclog_write` on xfs,
-    `btrfs:btrfs_sync_log_enter` and `btrfs:btrfs_transaction_commit` on
-    btrfs).
+    merging, splitting or flush coalescing, under the precondition that the
+    backing disk has write-back cache enabled so `submit_bio_noacct` does not
+    strip `REQ_PREFLUSH | REQ_FUA`, verified by
+    `/sys/block/<disk>/queue/write_cache == "write back\n"`) with their flags
+    (`REQ_PREFLUSH`, `REQ_FUA` and `REQ_META` in `rwbs`) and write sectors
+    (`nr_sector`);
+  - filesystem journal, log and tree-log commits (`jbd2:jbd2_start_commit` and
+    `jbd2:jbd2_update_log_tail` on ext4, `xfs:xfs_log_force` -- which fires
+    twice per force, at `xfs_log_force_seq`/`xfs_log_force` and
+    `xlog_cil_force_seq` -- and `xfs:xlog_iclog_write` on xfs,
+    `btrfs:btrfs_sync_log_enter` and `btrfs:btrfs_transaction_commit` filtered
+    to `state == TRANS_STATE_COMPLETED` on btrfs).
 - Defer or disable timer-driven and background kernel work before formatting and
-  mounting (load `xfs` before writing `fs.xfs.*` sysctls, set page-cache
-  writeback and XFS syncd/blockgc sysctls, pass `mkfs` and mount options
-  disabling lazy init, periodic commits and async discard on ext4 and btrfs, and
-  format a 256 MiB XFS log so dirty metadata stays below the 25% AIL threshold
-  and `xfsaild`'s push target remains zero; see
+  mounting (verify `/sys/block/<disk>/queue/write_cache` is `"write back\n"`
+  under QEMU's default write-back cache / `config-wce=on`, load `xfs` before
+  writing `fs.xfs.*` sysctls, set page-cache writeback and XFS syncd/blockgc
+  sysctls, pass `mkfs` and mount options disabling lazy init, periodic commits
+  and async discard on ext4 and btrfs, and format a 256 MiB XFS log so dirty
+  metadata stays below the 25% AIL threshold and `xfsaild`'s push target
+  remains zero; see
   [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md) for the
-  kernel paths and settings). Fail the run if any tracefs ring-buffer overrun
-  or dropped event occurs, if any write bio, commit (`jbd2:jbd2_start_commit`,
-  `xfs:xlog_iclog_write` including any background CIL push over
-  `XLOG_CIL_SPACE_LIMIT`, `btrfs:btrfs_transaction_commit`) or inode writeback
-  (`writeback:writeback_single_inode`) occurs during setup before the
-  sync-point window, if any bio in the window has a dedicated background
-  kthread `comm` (`ext4lazyinit`, `xfsaild/*`, `btrfs-transacti`,
-  `btrfs-cleaner`), if `workqueue:workqueue_execute_start` runs a background
-  worker (`ext4_discard_work`, `update_super_work`, `xfs_log_worker`,
+  kernel paths and settings). Fail the run if
+  `/sys/block/<disk>/queue/write_cache` is not `"write back\n"`, if any tracefs
+  ring-buffer overrun or dropped event occurs, if any write bio, commit
+  (`jbd2:jbd2_start_commit`, `xfs:xlog_iclog_write` including any background CIL
+  push over `XLOG_CIL_SPACE_LIMIT`, `btrfs:btrfs_transaction_commit` of any
+  `state`) or inode writeback (`writeback:writeback_single_inode` on the backing
+  BDI) occurs during setup before the sync-point window, if any bio in the
+  window has a dedicated background kthread `comm` (`ext4lazyinit`,
+  `xfsaild/*`, `btrfs-transacti`, `btrfs-cleaner`), if
+  `workqueue:workqueue_execute_start` runs a background worker
+  (`ext4_discard_work`, `update_super_work`, `xfs_log_worker`,
   `xfs_reclaim_worker`, `xfs_blockgc_worker`, `xfs_inodegc_worker`,
-  `btrfs_discard_workfn`, or `xfs:xfs_blockgc_worker` /
-  `xfs:xfs_inodegc_worker`), if during `N x fsync(dir_fd)` `wb_workfn`,
-  `writeback:writeback_start`, `writeback:writeback_pages_written`,
-  `writeback:writeback_single_inode` or non-`REQ_META` write bios fire, or
-  during `syncfs` if any `writeback:writeback_start` has `reason != "sync"` or
+  `btrfs_discard_workfn`, `btrfs_async_reclaim_metadata_space`,
+  `btrfs_async_reclaim_data_space`, `btrfs_preempt_reclaim_metadata_space`, or
+  `xfs:xfs_blockgc_worker` / `xfs:xfs_inodegc_worker`), if during
+  `N x fsync(dir_fd)` `ext4_end_io_rsv_work`, `xfs_end_io`,
+  `btrfs:btrfs_work_sched` (`func == finish_ordered_fn` on the backing `fsid`),
+  `btrfs:btrfs_transaction_commit` (of any `state`),
+  `writeback:writeback_start` or `writeback:writeback_single_inode` (`wrote != 0`)
+  on the backing BDI, or non-`REQ_META` write bios fire, or during `syncfs` if
+  any `writeback:writeback_start` on the backing BDI has `reason != "sync"` or
   ext4 records more than one `jbd2:jbd2_start_commit` (the 100 ms
   `writeback_inodes_sb` cutoff or unwritten-extent conversion split). Two runs
   of each case must give identical deciding counts.
 - Verify the kernel paths traced in
   [sync-point-counts](/docs/plan/notes/sync-point-counts-2026-11-07.md): on
   ext4 and xfs the first directory `fsync` commits the running journal
-  transaction or CIL sequence (`1` commit or log force and `1` `REQ_FUA` bio
-  for all `N` directories), so the remaining `N - 1` calls do no I/O; on btrfs
-  each directory `fsync` syncs its log tree (`N` `btrfs:btrfs_sync_log_enter`
-  events, `N` `REQ_PREFLUSH` and `N` `REQ_FUA` bios, or `1` full transaction
-  commit if an unlink or rename forces one).
+  transaction or CIL sequence (`1` commit or log force -- `2`
+  `xfs:xfs_log_force` events -- and `1` `REQ_FUA` commit/iclog bio for all `N`
+  directories, plus `0` or `1` `REQ_FUA` journal-superblock bio on ext4 when
+  `jbd2:jbd2_update_log_tail` fires), so the remaining `N - 1` calls do no I/O;
+  on btrfs each directory `fsync` syncs its log tree (`N`
+  `btrfs:btrfs_sync_log_enter` events, `N` `REQ_PREFLUSH` and `N` `REQ_FUA`
+  bios, or `1` full transaction commit if an unlink or rename forces one).
 - If btrfs's per-directory log-tree syncs are too costly at large counts, fix
   within the design (ordering, spreading the fsyncs over periods) before any
   `syncfs` fallback.

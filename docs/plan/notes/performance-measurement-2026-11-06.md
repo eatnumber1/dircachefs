@@ -87,28 +87,41 @@ the code alone and start with their test.
    `writeback:writeback_single_inode`, showing `syncfs`'s unrelated writeback
    without `/proc/vmstat` `nr_written`'s btrfs `btree_inode` metadata counts),
    bios at submission (`block:block_bio_queue`, before request merging and
-   flush coalescing, with their `REQ_PREFLUSH`, `REQ_FUA` and `REQ_META` flags
-   and write sectors), and filesystem journal, log and tree-log commits
-   (`jbd2:jbd2_start_commit`, `xfs:xfs_log_force` and `xfs:xlog_iclog_write`,
-   `btrfs:btrfs_sync_log_enter` and `btrfs:btrfs_transaction_commit`). The
-   deciding measure must not depend on load (russ, 2026-11-07: "Remember, it
-   must not be load dependent"; "Only deciding measures"); wall-clock time may
-   be reported alongside the counts but never decides. Pre-window setup defers
-   or disables timer-driven and background kernel work before formatting and
+   flush coalescing, under the precondition that the backing disk has
+   write-back cache enabled so `submit_bio_noacct` does not strip
+   `REQ_PREFLUSH | REQ_FUA`, verified by
+   `/sys/block/<disk>/queue/write_cache == "write back\n"`, with their
+   `REQ_PREFLUSH`, `REQ_FUA` and `REQ_META` flags and write sectors), and
+   filesystem journal, log and tree-log commits (`jbd2:jbd2_start_commit` and
+   `jbd2:jbd2_update_log_tail`, `xfs:xfs_log_force` -- firing twice per force,
+   at `xfs_log_force_seq`/`xfs_log_force` and `xlog_cil_force_seq` -- and
+   `xfs:xlog_iclog_write`, `btrfs:btrfs_sync_log_enter` and
+   `btrfs:btrfs_transaction_commit` filtered to
+   `state == TRANS_STATE_COMPLETED`). The deciding measure must not depend on
+   load (russ, 2026-11-07: "Remember, it must not be load dependent"; "Only
+   deciding measures"); wall-clock time may be reported alongside the counts
+   but never decides. Pre-window setup verifies
+   `/sys/block/<disk>/queue/write_cache == "write back\n"` and defers or
+   disables timer-driven and background kernel work before formatting and
    mounting (loading `xfs` before setting `fs.xfs.xfssyncd_centisecs` and
    sizing a 256 MiB XFS log so `xfsaild`'s push target stays zero), and the
-   guest harness fails closed on any tracefs overrun, pre-sync write or commit,
-   dedicated background kthread `comm` in `block:block_bio_queue`
-   (`ext4lazyinit`, `xfsaild/*`, `btrfs-transacti`, `btrfs-cleaner`),
-   background workqueue execution in `workqueue:workqueue_execute_start`
-   (`wb_workfn`, `ext4_discard_work`, `update_super_work`, `xfs_log_worker`,
+   guest harness fails closed on any write-cache mismatch, tracefs overrun,
+   pre-sync write or commit, dedicated background kthread `comm` in
+   `block:block_bio_queue` (`ext4lazyinit`, `xfsaild/*`, `btrfs-transacti`,
+   `btrfs-cleaner`), background or completion workqueue execution in
+   `workqueue:workqueue_execute_start` (`ext4_discard_work`,
+   `update_super_work`, `ext4_end_io_rsv_work`, `xfs_log_worker`,
    `xfs_reclaim_worker`, `xfs_blockgc_worker`, `xfs_inodegc_worker`,
-   `btrfs_discard_workfn`) or writeback tracepoints (`writeback:writeback_start`,
-   `writeback:writeback_pages_written`, `writeback:writeback_single_inode`), or
-   `syncfs` 100 ms writeback split, repeating each case for identical deciding
-   counts (the entry and research note have the details). Its benchmark runs in
-   a guest from Brooks's shell (workers' sandboxes have no `/dev/kvm`); a
-   worker writes it.
+   `xfs_end_io`, `btrfs_discard_workfn`,
+   `btrfs_async_reclaim_metadata_space`, `btrfs_async_reclaim_data_space`,
+   `btrfs_preempt_reclaim_metadata_space`), `btrfs:btrfs_work_sched`
+   (`func == finish_ordered_fn` on the backing `fsid`), or BDI-scoped writeback
+   tracepoints (`writeback:writeback_start`, `writeback:writeback_single_inode`
+   on the backing BDI), or `syncfs` 100 ms writeback / unwritten-extent
+   conversion split, repeating each case for identical deciding counts (the
+   entry and research note have the details). Its benchmark runs in a guest
+   from Brooks's shell (workers' sandboxes have no `/dev/kvm`); a worker writes
+   it.
 2. **12.20c (M1),** the cost invariants, after 12.20a (the kernel-boundary
    subject's).
 3. **26.41 (M2),** in its approved slice order (item 6 with 1c, then 1, 2,

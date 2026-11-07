@@ -1,14 +1,15 @@
 # Sync-Point I/O Counts That Load Cannot Move (25.28f.1)
 
 Researched by: agy/gemini-4-argon-high (2026-11-07)
-Fact-checked by: agy/claude-sonnet-5-5-medium (2026-11-07): round 1, findings
-fixed in this commit
+Fact-checked by: agy/claude-sonnet-5-5-medium (2026-11-07): rounds 1 and 2,
+findings fixed in 0bcddd425 and this commit
 
 Date: 2026-11-07
 Step: `25.28f.1` (`docs/plan/phases/25-style-convergence.md:25-28f`)
 Prior review: `.review/product/perf2-correctness-out/report.md`,
 `.review/product/perf2-correctness-2-out/report.md`,
-`.review/product/perf2-factcheck-out/report.md`
+`.review/product/perf2-factcheck-out/report.md`,
+`.review/product/perf2-factcheck2-out/report.md`
 Prior note: `docs/plan/notes/performance-measurement-2026-11-06.md`
 
 Kernel citations below name `path:line` and symbol in `~/Sources/linux` at
@@ -113,6 +114,39 @@ request-completion counters in `struct disk_stats`:
   `REQ_SYNC` as `'S'` (`kernel/trace/blktrace.c:2210-2211`, `v7.3-rc7`),
   and `REQ_META` as `'M'` (`kernel/trace/blktrace.c:2212-2213`,
   `v7.3-rc7`).
+- **Write-cache precondition (`BLK_FEAT_WRITE_CACHE`)**: In
+  `submit_bio_noacct` (`block/blk-core.c:854-864`, `v7.3-rc7`), if
+  `op_is_flush(bio->bi_opf)` (`include/linux/blk_types.h:469-472`, `v7.3-rc7`)
+  and `!bdev_write_cache(bdev)` (`include/linux/blkdev.h:1416-1425`,
+  `v7.3-rc7`), the block layer strips `REQ_PREFLUSH | REQ_FUA`
+  (`bio->bi_opf &= ~(REQ_PREFLUSH | REQ_FUA)` at `block/blk-core.c:859`,
+  `v7.3-rc7`) and completes zero-sector flushes immediately
+  (`block/blk-core.c:860-862`, `v7.3-rc7`) before calling
+  `submit_bio_noacct_nocheck(bio, false)` (`block/blk-core.c:925`, `v7.3-rc7`).
+  Thus, `REQ_PREFLUSH` and `REQ_FUA` counts at `block:block_bio_queue` are
+  non-zero (and match the filesystem submission sites) if and only if the
+  guest block device advertises an enabled volatile write cache
+  (`/sys/block/<disk>/queue/write_cache` reading `"write back\n"`,
+  `queue_wc_show` at `block/blk-sysfs.c:557-562, 661`, `v7.3-rc7`). For
+  `virtio-blk` drives (`test/qemu/scripts/run-qemu.sh:make_image`), QEMU
+  `v11.0.3` defaults `BDRV_OPT_CACHE_WB` (`cache.writeback`) to `true`
+  (`writethrough = !qemu_opt_get_bool(opts, BDRV_OPT_CACHE_WB, true)` at
+  `blockdev.c:522` and `blk_set_enable_write_cache(blk, !writethrough)` at
+  `blockdev.c:639`, QEMU `v11.0.3`), `DEFINE_BLOCK_PROPERTIES_BASE` defaults
+  `write-cache` (`conf.wce`) to `ON_OFF_AUTO_AUTO`
+  (`include/hw/block/block.h:77-78`, applied in
+  `blkconf_apply_backend_options` at `hw/block/block.c:231-235, 249`, QEMU
+  `v11.0.3`), and `virtio_blk_properties` defaults `config-wce`
+  (`VIRTIO_BLK_F_CONFIG_WCE`) to `true` (`hw/block/virtio-blk.c:1900-1901`, so
+  `virtio_blk_update_config` sets `blkcfg.wce = blk_enable_write_cache(s->blk)`
+  at `hw/block/virtio-blk.c:1215` and `virtio_blk_get_features` advertises
+  `VIRTIO_BLK_F_WCE` at `hw/block/virtio-blk.c:1294-1298`, QEMU `v11.0.3`); in
+  the guest kernel, `virtblk_probe` reads `virtblk_get_cache_mode(vdev) == 1`
+  (`drivers/block/virtio_blk.c:1071-1088`, `v7.3-rc7`) and sets
+  `lim.features |= BLK_FEAT_WRITE_CACHE`
+  (`drivers/block/virtio_blk.c:1508-1509`, `v7.3-rc7`; loop devices over
+  tmpfs in `--ram-disks` also set `BLK_FEAT_WRITE_CACHE` at
+  `drivers/block/loop.c:992-994`, `mm/shmem.c:5176-5185`, `v7.3-rc7`).
 - Cgroup v2 `io.stat` (`blk_cgroup_bio_start` at `block/blk-core.c:767` and
   `block/blk-cgroup.c:2201-2243`, `v7.3-rc7`) runs only for non-root
   cgroups (`block/blk-cgroup.c:2212-2213`, `v7.3-rc7`). Unlike
@@ -148,15 +182,30 @@ filesystem:
      called at `fs/jbd2/commit.c:808, 901`, `v7.3-rc7`, when
      `journal->j_flags & JBD2_BARRIER` and
      `!jbd2_has_feature_async_commit(journal)`, both true under default
-     `ext4` mount options). Because `jbd2_trans_will_send_data_barrier`
-     returned by `ext4_fsync_journal` is unused for non-regular files
-     (`needs_barrier` stays `false` at `fs/ext4/fsync.c:131, 162, 165-169`,
-     `v7.3-rc7`), no extra `blkdev_issue_flush` is sent. For
-     `dir_fd_1 .. dir_fd_{N-1}`, `__jbd2_journal_force_commit` sees
-     `!journal->j_running_transaction` (`fs/jbd2/journal.c:512`, `v7.3-rc7`)
-     and returns `0` immediately. Result: **exact and timing-independent**
-     (`1` jbd2 commit, `1` `REQ_PREFLUSH` bio, `1` `REQ_FUA` bio, `0`
-     client file data sectors/pages).
+     `ext4` mount options). During the commit,
+     `__jbd2_journal_clean_checkpoint_list` (`fs/jbd2/commit.c:530`,
+     `v7.3-rc7`) drops any earlier transactions whose `bd_mapping` buffers
+     have finished writeback; if `jbd2_journal_get_log_tail` then advances
+     `first_block` past `journal->j_tail` by at least
+     `journal->j_max_transaction_buffers` (`fs/jbd2/commit.c:779-791, 925-926`,
+     `v7.3-rc7`), `jbd2_update_log_tail` (`fs/jbd2/journal.c:1055-1103`,
+     `v7.3-rc7`) calls
+     `jbd2_journal_update_sb_log_tail(journal, first_tid, first_block, REQ_FUA)`
+     (`fs/jbd2/journal.c:1068, 1799`, `v7.3-rc7`), submitting `1` additional
+     `REQ_FUA` bio (without `REQ_PREFLUSH`) for the journal superblock and
+     emitting `jbd2:jbd2_update_log_tail` (`fs/jbd2/journal.c:1077`,
+     `include/trace/events/jbd2.h:327-354`, `v7.3-rc7`) and
+     `jbd2:jbd2_write_superblock` (`fs/jbd2/journal.c:1803`,
+     `include/trace/events/jbd2.h:356-374`, `v7.3-rc7`). Because
+     `jbd2_trans_will_send_data_barrier` returned by `ext4_fsync_journal` is
+     unused for non-regular files (`needs_barrier` stays `false` at
+     `fs/ext4/fsync.c:131, 162, 165-169`, `v7.3-rc7`), no extra
+     `blkdev_issue_flush` is sent. For `dir_fd_1 .. dir_fd_{N-1}`,
+     `__jbd2_journal_force_commit` sees `!journal->j_running_transaction`
+     (`fs/jbd2/journal.c:512`, `v7.3-rc7`) and returns `0` immediately.
+     Result: **exact and timing-independent** (`1` jbd2 commit, `1`
+     `REQ_PREFLUSH` bio, `1 + count(jbd2:jbd2_update_log_tail)` `REQ_FUA`
+     bios, `0` client file data sectors/pages).
    - **XFS**: `xfs_dir_fsync` (`fs/xfs/xfs_file.c:69-79`, `v7.3-rc7`) calls
      `xfs_log_force_inode(ip)` (`fs/xfs/xfs_inode.c:2675-2691`, `v7.3-rc7`),
      which checks `ip->i_itemp` (`fs/xfs/xfs_inode.c:2681-2682`, `v7.3-rc7`),
@@ -196,9 +245,11 @@ filesystem:
      `dir_fd_1 .. dir_fd_{N-1}` see `iip->ili_commit_seq == 0` in
      `xfs_log_force_inode` (`fs/xfs/xfs_inode.c:2684-2689`, `v7.3-rc7`) and
      return `0` without calling `xfs_log_force_seq`. Result: **exact and
-     timing-independent** (`1` log force, `1` `REQ_FUA` bio, `1` or `2`
-     `REQ_PREFLUSH` bios depending only on whether the CIL checkpoint byte
-     size exceeds one iclog buffer, `0` client file data sectors/pages).
+     timing-independent** (`1` log force emitting `2` `xfs:xfs_log_force`
+     events at `fs/xfs/xfs_log.c:3008` and `fs/xfs/xfs_log_cil.c:1921`, `1`
+     `REQ_FUA` bio, `1` or `2` `REQ_PREFLUSH` bios depending only on whether
+     the CIL checkpoint byte size exceeds one iclog buffer, `0` client file
+     data sectors/pages).
    - **btrfs**: `btrfs_sync_file` (`fs/btrfs/file.c:1526-1798`, `v7.3-rc7`)
      on $N$ distinct directories (with default tree-log enabled and no
      unlink or rename that sets `inode->last_unlink_trans >= trans->transid`
@@ -221,14 +272,18 @@ filesystem:
      primary superblock bio with
      `REQ_OP_WRITE | REQ_SYNC | REQ_META | REQ_PRIO | REQ_FUA`). Result:
      **exact and timing-independent** ($N$ `btrfs:btrfs_sync_log_enter`
-     events, $N$ `REQ_PREFLUSH` bios, $N$ `REQ_FUA` bios, `0` full
-     transaction commits, `0` client file data sectors/pages). (If instead
-     every directory had an unlink/rename so `btrfs_log_dentry_safe` returns
-     `BTRFS_LOG_FORCE_COMMIT` at `fs/btrfs/tree-log.c:7035, 7718`, `dir_fd_0`
-     calls `btrfs_commit_transaction` at `fs/btrfs/file.c:1774`, advancing
+     events at `fs/btrfs/tree-log.c:3315`, $N$ `REQ_PREFLUSH` bios, $N$
+     `REQ_FUA` bios, `0` full transaction commits / `0`
+     `btrfs:btrfs_transaction_commit` events, `0` client file data
+     sectors/pages). (If instead every directory had an unlink/rename so
+     `btrfs_log_dentry_safe` returns `BTRFS_LOG_FORCE_COMMIT` at
+     `fs/btrfs/tree-log.c:7035, 7718`, `dir_fd_0` calls
+     `btrfs_commit_transaction` at `fs/btrfs/file.c:1774`, advancing
      `fs_info->last_trans_committed` at `fs/btrfs/transaction.c:2634`, and
      `dir_fd_1 .. dir_fd_{N-1}` hit `skip_inode_logging` at
-     `fs/btrfs/file.c:1507, 1658`, yielding `1` full commit, `1`
+     `fs/btrfs/file.c:1507, 1658`, yielding `1` full commit -- `1`
+     `btrfs:btrfs_transaction_commit` event with
+     `state == TRANS_STATE_COMPLETED` at `fs/btrfs/transaction.c:2640` -- `1`
      `REQ_PREFLUSH` bio, and `1` `REQ_FUA` bio.)
 
 2. **`syncfs(backing_fd)` (Strategy B) and Its Two Timing Hazards**:
@@ -242,28 +297,40 @@ filesystem:
    (e) `sb->s_op->sync_fs(sb, 1)` (`fs/sync.c:66`, `v7.3-rc7`);
    (f) `sync_blockdev(sb->s_bdev)` (`fs/sync.c:70`, `v7.3-rc7`).
    (Steps (c) and (f) flush `sb->s_bdev->bd_mapping`, which is empty on `XFS`
-   and `btrfs` and holds any unjournaled block-device buffer-cache pages on
-   `ext4`.) Two internal kernel races can move bio and commit counts during
-   `sync_filesystem` even with all periodic timers disabled:
+   and `btrfs` and holds the block-device buffer-cache folios backing `ext4`'s
+   in-place metadata `struct buffer_head`s -- journaled metadata buffers after
+   a journal commit or checkpoint, plus the superblock.) Two internal kernel
+   races can move bio and commit counts during `sync_filesystem` even with all
+   periodic timers disabled:
    - **Hazard 1 (the 100 ms `HZ / 10UL` bailout in `writeback_inodes_sb`)**:
      `writeback_inodes_sb` (`fs/fs-writeback.c:2998-3001`, `v7.3-rc7`) calls
      `__writeback_inodes_sb_nr` (`fs/fs-writeback.c:2949-2969`, `v7.3-rc7`),
      which queues work with `work.sync_mode = WB_SYNC_NONE`
-     (`fs/fs-writeback.c:2956`, `v7.3-rc7`) and caps per-inode write chunks
-     via `writeback_chunk_size` (`fs/fs-writeback.c:1996-2003`, `v7.3-rc7`).
-     In both `writeback_sb_inodes` (`fs/fs-writeback.c:2161-2166`,
+     (`fs/fs-writeback.c:2956`, `v7.3-rc7`), `work.tagged_writepages = 1`
+     (`fs/fs-writeback.c:2957`, `v7.3-rc7`), and
+     `work.nr_pages = get_nr_dirty_pages()` (`fs/fs-writeback.c:2959, 3000`,
+     `v7.3-rc7`). Because `work.tagged_writepages == 1`,
+     `writeback_chunk_size` (`fs/fs-writeback.c:1996-1997`, `v7.3-rc7`)
+     returns `LONG_MAX` (`wbc.nr_to_write = LONG_MAX` at
+     `fs/fs-writeback.c:2106-2107`, `v7.3-rc7`), so step (a) has no per-inode
+     chunk cap and cannot split a single inode between step (a) and step (d).
+     However, in both `writeback_sb_inodes` (`fs/fs-writeback.c:2161-2166`,
      `v7.3-rc7`) and `__writeback_inodes_wb` (`fs/fs-writeback.c:2194-2199`,
-     `v7.3-rc7`), once at least one page has been written (`if (total_wrote)`
-     / `if (wrote)`), the loop breaks when
-     `time_is_before_jiffies(start_time + HZ / 10UL)` (100 ms of guest
-     jiffies). Step (d) `sync_inodes_sb` (`fs/sync.c:64`,
-     `fs/fs-writeback.c:3025-3056`, `v7.3-rc7`) then writes whatever pages
-     remain using `WB_SYNC_ALL` (`nr_to_write = LONG_MAX` per inode at
-     `fs/fs-writeback.c:1999-2000`, `v7.3-rc7`). If step (a) crosses 100 ms
-     on a slow run, an inode's page writeback is split between step (a) and
-     step (d), changing the number of data bios (`count(block_bio_queue)`)
-     and, on `ext4`, dirtying block-allocation metadata after step (b)
-     already started committing transaction $T_1$.
+     `v7.3-rc7`), once at least one page or inode has been written
+     (`if (total_wrote)` / `if (wrote)`), the loop over `wb->b_io` breaks
+     between inodes when `time_is_before_jiffies(start_time + HZ / 10UL)`
+     (100 ms of guest jiffies) or `work->nr_pages <= 0`
+     (`fs/fs-writeback.c:2122, 2164`, `v7.3-rc7`). Step (d) `sync_inodes_sb`
+     (`fs/sync.c:64`, `fs/fs-writeback.c:3028-3069`, `v7.3-rc7`) then writes
+     any remaining dirty inodes using `WB_SYNC_ALL` (`writeback_chunk_size`
+     returning `LONG_MAX` at `fs/fs-writeback.c:1996-1997`, `v7.3-rc7`). If
+     step (a) breaks between inodes across the 100 ms cutoff or exhausts its
+     initial `get_nr_dirty_pages()` count before all dirty inodes are written,
+     dirty inodes are split between step (a) and step (d), changing
+     `writeback:writeback_start` pass counts, plug batching
+     (`count(block_bio_queue)`), and, on `ext4`, dirtying block-allocation
+     metadata in step (d) after step (b) already started committing
+     transaction $T_1$.
    - **Hazard 2 (`ext4_sync_fs(sb, 0)` vs `sync_inodes_sb(sb)` race)**:
      On `ext4`, step (b) `ext4_sync_fs(sb, 0)` (`fs/ext4/super.c:6465-6510`,
      `v7.3-rc7`) calls `jbd2_journal_start_commit(sbi->s_journal, &target)`
@@ -296,30 +363,33 @@ filesystem:
      (`fs/btrfs/super.c:1011-1013`, `v7.3-rc7`), starting asynchronous
      writeback of any already-dirty `btree_inode` extent buffers, while
      waiting on ordered extents and committing the transaction happen only
-     in step (e) `btrfs_sync_fs(sb, 1)` (`fs/btrfs/super.c:1016-1057`,
+     in step (e) `btrfs_sync_fs(sb, 1)` (`fs/btrfs/super.c:1016-1045`,
      `v7.3-rc7`).
 
 ### 1.3 Separating Client Data Writeback From Metadata Writes
 
-When a page-cache folio starts and finishes writeback,
-`__folio_start_writeback` (`mm/page-writeback.c:2958-3004`, `v7.3-rc7`)
-increments the global vmstat counter `NR_WRITTEN`
-(`lruvec_stat_add_folio(folio, NR_WRITTEN)` at `mm/page-writeback.c:2984`,
-`v7.3-rc7`, exposed as `nr_written` in `/proc/vmstat`) and
-`__folio_end_writeback` (`mm/page-writeback.c:2920-2956`, `v7.3-rc7`)
-increments the per-BDI `WB_WRITTEN` counter (`wb_stat_mod(wb, WB_WRITTEN, nr)`
-at `mm/page-writeback.c:576`, `v7.3-rc7`). However, `/proc/vmstat`
+When a page-cache folio starts writeback in `__folio_start_writeback`
+(`mm/page-writeback.c:2989-3044`, `v7.3-rc7`) and finishes writeback in
+`__folio_end_writeback` (`mm/page-writeback.c:2952-2987`, `v7.3-rc7`),
+`__folio_end_writeback` increments both the per-BDI `WB_WRITTEN` counter
+(`__wb_writeout_add` at `mm/page-writeback.c:2970`, calling
+`wb_stat_mod(wb, WB_WRITTEN, nr)` at `mm/page-writeback.c:576`, `v7.3-rc7`)
+and the global vmstat counter `NR_WRITTEN`
+(`node_stat_mod_folio(folio, NR_WRITTEN, nr)` at `mm/page-writeback.c:2984`,
+`v7.3-rc7`, exposed as `nr_written` in `/proc/vmstat`). However, `/proc/vmstat`
 `nr_written` is both system-wide and, on `btrfs`, incremented by metadata
 writes: `btrfs` stores extent buffers in `fs_info->btree_inode->i_mapping`
-(`btrfs_init_btree_inode` at `fs/btrfs/disk-io.c:3400`, `v7.3-rc7`), and
-both `btrfs_sync_log` (`btrfs_write_marked_extents` ->
+(`btrfs_init_btree_inode` at `fs/btrfs/disk-io.c:1898-1931, 3400`, `v7.3-rc7`),
+and both `btrfs_sync_log` (`btrfs_write_marked_extents` ->
 `filemap_fdatawrite_range` at `fs/btrfs/tree-log.c:3353, 3480-3482` and
 `fs/btrfs/transaction.c:1165, 1195`, `v7.3-rc7`) and `btrfs_sync_fs(sb, 0)`
 (`filemap_flush(fs_info->btree_inode->i_mapping)` at
 `fs/btrfs/super.c:1012`, `v7.3-rc7`) invoke `btree_writepages` ->
 `write_one_eb` -> `btrfs_meta_folio_set_writeback`
 (`fs/btrfs/extent_io.c:2469, 2604`, `fs/btrfs/subpage.c:757-764, 783-784`,
-`v7.3-rc7`), which calls `folio_start_writeback` and increments `nr_written`
+`v7.3-rc7`) and `end_bbio_meta_write` -> `btrfs_meta_folio_clear_writeback`
+(`fs/btrfs/extent_io.c:2397-2415`, `fs/btrfs/subpage.c:765-772, 783-784`,
+`v7.3-rc7`), which calls `folio_end_writeback` and increments `nr_written`
 for every log-tree or btree extent buffer written.
 
 Two per-device/per-BDI mechanisms in the kernel source cleanly separate
@@ -335,8 +405,16 @@ writes across `ext4`, `xfs`, and `btrfs`:
      `(REQ_META | REQ_SYNC | REQ_IDLE)` (`include/linux/jbd2.h:1400`,
      `v7.3-rc7`), set on all journal descriptor/metadata blocks
      (`jbd2_journal_commit_transaction` at `fs/jbd2/commit.c:751-753`,
-     `v7.3-rc7`) and commit records (`journal_submit_commit_record` at
-     `fs/jbd2/commit.c:122, 155`, `v7.3-rc7`).
+     `v7.3-rc7`), commit records (`journal_submit_commit_record` at
+     `fs/jbd2/commit.c:122, 155`, `v7.3-rc7`), and journal superblock
+     writes (`jbd2_write_superblock` at `fs/jbd2/journal.c:1799`,
+     `v7.3-rc7`); in addition, `__ext4_handle_dirty_metadata` marks every
+     in-place metadata `struct buffer_head` in `sb->s_bdev->bd_mapping` with
+     `set_buffer_meta(bh)` (`fs/ext4/ext4_jbd2.c:384`, `v7.3-rc7`), so any
+     `bd_mapping` metadata buffer written by `sync_blockdev_nowait` /
+     `sync_blockdev` (`fs/sync.c:60, 70`, `v7.3-rc7`) gets `REQ_META` from
+     `if (buffer_meta(bh)) opf |= REQ_META;` in `submit_bh_wbc`
+     (`fs/buffer.c:1103-1104`, `v7.3-rc7`).
    - **XFS**: `xlog_write_iclog` initializes `iclog->ic_bio` with
      `REQ_OP_WRITE | REQ_META | REQ_SYNC | REQ_IDLE`
      (`fs/xfs/xfs_log.c:1612-1614`, `v7.3-rc7`), and `xfs_buf_bio_op` sets
@@ -396,25 +474,39 @@ writes across `ext4`, `xfs`, and `btrfs`:
   `N x fsync(dir_fd)` vs $8P$ 512-byte sectors ($P$ dirty 4 KiB client file
   pages) for `syncfs(backing_fd)` on `ext4`, `xfs`, and `btrfs`.
 - **Journal / log / tree-log commits (`jbd2:jbd2_start_commit`,
-  `xfs:xfs_log_force`, `btrfs:btrfs_sync_log_enter` and
-  `btrfs:btrfs_transaction_commit`)**: decided at `fs/jbd2/commit.c:461`,
-  `fs/xfs/xfs_log.c:2826, 3008`, `fs/btrfs/tree-log.c:3316`, and
+  `xfs:xfs_log_force`, `btrfs:btrfs_sync_log_enter`, and
+  `btrfs:btrfs_transaction_commit` with `state == TRANS_STATE_COMPLETED`)**:
+  decided at `fs/jbd2/commit.c:461`, `fs/xfs/xfs_log.c:2826, 3008` and
+  `fs/xfs/xfs_log_cil.c:1887, 1921`, `fs/btrfs/tree-log.c:3315`, and
   `fs/btrfs/transaction.c:2330, 2369, 2425, 2574, 2623, 2640` (`v7.3-rc7`).
   - For `N x fsync(dir_fd)`: **exact** (`ext4` = `1` commit; `xfs` = `1`
-    force when the CIL checkpoint is `< XLOG_CIL_SPACE_LIMIT`; `btrfs` = $N$
-    tree-log syncs and `0` full commits).
-  - For `syncfs(backing_fd)`: **exact** on `xfs` (`1` force) and `btrfs` (`1`
-    full commit); on `ext4`, `1` or `2` commits depending on the race between
-    `ext4_sync_fs(sb, 0)` and `rsv_conversion_wq` / the 100 ms
-    `writeback_inodes_sb` cutoff (`fs/fs-writeback.c:2162, 2195`, `v7.3-rc7`).
-- **`REQ_FUA` bios at `block:block_bio_queue` (`rwbs` `'W.*F'`)**: decided at
-  `fs/jbd2/commit.c:152`, `fs/xfs/xfs_log.c:1625`, and
-  `fs/btrfs/disk-io.c:3944` (`v7.3-rc7`).
-  - For `N x fsync(dir_fd)`: **exact** (`ext4` = `1`; `xfs` = `1`; `btrfs` =
+    force, which emits `2` `xfs:xfs_log_force` events at
+    `xfs_log_force_seq` and `xlog_cil_force_seq`, when the CIL checkpoint is
+    `< XLOG_CIL_SPACE_LIMIT`; `btrfs` = $N$ tree-log syncs and `0` full
+    commits, i.e. `0` `btrfs:btrfs_transaction_commit` events of any `state`).
+  - For `syncfs(backing_fd)`: **exact** on `xfs` (`1` force, `2`
+    `xfs:xfs_log_force` events) and `btrfs` (`1` full commit, `1`
+    `btrfs:btrfs_transaction_commit` event with
+    `state == TRANS_STATE_COMPLETED` and `6` across all states); on `ext4`,
+    `1` or `2` commits depending on the race between `ext4_sync_fs(sb, 0)`
+    and `rsv_conversion_wq` / the 100 ms `writeback_inodes_sb` cutoff
+    (`fs/fs-writeback.c:2162, 2195`, `v7.3-rc7`).
+- **`REQ_FUA` bios at `block:block_bio_queue` (`rwbs` `'W.*F'`, requires
+  `/sys/block/<disk>/queue/write_cache == "write back\n"`,
+  `block/blk-core.c:854-864`, `block/blk-sysfs.c:557-562, 661`, `v7.3-rc7`)**:
+  decided at `fs/jbd2/commit.c:152` and `fs/jbd2/journal.c:1068, 1077, 1799`,
+  `fs/xfs/xfs_log.c:1625`, and `fs/btrfs/disk-io.c:3944` (`v7.3-rc7`).
+  - For `N x fsync(dir_fd)`: **exact** (`ext4` =
+    `1 + count(jbd2:jbd2_update_log_tail)`, where
+    `count(jbd2:jbd2_update_log_tail)` is `0` or `1`; `xfs` = `1`; `btrfs` =
     $N$).
   - For `syncfs(backing_fd)`: **exact** on `xfs` (`1`) and `btrfs` (`1`); on
-    `ext4`, equals the jbd2 commit count (`1` or `2`).
-- **`REQ_PREFLUSH` bios at `block:block_bio_queue` (`rwbs` `'F.*W'`)**:
+    `ext4`, equals
+    `count(jbd2:jbd2_start_commit) + count(jbd2:jbd2_update_log_tail)`
+    (`1`..`3`).
+- **`REQ_PREFLUSH` bios at `block:block_bio_queue` (`rwbs` `'F.*W'`, requires
+  `/sys/block/<disk>/queue/write_cache == "write back\n"`,
+  `block/blk-core.c:854-864`, `block/blk-sysfs.c:557-562, 661`, `v7.3-rc7`)**:
   decided at `fs/jbd2/commit.c:152`, `fs/xfs/xfs_log.c:1622`,
   `fs/btrfs/disk-io.c:4027`, and `fs/ext4/super.c:6504` (`v7.3-rc7`).
   - For `N x fsync(dir_fd)`: **exact** (`ext4` = `1`; `xfs` = `1`, or `2` if
@@ -440,44 +532,54 @@ fails the run.
 thread, `create_worker` sets `worker->task->comm` once via `format_worker_id`
 (`kernel/workqueue.c:2853-2871`, `v7.3-rc7`) to `"kworker/%d:%d%s"` or
 `"kworker/u%d:%d"`. When `process_one_work` dispatches a work item, it records
-the workqueue name in `worker->desc` via `set_worker_desc(pwq->wq->name)`
+the workqueue name in `worker->desc` via
+`strscpy(worker->desc, pwq->wq->name, WORKER_DESC_LEN)`
 (`kernel/workqueue.c:3327`, `v7.3-rc7`; `wb_workfn` overrides `worker->desc`
 to `"flush-%s"` via `set_worker_desc("flush-%s", bdi_dev_name(wb->bdi))` at
-`fs/fs-writeback.c:2503`, `v7.3-rc7`) without modifying `current->comm`. The
+`fs/fs-writeback.c:2501`, `v7.3-rc7`) without modifying `current->comm`. The
 `-<desc>` suffix appears only in `/proc/<pid>/{comm,stat,status}` where
 `proc_task_name` calls `wq_worker_comm` (`fs/proc/array.c:100-119`,
 `kernel/workqueue.c:6760-6794`, `v7.3-rc7`). Consequently:
 - Dedicated `kthread_run` threads (`ext4lazyinit`, `xfsaild/<dev>`,
   `btrfs-transacti`, `btrfs-cleaner`) have their thread name in `current->comm`
   and are identified directly by the `comm` field of `block:block_bio_queue`.
-- Workqueue items (`wb_workfn`, `ext4_discard_work`, `xfs_log_worker`,
-  `xfs_reclaim_worker`, `xfs_blockgc_worker`, `xfs_inodegc_worker`,
-  `btrfs_discard_workfn`) are identified by `workqueue:workqueue_execute_start`
+- Workqueue items (`wb_workfn`, `ext4_discard_work`, `update_super_work`,
+  `ext4_end_io_rsv_work`, `xfs_log_worker`, `xfs_reclaim_worker`,
+  `xfs_blockgc_worker`, `xfs_inodegc_worker`, `xfs_end_io`,
+  `btrfs_discard_workfn`, `btrfs_async_reclaim_metadata_space`,
+  `btrfs_async_reclaim_data_space`, `btrfs_preempt_reclaim_metadata_space`,
+  `btrfs_work_helper`) are identified by `workqueue:workqueue_execute_start`
   (`include/trace/events/workqueue.h:84-101`, emitted in `process_one_work` at
   `kernel/workqueue.c:3395`, `v7.3-rc7`), whose `function` field (`%ps` of
-  `work->func`) prints the exact C function symbol, supplemented by subsystem
-  tracepoints (`writeback:writeback_start`, `writeback:writeback_pages_written`,
-  `xfs:xfs_blockgc_worker`, `xfs:xfs_inodegc_worker`).
+  `work->func`) prints the exact C function symbol. Because
+  `workqueue:workqueue_execute_start` has no device or BDI field, work items
+  that can also run for other block devices or wrapped workqueues (`wb_workfn`,
+  `btrfs_work_helper`) are scoped to the backing device via subsystem
+  tracepoints that carry the BDI name, device, or filesystem UUID
+  (`writeback:writeback_start`, `writeback:writeback_single_inode`,
+  `xfs:xfs_blockgc_worker`, `xfs:xfs_inodegc_worker`,
+  `btrfs:btrfs_work_sched`).
 
 ### 2.1 VFS / Page-Cache Flusher (`bdi_wq`, `wb_workfn`)
 
-- **Mechanism**: `wb_workfn` (`fs/fs-writeback.c:2495-2534`, initialized via
+- **Mechanism**: `wb_workfn` (`fs/fs-writeback.c:2495-2530`, initialized via
   `INIT_DELAYED_WORK(&wb->dwork, wb_workfn)` in `wb_init` at
-  `mm/backing-dev.c:340`, `v7.3-rc7`) is queued on `bdi_wq` by
+  `mm/backing-dev.c:539`, `v7.3-rc7`) is queued on `bdi_wq` by
   `wb_wakeup_delayed` (`fs/fs-writeback.c:154-163`, `v7.3-rc7`) after
   `msecs_to_jiffies(dirty_writeback_interval * 10)` (`mm/page-writeback.c:102`,
   `v7.3-rc7`, default `500` cs = 5 s). Inside `wb_workfn`, `wb_do_writeback`
-  (`fs/fs-writeback.c:2465-2489`, `v7.3-rc7`) drains explicit `wb_writeback_work`
-  requests on `wb->work_list`, then calls `wb_check_start_all`
-  (`fs/fs-writeback.c:2402-2429`, `v7.3-rc7`), `wb_check_old_data_flush`
-  (`fs/fs-writeback.c:2379-2400`, `v7.3-rc7`, which writes inodes dirtied more
+  (`fs/fs-writeback.c:2459-2489`, `v7.3-rc7`) drains explicit
+  `wb_writeback_work` requests on `wb->work_list`, then calls
+  `wb_check_start_all` (`fs/fs-writeback.c:2411-2432`, `v7.3-rc7`),
+  `wb_check_old_data_flush`
+  (`fs/fs-writeback.c:2377-2409`, `v7.3-rc7`, which writes inodes dirtied more
   than `dirty_expire_interval` centiseconds ago, `mm/page-writeback.c:109`,
   `v7.3-rc7`, default `3000` cs = 30 s, `fs/fs-writeback.c:2288-2291`), and
-  `wb_check_background_flush` (`fs/fs-writeback.c:2367-2377`, `v7.3-rc7`, which
+  `wb_check_background_flush` (`fs/fs-writeback.c:2359-2375`, `v7.3-rc7`, which
   writes pages when `wb_over_bg_thresh(wb)` is true at
-  `mm/page-writeback.c:2166-2180`, `v7.3-rc7`).
+  `mm/page-writeback.c:2144-2156`, `v7.3-rc7`).
 - **Defer / disable**: Write `vm.dirty_writeback_centisecs = 0`
-  (`dirty_writeback_centisecs_handler` at `mm/page-writeback.c:2202-2222`,
+  (`dirty_writeback_centisecs_handler` at `mm/page-writeback.c:2162-2182`,
   `v7.3-rc7`), `vm.dirty_expire_centisecs = 360000`,
   `vm.dirty_background_ratio = 90`, and `vm.dirty_ratio = 95`
   (`mm/page-writeback.c:74, 91, 2249-2280`, `v7.3-rc7`). Note what
@@ -487,26 +589,32 @@ to `"flush-%s"` via `set_worker_desc("flush-%s", bdi_dev_name(wb->bdi))` at
   the end of `wb_workfn` skips the periodic `wb_wakeup_delayed(wb)` re-arm when
   `!dirty_writeback_interval` (`fs/fs-writeback.c:2528-2529`, `v7.3-rc7`).
   However, when an inode is first dirtied during setup, `__mark_inode_dirty`
-  still calls `wb_wakeup_delayed(wb)` (`fs/fs-writeback.c:2695`, `v7.3-rc7`),
+  still calls `wb_wakeup_delayed(wb)` (`fs/fs-writeback.c:2839`, `v7.3-rc7`),
   which queues `wb->dwork` with delay `msecs_to_jiffies(0) == 0`
   (`fs/fs-writeback.c:159-161`, `v7.3-rc7`); `wb_workfn` then runs once during
   setup, sees `wb->work_list` empty, `wb_check_old_data_flush == 0`, and
   `wb_over_bg_thresh(wb) == false` (because `dirty_background_ratio = 90`),
   writes `0` pages (`writeback:writeback_pages_written` with `pages == 0` at
-  `fs/fs-writeback.c:2523`, `v7.3-rc7`), and does not re-arm `wb->dwork`.
-- **Distinguish / fail**: Enable `workqueue:workqueue_execute_start`
-  (`include/trace/events/workqueue.h:84-101`, `v7.3-rc7`),
-  `writeback:writeback_start` (`include/trace/events/writeback.h:387-431`,
+  `fs/fs-writeback.c:2513`, rescuer path `2523`, `v7.3-rc7`), and does not
+  re-arm `wb->dwork`.
+- **Distinguish / fail**: Because `workqueue:workqueue_execute_start`
+  (`function == wb_workfn`, `include/trace/events/workqueue.h:84-101`,
+  `v7.3-rc7`) and `writeback:writeback_pages_written`
+  (`include/trace/events/writeback.h:435-445`, emitted in `wb_workfn` at
+  `fs/fs-writeback.c:2513, 2523`, `v7.3-rc7`) carry no BDI or device field, an
+  unscoped check on `function == wb_workfn` or `pages != 0` could fail
+  spuriously if another BDI in the guest runs writeback. Instead, scope VFS
+  writeback checks to the backing BDI (`name == bdi_dev_name(wb->bdi)`) using
+  `writeback:writeback_start` (`include/trace/events/writeback.h:387-433`,
   emitted in `wb_writeback` at `fs/fs-writeback.c:2280`, `v7.3-rc7`, fields
   `name`, `sb_dev`, `nr_pages`, `sync_mode`, `for_kupdate`, `for_background`,
-  `reason`), and `writeback:writeback_pages_written`
-  (`include/trace/events/writeback.h:435-445`, emitted in `wb_workfn` at
-  `fs/fs-writeback.c:2513, 2523`, `v7.3-rc7`, field `pages`). During
-  `N x fsync(dir_fd)`, no inode is newly dirtied and no `wb_writeback_work` is
-  queued, so any `workqueue:workqueue_execute_start` with
-  `function == wb_workfn`, any `writeback:writeback_start` on the backing BDI,
-  or any `writeback:writeback_pages_written` with `pages != 0` fails the run.
-  During `syncfs(backing_fd)`, `writeback_inodes_sb`
+  `reason`) and `writeback:writeback_single_inode`
+  (`include/trace/events/writeback.h:769-827`, emitted in
+  `__writeback_single_inode` at `fs/fs-writeback.c:1887`, `v7.3-rc7`, fields
+  `name`, `ino`, `wrote`). During `N x fsync(dir_fd)`, any
+  `writeback:writeback_start` on the backing BDI or any
+  `writeback:writeback_single_inode` on the backing BDI with `wrote != 0`
+  fails the run. During `syncfs(backing_fd)`, `writeback_inodes_sb`
   (`fs/fs-writeback.c:2949-2969, 2998-3001`, `v7.3-rc7`) and `sync_inodes_sb`
   (`fs/fs-writeback.c:3028-3069`, `v7.3-rc7`) queue work with `reason = "sync"`
   (`WB_REASON_SYNC`, `include/trace/events/writeback.h:39-48`, `v7.3-rc7`), so
@@ -526,7 +634,7 @@ to `"flush-%s"` via `set_worker_desc("flush-%s", bdi_dev_name(wb->bdi))` at
      `fs/jbd2/journal.c:1557`, `v7.3-rc7`).
    - **Defer**: Mount with `-o commit=3600` (`Opt_commit` in
      `fs/ext4/super.c:2270-2282`, `v7.3-rc7`, multiplied by `HZ` at
-     `fs/ext4/super.c:2281` and assigned to `journal->j_commit_interval` in
+     `fs/ext4/super.c:2280` and assigned to `journal->j_commit_interval` in
      `ext4_init_journal_params` at `fs/ext4/super.c:5900`, `v7.3-rc7`).
    - **Distinguish / fail**: Because `kjournald2` also executes synchronous
      commits requested by `fsync` and `syncfs`, `comm == "jbd2/..."` in
@@ -556,21 +664,42 @@ to `"flush-%s"` via `set_worker_desc("flush-%s", bdi_dev_name(wb->bdi))` at
      run.
 3. **`sbi->s_discard_work` (`ext4_discard_work`)**:
    - **Mechanism**: `INIT_WORK(&sbi->s_discard_work, ext4_discard_work)`
-     (`fs/ext4/mballoc.c:3643-3691, 3784`, `v7.3-rc7`) is scheduled on
-     `system_unbound_wq` by `ext4_try_to_trim_range` and
-     `ext4_process_freed_data` (`fs/ext4/mballoc.c:4033-4039, 6926-6930`,
-     `v7.3-rc7`) to issue async discard bios when blocks are freed or
-     `FITRIM` runs.
+     (`fs/ext4/mballoc.c:3643-3691, 3784`, `v7.3-rc7`) is queued on
+     `system_dfl_wq` by `ext4_process_freed_data` only when
+     `test_opt(sb, DISCARD)` is set
+     (`queue_work(system_dfl_wq, &sbi->s_discard_work)` at
+     `fs/ext4/mballoc.c:4033-4039`, `v7.3-rc7`), and the worker calls
+     `ext4_try_to_trim_range` (`fs/ext4/mballoc.c:3681-3682`, `v7.3-rc7`) to
+     issue async discard bios when blocks are freed.
    - **Disable / fail**: Mount with `-o nodiscard` (also the default when
      `Opt_discard` is omitted at `fs/ext4/super.c:1847, 1910-1911`, `v7.3-rc7`),
      and fail closed if `workqueue:workqueue_execute_start` fires with
      `function == ext4_discard_work`.
 4. **`s_sb_upd_work` (`update_super_work`)**:
-   - **Mechanism**: `INIT_DELAYED_WORK(&sbi->s_sb_upd_work, update_super_work)`
-     (`fs/ext4/super.c:5463`, `v7.3-rc7`) is scheduled only on filesystem
-     error/state updates (`fs/ext4/super.c:709-715, 723`, `v7.3-rc7`). Fail
-     closed if `workqueue:workqueue_execute_start` fires with
+   - **Mechanism**: `INIT_WORK(&sbi->s_sb_upd_work, update_super_work)`
+     (`fs/ext4/super.c:5463`, `v7.3-rc7`) is scheduled via `schedule_work` in
+     `flush_stashed_error_work` (`fs/ext4/super.c:709-726`, `v7.3-rc7`) only on
+     filesystem error/state updates. Fail closed if
+     `workqueue:workqueue_execute_start` fires with
      `function == update_super_work`.
+5. **Completion-side unwritten-extent conversion (`sbi->rsv_conversion_wq`,
+   `ext4_end_io_rsv_work`)**:
+   - **Mechanism**: When a delalloc data bio completes, `ext4_end_bio`
+     (`fs/ext4/page-io.c:341-387`, `v7.3-rc7`) calls `ext4_put_io_end_defer` ->
+     `ext4_add_complete_io` (`fs/ext4/page-io.c:242-261, 313-321`, `v7.3-rc7`)
+     to queue `ei->i_rsv_conversion_work`
+     (`INIT_WORK(&ei->i_rsv_conversion_work, ext4_end_io_rsv_work)` at
+     `fs/ext4/super.c:1439`, worker at `fs/ext4/page-io.c:293-298`, `v7.3-rc7`)
+     on `sbi->rsv_conversion_wq` (`fs/ext4/super.c:5609-5610`, `v7.3-rc7`),
+     which converts unwritten extents via `ext4_end_io_end` ->
+     `ext4_convert_unwritten_io_end_vec` (`fs/ext4/page-io.c:167-204`,
+     `v7.3-rc7`).
+   - **Distinguish / fail**: During `N x fsync(dir_fd)`, no client data bio is
+     submitted, so any `workqueue:workqueue_execute_start` with
+     `function == ext4_end_io_rsv_work` fails the run. During
+     `syncfs(backing_fd)`, if `ext4_end_io_rsv_work` runs after
+     `ext4_sync_fs(sb, 0)` starts its commit, the second commit is caught by
+     checking `count(jbd2:jbd2_start_commit) == 1`.
 
 ### 2.3 XFS
 
@@ -630,8 +759,9 @@ benchmark harness must therefore load the `xfs` module before writing
      context). Neither `xfs_dir_fsync` nor `xfs_fs_sync_fs` waits on `xfsaild`.
      Any bio with `comm` matching `xfsaild/*` fails the run.
 2. **`mp->m_log->l_work` (`xfs_log_worker` on `xfs-sync/<dev>`)**:
-   - **Mechanism**: Delayed work (`INIT_DELAYED_WORK(&log->l_work, xfs_log_worker)`
-     at `fs/xfs/xfs_log.c:1525`, `v7.3-rc7`) queued by `xfs_log_work_queue`
+   - **Mechanism**: Delayed work
+     (`INIT_DELAYED_WORK(&log->l_work, xfs_log_worker)`
+     at `fs/xfs/xfs_log.c:1356`, `v7.3-rc7`) queued by `xfs_log_work_queue`
      (`fs/xfs/xfs_log.c:1257-1263`, `v7.3-rc7`) every
      `msecs_to_jiffies(xfs_syncd_centisecs * 10)` (default `3000` cs = 30 s,
      `fs/xfs/xfs_globals.c:19`, `v7.3-rc7`). `xfs_log_worker`
@@ -649,12 +779,12 @@ benchmark harness must therefore load the `xfs` module before writing
    - **Mechanism**: `xfs_reclaim_work_queue` (`fs/xfs/xfs_icache.c:202-212`,
      `v7.3-rc7`) arms `m_reclaim_work`
      (`INIT_DELAYED_WORK(&mp->m_reclaim_work, xfs_reclaim_worker)` at
-     `fs/xfs/xfs_super.c:2356`, `v7.3-rc7`) for `xfs_syncd_centisecs / 6 * 10`
+     `fs/xfs/xfs_super.c:2304`, `v7.3-rc7`) for `xfs_syncd_centisecs / 6 * 10`
      ms (5 s default; 1200 s when `xfssyncd_centisecs = 720000`), and
      `xfs_blockgc_queue` (`fs/xfs/xfs_icache.c:219-232`, `v7.3-rc7`) arms
      `pag_blockgc_work`
      (`INIT_DELAYED_WORK(&pag->pag_blockgc_work, xfs_blockgc_worker)` at
-     `fs/xfs/libxfs/xfs_ag.c:437`, `v7.3-rc7`) for `xfs_blockgc_secs` s
+     `fs/xfs/libxfs/xfs_ag.c:231`, `v7.3-rc7`) for `xfs_blockgc_secs` s
      (default 300 s, max 86400 s via `fs.xfs.speculative_prealloc_lifetime` at
      `fs/xfs/xfs_sysctl.c:162-169`, `v7.3-rc7`).
    - **Defer / fail**: Setting `fs.xfs.xfssyncd_centisecs = 720000` and
@@ -666,12 +796,13 @@ benchmark harness must therefore load the `xfs` module before writing
 4. **`mp->m_inodegc_wq` (`xfs_inodegc_worker` on `xfs-inodegc/<dev>`)**:
    - **Mechanism**: Per-CPU delayed work
      `INIT_DELAYED_WORK(&gc->work, xfs_inodegc_worker)`
-     (`fs/xfs/xfs_icache.c:1952-1997, 2408`, workqueue allocated at
-     `fs/xfs/xfs_super.c:2313-2317`, `v7.3-rc7`) is queued by
-     `xfs_inodegc_queue` (`fs/xfs/xfs_icache.c:2174-2226`, `v7.3-rc7`) when an
-     inode evicted from the VFS cache needs on-disk inactivation (e.g., an
-     unlinked inode with `i_nlink == 0`, `xfs_inode_needs_inactive` at
-     `fs/xfs/xfs_icache.c:2079-2104`, `v7.3-rc7`).
+     (`fs/xfs/xfs_super.c:1253`, worker at `fs/xfs/xfs_icache.c:1952-1997`,
+     workqueue allocated at `fs/xfs/xfs_super.c:668-670`, `v7.3-rc7`) is
+     queued by `xfs_inodegc_queue` (`fs/xfs/xfs_icache.c:2174-2226`,
+     `v7.3-rc7`) when an inode evicted from the VFS cache needs on-disk
+     inactivation (e.g., an unlinked inode with `i_nlink == 0`,
+     `xfs_inode_needs_inactive` at `fs/xfs/xfs_inode.c:1291-1336`, called at
+     `fs/xfs/xfs_icache.c:2252`, `v7.3-rc7`).
    - **Prevent / fail**: The benchmark setup and sync-point window only create
      and dirty directories and files without unlinking inodes, so
      `xfs_inodegc_worker` is never queued. Even so, the harness checks both
@@ -682,17 +813,31 @@ benchmark harness must therefore load the `xfs` module before writing
    - **Mechanism**: Not a timer, but triggered during transaction commit when
      `atomic_read(&cil->xc_ctx->space_used) >= XLOG_CIL_SPACE_LIMIT(log)`
      (`xlog_cil_push_background` at `fs/xfs/xfs_log_cil.c:1651`, queuing
-     `cil->xc_push_work` with `xlog_cil_push_work` at
-     `fs/xfs/xfs_log_cil.c:1303, 1897`, `v7.3-rc7`).
+     `cil->xc_ctx->push_work` via
+     `queue_work(cil->xc_push_wq, &cil->xc_ctx->push_work)` at
+     `fs/xfs/xfs_log_cil.c:1662`, initialized via
+     `INIT_WORK(&ctx->push_work, xlog_cil_push_work)` at
+     `fs/xfs/xfs_log_cil.c:108`, worker at `fs/xfs/xfs_log_cil.c:1376-1619`,
+     `v7.3-rc7`).
    - **Prevent / fail**: Format with a 256 MiB log (`mkfs.xfs -l size=256m`, so
      `XLOG_CIL_SPACE_LIMIT = 32` MiB at `fs/xfs/xfs_log_priv.h:392-393`,
      `v7.3-rc7`). Because the exact CIL byte footprint of $N = 10{,}000$
      directory updates depends on the directory block and inode log-item sizes,
      the harness does not assume it stays below 32 MiB; instead, it checks
      during the setup phase (before the sync-point window starts) that
-     `count(xfs:xlog_iclog_write) == 0` (`fs/xfs/xfs_log.c:1592`,
+     `count(xfs:xlog_iclog_write) == 0` (`fs/xfs/xfs_log.c:1584`,
      `fs/xfs/xfs_trace.h:4948-5000`, `v7.3-rc7`) and fails closed if any
      background CIL push fired before the window.
+6. **Completion-side ioend conversion (`mp->m_unwritten_workqueue`,
+   `xfs_end_io`)**:
+   - **Mechanism**: When a data write bio completes, `xfs_end_bio`
+     (`fs/xfs/xfs_ioend.c:161-184`, `v7.3-rc7`) queues `ip->i_ioend_work`
+     (`INIT_WORK(&ip->i_ioend_work, xfs_end_io)` at `fs/xfs/xfs_icache.c:123`,
+     worker at `fs/xfs/xfs_ioend.c:133-158`, `v7.3-rc7`) on
+     `mp->m_unwritten_workqueue` to append/convert extents in a transaction.
+   - **Distinguish / fail**: During `N x fsync(dir_fd)`, no client data bio is
+     submitted, so any `workqueue:workqueue_execute_start` with
+     `function == xfs_end_io` fails the run.
 
 ### 2.4 btrfs
 
@@ -700,37 +845,67 @@ benchmark harness must therefore load the `xfs` module before writing
    (`cleaner_kthread`)**:
    - **Mechanism**: `transaction_kthread` (`fs/btrfs/disk-io.c:1531-1591`,
      dedicated kthread created via
-     `kthread_run(transaction_kthread, fs_info, "btrfs-transaction")` at
-     `fs/btrfs/disk-io.c:1866-1867`, truncated to 15-char
+     `kthread_run(transaction_kthread, tree_root, "btrfs-transaction")` at
+     `fs/btrfs/disk-io.c:3726-3728`, truncated to 15-char
      `current->comm == "btrfs-transacti"`, `v7.3-rc7`) wakes every
      `secs_to_jiffies(fs_info->commit_interval)`
      (`fs/btrfs/disk-io.c:1544, 1588`, `v7.3-rc7`, default
      `BTRFS_DEFAULT_COMMIT_INTERVAL = 30` s at `fs/btrfs/fs.h:350` and
-     `fs/btrfs/disk-io.c:1900`, `v7.3-rc7`) and commits
+     `fs/btrfs/disk-io.c:2863`, `v7.3-rc7`) and commits
      `fs_info->running_transaction` when
      `ktime_get_seconds() - cur->start_time >= fs_info->commit_interval`
      (`fs/btrfs/disk-io.c:1554-1575`, `v7.3-rc7`). It also wakes
-     `btrfs-cleaner` (`kthread_run(cleaner_kthread, fs_info, "btrfs-cleaner")`
-     at `fs/btrfs/disk-io.c:1860`, `wake_up_process(fs_info->cleaner_kthread)`
+     `btrfs-cleaner`
+     (`kthread_run(cleaner_kthread, tree_root, "btrfs-cleaner")` at
+     `fs/btrfs/disk-io.c:3719-3720`, `wake_up_process(fs_info->cleaner_kthread)`
      at `fs/btrfs/disk-io.c:1580`, `v7.3-rc7`).
    - **Defer**: Mount with `-o commit=3600` (`Opt_commit_interval` in
      `fs/btrfs/super.c:221, 578-586`, `v7.3-rc7`).
    - **Distinguish / fail**: Because both are dedicated kthreads, any bio in
      `block:block_bio_queue` with `comm == "btrfs-transacti"` or
      `comm == "btrfs-cleaner"`, or any `btrfs:btrfs_transaction_commit`
-     (`fs/btrfs/transaction.c:2623`, `include/trace/events/btrfs.h:228-249`,
-     `v7.3-rc7`) during `N x fsync(dir_fd)`, fails the run.
+     (`fs/btrfs/transaction.c:2330, 2369, 2425, 2574, 2623, 2640`,
+     `include/trace/events/btrfs.h:228-249`, `v7.3-rc7`) of any `state` during
+     `N x fsync(dir_fd)`, fails the run.
 2. **Async discard (`fs_info->discard_ctl.work`, `btrfs_discard_workfn`)**:
    - **Mechanism**: `set_device_specific_options`
      (`fs/btrfs/super.c:785-790`, `v7.3-rc7`) auto-enables
-     `BTRFS_MOUNT_DISCARD_ASYNC` when the block device supports discard, queuing
-     `INIT_DELAYED_WORK(&discard_ctl->work, btrfs_discard_workfn)` on
-     `discard_ctl->discard_workers` (`fs/btrfs/discard.c:518, 805, 813-816`,
-     `v7.3-rc7`).
+     `BTRFS_MOUNT_DISCARD_ASYNC` when the block device supports discard,
+     initializing `INIT_DELAYED_WORK(&discard_ctl->work, btrfs_discard_workfn)`
+     (`fs/btrfs/discard.c:805`, `v7.3-rc7`) and queuing it via
+     `mod_delayed_work(discard_ctl->discard_workers, &discard_ctl->work, delay)`
+     (`fs/btrfs/discard.c:458-459`, `v7.3-rc7`) on
+     `discard_ctl->discard_workers` (`fs/btrfs/disk-io.c:1992-1993`, worker at
+     `fs/btrfs/discard.c:518`, `v7.3-rc7`).
    - **Disable / fail**: Mount with `-o nodiscard` (`Opt_discard` at
      `fs/btrfs/super.c:230, 486-491`, `v7.3-rc7`), and fail closed if
      `workqueue:workqueue_execute_start` fires with
      `function == btrfs_discard_workfn`.
+3. **Space-driven reclaim and btrfs internal workqueues
+   (`btrfs_async_reclaim_metadata_space`, `btrfs_async_reclaim_data_space`,
+   `btrfs_preempt_reclaim_metadata_space`, and `btrfs_work_helper` /
+   `finish_ordered_fn`)**:
+   - **Mechanism**: Space reservation pressure schedules
+     `fs_info->async_reclaim_work` (`btrfs_async_reclaim_metadata_space`),
+     `fs_info->async_data_reclaim_work` (`btrfs_async_reclaim_data_space`), or
+     `fs_info->preempt_reclaim_work` (`btrfs_preempt_reclaim_metadata_space`)
+     (`fs/btrfs/space-info.c:1271, 1293, 1512, 1525-1531`, `v7.3-rc7`), which
+     flush delalloc pages via `flush_space` -> `shrink_delalloc` /
+     `btrfs_start_delalloc_roots` (`fs/btrfs/space-info.c:720-775, 851-960`,
+     `v7.3-rc7`). In addition, `struct btrfs_workqueue` items run through
+     `INIT_WORK(&work->normal_work, btrfs_work_helper)`
+     (`fs/btrfs/async-thread.c:292, 334`, `v7.3-rc7`) and emit
+     `btrfs:btrfs_work_sched` (`fs/btrfs/async-thread.c:310`,
+     `include/trace/events/btrfs.h:2427-2452, 2483-2488`, `v7.3-rc7`) with the
+     filesystem `fsid` and unwrapped `func` (`%ps` of `work->func`, including
+     ordered-extent completion `finish_ordered_fn` at
+     `fs/btrfs/ordered-data.c:373-379, 418-427`, `v7.3-rc7`).
+   - **Distinguish / fail**: Fail closed if `workqueue:workqueue_execute_start`
+     fires with `function` matching `btrfs_async_reclaim_metadata_space`,
+     `btrfs_async_reclaim_data_space`, or
+     `btrfs_preempt_reclaim_metadata_space`, or if `btrfs:btrfs_work_sched`
+     fires on the backing `fsid` with `func == finish_ordered_fn` during
+     `N x fsync(dir_fd)`.
 
 ---
 
@@ -748,22 +923,24 @@ benchmark harness must therefore load the `xfs` module before writing
      `icount_configure` at `accel/tcg/icount-common.c:421`, QEMU `v11.0.3`),
      whenever all vCPUs are idle (`all_cpu_threads_idle()` at
      `accel/tcg/icount-common.c:308`, QEMU `v11.0.3`),
-     `icount_start_warp_timer` (`accel/tcg/icount-common.c:292-391`, specifically
-     the `if (!icount_sleep)` branch at `accel/tcg/icount-common.c:353-367`,
-     QEMU `v11.0.3`) immediately warps `timers_state.qemu_icount_bias` to the
-     next `QEMU_CLOCK_VIRTUAL` timer deadline without waiting for host real
-     time (`QEMU_CLOCK_VIRTUAL_RT`).
+     `icount_start_warp_timer` (`accel/tcg/icount-common.c:292-391`,
+     specifically the `if (!icount_sleep)` branch at
+     `accel/tcg/icount-common.c:353-367`, QEMU `v11.0.3`) immediately warps
+     `timers_state.qemu_icount_bias` to the next `QEMU_CLOCK_VIRTUAL` timer
+     deadline without waiting for host real time (`QEMU_CLOCK_VIRTUAL_RT`).
    - However, as QEMU's record/replay documentation (`docs/devel/replay.rst`,
-     lines 9-75 and 158-180, QEMU `v11.0.3`) explains, disk read/write/flush
-     requests execute asynchronously in the host block layer and notify the
-     guest via bottom halves (`QEMUBH`) when the QEMU main loop acquires the
-     BQL. When record/replay is not active (`replay_mode == REPLAY_MODE_NONE`),
-     bottom-half scheduling functions (`replay_bh_schedule_event` and
-     `replay_bh_schedule_oneshot_event` at `replay/replay-events.c:125-144`,
-     QEMU `v11.0.3`) call `qemu_bh_schedule` / `aio_bh_schedule_oneshot`
-     directly at whatever guest instruction count the vCPU has reached when the
-     host OS finishes the I/O. Worse, with `sleep=off`, while the guest vCPU is
-     idle waiting for a host `preadv`/`pwritev`/`fdatasync` to return,
+     lines 9-75 and 158-195, specifically lines 186-187, QEMU `v11.0.3`)
+     explains, disk read/write/flush requests execute asynchronously in the
+     host block layer and notify the guest via bottom halves (`QEMUBH`) when
+     the QEMU main loop acquires the BQL. In `replay_bh_schedule_event` and
+     `replay_bh_schedule_oneshot_event` (`replay/replay-events.c:125-144`, QEMU
+     `v11.0.3`), the check is `if (events_enabled)` (`replay_enable_events` at
+     `replay/replay-events.c:35-38`, QEMU `v11.0.3`), which stays `false` when
+     record/replay is not active (`replay_mode == REPLAY_MODE_NONE`), so both
+     functions call `qemu_bh_schedule` / `aio_bh_schedule_oneshot` directly at
+     whatever guest instruction count the vCPU has reached when the host OS
+     finishes the I/O. Worse, with `sleep=off`, while the guest vCPU is idle
+     waiting for a host `preadv`/`pwritev`/`fdatasync` to return,
      `icount_start_warp_timer` (`accel/tcg/icount-common.c:353-367`, QEMU
      `v11.0.3`) immediately warps `QEMU_CLOCK_VIRTUAL` forward to every pending
      guest timer deadline (`j_commit_timer`, `xfsaild`, `wb->dwork`), causing
@@ -780,15 +957,15 @@ benchmark harness must therefore load the `xfs` module before writing
    makes a *replay* of a previously recorded trace deterministic, not the
    recording itself**:
    - Wrapping the drive in `-drive driver=blkreplay,...`
-     (`docs/devel/replay.rst`, lines 158-180, QEMU `v11.0.3`;
+     (`docs/devel/replay.rst`, lines 158-195, QEMU `v11.0.3`;
      `block/blkreplay.c:54-129, 143-160`, QEMU `v11.0.3`) intercepts
      `bdrv_co_preadv`, `bdrv_co_pwritev`, `bdrv_co_pwrite_zeroes`,
      `bdrv_co_pdiscard`, and `bdrv_co_flush` (`blkreplay_co_preadv`,
      `blkreplay_co_pwritev`, `blkreplay_co_pwrite_zeroes`,
      `blkreplay_co_pdiscard`, `blkreplay_co_flush` at
-     `block/blkreplay.c:72-129`, QEMU `v11.0.3`), queues
+     `block/blkreplay.c:74-129`, QEMU `v11.0.3`), queues
      `REPLAY_ASYNC_EVENT_BLOCK` via `block_request_create` ->
-     `replay_block_event` (`block/blkreplay.c:62-70`,
+     `replay_block_event` (`block/blkreplay.c:62-72`,
      `replay/replay-events.c:156-163`, QEMU `v11.0.3`), and yields the
      coroutine until `replay_save_events` (in `rr=record`) or
      `replay_read_events` (in `rr=replay`) wakes `blkreplay_bh_cb`
@@ -799,13 +976,16 @@ benchmark harness must therefore load the `xfs` module before writing
      `replay_async_events` at `replay/replay.c:274-316`, QEMU `v11.0.3`) is
      still determined by when the host completes the I/O and when the main
      thread acquires the replay lock (`docs/devel/replay.rst`, lines 62-75 and
-     158-180, QEMU `v11.0.3`). A benchmark run of new code must execute live
+     158-195, QEMU `v11.0.3`). A benchmark run of new code must execute live
      (not replay a stale `rrfile`), so `rr=record|replay` does not remove
      host-load dependence from fresh benchmark runs.
 
 3. **Costs of `-icount` (and `rr`)**:
-   - **No KVM**: `-icount` is TCG-only (`accel/tcg/icount-common.c:418-492`,
-     QEMU `v11.0.3`).
+   - **No KVM**: `-icount` is TCG-only
+     (`if (icount_enabled() && !tcg_enabled())` in `system/vl.c:2493-2496`:
+     `error_report("-icount is not allowed with hardware virtualization")`,
+     configured via `icount_configure` at
+     `accel/tcg/icount-common.c:418-492`, QEMU `v11.0.3`).
    - **Single vCPU / no MTTCG**: `tcg_init_machine` disables MTTCG when
      `icount_enabled()` (`accel/tcg/tcg-all.c:127-132`, QEMU `v11.0.3`), and
      `tcg_set_thread` rejects `thread=multi`
@@ -834,12 +1014,27 @@ inside the guest around the sync-point window:
 
 ### 4.1 Pre-Window Setup (Defer Timers Before Mounting)
 
-1. Load `xfs` (so `init_xfs_fs` registers `fs.xfs.*` via `xfs_sysctl_register`
+1. Ensure the guest backing disk advertises write-back caching
+   (`BLK_FEAT_WRITE_CACHE`), which `submit_bio_noacct` requires in order to
+   preserve `REQ_PREFLUSH` and `REQ_FUA` up to `block:block_bio_queue`
+   (`block/blk-core.c:770, 854-864`, `include/linux/blkdev.h:1416-1425`,
+   `v7.3-rc7`). `test/qemu/scripts/run-qemu.sh` leaves QEMU's default
+   `BDRV_OPT_CACHE_WB = true` (`blockdev.c:522, 639`, QEMU `v11.0.3`),
+   `write-cache = ON_OFF_AUTO_AUTO` (`include/hw/block/block.h:77-78`,
+   `hw/block/block.c:231-235, 249`, QEMU `v11.0.3`), and `config-wce = true`
+   (`hw/block/virtio-blk.c:1215, 1294-1298, 1900-1901`, QEMU `v11.0.3`), so
+   `virtblk_probe` -> `virtblk_get_cache_mode` sets `BLK_FEAT_WRITE_CACHE`
+   (`drivers/block/virtio_blk.c:1071-1088, 1508-1509`, `v7.3-rc7`; loop
+   devices over tmpfs in `--ram-disks` also set `BLK_FEAT_WRITE_CACHE` at
+   `drivers/block/loop.c:992-994`, `mm/shmem.c:5176-5185`, `v7.3-rc7`). Verify
+   in the guest before mounting that `/sys/block/<disk>/queue/write_cache`
+   (`block/blk-sysfs.c:557-562, 661`, `v7.3-rc7`) equals `"write back\n"`.
+2. Load `xfs` (so `init_xfs_fs` registers `fs.xfs.*` via `xfs_sysctl_register`
    at `fs/xfs/xfs_super.c:2674`, `fs/xfs/xfs_sysctl.c:185-191`, `v7.3-rc7`,
    `third_party/linux/README.md`) and set sysctls **before** formatting and
    mounting the backing device:
    - `vm.dirty_writeback_centisecs = 0`
-     (`mm/page-writeback.c:2202-2222, 2267-2272`,
+     (`mm/page-writeback.c:2162-2182, 2267-2272`,
      `fs/fs-writeback.c:2385-2386, 2528-2529`, `v7.3-rc7`)
    - `vm.dirty_expire_centisecs = 360000` (`mm/page-writeback.c:2274-2280`,
      `v7.3-rc7`)
@@ -848,7 +1043,7 @@ inside the guest around the sync-point window:
    - `fs.xfs.xfssyncd_centisecs = 720000` and
      `fs.xfs.speculative_prealloc_lifetime = 86400`
      (`fs/xfs/xfs_sysctl.c:90-97, 162-169`, `v7.3-rc7`)
-2. Format and mount the backing filesystem with background workers disabled:
+3. Format and mount the backing filesystem with background workers disabled:
    - **`ext4`**: `mkfs.ext4 -E lazy_itable_init=0,lazy_journal_init=0`,
      mount `-o commit=3600,noinit_itable,no_prefetch_block_bitmaps,nodiscard`
      (`fs/ext4/super.c:1847, 1910-1911, 2270-2282, 4076-4077`, `v7.3-rc7`).
@@ -857,7 +1052,7 @@ inside the guest around the sync-point window:
      64 MiB at `fs/xfs/xfs_trans_ail.c:447`, `v7.3-rc7`).
    - **`btrfs`**: mount `-o commit=3600,nodiscard`
      (`fs/btrfs/super.c:486-491, 578-586`, `v7.3-rc7`).
-3. Create the baseline directories, call `syncfs` once to start from a clean
+4. Create the baseline directories, call `syncfs` once to start from a clean
    mounted state, then perform the $N \in \{1, 100, 10000\}$ directory
    mutations and write the $P$ dirty client file pages (e.g., $P = 1024$
    pages = 4 MiB) without syncing.
@@ -868,26 +1063,27 @@ Using tracefs (`test/qemu/guest/tracefs.h:Tracefs`, following
 `test/qemu/guest/flight_recorder.cc:SetUpInstance`), enable
 `block:block_bio_queue` (filtered to `dev == MKDEV(major, minor)`),
 `writeback:writeback_single_inode`, `writeback:writeback_start`,
-`writeback:writeback_pages_written`, `workqueue:workqueue_execute_start`, and
-the per-filesystem commit/worker events around the sync-point call:
+`workqueue:workqueue_execute_start`, and the per-filesystem commit/worker
+events around the sync-point call:
 
 1. **Client regular-file data written back vs sync-point metadata writes
    (`sectors_data(block_bio_queue)` with `'W'` and without `'M'` in `rwbs`,
    `sum(wrote)` from `writeback:writeback_single_inode`, and
    `sectors_meta(block_bio_queue)` with `'W'` and `'M'` in `rwbs`)**:
    - Every metadata bio submitted by `ext4`/`jbd2`, `xfs`, and `btrfs` during a
-     sync point carries `REQ_META` (`'M'` in `rwbs`, `kernel/trace/blktrace.c:2185`,
-     `v7.3-rc7`), whereas regular-file data writeback (`iomap_add_to_ioend` at
-     `fs/iomap/buffered-io.c:1671`, `ext4_bio_write_folio` at
-     `fs/ext4/page-io.c:414, 560`, `btrfs_submit_bbio` for data inodes at
-     `fs/btrfs/bio.c:773-774`, `v7.3-rc7`) submits `REQ_OP_WRITE` bios without
-     `REQ_META`.
+     sync point carries `REQ_META` (`'M'` in `rwbs`,
+     `kernel/trace/blktrace.c:2212-2213`, `v7.3-rc7`), whereas regular-file
+     data writeback (`iomap_add_to_ioend` at `fs/iomap/ioend.c:213`,
+     `ext4_bio_write_folio` at `fs/ext4/page-io.c:462`, `btrfs_submit_bbio`
+     for data inodes at `fs/btrfs/bio.c:907`, `v7.3-rc7`) submits
+     `REQ_OP_WRITE` bios without `REQ_META`.
    - Unlike `/proc/vmstat` `nr_written` (which is global across all devices and
      increments on `btrfs` `btree_inode` metadata extent buffers in
-     `folio_end_writeback` at `mm/page-writeback.c:2984`, `v7.3-rc7`), both
+     `__folio_end_writeback` at `mm/page-writeback.c:2984`, `v7.3-rc7`), both
      `sectors_data(block_bio_queue)` (`dev == MKDEV(major, minor)`, `'W'` in
      `rwbs` and `'M'` not in `rwbs`) and `sum(wrote)` in
-     `writeback:writeback_single_inode` (`include/trace/events/writeback.h:769-827`,
+     `writeback:writeback_single_inode`
+     (`include/trace/events/writeback.h:769-827`,
      `fs/fs-writeback.c:1887`, `v7.3-rc7`) on the backing BDI are **exact `0`**
      for `N x fsync(dir_fd)` and **exact $8P$ sectors / $P$ pages** for
      `syncfs(backing_fd)` on all three filesystems (`ext4`, `xfs`, `btrfs`).
@@ -895,38 +1091,56 @@ the per-filesystem commit/worker events around the sync-point call:
    `rwbs` containing `'F'` before `'W'` for `REQ_PREFLUSH` and `'F'` after
    `'W'` for `REQ_FUA`, plus `count_meta` and `sectors_meta` from
    `block:block_bio_queue`)**:
-   - Captures every `submit_bio` before plug merging, scheduler merging, or
+   - Under the write-cache precondition
+     (`/sys/block/<disk>/queue/write_cache == "write back\n"`,
+     `block/blk-core.c:854-864`, `block/blk-sysfs.c:557-562, 661`, `v7.3-rc7`),
+     captures every `submit_bio` before plug merging, scheduler merging, or
      `blk_insert_flush` coalescing (`block/blk-core.c:770`,
-     `kernel/trace/blktrace.c:2155-2207`, `v7.3-rc7`).
+     `kernel/trace/blktrace.c:2155-2216`, `v7.3-rc7`).
    - For `N x fsync(dir_fd)`, `REQ_PREFLUSH` and `REQ_FUA` counts are exact
-     (`1`/`1` on `ext4`, `1`..`2`/`1` on `xfs`, $N$/$N$ on `btrfs`).
+     (`1` `REQ_PREFLUSH` and `1 + count(jbd2:jbd2_update_log_tail)` `REQ_FUA`
+     on `ext4`, where `count(jbd2:jbd2_update_log_tail)` at
+     `fs/jbd2/journal.c:1068, 1077, 1799`, `v7.3-rc7` is `0` or `1`; `1`..`2`
+     `REQ_PREFLUSH` and `1` `REQ_FUA` on `xfs`; $N$ `REQ_PREFLUSH` and $N$
+     `REQ_FUA` on `btrfs`).
 3. **Filesystem journal / log / tree-log commits**:
    - **`ext4`**: count of `jbd2:jbd2_start_commit`
-     (`include/trace/events/jbd2.h:34-62`, `v7.3-rc7`).
+     (`include/trace/events/jbd2.h:34-62`, `fs/jbd2/commit.c:461`, `v7.3-rc7`)
+     and `jbd2:jbd2_update_log_tail` (`include/trace/events/jbd2.h:327-354`,
+     `fs/jbd2/journal.c:1077`, `v7.3-rc7`).
    - **`xfs`**: count of `xfs:xfs_log_force`
-     (`fs/xfs/xfs_trace.h:1634-1650`, `v7.3-rc7`) and `xfs:xlog_iclog_write`
-     (`fs/xfs/xfs_trace.h:4948-5000`, `v7.3-rc7`).
+     (`fs/xfs/xfs_trace.h:1634-1650`, `v7.3-rc7`, which fires at
+     `fs/xfs/xfs_log.c:2826, 3008` and `fs/xfs/xfs_log_cil.c:1887, 1921`, so
+     `1` log force emits `2` `xfs:xfs_log_force` events at `xfs_log_force_seq`
+     / `xfs_log_force` and `xlog_cil_force_seq`) and `xfs:xlog_iclog_write`
+     (`fs/xfs/xfs_trace.h:4948-5000`, `fs/xfs/xfs_log.c:1584`, `v7.3-rc7`).
    - **`btrfs`**: count of `btrfs:btrfs_sync_log_enter`
-     (`include/trace/events/btrfs.h:1588-1629`, `v7.3-rc7`) and
-     `btrfs:btrfs_transaction_commit`
-     (`include/trace/events/btrfs.h:228-249`, `v7.3-rc7`).
+     (`include/trace/events/btrfs.h:1588-1629`, `fs/btrfs/tree-log.c:3315`,
+     `v7.3-rc7`) and `btrfs:btrfs_transaction_commit`
+     (`include/trace/events/btrfs.h:120-127, 228-249`,
+     `fs/btrfs/transaction.c:2330, 2369, 2425, 2574, 2623, 2640`, `v7.3-rc7`,
+     filtered to `state == TRANS_STATE_COMPLETED` on line `2640` to count full
+     commits).
 
 ### 4.3 Fail-Closed Checks That Detect Timer-Driven or Split Work
 
 The guest harness must fail the run (never report a skewed count) if any of
 the following holds:
 
-1. **Buffer overflow**: any per-CPU tracefs `per_cpu/cpu*/stats` shows
-   `overrun > 0`, `commit_overrun > 0`, or `dropped_events > 0`
-   (`test/qemu/guest/flight_reader.h:ParseFlightCpuStats`).
+1. **Write-cache precondition or tracefs buffer overflow**:
+   - `/sys/block/<disk>/queue/write_cache` (`block/blk-sysfs.c:557-562, 661`,
+     `v7.3-rc7`) is not `"write back\n"`.
+   - Any per-CPU tracefs `per_cpu/cpu*/stats` shows `overrun > 0`,
+     `commit_overrun > 0`, or `dropped_events > 0`
+     (`test/qemu/guest/flight_reader.h:ParseFlightCpuStats`).
 2. **Pre-sync leakage during setup**: between dirtying the $N$ directories +
    $P$ client file pages and starting the sync-point window, any
    `block:block_bio_queue` write bio on `dev == MKDEV(major, minor)`,
    `jbd2:jbd2_start_commit`, `xfs:xlog_iclog_write` (which also catches any
    background CIL push if $N = 10{,}000$ directory updates reached
    `XLOG_CIL_SPACE_LIMIT` at `fs/xfs/xfs_log_cil.c:1651`, `v7.3-rc7`),
-   `btrfs:btrfs_transaction_commit`, or `writeback:writeback_single_inode`
-   (`wrote > 0`) occurs on the backing device.
+   `btrfs:btrfs_transaction_commit` (of any `state`), or
+   `writeback:writeback_single_inode` (`wrote > 0`) on the backing BDI occurs.
 3. **Forbidden background kthreads or workqueue items during the sync-point
    window**:
    - Any `block:block_bio_queue` event on `dev == MKDEV(major, minor)` with
@@ -934,19 +1148,25 @@ the following holds:
      `btrfs-transacti`, or `btrfs-cleaner`.
    - Any `workqueue:workqueue_execute_start` event with `function` matching
      `ext4_discard_work`, `update_super_work`, `xfs_log_worker`,
-     `xfs_reclaim_worker`, `xfs_blockgc_worker`, `xfs_inodegc_worker`, or
-     `btrfs_discard_workfn`, or any `xfs:xfs_blockgc_worker` or
-     `xfs:xfs_inodegc_worker` event on `dev == MKDEV(major, minor)`.
+     `xfs_reclaim_worker`, `xfs_blockgc_worker`, `xfs_inodegc_worker`,
+     `btrfs_discard_workfn`, `btrfs_async_reclaim_metadata_space`,
+     `btrfs_async_reclaim_data_space`, or
+     `btrfs_preempt_reclaim_metadata_space`, or any `xfs:xfs_blockgc_worker`
+     or `xfs:xfs_inodegc_worker` event on `dev == MKDEV(major, minor)`.
    - During `N x fsync(dir_fd)`, any `workqueue:workqueue_execute_start` with
-     `function == wb_workfn`, any `writeback:writeback_start` on the backing
-     BDI, any `writeback:writeback_pages_written` with `pages != 0`, any
-     `writeback:writeback_single_inode` on the backing BDI with `wrote != 0`,
-     or `sectors_data(block_bio_queue) != 0` (`'W'` without `'M'` in `rwbs`).
+     `function` matching `ext4_end_io_rsv_work` or `xfs_end_io`, any
+     `btrfs:btrfs_work_sched` on the backing `fsid` with
+     `func == finish_ordered_fn`, any `btrfs:btrfs_transaction_commit` (of any
+     `state`), any `writeback:writeback_start` on the backing BDI
+     (`name == bdi_dev_name(wb->bdi)`), any `writeback:writeback_single_inode`
+     on the backing BDI with `wrote != 0`, or
+     `sectors_data(block_bio_queue) != 0` (`'W'` without `'M'` in `rwbs`).
    - During `syncfs(backing_fd)`, any `writeback:writeback_start` event on the
-     backing BDI whose `reason` is not `"sync"`
-     (`include/trace/events/writeback.h:387-431`, `v7.3-rc7`),
+     backing BDI (`name == bdi_dev_name(wb->bdi)`) whose `reason` is not
+     `"sync"` (`include/trace/events/writeback.h:387-433`, `v7.3-rc7`),
      `sectors_data(block_bio_queue) != 8 * P`, `sum(wrote) != P` in
-     `writeback:writeback_single_inode`, or on `ext4` `jbd2:jbd2_start_commit`
-     count `> 1` (which detects the 100 ms `writeback_inodes_sb` cutoff at
-     `fs/fs-writeback.c:2162, 2195`, `v7.3-rc7` or the `ext4_sync_fs(sb, 0)` vs
-     `s_rsv_conversion_wq` split at `fs/ext4/page-io.c:236-247`, `v7.3-rc7`).
+     `writeback:writeback_single_inode` on the backing BDI, or on `ext4`
+     `jbd2:jbd2_start_commit` count `> 1` (which detects the 100 ms
+     `writeback_inodes_sb` cutoff at `fs/fs-writeback.c:2162, 2195`, `v7.3-rc7`
+     or the `ext4_sync_fs(sb, 0)` vs `sbi->rsv_conversion_wq` split at
+     `fs/ext4/page-io.c:242-261`, `v7.3-rc7`).
