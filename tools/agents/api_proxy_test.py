@@ -40,10 +40,12 @@ BODY = {"model": "claude-opus-5-5", "messages": [], "max_tokens": 10000}
 
 def reserve_of(body):
     """A request's reserve by the documented formula, typed out here:
-    max_tokens at the output price (50) plus a token per body byte at the
-    highest input-side price (the cache write, 12.5), in whole micro-dollars
-    rounded up, as dollars."""
-    micro = body["max_tokens"] * 50 + len(json.dumps(body).encode()) * 12.5
+    max_tokens at the output price (50) plus a token per byte of the body
+    that goes upstream (with service_tier standard_only) at the highest
+    input-side price (the cache write, 12.5), in whole micro-dollars rounded
+    up, as dollars."""
+    sent = dict(body, service_tier="standard_only")
+    micro = body["max_tokens"] * 50 + len(json.dumps(sent).encode()) * 12.5
     return -(-micro // 1) / 1e6
 
 
@@ -743,7 +745,6 @@ class UnpricedUsageTest(ProxyCase):
     def test_a_request_for_a_non_standard_tier_or_beta_is_refused(self):
         proxy = self.start()
         cases = (
-            ({**BODY, "service_tier": "auto"}, {}),
             ({**BODY, "service_tier": "priority"}, {}),
             ({**BODY, "inference_geo": "us"}, {}),
             ({**BODY, "inference_geo": "global"}, {}),
@@ -757,13 +758,79 @@ class UnpricedUsageTest(ProxyCase):
             self.assertIn("price", text)
         self.assertEqual(self.upstream.requests, [])
 
-    def test_a_standard_only_request_goes_through(self):
+    def test_every_request_goes_up_as_standard_only(self):
+        # The API's default when service_tier is absent is "auto", which
+        # may use priority capacity.
         proxy = self.start()
 
-        status, _ = self.post(proxy, body={**BODY,
-                                           "service_tier": "standard_only"})
+        for tier in (None, "auto", "standard_only"):
+            body = dict(BODY) if tier is None else {**BODY,
+                                                    "service_tier": tier}
+            status, _ = self.post(proxy, body=body)
+            self.assertEqual(status, 200, tier)
+            sent = json.loads(self.upstream.requests[-1][3])
+            self.assertEqual(sent["service_tier"], "standard_only", tier)
 
-        self.assertEqual(status, 200)
+    def test_count_tokens_goes_up_unchanged(self):
+        self.upstream.body = '{"input_tokens": 12}'
+        self.upstream.content_type = "application/json"
+        proxy = self.start()
+
+        self.post(proxy, path="/v1/messages/count_tokens")
+
+        self.assertNotIn("service_tier",
+                         json.loads(self.upstream.requests[0][3]))
+
+    def test_a_source_the_body_does_not_hold_is_refused(self):
+        # The bound of a token per body byte holds only for what the body
+        # carries: a url or file source is fetched and priced whole.
+        url = {"type": "url", "url": "https://example.com/big.pdf"}
+        cases = (
+            [{"type": "image", "source": url}],
+            [{"type": "document", "source": url}],
+            [{"type": "document",
+              "source": {"type": "file", "file_id": "file_1"}}],
+            [{"type": "image", "source": {"type": "file",
+                                          "file_id": "file_1"}}],
+            [{"type": "image", "source": {"type": "text", "data": "x"}}],
+            [{"type": "image", "source": {"type": "new_kind"}}],
+            [{"type": "tool_result", "tool_use_id": "t",
+              "content": [{"type": "image", "source": url}]}],
+            [{"type": "document", "source": {
+                "type": "content",
+                "content": [{"type": "image", "source": url}]}}],
+        )
+        proxy = self.start()
+        for content in cases:
+            body = {**BODY, "messages": [{"role": "user",
+                                          "content": content}]}
+            status, text = self.post(proxy, body=body)
+            self.assertEqual(status, 400, content)
+            self.assertIn("price", text)
+        status, text = self.post(proxy, body={
+            **BODY, "system": [{"type": "document", "source": url}]})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_source_the_body_holds_goes_through(self):
+        cases = (
+            [{"type": "image", "source": {
+                "type": "base64", "media_type": "image/png", "data": "AA=="}}],
+            [{"type": "document", "source": {
+                "type": "text", "media_type": "text/plain", "data": "x"}}],
+            [{"type": "document", "source": {
+                "type": "content",
+                "content": [{"type": "text", "text": "x"}]}}],
+            # A tool's input is the model's own JSON, sent back as text.
+            [{"type": "tool_use", "id": "t", "name": "n",
+              "input": {"source": {"type": "url"}}}],
+        )
+        proxy = self.start()
+        for content in cases:
+            body = {**BODY, "messages": [{"role": "user",
+                                          "content": content}]}
+            status, _ = self.post(proxy, body=body)
+            self.assertEqual(status, 200, content)
 
     def test_standard_usage_fields_are_priced(self):
         usage = {"input_tokens": 1, "output_tokens": 60,

@@ -33,9 +33,12 @@ What it does, and refuses:
 - The model of a request must have a price in the table, else 400: an
   unknown model is refused, not charged as zero. So is a request for what
   the table does not price: a server tool (web_search, web_fetch,
-  code_execution, mcp_servers), the one-hour cache write, any anthropic-beta
-  token not in ALLOWED_BETAS (none), and a service_tier, inference_geo or
-  speed other than the standard (STANDARD_REQUEST). A reply whose usage
+  code_execution, mcp_servers), the one-hour cache write, an image or
+  document source the body does not hold (a url or file: INLINE_SOURCES),
+  any anthropic-beta token not in ALLOWED_BETAS (none), and an
+  inference_geo, a speed or a service_tier other than "auto" or
+  "standard_only" (STANDARD_REQUEST). Every forwarded request is set to
+  service_tier "standard_only", since the API's default is "auto". A reply whose usage
   still carries what the table does not price (a non-zero count it does not
   cover, a tier other than the standard, a value of an unknown shape:
   unpriced_usage) is charged what the table covers and then poisons the
@@ -131,14 +134,27 @@ SERVER_TOOLS = ("web_search", "web_fetch", "code_execution")
 # about could be too; a token is added here only once its pricing is read
 # (https://platform.claude.com/docs/en/about-claude/pricing, 2026-11-07).
 ALLOWED_BETAS = ()
-# Request fields that pick a price, and the values the table prices; an
-# absent field is the standard. service_tier "auto" may use priority, whose
-# price is not documented; inference_geo "us" costs 1.1x; speed "fast" costs
-# a premium (https://platform.claude.com/docs/en/api/service-tiers and
+# Request fields that pick a price, and the values let through.
+# inference_geo "us" costs 1.1x, speed "fast" costs a premium, and any
+# other value is unread, so neither field may be sent. service_tier is
+# "auto" when absent, which may use priority capacity, whose price is not
+# documented: "auto" and absent are let through and rewritten to
+# STANDARD_ONLY, the one value the table prices
+# (https://platform.claude.com/docs/en/api/service-tiers and
 # https://platform.claude.com/docs/en/about-claude/pricing, read
 # 2026-11-07).
-STANDARD_REQUEST = {"service_tier": ("standard_only",),
+STANDARD_ONLY = "standard_only"
+STANDARD_REQUEST = {"service_tier": ("auto", STANDARD_ONLY),
                     "inference_geo": (), "speed": ()}
+# The content sources a request may name, by block type: those the body
+# holds. A url or file source is fetched and priced as input tokens whole
+# (https://platform.claude.com/docs/en/api/messages: image sources base64,
+# url, file; document sources base64, text, content, url, file; and
+# https://platform.claude.com/docs/en/build-with-claude/files: "File
+# content used in Messages requests is priced as input tokens"; read
+# 2026-11-07), so its cost is not bounded by the body's bytes.
+INLINE_SOURCES = {"image": ("base64",),
+                  "document": ("base64", "text", "content")}
 # The usage strings and the values priced at the table's rates (the same
 # pages): service_tier "priority" and "batch" (50% off) and inference_geo
 # "us" are not, nor is any other value; null is no tier.
@@ -213,6 +229,23 @@ def price_cost(prices, model, usage):
             * price["cache_read"]) / 1e6
 
 
+def fetched_source(node):
+    """The first content source in `node` that the body does not hold
+    (INLINE_SOURCES), as the text of a refusal, or None. A tool_use block's
+    input is skipped: it is the model's own JSON, sent back as text, and
+    names nothing to fetch."""
+    if isinstance(node, list):
+        return next(filter(None, map(fetched_source, node)), None)
+    if not isinstance(node, dict) or node.get("type") == "tool_use":
+        return None
+    source = node.get("source")
+    if isinstance(source, dict) and source.get("type") not in \
+            INLINE_SOURCES.get(node.get("type"), ()):
+        return "a %s source of type %s" % (
+            node.get("type"), json.dumps(source.get("type")))
+    return fetched_source(list(node.values()))
+
+
 def unpriced_request(body, headers):
     """Why the table cannot price this request, or None."""
     for beta in (headers.get("anthropic-beta") or "").split(","):
@@ -221,6 +254,9 @@ def unpriced_request(body, headers):
     for key, allowed in STANDARD_REQUEST.items():
         if key in body and body[key] not in allowed:
             return "%s %s" % (key, json.dumps(body[key]))
+    fetched = fetched_source([body.get("system"), body.get("messages")])
+    if fetched:
+        return fetched
     if "mcp_servers" in body:
         return "mcp_servers"
     for tool in body.get("tools") or ():
@@ -348,10 +384,21 @@ def reserve_micro(price, body_bytes, max_tokens):
     max_tokens output tokens at the highest output price, plus one prompt
     token per byte of the JSON body at the highest prompt price (input,
     cache write or cache read), each over every tier of `price`
-    (api_prices.py). max_tokens bounds the output, thinking included. A
-    prompt of more tokens than body bytes is an ASSUMPTION the docs do not
-    rule out; settle() checks it on every reply, and a reply that costs
-    more than its reserve poisons the proxy."""
+    (api_prices.py). max_tokens bounds the output, thinking included.
+
+    A token per body byte is an ASSUMPTION, stated here and checked:
+    settle() poisons the proxy on a reply that costs more than its reserve.
+    Text takes fewer tokens than bytes. Only what the body holds is
+    counted, since a source the body does not hold is refused
+    (INLINE_SOURCES). A base64 image costs ceil(w/28) * ceil(h/28) tokens
+    (https://platform.claude.com/docs/en/build-with-claude/vision) and a
+    PDF about 1,500-3,000 tokens a page
+    (https://platform.claude.com/docs/en/build-with-claude/pdf-support),
+    both read 2026-11-07: for an ordinary image or page that is fewer
+    tokens than its base64 bytes, but a small file of a large, plain image
+    or of a page of dense text can cost more. The slack of max_tokens
+    output, rarely all used, absorbs that excess in practice; the check
+    is what makes it safe."""
     tiers = [price] + ([price["long"]] if "long" in price else [])
     output = max(tier["output"] for tier in tiers)
     prompt = max(tier[kind] for tier in tiers
@@ -454,28 +501,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not isinstance(parsed, dict) or (
                 charged and not isinstance(model, str)):
             return self.fail(400, "request names no model")
-        data = json.dumps(parsed).encode()
         # Read before any reservation, so a missing key touches no ledger.
         key = proxy.read_key()
         if key is None:
             return self.fail(503, "the API key cannot be read: refused")
-        if charged:
-            if model not in proxy.prices:
-                return self.fail(
-                    400, "no price for model %s: refused" % model)
-            why = unpriced_request(parsed, self.headers)
-            if why:
-                return self.fail(
-                    400, "no price for %s: refused" % why)
-            max_tokens = parsed.get("max_tokens")
-            if not isinstance(max_tokens, int) or isinstance(
-                    max_tokens, bool) or max_tokens <= 0:
-                return self.fail(400, "request has no max_tokens: its cost "
-                                 "has no bound")
-            self.reservation, refusal = proxy.admit(model, reserve_micro(
-                proxy.prices[model], len(data), max_tokens))
-            if refusal:
-                return self.fail(*refusal)
+        data, refusal = self.prepare(charged, parsed, model)
+        if refusal:
+            return self.fail(*refusal)
         headers = {name: self.headers[name] for name in PASSED_HEADERS
                    if self.headers.get(name)}
         headers["x-api-key"] = key
@@ -491,6 +523,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.fail(502, "the upstream request failed")
         self.sent = True
         self.forward(reply, model)
+
+    def prepare(self, charged, parsed, model):
+        """The bytes to send upstream, or (None, (status, message)) for a
+        refusal. A charged request is checked, set to the standard tier and
+        admitted (self.reservation) on the bytes that go upstream."""
+        if not charged:
+            return json.dumps(parsed).encode(), None
+        proxy = self.server.proxy
+        if model not in proxy.prices:
+            return None, (400, "no price for model %s: refused" % model)
+        why = unpriced_request(parsed, self.headers)
+        if why:
+            return None, (400, "no price for %s: refused" % why)
+        max_tokens = parsed.get("max_tokens")
+        if not isinstance(max_tokens, int) or isinstance(
+                max_tokens, bool) or max_tokens <= 0:
+            return None, (400, "request has no max_tokens: its cost has no "
+                          "bound")
+        parsed["service_tier"] = STANDARD_ONLY
+        data = json.dumps(parsed).encode()
+        self.reservation, refusal = proxy.admit(model, reserve_micro(
+            proxy.prices[model], len(data), max_tokens))
+        return data, refusal
 
     def forward(self, reply, model):
         """Streams the reply and charges what its usage showed."""
