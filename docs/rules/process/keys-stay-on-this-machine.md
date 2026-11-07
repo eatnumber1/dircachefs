@@ -21,16 +21,23 @@ keys. For where the screen answer keys live, treat those as keys as well.
 They stay on this machine, for now. I'll probably move them to a separate
 repo at some point, but not now. Keep this noted though so we don't
 forget."). It covers the credentials a cold boot needs and the screen answer
-keys under `~/.cache/dcfs/screen-keys/` alike (Main's reading, 2026-11-07).
+keys under `~/.cache/dcfs/screen-keys/` and
+`~/.local/state/dcfs-trial-keys/` alike (Main's reading, 2026-11-07).
 The cold-boot state may live outside the machine; a cold boot is given its
 own keys. Moving the answer keys to a separate repository is a noted future
-row, F635, not a decision. (Reading, not russ's or Main's words:) a key is
-never committed, pushed, uploaded or copied off this machine; a credential
-sent by its tool to the service it authenticates to is its use, not its
-leaving.
+row, F635, not a decision. (Reading, not russ's or Main's words:) a key file
+is never committed, pushed or stored off this machine (no remote, no backup
+elsewhere). Reading a key is its use, not its leaving: an agent or scorer
+may read it, and a tool may send a credential to the service it
+authenticates to. (Main's decision, 2026-11-07:) a closed screen's verdicts
+may be quoted in a checked-in note only when those units are retired from
+every future screen; otherwise quoting them is committing the key. Whether
+the units in section 1 of
+`docs/plan/notes/model-quality-calibration-2026-11-04.md` are retired is
+open (F642).
 
-**A credential russ installs under `~/.config/dcfs/` is used only through
-the tool built for it** (russ, 2026-11-07, of his Claude Console cookies:
+**russ's Console cookies are used only through the tool built for them**
+(russ, 2026-11-07, of his Claude Console cookies:
 "Make a tool that I can put my cookies in to read it. This won't be
 bypassing any rules since it's my cookies and I'll be installing them.").
 (Main's decision, 2026-11-07, widening it from the cookies to every such
@@ -38,8 +45,11 @@ credential:) a credential russ installs under `~/.config/dcfs/`, such as the
 API key `~/.config/dcfs/anthropic.key` or the Console cookies
 `~/.config/dcfs/anthropic-console.cookies`, is used only through the tool
 built for it, which reads it at each use; it is never printed, logged,
-copied or committed. Today the tools are Erlang's API forwarder (the key,
-read per request) and Erlang's meter for the API credit balance on the
-Console billing page (the cookies, sent only to the Console). (Reading, not
-russ's or Main's words:) no other code in this repository reads those
-files.
+committed or written to another file; sending it in a request to the
+service it authenticates to is its use, and a test's fake credential is not
+one. Today they are `tools/agents/cloudflare_meter.py` (the Cloudflare token
+in `cloudflare.toml`), Erlang's API forwarder (`anthropic.key`, read per
+request) and Erlang's meter for the API credit balance on the Console
+billing page (the cookies, sent only to the Console). (Reading, not russ's
+or Main's words:) no other code in this repository reads a credential file
+under `~/.config/dcfs/`.

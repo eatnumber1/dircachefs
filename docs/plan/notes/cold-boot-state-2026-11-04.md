@@ -72,9 +72,9 @@ Decided (russ, 2026-11-04): "The keys MUST NOT leave this machine. That
 part can live outside the machine. A cold-boot will require providing its
 own keys. For where the screen answer keys live, treat those as keys as
 well. They stay on this machine, for now. I'll probably move them to a
-separate repo at some point, but not now." So option 3 without the
-off-machine backup of the keys: the keys stay here, and a cold boot is
-given its own; the separate repository is row F635. The rule is
+separate repo at some point, but not now." (Reading:) so option 3
+without the off-machine backup of the keys: the keys stay here, and a cold
+boot is given its own; the separate repository is row F635. The rule is
 [keys stay on this machine](/docs/rules/process/keys-stay-on-this-machine.md).
 
 ## 4. The cold-boot test
