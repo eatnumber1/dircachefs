@@ -717,8 +717,9 @@ class Proxy:
                  run, log_path, now):
         self.key_file = key_file
         self.ledger = ledger
-        # A copy that cannot change: a model admitted has its price when
-        # its reply is charged.
+        # A private copy, read-only at the top (its inner dicts are not):
+        # nothing here writes it and a caller's later change does not reach
+        # it, so a model admitted has its price when its reply is charged.
         self.prices = types.MappingProxyType(copy.deepcopy(prices))
         self.ceiling_usd = ceiling_usd
         self.upstream = upstream
