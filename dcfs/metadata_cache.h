@@ -96,8 +96,10 @@ struct CachedAttr {
   uint64_t backing_gen = 0;
 };
 
-// The birth time as the callers that still test for nonzero see it: 0,0 when
-// `attr` has none (nullopt), as when it holds 0,0.
+// The birth time as the fields that carry only values spell it (the trace's
+// key and the identity events' sec/nsec): 0,0 when `attr` has none
+// (nullopt). Known-versus-unknown travels beside the values, in
+// events::Probe::btime_known and events::IdentityCheck's row_btime_known.
 struct timespec BtimeOrZero(const CachedAttr &attr);
 
 // `attr` with its attributes (st and btime) replaced by `stx`'s, converted

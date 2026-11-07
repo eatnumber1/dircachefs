@@ -1144,15 +1144,21 @@ TEST_F(TraceRecorderTest, IdentityTraceRecordsRepliesAndForgets) {
   EXPECT_THAT(IdentLines(kStub), IsEmpty());
   const std::vector<std::string> lines = IdentLines(f);
   ASSERT_EQ(lines.size(), 4u);
-  EXPECT_THAT(lines[0], AllOf(HasSubstr("\"ev\":\"begin\""),
-                              HasSubstr("\"st\":{\"row\":true}")));
+  EXPECT_THAT(lines[0],
+              AllOf(HasSubstr("\"ev\":\"begin\""),
+                    HasSubstr("\"st\":{\"row\":true,\"bt\":\"known\"}")));
   const std::string reply =
       absl::StrCat(R"("ev":"reply","via":"lookup","fgen":")", gen, "\"");
-  EXPECT_THAT(lines[1], AllOf(HasSubstr(reply),
-                              HasSubstr("\"st\":{\"row\":true,\"lk\":1}")));
-  EXPECT_THAT(lines[2], HasSubstr("\"st\":{\"row\":true,\"lk\":2}"));
-  EXPECT_THAT(lines[3], AllOf(HasSubstr("\"ev\":\"forget\""),
-                              HasSubstr("\"st\":{\"row\":true,\"lk\":0}")));
+  EXPECT_THAT(
+      lines[1],
+      AllOf(HasSubstr(reply),
+            HasSubstr("\"st\":{\"row\":true,\"bt\":\"known\",\"lk\":1}")));
+  EXPECT_THAT(lines[2],
+              HasSubstr("\"st\":{\"row\":true,\"bt\":\"known\",\"lk\":2}"));
+  EXPECT_THAT(
+      lines[3],
+      AllOf(HasSubstr("\"ev\":\"forget\""),
+            HasSubstr("\"st\":{\"row\":true,\"bt\":\"known\",\"lk\":0}")));
 }
 
 // A reopen by handle is a resolve line: its outcome, and how what it
@@ -1178,6 +1184,7 @@ TEST_F(TraceRecorderTest, IdentityTraceRecordsResolutionsAndRowsGoing) {
       {.outcome = events::IdentityCheck::Outcome::kServed,
        .row_ino = kFileIno,
        .row_gen = 0,
+       .row_btime_known = true,
        .row_btime_sec = kFileBtimeSec,
        .row_btime_nsec = kBtimeNsec,
        .found_ino = kFileIno,
@@ -1190,6 +1197,7 @@ TEST_F(TraceRecorderTest, IdentityTraceRecordsResolutionsAndRowsGoing) {
       {.outcome = events::IdentityCheck::Outcome::kMismatch,
        .row_ino = kFileIno,
        .row_gen = kRowGen,
+       .row_btime_known = true,
        .row_btime_sec = kFileBtimeSec,
        .row_btime_nsec = kBtimeNsec,
        .found_ino = kFileIno,
@@ -1202,6 +1210,7 @@ TEST_F(TraceRecorderTest, IdentityTraceRecordsResolutionsAndRowsGoing) {
       {.outcome = events::IdentityCheck::Outcome::kMismatch,
        .row_ino = kFileIno,
        .row_gen = kRowGen,
+       .row_btime_known = true,
        .row_btime_sec = kFileBtimeSec,
        .row_btime_nsec = kBtimeNsec,
        .found_ino = kOtherIno,
@@ -1220,7 +1229,8 @@ TEST_F(TraceRecorderTest, IdentityTraceRecordsResolutionsAndRowsGoing) {
   ASSERT_EQ(lines.size(), 10u);
   EXPECT_THAT(lines[2], HasSubstr("\"ev\":\"resolve\",\"outcome\":\"served\","
                                   "\"ino\":\"same\",\"gen\":\"unknown\","
-                                  "\"bt\":\"same\",\"st\":{\"row\":true}"));
+                                  "\"bt\":\"same\",\"st\":{\"row\":true,"
+                                  "\"bt\":\"known\"}"));
   EXPECT_THAT(lines[3], HasSubstr("\"outcome\":\"mismatch\",\"ino\":\"same\","
                                   "\"gen\":\"other\",\"bt\":\"other\""));
   EXPECT_THAT(lines[4], HasSubstr("\"outcome\":\"mismatch\",\"ino\":\"other\","

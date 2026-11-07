@@ -118,6 +118,9 @@ class Observers final : public ProtocolEvents {
   void AttrsFilled(Context &ctx, events::Ino id, bool recorded) override {
     for (ProtocolEvents *o : observers_) o->AttrsFilled(ctx, id, recorded);
   }
+  void AttrsWritten(Context &ctx, events::Ino id) override {
+    for (ProtocolEvents *o : observers_) o->AttrsWritten(ctx, id);
+  }
   void ParentLookupStarted(Context &ctx, events::Ino dir) override {
     for (ProtocolEvents *o : observers_) o->ParentLookupStarted(ctx, dir);
   }

@@ -515,7 +515,9 @@ A row describes the same backing object only if all of these hold
 - the device and inode number match;
 - the generations match, when both are known (nonzero);
 - the stored handle bytes match;
-- the birth times match, when both are known.
+- the birth times match, when both are known ("known" is a birth time the
+  backing reported with `STATX_BTIME`, the epoch 0 included; one it did
+  not report is unknown, and unknown on either side agrees).
 
 The generation is only read for regular files and directories (an ioctl
 needs a real file descriptor, and reopening a FIFO or device for one could

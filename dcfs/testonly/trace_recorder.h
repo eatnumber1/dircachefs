@@ -82,9 +82,12 @@
 // one per entry reply (with the generation its row has, as a string), per
 // FORGET (the lookups left), per reopen of its handle (IdentityResolved:
 // the outcome, and whether the inode number, generation and birth time of
-// what it reached are the row's, another, or unknown), when its row goes
+// what it reached are the row's, another, or unknown), per committed
+// attribute write of its row (AttrsFilled with recorded, OutOfBandChange
+// and AttrsWritten: the "refresh" line), when its row goes
 // (InodeForgotten), and at DESTROY and a start. Each carries whether its
-// row exists. Stubs' nodeids are not traced.
+// row exists and the row's birth time known flag. Stubs' nodeids are not
+// traced.
 //
 // Not thread-safe: dcfs serves one request at a time.
 
@@ -152,6 +155,7 @@ class TraceRecorder final : public ProtocolEvents {
   void ListChecked(Context &ctx, events::Ino dir, bool complete) override;
   void AttrsStatted(Context &ctx, events::Ino id) override;
   void AttrsFilled(Context &ctx, events::Ino id, bool recorded) override;
+  void AttrsWritten(Context &ctx, events::Ino id) override;
   void ParentLookupStarted(Context &ctx, events::Ino dir) override;
   void ParentRecorded(Context &ctx, events::Ino dir, events::Ino parent,
                       uint64_t snapshot, bool filled) override;
@@ -475,8 +479,10 @@ class TraceRecorder final : public ProtocolEvents {
   // The lines of the run's steps (crash, restart, start, destroy) for
   // every identity trace.
   void IdentRunLines(Context &ctx, std::string_view cause, std::string_view ev);
-  // Whether `id` has a row in inodes.
-  static bool HasRow(Context &ctx, Ino id);
+  // An ident line's `"st"` fields: whether `id` has a row, and, when it
+  // has, the row's birth time known flag (`"bt":"known"` or `"unknown"`:
+  // NULL is unknown, a stored 0,0 the epoch).
+  static std::string IdentRowJson(Context &ctx, Ino id);
 };
 
 }  // namespace dcfs::testonly

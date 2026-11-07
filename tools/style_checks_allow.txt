@@ -572,7 +572,7 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::GetattrBegin|readability-function
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|const_local_value|4
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-avoid-nested-conditional-operator|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-function-cognitive-complexity|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentityResolved|const_local_value|3
+dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentityResolved|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Interrupted|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::ItselfOrUnexplained|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|readability-convert-member-functions-to-static|1

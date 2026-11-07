@@ -9,6 +9,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <map>
 #include <ranges>
 #include <set>
@@ -72,15 +73,22 @@ std::string Name(std::string_view name) { return JsonStr(EscapeBytes(name)); }
 const char *Bool(bool b) { return b ? "true" : "false"; }
 
 // The identity of a backing object, as both a probe (statx) and a cached
-// row (its backing_ino and birth time) spell it.
-std::string Key(uint64_t ino, int64_t btime_sec, int64_t btime_nsec) {
+// row (its backing_ino and birth time) spell it. The birth time is spelled
+// from its known flag (P2's decision), not from the raw fields alone: an
+// unreported one reads "u.u" whatever the fields hold, so it never reads
+// as the known epoch (0.0) and a dummy the reply filled in is never
+// recorded (C8, the btime note's case).
+std::string Key(uint64_t ino, bool btime_known, int64_t btime_sec,
+                int64_t btime_nsec) {
+  if (!btime_known) return absl::StrCat("k:", ino, ".u.u");
   return absl::StrCat("k:", ino, ".", btime_sec, ".", btime_nsec);
 }
 
 std::string ProbeValue(const events::Probe &probe) {
   switch (probe.kind) {
     case events::Probe::Kind::kPresent:
-      return JsonStr(Key(probe.ino, probe.btime_sec, probe.btime_nsec));
+      return JsonStr(
+          Key(probe.ino, probe.btime_known, probe.btime_sec, probe.btime_nsec));
     case events::Probe::Kind::kAbsent:
       return JsonStr("absent");
     case events::Probe::Kind::kRefused:
@@ -396,11 +404,15 @@ TraceRecorder::State TraceRecorder::SnapshotState(Context &ctx, Ino dir) {
     CHECK_OK((*stmt)->ForEachRow([&](sqlite3::Statement &row) {
       std::string name = row.Column<std::string>(0);
       const std::string state = row.Column<std::string>(1);
-      out.dent.emplace_back(std::move(name), state == "present"
-                                                 ? Key(row.Column<uint64_t>(2),
-                                                       row.Column<int64_t>(3),
-                                                       row.Column<int64_t>(4))
-                                                 : state);
+      // Columns 3 and 4 are the row's birth time (NULL when the row holds
+      // none, or the join found no row); the key spells unknown, never a
+      // plain read's 0,0.
+      out.dent.emplace_back(
+          std::move(name),
+          state == "present"
+              ? Key(row.Column<uint64_t>(2), !row.ColumnIsNull(3),
+                    row.Column<int64_t>(3), row.Column<int64_t>(4))
+              : state);
       return absl::OkStatus();
     }));
   }
@@ -926,10 +938,11 @@ void TraceRecorder::LookupDecided(Context &ctx, Ino parent,
         case events::LookupOutcome::kFound: {
           absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx, child);
           CHECK_OK(attr.status());
+          struct timespec bt = cache::BtimeOrZero(*attr);
           absl::StrAppend(
               &fields, R"(,"out":"found","key":)",
-              JsonStr(Key(attr->backing_ino, cache::BtimeOrZero(*attr).tv_sec,
-                          cache::BtimeOrZero(*attr).tv_nsec)));
+              JsonStr(Key(attr->backing_ino, attr->btime.has_value(), bt.tv_sec,
+                          bt.tv_nsec)));
           break;
         }
         case events::LookupOutcome::kNegative:
@@ -965,8 +978,9 @@ void TraceRecorder::ResolveProbed(Context &ctx, Ino parent,
                                   const events::Probe &probe) {
   Enter("ResolveProbed");
   if (probe.kind == events::Probe::Kind::kPresent) {
-    Resolved(ctx, parent, name,
-             Key(probe.ino, probe.btime_sec, probe.btime_nsec));
+    Resolved(
+        ctx, parent, name,
+        Key(probe.ino, probe.btime_known, probe.btime_sec, probe.btime_nsec));
   }
   if (Traced(parent)) {
     Req *req = Find(parent);
@@ -1090,7 +1104,8 @@ void TraceRecorder::PopulateRead(Context &ctx, Ino dir,
       if (probe.kind == events::Probe::Kind::kRefused) refused = true;
       if (probe.kind == events::Probe::Kind::kPresent) {
         Resolved(ctx, dir, name,
-                 Key(probe.ino, probe.btime_sec, probe.btime_nsec));
+                 Key(probe.ino, probe.btime_known, probe.btime_sec,
+                     probe.btime_nsec));
       }
       absl::StrAppend(&list, list.empty() ? "" : ",", "[", Name(name), ",",
                       ProbeValue(probe), "]");
@@ -1182,6 +1197,15 @@ void TraceRecorder::AttrsFilled(Context &ctx, Ino id, bool recorded) {
   Enter("AttrsFilled");
   CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kRefresh &&
         frames_.back().id == id);
+  if (recorded && idents_.contains(id)) {
+    // A committed WriteAttrs of `id` (RefreshAttrs, RefreshAttrsFromFd or
+    // FillHeldAttrs, which the trace is after): the identity model's
+    // Refresh (or RefreshRoot), reported after its commit (the btime
+    // note's section 3.5). A skipped write (recorded == false) changes no
+    // row and has no line; a nodeid whose identity trace has not begun
+    // (no entry reply counted yet) has none either.
+    IdentLine(ctx, id, "AttrsFilled", "refresh");
+  }
   if (Traced(id) && frames_.back().silent) {
     auto inflight = ctx.fills.inflight.find(id);
     if (recorded && (dirs_[id].mutation_lines != frames_.back().mark ||
@@ -1202,6 +1226,16 @@ void TraceRecorder::AttrsFilled(Context &ctx, Ino id, bool recorded) {
     }
   }
   After(ctx);
+}
+
+// The refresh's WriteAttrs came from RecordNewLink, whose AttrsWritten
+// followed the transaction's commit: the same "refresh" line AttrsFilled
+// writes for the fills. Like MutationEnding, no check of the directories
+// here: the caller's phase 3 has just committed, and its line is
+// MutationEnded's.
+void TraceRecorder::AttrsWritten(Context &ctx, Ino id) {
+  Enter("AttrsWritten");
+  if (idents_.contains(id)) IdentLine(ctx, id, "AttrsWritten", "refresh");
 }
 
 void TraceRecorder::ParentLookupStarted(Context &ctx, Ino dir) {
@@ -1236,8 +1270,8 @@ void TraceRecorder::RootRecorded(Context &ctx) {
 std::string TraceRecorder::KeyOf(Context &ctx, Ino id) {
   absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx, id);
   if (!attr.ok()) return "";
-  return Key(attr->backing_ino, cache::BtimeOrZero(*attr).tv_sec,
-             cache::BtimeOrZero(*attr).tv_nsec);
+  struct timespec bt = cache::BtimeOrZero(*attr);
+  return Key(attr->backing_ino, attr->btime.has_value(), bt.tv_sec, bt.tv_nsec);
 }
 
 void TraceRecorder::Resolved(Context &ctx, Ino dir, std::string_view name,
@@ -1564,7 +1598,10 @@ void TraceRecorder::RunStarting(Context &ctx) {
         "JOIN inodes i ON i.id = d.inode");
     CHECK_OK(stmt.status());
     CHECK_OK((*stmt)->ForEachRow([&](sqlite3::Statement &row) {
-      dirty_keys_.push_back(Key(row.Column<uint64_t>(0), row.Column<int64_t>(1),
+      // Columns 1 and 2 are the row's birth time (NULL when unknown); the
+      // key spells unknown, as SnapshotState spells the same row.
+      dirty_keys_.push_back(Key(row.Column<uint64_t>(0), !row.ColumnIsNull(1),
+                                row.Column<int64_t>(1),
                                 row.Column<int64_t>(2)));
       return absl::OkStatus();
     }));
@@ -1662,6 +1699,10 @@ void TraceRecorder::CleanShutdownRecorded(Context &ctx) {
 
 void TraceRecorder::OutOfBandChange(Context &ctx, Ino id) {
   Enter("OutOfBandChange");
+  // ReconcileAttrs committed its WriteAttrs of `id` just before this: the
+  // identity model's Refresh, like a fill's (the btime note's section
+  // 3.5); only for a nodeid whose identity trace has begun.
+  if (idents_.contains(id)) IdentLine(ctx, id, "OutOfBandChange", "refresh");
   if (Traced(id)) Cut(ctx, id, "out-of-band: an out-of-band change");
   After(ctx);
 }
@@ -2020,7 +2061,8 @@ void TraceRecorder::Destroyed(Context &ctx) {
 namespace {
 
 // How a field of what a reopen reached compares with the row's: the same,
-// another, or unknown (0 on either side: not reported, or not read).
+// another, or unknown (the field's known flag false on either side: not
+// reported, or not read).
 const char *Compare(bool known, bool equal) {
   if (!known) return "unknown";
   return equal ? "same" : "other";
@@ -2028,10 +2070,14 @@ const char *Compare(bool known, bool equal) {
 
 }  // namespace
 
-bool TraceRecorder::HasRow(Context &ctx, Ino id) {
+std::string TraceRecorder::IdentRowJson(Context &ctx, Ino id) {
   absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx, id);
   CHECK(attr.ok() || absl::IsNotFound(attr.status())) << attr.status();
-  return attr.ok();
+  if (!attr.ok()) return R"("row":false)";
+  // The row's birth time as P2's decision spells it (S4: NULL unknown, a
+  // stored 0,0 the epoch): the model's T_IdRefresh reads it.
+  return absl::StrCat(R"("row":true,"bt":")",
+                      attr->btime.has_value() ? "known" : "unknown", R"(")");
 }
 
 void TraceRecorder::IdentLine(Context &ctx, Ino id, std::string_view cause,
@@ -2039,8 +2085,8 @@ void TraceRecorder::IdentLine(Context &ctx, Ino id, std::string_view cause,
                               std::string_view more) {
   WriteLine(absl::StrCat("DCFS-IDENT ", trace_, " ", id,
                          " {\"i\":", ++ident_line_, ",\"c\":", JsonStr(cause),
-                         ",\"ev\":", JsonStr(ev), fields, R"(,"st":{"row":)",
-                         Bool(HasRow(ctx, id)), more, "}}\n"));
+                         ",\"ev\":", JsonStr(ev), fields, ",\"st\":{",
+                         IdentRowJson(ctx, id), more, "}}\n"));
 }
 
 void TraceRecorder::IdentRunLines(Context &ctx, std::string_view cause,
@@ -2063,11 +2109,11 @@ void TraceRecorder::IdentStep(Context &ctx, Ino id, events::LifetimeStep step,
     // had none).
     if (!reply || kept.lookups != 1) return;
     idents_.insert(id);
-    WriteLine(absl::StrCat("DCFS-IDENT ", trace_, " ", id,
-                           " {\"i\":", ++ident_line_,
-                           ",\"c\":\"LifetimeChanged\",\"ev\":\"begin\","
-                           "\"st\":{\"row\":",
-                           Bool(!creates && HasRow(ctx, id)), "}}\n"));
+    WriteLine(absl::StrCat(
+        "DCFS-IDENT ", trace_, " ", id, " {\"i\":", ++ident_line_,
+        ",\"c\":\"LifetimeChanged\",\"ev\":\"begin\","
+        "\"st\":{",
+        creates ? R"("row":false)" : IdentRowJson(ctx, id), "}}\n"));
   }
   const std::string lk = absl::StrCat(",\"lk\":", kept.lookups);
   if (forget) {
@@ -2108,10 +2154,9 @@ void TraceRecorder::IdentityResolved(Context &ctx, Ino id,
               R"(,"outcome":"stale_handle")");
     return;
   }
-  const bool row_btime = check.row_btime_sec != 0 || check.row_btime_nsec != 0;
-  const bool found_btime =
-      check.found_btime_known &&
-      (check.found_btime_sec != 0 || check.found_btime_nsec != 0);
+  // The birth times as the flags say (P2's decision, both sides): a known
+  // epoch is known, not unknown (C8), and the values are compared only
+  // when both flags hold.
   const bool same_btime = check.found_btime_sec == check.row_btime_sec &&
                           check.found_btime_nsec == check.row_btime_nsec;
   IdentLine(
@@ -2123,7 +2168,9 @@ void TraceRecorder::IdentityResolved(Context &ctx, Ino id,
           ",\"gen\":",
           JsonStr(Compare(check.row_gen != 0 && check.found_gen != 0,
                           check.found_gen == check.row_gen)),
-          ",\"bt\":", JsonStr(Compare(row_btime && found_btime, same_btime))));
+          ",\"bt\":",
+          JsonStr(Compare(check.row_btime_known && check.found_btime_known,
+                          same_btime))));
 }
 
 }  // namespace dcfs::testonly

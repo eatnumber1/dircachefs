@@ -261,11 +261,16 @@ struct Request {
 
 // What a probe of a name read: the object it holds (by its backing inode
 // number and birth time, which is what a recorder compares with the cached
-// rows), nothing, or a refused mount/subvolume boundary.
+// rows), nothing, or a refused mount/subvolume boundary. The birth time
+// carries P2's decision (cache::KnownBtime): btime_known says the statx
+// set STATX_BTIME, the epoch included; when it is false the fields spell
+// nothing (0,0), whatever the reply held there -- a value the backing did
+// not report is never traced as known.
 struct Probe {
   enum class Kind { kPresent, kAbsent, kRefused };
   Kind kind = Kind::kAbsent;
   uint64_t ino = 0;
+  bool btime_known = false;
   int64_t btime_sec = 0;
   uint32_t btime_nsec = 0;
 };
@@ -370,7 +375,9 @@ enum class LifetimeStep {
 // What OpenNode found when it reopened a row's handle, for the identity
 // model (formal/ident.tla): the row's recorded identity and what the
 // reopened object reported, which a recorder compares. 0 is "unknown" for
-// a generation and a birth time, as in the cache.
+// a generation, as in the cache; the birth times carry their known flags
+// (cache::KnownBtime, the epoch included), so a known epoch differs from
+// an unknown one and from another known birth time.
 struct IdentityCheck {
   enum class Outcome {
     kServed,       // the object matches the row: served
@@ -380,6 +387,7 @@ struct IdentityCheck {
   Outcome outcome = Outcome::kServed;
   uint64_t row_ino = 0;
   uint64_t row_gen = 0;
+  bool row_btime_known = false;
   int64_t row_btime_sec = 0;
   int64_t row_btime_nsec = 0;
   // The reopened object's (kStaleHandle: none). found_gen is 0 if it was
@@ -540,6 +548,13 @@ class ProtocolEvents {
   // `recorded` (CanFill). Model: GetattrFill, ReaddirplusFill, CreateFill,
   // UnlinkFill, RenameFill.
   virtual void AttrsFilled(Context &ctx, events::Ino id, bool recorded) {}
+
+  // backing::RecordNewLink committed the attributes of the link's source
+  // `id` (its own WriteAttrs, which the mutation owned), after that commit:
+  // a committed attribute write reported after its commit, as AttrsFilled
+  // is (the btime note's section 3.5; WriteAttrs runs inside the caller's
+  // transaction, so the event cannot come from there). Model: Refresh.
+  virtual void AttrsWritten(Context &ctx, events::Ino id) {}
 
   // backing::ParentOf(dir) took the fill snapshot for the parent row it is
   // about to record (no model step: where the whole getattr's snapshot is).

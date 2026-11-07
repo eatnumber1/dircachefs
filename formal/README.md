@@ -3046,14 +3046,17 @@ traced.
 |---|---|---|
 | `reply` (`via`, `fgen`) | `LifetimeChanged` `kLookup`, `kCreated`, `kTmpfile`: an entry reply; `fgen`, the generation it carried, is the row's (read from the database: nothing writes it between `EntryFor` and the event) | `T_IdReply`: the row exists and never went in this trace (no nodeid is handed out twice: today's `AUTOINCREMENT` identity; under Phase 14, where the nodeid is the inode number, a nodeid comes back after its row went and this must be relaxed), and every reply carries the same generation (`NoBadInode`) |
 | `forget` | `kForgot`, `kForgotInBatch` | `T_IdForget` |
-| `resolve` (`outcome`; `ino`, `gen`, `bt`) | `IdentityResolved`, the event added for this model: `OpenNode`'s decision (`served`, `stale_handle`, `mismatch`), and whether the inode number, generation and birth time of the object reached are the row's (`same`), another (`other`), or `unknown` (0 on either side) | `T_IdResolve`: `served` exactly when `ident.tla`'s identity check (`SameObject`, or anything with `BugSkipVerify`) says the reached object is the row's; a stale or mismatched reopen makes the row go next |
-| `refresh` (`st.bt`) | a committed `WriteAttrs` of the row (`Refresh`, `RefreshRoot`); no recorder writes it yet; the synthetic traces `ident_refresh_keeps_btime` and `ident_refresh_lost_btime` are its only source | `T_IdRefresh`: the row keeps a known birth time (`KnownBtimeKept`); the line must carry `st.bt` |
+| `resolve` (`outcome`; `ino`, `gen`, `bt`) | `IdentityResolved`, the event added for this model: `OpenNode`'s decision (`served`, `stale_handle`, `mismatch`), and whether the inode number, generation and birth time of the object reached are the row's (`same`), another (`other`), or `unknown` (a birth time is unknown when either side's `KnownBtime` flag is false, so a known epoch is known) | `T_IdResolve`: `served` exactly when `ident.tla`'s identity check (`SameObject`, or anything with `BugSkipVerify`) says the reached object is the row's; a stale or mismatched reopen makes the row go next |
+| `refresh` (`st.bt`) | a committed `WriteAttrs` of the row (`Refresh`, `RefreshRoot`), after its commit: the recorder writes it on `AttrsFilled` with `recorded` (a fill's or a held fill's), on `OutOfBandChange` (ReconcileAttrs's adoption) and on `AttrsWritten` (RecordNewLink's write of the link source); a skipped write changes no row and has no line; the synthetic traces `ident_refresh_keeps_btime` and `ident_refresh_lost_btime` show the step on its own | `T_IdRefresh`: the row keeps a known birth time (`KnownBtimeKept`); the line must carry `st.bt` |
 | `gone` | `InodeForgotten` | `T_IdGone` |
 | `destroy`, `crash`, `restart`, `start` | `Destroyed`, `RunStarting`, `RunStarted` | `T_IdRun`: the kernel holds no inode any more; the row stays |
 
-Every line carries whether the nodeid has a row (`st.row`) and, at a
-reply or `FORGET`, dcfs's lookup count (`lk`), which the model's state must
-equal. Why the event was added: nothing else observed a reopen's outcome.
+Every line carries whether the nodeid has a row (`st.row`) and, when it
+has, the row's birth time known flag (`st.bt`: `"known"` or `"unknown"`,
+NULL unknown, a stored 0,0 the epoch; the line leaves `st.bt` out when the
+row is gone) and, at a reply or `FORGET`, dcfs's lookup count (`lk`), which
+the model's state must equal. Why the event was added: nothing else
+observed a reopen's outcome.
 A stale or mismatched reopen deletes the row (`InodeForgotten`), but that
 event does not say why, and a served reopen had no event at all. The rest
 maps onto existing events. What stays model-only: the backing objects and

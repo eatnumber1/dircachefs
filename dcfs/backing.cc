@@ -460,12 +460,17 @@ absl::Status FillAttrs(Context &ctx, cache::FillSnapshot snapshot, InodeId id,
   return absl::OkStatus();
 }
 
-// What a probe's statx says the name holds, for the protocol events.
+// What a probe's statx says the name holds, for the protocol events. The
+// birth time is P2's decision (KnownBtime): 0,0 and unknown when the statx
+// does not report it, whatever the field holds.
 events::Probe ProbeOf(const struct statx &stx) {
+  std::optional<struct timespec> btime = cache::KnownBtime(stx);
   return {.kind = events::Probe::Kind::kPresent,
           .ino = stx.stx_ino,
-          .btime_sec = stx.stx_btime.tv_sec,
-          .btime_nsec = stx.stx_btime.tv_nsec};
+          .btime_known = btime.has_value(),
+          .btime_sec = btime ? btime->tv_sec : 0,
+          .btime_nsec =
+              btime ? static_cast<uint32_t>(btime->tv_nsec) : uint32_t{0}};
 }
 
 std::string FormatTime(int64_t sec, uint32_t nsec) {
@@ -877,11 +882,12 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
                        : events::IdentityCheck::Outcome::kMismatch,
        .row_ino = attr.backing_ino,
        .row_gen = attr.backing_gen,
+       .row_btime_known = attr.btime.has_value(),
        .row_btime_sec = row_btime.tv_sec,
        .row_btime_nsec = row_btime.tv_nsec,
        .found_ino = stx.stx_ino,
        .found_gen = gen,
-       .found_btime_known = (stx.stx_mask & STATX_BTIME) != 0,
+       .found_btime_known = cache::KnownBtime(stx).has_value(),
        .found_btime_sec = stx.stx_btime.tv_sec,
        .found_btime_nsec = stx.stx_btime.tv_nsec});
   if (!same) {
@@ -1020,6 +1026,7 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
           {.outcome = events::IdentityCheck::Outcome::kStaleHandle,
            .row_ino = attr.backing_ino,
            .row_gen = attr.backing_gen,
+           .row_btime_known = attr.btime.has_value(),
            .row_btime_sec = cache::BtimeOrZero(attr).tv_sec,
            .row_btime_nsec = cache::BtimeOrZero(attr).tv_nsec});
       RETURN_IF_ERROR(ForgetStale(ctx, id));
@@ -2137,6 +2144,14 @@ absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
     if (mutation.Owns(src)) return WriteAttrs(ctx, src, stx);
     return absl::OkStatus();
   }));
+  // A committed WriteAttrs of the link source, reported after its commit
+  // like a fill's AttrsFilled (the btime note's section 3.5; it ran inside
+  // this transaction, which has committed now). The transaction wrote the
+  // source's attributes exactly when Owns(src) held there; nothing ended
+  // the mutation in between (its End is the caller's, after this
+  // returns), so re-reading it here is that condition, without a lambda
+  // mutating a capture (docs/maintainability.md, "capturing_mutating_lambda").
+  if (mutation.Owns(src)) ctx.events->AttrsWritten(ctx, src);
   return stx;
 }
 
