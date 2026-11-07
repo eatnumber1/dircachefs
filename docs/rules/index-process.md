@@ -247,6 +247,13 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   passes the screen. If we don't trust the screening process, then we need to
   improve the screening process.").
   [process](/docs/rules/process/model-choice.md)
+- Model screens: a screen's pass bar is what the job needs, never raised to what
+  a strong model happens to reach, and never set above what any model can do
+  (russ, 2026-11-07: "Remember to not raise the bar above what any model can
+  do"; "Or, to say it differently, the bar should be based on the job, not the
+  worker"; "Let's make that the standing rule for model evaluation: the bar is
+  based on the job, not the worker").
+  [process](/docs/rules/process/bar-is-the-job.md)
 - Non-perishable (e.g. purchased) credits are generally not spent unless they
   have to be; load balancing the perishable quotas is left to the orchestrator
   (russ, 2026-10-27: "I'll broadly leave load balancing our perishable quotas to

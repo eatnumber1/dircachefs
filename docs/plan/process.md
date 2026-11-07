@@ -1487,7 +1487,17 @@ its observability merged.
   [chain free local fit](/docs/rules/orchestrator/chain-free-local-fit.md):
   that rule orders the models that fit by cost, and this one makes the screen
   the test of fit, so a doubt about the screen is fixed in the screen (corpus,
-  decoys, scoring), never by picking a stronger model by judgement.
+  decoys, scoring), never by picking a stronger model by judgement. The screen
+  that the cheapest passing model must pass has its bar set by the job
+  ([bar is the job](/docs/rules/process/bar-is-the-job.md)).
+- **The bar a screen sets is based on the job, not the worker** (russ,
+  2026-11-07: "Remember to not raise the bar above what any model can do";
+  "Or, to say it differently, the bar should be based on the job, not the
+  worker"; "Let's make that the standing rule for model evaluation: the bar is
+  based on the job, not the worker"). Context: model screens (screens of
+  reviewers, slices, authors and foremen). A screen's pass bar is what the job
+  needs, never raised to what a strong model happens to reach, and never set
+  above what any model can do.
 - **Avoid spending non-perishable credits** (russ, 2026-10-27: "I'll
   broadly leave load balancing our perishable quotas to you. But you
   should generally avoid spending non-perishable (e.g. purchased) credits

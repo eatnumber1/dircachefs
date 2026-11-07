@@ -5,11 +5,11 @@ mechanized: none
 audience: [orchestrator]
 strength: rule
 section: model-choice
-order: 40
+order: 50
 layout: bullet
 title: Route, do not report
 index: process
-index_order: 698
+index_order: 699
 index_text: In every scheduled check the routing foreman resolves each idle or quiet foreman that has fit queued work (routes it by model_chain from what is available now, admits it, tells it through its inbox) and fills a perishable pool under pace while fit work waits; liveness lines say what it did; Main hears only exceptions, among them no fitting route and a priority conflict (escalate-to-main) (russ, 2026-11-05: "Isn't Lamport supposed to be doing that?").
 ---
 

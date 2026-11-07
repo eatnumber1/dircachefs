@@ -29,6 +29,7 @@ quota, pacing and the chains, and edits a chain on this effort's verdicts.
 ## Rules and rulings that bear on it
 
 - [Model choice](/docs/rules/process/model-choice.md)
+- [Bar is the job](/docs/rules/process/bar-is-the-job.md)
 - [DeepSeek deciding role](/docs/rules/process/deepseek-deciding-role.md)
 - Messages to Main and to other foremen: `docs/rules/index-foreman.md`
 - [Delegate down](/docs/rules/process/delegate-down.md)

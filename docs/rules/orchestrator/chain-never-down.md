@@ -9,7 +9,7 @@ order: 10
 layout: bullet
 title: Chain never down
 index: process
-index_order: 700
+index_order: 705
 index_text: Model chains: fall back to the same tier or higher, never silently down. The orchestrator's proposal, 2026-10-21, which russ accepted when he asked for the tool ("with fallback logic in case we run out of credits?").
 ---
 

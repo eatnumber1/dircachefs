@@ -5,11 +5,11 @@ mechanized: none
 audience: [orchestrator]
 strength: rule
 section: model-choice
-order: 50
+order: 60
 layout: bullet
 title: Main sets priorities, admission starts work
 index: process
-index_order: 699
+index_order: 700
 index_text: Main states priorities and the routing foreman admits work within each pool's budget by them; urgency changes the priorities, not the admission; Main's own dispatches on a budgeted pool are weighed against that budget too (russ, 2026-11-05).
 ---
 

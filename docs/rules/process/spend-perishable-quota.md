@@ -5,11 +5,11 @@ mechanized: none
 audience: [orchestrator]
 strength: rule
 section: model-choice
-order: 30
+order: 40
 layout: bullet
 title: Spend perishable quota
 index: process
-index_order: 697
+index_order: 698
 index_text: Spend every kind of perishable quota before it expires; the routing foreman tracks each pool's pacing and prompts every foreman and the orchestrator when one drifts (russ, 2026-11-01: "set us up to spend every kind of perishable quota before it expires"; "make sure that the foreman who manages routing is aware that it needs to keep track of this, and prompt all the other foreman, and you the orchestrator, when we're getting off track.").
 ---
 
