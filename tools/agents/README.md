@@ -2770,7 +2770,13 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   reported in `STATE.drain.log` and its messages are not sent again. A
   Claude `result` with `is_error` or `permission_denials`, an agy `result`
   with status `ERROR`, an opencode error event and a non-zero exit are such
-  failures.
+  failures. A denial that is a comply refusal of `bash_guard` is not. Its
+  text is in a tool_result with `is_error` that carries
+  `bash_guard: refused (rule-NAME`; the result's `permission_denials` hold
+  no text, so the two are joined by `tool_use_id`. The refusal names the
+  permitted alternative, so the agent goes on, and the drain log gets
+  `comply refusal rule-NAME, turn continues` once per refusal. Any other
+  denial, or one of unknown shape, fails the turn.
 - Live turns (F534, a Claude coordinator): a turn can last for hours (a
   `ScheduleWakeup` loop held foreman-8's for 15.9 h and foreman-9's for 33 h
   with 48 and 62 messages unread). The drainer keeps the CLI's stdin open
@@ -2788,10 +2794,10 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   stdin loses no message; one that ends it leaves the CLI in its loop). Such
   a drainer lives as long as its CLI and holds the session lock; end the CLI
   by its pid (F_GETLK on STATE.turn names it) and the drainer ends. A
-  result that follows an error or a permission denial closes stdin, and so
-  does the second result of a batch the CLI never echoed, unless a wakeup is
-  held (the failure is then reported at once); that batch is not acked, and
-  the next turn reads it again as one that may repeat. A write to a CLI that
+  result that follows an error or a hard permission denial closes stdin, and
+  so does the second result of a batch the CLI never echoed, unless a wakeup
+  is held (the failure is then reported at once); that batch is not acked,
+  and the next turn reads it again as one that may repeat. A write to a CLI that
   has ended leaves the message and the old mark for the next turn. An
   interactive session is not written to. The model is `Relist`,
   `Stream`, `Echo`, `EchoLost`, `CloseStdin` and `Unstream` of

@@ -508,6 +508,8 @@ class LiveFeed:
         self.writing = threading.Event()
         self.writes = 0
         self.ack_error = None
+        # {tool_use_id: rule} of the comply refusals this turn has seen.
+        self.comply = {}
         self.wake = None
         self.thread = None
 
@@ -942,6 +944,10 @@ class Turn:
         may be the echo of a streamed message, a tool call that leaves a
         timer keeps stdin open, and a result ends a turn of the stream."""
         content = (event.get("message") or {}).get("content")
+        for call, rule in foreman.comply_refusals(event).items():
+            if call not in feed.comply:
+                feed.comply[call] = rule
+                report(f"comply refusal {rule}, turn continues")
         if event.get("type") == "user" and isinstance(content, str):
             feed.replayed(content)
         elif event.get("type") == "assistant" and isinstance(content, list):
@@ -950,9 +956,10 @@ class Turn:
                    and block.get("type") == "tool_use"):
                 feed.timer()
         elif event.get("type") == "result":
-            # claude_turn_error counts a refused tool call as a failed turn.
+            # claude_turn_error counts a refused tool call as a failed turn,
+            # except a comply refusal of bash_guard.
             feed.result(bool(event.get("is_error")
-                             or event.get("permission_denials")))
+                             or foreman.hard_denials(event, feed.comply)))
 
     @staticmethod
     def acknowledge(result, on_read, feed=None):

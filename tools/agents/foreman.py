@@ -2147,18 +2147,59 @@ def claude_session_id(events):
     return None
 
 
+# bash_guard's refusals name the permitted alternative (its message ends
+# "Fix: ..."): the agent complies and goes on (Main, 2026-11-03: a refusal
+# whose fix is to comply is the foreman's to settle).
+COMPLY_REFUSAL = re.compile(r"bash_guard: refused \((rule-[A-Za-z0-9_-]+)")
+
+
+def comply_refusals(event):
+    """{tool_use_id: rule} of the comply refusals in one stream event: an
+    is_error tool_result of a user event whose text carries bash_guard's
+    `bash_guard: refused (rule-NAME`. The result event's permission_denials
+    name a refused call by tool_use_id only (turns.jsonl), so the text is
+    found here and joined by that id. Any other shape is no comply refusal.
+    """
+    found = {}
+    content = (event.get("message") or {}).get("content")
+    if event.get("type") != "user" or not isinstance(content, list):
+        return found
+    for block in content:
+        if not (isinstance(block, dict) and block.get("is_error") is True
+                and block.get("type") == "tool_result"
+                and block.get("tool_use_id")):
+            continue
+        text = block.get("content")
+        if isinstance(text, list):
+            text = " ".join(part.get("text", "") for part in text
+                            if isinstance(part, dict))
+        match = COMPLY_REFUSAL.search(text) if isinstance(text, str) else None
+        if match:
+            found[block["tool_use_id"]] = match.group(1)
+    return found
+
+
+def hard_denials(result, comply):
+    """The permission_denials of a result event that no comply refusal
+    explains: a real Claude Code denial, or a denial of unknown shape."""
+    return [d for d in result.get("permission_denials") or []
+            if not (isinstance(d, dict) and d.get("tool_use_id") in comply)]
+
+
 def claude_turn_error(events):
     """Returns why a Claude turn failed, or None.
 
     A result event with is_error is the CLI's failure (a quota or a login
     error comes as one), and its permission_denials are calls it refused:
-    both fail the turn, so a coordinator never swallows them.
+    both fail the turn, so a coordinator never swallows them. A denial that
+    a comply refusal of bash_guard explains (comply_refusals) does not.
     """
+    comply = {}
     for data in events:
+        comply.update(comply_refusals(data))
         if data.get("type") != "result":
             continue
-        denials = [describe_denial(d)
-                   for d in data.get("permission_denials") or []]
+        denials = [describe_denial(d) for d in hard_denials(data, comply)]
         if denials:
             return "permission denied: " + "; ".join(denials)
         if data.get("is_error"):
