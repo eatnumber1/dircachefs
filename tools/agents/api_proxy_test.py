@@ -34,6 +34,7 @@ SSE = (
     'data: {"type":"message_stop"}\n\n')
 # 1000 * 10 + 2000 * 12.5 + 4000 * 1 + 500 * 50 = 64000 per million tokens.
 SSE_COST = 0.064
+RESERVE = 0.5
 
 
 class FakeUpstream:
@@ -62,7 +63,7 @@ class FakeReply:
         self.fail = fail
         self._pos = 0
 
-    def read(self, size):
+    def read1(self, size):
         chunk = self._body[self._pos:self._pos + size]
         self._pos += len(chunk)
         if not chunk and self.fail is not None:
@@ -71,6 +72,41 @@ class FakeReply:
 
     def close(self):
         pass
+
+
+class FailingWriter:
+    """The handler's wfile, failing every write after the first `allowed`:
+    a client that went away at a known point, with no timing involved."""
+
+    def __init__(self, inner, allowed):
+        self.inner, self.allowed = inner, allowed
+
+    def write(self, data):
+        if self.allowed == 0:
+            raise BrokenPipeError("the client went away")
+        self.allowed -= 1
+        return self.inner.write(data)
+
+    def flush(self):
+        self.inner.flush()
+
+    @property
+    def closed(self):
+        return self.inner.closed
+
+    def close(self):
+        self.inner.close()
+
+
+def failing_client(allowed):
+    """Patches the handler so its client fails after `allowed` writes
+    (StreamRequestHandler.setup makes wfile; socketserver docs)."""
+    setup = api_proxy.Handler.setup
+
+    def wrapped(handler):
+        setup(handler)
+        handler.wfile = FailingWriter(handler.wfile, allowed)
+    return mock.patch.object(api_proxy.Handler, "setup", wrapped)
 
 
 class ProxyCase(unittest.TestCase):
@@ -450,6 +486,59 @@ class FailurePathTest(ProxyCase):
         proxy.stop()
 
         self.assertAlmostEqual(self.spent(), SSE_COST)
+
+    def post_cut(self, proxy):
+        """Posts for a client whose connection fails under it."""
+        try:
+            return self.post(proxy)
+        except (OSError, http.client.HTTPException):
+            return None, ""
+
+    def test_a_plain_reply_cut_off_by_the_client_is_still_charged(self):
+        # The usage is at the end of a body much longer than one read: the
+        # proxy must read on after the client has gone.
+        self.upstream.content_type = "application/json"
+        self.upstream.body = json.dumps({
+            "content": [{"type": "text", "text": "x" * 100_000}],
+            "usage": {"input_tokens": 100, "output_tokens": 10}})
+        proxy = self.start()
+
+        with failing_client(allowed=1):
+            self.post_cut(proxy)
+
+        self.assertAlmostEqual(self.spent(), (100 * 10 + 10 * 50) / 1e6)
+
+    def test_a_client_gone_before_the_headers_is_still_charged(self):
+        proxy = self.start()
+
+        with failing_client(allowed=0):
+            self.post_cut(proxy)
+
+        self.assertAlmostEqual(self.spent(), SSE_COST)
+
+    def test_a_reply_that_ends_before_its_usage_charges_the_reserve(self):
+        # Only message_start arrives: the final output count is unknown.
+        self.upstream.body = SSE.split("event: message_delta")[0]
+        self.upstream.fail = http.client.IncompleteRead(b"")
+        proxy = self.start(reserve_usd=RESERVE)
+
+        self.post_cut(proxy)
+        status, text = self.post(proxy)
+
+        self.assertAlmostEqual(self.spent(), RESERVE)
+        self.assertEqual(status, 503)
+        self.assertEqual(len(self.upstream.requests), 1)
+
+    def test_a_usage_that_is_not_an_object_charges_the_reserve(self):
+        self.upstream.body = SSE.replace('"usage":{"output_tokens":500}',
+                                         '"usage":[500]')
+        proxy = self.start(reserve_usd=RESERVE)
+
+        self.post_cut(proxy)
+        status, _ = self.post(proxy)
+
+        self.assertAlmostEqual(self.spent(), RESERVE)
+        self.assertEqual(status, 503)
 
     def test_a_failed_charge_poisons_the_proxy(self):
         proxy = self.start()

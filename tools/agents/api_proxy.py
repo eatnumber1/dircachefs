@@ -40,9 +40,13 @@ What it does, and refuses:
 - The cost of a reply, from its `usage` block priced by the table, is
   appended to the credit ledger (api_credit.py) with one write; this proxy
   is the ledger's only writer. If that write fails the proxy is poisoned the
-  same way. A reply that ends early (the upstream breaks off, or the client
-  leaves) is charged what usage was seen, which can be less than the
-  request cost: an under-count, bounded by one reply's remainder.
+  same way. A client that leaves does not end the charge: the upstream reply
+  is still read to its end, with nothing more sent to the client, since its
+  usage comes last. A charged reply that ends before its whole usage is
+  seen (the upstream breaks off, or a usage is not an object) is charged
+  its reserve, or the cost seen if that is more, and poisons the proxy: the
+  ledger may count more than was spent, never less. stop() waits for each
+  request in flight to be charged.
 - The ceiling: a request is admitted only if the spend since the credit's
   renewal, plus the reserves of the requests in flight, plus its own reserve
   (`reserve_usd`, a per-request maximum) is within `ceiling_usd`; else 403.
@@ -96,13 +100,17 @@ KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 # Reply headers passed back: a client that retries needs them.
 PASSED_BACK = ("retry-after", "x-should-retry", "request-id")
 SERVER_TOOLS = ("web_search", "web_fetch", "code_execution")
+# Why a reply poisons the proxy.
+UNPRICED = "a reply used what the price table lacks"
+UNKNOWN = "a reply ended before its whole usage was seen"
 USAGE_KEYS = ("input_tokens", "output_tokens",
               "cache_creation_input_tokens", "cache_read_input_tokens")
 
 
 def https_upstream(method, path, headers, body):
     """The real upstream: a verified TLS request to UPSTREAM_HOST. Returns an
-    object with `status`, `content_type`, `read(size)` and `close()`."""
+    object with `status`, `content_type`, `headers`, `read1(size)` and
+    `close()`."""
     conn = http.client.HTTPSConnection(
         UPSTREAM_HOST, timeout=UPSTREAM_TIMEOUT_S,
         context=ssl.create_default_context())
@@ -116,8 +124,12 @@ def https_upstream(method, path, headers, body):
                    if reply.getheader(name)}
 
         @staticmethod
-        def read(size):
-            return reply.read(size)
+        def read1(size):
+            # What has arrived, up to `size`, without waiting for more: an
+            # SSE event is passed on when it comes (HTTPResponse is an
+            # io.BufferedIOBase, whose read1 makes at most one read of the
+            # stream; https://docs.python.org/3/library/io.html).
+            return reply.read1(size)
 
         @staticmethod
         def close():
@@ -189,22 +201,24 @@ def unpriced_usage(usage):
 
 def merge_usage(total, usage):
     for key in USAGE_KEYS:
-        value = (usage or {}).get(key)
+        value = usage.get(key)
         if isinstance(value, int) and not isinstance(value, bool):
             total[key] = value
-    if isinstance(usage, dict) and unpriced_usage(usage):
-        total["unpriced"] = True
 
 
 class UsageReader:
     """Collects the `usage` of a reply as it streams past: a server-sent
     stream (message_start, then message_delta, whose counts are cumulative)
-    or one JSON body."""
+    or one JSON body. `final` is True once the reply's whole usage is known:
+    a stream's message_delta usage, or a whole body's usage. A usage that is
+    not an object leaves the reply's cost unknown (`malformed`)."""
 
     def __init__(self, streamed):
         self.streamed = streamed
         self.usage = {}
-        self.seen = False
+        self.final = False
+        self.malformed = False
+        self.unpriced = False
         self.buffer = b""
 
     def feed(self, chunk):
@@ -225,23 +239,29 @@ class UsageReader:
         if not isinstance(event, dict):
             return
         message = event.get("message")
-        usage = event.get("usage") or (
-            message.get("usage") if isinstance(message, dict) else None)
-        if usage:
-            merge_usage(self.usage, usage)
-            self.seen = True
+        if "usage" in event:
+            self.take(event["usage"], final=True)
+        elif isinstance(message, dict) and "usage" in message:
+            self.take(message["usage"], final=False)
+
+    def take(self, usage, final):
+        if not isinstance(usage, dict):
+            self.malformed = True
+            return
+        merge_usage(self.usage, usage)
+        self.unpriced = self.unpriced or unpriced_usage(usage)
+        self.final = self.final or final
 
     def finish(self):
         if self.streamed:
             self.line(self.buffer)
-        else:
-            try:
-                body = json.loads(self.buffer)
-            except ValueError:
-                return
-            if isinstance(body, dict) and body.get("usage"):
-                merge_usage(self.usage, body["usage"])
-                self.seen = True
+            return
+        try:
+            body = json.loads(self.buffer)
+        except ValueError:
+            return
+        if isinstance(body, dict) and "usage" in body:
+            self.take(body["usage"], final=True)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -351,33 +371,57 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if reply.headers.get(name):
                 self.send_header(name, reply.headers[name])
         self.send_header("Connection", "close")
+        self.close_connection = True
+        # A client that leaves does not stop the charge: the upstream reply
+        # is read to its end either way, since its usage comes last.
+        client = self.to_client(self.end_headers)
         try:
-            self.end_headers()
             while True:
-                chunk = reply.read(CHUNK)
+                chunk = reply.read1(CHUNK)
                 if not chunk:
                     break
                 reader.feed(chunk)
-                self.wfile.write(chunk)
-                self.wfile.flush()
+                if client:
+                    client = self.to_client(lambda: self.write_chunk(chunk))
         except (OSError, http.client.HTTPException):
-            # The client left, or the upstream broke off: what was seen is
-            # charged below.
+            # The upstream broke off; whether its usage was whole is
+            # decided below.
             pass
         finally:
             reply.close()
         reader.finish()
-        self.close_connection = True
-        if charged and reply.status == 200 and reader.seen:
-            cost = price_cost(proxy.prices, model, reader.usage)
-            if cost is not None:
-                proxy.settle(model, cost, reader.usage.get("unpriced"))
+        if charged and reply.status == 200:
+            seen = price_cost(proxy.prices, model, reader.usage)
+            if reader.final and not reader.malformed:
+                proxy.settle(model, seen, UNPRICED if reader.unpriced
+                             else None)
+            else:
+                # The usage is unknown: charge what bounds the request and
+                # stop, so the ledger never counts less than was spent.
+                proxy.settle(model, max(seen, self.held), UNKNOWN)
         proxy.note("%s %s -> %d" % (
             self.command, self.path.split("?")[0], reply.status))
 
+    def write_chunk(self, chunk):
+        self.wfile.write(chunk)
+        self.wfile.flush()
+
+    @staticmethod
+    def to_client(write):
+        """Runs `write`; False if the client has gone (an OSError)."""
+        try:
+            write()
+        except OSError:
+            return False
+        return True
+
 
 class Server(http.server.ThreadingHTTPServer):
-    daemon_threads = True
+    # server_close() joins every request thread (socketserver docs,
+    # ThreadingMixIn: block_on_close, daemon_threads), so stop() returns only
+    # once each request in flight has been charged.
+    daemon_threads = False
+    block_on_close = True
 
     def handle_error(self, request, client_address):
         """Prints no exception text: it could quote the key."""
@@ -440,17 +484,18 @@ class Proxy:
             with self.lock:
                 self.reserved -= amount
 
-    def settle(self, model, cost, unpriced):
-        """Writes a reply's cost to the ledger; a failed write, or a usage
-        the table does not cover, stops the proxy (503 from then on)."""
+    def settle(self, model, cost, poison=None):
+        """Writes a reply's cost to the ledger; a failed write, or a reply
+        whose cost the ledger cannot know (`poison`, the reason), stops the
+        proxy (503 from then on)."""
         with self.lock:
             try:
                 api_credit.record(
                     self.ledger, self.now(), model, cost, self.run)
             except (OSError, api_credit.CreditError):
                 self.poisoned = "a ledger write failed"
-            if unpriced and not self.poisoned:
-                self.poisoned = "a reply used what the price table lacks"
+            if poison and not self.poisoned:
+                self.poisoned = poison
 
     def note(self, line):
         with self.lock:
