@@ -3290,3 +3290,30 @@ py_test(
         ":agent_guard_lib",
     ],
 )
+
+# The pool draws by step, from the foreman runs' tokens.json. See README.md
+# in this directory ("pool_draws").
+py_library(
+    name = "pool_draws_lib",
+    srcs = ["pool_draws.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":cost_data_lib"],
+)
+
+py_binary(
+    name = "pool_draws",
+    srcs = ["pool_draws.py"],
+    main = "pool_draws.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":pool_draws_lib"],
+)
+
+py_test(
+    name = "pool_draws_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pool_draws_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":pool_draws_lib"],
+)

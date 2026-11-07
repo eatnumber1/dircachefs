@@ -1317,6 +1317,19 @@ The tests are `//tools/agents:admission_test`. foreman.py calls it by
 default (the freeze exception of
 [foreman-py-freeze](../../docs/rules/process/foreman-py-freeze.md)).
 
+## pool_draws
+
+`pool_draws.py [--runs DIR] [--hours N]` prints which step drew how many
+tokens from which pool, and when: one JSON record per line,
+`{pool, run, step, start, end, tokens}`, for each pool a foreman run in the
+last N hours (default 6) drew from. It reads the runs' `tokens.json`
+(`~/.cache/dcfs/foreman-runs/*/`). `end` is the time `tokens.json` was
+written; `start` is the time `usage.before` was written, else `end` less the
+sessions' durations. `step` is the plan step the run's name starts with, null
+for a run named otherwise. `tokens` is the ledger's count, cache reads
+included, so compare it between runs of one pool, not between pools. A free
+or local model draws no pool and is left out.
+
 ## review_verdict
 
 Records the verdict of each review round by the git tree it decided on, so
