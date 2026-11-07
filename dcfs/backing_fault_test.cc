@@ -632,8 +632,7 @@ class ProbeCapture final : public ProtocolEvents {
 
 // Birth-time design note T21 (C8): the probe a resolve reports carries no
 // birth time the backing did not report: on a poisoned statx its btime is
-// 0,0. Today ProbeOf copies the dummy. (Asserted today as "btime 0"; once
-// events::Probe carries S2's known flag, as "unknown".)
+// 0,0. Today ProbeOf copies the dummy.
 TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
   ASSERT_THAT(Id("file"), IsOk());
   ASSERT_THAT(cache::MarkUnknown(ctx_, cache::kRootInode,
@@ -646,7 +645,8 @@ TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
               IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_THAT(capture.probe,
-              Optional(AllOf(Field(&events::Probe::btime_sec, 0),
+              Optional(AllOf(Field(&events::Probe::btime_known, false),
+                             Field(&events::Probe::btime_sec, 0),
                              Field(&events::Probe::btime_nsec, 0u))));
 }
 
