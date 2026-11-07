@@ -4448,6 +4448,18 @@ tlc_test(
 )
 
 
+# The admission rule (README-admission.md): the limit, the ceiling,
+# the budget and the deciding exemption; the two gaps of the count are F531's.
+tlc_test(
+    name = "admission_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission.cfg",
+    spec = "admission.tla",
+)
+
+
 # Every TLC run above (spec, configuration and modules), for
 # //formal/spec_check:spec_check_test; the query prints their attributes and
 # the files the generated configurations are. Trace validation's runs are not

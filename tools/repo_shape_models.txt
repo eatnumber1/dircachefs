@@ -143,6 +143,6 @@ gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1
 # limit can be overshot; and two foremen that start together can each see the
 # other and both be refused. Row F531 puts both gaps in the model.
 # formal/foreman.tla has the lane claims and the quota holds, not a per-pool
-# count.
-admission | tools/agents/admission.py | - | -
-gap: admission | no model of the per-pool concurrency count: formal/foreman.tla has Admit and Refuse for lane claims and quota holds only; row F531 writes the model and the trace (the count must never exceed the limit, and a starter is eventually admitted)
+# count; formal/admission.tla has the rule, not the count.
+admission | tools/agents/admission.py | formal/admission.tla | -
+gap: admission | formal/admission.tla models the limit, the ceiling, the budget and the deciding exemption (TLC alone; admission.py emits no events a trace spec could replay); the two gaps of the /proc count are not modelled and stay row F531's: mutual refusal of two simultaneous starters (a liveness property, to check under fairness) and overshoot from a foreman in a lane sandbox (its own PID namespace)

@@ -77,6 +77,7 @@ Contents:
 27. [The flight-recorder model](README-flight-recorder.md)
 28. [The land-hold model](README-land-hold.md)
 29. [The land-lock model](README-land-lock.md)
+30. [The admission model](README-admission.md)
 
 ## Running it
 
