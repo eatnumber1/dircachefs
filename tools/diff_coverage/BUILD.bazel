@@ -65,11 +65,14 @@ py_test(
 
 # Nothing names the in-tree inputs of the old two-input check. The
 # tree is found through MODULE.bazel's real path (as tools/repo_shape_test),
-# so the target is `external`: never served from the test cache.
+# so the target is `external`: never served from the test cache, so every
+# presubmit runs it. It walks the tree (3,521 tracked files): 4.3 s alone, and
+# it hit the 60 s limit in loaded presubmits (F318: five of them), hence
+# "moderate" (300 s).
 py_test(
     name = "no_input_dir_test",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     srcs = ["no_input_dir_test.py"],
     args = ["anchor=$(location //:MODULE.bazel)"],
     data = ["//:MODULE.bazel"],
