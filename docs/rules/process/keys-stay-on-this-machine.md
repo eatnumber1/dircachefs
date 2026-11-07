@@ -31,11 +31,11 @@ elsewhere). Reading a key is its use, not its leaving: an agent or scorer
 may read it, and a tool may send a credential to the service it
 authenticates to. (Main's decision, 2026-11-07:) a closed screen's verdicts
 may be quoted in a checked-in note only when those units are retired from
-every future screen; otherwise quoting them is committing the key. The
-units that section 1 of
-`docs/plan/notes/model-quality-calibration-2026-11-04.md` quotes are not
-retired (Knuth, 2026-11-07, by message: "NO, not retired."), so its Key
-and Re-checked columns come out (F642).
+every future screen; otherwise quoting them is committing the key. For
+example, `docs/plan/notes/model-quality-calibration-2026-11-04.md` quotes
+five units of the F211 screen in its section 1, and Knuth retired them
+(Knuth, 2026-11-07, by message: "I retire the five units from every future
+screen"; recorded in the screen key store on this machine, F642).
 
 **russ's Console cookies are used only through the tool built for them**
 (russ, 2026-11-07, of his Claude Console cookies:
