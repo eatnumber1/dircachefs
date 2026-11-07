@@ -87,4 +87,6 @@ The filter now keeps a switch to `khvcd` only from the kill test's named child
 test/qemu/flight_filter_test.cc pins it. The cause is from the filter's text
 and the kernel's commit-time discard of an event that fails its filter, as
 a model read it in the v6.18.59 source (not re-read here); the kill test has
-one passing run on the fix and no rate is claimed.
+one passing run on the fix and no rate is claimed. The host test of the
+killed check (test/qemu/flight_check_binaries_test.cc) covers only the refuse
+case; the accept case is the guest kill test.

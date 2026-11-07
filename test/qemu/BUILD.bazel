@@ -658,7 +658,9 @@ cc_library(
     srcs = ["flight_filter_eval.cc"],
     hdrs = ["flight_filter_eval.h"],
     deps = [
+        "//dcfs:status",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -886,6 +888,7 @@ qemu_cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
 )

@@ -7,10 +7,12 @@
 #include <string_view>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/status.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -22,8 +24,7 @@ class Evaluator {
       : text_(text), event_(event) {}
 
   absl::StatusOr<bool> Run() {
-    absl::StatusOr<bool> value = Or();
-    if (!value.ok()) return value;
+    ASSIGN_OR_RETURN(bool value, Or());
     SkipSpace();
     if (pos_ != text_.size()) return Error("text after the filter");
     return value;
@@ -47,33 +48,26 @@ class Evaluator {
   }
 
   absl::StatusOr<bool> Or() {
-    absl::StatusOr<bool> value = And();
-    if (!value.ok()) return value;
-    bool result = *value;
+    ASSIGN_OR_RETURN(bool result, And());
     while (Eat("||")) {
-      absl::StatusOr<bool> rhs = And();
-      if (!rhs.ok()) return rhs;
-      result = result || *rhs;
+      ASSIGN_OR_RETURN(bool rhs, And());
+      result = result || rhs;
     }
     return result;
   }
 
   absl::StatusOr<bool> And() {
-    absl::StatusOr<bool> value = Term();
-    if (!value.ok()) return value;
-    bool result = *value;
+    ASSIGN_OR_RETURN(bool result, Term());
     while (Eat("&&")) {
-      absl::StatusOr<bool> rhs = Term();
-      if (!rhs.ok()) return rhs;
-      result = result && *rhs;
+      ASSIGN_OR_RETURN(bool rhs, Term());
+      result = result && rhs;
     }
     return result;
   }
 
   absl::StatusOr<bool> Term() {
     if (Eat("(")) {
-      absl::StatusOr<bool> inner = Or();
-      if (!inner.ok()) return inner;
+      ASSIGN_OR_RETURN(bool inner, Or());
       if (!Eat(")")) return Error("expected )");
       return inner;
     }

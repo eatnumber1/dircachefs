@@ -20,6 +20,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/str_format.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
@@ -39,7 +40,8 @@ using ::absl_testing::IsOkAndHolds;
 // The exit status of a child whose exec failed (the shell's 127).
 constexpr int kExecFailed = 127;
 // How many flushes before the kill: the first lets the child run to its block,
-// the later ones send what that caused (the note's Outcome and cause).
+// the later ones send what that caused (the note
+// docs/plan/notes/flight-recorder-kill-loss-2026-11-06.md, Outcome and cause).
 constexpr int kFlushRounds = 5;
 
 // `flight_recorder flush` (test/qemu/guest/flight_recorder.cc) in a child,
@@ -96,10 +98,7 @@ TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
   for (int round = 0; round < kFlushRounds; ++round) {
     ASSERT_THAT(RunFlush(), IsOk());
   }
-  ASSERT_GT(std::printf("%.*s\n",
-                        static_cast<int>(testonly::kFlightKillMarker.size()),
-                        testonly::kFlightKillMarker.data()),
-            0);
+  absl::PrintF("%s\n", testonly::kFlightKillMarker);
   ASSERT_EQ(std::fflush(stdout), 0);
   // The host kills QEMU now; a pause that returns would be a pass.
   while (true) {
