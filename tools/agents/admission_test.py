@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Tests for admission: whether a foreman job may start now, from a pool's
-pace target, its burn over the last hour and the jobs already running."""
+pace target, its burn over the last six hours and the jobs already running."""
 
 import datetime
 import io
@@ -36,19 +36,72 @@ class BudgetTest(unittest.TestCase):
 
         self.assertAlmostEqual(rate, 1.0)
 
+    def test_the_reserve_shrinks_the_target_over_the_week(self):
+        pool = {"target": 99, "reserve": 10}
+        resets = "2026-11-06T12:00:00Z"
+        # A full week left: 99 - 10. Half left: 99 - 5. At the reset: 99.
+        for left, want in ((168, 89.0), (84, 94.0), (0, 99.0), (500, 89.0)):
+            now = admission.parse_time(resets) - datetime.timedelta(
+                hours=left)
+            self.assertAlmostEqual(
+                admission.pool_target(pool, resets, now), want)
+
+    def test_a_pool_without_a_reserve_keeps_its_target(self):
+        self.assertEqual(admission.pool_target(
+            {"target": 95}, RESETS, NOW), 95)
+        self.assertEqual(admission.pool_target({}, RESETS, NOW),
+                         admission.DEFAULT_TARGET)
+
+    def test_the_budget_of_a_pool_with_a_reserve_uses_the_shrunk_target(self):
+        # 24 hours to the reset: target 99 - 10 * 24 / 168 = 97.571; used 47;
+        # budget (97.571 - 47) / 24.
+        pool = weekly(target=99, reserve=10)
+        history = [reading("Claude week", 1, 47.0, "2026-11-05T12:00:00Z"),
+                   reading("Claude week", 0, 47.0, "2026-11-05T12:00:00Z")]
+        want = (99 - 10 * 24 / 168.0 - 47.0) / 24.0
+
+        decision = admission.admit(
+            pool, history, {"priority": 3, "cost_rate": want + 0.05}, [], [],
+            NOW)
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("%.2f" % want, decision.reason)
+
     def test_a_pool_past_its_target_has_no_budget(self):
         self.assertEqual(admission.budget_rate(96.0, 95, RESETS, NOW), 0.0)
 
-    def test_the_burn_is_the_rise_over_the_last_hour(self):
-        history = [reading("Claude week", 3, 10.0),
-                   reading("Claude week", 1, 40.0),
-                   reading("Claude week", 0.5, 41.0),
+    def test_the_burn_is_the_rise_over_the_last_six_hours(self):
+        history = [reading("Claude week", 8, 10.0),
+                   reading("Claude week", 6, 30.0),
+                   reading("Claude week", 3, 36.0),
                    reading("Claude week", 0, 42.0)]
 
         burn = admission.burn_rate(history, "Claude week", NOW)
 
-        # From the reading an hour before NOW (40) to NOW (42): 2 an hour.
+        # From the reading six hours before NOW (30) to NOW (42): 2 an hour;
+        # the reading of eight hours ago is outside the window.
         self.assertAlmostEqual(burn, 2.0)
+
+    def test_the_meters_whole_point_does_not_flip_the_burn(self):
+        # The meter moves in whole points, about one an hour, so a window of
+        # an hour reads 0 or 2 where the truth is 1. Six hours reads 1.0 or
+        # 1.17, close enough for a budget of 1.1.
+        late = [reading("Claude week", 6, 40.0),
+                reading("Claude week", 3, 43.0),
+                reading("Claude week", 0, 46.0)]
+        early = [reading("Claude week", 6, 40.0),
+                 reading("Claude week", 3, 43.0),
+                 reading("Claude week", 0.5, 46.0),
+                 reading("Claude week", 0, 46.0)]
+
+        self.assertAlmostEqual(
+            admission.burn_rate(late, "Claude week", NOW), 1.0)
+        self.assertAlmostEqual(
+            admission.burn_rate(early, "Claude week", NOW), 1.0)
+        # One more point landing just before NOW moves it by 1/6, not by 1.
+        late[-1]["used_pct"] = 47.0
+        self.assertAlmostEqual(
+            admission.burn_rate(late, "Claude week", NOW), 7.0 / 6.0)
 
     def test_other_pools_readings_are_not_this_pools_burn(self):
         history = [reading("Gemini week", 1, 0.0),
@@ -181,6 +234,143 @@ class ConcurrencyTest(unittest.TestCase):
         self.assertEqual(admission.provider_of("sonnet"), "claude")
         self.assertEqual(admission.provider_of("max/opus"), "claude")
         self.assertEqual(admission.provider_of("agy/gemini-x"), "agy")
+
+
+class AgyRoutesTest(unittest.TestCase):
+    """The agy pools are reached by the route of an entry, not a provider:
+    agy serves the Gemini models and the Claude and GPT models from two
+    weekly meters (F531; the Gemini panel ran at 2.8 points an hour against
+    0.46 with nothing refusing)."""
+
+    POOLS = [
+        {"name": "Gemini week", "kind": "weekly", "target": 95,
+         "routes": ["agy/gemini"]},
+        {"name": "agy Claude/GPT week", "kind": "weekly", "target": 95,
+         "routes": ["agy/claude", "agy/gpt"]}]
+    # 159 hours to the reset at 26 used: a budget of (95 - 26) / 159 = 0.43
+    # points an hour.
+    RESETS = "2026-11-11T03:00:00Z"
+    HOT = [reading("Gemini week", 1, 23.0, RESETS),
+           reading("Gemini week", 0, 26.0, RESETS)]
+
+    def names(self, entry):
+        return [p["name"] for p in admission.pools_of(entry, self.POOLS)]
+
+    def admit(self, entry, history, **job):
+        return admission.admit_model(
+            entry, self.POOLS, history, {"priority": 3, **job}, [], [], NOW)
+
+    def test_a_route_prefix_reaches_the_pool_of_its_meter(self):
+        self.assertEqual(self.names("agy/gemini-3.8-flash-high"),
+                         ["Gemini week"])
+        self.assertEqual(self.names("agy/gemini-4-argon-high"),
+                         ["Gemini week"])
+        self.assertEqual(self.names("agy/claude-opus-5-5-medium"),
+                         ["agy Claude/GPT week"])
+        self.assertEqual(self.names("agy/gpt-oss-120b-medium"),
+                         ["agy Claude/GPT week"])
+
+    def test_an_entry_outside_the_agy_routes_reaches_no_agy_pool(self):
+        self.assertEqual(self.names("claude-opus-5-5"), [])
+        self.assertEqual(self.names("ollama-cloud/gemini-x"), [])
+
+    def test_a_gemini_job_is_refused_while_the_burn_is_over_budget(self):
+        decision = self.admit("agy/gemini-3.8-flash-high", self.HOT)
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("Gemini week", decision.reason)
+
+    def test_a_hot_gemini_week_does_not_refuse_a_claude_job_of_agy(self):
+        cold = [reading("agy Claude/GPT week", 1, 10.0, self.RESETS),
+                reading("agy Claude/GPT week", 0, 10.0, self.RESETS)]
+
+        self.assertTrue(self.admit("agy/gpt-oss-120b-medium",
+                                   self.HOT + cold).admitted)
+
+    def test_a_deciding_review_is_admitted_over_the_budget(self):
+        decision = self.admit("agy/gemini-3.8-flash-high", self.HOT,
+                              priority=1, deciding=True)
+
+        self.assertTrue(decision.admitted)
+
+    def deciding_on_reserve_pool(self, used, hours_left=168):
+        """A deciding review on a pool with russ's reserve: target 99, the
+        reserve 10 whole at the start of the week, so the ceiling is 89."""
+        pool = {"name": "Claude week", "kind": "weekly", "target": 99,
+                "reserve": 10, "providers": ["claude"]}
+        resets = (NOW + datetime.timedelta(hours=hours_left)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+        history = [reading("Claude week", 1, used - 2.0, resets),
+                   reading("Claude week", 0, used, resets)]
+        return admission.admit_model(
+            "claude-opus-5-5", [pool], history,
+            {"priority": 1, "deciding": True}, [], [], NOW)
+
+    def test_a_deciding_review_skips_the_burn_but_not_the_ceiling(self):
+        # Burning 2 points an hour at 88 of an 89 ceiling: admitted.
+        self.assertTrue(self.deciding_on_reserve_pool(88.0).admitted)
+        # At the ceiling and above it: refused, the reserve is russ's.
+        for used in (89.0, 92.0):
+            decision = self.deciding_on_reserve_pool(used)
+            self.assertFalse(decision.admitted)
+            self.assertIn("ceiling", decision.reason)
+
+    def test_the_ceiling_of_a_deciding_review_follows_the_shrinking_reserve(
+            self):
+        # Half the week left: ceiling 94, so 90 is admitted.
+        self.assertTrue(self.deciding_on_reserve_pool(90.0, 84).admitted)
+
+    def test_an_ordinary_job_at_the_ceiling_is_refused_too(self):
+        pool = {"name": "Claude week", "kind": "weekly", "target": 99,
+                "reserve": 10, "providers": ["claude"]}
+        # 48 hours left: the ceiling is 99 - 10 * 48 / 168 = 96.14.
+        history = [reading("Claude week", 0, 96.5)]
+
+        decision = admission.admit_model(
+            "claude-opus-5-5", [pool], history, {"priority": 3}, [], [], NOW)
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("ceiling", decision.reason)
+
+    def test_a_deciding_review_with_no_reading_is_no_answer(self):
+        pool = {"name": "Claude week", "kind": "weekly", "target": 99,
+                "providers": ["claude"]}
+
+        decision = admission.admit_model(
+            "claude-opus-5-5", [pool], [], {"priority": 1, "deciding": True},
+            [], [], NOW)
+
+        self.assertFalse(decision.admitted)
+
+    def test_a_deciding_review_still_waits_for_a_concurrency_limit(self):
+        pools = [dict(self.POOLS[0], concurrency=1, providers=["agy"])]
+
+        decision = admission.admit_model(
+            "agy/gemini-x", pools, self.HOT,
+            {"priority": 1, "deciding": True}, ["agy/gemini-y"], [], NOW)
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("concurrency", decision.reason)
+
+    def test_main_passes_the_deciding_flag_to_the_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pools = os.path.join(tmp, "pools.toml")
+            history = os.path.join(tmp, "history.json")
+            with open(pools, "w", encoding="utf-8") as out:
+                out.write('[[pool]]\nname = "Gemini week"\n'
+                          'kind = "weekly"\ntarget = 95\n'
+                          'routes = ["agy/gemini"]\n')
+            with open(history, "w", encoding="utf-8") as out:
+                json.dump(self.HOT, out)
+            argv = ["check", "--model", "agy/gemini-x", "--priority", "3",
+                    "--pools", pools, "--history", history,
+                    "--availability", os.path.join(tmp, "marks.json"),
+                    "--now", "2026-11-04T12:00:00Z"]
+            refused = io.StringIO()
+            self.assertEqual(admission.main(argv, io.StringIO(), refused), 1)
+            self.assertIn("Gemini week", refused.getvalue())
+            self.assertEqual(admission.main(
+                argv + ["--deciding"], io.StringIO(), io.StringIO()), 0)
 
 
 class ModelTest(unittest.TestCase):
