@@ -1488,7 +1488,7 @@ its observability merged.
   that rule orders the models that fit by cost, and this one makes the screen
   the test of fit, so a doubt about the screen is fixed in the screen (corpus,
   decoys, scoring), never by picking a stronger model by judgement. The
-  screen's bar is set by the job, not the worker
+  screen's bar is based on the job, not the worker
   ([bar is the job](/docs/rules/process/bar-is-the-job.md)).
 - **In model evaluation the bar is based on the job, not the worker** (russ,
   2026-11-07: "Remember to not raise the bar above what any model can do";
