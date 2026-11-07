@@ -112,8 +112,8 @@ Following the inspected BUILD edges yields these gloop targets:
 | `//gloop/base:fprint` -> `//gloop:enforce_gloop_support` | `gloop/base/BUILD:1571-1575`: `"fprint"`, `hdrs = ["fprint.h"]`, `deps = ["//gloop:enforce_gloop_support"]`. |
 | `//gloop:enforce_gloop_support` ends the gloop dependency traversal | `gloop/BUILD:36-42` declares only `hdrs = ["enforce_gloop_support.h"]`, with no `deps`. |
 
-Thus the inspected gloop code-target inventory is **`interval`,
-`heterogeneous_lookup`, `fprint`, `enforce_gloop_support`**. The `fprint`
+Thus the inspected gloop code-target inventory is `interval`,
+`heterogeneous_lookup`, `fprint`, `enforce_gloop_support`. The `fprint`
 reverse edge through Abseil must not be omitted.
 
 All three functional gloop headers include the support header:
@@ -420,24 +420,24 @@ header expressly says removal of the support include "is prohibited"
 
 Both primary licence files identify:
 
-> "Apache License / Version 2.0, January 2004" -- gloop `LICENSE:2-3`;
+> "Apache License / Version 2.0, January 2004" -- `gloop/LICENSE:2-3`;
 > `A/LICENSE:2-3`.
 
 The gloop headers also state "Licensed under the Apache License, Version 2.0"
-(`interval.h:3`, `heterogeneous_lookup.h:3`, `fprint.h:3`,
-`enforce_gloop_support.h:3`).
+(`gloop/util/gtl/interval.h:3`, `gloop/util/gtl/heterogeneous_lookup.h:3`,
+`gloop/base/fprint.h:3`, `gloop/enforce_gloop_support.h:3`).
 
 Our declarations already cover them:
 
 > `"@@abseil-cpp+": "Apache-2.0"`
 > `"@@gloop+": "Apache-2.0"` -- `tools/licenses.json`.
 
-Gloop's licence requires a licence copy (`LICENSE:95-96`), modification notices
-(`:98-99`), retained source notices (`:101-105`), and NOTICE attribution if
-included (`:107-116`). No NOTICE file was found in the supplied pinned gloop
-tree. Our inventory gives the same shipping obligations for both libraries
-(`docs/licenses.md`: "Give recipients a copy of the licence ... carry any
-NOTICE file").
+Gloop's licence requires a licence copy (`gloop/LICENSE:95-96`), modification
+notices (`:98-99`), retained source notices (`:101-105`), and NOTICE
+attribution if included (`:107-116`). No NOTICE file was found in the supplied
+pinned gloop tree. Our inventory gives the same shipping obligations for both
+libraries (`docs/licenses.md`: "Give recipients a copy of the licence ... carry
+any NOTICE file").
 
 The dependency traversal does not introduce a protobuf/tcmalloc/re2/zlib code
 licence into this particular slice. Runtime/toolchain licences remain those
@@ -455,26 +455,26 @@ this checkout's dirty set.
 
 | Candidate, `path:symbol` | What it does; replacement assessment |
 |---|---|
-| `dcfs/schema.sql:dirty` | "every inode whose cached attributes, dentries ... symlink target or xattrs" changed (`:248-255`). Schema is `inode INTEGER PRIMARY KEY`, `atime_only ...` (`:269-271`). **Inode membership, not byte extents; no replacement.** |
-| `dcfs/metadata_cache.h:MarkDirty`, `ListDirty`, `ClearDirty` | `MarkDirty` accepts `std::span<const InodeId>` (`:650`); snapshot stores `std::vector<InodeId> dirty` (`:711`). **Not interval algebra.** |
-| `dcfs/metadata_cache.cc:ListDir` | "each is a range scan with no sort"; SQL query takes `dir, cursor, limit` (`:330-349`). **Database index traversal, not a stored half-open value interval.** |
-| `dcfs/metadata_cache.h:IsStub` | `return id < 0;` (`:68`), encoding the stub half of the inode namespace (`:60-67`). **One predicate; Interval adds no missing abstraction.** |
-| `dcfs/dir_cache_fs.cc:CursorFromOffset` | `return off >= 2 ? off - 2 : 0;` (`:2333-2335`); reserves two directory cookies. **Cookie translation, not interval operations.** |
-| `dcfs/backing.cc:ReadFile`, `WriteFile` | Partial-I/O loops advance `total`, passing `size - total` and `offset + total` (`:1155-1179`). **Superficial remaining-range resemblance.** Interval does not replace the I/O, error returns or short-I/O accounting. |
-| `dcfs/backing.cc:FallocateFd`, `CopyFileRangeFd` | Forward offsets and lengths to backing calls (`:1183-1196`). **Not a range-coalescing implementation to deduplicate.** |
-| `dcfs/dir_cache_fs.cc:DirCacheFS::CopyFileRange` | "Whatever the backing filesystem says is replied ... EINVAL for overlapping ranges" (`:3013-3019`). **Do not replace backing-owned validation with Interval semantics.** |
-| `dcfs/dir_cache_fs.cc:SyncDue`, `MaybeSyncNow` | Duration comparisons and `ctx_.clock->TimeNow()` (`:672-687`). **A time cadence, not an endpoint-range helper needing union/difference.** |
-| `tools/style_checks.py:enclosing_function` | `first <= line <= last` selects the innermost function (`:180-187`). **A genuine containment-shaped operation**, but inclusive endpoints in Python; this C++ header is not a drop-in replacement. |
-| `tools/dedup/ir_groups.py:duplicates.owner` | Bisects instruction starts, then checks `position > spans[at][1]` (`:158-168`). **Inclusive instruction spans in Python; no direct replacement.** |
-| `tools/gated_files.cc:RangeCommits` | Uses Git ancestry: `git rev-list --reverse ... --not ...` (`:160-170`). **Not a total-order numeric interval.** |
-| `bench/dcfs_bench.cc` | Search hit passes `"--sync_interval_sec=100000"` (`:414`). **Configuration, not extent logic.** |
-| `test/qemu/guest/kernel_facts_test.cc` | Range-related code forwards a four-byte copy through `backing::CopyFileRange` (`:728-747`). **An operation stimulus, not interval manipulation.** |
+| `dcfs/schema.sql:dirty` | "every inode whose cached attributes, dentries ... symlink target or xattrs" changed. Schema is `inode INTEGER PRIMARY KEY`, `atime_only ...`. **Inode membership, not byte extents; no replacement.** |
+| `dcfs/metadata_cache.h:MarkDirty`, `ListDirty`, `ClearDirty` | `MarkDirty` accepts `std::span<const InodeId>`; snapshot stores `std::vector<InodeId> dirty` (`dcfs/metadata_cache.h:SyncSnapshot`). **Not interval algebra.** |
+| `dcfs/metadata_cache.cc:ListDir` | "each is a range scan with no sort"; SQL query takes `dir, cursor, limit`. **Database index traversal, not a stored half-open value interval.** |
+| `dcfs/metadata_cache.h:IsStub` | `return id < 0;`, encoding the stub half of the inode namespace. **One predicate; Interval adds no missing abstraction.** |
+| `dcfs/dir_cache_fs.cc:CursorFromOffset` | `return off >= 2 ? off - 2 : 0;`; reserves two directory cookies. **Cookie translation, not interval operations.** |
+| `dcfs/backing.cc:ReadFile`, `WriteFile` | Partial-I/O loops advance `total`, passing `size - total` and `offset + total`. **Superficial remaining-range resemblance.** Interval does not replace the I/O, error returns or short-I/O accounting. |
+| `dcfs/backing.cc:FallocateFd`, `CopyFileRangeFd` | Forward offsets and lengths to backing calls. **Not a range-coalescing implementation to deduplicate.** |
+| `dcfs/dir_cache_fs.cc:DirCacheFS::CopyFileRange` | "Whatever the backing filesystem says is replied ... EINVAL for overlapping ranges". **Do not replace backing-owned validation with Interval semantics.** |
+| `dcfs/dir_cache_fs.cc:SyncDue`, `MaybeSyncNow` | Duration comparisons and `ctx_.clock->TimeNow()`. **A time cadence, not an endpoint-range helper needing union/difference.** |
+| `tools/style_checks.py:enclosing_function` | `first <= line <= last` selects the innermost function. **A genuine containment-shaped operation**, but inclusive endpoints in Python; this C++ header is not a drop-in replacement. |
+| `tools/dedup/ir_groups.py:duplicates` | Bisects instruction starts, then checks `position > spans[at][1]`. **Inclusive instruction spans in Python; no direct replacement.** |
+| `tools/gated_files.cc:RangeCommits` | Uses Git ancestry: `git rev-list --reverse ... --not ...`. **Not a total-order numeric interval.** |
+| `bench/dcfs_bench.cc:BM_Recovery` | Search hit passes `"--sync_interval_sec=100000"`. **Configuration, not extent logic.** |
+| `test/qemu/guest/kernel_facts_test.cc:Make` | Range-related code forwards a four-byte copy through `backing::CopyFileRange`. **An operation stimulus, not interval manipulation.** |
 
 The dcfs search found offset forwarding, SQL scans, directory cookies, inode
 namespace boundaries and timing -- not an extent-coalescing data structure.
 `SpanningUnion` would also be unsuitable for representing disjoint dirty extents
 because it deliberately returns the smallest interval containing both
-(`interval.h:219-223`).
+(`gloop/util/gtl/interval.h:219-223`).
 
 Repository-wide absence beyond the searched `dcfs/`, `tools/`, `bench/`, `test/`
 paths is UNVERIFIED; no broader claim is made.
@@ -486,11 +486,11 @@ toolchain. Actual compilation is UNVERIFIED.**
 
 | Requirement | Evidence and dcfs comparison |
 |---|---|
-| Clang >=21, C++20 | Gloop emits those errors at `enforce_gloop_support.h:31-40`. dcfs sets `cxx_standard = {"": "c++20"}`, `llvm_version = "22.1.8"` (`MODULE.bazel`). Compatible declarations. |
+| Clang >=21, C++20 | Gloop emits those errors at `gloop/enforce_gloop_support.h:31-40`. dcfs sets `cxx_standard = {"": "c++20"}`, `llvm_version = "22.1.8"` (`MODULE.bazel`). Compatible declarations. |
 | Linux, 64-bit x86-64/ARM64 | Gloop checks these at `:55-66`; dcfs configures `"linux-x86_64"` (`MODULE.bazel`). Compatible declaration. |
 | Kernel headers >=6.6, glibc >=2.39, libc++ >=21 | Checks at `:69-93`; our inventory states Linux UAPI 6.12.107, glibc 2.41 and LLVM runtimes 22.1.8 (`docs/licenses.md`). Actual selected headers/macros **UNVERIFIED**. |
-| **Unsigned plain char** | `:100-101`: `static_assert((char)-1 > 0, "...use -funsigned-char")`. Our build (`MODULE.bazel`, `.bazelrc`, the toolchain defaults) sets no such flag. Gloop's own `.bazelrc:12` sets `--copt=-funsigned-char`, but a dependency's `.bazelrc` does not apply to a dcfs build (UNVERIFIED). |
-| **Exceptions disabled** | `:103-105`: checks `__EXCEPTIONS` / `__cpp_exceptions`, then errors. Our build sets no `-fno-exceptions`. Gloop's own `.bazelrc:9` sets it, but that file does not apply to a dcfs build (UNVERIFIED). |
+| **Unsigned plain char** | `:100-101`: `static_assert((char)-1 > 0, "...use -funsigned-char")`. Our build (`MODULE.bazel`, `.bazelrc`, the toolchain defaults) sets no such flag. Gloop's own `gloop/.bazelrc:12` sets `--copt=-funsigned-char`, but a dependency's `.bazelrc` does not apply to a dcfs build (UNVERIFIED). |
+| **Exceptions disabled** | `:103-105`: checks `__EXCEPTIONS` / `__cpp_exceptions`, then errors. Our build sets no `-fno-exceptions`. Gloop's own `gloop/.bazelrc:9` sets it, but that file does not apply to a dcfs build (UNVERIFIED). |
 
 The compiler's generated default configuration adds sysroot/link/runtime
 settings, not these flags:

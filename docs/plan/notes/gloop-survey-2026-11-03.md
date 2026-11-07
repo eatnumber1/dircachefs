@@ -42,16 +42,18 @@ the error *name* (dcfs/status.h, dcfs/status.cc);
 `dcfs::ProducedErrnoToStatus` adds `kOriginTypeUrl` (dcfs/status.h,
 dcfs/status.cc); `dcfs::ProducedByDcfs` also reads dcfs-process-internal
 errnos EMFILE/ENFILE/ENOMEM/EBADF/EFAULT as "produced" (dcfs/status.cc);
-plus `StatusToErrno` (dcfs/status.h), `GetErrnoFromStatus` (:94),
-`ErrorNameToErrno`/`ErrnoToErrorName` (:96-97), the `*ErrorBuilder` family
-(:57-92).
+plus `StatusToErrno` (dcfs/status.h:StatusToErrno), `GetErrnoFromStatus`
+(dcfs/status.h:GetErrnoFromStatus), `ErrorNameToErrno`/`ErrnoToErrorName`
+(dcfs/status.h:ErrorNameToErrno), the `*ErrorBuilder` family
+(dcfs/status.h:InternalErrorBuilder).
 
 gloop's: `util::PosixErrorSpace()` / `util::PosixErrorToStatus(code, msg)`
-(gloop/util/status/posixerrorspace.h:51,62-66), where the errno is **the error
-space's code**, not a payload: `MakeStatus(PosixErrorSpace(), code, ...)`
-(posixerrorspace.h:65 -> gloop/util/status/status.h:186-188); space name
-`"util::PosixErrorSpace"`, `code_to_string` = StrError, `canonical_code` =
-`ErrnoToCanonicalCode` (gloop/util/status/posixerrorspace.cc:33-56). gloop's own
+(gloop/util/status/posixerrorspace.h:51,62-66), where the errno is the error
+space's code, not a payload: `MakeStatus(PosixErrorSpace(), code, ...)`
+(gloop/util/status/posixerrorspace.h:65 ->
+gloop/util/status/status.h:186-188); space name `"util::PosixErrorSpace"`,
+`code_to_string` = StrError, `canonical_code` = `ErrnoToCanonicalCode`
+(gloop/util/status/posixerrorspace.cc:33-56). gloop's own
 doc: "PosixErrorToStatus preserves the original error number, even through
 serialization, while ErrnoToCanonicalStatus discards the error number"
 (gloop/util/status/errno_mapping.h:51-53; errno_mapping.h actually lives under
@@ -262,15 +264,15 @@ copts (today's compile result: UNVERIFIED, not built).
 ## 4. Release
 
 Tags (git ls-remote, live): `20260708.rc1` (= tip of branch `20260708.x` --
-the rc line never got a final), `20260828.rc1`-`rc4`, **`20260828.0`
-(final), `20261006.rc1`, `20261006.0` (final, newest)**. GitHub Releases
+the rc line never got a final), `20260828.rc1`-`rc4`, `20260828.0`
+(final), `20261006.rc1`, `20261006.0` (final, newest). GitHub Releases
 page content: UNVERIFIED (API 403). BCR versions (metadata.json:14-21): exactly
 those six, none yanked -- so two finals are available.
 
 Differences rc -> finals (BCR MODULE.bazel diffs + tree diffs against extracted
 20261006.0): abseil-cpp -> 20260817.0 (exactly our pin), protobuf ->
-36.0.bcr.1, tcmalloc bumped, platforms 1.1.0, rules_cc 0.2.18; **new non-dev
-deps googleapis + grpc 1.80.0** ("grpc provides Starlark rules for compiling
+36.0.bcr.1, tcmalloc bumped, platforms 1.1.0, rules_cc 0.2.18; new non-dev
+deps googleapis + grpc 1.80.0 ("grpc provides Starlark rules for compiling
 StatusProto related code"), with `gloop/util/status:status` gaining
 `@googleapis//google/rpc:status_cc_proto` (20261006.0
 gloop/util/status/BUILD:216); grpc itself is referenced by no gloop BUILD/bzl
@@ -284,7 +286,8 @@ the pin to `20261006.0` (or at minimum `20260828.0`) in the same change.**
 Reasons: (a) the rc line was never finalized -- its branch tip is the tag; (b)
 the finals are built against exactly our abseil-cpp 20260817.0 while the rc was
 built against a patched abseil fork commit; (c) rc pins sit oddly with our OSV
-story (README.md:1135). Keeping the rc is defensible only while gloop stays the
+story (README.md:dependency-vulnerability-scanning-osv-scanner). Keeping the rc
+is defensible only while gloop stays the
 inert transitive dep it is today. One caveat, UNVERIFIED without a build:
 whether abseil's visibility grant ("so that we can give visibility into Abseil
 internals", abseil MODULE.bazel) still holds when gloop resolves above
@@ -295,18 +298,18 @@ abseil's pinned version. Alternative if googleapis/grpc are unwanted:
 
 | our helper | gloop equivalent | identical? | flag |
 |---|---|---|---|
-| ErrnoToStatus (dcfs/status.h) | PosixErrorToStatus (posixerrorspace.h:62) | no (payload vs error-space code) | project-specific meaning: backing's answer vs dcfs's own (docs/design.md); links protobuf into the daemon |
+| ErrnoToStatus (dcfs/status.h) | PosixErrorToStatus (gloop/util/status/posixerrorspace.h:62) | no (payload vs error-space code) | project-specific meaning: backing's answer vs dcfs's own (docs/design.md); links protobuf into the daemon |
 | ProducedErrnoToStatus / ProducedByDcfs / MarkProducedByDcfs | none | -- | the produced/observed distinction has no gloop carrier; keep |
-| StatusToErrno / GetErrnoFromStatus / name mapping | none (errno_mapping.h maps to canonical code and discards the number) | no | 189-call-site rewrite (127 + 40 + 22, the table above) for no gain; protobuf dep via `:status` |
-| RET_CHECK family (dcfs/ret_check.h) | gloop RET_CHECK family (ret_check.h:21-53) | purpose yes, behaviour no (ERROR log w/ stack trace, FATAL flag) | rule conflict (index-code.md:55-56) + protobuf dep; keep ours |
+| StatusToErrno / GetErrnoFromStatus / name mapping | none (gloop/util/status/errno_mapping.h maps to canonical code and discards the number) | no | 189-call-site rewrite (127 + 40 + 22, the table above) for no gain; protobuf dep via `:status` |
+| RET_CHECK family (dcfs/ret_check.h) | gloop RET_CHECK family (gloop/base/ret_check.h:21-53) | purpose yes, behaviour no (ERROR log w/ stack trace, FATAL flag) | rule conflict (docs/rules/style/no-intentional-crashes.md) + protobuf dep; keep ours |
 | CONCAT (dcfs/concat.h) | none | -- | none |
 | FixedString (dcfs/fixed_string.h) | none | -- | none |
 | RunProgram / ReadAll (dcfs/subprocess.h) | gloop/util/process:process | no | dep cost (protobuf, util/hash) + raw-syscall rule conflict; 16 include files |
 | FileDescriptor / DirFd / BorrowedFd (dcfs/fd.h) | none (no RAII fd owner in gloop) | -- | 128 include files; nothing to gain |
-| InstanceLock (dcfs/instance_lock.h) | none (bare flock wrapper) | -- | flock golden-list rule conflict (index-code.md:48-50) |
+| InstanceLock (dcfs/instance_lock.h) | none (bare flock wrapper) | -- | flock golden-list rule conflict (docs/rules/style/flock-gate.md) |
 | SyslogSink (dcfs/syslog_sink.h) | none (startup-flag stub) | -- | none |
 | dcfs/syscalls*.h | gloop/util/os/core:syscalls | no -- auto-retries EINTR | EINTR is dcfs's cancellation currency (dcfs/interrupts.h); no-retry-loops; otherwise the cheapest gloop target |
-| EscapeBytes (dcfs/escape.h) | CEscape family (`absl::CEscape` and gloop/strings/escaping.h:357-411) | no (octal vs \xNN) | names-are-bytes log format + exact inverse (index-code.md:34-36) |
+| EscapeBytes (dcfs/escape.h) | CEscape family (`absl::CEscape` and gloop/strings/escaping.h:357-411) | no (octal vs \xNN) | names-are-bytes log format + exact inverse (docs/rules/style/names-are-bytes.md) |
 | ParseProcStatus (dcfs/proc_status.h) | gloop/base/auxiliary/parsed_process_stat.h | no (/proc/stat != /status credentials) | none |
-| (wanted) gloop/thread/thread.h | -- | -- | rule conflicts: timers (threadpool.h:179, periodicclosure.h:21, fiber/sleep.h:35, base/timer.h), detached threads (thread.h:485), sleep+retry (thread.cc:550-565), FATAL (thread.cc:569-586); pthread_create banned in production (tools/banned_symbols.txt); tcmalloc+timer+tracing dep cost |
+| (wanted) gloop/thread/thread.h | -- | -- | rule conflicts: timers (gloop/thread/threadpool.h:179, gloop/thread/periodicclosure.h:21, gloop/thread/fiber/sleep.h:35, gloop/base/timer.h), detached threads (gloop/thread/thread.h:485), sleep+retry (gloop/thread/thread.cc:550-565), FATAL (gloop/thread/thread.cc:569-586); pthread_create banned in production (tools/banned_symbols.txt); tcmalloc+timer+tracing dep cost |
 | (any gloop header) | -- | -- | build-matrix gate: -fno-exceptions, -funsigned-char, clang>=21, libc++>=21, glibc>=2.39, kernel>=6.6 (enforce_gloop_support.h:31-105); our config sets neither flag |

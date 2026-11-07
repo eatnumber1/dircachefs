@@ -120,8 +120,9 @@ closure golden of (a) records.
 recorded closure.** Three reasons from evidence: (1) the existing goldens do not
 cover it -- `dcfs/shipped_deps.txt` and the `tools/licenses.json` walk cover
 only the shipped binaries (`//dcfs:main`, `//dcfs:main_static`,
-dcfs/BUILD.bazel; licenses.json:2, "deps() of every cc_binary that is not
-testonly"), so a gloop target used by a test or tool changes closure silently;
+dcfs/BUILD.bazel; tools/licenses.json:_comment, "deps() of every cc_binary that
+is not testonly"), so a gloop target used by a test or tool changes closure
+silently;
 (2) `one_copy_of_each_library` catches a *new module* in `MODULE.bazel.lock`
 (tools/repo_shape.py) but not a new *label inside a known module* (protobuf
 becoming linked is invisible: `module:protobuf` is already "linked",
@@ -147,10 +148,10 @@ version.
 
 **What a recorded-closure check would do on a bump:** the closure genquery
 output changes, `//tools:gloop_closure_*_test` fails with a diff (the
-`shipped_deps.py:35-44` comparison pattern), and the message says a changed
-closure is a deliberate edit -- same discipline as `shipped_deps` and the "the
-list only shrinks" rows. Who must react: the agent doing the pin bump. It
-must re-record the goldens, re-verify the rule checklist against the new
+`tools/shipped_deps.py:compare` comparison pattern), and the message says a
+changed closure is a deliberate edit -- same discipline as `shipped_deps` and
+the "the list only shrinks" rows. Who must react: the agent doing the pin bump.
+It must re-record the goldens, re-verify the rule checklist against the new
 closure, and -- per russ's provisional ruling -- bring a new allowlist request
 rather than working around: on the 20261006.0 bump alone, `module:googleapis`
 and `module:grpc` enter the lock with no rows in
@@ -182,9 +183,10 @@ same line numbers in 20261006.0):
   `#if defined(__EXCEPTIONS) || defined(__cpp_exceptions)` /
   `#error "Gloop does not support exceptions (use -fno-exceptions)"`
 
-README.md states the same matrix and flags (README.md:62,70,73-74,89-90:
-"`-fno-exceptions` - C++ exceptions are not supported in Gloop code",
-"`-funsigned-char` - The char type is assumed to be unsigned"). The kernel check
+gloop/README.md states the same matrix and flags
+(gloop/README.md:62,70,73-74,89-90: "`-fno-exceptions` - C++ exceptions are not
+supported in Gloop code", "`-funsigned-char` - The char type is assumed to be
+unsigned"). The kernel check
 is compile-time against the sysroot's UAPI headers (`<linux/version.h>` :23-24),
 not the runtime kernel; ours is 6.12.107 (MODULE.bazel), so it passes even
 though the *tested* kernel rule is separate (docs/rules/index-code.md).
@@ -205,8 +207,9 @@ clang 22.1.8 with C++20 and builtin libc++ (MODULE.bazel,
 `cxx_standard = {"": "c++20"}`, `llvm_version = "22.1.8"`,
 `stdlib = {"": "builtin-libc++"}`; third_party/llvm/README.md). Against the
 matrix: clang 22 >= 21 (ok), libc++ of LLVM 22 >= 21 (ok), C++20 (ok), sysroot
-glibc 2.41-12+deb13u4 (MODULE.bazel) >= 2.39 (ok), UAPI 6.12 >= 6.6 (ok). **Our
-builds use neither flag today**: grep of `.bazelrc`, `user.bazelrc`, all
+glibc 2.41-12+deb13u4 (MODULE.bazel) >= 2.39 (ok), UAPI 6.12 >= 6.6 (ok).
+
+**Our builds use neither flag today.** Grep of `.bazelrc`, `user.bazelrc`, all
 BUILD/bzl files, and the pinned compiler config files finds no occurrence -- the
 only repo hits are the queued plan step and the survey note; the fetched
 `+llvm_distribution+dcfs_llvm/bin/clang.cfg:1-6` and `clang++.cfg:1-7` set only
@@ -216,12 +219,12 @@ sysroot/lld/compiler-rt/libunwind/libc++ flags. Both can be scoped:
   per-target `copts`, e.g. dcfs/BUILD.bazel), or a `--per_file_copt`
   matching our files.
 - gloop's own compiled sources: the established per-repository scoping
-  mechanism is `--per_file_copt` with a repo pattern -- `.bazelrc:63-64` already
-  does this: `build --per_file_copt=liburing[+]/@-Wno-unused-parameter`,
+  mechanism is `--per_file_copt` with a repo pattern -- `.bazelrc:liburing`
+  already does this: `build --per_file_copt=liburing[+]/@-Wno-unused-parameter`,
   `build --per_file_copt=google_benchmark[+]/@-Wno-thread-safety-analysis`. The
   same line for `gloop[+]/` with the two flags covers gloop's `.cc` files
   without touching anything else (the `--per_file_copt` mechanics are documented
-  at .bazelrc:42-49).
+  at `.bazelrc:Warnings`).
 
 **What would break globally:** (i) exceptions are on today and `-fno-exceptions`
 is an unexecuted plan step, 25.66
@@ -255,22 +258,23 @@ already-linked module
 tools/repo_shape_libraries.txt); gloop itself is already a linked provider
 row (`module:gloop | gloop | linked | linked by dcfs`, :52) and already declared
 (`"@@gloop+": "Apache-2.0"`, tools/licenses.json; Apache-2.0 read from
-`LICENSE:2-3` "Apache License Version 2.0, January 2004"; docs/licenses.md).
-**No new library, no new licence, no SBOM edit for an abseil-only gloop
-target.** By contrast, an allowlist of `gloop/util/status:*` (or anything whose
-closure reaches `:status`) links the protobuf runtime into the consumer:
-protobuf is BSD-3-Clause and already declared (`"@@protobuf+": "BSD-3-Clause"`,
-licenses.json:7; docs/licenses.md) but is *not* in pins.json's `shipped`
-section (tools/sbom/pins.json), so linking it into a shipped binary
-triggers edits; and on the 20261006.0 pin `:status` adds
-`@googleapis//google/rpc:status_cc_proto` (gloop/util/status/BUILD:216), whose
-label and licence are unverified (not read).
+`gloop/LICENSE:2-3` "Apache License Version 2.0, January 2004";
+docs/licenses.md). **No new library, no new licence, no SBOM edit for an
+abseil-only gloop target.** By contrast, an allowlist of `gloop/util/status:*`
+(or anything whose closure reaches `:status`) links the protobuf runtime into
+the consumer: protobuf is BSD-3-Clause and already declared
+(`"@@protobuf+": "BSD-3-Clause"`, tools/licenses.json:decl; docs/licenses.md)
+but is *not* in pins.json's `shipped` section (tools/sbom/pins.json), so
+linking it into a shipped binary triggers edits; and on the 20261006.0 pin
+`:status` adds `@googleapis//google/rpc:status_cc_proto`
+(gloop/util/status/BUILD:216), whose label and licence are unverified (not
+read).
 
 **Checks a new linked dep triggers, and the edit each demands:**
 - `//tools:shipped_deps_test` (only for shipped binaries): row in
   `dcfs/shipped_deps.txt` + `shipped` entry in tools/sbom/pins.json
-  (dcfs/shipped_deps.txt; pins.json:2 "tools/sbom/sbom_test.py fails when a
-  pin has no entry here").
+  (dcfs/shipped_deps.txt; tools/sbom/pins.json:_comment
+  "tools/sbom/sbom_test.py fails when a pin has no entry here").
 - `//tools:gpl_link_test`: a `decl` line in tools/licenses.json for every new
   label in the walk -- "A label with no declared licence is a failure (declare
   it)" (docs/licenses.md; how-to at :449-453); gloop and abseil already
@@ -317,7 +321,7 @@ SBOM rows), `decision` (russ: date + quote).
 | (a) how to enforce | Not by visibility: gloop's packages are `public` by their own BUILD files and Bazel has no downstream tightening; a root-module patch/override is mechanically possible but is exactly the carried patch F115 rejects. Enforce with the existing genquery-golden-test pattern: `rdeps` golden of every first-party target reaching `@gloop//...` + a pipe-row allowlist file in repo_shape list style | gloop/util/gtl/BUILD:20-24; gloop/BUILD:39-41; docs/plan/phases/25-style-convergence.md; dcfs/BUILD.bazel; tools/shipped_deps.py; tools/repo_shape.py | Do you want the allowlist at target granularity (precise, more rows) or package granularity (fewer rows, looser)? |
 | (b) closure | `gtl:interval` -- the smallest credible target -- still closes over many abseil+gloop targets (not counted) (strings, cord, crc32c, str_format_internal, synchronization -> absl/time), no protobuf/tcmalloc; hand-walking is unreliable, so the check should record and verify each allowlisted target's closure golden (`bazel query deps(...)`) | gloop/util/gtl/BUILD:289-301; absl/strings/BUILD.bazel:677-719 (:717 gloop dep, :732 synchronization); absl/synchronization/BUILD.bazel:72-76; docs/rules/index-code.md | Approve closure-golden verification as part of the allowlist rule, or rely on shipped-binary goldens only (which miss test/tool-only use)? |
 | (c) pin bump | Deps change between pins in both directions: `:status` lost `raw_logging_internal` and gained `@googleapis//...` (a new repository); `interval` and `os/core` are unchanged -- but the module graph under them moved (abseil 20260107.1->20260817.0, +googleapis +grpc). A recorded-closure check fails on the bump; the bumper must re-record and re-request if a boundary is crossed; googleapis/grpc have no one-copy rows today and unread licences | gloop/util/status/BUILD:191-216 vs :194-220; gloop-bcr-MODULE.bazel:7-8 vs gloop-bcr-MODULE-20261006.0:7-8,19-22; tools/repo_shape_libraries.txt | Should a bump that changes any allowlisted closure automatically reopen the request with you, per your provisional ruling? |
-| (d) flags | Guard requires clang>=21, C++20, kernel>=6.6 (compile-time vs UAPI), libc++>=21, glibc>=2.39, `-funsigned-char`, `-fno-exceptions`; 484/487 headers include it, so only gloop-including TUs need the flags; our toolchain satisfies every version bound but sets **neither flag** (no occurrence in .bazelrc, BUILD/bzl, or the pinned clang.cfg/clang++.cfg); per-target `copts` + a `gloop[+]/` `per_file_copt` (the existing liburing/google_benchmark pattern) applies them scoped; global application is deferred plan 25.66 and would need its exception audit plus would flip char signedness in all third-party TUs | gloop/enforce_gloop_support.h:35-105; README.md:84-90; MODULE.bazel; .bazelrc:42-49,63-64; docs/plan/phases/25-style-convergence.md; dcfs_llvm bin/clang.cfg:1-6, clang++.cfg:1-7 | Scoped flags now vs. folding gloop's flags into 25.66's global decision -- which ordering do you want? |
+| (d) flags | Guard requires clang>=21, C++20, kernel>=6.6 (compile-time vs UAPI), libc++>=21, glibc>=2.39, `-funsigned-char`, `-fno-exceptions`; 484/487 headers include it, so only gloop-including TUs need the flags; our toolchain satisfies every version bound but sets **neither flag** (no occurrence in .bazelrc, BUILD/bzl, or the pinned clang.cfg/clang++.cfg); per-target `copts` + a `gloop[+]/` `per_file_copt` (the existing liburing/google_benchmark pattern) applies them scoped; global application is deferred plan 25.66 and would need its exception audit plus would flip char signedness in all third-party TUs | gloop/enforce_gloop_support.h:35-105; gloop/README.md:84-90; MODULE.bazel; .bazelrc:Warnings,liburing; docs/plan/phases/25-style-convergence.md; dcfs_llvm bin/clang.cfg:1-6, clang++.cfg:1-7 | Scoped flags now vs. folding gloop's flags into 25.66's global decision -- which ordering do you want? |
 | (e) one-copy/licences | An abseil-only gloop target adds no library, no licence row, no SBOM edit (abseil and gloop already linked rows and declared, Apache-2.0 both); a `:status`-reaching target links protobuf (declared BSD-3-Clause but not in pins.json `shipped`) and, on the new pin, googleapis (undeclared, licence unverified). Per request: shipped_deps.txt row + pins.json entry + licenses.json decl + repo_shape_libraries row (+ one_copy row if a second linked provider) + a docs/rules/licenses/_sections.md row | tools/repo_shape_libraries.txt; tools/licenses.json; tools/sbom/pins.json; docs/licenses.md; docs/rules/licenses/_sections.md | None blocking for abseil-only targets; for anything reaching `:status`, want me to read googleapis/grpc licences before the first such request? (unverified today) |
 | (f) request cost | One request ~ two genqueries + a closure-vs-rules read + the row edits the existing tests already demand; scriptable except the rules read and your approval; proposed fields: id, pin (tag+sha), gloop target(s), recorded closure, dependents, flag plan, rules checklist, edits carried, decision | dcfs/BUILD.bazel; tools/BUILD.bazel; tools/banned_symbols.txt; docs/rules/style/one-copy-of-each-library.md | Ratify the request template above as the form allowlist requests must arrive in |
 
@@ -368,7 +372,7 @@ Delegated: none (the brief names no delegation lane).
      that is not testonly," which the rule does not implement. The report quotes
      that comment without flagging the mismatch.
    - Correction: state the real walk scope and flag the stale comment in
-     `licenses.json:2`.
+     `tools/licenses.json:_comment`.
 
 3. (c) "gloop's BUILD is byte-identical."
    - Found: only the `interval` and `os/core` target blocks are identical across
@@ -392,13 +396,14 @@ Delegated: none (the brief names no delegation lane).
 5. **(d) omission: gloop's own `.bazelrc`.** The report says "nothing in gloop's
    BUILD files sets these flags." That is true for BUILD and `.bzl` files, but
    it omits gloop's root `.bazelrc`.
-   - Found: `.bazelrc:9` is
-     `build --copt=-fno-exceptions --host_copt=-fno-exceptions`. `.bazelrc:12`
-     is `build --copt=-funsigned-char --host_copt=-funsigned-char`. `.bazelrc:2`
-     sets `-std=c++20`.
+   - Found: `gloop/.bazelrc:9` is
+     `build --copt=-fno-exceptions --host_copt=-fno-exceptions`.
+     `gloop/.bazelrc:12` is
+     `build --copt=-funsigned-char --host_copt=-funsigned-char`.
+     `gloop/.bazelrc:2` sets `-std=c++20`.
    - Whether our build reads a dependency's `.bazelrc` is UNVERIFIED: Bazel's
      docs were not read in this pass.
-   - Correction: cite `.bazelrc:9,12` and say the flags come from gloop's
+   - Correction: cite `gloop/.bazelrc:9,12` and say the flags come from gloop's
      `.bazelrc`, which our build does not read (to be confirmed against the
      Bazel docs).
 
@@ -425,11 +430,12 @@ Delegated: none (the brief names no delegation lane).
    paths" is cited to `docs/rules/index-code.md`.
    - Found: `docs/rules/index-code.md` has no EINTR rule. "EINTR" appears only
      in `docs/testing.md` and `docs/coverage.md`, and no rule
-     file contains it. The "paths" rule sits at `index-code.md:37-39`, outside
-     the cited range. The other items (timers, crashes, retries, raw syscalls)
-     are at `:44-76`.
+     file contains it. The "paths" rule sits at
+     `docs/rules/style/no-paths-after-startup.md`, outside the cited range. The
+     other items (timers, crashes, retries, raw syscalls) are at `:44-76`.
    - Correction: drop EINTR from the rule list, or cite `docs/testing.md` as a
-     test concern rather than a rule. Cite paths at `:37-39`.
+     test concern rather than a rule. Cite paths at
+     `docs/rules/style/no-paths-after-startup.md`.
 
 #### Confirmed and supplementary notes
 
@@ -463,7 +469,8 @@ Delegated: none (the brief names no delegation lane).
   `tools/banned_symbols.txt` would match nothing under
   `-fno-exceptions`. Nothing was built.
 - That `--per_file_copt=gloop[+]/@...` works. The repo uses the same syntax for
-  `liburing` and `google_benchmark` only (`.bazelrc:63-64`), so it is untested.
+  `liburing` and `google_benchmark` only (`.bazelrc:google_benchmark`), so it is
+  untested.
 - The googleapis label and its licence (`gloop/util/status/BUILD:216`), and the
   grpc licence.
 - Survey lines `250-260` and `300-315`, which I did not re-read in this pass.
