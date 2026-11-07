@@ -721,6 +721,8 @@ TEST_F(BackingTest, FsyncDirFdReportsTheFsyncsFailure) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, syscalls::dup(SourceFd()));
   EXPECT_THAT(FsyncDirFd(source, false), IsOk());
   EXPECT_THAT(FsyncDirFd(source, true), IsOk());
+  // procfs has no export operations, so name_to_handle_at fails with
+  // EOPNOTSUPP there (see file_handle_test.cc).
   ASSERT_OK_AND_ASSIGN(FileDescriptor proc,
                        Openat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY));
   absl::Status failed = FsyncDirFd(proc, false);
@@ -1078,13 +1080,11 @@ TEST_F(BackingTest, StartRefusesARootWithAnotherBirthTime) {
               StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
-// The root check's other branches (found by land's diff_coverage when the
-// check moved in S7): a generation of 0 on either side is unknown and
-// agrees, two known generations must be equal, a root row without a handle
+// The root check's other branches: a generation of 0 on either side is unknown
+// and agrees, two known generations must be equal, a root row without a handle
 // is accepted, a handle that differs is refused, and the refusal names an
-// unknown birth time as such. Three tests reach the error paths: a root row
-// that is missing, a stored handle that cannot be read, and a source that
-// cannot name handles.
+// unknown birth time as such. The last three reach the check's error
+// returns.
 class RootCheckTest : public BackingTest {
  protected:
   static constexpr uint64_t kGen = 5;
@@ -1101,6 +1101,8 @@ class RootCheckTest : public BackingTest {
     return CheckRootMatchesCache(ctx_, fd_, root_, "cache.db");
   }
 
+  // Foreign keys are off in the scripts that write what dcfs never would
+  // (a device id no filesystems row has, a deleted root), as fsck_test does.
   void Sql(const std::string &sql) {
     ASSERT_THAT(db_.ExecScript(sql), IsOk()) << sql;
   }
@@ -1146,6 +1148,7 @@ TEST_F(RootCheckTest, AnotherHandleIsRefused) {
 
 TEST_F(RootCheckTest, ARefusalNamesAnUnknownBirthTime) {
   root_.btime = std::nullopt;
+  // Unknown birth times agree, so the inode is what differs.
   Sql(
       absl::StrCat("UPDATE inodes SET btime_s = NULL, btime_ns = NULL, "
                    "backing_ino = backing_ino + 1 WHERE id = ",
