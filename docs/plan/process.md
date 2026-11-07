@@ -1399,12 +1399,15 @@ its observability merged.
   built from a workspace's `.claude/settings.json` stays ruled out. The Gemini
   CLI's own trust prompt is an exception russ made
   ([the Gemini CLI may skip its trust prompt](/docs/rules/process/no-trust-gate-bypass-gemini-cli.md)).
-- **The Gemini CLI may run with `--skip-trust`** (russ, 2026-11-07: "You may
-  use --skip-trust"; his message wrote the two hyphens as one dash), the flag
-  that skips its directory-trust prompt (`gemini --help`, Gemini CLI 0.63.0:
-  "Trust the current workspace for this session"). It is for Erlang's Gemini
-  CLI backend. The exception is scoped: it applies to the Gemini CLI only.
-  Claude Code's trust of a lane stays russ's, given by him in person as
+- **The Gemini CLI may run with its workspace trusted for that run** (russ,
+  2026-11-07: "You may use --skip-trust"; his message wrote the two hyphens as
+  one dash): by `--skip-trust` (`gemini --help`, Gemini CLI 0.63.0: "Trust the
+  current workspace for this session.") or by `GEMINI_CLI_TRUST_WORKSPACE=true`,
+  which is all the flag does (the CLI's bundle, 0.63.0). (Main's relay,
+  2026-11-07:) he gave it for Erlang's Gemini CLI backend; it covers the Gemini
+  CLI only. (Reading, not russ's words:) trust that outlives the run, such as an
+  entry in `~/.gemini/trustedFolders.json`, is not covered, and every other
+  CLI's trust, Claude Code's included, stays russ's, given in person as
   [no way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
   says.
 - **Keys stay on this machine** (russ, 2026-11-04, asked by Main where the

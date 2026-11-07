@@ -146,9 +146,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   the trust flag and no `--allowedTools` or `--settings` carrying those rules
   (russ, 2026-10-28); a fixed tool list per role is outside the ruling (russ,
   2026-11-06). [process](/docs/rules/process/no-trust-gate-bypass.md)
-- The Gemini CLI may run with `--skip-trust` (russ, 2026-11-07: "You may use
-  --skip-trust"); an exception for that CLI only, and Claude Code's lane trust
-  stays russ's.
+- The Gemini CLI may run with its workspace trusted for that run, by
+  `--skip-trust` or the variable it sets (russ, 2026-11-07: "You may use
+  --skip-trust"); not a lasting trust entry, and every other CLI's trust, Claude
+  Code's included, stays russ's.
   [process](/docs/rules/process/no-trust-gate-bypass-gemini-cli.md)
 - Main sends russ a push notification only for an event that needs him: a stall
   only he can fix, a denial or decision only he can clear, a broken main, a pool
