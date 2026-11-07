@@ -48,7 +48,7 @@ slices; this effort carries them on.
    [btime design](/docs/plan/notes/btime-design-2026-11-02.md)'s section 6
    order; then the P6 remainder: S6 (T3 crash cases, with Gray where a crash
    case touches the protocol), W (whiteout, row F321) and E (ENOSPC/EDQUOT
-   during a rename, row F330). S4, S5 and F332 S0b and S1 are merged (the
+   during a rename, row F330). P6-S4, P6-S5 and F332 S0b and S1 are merged (the
    [trial evidence packet](/docs/plan/notes/p6-trial-evidence-2026-11-04.md),
    section 1).
 2. Rows F475 (R13 across directories), F487 (extra backing reads after a
