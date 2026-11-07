@@ -182,6 +182,18 @@ class DrawsTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 pool_draws.draws(self.root, NOW, hours=6)
 
+    def test_an_unknown_backend_is_a_note_and_the_rest_still_counts(self):
+        run(self.root, "12.1", [session("gemini-3.8-flash-high", 5)], 1, 2)
+        run(self.root, "12.2", [session("gemini-3.8-flash-high", 5,
+                                        backend="teleporter")], 1, 2)
+        notes = []
+
+        draws = pool_draws.draws(self.root, NOW, hours=6, notes=notes)
+
+        self.assertEqual([d["run"] for d in draws], ["12.1"])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("12.2", notes[0])
+
     def test_a_run_with_no_step_keeps_the_name_and_a_null_step(self):
         run(self.root, "sub-orchestrator-1d",
             [session("gemini-3.8-flash-high", 5)], 1, 2)
