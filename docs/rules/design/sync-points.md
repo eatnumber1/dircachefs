@@ -22,8 +22,8 @@ point, and no `syncfs`.
 
 `backing::SyncBacking`: `syncfs(2)` on every mount fd, each checked for the
 two known successes that made nothing durable (a filesystem that went
-read-only during the run, and a stopped ext4 on Linux 6.12, whose root then
-fails `fsync(2)`: [A crashed backing
+read-only during the run, and a stopped ext4 on Linux 6.12 or a stopped
+f2fs, whose root then fails `fsync(2)`: [A crashed backing
 filesystem](#a-power-loss-or-kernel-crash)), then, if all succeeded, empty
 the dirty set in one transaction, except inodes with an open outstanding
 (the kernel may still be writing to them, or reading them, through
