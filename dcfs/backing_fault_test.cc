@@ -632,7 +632,7 @@ class ProbeCapture final : public ProtocolEvents {
 
 // Birth-time design note T21 (C8): the probe a resolve reports carries no
 // birth time the backing did not report: on a poisoned statx its btime is
-// 0,0. Today ProbeOf copies the dummy.
+// 0,0 and btime_known is false: ProbeOf must not copy the dummy.
 TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
   ASSERT_THAT(Id("file"), IsOk());
   ASSERT_THAT(cache::MarkUnknown(ctx_, cache::kRootInode,
