@@ -3,11 +3,11 @@
 key out of the sandbox. A fake upstream stands in for api.anthropic.com; no
 test reaches the network or holds a real key."""
 
+import contextlib
 import datetime
 import http.client
-import json
-import contextlib
 import io
+import json
 import os
 import selectors
 import socket
@@ -149,7 +149,7 @@ class ProxyCase(unittest.TestCase):
 
     def post(self, proxy, path="/v1/messages?beta=true", token=None,
              body=None, headers=None):
-        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port)
         data = json.dumps(body or BODY)
         send = {"content-type": "application/json",
                 "x-api-key": proxy.token if token is None else token}
@@ -162,8 +162,7 @@ class ProxyCase(unittest.TestCase):
 
     def raw(self, proxy, data):
         """Sends raw bytes; returns the reply's first line."""
-        with socket.create_connection(("127.0.0.1", proxy.port),
-                                      timeout=10) as sock:
+        with socket.create_connection(("127.0.0.1", proxy.port)) as sock:
             sock.sendall(data)
             return sock.makefile("rb").readline().decode()
 
@@ -396,6 +395,17 @@ class KeyLeakTest(ProxyCase):
             proxy = self.start()
             self.assertIsNone(proxy.read_key(), repr(bad))
 
+    def test_a_failed_request_prints_one_line_and_no_exception_text(self):
+        proxy = self.start()
+        err = io.StringIO()
+        with mock.patch.object(api_proxy.Handler, "parse_request",
+                               side_effect=ValueError(SENTINEL)), \
+                contextlib.redirect_stderr(err):
+            self.raw(proxy, b"POST /v1/messages HTTP/1.1\r\n\r\n")
+            proxy.stop()
+
+        self.assertEqual(err.getvalue(), "dcfs-api-proxy: a request failed\n")
+
     def test_an_internal_error_prints_no_exception_text(self):
         proxy = self.start()
         proxy.prices = None  # makes the handler raise on `in`
@@ -448,7 +458,7 @@ class FailurePathTest(ProxyCase):
         proxy = self.start()
         text = ('{"model": "claude-new-9", "model": "claude-opus-5-5", '
                 '"max_tokens": 10}')
-        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port)
         conn.request("POST", "/v1/messages", body=text, headers={
             "x-api-key": proxy.token, "content-type": "application/json"})
         conn.getresponse().read()
@@ -490,8 +500,7 @@ class FailurePathTest(ProxyCase):
     def test_a_client_that_disconnects_is_still_charged(self):
         self.upstream.body = SSE + "x" * 2_000_000
         proxy = self.start()
-        with socket.create_connection(("127.0.0.1", proxy.port),
-                                      timeout=10) as sock:
+        with socket.create_connection(("127.0.0.1", proxy.port)) as sock:
             data = json.dumps(BODY)
             sock.sendall(("POST /v1/messages HTTP/1.1\r\nx-api-key: %s\r\n"
                           "Content-Length: %d\r\n\r\n%s"
@@ -611,7 +620,7 @@ class FailurePathTest(ProxyCase):
         self.upstream.headers = {"retry-after": "7", "x-should-retry": "true",
                                  "set-cookie": "no"}
         proxy = self.start()
-        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port)
         conn.request("POST", "/v1/messages",
                      body=json.dumps(BODY),
                      headers={"x-api-key": proxy.token})
@@ -835,7 +844,13 @@ class ReserveTest(ProxyCase):
 class ClientBoundTest(ProxyCase):
 
     def test_a_silent_client_is_dropped_by_a_socket_timeout(self):
-        self.assertGreater(api_proxy.Handler.timeout, 0)
+        # A short timeout so the test is quick; the client waits for the
+        # close with no timeout of its own.
+        with mock.patch.object(api_proxy.Handler, "timeout", 0.05):
+            proxy = self.start()
+            with socket.create_connection(("127.0.0.1", proxy.port)) as sock:
+                self.assertEqual(sock.recv(100), b"")
+        self.assertEqual(self.upstream.requests, [])
 
     def test_connections_beyond_the_cap_are_dropped(self):
         proxy = self.start()
@@ -855,7 +870,7 @@ class LifetimeTest(ProxyCase):
         proxy.stop()
 
         with self.assertRaises(OSError):
-            http.client.HTTPConnection("127.0.0.1", port, timeout=2).request(
+            http.client.HTTPConnection("127.0.0.1", port).request(
                 "POST", "/v1/messages")
 
     def test_the_serve_loop_waits_with_no_timeout(self):
