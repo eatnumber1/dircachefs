@@ -16,8 +16,12 @@ stderr when not. Nothing running is ever stopped: the check is made at
 dispatch only.
 
 A pool with a pace target (kind weekly, monthly or daily) admits a job when
-the burn over the last hour plus the job's own expected rate fits the budget
-rate, (target - used) / hours to the reset, both in points an hour. A pace
+the burn over the last six hours plus the job's own expected rate fits the
+budget rate, (target - used) / hours to the reset, both in points an hour. A
+pool's `reserve`, in points, is taken off its target at the start of the week
+and shrinks to nothing at the reset (russ's reserve on the Claude week); a
+pool at or past that ceiling refuses every job, a deciding review included,
+which skips only the burn-rate refusal. A pace
 pool with no reading of the last day is no answer and refuses
 (docs/rules/process/fail-no-answer.md). A pool with a `concurrency` key
 admits a job only while fewer jobs run on its `providers` than that. A
@@ -44,7 +48,13 @@ DEFAULT_TARGET = 95
 # The names the claude backend takes besides claude-* ids (foreman.py,
 # CLAUDE_MODEL_ALIASES).
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
-BURN_WINDOW = datetime.timedelta(hours=1)
+# The meters move in whole points (Claude week: 100 of its 105 changes in the
+# history are +1, one about every 1.09 hours), so a window of an hour reads 0
+# or 2 where the burn is 1 (17% of its one-hour windows read 0); six hours is
+# within 1/6 point an hour of the truth.
+BURN_WINDOW = datetime.timedelta(hours=6)
+# A weekly pool's length, over which a reserve shrinks to nothing.
+WEEK_HOURS = 168.0
 # A reading older than this says nothing of the pool now.
 STALE = datetime.timedelta(days=1)
 
@@ -80,10 +90,16 @@ def mark_entry(model):
 
 
 def pools_of(model, pools):
-    """The pools whose `providers` list the provider of `model`."""
+    """The pools whose `providers` list the provider of `model`, or whose
+    `routes` name a prefix of its entry: agy serves the Gemini models and
+    the Claude and GPT models from two weekly meters, so the provider `agy`
+    cannot tell the pools apart (`agy/gemini`, `agy/claude`, `agy/gpt`)."""
     provider = provider_of(model)
+    entry = model.strip().lower()
     return [pool for pool in pools if provider in
-            [name.lower() for name in pool.get("providers", ())]]
+            [name.lower() for name in pool.get("providers", ())]
+            or any(entry.startswith(route.lower())
+                   for route in pool.get("routes", ()))]
 
 
 def running_models(proc_root, exclude):
@@ -173,6 +189,17 @@ def flag_values(argv, names):
     return values
 
 
+def pool_target(pool, resets, now):
+    """The percent `pool` may reach by its reset: its `target` (default 95)
+    less its `reserve`, in points, scaled by the share of the week left, so
+    the reserve is whole at the start of the week and gone at the reset."""
+    target = pool.get("target", DEFAULT_TARGET)
+    reserve = pool.get("reserve", 0)
+    hours = (parse_time(resets) - now).total_seconds() / 3600.0
+    left = min(max(hours / pool.get("period_hours", WEEK_HOURS), 0.0), 1.0)
+    return target - reserve * left
+
+
 def budget_rate(used, target, resets, now):
     """Points an hour a pool may still burn to be at `target` at its reset:
     (target - used) / hours to `resets`, 0 when it is past the target or the
@@ -191,8 +218,8 @@ def pool_readings(history, pool):
 
 
 def burn_rate(history, pool, now):
-    """Points an hour `pool` rose over the last hour, or None when fewer than
-    two readings fall in the window. A drop (a reset) starts it afresh."""
+    """Points an hour `pool` rose over the last six hours, or None when fewer
+    than two readings fall in the window. A drop (a reset) starts it afresh."""
     start = now - BURN_WINDOW
     rows = [row for row in pool_readings(history, pool)
             if start <= parse_time(row["when"]) <= now]
@@ -259,9 +286,14 @@ def budget_refusal(pool, history, job, now):
     if not latest.get("resets"):
         return ("the last reading of %s names no reset time, which is no "
                 "answer: refused" % name)
-    budget = budget_rate(latest["used_pct"], pool.get("target",
-                                                      DEFAULT_TARGET),
-                         latest["resets"], now)
+    ceiling = pool_target(pool, latest["resets"], now)
+    if latest["used_pct"] >= ceiling:
+        return ("%s is at %.1f%%, at its ceiling of %.1f%% (the target "
+                "less the reserve): refused" % (name, latest["used_pct"],
+                                                ceiling))
+    if job.get("deciding"):
+        return None
+    budget = budget_rate(latest["used_pct"], ceiling, latest["resets"], now)
     burn = burn_rate(history, name, now) or 0.0
     cost = job.get("cost_rate", 0.0)
     if burn + cost > budget + 1e-9:
@@ -272,6 +304,9 @@ def budget_refusal(pool, history, job, now):
 
 def admit(pool, history, job, running, queued, now):
     """Whether `job` may start in `pool` now: a Decision."""
+    # A deciding review gates a landing and skips the burn-rate refusal (it
+    # waits for a concurrency limit and for a better priority like any job),
+    # but never the ceiling: the reserve is russ's.
     reason = (concurrency_refusal(pool, running)
               or priority_refusal(pool, job, queued)
               or budget_refusal(pool, history, job, now))
@@ -403,7 +438,7 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     now = (parse_time(args.now) if args.now
            else datetime.datetime.now(datetime.timezone.utc))
     job = {"priority": args.priority, "cost_rate": args.cost_rate,
-           "queued_at": args.queued_at}
+           "queued_at": args.queued_at, "deciding": args.deciding}
     running = list(args.running)
     if args.running_from_proc:
         running += running_models(
