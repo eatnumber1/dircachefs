@@ -11,8 +11,10 @@ HOURS hours:
 was written, or `end` less the sessions' durations where the run has none.
 `step` is the plan step the run's name starts with, null for a run that
 names none. Tokens are the ledger's count (cost_data.tokens_of_session). A
-free or local model draws no pool and is left out; a tokens.json that
-cannot be read is a note on stderr.
+free or local model draws no pool and is left out. A run still going has no
+tokens.json and is not seen; a tokens.json that cannot be read, or is not of
+the shape foreman writes, is dropped whole with a note on stderr, and so is a
+missing runs directory.
 """
 
 import argparse
@@ -32,7 +34,9 @@ STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 def agent_of(session):
     """The backend agent column of a session, as cost_data.pool_label wants
-    it: a session with a list price is a claude one."""
+    it. tokens.json does not record the backend, so it is guessed: a session
+    with a list price is a claude one, a model with a route (`a/b`) an
+    opencode one, any other an agy one."""
     if "cost_usd" in session:
         return cost_data.CLAUDE_AGENT
     return "opencode" if "/" in session["model"] else "agy"
@@ -43,42 +47,62 @@ def stamp(seconds):
         seconds, datetime.timezone.utc).strftime(STAMP)
 
 
+def run_draws(runs, name, notes):
+    """The draws of the run `name` as [(pool, tokens)], plus its start and
+    end times; None where the run has no readable tokens.json."""
+    path = os.path.join(runs, name, "tokens.json")
+    end = os.path.getmtime(path)
+    with open(path, encoding="utf-8") as f:
+        sessions = json.load(f)["sessions"]
+    if not isinstance(sessions, list):
+        raise TypeError("sessions is not a list")
+    before = os.path.join(runs, name, "usage.before")
+    if os.path.isfile(before):
+        start = os.path.getmtime(before)
+    else:
+        start = end - sum(s.get("duration_s") or 0 for s in sessions)
+    pools = {}
+    for session in sessions:
+        pool = cost_data.pool_label(agent_of(session), session["model"])
+        if pool == cost_data.UNPOOLED:
+            continue
+        total = cost_data.tokens_of_session(session)["total"]
+        if total is None:
+            notes.append("%s: a %s session reports no token count"
+                         % (path, session["model"]))
+            continue
+        pools[pool] = pools.get(pool, 0) + total
+    return sorted(pools.items()), start, end
+
+
 def draws(runs, now, hours, notes=None):
     """The draws of the runs in `runs` that ended in the last `hours` hours
-    before `now`: a list of {pool, run, step, start, end, tokens}."""
+    before `now` (a timezone-aware time): a list of {pool, run, step,
+    start, end, tokens}, in run then pool order.
+
+    A run still going has no tokens.json and is not seen. A tokens.json
+    that cannot be read, or is not of the shape foreman writes, is dropped
+    whole with a note, and so is a missing `runs` directory.
+    """
     notes = [] if notes is None else notes
     since = now.timestamp() - hours * 3600
     found = []
-    for name in sorted(os.listdir(runs)):
+    try:
+        names = sorted(os.listdir(runs))
+    except OSError as e:
+        notes.append("%s: %s" % (runs, type(e).__name__))
+        return found
+    for name in names:
         path = os.path.join(runs, name, "tokens.json")
-        if not os.path.isfile(path):
-            continue
-        end = os.path.getmtime(path)
-        if end < since:
+        if not os.path.isfile(path) or os.path.getmtime(path) < since:
             continue
         try:
-            with open(path, encoding="utf-8") as f:
-                sessions = json.load(f)["sessions"]
-        except (OSError, ValueError, KeyError) as e:
+            pools, start, end = run_draws(runs, name, notes)
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError) as e:
             notes.append("%s: %s" % (path, type(e).__name__))
             continue
-        before = os.path.join(runs, name, "usage.before")
-        if os.path.isfile(before):
-            start = os.path.getmtime(before)
-        else:
-            start = end - sum(s.get("duration_s") or 0 for s in sessions)
-        pools = {}
-        for session in sessions:
-            pool = cost_data.pool_label(agent_of(session), session["model"])
-            if pool == cost_data.UNPOOLED:
-                continue
-            total = cost_data.tokens_of_session(session)["total"]
-            if total is None:
-                notes.append("%s: a %s session reports no token count"
-                             % (path, session["model"]))
-                continue
-            pools[pool] = pools.get(pool, 0) + total
-        for pool, tokens in sorted(pools.items()):
+        for pool, tokens in pools:
             found.append({"pool": pool, "run": name,
                           "step": base.base_step(name), "start": stamp(start),
                           "end": stamp(end), "tokens": tokens})

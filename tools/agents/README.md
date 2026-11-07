@@ -1328,7 +1328,11 @@ written; `start` is the time `usage.before` was written, else `end` less the
 sessions' durations. `step` is the plan step the run's name starts with, null
 for a run named otherwise. `tokens` is the ledger's count, cache reads
 included, so compare it between runs of one pool, not between pools. A free
-or local model draws no pool and is left out.
+or local model draws no pool and is left out. A run still going has no
+`tokens.json` and is not seen; a file that is unreadable or of another shape
+is dropped whole with a note on stderr, as is a missing runs directory. The
+backend of a session is not in `tokens.json`, so the pool is guessed from the
+model and a list price (`agent_of`).
 
 ## review_verdict
 
