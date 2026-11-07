@@ -47,15 +47,23 @@ def run(root, name, sessions, ended_hours_ago, started_hours_ago=None):
 
 class AgentOfTest(unittest.TestCase):
 
-    def test_the_backend_is_the_one_foreman_recorded(self):
-        for extra in ({}, {"cost_usd": 1.0},
-                      {"cost_usd": 1.0, "backend": "opencode"}):
-            found = session("glm-5", 1, **extra)
+    def test_the_pool_of_each_kind_of_session_record(self):
+        # A record with no "backend" is every claude and agy session and
+        # every file written before foreman recorded one: foreman reads it as
+        # claude when it has a cost_usd, else agy.
+        for model, extra, pool in (
+                ("gemini-3-pro", {}, "Gemini week"),
+                ("claude-sonnet-5-5", {"cost_usd": 1.0}, "Claude week"),
+                ("claude-sonnet-5-5", {}, "agy Claude/GPT week"),
+                ("opencode-go/glm-5", {"cost_usd": 1.0}, "OpenCode Go week"),
+                ("opencode-go/glm-5",
+                 {"cost_usd": 1.0, "backend": "opencode"},
+                 "OpenCode Go week")):
+            found = session(model, 1, **extra)
 
             self.assertEqual(
-                pool_draws.agent_of(found),
-                cost_data.BACKEND_AGENTS[foreman.session_backend(found)],
-                extra)
+                cost_data.pool_label(pool_draws.agent_of(found), model),
+                pool, (model, extra))
 
     def test_an_opencode_session_draws_the_go_pool(self):
         found = session("opencode-go/glm-5", 1, cost_usd=1.0,

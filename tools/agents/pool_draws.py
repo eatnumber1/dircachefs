@@ -12,6 +12,8 @@ was written, or `end` less the sessions' durations where the run has none
 (an upper bound on the span: the sessions may have run at once).
 `step` is the plan step the run's name starts with, null for a run that
 names none. Tokens are the ledger's count (cost_data.tokens_of_session). A
+session's backend is the one foreman recorded; with none recorded it is claude
+if the session has a cost_usd, else agy (foreman.session_backend). A
 free or local model draws no pool and is left out. A run still going has no
 tokens.json and is not seen; a tokens.json that cannot be read, or is not of
 the shape foreman writes, is dropped whole with a note on stderr, and so is a
@@ -67,11 +69,10 @@ def read_sessions(path):
 
 
 def run_draws(path, notes):
-    """The draws of the run whose tokens.json is `path` as
-    ([(pool, tokens)], start, end). It
-    raises OSError or ValueError for a tokens.json it cannot read or whose
-    shape is not foreman's; `notes` gets a note per session without a token
-    count, only for a run that is read."""
+    """The draws of the run whose tokens.json is `path`, as
+    ([(pool, tokens)], start, end). It raises OSError or ValueError for a
+    tokens.json it cannot read or whose shape is not foreman's; `notes` gets
+    a note per session without a token count, only for a run that is read."""
     end = os.path.getmtime(path)
     sessions = read_sessions(path)
     before = os.path.join(os.path.dirname(path), "usage.before")
