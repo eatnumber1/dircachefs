@@ -20,6 +20,7 @@ stay local. Handoffs are dated snapshots, not replacements for current rules.
 | failure-detection | Toueg (foreman-22; sub-foreman of Hopper) |
 | namespace (was trial) | Liskov (was foreman-7; sub-foreman of Brooks from 2026-11-06) |
 | tests | Hoare (was foreman-8) |
+| external-suites | McKeeman (foreman-21; sub-foreman of Hoare; from 2026-11-07) |
 | containment | Dijkstra (was foreman-9) |
 | tracing | Floyd (was foreman-10) |
 | observability | Lamport (was foreman-11) |
