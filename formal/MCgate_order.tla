@@ -1,0 +1,10 @@
+\* SPDX-License-Identifier: MIT
+------------------------------ MODULE MCgate_order ------------------------------
+EXTENDS gate_order, TLC
+(***************************************************************************)
+(* Finite scopes, not deployment limits: two units, a land that needs both *)
+(* (the full claim of a presubmit) and two small claims that come back.    *)
+(***************************************************************************)
+Three == {"l", "a", "b"}
+Weights == [c \in Three |-> IF c = "l" THEN 2 ELSE 1]
+=============================================================================
