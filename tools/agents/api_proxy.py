@@ -748,15 +748,23 @@ class Proxy:
 
     def serve(self):
         """Serves until stop() writes to the wake pipe. The wait is a select
-        with no timeout on the listener and the pipe: stop() wakes it."""
-        with selectors.DefaultSelector() as selector:
-            selector.register(self.server, selectors.EVENT_READ)
-            selector.register(self.wake[0], selectors.EVENT_READ)
-            while True:
-                ready = [key.fileobj for key, _ in selector.select()]
-                if self.wake[0] in ready:
-                    return
-                self.server.handle_request()
+        with no timeout on the listener and the pipe, so stop() wakes it
+        (selectors: select(timeout=None) waits until a registered object is
+        ready, https://docs.python.org/3/library/selectors.html; os.pipe,
+        https://docs.python.org/3/library/os.html#os.pipe). A crash is
+        reported in one line with no exception text, which could quote what
+        it was handling, and the proxy then serves no more."""
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(self.server, selectors.EVENT_READ)
+                selector.register(self.wake[0], selectors.EVENT_READ)
+                while True:
+                    ready = [key.fileobj for key, _ in selector.select()]
+                    if self.wake[0] in ready:
+                        return
+                    self.server.handle_request()
+        except Exception:  # noqa: BLE001 - its text could quote the key
+            sys.stderr.write("dcfs-api-proxy: the server stopped serving\n")
 
     def stop(self):
         """Stops serving, then waits for each request in flight to end."""

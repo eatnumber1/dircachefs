@@ -878,8 +878,10 @@ class UnpricedUsageTest(ProxyCase):
 class ReserveTest(ProxyCase):
 
     def hold_upstream(self):
-        """Makes the upstream wait, with no timeout, until the returned
-        `release` is set; `started` is set once a request reaches it."""
+        """Makes the first request at the upstream wait, with no timeout,
+        until the returned `release` is set; `started` is set once it has
+        arrived. Later requests pass, so one admitted by mistake fails the
+        test instead of hanging it."""
         started, release = threading.Event(), threading.Event()
         inner = self.upstream
 
@@ -887,8 +889,9 @@ class ReserveTest(ProxyCase):
             requests = inner.requests
 
             def __call__(self, *args):
-                started.set()
-                release.wait()
+                if not started.is_set():
+                    started.set()
+                    release.wait()
                 return inner(*args)
         self.upstream = Held()
         return started, release
@@ -1018,6 +1021,44 @@ class ReserveTest(ProxyCase):
         self.assertEqual(status, 503)
 
 
+class FakeConnection:
+    """An HTTPSConnection whose request or getresponse raises."""
+
+    def __init__(self, request=None, getresponse=None):
+        self.raises = {"request": request, "getresponse": getresponse}
+        self.closed = 0
+
+    def request(self, *args, **kwargs):
+        if self.raises["request"]:
+            raise self.raises["request"]
+
+    def getresponse(self):
+        raise self.raises["getresponse"]
+
+    def close(self):
+        self.closed += 1
+
+
+class HttpsUpstreamTest(unittest.TestCase):
+
+    def test_a_reply_lost_after_the_request_went_is_upstream_lost(self):
+        conn = FakeConnection(getresponse=http.client.RemoteDisconnected(
+            "closed"))
+        with mock.patch.object(api_proxy.http.client, "HTTPSConnection",
+                               return_value=conn):
+            with self.assertRaises(api_proxy.UpstreamLost):
+                api_proxy.https_upstream("POST", "/v1/messages", {}, b"{}")
+        self.assertEqual(conn.closed, 1)
+
+    def test_a_request_that_did_not_go_is_not_upstream_lost(self):
+        conn = FakeConnection(request=ConnectionRefusedError("down"))
+        with mock.patch.object(api_proxy.http.client, "HTTPSConnection",
+                               return_value=conn):
+            with self.assertRaises(OSError) as raised:
+                api_proxy.https_upstream("POST", "/v1/messages", {}, b"{}")
+        self.assertNotIsInstance(raised.exception, api_proxy.UpstreamLost)
+
+
 class ClientBoundTest(ProxyCase):
 
     def test_a_silent_client_is_dropped_by_a_socket_timeout(self):
@@ -1049,6 +1090,18 @@ class LifetimeTest(ProxyCase):
         with self.assertRaises(OSError):
             http.client.HTTPConnection("127.0.0.1", port).request(
                 "POST", "/v1/messages")
+
+    def test_a_crashed_serve_loop_says_so_without_its_text(self):
+        err = io.StringIO()
+        with mock.patch.object(api_proxy.Server, "handle_request",
+                               side_effect=RuntimeError(SENTINEL)), \
+                contextlib.redirect_stderr(err):
+            proxy = self.start()
+            socket.create_connection(("127.0.0.1", proxy.port)).close()
+            proxy.thread.join()
+
+        self.assertEqual(err.getvalue(),
+                         "dcfs-api-proxy: the server stopped serving\n")
 
     def test_the_serve_loop_waits_with_no_timeout(self):
         waits = []
