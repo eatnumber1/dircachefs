@@ -1,6 +1,449 @@
+#!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """The liveness scan: state predicates over files and processes.
 
 Defined in docs/plan/notes/liveness-scan-2026-11-07.md; the tests are in
-liveness_scan_test.py and the code follows them.
+liveness_scan_test.py and the dedup is the model formal/liveness_scan.tla.
+
+Usage: liveness_scan.py [--cache-dir DIR] [--dry-run]
+
+foreman_session.py calls after_event after a send and at the end of each
+drainer batch. A confirmed finding (second sighting in a row) is sent to
+Lamport once; a P1 finding also kills the idle CLI. --dry-run prints the
+findings as JSON and sends and kills nothing.
 """
+
+import argparse
+import collections
+import fcntl
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+
+SUPPRESS = "DCFS_LIVENESS_SCAN"
+LAMPORT = "foreman-11"
+CORBATO = "foreman-18"
+BROOKS = "Brooks"
+LEDGER = "liveness_scan.json"
+LOG = "liveness_scan.log"
+CONFIRM_AT = 2
+
+NAME = re.compile(r"[0-9]{20}")
+STATE_FILE = re.compile(r"(foreman-[0-9]+)\.session\.json")
+CLI_NAMES = ("claude", "agy", "opencode")
+TAIL_BYTES = 1 << 20
+
+Proc = collections.namedtuple("Proc", "pid ppid start argv")
+Lock = collections.namedtuple("Lock", "holder waiters")
+MainInfo = collections.namedtuple("MainInfo", "script mtime")
+Finding = collections.namedtuple(
+    "Finding", "foreman predicate owner fingerprint evidence remedy")
+Foreman = collections.namedtuple(
+    "Foreman", "name state interactive unread last_event last_offset "
+    "last_log turns_mtime log_mtime")
+
+
+def mtime_of(path):
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return 0.0
+
+
+def read_tail(path):
+    """(offset of the tail's first byte, its lines) of a file."""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            start = max(0, size - TAIL_BYTES)
+            f.seek(start)
+            data = f.read()
+    except OSError:
+        return 0, []
+    lines, offset = [], start
+    for raw in data.split(b"\n"):
+        lines.append((offset, raw.decode("utf-8", "replace")))
+        offset += len(raw) + 1
+    return start, lines
+
+
+def last_json_event(path):
+    """(type, byte offset) of the last JSON object line of turns.jsonl."""
+    for offset, line in reversed(read_tail(path)[1]):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            return event.get("type"), offset
+    return None, 0
+
+
+def last_line(path):
+    for _, line in reversed(read_tail(path)[1]):
+        if line.strip():
+            return line
+    return ""
+
+
+def read_names(directory):
+    try:
+        return {n for n in os.listdir(directory) if NAME.fullmatch(n)}
+    except OSError:
+        return set()
+
+
+def read_foreman(name, state):
+    try:
+        with open(state, encoding="utf-8") as f:
+            interactive = json.load(f).get("mode") == "interactive"
+    except (OSError, ValueError, AttributeError):
+        interactive = False
+    try:
+        with open(state + ".mark", encoding="utf-8") as f:
+            marked = set(f.read().split())
+    except OSError:
+        marked = set()
+    unread = sorted(read_names(state + ".inbox") - marked)
+    event, offset = last_json_event(state + ".turns.jsonl")
+    return Foreman(name, state, interactive, unread, event, offset,
+                   last_line(state + ".drain.log"),
+                   mtime_of(state + ".turns.jsonl"),
+                   mtime_of(state + ".drain.log"))
+
+
+def read_foremen(cache_dir):
+    """Every foreman-N.session.json of CACHE_DIR, sorted by name."""
+    found = []
+    for entry in sorted(os.listdir(cache_dir)):
+        match = STATE_FILE.fullmatch(entry)
+        if match:
+            found.append(read_foreman(match.group(1),
+                                      os.path.join(cache_dir, entry)))
+    return found
+
+
+def drainers_of(foreman, procs):
+    """(proc, script path) of each drainer of FOREMAN's session."""
+    found = []
+    for proc in procs:
+        if "--drain-fd" not in proc.argv or foreman.state not in proc.argv:
+            continue
+        at = proc.argv.index(foreman.state)
+        if at > 0:
+            found.append((proc, proc.argv[at - 1]))
+    return found
+
+
+def descendants(pid, procs):
+    children = {}
+    for proc in procs:
+        children.setdefault(proc.ppid, []).append(proc)
+    found, todo = [], [pid]
+    while todo:
+        for child in children.get(todo.pop(), []):
+            if child not in found:
+                found.append(child)
+                todo.append(child.pid)
+    return found
+
+
+def is_cli(proc):
+    return any(os.path.basename(a) in CLI_NAMES for a in proc.argv[:2])
+
+
+def foreman_of(pid, procs, drainer_owner):
+    """The foreman whose drainer is PID or an ancestor of it."""
+    by_pid = {p.pid: p for p in procs}
+    seen = set()
+    while pid in by_pid and pid not in seen:
+        if pid in drainer_owner:
+            return drainer_owner[pid]
+        seen.add(pid)
+        pid = by_pid[pid].ppid
+    return drainer_owner.get(pid)
+
+
+def held(foreman, drainers, procs):
+    if not drainers or foreman.last_event != "result" or not foreman.unread:
+        return None
+    clis = []
+    for drainer, _ in drainers:
+        clis += [p for p in descendants(drainer.pid, procs) if is_cli(p)]
+    if not clis or any(descendants(c.pid, procs) for c in clis):
+        return None
+    remedy = None
+    if len(clis) == 1 and len(drainers) == 1 and \
+            clis[0].ppid == drainers[0][0].pid:
+        remedy = ("kill", clis[0].pid)
+    pids = sorted(c.pid for c in clis)
+    return Finding(
+        foreman.name, "P1", CORBATO,
+        f"unread {foreman.unread} result@{foreman.last_offset} cli {pids}",
+        [f"unread {len(foreman.unread)}: {' '.join(foreman.unread)}",
+         f"last event result at byte {foreman.last_offset}",
+         f"idle cli pid {pids}"], remedy)
+
+
+def stale(foreman, drainers, main_info):
+    bad = []
+    for drainer, script in drainers:
+        if script != main_info.script:
+            bad.append((drainer.pid, f"runs {script}, not {main_info.script}"))
+        elif drainer.start < main_info.mtime:
+            bad.append((drainer.pid, f"began {drainer.start:.0f}, before "
+                        f"the main files' mtime {main_info.mtime:.0f}"))
+    if not bad:
+        return None
+    return Finding(foreman.name, "P2", CORBATO, f"drainers {bad}",
+                   [f"drainer {pid} {why}" for pid, why in bad], None)
+
+
+def gate_wait(foreman, drainer_owner, procs, locks):
+    by_pid = {p.pid: p for p in procs}
+    pairs, evidence, owner = [], [], None
+    for lock in locks:
+        mine = [w for w in lock.waiters
+                if foreman_of(w, procs, drainer_owner) == foreman.name]
+        if not mine:
+            continue
+        holder = by_pid.get(lock.holder)
+        holder_foreman = foreman_of(lock.holder, procs, drainer_owner)
+        owner = owner or holder_foreman or "unknown"
+        argv = " ".join(holder.argv) if holder else "gone"
+        pairs += [(w, lock.holder) for w in mine]
+        evidence.append(f"lock held by pid {lock.holder} "
+                        f"({holder_foreman}: {argv}); waiters "
+                        f"{sorted(lock.waiters)}")
+    if not pairs:
+        return None
+    return Finding(foreman.name, "P6", owner, f"waits {sorted(pairs)}",
+                   evidence, None)
+
+
+def evaluate(foremen, procs, locks, main_info):
+    """The findings of one scan: at most one per foreman and predicate."""
+    all_drainers = {f.name: drainers_of(f, procs) for f in foremen}
+    drainer_owner = {d.pid: name for name, ds in all_drainers.items()
+                     for d, _ in ds}
+    findings = []
+    for foreman in foremen:
+        drainers = all_drainers[foreman.name]
+        findings.append(held(foreman, drainers, procs))
+        findings.append(stale(foreman, drainers, main_info))
+        if foreman.unread and not drainers and not foreman.interactive:
+            findings.append(Finding(
+                foreman.name, "P3", CORBATO, f"unread {foreman.unread}",
+                [f"unread {len(foreman.unread)}: {' '.join(foreman.unread)}",
+                 "no drainer alive"], None))
+        if "permission denied:" in foreman.last_log and \
+                foreman.turns_mtime <= foreman.log_mtime:
+            findings.append(Finding(
+                foreman.name, "P4", foreman.name,
+                f"denied {foreman.last_log}", [foreman.last_log], None))
+        if foreman.unread and foreman.interactive:
+            findings.append(Finding(
+                foreman.name, "P5", BROOKS, f"unread {foreman.unread}",
+                [f"unread {len(foreman.unread)}: {' '.join(foreman.unread)}",
+                 "interactive: whoever sits in the session reads them"],
+                None))
+        findings.append(gate_wait(foreman, drainer_owner, procs, locks))
+    return [f for f in findings if f]
+
+
+def confirm(findings, ledger):
+    """(confirmed, new ledger): the model's Observe and Report.
+
+    An entry holds `seen`, its sightings `count` (at most CONFIRM_AT) and
+    the fingerprint `reported`; an entry no finding matches is dropped.
+    The new ledger already marks the confirmed findings as reported; scan
+    undoes that for a send that failed.
+    """
+    new, confirmed = {}, []
+    for finding in findings:
+        key = f"{finding.foreman}|{finding.predicate}"
+        old = ledger.get(key, {})
+        count = old.get("count", 0) + 1 \
+            if old.get("seen") == finding.fingerprint else 1
+        count = min(count, CONFIRM_AT)
+        reported = old.get("reported")
+        if count >= CONFIRM_AT and reported != finding.fingerprint:
+            confirmed.append(finding)
+            reported = finding.fingerprint
+        new[key] = {"seen": finding.fingerprint, "count": count,
+                    "reported": reported}
+    return confirmed, new
+
+
+def append_log(path, line):
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def describe(finding):
+    return (f"liveness scan: {finding.foreman} {finding.predicate}; owner "
+            f"{finding.owner}; evidence: {'; '.join(finding.evidence)}; "
+            f"remedy: {finding.remedy}")
+
+
+def resolve(value):
+    return value() if callable(value) else value
+
+
+def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
+         send, kill):
+    """One scan under an exclusive flock of the ledger. PROCS, LOCKS and
+    MAIN_INFO are data or callables that read them, called under the lock
+    (the model's observe-after-lock)."""
+    with open(ledger_path, "a+", encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        try:
+            ledger = json.loads(f.read() or "{}")
+        except ValueError:
+            ledger = {}
+        findings = evaluate(read_foremen(cache_dir), resolve(procs),
+                            resolve(locks), resolve(main_info))
+        confirmed, new = confirm(findings, ledger)
+        for finding in confirmed:
+            key = f"{finding.foreman}|{finding.predicate}"
+            try:
+                send(lamport, describe(finding))
+            except Exception as e:
+                new[key]["reported"] = ledger.get(key, {}).get("reported")
+                append_log(log_path, f"send failed {finding.foreman} "
+                           f"{finding.predicate}: {e}")
+                continue
+            append_log(log_path, f"report {finding.foreman} "
+                       f"{finding.predicate} owner {finding.owner}")
+            if finding.remedy and finding.remedy[0] == "kill":
+                pid = finding.remedy[1]
+                try:
+                    kill(pid)
+                    append_log(log_path, f"kill {pid} {finding.foreman} "
+                               f"{finding.predicate}")
+                except OSError as e:
+                    append_log(log_path, f"kill {pid} failed: {e}")
+        f.seek(0)
+        f.truncate()
+        f.write(json.dumps(new, sort_keys=True))
+        f.flush()
+    return confirmed
+
+
+def read_procs():
+    with open("/proc/stat", encoding="utf-8") as f:
+        boot = next(int(line.split()[1]) for line in f
+                    if line.startswith("btime"))
+    ticks = os.sysconf("SC_CLK_TCK")
+    procs = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", encoding="utf-8") as f:
+                rest = f.read().rsplit(")", 1)[1].split()
+            with open(f"/proc/{entry}/cmdline", "rb") as f:
+                argv = f.read().decode("utf-8", "replace").split("\0")[:-1]
+        except OSError:
+            continue
+        procs.append(Proc(int(entry), int(rest[1]),
+                          boot + int(rest[19]) / ticks, argv))
+    return procs
+
+
+def read_locks():
+    """A Lock per lock of /proc/locks; a line with `->` is a waiter of the
+    lock above it."""
+    locks = []
+    with open("/proc/locks", encoding="utf-8") as f:
+        for line in f:
+            tokens = line.split()
+            if "->" in tokens:
+                tokens.remove("->")
+                if locks and len(tokens) > 4:
+                    locks[-1].waiters.append(int(tokens[4]))
+            elif len(tokens) > 4:
+                locks.append(Lock(int(tokens[4]), []))
+    return locks
+
+
+def imported_modules(script):
+    """SCRIPT and the sibling modules it imports, transitively."""
+    directory = os.path.dirname(script)
+    found, todo = [], [script]
+    while todo:
+        path = todo.pop()
+        if path in found or not os.path.exists(path):
+            continue
+        found.append(path)
+        with open(path, encoding="utf-8") as f:
+            for name in re.findall(r"^(?:import|from) (\w+)", f.read(),
+                                   re.MULTILINE):
+                todo.append(os.path.join(directory, name + ".py"))
+    return found
+
+
+def main_checkout():
+    here = os.path.dirname(os.path.realpath(__file__))
+    root = here.split("/lanes/")[0]
+    return os.path.join(root, "tools", "agents") if root != here else here
+
+
+def read_main_info():
+    script = os.path.join(main_checkout(), "foreman_session.py")
+    return MainInfo(script, max(mtime_of(p) for p in imported_modules(script)))
+
+
+def run(cache_dir):
+    """The real scan: /proc, /proc/locks and Main's checkout."""
+    os.makedirs(cache_dir, exist_ok=True)
+    script = os.path.join(main_checkout(), "foreman_session.py")
+
+    def send(name, text):
+        env = dict(os.environ, **{SUPPRESS: "1"})
+        subprocess.run(
+            [sys.executable, "-I", script,
+             os.path.join(cache_dir, name + ".session.json"), text],
+            env=env, check=True)
+
+    return scan(cache_dir, read_procs, read_locks, read_main_info,
+                os.path.join(cache_dir, LEDGER), os.path.join(cache_dir, LOG),
+                LAMPORT, send, lambda pid: os.kill(pid, signal.SIGTERM))
+
+
+def after_event(cache_dir, environ, run=run):
+    """Scans after a send or a batch; never raises, never nests."""
+    if environ.get(SUPPRESS):
+        return
+    try:
+        run(cache_dir)
+    except Exception as e:
+        try:
+            append_log(os.path.join(cache_dir, LOG), f"scan failed: {e!r}")
+        except OSError:
+            pass
+
+
+def main(argv, out=sys.stdout):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cache-dir",
+                        default=os.path.expanduser("~/.cache/dcfs"))
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print the findings; send and kill nothing")
+    args = parser.parse_args(argv)
+    if args.dry_run:
+        findings = evaluate(read_foremen(args.cache_dir), read_procs(),
+                            read_locks(), read_main_info())
+        json.dump([f._asdict() for f in findings], out, indent=1)
+        out.write("\n")
+        return 0
+    run(args.cache_dir)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
