@@ -414,6 +414,24 @@ py_test(
     deps = [":minimax_meter_lib"],
 )
 
+# The monthly Anthropic API credit: the cost of each of our API runs, summed
+# since the credit last renewed (the 7th). The test reaches no network.
+py_library(
+    name = "api_credit_lib",
+    srcs = ["api_credit.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "api_credit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["api_credit_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":api_credit_lib"],
+)
+
 # The Ollama Pro allowance meter (GET /api/balance), read by quota_reading and
 # dashboard_lanes through its command line. Its test uses a fake opener;
 # nothing in Bazel reaches the network.
