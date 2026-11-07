@@ -3006,6 +3006,53 @@ class EvidenceFromCapturesTest(unittest.TestCase):
             self.CAPTURE: self.capture_text(),
         }))
 
+    def test_a_bazel_build_or_query_needs_no_per_target_lines(self):
+        for command in ("bazel build //tools:x", "bazel query //...",
+                        "bazel info output_base",
+                        "python3 -I tools/agents/bazel_gate.py bazel run //x"):
+            with self.subTest(command=command):
+                self.assertEqual([], self.problems({
+                    self.DOC: self.fence("line one\n"),
+                    self.CAPTURE: self.capture_text(command=command),
+                }))
+
+    def test_every_spelling_of_a_bazel_test_needs_per_target_lines(self):
+        for command in (
+                "bazel test //tools:x",
+                "bazel --config=fast test //tools:x",
+                "bazel coverage //tools:x",
+                "/usr/bin/bazel test //tools:x",
+                "python3 tools/agents/bazel_gate.py bazel test //tools:x",
+                "python3 -I ./tools/agents/bazel_gate.py bazel test //x"):
+            with self.subTest(command=command):
+                self.one_problem({
+                    self.DOC: self.fence("line one\n"),
+                    self.CAPTURE: self.capture_text(command=command),
+                }, "PASSED, FAILED or Executed")
+
+    def test_a_capture_must_sit_in_a_captures_directory_beside_the_doc(self):
+        for doc, capture, clean in (
+                ("docs/plan/notes/n.md", "docs/plan/notes/n/captures/r.txt",
+                 True),
+                ("docs/a/b.md", "docs/a/captures/r.txt", True),
+                ("docs/plan/notes/n.md", "docs/plan/notes/captures/r.txt",
+                 False),
+                ("docs/plan/notes/n.md", "docs/plan/notes/n/r.txt", False),
+                ("docs/plan/notes/n.md", "docs/plan/notes/m/captures/r.txt",
+                 False),
+                ("docs/a/b.md", "tools/captures/r.txt", False),
+                ("docs/a/b.md", "docs/a/c/captures/r.txt", False)):
+            with self.subTest(doc=doc, capture=capture):
+                files = {doc: self.fence("line one\n",
+                                         "capture=" + capture),
+                         capture: self.capture_text()}
+                problems = self.problems(files)
+                if clean:
+                    self.assertEqual([], problems)
+                else:
+                    self.assertEqual(1, len(problems), problems)
+                    self.assertIn("captures/ directory", problems[0])
+
     def test_a_retyped_line_is_reported(self):
         self.one_problem({
             self.DOC: self.fence("line one\nline TWO\n"),
