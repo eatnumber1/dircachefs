@@ -718,7 +718,9 @@ absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
 // directory was replaced while dcfs was down. The root row keeps the backing
 // identity it was created with (Migrate seeds it from ProbeRoot; InitRoot
 // adds the handle), and reusing it would serve the old directory's cached
-// tree under the new one.
+// tree under the new one. The identity includes the birth time (audit F6):
+// the same inode number, generation and handle with another known one is
+// another object.
 absl::Status CheckRootMatchesCache(Context &ctx,
                                    const FileDescriptor &source_fd,
                                    const RootIdentity &root,
@@ -738,12 +740,18 @@ absl::Status CheckRootMatchesCache(Context &ctx,
               cache::BtimesAgree(stored_root.btime, root.btime) &&
               (!stored_handle.ok() || *stored_handle == handle);
   if (!same) {
+    auto birth_time = [](const std::optional<struct timespec> &btime) {
+      return btime ? FormatTime(btime->tv_sec, btime->tv_nsec)
+                   : std::string("unknown");
+    };
     return FailedPreconditionErrorBuilder()
            << "Cache database " << cache_db
            << " was created for a different source directory (inode "
            << stored_root.backing_ino << ", generation "
-           << stored_root.backing_gen << ") than SOURCE (inode "
+           << stored_root.backing_gen << ", birth time "
+           << birth_time(stored_root.btime) << ") than SOURCE (inode "
            << root.backing_ino << ", generation " << root.backing_gen
+           << ", birth time " << birth_time(root.btime)
            << "); delete the database to start a cold cache";
   }
   return absl::OkStatus();

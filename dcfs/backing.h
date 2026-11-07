@@ -74,7 +74,8 @@ absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
                                        const FileDescriptor &source_fd);
 
 // Refuses a cache database built for another directory on the same
-// filesystem (audit-crash F4).
+// filesystem (audit-crash F4), by inode number, generation, handle and
+// known birth time (audit F6).
 absl::Status CheckRootMatchesCache(Context &ctx,
                                    const FileDescriptor &source_fd,
                                    const RootIdentity &root,
