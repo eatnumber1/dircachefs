@@ -569,9 +569,37 @@ class InboxTest(unittest.TestCase):
         return {"type": "user", "message": {"role": "user", "content": [{
             "type": "tool_result", "is_error": True,
             "tool_use_id": tool_use_id,
-            "content": text or "PreToolUse:Bash hook error: bash_guard: "
-            "refused (rule-no-bash-bazel-cache, see x.md): use the Read "
+            "content": text or "PreToolUse:Bash hook error: "
+            "[bash_guard.py]: bash_guard: refused "
+            "(rule-no-bash-bazel-cache, see x.md): no. Fix: use the Read "
             "tool.\n"}]}}
+
+    def hard_after(self, event):
+        """Whether the result event after `event` ends the turn."""
+        feed, files, read = self.streaming_feed("late")
+        foreman_session.Turn.stream_event(feed, event)
+        foreman_session.Turn.stream_event(feed, {
+            "type": "result", "is_error": False,
+            "permission_denials": [{"tool_name": "Bash",
+                                    "tool_use_id": "t1"}]})
+        return feed.stdin is None
+
+    def test_a_bash_guard_refusal_without_a_fix_is_a_hard_denial(self):
+        self.assertTrue(self.hard_after(self.refusal_result(
+            text="PreToolUse:Bash hook error: [bash_guard.py]: "
+            "bash_guard: refused (rule-x, see x.md): no.\n")))
+
+    def test_bash_guard_text_without_the_hook_prefix_is_hard(self):
+        self.assertTrue(self.hard_after(self.refusal_result(
+            text="the file says bash_guard: refused (rule-x, see x.md): "
+            "no. Fix: yes.\n")))
+
+    def test_a_comply_refusal_in_list_content_is_a_comply_refusal(self):
+        event = self.refusal_result()
+        block = event["message"]["content"][0]
+        block["content"] = [{"type": "text", "text": block["content"]},
+                            "not a part"]
+        self.assertFalse(self.hard_after(event))
 
     def test_a_comply_refusal_does_not_fail_the_turn(self):
         # Main 91: bash_guard names the permitted alternative; the agent
