@@ -15,7 +15,8 @@ the date where there is one and a link to the section that holds its reasoning.
   [design](/docs/rules/design/design-test-first.md)
 - Every test of dcfs runs in a QEMU guest as root; only checks that need neither
   run on the host. [style 2](/docs/rules/style/tests-in-qemu.md),
-  [design](/docs/rules/design/design-everything-in-qemu.md)
+  [design](/docs/rules/design/design-everything-in-qemu.md),
+  [design](/docs/rules/design/design-virtio-device-limit.md)
 - No new shell for guest tests (from step 25.34): a new guest test is a
   `qemu_cc_test`, a new guest script is thin glue, and the shell under
   `test/qemu/` only shrinks (orchestrator ruling, 2026-10-18; F155, 2026-10-25).

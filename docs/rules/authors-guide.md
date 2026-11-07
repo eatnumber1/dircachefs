@@ -94,6 +94,11 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Everything runs in QEMU](/docs/rules/design/design-everything-in-qemu.md)
 
+## A guest has four virtio devices
+
+- [A guest has four virtio
+  devices](/docs/rules/design/design-virtio-device-limit.md)
+
 ## Test-first
 
 - [Test-first](/docs/rules/design/design-test-first.md)
