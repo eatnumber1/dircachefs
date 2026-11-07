@@ -64,11 +64,11 @@ What it does, and refuses:
   proxy; the requests then in flight may exceed theirs too, so the ceiling
   can be passed by the sum of their excesses, over at most MAX_CLIENTS
   requests per run. An unreadable ledger is 503.
-- It lives and dies with the run: start() and stop(). The server thread is a
-  daemon. The only timers are named where they are used: the client socket
-  timeout, the upstream timeout and serve_forever's poll_interval (the
-  stdlib server cannot be woken from its select, so shutdown() waits at most
-  one interval).
+- It lives and dies with the run: start() and stop(). The serving thread
+  waits in a select with no timeout on the listener and a pipe, which
+  stop() writes to; stop() then waits for each request in flight to be
+  charged. The only timers are named where they are used: the client
+  socket timeout and the upstream timeout.
 """
 
 import hmac
@@ -79,6 +79,7 @@ import math
 import os
 import re
 import secrets
+import selectors
 import ssl
 import sys
 import threading
@@ -499,6 +500,10 @@ class Server(http.server.ThreadingHTTPServer):
     # once each request in flight has been charged.
     daemon_threads = False
     block_on_close = True
+    # handle_request() is called only once the listener is readable; 0 makes
+    # it take that connection and never wait (socketserver docs:
+    # BaseServer.timeout, handle_request).
+    timeout = 0
 
     def handle_error(self, request, client_address):
         """Prints no exception text: it could quote the key."""
@@ -607,17 +612,29 @@ class Proxy:
                 pass
 
     def start(self):
-        # poll_interval: serve_forever sees shutdown() only when its select
-        # wakes, and the stdlib offers no other wake-up; the interval is
-        # the bound on stop(), and nothing else depends on it.
-        self.thread = threading.Thread(
-            target=self.server.serve_forever, kwargs={"poll_interval": 0.05},
-            daemon=True)
+        self.wake = os.pipe()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
 
+    def serve(self):
+        """Serves until stop() writes to the wake pipe. The wait is a select
+        with no timeout on the listener and the pipe: stop() wakes it."""
+        with selectors.DefaultSelector() as selector:
+            selector.register(self.server, selectors.EVENT_READ)
+            selector.register(self.wake[0], selectors.EVENT_READ)
+            while True:
+                ready = [key.fileobj for key, _ in selector.select()]
+                if self.wake[0] in ready:
+                    return
+                self.server.handle_request()
+
     def stop(self):
+        """Stops serving, then waits for each request in flight to end."""
         if self.thread is not None:
-            self.server.shutdown()
+            if os.write(self.wake[1], b"x") != 1:
+                raise OSError("a short write to the stop pipe")
             self.thread.join()
             self.thread = None
+            for fd in self.wake:
+                os.close(fd)
         self.server.server_close()

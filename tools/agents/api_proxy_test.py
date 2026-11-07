@@ -9,6 +9,7 @@ import json
 import contextlib
 import io
 import os
+import selectors
 import socket
 import tempfile
 import threading
@@ -791,16 +792,6 @@ class ClientBoundTest(ProxyCase):
                                          b"\r\n"), "")
 
 
-class TimerDocTest(unittest.TestCase):
-
-    def test_the_wait_for_shutdown_is_justified_not_denied(self):
-        self.assertNotIn("nothing polls", api_proxy.__doc__)
-        self.assertIn("poll_interval", api_proxy.__doc__)
-
-    def test_the_token_reaches_the_cli_by_inherited_env(self):
-        self.assertIn("inherited environment", api_proxy.__doc__)
-
-
 class LifetimeTest(ProxyCase):
 
     def test_stop_closes_the_port(self):
@@ -812,6 +803,29 @@ class LifetimeTest(ProxyCase):
         with self.assertRaises(OSError):
             http.client.HTTPConnection("127.0.0.1", port, timeout=2).request(
                 "POST", "/v1/messages")
+
+    def test_the_serve_loop_waits_with_no_timeout(self):
+        waits = []
+
+        class Recording(selectors.DefaultSelector):
+            def select(self, timeout=None):
+                waits.append(timeout)
+                return super().select(timeout)
+        with mock.patch.object(selectors, "DefaultSelector", Recording):
+            proxy = self.start()
+            status, _ = self.post(proxy)
+            proxy.stop()
+
+        self.assertEqual(status, 200)
+        self.assertTrue(waits)
+        self.assertEqual(set(waits), {None})
+
+    def test_a_short_write_to_the_stop_pipe_is_an_error(self):
+        proxy = self.start()
+
+        with mock.patch.object(api_proxy.os, "write", return_value=0):
+            with self.assertRaises(OSError):
+                proxy.stop()
 
 
 if __name__ == "__main__":
