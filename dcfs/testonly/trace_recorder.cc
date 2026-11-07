@@ -1200,10 +1200,15 @@ void TraceRecorder::AttrsFilled(Context &ctx, Ino id, bool recorded) {
   if (recorded && idents_.contains(id)) {
     // A committed WriteAttrs of `id` (RefreshAttrs, RefreshAttrsFromFd or
     // FillHeldAttrs, which the trace is after): the identity model's
-    // Refresh (or RefreshRoot), reported after its commit (the btime
-    // note's section 3.5). A skipped write (recorded == false) changes no
-    // row and has no line; a nodeid whose identity trace has not begun
-    // (no entry reply counted yet) has none either.
+    // Refresh (or RefreshRoot). Every refresh line is recorded when its
+    // event fires, after the write's own transaction commits -- on the
+    // listing and resolve paths (RecordChild's ReconcileAttrs) inside
+    // the outer populate or ResolveName transaction, before it commits;
+    // T_IdRefresh cannot misfire, because a birth time only goes from
+    // unknown to known (the btime note's section 3.5). A skipped write
+    // (recorded == false) changes no row and has no line; a nodeid whose
+    // identity trace has not begun (no entry reply counted yet) has none
+    // either.
     IdentLine(ctx, id, "AttrsFilled", "refresh");
   }
   if (Traced(id) && frames_.back().silent) {

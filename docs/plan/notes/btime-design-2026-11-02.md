@@ -607,18 +607,27 @@ model's `Refresh`, a btime state and a step that constrains it:
   nodeid without a line of its own; `MarkAttrsUnknown` does not write
   btime)**.
 - **Where the line comes from.** A committed attribute write is reported
-  after its commit, by each caller of `WriteAttrs`, since `WriteAttrs`
-  runs inside the caller's transaction (which may still roll back) and
-  is not reached when a write is skipped:
+  when its event fires, right after the write's own transaction commits,
+  by each caller of `WriteAttrs`, since `WriteAttrs` runs inside the
+  caller's transaction (which may still roll back) and is not reached
+  when a write is skipped. On the listing and resolve paths that
+  transaction is nested in the outer populate or `ResolveName` one, so
+  the line can be recorded before the outer transaction commits;
+  `T_IdRefresh` cannot misfire on that, because a birth time only goes
+  from unknown to known (a refresh keeps a row's known birth time or
+  sets an unknown one, never the reverse):
   - `FillAttrs` (behind `RefreshAttrs` and `RefreshAttrsFromFd`) and
     `FillHeldAttrs` already emit `AttrsFilled(ctx, id, recorded)` after
-    their commit; `FillHeldAttrs` also emits it with `recorded == false`
+    their own commit; `FillHeldAttrs` also emits it with `recorded == false`
     for a missing row and for its `SameAttrs` skip, and both for a
     `CanFill` refusal. The recorder writes the ident `"refresh"` line
     when `recorded` is true; a skipped write changes no row, so it has no
     line.
-  - `ReconcileAttrs` already emits `OutOfBandChange` after its commit
-    ("Not a step of the model"); the recorder writes the line there too.
+  - `ReconcileAttrs` already emits `OutOfBandChange` after its own
+    transaction's commit ("Not a step of the model") -- on the listing
+    and resolve paths inside the outer populate or `ResolveName`
+    transaction, before it commits; the recorder writes the line there
+    too.
   - `RecordNewLink` writes the link source's attributes inside its own
     transaction and emits neither; it gains a new event, `AttrsWritten`,
     after that commit, when it owned the source.
