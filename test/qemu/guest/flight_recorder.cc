@@ -113,17 +113,8 @@ absl::Status SetUpInstance(const Tracefs &tracefs) {
   RETURN_IF_ERROR(
       Write(tracefs.Path("buffer_size_kb"), absl::StrCat(kBufferSizeKb)));
   RETURN_IF_ERROR(Write(tracefs.Path("buffer_percent"), "0"));
-  // The recorder's own context switches are not recorded: each drain makes two
-  // (it blocks in poll, then runs again), which wake it again, so that a
-  // recorder that records itself never goes idle (observed with this filter
-  // absent: a 3.3 MB stream, from a guest test that wrote 600 markers). The
-  // console driver's thread, khvcd, feeds back the same way.
-  pid_t self = syscalls::getpid();
-  RETURN_IF_ERROR(
-      Write(tracefs.Path("events/sched/sched_switch/filter"),
-            absl::StrFormat("prev_pid != %d && next_pid != %d && "
-                            "prev_comm != \"khvcd\" && next_comm != \"khvcd\"",
-                            self, self)));
+  RETURN_IF_ERROR(Write(tracefs.Path("events/sched/sched_switch/filter"),
+                        FlightSchedSwitchFilter(syscalls::getpid())));
   for (std::string_view event : kEvents) {
     RETURN_IF_ERROR(
         Write(tracefs.Path(absl::StrCat("events/", event, "/enable")), "1"));

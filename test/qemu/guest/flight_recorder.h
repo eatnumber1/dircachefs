@@ -4,7 +4,12 @@
 #ifndef TEST_QEMU_GUEST_FLIGHT_RECORDER_H_
 #define TEST_QEMU_GUEST_FLIGHT_RECORDER_H_
 
+#include <sys/types.h>
+
+#include <string>
 #include <string_view>
+
+#include "absl/strings/str_format.h"
 
 namespace dcfs::testonly {
 
@@ -40,6 +45,22 @@ inline constexpr int kFlightMarkersPerCpu = 300;
 // The name is at most 15 bytes, the length of a task's comm.
 inline constexpr std::string_view kFlightHungComm = "dcfs-hung";
 inline constexpr std::string_view kFlightKillMarker = "DCFS-FLIGHT-KILL-NOW";
+
+// The filter of the recorder's sched_switch event (events/sched/sched_switch/
+// filter). The recorder's own switches are not recorded: each drain makes two
+// (it blocks in poll, then runs again), which wake it again, so that a recorder
+// that records itself never goes idle (observed with the filter absent: a 3.3
+// MB stream from 600 markers). The console driver's thread, khvcd, feeds back
+// the same way, but only when it is woken from idle by the recorder's write:
+// a task's switch to khvcd from another task (the hung task's block, when khvcd
+// runs next) is kept (S1.2e: the filter that dropped every switch to khvcd lost
+// the hung task's block in 2 to 6 runs in 100).
+inline std::string FlightSchedSwitchFilter(pid_t self) {
+  return absl::StrFormat(
+      "prev_pid != %d && next_pid != %d && prev_comm != \"khvcd\" && "
+      "next_comm != \"khvcd\"",
+      self, self);
+}
 
 }  // namespace dcfs::testonly
 

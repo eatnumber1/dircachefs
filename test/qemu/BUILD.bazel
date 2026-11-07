@@ -648,6 +648,34 @@ cc_library(
     name = "flight_recorder_names",
     testonly = 1,
     hdrs = ["guest/flight_recorder.h"],
+    deps = ["@absl//absl/strings:str_format"],
+)
+
+# What an ftrace filter of the recorder admits, to test the filter's text.
+cc_library(
+    name = "flight_filter_eval",
+    testonly = 1,
+    srcs = ["flight_filter_eval.cc"],
+    hdrs = ["flight_filter_eval.h"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "flight_filter_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flight_filter_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":flight_filter_eval",
+        ":flight_recorder_names",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The flight recorder's host check: what the stream the recorder sent must

@@ -85,11 +85,10 @@ TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
   ASSERT_THAT(backing::Read(mine, &named, 1), IsOkAndHolds(sizeof(named)));
   // Everything the recorder holds goes to the host before the kill: the
   // recorder wakes only when its rings pass the poll watermark, so without
-  // this a killed run's file lacks the newest events (3 runs in 30; 3 in 100
-  // with two flushes, 0 in 100 with five). The child may not have blocked yet
-  // when the parent wakes on its byte; the parent waits for the first flush,
-  // which lets the child run to its block on the one vCPU; later flushes send
-  // that block's switch.
+  // this a killed run's file lacks the newest events (3 runs in 30). The child
+  // has left the one vCPU by now (it wrote its name before its byte), so its
+  // switch is in the ring; later flushes send the switches the first one
+  // caused.
   for (int round = 0; round < kFlushRounds; ++round) {
     ASSERT_THAT(RunFlush(), IsOk());
   }
