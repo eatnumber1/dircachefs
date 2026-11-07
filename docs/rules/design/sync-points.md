@@ -93,18 +93,17 @@ Sync points run:
   of either kind is left.
 
 The kernel's `FSYNC` and `FSYNCDIR` are sync points that run no `syncfs`
-(step 25.28b, russ's decision: a caller that asks for an fsync does not
-expect a `syncfs`). dcfs passes the fsync through (`backing::FsyncFd`,
-`FsyncDir`) and, before the reply, makes the cache durable (its durable
-point, below) if anything committed since the last one: what dcfs cached
-about the file, its inode number (which an NFS client's handle carries) among it, is then
-as durable as the file. Nothing more: no `syncfs`, the dirty set stays
-until the next sync point, and the sync interval goes on from the last
-one. The caller gets exactly what the backing filesystem's own fsync gives
-(`formal/no_stronger/` pins what that leaves possible, such as a new
-file's entry lost after the file's fsync under Ferrite's ext4 model), and
-an fsync costs the backing fsync and at most one fsync of the cache's WAL
-(`syscall_budgets.txt`'s `fsync` and `fsync-clean`).
+(step 25.28b, russ's decision: a caller that asks for an fsync does not expect a
+`syncfs`). dcfs passes the fsync through (`backing::FsyncFd`, `FsyncDir`) and,
+before the reply, makes the cache durable (its durable point, below) if anything
+committed since the last one: what dcfs cached about the file, its inode number
+(which an NFS client's handle carries) among it, is then as durable as the file.
+Nothing more: no `syncfs`, the dirty set stays until the next sync point, and
+the sync interval goes on from the last one. The caller gets exactly what the
+backing filesystem's own fsync gives (`formal/no_stronger/` pins what that
+leaves possible, such as a new file's entry lost after the file's fsync under
+Ferrite's ext4 model), and an fsync costs the backing fsync and at most one
+fsync of the cache's WAL (`syscall_budgets.txt`'s `fsync` and `fsync-clean`).
 
 An `atime_only` row does not make a sync point run on its own until it is
 older than the kernel's dirtytime expiry: the sync point's `syncfs` would
