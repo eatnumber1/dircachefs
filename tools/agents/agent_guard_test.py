@@ -7,7 +7,10 @@ import io
 import json
 import os
 import tempfile
+import subprocess
+import sys
 import unittest
+from unittest import mock
 
 import admission
 import agent_guard
@@ -33,11 +36,10 @@ def answering(code=0, out=None, err=""):
     return admit
 
 
-def run(stdin, admit, project=None):
-    err, out = io.StringIO(), io.StringIO()
-    environ = {"CLAUDE_PROJECT_DIR": project} if project else {}
-    code = agent_guard.main(io.StringIO(stdin), err, environ, out, admit)
-    return code, err.getvalue(), out.getvalue()
+def run(stdin, admit):
+    err = io.StringIO()
+    code = agent_guard.main(io.StringIO(stdin), err, {}, admit)
+    return code, err.getvalue(), ""
 
 
 class DecisionTest(unittest.TestCase):
@@ -56,7 +58,7 @@ class DecisionTest(unittest.TestCase):
 
         self.assertEqual((code, err, out), (0, "", ""))
         argv = admit.calls[0]
-        self.assertEqual(argv[:5], ["check", "--model", "opus",
+        self.assertEqual(argv[:5], ["check", "--model", "claude",
                                     "--priority", "3"])
         self.assertNotIn("--deciding", argv)
 
@@ -80,26 +82,19 @@ class DecisionTest(unittest.TestCase):
             self.assertIn("--deciding", argv, kind)
             self.assertEqual(argv[argv.index("--priority") + 1], "1", kind)
 
-    def test_the_definitions_model_is_used_when_none_is_given(self):
-        with tempfile.TemporaryDirectory() as project:
-            os.makedirs(os.path.join(project, ".claude", "agents"))
-            with open(os.path.join(project, ".claude", "agents", "w.md"), "w",
-                      encoding="utf-8") as f:
-                f.write("---\nname: w\nmodel: sonnet\n---\nbody\n")
+    def test_every_subagent_is_judged_as_claude(self):
+        # The Agent tool starts Claude Code subagents only, so the model
+        # a call names (an alias, a quoted or full id, "inherit") changes
+        # nothing about the pools it draws.
+        for tool_input in ({}, {"model": "opus"}, {"model": "inherit"},
+                           {"model": "claude-haiku-5-5"},
+                           {"subagent_type": "no-such-agent"}):
             admit = answering()
 
-            run(hook(subagent_type="w"), admit, project)
+            run(hook(**tool_input), admit)
 
-        self.assertEqual(admit.calls[0][2], "sonnet")
-
-    def test_an_unknown_model_is_judged_as_claude(self):
-        for tool_input in ({}, {"subagent_type": "no-such-agent"},
-                           {"subagent_type": "../../etc/passwd"}):
-            admit = answering()
-
-            run(hook(**tool_input), admit, "/nonexistent")
-
-            self.assertEqual(admit.calls[0][2], "claude", tool_input)
+            self.assertEqual(admit.calls[0][:3], ["check", "--model",
+                                                  "claude"], tool_input)
 
     def test_no_answer_from_admission_refuses(self):
         for admit in (answering(out="nothing useful\n"),
@@ -109,6 +104,16 @@ class DecisionTest(unittest.TestCase):
 
             self.assertEqual(code, 2)
             self.assertIn("no answer", err)
+
+    def test_an_admission_that_cannot_be_imported_refuses(self):
+        with mock.patch.dict(sys.modules, {"admission": None}):
+            err = io.StringIO()
+
+            code = agent_guard.main(
+                io.StringIO(hook(model="opus")), err, {})
+
+        self.assertEqual(code, 2)
+        self.assertIn("no answer", err.getvalue())
 
     def test_an_unreadable_hook_input_is_allowed(self):
         admit = answering()
@@ -122,7 +127,7 @@ class DecisionTest(unittest.TestCase):
 class AdmissionTest(unittest.TestCase):
     """The hook over the real admission.py, with a pool and a history."""
 
-    def admit(self, used_now):
+    def admit(self, used_now, readings=3):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         pools = os.path.join(tmp.name, "pools.toml")
@@ -136,7 +141,7 @@ class AdmissionTest(unittest.TestCase):
                  "when": (NOW - datetime.timedelta(hours=h)).strftime(
                      "%Y-%m-%dT%H:%M:%SZ"),
                  "used_pct": used_now - (h * 2 if h else 0)}
-                for h in (6, 3, 0)]
+                for h in (6, 3, 0)[:readings]]
         with open(history, "w", encoding="utf-8") as f:
             json.dump(rows, f)
 
@@ -168,6 +173,47 @@ class AdmissionTest(unittest.TestCase):
 
         self.assertEqual(code, 2)
         self.assertIn("Claude week", err)
+
+    def test_a_deciding_subagent_with_no_reading_is_refused(self):
+        admit = self.admit(used_now=10, readings=0)
+
+        code, err, _ = run(
+            hook(subagent_type="dcfs-reviewer"), admit)
+
+        self.assertEqual(code, 2)
+        self.assertIn("Claude week", err)
+
+
+class CommandTest(unittest.TestCase):
+    """The command settings.json runs, `python3 -I agent_guard.py`."""
+
+    def command(self, stdin, pools):
+        with tempfile.TemporaryDirectory() as home:
+            os.makedirs(os.path.join(home, ".config", "dcfs"))
+            with open(os.path.join(home, ".config", "dcfs", "pools.toml"),
+                      "w", encoding="utf-8") as f:
+                f.write(pools)
+            script = os.path.join(
+                os.path.dirname(os.path.abspath(agent_guard.__file__)),
+                "agent_guard.py")
+            return subprocess.run(
+                [sys.executable, "-I", script], input=stdin, text=True,
+                capture_output=True, check=False,
+                env={"HOME": home, "PATH": os.environ.get("PATH", "")})
+
+    def test_a_pool_with_no_reading_refuses_in_the_real_command(self):
+        done = self.command(
+            hook(model="opus"),
+            '[[pool]]\nname = "Claude week"\nkind = "weekly"\n'
+            'target = 95\nproviders = ["claude"]\n')
+
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("Claude week", done.stderr)
+
+    def test_no_pool_for_claude_admits_in_the_real_command(self):
+        done = self.command(hook(model="opus"), "")
+
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
 
 
 if __name__ == "__main__":
