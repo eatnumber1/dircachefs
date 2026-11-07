@@ -117,8 +117,9 @@ if kind == "claude":
     hold()
     if mode == "wake":
         # The turn schedules a wakeup, as a coordinator ends a turn with
-        # ScheduleWakeup (tests t1 and t2 of foreman-session-design): the
-        # CLI then stays alive while its stdin is open.
+        # ScheduleWakeup (tests t1 and t2 of
+        # docs/plan/notes/foreman-session-design-2026-11-01.md): the CLI
+        # then stays alive while its stdin is open.
         emit({"type": "assistant", "message": {"role": "assistant",
               "content": [{"type": "tool_use", "id": "toolu_1",
                            "name": "ScheduleWakeup",

@@ -453,8 +453,8 @@ def batch(files, reported):
 
 
 # The tools with which a turn leaves a timer that wakes the CLI later: while
-# its stdin is open the CLI lives on and the wakeup starts a turn (design
-# note foreman-session-design-2026-11-01, tests t1 and t2).
+# its stdin is open the CLI lives on and the wakeup starts a turn
+# (docs/plan/notes/foreman-session-design-2026-11-01.md, tests t1 and t2).
 TIMER_TOOLS = ("ScheduleWakeup", "CronCreate")
 
 
@@ -519,10 +519,11 @@ class LiveFeed:
             raise
         self.wake = os.pipe()
         self.thread = threading.Thread(
-            target=self.watch, args=(inotify,), daemon=True)
+            target=self._watch, args=(inotify,), daemon=True)
         self.thread.start()
 
-    def watch(self, inotify):
+    def _watch(self, inotify):
+        """Wake the feed whenever the recipient's directory changes."""
         try:
             while True:
                 ready, _, _ = select.select([inotify, self.wake[0]], [], [])

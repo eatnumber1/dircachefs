@@ -97,7 +97,7 @@ class InboxTest(unittest.TestCase):
         fixture.wait_drained(state)
         turns = [call["text"] for call in fixture.calls(fake)]
         self.assertIn("m1", turns[0])
-        # F534: the messages that landed during the turn stream into it, in
+        # The messages that landed during the turn stream into it, in
         # one or more writes; they are read in send order either way.
         later = "\n\n".join(turns[1:])
         positions = [later.index(text)
@@ -129,7 +129,7 @@ class InboxTest(unittest.TestCase):
 
     def test_a_message_sent_during_a_turn_is_streamed_into_the_running_cli(
             self):
-        # F534: a turn can last for hours; its inbox must not wait for it.
+        # A turn can last for hours; its inbox must not wait for it.
         state, fake = self.coordinator()
         fixture.hold_next_turn(fake)
         watch = fixture.watch_closes(self, os.path.dirname(fake))
@@ -336,7 +336,7 @@ class InboxTest(unittest.TestCase):
         self.assertTrue(got, "the feed lock was held by a blocked write")
 
     def test_an_ack_that_fails_is_not_streamed_again_at_once(self):
-        # Review F7.
+        # A failed ack sets ack_error; the batch is not streamed again at once.
         feed, files, read = self.streaming_feed("late")
         feed.deliver()
         text = json.loads(os.read(read, 1 << 16).decode("utf-8"))[
