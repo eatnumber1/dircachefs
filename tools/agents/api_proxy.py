@@ -230,13 +230,14 @@ TOOL_SYSTEM_TOKENS = 804
 SMALL_TOOL_TOKENS = 1000
 SMALL_TOOLS = ("bash_", "text_editor_")
 TOOL_SET_TOKENS = 7500
-# The cap on a prompt, the context window: "Claude 4.6 and later models
-# (except Claude Haiku 5.5) ... include the full 1M token context window"
-# (https://platform.claude.com/docs/en/about-claude/pricing, "Long
-# context pricing", read 2026-11-07), and a prompt longer than its window
-# is taken to be refused, unbilled. For Claude Haiku 5.5 the page gives
-# prices by prompt length, over and under 100,000 tokens, but no window:
-# the cap is applied to it as an assumption.
+# The cap on a prompt, the context window: "1M tokens" for Claude Fable
+# 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 (the "Context window" row of
+# https://platform.claude.com/docs/en/about-claude/models/overview, read
+# 2026-11-07), and for the older models of the table "Claude 4.6 and
+# later models (except Claude Haiku 5.5) ... include the full 1M token
+# context window" (https://platform.claude.com/docs/en/about-claude/pricing,
+# "Long context pricing", read 2026-11-07). A prompt longer than its
+# window is taken to be refused, unbilled.
 MAX_PROMPT_TOKENS = 1_000_000
 
 
