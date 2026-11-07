@@ -18,7 +18,9 @@
 namespace dcfs::testonly {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::Not;
 
 constexpr pid_t kRecorder = 70;
 constexpr int kHungPid = 90;
@@ -81,8 +83,8 @@ TEST(FlightFilterTest, DropsTheConsoleDriversOwnSwitchOut) {
 
 TEST(FlightFilterTest, RefusesAFilterItDoesNotKnow) {
   SwitchFields event;
-  EXPECT_FALSE(FilterAdmits("prev_prio == 3", event).ok());
-  EXPECT_FALSE(FilterAdmits("prev_pid == 1 &&", event).ok());
+  EXPECT_THAT(FilterAdmits("prev_prio == 3", event), Not(IsOk()));
+  EXPECT_THAT(FilterAdmits("prev_pid == 1 &&", event), Not(IsOk()));
 }
 
 }  // namespace

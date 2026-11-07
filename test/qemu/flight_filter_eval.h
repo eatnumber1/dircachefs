@@ -3,8 +3,8 @@
 // installs (test/qemu/guest/flight_recorder.h, FlightSchedSwitchFilter):
 // `field == value` and `field != value` (a number, or a "string" compared
 // whole), joined by `&&` and `||`, with parentheses; `&&` binds tighter. The
-// kernel's grammar is larger (trace_events_filter.c, Linux v6.18.59); a filter
-// outside this one is an error, not a guess.
+// kernel's grammar is larger; a filter outside this one is an error, not a
+// guess.
 #ifndef TEST_QEMU_FLIGHT_FILTER_EVAL_H_
 #define TEST_QEMU_FLIGHT_FILTER_EVAL_H_
 

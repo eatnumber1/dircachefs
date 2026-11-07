@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Host-side test of the three flight recorder check programs run-qemu.sh calls
-// (--qemu-args, --check, both taking the path of the boot's serial log):
-// flight_recorder_check refuses a stream that is not an answer,
-// flight_recorder_markers_check also one without the markers of
-// flight_recorder_test.cc, flight_recorder_failed_check one that is not empty.
-// All three name the boot's file as the channel check does
-// (test/qemu/flight_check_main.h; flight_channel_check_test.cc has the cases).
+// Host-side test of the flight recorder check programs run-qemu.sh calls
+// (--qemu-args, --check, both taking the path of the boot's serial log): each
+// refuses a stream that is not its answer (test/qemu/flight_check_main.h;
+// flight_channel_check_test.cc has the channel check's cases).
 // WIFEXITED and WEXITSTATUS: misc-include-cleaner attributes the POSIX macros
 // to this C header (docs/style.md, "A POSIX macro").
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
@@ -205,6 +202,14 @@ TEST_F(FlightRecorderCheckBinaryTest, TheFailedCheckAcceptsAnEmptyFileOnly) {
   Result sent = Run("FLIGHT_RECORDER_FAILED_CHECK", "--check", "serial.log");
   EXPECT_EQ(sent.status, 1);
   EXPECT_THAT(sent.err, HasSubstr("the failed recorder sent"));
+}
+
+TEST_F(FlightRecorderCheckBinaryTest, TheKilledCheckWantsTheHungTasksEvent) {
+  // A stream with no event of the hung task, whatever else it holds.
+  WriteFile("flight.raw", GoodStream());
+  Result result = Run("FLIGHT_RECORDER_KILLED_CHECK", "--check", "serial.log");
+  EXPECT_EQ(result.status, 1);
+  EXPECT_THAT(result.err, HasSubstr("no event of dcfs-hung"));
 }
 
 }  // namespace

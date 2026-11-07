@@ -38,7 +38,8 @@ using ::absl_testing::IsOkAndHolds;
 
 // The exit status of a child whose exec failed (the shell's 127).
 constexpr int kExecFailed = 127;
-// How many flushes before the kill (the comment in the test).
+// How many flushes before the kill: the first lets the child run to its block,
+// the later ones send what that caused (the note's Outcome and cause).
 constexpr int kFlushRounds = 5;
 
 // `flight_recorder flush` (test/qemu/guest/flight_recorder.cc) in a child,

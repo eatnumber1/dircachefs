@@ -2,9 +2,8 @@
 
 (Evidence, 2026-11-06.)
 
-Owner: foreman-10 (Floyd). Status: measured on branch `f10-s12e`
-(diagnostic commits, not for landing). Decision wanted from russ through Main:
-see "Options".
+Owner: foreman-10 (Floyd). Status: decided (Main chose option (a)) and the
+rest explained: see "Outcome" and "Cause of the remaining misses".
 
 ## What was tested
 
@@ -86,6 +85,6 @@ switch whenever `khvcd` runs next, which depends on scheduling and host load.
 The filter now keeps a switch to `khvcd` only from the kill test's named child
 (`FlightSchedSwitchFilter`, test/qemu/guest/flight_recorder.h); the host test
 test/qemu/flight_filter_test.cc pins it. The cause is from the filter's text
-and the kernel's commit-time discard (trace_events_filter.c, Linux v6.18.59),
-read by a model and not re-read here; the kill test has one passing run on the
-fix and no rate is claimed.
+and the kernel's commit-time discard of an event that fails its filter, as
+a model read it in the v6.18.59 source (not re-read here); the kill test has
+one passing run on the fix and no rate is claimed.
