@@ -6,7 +6,8 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| 2b | Guest test: run SQLite's test files native and through dcfs | queued: first | F360 |
+| 2b-i | SQLite rootfs: testfixture, Tcl library, test files | queued: first, waits on the Bazel hold | F360 |
+| 2b-ii | Guest test: run SQLite's test files native and through dcfs | queued behind 2b-i | F360 |
 | 2c | Group list of file-touching SQLite tests, known failures | queued behind 2b | F360 |
 | 3 | SQLite tier, shards, CI job, coverage note | queued behind 2c | F360 |
 | F420 | cthon04, nfstest vs knfsd re-exporting dcfs | queued | F420 |
@@ -22,7 +23,7 @@ the backing (russ, 2026-10-31: "I want SQLite's tests running through dcfs as
 part of our testing regime"). A dcfs result that differs from native is a
 finding to explain, never a flake to retry. Split out of the tests effort
 (Hoare) on 2026-11-07; Hoare keeps the other test rows. The brief, the restart
-point: [brief.md](brief.md).
+point: [brief.md](brief.md); slice 2b's spec: [2b-spec.md](2b-spec.md).
 
 ## Rules and rulings that bear on it
 
