@@ -73,6 +73,13 @@ struct NewChild {
 absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
                                        const FileDescriptor &source_fd);
 
+// Refuses a cache database built for another directory on the same
+// filesystem (audit-crash F4).
+absl::Status CheckRootMatchesCache(Context &ctx,
+                                   const FileDescriptor &source_fd,
+                                   const RootIdentity &root,
+                                   std::string_view cache_db);
+
 // Binds an already-migrated cache to the source root: checks that the
 // database was built for this filesystem (FailedPrecondition otherwise),
 // refreshes the root row's handle and attributes, and registers

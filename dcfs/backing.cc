@@ -701,6 +701,7 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   probe.identity.backing_ino = probe.stx.stx_ino;
   ASSIGN_OR_RETURN(probe.identity.backing_gen,
                    ReadGeneration(source_fd, probe.stx.stx_mode));
+  probe.identity.btime = cache::KnownBtime(probe.stx);
   return probe;
 }
 
@@ -710,6 +711,41 @@ absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
                                        const FileDescriptor &source_fd) {
   ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, source_fd));
   return probe.identity;
+}
+
+// Refuses a cache database built for another directory on the same
+// filesystem (audit-crash F4): SOURCE pointed elsewhere, or the source
+// directory was replaced while dcfs was down. The root row keeps the backing
+// identity it was created with (Migrate seeds it from ProbeRoot; InitRoot
+// adds the handle), and reusing it would serve the old directory's cached
+// tree under the new one.
+absl::Status CheckRootMatchesCache(Context &ctx,
+                                   const FileDescriptor &source_fd,
+                                   const RootIdentity &root,
+                                   std::string_view cache_db) {
+  ASSIGN_OR_RETURN(cache::CachedAttr stored_root,
+                   cache::GetAttr(ctx, cache::kRootInode));
+  absl::StatusOr<FileHandle> stored_handle =
+      cache::GetHandle(ctx, cache::kRootInode);
+  if (!stored_handle.ok() && !absl::IsNotFound(stored_handle.status())) {
+    return stored_handle.status();
+  }
+  ASSIGN_OR_RETURN(FileHandle handle,
+                   FileHandle::FromFd(source_fd, root.device_id));
+  bool same = stored_root.backing_ino == root.backing_ino &&
+              (stored_root.backing_gen == 0 || root.backing_gen == 0 ||
+               stored_root.backing_gen == root.backing_gen) &&
+              (!stored_handle.ok() || *stored_handle == handle);
+  if (!same) {
+    return FailedPreconditionErrorBuilder()
+           << "Cache database " << cache_db
+           << " was created for a different source directory (inode "
+           << stored_root.backing_ino << ", generation "
+           << stored_root.backing_gen << ") than SOURCE (inode "
+           << root.backing_ino << ", generation " << root.backing_gen
+           << "); delete the database to start a cold cache";
+  }
+  return absl::OkStatus();
 }
 
 absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {

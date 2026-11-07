@@ -3,6 +3,7 @@
 #define DCFS_MIGRATE_H_
 
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -50,6 +51,9 @@ struct RootIdentity {
   int64_t fstype = 0;
   uint64_t backing_ino = 0;
   uint64_t backing_gen = 0;
+  // The source root's birth time when the backing reported one
+  // (cache::KnownBtime); unused so far.
+  std::optional<struct timespec> btime;
 };
 
 // Creates or validates the dcfs schema in `db`.
