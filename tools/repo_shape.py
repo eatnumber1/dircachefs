@@ -199,7 +199,14 @@ Each function takes the root of a source tree and returns a list of problems
   route a job runs on is the one model_chain.py pick names
   (docs/rules/process/route-before-dispatch.md), except the known ones
   counted per file in tools/repo_shape_model_ids.txt, a list that only
-  shrinks.
+  shrinks;
+- evidence_from_captures: a fenced block in a tracked Markdown file under
+  docs/ (not a generated page or an unmodified carried copy) whose info
+  string is `capture=PATH` quotes one consecutive, byte-identical run of
+  lines from the tracked capture file PATH, whose header before `---` has
+  `command:`, `cwd:`, `exit:` and `date:` fields, and whose body, when the
+  command runs `bazel`, has a line containing PASSED, FAILED or Executed
+  (docs/rules/process/evidence-from-captures.md).
 
 `python3 -I tools/repo_shape.py [--pinned-guides=DIR] [root]` prints the
 problems of every check in `CHECKS` (the list //tools:repo_shape_test runs)
@@ -4391,6 +4398,192 @@ def model_ids(root, tracked=None):
     return problems
 
 
+EVIDENCE_CAPTURES_RULE = "docs/rules/process/evidence-from-captures.md"
+CAPTURE_HEADER_KEYS = ("command", "cwd", "exit", "date")
+CAPTURE_HEADER_FIELD_RE = re.compile(r"^([a-z]+): (.*)$")
+CAPTURE_FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+CAPTURE_INFO_RE = re.compile(r"^capture=(\S+)$")
+BAZEL_CAPTURE_PREFIXES = (
+    "bazel",
+    "python3 -I tools/agents/bazel_gate.py bazel",
+)
+BAZEL_TARGET_MARKERS = ("PASSED", "FAILED", "Executed")
+
+
+def raw_lines(text):
+    """Lines of `text` without universal-newline translation, so a CRLF line
+    keeps its trailing `\\r` and does not match an LF line."""
+    if not text:
+        return []
+    if text.endswith("\n"):
+        text = text[:-1]
+    return text.split("\n")
+
+
+def is_consecutive_run(needle, haystack):
+    """True if `needle` (non-empty) occurs as one consecutive run of identical
+    lines in `haystack`."""
+    n = len(needle)
+    if n == 0 or n > len(haystack):
+        return False
+    return any(haystack[i:i + n] == needle
+               for i in range(len(haystack) - n + 1))
+
+
+def capture_blocks(lines):
+    """`(open_line, capture_path, block_lines)` for each fenced block in
+    `lines` whose opening fence info string is `capture=PATH`."""
+    blocks = []
+    fence = None
+    open_line = 0
+    capture = None
+    block = []
+    for lineno, line in enumerate(lines, 1):
+        stripped = line.rstrip("\r")
+        if fence is None:
+            m = CAPTURE_FENCE_OPEN_RE.match(stripped)
+            if not m:
+                continue
+            fence = m.group(1)
+            info_m = CAPTURE_INFO_RE.match(m.group(2).strip())
+            if info_m:
+                open_line = lineno
+                capture = info_m.group(1)
+                block = []
+        elif re.match(r"^[ \t]*%s%s*[ \t]*$" %
+                      (re.escape(fence), re.escape(fence[0])), stripped):
+            if capture is not None:
+                blocks.append((open_line, capture, block))
+            fence = None
+            capture = None
+            block = []
+        elif capture is not None:
+            block.append(line)
+    if capture is not None:
+        blocks.append((open_line, capture, block))
+    return blocks
+
+
+def check_capture_file(site, capture, cap_lines):
+    """A problem message if `capture`'s header or Bazel body is invalid, else
+    None."""
+    stripped = [line.rstrip("\r") for line in cap_lines]
+    if "---" not in stripped:
+        return problem(
+            site,
+            "quotes capture=%s, whose first lines have no '---' header "
+            "terminator" % capture,
+            "start %s with command:, cwd:, exit: and date: lines before a "
+            "'---' line" % capture,
+            EVIDENCE_CAPTURES_RULE)
+    sep = stripped.index("---")
+    fields = {}
+    for hline in stripped[:sep]:
+        m = CAPTURE_HEADER_FIELD_RE.match(hline)
+        if not m:
+            return problem(
+                site,
+                "quotes capture=%s, whose header before '---' has a line "
+                "not in 'key: value' form (%r)" % (capture, hline),
+                "write only command:, cwd:, exit: and date: header lines "
+                "before '---' in %s" % capture,
+                EVIDENCE_CAPTURES_RULE)
+        fields[m.group(1)] = m.group(2)
+    missing = [k + ":" for k in CAPTURE_HEADER_KEYS
+               if not fields.get(k, "").strip()]
+    if missing:
+        return problem(
+            site,
+            "quotes capture=%s, whose header before '---' is missing %s" %
+            (capture, ", ".join(missing)),
+            "write command:, cwd:, exit: and date: header lines before "
+            "'---' in %s" % capture,
+            EVIDENCE_CAPTURES_RULE)
+    command = fields["command"].lstrip()
+    if command.startswith(BAZEL_CAPTURE_PREFIXES):
+        body = stripped[sep + 1:]
+        if not any(marker in bline for bline in body
+                   for marker in BAZEL_TARGET_MARKERS):
+            return problem(
+                site,
+                "quotes capture=%s, a Bazel capture whose body has no line "
+                "containing PASSED, FAILED or Executed" % capture,
+                "keep Bazel's per-target PASSED, FAILED or Executed lines "
+                "in %s" % capture,
+                EVIDENCE_CAPTURES_RULE)
+    return None
+
+
+def check_capture_block(root, tracked_set, site, capture, block):
+    """A problem message for one `capture=PATH` block at `site`, else None."""
+    if capture not in tracked_set or not os.path.isfile(
+            os.path.join(root, capture)):
+        return problem(
+            site,
+            "quotes capture=%s, which is not a tracked file" % capture,
+            "record the output in %s and track it with git add before "
+            "quoting it" % capture,
+            EVIDENCE_CAPTURES_RULE)
+    cap_lines = raw_lines(read_bytes_text(root, capture))
+    cap_err = check_capture_file(site, capture, cap_lines)
+    if cap_err is not None:
+        return cap_err
+    if not block:
+        return problem(
+            site,
+            "has an empty capture=%s block (zero lines)" % capture,
+            "quote one consecutive, byte-identical run of lines from %s" %
+            capture,
+            EVIDENCE_CAPTURES_RULE)
+    if not is_consecutive_run(block, cap_lines):
+        return problem(
+            site,
+            "is not one consecutive, byte-identical run of lines from %s" %
+            capture,
+            "copy one consecutive run of lines verbatim from %s without "
+            "editing or reformatting" % capture,
+            EVIDENCE_CAPTURES_RULE)
+    return None
+
+
+def evidence_from_captures(root, tracked=None):
+    """Every fenced block in a tracked Markdown file under docs/ (not a
+    generated page or an unmodified carried copy) whose opening fence info
+    string is `capture=PATH` quotes a tracked capture file at PATH
+    (docs/rules/process/evidence-from-captures.md).
+
+    A capture file starts with a header of `key: value` lines before a `---`
+    line:
+        command: <command line>
+        cwd: <working directory>
+        exit: <exit status>
+        date: <ISO-8601 timestamp>
+        ---
+        <captured output>
+    The block's lines must be a non-empty, consecutive, byte-identical run of
+    lines from PATH, and a capture whose `command:` starts with `bazel` or
+    `python3 -I tools/agents/bazel_gate.py bazel` must have a body line
+    containing `PASSED`, `FAILED` or `Executed`."""
+    tracked_set = set(tracked_files(root, tracked))
+    exempt = unmodified_copies(root)
+    problems = []
+    for path in sorted(tracked_set):
+        if (not path.startswith("docs/") or not path.endswith(".md") or
+                path in exempt or
+                not os.path.isfile(os.path.join(root, path))):
+            continue
+        text = read_bytes_text(root, path)
+        if text.startswith(GENERATED_MARKER):
+            continue
+        for open_line, capture, block in capture_blocks(raw_lines(text)):
+            err = check_capture_block(
+                root, tracked_set, "%s:%d" % (path, open_line), capture,
+                block)
+            if err is not None:
+                problems.append(err)
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -4412,7 +4605,7 @@ CHECKS = (
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
     research_notes_fact_checked, followups_shape, xfstests_slow_shards,
     formal_model_registry, bazel_through_the_gate, slice_tables,
-    one_copy_of_each_library, model_ids)
+    one_copy_of_each_library, model_ids, evidence_from_captures)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change
