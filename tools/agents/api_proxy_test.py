@@ -5,6 +5,7 @@ test reaches the network or holds a real key."""
 
 import contextlib
 import datetime
+import fcntl
 import http.client
 import io
 import json
@@ -611,6 +612,28 @@ class FailurePathTest(ProxyCase):
         self.assertIn("a ledger write failed", text)
         self.assertEqual(len(self.upstream.requests), 1)
 
+    def test_a_failed_cost_write_poisons_under_the_flock(self):
+        proxy = self.start()
+        poison = api_credit.poison
+        held = []
+
+        def checking(path, reason):
+            fd = os.open(path + api_credit.LOCK_SUFFIX, os.O_RDWR)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held.append(False)
+            except BlockingIOError:
+                held.append(True)
+            finally:
+                os.close(fd)
+            return poison(path, reason)
+        with mock.patch.object(api_credit, "record",
+                               side_effect=OSError("disk full")), \
+                mock.patch.object(api_credit, "poison", checking):
+            self.post(proxy)
+
+        self.assertEqual(held, [True])
+
     def test_an_unwritable_marker_still_poisons_this_proxy(self):
         proxy = self.start()
         err = io.StringIO()
@@ -1082,6 +1105,33 @@ class ReserveTest(ProxyCase):
 
         self.assertIn(ledger, events)
         self.assertLess(events.index(ledger), events.index("upstream"))
+
+    def test_a_new_ledger_directory_is_durable_before_the_request(self):
+        # The first request of all, on a ledger in a directory that does
+        # not exist yet: the ledger's entry and the directory's entry are
+        # synced before the request goes up.
+        base = os.path.realpath(self.dir.name)
+        self.ledger = os.path.join(base, "new", "ledger.jsonl")
+        events = []
+        inner = self.upstream
+
+        def upstream(*args):
+            events.append("upstream")
+            return inner(*args)
+        self.upstream = upstream
+        fsync = os.fsync
+
+        def recording(fd):
+            events.append(os.readlink("/proc/self/fd/%d" % fd))
+            fsync(fd)
+        proxy = self.start()
+
+        with mock.patch.object(api_credit.os, "fsync", recording):
+            self.post(proxy)
+
+        before = events[:events.index("upstream")]
+        for synced in (self.ledger, os.path.dirname(self.ledger), base):
+            self.assertIn(synced, before)
 
     def test_a_reply_that_costs_more_than_its_reserve_poisons(self):
         proxy = self.start()

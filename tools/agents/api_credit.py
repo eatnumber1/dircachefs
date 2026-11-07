@@ -101,7 +101,7 @@ def locked(path, shared=False):
     https://man7.org/linux/man-pages/man2/flock.2.html; Python's
     fcntl.flock blocks without LOCK_NB,
     https://docs.python.org/3/library/fcntl.html#fcntl.flock)."""
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    make_directory(path)
     fd = os.open(path + LOCK_SUFFIX, os.O_RDWR | os.O_CREAT, 0o644)
     try:
         fcntl.flock(fd, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
@@ -180,10 +180,25 @@ def sync_directory(path):
         os.close(fd)
 
 
+def make_directory(path):
+    """Makes the directory that holds `path`, and any parent it lacks, and
+    syncs the parent of each directory it made, so they survive a crash
+    with the ledger (fsync(2), as in sync_directory)."""
+    head = os.path.dirname(os.path.abspath(path))
+    missing = []
+    # Up the path to the first directory that exists; "/" always does.
+    while not os.path.isdir(head):
+        missing.append(head)
+        head = os.path.dirname(head)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    for made in reversed(missing):
+        sync_directory(made)
+
+
 def append(path, row):
     """Appends one row to the ledger with one write, synced before it
     returns: a reservation is durable before its request goes upstream."""
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    make_directory(path)
     line = (json.dumps(row, sort_keys=True) + "\n").encode()
     # Writers hold the flock, so no other writer creates it meanwhile.
     created = not os.path.exists(path)
@@ -224,7 +239,7 @@ def record(path, when, model, cost_usd, run, settles=None):
 def poison(path, reason):
     """Marks the ledger `path` as one that may count less than was spent.
     The first reason stays; the marker stays until a human deletes it."""
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    make_directory(path)
     data = (reason + "\n").encode()
     try:
         fd = os.open(path + POISON_SUFFIX,

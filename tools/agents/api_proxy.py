@@ -762,13 +762,19 @@ class Proxy:
             poison = poison or OVER_RESERVE
         try:
             with api_credit.locked(self.ledger):
-                # The marker before the cost row: a run that reads the row
-                # finds the marker too.
+                # The marker before the cost row, and a failed write's
+                # marker before the flock is let go: a run that reads the
+                # ledger after this finds the marker too.
                 if poison:
                     self.poison(poison)
-                api_credit.record(self.ledger, self.now(), reservation.model,
-                                  cost, self.run, settles=reservation.key)
-        except (OSError, api_credit.CreditError):
+                try:
+                    api_credit.record(self.ledger, self.now(),
+                                      reservation.model, cost, self.run,
+                                      settles=reservation.key)
+                except (OSError, api_credit.CreditError):
+                    self.poison("a ledger write failed")
+        except OSError:
+            # The flock could not be taken: nothing was written.
             self.poison("a ledger write failed")
 
     def poison(self, reason):
