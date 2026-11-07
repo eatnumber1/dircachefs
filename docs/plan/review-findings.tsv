@@ -1786,3 +1786,8 @@ date	step	round	reviewer	severity	category	rule	file	summary	mechanizable	outcom
 2026-11-07	12.26-P6	1	dcfs-reviewer/gemini-3.8-flash/high	none				clean review	no	open
 2026-11-07	12.26-P6	1	dcfs-style-reviewer/gemini-3.8-flash/high	none				clean review	no	open
 2026-11-07	12.26-P6	2	dcfs-reviewer/claude-opus-5-5/high	none				clean review	no	open
+2026-11-07	25.28f.1-plan	1	dcfs-reviewer/gemini-3.8-flash/high	blocker	correctness	docs/rules/style/load-agnostic-tests.md	docs/plan/phases/25-style-convergence.md:1351	Block-layer write request count and flush count vary with host load due to request merging and flush coalescing	could	open
+2026-11-07	25.28f.1-plan	1	dcfs-reviewer/gemini-3.8-flash/high	blocker	correctness	docs/rules/design/behave-like-backing.md	docs/plan/phases/25-style-convergence.md:1356	XFS xfsaild metadata writeback runs on 20-50 ms timers once log items exist and cannot be pushed past the run by mount options or sysctls	could	open
+2026-11-07	25.28f.1-plan	1	dcfs-reviewer/gemini-3.8-flash/high	should	docs	docs/rules/style/one-way-to-do-each-thing.md	docs/plan/notes/performance-measurement-2026-11-06.md:73	Section 4 gating on block-layer I/O contradicts Section 1 dismissing block budgets as noise and Section 2 table row 46 restricting device I/O to syscall layer	could	open
+2026-11-07	25.28f.1-plan	1	dcfs-reviewer/gemini-3.8-flash/high	nit	contract-claim	docs/rules/style/comments-name-source.md	docs/plan/phases/25-style-convergence.md:1351	FUA writes are not exposed as a distinct metric in /sys/block/<disk>/stat and require block tracepoints to measure	no	open
+2026-11-07	25.28f.1-plan	1	dcfs-style-reviewer/gemini-3.8-flash/high	none				clean review	no	open
