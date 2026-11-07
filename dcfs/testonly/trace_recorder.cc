@@ -1202,10 +1202,12 @@ void TraceRecorder::AttrsFilled(Context &ctx, Ino id, bool recorded) {
     // FillHeldAttrs): the identity model's Refresh (or RefreshRoot). The
     // line is recorded when the event fires: on the listing and resolve
     // paths (RecordChild's ReconcileAttrs) that is inside the outer
-    // populate or ResolveName transaction, before it commits. That is
-    // harmless: a birth time only goes from unknown to known (the btime
-    // note's section 3.5). A skipped write or a nodeid without an
-    // identity trace yet has no line.
+    // populate or ResolveName transaction, before it commits. The early
+    // line cannot hide a lost birth time; if that transaction rolls
+    // back, a later refresh line can at worst be falsely rejected, only
+    // when the backing stops reporting a birth time it reported before
+    // (the btime note's section 3.5). A skipped write or a nodeid
+    // without an identity trace yet has no line.
     IdentLine(ctx, id, "AttrsFilled", "refresh");
   }
   if (Traced(id) && frames_.back().silent) {

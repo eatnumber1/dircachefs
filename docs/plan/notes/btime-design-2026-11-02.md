@@ -613,9 +613,11 @@ model's `Refresh`, a btime state and a step that constrains it:
   when a write is skipped. On the listing and resolve paths that
   transaction is nested in the outer populate or `ResolveName` one, so
   the line can be recorded before the outer transaction commits;
-  `T_IdRefresh` cannot misfire on that, because a birth time only goes
-  from unknown to known (a refresh keeps a row's known birth time or
-  sets an unknown one, never the reverse):
+  the early line cannot hide a lost birth time. If the outer transaction
+  then rolls back, a later refresh line can at worst be falsely
+  rejected by `T_IdRefresh`, and only when the backing stops reporting a
+  birth time it reported before (a refresh keeps a row's known birth
+  time or sets an unknown one, never the reverse):
   - `FillAttrs` (behind `RefreshAttrs` and `RefreshAttrsFromFd`) and
     `FillHeldAttrs` already emit `AttrsFilled(ctx, id, recorded)` after
     their own commit; `FillHeldAttrs` also emits it with `recorded == false`
@@ -674,8 +676,8 @@ reported value), reset in `TearDown`.
 | T15 `SetRefusedOverwritesAnotherRootsBirthTime` | C5c | B11 | P4: `cache::SetRefused` with a known btime, then without one; NULL | `//dcfs:metadata_cache_test` | 0 is stored: red today only through C5b; after S2 it guards against C5c | the keep rule put into `kSqlUpdateStubAttr` |
 | T16 `V6RowWithZeroBirthTimeReadsUnknown` | C6a | B6 | P4-P5 across `UpgradeSchema`: a v6 `inodes` row and a v6 `stubs` row with 0,0, and one with a nonzero btime | `//dcfs:migrate_test` | no v7: the 0,0 rows stay 0,0 | the migration dropped, or 0 mapped to a known epoch |
 | T17 `UpsertStoresNullForAnUnreportedBirthTime` | C6b | B3 | P4: `cache::UpsertInode` with a statx without the bit, field 0 (B3's unsupported side, before 25.40) | `//dcfs:metadata_cache_test` | 0 is stored | `BindAttrs` binding 0 for unknown |
-| T18 `CheckerAcceptsAnUnknownBirthTime` | C6a | B10 | P5: the invariant checker on a valid row whose btime is NULL | `//dcfs:dir_cache_fs_test` (beside `ExpectViolation`, `TamperBookkeeping`) | `kAttrMissing` reports it (`kTriState`) | btime left in `kAttrMissing` |
-| T19 `CheckerRejectsHalfABirthTime` | C6a | B10 | P5: the checker on a row with `btime_s` NULL and `btime_ns` not | `//dcfs:dir_cache_fs_test` | reported as a missing attribute, not as half a btime **(unverified: what `ExpectViolation` matches on)** | the both-or-neither check missing |
+| T18 `AttributesCurrentWithAnUnknownBirthTimeAreLegal` | C6a | B10 | P5: the invariant checker on a valid row whose btime is NULL | `//dcfs:dir_cache_fs_test` (beside `ExpectViolation`, `TamperBookkeeping`) | `kAttrMissing` reports it (`kTriState`) | btime left in `kAttrMissing` |
+| T19 `HalfABirthTimeSeconds` and `HalfABirthTimeNanoseconds` | C6a | B10 | P5: the checker on a row with `btime_s` NULL and `btime_ns` not | `//dcfs:dir_cache_fs_test` | reported as a missing attribute, not as half a btime **(unverified: what `ExpectViolation` matches on)** | the both-or-neither check missing |
 | T20 `StartRefusesARootWithAnotherBirthTime` | C7 | B8 | P3: the root check (moved out of `dcfs/main.cc` by S7's first commit) with the same inode number, generation and handle and another known btime | `//dcfs:backing_test` | "same": the check ignores btime | the check without `BtimesAgree` |
 | T21 `ProbeCarriesNoUnreportedBirthTime` | C8 | B9 | P6: `ProbeOf` on a poisoned statx, observed as `events::Probe` | `//dcfs:backing_fault_test` **(unverified: the seam that observes `events::Probe` there)** | the probe carries the dummy (asserted today as "btime 0", after S2 as "unknown") | `ProbeOf` reading the raw field |
 | T22 `KeyTellsAnUnknownBirthTimeFromEpochZero` | C8 | B9 | P6: the recorder's key of a row with NULL btime and of one with 0,0 | `//dcfs/testonly:trace_recorder_test` **(unverified: whether it reaches `KeyOf`; otherwise through a recorded `lookup` line's key)** | the keys are equal | `Key` or the row reads turning NULL into 0 |

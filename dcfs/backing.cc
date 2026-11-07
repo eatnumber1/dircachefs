@@ -902,7 +902,9 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
                  << attr.backing_ino << " -> " << stx.stx_ino << ", generation "
                  << attr.backing_gen << " -> " << gen << ", birth time "
                  << FormatTime(row_btime.tv_sec, row_btime.tv_nsec) << " -> "
-                 << FormatTime(stx.stx_btime.tv_sec, stx.stx_btime.tv_nsec)
+                 << (found_btime.has_value()
+                         ? FormatTime(found_btime->tv_sec, found_btime->tv_nsec)
+                         : std::string("unknown"))
                  << "); forgetting it (ESTALE)";
     RETURN_IF_ERROR(ForgetStale(ctx, id));
     return ErrnoToStatus(
