@@ -68,8 +68,14 @@ checkout and in every clone's history: not blind. Options, none chosen:
 3. Today's layout plus an off-machine backup: no change to the model, but
    the repository still cannot cold boot a scoring run.
 
-Lean: 1. It needs russ: where the second repository lives, and whether the
-keys may ever leave the machine.
+Decided (russ, 2026-11-04): "The keys MUST NOT leave this machine. That
+part can live outside the machine. A cold-boot will require providing its
+own keys. For where the screen answer keys live, treat those as keys as
+well. They stay on this machine, for now. I'll probably move them to a
+separate repo at some point, but not now." So option 3 without the
+off-machine backup of the keys: the keys stay here, and a cold boot is
+given its own; the separate repository is row F635. The rule is
+[keys stay on this machine](/docs/rules/process/keys-stay-on-this-machine.md).
 
 ## 4. The cold-boot test
 

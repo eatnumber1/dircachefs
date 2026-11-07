@@ -1397,15 +1397,36 @@ its observability merged.
   prompt automation"). Main's reading (2026-11-06): such a list is the
   launcher's own, the same in every lane; an `--allowedTools` or `--settings`
   built from a workspace's `.claude/settings.json` stays ruled out.
-- **russ's Claude Console cookies are used only by the tool made for them**
-  (russ, 2026-11-07: "Make a tool that I can put my cookies in to read it. This
-  won't be bypassing any rules since it's my cookies and I'll be installing
-  them."). The tool is Erlang's meter for the API credit balance on the Claude
-  Console billing page; russ installs the cookies himself, at
-  `~/.config/dcfs/anthropic-console.cookies`. (Reading, not russ's words:) an
-  agent uses those cookies only by running that tool, which sends them only to
-  the Console; an agent never prints, copies or logs them, and no other code in
-  this repository reads that file.
+- **Keys stay on this machine** (russ, 2026-11-04, asked by Main where the
+  cold-boot state and the screen answer keys may live and whether the keys may
+  leave this machine at all: "The keys MUST NOT leave this machine. That part
+  can live outside the machine. A cold-boot will require providing its own
+  keys. For where the screen answer keys live, treat those as keys as well.
+  They stay on this machine, for now. I'll probably move them to a separate
+  repo at some point, but not now. Keep this noted though so we don't
+  forget."). It covers the credentials a cold boot needs and the screen answer
+  keys under `~/.cache/dcfs/screen-keys/` alike (Main's reading, 2026-11-07).
+  The cold-boot state may live outside the machine; a cold boot is given its
+  own keys. Moving the answer keys to a separate repository is a noted future
+  row, F635, not a decision. (Reading, not russ's or Main's words:) a key is
+  never committed, pushed, uploaded or copied off this machine; a credential
+  sent by its tool to the service it authenticates to is its use, not its
+  leaving.
+
+  **A credential russ installs under `~/.config/dcfs/` is used only through
+  the tool built for it** (russ, 2026-11-07, of his Claude Console cookies:
+  "Make a tool that I can put my cookies in to read it. This won't be
+  bypassing any rules since it's my cookies and I'll be installing them.").
+  (Main's decision, 2026-11-07, widening it from the cookies to every such
+  credential:) a credential russ installs under `~/.config/dcfs/`, such as the
+  API key `~/.config/dcfs/anthropic.key` or the Console cookies
+  `~/.config/dcfs/anthropic-console.cookies`, is used only through the tool
+  built for it, which reads it at each use; it is never printed, logged,
+  copied or committed. Today the tools are Erlang's API forwarder (the key,
+  read per request) and Erlang's meter for the API credit balance on the
+  Console billing page (the cookies, sent only to the Console). (Reading, not
+  russ's or Main's words:) no other code in this repository reads those
+  files.
 - **Main sends russ a push notification only for an event that needs him**
   (russ, 2026-11-05, approving Main's proposed criteria: "Yeah, that sounds
   good. Please do that."): something only russ can fix is down and work is

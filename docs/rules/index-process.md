@@ -164,10 +164,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/descriptive-names.md)
 - The order of work is README.md's Queue section (russ, 2026-10-11).
   [process](/docs/rules/process/order-of-work.md)
-- russ's Claude Console cookies are used only by the tool made for them (russ,
-  2026-11-07: "Make a tool that I can put my cookies in to read it. ..."); by
-  reading, agents never print, copy or log them, and no other code here reads
-  the file. [process](/docs/rules/process/console-cookies-through-the-tool.md)
+- Keys stay on this machine: the credentials a cold boot needs and the screen
+  answer keys alike (russ, 2026-11-04: "The keys MUST NOT leave this machine.");
+  a credential russ installs under `~/.config/dcfs/` is used only through the
+  tool built for it, read at each use, never printed, logged, copied or
+  committed (russ, 2026-11-07, of the Console cookies; widened by Main the same
+  day). [process](/docs/rules/process/keys-stay-on-this-machine.md)
 - Within the order of work, tests, formal models and tooling come before the
   feature work they serve, and a step that proves a property missing comes
   before the step that adds it (russ, 2026-10-19).
