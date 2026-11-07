@@ -78,6 +78,7 @@ Contents:
 28. [The land-hold model](README-land-hold.md)
 29. [The land-lock model](README-land-lock.md)
 30. [The admission model](README-admission.md)
+31. [The gate-order model](README-gate-order.md)
 
 ## Running it
 

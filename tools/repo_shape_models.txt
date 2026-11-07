@@ -88,6 +88,12 @@ gap: land | land.py emits no events a *Trace.tla replays; its regate (F549) is t
 land_queue | tools/agents/land.py | formal/land_lock.tla | -
 gap: land_queue | land.py has no queue yet (F587): the model comes first, the code follows test first; it will emit no events a *Trace.tla replays, and //tools/agents:land_test will check the queue against real repositories (F587 decides whether land emits a trace)
 
+# gate_queue.py: the order in which bazel_gate.py's claims reach admission
+# (the ticket queue and lands-waiting). formal/gate_order.tla models it; the
+# flocks themselves are formal/gate.tla's.
+gate_queue | tools/agents/gate_queue.py | formal/gate_order.tla | -
+gap: gate_queue | gate_queue.py emits no events a *Trace.tla replays: its waits stutter in formal/gate.tla's trace, and //tools/agents:gate_queue_test and //tools/agents:bazel_gate_test check the order with real flocks and processes (a GateOrderTrace would need the queue's events in bazel_gate's trace)
+
 # premerge.py: the pre-merge record of a lane's passing run, consulted by the
 # merge gate.
 premerge | tools/agents/premerge.py | - | -

@@ -4459,11 +4459,11 @@ tlc_test(
     spec = "admission.tla",
 )
 
-# gate_order.tla: who bazel_gate.py admits next. Today's admission is an
-# flock race that small claims that come back can win for ever against a
-# land's full claim; the design is a queue with the land ahead. The control is
-# MC_gate_order.cfg, the bugs "unordered" (the race) and "fifoOnly" (no land
-# priority) fail it in one property each.
+# gate_order.tla: who bazel_gate.py admits next through gate_queue.py
+# (README-gate-order.md). The control, MC_gate_order.cfg, finds 165 distinct
+# states and passes in 2 s (2026-11-07, alone through the gate); the bugs
+# "unordered" (the race) and "fifoOnly" (no land priority) fail it in one
+# property each.
 tlc_test(
     name = "gate_order_test",
     resources = "small",

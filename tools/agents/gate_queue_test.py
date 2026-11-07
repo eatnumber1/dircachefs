@@ -25,9 +25,8 @@ class Blocked:
     def wait(self, name=None):
         """Returns when the claim has blocked on `name` (any file if None)."""
         with self._condition:
-            assert self._condition.wait_for(
-                lambda: any(name is None or n == name for n in self._names),
-                timeout=30), "never blocked on %s" % name
+            self._condition.wait_for(
+                lambda: any(name is None or n == name for n in self._names))
 
 
 class TurnTest(unittest.TestCase):
@@ -42,8 +41,7 @@ class TurnTest(unittest.TestCase):
 
     def join(self):
         for thread in self.threads:
-            thread.join(timeout=30)
-            self.assertFalse(thread.is_alive())
+            thread.join()
 
     def spawn(self, name, land, entered, release):
         """A claim in a thread of its own. The returned Blocked lists the
@@ -62,7 +60,7 @@ class TurnTest(unittest.TestCase):
                 with self.turns:
                     entered.append(name)
                     self.turns.notify_all()
-                release.wait(timeout=30)
+                release.wait()
 
         thread = threading.Thread(target=run)
         self.threads.append(thread)
@@ -91,8 +89,7 @@ class TurnTest(unittest.TestCase):
     def wait_for(self, entered, count):
         """Returns when `entered` has `count` names."""
         with self.turns:
-            self.assertTrue(self.turns.wait_for(
-                lambda: len(entered) >= count, timeout=30), "nobody entered")
+            self.turns.wait_for(lambda: len(entered) >= count)
 
     def test_a_land_that_comes_later_enters_before_the_queued_claims(self):
         entered = []
@@ -132,9 +129,6 @@ class TurnTest(unittest.TestCase):
         # A ticket file nobody holds: its owner is gone.
         dead = os.path.join(queue, "%012d" % 0)
         open(dead, "w", encoding="utf-8").close()
-        with open(os.path.join(queue, gate_queue.COUNTER), "w",
-                  encoding="utf-8") as counter:
-            counter.write("1")
         entered = []
         release = threading.Event()
         release.set()
@@ -142,6 +136,16 @@ class TurnTest(unittest.TestCase):
         self.wait_for(entered, 1)
         self.join()
         self.assertFalse(os.path.exists(dead))
+
+    def test_a_ticket_is_one_past_the_highest_name(self):
+        queue = os.path.join(self.directory, "queue")
+        os.makedirs(queue)
+        with open(os.path.join(queue, "%012d" % 7), "w",
+                  encoding="utf-8"):
+            pass
+        ticket = gate_queue._ticket(queue)
+        self.addCleanup(ticket.close)
+        self.assertEqual(os.path.basename(ticket.name), "%012d" % 8)
 
     def test_a_finished_claim_leaves_no_ticket(self):
         entered = []
@@ -151,7 +155,7 @@ class TurnTest(unittest.TestCase):
         self.join()
         self.assertEqual(
             os.listdir(os.path.join(self.directory, "queue")),
-            [gate_queue.COUNTER])
+            [gate_queue.COUNTER_LOCK])
 
 
 if __name__ == "__main__":

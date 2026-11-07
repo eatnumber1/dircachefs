@@ -427,7 +427,7 @@ if sys.argv[4] == "join":
         self.finish(first)
         self.claimed(waiter)
         self.finish(waiter)
-        self.claimed(light, drops=True)
+        self.claimed(light, drops=True, queued=True)
         self.finish(light)
 
     def blocked(self, child):
@@ -447,10 +447,13 @@ if sys.argv[4] == "join":
         self.assertRegex(line, r"^wait unit-[0-9]+$")
         return line
 
-    def claimed(self, child, drops=False):
+    def claimed(self, child, drops=False, queued=False):
         """Reads `child` to its claim: only waits on units come before it,
         and it waits on none twice (a waiter that a close event woke would
         block on the unit again). Returns the lines.
+
+        `queued`: the claim waited for a ticket, so it calls for admission
+        (`wait admission`) only now, when its turn has come.
 
         `drops`: more units than the claim needs may be released at once
         (one claimant ends while it holds several), so that a wait gets its
@@ -462,8 +465,8 @@ if sys.argv[4] == "join":
             self.assertTrue(line, "the claimant ended before it acquired")
             if line == "acquired":
                 return lines
-            if line == "wait admission":
-                continue  # a claim that queued calls for it when its turn comes
+            if queued and line == "wait admission":
+                continue
             if drops and line.startswith("unlock unit-"):
                 self.assertIn("wait " + line[len("unlock "):], lines)
                 continue
@@ -507,9 +510,31 @@ if sys.argv[4] == "join":
         # The waiter, not the later light, takes the unit that is free now.
         self.claimed(full)
         self.finish(full)
-        self.claimed(late, drops=True)
+        self.claimed(late, drops=True, queued=True)
         for child in (late, lights[1], lights[2]):
             self.finish(child)
+
+    def test_only_the_premerge_command_takes_a_land_ticket(self):
+        # main names the claim a land's (gate_queue's queue-land) when the
+        # command is the pre-merge one, and no other.
+        class Stop(Exception):
+            pass
+
+        lands = []
+
+        def reserve(directory, units, actor=None, land=None, **rest):
+            lands.append(land)
+            raise Stop
+
+        for argv, land in ((["bazel", "test", "--config=presubmit", "//..."],
+                            True),
+                           (["bazel", "test", "//tools/..."], False)):
+            with self.subTest(argv=argv):
+                lands.clear()
+                with mock.patch.object(self.gate, "reserve", reserve):
+                    with self.assertRaises(Stop):
+                        self.gate.main(argv, directory=self.directory)
+                self.assertEqual(lands, [land])
 
     def test_a_land_is_admitted_ahead_of_the_claims_queued_before_it(self):
         # formal/gate_order.tla: the first claim in the queue called for
@@ -530,7 +555,7 @@ if sys.argv[4] == "join":
         # The land, not the claim queued before it, has the units next.
         self.claimed(land)
         self.finish(land)
-        self.claimed(behind)
+        self.claimed(behind, queued=True)
         self.finish(behind)
 
     def test_four_light_invocations_share_the_budget(self):
