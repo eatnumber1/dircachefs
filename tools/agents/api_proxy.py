@@ -810,7 +810,7 @@ class Proxy:
         ready, https://docs.python.org/3/library/selectors.html; os.pipe,
         https://docs.python.org/3/library/os.html#os.pipe). A crash is
         reported in one line with no exception text, which could quote what
-        it was handling, and the proxy then serves no more."""
+        it was handling, and the listener is closed."""
         try:
             with selectors.DefaultSelector() as selector:
                 selector.register(self.server, selectors.EVENT_READ)
@@ -822,6 +822,9 @@ class Proxy:
                     self.server.handle_request()
         except Exception:  # noqa: BLE001 - its text could quote the key
             sys.stderr.write("dcfs-api-proxy: the server stopped serving\n")
+            # Nothing accepts any more: refuse new clients rather than
+            # leave them waiting in the listener's queue.
+            self.server.socket.close()
 
     def stop(self):
         """Stops serving, then waits for each request in flight to end."""

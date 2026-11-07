@@ -1219,6 +1219,9 @@ class LifetimeTest(ProxyCase):
 
         self.assertEqual(err.getvalue(),
                          "dcfs-api-proxy: the server stopped serving\n")
+        # The listener is closed: a client is refused, not left waiting.
+        with self.assertRaises(ConnectionRefusedError):
+            socket.create_connection(("127.0.0.1", proxy.port))
 
     def test_the_serve_loop_waits_with_no_timeout(self):
         waits = []
