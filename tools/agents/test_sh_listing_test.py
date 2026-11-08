@@ -18,8 +18,9 @@ that answers `query` and `cquery` from a table, the way Bazel does:
 
 The path of test.sh and of shard.sh come as test=<path> shard=<path>, and those
 of the gate (tools/agents/bazel_gate.py) and the module it imports as
-gate=<path> premerge=<path> queue=<path>. test.sh runs the gate, as in CI, and the gate
-runs the stand-in: it is the `bazel` first on PATH, which the gate execs.
+gate=<path> premerge=<path> queue=<path>. test.sh runs the gate, as in CI, and
+the gate runs the stand-in: it is the `bazel` first on PATH, which the gate
+execs.
 """
 
 import json
@@ -113,7 +114,8 @@ class TestShListingTest(unittest.TestCase):
         os.symlink(os.path.abspath(SHARD_SH),
                    os.path.join(self.work, ".github", "ci", "shard.sh"))
         # test.sh runs tools/agents/bazel_gate.py from its working directory
-        # too; the gate imports premerge and gate_queue from the directory it is run from.
+        # too; the gate imports premerge and gate_queue from the directory it
+        # is run from.
         agents = os.path.join(self.work, "tools", "agents")
         os.makedirs(agents)
         for path in (GATE_PY, PREMERGE_PY, QUEUE_PY):
