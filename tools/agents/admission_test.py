@@ -671,6 +671,68 @@ class CommandTest(unittest.TestCase):
         self.assertIn("history", err)
 
 
+POOL = "Anthropic API credit"
+NEXT_MONTH = "2026-12-10T00:00:00Z"
+
+
+class ApiCreditTest(unittest.TestCase):
+    """An `api/MODEL` job draws the Anthropic API credit, which the Console
+    meter reads (F531): the pool is paced like the others, and a ledger that
+    may count less than was spent admits nothing."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.pools = os.path.join(tmp.name, "pools.toml")
+        self.history = os.path.join(tmp.name, "pools_history.json")
+        self.ledger = os.path.join(tmp.name, "ledger.jsonl")
+        self.availability = os.path.join(tmp.name, "availability.json")
+        with open(self.pools, "w", encoding="utf-8") as f:
+            f.write('[[pool]]\nname = "Anthropic API credit"\n'
+                    'kind = "monthly"\ntarget = 95\nproviders = ["api"]\n')
+        self.rows([reading(POOL, 1, 1.0, NEXT_MONTH),
+                   reading(POOL, 0, 1.0, NEXT_MONTH)])
+
+    def rows(self, rows):
+        with open(self.history, "w", encoding="utf-8") as f:
+            json.dump(rows, f)
+
+    def run_main(self, model):
+        out, err = io.StringIO(), io.StringIO()
+        code = admission.main(
+            ["check", "--pools", self.pools, "--history", self.history,
+             "--api-ledger", self.ledger, "--availability",
+             self.availability, "--now", "2026-11-04T12:00:00Z",
+             "--model", model, "--priority", "3"], out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_api_job_is_judged_by_the_credit_pool(self):
+        self.assertEqual(self.run_main("api/claude-opus-5-5")[0], 0)
+        self.rows([reading(POOL, 0, 96.0, NEXT_MONTH)])
+
+        code, _, err = self.run_main("api/claude-opus-5-5")
+
+        self.assertEqual(code, 1)
+        self.assertIn("Anthropic API credit", err)
+        self.assertIn("ceiling", err)
+
+    def test_a_poisoned_ledger_refuses_every_api_job(self):
+        with open(self.ledger + ".poisoned", "w", encoding="utf-8") as f:
+            f.write("a reply was lost\n")
+
+        code, _, err = self.run_main("api/claude-opus-5-5")
+
+        self.assertEqual(code, 1)
+        self.assertIn("poisoned", err)
+        self.assertIn("a reply was lost", err)
+
+    def test_a_poisoned_ledger_does_not_stop_other_models(self):
+        with open(self.ledger + ".poisoned", "w", encoding="utf-8") as f:
+            f.write("a reply was lost\n")
+
+        self.assertEqual(self.run_main("ollama-cloud/kimi-k3")[0], 0)
+
+
 class MarkTest(unittest.TestCase):
     """A model whose provider the model_chain marks exhausted is refused,
     named or picked (Main's rule for F430, 2026-11-05)."""
