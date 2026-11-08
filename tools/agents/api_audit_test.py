@@ -194,9 +194,9 @@ class AuditTest(AuditCase):
 
     def test_spend_before_the_baseline_is_not_judged(self):
         self.spend(5.0, minute=0)
-        self.baseline(FULL - 500 * CENT, minute=1)
+        self.baseline(FULL - 500 * CENT, minute=40)
 
-        self.assertEqual(self.audit(FULL - 500 * CENT, 40).status, "ok")
+        self.assertEqual(self.audit(FULL - 500 * CENT, 80).status, "ok")
 
     def test_a_new_window_starts_a_new_baseline(self):
         self.baseline()
@@ -268,6 +268,8 @@ class JudgementTest(AuditCase):
         self.assertIn("console_balance.py audit",
                       api_audit.refusal(self.ledger))
         self.assertIn("ok", api_audit.refusal(self.ledger))
+        # The usual cause is no pause since the last run, not an orphan.
+        self.assertIn("pause", api_audit.refusal(self.ledger))
 
     def test_a_bound_total_that_is_not_a_number_is_an_error(self):
         with open(self.ledger + api_audit.AUDIT_SUFFIX, "w",
@@ -289,6 +291,19 @@ class JudgementTest(AuditCase):
 
         self.assertEqual(self.audit(FULL, 2).status, "busy")
 
+    def test_a_baseline_within_the_settle_time_is_not_taken(self):
+        # Opus r8: a lagging baseline makes the next drop larger than the
+        # ledger's cost, and poisons a ledger that is right. The first
+        # audit after a run is where it happens.
+        self.spend(0.30)
+
+        first = self.audit(FULL, 2)
+        second = self.audit(FULL - 30 * CENT, 40)
+
+        self.assertEqual(first.status, "busy")
+        self.assertEqual(second.status, "baseline")
+        self.assertIsNone(api_credit.poisoned(self.ledger))
+
     def test_an_ok_audit_within_the_settle_time_is_not_taken(self):
         # Opus r7: a lagged reading as the baseline makes the next drop
         # larger than the ledger's cost.
@@ -309,6 +324,8 @@ class JudgementTest(AuditCase):
         # Not judged against it, and not quiet either: a row dated after
         # the reading keeps the ledger from being still before it.
         self.assertEqual(verdict.status, "busy")
+        self.assertIn("the ledger spent $0.0000", verdict.text)
+        self.assertIn("may lag: the baseline stays", verdict.text)
 
     def test_the_last_verdict_is_kept_and_named_in_the_refusal(self):
         for _ in range(api_audit.MAX_UNAUDITED):

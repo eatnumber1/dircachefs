@@ -210,6 +210,29 @@ class MeasuredTest(unittest.TestCase):
             "unmeasured")
         self.assertIn("expired", api_credit.unmeasured_text(self.ledger))
 
+    def test_a_marker_dated_in_the_future_does_not_open_admission(self):
+        marker = self.ledger + api_credit.MEASURING_SUFFIX
+        with open(marker, "w", encoding="utf-8"):
+            pass
+        later = time.time() + 10 * 24 * 3600
+        os.utime(marker, (later, later))
+
+        self.assertEqual(
+            api_credit.admissible(self.ledger, 100_000_000, 0, 1_000_000),
+            "unmeasured")
+
+    def test_a_marker_that_is_a_symlink_does_not_open_admission(self):
+        # ln -s ledger.jsonl ledger.jsonl.measuring would stay fresh.
+        with open(self.ledger, "w", encoding="utf-8"):
+            pass
+        marker = self.ledger + api_credit.MEASURING_SUFFIX
+        os.symlink(self.ledger, marker)
+
+        self.assertEqual(
+            api_credit.admissible(self.ledger, 100_000_000, 0, 1_000_000),
+            "unmeasured")
+        self.assertIn("regular file", api_credit.unmeasured_text(self.ledger))
+
     def test_only_a_dated_measurement_opens_admission(self):
         for value in ("", "yesterday", 20261109, True, ["2026-11-09"]):
             with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
