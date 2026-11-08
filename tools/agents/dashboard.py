@@ -1455,8 +1455,9 @@ def questions_from_followups(rows):
     A question is a row whose `what` starts with `russ asks (YYYY-MM-DD
     HH:MM): `. It is answered when its status is `done: answered YYYY-MM-DD
     HH:MM: <answer>` (the time not before the asked time), partial when the
-    status is `open: partial: <text>`, and open otherwise. A marked row that
-    does not fit raises ValueError naming its id: a dropped question would be
+    status is `open: partial: <text>`, and open when it is `open` or empty.
+    A row closed any other way (superseded, obsolete) is not listed. A
+    marked row that does not fit raises ValueError naming its id: a dropped question would be
     one russ never sees.
     """
     found = []
@@ -1469,6 +1470,8 @@ def questions_from_followups(rows):
                              "HH:MM): question'" % row["id"])
         status = row["status"]
         answered_at = None
+        if followups.status_word(row) not in ("", "open", "done"):
+            continue
         if followups.status_word(row) == "done":
             done = QUESTION_DONE.fullmatch(status)
             if not done:
