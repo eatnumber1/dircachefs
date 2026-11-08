@@ -350,10 +350,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   you."); the check runs in the orchestrator checklist's 3-hourly pass.
   [orchestrator](/docs/rules/orchestrator/look-for-unifications.md)
 - Main re-evaluates where effort and credits went against the project's goals
-  and re-prioritizes without being asked, then tells russ what changed (russ,
-  2026-11-07, relayed by Main: "I want another standing order for you to
-  continually re-evaluate our work and re-prioritize as needed to meet our
-  overall goals"); the check runs in the orchestrator checklist's 3-hourly pass.
+  and re-prioritizes without being asked (russ, 2026-11-07, relayed by Main: "I
+  want another standing order for you to continually re-evaluate our work and
+  re-prioritize as needed to meet our overall goals"); the check runs in the
+  orchestrator checklist's 3-hourly pass.
   [orchestrator](/docs/rules/orchestrator/re-prioritize.md)
 - A design, or a change to a rule or gate, states its intent and the costs russ
   named, lists its requirements, models the property before the mechanism, and

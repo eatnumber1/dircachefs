@@ -148,6 +148,6 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 6. Did you look for mechanisms that are special cases of one model, and does
    each unification's owner have it?
    [look for unifications](/docs/rules/orchestrator/look-for-unifications.md)
-7. Did you measure where effort and credits went against the goals,
-   re-prioritize where they diverge, and tell russ what changed?
+7. Did you re-evaluate where the work went against the goals and
+   re-prioritize where it diverges?
    [re-prioritize](/docs/rules/orchestrator/re-prioritize.md)
