@@ -69,8 +69,8 @@ at once; anything else is a report, not a gate.
 
 "The philosophy here is that we need a strong product before we add more
 product. Hence testing, modeling, and tooling before features" (2026-11-07).
-Testing, modeling and tooling are one group ahead of features, with no order
-among them; "Tooling and tests saves us from maintenance headaches later"
+Tests, models and tools come first because they are how the product is
+verified, and "Tooling and tests saves us from maintenance headaches later"
 (2026-10-19).
 
 ## The intent before the mechanism

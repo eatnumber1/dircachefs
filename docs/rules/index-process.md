@@ -200,11 +200,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   repository by reviewed installers, which write only what dcfs owns (russ,
   2026-11-07: "I've enumerated what I don't want in the repo, and everything
   else should be."). [process](/docs/rules/process/default-to-the-repo.md)
-- Within the order of work, tests, formal models and tooling come before the
-  feature work they serve, and a step that proves a property missing comes
-  before the step that adds it (russ, 2026-10-19 and 2026-11-07: "we need a
-  strong product before we add more product").
-  [process](/docs/rules/process/tests-and-tooling-first.md)
+- Within the order of work, tests, formal models and tooling come before
+  features, and a step that proves a property missing comes before the step that
+  adds it (russ, 2026-10-19; 2026-11-07: "we need a strong product before we add
+  more product"). [process](/docs/rules/process/tests-and-tooling-first.md)
 - Parallelism and budget: no limit on the number of lanes or foremen running
   (the Bazel gate holds the load); quota pacing and per-lane command caps stay
   (russ, 2026-10-31); the per-foreman cap has ended, since its reason, machine
