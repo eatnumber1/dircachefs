@@ -25,12 +25,13 @@ foreman.py change could merge without it running (found by foreman-4 on
 25.193, 2026-10-26). A docs merge is blocked only when the change reaches a
 red target through the test graph (russ, 2026-10-24: "No, only code changes.",
 superseded by russ's 2026-11-01
-"[docs are code](/docs/rules/process/docs-are-code.md)"); every merge needs a passing
-pre-merge record for its exact tree. While `main` is broken the fix is the
-top priority: a step whose `test_first` was rejected because `main` was red
-is replayed on the fixed `main` and re-checked, never judged unrelated by eye
-(russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main branch
-is broken, merges block on it getting fixed."). The first case is F133 (25.170).
+"[docs are code](/docs/rules/process/docs-are-code.md)"); every merge
+needs a passing pre-merge record for its exact tree. While `main` is broken
+the fix is the top priority: a step whose `test_first` was rejected because
+`main` was red is replayed on the fixed `main` and re-checked, never judged
+unrelated by eye (russ, 2026-10-24: "Don't eyeball the test failures. Rule:
+If the main branch is broken, merges block on it getting fixed."). The first
+case is F133 (25.170).
 Amended 2026-10-27 (russ: "Yes. Amendment approved."): A red test on
 `main` blocks every merge that can change that test's outcome. A merge
 can change it when the test is among the merge's affected tests,

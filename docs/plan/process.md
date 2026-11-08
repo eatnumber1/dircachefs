@@ -502,12 +502,13 @@ foreman.py change could merge without it running (found by foreman-4 on
 25.193, 2026-10-26). A docs merge is blocked only when the change reaches a
 red target through the test graph (russ, 2026-10-24: "No, only code changes.",
 superseded by russ's 2026-11-01
-"[docs are code](/docs/rules/process/docs-are-code.md)"); every merge needs a passing
-pre-merge record for its exact tree. While `main` is broken the fix is the
-top priority: a step whose `test_first` was rejected because `main` was red
-is replayed on the fixed `main` and re-checked, never judged unrelated by eye
-(russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main branch
-is broken, merges block on it getting fixed."). The first case is F133 (25.170).
+"[docs are code](/docs/rules/process/docs-are-code.md)"); every merge
+needs a passing pre-merge record for its exact tree. While `main` is broken
+the fix is the top priority: a step whose `test_first` was rejected because
+`main` was red is replayed on the fixed `main` and re-checked, never judged
+unrelated by eye (russ, 2026-10-24: "Don't eyeball the test failures. Rule:
+If the main branch is broken, merges block on it getting fixed."). The first
+case is F133 (25.170).
 Amended 2026-10-27 (russ: "Yes. Amendment approved."): A red test on
 `main` blocks every merge that can change that test's outcome. A merge
 can change it when the test is among the merge's affected tests,
@@ -558,11 +559,13 @@ thing."
 
 History. On 2026-11-01 russ ended the docs-only exemptions to the merge
 gate: every merge, docs included, needs a passing pre-merge record for its
-exact tree ([broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md);
+exact tree
+([broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md);
 `docs/plan/followups.tsv` row F338, merged 892ec26f). On 2026-11-05 russ
-ended the exemption that let nit and docs fixes merge without another review round
-(russ, 2026-11-05: "Docs are code for agents and it's important to get it
-right since it's so unstructured."; row F369, superseded;
+ended the exemption that let nit and docs fixes merge without another
+review round (russ, 2026-11-05: "Docs are code for agents and it's
+important to get it right since it's so unstructured."; row F369,
+superseded;
 [reviewed slices](/docs/rules/process/reviewed-slices.md) item 3).
 (Main's decision, 2026-11-07, in its message relaying russ's purpose; row
 F652:) an exemption Fagan proposed for changes that touch only the ledgers
