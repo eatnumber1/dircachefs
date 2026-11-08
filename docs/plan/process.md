@@ -1083,8 +1083,11 @@ and hands mechanical bookkeeping (merge records in log.md and the phase
 files, ledger rows, the census, plan text edits) to a dcfs-mechanical
 clerk (Haiku, effort low) in one batched dispatch with exact instructions
 (russ: "Agreed. But make it so you won't forget to do that." Also a memory
-note). A self-handoff note in `docs/plan/notes/` lets russ compress the
-orchestrator's context without losing the working state.
+note). A self-handoff note lets russ compress the orchestrator's context
+without losing the working state. It is session state, a local cache that
+nobody reviews, and stays out of the repository; durable truth goes in the
+repository as briefs, rules, follow-up rows and notes
+([default to the repository](/docs/rules/process/default-to-the-repo.md)).
 
 How that works in practice (russ, 2026-10-17 and 2026-10-18; each was a
 slip he caught):
@@ -1511,6 +1514,25 @@ its observability merged.
   billing page (the cookies, sent only to the Console). (Reading, not russ's
   or Main's words:) no other code in this repository reads a credential file
   under `~/.config/dcfs/`.
+- **Everything goes in the repository except what russ enumerated** (russ,
+  2026-11-07: "I've enumerated what I don't want in the repo, and everything
+  else should be."). (Main's list, 2026-11-07:) out of the repository are keys
+  and credentials and the screen answer keys ([keys stay on this
+  machine](/docs/rules/process/keys-stay-on-this-machine.md)), the Gemini quota
+  source, and the handoffs of Main and of the foremen. Anything else is in the
+  repository without asking russ, so a question whether something may go in is
+  settled by this list.
+
+  Handoffs stay out (russ, 2026-11-04: "Foreman handoffs should stay private.",
+  `docs/plan/notes/cold-boot-state-2026-11-04.md` section 2; the rest of russ's
+  answer, relayed by Main on 2026-11-07: "The initial prompts however need
+  periodic refinement in case a foreman is shut down and needs to be restarted
+  from nothing"). (Main's reading, 2026-11-07:) the repository will be public,
+  and a handoff carries machine names, routing, costs and the day-to-day
+  running, is not reviewed and can hold the Gemini quota source. Durable truth
+  goes in the repository (briefs, rules, follow-up rows, notes); a handoff is
+  session state, a local cache that nobody reviews, and a brief must restart
+  its foreman from nothing.
 - **Main sends russ a push notification only for an event that needs him**
   (russ, 2026-11-05, approving Main's proposed criteria: "Yeah, that sounds
   good. Please do that."): something only russ can fix is down and work is
