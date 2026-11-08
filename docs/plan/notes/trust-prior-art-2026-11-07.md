@@ -10,10 +10,10 @@ before anything depends on it.
 # P2 trust prior art
 
 Primary documentation, READMEs, source, and repository/package metadata were
-consulted. Stars and versions are fetch-time snapshots. “Enforcement”
+consulted. Stars and versions are fetch-time snapshots. "Enforcement"
 distinguishes tool-gating from OS containment.
 
-### 1. gperm — `global-permission`
+### 1. gperm -- `global-permission`
 
 A Python profile synchronizer and CLI launcher. It has **no independent
 enforcement engine**: `check` reports drift, `sync` writes native settings, and
@@ -25,7 +25,7 @@ Antigravity. Global/project TOML defines approval, sandbox, trust,
 tool/shell/URL rules; named profiles can be selected per agent, project, or
 path. **State/license:** v0.0.3, 2026-03-10; 0 stars; MIT
 ([release](https://github.com/igtm/global-permission/releases/tag/v0.0.3)).
-**Reuse:** profile resolution, import/check/sync structure. **Doesn’t fit:** no
+**Reuse:** profile resolution, import/check/sync structure. **Doesn't fit:** no
 sandbox or hooks; Antigravity support is inferred rather than vendor-documented.
 
 ### 2. agentperm
@@ -49,12 +49,12 @@ linked repository were readable.
 
 ### 3. clash
 
-A Rust “universal safety harness” combining policy hooks with per-command
+A Rust "universal safety harness" combining policy hooks with per-command
 sandboxes. It enforces decisions and can attach Landlock/Seatbelt
 filesystem/network restrictions; exec matching covers only the top-level command
 ([README](https://github.com/empathic/clash),
 [docs.rs](https://docs.rs/crate/clash)). Claude Code is supported; Pi has an
-extension; Gemini, Codex, Amazon Q, OpenCode, and Copilot are “protocol ready.”
+extension; Gemini, Codex, Amazon Q, OpenCode, and Copilot are "protocol ready."
 Starlark `.star` compiles to JSON IR, with reusable sandboxes and
 user/project/session/harness layers. **State/license:** v0.7.2 and latest commit
 2026-05-14; 35 stars; Apache-2.0; explicitly unstable
@@ -66,7 +66,7 @@ non-Claude integrations and no native-config sync.
 
 A vendor-neutral schema, evaluator, codecs, and MCP sync daemon. Enforcement
 comes from its evaluator, generated native configuration, or an optional Claude
-print-mode permission prompt—not the kernel
+print-mode permission prompt--not the kernel
 ([README/schema](https://github.com/Mearman/agent-permissions)). Codecs cover
 Claude Code, Codex, OpenCode, Crush, Oh My Pi, and Kiro; notably, sync does
 **not** write Codex files. `.agents/permissions.json` plus local JSON provides
@@ -80,15 +80,15 @@ target coverage and no proof that declared confinement is actually enforced.
 
 ### 5. Claude Code permissions + Anthropic sandbox-runtime (`srt`)
 
-Claude’s native tool gate plus a reusable whole-process sandbox. Claude Code
+Claude's native tool gate plus a reusable whole-process sandbox. Claude Code
 enforces JSON `Tool(spec)` allow/ask/deny rules, modes, and managed settings;
 its built-in sandbox covers shell commands, while `srt` wraps arbitrary
 processes with bubblewrap/proxies on Linux and Seatbelt/proxies on macOS
 ([permissions](https://code.claude.com/docs/en/permissions),
 [sandboxing](https://code.claude.com/docs/en/sandboxing), [srt
 README](https://github.com/anthropics/sandbox-runtime)). SRT JSON declares
-filesystem reads/writes, domains, sockets, and credentials. Claude’s sandbox
-auto-allow mode directly implements “more confined, fewer prompts.”
+filesystem reads/writes, domains, sockets, and credentials. Claude's sandbox
+auto-allow mode directly implements "more confined, fewer prompts."
 **State/license:** Claude package 2.1.319; release date not shown; license field
 `SEE LICENSE IN README.md` ([npm
 metadata](https://registry.npmjs.org/@anthropic-ai/claude-code/latest)). SRT
@@ -133,7 +133,7 @@ even within one vendor.
 
 ### 8. OpenCode
 
-OpenCode’s native application-level permission gate. It enforces decisions but
+OpenCode's native application-level permission gate. It enforces decisions but
 has **no OS sandbox**; shell retains host filesystem/process/network authority
 ([permissions](https://opencode.ai/docs/permissions/)). V2 JSONC uses ordered
 `{action, resource, effect}` rules, last-match-wins, covering files, shell, web,
@@ -184,7 +184,7 @@ limitations.
 |---|---|---|---|---|---|
 | gperm | Native agents only | Six | TOML profiles | v0.0.3, 2026-03-10 | Sync-layer base |
 | agentperm | Hooks, no OS | Five | JSONC DSL | v0.4.0, 2026-08-28 | Shell engine/adapters |
-| clash | Hooks + OS | Claude mature; others partial | Starlark → JSON IR | v0.7.2, unstable | Policy+sandbox reference |
+| clash | Hooks + OS | Claude mature; others partial | Starlark -> JSON IR | v0.7.2, unstable | Policy+sandbox reference |
 | agent-perms | Evaluator/native, no OS | Six codec targets | JSON/JSON Schema | v6.6.2, active | Best schema/sync candidate |
 | Claude + srt | Tools + OS | Claude; srt arbitrary | JSON | Active; srt beta | Containment+tier semantics |
 | Codex | Tools + OS | Codex | TOML + Starlark | v0.167.0 | Profiles/exec rules |
@@ -193,14 +193,14 @@ limitations.
 | ACP | No; advisory | ACP implementations | JSON-RPC/Schema | Stable v1 | Approval transport |
 | cplt | OS + command guards | Nine plus shell | TOML presets/rules | 2026-11-06 release | Confinement/trust backend |
 
-## (b) Recommended pieces and remaining gap — five sentences
+## (b) Recommended pieces and remaining gap -- five sentences
 
-Use agent-perms’ JSON Schema, profiles, conditions, ceilings, and conservative
+Use agent-perms' JSON Schema, profiles, conditions, ceilings, and conservative
 codec failures as the canonical-format starting point, adding explicit
-agent-class and confinement-tier fields. Use gperm’s import/check/sync model or
-agent-perms’ watcher as the synchronization base, with agentperm’s adapters and
+agent-class and confinement-tier fields. Use gperm's import/check/sync model or
+agent-perms' watcher as the synchronization base, with agentperm's adapters and
 structural shell analysis where native rules are insufficient. Use SRT for
-bubblewrap/proxy containment and borrow cplt’s reviewed repository grants and
+bubblewrap/proxy containment and borrow cplt's reviewed repository grants and
 command guards, treating ACP only as an optional approval transport. Clash and
 Codex execpolicy provide valuable composable policy and testable command-rule
 designs, but neither supplies a neutral whole-surface control plane. The
@@ -208,4 +208,4 @@ unfilled gap is one fail-closed system that binds provider-independent agent
 identity and **verified active confinement** to tool/path/command/network
 grants, translates without weakening or refuses unsupported rules, detects
 native drift, and prevents unsandboxed interactive sessions from inheriting
-sandboxed workers’ autonomy.
+sandboxed workers' autonomy.

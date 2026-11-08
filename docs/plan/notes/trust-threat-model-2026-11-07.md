@@ -266,7 +266,7 @@ that remained were answered, verbatim:
 
 Probed on 2026-11-07, from inside the installed launcher with foreman's own
 flags (`lane_sandbox_flags`); the scripts, flags and output are in
-`trust-probes-2026-11-07/` beside this note. The H3 probe ran before F663.
+`trust-probes-2026-11-07.md` beside this note. The H3 probe ran before F663.
 Read-only except one connect to the Docker
 socket with `GET /_ping`, and a probe file created and removed in `~/.claude`.
 

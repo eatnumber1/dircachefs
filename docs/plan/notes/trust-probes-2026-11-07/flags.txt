@@ -1,6 +1,0 @@
---lane=/home/russ/Sources/dircachefs/lanes/lane-4
---spool_root=/home/russ/.cache/dcfs/merge-spool
---ro_dirs=/home/russ/Sources/dircachefs,/home/russ/Sources/linux,/home/russ/Sources/libfuse,/home/russ/Sources/mergerfs,/home/russ/Sources/liburing,/home/russ/Sources/systemd,/home/russ/Sources/zfs,/home/russ/Sources/qemu,/home/russ/.local/bin,/home/russ/.local/share/claude,/home/russ/.npm-packages,/home/russ/.config/opencode,/home/russ/.cache/dcfs/foreman-prompts
---rw_dirs=/home/russ/.claude,/home/russ/.cache/claude-cli-nodejs,/home/russ/.local/state/claude,/home/russ/.gemini,/home/russ/.local/share/opencode,/home/russ/.local/state/opencode,/home/russ/.cache/opencode,/home/russ/Sources/dircachefs/lanes/lane-4/.review/probe
---credential_files=/home/russ/.claude.json,/home/russ/.gitconfig,/home/russ/.gitconfig.local,/home/russ/.gitignore.global
---devices=/dev/kvm
