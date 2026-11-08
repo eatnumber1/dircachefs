@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Tests for agent_guard: the PreToolUse hook that makes a subagent of
+"""Tests for agent_guard (F531): the PreToolUse hook that makes a subagent of
 Claude Code's Agent tool pass admission before it draws the Claude pools."""
 
 import datetime

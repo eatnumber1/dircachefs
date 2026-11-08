@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Make a subagent of Claude Code's Agent tool pass admission first.
+"""Make a subagent of Claude Code's Agent tool pass admission first (F531).
 
 A foreman's subagents (review agents and the like) run on the Claude pools
 through the Agent tool, not through foreman.py, so admission.py never saw
@@ -16,19 +16,19 @@ whatever `tool_input.model` says (an alias, a full id or `inherit`): only
 the provider matters to the Claude pools. A reviewer (`dcfs-reviewer`,
 `dcfs-style-reviewer`, by `tool_input.subagent_type`) is a deciding review:
 priority 1 and `--deciding`, which skips the burn-rate refusal but never the
-ceiling. Any other subagent is priority 3, as foreman.py's new authoring.
+ceiling. Any other subagent is priority 3, as for foreman.py's new authoring.
 
 Admission that cannot answer (it fails, it cannot be imported, or it does not
 say `admitted: claude`) refuses, as it does for foreman.py. A hook input that
 is not a JSON object with a `tool_input` object is no answer and refuses
-too: blocking an Agent call wedges nothing a fix does not end. A crash of
+too: a blocked Agent call is easy to recover from. A crash of
 this script itself, or a run past the hook's timeout, blocks the call too:
 settings.json sets `"onFailure": "block"` (Claude Code 2.1.295 and later;
 the hooks reference, "Block the action when a hook fails"), and Main ruled it
-so (fail closed, as for a deciding job with no reading).
-Admission reads local files and answers in milliseconds, so the timeout is
-10 s, far under the hooks default of 600 s: a stalled admission is a
-failure to end soon, not wait for.
+so (Main, 2026-11-07: fail closed, as for a deciding job with no reading).
+Admission reads local files and answers at once, so the timeout is 10 s, far
+under the hooks' default of 600 s: a stalled admission is a failure, not
+something to wait for.
 """
 
 import io

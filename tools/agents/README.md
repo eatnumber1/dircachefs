@@ -2191,43 +2191,42 @@ Tests: `//tools/agents:bash_guard_test`.
 
 ## agent_guard
 
-A PreToolUse hook on `Agent` that makes a subagent started through Claude
-Code's Agent tool (a foreman's review agents, for one) pass admission before
-it draws the Claude pools; foreman.py was the only caller of admission, so
-these ran on Max unjudged. Claude Code passes the call as JSON on stdin; the
-hook runs `admission.py check --model claude --priority P`, as foreman.py
-does, and a refusal is exit code 2 with admission's reason on stderr, which
-Claude Code shows the agent in place of the subagent, as bash_guard's
+A PreToolUse hook on `Agent` that makes a subagent started through Claude Code's
+Agent tool (one of a foreman's review agents, for one) pass admission before it
+draws the Claude pools; foreman.py was the only caller of admission, so these
+ran on Max unjudged. Claude Code passes the call as JSON on stdin; the hook runs
+`admission.py check --model claude --priority P`, as foreman.py does, and a
+refusal is exit code 2 with admission's reason on stderr, which Claude Code
+shows the agent in place of the subagent, as bash_guard does
 ([PreToolUse](https://code.claude.com/docs/en/hooks#pretooluse-decision-control),
 read 2026-10-25).
 
 Every Agent-tool subagent is a Claude one, so the model is always `claude`
-whatever `tool_input.model` says: the provider is all the Claude pools tell
-apart. A subagent whose `tool_input.subagent_type` is `dcfs-reviewer` or
+whatever `tool_input.model` says: the Claude pools tell apart only the
+provider. A subagent whose `tool_input.subagent_type` is `dcfs-reviewer` or
 `dcfs-style-reviewer` is taken to be a deciding review (priority 1,
 `--deciding`: no burn-rate refusal, but the ceiling holds, and no reading is
 no answer); any other is priority 3. The priority comes from that name alone.
 Admission that cannot answer (it fails, cannot be imported, or does not say
 `admitted: claude`) refuses, and so does a hook input that is not a JSON
-object with a `tool_input` object: blocking an Agent call wedges nothing a
-fix does not end.
+object with a `tool_input` object: a blocked Agent call is easy to recover
+from.
 
 Known gaps:
 
-- The hook fails closed (Main's ruling): a crash of the script, a non-0/2
-  exit or a run past the 10 s `timeout` blocks the call, because the hook sets
-  `"onFailure": "block"` (Claude Code 2.1.295 and later; Claude Code hooks
-  reference, "Block the action when a hook fails"). Without it only exit code
-  2 blocks. Admission reads local files and answers in milliseconds, so the
-  timeout is short (10 s; the hooks default is 600 s): a stalled admission is a
-  failure to end soon. A broken admission configuration (an unreadable
-  `DCFS_POOLS` or pools file), a missing script and an unset
-  `CLAUDE_PROJECT_DIR` (Python cannot open the script: exit 2) therefore
-  refuse every subagent, in every clone, until fixed; a missing default pools
-  file is not broken, the seed stands. A failure of the hook to answer says
-  "admission gave no answer (CAUSE); the hook is failing closed", which a scan
-  of the refusals can count; admission's own refusal (a pool over budget)
-  passes through with its own reason.
+- The hook fails closed (Main, 2026-11-07): a crash of the script, an exit other
+  than 0 or 2 or a run past the 10 s `timeout` blocks the call, because the hook
+  sets `"onFailure": "block"` (Claude Code 2.1.295 and later; Claude Code hooks
+  reference, "Block the action when a hook fails"). Without it only exit code 2
+  blocks. Admission reads local files and answers at once, so the timeout is
+  short (10 s; the hooks' default is 600 s): a stalled admission is a failure. A
+  broken admission configuration (an unreadable `DCFS_POOLS` or pools file), a
+  missing script and an unset `CLAUDE_PROJECT_DIR` (Python cannot open the
+  script: exit 2) therefore refuse every subagent, in every clone, until fixed;
+  a missing default pools file is not broken; the seed stands. A failure of the
+  hook to answer says "admission gave no answer (CAUSE); the hook is failing
+  closed", which a scan of the refusals can count; admission's own refusal (a
+  pool over budget) passes through with its own reason.
 - Only the Agent tool is gated. A subagent resumed with `SendMessage`, a
   Workflow's agents and an agent team's teammates are not.
 - Subagents launched in parallel each see the same reading, so they are
