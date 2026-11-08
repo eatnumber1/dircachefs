@@ -864,6 +864,17 @@ class ForemanTest(unittest.TestCase):
         self.assertEqual(resumed["dispatcher"], "opencode ses_launcher")
         self.assertFalse(os.path.exists(orchestrator_called))
 
+    def test_a_session_wake_is_a_deciding_message(self):
+        # The run's end is a verdict: the coordinator's turn asks admission
+        # as a deciding job, or a refusal would defer the verdict (F531).
+        cmd = foreman.default_wake_cmd(
+            {"HOME": "/h", "DCFS_DISPATCHER_STATE": "/s/state.json"})
+        self.assertEqual(cmd[-2:], ["--deciding", "/s/state.json"])
+        import foreman_session
+        parsed = foreman_session.parse_args(cmd[-2:] + ["run X finished"])
+        self.assertEqual((parsed.deciding, parsed.message),
+                         (True, "run X finished"))
+
     def test_unrecorded_launcher_leaves_the_orchestrator_wake(self):
         home = os.path.join(self.root, "home")
         self.assertEqual(

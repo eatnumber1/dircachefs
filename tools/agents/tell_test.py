@@ -3,12 +3,14 @@
 docs/plan/efforts/README.md."""
 
 import io
+import json
 import os
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import foreman_session
 import tell
 
 README = """# Efforts and backlogs
@@ -70,6 +72,19 @@ class TellTest(unittest.TestCase):
         self.assertEqual(
             call, '["%s/foreman-11.session.json", "--", '
             '"please look at F430"]' % self.state)
+
+    def test_deciding_is_passed_on_before_the_message(self):
+        # A land order, a verdict or a gate grant must pass admission as a
+        # deciding job, or a refusal defers it and the land stalls (F531).
+        self.assertEqual(
+            self.tell("Lamport", "--deciding", "land X")[0], 0)
+        call, = self.calls()
+        self.assertEqual(
+            call, '["--deciding", "%s/foreman-11.session.json", "--", '
+            '"land X"]' % self.state)
+        parsed = foreman_session.parse_args(json.loads(call))
+        self.assertEqual((parsed.deciding, parsed.message),
+                         (True, "land X"))
 
     def test_the_old_number_names_the_foreman_too(self):
         self.assertEqual(self.tell("foreman-5", "hi")[0], 0)

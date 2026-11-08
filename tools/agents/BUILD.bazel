@@ -308,7 +308,12 @@ py_test(
     srcs = ["tell_test.py"],
     data = ["//:docs/plan/efforts/README.md"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":tell_lib"],
+    # foreman_session.parse_args reads the argv that tell.py builds.
+    deps = [
+        ":foreman_lib",
+        ":liveness_scan_lib",
+        ":tell_lib",
+    ],
 )
 
 # Review findings ledger and summary tool.
@@ -1610,7 +1615,12 @@ py_test(
     timeout = "short",
     srcs = ["wake_orchestrator_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":wake_orchestrator_lib"],
+    # foreman_session.parse_args reads the argv that send_to_session builds.
+    deps = [
+        ":foreman_lib",
+        ":liveness_scan_lib",
+        ":wake_orchestrator_lib",
+    ],
 )
 
 py_test(

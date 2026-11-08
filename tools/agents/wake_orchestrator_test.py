@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import foreman_session
 import wake_orchestrator
 
 
@@ -212,8 +213,15 @@ class WakeTest(unittest.TestCase):
             runner, "run A finished", "claude abc-123 opus", directory))
         (argv, _), = runner.calls
         self.assertNotIn("--resume", argv)
-        self.assertEqual(os.path.basename(argv[-3]), "foreman_session.py")
-        self.assertEqual(argv[-2:], [state, "run A finished"])
+        self.assertEqual(os.path.basename(argv[-4]), "foreman_session.py")
+        # A run's end is a verdict: it passes admission as a deciding job
+        # (F531), or a refused coordinator would never hear it. The flag
+        # precedes the state file, and foreman_session's own parser takes
+        # the exact argv: it refuses `STATE --deciding M` on any Python.
+        self.assertEqual(argv[-3:], ["--deciding", state, "run A finished"])
+        parsed = foreman_session.parse_args(argv[-3:])
+        self.assertEqual((parsed.deciding, parsed.state_file, parsed.message),
+                         (True, state, "run A finished"))
 
     def test_main_looks_for_the_state_file_beside_the_log(self):
         # main() passes the log's directory as the session directory: with
@@ -232,7 +240,7 @@ class WakeTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         (argv, _), = runner.calls
         self.assertNotIn("--resume", argv)
-        self.assertEqual(argv[-2:], [state, "run A finished"])
+        self.assertEqual(argv[-3:], ["--deciding", state, "run A finished"])
 
     def test_the_dispatcher_state_names_the_state_file(self):
         # A foreman session sets DCFS_DISPATCHER_STATE: the wake sends to
@@ -250,7 +258,7 @@ class WakeTest(unittest.TestCase):
 
         self.assertEqual(rc, 0)
         (argv, _), = runner.calls
-        self.assertEqual(argv[-2:], [state, "run A finished"])
+        self.assertEqual(argv[-3:], ["--deciding", state, "run A finished"])
 
     def test_a_dispatcher_state_that_is_no_file_is_an_error(self):
         runner = FakeRunner(0, "")
