@@ -4,8 +4,9 @@ The brief Brooks (foreman-15, product) gives the identity sub-foreman; its
 restart point, refreshed at each milestone. Written 2026-11-07, when the F332
 btime fix slices had merged (the trigger in the
 [subject split](/docs/plan/notes/product-subject-split-2026-11-05.md),
-"Order" 4; Main's go, 2026-11-07). Registered under Brooks; Lamport launches
-and tracks it, and admission paces it.
+"Order" 4; Main's go to Brooks by message, 2026-11-07, recorded in the
+product index, row P7). Registered under Brooks; Lamport launches and
+tracks it, and admission paces it.
 
 ## Who and why
 
@@ -34,7 +35,8 @@ escalates to Main.
 1. Phase 14's closure, reconciled (slice I1): which of 14.1-14.5 are built,
    with the commit or test that shows it, and the README and phase file
    made to agree.
-2. F486 (the `MC_ident_stubs` state count), then 14.9 and 14.11.
+2. F486 (the `MC_ident_stubs` state count; take the row over from
+   Liskov), then 14.9 and 14.11.
 3. 23.13a-c (stubs for submounts and subvolumes) before M3; 15.3, 15.4.
 4. Later: F323 (dcfs on overlayfs), research first; 13.5 waits on its
    kernel patch; 16 and 14.10b are M4.

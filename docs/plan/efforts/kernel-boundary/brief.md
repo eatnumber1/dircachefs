@@ -5,8 +5,9 @@ and 5; its restart point, refreshed at each milestone. Written 2026-11-07:
 the [subject split](/docs/plan/notes/product-subject-split-2026-11-05.md)
 ("Order" 3) set its launch at M1 reaching 12.20a and 17.2f; Brooks calls
 it early so that row F605, a failure on the reply path with its cause
-open, has a subject owner (Main's go, 2026-11-07). Registered under
-Brooks; Lamport launches and tracks it, and admission paces it.
+open, has a subject owner (Main's go to Brooks by message, 2026-11-07,
+recorded in the product index, row P7). Registered under Brooks; Lamport
+launches and tracks it, and admission paces it.
 
 ## Who and why
 
@@ -54,7 +55,8 @@ escalates to Main.
 2. M1: 17.2f and 17.2g; 12.20a and 12.20b once their prerequisites have
    merged (12.20a's entry: 12.16a, 12.27 items 1-3, 25.28b, 22.5, and 24.2);
    12.20c's cost invariants with the performance subject (Brooks); 26.40a-c,
-   26.39, 23.19, 25.10c.
+   23.19, 25.10c; 26.39 once 25.10c and 25.28c have merged (the plan
+   README's milestone list).
 3. Then 23.12, 23.15, 23.17, 25.40, 26.42, 17.2d, 17.5, 25.132 with row
    F70, 25.11, 25.74, 25.75, row F169; M2's 25.46a-c and 12.27d; M4's 18
    and 24.3.
