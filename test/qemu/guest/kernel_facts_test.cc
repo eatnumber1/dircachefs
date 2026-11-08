@@ -88,6 +88,7 @@
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
+#include "fuse_kernel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -1269,6 +1270,35 @@ TEST(FuseConnectionFactsTest, TheNameLeadsNowhereOnceTheLastMountIsGone) {
   ASSERT_OK_AND_ASSIGN(struct stat renewed, syscalls::stat(name));
   EXPECT_NE(renewed.st_ino, before.st_ino);
   EXPECT_THAT(again->Unmount(), IsOk());
+}
+
+// What fuse_request.cc's ReplyOutcomeToStatus relies on (F605): the write of a
+// reply fails with ENOENT when no request the kernel read has its unique id.
+// A connection from which no request was read is enough: fs/fuse/dev.c:2217
+// (Linux v6.18, `fuse_dev_do_write`) looks the id up in the processing queue
+// and returns -ENOENT when there is none. This pins that branch only, not the
+// aborted connection (:2258, `!fpq->connected`).
+TEST(FuseDeviceFactsTest, AReplyWithNoPendingRequestFailsWithEnoent) {
+  std::string mnt = Path(TestTmp(), "device_mnt");
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  absl::Cleanup remove_mnt = [&] {
+    EXPECT_THAT(backing::Unlinkat(DirFd::Cwd(), mnt, AT_REMOVEDIR), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor device,
+                       backing::Openat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+  std::string data = testonly::FuseMountData(device);
+  ASSERT_THAT(backing::Mount("device-fact", mnt, "fuse", 0, data.c_str()),
+              IsOk());
+  absl::Cleanup unmount = [&] {
+    EXPECT_THAT(backing::Umount2(mnt, 0), IsOk());
+  };
+
+  constexpr uint64_t kUnknownUnique = 0x1234;
+  struct fuse_out_header out = {};
+  out.len = sizeof(out);
+  out.unique = kUnknownUnique;
+  absl::StatusOr<size_t> written = backing::Write(device, &out, sizeof(out));
+  EXPECT_EQ(StatusToErrno(written.status()), ENOENT);
 }
 
 // The mount, and the check that the guest never ran short of memory: the

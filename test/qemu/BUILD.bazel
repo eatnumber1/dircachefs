@@ -1614,6 +1614,7 @@ cc_library(
         "@absl//absl/strings:str_format",
         "@absl//absl/types:optional_ref",
         "@googletest//:gtest",
+        "@libfuse//:libfuse",
     ],
 )
 

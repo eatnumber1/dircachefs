@@ -86,6 +86,14 @@ struct FakeChannel {
   // If set, FakeGetattr sends a success reply (which the channel fails with
   // next_writev_errno) and hands its status to ReplyFailureAndLogIfNotOk.
   bool reply_attr_then_fail = false;
+  // The errno the GETATTR reply's writev() fails with (the default: EIO, a
+  // broken channel, or none when fail_with is set, whose reply is sent).
+  std::optional<int> getattr_writev_errno;
+  // The status the success reply of reply_attr_then_fail returned.
+  std::optional<absl::Status> sent_status;
+  // How many times the session wrote to the channel: the FUSE_INIT reply,
+  // then each reply to the GETATTR.
+  int writev_calls = 0;
   // The pid, uid and gid the forged GETATTR carries.
   uint32_t request_pid = 0;
   uint32_t request_uid = 0;
@@ -114,6 +122,7 @@ ssize_t FakeReadNeverCalled(int, void *, size_t, void *) {
 
 ssize_t FakeWritev(int, struct iovec *iov, int count, void *userdata) {
   auto *channel = static_cast<FakeChannel *>(userdata);
+  ++channel->writev_calls;
   if (channel->next_writev_errno != 0) {
     errno = channel->next_writev_errno;
     return -1;
@@ -138,6 +147,7 @@ void FakeGetattr(fuse_req_t req, fuse_ino_t, struct fuse_file_info *) {
   if (channel->reply_attr_then_fail) {
     struct stat st = {};
     absl::Status sent = fr.ReplyAttr(st, absl::Seconds(1));
+    channel->sent_status = sent;
     fr.ReplyFailureAndLogIfNotOk(sent);
     channel->reply_status = absl::OkStatus();
     return;
@@ -212,8 +222,10 @@ void RunGetattr(FakeChannel &channel) {
       << "FUSE_INIT must not reach the .getattr op handler";
 
   // FUSE_GETATTR, with the next (and only) writev() call -- the GETATTR
-  // reply itself -- forced to fail with EIO, simulating a broken channel.
-  channel.next_writev_errno = channel.fail_with.has_value() ? 0 : EIO;
+  // reply itself -- forced to fail with the chosen errno (EIO, a broken
+  // channel, by default).
+  channel.next_writev_errno = channel.getattr_writev_errno.value_or(
+      channel.fail_with.has_value() ? 0 : EIO);
   {
     std::string getattr_req;
     struct fuse_in_header hdr = {};
@@ -466,9 +478,9 @@ TEST(FuseRequestChannelTest, ABackingErrnoIsNotLoggedAtError) {
       << absl::StrJoin(capture.lines, "\n");
 }
 
-// A success reply that fails (the request was aborted: the channel's write
-// fails) is a failure of dcfs, logged once at ERROR with what failed, and the
-// used request is not replied to a second time.
+// A success reply that fails (a broken channel: its write fails with EIO) is a
+// failure of dcfs, logged once at ERROR with what failed, and the used request
+// is not replied to a second time.
 TEST(FuseRequestChannelTest, AFailedSuccessReplyIsLoggedOnceAtError) {
   FakeChannel channel;
   channel.reply_attr_then_fail = true;
@@ -476,6 +488,72 @@ TEST(FuseRequestChannelTest, AFailedSuccessReplyIsLoggedOnceAtError) {
   RunGetattr(channel);
   EXPECT_THAT(capture.lines,
               testing::ElementsAre(testing::HasSubstr("fuse_reply_attr")))
+      << absl::StrJoin(capture.lines, "\n");
+}
+
+// A reply the kernel no longer waits for is no failure of dcfs (F605): the
+// kernel's write of a reply returns ENOENT when the connection was aborted or
+// no request it read has the reply's unique id (fs/fuse/dev.c:2217 and :2258,
+// Linux v6.18, `fuse_dev_do_write`; libfuse 3.18.2 passes it on silently,
+// lib/fuse_lowlevel.c:247, `fuse_write_msg_dev`). The reply's status still
+// carries ENOENT, is not marked as dcfs's own, and the used request is not
+// replied to again (two writes: FUSE_INIT's reply and the one).
+TEST(FuseRequestChannelTest,
+     AReplyTheKernelNoLongerWaitsForIsNotLoggedAtError) {
+  FakeChannel channel;
+  channel.reply_attr_then_fail = true;
+  channel.getattr_writev_errno = ENOENT;
+  ErrorCapture capture;
+  RunGetattr(channel);
+  EXPECT_THAT(capture.lines, testing::IsEmpty())
+      << absl::StrJoin(capture.lines, "\n");
+  absl::Status sent = channel.sent_status.value_or(
+      absl::InternalError("the success reply was not sent"));
+  EXPECT_THAT(GetErrnoFromStatus(sent), absl_testing::IsOkAndHolds(ENOENT));
+  EXPECT_FALSE(ProducedByDcfs(sent));
+  EXPECT_EQ(channel.writev_calls, 2);
+}
+
+// The same for the reply that carries a failure: an operation fails with the
+// backing filesystem's errno (no log line of dcfs's), and the kernel no longer
+// waits for the request, so the reply of the errno is not a failure of dcfs
+// either (F605; fuse_ops.cc's Serve does this for every operation).
+TEST(FuseRequestChannelTest, AFailureReplyTheKernelDroppedIsNotLoggedAtError) {
+  FakeChannel channel;
+  channel.fail_with = ErrnoToStatus(EACCES, "openat(5, \"x\")");
+  channel.getattr_writev_errno = ENOENT;
+  ErrorCapture capture;
+  RunGetattr(channel);
+  EXPECT_THAT(capture.lines, testing::IsEmpty())
+      << absl::StrJoin(capture.lines, "\n");
+  EXPECT_EQ(channel.writev_calls, 2);
+}
+
+// A dropped reply is logged below ERROR, so that the next sighting of F605 has
+// something to be caught by: why the kernel no longer waited (an aborted
+// connection, a wrong id, a second reply) is not known.
+TEST(FuseRequestChannelTest, ADroppedReplyIsLoggedAsAWarningNamingIt) {
+  FakeChannel channel;
+  channel.reply_attr_then_fail = true;
+  channel.getattr_writev_errno = ENOENT;
+  WarningCapture capture;
+  RunGetattr(channel);
+  EXPECT_THAT(capture.lines, testing::ElementsAre(testing::AllOf(
+                                 testing::HasSubstr("fuse_reply_attr"),
+                                 testing::HasSubstr("kernel no longer waits"))))
+      << absl::StrJoin(capture.lines, "\n");
+}
+
+// Every other errno of a failure reply stays an error of dcfs, logged once.
+TEST(FuseRequestChannelTest, AFailureReplyThatFailsOtherwiseIsLoggedAtError) {
+  FakeChannel channel;
+  channel.fail_with = ErrnoToStatus(EACCES, "openat(5, \"x\")");
+  channel.getattr_writev_errno = EIO;
+  ErrorCapture capture;
+  RunGetattr(channel);
+  EXPECT_THAT(
+      capture.lines,
+      testing::ElementsAre(testing::HasSubstr("Failed to reply with failure")))
       << absl::StrJoin(capture.lines, "\n");
 }
 
