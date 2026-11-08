@@ -21,6 +21,8 @@ on every token of the request.
 SOURCE_URL = "https://platform.claude.com/docs/en/about-claude/pricing"
 DATE_READ = "2026-11-07"
 
+# The model the CLI uses for its background calls (api_route.HAIKU).
+HAIKU = "claude-haiku-5-5"
 PRICES = {
     "claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_write": 5.0,
                         "cache_read": 0.20},

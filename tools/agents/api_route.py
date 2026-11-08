@@ -3,11 +3,11 @@
 the local spend-capped forwarder, api_proxy.py (plan step F633, slice M2 of
 the model-routes effort).
 
-`--model api/claude-opus-5-5` runs the claude backend on `claude-opus-5-5`.
-It differs from a subscription run in three ways, all here: the CLI's
-environment names the forwarder, so its requests are priced and charged to
-the credit ledger (api_credit.py); the forwarder lives for the run
-(start, stop); and the run's cost is what the ledger says the run spent.
+`--model api/MODEL` runs the claude backend on MODEL, a model that
+api_prices.py prices. It differs from a subscription run in three ways, all
+here: the CLI's environment names the forwarder, so its requests are priced
+and charged to the credit ledger (api_credit.py); the forwarder lives for the
+run (start, stop); and the run's cost is what the ledger says the run spent.
 
 The forwarder's token is spendable by any local user who has it, so it is in
 neither argv nor an environment variable: a sandbox passes a variable by
@@ -37,8 +37,9 @@ KEY_FILE = "~/.config/dcfs/anthropic.key"
 SOURCE = "Anthropic API credit ledger (api_proxy)"
 # The CLI's background calls go to its Haiku model, and the forwarder prices
 # only the models in api_prices.PRICES (https://code.claude.com/docs/en/
-# env-vars, ANTHROPIC_DEFAULT_HAIKU_MODEL, read 2026-11-07).
-HAIKU = "claude-haiku-5-5"
+# env-vars, ANTHROPIC_DEFAULT_HAIKU_MODEL, read 2026-11-07); api_prices.py
+# names the model.
+HAIKU = api_prices.HAIKU
 LOOPBACK_URL = "http://127.0.0.1:"
 TOKEN_FILE = "api_token"
 # The variables env() sets, for a sandbox to pass in by name.
