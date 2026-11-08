@@ -797,7 +797,6 @@ RNCommit(p) ==
                                     !.rdObj = NoObj])
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>
 
-
 \* PopulateDirectory: the fill snapshot and D's epoch (after OpenNode),
 \* and phase A: getdents64 and a probe of every child (D's: no name of E).
 PDRead(p) ==
