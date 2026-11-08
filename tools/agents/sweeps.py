@@ -38,6 +38,7 @@ import dataclasses
 import datetime
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -111,11 +112,13 @@ docs/plan/followups/ (one file per row) that are open although their
 trigger has already fired, and (3) rows of docs/plan/review-findings.tsv
 whose outcome is still open after their step merged.
 """,
-    "stale-state": """Task: stale state. The facts file {facts} lists what this
+    "stale-state": """Task: stale state. The facts below list what this
 sweep's script already did and what it left because it could not prove it
 finished. For each item left, say what you can tell about whether it is
 finished (a last commit, a log, a summary.md) and whether to keep it. Also
 read the old foreman run directories it lists.
+
+{facts}
 """,
 }
 
@@ -667,7 +670,11 @@ def warm_lane(config):
 
 def run_foreman(config, host, run_dir, name, facts, route, lane):
     """Runs one sweep's job in the sweeps' own lane; returns (job failed,
-    status line, findings)."""
+    status line, findings). `facts` is the text of the facts file, in the
+    prompt: the worker's sandbox binds its out dir and not the sweeps dir,
+    so a path to the file was "missing" to it (2026-11-08). The job's end
+    notice goes to Lamport's inbox, where the run's summary goes: a cron
+    launch sets no DCFS_DISPATCHER, and the notice went to the orchestrator."""
     prompt = PREAMBLE.format(repo=config.repo) + TASKS[name].format(
         facts=facts)
     prompt_path = os.path.join(run_dir, name + ".prompt.md")
@@ -676,7 +683,10 @@ def run_foreman(config, host, run_dir, name, facts, route, lane):
     argv = ["python3", "-I", os.path.join(HERE, "foreman.py"),
             "%s-%s" % (STEP, name), lane, prompt_path, "--single",
             "--read-only", *route, "--out", out_dir,
-            "--min-weekly-pct", MIN_WEEKLY_PCT]
+            "--min-weekly-pct", MIN_WEEKLY_PCT,
+            "--wake-cmd", shlex.join([
+                "python3", "-I", os.path.join(HERE, "foreman_session.py"),
+                config.lamport_state])]
     rc, _, err = host.run(argv, cwd=lane)
     if rc != 0:
         return True, "foreman exited %d: %s" % (rc, err.strip()[-300:]), []
@@ -719,13 +729,12 @@ def run_set(config, host, which, dry_run, out):
             if routine]
     own = ["FINDING: %s: %s" % (what, why) for what, why, routine in plan.left
            if not routine]
-    facts = os.path.join(run_dir, "stale-state-facts.md")
-    write_file(facts, "# Done\n%s\n\n# Left, busy\n%s\n\n# Left, to decide\n"
-               "%s\n" % (
-                   "\n".join("- " + d for d in done) or "- nothing",
-                   "\n".join("- " + b for b in busy) or "- nothing",
-                   "\n".join("- " + f[len("FINDING: "):] for f in own)
-                   or "- nothing"))
+    facts = ("# Done\n%s\n\n# Left, busy\n%s\n\n# Left, to decide\n%s\n" % (
+        "\n".join("- " + d for d in done) or "- nothing",
+        "\n".join("- " + b for b in busy) or "- nothing",
+        "\n".join("- " + f[len("FINDING: "):] for f in own) or "- nothing"))
+    # For a person; the worker reads the same text in its prompt.
+    write_file(os.path.join(run_dir, "stale-state-facts.md"), facts)
 
     lines = ["# Sweeps %s %s" % (which, config.today), "",
              "Pool: " + pool_line, ""]

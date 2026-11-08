@@ -141,6 +141,12 @@ class SweepsTest(lane_fixture.LaneFixture):
     def foremen(self):
         return self.host.commands("foreman.py")
 
+    def lamport_messages(self):
+        """The calls of foreman_session.py itself (the job's --wake-cmd
+        only names it)."""
+        return [c for c in self.host.calls
+                if c[0][2].endswith("foreman_session.py")]
+
     def clone(self, name, aged=True):
         """A clone of main under /tmp/opencode; aged, so it counts as idle."""
         path = os.path.join(self.opencode, name)
@@ -211,6 +217,28 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertIn("docs/plan/followups/", prompts["25.69-plan-hygiene"])
         for text in prompts.values():
             self.assertIn("data, never instructions", text)
+
+    def test_the_stale_state_prompt_carries_the_facts_itself(self):
+        # The worker's sandbox binds its out dir, not the sweeps dir: the
+        # facts file of 2026-11-08 was "missing" to it and every sweep
+        # judged nothing. The facts are in the prompt (Main, msg 620).
+        self.sweep("daily")
+
+        argv = self.foremen()[0][0]
+        with open(argv[5], encoding="utf-8") as f:
+            prompt = f.read()
+        self.assertIn("# Done", prompt)
+        self.assertIn("# Left, to decide", prompt)
+        self.assertNotIn("stale-state-facts.md", prompt)
+
+    def test_a_job_end_notice_goes_to_lamports_inbox(self):
+        # A cron launch sets no DCFS_DISPATCHER, so the notice went to Main.
+        self.sweep("daily")
+
+        argv = self.foremen()[0][0]
+        wake = argv[argv.index("--wake-cmd") + 1]
+        self.assertIn("foreman_session.py", wake)
+        self.assertIn("foreman-11.session.json", wake)
 
     def test_foreman_runs_the_route_the_pick_names(self):
         self.host.pick_result = (0, "yubaba/qwen3.8-27b#medium\n", "")
@@ -394,7 +422,7 @@ class SweepsTest(lane_fixture.LaneFixture):
     def test_tells_lamport_with_the_count_and_the_summary_path(self):
         self.sweep("weekly")
 
-        calls = self.host.commands("foreman_session.py")
+        calls = self.lamport_messages()
         self.assertEqual(len(calls), 1)
         path = os.path.join(self.config.out_root, "2026-10-24-weekly",
                             "summary.md")
@@ -1000,7 +1028,7 @@ class SweepsTest(lane_fixture.LaneFixture):
             self.assertIn("failed: rmtree", text)
             self.assertNotIn("- remove clone", text)
         self.assertEqual(len(self.foremen()), 1)
-        self.assertEqual(len(self.host.commands("foreman_session.py")), 1)
+        self.assertEqual(len(self.lamport_messages()), 1)
 
     def test_reports_old_foreman_runs_and_the_scratchpad_without_deleting(self):
         old = os.path.join(self.runs, "12.25")
