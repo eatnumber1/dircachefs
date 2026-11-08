@@ -138,6 +138,9 @@ class ProxyCase(unittest.TestCase):
         self.key = os.path.join(self.dir.name, "anthropic.key")
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
         self.log = os.path.join(self.dir.name, "proxy.log")
+        api_credit.write_window(
+            self.ledger, datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC),
+            datetime.datetime(2026, 12, 10, tzinfo=UTC))
         self.write_key(SENTINEL)
         self.upstream = FakeUpstream()
 
@@ -530,6 +533,15 @@ class FailurePathTest(ProxyCase):
 
     def test_an_empty_key_file_is_503(self):
         self.write_key("")
+        proxy = self.start()
+
+        status, _ = self.post(proxy)
+
+        self.assertEqual(status, 503)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_an_unknown_credit_window_is_503_and_sends_nothing(self):
+        os.unlink(self.ledger + api_credit.WINDOW_SUFFIX)
         proxy = self.start()
 
         status, _ = self.post(proxy)
@@ -1384,6 +1396,14 @@ class ReserveTest(ProxyCase):
 
     def synced_before_upstream(self):
         """The paths fsynced before the one request posted goes upstream."""
+        # The window comes first, from a Console reading: made here by hand,
+        # so no directory has been synced by it and the ledger's own writes
+        # must do every sync.
+        os.makedirs(os.path.dirname(self.ledger), exist_ok=True)
+        with open(self.ledger + api_credit.WINDOW_SUFFIX, "w",
+                  encoding="utf-8") as f:
+            f.write('{"start": "2026-11-07T01:46:14Z", '
+                    '"end": "2026-12-10T00:00:00Z"}\n')
         events = []
         inner = self.upstream
 
@@ -1421,8 +1441,8 @@ class ReserveTest(ProxyCase):
         self.assert_durable_before_the_request()
 
     def test_a_new_ledger_directory_is_durable_before_the_request(self):
-        # The first request of all, on a ledger in a directory that does
-        # not exist yet.
+        # The first request of all, on a ledger in a directory that only a
+        # window (not yet a ledger row) has made, and nobody has synced.
         self.ledger = os.path.join(os.path.realpath(self.dir.name), "new",
                                    "ledger.jsonl")
 

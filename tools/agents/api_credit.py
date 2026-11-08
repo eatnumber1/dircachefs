@@ -2,12 +2,12 @@
 """The monthly Anthropic API credit: what our own API runs have spent of it
 (plan step F611).
 
-The credit is assumed to renew on the 7th of each month at 00:00 UTC, and
-what is left at the renewal to be lost. That instant is an ASSUMPTION
-(russ, 2026-11-07, gave the 7th; the hour is a guess): the real reset is
-the expiry of the promotional tranche, which a console meter will supply
-later, and until then the period and the "resets" time printed here may be
-off. The account's own cost report needs an admin key, which this machine
+The credit's window is the promotional tranche's own: its grant and its
+expiry, as the Console reports them (console_balance.py read --record writes
+them beside the ledger, WINDOW_SUFFIX). Nothing assumes a renewal day or
+hour: with no recorded window, or a time outside it, the window is unknown
+and every reader and the forwarder refuse (docs/rules/process/
+fail-no-answer.md). What is left at the expiry is lost. The account's own cost report needs an admin key, which this machine
 does not have (the standard key's reply to /v1/organizations/cost_report is
 401, Main 2026-11-07), so the spend is the cost that api_proxy.py priced
 from each reply's usage. The proxy is the ledger's only writer (`record` and
@@ -24,7 +24,7 @@ admin key appears, the reader switches to the cost report.
     api_credit.py read [--credit-usd 200]
 
 `read` prints one line like the other meters: `month  25.0% used  resets
-2026-12-07T00:00:00Z`. A ledger row that is not a cost, or a poisoned
+2026-12-10T00:00:00Z`, the recorded window's end. A ledger row that is not a cost, or a poisoned
 ledger, is no answer: the reader exits 1 and says so
 (docs/rules/process/fail-no-answer.md).
 
@@ -51,12 +51,12 @@ import json
 import math
 import os
 import sys
+import tempfile
 
 UTC = datetime.timezone.utc
 LEDGER = "~/.cache/dcfs/anthropic_api_ledger.jsonl"
 # The credit's size in dollars (russ, 2026-11-07).
 CREDIT_USD = 200.0
-RENEWAL_DAY = 7
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # What a console reading of the credit left is lowered by before the ledger
 # takes it (reconcile), so the pool stops while this much is still left:
@@ -68,6 +68,9 @@ TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-api-usage
 # $10 (5% of CREDIT_USD) is chosen, pending a ruling.
 MARGIN_MICRO = 10_000_000
+# Beside the ledger: the credit's window, one JSON object with the grant
+# (`start`) and the expiry (`end`) of the promotional tranche.
+WINDOW_SUFFIX = ".window"
 # Beside the ledger: the flock that orders its writers and readers.
 LOCK_SUFFIX = ".lock"
 # Beside the ledger: the marker of a ledger that may count less than was
@@ -87,21 +90,61 @@ def format_time(when):
     return when.strftime(TIME_FORMAT)
 
 
-def renewal(year, month):
-    """The renewal at the start of `month` of `year`, with the month
-    counted past 12 rolling into the next year."""
-    year += (month - 1) // 12
-    month = (month - 1) % 12 + 1
-    return datetime.datetime(year, month, RENEWAL_DAY, tzinfo=UTC)
+def write_window(path, start, end):
+    """Records the credit's window, from `start` to `end` (UTC), beside the
+    ledger `path`, whole or not at all."""
+    if not start < end:
+        raise CreditError("the window does not end after it starts")
+    make_directory(path)
+    target = path + WINDOW_SUFFIX
+    data = (json.dumps({"start": format_time(start), "end": format_time(end)})
+            + "\n").encode()
+    with locked(path):
+        fd, temp = tempfile.mkstemp(
+            dir=os.path.dirname(target), prefix=".window-")
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(temp, target)
+        except BaseException:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temp)
+            raise
+        sync_directories(target)
 
 
-def period(now):
-    """(start, end) of the credit period that holds `now`: from the latest
-    renewal at or before it to the next."""
-    this = renewal(now.year, now.month)
-    if now >= this:
-        return this, renewal(now.year, now.month + 1)
-    return renewal(now.year, now.month - 1), this
+def window(path):
+    """(start, end) of the credit's recorded window, or CreditError."""
+    try:
+        with open(path + WINDOW_SUFFIX, encoding="utf-8") as f:
+            body = json.load(f)
+        start, end = parse_time(body["start"]), parse_time(body["end"])
+    except FileNotFoundError:
+        raise CreditError(
+            "the credit's window is unknown: no Console reading is "
+            "recorded (console_balance.py read --record)") from None
+    except (OSError, ValueError, TypeError, KeyError):
+        raise CreditError(
+            "the credit's window is unknown: %s is not a window"
+            % (path + WINDOW_SUFFIX)) from None
+    if not start < end:
+        raise CreditError(
+            "the credit's window is unknown: %s ends before it starts"
+            % (path + WINDOW_SUFFIX))
+    return start, end
+
+
+def period(path, now):
+    """(start, end) of the credit's window, which must hold `now`."""
+    start, end = window(path)
+    if not start <= now < end:
+        raise CreditError(
+            "the credit's window (%s to %s) does not hold %s: read the "
+            "Console again (console_balance.py read --record)"
+            % (format_time(start), format_time(end), format_time(now)))
+    return start, end
 
 
 @contextlib.contextmanager
@@ -312,7 +355,7 @@ def reconcile(path, remaining_micro, read_at, ceiling_usd):
         corrections = readings(path)
         if any(read_at < when for when, _ in corrections):
             return None
-        start, _ = period(read_at)
+        start, _ = period(path, read_at)
         before = sum(cost for when, cost in costs if start <= when < read_at)
         # A correction is a whole number of micro-dollars, the ceiling of
         # what was over, so the same reading again computes the same
@@ -391,13 +434,13 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     try:
         if not math.isfinite(args.credit_usd) or args.credit_usd <= 0:
             raise CreditError("--credit-usd is not a positive number")
-        start, end = period(now)
         with locked(ledger, shared=True):
             reason = poisoned(ledger)
             if reason:
                 raise CreditError(
                     "the ledger is poisoned (%s): see %s" % (
                         reason, ledger + POISON_SUFFIX))
+            start, end = period(ledger, now)
             used = spent(ledger, start, end)
     except CreditError as e:
         stderr.write("api_credit: %s\n" % e)

@@ -73,6 +73,9 @@ class RouteCase(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.key = os.path.join(self.dir.name, "anthropic.key")
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+        api_credit.write_window(
+            self.ledger, datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC),
+            datetime.datetime(2026, 12, 10, tzinfo=UTC))
         with open(self.key, "w", encoding="utf-8") as f:
             f.write(SENTINEL + "\n")
 
@@ -122,6 +125,11 @@ class RefusalTest(RouteCase):
         api_credit.record(self.ledger, NOW, "claude-opus-5-5", 100.0, "old")
 
         self.assertIn("no credit left", self.route().refusal())
+
+    def test_an_unknown_credit_window_refuses_the_start(self):
+        os.unlink(self.ledger + api_credit.WINDOW_SUFFIX)
+
+        self.assertIn("window is unknown", self.route().refusal())
 
     def test_a_ledger_under_its_ceiling_is_not(self):
         api_credit.record(self.ledger, NOW, "claude-opus-5-5", 99.0, "old")

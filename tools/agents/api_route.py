@@ -95,7 +95,7 @@ class ApiRoute:
             if reason:
                 return (f"the API credit ledger is poisoned ({reason}): see "
                         f"{self.ledger + api_credit.POISON_SUFFIX}")
-            start, end = api_credit.period(self.now())
+            start, end = api_credit.period(self.ledger, self.now())
             spent = api_credit.spent(self.ledger, start, end)
         except api_credit.CreditError as e:
             return f"cannot read the API credit ledger: {e}"

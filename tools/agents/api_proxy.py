@@ -917,7 +917,7 @@ class Proxy:
         if reason:
             return None, (503, "the proxy stopped charging: " + reason)
         try:
-            start, end = api_credit.period(self.now())
+            start, end = api_credit.period(self.ledger, self.now())
             spent = api_credit.spent(self.ledger, start, end)
         except api_credit.CreditError:
             return None, (503, "the credit ledger is unreadable: refused")

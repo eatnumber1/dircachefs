@@ -24,26 +24,59 @@ def at(text):
 
 
 class PeriodTest(unittest.TestCase):
+    """The credit's window is the promotional tranche's own grant and
+    expiry, recorded from a Console reading; none is assumed."""
 
-    def test_the_period_starts_at_the_latest_seventh(self):
-        start, end = api_credit.period(at("2026-11-07T17:00:00Z"))
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
 
-        self.assertEqual(start, at("2026-11-07T00:00:00Z"))
-        self.assertEqual(end, at("2026-12-07T00:00:00Z"))
+    def test_the_period_is_the_recorded_window(self):
+        api_credit.write_window(self.ledger, at("2026-11-07T01:46:14Z"),
+                                at("2026-12-10T00:00:00Z"))
 
-    def test_before_the_seventh_the_period_began_last_month(self):
-        start, end = api_credit.period(at("2026-11-06T23:59:59Z"))
+        start, end = api_credit.period(self.ledger, at("2026-11-20T00:00:00Z"))
 
-        self.assertEqual(start, at("2026-10-07T00:00:00Z"))
-        self.assertEqual(end, at("2026-11-07T00:00:00Z"))
+        self.assertEqual(start, at("2026-11-07T01:46:14Z"))
+        self.assertEqual(end, at("2026-12-10T00:00:00Z"))
 
-    def test_the_period_crosses_the_year(self):
-        start, end = api_credit.period(at("2026-12-20T00:00:00Z"))
+    def test_no_recorded_window_is_unknown_not_assumed(self):
+        with self.assertRaisesRegex(api_credit.CreditError, "unknown"):
+            api_credit.period(self.ledger, at("2026-11-20T00:00:00Z"))
 
-        self.assertEqual(start, at("2026-12-07T00:00:00Z"))
-        self.assertEqual(end, at("2027-01-07T00:00:00Z"))
-        start, end = api_credit.period(at("2027-01-02T00:00:00Z"))
-        self.assertEqual(start, at("2026-12-07T00:00:00Z"))
+    def test_a_time_outside_the_window_is_no_answer(self):
+        api_credit.write_window(self.ledger, at("2026-11-07T01:46:14Z"),
+                                at("2026-12-10T00:00:00Z"))
+
+        for when in ("2026-11-07T01:46:13Z", "2026-12-10T00:00:00Z"):
+            with self.assertRaisesRegex(api_credit.CreditError, "window"):
+                api_credit.period(self.ledger, at(when))
+
+    def test_a_torn_or_odd_window_file_is_no_answer(self):
+        path = self.ledger + api_credit.WINDOW_SUFFIX
+        for text in ("", "{", "[]", '{"start": "x", "end": "y"}',
+                     '{"start": "2026-12-10T00:00:00Z", '
+                     '"end": "2026-11-07T00:00:00Z"}'):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+
+            with self.assertRaises(api_credit.CreditError, msg=text):
+                api_credit.window(self.ledger)
+
+    def test_a_new_reading_replaces_the_window(self):
+        api_credit.write_window(self.ledger, at("2026-11-07T01:46:14Z"),
+                                at("2026-12-10T00:00:00Z"))
+        api_credit.write_window(self.ledger, at("2026-12-10T00:00:00Z"),
+                                at("2027-01-10T00:00:00Z"))
+
+        self.assertEqual(api_credit.window(self.ledger),
+                         (at("2026-12-10T00:00:00Z"),
+                          at("2027-01-10T00:00:00Z")))
+
+    def test_no_renewal_day_is_assumed_anywhere(self):
+        self.assertNotIn("ASSUMPTION", api_credit.__doc__)
+        self.assertFalse(hasattr(api_credit, "RENEWAL_DAY"))
 
 
 class SpentTest(unittest.TestCase):
@@ -181,12 +214,14 @@ class ReconcileTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
         self.margin = api_credit.MARGIN_MICRO / 1e6
+        api_credit.write_window(self.ledger, at("2026-11-07T01:46:14Z"),
+                                at("2026-12-10T00:00:00Z"))
         api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
                           10.0, "r")
 
     def left(self):
         """What the ledger believes is left of the ceiling this period."""
-        start, end = api_credit.period(self.READ_AT)
+        start, end = api_credit.period(self.ledger, self.READ_AT)
         return self.CEILING - api_credit.spent(self.ledger, start, end)
 
     def reconcile(self, remaining_usd, read_at=READ_AT):
@@ -473,6 +508,8 @@ class MainTest(unittest.TestCase):
     def test_read_prints_the_percent_used_and_the_reset(self):
         with tempfile.TemporaryDirectory() as tmp:
             ledger = os.path.join(tmp, "l.jsonl")
+            api_credit.write_window(ledger, at("2026-11-07T01:46:14Z"),
+                                    at("2026-12-10T00:00:00Z"))
             api_credit.record(ledger, at("2026-11-08T00:00:00Z"), "m", 50.0,
                               "r")
 
@@ -480,11 +517,23 @@ class MainTest(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertEqual(
-            out, "month  25.0% used  resets 2026-12-07T00:00:00Z\n")
+            out, "month  25.0% used  resets 2026-12-10T00:00:00Z\n")
+
+    def test_read_with_no_recorded_window_is_no_answer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = os.path.join(tmp, "l.jsonl")
+
+            code, out, err = self.run_main(ledger)
+
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("unknown", err)
 
     def test_a_bad_ledger_exits_one_and_says_why(self):
         with tempfile.TemporaryDirectory() as tmp:
             ledger = os.path.join(tmp, "l.jsonl")
+            api_credit.write_window(ledger, at("2026-11-07T01:46:14Z"),
+                                    at("2026-12-10T00:00:00Z"))
             with open(ledger, "w", encoding="utf-8") as out:
                 out.write("garbage\n")
 
@@ -493,6 +542,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out, "")
         self.assertIn("api_credit:", err)
+        self.assertNotIn("unknown", err)
 
     def test_a_poisoned_ledger_exits_one_and_says_why(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -525,9 +575,6 @@ class MainTest(unittest.TestCase):
 
                 self.assertEqual(code, 1, bad)
                 self.assertEqual(out, "")
-
-    def test_the_renewal_hour_is_documented_as_an_assumption(self):
-        self.assertIn("ASSUMPTION", api_credit.__doc__)
 
 
 if __name__ == "__main__":
