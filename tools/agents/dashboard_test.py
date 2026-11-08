@@ -1504,6 +1504,11 @@ class ParseOpenQuestionsTest(unittest.TestCase):
         self.assertEqual(rows[0]["owner"], "Hopper")
         self.assertEqual(rows[0]["question"], "A newer open one?")
 
+    def test_a_second_table_after_the_questions_is_not_read(self):
+        text = QUESTIONS_FILE + "\nNotes\n\n| A | B |\n|---|---|\n| x | y |\n"
+
+        self.assertEqual(len(dashboard.parse_open_questions(text)), 3)
+
     def test_a_file_with_no_table_is_refused(self):
         with self.assertRaisesRegex(ValueError, "table"):
             dashboard.parse_open_questions("# nothing here\n")
