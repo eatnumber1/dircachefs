@@ -507,6 +507,7 @@ class ModelTest(unittest.TestCase):
 
     def test_a_context_suffix_does_not_hide_a_route_mark(self):
         self.assertEqual(admission.mark_entry("opus[1m]"), "max/opus")
+        self.assertEqual(admission.mark_entry("claude"), "max/claude")
 
     def test_providers_are_compared_in_lower_case(self):
         pool = {"name": "P", "concurrency": 1, "providers": ["Ollama-Cloud"]}
