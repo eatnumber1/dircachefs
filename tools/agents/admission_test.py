@@ -16,6 +16,17 @@ NOW = datetime.datetime(2026, 11, 4, 12, 0, 0, tzinfo=datetime.timezone.utc)
 RESETS = "2026-11-06T12:00:00Z"  # 48 hours after NOW.
 
 
+def setUpModule():
+    """An empty foreman runs directory, so that no test measures a job's
+    cost from the real ~/.cache/dcfs/foreman-runs."""
+    global RUNS
+    RUNS = tempfile.TemporaryDirectory()
+    patcher = mock.patch.object(admission, "DEFAULT_RUNS", RUNS.name)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+    unittest.addModuleCleanup(RUNS.cleanup)
+
+
 def reading(pool, hours_ago, used, resets=RESETS):
     when = NOW - datetime.timedelta(hours=hours_ago)
     return {"pool": pool, "when": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -140,19 +151,20 @@ class CostEstimateTest(unittest.TestCase):
     (pool_draws) against how far its meter rose (Main, 2026-11-08: Gemini
     week rose 3 points an hour with the job cost at zero)."""
 
-    HISTORY = [reading("Gemini week", 6, 60.0), reading("Gemini week", 3, 63.0),
+    HISTORY = [reading("Gemini week", 6, 60.0),
+               reading("Gemini week", 3, 63.0),
                reading("Gemini week", 0, 66.0)]
     DRAWS = [draw("Gemini week", 4, 0.5, 1000000),
              draw("Gemini week", 1, 0.5, 2000000),
              draw("Claude week", 1, 0.5, 9000000)]
 
     def test_the_estimate_is_the_largest_measured_rate_of_the_pool(self):
-        # 6 points rose over 3M tokens: 2 points a million. The 2M-token run
-        # was 4 points in half an hour, 8 an hour; the other run 4 an hour.
+        # 6 points rose over 3M tokens: 2 points a million. The largest run,
+        # 2M tokens, is 4 points, over the six-hour burn window.
         rate = admission.cost_estimate("Gemini week", self.HISTORY,
                                        self.DRAWS, NOW)
 
-        self.assertAlmostEqual(rate, 8.0)
+        self.assertAlmostEqual(rate, 4.0 / 6.0)
 
     def test_no_draws_is_no_measure_and_costs_nothing(self):
         self.assertEqual(admission.cost_estimate(
@@ -166,12 +178,13 @@ class CostEstimateTest(unittest.TestCase):
             "Gemini week", history, self.DRAWS, NOW), 0.0)
 
     def test_a_job_without_a_cost_rate_is_judged_by_the_estimate(self):
-        # 48 hours left at 66 of 95: 0.60 an hour of budget; the estimate is
-        # 8 an hour and the burn 0.
+        # 48 hours left at 60 of 95: 0.73 an hour of budget; the burn of the
+        # last six hours is 0, the estimate 10 points over six hours.
         pool = weekly("Gemini week")
-        history = [reading("Gemini week", 6, 60.0),
+        history = [reading("Gemini week", 20, 50.0),
+                   reading("Gemini week", 10, 60.0),
                    reading("Gemini week", 0, 60.0)]
-        draws = [draw("Gemini week", 4, 0.5, 1000000)]
+        draws = [draw("Gemini week", 15, 0.5, 1000000)]
 
         decision = admission.admit(
             pool, history, {"priority": 3, "cost_rate": None, "draws": draws},

@@ -1377,6 +1377,13 @@ pools then stand.
   the ceiling: a pool at or past its target less its reserve refuses every
   job (the reserve is russ's). A pool's `period_hours` (default 168, a week)
   is the length over which its `reserve` shrinks to nothing.
+- A job with no `--cost-rate` is costed by an estimate, not zero
+  (`cost_estimate`): the points of the pool's largest run of the last day
+  (`pool_draws` over `--runs`, default `~/.cache/dcfs/foreman-runs`) at the
+  points a token the meter rose by over that day, spread over the six hours
+  of the burn; a refusal by it says "estimated". The meter stays the
+  authority; the estimate only keeps a run that starts between two readings
+  from costing nothing. A pool with no run or no rise in the day costs 0.
 - A pool with `hold_over_pace = true` (Gemini week) refuses every job that is
   not a deciding review while its reading is above its pace line, the target
   by the share of `period_hours` gone, whatever the burn says: the burn

@@ -2,7 +2,8 @@
 """Whether a foreman job may start now (F430, F494).
 
     admission.py check (--pool NAME | --model MODEL) --priority N
-        [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...]
+        [--cost-rate R] [--runs DIR] [--queued-at WHEN]
+        [--running PROVIDER_OR_MODEL ...]
         [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON]
         [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE]
         [--deciding] [--api-ledger FILE]
@@ -25,9 +26,12 @@ pool at or past that ceiling refuses every job, a deciding review included,
 which skips only the burn-rate refusal. A pool with
 `hold_over_pace = true` also refuses a job that is not a deciding review
 while it is above its pace line, the target by the share of the period gone,
-whatever the burn says (Gemini week). A pace
-pool with no reading of the last day is no answer and refuses
-(docs/rules/process/fail-no-answer.md). A pool with a `concurrency` key
+whatever the burn says (Gemini week). Without --cost-rate the job's rate is an
+estimate (cost_estimate): the points of the largest run of the pool in the
+last day, from the runs in --runs (pool_draws) at the points a token the
+meter showed, over the six hours of the burn; the refusal says
+"estimated". A pace pool with no reading of the last day is no answer and
+refuses (docs/rules/process/fail-no-answer.md). A pool with a `concurrency` key
 admits a job only while fewer jobs run on its `providers` than that. A
 higher-priority job queued for the same pool goes first (lower number is
 higher; the same number, the older). The functions take plain values and read
@@ -47,6 +51,7 @@ import api_credit  # noqa: E402
 import model_chain  # noqa: E402
 
 DEFAULT_POOLS = "~/.config/dcfs/pools.toml"
+DEFAULT_RUNS = "~/.cache/dcfs/foreman-runs"
 DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
 PACED_KINDS = ("weekly", "monthly", "daily")
 DEFAULT_TARGET = 95
@@ -60,6 +65,8 @@ CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
 BURN_WINDOW = datetime.timedelta(hours=6)
 # A weekly pool's length, over which a reserve shrinks to nothing.
 WEEK_HOURS = 168.0
+# The runs and readings an estimate of a job's cost is measured over.
+COST_WINDOW = datetime.timedelta(hours=24)
 # A reading older than this says nothing of the pool now.
 STALE = datetime.timedelta(days=1)
 
@@ -306,6 +313,28 @@ def priority_refusal(pool, job, queued):
     return None
 
 
+def cost_estimate(name, history, draws, now):
+    """The points an hour a job is estimated to add to pool `name`: the
+    points of the largest run in `draws` (pool_draws records) that ended in
+    the last day on that pool, spread over the burn window, which is the
+    basis the burn is read on. A run's points are its tokens at the pool's
+    measured points a token: the points its meter rose over the day (a drop
+    is a reset and counts for nothing) per token drawn. 0.0 where there is
+    nothing to measure: no run, or a meter that did not rise. It is an
+    estimate, not a reading: the meter is the authority."""
+    start = now - COST_WINDOW
+    tokens = [d["tokens"] for d in draws if d.get("pool") == name
+              and start <= parse_time(d["end"]) <= now and d.get("tokens")]
+    rows = [row for row in pool_readings(history, name)
+            if start <= parse_time(row["when"]) <= now]
+    rise = sum(max(b["used_pct"] - a["used_pct"], 0)
+               for a, b in zip(rows, rows[1:]))
+    if not tokens or rise <= 0:
+        return 0.0
+    return (max(tokens) * rise / sum(tokens)
+            / (BURN_WINDOW.total_seconds() / 3600.0))
+
+
 def budget_refusal(pool, history, job, now):
     """The reason the burn plus the job does not fit `pool`'s budget, or
     None. A pool that is not paced has no budget."""
@@ -337,9 +366,14 @@ def budget_refusal(pool, history, job, now):
     budget = budget_rate(latest["used_pct"], ceiling, latest["resets"], now)
     burn = burn_rate(history, name, now) or 0.0
     cost = job.get("cost_rate", 0.0)
+    estimated = cost is None
+    if estimated:
+        cost = cost_estimate(name, history, job.get("draws", ()), now)
     if burn + cost > budget + 1e-9:
         return ("%s budget is %.2f points an hour, the burn %.2f plus the "
-                "job's %.2f does not fit" % (name, budget, burn, cost))
+                "job's %s%.2f does not fit"
+                % (name, budget, burn, "estimated " if estimated else "",
+                   cost))
     return None
 
 
@@ -429,6 +463,15 @@ class InputError(Exception):
     """An input main could not read: no answer, so the job is refused."""
 
 
+def read_draws(runs, now):
+    """The draws of the last day in `runs` (pool_draws); none where the
+    runs cannot be read, which leaves the job's cost at zero."""
+    if runs is None:
+        return []
+    import pool_draws  # Heavy, and only an unpriced job needs it.
+    return pool_draws.draws(runs, now, COST_WINDOW.total_seconds() / 3600.0)
+
+
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -438,8 +481,13 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     which.add_argument("--model", help="the job's model; its provider's "
                        "pools judge it")
     check.add_argument("--priority", type=int, required=True)
-    check.add_argument("--cost-rate", type=float, default=0.0,
-                       help="the job's expected points an hour")
+    check.add_argument("--cost-rate", type=float, default=None,
+                       help="the job's expected points an hour (default: "
+                       "estimated from the runs of the last day, "
+                       "cost_estimate)")
+    check.add_argument("--runs", default=DEFAULT_RUNS,
+                       help="the foreman runs directory the estimate is "
+                       "measured over (pool_draws)")
     check.add_argument("--queued-at", default="")
     check.add_argument("--running", action="append", default=[],
                        help="a running job's provider or model; repeatable")
@@ -483,6 +531,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
            else datetime.datetime.now(datetime.timezone.utc))
     job = {"priority": args.priority, "cost_rate": args.cost_rate,
            "queued_at": args.queued_at, "deciding": args.deciding}
+    if args.cost_rate is None:
+        job["draws"] = read_draws(expand(args.runs), now)
     running = list(args.running)
     if args.running_from_proc:
         running += running_models(

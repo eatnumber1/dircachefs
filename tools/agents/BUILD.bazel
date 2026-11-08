@@ -149,7 +149,8 @@ py_library(
     # dashboard.py (with the modules it imports) to refresh the page, and
     # cost_model.py (reserve) for the Go reserve of an opencode-go job, and
     # wake_orchestrator.py and foreman_session.py (which imports foreman) for
-    # the end-of-run wake that default_wake_cmd names.
+    # the end-of-run wake that default_wake_cmd names, and pool_draws.py,
+    # which admission.py imports at run time to cost a job (cost_estimate).
     data = [
         "admission.py",
         "api_audit.py",
@@ -178,6 +179,7 @@ py_library(
         "opencode_go.py",
         "openrouter_meter.py",
         "pick_cost.py",
+        "pool_draws.py",
         "pool_price.py",
         "premerge.py",
         "quota_share.py",
@@ -1427,6 +1429,7 @@ py_library(
     deps = [
         ":api_credit_lib",
         ":model_chain_lib",
+        ":pool_draws_lib",
     ],
 )
 
@@ -1438,6 +1441,7 @@ py_binary(
     deps = [
         ":api_credit_lib",
         ":model_chain_lib",
+        ":pool_draws_lib",
     ],
 )
 
