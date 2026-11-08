@@ -11,7 +11,8 @@ already happen, no timers.
 - The foremen: every `~/.cache/dcfs/foreman-N.session.json` (STATE).
 - Per STATE: `STATE.inbox/` (names matching 20 digits), `STATE.mark` (names a
   turn is reading), `STATE.turns.jsonl` (the CLI's output), `STATE.drain.log`,
-  and `mode` in STATE (`"interactive"` or not).
+  and `mode` in STATE (`"interactive"` or not), and `STATE.deferred` (a
+  coordinator whose admission was refused; present or not).
 - The process table, from `/proc` (pid, ppid, start ticks, argv), passed in as
   data so a test supplies a fixture.
 - `/proc/locks`, as data: each flock with its holder pid and the pids blocked
@@ -41,7 +42,13 @@ Unread messages of a foreman = names in `STATE.inbox/` minus names in
 - P2 stale: a drainer runs `foreman_session.py` from a path other than main's,
   or began before the mtime of main's `foreman_session.py` or a module it
   imports. Report only. Owner: Corbato.
-- P3 undelivered: unread messages, `mode` not interactive, no live drainer.
+- P3 undelivered: unread messages, `mode` not interactive, no live drainer,
+  and no `STATE.deferred` whose oldest unread message is younger than 30
+  minutes (a deferred coordinator waits for admission, a stated reason;
+  every refusal rewrites `STATE.deferred`, so the age is the oldest unread
+  message's). An older deferral is P3, once per oldest unread (its name is
+  in the fingerprint), because nobody else sees a coordinator never admitted
+  until F750.
   Report only. Owner: Corbato.
 - P4 denied: the last line of `STATE.drain.log` is a hard
   `permission denied: ...` line and `turns.jsonl` is not newer than the log.
@@ -70,16 +77,26 @@ over all foremen. A scan started by the scan's own send is suppressed with
 `DCFS_LIVENESS_SCAN=1` in the environment of that send.
 
 A finding is *confirmed* at its second consecutive sighting with the same
-fingerprint (predicate, foreman, the evidence: unread names, the result's
-byte offset, pids). A transient state (a message about to be streamed in)
-vanishes before the second sighting, so it is never reported and the P1
-remedy never fires on it. The ledger (`~/.cache/dcfs/liveness_scan.json`,
-under flock) holds, per (foreman, predicate): the fingerprint last seen and
-its sighting count, and the fingerprint last reported. A confirmed finding is
-reported to Lamport's inbox once per fingerprint; a scan that no longer sees
-the predicate clears the entry, so the next occurrence is new. The remedy of
-P1 is applied once per fingerprint too. Every report and remedy is appended
-to `~/.cache/dcfs/liveness_scan.log`.
+fingerprint (predicate, foreman, the evidence: the result's byte offset, pids;
+never the full unread list, which grows with the report). A transient state (a
+message about to be streamed in) vanishes before the second sighting, so it is
+never reported and the P1 remedy never fires on it. The ledger
+(`~/.cache/dcfs/liveness_scan.json`, under flock) holds, per (foreman,
+predicate): the fingerprint last seen and its sighting count, and the
+fingerprint last reported. A confirmed finding is reported to its owner's
+inbox once per fingerprint; a scan that no longer sees the predicate clears
+the entry, so the next occurrence is new. The remedy of P1 is applied once per
+fingerprint too. Every report and remedy is appended to
+`~/.cache/dcfs/liveness_scan.log`.
+
+No finding's fingerprint carries the full unread list (P1, P3 and P5: it
+grows with every report, so each report would be a new finding); the one
+exception is a deferred P3, which carries the oldest unread's name. A
+finding goes to its owner when the owner has a session here, else to
+Lamport; P1 and P3 about the owner's own inbox go to Lamport, never into
+that inbox. When Lamport himself is the stuck foreman and Corbato has no
+session, the one report goes into Lamport's own inbox: the fingerprint is
+stable, so it is one message, not a loop.
 
 Model: `formal/liveness_scan.tla` (concurrent scans under the ledger lock;
 at most one report per fingerprint episode; remedy only after a second

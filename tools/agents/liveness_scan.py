@@ -28,6 +28,10 @@ import time
 
 SUPPRESS = "DCFS_LIVENESS_SCAN"
 LAMPORT = "foreman-11"
+# How long a deferral (STATE.deferred) is a stated reason, not a stall: two
+# of the 15-minute refresh-and-sweep cycles (tools/agents/README.md, the
+# dashboard refresh and `sweep-deferred`) in which admission is asked again.
+DEFERRED_GRACE = 30 * 60
 CORBATO = "foreman-18"
 BROOKS = "Brooks"
 LEDGER = "liveness_scan.json"
@@ -52,7 +56,8 @@ Finding = collections.namedtuple(
     "Finding", "foreman predicate owner fingerprint evidence remedy")
 Foreman = collections.namedtuple(
     "Foreman", "name state lane interactive unread last_event last_offset "
-    "last_result last_log turns_mtime log_mtime unread_mtime")
+    "last_result last_log turns_mtime log_mtime unread_mtime deferred "
+    "oldest_unread oldest_mtime")
 CLAIM = re.compile(r"in flight|in the background|wake me|will wake",
                    re.IGNORECASE)
 
@@ -123,14 +128,17 @@ def read_foreman(name, state):
             marked = set(f.read().split())
     except OSError:
         marked = set()
+    deferred = os.path.exists(state + ".deferred")
     unread = sorted(read_names(state + ".inbox") - marked)
-    unread_mtime = max([mtime_of(os.path.join(state + ".inbox", n))
-                        for n in unread], default=0.0)
+    mtimes = {n: mtime_of(os.path.join(state + ".inbox", n)) for n in unread}
+    unread_mtime = max(mtimes.values(), default=0.0)
+    oldest = min(mtimes, key=lambda n: (mtimes[n], n), default="")
     event, offset, result = last_json_event(state + ".turns.jsonl")
     return Foreman(name, state, lane, interactive, unread, event, offset,
                    result, last_line(state + ".drain.log"),
                    mtime_of(state + ".turns.jsonl"),
-                   mtime_of(state + ".drain.log"), unread_mtime)
+                   mtime_of(state + ".drain.log"), unread_mtime, deferred,
+                   oldest, mtimes.get(oldest, 0.0))
 
 
 def read_foremen(cache_dir):
@@ -202,7 +210,7 @@ def held(foreman, drainers, procs):
     pids = sorted(c.pid for c in clis)
     return Finding(
         foreman.name, "P1", CORBATO,
-        f"unread {foreman.unread} result@{foreman.last_offset} cli {pids}",
+        f"result@{foreman.last_offset} cli {pids}",
         [f"unread {len(foreman.unread)}: {' '.join(foreman.unread)}",
          f"last event result at byte {foreman.last_offset}",
          f"idle cli pid {pids}"], remedy)
@@ -307,9 +315,19 @@ def evaluate(foremen, procs, locks, main_info, now):
         findings.append(held(foreman, drainers, procs))
         findings.append(stale(foreman, drainers, main_info))
         findings.append(claimed_run(foreman, drainers, procs))
-        if foreman.unread and not drainers and not foreman.interactive:
+        # A deferred coordinator waits for admission, a stated reason, until
+        # its oldest unread message is DEFERRED_GRACE old (every refusal
+        # rewrites STATE.deferred, so its age says nothing); after that it
+        # is P3 once per oldest unread.
+        waiting = foreman.deferred and \
+            now - foreman.oldest_mtime < DEFERRED_GRACE
+        if foreman.unread and not drainers and not foreman.interactive \
+                and not waiting:
             findings.append(Finding(
-                foreman.name, "P3", CORBATO, f"unread {foreman.unread}",
+                foreman.name, "P3", CORBATO,
+                "unread, no drainer" + (f", deferred, oldest "
+                                        f"{foreman.oldest_unread}"
+                                        if foreman.deferred else ""),
                 [f"unread {len(foreman.unread)}: {' '.join(foreman.unread)}",
                  "no drainer alive"], None))
         if "permission denied:" in foreman.last_log and \
@@ -319,7 +337,7 @@ def evaluate(foremen, procs, locks, main_info, now):
                 f"denied {foreman.last_log}", [foreman.last_log], None))
         if foreman.unread and foreman.interactive:
             findings.append(Finding(
-                foreman.name, "P5", BROOKS, f"unread {foreman.unread}",
+                foreman.name, "P5", BROOKS, "unread, interactive",
                 [f"unread {len(foreman.unread)}: {' '.join(foreman.unread)}",
                  "interactive: whoever sits in the session reads them"],
                 None))
@@ -363,7 +381,12 @@ def describe(finding):
 
 
 def recipient(finding, cache_dir, lamport):
-    """The owner of the cause when it has a session here, else LAMPORT."""
+    """The owner of the cause when it has a session here, else LAMPORT.
+    A finding about the owner's own inbox goes to LAMPORT: the message
+    would add the unread it reports (P1 and P3 report an unread inbox)."""
+    if finding.owner == finding.foreman and \
+            finding.predicate in ("P1", "P3"):
+        return lamport
     if STATE_FILE.fullmatch(finding.owner + ".session.json") and \
             os.path.exists(os.path.join(
                 cache_dir, finding.owner + ".session.json")):
