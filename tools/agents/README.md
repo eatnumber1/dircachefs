@@ -1839,13 +1839,19 @@ with every meter, and ages by the file's own reading time.
 against the Console (`api_audit.py`). foreman runs it after every `api/` run,
 once the forwarder has stopped: it reads the Console's balance and compares
 its drop since the last audit with the ledger's settled cost over the same
-interval. Both are whole-cent readings, each off by under a cent, so a gap of
-more than one cent is real: the ledger is poisoned (`api_credit.poison`,
-exit 3) and foreman reports the run as failed with the gap, which is how the
-maintainer hears of it. The first audit only records a baseline. An expired
-login (exit 2) or an unreadable page (exit 1) only warns, and counts the run
-as unaudited; after three unaudited runs in a row `ApiRoute.refusal()` refuses
-to start another until an audit succeeds. The state is `ledger.jsonl.audit`.
+interval. The Console's readings are whole cents, each off by under a cent,
+so their difference is too; a gap of more than one cent between it and the
+ledger is real: the ledger is poisoned (`api_credit.poison`, exit 3) and
+foreman reports the run as failed with the gap, which is how the maintainer
+hears of it. The first audit only records a baseline. A request still in
+flight (an open reserve) lets any drop pass as spend to come, so such an audit
+judges nothing (`busy`). A run is counted as unaudited when its route starts
+(`ApiRoute.start`), so a run that dies before its audit stays counted; only an
+audit that reads the Console and judges clears the count (an expired login,
+exit 2, or an unreadable page, exit 1, only warn). After three unaudited runs
+`ApiRoute.refusal()` refuses to start another. A run may reserve and spend at
+most `api_credit.RUN_MAX_MICRO` (the proxy refuses past it, "run limit"). The
+state is `ledger.jsonl.audit`.
 
 ## stale_branches
 

@@ -192,8 +192,8 @@ def audit_ledger(ledger, cookies=COOKIES, opener=urllib.request.urlopen,
     """Reads the Console and audits the ledger against it (api_audit.audit).
     Returns (code, text): 0 for a baseline, a match, a wait for the Console
     or an older reading; 3 when the route is poisoned; 2 for an expired
-    session and 1 for any other failed read, both of which count the run as
-    unaudited (api_audit.note_unaudited)."""
+    session and 1 for any other failed read, both of which leave the run
+    counted as unaudited (api_route.start counted it)."""
     when = now or datetime.datetime.now(datetime.timezone.utc)
     try:
         jar = load_cookies(os.path.expanduser(cookies))
@@ -205,10 +205,6 @@ def audit_ledger(ledger, cookies=COOKIES, opener=urllib.request.urlopen,
                              "unaudited" % e)
         else:
             code, text = 1, "console_balance: %s; the run is unaudited" % e
-        try:
-            api_audit.note_unaudited(ledger)
-        except (api_credit.CreditError, OSError) as e2:
-            text += " (and cannot count it: %s)" % e2
         return code, text
     try:
         # The reading first: what admission reads is the Console's, whatever

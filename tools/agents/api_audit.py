@@ -29,8 +29,10 @@ spend to runs agrees with it (russ, 2026-11-08).
 
 The state is one JSON file beside the ledger (AUDIT_SUFFIX), written whole
 or not at all under the ledger's lock. The baseline moves only when an audit
-matches. Runs whose audit could not read the Console are counted
-(note_unaudited); at MAX_UNAUDITED the route refuses, since a route nothing
+matches. A run is counted as unaudited when its route starts
+(note_unaudited), so one that dies before its audit stays counted, and only
+an audit that reads the Console and judges clears the count; at
+MAX_UNAUDITED the route refuses, since a route nothing
 checks would run on faith.
 """
 
@@ -62,9 +64,18 @@ def load(ledger):
     except (OSError, ValueError) as e:
         raise api_credit.CreditError(
             "cannot read the audit state: %s" % type(e).__name__) from None
+    base = state.get("baseline") if isinstance(state, dict) else None
     if (not isinstance(state, dict)
             or not isinstance(state.get("unaudited"), int)
-            or not isinstance(state.get("short"), bool)):
+            or isinstance(state.get("unaudited"), bool)
+            or not isinstance(state.get("short"), bool)
+            or not (base is None or (
+                isinstance(base, dict)
+                and all(isinstance(base.get(key), int)
+                        and not isinstance(base.get(key), bool)
+                        for key in ("left_micro", "settled_micro"))
+                and all(isinstance(base.get(key), str)
+                        for key in ("read_at", "start"))))):
         raise api_credit.CreditError("the audit state is malformed")
     return state
 
@@ -114,8 +125,8 @@ def audit(ledger, start, end, left_micro, read_at):
     """Judges the Console's reading (`left_micro` of the promotion left at
     `read_at`, in the credit window [start, end)) against the ledger, under
     its lock, and returns a Verdict: baseline (the first reading, or the
-    window or the balance changed), ok, short (waiting for the Console to
-    catch up), stale (older than the baseline) or poisoned."""
+    window changed), ok, busy (a request is in flight), short (waiting for
+    the Console to catch up), stale (older than the baseline) or poisoned."""
     with api_credit.locked(ledger):
         state = load(ledger)
         done, open_ = spend(ledger, start, end)
@@ -123,14 +134,18 @@ def audit(ledger, start, end, left_micro, read_at):
         stamp = api_credit.format_time(read_at)
         fresh = {"left_micro": left_micro, "settled_micro": done,
                  "read_at": stamp, "start": api_credit.format_time(start)}
-        if (base is None or base["start"] != fresh["start"]
-                or left_micro > base["left_micro"]):
+        if base is None or base["start"] != fresh["start"]:
             store(ledger, dict(state, baseline=fresh, short=False,
                                unaudited=0))
             return Verdict("baseline", "baseline %s left at %s"
                            % (dollars(left_micro), stamp))
         if read_at <= api_credit.parse_time(base["read_at"]):
             return Verdict("stale", "a reading older than the baseline")
+        if open_:
+            # An open reserve lets any drop pass as spend still to come, so
+            # a mispricing could never show: judge nothing, and leave the
+            # run counted as unaudited.
+            return Verdict("busy", "a request is in flight: not judged")
         drop = base["left_micro"] - left_micro
         least = done - base["settled_micro"]
         most = least + open_
@@ -149,7 +164,7 @@ def audit(ledger, start, end, left_micro, read_at):
                           + " (api_audit.py)")
                 api_credit.poison(ledger, reason)
                 return Verdict("poisoned", reason)
-            store(ledger, dict(state, short=True, unaudited=0))
+            store(ledger, dict(state, short=True))
             return Verdict("short", "the Console has not yet shown the "
                            "ledger's cost: " + interval)
         store(ledger, dict(state, baseline=fresh, short=False, unaudited=0))
@@ -157,7 +172,7 @@ def audit(ledger, start, end, left_micro, read_at):
 
 
 def note_unaudited(ledger):
-    """Counts a run whose audit could not read the Console."""
+    """Counts a run as unaudited, from the start of its route."""
     with api_credit.locked(ledger):
         state = load(ledger)
         state["unaudited"] += 1

@@ -31,6 +31,7 @@ import api_audit  # noqa: E402
 import api_credit  # noqa: E402
 import api_prices  # noqa: E402
 import api_proxy  # noqa: E402
+import console_balance  # noqa: E402
 
 API_PREFIX = "api/"
 KEY_FILE = "~/.config/dcfs/anthropic.key"
@@ -92,10 +93,10 @@ class ApiRoute:
                     "the forwarder would refuse it")
         if not os.path.isfile(self.key_file):
             return f"the API key file {self.key_file} is missing"
-        unaudited = api_audit.refusal(self.ledger)
-        if unaudited:
-            return unaudited
         try:
+            unaudited = api_audit.refusal(self.ledger)
+            if unaudited:
+                return unaudited
             reason = api_credit.poisoned(self.ledger)
             if reason:
                 return (f"the API credit ledger is poisoned ({reason}): see "
@@ -110,9 +111,13 @@ class ApiRoute:
         return None
 
     def start(self):
+        # Counted before anything runs, so a run that dies before its audit
+        # stays counted (api_audit.note_unaudited).
+        api_audit.note_unaudited(self.ledger)
         self.proxy = api_proxy.Proxy(
             key_file=self.key_file, ledger=self.ledger, prices=self.prices,
-            upstream=self.upstream, run=self.run, log_path=self.log_path, now=self.now)
+            upstream=self.upstream, run=self.run, log_path=self.log_path,
+            now=self.now)
         self.proxy.start()
         # O_EXCL: never write the token into a file that was there (the
         # start is refused and the file stays, for stop() leaves a file this
@@ -151,7 +156,6 @@ class ApiRoute:
         Returns (code, text) as console_balance.audit_ledger does."""
         audit = self.audit_ledger
         if audit is None:
-            import console_balance  # noqa: E402
             audit = console_balance.audit_ledger
         return audit(self.ledger)
 
