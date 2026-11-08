@@ -43,6 +43,10 @@ LOOPBACK_URL = "http://127.0.0.1:"
 TOKEN_FILE = "api_token"
 # The variables env() sets, for a sandbox to pass in by name.
 NAMES = ("ANTHROPIC_BASE_URL", "ANTHROPIC_DEFAULT_HAIKU_MODEL")
+# What the CLI would send instead of the helper's key if the host had it
+# (https://code.claude.com/docs/en/env-vars, ANTHROPIC_API_KEY and
+# ANTHROPIC_AUTH_TOKEN); an API run drops them from the CLI's environment.
+HOST_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
 
 def model_of(name):
@@ -73,6 +77,7 @@ class ApiRoute:
         self.upstream = upstream
         self.now = now or (lambda: datetime.datetime.now(api_credit.UTC))
         self.proxy = None
+        self.token_written = False
         # In the run's output directory, which the sandbox binds.
         self.token_path = os.path.join(os.path.dirname(log_path),
                                        TOKEN_FILE)
@@ -104,10 +109,16 @@ class ApiRoute:
             ceiling_usd=self.ceiling_usd, upstream=self.upstream,
             run=self.run, log_path=self.log_path, now=self.now)
         self.proxy.start()
-        # O_EXCL: never write the token into a file that was there, and
-        # 0600 whatever the umask.
-        fd = os.open(self.token_path,
-                     os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        # O_EXCL: never write the token into a file that was there (the
+        # start is refused and the file stays, for stop() leaves a file this
+        # run did not make), and 0600 whatever the umask.
+        try:
+            fd = os.open(self.token_path,
+                         os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except OSError:
+            self.proxy.stop()
+            raise
+        self.token_written = True
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(self.proxy.token + "\n")
 
@@ -130,10 +141,12 @@ class ApiRoute:
         may be called again, and before start()."""
         if self.proxy is not None:
             self.proxy.stop()
-        try:
-            os.unlink(self.token_path)
-        except FileNotFoundError:
-            pass
+        if self.token_written:
+            self.token_written = False
+            try:
+                os.unlink(self.token_path)
+            except FileNotFoundError:
+                pass
 
     def cost(self):
         """Dollars the ledger says this run spent; read after stop()."""

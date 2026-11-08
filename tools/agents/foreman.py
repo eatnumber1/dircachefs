@@ -4930,8 +4930,9 @@ def run_foreman(
     cost_so_far = 0.0
     claude_session = None
     # The environment of the worker's CLI: the caller's, and for an API run
-    # (api_route.py) the forwarder's base URL and token on top, set once it
-    # is listening. The token goes in the child's environment, never argv.
+    # (api_route.py) the forwarder's base URL on top and the host's Anthropic
+    # credentials out, set once it is listening. The token is handed over by
+    # the apiKeyHelper of claude_settings, in neither environment nor argv.
     claude_environ = environ
     claude_settings = None
     # The opencode worker's session, and its totals after the last turn.
@@ -5356,7 +5357,9 @@ def run_foreman(
     try:
         if api:
             api.start()
-            claude_environ = dict(environ, **api.env())
+            claude_environ = {k: v for k, v in environ.items()
+                              if k not in api_route.HOST_CREDENTIALS}
+            claude_environ.update(api.env())
             claude_settings = api.settings()
         # The lane is set up (setup_git_branch) and the checks passed.
         journal.record("admit")

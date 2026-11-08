@@ -3789,6 +3789,7 @@ if api_log:
     import http.client
     base = os.environ.get("ANTHROPIC_BASE_URL", "")
     env_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    env_auth = os.environ.get("ANTHROPIC_AUTH_TOKEN", "")
     key = ""
     helper = ""
     if "--settings" in args:
@@ -3809,6 +3810,7 @@ if api_log:
     with open(api_log, "a", encoding="utf-8") as f:
         f.write(json.dumps({
             "base": base, "has_key": bool(key), "has_env_key": bool(env_key),
+            "has_env_auth_token": bool(env_auth),
             "key_in_argv": bool(key) and any(key in a for a in args),
             "haiku": os.environ.get("ANTHROPIC_DEFAULT_HAIKU_MODEL"),
             "status": status, "model": args[args.index("--model") + 1]}
@@ -5552,6 +5554,18 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(call["haiku"], "claude-haiku-5-5")
         self.assertEqual(call["model"], "claude-opus-5-5")
         self.assertEqual(threading.active_count(), threads)
+
+    def test_an_api_run_drops_the_hosts_anthropic_credentials(self):
+        # An unsandboxed claude child would otherwise keep a host key and
+        # send it to the forwarder or ignore the helper.
+        env = {"ANTHROPIC_API_KEY": "sk-host", "ANTHROPIC_AUTH_TOKEN": "t"}
+
+        self.assertEqual(self._api_run(env=env), 0)
+
+        (call,) = self._api_calls()
+        self.assertFalse(call["has_env_key"])
+        self.assertFalse(call["has_env_auth_token"])
+        self.assertEqual(call["status"], 200)
 
     def test_an_api_runs_cost_is_the_ledgers_and_names_its_source(self):
         self.assertEqual(self._api_run(), 0)

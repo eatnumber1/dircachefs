@@ -10,6 +10,7 @@ import os
 import stat
 import subprocess
 import tempfile
+import threading
 import unittest
 
 import api_credit
@@ -182,6 +183,20 @@ class LifecycleTest(RouteCase):
         route.stop()
 
         self.assertFalse(os.path.exists(route.token_path))
+
+    def test_a_stale_token_file_refuses_the_start_and_stays(self):
+        route = self.route()
+        with open(route.token_path, "w", encoding="utf-8") as f:
+            f.write("stale\n")
+        threads = threading.active_count()
+
+        with self.assertRaises(FileExistsError):
+            route.start()
+        route.stop()
+
+        with open(route.token_path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "stale\n")
+        self.assertEqual(threading.active_count(), threads)
 
     def test_a_request_with_the_token_is_charged_to_the_run(self):
         route = self.route()
