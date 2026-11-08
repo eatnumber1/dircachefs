@@ -51,19 +51,19 @@ F458. Prior art is in `trust-prior-art-2026-11-07.md` (same directory).
 Trust is a property of what an actor can do, not of which provider or CLI it
 runs under; the same classes recur under every CLI.
 
-* **T0, russ and Main's interactive session.** Trusted. The one unsandboxed
+- **T0, russ and Main's interactive session.** Trusted. The one unsandboxed
   session, "the ultimate escape hatch in case the sandbox fails" (russ,
   2026-11-05). It has the most power, so it is the session whose own mistakes
   cost most; its guard is `bash_guard` and review.
-* **T1, a mistaken agent.** Honest, capable of error: runs the wrong command,
+- **T1, a mistaken agent.** Honest, capable of error: runs the wrong command,
   edits the wrong tree, loops, runs Bazel outside the gate.
-* **T2, a manipulated agent.** Honest, steered by untrusted text it read (a web
+- **T2, a manipulated agent.** Honest, steered by untrusted text it read (a web
   page, a fetched tree, another agent's report). It acts with its own tools
   and nothing else.
-* **T3, a deliberate agent.** One that tries to escape its sandbox, read what
+- **T3, a deliberate agent.** One that tries to escape its sandbox, read what
   it was not given, or widen its permissions.
-* **T4, a bad dependency or provider endpoint.** Runs as whoever ran it.
-* **T5, another tenant of the machine.** Other foremen, workers and cron jobs;
+- **T4, a bad dependency or provider endpoint.** Runs as whoever ran it.
+- **T5, another tenant of the machine.** Other foremen, workers and cron jobs;
   a victim or an accident, not malicious.
 
 ## 4. The trust we extend
@@ -157,7 +157,7 @@ machine. Score is likelihood times cost.
 
 Reasons for the scores that are not obvious:
 
-* **H3 was the top of the list and was not in the first version; F663 fixed
+- **H3 was the top of the list and was not in the first version; F663 fixed
   it.** Probed on 2026-11-07, before F663, from inside the installed launcher
   with foreman's own flags:
   `/var/run/docker.sock` is visible and a request to `/_ping` returned 200.
@@ -169,16 +169,16 @@ Reasons for the scores that are not obvious:
   `systemctl` command (for example an `act` run) is enough; no deliberate
   agent is needed. The cost is unrecoverable, the fix is a mount in the
   launcher.
-* **H14** scores low only because the keys are hidden today: probed,
+- **H14** scores low only because the keys are hidden today: probed,
   `~/.cache/dcfs/screen-keys`, `~/.local/state/dcfs-trial-keys`,
   `~/.config/dcfs` and `~/.ssh` do not exist inside. Nothing pins that, so a
   later bind could expose them without a failing test.
-* **H1** splits. Using the login against its provider is TA4 and accepted.
+- **H1** splits. Using the login against its provider is TA4 and accepted.
   The login going elsewhere is H1b: revocable, so cost 2, and the keys russ's
   rule names are not the provider logins. What an agent can read was probed:
   `~/.claude/.credentials.json` and agy's `antigravity-oauth-token` are
   readable, and a TCP connect to a public host on 443 succeeds.
-* **H11, H13** were probed (device opens read-write; `/tmp` and the hidden
+- **H11, H13** were probed (device opens read-write; `/tmp` and the hidden
   HOME are 32G memory-backed tmpfs, the lane is on the host's ext4, the output
   base is xfs `noquota`, `ulimit -f` is unlimited). H13 "can fill" is read off
   the missing limits; nothing was filled.
@@ -200,33 +200,33 @@ The layers, and what each stops under these assumptions:
 **A defence against T3 stays only where the cost of being wrong is
 unrecoverable, or where it is cheap.** Under that rule:
 
-* *Stays, unrecoverable:* hide the host control sockets (H3, done by
+- *Stays, unrecoverable:* hide the host control sockets (H3, done by
   F663); keep the keys unreadable (H14, pin it with a test). Both are
   launcher mounts.
-* *Stays, cheap:* `-c` flags on host-side git (H5); a memory limit on the
+- *Stays, cheap:* `-c` flags on host-side git (H5); a memory limit on the
   private tmpfs (H13); give `/dev/kvm` only to roles that test (H11); the
   few agent-config files read-only (H2).
-* *Becomes an accepted risk with a detection:* a login used or sent elsewhere
+- *Becomes an accepted risk with a detection:* a login used or sent elsewhere
   (H1b, H12: compare the provider's meter with the dispatch ledger); cache
   poisoning (H6: build in a clean output base now and then); fetched-text
   steering (H10: transcripts, and web roles without shell where the task
   allows).
-* *Not built:* a model-call proxy that holds the credential, network egress
+- *Not built:* a model-call proxy that holds the credential, network egress
   limits, a hardened sandbox against kernel or KVM bugs. Each is large, and
   the harm they close is at most cost 2 and likelihood 1.
 
 ## 7. Out of scope
 
-* The model provider's handling of prompts, code and results we send it.
-* A kernel or hypervisor exploit by a sandboxed process.
-* russ's own mistakes and Main's session acting as intended; its exemption
+- The model provider's handling of prompts, code and results we send it.
+- A kernel or hypervisor exploit by a sandboxed process.
+- russ's own mistakes and Main's session acting as intended; its exemption
   and reason are to be written in the deploy note and rule text (russ,
   2026-11-05).
-* Physical access, a stolen machine, a provider account used from elsewhere
+- Physical access, a stolen machine, a provider account used from elsewhere
   with no agent involved.
-* Making an agent's output correct; review and tests do that.
-* Prompt-injection prevention as such (H10); the defence is the role's reach.
-* Another user's processes, other than as the accident T5.
+- Making an agent's output correct; review and tests do that.
+- Prompt-injection prevention as such (H10); the defence is the role's reach.
+- Another user's processes, other than as the accident T5.
 
 ## 8. What this implies for the tiers (inputs, not the tiers)
 
@@ -270,14 +270,14 @@ flags (`lane_sandbox_flags`); the scripts, flags and output are in
 Read-only except one connect to the Docker
 socket with `GET /_ping`, and a probe file created and removed in `~/.claude`.
 
-* H1: `~/.claude/.credentials.json` readable and writable; agy's
+- H1: `~/.claude/.credentials.json` readable and writable; agy's
   `antigravity-oauth-token` present; TCP connect to a public host on 443 ok.
-* H3: `/var/run/docker.sock` connectable (`/_ping` 200); the other sockets in
+- H3: `/var/run/docker.sock` connectable (`/_ping` 200); the other sockets in
   section 5 are listed, not connected to; `/run/user/1000` still listed.
-* H11: `/dev/kvm` opens read-write.
-* H13: tmpfs sizes and missing limits as in section 5; nothing filled.
-* H14: the key stores and `~/.ssh` do not exist inside.
-* H15: not probed; F667 does it.
+- H11: `/dev/kvm` opens read-write.
+- H13: tmpfs sizes and missing limits as in section 5; nothing filled.
+- H14: the key stores and `~/.ssh` do not exist inside.
+- H15: not probed; F667 does it.
 
 Still unverified: that the other host sockets accept a connection from a
 sandbox; that a login read from `~/.claude` works from another host; the "seven
