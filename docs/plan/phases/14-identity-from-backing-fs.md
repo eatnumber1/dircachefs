@@ -10,6 +10,24 @@ handles: after `LOOKUP(nodeid, ".")` it compares the reply's generation with
 the handle's (`fuse_get_dentry`, fs/fuse/inode.c) and returns ESTALE on a
 mismatch.
 
+**State of 14.1-14.5 (reconciled 2026-11-08, slice I1, row F297; evidence
+read on main `cec923432`).** None of 14.1-14.5 is built. Today `inodes.id`
+is `INTEGER PRIMARY KEY AUTOINCREMENT` and `fuse_gen` is random and nonzero
+(`dcfs/schema.sql`, `InsertNewRow` in `dcfs/metadata_cache.cc`, from 4.10
+`e973c208e`), and design.md's identity model and the README describe that
+scheme. The README's "planned" is right; this file's earlier sentence that
+called 14.3 "today" in 14.9 was wrong (fixed below).
+
+| Step | State | Evidence |
+|---|---|---|
+| 14.1 tests first | not built | `handles.sh` still has `db-wipe-estale` (the case that does not survive); no `dcfs/handle_identity*` and no decoder test exist |
+| 14.2 handle decoders | not built | no `dcfs/handle_identity.{h,cc}`; `dcfs/file_handle.{h,cc}` keeps the handle bytes, it does not decode ino or generation |
+| 14.3 schema and cache identity | not built | `schema.sql` `inodes.id ... AUTOINCREMENT`, random `fuse_gen` |
+| 14.4 request path | not built | follows 14.3; uncached nodeids still answer ESTALE |
+| 14.5 cleanup and docs | not built | follows 14.4 |
+| Decision 2's reserved range | built (as a guard) | `RefuseReservedIno`, `dcfs/backing.cc:562`, from 23.5 `1554bee1f`; stubs keep their counter |
+| 14.10 design half | merged | commits `b5046e0b5`..`a3df90e42`; 14.10b is M4 |
+
 **Design.**
 - nodeid = backing inode number; the source root is nodeid 1; refuse a tree
   that exposes backing inode 1 (as libfuse_passthrough does).
@@ -140,11 +158,12 @@ asks for a node ID generated in a dcfs version that's no longer
 compatible." The kernel's FUSE export operations put dcfs's nodeid and
 generation into every NFS file handle; those handles live on clients
 across server reboots and dcfs upgrades, and knfsd asks dcfs about them
-without a LOOKUP first. Today (14.3): the nodeid is the backing inode
+without a LOOKUP first. Once 14.3 is built (it is not yet: see "State of
+14.1-14.5" above), the nodeid is the backing inode
 number and the generation the backing inode's generation (0 where the
 filesystem has none; stubs take nodeids above a high-water mark), so a
-handle already survives a cache wipe and a reboot by construction, and
-what remains undetected is (a) a generation-0 filesystem recycling an
+handle will survive a cache wipe and a reboot by construction, and
+what would remain undetected is (a) a generation-0 filesystem recycling an
 inode number, (b) a stub nodeid reassigned after a wipe, and (c) a dcfs
 version that changes what either field means.
 1. **An epoch that makes the past unresolvable.** The fields are the

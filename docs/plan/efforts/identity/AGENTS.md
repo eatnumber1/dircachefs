@@ -6,7 +6,7 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| I1 phase 14 | Reconcile phase 14's closure: the README says "planned" where the phase file describes 14.3 as built; one state per step, each with its evidence | queued: first, from launch | F297 |
+| I1 phase 14 | Reconcile phase 14's closure: the README says "planned" where the phase file describes 14.3 as built; one state per step, each with its evidence | in review | F297 |
 | I2 F486 | Shrink `MC_ident_stubs` (1,362,097 distinct states, 6.3 times its count before the btime cells, as row F486 records on 2026-11-04) | queued behind I1; take the row over from Liskov | F486 |
 | I3 14.9, 14.11 | The open phase 14 steps, in the order I1 leaves | queued behind I2 | F297 |
 | I4 23.13a-c | Boundary stubs for submounts and subvolumes, required for M3 | queued behind I3 | F297 |
