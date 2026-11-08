@@ -27,8 +27,15 @@ Unread messages of a foreman = names in `STATE.inbox/` minus names in
 - P1 held: a drainer of the foreman is alive; the last JSON event of
   `turns.jsonl` is a `result`; the CLI (a direct child of the drainer) is
   alive and has NO live descendant (a tool call: a bazel_gate run, a
-  build, a sleep); and the foreman has unread messages. Remedy: SIGTERM the
-  CLI's pid, verified as a direct child of that drainer. Owner: Corbato.
+  build, a sleep); and the foreman has unread messages, none newer than the
+  last result (a broadcast reaches foremen one by one). Remedy: SIGTERM the
+  CLI seen. Just before, the scan re-reads the foreman (still a result at
+  the same byte, messages still unread), opens a pidfd of the pid, and
+  re-reads the process table: the same pid must have the same start time,
+  argv and parent and still no child. The signal goes through the pidfd, so
+  the pid cannot be reused between the check and the kill. SIGTERM is never
+  escalated, and a process of another user fails with EPERM, which is logged.
+  Owner: Corbato.
   Main, 2026-11-07: Hopper, Erlang and Knuth looked held but were waiting on
   gate runs; a CLI with a live descendant is not idle.
 - P2 stale: a drainer runs `foreman_session.py` from a path other than main's,
