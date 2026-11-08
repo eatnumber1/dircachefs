@@ -125,8 +125,9 @@ class RecordReadingTest(unittest.TestCase):
 
         self.assertTrue(result)
         self.assertEqual(api_credit.window(self.ledger), self.W2)
-        self.assertEqual(api_credit.reading(self.ledger),
-                         (150_000_000, self.READ_AT, 200_000_000))
+        self.assertEqual(
+            api_credit.reading(self.ledger),
+            (150_000_000, self.READ_AT, 200_000_000, self.W2[0]))
 
     def test_a_failed_reading_write_leaves_the_previous_window(self):
         api_credit.write_window(self.ledger, *self.W1)
@@ -243,6 +244,30 @@ class RemainingTest(unittest.TestCase):
         self.read(200.0, at("2026-11-08T12:45:00Z"))
 
         self.assertLessEqual(self.remaining(), 195_000_000)
+
+    def test_the_floor_holds_when_the_window_file_is_gone(self):
+        # The window is written after the reading: the reading itself says
+        # which window it is of.
+        self.read(200.0)
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          5.0, "r")
+        os.unlink(self.ledger + api_credit.WINDOW_SUFFIX)
+        self.read(200.0, at("2026-11-08T12:45:00Z"))
+
+        self.assertLessEqual(self.remaining(), 195_000_000)
+
+    def test_the_unread_spend_is_what_the_ledger_holds_since_the_reading(
+            self):
+        api_credit.record(self.ledger, at("2026-11-08T11:00:00Z"), "m",
+                          10.0, "r")
+        self.read(150.0)
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          2.5, "r")
+        api_credit.reserve(self.ledger, at("2026-11-08T12:31:00Z"), "m",
+                           3.0, "r", "k1")
+
+        self.assertEqual(api_credit.unread_micro(
+            self.ledger, at("2026-11-08T13:00:00Z")), 5_500_000)
 
     def test_a_reading_in_the_same_window_never_rises(self):
         # The promotion only falls within its window.

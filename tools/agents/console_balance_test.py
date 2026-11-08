@@ -342,8 +342,11 @@ class RecordTest(unittest.TestCase):
         # before it are in that already.
         self.assertEqual(api_credit.remaining_micro(self.ledger, self.NOW),
                          175_000_000)
-        self.assertEqual(api_credit.reading(self.ledger),
-                         (175_000_000, self.NOW, 200_000_000))
+        self.assertEqual(
+            api_credit.reading(self.ledger),
+            (175_000_000, self.NOW, 200_000_000,
+             datetime.datetime(2026, 11, 7, 1, 0,
+                               tzinfo=datetime.timezone.utc)))
         self.assertNotIn("reconciled", out)
 
     def test_a_reading_above_the_held_one_does_not_raise_what_is_left(self):

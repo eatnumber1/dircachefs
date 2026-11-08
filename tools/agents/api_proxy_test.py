@@ -145,9 +145,10 @@ class ProxyCase(unittest.TestCase):
         self.set_credit(100.0)
         # The per-run limit is tested on its own; the others' requests may
         # reserve more than it allows.
-        patch = mock.patch.object(api_credit, "RUN_MAX_MICRO", 10**12)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for name in ("RUN_MAX_MICRO", "UNREAD_MAX_MICRO"):
+            patch = mock.patch.object(api_credit, name, 10**12)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.write_key(SENTINEL)
         self.upstream = FakeUpstream()
 
@@ -1218,6 +1219,50 @@ class ReserveTest(ProxyCase):
         self.assertIn("run limit", text)
         self.assertEqual(other_status, 200)
 
+    def test_runs_together_are_held_to_the_unread_limit(self):
+        # Each run is under its own limit; together they have spent more
+        # since the latest reading than the margin was derived for.
+        started, release = self.hold_upstream()
+        limit = round(RESERVE * 1.5 * 1e6)
+        with mock.patch.object(api_credit, "UNREAD_MAX_MICRO", limit):
+            one = self.start(ceiling=100.0, run="run-1")
+            other = self.start(ceiling=100.0, run="run-2")
+            first = threading.Thread(target=self.post, args=(one,))
+            first.start()
+            started.wait()
+
+            status, text = self.post(other)
+            release.set()
+            first.join()
+
+        self.assertEqual(status, 403)
+        self.assertIn("unread limit", text)
+
+    def test_costs_since_the_reading_count_toward_the_unread_limit(self):
+        limit = round(RESERVE * 1.5 * 1e6)
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5",
+                          limit / 1e6 - RESERVE / 2, "other-run")
+        with mock.patch.object(api_credit, "UNREAD_MAX_MICRO", limit):
+            proxy = self.start(ceiling=100.0)
+
+            status, text = self.post(proxy)
+
+        self.assertEqual(status, 403)
+        self.assertIn("unread limit", text)
+
+    def test_a_newer_reading_starts_the_unread_count_again(self):
+        limit = round(RESERVE * 1.5 * 1e6)
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5",
+                          limit / 1e6 - RESERVE / 2, "other-run")
+        with mock.patch.object(api_credit, "UNREAD_MAX_MICRO", limit):
+            proxy = self.start(ceiling=100.0)
+            self.set_credit(100.0, read_at=NOW + datetime.timedelta(
+                seconds=1))
+
+            status, _ = self.post(proxy)
+
+        self.assertEqual(status, 200)
+
     def test_another_runs_request_in_flight_is_reserved_too(self):
         started, release = self.hold_upstream()
         one = self.start(ceiling=RESERVE * 1.5, run="run-1")
@@ -1260,6 +1305,19 @@ class ReserveTest(ProxyCase):
         second, _ = self.post(proxy)
 
         self.assertEqual((first, second), (502, 200))
+
+    def test_a_reply_charged_at_its_reserve_is_marked_a_bound(self):
+        self.upstream.raises = api_proxy.UpstreamLost("reset")
+        proxy = self.start()
+
+        self.post(proxy)
+        self.upstream.raises = None
+        self.post(proxy)
+
+        with open(self.ledger, encoding="utf-8") as f:
+            costs = [json.loads(line) for line in f if "cost_usd" in line]
+        self.assertEqual([bool(row.get("bound")) for row in costs],
+                         [True, False])
 
     TOOLS = {**BODY, "tools": [{"name": "x", "description": "d",
                                 "input_schema": {"type": "object"}}]}

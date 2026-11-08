@@ -35,13 +35,15 @@ class AuditCase(unittest.TestCase):
         api_credit.write_window(self.ledger, START, END)
         self.run_number = 0
 
-    def spend(self, dollars, minute=1):
-        """One settled request, as the proxy writes it."""
+    def spend(self, dollars, minute=1, bound=False):
+        """One settled request, as the proxy writes it; `bound` for one
+        charged at its reserve because its usage was not seen."""
         self.run_number += 1
         key = "k%d" % self.run_number
         api_credit.reserve(self.ledger, at(minute), MODEL, 1.0, "run", key)
+        extra = {"bound": True} if bound else {}
         api_credit.record(self.ledger, at(minute), MODEL, dollars, "run",
-                          settles=key)
+                          settles=key, **extra)
 
     def audit(self, left_micro, minute):
         return api_audit.audit(self.ledger, START, END, left_micro,
@@ -52,6 +54,37 @@ class AuditCase(unittest.TestCase):
 
 
 class AuditTest(AuditCase):
+
+    def test_a_reply_charged_at_its_reserve_is_at_most_what_it_cost(self):
+        # Its usage was not seen, so the row is a bound: the Console may
+        # show less, down to nothing, and that is no undercount.
+        self.baseline()
+        self.spend(1.0, bound=True)
+
+        first = self.audit(FULL - 20 * CENT, 2)
+        self.spend(0.0, minute=3)
+        second = self.audit(FULL - 40 * CENT, 4)
+
+        self.assertEqual((first.status, second.status), ("ok", "ok"))
+        self.assertIsNone(api_credit.poisoned(self.ledger))
+
+    def test_what_a_bound_row_hid_is_used_up_by_the_drops_it_explains(self):
+        self.baseline()
+        self.spend(1.0, bound=True)
+        self.assertEqual(self.audit(FULL - 20 * CENT, 2).status, "ok")
+
+        verdict = self.audit(FULL - 110 * CENT, 3)
+
+        self.assertEqual(verdict.status, "poisoned")
+
+    def test_a_drop_past_a_bound_row_still_poisons(self):
+        self.baseline()
+        self.spend(1.0, bound=True)
+
+        verdict = self.audit(FULL - 102 * CENT, 2)
+
+        self.assertEqual(verdict.status, "poisoned")
+
 
     def test_the_first_reading_is_a_baseline_and_judges_nothing(self):
         verdict = self.audit(FULL, 0)
@@ -176,6 +209,53 @@ class AuditTest(AuditCase):
         self.assertIsNone(api_credit.poisoned(self.ledger))
 
 
+class JudgementTest(AuditCase):
+
+    def test_a_request_in_flight_stops_even_the_first_reading(self):
+        api_credit.reserve(self.ledger, at(1), MODEL, 1.0, "run", "k")
+
+        verdict = self.audit(FULL, 2)
+
+        self.assertEqual(verdict.status, "busy")
+        self.assertIsNone(api_audit.load(self.ledger)["baseline"])
+
+    def test_a_cost_after_the_reading_is_not_judged_against_it(self):
+        self.baseline()
+        self.spend(5.0, minute=5)
+
+        verdict = self.audit(FULL, 2)
+
+        self.assertEqual(verdict.status, "ok")
+
+    def test_the_last_verdict_is_kept_and_named_in_the_refusal(self):
+        for _ in range(api_audit.MAX_UNAUDITED):
+            api_audit.note_unaudited(self.ledger)
+        api_credit.reserve(self.ledger, at(1), MODEL, 1.0, "run", "k")
+        self.audit(FULL, 2)
+
+        self.assertIn("busy", api_audit.refusal(self.ledger))
+        self.assertIn("a request is in flight",
+                      api_audit.refusal(self.ledger))
+
+    def test_a_refusal_before_any_audit_says_none_was_judged(self):
+        for _ in range(api_audit.MAX_UNAUDITED):
+            api_audit.note_unaudited(self.ledger)
+
+        self.assertIn("no audit has judged", api_audit.refusal(self.ledger))
+
+    def test_a_malformed_time_in_the_state_is_an_error_not_a_crash(self):
+        with open(self.ledger + api_audit.AUDIT_SUFFIX, "w",
+                  encoding="utf-8") as f:
+            f.write('{"unaudited": 0, "short": false, "baseline": {'
+                    '"left_micro": 1, "settled_micro": 0, '
+                    '"read_at": "soon", "start": "x"}}\n')
+
+        with self.assertRaises(api_credit.CreditError):
+            api_audit.load(self.ledger)
+        with self.assertRaises(api_credit.CreditError):
+            self.audit(FULL, 1)
+
+
 class UnauditedTest(AuditCase):
 
     def test_a_route_with_unaudited_runs_is_refused_at_the_limit(self):
@@ -208,11 +288,15 @@ class UnauditedTest(AuditCase):
 
 class MarginTest(unittest.TestCase):
 
-    def test_the_margin_is_what_three_unaudited_runs_can_hide(self):
-        # api_credit.MARGIN_MICRO is derived in its comment: the mispricing
-        # of the runs that may go unaudited, plus two readings' rounding.
-        hidden = (api_audit.MAX_UNAUDITED * api_credit.RUN_MAX_MICRO
-                  * api_credit.MISPRICE)
+    def test_the_unread_limit_is_three_runs_at_the_run_limit(self):
+        self.assertEqual(api_credit.UNREAD_MAX_MICRO,
+                         api_audit.MAX_UNAUDITED * api_credit.RUN_MAX_MICRO)
+
+    def test_the_margin_is_what_the_unread_limit_can_hide(self):
+        # api_credit.MARGIN_MICRO is derived in the module docstring: the
+        # mispricing of the most the ledger admits since the latest
+        # reading, plus two readings' rounding.
+        hidden = api_credit.UNREAD_MAX_MICRO * api_credit.MISPRICE
 
         self.assertEqual(api_credit.MARGIN_MICRO,
                          round(hidden) + 2 * api_audit.CENT_MICRO)
