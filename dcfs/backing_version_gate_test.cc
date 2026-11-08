@@ -3,10 +3,12 @@
 #include <sys/statfs.h>
 #include <sys/utsname.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <optional>
 #include <utility>
 
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
@@ -27,6 +29,9 @@ namespace {
 // another filesystem than the test disk's ext4, which this guest cannot mount
 // (f2fs has no module here).
 std::optional<int64_t> g_fake_f_type;
+
+// While set, uname(2) fails: InitRoot must pass the error on.
+bool g_uname_fails = false;
 
 using ::absl_testing::IsOk;
 using ::testing::ElementsAre;
@@ -92,9 +97,28 @@ TEST_F(NotExt4SourceTest, InitRootKeepsTheFsyncOnAnyKernel) {
   ctx_.events = &NoProtocolEvents();
 }
 
+// InitRoot cannot say whether the sync point may skip its fsync without the
+// kernel's release, so it fails with uname(2) rather than guess.
+TEST_F(BackingTest, InitRootFailsWhenTheKernelReleaseIsUnknown) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor again, syscalls::dup(SourceFd()));
+  g_uname_fails = true;
+  absl::Status status = InitRoot(ctx_, std::move(again));
+  g_uname_fails = false;
+  EXPECT_FALSE(status.ok());
+}
+
 }  // namespace
 
 extern "C" {
+int __real_uname(struct utsname *names);
+int __wrap_uname(struct utsname *names) {
+  if (g_uname_fails) {
+    errno = ENOSYS;
+    return -1;
+  }
+  return __real_uname(names);
+}
+
 int __real_fstatfs64(int fd, struct statfs *buf);
 int __wrap_fstatfs64(int fd, struct statfs *buf) {
   int rc = __real_fstatfs64(fd, buf);

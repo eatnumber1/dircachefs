@@ -2352,7 +2352,10 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["backing_version_gate_test.cc"],
-    linkopts = ["-Wl,--wrap=fstatfs64"],  # NotExt4SourceTest's fake f_type
+    linkopts = [
+        "-Wl,--wrap=fstatfs64",  # NotExt4SourceTest's fake f_type
+        "-Wl,--wrap=uname",  # the failing uname of InitRoot's test
+    ],
     # vdb: ProbeRoot/InitRoot need GetDeviceId (FS_IOC_GETFSUUID), which
     # tmpfs doesn't support.
     disks = [("vdb", "ext4", "32M")],
