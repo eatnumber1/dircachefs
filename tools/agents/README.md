@@ -4287,11 +4287,11 @@ token, no pool configured) have the same rate.
 
 **The exchange rate** is `100 / (ceiling_usd x 7 / period_days)` of the credit
 pool in `pools.toml`: russ budgets the paid API as a credit to spend fully each
-period ($200 a month, land a little short of it:
-`docs/plan/notes/handoff-2026-10-22.md` and `docs/plan/log.md`, 2026-10-21;
-the configured `ceiling_usd` and period are `testdata/pools.example.toml`'s)
-and every subscription to be spent fully each week
-(`docs/plan/notes/handoff-2026-10-23.md`). Both are one budget per period to
+period ($200 a month, russ's figure; Main, 2026-10-22: "land a little
+short of $200, then stop until the reset"; the configured
+`ceiling_usd` and period are `testdata/pools.example.toml`'s) and every
+subscription to be spent fully each week ([spend perishable
+quota](/docs/rules/process/spend-perishable-quota.md)). Both are one budget per period to
 use up, so the credit's week (its ceiling over its period, scaled to 7 days)
 is set equal to a pool's 100 points. For a $195 ceiling over the 31 days to
 2026-11-07 that is $44.03 a week and 2.27 points a dollar; $200 over 30 days

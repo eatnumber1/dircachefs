@@ -139,9 +139,11 @@ new lane waits until russ has trusted it in person; nothing automates that
 trust (`no-trust-gate-bypass.md`).
 
 Why: foremen had made a fresh worktree per step, each with a cold Bazel output
-base, which gave cold builds and three inode emergencies
-(`docs/plan/notes/main-handoff-2026-10-31.md`, row d, a handoff checked in
-before [handoffs were kept out](/docs/rules/process/default-to-the-repo.md)).
+base, which gave cold builds and three inode emergencies (Main's account,
+2026-10-31: "Inodes hit emergencies 3 times; Main ordered cleanups, then made
+it worse (expunging gate checkouts every run, which killed warm caches) before
+asking why. Cause: ephemeral per-step worktrees, plus a leaked gate checkout
+per path.").
 On 2026-11-06 new
 checkouts russ had not trusted denied agents their permissions, and Knuth's
 `lane-15.s1` and `.s2` were the fifth case of an ephemeral checkout Main

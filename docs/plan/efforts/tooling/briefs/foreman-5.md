@@ -11,8 +11,7 @@ lane; your coordinator shell starts in the main checkout.
 
 Read first: AGENTS.md, AGENTS.local.md, docs/plan/orchestrator.md,
 docs/rules/checklist-orchestrator.md (answer each moment's questions in
-writing before acting), tools/agents/README.md,
-docs/plan/notes/handoff-2026-10-26.md. Keep a handoff of your own at
+writing before acting), tools/agents/README.md. Keep a handoff of your own at
 $LOCAL_CACHE/foreman-5.handoff.md and append as you go.
 
 Context (2026-10-26 ~01:40). russ stopped all work after a night of

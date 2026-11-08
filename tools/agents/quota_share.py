@@ -27,8 +27,8 @@ POOLS = (CLAUDE_WEEK, GEMINI_WEEK, ARGON_WEEK, AGY_CLAUDE_WEEK, GO_WEEK)
 
 # The OpenCode providers billed per token, which draw no weekly pool: the
 # Anthropic credit (tools/agents/testdata/pools.example.toml) and russ's
-# Google key. docs/plan/notes/handoff-2026-10-24.md: "never an `anthropic/*` or
-# `google/*` model through it".
+# Google key. Main's instruction for the OpenCode CLI (2026-10-24): "never an
+# `anthropic/*` or `google/*` model through it".
 PAID_PROVIDERS = ("anthropic", "google")
 # A provider billed per token that has its own prepaid balance (a credit pool
 # with meter = "deepseek_balance"): its jobs draw that pool, but it is listed
