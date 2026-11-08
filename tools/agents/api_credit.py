@@ -95,26 +95,63 @@ def format_time(when):
 def write_window(path, start, end):
     """Records the credit's window, from `start` to `end` (UTC), beside the
     ledger `path`, whole or not at all."""
+    with locked(path):
+        put_window(path, start, end)
+
+
+def put_window(path, start, end):
+    """write_window under the caller's exclusive lock on the ledger."""
     if not start < end:
         raise CreditError("the window does not end after it starts")
     make_directory(path)
     target = path + WINDOW_SUFFIX
     data = (json.dumps({"start": format_time(start), "end": format_time(end)})
             + "\n").encode()
+    fd, temp = tempfile.mkstemp(
+        dir=os.path.dirname(target), prefix=".window-")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temp, target)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temp)
+        raise
+    sync_directories(target)
+
+
+def remove_window(path):
+    """Takes the recorded window away, under the caller's exclusive lock."""
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(path + WINDOW_SUFFIX)
+    sync_directories(path + WINDOW_SUFFIX)
+
+
+def record_reading(path, start, end, remaining_micro, read_at, ceiling_usd):
+    """Takes a Console reading whole: the credit's window `start` to `end`
+    and, as of `read_at`, `remaining_micro` micro-dollars left of
+    `ceiling_usd` (reconcile). Both land under one flock, or neither: when
+    the correction fails, the window the ledger had before is put back (or
+    none, if it had none), so the gates never run on a new window with the
+    old, uncorrected spend. Returns reconcile's correction in dollars, or
+    None."""
     with locked(path):
-        fd, temp = tempfile.mkstemp(
-            dir=os.path.dirname(target), prefix=".window-")
         try:
-            with os.fdopen(fd, "wb") as out:
-                out.write(data)
-                out.flush()
-                os.fsync(out.fileno())
-            os.replace(temp, target)
+            previous = window(path)
+        except CreditError:
+            previous = None
+        put_window(path, start, end)
+        try:
+            return reconcile_locked(path, remaining_micro, read_at,
+                                    ceiling_usd)
         except BaseException:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(temp)
+            if previous is None:
+                remove_window(path)
+            else:
+                put_window(path, *previous)
             raise
-        sync_directories(target)
 
 
 def window(path):
@@ -349,29 +386,34 @@ def reconcile(path, remaining_micro, read_at, ceiling_usd):
     whatever the offset): a cost row of that second may have come after
     any part of it. A `read_at` with no offset is a TypeError: astimezone
     would take it as local time."""
+    with locked(path):
+        return reconcile_locked(path, remaining_micro, read_at, ceiling_usd)
+
+
+def reconcile_locked(path, remaining_micro, read_at, ceiling_usd):
+    """reconcile under the caller's exclusive lock on the ledger."""
     if read_at.utcoffset() is None:
         raise TypeError("read_at has no UTC offset")
     read_at = read_at.astimezone(UTC).replace(microsecond=0)
-    with locked(path):
-        costs, _, _ = read_rows(path)
-        corrections = readings(path)
-        if any(read_at < when for when, _ in corrections):
-            return None
-        start, _ = period(path, read_at)
-        before = sum(cost for when, cost in costs if start <= when < read_at)
-        # A correction is a whole number of micro-dollars, the ceiling of
-        # what was over, so the same reading again computes the same
-        # left_micro less at least that excess, exactly: nothing is added.
-        taken = sum(round(cost * 1e6) for when, cost in corrections
-                    if when == read_at)
-        left_micro = ceiling_usd * 1e6 - before * 1e6 - taken
-        target_micro = remaining_micro - MARGIN_MICRO
-        if left_micro <= target_micro:
-            return None
-        correction = math.ceil(left_micro - target_micro) / 1e6
-        append(path, {"when": format_time(read_at), "cost_usd": correction,
-                      "remaining_micro": remaining_micro})
-        return correction
+    costs, _, _ = read_rows(path)
+    corrections = readings(path)
+    if any(read_at < when for when, _ in corrections):
+        return None
+    start, _ = period(path, read_at)
+    before = sum(cost for when, cost in costs if start <= when < read_at)
+    # A correction is a whole number of micro-dollars, the ceiling of
+    # what was over, so the same reading again computes the same
+    # left_micro less at least that excess, exactly: nothing is added.
+    taken = sum(round(cost * 1e6) for when, cost in corrections
+                if when == read_at)
+    left_micro = ceiling_usd * 1e6 - before * 1e6 - taken
+    target_micro = remaining_micro - MARGIN_MICRO
+    if left_micro <= target_micro:
+        return None
+    correction = math.ceil(left_micro - target_micro) / 1e6
+    append(path, {"when": format_time(read_at), "cost_usd": correction,
+                  "remaining_micro": remaining_micro})
+    return correction
 
 
 def readings(path):

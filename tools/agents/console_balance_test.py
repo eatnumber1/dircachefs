@@ -14,6 +14,7 @@ import urllib.error
 
 import api_credit
 import console_balance
+import hermetic_home
 
 SECRET = "sessionKey=SECRETVALUE123; other=OTHERSECRET456"
 NETSCAPE = (
@@ -24,29 +25,8 @@ NETSCAPE = (
     ".example.org\tTRUE\t/\tTRUE\t0\tforeign\tFOREIGNSECRET\n"
     "#HttpOnly_.console.anthropic.com\tTRUE\t/\tTRUE\t0\thttponly\tHO789\n")
 
-_HOME = None
-
-
-def setUpModule():
-    """HOME is a temporary directory, so no default path of the credit
-    ledger (api_credit.LEDGER) reaches the real one: a test that forgets
-    `--ledger` writes here, and tearDownModule fails it."""
-    global _HOME
-    _HOME = tempfile.TemporaryDirectory()
-    patcher = mock.patch.dict(os.environ, {"HOME": _HOME.name})
-    patcher.start()
-    unittest.addModuleCleanup(patcher.stop)
-
-
-def tearDownModule():
-    try:
-        made = os.listdir(_HOME.name)
-        if made:
-            raise AssertionError(
-                "a test wrote under the default HOME: %r" % made)
-    finally:
-        _HOME.cleanup()
-
+setUpModule = hermetic_home.set_up_module
+tearDownModule = hermetic_home.tear_down_module
 
 
 def write(directory, text, mode=0o600):
@@ -424,6 +404,36 @@ class RecordTest(unittest.TestCase):
             self.assertNotIn("Traceback", err)
         self.assertFalse(os.path.exists(
             self.ledger + api_credit.WINDOW_SUFFIX))
+
+    def test_a_failed_correction_leaves_the_previous_window(self):
+        before = (datetime.datetime(2026, 10, 1,
+                                    tzinfo=datetime.timezone.utc),
+                  datetime.datetime(2026, 11, 30,
+                                    tzinfo=datetime.timezone.utc))
+        api_credit.write_window(self.ledger, *before)
+        api_credit.record(self.ledger, datetime.datetime(
+            2026, 11, 7, 10, 0, tzinfo=datetime.timezone.utc), "m", 5.0, "r")
+
+        with mock.patch.object(api_credit, "append",
+                               side_effect=OSError("disk full")):
+            code, _, err = self.record()
+
+        self.assertEqual(code, 1)
+        self.assertIn("cannot record", err)
+        self.assertEqual(api_credit.window(self.ledger), before)
+
+    def test_a_time_that_is_not_a_string_is_a_failed_read(self):
+        for field, value in (("expires_at", None), ("expires_at", 12345),
+                             ("granted_at", None), ("granted_at", 7)):
+            reply = json.loads(json.dumps(REPLY))
+            reply["promo_tranches"][0][field] = value
+
+            code, out, err = self.record(reply)
+
+            self.assertEqual(code, 1, (field, value))
+            self.assertEqual(out, "")
+            self.assertIn("console_balance:", err)
+            self.assertNotIn("Traceback", err)
 
     def test_a_ledger_that_cannot_be_written_exits_one(self):
         self.ledger = os.path.join(self.cookies, "under-a-file", "ledger")

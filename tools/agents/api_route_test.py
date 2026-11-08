@@ -12,10 +12,10 @@ import subprocess
 import tempfile
 import threading
 import unittest
-from unittest import mock
 
 import api_credit
 import api_route
+import hermetic_home
 
 UTC = datetime.timezone.utc
 NOW = datetime.datetime(2026, 11, 8, 12, 0, 0, tzinfo=UTC)
@@ -32,29 +32,8 @@ SSE = (
 SSE_COST = 0.014
 BODY = {"model": "claude-opus-5-5", "messages": [], "max_tokens": 100}
 
-_HOME = None
-
-
-def setUpModule():
-    """HOME is a temporary directory, so no default path of the credit
-    ledger (api_credit.LEDGER) reaches the real one: a test that forgets
-    `--ledger` writes here, and tearDownModule fails it."""
-    global _HOME
-    _HOME = tempfile.TemporaryDirectory()
-    patcher = mock.patch.dict(os.environ, {"HOME": _HOME.name})
-    patcher.start()
-    unittest.addModuleCleanup(patcher.stop)
-
-
-def tearDownModule():
-    try:
-        made = os.listdir(_HOME.name)
-        if made:
-            raise AssertionError(
-                "a test wrote under the default HOME: %r" % made)
-    finally:
-        _HOME.cleanup()
-
+setUpModule = hermetic_home.set_up_module
+tearDownModule = hermetic_home.tear_down_module
 
 
 class FakeReply:

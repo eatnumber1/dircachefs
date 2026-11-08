@@ -152,6 +152,8 @@ def parse_balance(text):
         tranches = body["promo_tranches"]
         purchased = usd(body["amount_without_scoped_credits"], "purchased")
         first = min(t["expires_at"] for t in tranches)
+        if not isinstance(first, str):
+            raise TypeError("expires_at is not a string")
         soon = [t for t in tranches if t["expires_at"] == first]
         left = sum(usd(t["remaining_amount_minor_units"], "remaining")
                    for t in soon)
@@ -216,14 +218,15 @@ def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
     if args.record:
         ledger = os.path.expanduser(args.ledger)
         try:
-            api_credit.write_window(
+            # The window and the correction land together or not at all
+            # (record_reading), against the gates' own ceiling, not this
+            # grant: the proxy and the route admit up to
+            # api_credit.CREDIT_USD, so a grant below it must lower what
+            # they believe is left.
+            correction = api_credit.record_reading(
                 ledger, api_credit.parse_time(reading["granted_at"]),
-                api_credit.parse_time(reading["resets"]))
-            # Against the gates' own ceiling, not this grant: the proxy and
-            # the route admit up to api_credit.CREDIT_USD, so a grant below
-            # it must lower what they believe is left.
-            correction = api_credit.reconcile(
-                ledger, reading["left_micro"], when, api_credit.CREDIT_USD)
+                api_credit.parse_time(reading["resets"]),
+                reading["left_micro"], when, api_credit.CREDIT_USD)
         except (api_credit.CreditError, OSError) as e:
             stderr.write("console_balance: cannot record: %s\n" % e)
             return 1

@@ -13,34 +13,14 @@ import unittest
 from unittest import mock
 
 import api_credit
+import hermetic_home
 
 UTC = datetime.timezone.utc
 # A part of a second: the ledger's times are whole seconds.
 FRACTION = datetime.timedelta(milliseconds=300)
 
-_HOME = None
-
-
-def setUpModule():
-    """HOME is a temporary directory, so no default path of the credit
-    ledger (api_credit.LEDGER) reaches the real one: a test that forgets
-    `--ledger` writes here, and tearDownModule fails it."""
-    global _HOME
-    _HOME = tempfile.TemporaryDirectory()
-    patcher = mock.patch.dict(os.environ, {"HOME": _HOME.name})
-    patcher.start()
-    unittest.addModuleCleanup(patcher.stop)
-
-
-def tearDownModule():
-    try:
-        made = os.listdir(_HOME.name)
-        if made:
-            raise AssertionError(
-                "a test wrote under the default HOME: %r" % made)
-    finally:
-        _HOME.cleanup()
-
+setUpModule = hermetic_home.set_up_module
+tearDownModule = hermetic_home.tear_down_module
 
 
 def at(text):
@@ -122,6 +102,67 @@ class PeriodTest(unittest.TestCase):
     def test_no_renewal_day_is_assumed_anywhere(self):
         self.assertNotIn("ASSUMPTION", api_credit.__doc__)
         self.assertFalse(hasattr(api_credit, "RENEWAL_DAY"))
+
+
+class RecordReadingTest(unittest.TestCase):
+    """The window and the correction of one Console reading land together
+    or not at all, under one flock."""
+
+    W1 = (at("2026-10-01T00:00:00Z"), at("2026-11-30T00:00:00Z"))
+    W2 = (at("2026-11-07T01:46:14Z"), at("2026-12-10T00:00:00Z"))
+    READ_AT = at("2026-11-09T00:00:00Z")
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+
+    def test_the_window_and_the_correction_are_both_recorded(self):
+        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                          10.0, "r")
+        api_credit.write_window(self.ledger, *self.W1)
+
+        correction = api_credit.record_reading(
+            self.ledger, *self.W2, 150_000_000, self.READ_AT, 200.0)
+
+        self.assertIsNotNone(correction)
+        self.assertEqual(api_credit.window(self.ledger), self.W2)
+
+    def test_a_failed_correction_leaves_the_previous_window(self):
+        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                          10.0, "r")
+        api_credit.write_window(self.ledger, *self.W1)
+
+        with mock.patch.object(api_credit, "append",
+                               side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                api_credit.record_reading(
+                    self.ledger, *self.W2, 150_000_000, self.READ_AT, 200.0)
+
+        self.assertEqual(api_credit.window(self.ledger), self.W1)
+
+    def test_a_failed_correction_with_no_window_before_leaves_none(self):
+        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                          10.0, "r")
+
+        with mock.patch.object(api_credit, "append",
+                               side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                api_credit.record_reading(
+                    self.ledger, *self.W2, 150_000_000, self.READ_AT, 200.0)
+
+        with self.assertRaisesRegex(api_credit.CreditError, "unknown"):
+            api_credit.window(self.ledger)
+
+    def test_a_reading_before_the_windows_start_changes_nothing(self):
+        api_credit.write_window(self.ledger, *self.W1)
+
+        with self.assertRaises(api_credit.CreditError):
+            api_credit.record_reading(
+                self.ledger, *self.W2, 150_000_000,
+                at("2026-11-07T01:00:00Z"), 200.0)
+
+        self.assertEqual(api_credit.window(self.ledger), self.W1)
 
 
 class SpentTest(unittest.TestCase):

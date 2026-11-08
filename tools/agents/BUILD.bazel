@@ -447,6 +447,7 @@ py_test(
     deps = [
         ":api_credit_lib",
         ":api_proxy_lib",
+        ":hermetic_home_lib",
     ],
 )
 
@@ -487,7 +488,10 @@ py_test(
     timeout = "short",
     srcs = ["api_credit_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":api_credit_lib"],
+    deps = [
+        ":api_credit_lib",
+        ":hermetic_home_lib",
+    ],
 )
 
 # foreman's api/MODEL route: the Claude CLI on the Anthropic API through the
@@ -513,6 +517,7 @@ py_test(
     deps = [
         ":api_credit_lib",
         ":api_route_lib",
+        ":hermetic_home_lib",
     ],
 )
 
@@ -535,6 +540,25 @@ py_test(
     deps = [":ollama_meter_lib"],
 )
 
+# Test fixture: HOME in a temporary directory for a whole test module, so no
+# default path (the API credit ledger) reaches the real one.
+py_library(
+    name = "hermetic_home_lib",
+    testonly = True,
+    srcs = ["hermetic_home.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "hermetic_home_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["hermetic_home_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":hermetic_home_lib"],
+)
+
 # The Anthropic API credit balance, read from the Console's billing page with
 # russ's own cookies (console_balance.py). Its test uses a fake opener;
 # nothing in Bazel reaches the network.
@@ -552,7 +576,10 @@ py_test(
     timeout = "short",
     srcs = ["console_balance_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":console_balance_lib"],
+    deps = [
+        ":console_balance_lib",
+        ":hermetic_home_lib",
+    ],
 )
 
 # Classifies a lane clone's local branches against the base and, with
