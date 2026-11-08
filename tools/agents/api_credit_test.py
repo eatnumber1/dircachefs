@@ -281,6 +281,30 @@ class RemainingTest(unittest.TestCase):
         self.assertEqual(api_credit.unread_micro(
             self.ledger, at("2026-11-08T13:00:00Z")), 5_000_000)
 
+    def test_a_bound_row_the_console_shows_below_its_reserve_confirms(self):
+        # Charged at its reserve, the row may have cost far less: a reading
+        # that shows less of it than the ledger counts is still confirmed,
+        # or the unread count could never restart.
+        self.read(200.0)
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          5.0, "r", bound=True)
+        self.read(199.0, at("2026-11-08T12:45:00Z"))
+
+        self.assertEqual(self.remaining(), 195_000_000)
+        self.assertEqual(api_credit.unread_micro(
+            self.ledger, at("2026-11-08T13:00:00Z")), 0)
+
+    def test_a_reading_with_no_start_and_no_window_is_floored_too(self):
+        with open(self.ledger + api_credit.READING_SUFFIX, "w",
+                  encoding="utf-8") as f:
+            f.write('{"left_micro": 200000000, '
+                    '"read_at": "2026-11-08T12:00:00Z"}\n')
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          5.0, "r")
+        self.read(200.0, at("2026-11-08T12:45:00Z"))
+
+        self.assertEqual(self.remaining(), 195_000_000)
+
     def test_a_reading_the_console_confirms_restarts_the_unread_count(self):
         self.read(200.0)
         api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",

@@ -259,6 +259,14 @@ class JudgementTest(AuditCase):
         with self.assertRaises(api_credit.CreditError):
             api_audit.load(self.ledger)
 
+    def test_a_cost_row_settling_an_empty_id_is_not_a_crash(self):
+        self.baseline()
+        api_credit.reserve(self.ledger, at(1), MODEL, 1.0, "run", "")
+        api_credit.record(self.ledger, at(3), MODEL, 0.5, "run",
+                          settles="")
+
+        self.assertEqual(self.audit(FULL, 2).status, "busy")
+
     def test_a_cost_after_the_reading_is_not_judged_against_it(self):
         self.baseline()
         self.spend(5.0, minute=5)
@@ -332,11 +340,13 @@ class MarginTest(unittest.TestCase):
         self.assertEqual(api_credit.UNREAD_MAX_MICRO,
                          api_audit.MAX_UNAUDITED * api_credit.RUN_MAX_MICRO)
 
-    def test_the_margin_is_what_the_unread_limit_can_hide(self):
+    def test_the_margin_is_what_two_unread_limits_can_hide(self):
         # api_credit.MARGIN_MICRO is derived in the module docstring: the
-        # mispricing of the most the ledger admits since the latest
-        # reading, plus two readings' rounding.
-        hidden = api_credit.UNREAD_MAX_MICRO * api_credit.MISPRICE
+        # mispricing of the most the ledger admits since the last
+        # confirmed reading, twice (a confirming reading can lag by that
+        # much and the next interval adds as much), plus two readings'
+        # rounding.
+        hidden = 2 * api_credit.UNREAD_MAX_MICRO * api_credit.MISPRICE
 
         self.assertEqual(api_credit.MARGIN_MICRO,
                          round(hidden) + 2 * api_audit.CENT_MICRO)
