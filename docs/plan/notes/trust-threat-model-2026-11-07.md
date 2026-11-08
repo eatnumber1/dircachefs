@@ -242,20 +242,22 @@ unrecoverable, or where it is cheap.** Under that rule:
 4. A change to the sandbox's callers or binds changes this model and goes into
    `formal/lane_containment.tla` in the same change (russ, 2026-11-04).
 
-## 9. Questions for russ
+## 9. russ's answers (2026-11-07)
 
-The assumptions in section 4 are bets that russ should ratify or change; the
-first question is the one that matters. The earlier questions about a
-credential proxy and egress limits are withdrawn: under the revised ranking
-they are not worth their size.
+The earlier questions about a credential proxy and egress limits were
+withdrawn: under the revised ranking they are not worth their size. The three
+that remained were answered, verbatim:
 
-1. Do you accept TA1 to TA6 as the trust we extend? TA1 and TA4 carry the
-   most.
-2. Does any role legitimately need the Docker socket (an `act` run, a CI
-   trial)? Hiding it breaks that role. If one does, it needs its own named
-   profile rather than a socket in every sandbox.
-3. H10: a write role has both web and shell (russ, 2026-10-24). Keep that, or
-   split web research into a read-only role?
+1. Do you accept TA1 to TA6 as the trust we extend? "TA1-TA6 is accepted."
+   They are the standing assumptions; section 4's "falsified by" lines are
+   the review triggers.
+2. Does any role need the Docker socket? "As you said, act needs it. Any
+   agent that runs act therefore needs it." So the socket and the other host
+   sockets are hidden everywhere (F663, landed with the launcher change), and
+   a named profile that has the Docker socket is given to roles that run
+   `act`. Section 11 says how that profile is fenced.
+3. Keep web plus shell in the write role? Yes, per russ's 2026-10-24 ruling
+   and TA3.
 
 ## 10. Probes and what is unverified
 
@@ -278,3 +280,69 @@ rules" of `bash_guard` (from the guard-parity note, not recounted); that every
 host-side use of sandbox-written state is in F452, F456, F458 (no audit since
 the S4 review); and the absence of a recorded T3 attempt, which rests on
 the review-findings table and run reports I read, not a search of transcripts.
+
+## 11. Trust tiers (draft)
+
+A tier is a set of environment properties for an actor class, the same under
+every provider and CLI (russ's "uniform trust surface"). A role (worker,
+review, foreman, act runner) names a tier; each CLI's native settings are
+derived from the tier, never edited by hand. Three tiers follow from section
+8, and the properties of each come from the ranked harms.
+
+| Property | `sandboxed` (default) | `sandboxed+docker` (roles that run `act`) | `main` (Main's interactive session) |
+|---|---|---|---|
+| Actor class | T1, trusted as TA1 says | the same | T0 |
+| Lane sandbox | yes | yes | no: "the ultimate escape hatch" (russ, 2026-11-05) |
+| Host control sockets (H3) | hidden | all hidden except Docker's | not applicable |
+| `/dev/kvm` (H11) | roles that run tests only (F661) | as `sandboxed` | yes |
+| Memory and disk (H13) | `size=` on the tmpfs mounts (F662) | the same | none |
+| Key stores (H14) | hidden, pinned by a test (F664) | the same | yes |
+| Provider login (H1b) | readable, ledger against the provider meter (F660) | the same | yes |
+| Native permissions (L1) | derived from the tier; web in every role, shell in the write role | the same | `bash_guard` and review |
+| Host-side git and agent config (H5, H2) | `-c` flags (F456); few files read-only (F457) | the same | not applicable |
+| Spool, one writer of main (L4) | yes | yes | writes main through `land` (F441) |
+
+**The Docker profile.** It holds production Docker (russ, 2026-10-06), so the
+fence has to keep a mistaken command to act's own containers, the ones
+labelled `dcfs.owner=act`. The options, cheapest first:
+
+1. *A `bash_guard` rule* in the profile that refuses a `docker` command which
+   changes anything (`rm`, `rmi`, `stop`, `kill`, `restart`, `prune`, `system`,
+   `volume`, `network`, `exec`) unless it names the label
+   (`--filter label=dcfs.owner=act`) or runs under `act`. It catches the
+   mistake T1 makes, the wrong container named in a command, costs a rule and
+   a golden test in the rule engine, and works for every CLI that has the
+   guard (guard parity, F350). It does not stop a command built by a script.
+2. *A socket proxy that filters on the label.* It stops every client, script
+   included, but no off-the-shelf proxy filters by label on writes: a small
+   one is a new program with a model and a test, the largest of the three.
+3. *Rootless Docker for act.* A separate daemon with its own socket holds only
+   act's containers, so production is out of reach. It is the strongest and
+   the cheapest to run once installed, but it changes the maintainer's
+   machine, so it is russ's decision.
+
+My pick: option 1 now, with a detection (after an act run, list the
+containers without the label and compare with the list from before), and
+option 3 put to russ as the fix if the detection ever fires. The profile is a
+launcher option that binds `/run/docker.sock` back (the launcher already takes
+a list of devices and binds; this is one more), named per role in foreman's
+role table. T1 only: under TA1 a script that evades the guard is not expected.
+
+**What the tiers are not.** They are not a per-provider setting. They do not
+widen anything for a model that is judged more capable. A role gets a tier
+from what it must do, and a tier changes only with a ranked harm in section
+5. Moving a role to another tier is a change to the policy file below.
+
+**One policy, native settings generated.** The tiers live in one canonical
+policy file, the sandbox enforces it, and each CLI's native permissions
+(Claude `--allowedTools`, OpenCode `permission`, agy settings) are generated
+from it, with a check that fails when a generated file has drifted (russ,
+2026-11-07, relayed as msg 260). `agent-perms` is the candidate for the file
+format (`trust-prior-art-2026-11-07.md`); its source is read before anything
+depends on it, and what it lacks (agy, the verified link between a grant and
+the sandbox) is the extension. That is design work that waits for the next
+step; this section fixes only what the tiers must say.
+
+**Open for the blocks.** The model of the Docker profile (F665 extends to it),
+the role table, and the format of the policy file. Nothing is built from this
+section until Main says so.
