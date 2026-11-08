@@ -47,6 +47,8 @@ rejects "26.8:"
 rejects "F: no row number"
 rejects "Fx1: not a row"
 rejects "F605 no colon"
+rejects "F605:"
+rejects "f605: lowercase"
 rejects "Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 # An empty range (no commits) passes.
 printf '' | "${script}" --stdin

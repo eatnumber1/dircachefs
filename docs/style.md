@@ -2445,14 +2445,19 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   copy_file_range, the ioctl allowlist and O_TMPFILE`), and
   `FNNN: area: what changed` for a change that a row of
   `docs/plan/followups.tsv` owns outside a plan step
-  (`F605: dcfs/fuse: ...`); `plan:`, `process:`, `notes:` and `agents:` for
-  orchestrator edits, process and rule text, notes and agent instructions;
-  `style:` and `warnings:` for a mechanical reformat or a warning batch
-  (1.1); `audits:` for an audit; `R<n>:` or `R<n>.<m>:` for review
-  findings. No trailing period; about 72 columns (62 of 323 are
-  longer). (Church's decision, 2026-11-07, on Brooks's report that
-  row-owned changes to `dcfs/` had no form and borrowed `plan:`: the row
-  stands where the step stands.)
+  (`F605: dcfs/fuse: ...`); an edit that `plan:`, `process:`, `notes:` or
+  `agents:` covers keeps that prefix and names its row next
+  (`process: F746: ...`). `plan:`, `process:`, `notes:` and `agents:` are
+  for orchestrator edits, process and rule text, notes and agent
+  instructions; `style:` and `warnings:` for a mechanical reformat or a
+  warning batch (1.1); `audits:` for an audit; `R<n>:` or `R<n>.<m>:` for a
+  fix step of `docs/plan/review-fixes.md` (never a finding label such as
+  `N4:`). No trailing period; at most 72 columns (62 of 323 are longer).
+  (Church's reading, 2026-11-07, not russ's words, under [principle settles
+  question](/docs/rules/process/principle-settles-question.md): russ's
+  2026-10-18 rule names the unit of work, and a row is that unit where no
+  step is; Brooks, 2026-11-07, reported that row-owned changes to `dcfs/`
+  had no form and borrowed `plan:`.)
 - **Commit body**: wrapped at 72, says why. A bug fix or behavior change
   quotes the failing-first run under a "Failing first" heading (about 30
   bodies), then the model and test results. It ends with the model's

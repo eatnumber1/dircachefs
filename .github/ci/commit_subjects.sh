@@ -44,7 +44,7 @@ check_commit() {
     echo "commit ${hash}: subject does not start with a plan step (N.M:)" \
       "or one of" \
       "plan:, style:, process:, warnings:, notes:, audits:, agents:," \
-      "R<n>.<m>:, F<n>: -> ${subject}" >&2
+      "R<n>:, R<n>.<m>:, F<n>: -> ${subject}" >&2
     bad=1
   fi
   if ((${#subject} > MAX_COLUMNS)); then

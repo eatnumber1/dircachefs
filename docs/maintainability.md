@@ -703,11 +703,11 @@ weight the review of risky code. The dead-code category (5) is why a
 
 ## 11. Commit discipline and the design history
 
-- **Subjects start with a plan step** (`25.34: area: what changed`) or one of
-  the prefixes `plan:`, `style:`, `process:`, `warnings:`, `notes:`,
-  `audits:`, `agents:`, `R<n>:`. The rule is `.github/ci/commit_subjects.sh`,
-  run by the CI job `subjects` over each push's range and by the orchestrator
-  before a merge; `//tools:commit_subjects_test` is its self-check. The job
+- **Subjects start with a plan step or one of the prefixes of [commit
+  subject](/docs/rules/style/commit-subject.md).** The rule is
+  `.github/ci/commit_subjects.sh`, run by the CI job `subjects` over each
+  push's range and by the orchestrator before a merge;
+  `//tools:commit_subjects_test` is its self-check. The job
   fails the run's status but gates no test job (nothing `needs` it); the
   rule stays strict because the orchestrator checks branches before merging.
   `docs/plan/process.md` records the incident that caused the gate (eight
