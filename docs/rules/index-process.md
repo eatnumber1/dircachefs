@@ -44,6 +44,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   docs steer AI behavior (russ, 2026-11-07: "Docs are code exists because it
   controls AI behavior and I want project rules about code quality to apply to
   the code AIs use too."). [process](/docs/rules/process/docs-are-code.md)
+- One quality bar for every change, whatever its path, docs included: the same
+  maximum escape rate, and a lighter reviewer setup for a job only where
+  measured to meet it (russ, 2026-11-07: "Why are you holding dcfs/ and formal/
+  to a different review bar than the rest of our code? I want a high quality bar
+  everywhere."). [process](/docs/rules/process/one-quality-bar.md)
 - A step is a series of reviewed slices (about 800 changed lines or one
   subsystem each, three review passes per slice), merged once (russ, 2026-10-19:
   "I agree, however this means we need to allow a coding agent to make multiple

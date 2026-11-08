@@ -608,6 +608,24 @@ superseded;
 F652:) an exemption Fagan proposed for changes that touch only the ledgers
 is withdrawn.
 
+**One quality bar for all code: every change is held to the same bar,
+whatever its path, docs included** (russ, 2026-11-07: "Why are you holding
+dcfs/ and formal/ to a different review bar than the rest of our code? I want
+a high quality bar everywhere."; Main's ruling, 2026-11-07: "one quality bar
+for all code, docs included"). Docs are held to it because [docs are
+code](/docs/rules/process/docs-are-code.md).
+
+(Main's reading, 2026-11-07, which reconciles this ruling with [bar is the
+job](/docs/rules/process/bar-is-the-job.md):) the bar is an outcome, the same
+maximum escape rate for every change, whatever its path. The reviewer setup
+(the models that review and decide, the passes and their effort) is the
+means. It may differ by job only where Knuth's slice scoring
+(`tools/agents/slice_score.py`) has measured that a lighter setup meets the
+same bar; where nothing is measured, the strongest setup applies. A rule or
+tool that sets a lighter setup by path without that measurement conflicts
+with this one; row F741 in `docs/plan/followups.tsv` lists them until each
+is changed.
+
 ## Running tests
 
 - Run Bazel with access to `/dev/kvm`. The login session has the `kvm` group

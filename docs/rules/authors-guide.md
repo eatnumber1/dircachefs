@@ -439,6 +439,7 @@ text on one page is [docs/style.md](/docs/style.md).
 ## Docs are code
 
 - [Docs are code](/docs/rules/process/docs-are-code.md)
+- [One quality bar for all code](/docs/rules/process/one-quality-bar.md)
 
 ## Running tests
 

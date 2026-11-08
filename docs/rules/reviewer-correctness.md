@@ -213,6 +213,10 @@ the guide. A rule a check enforces is in
 - [Fleet services run from main, changes from their
   lane](/docs/rules/process/fleet-services-run-from-main.md)
 
+## Docs are code
+
+- [One quality bar for all code](/docs/rules/process/one-quality-bar.md)
+
 ## Rules for every agent
 
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)

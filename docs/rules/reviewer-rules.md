@@ -11,6 +11,10 @@ the guide. A rule a check enforces is in
 
 - [Rules homed once](/docs/rules/agents/rules-homed-once.md)
 
+## Docs are code
+
+- [One quality bar for all code](/docs/rules/process/one-quality-bar.md)
+
 ## How the orchestrator works with russ
 
 - [Principle settles
