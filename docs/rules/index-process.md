@@ -149,8 +149,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/principle-settles-question.md)
 - An agent neither researches nor rules on a provider's terms; it names the
   question and sends it to Main, who asks russ, and his judgment stands (russ,
-  2026-11-07: "Whenever there is a question in the future of provider terms ask
-  me and I will review them and judge.").
+  2026-11-07, relayed by Main: "Whenever there is a question in the future of
+  provider terms ask me and I will review them and judge.").
   [process](/docs/rules/process/provider-terms-are-russs.md)
 - The fix for a mistake Main keeps repeating goes to the top of the priorities
   now, not filed behind other work; the first question is what to delete (russ,
