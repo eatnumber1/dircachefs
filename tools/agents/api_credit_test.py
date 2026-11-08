@@ -154,6 +154,55 @@ class RecordReadingTest(unittest.TestCase):
         with self.assertRaisesRegex(api_credit.CreditError, "unknown"):
             api_credit.window(self.ledger)
 
+    def test_a_failing_window_write_leaves_only_an_over_count(self):
+        # The correction goes in first: when the window then cannot be
+        # written (ENOSPC fails the restore of the old one just as well),
+        # the old window stays and the ledger only counts more.
+        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                          10.0, "r")
+        api_credit.write_window(self.ledger, *self.W1)
+
+        with mock.patch.object(api_credit.tempfile, "mkstemp",
+                               side_effect=OSError("no space")):
+            with self.assertRaises(OSError):
+                api_credit.record_reading(
+                    self.ledger, *self.W2, 150_000_000, self.READ_AT, 200.0)
+
+        self.assertEqual(api_credit.window(self.ledger), self.W1)
+        start, end = api_credit.period(self.ledger, self.READ_AT)
+        self.assertGreater(api_credit.spent(self.ledger, start, end), 10.0)
+
+    def test_both_the_correction_and_the_window_failing_change_nothing(self):
+        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                          10.0, "r")
+        api_credit.write_window(self.ledger, *self.W1)
+
+        with mock.patch.object(api_credit, "append",
+                               side_effect=OSError("no space")), \
+                mock.patch.object(api_credit.tempfile, "mkstemp",
+                                  side_effect=OSError("no space")):
+            with self.assertRaises(OSError):
+                api_credit.record_reading(
+                    self.ledger, *self.W2, 150_000_000, self.READ_AT, 200.0)
+
+        self.assertEqual(api_credit.window(self.ledger), self.W1)
+        start, end = api_credit.period(self.ledger, self.READ_AT)
+        self.assertAlmostEqual(api_credit.spent(self.ledger, start, end), 10.0)
+
+    def test_a_reading_older_than_the_last_correction_keeps_the_window(self):
+        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
+                          10.0, "r")
+        api_credit.write_window(self.ledger, *self.W1)
+        api_credit.record_reading(
+            self.ledger, *self.W1, 150_000_000, self.READ_AT, 200.0)
+
+        result = api_credit.record_reading(
+            self.ledger, *self.W2, 100_000_000,
+            self.READ_AT - datetime.timedelta(hours=1), 200.0)
+
+        self.assertIsNone(result)
+        self.assertEqual(api_credit.window(self.ledger), self.W1)
+
     def test_a_reading_before_the_windows_start_changes_nothing(self):
         api_credit.write_window(self.ledger, *self.W1)
 

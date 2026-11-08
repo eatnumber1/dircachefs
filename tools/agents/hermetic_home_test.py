@@ -2,6 +2,7 @@
 """Tests for hermetic_home.py, the fixture that keeps the credit ledger
 tests off the real HOME (plan step F633)."""
 
+import getpass
 import os
 import unittest
 
@@ -15,8 +16,10 @@ class HermeticHomeTest(unittest.TestCase):
         hermetic_home.set_up_module()
         try:
             self.assertEqual(os.listdir(os.environ["HOME"]), [])
+            # "~user" is the account's own home, whatever $HOME says.
             self.assertNotEqual(
-                os.environ["HOME"], os.path.expanduser("~root"))
+                os.environ["HOME"],
+                os.path.expanduser("~" + getpass.getuser()))
         finally:
             hermetic_home.tear_down_module()
 

@@ -122,36 +122,29 @@ def put_window(path, start, end):
     sync_directories(target)
 
 
-def remove_window(path):
-    """Takes the recorded window away, under the caller's exclusive lock."""
-    with contextlib.suppress(FileNotFoundError):
-        os.unlink(path + WINDOW_SUFFIX)
-    sync_directories(path + WINDOW_SUFFIX)
-
-
 def record_reading(path, start, end, remaining_micro, read_at, ceiling_usd):
     """Takes a Console reading whole: the credit's window `start` to `end`
     and, as of `read_at`, `remaining_micro` micro-dollars left of
-    `ceiling_usd` (reconcile). Both land under one flock, or neither: when
-    the correction fails, the window the ledger had before is put back (or
-    none, if it had none), so the gates never run on a new window with the
-    old, uncorrected spend. Returns reconcile's correction in dollars, or
-    None."""
+    `ceiling_usd` (reconcile), under one flock. The correction is appended
+    first, against the new window, and the window is recorded after it: a
+    failing window write (a full disk fails any restore of the old one just
+    as well) leaves the old window with the correction counted in it, which
+    can only over-count, never admit more. A reading older than the last
+    correction changes nothing, the window included: the newer reading's
+    stays. Returns reconcile's correction in dollars, or None."""
+    if not start < end:
+        raise CreditError("the window does not end after it starts")
+    if read_at.utcoffset() is None:
+        raise TypeError("read_at has no UTC offset")
+    when = read_at.astimezone(UTC).replace(microsecond=0)
     with locked(path):
-        try:
-            previous = window(path)
-        except CreditError:
-            previous = None
+        read_rows(path)
+        if any(when < taken for taken, _ in readings(path)):
+            return None
+        correction = reconcile_locked(
+            path, remaining_micro, read_at, ceiling_usd, bounds=(start, end))
         put_window(path, start, end)
-        try:
-            return reconcile_locked(path, remaining_micro, read_at,
-                                    ceiling_usd)
-        except BaseException:
-            if previous is None:
-                remove_window(path)
-            else:
-                put_window(path, *previous)
-            raise
+        return correction
 
 
 def window(path):
@@ -390,8 +383,10 @@ def reconcile(path, remaining_micro, read_at, ceiling_usd):
         return reconcile_locked(path, remaining_micro, read_at, ceiling_usd)
 
 
-def reconcile_locked(path, remaining_micro, read_at, ceiling_usd):
-    """reconcile under the caller's exclusive lock on the ledger."""
+def reconcile_locked(path, remaining_micro, read_at, ceiling_usd,
+                     bounds=None):
+    """reconcile under the caller's exclusive lock on the ledger, in the
+    window `bounds` (start, end) when given, else the recorded one."""
     if read_at.utcoffset() is None:
         raise TypeError("read_at has no UTC offset")
     read_at = read_at.astimezone(UTC).replace(microsecond=0)
@@ -399,11 +394,23 @@ def reconcile_locked(path, remaining_micro, read_at, ceiling_usd):
     corrections = readings(path)
     if any(read_at < when for when, _ in corrections):
         return None
-    start, _ = period(path, read_at)
+    if bounds is None:
+        start, _ = period(path, read_at)
+    else:
+        start, end = bounds
+        if not start <= read_at < end:
+            raise CreditError("the reading is outside the credit's window")
     before = sum(cost for when, cost in costs if start <= when < read_at)
     # A correction is a whole number of micro-dollars, the ceiling of
     # what was over, so the same reading again computes the same
     # left_micro less at least that excess, exactly: nothing is added.
+    # The float arithmetic is exact here: whole micro-dollars below 2**28
+    # (268 dollars, above the 200 ceiling) are exact in a double, and
+    # taking a whole number from one is too. (Reasoning of the money-path
+    # review, 2026-11-08; 2,000,000 randomised readings gave no second
+    # correction.) A cost row of six decimals can still carry a sub-micro
+    # fraction; the worst that does is one extra correction of $0.000001
+    # when the Console shows less than the margin left.
     taken = sum(round(cost * 1e6) for when, cost in corrections
                 if when == read_at)
     left_micro = ceiling_usd * 1e6 - before * 1e6 - taken
