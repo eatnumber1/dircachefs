@@ -415,16 +415,6 @@ class CeilingTest(ProxyCase):
         self.assertIn("exhausted", text)
         self.assertEqual(self.upstream.requests, [])
 
-    def test_a_newer_higher_console_reading_admits_what_the_ledger_refused(
-            self):
-        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 5.0, "earlier")
-        proxy = self.start(ceiling=5.0)
-        self.set_credit(50.0, read_at=NOW + datetime.timedelta(seconds=1))
-
-        status, _ = self.post(proxy)
-
-        self.assertEqual(status, 200)
-
     def test_below_the_ceiling_the_request_goes_through(self):
         api_credit.record(self.ledger, NOW, "claude-opus-5-5", 4.0, "earlier")
         proxy = self.start(ceiling=5.0)

@@ -158,7 +158,8 @@ class RecordReadingTest(unittest.TestCase):
             api_credit.record_reading(
                 self.ledger, self.W2[1], self.W2[0], 1, self.READ_AT)
 
-        self.assertFalse(os.path.exists(self.ledger + api_credit.READING_SUFFIX))
+        self.assertFalse(os.path.exists(
+            self.ledger + api_credit.READING_SUFFIX))
 
     def test_a_reading_with_no_offset_is_refused(self):
         with self.assertRaises(TypeError):
@@ -232,12 +233,33 @@ class RemainingTest(unittest.TestCase):
         self.assertIsNone(self.read(10.0, at("2026-11-08T11:00:00Z")))
         self.assertEqual(self.remaining(), 150_000_000)
 
-    def test_a_higher_reading_raises_what_is_left(self):
-        # The Console is the authority: a top-up or a reset shows.
+    def test_a_lagged_reading_cannot_raise_what_the_ledger_already_counted(
+            self):
+        # The Console can lag a run's last costs: a reading that shows the
+        # balance before them must not erase them from what is counted.
+        self.read(200.0)
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          5.0, "r")
+        self.read(200.0, at("2026-11-08T12:45:00Z"))
+
+        self.assertLessEqual(self.remaining(), 195_000_000)
+
+    def test_a_reading_in_the_same_window_never_rises(self):
+        # The promotion only falls within its window.
         self.read(150.0)
         self.read(190.0, at("2026-11-08T12:45:00Z"))
 
-        self.assertEqual(self.remaining(), 190_000_000)
+        self.assertEqual(self.remaining(), 150_000_000)
+
+    def test_a_reading_of_a_new_window_is_taken_as_it_is(self):
+        self.read(150.0)
+
+        api_credit.record_reading(
+            self.ledger, at("2026-12-09T00:00:00Z"), at("2027-01-09T00:00:00Z"),
+            190_000_000, at("2026-12-09T01:00:00Z"))
+
+        self.assertEqual(self.remaining(at("2026-12-09T02:00:00Z")),
+                         190_000_000)
 
     def test_a_reading_from_before_the_window_began_is_no_answer(self):
         self.read(150.0, at("2026-11-08T12:00:00Z"))
@@ -249,7 +271,8 @@ class RemainingTest(unittest.TestCase):
 
     def test_a_torn_reading_file_is_no_answer(self):
         self.read(150.0)
-        with open(self.ledger + api_credit.READING_SUFFIX, "w") as f:
+        with open(self.ledger + api_credit.READING_SUFFIX, "w",
+                  encoding="utf-8") as f:
             f.write("{")
 
         with self.assertRaisesRegex(api_credit.CreditError, "not a reading"):
