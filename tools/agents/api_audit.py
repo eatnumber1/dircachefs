@@ -31,9 +31,11 @@ The state is one JSON file beside the ledger (AUDIT_SUFFIX), written whole
 or not at all under the ledger's lock. The baseline moves only when an audit
 matches. A run is counted as unaudited when its route starts
 (note_unaudited), so one that dies before its audit stays counted, and only
-an audit that reads the Console and judges clears the count; at
-MAX_UNAUDITED the route refuses, since a route nothing
-checks would run on faith.
+an audit that reads the Console and returns baseline or ok clears the count
+(busy, short and stale keep it); at MAX_UNAUDITED the route refuses, naming
+the last verdict, since a route nothing checks would run on faith. A busy
+verdict that never clears is an orphan reservation, a request whose proxy
+died: api_credit.py says how to settle it.
 """
 
 import collections
@@ -77,6 +79,17 @@ def load(ledger):
                 and all(isinstance(base.get(key), str)
                         for key in ("read_at", "start"))))):
         raise api_credit.CreditError("the audit state is malformed")
+    last = state.get("last")
+    if not (last is None or (isinstance(last, dict) and all(
+            isinstance(last.get(key), str) for key in ("status", "text")))):
+        raise api_credit.CreditError("the audit state is malformed")
+    try:
+        for key in ("read_at", "start"):
+            if base is not None:
+                api_credit.parse_time(base[key])
+    except ValueError:
+        raise api_credit.CreditError("the audit state is malformed"
+                                     ) from None
     return state
 
 
@@ -104,17 +117,23 @@ def micro(dollars):
     return round(dollars * 1e6)
 
 
-def spend(ledger, start, end):
-    """(settled, open) micro-dollars the ledger records in [start, end): the
-    costs of the requests that finished, and the reserve of each request no
-    cost settles. (An old ledger's correction rows, from the reconcile this
-    replaced, stay in the settled sum; they were all written before the first
-    baseline and cancel in every difference.)"""
+def spend(ledger, start, end, read_at):
+    """(settled, bound, open) micro-dollars the ledger records in [start,
+    end): the costs dated before `read_at` of the requests that finished
+    (a later one is not in the Console's reading), those charged as a bound
+    (api_credit.record: they are at most that, not exactly) apart, and the
+    reserve of each request no cost settles. (An old ledger's correction
+    rows, from the reconcile this replaced, stay in the settled sum; they
+    were all written before the first baseline and cancel in every
+    difference.)"""
     costs, reserves, settled = api_credit.read_rows(ledger)
-    done = sum(micro(c) for when, c in costs if start <= when < end)
+    bounds = api_credit.bound_costs(ledger)
+    held = sum(micro(c) for when, c in bounds if start <= when < read_at)
+    done = sum(micro(c) for when, c in costs
+               if start <= when < read_at) - held
     open_ = sum(micro(a) for key, (when, a) in reserves.items()
                 if key not in settled and start <= when < end)
-    return done, open_
+    return done, held, open_
 
 
 def dollars(amount_micro):
@@ -129,26 +148,34 @@ def audit(ledger, start, end, left_micro, read_at):
     the Console to catch up), stale (older than the baseline) or poisoned."""
     with api_credit.locked(ledger):
         state = load(ledger)
-        done, open_ = spend(ledger, start, end)
+        done, held, open_ = spend(ledger, start, end, min(end, read_at))
         base = state["baseline"]
         stamp = api_credit.format_time(read_at)
         fresh = {"left_micro": left_micro, "settled_micro": done,
-                 "read_at": stamp, "start": api_credit.format_time(start)}
-        if base is None or base["start"] != fresh["start"]:
-            store(ledger, dict(state, baseline=fresh, short=False,
-                               unaudited=0))
-            return Verdict("baseline", "baseline %s left at %s"
-                           % (dollars(left_micro), stamp))
-        if read_at <= api_credit.parse_time(base["read_at"]):
-            return Verdict("stale", "a reading older than the baseline")
+                 "bound_micro": held, "read_at": stamp,
+                 "start": api_credit.format_time(start)}
         if open_:
             # An open reserve lets any drop pass as spend still to come, so
-            # a mispricing could never show: judge nothing, and leave the
-            # run counted as unaudited.
-            return Verdict("busy", "a request is in flight: not judged")
+            # a mispricing could never show: judge nothing, not even a
+            # first reading, and leave the run counted as unaudited.
+            return noted(ledger, state, Verdict(
+                "busy", "a request is in flight: not judged"))
+        if base is None or base["start"] != fresh["start"]:
+            return noted(ledger, dict(state, baseline=fresh, short=False,
+                                      unaudited=0), Verdict(
+                "baseline", "baseline %s left at %s"
+                % (dollars(left_micro), stamp)))
+        if read_at <= api_credit.parse_time(base["read_at"]):
+            return noted(ledger, state, Verdict(
+                "stale", "a reading older than the baseline"))
         drop = base["left_micro"] - left_micro
         least = done - base["settled_micro"]
-        most = least + open_
+        # What bound rows may still hide: those since the baseline and the
+        # slack the last audit left (a bound row's cost can reach the
+        # Console over several audits).
+        slack = base.get("slack_micro", 0) + held - base.get(
+            "bound_micro", 0)
+        most = least + slack + open_
         interval = "since %s the Console fell %s and the ledger spent %s" \
             % (base["read_at"], dollars(drop), dollars(least))
         if drop - most > CENT_MICRO:
@@ -156,19 +183,28 @@ def audit(ledger, start, end, left_micro, read_at):
                       "counts: " + interval + " (at most %s with open "
                       "reservations; api_audit.py)" % dollars(most))
             api_credit.poison(ledger, reason)
-            return Verdict("poisoned", reason)
+            return noted(ledger, state, Verdict("poisoned", reason))
         if least - drop > CENT_MICRO:
             if state["short"]:
                 reason = ("the Console's balance has stayed short of the "
                           "ledger's cost over two audits: " + interval
                           + " (api_audit.py)")
                 api_credit.poison(ledger, reason)
-                return Verdict("poisoned", reason)
-            store(ledger, dict(state, short=True))
-            return Verdict("short", "the Console has not yet shown the "
-                           "ledger's cost: " + interval)
-        store(ledger, dict(state, baseline=fresh, short=False, unaudited=0))
-        return Verdict("ok", interval)
+                return noted(ledger, state, Verdict("poisoned", reason))
+            return noted(ledger, dict(state, short=True), Verdict(
+                "short", "the Console has not yet shown the ledger's "
+                "cost: " + interval))
+        fresh["slack_micro"] = max(0, slack - max(0, drop - least))
+        return noted(ledger, dict(state, baseline=fresh, short=False,
+                                  unaudited=0), Verdict("ok", interval))
+
+
+def noted(ledger, state, verdict):
+    """Stores `state` with `verdict` as the last one, which the refusal
+    names, and returns it."""
+    store(ledger, dict(state, last={"status": verdict.status,
+                                    "text": verdict.text}))
+    return verdict
 
 
 def note_unaudited(ledger):
@@ -181,9 +217,12 @@ def note_unaudited(ledger):
 
 def refusal(ledger):
     """Why the route refuses for unaudited runs, or None."""
-    unaudited = load(ledger)["unaudited"]
+    state = load(ledger)
+    unaudited = state["unaudited"]
     if unaudited >= MAX_UNAUDITED:
+        last = state.get("last")
+        why = ("last audit: %s, %s" % (last["status"], last["text"])
+               if last else "no audit has judged a run yet")
         return ("the last %d API runs were not audited against the Console "
-                "(console_balance.py audit could not read it): not starting"
-                % unaudited)
+                "(%s): not starting" % (unaudited, why))
     return None

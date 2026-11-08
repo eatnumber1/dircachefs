@@ -44,15 +44,17 @@ The margin: spend draws the promotion first (a plan's monthly credits are
 purchased balance is never to be reached (russ's standing rule). With the
 Console as the authority, a reservation for each call in flight (a bound: a
 reply costs at most its reserve) and the per-run audit, the ledger can be
-wrong about the spend only by the mispricing of the runs not yet audited,
-and by the cent each of the audit's two readings is off. So MARGIN_MICRO is
-MAX_UNAUDITED runs x RUN_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = 3 x $10 x 5%
-+ 2 x $0.01 = $1.52 (Main, 2026-11-08: derive it, do not keep $10 by habit).
-RUN_MAX_MICRO is enforced: the proxy refuses a request that would take its
-run past it (403, "run limit"), under the same flock as the admission. It
-and MISPRICE are chosen, not measured: the runs so far cost $0.11 to $0.63,
-and the three real calls showed no premium beyond a cent over $0.63 (about
-1.6%), against 5%.
+wrong about the spend only by the mispricing of what it admitted since the
+latest reading, and by the cent each of the audit's two readings is off.
+What it admits since the reading is held to UNREAD_MAX_MICRO, MAX_UNAUDITED
+runs x RUN_MAX_MICRO (the proxy refuses past it, 403 "unread limit", under
+the same flock as the admission: runs that overlap share it). So
+MARGIN_MICRO is UNREAD_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = $30 x 5% + 2 x
+$0.01 = $1.52 (Main, 2026-11-08: derive it, do not keep $10 by habit).
+RUN_MAX_MICRO is enforced too: a request that would take its run past it is
+refused (403, "run limit"). RUN_MAX_MICRO and MISPRICE are chosen, not
+measured: the runs so far cost $0.11 to $0.63, and the three real calls
+showed no premium beyond a cent over $0.63 (about 1.6%), against 5%.
 
 Poisoned: when a reply used what the price table lacks, when a reply costs
 (or could cost) more than its reserve, or when a ledger write fails, the
@@ -64,6 +66,13 @@ poisons nothing: api_proxy.reserve_micro.) A human clears it: read the
 reason and the proxy logs, set the ledger right by hand against the
 console's usage page (correct or add the cost row of each request in doubt,
 keeping one row per line), and only then delete the marker.
+
+An orphan reservation (a request whose proxy died before its cost row)
+stays counted at its most, and keeps the audit "busy" (api_audit.py), so
+the route ends up refusing for unaudited runs. Settle it by appending a cost
+row to the ledger whose `settles` is the reservation's `id` and whose
+`cost_usd` is what the usage page shows for that request (the reserve if
+unknown, with `"bound": true`), one row on its own line.
 """
 
 import argparse
@@ -84,6 +93,9 @@ TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # RUN_MAX_MICRO (enforced by api_proxy) and MISPRICE are chosen, not measured.
 RUN_MAX_MICRO = 10_000_000
 MISPRICE = 0.05
+# The most the ledger admits since the latest reading: MAX_UNAUDITED
+# (api_audit.py) runs at the run limit. api_proxy refuses past it.
+UNREAD_MAX_MICRO = 3 * RUN_MAX_MICRO
 MARGIN_MICRO = 1_520_000
 # Beside the ledger: the credit's window, one JSON object with the grant
 # (`start`) and the expiry (`end`) of the promotional tranche.
@@ -150,7 +162,8 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
     and the window after it, each whole or not at all. A reading older than
     the one held changes nothing, the window included, and returns None;
     otherwise it returns True. Within a window a reading is held to what the
-    previous one and the ledger leave (below)."""
+    previous one and the ledger leave (below). The reading keeps its window's
+    `start`, so the window file's writing after it cannot matter."""
     if not start < end:
         raise CreditError("the window does not end after it starts")
     if read_at.utcoffset() is None:
@@ -164,11 +177,7 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
             held = None
         if held and when < held[1]:
             return None
-        try:
-            same_window = window(path)[0] == start
-        except CreditError:
-            same_window = False
-        if held and same_window:
+        if held and held[3] == start:
             # The promotion only falls within its window, and the Console
             # can lag a run's last costs: a reading never raises what is
             # left above the held one less the costs the ledger records
@@ -177,7 +186,8 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
             since = sum(round(cost * 1e6) for taken, cost in costs
                         if held[1] <= taken < when)
             left_micro = max(0, min(left_micro, held[0] - since))
-        body = {"left_micro": left_micro, "read_at": format_time(when)}
+        body = {"left_micro": left_micro, "read_at": format_time(when),
+                "start": format_time(start)}
         if granted_micro is not None:
             body["granted_micro"] = granted_micro
         put_whole(path + READING_SUFFIX, body)
@@ -186,13 +196,15 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
 
 
 def reading(path):
-    """(left_micro, read_at, granted_micro or None) of the latest Console
-    reading, or CreditError."""
+    """(left_micro, read_at, granted_micro or None, start or None) of the
+    latest Console reading, `start` being its window's, or CreditError."""
     try:
         with open(path + READING_SUFFIX, encoding="utf-8") as f:
             body = json.load(f)
         left, when = body["left_micro"], parse_time(body["read_at"])
         granted = body.get("granted_micro")
+        start = body.get("start")
+        start = None if start is None else parse_time(start)
     except FileNotFoundError:
         raise CreditError(
             "no Console reading is recorded (console_balance.py read "
@@ -205,7 +217,7 @@ def reading(path):
                                         and not isinstance(granted, bool)
                                         and granted > 0))):
         raise CreditError("%s is not a reading" % (path + READING_SUFFIX))
-    return left, when, granted
+    return left, when, granted, start
 
 
 def remaining_micro(path, now):
@@ -216,19 +228,29 @@ def remaining_micro(path, now):
     own: the Console is the authority for the balance, the ledger only
     attributes spend to runs (russ, 2026-11-08). A cost the Console has not
     yet counted when the reading is taken, one dated before it, is missed
-    until the next reading, which MARGIN_MICRO covers. CreditError when no
-    reading falls in the window `now` is in."""
+    until the next reading; record_reading's floor and the audit catch it.
+    CreditError when no reading falls in the window `now` is in."""
     start, _ = period(path, now)
-    left, read_at, _ = reading(path)
+    left, read_at, _, _ = reading(path)
     if read_at < start:
         raise CreditError(
             "no Console reading is recorded for the credit's current "
             "window (console_balance.py read --record)")
+    return left - unread_micro(path, now)
+
+
+def unread_micro(path, now):
+    """What the ledger holds that the latest reading does not: every cost
+    it records from the reading's second on and the reserve of every
+    reservation no cost settles. api_proxy holds it to UNREAD_MAX_MICRO.
+    CreditError as for remaining_micro."""
+    period(path, now)
+    read_at = reading(path)[1]
     costs, reserves, settled = read_rows(path)
     since = sum(round(cost * 1e6) for when, cost in costs if when >= read_at)
     held = sum(round(amount * 1e6) for key, (when, amount) in reserves.items()
                if key not in settled)
-    return left - since - held
+    return since + held
 
 
 def window(path):
@@ -325,6 +347,19 @@ def read_rows(path):
             if key is not None:
                 settled.add(key)
     return costs, reserves, settled
+
+
+def bound_costs(path):
+    """The (time, dollars) of the cost rows marked `bound`, which are also
+    among read_rows' costs."""
+    read_rows(path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f]
+    except FileNotFoundError:
+        return []
+    return [(parse_time(row["when"]), float(row["cost_usd"]))
+            for row in rows if row.get("bound") is True and "cost_usd" in row]
 
 
 def spent(path, start, end):
@@ -433,15 +468,20 @@ def reserve(path, when, model, reserve_usd, run, key):
                   "reserve_usd": reserve_usd, "run": run, "id": key})
 
 
-def record(path, when, model, cost_usd, run, settles=None):
+def record(path, when, model, cost_usd, run, settles=None, bound=False):
     """Appends one reply's cost, which settles the reservation `settles`.
-    Only api_proxy.py calls it."""
+    `bound` marks a cost charged as the most the request could have cost,
+    because its usage was not seen: what it really cost is anywhere from
+    nothing to that (api_audit.py counts it at most, never at least). Only
+    api_proxy.py calls it."""
     if not is_dollars(cost_usd):
         raise CreditError("cost_usd is not a number of dollars")
     row = {"when": format_time(when), "model": model, "cost_usd": cost_usd,
            "run": run}
     if settles is not None:
         row["settles"] = settles
+    if bound:
+        row["bound"] = True
     append(path, row)
 
 

@@ -71,11 +71,13 @@ What it does, and refuses:
   beyond their bytes). It is admitted only if what is left, the Console's
   latest reading less what the ledger records since it
   (api_credit.remaining_micro), less its reserve, is at least
-  api_credit.MARGIN_MICRO; else 403. What is left counts every reservation
-  still open in the ledger, a request in flight in this run or in any other
-  that shares the ledger. The check and the reservation are one
-  step under the ledger's flock (api_credit.locked), and the request's cost,
-  written before its reply ends, settles its reservation. So the spend stays
+  api_credit.MARGIN_MICRO, and what the ledger holds since that reading
+  with this reserve is at most api_credit.UNREAD_MAX_MICRO; else 403. What
+  is left counts every reservation still open in the ledger, a request in
+  flight in this run or in any other that shares the ledger. The check and
+  the reservation are one step under the ledger's flock
+  (api_credit.locked), and the request's cost, written before its reply
+  ends, settles its reservation. So the spend stays
   within the reading while each reply costs at most its reserve. A reply that
   costs more is charged in full and poisons the proxy; the requests then in
   flight may exceed theirs too, so the reading can be passed by the sum of
@@ -693,12 +695,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.reservation is None:
             return
         if self.sent:
-            self.charge(self.reservation.usd)
+            self.charge(self.reservation.usd, bound=True)
         else:
             self.charge(0.0)
 
-    def charge(self, cost, poison=None):
-        self.server.proxy.settle(self.reservation, cost, poison)
+    def charge(self, cost, poison=None, bound=False):
+        self.server.proxy.settle(self.reservation, cost, poison, bound)
         self.reservation = None
 
     def post(self):
@@ -838,7 +840,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     bound = max(bound, self.max_output_usd + price_cost(
                         proxy.prices, model, dict(reader.usage,
                                                   output_tokens=0)))
-                self.charge(max(seen, bound))
+                self.charge(max(seen, bound), bound=True)
         proxy.note("%s %s -> %d" % (
             self.command, self.path.split("?")[0], reply.status))
 
@@ -941,6 +943,17 @@ class Proxy:
                 "$%.2f and this request reserves $%.2f of the $%.2f a run "
                 "may use" % (mine, reservation.usd,
                              api_credit.RUN_MAX_MICRO / 1e6)))
+        try:
+            unread = api_credit.unread_micro(self.ledger, self.now())
+        except api_credit.CreditError:
+            return None, (503, "the credit ledger is unreadable: refused")
+        if unread + reservation.micro > api_credit.UNREAD_MAX_MICRO:
+            return None, (403, (
+                "API unread limit reached: the ledger holds $%.2f since "
+                "the Console's latest reading and this request reserves "
+                "$%.2f, of the $%.2f allowed before the next reading"
+                % (unread / 1e6, reservation.usd,
+                   api_credit.UNREAD_MAX_MICRO / 1e6)))
         if left - reservation.micro < api_credit.MARGIN_MICRO:
             return None, (403, (
                 "API credit exhausted: $%.2f left by the Console's reading "
@@ -957,11 +970,12 @@ class Proxy:
                           "refused")
         return reservation, None
 
-    def settle(self, reservation, cost, poison=None):
+    def settle(self, reservation, cost, poison=None, bound=False):
         """Writes a request's cost to the ledger, which closes its
-        reservation; a failed write, a cost over the reserve (the bound
-        failed), or a reply the table cannot price (`poison`, the reason),
-        stops the proxy (503 from then on)."""
+        reservation (`bound`: it is charged as the most it could cost, its
+        usage unseen: api_credit.record); a failed write, a cost over the
+        reserve (the bound failed), or a reply the table cannot price
+        (`poison`, the reason), stops the proxy (503 from then on)."""
         if cost > reservation.usd:
             poison = poison or OVER_RESERVE
         try:
@@ -974,7 +988,7 @@ class Proxy:
                 try:
                     api_credit.record(self.ledger, self.now(),
                                       reservation.model, cost, self.run,
-                                      settles=reservation.key)
+                                      settles=reservation.key, bound=bound)
                 except (OSError, api_credit.CreditError):
                     self.poison("a ledger write failed")
         except OSError:

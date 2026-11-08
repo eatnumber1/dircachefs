@@ -1845,13 +1845,20 @@ ledger is real: the ledger is poisoned (`api_credit.poison`, exit 3) and
 foreman reports the run as failed with the gap, which is how the maintainer
 hears of it. The first audit only records a baseline. A request still in
 flight (an open reserve) lets any drop pass as spend to come, so such an audit
-judges nothing (`busy`). A run is counted as unaudited when its route starts
-(`ApiRoute.start`), so a run that dies before its audit stays counted; only an
-audit that reads the Console and judges clears the count (an expired login,
-exit 2, or an unreadable page, exit 1, only warn). After three unaudited runs
-`ApiRoute.refusal()` refuses to start another. A run may reserve and spend at
-most `api_credit.RUN_MAX_MICRO` (the proxy refuses past it, "run limit"). The
-state is `ledger.jsonl.audit`.
+judges nothing (`busy`), not even a first reading. A run is counted as
+unaudited when its route starts (`ApiRoute.start`), so a run that dies before
+its audit stays counted; only an audit that returns `baseline` or `ok` clears
+the count (`busy`, `short`, `stale`, an expired login, exit 2, or an
+unreadable page, exit 1, only warn). After three unaudited runs
+`ApiRoute.refusal()` refuses to start another, naming the last verdict. A
+`busy` that never clears is an orphan reservation (a request whose proxy
+died): settle it as `api_credit.py`'s text says. A reply charged at its
+reserve because its usage was not seen is marked `"bound": true` and counted
+at most, never at least. A run may reserve and spend at most
+`api_credit.RUN_MAX_MICRO` (the proxy refuses past it, "run limit"), and the
+ledger may hold at most `api_credit.UNREAD_MAX_MICRO` since the latest reading
+(the same refusal, "unread limit"), which is what the margin is derived from.
+The state is `ledger.jsonl.audit`.
 
 ## stale_branches
 
