@@ -532,6 +532,25 @@ py_test(
     deps = [":ollama_meter_lib"],
 )
 
+# The Anthropic API credit balance, read from the Console's billing page with
+# russ's own cookies (console_balance.py). Its test uses a fake opener;
+# nothing in Bazel reaches the network.
+py_library(
+    name = "console_balance_lib",
+    srcs = ["console_balance.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_test(
+    name = "console_balance_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["console_balance_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":console_balance_lib"],
+)
+
 # Classifies a lane clone's local branches against the base and, with
 # --apply, keeps a ref then deletes the merged ones. Its test builds real git
 # repositories in a temp dir.

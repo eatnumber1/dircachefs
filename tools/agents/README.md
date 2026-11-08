@@ -1733,6 +1733,35 @@ it. A pool shows it when `pools.toml` names it with `meter = "ollama"` and
 `reading = "Ollama Pro month"`. The tests
 are `//tools/agents:ollama_meter_test`, with a fake opener (no network).
 
+## console_balance
+
+Reads the Anthropic API credit balance from the Console's billing page
+with `python3 -I tools/agents/console_balance.py read`. The Admin API is
+not available on an individual account (the legacy reports answer 403 and
+the analytics API 404, Main, 2026-11-07), so the balance is read the way the
+page reads it, with russ's own cookies (his ruling, 2026-11-07: "Make a tool
+that I can put my cookies in to read it"). He installs them in
+`~/.config/dcfs/anthropic-console.cookies`, mode 600 (a file others can read
+is refused), as a Cookie header value or a Netscape `cookies.txt`; they are
+read at each use and appear in no output, log or error. The endpoint is the
+one the page requests: `GET /api/organizations/<org>/prepaid/credits` on
+`platform.claude.com`, `<org>` being the `lastActiveOrg` cookie. The reply's
+`promo_tranches` are the perishable credit (each with `granted_at` and
+`expires_at`), apart from `amount_without_scoped_credits`, the purchased
+balance, which is recorded and never spent toward. It prints:
+
+```
+month  0.0% used  resets 2026-12-10T00:00:00Z
+promotional $200.00 left of $200.00; purchased $15.37 (recorded, never spent toward); source Console prepaid/credits, read 2026-11-08T04:28:27Z
+```
+
+The reset is the promotional credit's own `expires_at`, read from the
+Console; nothing here assumes a renewal day or hour. An expired session (a
+401 or 403, a redirect to the login page, an HTML reply) prints SESSION
+EXPIRED and exits 2; any other failure exits 1. A reading is never carried
+forward. The tests are `//tools/agents:console_balance_test`, with a fake
+opener (no network).
+
 ## stale_branches
 
 Run `stale_branches.py --lane-dir DIR [--base origin/main] [--apply]` to check
