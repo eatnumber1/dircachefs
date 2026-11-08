@@ -11,7 +11,10 @@ waiters), and the session directory is a temporary one.
 import json
 import os
 import shutil
+import signal
+import subprocess
 import tempfile
+import time
 import unittest
 
 import liveness_scan as scan
@@ -28,15 +31,16 @@ COMPLY = "foreman_session: comply refusal rule-no-bash-bazel-cache, " \
 
 def drainer(pid, state, path=MAIN, start=2000.0):
     return Proc(pid, 1, start, ["python3", "-I", path, state,
-                                "--drain-fd", "5"])
+                                "--drain-fd", "5"], ticks=int(start))
 
 
 def claude(pid, ppid, start=2001.0):
-    return Proc(pid, ppid, start, ["claude", "-p", "--resume", "S1"])
+    return Proc(pid, ppid, start, ["claude", "-p", "--resume", "S1"],
+                ticks=int(start))
 
 
 def tool(pid, ppid, argv=("sleep", "100")):
-    return Proc(pid, ppid, 2002.0, list(argv))
+    return Proc(pid, ppid, 2002.0, list(argv), ticks=2002)
 
 
 class Fixture(unittest.TestCase):
@@ -344,6 +348,24 @@ class ScanTest(Fixture):
         self.assertEqual([], self.killed)
 
 
+    def test_a_message_that_arrived_after_the_report_stops_the_kill(self):
+        state = self.foreman(unread=[1])
+        procs = [drainer(10, state), claude(11, 10)]
+        self.run_scan(procs)
+
+        def send(to, text):
+            self.sent.append((to, text))
+            name = state + ".inbox/%020d" % 2
+            open(name, "w").close()
+            os.utime(name, (9000,) * 2)
+
+        scan.scan(self.dir, procs, (), scan.MainInfo(MAIN, MAIN_MTIME),
+                  self.ledger, self.log, LAMPORT, send=send,
+                  kill=self.killed.append)
+        self.assertEqual(1, len(self.sent))
+        self.assertEqual([], self.killed)
+
+
 class HookTest(Fixture):
 
     def test_the_scan_is_suppressed_inside_its_own_send(self):
@@ -470,10 +492,56 @@ class VerifiedKillTest(unittest.TestCase):
         self.assertEqual([], killed)
         self.assertIsNotNone(error)
 
+    def test_the_raw_start_ticks_decide_not_the_derived_time(self):
+        # btime can move between two reads of /proc; the ticks cannot.
+        seen = claude(11, 10)._replace(ticks=777)
+        killed, error = self.run_kill([drainer(10, "/s"), claude(11, 10)],
+                                      seen)
+        self.assertEqual([], killed)
+        self.assertIsNotNone(error)
+
+    def test_one_snapshot_of_the_process_table_decides(self):
+        reads = []
+
+        def read():
+            reads.append(1)
+            return [drainer(10, "/s"), claude(11, 10)]
+
+        scan.verified_kill(claude(11, 10), read, lambda pid: None)
+        self.assertEqual(1, len(reads))
+
     def test_a_gone_pid_is_not_killed(self):
         killed, error = self.run_kill([drainer(10, "/s")])
         self.assertEqual([], killed)
         self.assertIsNotNone(error)
+
+
+class RealKillTest(unittest.TestCase):
+    """kill_pidfd and read_procs on a real process: a child whose argv[0]
+    is `claude`. It needs /proc and pidfd_open, not root."""
+
+    def spawn(self):
+        child = subprocess.Popen(
+            ["bash", "-c", "exec -a claude sleep 100"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        for _ in range(1000):
+            seen = {p.pid: p for p in scan.read_procs()}.get(child.pid)
+            if seen and scan.is_cli(seen):
+                return child, seen
+            time.sleep(0.01)
+        self.fail("the child never became claude")
+
+    def test_the_cli_seen_gets_sigterm(self):
+        child, seen = self.spawn()
+        scan.kill_pidfd(seen)
+        self.assertEqual(-signal.SIGTERM, child.wait(timeout=10))
+
+    def test_a_seen_with_another_start_is_not_signalled(self):
+        child, seen = self.spawn()
+        with self.assertRaises(OSError):
+            scan.kill_pidfd(seen._replace(ticks=seen.ticks + 1))
+        self.assertIsNone(child.poll())
 
 
 if __name__ == "__main__":
