@@ -697,14 +697,20 @@ class ApiCreditTest(unittest.TestCase):
         with open(self.history, "w", encoding="utf-8") as f:
             json.dump(rows, f)
 
-    def run_main(self, model):
+    def run_main(self, model, *extra, pools=True, ledger=None):
         out, err = io.StringIO(), io.StringIO()
-        code = admission.main(
-            ["check", "--pools", self.pools, "--history", self.history,
-             "--api-ledger", self.ledger, "--availability",
-             self.availability, "--now", "2026-11-04T12:00:00Z",
-             "--model", model, "--priority", "3"], out, err)
+        argv = ["check", "--history", self.history, "--api-ledger",
+                ledger or self.ledger, "--availability", self.availability,
+                "--now", "2026-11-04T12:00:00Z", "--model", model,
+                "--priority", "3", *extra]
+        if pools:
+            argv += ["--pools", self.pools]
+        code = admission.main(argv, out, err)
         return code, out.getvalue(), err.getvalue()
+
+    def poison(self):
+        with open(self.ledger + ".poisoned", "w", encoding="utf-8") as f:
+            f.write("a reply was lost\n")
 
     def test_an_api_job_is_judged_by_the_credit_pool(self):
         self.assertEqual(self.run_main("api/claude-opus-5-5")[0], 0)
@@ -725,6 +731,71 @@ class ApiCreditTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("poisoned", err)
         self.assertIn("a reply was lost", err)
+
+    def test_the_seed_has_the_credit_pool(self):
+        # With no pools file at all, an api/ job is still paced.
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(
+                os.environ, {"HOME": home}):
+            os.environ.pop("DCFS_POOLS", None)
+            self.assertEqual(
+                self.run_main("api/claude-opus-5-5", pools=False)[0], 0)
+            self.rows([reading(POOL, 0, 96.0, NEXT_MONTH)])
+            code, _, err = self.run_main("api/claude-opus-5-5", pools=False)
+        self.assertEqual(code, 1)
+        self.assertIn("ceiling", err)
+        seed = admission.model_chain.load_config(
+            admission.model_chain.config_seed("pools.toml"),
+            admission.model_chain.config_seed("pools.toml"))["pool"]
+        pool, = [p for p in seed if p.get("name") == POOL]
+        self.assertEqual((pool["kind"], pool["meter"], pool["reading"],
+                          pool["target"], pool["providers"]),
+                         ("monthly", "console_balance", POOL, 95, ["api"]))
+
+    def test_an_api_job_that_matches_no_pool_is_refused(self):
+        seed = os.path.join(os.path.dirname(self.pools), "seed.toml")
+        with open(seed, "w", encoding="utf-8") as f:
+            f.write("")
+        with open(self.pools, "w", encoding="utf-8") as f:
+            f.write('[[pool]]\nname = "Other"\nkind = "session"\n'
+                    'providers = ["ollama-cloud"]\n')
+        with mock.patch.object(admission.model_chain, "config_seed",
+                               return_value=seed):
+            code, _, err = self.run_main("api/claude-opus-5-5")
+            other = self.run_main("ollama-cloud/kimi-k3")[0]
+
+        self.assertEqual(code, 1)
+        self.assertIn("no pool", err)
+        self.assertEqual(other, 0)
+
+    def test_a_ledger_path_with_no_home_is_no_answer_for_an_api_job(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("HOME", None)
+            code, _, err = self.run_main("api/claude-opus-5-5",
+                                         ledger="~/ledger.jsonl")
+            other = self.run_main("ollama-cloud/kimi-k3",
+                                  ledger="~/ledger.jsonl")[0]
+        self.assertEqual(code, 1)
+        self.assertIn("ledger", err)
+        self.assertEqual(other, 0)
+
+    def test_the_pool_name_form_checks_the_ledger_of_the_api_pool(self):
+        self.poison()
+
+        code, _, err = self.run_main("api/x")
+        by_pool = admission.main(
+            ["check", "--pools", self.pools, "--history", self.history,
+             "--api-ledger", self.ledger, "--availability",
+             self.availability, "--now", "2026-11-04T12:00:00Z",
+             "--pool", POOL, "--priority", "3"], io.StringIO(),
+            io.StringIO())
+
+        self.assertEqual((code, by_pool), (1, 1))
+        self.assertIn("poisoned", err)
+
+    def test_a_poison_marker_does_not_stop_a_max_job(self):
+        self.poison()
+        for model in ("max/opus", "claude-opus-5-5", "opus"):
+            self.assertEqual(self.run_main(model)[0], 0, model)
 
     def test_a_poisoned_ledger_does_not_stop_other_models(self):
         with open(self.ledger + ".poisoned", "w", encoding="utf-8") as f:
