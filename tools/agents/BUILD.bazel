@@ -944,6 +944,7 @@ py_test(
         "shard=$(rootpath //:.github/ci/shard.sh)",
         "gate=$(rootpath bazel_gate.py)",
         "premerge=$(rootpath premerge.py)",
+        "queue=$(rootpath gate_queue.py)",
     ],
     data = [
         "bazel_gate.py",

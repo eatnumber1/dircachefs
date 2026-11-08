@@ -18,7 +18,7 @@ that answers `query` and `cquery` from a table, the way Bazel does:
 
 The path of test.sh and of shard.sh come as test=<path> shard=<path>, and those
 of the gate (tools/agents/bazel_gate.py) and the module it imports as
-gate=<path> premerge=<path>. test.sh runs the gate, as in CI, and the gate
+gate=<path> premerge=<path> queue=<path>. test.sh runs the gate, as in CI, and the gate
 runs the stand-in: it is the `bazel` first on PATH, which the gate execs.
 """
 
@@ -35,6 +35,7 @@ TEST_SH = ""  # set from the command line: test=<//:.github/ci/test.sh>
 SHARD_SH = ""  # set from the command line: shard=<//:.github/ci/shard.sh>
 GATE_PY = ""  # set from the command line: gate=<tools/agents/bazel_gate.py>
 PREMERGE_PY = ""  # set from the command line: premerge=<.../premerge.py>
+QUEUE_PY = ""  # set from the command line: queue=<.../gate_queue.py>
 
 FIXTURE = "//third_party/tlaplus:tlc_classes_test_unknown_fixture"
 SIZES = {
@@ -112,10 +113,10 @@ class TestShListingTest(unittest.TestCase):
         os.symlink(os.path.abspath(SHARD_SH),
                    os.path.join(self.work, ".github", "ci", "shard.sh"))
         # test.sh runs tools/agents/bazel_gate.py from its working directory
-        # too; the gate imports premerge from the directory it is run from.
+        # too; the gate imports premerge and gate_queue from the directory it is run from.
         agents = os.path.join(self.work, "tools", "agents")
         os.makedirs(agents)
-        for path in (GATE_PY, PREMERGE_PY):
+        for path in (GATE_PY, PREMERGE_PY, QUEUE_PY):
             os.symlink(os.path.abspath(path),
                        os.path.join(agents, os.path.basename(path)))
         self.bin = os.path.join(root, "bin")
@@ -387,4 +388,6 @@ if __name__ == "__main__":
             GATE_PY = value
         elif name == "premerge":
             PREMERGE_PY = value
+        elif name == "queue":
+            QUEUE_PY = value
     unittest.main(argv=sys.argv[:1])
