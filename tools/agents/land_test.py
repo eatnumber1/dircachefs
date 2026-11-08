@@ -1051,19 +1051,49 @@ class LandTest(LandFixture):
         self.assertEqual(at_exec, [tip])
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
 
-    def test_a_move_that_changed_main_s_land_is_refused_under_the_lock(self):
-        # The hand-over cannot exec under the lock (it would drop it), so a
-        # main whose land.py changed while this land waited is refused
-        # before the rebase, the verdicts and the judge run on old copies.
+    def test_a_move_that_changed_main_s_land_hands_over_after_the_lock(self):
+        # Ritchie's K1 lost two ~100 min presubmits to a refusal here
+        # (Main, msg 624): a land that passed its presubmit and finds main's
+        # land changed at the lock lets the lock go and execs main's land,
+        # which regates (rebase, the presubmit again on the warm cache) and
+        # merges. The exec would drop the lock, so it comes after it.
         base = git(self.lane, "rev-parse", "HEAD~1")
+        at_exec = []
+        reexec = self.reexec
 
-        code, out, err = self.land(move=1, move_path="tools/agents/land.py")
+        def exec_(*argv):
+            at_exec.append(self.lock_is_taken())
+            return reexec(*argv)
+
+        with mock.patch.object(self, "reexec", exec_):
+            code, out, err = self.land(move=1,
+                                       move_path="tools/agents/land.py")
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(at_exec, [False])
+        # The old copy ran the presubmit and nothing after it: no check and
+        # no merge before the exec.
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT])
+        self.assertEqual(len(self.execs), 1)
+        self.assertIn("land.py", self.execs[0][1][2])
+        # Not rebased by the old copy (step 2's trailer rewrite changed
+        # only the tip).
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD~1"), base)
+        self.assertFalse(self.lock_is_taken())
+
+    def test_a_main_that_is_the_same_land_again_is_refused_not_looped(self):
+        # Main's land changed at the lock and was changed back before the
+        # hand-over looked: the exec has no reason to happen. Say so and stop
+        # (run land again); never exec to the same bytes.
+        with mock.patch.object(land, "same_land_as_main",
+                               return_value=False):
+            code, out, err = self.land(move=1)
 
         self.assertEqual(code, 1)
-        self.assertIn("main's land changed while this land waited for the "
-                      "lock: run land again", err)
-        # Not rebased (step 2's trailer rewrite changed only the tip).
-        self.assertEqual(git(self.lane, "rev-parse", "HEAD~1"), base)
+        self.assertIn("main's land is the one this process started on "
+                      "again", err)
+        self.assertEqual(self.execs, [])
         self.assertFalse(self.lock_is_taken())
 
     def test_the_review_step_truncates_its_log(self):
