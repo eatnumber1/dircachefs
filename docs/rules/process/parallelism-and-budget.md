@@ -33,8 +33,9 @@ What stays:
   an unused remainder goes to queued work. The count of concurrently
   running Sonnet or Opus agents is what the orchestrator limits
   (2026-10-11, after the pace broke: 91% to 98% in one day), and an
-  interactive session with russ counts as one. Opus reviews only for
-  protocol, identity and oracle steps; rules are front-loaded into
+  interactive session with russ counts as one. Opus reviews follow [one
+  quality bar](/docs/rules/process/one-quality-bar.md), not the path;
+  rules are front-loaded into
   dispatch prompts so a review is a check, not a second design pass; low
   effort for mechanical work. A red push still gets fixed whatever the
   pace.

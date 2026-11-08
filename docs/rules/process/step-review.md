@@ -15,8 +15,9 @@ index_with: dispatch-prompt
 
 5. **Review** (the `dcfs-style-reviewer` subagent plus the orchestrator,
    in the lane; and the Opus `dcfs-reviewer` too, on every step: [one
-   quality bar](/docs/rules/process/one-quality-bar.md)): before a step merges, its full diff is reviewed by
-   `dcfs-style-reviewer` (russ, 2026-10-16: the per-step review he asked
+   quality bar](/docs/rules/process/one-quality-bar.md)): before a step
+   merges, its full diff is reviewed by `dcfs-style-reviewer` (russ,
+   2026-10-16: the per-step review he asked
    for on 2026-10-12; `dcfs-code-reviewer` existed only in the temporary
    orchestrator's harness), which enforces `AGENTS.md`, `docs/style.md` (including section 1.9's
    Comments & Documentation Standards), Abseil Tips of the Week, and the

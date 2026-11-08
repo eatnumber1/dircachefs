@@ -175,8 +175,9 @@ the rule is applied from this file.
    design decision with a real alternative (see "Rules for every agent").
 5. **Review** (the `dcfs-style-reviewer` subagent plus the orchestrator,
    in the lane; and the Opus `dcfs-reviewer` too, on every step: [one
-   quality bar](/docs/rules/process/one-quality-bar.md)): before a step merges, its full diff is reviewed by
-   `dcfs-style-reviewer` (russ, 2026-10-16: the per-step review he asked
+   quality bar](/docs/rules/process/one-quality-bar.md)): before a step
+   merges, its full diff is reviewed by `dcfs-style-reviewer` (russ,
+   2026-10-16: the per-step review he asked
    for on 2026-10-12; `dcfs-code-reviewer` existed only in the temporary
    orchestrator's harness), which enforces `AGENTS.md`, `docs/style.md` (including section 1.9's
    Comments & Documentation Standards), Abseil Tips of the Week, and the
@@ -743,8 +744,9 @@ Bazel admission is always on: the gate has no switch (F214; see
     an unused remainder goes to queued work. The count of concurrently
     running Sonnet or Opus agents is what the orchestrator limits
     (2026-10-11, after the pace broke: 91% to 98% in one day), and an
-    interactive session with russ counts as one. Opus reviews only for
-    protocol, identity and oracle steps; rules are front-loaded into
+    interactive session with russ counts as one. Opus reviews follow [one
+    quality bar](/docs/rules/process/one-quality-bar.md), not the path;
+    rules are front-loaded into
     dispatch prompts so a review is a check, not a second design pass; low
     effort for mechanical work. A red push still gets fixed whatever the
     pace.

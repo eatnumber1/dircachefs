@@ -31,7 +31,8 @@ The P6 trial: rename tests, model first, then tests.
   2026-11-01).
 - Fixes are re-reviewed as
   [reviewed slices](/docs/rules/process/reviewed-slices.md) says. Opus on
-  Max reviews only protocol, formal-model, concurrency or guard steps.
+  Max authors only protocol, formal-model, concurrency or guard steps;
+  reviews follow [one quality bar](/docs/rules/process/one-quality-bar.md).
 - Prefer small merges. Never push.
 
 ## Never end a turn idle with work queued

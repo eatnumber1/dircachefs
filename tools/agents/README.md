@@ -1404,9 +1404,10 @@ refusal, exit 1.
 them: `dcfs-reviewer`, `dcfs-style-reviewer` and `dcfs-fact-checker`. A
 tree merges only with a `dcfs-style-reviewer` verdict among its records:
 step-review has every step's full diff reviewed by `dcfs-style-reviewer`
-before it merges. The rule's other parts (the Opus `dcfs-reviewer` for
-protocol, identity and oracle steps, the orchestrator's checks) depend on
-what the step is, which no record says, so the tool does not require them.
+before it merges. The rule's other parts are not required by the tool:
+the Opus `dcfs-reviewer` on every step ([one quality
+bar](/docs/rules/process/one-quality-bar.md); row F744 makes the tool
+require it) and the orchestrator's checks.
 
 **Verdicts.** `MERGE`, `NITS-FIXED`, `FIX` and `BLOCK`. `NITS-FIXED` is a
 round that said MERGE with nits, recorded on the commit with the nits fixed:
