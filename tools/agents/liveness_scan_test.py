@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""Tests for liveness_scan: the predicates P1 to P6 over fixture session
+"""Tests for liveness_scan: the predicates P1 to P7 over fixture session
 directories and process tables, and the dedup of their findings.
 
 docs/plan/notes/liveness-scan-2026-11-07.md defines each predicate. Nothing
-here reads /proc, the real clock or a real foreman: a process is a Proc(pid,
-ppid, start, argv) with `start` in epoch seconds, a lock is a Lock(holder,
+here but RealKillTest reads /proc, the real clock or a real foreman: a process is a Proc(pid,
+ppid, start, argv, cwd, ticks) with `start` in epoch seconds and `ticks` the
+raw starttime, a lock is a Lock(holder,
 waiters), and the session directory is a temporary one.
 """
 
@@ -574,6 +575,8 @@ class RealKillTest(unittest.TestCase):
             ["bash", "-c", "exec -a claude sleep 100"])
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
+        # The exec that sets argv[0] gives no signal; /proc shows it only
+        # once it has happened, and 1000 tries of 10 ms bound the wait.
         for _ in range(1000):
             seen = {p.pid: p for p in scan.read_procs()}.get(child.pid)
             if seen and scan.is_cli(seen):

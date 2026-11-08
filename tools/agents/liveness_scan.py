@@ -513,7 +513,7 @@ def verified_kill(seen, read, kill):
     kill(seen.pid)
 
 
-SYS_PIDFD_SEND_SIGNAL = 424  # the same number on every architecture
+SYS_PIDFD_SEND_SIGNAL = 424  # pidfd_send_signal(2); same on every arch
 SYS_PIDFD_OPEN = 434          # since Linux 5.3 and 5.1 (pidfd_open(2))
 
 
