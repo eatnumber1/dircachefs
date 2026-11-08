@@ -202,7 +202,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   else should be."). [process](/docs/rules/process/default-to-the-repo.md)
 - Within the order of work, tests, formal models and tooling come before the
   feature work they serve, and a step that proves a property missing comes
-  before the step that adds it (russ, 2026-10-19).
+  before the step that adds it (russ, 2026-10-19 and 2026-11-07: "we need a
+  strong product before we add more product").
   [process](/docs/rules/process/tests-and-tooling-first.md)
 - Parallelism and budget: no limit on the number of lanes or foremen running
   (the Bazel gate holds the load); quota pacing and per-lane command caps stay
