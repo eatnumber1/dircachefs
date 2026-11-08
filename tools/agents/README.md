@@ -1750,7 +1750,7 @@ one the page requests: `GET /api/organizations/<org>/prepaid/credits` on
 `expires_at`), apart from `amount_without_scoped_credits`, the purchased
 balance, which is recorded and never spent toward. It prints:
 
-```
+```text
 month  0.0% used  resets 2026-12-10T00:00:00Z
 promotional $200.00 left of $200.00; purchased $15.37 (recorded, never spent toward); source Console prepaid/credits, read 2026-11-08T04:28:27Z
 window 2026-11-07T01:46:14Z to 2026-12-10T00:00:00Z

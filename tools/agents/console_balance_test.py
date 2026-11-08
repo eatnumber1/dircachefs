@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for console_balance.py: the Console billing page, read with russ's
-own cookies. No test reaches the network or holds a real cookie."""
+own cookies (plan step F633). No test reaches the network or holds a real
+cookie."""
 
 import datetime
 import io
@@ -76,7 +77,8 @@ class LoadCookiesTest(unittest.TestCase):
 
         self.assertEqual(
             header,
-            "sessionKey=SECRETVALUE123; other=OTHERSECRET456; lastActiveOrg=ORG1; "
+            "sessionKey=SECRETVALUE123; other=OTHERSECRET456; "
+            "lastActiveOrg=ORG1; "
             "httponly=HO789")
         self.assertNotIn("FOREIGN", header)
 
@@ -149,6 +151,16 @@ class FetchTest(unittest.TestCase):
                 console_balance.fetch(URL, SECRET,
                                       self.opener(response=response))
 
+    def test_another_http_error_is_a_failed_read_not_an_expired_session(self):
+        error = urllib.error.HTTPError(URL, 500, "no", {}, None)
+
+        with self.assertRaises(console_balance.BalanceError) as caught:
+            console_balance.fetch(URL, SECRET, self.opener(error=error))
+
+        self.assertNotIsInstance(
+            caught.exception, console_balance.SessionExpired)
+        self.assertIn("500", str(caught.exception))
+
     def test_a_failed_request_names_the_type_not_the_request(self):
         with self.assertRaises(console_balance.BalanceError) as caught:
             console_balance.fetch(
@@ -200,7 +212,8 @@ class ParseBalanceTest(unittest.TestCase):
         self.assertEqual(reading["granted"], 200.0)
 
     def test_a_reply_of_another_shape_is_refused(self):
-        bad = ["not json", "[]", "{}", json.dumps(dict(REPLY, promo_tranches=[])),
+        bad = ["not json", "[]", "{}",
+               json.dumps(dict(REPLY, promo_tranches=[])),
                json.dumps(dict(REPLY, amount_without_scoped_credits="1"))]
         for text in bad:
             with self.assertRaises(console_balance.BalanceError):
@@ -257,6 +270,34 @@ class MainTest(unittest.TestCase):
             out.splitlines()[2],
             "window 2026-11-07T01:00:00Z to 2026-12-10T00:00:00Z")
         self.assertNotIn("SECRETVALUE", out)
+
+    def test_a_failed_read_exits_one_and_says_why(self):
+        cases = {
+            "an unreadable cookie file": (
+                lambda tmp: os.path.join(tmp, "missing"),
+                lambda request, timeout: FakeResponse(
+                    json.dumps(REPLY), request.full_url), "cannot read"),
+            "a reply of another shape": (
+                lambda tmp: write(tmp, COOKIES),
+                lambda request, timeout: FakeResponse(
+                    "{}", request.full_url), "expected shape"),
+            "a server error": (
+                lambda tmp: write(tmp, COOKIES),
+                lambda request, timeout: (_ for _ in ()).throw(
+                    urllib.error.HTTPError(URL, 500, "no", {}, None)),
+                "500"),
+        }
+        for name, (cookies, opener, message) in cases.items():
+            with tempfile.TemporaryDirectory() as tmp:
+                out, err = io.StringIO(), io.StringIO()
+                code = console_balance.main(
+                    ["read", "--cookies", cookies(tmp)], opener=opener,
+                    stdout=out, stderr=err)
+
+            self.assertEqual(code, 1, name)
+            self.assertEqual(out.getvalue(), "", name)
+            self.assertIn(message, err.getvalue(), name)
+            self.assertNotIn("SECRETVALUE", err.getvalue(), name)
 
     def test_an_expired_session_is_loud_and_exits_two(self):
         error = urllib.error.HTTPError(URL, 401, "no", {}, None)
@@ -383,6 +424,15 @@ class RecordTest(unittest.TestCase):
             self.assertNotIn("Traceback", err)
         self.assertFalse(os.path.exists(
             self.ledger + api_credit.WINDOW_SUFFIX))
+
+    def test_a_ledger_that_cannot_be_written_exits_one(self):
+        self.ledger = os.path.join(self.cookies, "under-a-file", "ledger")
+
+        code, out, err = self.record()
+
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("cannot record", err)
 
     def test_an_expired_session_records_nothing(self):
         code, _, err = self.record(

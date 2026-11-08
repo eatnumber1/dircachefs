@@ -16,8 +16,8 @@ import types
 import unittest
 from unittest import mock
 
-import dashboard_lanes
 import console_balance
+import dashboard_lanes
 import ollama_meter
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")

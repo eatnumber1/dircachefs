@@ -100,6 +100,15 @@ class PeriodTest(unittest.TestCase):
             with self.assertRaises(api_credit.CreditError, msg=text):
                 api_credit.window(self.ledger)
 
+    def test_a_window_that_ends_before_it_starts_is_not_recorded(self):
+        for start, end in (("2026-12-10T00:00:00Z", "2026-11-07T00:00:00Z"),
+                           ("2026-11-07T00:00:00Z", "2026-11-07T00:00:00Z")):
+            with self.assertRaises(api_credit.CreditError):
+                api_credit.write_window(self.ledger, at(start), at(end))
+
+            self.assertFalse(os.path.exists(
+                self.ledger + api_credit.WINDOW_SUFFIX))
+
     def test_a_new_reading_replaces_the_window(self):
         api_credit.write_window(self.ledger, at("2026-11-07T01:46:14Z"),
                                 at("2026-12-10T00:00:00Z"))
