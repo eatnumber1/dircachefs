@@ -636,7 +636,6 @@ tools/gated_files_test.cc|TEST|const_local_value|12
 tools/process_runner_test.cc|RunSh|const_local_value|1
 tools/process_runner_test.cc|TEST|const_local_value|4
 tools/test_first.cc|AddChange|const_local_value|1
-tools/test_first.cc|AddedByTheSlice|const_local_value|3
 tools/test_first.cc|BazelName|const_local_value|2
 tools/test_first.cc|BuildRuleViolations|const_local_value|6
 tools/test_first.cc|Capture|const_local_value|1
