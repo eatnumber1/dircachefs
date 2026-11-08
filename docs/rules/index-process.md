@@ -338,11 +338,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   fixing more problems without me having to do it"); the checks run in the
   orchestrator checklist's 3-hourly pass.
   [orchestrator](/docs/rules/orchestrator/find-and-fix-problems.md)
-- Main looks for mechanisms that are special cases of one model, without being
-  asked, and hands each unification to the mechanisms' owner (russ, 2026-11-07:
-  "I want a standing order to look for similar unifications / simplifications /
-  reframings in the future. I don't want to have to ask you."); the check runs
-  in the orchestrator checklist's 3-hourly pass.
+- Main looks, without being asked, for mechanisms that are special cases of one
+  model and checks that each unification's owner has it (russ, 2026-11-07,
+  relayed by Main: "I want a standing order to look for similar unifications /
+  simplifications / reframings in the future. I don't want to have to ask
+  you."); the check runs in the orchestrator checklist's 3-hourly pass.
   [orchestrator](/docs/rules/orchestrator/look-for-unifications.md)
 - A design, or a change to a rule or gate, states its intent and the costs russ
   named, lists its requirements, models the property before the mechanism, and
