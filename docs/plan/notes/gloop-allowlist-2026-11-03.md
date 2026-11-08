@@ -1,5 +1,8 @@
 # gloop allowlist: what an allowlist-only adoption would cost (2026-11-03)
 
+Researched by: nvidia/z-ai/glm-5.3-flash
+Fact-checked by: max/claude-haiku-5-5#low
+
 By Milner (foreman-12) for Main and russ. Authored by GLM 5.3 Flash (a free
 model), fact-checked by Claude Haiku 5.5 against the pinned gloop 20260708.rc1,
 20261006.0 and our tree. The fact checker's corrections follow the report and
@@ -277,8 +280,8 @@ read).
   "tools/sbom/sbom_test.py fails when a pin has no entry here").
 - `//tools:gpl_link_test`: a `decl` line in tools/licenses.json for every new
   label in the walk -- "A label with no declared licence is a failure (declare
-  it)" (docs/licenses.md; how-to at :449-453); gloop and abseil already
-  have theirs.
+  it)" (docs/licenses.md; its how-to for declaring a licence); gloop and
+  abseil already have theirs.
 - `repo_shape.one_copy_of_each_library`: a row in tools/repo_shape_libraries.txt
   for every new provider pin (module/repository/toolchain/deb), `linked` or
   `outside`; a second *linked* provider additionally needs a
@@ -320,7 +323,7 @@ SBOM rows), `decision` (russ: date + quote).
 |---|---|---|---|
 | (a) how to enforce | Not by visibility: gloop's packages are `public` by their own BUILD files and Bazel has no downstream tightening; a root-module patch/override is mechanically possible but is exactly the carried patch F115 rejects. Enforce with the existing genquery-golden-test pattern: `rdeps` golden of every first-party target reaching `@gloop//...` + a pipe-row allowlist file in repo_shape list style | gloop/util/gtl/BUILD:20-24; gloop/BUILD:39-41; docs/plan/phases/25-style-convergence.md; dcfs/BUILD.bazel; tools/shipped_deps.py; tools/repo_shape.py | Do you want the allowlist at target granularity (precise, more rows) or package granularity (fewer rows, looser)? |
 | (b) closure | `gtl:interval` -- the smallest credible target -- still closes over many abseil+gloop targets (not counted) (strings, cord, crc32c, str_format_internal, synchronization -> absl/time), no protobuf/tcmalloc; hand-walking is unreliable, so the check should record and verify each allowlisted target's closure golden (`bazel query deps(...)`) | gloop/util/gtl/BUILD:289-301; absl/strings/BUILD.bazel:677-719 (:717 gloop dep, :732 synchronization); absl/synchronization/BUILD.bazel:72-76; docs/rules/index-code.md | Approve closure-golden verification as part of the allowlist rule, or rely on shipped-binary goldens only (which miss test/tool-only use)? |
-| (c) pin bump | Deps change between pins in both directions: `:status` lost `raw_logging_internal` and gained `@googleapis//...` (a new repository); `interval` and `os/core` are unchanged -- but the module graph under them moved (abseil 20260107.1->20260817.0, +googleapis +grpc). A recorded-closure check fails on the bump; the bumper must re-record and re-request if a boundary is crossed; googleapis/grpc have no one-copy rows today and unread licences | gloop/util/status/BUILD:191-216 vs :194-220; gloop-bcr-MODULE.bazel:7-8 vs gloop-bcr-MODULE-20261006.0:7-8,19-22; tools/repo_shape_libraries.txt | Should a bump that changes any allowlisted closure automatically reopen the request with you, per your provisional ruling? |
+| (c) pin bump | Deps change between pins in both directions: `:status` lost `raw_logging_internal` and gained `@googleapis//...` (a new repository); `interval` and `os/core` are unchanged -- but the module graph under them moved (abseil 20260107.1->20260817.0, +googleapis +grpc). A recorded-closure check fails on the bump; the bumper must re-record and re-request if a boundary is crossed; googleapis/grpc have no one-copy rows today and unread licences | gloop/util/status/BUILD:191-216 vs :194-220; bcr.bazel.build/modules/gloop/20260708.rc1/MODULE.bazel (lines 7-8) vs bcr.bazel.build/modules/gloop/20261006.0/MODULE.bazel (lines 7-8, 19-22); tools/repo_shape_libraries.txt | Should a bump that changes any allowlisted closure automatically reopen the request with you, per your provisional ruling? |
 | (d) flags | Guard requires clang>=21, C++20, kernel>=6.6 (compile-time vs UAPI), libc++>=21, glibc>=2.39, `-funsigned-char`, `-fno-exceptions`; 484/487 headers include it, so only gloop-including TUs need the flags; our toolchain satisfies every version bound but sets **neither flag** (no occurrence in .bazelrc, BUILD/bzl, or the pinned clang.cfg/clang++.cfg); per-target `copts` + a `gloop[+]/` `per_file_copt` (the existing liburing/google_benchmark pattern) applies them scoped; global application is deferred plan 25.66 and would need its exception audit plus would flip char signedness in all third-party TUs | gloop/enforce_gloop_support.h:35-105; gloop/README.md:84-90; MODULE.bazel; .bazelrc:Warnings,liburing; docs/plan/phases/25-style-convergence.md; dcfs_llvm bin/clang.cfg:1-6, clang++.cfg:1-7 | Scoped flags now vs. folding gloop's flags into 25.66's global decision -- which ordering do you want? |
 | (e) one-copy/licences | An abseil-only gloop target adds no library, no licence row, no SBOM edit (abseil and gloop already linked rows and declared, Apache-2.0 both); a `:status`-reaching target links protobuf (declared BSD-3-Clause but not in pins.json `shipped`) and, on the new pin, googleapis (undeclared, licence unverified). Per request: shipped_deps.txt row + pins.json entry + licenses.json decl + repo_shape_libraries row (+ one_copy row if a second linked provider) + a docs/rules/licenses/_sections.md row | tools/repo_shape_libraries.txt; tools/licenses.json; tools/sbom/pins.json; docs/licenses.md; docs/rules/licenses/_sections.md | None blocking for abseil-only targets; for anything reaching `:status`, want me to read googleapis/grpc licences before the first such request? (unverified today) |
 | (f) request cost | One request ~ two genqueries + a closure-vs-rules read + the row edits the existing tests already demand; scriptable except the rules read and your approval; proposed fields: id, pin (tag+sha), gloop target(s), recorded closure, dependents, flag plan, rules checklist, edits carried, decision | dcfs/BUILD.bazel; tools/BUILD.bazel; tools/banned_symbols.txt; docs/rules/style/one-copy-of-each-library.md | Ratify the request template above as the form allowlist requests must arrive in |
@@ -345,7 +348,8 @@ Delegated: none (the brief names no delegation lane).
 
 #### Wrong or unsupported claims, with corrections
 
-1. **Preamble, line 3.** The report says gloop reaches the shipped binaries
+1. **Preamble, line 3.** An earlier draft of this note said gloop reaches the
+   shipped binaries
    "only as an include directory via abseil's visibility dep."
    - Found: `docs/licenses.md` says only "`gloop+` appears only as an include
      directory." `dcfs/shipped_deps.txt` lists `gloop+` as a linked

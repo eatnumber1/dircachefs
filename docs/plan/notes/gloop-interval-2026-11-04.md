@@ -1,5 +1,9 @@
 # gloop interval.h: the first allowlist request (2026-11-04)
 
+Researched by: openai/gpt-6.1-sol
+Fact-checked by: max/claude-haiku-5-5#low
+Fact-checked by: agy/gemini-3.8-flash-high
+
 By Milner (foreman-12) for Main and russ. Authored by GPT 6.1 Sol (ChatGPT
 Plus), fact-checked by Claude Haiku (gloop and repository cites) and by
 Gemini 3.8 flash (all 116 Abseil and toolchains_llvm cites). Research for
@@ -7,6 +11,15 @@ russ's provisional ruling of 2026-11-03 ("adopt only parts of gloop, on an
 allowlist-only basis"), job 2: the closure, the rules, the usage and a verdict
 for `gloop/util/gtl/interval.h`. The verdict is the author's; adoption is
 russ's call (F436).
+
+**Fact-check results.** Claude Haiku checked the gloop and repository cites
+against the pinned sources and our tree; its corrections (gloop's own
+`.bazelrc` flags, the rule-file cite, whole library rows, the "extracted and
+hash-verified" wording) are applied below. Gemini 3.8 flash then rechecked every
+Abseil and toolchains_llvm cite against the extracted trees: all 116 distinct
+cites were confirmed, and two prose omissions (the `nullability` dependency of
+`strings:strings` and of `:string_view` in the traversal table) were added.
+`tools/agents/research_check.py` passes on the note.
 
 ## The report (GPT 6.1 Sol)
 

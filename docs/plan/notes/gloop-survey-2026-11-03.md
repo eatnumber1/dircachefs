@@ -1,5 +1,8 @@
 # gloop survey: what each dcfs helper would become (2026-11-03)
 
+Researched by: nvidia/z-ai/glm-5.3-flash
+Fact-checked by: max/claude-haiku-5-5#low
+
 By Milner (foreman-12) for Main; surveyed by GLM 5.3 Flash (a free model),
 fact-checked by Claude Haiku 5.5 against the pinned source (corrections below
 are applied; items the checker could not verify stay marked UNVERIFIED). This
@@ -16,16 +19,16 @@ directly:
   BCR `source.json` integrity
   `sha256-QKWOtHioBFEB5P830V8svwsPHbnlT7we9g3OsQ7HvwE=`
   (bcr.bazel.build/modules/gloop/20260708.rc1/source.json:3); tag commit
-  `c7c43eea...` = tools/sbom/pins.json. The 20261006.0 tarball was fetched the
-  same way for section 4.
+  `c7c43eea...` = tools/sbom/pins.json.
+- The 20261006.0 tarball was fetched the same way for section 4.
 - Tags from `git ls-remote --tags`
   (`git ls-remote --tags https://github.com/abseil/gloop`); BCR metadata from
   bcr.bazel.build and the bazel-central-registry repo.
 - The GitHub Releases page/API was not readable (api.github.com -> HTTP
   403); anything from it is UNVERIFIED. Everything else cites a file I read.
-- gloop citations use `gloop/<path>:<lines>` at
-  `https://raw.githubusercontent.com/abseil/gloop/20260708.rc1/<path>` unless
-  another tag is named.
+- gloop citations use `gloop/<path>:<lines>`, the file at that path in the
+  20260708.rc1 tag of the abseil/gloop repository, unless another tag is
+  named.
 
 Today's state: gloop 20260708.rc1 is in the module graph only as abseil-cpp
 20260817.0's visibility-only `bazel_dep` ("should never be used directly",
@@ -301,7 +304,7 @@ abseil's pinned version. Alternative if googleapis/grpc are unwanted:
 | ErrnoToStatus (dcfs/status.h) | PosixErrorToStatus (gloop/util/status/posixerrorspace.h:62) | no (payload vs error-space code) | project-specific meaning: backing's answer vs dcfs's own (docs/design.md); links protobuf into the daemon |
 | ProducedErrnoToStatus / ProducedByDcfs / MarkProducedByDcfs | none | -- | the produced/observed distinction has no gloop carrier; keep |
 | StatusToErrno / GetErrnoFromStatus / name mapping | none (gloop/util/status/errno_mapping.h maps to canonical code and discards the number) | no | 189-call-site rewrite (127 + 40 + 22, the table above) for no gain; protobuf dep via `:status` |
-| RET_CHECK family (dcfs/ret_check.h) | gloop RET_CHECK family (gloop/base/ret_check.h:21-53) | purpose yes, behaviour no (ERROR log w/ stack trace, FATAL flag) | rule conflict (docs/rules/style/no-intentional-crashes.md) + protobuf dep; keep ours |
+| RET_CHECK family (dcfs/ret_check.h) | gloop RET_CHECK family (gloop/util/status/ret_check.h:38-39,50-53) | purpose yes, behaviour no (ERROR log w/ stack trace, FATAL flag) | rule conflict (docs/rules/style/no-intentional-crashes.md) + protobuf dep; keep ours |
 | CONCAT (dcfs/concat.h) | none | -- | none |
 | FixedString (dcfs/fixed_string.h) | none | -- | none |
 | RunProgram / ReadAll (dcfs/subprocess.h) | gloop/util/process:process | no | dep cost (protobuf, util/hash) + raw-syscall rule conflict; 16 include files |

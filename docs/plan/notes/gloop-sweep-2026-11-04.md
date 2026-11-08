@@ -1,5 +1,8 @@
 # gloop sweep: which other parts of gloop might be allowlisted (2026-11-04)
 
+Researched by: ollama-cloud/glm-5.3
+Fact-checked by: openai/gpt-6.1-sol
+
 By Milner (foreman-12) for Main and russ. Authored by GLM 5.3 (Ollama Pro, a
 labour-grade model), fact-checked by GPT 6.1 Sol (OpenAI, a different family),
 whose 32 corrections and qualifications are applied below (the checker's
@@ -21,10 +24,9 @@ tested). `gloop/util/gtl/interval.h` is
 excluded (job 2 owns it).
 
 Citation conventions:
-- `gloop/...` is gloop 20260708.rc1 (our pin; archive
-  `https://github.com/abseil/gloop/archive/refs/tags/20260708.rc1.tar.gz`,
-  sha256 in the survey note), extracted and hash-verified;
-  `gloop@20261006.0/...` is the BCR asset of the newest final.
+- `gloop/...` is gloop 20260708.rc1 (our pin; the archive URL and sha256 are
+  in the survey note), extracted and hash-verified.
+- `gloop@20261006.0/...` is the BCR asset of the newest final.
 - `absl/...` is abseil-cpp 20260817.0 as the author read it in Bazel's
   repository cache (confirmed by its `MODULE.bazel`, "version =
   \"20260817.0\""). The BCR archive (integrity `sha256-9+BRed85...`) is
@@ -53,8 +55,8 @@ clang 22.1.8, `cxx_standard = {"": "c++20"}`, `stdlib = {"": "builtin-libc++"}`
 Neither `-funsigned-char` nor `-fno-exceptions` is set for the normal Bazel C++
 build (tools/dedup/ir_sim.py passes `-fno-exceptions` to its separate
 IR-comparison clang invocation, which is not a build setting): the `.bazelrc`
-copts are `-D_FILE_OFFSET_BITS=64` (.bazelrc), warning filters (:49, :63-64) and
-sanitizer/coverage flags -- grep found no other; dcfs/BUILD.bazel copts are
+copts are `-D_FILE_OFFSET_BITS=64` (.bazelrc), the per-file warning filters
+(`--per_file_copt` rows of `.bazelrc`) and sanitizer/coverage flags -- grep found no other; dcfs/BUILD.bazel copts are
 `["-O2"]` only (dcfs/BUILD.bazel). So every allowlist entry needs new copts (or
 a toolchain-wide flag decision) -- that is one request to russ, not a
 workaround. (Whether the gloop targets then compile is UNVERIFIED: nothing was
@@ -241,12 +243,7 @@ a drop-in" (docs/abseil-utilities.md).
 
 ### 6. Unchecked and process
 
-**UNVERIFIED (could not be read or not run), and the checker's own limits: the
-author's tool-use history, diff measurements and the API 403 are historical
-claims it could not verify; full recursive closures, release byte comparisons
-and compilation were not checked. Checker totals (units checked / confirmed
-without correction): section 1 27/24, section 2 6/6, section 3 22/6, section 4
-12/9, section 5 4/2, section 6 2/0.** every compile claim (nothing was
+**UNVERIFIED (could not be read or not run):** every compile claim (nothing was
 built; the two missing flags make today's compile fail by construction); the
 effect of gloop's `features = ["header_modules"]` (gloop/util/gtl/BUILD:23)
 under our toolchain; whether abseil's visibility grant survives gloop resolving
@@ -255,6 +252,12 @@ above abseil's declared pin
 candidates beyond the `small_map`/`compare`/`manual_constructor` spot-checks;
 the GitHub Releases page (API 403,
 docs/plan/notes/gloop-survey-2026-11-03.md:UNVERIFIED).
+
+**The checker's own limits:** the author's tool-use history, diff measurements
+and the API 403 are historical claims it could not verify; full recursive
+closures, release byte comparisons and compilation were not checked. Checker
+totals (units checked / confirmed without correction): section 1 27/24,
+section 2 6/6, section 3 22/6, section 4 12/9, section 5 4/2, section 6 2/0.
 
 **Process notes:** all reads of the extracted gloop trees, the repo, and the
 Bazel external repositories were made with the Read/Grep/Glob tools only; the
