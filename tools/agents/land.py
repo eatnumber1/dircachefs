@@ -31,6 +31,10 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    branch, carries the verdicts and runs step 1 again; a conflict or a
    record that cannot be carried is the refusal, the branch put back where
    it was.
+   A row of docs/plan/followups.tsv that is new in the branch needs a number
+   `dashboard_lanes.py f-number allocate` issued, and no number may be on two
+   rows (F524): the register is that host's file, which repo_shape cannot
+   read.
 2. review: the branch adds a commit to origin/main, and the review verdicts
    recorded for the tree of HEAD pass (review_verdict.judge, which merge_lane
    runs again in steps 4 and 5; a step merges after its review,
@@ -367,7 +371,45 @@ def merge_lane_inputs(number, name, lane_dir, log_path):
     return paths
 
 
-def run_ancestor(number, name, lane_dir, log_path, branch):
+FOLLOWUPS = "docs/plan/followups.tsv"
+
+
+def row_ids(text):
+    """The first field of each row of followups.tsv after its header."""
+    return [line.split("\t")[0] for line in text.splitlines()[1:] if line]
+
+
+def followups_ids_problem(number, name, lane_dir, log_path, env):
+    """Why the followups rows of HEAD may not merge, or None (F524): an id on
+    two rows, or a new row (an id origin/main does not have) whose number
+    `dashboard_lanes.py f-number allocate` did not issue. Most authors took
+    main's maximum plus one, and F750 was claimed three times. The register
+    is f_numbers.issued, a file of this host's dashboard, so repo_shape,
+    which runs in a sandbox, cannot read it: land is where it is checked."""
+    texts = []
+    for rev in ("origin/main", "HEAD"):
+        out = run_git(lane_dir, log_path, "a", "show", "%s:%s" % (rev,
+                                                                  FOLLOWUPS))
+        texts.append(out.stdout if out.returncode == 0 else "")
+    old, new = row_ids(texts[0]), row_ids(texts[1])
+    for row in sorted(set(new), key=new.index):
+        if new.count(row) > 1:
+            return ("%s is on two rows of %s: two branches took the same "
+                    "number; re-allocate the later one with `python3 -I "
+                    "tools/agents/dashboard_lanes.py f-number allocate TEXT` "
+                    "and renumber its row" % (row, FOLLOWUPS))
+    issued = {"F%d" % n for n in dashboard_lanes.issued_f_numbers(env)}
+    issued |= {"F%d" % n for n in dashboard_lanes.F_SEEDED}
+    for row in new:
+        if row not in old and row not in issued:
+            return ("%s of %s was not issued by `python3 -I tools/agents/"
+                    "dashboard_lanes.py f-number allocate TEXT`: take a "
+                    "number from it, not main's maximum plus one, and "
+                    "renumber the row" % (row, FOLLOWUPS))
+    return None
+
+
+def run_ancestor(number, name, lane_dir, log_path, branch, env=None):
     """Step 1: branch checked out, origin fetched, then origin/main an ancestor
     of HEAD and the tree clean (`git status --porcelain` empty). A tree that is
     not clean is refused. A main that moved is MainMoved: land answers it with
@@ -410,6 +452,10 @@ def run_ancestor(number, name, lane_dir, log_path, branch):
     if result.returncode != 0:
         raise StepFailed(number, name, "git merge-base failed: %s"
                          % result.stderr.strip(), log_path)
+    if env is not None:
+        problem = followups_ids_problem(number, name, lane_dir, log_path, env)
+        if problem is not None:
+            raise StepFailed(number, name, problem, log_path)
 
 
 def git_out(number, name, lane_dir, log_path, *args):
@@ -777,7 +823,7 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
     try:
         try:
             step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
-                 branch)
+                 branch, env)
         except MainMoved:
             # Step 1 has fetched: main's land.py does the rebase and the
             # carrying of the verdicts, not a copy this process started on.
@@ -785,7 +831,7 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
             regate(lane_dir, ancestor_log, env.dashboard_dir, stdout, 1,
                    ANCESTOR)
             step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
-                 branch)
+                 branch, env)
         hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
         presubmit_steps(env, lane_dir, branch, stdout)
         changed = None

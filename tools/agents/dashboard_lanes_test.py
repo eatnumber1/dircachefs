@@ -3562,11 +3562,38 @@ class FNumberTest(Fixture):
                 self.assertIn("usage: f-number allocate TEXT...", err)
                 self.assertEqual(self.queued(), [])
 
-    def test_the_queued_item_reads_as_stated(self):
+    def test_allocate_only_issues_the_number(self):
+        # The row lands with the branch (land refuses a new row whose number
+        # is not issued, F524): a clerk item too would land it twice.
         self.followups("F2")
-        self.f_number("allocate", "teach", "the", "tool")
-        self.assertEqual(self.queued(), [
-            "docs/plan/followups.tsv: add row F3: teach the tool"])
+        self.assertEqual(self.f_number("allocate", "teach", "the", "tool")[0],
+                         "F3\n")
+        self.assertEqual(self.queued(), [])
+
+    def test_the_clerk_skips_an_add_row_whose_id_main_has(self):
+        # Brooks, F753: the branch carried its own row and an old item
+        # asked the clerk for it too (F524).
+        self.followups("F2")
+        for item in ("add row F2: has landed", "add row F9: not yet"):
+            dashboard_lanes.main(
+                ["clerk-queue", "add", "docs/plan/followups.tsv: " + item],
+                stdin=io.StringIO(""), stdout=io.StringIO(),
+                stderr=io.StringIO(), env=self.env)
+
+        brief = self.drain()
+
+        self.assertNotIn("add row F2", brief)
+        self.assertIn("add row F9: not yet", brief)
+
+    def test_a_queue_of_only_satisfied_rows_drains_to_nothing(self):
+        self.followups("F2")
+        dashboard_lanes.main(
+            ["clerk-queue", "add", "docs/plan/followups.tsv: add row F2: x"],
+            stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=io.StringIO(), env=self.env)
+
+        self.assertEqual(self.drain(), "")
+        self.assertEqual(self.queued(), [])
 
     def test_a_drained_number_stays_taken_until_its_row_is_on_main(self):
         self.followups("F2")
@@ -3575,7 +3602,6 @@ class FNumberTest(Fixture):
         dashboard_lanes.main(
             ["clerk-queue", "drain"], stdin=io.StringIO(""), stdout=out,
             stderr=err, env=self.env)
-        self.assertIn("F3", out.getvalue())
         b = self.f_number("allocate", "two")[0]
         self.assertEqual((a, b), ("F3\n", "F4\n"))
 
@@ -3621,7 +3647,7 @@ class FNumberTest(Fixture):
     def test_two_drains_before_a_clerk_commit_keep_numbers_taken(self):
         self.followups("F2")
         a = self.f_number("allocate", "one")[0]
-        self.assertIn("F3", self.drain())
+        self.assertEqual(self.drain(), "")
         self.add_item("an unrelated item")
         self.assertNotIn("F3", self.drain())
         b = self.f_number("allocate", "two")[0]
@@ -3630,7 +3656,6 @@ class FNumberTest(Fixture):
     def test_an_issued_number_stays_taken_after_its_queue_is_gone(self):
         self.followups("F2")
         a = self.f_number("allocate", "one")[0]
-        os.remove(self.env.path("clerk_queue.md"))
         b = self.f_number("allocate", "two")[0]
         self.assertEqual((a, b), ("F3\n", "F4\n"))
 

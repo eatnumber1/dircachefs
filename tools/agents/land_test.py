@@ -309,6 +309,72 @@ class LandTest(LandFixture):
     def MERGE(self):
         return self.merge_lane_argv(False)
 
+    HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
+
+    def followup_rows(self, main_ids, branch_ids, edited=()):
+        """main has the followups rows `main_ids`; the branch (rebased onto
+        it, reviewed) adds the rows `branch_ids` and edits those `edited`."""
+        def rows(ids, what):
+            return "".join("%s\t2026-11-08\tx\ty\t%s\topen\n" % (i, what)
+                           for i in ids)
+        path = os.path.join(self.main, "docs/plan/followups.tsv")
+        write(path, self.HEADER + rows(main_ids, "z"))
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-q", "-m", "1.3: rows")
+        git(self.lane, "fetch", "-q", "origin")
+        git(self.lane, "rebase", "-q", "origin/main")
+        write(os.path.join(self.lane, "docs/plan/followups.tsv"),
+              self.HEADER + rows([i for i in main_ids if i not in edited],
+                                 "z") + rows(edited, "changed") +
+              rows(branch_ids, "new"))
+        git(self.lane, "add", "-A")
+        git(self.lane, "commit", "-q", "-m", "1.4: rows")
+        self.review_both()
+
+    def issue(self, *numbers):
+        write(os.path.join(self.dashboard, "f_numbers.issued"),
+              "".join(n + "\n" for n in numbers))
+
+    def test_a_new_followups_row_must_have_an_issued_number(self):
+        # F524: most authors took main's maximum plus one, and F750 was
+        # claimed three times. The allocator's file is the register.
+        self.followup_rows(["F5"], ["F6"])
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed:", err)
+        self.assertIn("F6", err)
+        self.assertIn("f-number allocate", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_new_followups_row_with_an_issued_number_lands(self):
+        self.followup_rows(["F5"], ["F6"])
+        self.issue("F6")
+
+        code, _, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+
+    def test_a_followups_row_whose_number_main_has_is_refused(self):
+        # Two branches took F6; the one that lands second has it twice
+        # after the rebase (the union merge driver keeps both rows).
+        self.followup_rows(["F5", "F6"], ["F6"])
+        self.issue("F6")
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("F6 is on two rows", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_changed_followups_row_needs_no_issued_number(self):
+        self.followup_rows(["F5"], [], edited=["F5"])
+
+        code, _, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+
     def test_success_runs_the_steps_in_order(self):
         code, out, err = self.land()
 

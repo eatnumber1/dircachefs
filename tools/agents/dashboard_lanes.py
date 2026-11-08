@@ -2398,6 +2398,23 @@ def clerk_add(env, words):
     return ""
 
 
+ADD_ROW = re.compile(r"followups\.tsv: add row (F\d+):")
+
+
+def rows_on_main(env, items):
+    """The ids of the add-row items that main's followups.tsv has already.
+    A git failure is no answer, so the item is kept (a duplicate row is
+    caught later by repo_shape and land)."""
+    wanted = {m.group(1) for m in map(ADD_ROW.search, items) if m}
+    if not wanted:
+        return set()
+    try:
+        shown = run_git(env.main_repo, "show", "main:docs/plan/followups.tsv")
+    except (subprocess.CalledProcessError, OSError):
+        return set()
+    return {line.split("\t")[0] for line in shown.split("\n")} & wanted
+
+
 def clerk_drain(env):
     """The clerk brief for the queue, which it empties; "" if it is empty.
 
@@ -2407,6 +2424,16 @@ def clerk_drain(env):
     items = clerk_items(env)
     if not items:
         return ""
+    satisfied = rows_on_main(env, items)
+    if satisfied:
+        # An add-row item for an id main has: the branch carried the row
+        # itself (F524, Brooks's F753).
+        items = [item for item in items
+                 if ADD_ROW.search(item) is None or
+                 ADD_ROW.search(item).group(1) not in satisfied]
+        if not items:
+            os.remove(env.path("clerk_queue.md"))
+            return ""
     lines = [CLERK_BRIEF_HEAD]
     lines += ["%d. %s" % (n, item) for n, item in enumerate(items, 1)]
     lines.append(CLERK_CLOSING)
@@ -2532,12 +2559,12 @@ def f_number_check(env, args):
 
 
 def f_number(env, args):
-    """Allocates the next free F number and queues its followups row.
+    """Allocates the next free F number; the row is the branch's.
 
-    Runs under the dashboard lock, and the clerk item is queued in the same
-    locked call, so two callers never get one number even before the clerk
-    runs. The number is also recorded in f_numbers.issued, where it stays
-    taken for good; rows on main only add to the taken set. Prints the
+    Runs under the dashboard lock, so two callers never get one number. The
+    number is recorded in f_numbers.issued, where it stays taken for good
+    and where land reads it: land refuses a new followups row whose number
+    is not there (F524). Rows on main only add to the taken set. Prints the
     number.
     """
     if args and args[0] == "check":
@@ -2551,7 +2578,9 @@ def f_number(env, args):
     number = "F%d" % (f_number_max(env) + 1)
     with open(env.path(F_ISSUED), "a", encoding="utf-8") as f:
         f.write(number + "\n")
-    clerk_add(env, ["docs/plan/followups.tsv: add row %s: %s" % (number, text)])
+    # The row lands with the author's branch, and land refuses a new row
+    # whose number is not issued here (F524); a clerk item too would add it
+    # a second time.
     return number + "\n"
 
 
