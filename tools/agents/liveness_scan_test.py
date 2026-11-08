@@ -312,7 +312,8 @@ class ScanTest(Fixture):
                          send=lambda to, text: self.sent.append((to, text)),
                          kill=self.killed.append)
 
-    def test_report_goes_to_lamport_once_and_p1_is_killed_once(self):
+    def test_report_goes_to_the_owner_once_and_p1_is_killed_once(self):
+        self.foreman(name="foreman-18")  # Corbato, the owner of P1
         state = self.foreman(unread=[1])
         procs = [drainer(10, state), claude(11, 10)]
         self.run_scan(procs)
