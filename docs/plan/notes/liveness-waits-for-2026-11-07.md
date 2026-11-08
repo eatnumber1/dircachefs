@@ -24,8 +24,8 @@ timer:
 - **P1 held**: waits: the CLI waits for the next message; the drainer waits
   for the CLI to exit after its result. Producer: drainer and CLI, each of the
   other. Shape: a 2-cycle (F534's stuck wakeup).
-- **P2 stale**: waits: none. Producer: none. Shape: not a wait: a producer
-  running old code.
+- **P2 stale**: waits: nothing. Producer: the drainer itself, which
+  delivers but runs old code. Shape: not a wait: no edge to resolve.
 - **P3 undelivered**: waits: a message waits for a drainer. Producer: a
   drainer. Shape: absent producer.
 - **P4 denied**: waits: the foreman waits for an approval. Producer: the
@@ -37,12 +37,16 @@ timer:
   itself waiting.
 - **P7 claimed run**: waits: the foreman waits for a run's completion.
   Producer: the run's process. Shape: absent producer.
-- **deferred (Erlang, STATE.deferred)**: waits: a coordinator waits for a
-  meter reading. Producer: the meter read. Shape: absent producer when
-  deferred_stalled.json exists.
+- **deferred (planned, not built)**: Main's message of 2026-11-07 21:00
+  PST says Erlang's branch `quota-drainer-admission` (lane-29) adds a
+  coordinator state `STATE.deferred` and a file `deferred_stalled.json`
+  for a failed Claude meter read. Nothing in the repository defines them
+  yet; the scan does not read them. As a wait: a coordinator waits for a
+  meter reading, produced by the meter read; absent producer when the
+  stalled file exists.
 
 Answer: **six of seven collapse** (P1, P3, P4, P5, P6, P7), and so does
-Erlang's deferred state. **P2 does not**: a stale drainer waits for nothing;
+the planned deferred state. **P2 does not**: a stale drainer waits for nothing;
 it is a defect of the producer (an old copy of the code), so it stays a
 state predicate beside the graph check.
 
@@ -59,7 +63,9 @@ waits leave no file or process: Liskov waiting for an approval, a foreman
 waiting on a person. The inference for those is P7's regex over the last
 result, which is a guess.
 
-The repository already has the declaration. AGENTS.md says a turn ends only
+The repository already has the declaration. The effort indexes
+(`docs/plan/efforts/tooling/AGENTS.md:37`, `observability/AGENTS.md:46`,
+and the others) say, from Main's ruling of 2026-11-01, that a turn ends only
 when (a) a run is in flight, (b) one line says what blocks the agent, or (c)
 the queue is empty. Make (b) machine-readable: the last result ends with
 `Waiting-on: KIND TARGET`, where KIND is one of:
