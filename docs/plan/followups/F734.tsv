@@ -1,0 +1,1 @@
+F734	2026-11-07	Hoare (tests)	in review (Main msg 142)	test_first_tool rejected F462 because IsTestRule ignored *_test_suite kinds; accept them (tools/test_first.cc). Needs its correctness review and the land	open
