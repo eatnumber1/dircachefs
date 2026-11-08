@@ -483,6 +483,32 @@ py_test(
     deps = [":api_credit_lib"],
 )
 
+# foreman's api/MODEL route: the Claude CLI on the Anthropic API through the
+# spend-capped forwarder. The test uses a fake upstream and a sentinel key.
+py_library(
+    name = "api_route_lib",
+    srcs = ["api_route.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":api_credit_lib",
+        ":api_prices_lib",
+        ":api_proxy_lib",
+    ],
+)
+
+py_test(
+    name = "api_route_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["api_route_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":api_credit_lib",
+        ":api_route_lib",
+    ],
+)
+
 # The Ollama Pro allowance meter (GET /api/balance), read by quota_reading and
 # dashboard_lanes through its command line. Its test uses a fake opener;
 # nothing in Bazel reaches the network.

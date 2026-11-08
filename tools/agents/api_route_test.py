@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: MIT
+"""Tests for api_route.py: foreman's api/MODEL route over api_proxy.py (plan
+step F633). A fake upstream and a sentinel key stand in for the network and
+the real key."""
+
+import datetime
+import http.client
+import json
+import os
+import tempfile
+import unittest
+
+import api_credit
+import api_route
+
+UTC = datetime.timezone.utc
+NOW = datetime.datetime(2026, 11, 8, 12, 0, 0, tzinfo=UTC)
+SENTINEL = "sk-ant-SENTINELKEY-0123456789"
+SSE = (
+    'event: message_start\n'
+    'data: {"type":"message_start","message":{"model":"claude-opus-5-5",'
+    '"usage":{"input_tokens":1000,"output_tokens":1}}}\n\n'
+    'event: message_delta\n'
+    'data: {"type":"message_delta","usage":{"output_tokens":500}}\n\n'
+    'event: message_stop\n'
+    'data: {"type":"message_stop"}\n\n')
+# 1000 * 4 + 500 * 20 = 14000 per million tokens.
+SSE_COST = 0.014
+BODY = {"model": "claude-opus-5-5", "messages": [], "max_tokens": 100}
+
+
+class FakeReply:
+    status = 200
+    content_type = "text/event-stream"
+    headers = {}
+
+    def __init__(self):
+        self.data = SSE.encode()
+
+    def read1(self, size):
+        chunk, self.data = self.data[:size], self.data[size:]
+        return chunk
+
+    def close(self):
+        pass
+
+
+def fake_upstream(method, path, headers, body):
+    return FakeReply()
+
+
+class ModelOfTest(unittest.TestCase):
+
+    def test_the_prefix_names_the_route_and_the_rest_the_model(self):
+        self.assertEqual(api_route.model_of("api/claude-opus-5-5"),
+                         "claude-opus-5-5")
+        self.assertEqual(api_route.model_of(" api/claude-opus-5-5 "),
+                         "claude-opus-5-5")
+
+    def test_any_other_name_is_not_the_route(self):
+        for name in ("claude-opus-5-5", "opencode-go/x", "api/", "api",
+                     "API/claude-opus-5-5", "", None):
+            self.assertIsNone(api_route.model_of(name), name)
+
+
+class RouteCase(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.key = os.path.join(self.dir.name, "anthropic.key")
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+        with open(self.key, "w", encoding="utf-8") as f:
+            f.write(SENTINEL + "\n")
+
+    def route(self, model="claude-opus-5-5", ceiling=100.0, run="run-1"):
+        return api_route.ApiRoute(
+            model, run, os.path.join(self.dir.name, "proxy.log"),
+            ledger=self.ledger, key_file=self.key, ceiling_usd=ceiling,
+            upstream=fake_upstream, now=lambda: NOW)
+
+    def post(self, route):
+        env = route.env()
+        port = int(env["ANTHROPIC_BASE_URL"].rsplit(":", 1)[1])
+        conn = http.client.HTTPConnection("127.0.0.1", port)
+        conn.request("POST", "/v1/messages", body=json.dumps(BODY),
+                     headers={"content-type": "application/json",
+                              "x-api-key": env["ANTHROPIC_API_KEY"]})
+        reply = conn.getresponse()
+        reply.read()
+        conn.close()
+        return reply.status
+
+
+class RefusalTest(RouteCase):
+
+    def test_a_ready_route_is_not_refused(self):
+        self.assertIsNone(self.route().refusal())
+
+    def test_a_model_without_a_price_is_refused(self):
+        self.assertIn("no price", self.route("claude-nope-9").refusal())
+
+    def test_a_poisoned_ledger_is_refused(self):
+        api_credit.poison(self.ledger, "a reply cost more")
+
+        why = self.route().refusal()
+
+        self.assertIn("poisoned", why)
+        self.assertIn("a reply cost more", why)
+
+    def test_a_ledger_at_its_ceiling_is_refused(self):
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 100.0, "old")
+
+        self.assertIn("no credit left", self.route().refusal())
+
+    def test_a_ledger_under_its_ceiling_is_not(self):
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 99.0, "old")
+
+        self.assertIsNone(self.route().refusal())
+
+    def test_an_unreadable_ledger_is_refused(self):
+        with open(self.ledger, "w", encoding="utf-8") as f:
+            f.write("not json\n")
+
+        self.assertIn("cannot", self.route().refusal())
+
+    def test_a_missing_key_file_is_refused_without_reading_it(self):
+        os.remove(self.key)
+
+        self.assertIn("key file", self.route().refusal())
+
+
+class LifecycleTest(RouteCase):
+
+    def test_the_child_environment_names_the_proxy_and_holds_the_token(self):
+        route = self.route()
+        route.start()
+        self.addCleanup(route.stop)
+
+        env = route.env()
+
+        self.assertRegex(env["ANTHROPIC_BASE_URL"],
+                         r"^http://127\.0\.0\.1:\d+$")
+        self.assertEqual(env["ANTHROPIC_API_KEY"], route.proxy.token)
+        self.assertEqual(env["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
+                         api_route.HAIKU)
+        self.assertNotIn(SENTINEL, json.dumps(env))
+
+    def test_a_request_with_the_token_is_charged_to_the_run(self):
+        route = self.route()
+        route.start()
+        self.addCleanup(route.stop)
+
+        self.assertEqual(self.post(route), 200)
+        route.stop()
+
+        self.assertAlmostEqual(route.cost(), SSE_COST)
+        self.assertEqual(api_credit.run_spent(self.ledger, "other"), 0.0)
+
+    def test_stop_ends_the_serving_thread_and_may_be_repeated(self):
+        route = self.route()
+        route.start()
+        thread = route.proxy.thread
+
+        route.stop()
+        route.stop()
+
+        self.assertFalse(thread.is_alive())
+
+    def test_a_route_that_never_started_stops_quietly(self):
+        self.route().stop()
+
+    def test_the_cost_of_a_run_that_sent_nothing_is_zero(self):
+        route = self.route()
+        route.start()
+        route.stop()
+
+        self.assertEqual(route.cost(), 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
