@@ -24,6 +24,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 
 SUPPRESS = "DCFS_LIVENESS_SCAN"
 LAMPORT = "foreman-11"
@@ -295,7 +296,7 @@ def gate_wait(foreman, drainer_owner, procs, locks):
                    evidence, None)
 
 
-def evaluate(foremen, procs, locks, main_info):
+def evaluate(foremen, procs, locks, main_info, now):
     """The findings of one scan: at most one per foreman and predicate."""
     all_drainers = {f.name: drainers_of(f, procs) for f in foremen}
     drainer_owner = {d.pid: name for name, ds in all_drainers.items()
@@ -375,10 +376,10 @@ def resolve(value):
 
 
 def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
-         send, kill):
+         send, kill, now=time.time):
     """One scan under an exclusive flock of the ledger. PROCS, LOCKS and
-    MAIN_INFO are data or callables that read them, called under the lock
-    (the model's observe-after-lock)."""
+    MAIN_INFO and NOW (epoch seconds) are data or callables that read them,
+    called under the lock (the model's observe-after-lock)."""
     with open(ledger_path, "a+", encoding="utf-8") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.seek(0)
@@ -389,7 +390,7 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
         foremen = read_foremen(cache_dir)
         seen_at = {x.name: x.last_offset for x in foremen}
         findings = evaluate(foremen, resolve(procs), resolve(locks),
-                            resolve(main_info))
+                            resolve(main_info), resolve(now))
         confirmed, new = confirm(findings, ledger)
         for finding in confirmed:
             key = f"{finding.foreman}|{finding.predicate}"
@@ -605,7 +606,7 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.dry_run:
         findings = evaluate(read_foremen(args.cache_dir), read_procs(),
-                            read_locks(), read_main_info())
+                            read_locks(), read_main_info(), time.time())
         json.dump([f._asdict() for f in findings], sys.stdout, indent=1)
         sys.stdout.write("\n")
         return 0

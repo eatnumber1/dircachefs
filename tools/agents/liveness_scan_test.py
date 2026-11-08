@@ -29,6 +29,10 @@ COMPLY = "foreman_session: comply refusal rule-no-bash-bazel-cache, " \
          "turn continues"
 
 
+# The scan's clock in the tests: 1000 seconds after the default unread_at.
+NOW = 5000
+
+
 def drainer(pid, state, path=MAIN, start=2000.0):
     return Proc(pid, 1, start, ["python3", "-I", path, state,
                                 "--drain-fd", "5"], ticks=int(start))
@@ -82,9 +86,9 @@ class Fixture(unittest.TestCase):
                  (newer if turns_newer else older,) * 2)
         return state
 
-    def evaluate(self, procs, locks=(), mtime=MAIN_MTIME):
+    def evaluate(self, procs, locks=(), mtime=MAIN_MTIME, now=NOW):
         return scan.evaluate(scan.read_foremen(self.dir), procs, locks,
-                             scan.MainInfo(MAIN, mtime))
+                             scan.MainInfo(MAIN, mtime), now)
 
     def found(self, procs, predicate, **kw):
         return [f for f in self.evaluate(procs, **kw)
