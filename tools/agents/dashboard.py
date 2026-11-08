@@ -1457,8 +1457,8 @@ def questions_from_followups(rows):
     HH:MM: <answer>` (the time not before the asked time), partial when the
     status is `open: partial: <text>`, and open when it is `open` or empty.
     A row closed any other way (superseded, obsolete) is not listed. A
-    marked row that does not fit raises ValueError naming its id: a dropped question would be
-    one russ never sees.
+    marked row that does not fit raises ValueError naming its id: a dropped
+    question would be one russ never sees.
     """
     found = []
     for row in rows:
