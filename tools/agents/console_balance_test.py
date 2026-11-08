@@ -440,7 +440,9 @@ class AuditCommandTest(unittest.TestCase):
         return dict(REPLY, promo_tranches=[promo])
 
     def audit(self, left_cents=None, error=None, body=None):
-        self.minute += 1
+        # Audits are an hour apart: the ledger is quiet for each
+        # (api_credit.quiet).
+        self.minute += 60
         now = self.NOW + datetime.timedelta(minutes=self.minute)
 
         def opener(request, timeout):
@@ -456,9 +458,10 @@ class AuditCommandTest(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def spend(self, dollars):
-        api_credit.reserve(self.ledger, self.NOW, "m", 1.0, "r",
+        when = self.NOW + datetime.timedelta(minutes=self.minute + 1)
+        api_credit.reserve(self.ledger, when, "m", 1.0, "r",
                            "k%f" % dollars)
-        api_credit.record(self.ledger, self.NOW, "m", dollars, "r",
+        api_credit.record(self.ledger, when, "m", dollars, "r",
                           settles="k%f" % dollars)
 
     def test_the_first_audit_is_a_baseline(self):

@@ -1235,6 +1235,16 @@ class ReserveTest(ProxyCase):
         self.assertIn("remove", text)
         self.assertEqual(self.upstream.requests, [])
 
+    def test_a_reason_the_proxy_does_not_know_still_refuses(self):
+        proxy = self.start(ceiling=100.0)
+        with mock.patch.object(api_credit, "admissible",
+                               return_value="something new"):
+            status, text = self.post(proxy)
+
+        self.assertEqual(status, 403)
+        self.assertIn("something new", text)
+        self.assertEqual(self.upstream.requests, [])
+
     def test_the_measuring_marker_admits_the_measurement_run(self):
         proxy = self.start(ceiling=100.0)
         with open(self.ledger + api_credit.MEASURING_SUFFIX, "w",

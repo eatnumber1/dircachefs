@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -195,6 +196,27 @@ class MeasuredTest(unittest.TestCase):
 
         self.assertIsNone(
             api_credit.admissible(self.ledger, 100_000_000, 0, 1_000_000))
+
+    def test_a_forgotten_marker_expires(self):
+        # Opus r7: a marker left behind must not open api/ for good.
+        marker = self.ledger + api_credit.MEASURING_SUFFIX
+        with open(marker, "w", encoding="utf-8"):
+            pass
+        old = time.time() - api_credit.MEASURING_MAX_SECONDS - 60
+        os.utime(marker, (old, old))
+
+        self.assertEqual(
+            api_credit.admissible(self.ledger, 100_000_000, 0, 1_000_000),
+            "unmeasured")
+        self.assertIn("expired", api_credit.unmeasured_text(self.ledger))
+
+    def test_only_a_dated_measurement_opens_admission(self):
+        for value in ("", "yesterday", 20261109, True, ["2026-11-09"]):
+            with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
+                                   value):
+                self.assertEqual(api_credit.admissible(
+                    self.ledger, 100_000_000, 0, 1_000_000), "unmeasured",
+                    repr(value))
 
     def test_a_measured_lag_opens_admission(self):
         with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",

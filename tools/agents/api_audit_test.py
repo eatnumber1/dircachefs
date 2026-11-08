@@ -63,9 +63,9 @@ class AuditTest(AuditCase):
         self.baseline()
         self.spend(1.0, bound=True)
 
-        first = self.audit(FULL - 20 * CENT, 2)
-        self.spend(0.0, minute=3)
-        second = self.audit(FULL - 40 * CENT, 4)
+        first = self.audit(FULL - 20 * CENT, 40)
+        self.spend(0.0, minute=41)
+        second = self.audit(FULL - 40 * CENT, 80)
 
         self.assertEqual((first.status, second.status), ("ok", "ok"))
         self.assertIsNone(api_credit.poisoned(self.ledger))
@@ -73,19 +73,19 @@ class AuditTest(AuditCase):
     def test_what_a_bound_row_hid_is_used_up_by_the_drops_it_explains(self):
         self.baseline()
         self.spend(1.0, bound=True)
-        self.assertEqual(self.audit(FULL - 20 * CENT, 2).status, "ok")
+        self.assertEqual(self.audit(FULL - 20 * CENT, 40).status, "ok")
 
-        verdict = self.audit(FULL - 110 * CENT, 3)
+        verdict = self.audit(FULL - 110 * CENT, 41)
 
         self.assertEqual(verdict.status, "poisoned")
 
     def test_slack_a_bound_row_left_unused_expires_after_an_audit(self):
         self.baseline()
         self.spend(1.0, bound=True)
-        self.assertEqual(self.audit(FULL, 2).status, "ok")
-        self.assertEqual(self.audit(FULL, 3).status, "ok")
+        self.assertEqual(self.audit(FULL, 40).status, "ok")
+        self.assertEqual(self.audit(FULL, 41).status, "ok")
 
-        verdict = self.audit(FULL - 50 * CENT, 4)
+        verdict = self.audit(FULL - 50 * CENT, 42)
 
         self.assertEqual(verdict.status, "poisoned")
 
@@ -108,7 +108,7 @@ class AuditTest(AuditCase):
         self.baseline()
         self.spend(0.1908)
 
-        verdict = self.audit(FULL - 20 * CENT, 2)
+        verdict = self.audit(FULL - 20 * CENT, 40)
 
         self.assertEqual(verdict.status, "ok")
         self.assertIsNone(api_credit.poisoned(self.ledger))
@@ -120,7 +120,7 @@ class AuditTest(AuditCase):
         self.baseline()
         self.spend(0.19)
 
-        self.assertEqual(self.audit(FULL - 20 * CENT, 2).status, "ok")
+        self.assertEqual(self.audit(FULL - 20 * CENT, 40).status, "ok")
 
     def test_a_drop_over_a_cent_more_than_the_cost_poisons_the_route(self):
         self.baseline()
@@ -196,7 +196,7 @@ class AuditTest(AuditCase):
         self.spend(5.0, minute=0)
         self.baseline(FULL - 500 * CENT, minute=1)
 
-        self.assertEqual(self.audit(FULL - 500 * CENT, 2).status, "ok")
+        self.assertEqual(self.audit(FULL - 500 * CENT, 40).status, "ok")
 
     def test_a_new_window_starts_a_new_baseline(self):
         self.baseline()
@@ -289,13 +289,26 @@ class JudgementTest(AuditCase):
 
         self.assertEqual(self.audit(FULL, 2).status, "busy")
 
+    def test_an_ok_audit_within_the_settle_time_is_not_taken(self):
+        # Opus r7: a lagged reading as the baseline makes the next drop
+        # larger than the ledger's cost.
+        self.baseline()
+        self.spend(0.30)
+
+        verdict = self.audit(FULL - 30 * CENT, 2)
+
+        self.assertEqual(verdict.status, "busy")
+        self.assertEqual(self.audit(FULL - 30 * CENT, 40).status, "ok")
+
     def test_a_cost_after_the_reading_is_not_judged_against_it(self):
         self.baseline()
         self.spend(5.0, minute=5)
 
         verdict = self.audit(FULL, 2)
 
-        self.assertEqual(verdict.status, "ok")
+        # Not judged against it, and not quiet either: a row dated after
+        # the reading keeps the ledger from being still before it.
+        self.assertEqual(verdict.status, "busy")
 
     def test_the_last_verdict_is_kept_and_named_in_the_refusal(self):
         for _ in range(api_audit.MAX_UNAUDITED):
