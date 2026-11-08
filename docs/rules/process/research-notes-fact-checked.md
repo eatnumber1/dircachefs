@@ -42,6 +42,9 @@ claim with no citation is `not supported`. It lands only after
    or `cannot tell`, changing nothing; it recomputes each `COMPUTED` figure
    instead of looking for a page.
 
+These are in addition to the review every change gets ([reviewed
+slices](/docs/rules/process/reviewed-slices.md)); they replace no part of it.
+
 The fact-checker starts after `research_check.py` has passed, so it checks what
 a program cannot: whether the cited page or lines say what the claim says. A
 fact-checker of a note that cites the web runs on a route that can fetch pages
