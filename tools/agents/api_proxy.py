@@ -931,6 +931,16 @@ class Proxy:
             left = api_credit.remaining_micro(self.ledger, self.now())
         except api_credit.CreditError:
             return None, (503, "the credit ledger is unreadable: refused")
+        try:
+            mine = api_credit.run_spent_locked(self.ledger, self.run)
+        except api_credit.CreditError:
+            return None, (503, "the credit ledger is unreadable: refused")
+        if round(mine * 1e6) + reservation.micro > api_credit.RUN_MAX_MICRO:
+            return None, (403, (
+                "API run limit reached: this run has spent or reserved "
+                "$%.2f and this request reserves $%.2f of the $%.2f a run "
+                "may use" % (mine, reservation.usd,
+                             api_credit.RUN_MAX_MICRO / 1e6)))
         if left - reservation.micro < api_credit.MARGIN_MICRO:
             return None, (403, (
                 "API credit exhausted: $%.2f left by the Console's reading "

@@ -48,9 +48,11 @@ wrong about the spend only by the mispricing of the runs not yet audited,
 and by the cent each of the audit's two readings is off. So MARGIN_MICRO is
 MAX_UNAUDITED runs x RUN_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = 3 x $10 x 5%
 + 2 x $0.01 = $1.52 (Main, 2026-11-08: derive it, do not keep $10 by habit).
-RUN_MAX_MICRO and MISPRICE are assumptions: the runs so far cost $0.11 to
-$0.63 and nothing caps one, so $10 is a guess, not a bound; the three real
-calls showed no premium beyond a cent over $0.63 (about 1.6%), against 5%.
+RUN_MAX_MICRO is enforced: the proxy refuses a request that would take its
+run past it (403, "run limit"), under the same flock as the admission. It
+and MISPRICE are chosen, not measured: the runs so far cost $0.11 to $0.63,
+and the three real calls showed no premium beyond a cent over $0.63 (about
+1.6%), against 5%.
 
 Poisoned: when a reply used what the price table lacks, when a reply costs
 (or could cost) more than its reserve, or when a ledger write fails, the
@@ -79,7 +81,7 @@ LEDGER = "~/.cache/dcfs/anthropic_api_ledger.jsonl"
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # What admission keeps back of the Console's reading, derived in the module
 # docstring ("The margin"); api_audit_test.MarginTest checks the sum.
-# RUN_MAX_MICRO and MISPRICE are chosen, not measured.
+# RUN_MAX_MICRO (enforced by api_proxy) and MISPRICE are chosen, not measured.
 RUN_MAX_MICRO = 10_000_000
 MISPRICE = 0.05
 MARGIN_MICRO = 1_520_000
@@ -376,15 +378,20 @@ def run_spent(path, run):
     the read, and read_rows checks every row first, so a bad row is a
     CreditError."""
     with locked(path, shared=True):
-        read_rows(path)
-        try:
-            with open(path, encoding="utf-8") as f:
-                rows = [json.loads(line) for line in f]
-        except FileNotFoundError:
-            return 0.0
-        except (OSError, ValueError) as e:
-            raise CreditError(
-                "cannot read %s: %s" % (path, type(e).__name__)) from None
+        return run_spent_locked(path, run)
+
+
+def run_spent_locked(path, run):
+    """run_spent under the caller's lock on the ledger."""
+    read_rows(path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f]
+    except FileNotFoundError:
+        return 0.0
+    except (OSError, ValueError) as e:
+        raise CreditError(
+            "cannot read %s: %s" % (path, type(e).__name__)) from None
     mine = [row for row in rows if row.get("run") == run]
     settled = {row["settles"] for row in mine if row.get("settles")}
     return float(sum(
