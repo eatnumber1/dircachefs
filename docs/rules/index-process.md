@@ -21,10 +21,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Dispatch into the lanes through setup_lane.py; never a fresh clone per job.
   [process](/docs/rules/process/warm-lanes-only.md)
 - A fleet service, one that reads or writes state shared across lanes or
-  enforces rules on other agents, runs from the main checkout only; a change
-  under work runs from its lane only; each service refuses to start from the
-  wrong place (russ, 2026-11-07, on Main's proposal: "I agree with your
-  suggestion"). [process](/docs/rules/process/fleet-services-run-from-main.md)
+  enforces rules on other agents, runs from main only; a change under work runs
+  from its lane only; each service refuses to start from the wrong place (russ,
+  2026-11-07, on Main's proposal: "I agree with your suggestion").
+  [process](/docs/rules/process/fleet-services-run-from-main.md)
 - Dispatch, report, review and merge procedure.
   [process](/docs/rules/process/dispatch-prompt.md),
   [process](/docs/rules/process/agent-report.md),
