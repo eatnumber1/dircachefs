@@ -147,21 +147,34 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
     `granted_micro` granted, under one flock. The reading is written first
     and the window after it, each whole or not at all. A reading older than
     the one held changes nothing, the window included, and returns None;
-    otherwise it returns True. A higher reading than the last is taken as
-    it is: the Console is the authority for the balance."""
+    otherwise it returns True. Within a window a reading is held to what the
+    previous one and the ledger leave (below)."""
     if not start < end:
         raise CreditError("the window does not end after it starts")
     if read_at.utcoffset() is None:
         raise TypeError("read_at has no UTC offset")
     when = read_at.astimezone(UTC).replace(microsecond=0)
     with locked(path):
-        read_rows(path)
+        costs, _, _ = read_rows(path)
         try:
             held = reading(path)
         except CreditError:
             held = None
         if held and when < held[1]:
             return None
+        try:
+            same_window = window(path)[0] == start
+        except CreditError:
+            same_window = False
+        if held and same_window:
+            # The promotion only falls within its window, and the Console
+            # can lag a run's last costs: a reading never raises what is
+            # left above the held one less the costs the ledger records
+            # since it, so a lagged reading cannot erase a cost from both
+            # counts. A reading of a new window is taken as it is.
+            since = sum(round(cost * 1e6) for taken, cost in costs
+                        if held[1] <= taken < when)
+            left_micro = max(0, min(left_micro, held[0] - since))
         body = {"left_micro": left_micro, "read_at": format_time(when)}
         if granted_micro is not None:
             body["granted_micro"] = granted_micro
