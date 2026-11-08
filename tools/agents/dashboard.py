@@ -1466,7 +1466,7 @@ def parse_open_questions(text):
     rows = []
     for lineno, line in enumerate(lines[start + 2:], start + 3):
         if not line.startswith("|"):
-            continue
+            break
         cells = [c.strip() for c in line.strip().strip("|").split(" | ")]
         if len(cells) != 4:
             raise ValueError("line %d: %d cells, want 4" % (lineno, len(cells)))
