@@ -86,7 +86,8 @@ CONSTANTS
                  \* "inlineTurn", "ackFirst", "noKill", "noTurnLock",
                  \* "lockPassed", "lockNotInherited", "noMark",
                  \* "renameOverwrites", "noSeqLock", "linkAfterUnlock",
-                 \* "wakeNoLock", "noStream", "closeIdle"
+                 \* "wakeNoLock", "noStream", "closeIdle",
+                 \* "noReadingWake"
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
@@ -121,6 +122,10 @@ VARIABLES
     stray,      \* lockPassed: a process a turn started holds the lock
     rechecks,   \* drainers that released the lock and list once more
     retries,    \* drainers that found a message then and try the lock
+    deferred,   \* STATE.deferred exists: admission refused a batch and the
+                \* messages were left queued (Defer)
+    woken,      \* a Claude reading has come since the refusal (Reading)
+    defers,     \* refusals so far (bounded by MaxDefers)
     sendHold,   \* the senders holding the session lock
     wakeHold,   \* wakeNoLock only: a lockless wake, "idle", "live" (its turn
                 \* runs, holding no lock) or "spent" (one is modelled, F539)
@@ -133,7 +138,7 @@ VARIABLES
 
 senderVars == <<spc, sidx, spick, counter, seqHold>>
 drainerVars == <<dpc, batch, tags, ai, live, closed, timer>>
-releasedVars == <<rechecks, retries>>
+releasedVars == <<rechecks, retries, deferred, woken, defers>>
 lockVars == <<sendHold, drainHold, wakeHold>>
 ghostVars == <<published, returned, prior, named>>
 vars == <<inbox, mark, got, orphans, stray, crashes, senderVars, drainerVars,
@@ -166,6 +171,7 @@ Init ==
     /\ live = [d \in Slots |-> FALSE] /\ orphans = 0 /\ stray = FALSE
     /\ closed = [d \in Slots |-> FALSE] /\ timer = [d \in Slots |-> FALSE]
     /\ rechecks = 0 /\ retries = 0
+    /\ deferred = FALSE /\ woken = FALSE /\ defers = 0
     /\ sendHold = {} /\ drainHold = {} /\ wakeHold = "idle" /\ crashes = 0
     /\ published = {} /\ returned = {} /\ prior = [m \in Msgs |-> {}]
     /\ named = [m \in Msgs |-> 0]
@@ -319,15 +325,58 @@ List(d) ==
     /\ IF inbox = {} \/ (live[d] /\ closed[d])
        THEN /\ dpc' = [dpc EXCEPT ![d] = IF live[d] THEN "wait"
                                          ELSE "release"]
-            /\ UNCHANGED <<mark, batch, tags>>
+            /\ UNCHANGED <<mark, batch, tags, deferred>>
        ELSE /\ batch' = [batch EXCEPT ![d] = Sorted(inbox)]
             /\ tags' = [tags EXCEPT ![d] = NamesIn(inbox) \cap mark]
             /\ mark' = NamesIn(inbox)
+            /\ deferred' = FALSE
             /\ dpc' = [dpc EXCEPT ![d] = IF Bug = "ackFirst" THEN "ack"
                                          ELSE IF live[d] THEN "stream"
                                          ELSE "read"]
-    /\ UNCHANGED <<releasedVars, inbox, got, orphans, stray, crashes,
-                   senderVars, ai, live, closed, timer, lockVars, ghostVars>>
+    /\ UNCHANGED <<rechecks, retries, woken, defers, inbox, got, orphans,
+                   stray, crashes, senderVars, ai, live, closed, timer,
+                   lockVars, ghostVars>>
+
+\* Admission refuses the batch the drainer listed (a pool over its budget):
+\* the messages stay queued, no mark is written, and the drainer ends at
+\* once, with no second listing (foreman_session.py, drain_held), leaving
+\* STATE.deferred. A message that lands later finds the lock free and its
+\* drainer asks admission again. At most MaxDefers refusals are modelled:
+\* admission admits once a reading has changed what it sees.
+MaxDefers == 1
+Defer(d) ==
+    /\ dpc[d] = "list" /\ inbox # {} /\ ~(live[d] /\ closed[d])
+    /\ ~live[d] /\ defers < MaxDefers
+    /\ deferred' = TRUE /\ woken' = FALSE /\ defers' = defers + 1
+    /\ drainHold' = drainHold \ {d}
+    /\ dpc' = [dpc EXCEPT ![d] = "off"]
+    /\ UNCHANGED <<rechecks, retries, inbox, mark, got, orphans, stray,
+                   crashes, senderVars, batch, tags, ai, live, closed, timer,
+                   sendHold, wakeHold, ghostVars>>
+
+\* A new Claude reading (dashboard_lanes.py quota, run by the 15-minute
+\* systemd timer, so with no session stopping) and the sweep that follows
+\* the refresh (dashboard_lanes.py sweep-deferred) re-check the deferred
+\* coordinators: they sweep them. It stands for the reading and is enabled
+\* whatever else is running, since a reading that only came when some
+\* session stops would not come while every session is deferred. Under
+\* noReadingWake nothing sweeps on it.
+Reading ==
+    /\ Bug # "noReadingWake"
+    /\ deferred /\ ~woken /\ woken' = TRUE
+    /\ UNCHANGED <<rechecks, retries, deferred, defers, inbox, mark, got,
+                   orphans, stray, crashes, senderVars, drainerVars,
+                   lockVars, ghostVars>>
+
+\* The sweep that follows a reading: it tries the lock and drains the
+\* deferred coordinator, whose drainer asks admission again.
+WakeDeferred ==
+    /\ deferred /\ woken /\ inbox # {} /\ LockFree /\ FreeSlots # {}
+    /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
+    /\ drainHold' = {NewSlot}
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, batch, tags, ai, live, closed, timer, sendHold,
+                   wakeHold, ghostVars>>
 
 \* The drainer's child takes the turn lock, fcntl(F_SETLKW), which waits
 \* while an older CLI holds it, and execs the CLI, which keeps it: record
@@ -501,16 +550,16 @@ Release(d) ==
     /\ dpc' = [dpc EXCEPT ![d] = "off"]
     /\ rechecks' = rechecks + (IF Bug = "noRecheck" THEN 0 ELSE 1)
     /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars, batch,
-                   tags, ai, live, closed, timer, retries, sendHold,
-                   wakeHold, ghostVars>>
+                   tags, ai, live, closed, timer, retries, deferred, woken,
+                   defers, sendHold, wakeHold, ghostVars>>
 
 \* List the inbox once more; exit if it is empty.
 Recheck ==
     /\ rechecks > 0
     /\ rechecks' = rechecks - 1
     /\ retries' = retries + (IF inbox = {} THEN 0 ELSE 1)
-    /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars,
-                   drainerVars, lockVars, ghostVars>>
+    /\ UNCHANGED <<deferred, woken, defers, inbox, mark, got, orphans, stray,
+                   crashes, senderVars, drainerVars, lockVars, ghostVars>>
 
 \* flock(LOCK_EX|LOCK_NB) again and drain; if it fails, the holder drains.
 Retry ==
@@ -521,8 +570,8 @@ Retry ==
             /\ dpc' = [dpc EXCEPT ![NewSlot] = "list"]
        ELSE UNCHANGED <<drainHold, dpc>>
     /\ UNCHANGED <<inbox, mark, got, orphans, stray, crashes, senderVars, batch,
-                   tags, ai, live, closed, timer, rechecks, sendHold,
-                   wakeHold, ghostVars>>
+                   tags, ai, live, closed, timer, rechecks, deferred, woken,
+                   defers, sendHold, wakeHold, ghostVars>>
 
 \* The drainer dies; the kernel closes its files, which frees the session
 \* lock (exit_files), before it sends its CLI the SIGKILL (exit_notify), so
@@ -549,8 +598,8 @@ CrashReleased ==
     /\ \/ rechecks > 0 /\ rechecks' = rechecks - 1 /\ UNCHANGED retries
        \/ retries > 0 /\ retries' = retries - 1 /\ UNCHANGED rechecks
     /\ crashes' = crashes + 1
-    /\ UNCHANGED <<inbox, mark, got, orphans, stray, senderVars, drainerVars,
-                   lockVars, ghostVars>>
+    /\ UNCHANGED <<deferred, woken, defers, inbox, mark, got, orphans, stray,
+                   senderVars, drainerVars, lockVars, ghostVars>>
 
 \* An orphan turn ends: its SIGKILL lands, or the CLI ends it first; the
 \* kernel frees the turn lock. Weakly fair, for the kill, except under
@@ -596,7 +645,8 @@ InSend(s) ==
     \/ Spawn(s) \/ Finish(s)
 SenderStep(s) == Begin(s) \/ InSend(s)
 DrainerStep(d) ==
-    List(d) \/ Read(d) \/ Ack(d) \/ Clear(d) \/ Wait(d) \/ Release(d)
+    List(d) \/ Defer(d) \/ Read(d) \/ Ack(d) \/ Clear(d) \/ Wait(d)
+    \/ Release(d)
     \/ Relist(d) \/ Stream(d) \/ Unstream(d) \/ Echo(d) \/ EchoLost(d)
     \/ CloseStdin(d)
 Next ==
@@ -604,7 +654,7 @@ Next ==
     \/ \E d \in Slots : DrainerStep(d) \/ TurnEnd(d) \/ CrashDrainer(d)
                          \/ Schedule(d) \/ Wake(d) \/ CliExit(d)
     \/ Recheck \/ Retry \/ CrashReleased \/ OrphanEnd \/ RedriveStep
-    \/ WakeStart \/ WakeEnd
+    \/ WakeStart \/ WakeEnd \/ Reading \/ WakeDeferred
 Spec == Init /\ [][Next]_vars
 \* Every process that can take a step takes it; crashes need not happen.
 \* RedriveStep stands for the calls that try the lock while messages wait
@@ -617,6 +667,7 @@ FairSpec ==
     /\ WF_vars(Recheck) /\ WF_vars(Retry)
     /\ Bug # "noKill" => WF_vars(OrphanEnd)
     /\ WF_vars(RedriveStep) /\ WF_vars(WakeEnd)
+    /\ WF_vars(Reading) /\ WF_vars(WakeDeferred)
 \* A turn that holds a wakeup for ever (F534) is a CLI that keeps
 \* rescheduling: Wake is not fair, so the wakeup may stay for ever, and
 \* stdin stays open for the messages that land.
@@ -646,6 +697,7 @@ TypeOK ==
     /\ live \in [Slots -> BOOLEAN] /\ orphans \in 0..MaxCrashes
     /\ stray \in BOOLEAN
     /\ rechecks \in Nat /\ retries \in Nat
+    /\ deferred \in BOOLEAN /\ woken \in BOOLEAN /\ defers \in 0..MaxDefers
     /\ sendHold \subseteq Senders /\ drainHold \subseteq Slots
     /\ wakeHold \in {"idle", "live", "spent"}
     /\ crashes \in 0..MaxCrashes
@@ -690,7 +742,9 @@ SendNeverBlocks == \A s \in Senders :
 Quiet == /\ \A s \in Senders : spc[s] \in {"idle", "clash", "dead"}
          /\ \A d \in Slots : dpc[d] = "off" /\ wakeHold # "live"
          /\ rechecks = 0 /\ retries = 0
-NothingStranded == crashes = 0 /\ Quiet => inbox = {}
+NothingStranded == crashes = 0 /\ Quiet => inbox = {} \/ deferred
+\* A refused batch is not stranded: a reading sweeps it.
+DeferredIsWoken == deferred ~> ~deferred
 EveryMessageRead == \A m \in Msgs : m \in published ~> m \in ReadMsgs
 \* A witness: it says a message is never read again as one that may repeat;
 \* its test expects TLC to find that it is.

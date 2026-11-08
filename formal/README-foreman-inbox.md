@@ -269,6 +269,7 @@ second listing are enough.
 | `SendNeverBlocks` | a send's step can be taken now, or it waits for the sequence lock another send holds | all |
 | `NothingStranded` | with no crash, no message waits once no send and no drainer runs | all |
 | `OneMessagePerName`, `TypeOK` | the shapes | all |
+| `DeferredIsWoken` | a batch admission refused (`Defer`: the messages stay queued, the drainer ends) is drained again once a Claude reading has come (`Reading`, then `WakeDeferred`); `NothingStranded` lets a deferred inbox stand | `MC_foreman_inbox{,_crash}.cfg` |
 | `EveryMessageRead` | every linked message is read, if every process runs and, after a crash, a later call tries the lock; with `Timers` also while a turn never ends (a wakeup the CLI keeps) | `MC_foreman_inbox{,_crash,_stream}.cfg` |
 
 `got`, the sequence of what the coordinator read, is the total order per
@@ -305,6 +306,10 @@ With `MC_foreman_inbox.cfg`:
   F534). The CLI lives on with stdin closed, and a message that lands after
   is never read: `EveryMessageRead` fails.
 
+- `noReadingWake` (control `MC_foreman_inbox.cfg`): admission refused a batch
+  and a new Claude reading (`dashboard_lanes.py quota` and its `sweep_deferred`)
+  sweeps nothing, so a quiet inbox is never drained: `DeferredIsWoken` fails.
+  Admission-refused batches are modelled at most `MaxDefers` times (1).
 - `blockingSend`: the send waits on `flock(LOCK_EX)` of the session lock, as
   today. `SendNeverBlocks` fails.
 - `inlineTurn`: the send that gets the lock runs the drain itself and returns
