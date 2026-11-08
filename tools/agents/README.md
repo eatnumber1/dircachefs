@@ -2621,7 +2621,8 @@ whose `what` starts with the marker `russ asks (YYYY-MM-DD HH:MM): ` and
 then the question; its owner is who must answer or act. It is answered when
 its status is `done: answered YYYY-MM-DD HH:MM: <answer>`, partial when the
 status is `open: partial: <text>`, and open when it is `open` or empty;
-a row closed any other way (superseded, obsolete) is not listed. The section lists
+a row closed any other way (superseded, obsolete) is not listed.
+The section lists
 the rows newest first, each with its state, the time it was answered and
 the answer. A marked row that does not fit fails the collector, which keeps
 the last good rows (named in `stale`) and adds an error line naming the
