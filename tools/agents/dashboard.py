@@ -1495,7 +1495,7 @@ def collect_questions(env, state):
     """russ's questions and their answers, from the follow-up rows."""
     rows, problems = followups.parse(read_plan_file(env, "followups.tsv"))
     if problems:
-        raise ValueError("; ".join(problems[:3]))
+        raise ValueError("followups.tsv: " + "; ".join(problems[:3]))
     return questions_from_followups(rows)
 
 
