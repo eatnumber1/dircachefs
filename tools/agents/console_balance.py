@@ -166,7 +166,13 @@ def parse_balance(text):
         raise BalanceError("the promotional amounts do not add up")
     if not RESET_RE.fullmatch(first):
         raise BalanceError("expires_at is not a UTC time")
-    if grant is None or grant.group(1) + "Z" >= first:
+    try:
+        granted_at = (None if grant is None
+                      else api_credit.parse_time(grant.group(1) + "Z"))
+        expires = api_credit.parse_time(first)
+    except ValueError:
+        raise BalanceError("a time of the reply is not a date") from None
+    if granted_at is None or granted_at >= expires:
         raise BalanceError("granted_at is not a UTC time before expires_at")
     return {"used_pct": 100.0 * (granted - left) / granted, "left": left,
             "left_micro": left_minor * 10_000, "granted": granted,
@@ -211,8 +217,11 @@ def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
             api_credit.write_window(
                 ledger, api_credit.parse_time(reading["granted_at"]),
                 api_credit.parse_time(reading["resets"]))
+            # Against the gates' own ceiling, not this grant: the proxy and
+            # the route admit up to api_credit.CREDIT_USD, so a grant below
+            # it must lower what they believe is left.
             correction = api_credit.reconcile(
-                ledger, reading["left_micro"], when, reading["granted"])
+                ledger, reading["left_micro"], when, api_credit.CREDIT_USD)
         except (api_credit.CreditError, OSError) as e:
             stderr.write("console_balance: cannot record: %s\n" % e)
             return 1

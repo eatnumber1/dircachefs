@@ -1775,8 +1775,9 @@ the window ending where the month line says), with `starts`, the tranche's
 grant, as the row's window start; `quota_reading.py` prints it. A pool shows
 it when `pools.toml` names it with `meter = "console_balance"` and
 `reading = "Anthropic API credit"`; the dashboard then takes its window from
-the reading, not from `window_days`. An expired session drops the row and
-says SESSION EXPIRED on stderr; the row is never carried forward.
+the reading, not from `window_days`. An expired session adds no row and
+says SESSION EXPIRED on stderr; a row `quota.json` already holds stays, as
+with every meter, and ages by the file's own reading time.
 
 ## stale_branches
 
@@ -3352,8 +3353,10 @@ on no `model_chain` default chain.
   the forwarder reads.
 - The run is refused (exit 2) before anything starts when the model has no
   price in `api_prices.py`, the key file is missing, the credit ledger is
-  poisoned (`api_credit.py`, "Poisoned") or the credit period's spend has
-  reached the ceiling (`api_credit.CREDIT_USD`).
+  poisoned (`api_credit.py`, "Poisoned"), the credit's window is unknown
+  (no `console_balance.py read --record` yet, or the time is outside the
+  recorded window) or the window's spend has reached the ceiling
+  (`api_credit.CREDIT_USD`).
 - The forwarder stops when the run ends, on an error and on SIGTERM; `stop`
   waits for each request in flight to be charged, so the run's cost is
   complete. That cost is read back from the ledger (`api_credit.run_spent`)

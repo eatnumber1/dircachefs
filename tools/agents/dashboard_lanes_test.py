@@ -1928,7 +1928,7 @@ class QuotaCommandTest(Fixture):
         self.assertEqual(len(lines), 1)
         self.assertIn("ollama_meter.py", lines[0])
 
-    def test_an_expired_console_session_drops_only_its_row_and_says_so(self):
+    def test_an_expired_console_session_adds_no_row_and_says_so(self):
         self.console_fail = True
         err = io.StringIO()
         dashboard_lanes.main(
@@ -1940,6 +1940,24 @@ class QuotaCommandTest(Fixture):
         self.assertNotIn("Anthropic API credit", pools)
         self.assertIn("Ollama Pro month", pools)
         self.assertIn("SESSION EXPIRED", err.getvalue())
+
+    def test_an_earlier_console_row_stays_when_the_session_expires(self):
+        # As with every meter: quota.json keeps the row it holds; its age is
+        # the file's own reading time.
+        os.makedirs(os.path.dirname(self.env.path("quota.json")),
+                    exist_ok=True)
+        with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:
+            json.dump([{"pool": "Anthropic API credit", "used_pct": 1.0,
+                        "resets": "2026-12-10T00:00:00Z",
+                        "starts": "2026-11-07T01:46:14Z"}], f)
+        self.console_fail = True
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=io.StringIO(), env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            rows = {r["pool"]: r for r in json.load(f)}
+        self.assertEqual(rows["Anthropic API credit"]["used_pct"], 1.0)
 
     def test_the_consoles_row_carries_where_its_window_began(self):
         dashboard_lanes.main(

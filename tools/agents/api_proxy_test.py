@@ -39,6 +39,30 @@ SSE = (
 SSE_COST = 0.064
 BODY = {"model": "claude-opus-5-5", "messages": [], "max_tokens": 10000}
 
+_HOME = None
+
+
+def setUpModule():
+    """HOME is a temporary directory, so no default path of the credit
+    ledger (api_credit.LEDGER) reaches the real one: a test that forgets
+    `--ledger` writes here, and tearDownModule fails it."""
+    global _HOME
+    _HOME = tempfile.TemporaryDirectory()
+    patcher = mock.patch.dict(os.environ, {"HOME": _HOME.name})
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
+def tearDownModule():
+    try:
+        made = os.listdir(_HOME.name)
+        if made:
+            raise AssertionError(
+                "a test wrote under the default HOME: %r" % made)
+    finally:
+        _HOME.cleanup()
+
+
 
 def reserve_of(body, overhead=0):
     """A request's reserve by the documented formula, typed out here:
@@ -543,6 +567,20 @@ class FailurePathTest(ProxyCase):
     def test_an_unknown_credit_window_is_503_and_sends_nothing(self):
         os.unlink(self.ledger + api_credit.WINDOW_SUFFIX)
         proxy = self.start()
+
+        status, _ = self.post(proxy)
+
+        self.assertEqual(status, 503)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_time_past_the_windows_end_is_503_and_sends_nothing(self):
+        late = datetime.datetime(2026, 12, 10, tzinfo=UTC)
+        proxy = api_proxy.Proxy(
+            key_file=self.key, ledger=self.ledger, prices=PRICES,
+            ceiling_usd=100.0, upstream=self.upstream, run="run-1",
+            log_path=self.log, now=lambda: late)
+        proxy.start()
+        self.addCleanup(proxy.stop)
 
         status, _ = self.post(proxy)
 

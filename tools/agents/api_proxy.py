@@ -924,7 +924,7 @@ class Proxy:
         if spent + reservation.usd > self.ceiling_usd:
             return None, (403, (
                 "API credit ceiling reached: $%.2f spent or reserved of "
-                "$%.2f this month; this request reserves $%.2f"
+                "$%.2f in the credit's window; this request reserves $%.2f"
                 % (spent, self.ceiling_usd, reservation.usd)))
         try:
             api_credit.reserve(self.ledger, self.now(), reservation.model,

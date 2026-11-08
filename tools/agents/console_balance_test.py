@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 import urllib.error
 
 import api_credit
@@ -21,6 +22,30 @@ NETSCAPE = (
     ".claude.com\tTRUE\t/\tTRUE\t0\tlastActiveOrg\tORG1\n"
     ".example.org\tTRUE\t/\tTRUE\t0\tforeign\tFOREIGNSECRET\n"
     "#HttpOnly_.console.anthropic.com\tTRUE\t/\tTRUE\t0\thttponly\tHO789\n")
+
+_HOME = None
+
+
+def setUpModule():
+    """HOME is a temporary directory, so no default path of the credit
+    ledger (api_credit.LEDGER) reaches the real one: a test that forgets
+    `--ledger` writes here, and tearDownModule fails it."""
+    global _HOME
+    _HOME = tempfile.TemporaryDirectory()
+    patcher = mock.patch.dict(os.environ, {"HOME": _HOME.name})
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
+def tearDownModule():
+    try:
+        made = os.listdir(_HOME.name)
+        if made:
+            raise AssertionError(
+                "a test wrote under the default HOME: %r" % made)
+    finally:
+        _HOME.cleanup()
+
 
 
 def write(directory, text, mode=0o600):
@@ -314,6 +339,50 @@ class RecordTest(unittest.TestCase):
         start, end = api_credit.period(self.ledger, self.NOW)
         self.assertAlmostEqual(api_credit.spent(self.ledger, start, end), 90.0)
         self.assertNotIn("reconciled", out)
+
+    def test_a_grant_below_the_gates_ceiling_still_caps_the_ledger(self):
+        # The proxy and the route gate on api_credit.CREDIT_USD, not on what
+        # this Console grants: a grant of 100 with 100 left and an empty
+        # ledger must leave the gates no more than 100 less the margin to
+        # admit, not the 200 they would count against an empty ledger.
+        reply = json.loads(json.dumps(REPLY))
+        tranche = reply["promo_tranches"][0]
+        tranche["granted_amount_minor_units"] = 10000
+        tranche["remaining_amount_minor_units"] = 10000
+
+        code, _, _ = self.record(reply)
+
+        self.assertEqual(code, 0)
+        start, end = api_credit.period(self.ledger, self.NOW)
+        self.assertLessEqual(
+            api_credit.CREDIT_USD - api_credit.spent(self.ledger, start, end),
+            100.0 - api_credit.MARGIN_MICRO / 1e6 + 1e-6)
+
+    def test_a_grant_above_the_gates_ceiling_changes_nothing_more(self):
+        reply = json.loads(json.dumps(REPLY))
+        tranche = reply["promo_tranches"][0]
+        tranche["granted_amount_minor_units"] = 30000
+        tranche["remaining_amount_minor_units"] = 30000
+
+        code, out, _ = self.record(reply)
+
+        self.assertEqual(code, 0)
+        self.assertNotIn("reconciled", out)
+
+    def test_a_date_that_does_not_exist_is_a_failed_read_not_a_traceback(self):
+        for field, value in (("expires_at", "2026-13-10T00:00:00Z"),
+                             ("granted_at", "2026-02-30T01:00:00Z")):
+            reply = json.loads(json.dumps(REPLY))
+            reply["promo_tranches"][0][field] = value
+
+            code, out, err = self.record(reply)
+
+            self.assertEqual(code, 1, field)
+            self.assertEqual(out, "")
+            self.assertIn("console_balance:", err)
+            self.assertNotIn("Traceback", err)
+        self.assertFalse(os.path.exists(
+            self.ledger + api_credit.WINDOW_SUFFIX))
 
     def test_an_expired_session_records_nothing(self):
         code, _, err = self.record(

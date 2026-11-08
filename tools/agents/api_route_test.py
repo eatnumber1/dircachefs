@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import api_credit
 import api_route
@@ -30,6 +31,30 @@ SSE = (
 # 1000 * 4 + 500 * 20 = 14000 per million tokens.
 SSE_COST = 0.014
 BODY = {"model": "claude-opus-5-5", "messages": [], "max_tokens": 100}
+
+_HOME = None
+
+
+def setUpModule():
+    """HOME is a temporary directory, so no default path of the credit
+    ledger (api_credit.LEDGER) reaches the real one: a test that forgets
+    `--ledger` writes here, and tearDownModule fails it."""
+    global _HOME
+    _HOME = tempfile.TemporaryDirectory()
+    patcher = mock.patch.dict(os.environ, {"HOME": _HOME.name})
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
+def tearDownModule():
+    try:
+        made = os.listdir(_HOME.name)
+        if made:
+            raise AssertionError(
+                "a test wrote under the default HOME: %r" % made)
+    finally:
+        _HOME.cleanup()
+
 
 
 class FakeReply:
@@ -125,6 +150,16 @@ class RefusalTest(RouteCase):
         api_credit.record(self.ledger, NOW, "claude-opus-5-5", 100.0, "old")
 
         self.assertIn("no credit left", self.route().refusal())
+
+    def test_a_time_past_the_windows_end_refuses_the_start(self):
+        late = datetime.datetime(2026, 12, 10, tzinfo=UTC)
+        route = api_route.ApiRoute(
+            "claude-opus-5-5", "run-1",
+            os.path.join(self.dir.name, "proxy.log"), ledger=self.ledger,
+            key_file=self.key, ceiling_usd=100.0, upstream=fake_upstream,
+            now=lambda: late)
+
+        self.assertIn("does not hold", route.refusal())
 
     def test_an_unknown_credit_window_refuses_the_start(self):
         os.unlink(self.ledger + api_credit.WINDOW_SUFFIX)

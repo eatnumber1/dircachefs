@@ -471,8 +471,9 @@ py_test(
     ],
 )
 
-# The monthly Anthropic API credit: the cost of each of our API runs, summed
-# since the credit last renewed (the 7th). The test reaches no network.
+# The Anthropic API credit: the cost of each of our API runs, summed over the
+# promotional credit's window, as the Console reports it. The test reaches no
+# network.
 py_library(
     name = "api_credit_lib",
     srcs = ["api_credit.py"],

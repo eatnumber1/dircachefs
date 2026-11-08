@@ -3,6 +3,7 @@
 cost each of our own API runs reported (plan step F611)."""
 
 import datetime
+import getpass
 import io
 import json
 import os
@@ -17,10 +18,45 @@ UTC = datetime.timezone.utc
 # A part of a second: the ledger's times are whole seconds.
 FRACTION = datetime.timedelta(milliseconds=300)
 
+_HOME = None
+
+
+def setUpModule():
+    """HOME is a temporary directory, so no default path of the credit
+    ledger (api_credit.LEDGER) reaches the real one: a test that forgets
+    `--ledger` writes here, and tearDownModule fails it."""
+    global _HOME
+    _HOME = tempfile.TemporaryDirectory()
+    patcher = mock.patch.dict(os.environ, {"HOME": _HOME.name})
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
+def tearDownModule():
+    try:
+        made = os.listdir(_HOME.name)
+        if made:
+            raise AssertionError(
+                "a test wrote under the default HOME: %r" % made)
+    finally:
+        _HOME.cleanup()
+
+
 
 def at(text):
     return datetime.datetime.strptime(
         text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+class HermeticTest(unittest.TestCase):
+
+    def test_the_default_ledger_is_not_the_real_one(self):
+        # "~user" is the account's own home, whatever $HOME says.
+        real = os.path.expanduser(
+            api_credit.LEDGER.replace("~", "~" + getpass.getuser(), 1))
+        self.assertNotEqual(
+            os.path.expanduser(api_credit.LEDGER), real,
+            "a test that omits --ledger would write the real ledger")
 
 
 class PeriodTest(unittest.TestCase):
