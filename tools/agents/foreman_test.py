@@ -5503,7 +5503,9 @@ class ClaudeBackendTest(unittest.TestCase):
             env, self.lane, api_names=tuple(api.env()))
 
         self.assertEqual(names, ["ANTHROPIC_BASE_URL",
-                                 "ANTHROPIC_DEFAULT_HAIKU_MODEL", "PATH"])
+                                 "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                                 "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+                                 "PATH"])
         self.assertNotIn("TOKEN-XYZ", env.values())
 
     def test_a_run_without_the_api_route_passes_no_anthropic_names(self):

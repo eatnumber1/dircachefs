@@ -862,6 +862,42 @@ class UnpricedUsageTest(ProxyCase):
         self.assertIn("no price for strict tool use", text)
         self.assertEqual(statuses, [200, 200])
 
+    def test_the_betas_a_trimmed_claude_cli_sends_are_passed_on(self):
+        # Captured from the real claude CLI (2026-11-08) started with
+        # CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, against a loopback
+        # server that refused every request.
+        proxy = self.start()
+        betas = ("interleaved-thinking-2025-05-14,claude-code-20250219,"
+                 "effort-2025-11-24")
+        body = {**BODY, "thinking": {"type": "adaptive"},
+                "output_config": {"effort": "medium"}}
+
+        status, _ = self.post(proxy, body=body,
+                              headers={"anthropic-beta": betas})
+
+        self.assertEqual(status, 200)
+        self.assertEqual(self.upstream.requests[0][2]["anthropic-beta"],
+                         betas)
+
+    def test_the_betas_of_an_untrimmed_claude_cli_are_refused(self):
+        # The full set the CLI sends without the variable: its extra
+        # tokens are pre-release features with no price read.
+        proxy = self.start()
+        for extra in ("context-management-2025-06-27",
+                      "per-turn-control-2026-07-01",
+                      "mid-conversation-tool-changes-2026-07-01",
+                      "inline-tools-2026-09-15", "advisor-tool-2026-03-01",
+                      "advanced-tool-use-2025-11-20",
+                      "thinking-token-count-2026-05-13"):
+            with self.subTest(extra=extra):
+                status, text = self.post(proxy, headers={
+                    "anthropic-beta": "interleaved-thinking-2025-05-14,"
+                    + extra})
+
+                self.assertEqual(status, 400)
+                self.assertIn("no price for the beta " + extra, text)
+        self.assertEqual(self.upstream.requests, [])
+
     def test_a_request_for_a_non_standard_tier_or_beta_is_refused(self):
         proxy = self.start()
         cases = (

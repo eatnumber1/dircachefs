@@ -43,7 +43,8 @@ HAIKU = api_prices.HAIKU
 LOOPBACK_URL = "http://127.0.0.1:"
 TOKEN_FILE = "api_token"
 # The variables env() sets, for a sandbox to pass in by name.
-NAMES = ("ANTHROPIC_BASE_URL", "ANTHROPIC_DEFAULT_HAIKU_MODEL")
+NAMES = ("ANTHROPIC_BASE_URL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+         "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS")
 # What the CLI would send instead of the helper's key if the host had it
 # (https://code.claude.com/docs/en/env-vars, ANTHROPIC_API_KEY and
 # ANTHROPIC_AUTH_TOKEN); an API run drops them from the CLI's environment.
@@ -129,6 +130,11 @@ class ApiRoute:
         return {
             "ANTHROPIC_BASE_URL": f"{LOOPBACK_URL}{self.proxy.port}",
             "ANTHROPIC_DEFAULT_HAIKU_MODEL": HAIKU,
+            # Strips the pre-release betas, whose prices no page states, and
+            # the body fields that pair with them (https://code.claude.com/
+            # docs/en/env-vars, CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS, read
+            # 2026-11-08); the forwarder allows the three that remain.
+            "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
         }
 
     def settings(self):

@@ -36,7 +36,7 @@ What it does, and refuses:
   mcp_servers), the one-hour cache write, a structured output
   (output_config.format, or a tool's strict), an image or document source the
   body does not hold (a url or file: INLINE_SOURCES), any anthropic-beta
-  token not in ALLOWED_BETAS (none), and an inference_geo, a speed or a
+  token not in ALLOWED_BETAS (three), and an inference_geo, a speed or a
   service_tier other than "auto" or "standard_only" (STANDARD_REQUEST). Every
   charged request goes up with service_tier "standard_only", since the API's
   default is "auto". A reply whose usage still carries what the table does
@@ -150,11 +150,16 @@ KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 # Reply headers passed back: a client that retries needs them.
 PASSED_BACK = ("retry-after", "x-should-retry", "request-id")
 SERVER_TOOLS = ("web_search", "web_fetch", "code_execution")
-# The anthropic-beta tokens passed on: none. Fast mode
-# (fast-mode-2026-02-01) is priced above the table, and a beta not read
-# about could be too; a token is added here only once its pricing is read
-# (https://platform.claude.com/docs/en/about-claude/pricing, 2026-11-07).
-ALLOWED_BETAS = ()
+# The anthropic-beta tokens passed on: the three the claude CLI sends when
+# api_route starts it with CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 (captured
+# 2026-11-08); its other seven are pre-release and stay refused, as does fast
+# mode, which is priced above the table. The pricing page lists its modifiers
+# (batch, cache, inference_geo, fast mode) and no beta header is one
+# (https://platform.claude.com/docs/en/about-claude/pricing, 2026-11-08), but
+# no page states the price of claude-code-20250219 or effort-2025-11-24: the
+# first real calls compare the Console's drop with the ledger (F633).
+ALLOWED_BETAS = ("interleaved-thinking-2025-05-14", "claude-code-20250219",
+                 "effort-2025-11-24")
 # Request fields that pick a price, and the values let through.
 # inference_geo "us" costs 1.1x, speed "fast" costs a premium, and any
 # other value is unread, so neither field may be sent. service_tier is

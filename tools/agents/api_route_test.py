@@ -130,6 +130,45 @@ class RefusalTest(RouteCase):
 
         self.assertIn("no credit left", self.route().refusal())
 
+    def test_the_purchased_balance_is_not_reachable(self):
+        # The Console's promotional balance is the pool; the purchased
+        # dollars beside it are recorded and never spent toward. A reading
+        # that shows the promotion at or below the margin leaves the ledger
+        # believing nothing is left, whatever the purchased balance holds.
+        start = datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC)
+        end = datetime.datetime(2026, 12, 10, tzinfo=UTC)
+        for left_micro in (api_credit.MARGIN_MICRO,
+                           api_credit.MARGIN_MICRO - 1, 5_000_000, 0):
+            with self.subTest(promo_left_micro=left_micro):
+                ledger = os.path.join(self.dir.name,
+                                      "ledger-%d.jsonl" % left_micro)
+                api_credit.record_reading(
+                    ledger, start, end, left_micro, NOW,
+                    api_credit.CREDIT_USD)
+                route = api_route.ApiRoute(
+                    "claude-opus-5-5", "run-1",
+                    os.path.join(self.dir.name, "proxy.log"),
+                    ledger=ledger, key_file=self.key,
+                    ceiling_usd=api_credit.CREDIT_USD,
+                    upstream=fake_upstream, now=lambda: NOW)
+
+                self.assertIn("no credit left", route.refusal())
+
+    def test_the_proxy_refuses_what_the_promotion_less_the_margin_cannot_pay(
+            self):
+        start = datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC)
+        end = datetime.datetime(2026, 12, 10, tzinfo=UTC)
+        api_credit.record_reading(
+            self.ledger, start, end, api_credit.MARGIN_MICRO + 1, NOW,
+            api_credit.CREDIT_USD)
+        route = self.route(ceiling=api_credit.CREDIT_USD)
+        route.start()
+        self.addCleanup(route.stop)
+
+        status = self.post(route)
+
+        self.assertEqual(status, 403)
+
     def test_a_time_past_the_windows_end_refuses_the_start(self):
         late = datetime.datetime(2026, 12, 10, tzinfo=UTC)
         route = api_route.ApiRoute(
@@ -175,6 +214,7 @@ class LifecycleTest(RouteCase):
                          r"^http://127\.0\.0\.1:\d+$")
         self.assertEqual(env["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
                          api_route.HAIKU)
+        self.assertEqual(env["CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"], "1")
         self.assertNotIn("ANTHROPIC_API_KEY", env)
         self.assertNotIn(route.proxy.token, json.dumps(env))
         self.assertNotIn(SENTINEL, json.dumps(env))
