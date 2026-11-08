@@ -340,13 +340,12 @@ class MarginTest(unittest.TestCase):
         self.assertEqual(api_credit.UNREAD_MAX_MICRO,
                          api_audit.MAX_UNAUDITED * api_credit.RUN_MAX_MICRO)
 
-    def test_the_margin_is_what_two_unread_limits_can_hide(self):
-        # api_credit.MARGIN_MICRO is derived in the module docstring: the
-        # mispricing of the most the ledger admits since the last
-        # confirmed reading, twice (a confirming reading can lag by that
-        # much and the next interval adds as much), plus two readings'
-        # rounding.
-        hidden = 2 * api_credit.UNREAD_MAX_MICRO * api_credit.MISPRICE
+    def test_the_margin_is_what_the_unread_limit_can_hide(self):
+        # api_credit.MARGIN_MICRO is derived in the module docstring: a
+        # confirmed reading is the Console's, current after LAG_SETTLE, so
+        # only the mispricing of the most the ledger admits since it can
+        # hide, plus two readings' rounding.
+        hidden = api_credit.UNREAD_MAX_MICRO * api_credit.MISPRICE
 
         self.assertEqual(api_credit.MARGIN_MICRO,
                          round(hidden) + 2 * api_audit.CENT_MICRO)

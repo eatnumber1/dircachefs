@@ -168,6 +168,10 @@ class RecordReadingTest(unittest.TestCase):
                 self.ledger, *self.W2, 1, datetime.datetime(2026, 11, 9))
 
 
+# A reading taken long enough after the last cost, 12:30, to be quiet.
+QUIET = at("2026-11-08T13:05:00Z")
+
+
 class RemainingTest(unittest.TestCase):
     """What is left to admit against is the Console's latest reading less
     what the ledger records since it: the Console is the authority for the
@@ -281,18 +285,21 @@ class RemainingTest(unittest.TestCase):
         self.assertEqual(api_credit.unread_micro(
             self.ledger, at("2026-11-08T13:00:00Z")), 5_000_000)
 
-    def test_a_bound_row_the_console_shows_below_its_reserve_confirms(self):
-        # Charged at its reserve, the row may have cost far less: a reading
-        # that shows less of it than the ledger counts is still confirmed,
-        # or the unread count could never restart.
+    def test_a_bound_row_costing_less_than_its_reserve_does_not_wedge(self):
+        # Charged at its reserve, the row may have cost far less. A quiet
+        # reading shows the truth, and later intervals must not inherit the
+        # gap (Opus r5: the floored base kept a $4 gap for the window).
         self.read(200.0)
         api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
                           5.0, "r", bound=True)
-        self.read(199.0, at("2026-11-08T12:45:00Z"))
+        self.read(199.0, QUIET)
+        api_credit.record(self.ledger, at("2026-11-08T13:10:00Z"), "m",
+                          1.0, "r")
+        self.read(198.0, at("2026-11-08T13:45:00Z"))
 
-        self.assertEqual(self.remaining(), 195_000_000)
+        self.assertEqual(self.remaining(), 198_000_000)
         self.assertEqual(api_credit.unread_micro(
-            self.ledger, at("2026-11-08T13:00:00Z")), 0)
+            self.ledger, at("2026-11-08T14:00:00Z")), 0)
 
     def test_a_reading_with_no_start_and_no_window_is_floored_too(self):
         with open(self.ledger + api_credit.READING_SUFFIX, "w",
@@ -305,15 +312,65 @@ class RemainingTest(unittest.TestCase):
 
         self.assertEqual(self.remaining(), 195_000_000)
 
-    def test_a_reading_the_console_confirms_restarts_the_unread_count(self):
+    def test_a_reading_inside_the_settle_time_is_floored_and_unconfirmed(self):
+        self.read(200.0)
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          5.0, "r")
+        self.read(194.0, at("2026-11-08T12:59:00Z"))
+
+        self.assertEqual(api_credit.unread_micro(
+            self.ledger, at("2026-11-08T13:30:00Z")), 5_000_000)
+
+    def test_a_reading_after_the_settle_time_confirms_and_restarts(self):
+        self.read(200.0)
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          5.0, "r")
+        self.read(194.0, QUIET)
+
+        self.assertEqual(self.remaining(), 194_000_000)
+        self.assertEqual(api_credit.unread_micro(
+            self.ledger, at("2026-11-08T13:30:00Z")), 0)
+
+    def test_a_lagged_reading_then_a_quiet_one_restarts_the_count(self):
         self.read(200.0)
         api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
                           5.0, "r")
         self.read(200.0, at("2026-11-08T12:45:00Z"))
-        self.read(194.0, at("2026-11-08T12:50:00Z"))
+        self.read(194.0, QUIET)
 
         self.assertEqual(api_credit.unread_micro(
-            self.ledger, at("2026-11-08T13:00:00Z")), 0)
+            self.ledger, at("2026-11-08T13:30:00Z")), 0)
+
+    def test_a_reading_while_a_request_is_in_flight_never_confirms(self):
+        self.read(200.0)
+        api_credit.reserve(self.ledger, at("2026-11-08T12:00:30Z"), "m",
+                           5.0, "r", "k")
+        self.read(200.0, at("2026-11-08T14:00:00Z"))
+
+        self.assertEqual(api_credit.unread_micro(
+            self.ledger, at("2026-11-08T14:30:00Z")), 5_000_000)
+
+    def test_readings_taken_while_busy_never_confirm(self):
+        # Opus r5 S2: a Console lagging by a growing amount while runs
+        # continue is never confirmed, so what is unread stays counted.
+        self.read(200.0)
+        for number in range(3):
+            api_credit.record(self.ledger, at(
+                "2026-11-08T12:%02d:00Z" % (10 + 20 * number)), "m",
+                10.0, "r")
+            self.read(200.0, at("2026-11-08T12:%02d:00Z" % (
+                15 + 20 * number)))
+
+        self.assertEqual(api_credit.unread_micro(
+            self.ledger, at("2026-11-08T13:20:00Z")), 30_000_000)
+
+    def test_a_ledger_that_cannot_be_read_confirms_nothing(self):
+        self.read(200.0)
+        with open(self.ledger, "w", encoding="utf-8") as f:
+            f.write("not json\n")
+
+        with self.assertRaises(api_credit.CreditError):
+            self.read(200.0, QUIET)
 
     def test_the_unread_spend_is_what_the_ledger_holds_since_the_reading(
             self):
@@ -595,6 +652,14 @@ class RunSpentTest(unittest.TestCase):
         self.assertEqual(api_credit.run_spent(self.ledger, "a"), 3.5)
         self.assertEqual(api_credit.run_spent(self.ledger, "b"), 4.0)
         self.assertEqual(api_credit.run_spent(self.ledger, "c"), 0.0)
+
+    def test_an_empty_reservation_id_is_settled_like_any_other(self):
+        when = "2026-11-08T00:00:00Z"
+        self.write(
+            {"when": when, "reserve_usd": 3.0, "run": "a", "id": ""},
+            {"when": when, "cost_usd": 1.5, "run": "a", "settles": ""})
+
+        self.assertEqual(api_credit.run_spent(self.ledger, "a"), 1.5)
 
     def test_a_missing_ledger_is_zero(self):
         self.assertEqual(api_credit.run_spent(self.ledger, "a"), 0.0)

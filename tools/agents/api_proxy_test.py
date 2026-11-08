@@ -1238,6 +1238,7 @@ class ReserveTest(ProxyCase):
         self.assertEqual(status, 403)
         self.assertIn("unread limit", text)
         self.assertIn("orphan", text)
+        self.assertIn("read --record", text)
 
     def test_costs_since_the_reading_count_toward_the_unread_limit(self):
         limit = round(RESERVE * 1.5 * 1e6)
@@ -1259,7 +1260,8 @@ class ReserveTest(ProxyCase):
             proxy = self.start(ceiling=100.0)
             # The Console shows the cost: a confirmed reading.
             self.set_credit(100.0 - limit / 1e6 + RESERVE / 2,
-                            read_at=NOW + datetime.timedelta(seconds=1))
+                            read_at=NOW + datetime.timedelta(
+                                seconds=api_credit.LAG_SETTLE_SECONDS + 1))
 
             status, _ = self.post(proxy)
 

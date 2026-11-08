@@ -510,6 +510,20 @@ py_library(
     deps = [":api_credit_lib"],
 )
 
+# The model check of the credit's contract: the real api_credit and
+# api_audit code against random worlds with a lagging Console.
+py_test(
+    name = "api_credit_model_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["api_credit_model_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":api_audit_lib",
+        ":hermetic_home_lib",
+    ],
+)
+
 py_test(
     name = "api_audit_test",
     size = "small",
