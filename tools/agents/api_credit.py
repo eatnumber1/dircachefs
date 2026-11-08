@@ -38,6 +38,20 @@ since it (remaining_micro, READING_SUFFIX), and it keeps MARGIN_MICRO back.
 The ledger only attributes spend to runs, below a cent; the per-run audit
 (api_audit.py) checks that attribution against the Console.
 
+The margin: spend draws the promotion first (a plan's monthly credits are
+"Used first", read 2026-11-07 at https://support.claude.com/en/articles/
+17154008-monthly-api-credits-for-max-ultra-and-team-plans), and the
+purchased balance is never to be reached (russ's standing rule). With the
+Console as the authority, a reservation for each call in flight (a bound: a
+reply costs at most its reserve) and the per-run audit, the ledger can be
+wrong about the spend only by the mispricing of the runs not yet audited,
+and by the cent each of the audit's two readings is off. So MARGIN_MICRO is
+MAX_UNAUDITED runs x RUN_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = 3 x $10 x 5%
++ 2 x $0.01 = $1.52 (Main, 2026-11-08: derive it, do not keep $10 by habit).
+RUN_MAX_MICRO and MISPRICE are assumptions: the runs so far cost $0.11 to
+$0.63 and nothing caps one, so $10 is a guess, not a bound; the three real
+calls showed no premium beyond a cent over $0.63 (about 1.6%), against 5%.
+
 Poisoned: when a reply used what the price table lacks, when a reply costs
 (or could cost) more than its reserve, or when a ledger write fails, the
 proxy writes the reason to the marker beside the ledger (POISON_SUFFIX).
@@ -63,16 +77,12 @@ import tempfile
 UTC = datetime.timezone.utc
 LEDGER = "~/.cache/dcfs/anthropic_api_ledger.jsonl"
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-# What admission keeps back of the Console's reading of the credit left
-# (remaining_micro), so the pool stops while this much is still left:
-# the docs do not give the order in which a promotional grant and a
-# purchased balance are drawn, only that a plan's monthly credits are
-# "Used first" and that purchased credits expire a year after purchase
-# (both read 2026-11-07):
-# https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans
-# https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-api-usage
-# $10 (5% of the $200 credit, russ 2026-11-07) is chosen, pending a ruling.
-MARGIN_MICRO = 10_000_000
+# What admission keeps back of the Console's reading, derived in the module
+# docstring ("The margin"); api_audit_test.MarginTest checks the sum.
+# RUN_MAX_MICRO and MISPRICE are chosen, not measured.
+RUN_MAX_MICRO = 10_000_000
+MISPRICE = 0.05
+MARGIN_MICRO = 1_520_000
 # Beside the ledger: the credit's window, one JSON object with the grant
 # (`start`) and the expiry (`end`) of the promotional tranche.
 WINDOW_SUFFIX = ".window"
