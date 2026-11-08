@@ -806,7 +806,7 @@ class InboxTest(unittest.TestCase):
         main, lane = self.lane_script()
         self.assertEqual(foreman_session.main_script(lane), main)
         self.assertEqual(foreman_session.main_script(main), main)
-        gone = lane.replace("lane-3", "lane-4")
+        gone = lane.replace("/agents/", "/other/")
         self.assertEqual(foreman_session.main_script(gone), gone)
 
     def test_a_drainer_is_started_from_the_main_checkouts_file(self):

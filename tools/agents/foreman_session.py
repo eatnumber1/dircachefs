@@ -333,6 +333,23 @@ def interactive(files):
         return False
 
 
+# This file's path; tests replace it.
+SCRIPT = os.path.abspath(__file__)
+
+
+def main_script(script):
+    """The copy of `script` in the main checkout, or `script` itself when
+    it is not in a lane or main has no such file. Fleet services run main's
+    code (russ, 2026-11-07), not the code of the lane that started them; the
+    lane is found as bash_guard.lane_of_project finds it, by its name."""
+    index = script.find("/lanes/lane-")
+    if index < 0:
+        return script
+    rest = script[script.find("/", index + len("/lanes/lane-")):]
+    main = script[:index] + rest
+    return main if os.path.isfile(main) else script
+
+
 def kick(files, environ, bins):
     """Tries the session lock while messages wait and, holding it, starts a
     drainer (the model's Try and Spawn, and its RedriveStep); returns the
@@ -363,7 +380,7 @@ def start_drainer(files, lock, environ, bins):
     log = os.open(files.log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     try:
         return subprocess.Popen(
-            [sys.executable, "-I", os.path.abspath(__file__), files.state,
+            [sys.executable, "-I", main_script(SCRIPT), files.state,
              "--drain-fd", str(lock), "--opencode-bin", bins["opencode"],
              "--claude-bin", bins["claude"], "--agy-bin", bins["agy"]],
             stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -437,6 +454,22 @@ def read_mark(files):
         return set()
 
 
+def reload_from_main(files, lock, bins):
+    """Between turns, re-executes main's copy of this file when the running
+    one is another (a drainer a lane started), with the same STATE and lock descriptor. execv keeps
+    the descriptor and its flock (man 2 execve, flock(2)); only the unread
+    counts are lost, and the new drainer lists the inbox afresh."""
+    main = main_script(SCRIPT)
+    if main == SCRIPT:
+        return
+    report(f"reload: {SCRIPT} -> {main}")
+    os.set_inheritable(lock, True)
+    os.execv(sys.executable, [
+        sys.executable, "-I", main, files.state, "--drain-fd", str(lock),
+        "--opencode-bin", bins["opencode"], "--claude-bin", bins["claude"],
+        "--agy-bin", bins["agy"]])
+
+
 def drain(files, lock, environ, bins):
     """The drainer: runs turns while it holds the session lock `lock`, then
     releases it and lists once more (the model's Release, Recheck and
@@ -444,6 +477,7 @@ def drain(files, lock, environ, bins):
     unread = set()
     reported = set()
     while lock is not None:
+        reload_from_main(files, lock, bins)
         drain_held(files, environ, bins, unread, reported)
         os.close(lock)
         # Checked after the release: a sweep that follows the removal of
