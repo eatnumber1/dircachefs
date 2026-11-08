@@ -4950,6 +4950,13 @@ def run_foreman(
                 print(f"foreman: cannot read the API run's cost: {e}",
                       file=sys.stderr)
                 api_cost = None
+            audit_code, audit_text = api.audit()
+            if audit_code == 3:
+                # Poisoned: the route is closed; the failed run is how
+                # Main hears of it.
+                error = f"{error}; {audit_text}" if error else audit_text
+            elif audit_code:
+                print(f"foreman: {audit_text}", file=sys.stderr)
             api_sessions = [s for s in sessions if s["role"] != "review"]
             for i, session in enumerate(api_sessions):
                 session["cost_usd"] = api_cost if i == 0 else 0.0

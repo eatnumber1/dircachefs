@@ -27,6 +27,7 @@ import sys
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import api_audit  # noqa: E402
 import api_credit  # noqa: E402
 import api_prices  # noqa: E402
 import api_proxy  # noqa: E402
@@ -68,7 +69,7 @@ class ApiRoute:
     def __init__(self, model, run, log_path, ledger=api_credit.LEDGER,
                  key_file=KEY_FILE, ceiling_usd=api_credit.CREDIT_USD,
                  prices=api_prices.PRICES, upstream=api_proxy.https_upstream,
-                 now=None):
+                 now=None, audit=None):
         self.model = model
         self.run = run
         self.log_path = log_path
@@ -78,6 +79,7 @@ class ApiRoute:
         self.prices = prices
         self.upstream = upstream
         self.now = now or (lambda: datetime.datetime.now(api_credit.UTC))
+        self.audit_ledger = audit
         self.proxy = None
         self.token_written = False
         # In the run's output directory, which the sandbox binds.
@@ -91,6 +93,9 @@ class ApiRoute:
                     "the forwarder would refuse it")
         if not os.path.isfile(self.key_file):
             return f"the API key file {self.key_file} is missing"
+        unaudited = api_audit.refusal(self.ledger)
+        if unaudited:
+            return unaudited
         try:
             reason = api_credit.poisoned(self.ledger)
             if reason:
@@ -142,6 +147,15 @@ class ApiRoute:
         prints the token (it names the file, not the token)."""
         return json.dumps(
             {"apiKeyHelper": "cat " + shlex.quote(self.token_path)})
+
+    def audit(self):
+        """After stop(): compare the Console's drop with the ledger.
+        Returns (code, text) as console_balance.audit_ledger does."""
+        audit = self.audit_ledger
+        if audit is None:
+            import console_balance  # noqa: E402
+            audit = console_balance.audit_ledger
+        return audit(self.ledger)
 
     def stop(self):
         """Stops the forwarder, after each request in flight is charged. It

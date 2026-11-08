@@ -152,6 +152,7 @@ py_library(
     # the end-of-run wake that default_wake_cmd names.
     data = [
         "admission.py",
+        "api_audit.py",
         "api_credit.py",
         "api_prices.py",
         "api_proxy.py",
@@ -499,6 +500,16 @@ py_test(
     ],
 )
 
+# The per-run audit of the Console's balance against the credit ledger
+# (api_audit.py); console_balance.py reads the Console and calls it.
+py_library(
+    name = "api_audit_lib",
+    srcs = ["api_audit.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":api_credit_lib"],
+)
+
 py_test(
     name = "api_audit_test",
     size = "small",
@@ -506,7 +517,7 @@ py_test(
     srcs = ["api_audit_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        ":api_credit_lib",
+        ":api_audit_lib",
         ":hermetic_home_lib",
     ],
 )
@@ -519,9 +530,11 @@ py_library(
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":api_audit_lib",
         ":api_credit_lib",
         ":api_prices_lib",
         ":api_proxy_lib",
+        ":console_balance_lib",
     ],
 )
 
@@ -532,6 +545,7 @@ py_test(
     srcs = ["api_route_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":api_audit_lib",
         ":api_credit_lib",
         ":api_route_lib",
         ":hermetic_home_lib",
@@ -584,7 +598,10 @@ py_library(
     srcs = ["console_balance.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":api_credit_lib"],
+    deps = [
+        ":api_audit_lib",
+        ":api_credit_lib",
+    ],
 )
 
 py_test(
@@ -594,6 +611,7 @@ py_test(
     srcs = ["console_balance_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":api_audit_lib",
         ":console_balance_lib",
         ":hermetic_home_lib",
     ],

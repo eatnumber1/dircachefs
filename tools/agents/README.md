@@ -1830,6 +1830,18 @@ the reading, not from `window_days`. An expired session adds no row and
 says SESSION EXPIRED on stderr; a row `quota.json` already holds stays, as
 with every meter, and ages by the file's own reading time.
 
+`console_balance.py audit` is the per-run check of the credit ledger
+against the Console (`api_audit.py`). foreman runs it after every `api/` run,
+once the forwarder has stopped: it reads the Console's balance and compares
+its drop since the last audit with the ledger's settled cost over the same
+interval. Both are whole-cent readings, each off by under a cent, so a gap of
+more than one cent is real: the ledger is poisoned (`api_credit.poison`,
+exit 3) and foreman reports the run as failed with the gap, which is how the
+maintainer hears of it. The first audit only records a baseline. An expired
+login (exit 2) or an unreadable page (exit 1) only warns, and counts the run
+as unaudited; after three unaudited runs in a row `ApiRoute.refusal()` refuses
+to start another until an audit succeeds. The state is `ledger.jsonl.audit`.
+
 ## stale_branches
 
 Run `stale_branches.py --lane-dir DIR [--base origin/main] [--apply]` to check

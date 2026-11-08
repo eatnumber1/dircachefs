@@ -49,6 +49,7 @@ import urllib.request
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import api_audit  # noqa: E402
 import api_credit  # noqa: E402
 
 COOKIES = "~/.config/dcfs/anthropic-console.cookies"
@@ -184,6 +185,40 @@ def parse_balance(text):
             "purchased": purchased}
 
 
+def audit_ledger(ledger, cookies=COOKIES, opener=urllib.request.urlopen,
+                 now=None):
+    """Reads the Console and audits the ledger against it (api_audit.audit).
+    Returns (code, text): 0 for a baseline, a match, a wait for the Console
+    or an older reading; 3 when the route is poisoned; 2 for an expired
+    session and 1 for any other failed read, both of which count the run as
+    unaudited (api_audit.note_unaudited)."""
+    when = now or datetime.datetime.now(datetime.timezone.utc)
+    try:
+        jar = load_cookies(os.path.expanduser(cookies))
+        reading = parse_balance(fetch(URL % org_of(jar), jar, opener))
+    except (SessionExpired, BalanceError) as e:
+        if isinstance(e, SessionExpired):
+            code, text = 2, ("console_balance: SESSION EXPIRED (%s): russ "
+                             "must reinstall his cookies; the run is "
+                             "unaudited" % e)
+        else:
+            code, text = 1, "console_balance: %s; the run is unaudited" % e
+        try:
+            api_audit.note_unaudited(ledger)
+        except (api_credit.CreditError, OSError) as e2:
+            text += " (and cannot count it: %s)" % e2
+        return code, text
+    try:
+        verdict = api_audit.audit(
+            ledger, api_credit.parse_time(reading["granted_at"]),
+            api_credit.parse_time(reading["resets"]),
+            reading["left_micro"], when)
+    except (api_credit.CreditError, OSError) as e:
+        return 1, "console_balance: cannot audit: %s" % e
+    text = "audit %s: %s" % (verdict.status, verdict.text)
+    return (3 if verdict.status == "poisoned" else 0), text
+
+
 def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
          stderr=sys.stderr, now=None):
     parser = argparse.ArgumentParser(
@@ -196,12 +231,22 @@ def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
         help="record the credit's window beside the ledger and let the "
              "reading lower what the ledger believes is left")
     read.add_argument("--ledger", default=api_credit.LEDGER)
+    audit = sub.add_parser(
+        "audit", help="compare the Console's drop with the ledger's cost "
+                      "since the last audit (api_audit.py)")
+    audit.add_argument("--cookies", default=COOKIES)
+    audit.add_argument("--ledger", default=api_credit.LEDGER)
     try:
         with contextlib.redirect_stdout(stdout), \
                 contextlib.redirect_stderr(stderr):
             args = parser.parse_args(argv)
     except SystemExit as e:
         return e.code
+    if args.command == "audit":
+        code, text = audit_ledger(
+            os.path.expanduser(args.ledger), args.cookies, opener, now)
+        (stdout if code == 0 else stderr).write(text + "\n")
+        return code
     try:
         cookies = load_cookies(os.path.expanduser(args.cookies))
         reading = parse_balance(
