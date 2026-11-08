@@ -2615,6 +2615,18 @@ The README's shape makes some of it approximate, and the panels say so.
 `approval`, `review` or `denial`), `text`, `provisional`, `status`
 (`open` shows under waiting on russ), tab-separated, one row per question.
 
+The `questions` section is russ's questions and their answers, read from
+the private table Main keeps at `~/.cache/dcfs/main-open-questions.md`
+(`Env.questions_path`; the file is not in the repository, and an empty path
+means a machine without it). The table is `| Asked | Question | Owner |
+Status |`: Asked is `MM-DD HH:MM` (PST), Status is `OPEN: text`,
+`PARTIAL: text` or `ANSWERED MM-DD HH:MM: answer`. The section lists the
+rows newest first, each with its state, the time it was answered and the
+answer. A row that does not fit the format fails the collector, which keeps the
+last good rows (named in `stale`) and adds an error line, so a question is
+never dropped silently. It is the "Questions for russ" panel; the repository's
+`docs/plan/questions.tsv` still feeds "Waiting on russ".
+
 The tests are `//tools/agents:dashboard_test`, over fixtures with an injected
 clock, command runner and fake `/proc` (the page is compared with
 `testdata/dashboard_golden.html`), and `//tools/agents:dashboard_docs_test`,

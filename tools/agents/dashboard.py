@@ -184,6 +184,9 @@ class Env(lanes.Env):
     pools_path: str = ""
     chains: str = ""
     trial_draft: str = ""
+    # Main's private table of russ's open questions; empty means there is
+    # none to read (a test, or a machine without the file).
+    questions_path: str = ""
     read_meters: bool = False
     # {tool: path} from pools.toml (TOOLS).
     tools: dict = dataclasses.field(default_factory=dict)
@@ -223,6 +226,7 @@ class Env(lanes.Env):
             chains=model_chain.chains_path(None, environ),
             trial_draft=os.path.join(home, ".cache", "dcfs-trial",
                                      "dec-scores-draft.md"),
+            questions_path=os.path.join(cache, "main-open-questions.md"),
             wake_script=os.path.join(home, ".config", "dcfs",
                                      "wake-orchestrator.sh"),
             followups_attempted=os.path.join(
@@ -1438,6 +1442,70 @@ def collect_waiting(env, state):
     return waiting
 
 
+OPEN_QUESTION_TIME = re.compile(r"[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
+OPEN_QUESTION_STATUS = re.compile(
+    r"(OPEN|PARTIAL): (.*)|ANSWERED ([0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}): (.*)",
+    re.DOTALL)
+
+
+def parse_open_questions(text):
+    """The rows of Main's table of russ's open questions, newest first.
+
+    The table is `| Asked | Question | Owner | Status |`: Asked is
+    `MM-DD HH:MM`, Status is `OPEN: text`, `PARTIAL: text` or
+    `ANSWERED MM-DD HH:MM: answer`. A row that does not fit raises
+    ValueError naming its line: a dropped question would be one russ never
+    sees.
+    """
+    lines = text.split("\n")
+    start = next((i for i, line in enumerate(lines)
+                  if line.startswith("| Asked |")), None)
+    if start is None:
+        raise ValueError("no table with an Asked column found")
+    rows = []
+    for lineno, line in enumerate(lines[start + 2:], start + 3):
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split(" | ")]
+        if len(cells) != 4:
+            raise ValueError("line %d: %d cells, want 4" % (lineno, len(cells)))
+        asked, question, owner, status = cells
+        if not OPEN_QUESTION_TIME.fullmatch(asked):
+            raise ValueError("line %d: Asked %r is not MM-DD HH:MM"
+                             % (lineno, asked))
+        found = OPEN_QUESTION_STATUS.fullmatch(status)
+        if not found:
+            raise ValueError("line %d: Status %r is not OPEN: / PARTIAL: / "
+                             "ANSWERED MM-DD HH:MM:" % (lineno, status))
+        if found.group(3):
+            state, answered_at, body = "answered", found.group(3), found.group(4)
+        else:
+            state, answered_at, body = found.group(1).lower(), None, found.group(2)
+        rows.append({"asked": asked, "question": question, "owner": owner,
+                     "state": state, "answered_at": answered_at,
+                     "text": body})
+    rows.sort(key=lambda r: r["asked"], reverse=True)
+    return rows
+
+
+def collect_questions(env, state):
+    """russ's questions and their answers, from the private file Main keeps.
+
+    An empty path means this machine has none; a path that does not read is
+    an error, so the panel says so instead of looking like no questions.
+    """
+    if not env.questions_path:
+        return []
+    try:
+        text = lanes.read_text(env.questions_path)
+    except OSError as e:
+        raise CollectorError("cannot read %s: %s" % (env.questions_path, e))
+    try:
+        return parse_open_questions(text)
+    except ValueError as e:
+        raise CollectorError("%s: %s" % (env.questions_path, e))
+
+
 def collect_followups(env, state):
     """Every open follow-up with its state, and one count of the closed rows.
 
@@ -2379,6 +2447,7 @@ COLLECTORS = [
     ("lanes", collect_lanes, []),
     ("foremen", collect_foremen, []),
     ("waiting", collect_waiting, []),
+    ("questions", collect_questions, []),
     ("followups", collect_followups, EMPTY_FOLLOWUPS),
     ("main", collect_main, {}),
     ("liveness", collect_liveness, EMPTY_LIVENESS),
@@ -2579,6 +2648,21 @@ def foreman_lines(state, now):
     return lines or ["  (none in the last day)"]
 
 
+def question_lines(questions):
+    """One line per question, newest first; an answer shows when it came."""
+    lines = []
+    for q in questions:
+        if q["state"] == "answered":
+            lines.append("  %s %s (%s): ANSWERED %s: %s" % (
+                q["asked"], q["question"], q["owner"], q["answered_at"],
+                q["text"]))
+        else:
+            lines.append("  %s %s (%s): %s: %s" % (
+                q["asked"], q["question"], q["owner"], q["state"].upper(),
+                q["text"]))
+    return lines
+
+
 def render_text(state, tz):
     """Both views of a state, for a terminal."""
     now = base.parse_time(state["generated"])
@@ -2595,6 +2679,8 @@ def render_text(state, tz):
         w["kind"], w["id"], w["text"],
         " (provisional: %s)" % w["provisional"] if w["provisional"] else "")
         for w in state.get("waiting", [])] or ["  (nothing)"]
+    out += ["", "Questions for russ" + stale_mark(state, "questions")]
+    out += question_lines(state.get("questions", [])) or ["  (nothing)"]
     out += ["", "Lanes" + stale_mark(state, "lanes")]
     out += lane_lines(state, now)
     out += ["", "Foremen" + stale_mark(state, "foremen")]
@@ -3317,6 +3403,15 @@ def h_waiting(state):
     return h_panel("Waiting on russ", state, "waiting", body)
 
 
+def h_questions(state):
+    rows = [[esc(q["asked"]), esc(q["question"]), esc(q["owner"]),
+             esc(q["state"]), esc(q["answered_at"] or ""), esc(q["text"])]
+            for q in state.get("questions", [])]
+    body = (h_table(["asked", "question", "owner", "state", "answered",
+                     "answer / status"], rows) if rows else h_empty())
+    return h_panel("Questions for russ", state, "questions", body)
+
+
 def step_title(step, state):
     """A step's plan heading, or the text of the follow-up row it names."""
     heading = heading_for(step, state.get("titles", {}))
@@ -3597,7 +3692,7 @@ def render_html(state, tz):
                      for e in state.get("errors", []))
     ops = "\n".join([
         h_followups(state, now, tz), h_pools(state, now, tz),
-        h_burn(state, now, tz), h_waiting(state),
+        h_burn(state, now, tz), h_waiting(state), h_questions(state),
         h_liveness(state, now), h_merged(state, now)])
     return PAGE.substitute(
         css=PAGE_CSS, script=PAGE_SCRIPT, errors=errors, ops=ops,

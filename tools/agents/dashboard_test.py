@@ -1510,7 +1510,7 @@ class ParseOpenQuestionsTest(unittest.TestCase):
 
     def test_a_row_with_the_wrong_number_of_cells_is_refused(self):
         text = QUESTIONS_FILE + "| 11-07 19:20 | too | few |\n"
-        with self.assertRaisesRegex(ValueError, "4 cells"):
+        with self.assertRaisesRegex(ValueError, "3 cells"):
             dashboard.parse_open_questions(text)
 
     def test_a_bad_time_or_status_is_refused_with_its_line(self):
@@ -1530,7 +1530,8 @@ class CollectQuestionsTest(Fixture):
         state = dashboard.refresh(self.env)
 
         self.assertEqual(state["questions"], [])
-        self.assertFalse([e for e in state["errors"] if "questions" in e])
+        self.assertFalse(
+            [e for e in state["errors"] if e.startswith("questions")])
 
     def test_the_file_at_the_path_is_the_dataset(self):
         path = self.write(os.path.join(self.root, "q.md"), QUESTIONS_FILE)
@@ -1547,7 +1548,8 @@ class CollectQuestionsTest(Fixture):
 
         state = dashboard.refresh(env)
 
-        self.assertTrue([e for e in state["errors"] if "questions" in e])
+        self.assertTrue(
+            [e for e in state["errors"] if e.startswith("questions")])
 
     def test_a_malformed_file_keeps_the_last_good_dataset(self):
         path = self.write(os.path.join(self.root, "q.md"), QUESTIONS_FILE)
@@ -1559,7 +1561,8 @@ class CollectQuestionsTest(Fixture):
 
         self.assertEqual(len(state["questions"]), 3)
         self.assertIn("questions", state["stale"])
-        self.assertTrue([e for e in state["errors"] if "questions" in e])
+        self.assertTrue(
+            [e for e in state["errors"] if e.startswith("questions")])
 
 
 class CollectWaitingTest(Fixture):
