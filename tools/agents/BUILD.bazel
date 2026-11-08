@@ -499,6 +499,18 @@ py_test(
     ],
 )
 
+py_test(
+    name = "api_audit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["api_audit_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":api_credit_lib",
+        ":hermetic_home_lib",
+    ],
+)
+
 # foreman's api/MODEL route: the Claude CLI on the Anthropic API through the
 # spend-capped forwarder. The test uses a fake upstream and a sentinel key.
 py_library(

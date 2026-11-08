@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 import urllib.error
 
+import api_audit
 import api_credit
 import console_balance
 import hermetic_home
@@ -465,6 +466,102 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(os.listdir(self.dir.name), ["cookies"])
 
+
+
+class AuditCommandTest(unittest.TestCase):
+    """audit compares the Console's drop with the ledger's cost."""
+
+    NOW = datetime.datetime(2026, 11, 8, 12, 0, tzinfo=datetime.timezone.utc)
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+        self.cookies = write(self.dir.name, COOKIES)
+        self.minute = 0
+
+    def reply(self, left_cents):
+        promo = dict(REPLY["promo_tranches"][0],
+                     remaining_amount_minor_units=left_cents)
+        return dict(REPLY, promo_tranches=[promo])
+
+    def audit(self, left_cents=None, error=None, body=None):
+        self.minute += 1
+        now = self.NOW + datetime.timedelta(minutes=self.minute)
+
+        def opener(request, timeout):
+            if error:
+                raise error
+            return FakeResponse(
+                body if body is not None
+                else json.dumps(self.reply(left_cents)), request.full_url)
+        out, err = io.StringIO(), io.StringIO()
+        code = console_balance.main(
+            ["audit", "--cookies", self.cookies, "--ledger", self.ledger],
+            opener=opener, stdout=out, stderr=err, now=now)
+        return code, out.getvalue(), err.getvalue()
+
+    def spend(self, dollars):
+        api_credit.reserve(self.ledger, self.NOW, "m", 1.0, "r", "k%f" % dollars)
+        api_credit.record(self.ledger, self.NOW, "m", dollars, "r",
+                          settles="k%f" % dollars)
+
+    def test_the_first_audit_is_a_baseline(self):
+        code, out, err = self.audit(20000)
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("baseline", out)
+
+    def test_a_matching_drop_is_ok(self):
+        self.audit(20000)
+        self.spend(0.19)
+
+        code, out, _ = self.audit(19980)
+
+        self.assertEqual(code, 0)
+        self.assertIn("ok", out)
+        self.assertIsNone(api_credit.poisoned(self.ledger))
+
+    def test_a_drop_the_ledger_does_not_count_poisons_the_route(self):
+        self.audit(20000)
+        self.spend(0.10)
+
+        code, _, err = self.audit(19950)
+
+        self.assertEqual(code, 3)
+        self.assertIn("fell by more than the ledger counts", err)
+        self.assertIn("Console", api_credit.poisoned(self.ledger))
+
+    def test_an_expired_session_leaves_the_run_unaudited(self):
+        error = urllib.error.HTTPError(URL, 401, "no", {}, None)
+
+        code, _, err = self.audit(error=error)
+
+        self.assertEqual(code, 2)
+        self.assertIn("SESSION EXPIRED", err)
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
+
+    def test_a_failed_read_leaves_the_run_unaudited(self):
+        code, _, err = self.audit(body="not json")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
+
+    def test_an_audit_that_reads_clears_the_unaudited_count(self):
+        self.audit(body="not json")
+        self.audit(body="not json")
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 2)
+
+        self.audit(20000)
+
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 0)
+
+    def test_the_audit_writes_nothing_else_beside_the_ledger(self):
+        self.audit(20000)
+
+        self.assertEqual(sorted(os.listdir(self.dir.name)),
+                         ["cookies", "ledger.jsonl.audit",
+                          "ledger.jsonl.lock"])
 
 if __name__ == "__main__":
     unittest.main()

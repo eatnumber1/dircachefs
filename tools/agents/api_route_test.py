@@ -13,6 +13,7 @@ import tempfile
 import threading
 import unittest
 
+import api_audit
 import api_credit
 import api_route
 import hermetic_home
@@ -170,6 +171,17 @@ class RefusalTest(RouteCase):
         self.assertEqual(status, 403)
         self.assertIn("ceiling", self.reply_text)
 
+    def test_a_route_with_unaudited_runs_is_refused(self):
+        for _ in range(api_audit.MAX_UNAUDITED):
+            api_audit.note_unaudited(self.ledger)
+
+        self.assertIn("not audited", self.route().refusal())
+
+    def test_a_route_with_few_unaudited_runs_is_not_refused(self):
+        api_audit.note_unaudited(self.ledger)
+
+        self.assertIsNone(self.route().refusal())
+
     def test_a_time_past_the_windows_end_refuses_the_start(self):
         late = datetime.datetime(2026, 12, 10, tzinfo=UTC)
         route = api_route.ApiRoute(
@@ -200,6 +212,34 @@ class RefusalTest(RouteCase):
         os.remove(self.key)
 
         self.assertIn("key file", self.route().refusal())
+
+
+class AuditTest(RouteCase):
+    """audit() runs after stop(), on the ledger the run wrote."""
+
+    def route_with(self, audit):
+        return api_route.ApiRoute(
+            "claude-opus-5-5", "run-1",
+            os.path.join(self.dir.name, "proxy.log"), ledger=self.ledger,
+            key_file=self.key, upstream=fake_upstream, now=lambda: NOW,
+            audit=audit)
+
+    def test_the_audit_is_asked_about_the_runs_own_ledger(self):
+        seen = []
+
+        def audit(ledger):
+            seen.append(ledger)
+            return 0, "audit ok: matched"
+
+        result = self.route_with(audit).audit()
+
+        self.assertEqual(seen, [self.ledger])
+        self.assertEqual(result, (0, "audit ok: matched"))
+
+    def test_a_poisoned_audit_comes_back_with_its_reason(self):
+        result = self.route_with(lambda ledger: (3, "gap")).audit()
+
+        self.assertEqual(result, (3, "gap"))
 
 
 class LifecycleTest(RouteCase):

@@ -5562,7 +5562,8 @@ class ClaudeBackendTest(unittest.TestCase):
         options = dict(
             ledger=self.ledger, key_file=key, upstream=fake_api_upstream,
             now=lambda: datetime.datetime(
-                2026, 11, 8, tzinfo=datetime.timezone.utc))
+                2026, 11, 8, tzinfo=datetime.timezone.utc),
+            audit=lambda ledger: (0, "audit ok"))
         options.update(kwargs.pop("api_options", {}))
         return self._run(
             env=dict({"FAKE_CLAUDE_API_LOG": self.api_log,
@@ -5613,6 +5614,25 @@ class ClaudeBackendTest(unittest.TestCase):
                       self._out("summary.md"))
         self.assertIn("Anthropic API credit ledger (api_proxy)",
                       self._ledger_rows()[0]["notes"])
+
+    def test_a_poisoned_audit_fails_the_run_with_its_text(self):
+        result = self._api_run(api_options={
+            "audit": lambda ledger: (3, "console dropped $2.00, ledger $0.01")})
+
+        self.assertEqual(result, 1)
+        self.assertIn("console dropped $2.00", self._out("summary.md"))
+
+    def test_an_expired_console_login_only_warns(self):
+        result = self._api_run(api_options={
+            "audit": lambda ledger: (2, "login expired")})
+
+        self.assertEqual(result, 0)
+
+    def test_an_unreadable_console_only_warns(self):
+        result = self._api_run(api_options={
+            "audit": lambda ledger: (1, "cannot audit")})
+
+        self.assertEqual(result, 0)
 
     def test_a_plain_claude_run_has_no_api_environment(self):
         self.assertEqual(self._run(env={
