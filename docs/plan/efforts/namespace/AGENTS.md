@@ -14,7 +14,8 @@ design note, S0a, S0b `5b0a94b27`, S6 and S1 `bcb5c3f85`.
 | F332-S4 | btime representation, schema v7 (T14-T19 red first) | merged `ce2ef9f27` | F332 |
 | F332-S2 | btime refresh and comparison (T1-T13, T21-T25, T27, T28) | merged `4a3068e4` | F332 |
 | F332-S7 | btime seam case C7 (T20) | merged `2246877d2` | F332 |
-| P6-S6 | T3 crash cases | queued | F329 |
+| P6-S6a | T3 crash, directory move | in review (`step-P6-6`) | F329 |
+| P6-S6c | T3 crash, EXCHANGE cases | queued | F785 |
 | P6-W | Whiteout fix (overlayfs guest) | queued | F321 |
 | P6-E | ENOSPC and EDQUOT during a rename | queued | F330 |
 
@@ -42,4 +43,4 @@ own sub-foreman. Reports to Brooks (product). The brief, the restart point:
 
 - Plan entries: `docs/plan/phases/22-cancellation.md` (22.7),
   `docs/plan/phases/12-formal-model-and-trace-validation.md` (12.9, 12.16a).
-- Rows: F321, F322, F329, F330, F332, F134, F160, F475, F487.
+- Rows: F321, F322, F329, F330, F332, F785, F134, F160, F475, F487.

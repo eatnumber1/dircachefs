@@ -167,6 +167,17 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 ROOT="$WORK/root"
 
+# Installs the file $1 of @alpine_strace//:root or @alpine_dmsetup//:root at
+# its Alpine path in the guest, if the guest needs it: strace, dmsetup
+# (guest/fault_lib.sh) and their libraries (musl, libdevmapper).
+install_alpine() {
+  rel=${1#*alpine_*/root/}
+  case $rel in
+  usr/bin/strace | sbin/dmsetup | lib/* | usr/lib/*)
+    install -D "$1" "$ROOT/$rel" ;;
+  esac
+}
+
 if [ "$MODE" = "unit" ]; then
   mkdir -p "$ROOT/bin" "$ROOT/test/data" "$ROOT/proc" "$ROOT/sys" \
     "$ROOT/dev" "$ROOT/tmp" "$ROOT/tests"
@@ -188,6 +199,7 @@ if [ "$MODE" = "unit" ]; then
   fi
 
   for pair in "$@"; do
+    case $pair in *alpine_dmsetup/root/*) install_alpine "$pair"; continue ;; esac
     src=${pair#*:}
     dest="$ROOT/test/data/${pair%%:*}"
     mkdir -p "$(dirname "$dest")"
@@ -249,28 +261,12 @@ else
   # every current and future fstype's pair without listing each by name.
   for f in "$@"; do
     case "$f" in
-    *alpine_strace/root/*)
-      # step 26.3: strace and its musl closure, installed at their
-      # Alpine paths (/usr/bin/strace, /lib/ld-musl-x86_64.so.1,
-      # /usr/lib/*.so.*), where musl's loader finds them in the guest.
-      rel=${f#*alpine_strace/root/}
-      case "$rel" in
-      usr/bin/strace | lib/* | usr/lib/*)
-        mkdir -p "$ROOT/$(dirname "$rel")"
-        cp -L "$f" "$ROOT/$rel"
-        ;;
-      esac
-      ;;
-    *alpine_dmsetup/root/*)
-      # step 11.1: dmsetup (guest/fault_lib.sh), libdevmapper and
-      # musl, at their Alpine paths like strace's.
-      rel=${f#*alpine_dmsetup/root/}
-      case "$rel" in
-      sbin/dmsetup | lib/* | usr/lib/*)
-        mkdir -p "$ROOT/$(dirname "$rel")"
-        cp -L "$f" "$ROOT/$rel"
-        ;;
-      esac
+    *alpine_strace/root/* | *alpine_dmsetup/root/*)
+      # step 26.3: strace and its musl closure, step 11.1: dmsetup and
+      # libdevmapper, installed at their Alpine paths (/usr/bin/strace,
+      # /lib/ld-musl-x86_64.so.1, /usr/lib/*.so.*), where musl's loader
+      # finds them in the guest.
+      install_alpine "$f"
       ;;
     *tools/kernel_bugs/*)
       # step 26.15: the standalone reproducers of kernel bugs

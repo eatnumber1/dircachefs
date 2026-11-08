@@ -2440,6 +2440,32 @@ cc_binary(
     deps = MAIN_DEPS + ["//dcfs/testonly:main_invariant_checker"],
 )
 
+# The daemon of the rename crash tests (test/qemu/guest/rename_crash_test.cc):
+# :main_static_checked with dcfs/testonly/hold_hooks.cc, which holds the
+# daemon in a cache write or a backing rename while the test cuts the power.
+cc_binary(
+    name = "main_static_hold",
+    testonly = 1,
+    srcs = ["main.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkopts = [
+        "-Wl,--wrap=pwrite64",
+        # backing::Renameat2, by its mangled name (see hold_hooks.cc).
+        "-Wl,--wrap=_ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_string_" +
+        "viewIcNS2_11char_traitsIcEEEES1_S6_j",
+    ],
+    linkstatic = True,
+    visibility = ["//test/qemu:__pkg__"],
+    deps = MAIN_DEPS + [
+        "//dcfs/testonly:hold_hooks",
+        "//dcfs/testonly:main_invariant_checker",
+    ],
+)
+
 # Every target the shipped binaries (the dynamic :main and the static
 # :main_static) depend on, one label per line: //tools/sbom:sbom_test checks
 # that every external repository in it has an entry in the shipped SBOM

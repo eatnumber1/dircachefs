@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: MIT
+// Test-only holds for the daemon's crash tests (test/qemu/guest/
+// rename_crash_test.cc), by link-time --wrap
+// (docs/rules/design/link-time-fault-injection.md) of `pwrite64` and
+// backing::Renameat2, in //dcfs:main_static_hold only.
+//
+// While `$DCFS_HOLD_DIR/armed` exists, every pwrite to a file under
+// `$DCFS_HOLD_CACHE_PREFIX` and every backing rename writes 'W' or 'R' to the
+// FIFO `event`, then blocks reading one byte of the FIFO `gate`. The test sees
+// where the daemon is without polling and cuts the power or releases it.
+
+#include <fcntl.h>
+#include <sys/types.h>
+
+#include <cstddef>
+#include <cstdlib>
+#include <string>
+#include <string_view>
+
+#include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+
+extern "C" {
+// The wrapped libc function: the linker resolves this name.
+ssize_t __real_pwrite64(int fd, const void *absl_nullable buf, size_t count,
+                        off64_t offset);
+}
+
+namespace dcfs {
+
+// The wrapped function (external linkage: the linker resolves this name).
+absl::Status
+RealRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
+    "__real__ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEES1_S6_j");
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
+// must be external
+absl::Status
+WrapRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
+    "__wrap__ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEES1_S6_j");
+// NOLINTEND(misc-use-internal-linkage)
+
+namespace {
+
+// The fds of the two FIFOs, opened on the first armed call.
+struct Channel {
+  absl::StatusOr<FileDescriptor> event;
+  absl::StatusOr<FileDescriptor> gate;
+};
+
+std::string Env(std::string_view name) {
+  std::string key(name);
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): nothing calls setenv in the daemon
+  return std::string(absl::NullSafeStringView(std::getenv(key.c_str())));
+}
+
+std::string HoldPath(std::string_view leaf) {
+  std::string dir = Env("DCFS_HOLD_DIR");
+  if (dir.empty()) return "";
+  return absl::StrCat(dir, "/", leaf);
+}
+
+bool Armed() {
+  std::string armed = HoldPath("armed");
+  return !armed.empty() && syscalls::stat(armed).ok();
+}
+
+// Reports `what` and waits for the test's release. The reader of `event`
+// and the writer of `gate` exist (the test opened them before arming), so the
+// opens do not block.
+void Hold(char what) {
+  static const absl::NoDestructor<Channel> kChannel(Channel{
+      .event = syscalls::open(HoldPath("event"), O_WRONLY),
+      .gate = syscalls::open(HoldPath("gate"), O_RDONLY),
+  });
+  if (!kChannel->event.ok() || !kChannel->gate.ok()) {
+    LOG(ERROR) << "hold_hooks: cannot open the FIFOs: "
+               << kChannel->event.status() << " " << kChannel->gate.status();
+    return;
+  }
+  if (!backing::Write(*kChannel->event, &what, 1).ok()) return;
+  // EOF (the test is gone) also releases: nothing is left to hold for.
+  char released = 0;
+  backing::Read(*kChannel->gate, &released, 1).status().IgnoreError();
+}
+
+bool UnderCachePrefix(int fd) {
+  std::string directory = Env("DCFS_HOLD_CACHE_PREFIX");
+  if (directory.empty()) return false;
+  // The directory's files: /cache must not match /cache2.
+  std::string prefix = absl::StrCat(directory, "/");
+  absl::StatusOr<std::string> target =
+      syscalls::readlink(absl::StrCat("/proc/self/fd/", fd));
+  return target.ok() && target->starts_with(prefix);
+}
+
+}  // namespace
+
+absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
+                           DirFd newdirfd, std::string_view newpath,
+                           unsigned int flags) {
+  if (Armed()) Hold('R');
+  return RealRenameat2(olddirfd, oldpath, newdirfd, newpath, flags);
+}
+
+}  // namespace dcfs
+
+extern "C" {
+
+// _FILE_OFFSET_BITS=64 (the build's flag) makes the headers' `pwrite` the
+// symbol `pwrite64`, which is what SQLite's table and dcfs's own calls
+// reference. The linker resolves this name.
+// NOLINTNEXTLINE(readability-identifier-naming): the linker's name
+ssize_t __wrap_pwrite64(int fd, const void *absl_nullable buf, size_t count,
+                        off64_t offset) {
+  if (dcfs::Armed() && dcfs::UnderCachePrefix(fd)) {
+    dcfs::Hold('W');
+  }
+  return __real_pwrite64(fd, buf, count, offset);
+}
+
+}  // extern "C"

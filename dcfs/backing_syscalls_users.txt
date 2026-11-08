@@ -9,6 +9,7 @@
 # startup: main opens --source and the cache database (openat, fstat, fstatat, mkdirat, fchmod); mounts_below statx's the source for its mount id
 //dcfs:main
 //dcfs:main_static
+//dcfs:main_static_hold
 //dcfs:main_static_traced
 //dcfs:mounts_below
 
@@ -22,6 +23,7 @@
 //dcfs/testonly:checking_observers
 //dcfs/testonly:cost_counter
 //dcfs/testonly:files
+//dcfs/testonly:hold_hooks
 //dcfs/testonly:invariant_checker
 //dcfs/testonly:main_recorder
 //dcfs/testonly:snapshot_after_syncfs
@@ -68,11 +70,13 @@
 //dcfs:dir_cache_fs_fault_create_syscall_before_phase1_test_bin
 //dcfs:dir_cache_fs_fault_sites_test_bin
 //dcfs:dir_cache_fs_interrupt_sweep_test_bin
+//test/qemu:fault_disk
 //test/qemu:flight_pages_test_bin
 //test/qemu:flight_probe_test_bin
 //test/qemu:flight_reader_test_bin
 //test/qemu:flight_recorder_kill_test_bin
 //test/qemu:flight_recorder_test_bin
+//test/qemu:rename_crash_test_bin
 //test/qemu:rename_observer_test_bin
 //test/qemu:rename_observer_test_btrfs_bin
 //test/qemu:rename_observer_test_xfs_bin

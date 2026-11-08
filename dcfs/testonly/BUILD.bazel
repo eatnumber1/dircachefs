@@ -537,6 +537,26 @@ cc_library(
     ],
 )
 
+# The holds of //dcfs:main_static_hold, the daemon of the rename crash tests
+# (dcfs/testonly/hold_hooks.cc): linked only with the -Wl,--wrap of pwrite64 and
+# backing::Renameat2 that target sets, so no other binary changes.
+cc_library(
+    name = "hold_hooks",
+    srcs = ["hold_hooks.cc"],
+    alwayslink = True,
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 style_findings_here()
 
 # Every C++ source of this package, for //tools:approved_macros_test (the

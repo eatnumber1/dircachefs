@@ -623,12 +623,13 @@ estimates until the slice measures them (F304).
 | S3 T4 and T1 errnos | `dir_cache_fs_test.cc` cases; `rename_diff.sh` with the errno cases | the killed mutations of Appendix B | unit cases under a second; 3 matrix targets, about 30-60 s each |
 | S4 T1 shapes | flags, hard links, names, attributes in `rename_diff.sh` | WHITEOUT (if Q2 says bug); killed mutations | about 20-40 s per filesystem |
 | S5 T2 observer | `rename_observer.sh` | killed mutation (`:1468`) | 3 matrix targets, sized from a measured run |
-| S6 T3 crash | EXCHANGE and cross-directory cases in `fault_ace.sh`, `fault_power.sh` | `RenameCrashAtomic`'s mutation (durability) | medium, about the cost of one existing fault case each |
+| S6a T3 crash, directory move | the cross-directory move of a directory with children, cut before and after the backing rename (hold hooks, `FaultDisk`); the cases of S6c are not in it (F785) | `RenameCrashAtomic`'s mutation (durability): `BeginMutation` committing at `kNormal` | small, about 4 s in the guest |
+| S6c T3 crash, EXCHANGE | the EXCHANGE pairs (file/file, file/dir) on the same hooks (F785) | a mutation each | like S6a |
 | S6b full disks | ENOSPC and EDQUOT from the backing (a small backing disk, quotas) and the cache database full during phase 1, in T1's form (Q7) | the killed mutations of its cases; what dcfs replies for a full database is measured first | sized from a measured run |
 | S7 model M2 | 3.5 | its own cells | large tier |
 
 Order: S1, then S2 (it follows S1's actions); S3-S6 after S1, since each
-test names S1's cells; S6b after S6; S7 last, in this trial (Q1).
+test names S1's cells; S6b after S6a; S7 last, in this trial (Q1).
 
 Tiers (Q8): every target is measured alone on each of ext4, xfs and
 btrfs and put in the band its slowest run fits with a 1.5x guard

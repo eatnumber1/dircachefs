@@ -3345,6 +3345,65 @@ qemu_cc_test(
     for fstype in ["ext4", "xfs", "btrfs"]
 ]
 
+# A disk that a guest test can make drop every write (guest/fault_disk.cc),
+# the power cut of rename_crash_test.
+cc_library(
+    name = "fault_disk",
+    testonly = 1,
+    srcs = ["guest/fault_disk.cc"],
+    hdrs = ["guest/fault_disk.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# guest/rename_crash_test.cc: the T3 crash cases of the rename tests (docs/plan/
+# notes/p6-rename-tests-design-2026-10-31.md): a power cut (dm-flakey) while
+# the daemon of //dcfs:main_static_hold is held at a point of a
+# cross-directory rename; after the restart dcfs serves the backing
+# filesystem's tree. sdb is TEST_TMPDIR, sdc the backing filesystem and sdd
+# the cache's.
+qemu_cc_test(
+    name = "rename_crash_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/rename_crash_test.cc"],
+    dcfs = "//dcfs:main_static_hold",
+    dmsetup = True,
+    disks = [
+        ("sdb", "ext4", "64M"),
+        ("sdc", "ext4", "64M"),
+        ("sdd", "ext4", "64M"),
+    ],
+    modules = ["dm_flakey"],
+    deps = [
+        ":fault_disk",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The umount helper with real daemons (step 26.46): it returns only once the
 # cache database is free, also of a daemon killed by SIGKILL (the moment of a
 # dying daemon with one lock released and the database's still held, made to

@@ -81,6 +81,7 @@ def qemu_cc_test(
         asan_mem = None,
         modules = [],
         dcfs = False,
+        dmsetup = False,
         cost_attribution = False,
         cov_objects = [],
         env = {},
@@ -120,7 +121,11 @@ def qemu_cc_test(
         dcfs: put the dcfs binary in the guest at /test/data/dcfs (the
             checking build for the small and medium tiers, the plain one
             for the others, as qemu_test does), for a test that mounts it
-            (test/qemu/guest/guest.h).
+            (test/qemu/guest/guest.h). A label string names another daemon
+            build to put there instead (//dcfs:main_static_hold).
+        dmsetup: put /sbin/dmsetup, libdevmapper and musl in the guest, at
+            their Alpine paths, for a test that wraps a disk (test/qemu/guest/
+            fault_disk.h; the target also needs modules = ["dm_flakey"]).
         cost_attribution: exclude SQLite WAL-index writes from the final
             dcfs_write_bytes budget. Only //dcfs:backing_test requests this;
             ordinary tests keep raw io.stat totals and never trace.
@@ -200,9 +205,23 @@ def qemu_cc_test(
             data_pairs.append(
                 "../../bin/%s:$(location %s)" % (_relpath(label), label),
             )
+    dmsetup_data = []
+    dmsetup_pairs = []
+    if dmsetup:
+        dmsetup_data = ["@alpine_dmsetup//:root"]
+
+        # One pair per file of the filegroup that the guest needs (dmsetup,
+        # libdevmapper, musl), installed like cost_report above at the path
+        # the file has under alpine_dmsetup/root/.
+        dmsetup_pairs = ["$(locations @alpine_dmsetup//:root)"]
     dcfs_label = []
     if dcfs:
-        dcfs_label = ["//dcfs:main_static_checked" if size in ("small", "medium") else "//dcfs:main_static"]
+        if type(dcfs) == "string":
+            dcfs_label = [dcfs]
+        elif size in ("small", "medium"):
+            dcfs_label = ["//dcfs:main_static_checked"]
+        else:
+            dcfs_label = ["//dcfs:main_static"]
         data_pairs.append("dcfs:$(location %s)" % dcfs_label[0])
 
     native.genrule(
@@ -215,7 +234,7 @@ def qemu_cc_test(
             "//test/qemu:cost_report",
             "//test/qemu:flight_recorder",
             ":" + bin_name,
-        ] + data + dcfs_label + attribution_data,
+        ] + data + dcfs_label + attribution_data + dmsetup_data,
         outs = [initramfs_out],
         cmd = " ".join([
             GUEST_LIBS_ENV,
@@ -228,7 +247,7 @@ def qemu_cc_test(
             "$(location :" + bin_name + ")",
             disk0,
             "'" + " ".join(args) + "'",
-        ] + data_pairs),
+        ] + data_pairs + dmsetup_pairs),
         tools = ["//test/qemu:scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
     )
 

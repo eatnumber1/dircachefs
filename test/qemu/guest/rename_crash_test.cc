@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: MIT
+// The cross-directory T3 crash cases of
+// docs/plan/notes/p6-rename-tests-design-2026-10-31.md
+// (model cell RenameCrashAtomic): a power cut while dcfs is held at a point of
+// a cross-directory rename, then a restart. After the recovery the served tree
+// must be the backing filesystem's.
+//
+// The daemon is //dcfs:main_static_hold (dcfs/testonly/hold_hooks.cc): armed,
+// it reports each cache-database write and each backing rename on a FIFO and
+// waits on another for the test to let it go on. The test therefore knows
+// exactly where the daemon is, without polling, and cuts the power there.
+
+#include <fcntl.h>
+// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
+#include <stdlib.h>
+#include <sys/stat.h>
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <thread>
+
+#include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest-spi.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/fault_disk.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+
+// Two disks, not one filesystem for both: the sync before the cut of the
+// "after" case would then make the cache durable too, and the test would no
+// longer notice a phase 1 that is lost (BeginMutation committing at kNormal
+// survives; measured 2026-11-08). The disks sit behind the virtio-scsi
+// controller (guest/init links them by LUN), so the guest keeps the slot of the
+// coverage disk.
+constexpr std::string_view kBackingDisk = "/dev/dcfs-scsi/sdc";
+constexpr std::string_view kCacheDisk = "/dev/dcfs-scsi/sdd";
+constexpr std::string_view kSrc = "/src";
+constexpr std::string_view kCacheDir = "/cache";
+constexpr std::string_view kMnt = "/mnt";
+constexpr std::string_view kHoldDir = "/tmp/hold";
+constexpr mode_t kFifoMode = 0600;
+
+// Where the held daemon stops.
+enum class HoldPoint {
+  // Before the backing rename: phase 2 has not happened, phase 1 is durable.
+  kBeforeBackingRename,
+  // After it, in the first cache write of phase 3.
+  kAfterBackingRename,
+};
+
+absl::Status MountExt4(const FaultDisk &disk, std::string_view dir) {
+  Mkdir(dir).IgnoreError();  // exists after a first run
+  return backing::Mount(disk.Path().c_str(), dir, "ext4", 0, nullptr);
+}
+
+absl::Status SyncFilesystem(std::string_view dir) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   backing::Openat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  return backing::Syncfs(fd);
+}
+
+bool Exists(std::string_view path) {
+  return backing::Fstatat(DirFd::Cwd(), path, 0).ok();
+}
+
+std::string HoldFile(std::string_view leaf) {
+  return absl::StrCat(kHoldDir, "/", leaf);
+}
+
+class RenameCrashTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(backing_, FaultDisk::Wrap("fbacking", kBackingDisk));
+    ASSERT_OK_AND_ASSIGN(cache_, FaultDisk::Wrap("fcache", kCacheDisk));
+    ASSERT_THAT(MountExt4(*backing_, kSrc), IsOk());
+    ASSERT_THAT(MountExt4(*cache_, kCacheDir), IsOk());
+
+    // The guest has /mnt; a second test finds the hold directory of the first.
+    Mkdir(kMnt).IgnoreError();
+    Mkdir(kHoldDir).IgnoreError();
+    for (std::string_view leaf : {"armed", "event", "gate"}) {
+      backing::Unlinkat(DirFd::Cwd(), HoldFile(leaf), 0).IgnoreError();
+    }
+    for (std::string_view leaf : {"event", "gate"}) {
+      ASSERT_THAT(backing::Mknodat(DirFd::Cwd(), HoldFile(leaf),
+                                   S_IFIFO | kFifoMode, 0),
+                  IsOk());
+    }
+
+    // O_RDWR, so that neither open waits for the daemon and the FIFO never
+    // reports EOF while the test is here.
+    ASSERT_OK_AND_ASSIGN(
+        event_, backing::Openat(DirFd::Cwd(), HoldFile("event"), O_RDWR));
+    ASSERT_OK_AND_ASSIGN(
+        gate_, backing::Openat(DirFd::Cwd(), HoldFile("gate"), O_RDWR));
+
+    // The daemon inherits these; the test has no other thread yet.
+    // NOLINTBEGIN(concurrency-mt-unsafe): single-threaded until CutDuring
+    ASSERT_EQ(::setenv("DCFS_HOLD_DIR", std::string(kHoldDir).c_str(), 1), 0);
+    ASSERT_EQ(
+        ::setenv("DCFS_HOLD_CACHE_PREFIX", std::string(kCacheDir).c_str(), 1),
+        0);
+    // NOLINTEND(concurrency-mt-unsafe)
+  }
+
+  void TearDown() override {
+    // Plain unmounts, as in RecoverAndCompare: the disks are removed after
+    // them, and a lazy unmount would leave them busy. Failing here is a
+    // failure of the test, not a cleanup to ignore.
+    mount_.reset();
+    backing::Umount2(kMnt, MNT_DETACH).IgnoreError();
+    EXPECT_THAT(backing::Umount2(kSrc, 0), IsOk());
+    EXPECT_THAT(backing::Umount2(kCacheDir, 0), IsOk());
+  }
+
+  // The cache database of a case is its own, kept across the restart.
+  absl::Status StartDaemon(std::string_view tag) {
+    tag_ = std::string(tag);
+    return RestartDaemon();
+  }
+
+  absl::Status RestartDaemon() {
+    ASSIGN_OR_RETURN(
+        mount_, DcfsMount::Start(
+                    {.source = std::string(kSrc),
+                     .mountpoint = std::string(kMnt),
+                     .cache_db = absl::StrCat(kCacheDir, "/", tag_, ".db")}));
+    return absl::OkStatus();
+  }
+
+  // Runs `operation` against the mount in a thread, with the daemon armed,
+  // until the daemon is held at `where`; then cuts the power of both disks and
+  // kills the daemon. The thread's operation fails once the mount is gone.
+  void CutDuring(HoldPoint where, std::string_view moved_to,
+                 absl::FunctionRef<void()> operation) {
+    ASSERT_THAT(WriteFile(HoldFile("armed")), IsOk());
+    // 'E' on the event FIFO says that the operation ended: a daemon that
+    // died before the hold point would otherwise leave the loop below
+    // reading for ever.
+    std::thread operating([this, operation] {
+      operation();
+      char ended = 'E';
+      backing::Write(event_, &ended, 1).status().IgnoreError();
+    });
+
+    // Every way out of here, a failed ASSERT included, kills the daemon (the
+    // operation's rename is stuck in the mount until then) and joins the
+    // thread: a joinable thread's destructor terminates the test binary.
+    bool crashed = false;
+    absl::Cleanup stop = [this, &operating, &crashed] {
+      if (!crashed) mount_->Crash().IgnoreError();
+      operating.join();
+    };
+
+    for (;;) {
+      char reported = 0;
+      ASSERT_OK_AND_ASSIGN(size_t n, backing::Read(event_, &reported, 1));
+      ASSERT_EQ(n, 1U);
+      if (reported == 'E') {
+        FAIL() << "the operation ended, so the daemon did not reach the hold "
+                  "point; its log: "
+               << mount_->Log().value_or("(unreadable)");
+      }
+      bool renamed = Exists(moved_to);
+      if (where == HoldPoint::kBeforeBackingRename && reported == 'R') break;
+      if (where == HoldPoint::kAfterBackingRename && reported == 'W' &&
+          renamed) {
+        break;
+      }
+      char go = 'g';
+      ASSERT_THAT(backing::Write(gate_, &go, 1).status(), IsOk());
+    }
+
+    if (where == HoldPoint::kAfterBackingRename) {
+      // The power fails after the backing filesystem's journal committed the
+      // rename (it may at any time): the cache's phase 1 is the only thing
+      // that lets the restart see the rename.
+      ASSERT_THAT(SyncFilesystem(kSrc), IsOk());
+    }
+
+    ASSERT_THAT(cache_->DropWrites(), IsOk());
+    ASSERT_THAT(backing_->DropWrites(), IsOk());
+    ASSERT_THAT(mount_->Crash(), IsOk());
+    crashed = true;
+  }
+
+  // The restart: the disks keep only what reached them, the daemon starts
+  // again unarmed, and the tree it serves is the backing filesystem's.
+  void RecoverAndCompare() {
+    ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), HoldFile("armed"), 0), IsOk());
+    // Plain unmounts: a lazy one would leave the old in-memory filesystem
+    // alive if anything still held it, and the remount would find the state
+    // from before the cut, so a lost phase 1 could look present.
+    ASSERT_THAT(backing::Umount2(kSrc, 0), IsOk());
+    ASSERT_THAT(backing::Umount2(kCacheDir, 0), IsOk());
+    ASSERT_THAT(backing_->Heal(), IsOk());
+    ASSERT_THAT(cache_->Heal(), IsOk());
+    ASSERT_THAT(MountExt4(*backing_, kSrc), IsOk());
+    ASSERT_THAT(MountExt4(*cache_, kCacheDir), IsOk());
+    ASSERT_THAT(RestartDaemon(), IsOk());
+    EXPECT_THAT(CompareTrees(kSrc, kMnt), IsOk());
+  }
+
+  // A directory with two children moved from d1 to d2, cut at `where`. The
+  // disks outlive a test (one guest runs them all), so each case works in a
+  // directory of its own, `tag`.
+  void MoveDirectoryWithChildren(HoldPoint where, std::string_view tag) {
+    std::string base = absl::StrCat(kSrc, "/", tag);
+    std::string served = absl::StrCat(kMnt, "/", tag);
+
+    ASSERT_THAT(Mkdir(base), IsOk());
+    ASSERT_THAT(Mkdir(absl::StrCat(base, "/d1")), IsOk());
+    ASSERT_THAT(Mkdir(absl::StrCat(base, "/d2")), IsOk());
+    ASSERT_THAT(Mkdir(absl::StrCat(base, "/d1/dir")), IsOk());
+    ASSERT_THAT(WriteFile(absl::StrCat(base, "/d1/dir/a"), "a"), IsOk());
+    ASSERT_THAT(WriteFile(absl::StrCat(base, "/d1/dir/b"), "b"), IsOk());
+    syscalls::sync();
+
+    ASSERT_THAT(StartDaemon(tag), IsOk());
+    // Looks the names up, so the rename itself starts from a warm cache.
+    ASSERT_THAT(
+        backing::Fstatat(DirFd::Cwd(), absl::StrCat(served, "/d1/dir/a"), 0),
+        IsOk());
+    // What the cache learned is on its disk, so that a phase 1 that is not
+    // durable leaves the restart a cache that still has the old names.
+    ASSERT_THAT(SyncFilesystem(kCacheDir), IsOk());
+
+    CutDuring(where, absl::StrCat(base, "/d2/dir"), [&served] {
+      backing::Renameat2(DirFd::Cwd(), absl::StrCat(served, "/d1/dir"),
+                         DirFd::Cwd(), absl::StrCat(served, "/d2/dir"), 0)
+          .IgnoreError();
+    });
+    if (HasFatalFailure()) return;
+    RecoverAndCompare();
+  }
+
+  std::string tag_;
+  absl_nullable std::unique_ptr<FaultDisk> backing_;
+  absl_nullable std::unique_ptr<FaultDisk> cache_;
+  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  FileDescriptor event_;
+  FileDescriptor gate_;
+};
+
+// Not evidence against a lost phase 1: the cache and the backing agree on the
+// old names even if phase 1 were lost. It checks that a cut before the backing
+// rename leaves the old tree served, and the harness's before-point.
+TEST_F(RenameCrashTest, DirectoryMovedCutBeforeTheBackingRename) {
+  MoveDirectoryWithChildren(HoldPoint::kBeforeBackingRename, "before");
+}
+
+TEST_F(RenameCrashTest, DirectoryMovedCutAfterTheBackingRename) {
+  MoveDirectoryWithChildren(HoldPoint::kAfterBackingRename, "after");
+}
+
+// A daemon that is gone before it reaches the hold would leave the test
+// waiting on the FIFO until the timeout, with nothing of its log.
+TEST_F(RenameCrashTest, ADaemonGoneBeforeItsHoldFailsTheTestWithItsLog) {
+  ASSERT_THAT(StartDaemon("gone"), IsOk());
+  testing::TestPartResultArray failures;
+  {
+    testing::ScopedFakeTestPartResultReporter reporter(
+        testing::ScopedFakeTestPartResultReporter::
+            INTERCEPT_ONLY_CURRENT_THREAD,
+        &failures);
+    CutDuring(HoldPoint::kBeforeBackingRename, "/nowhere",
+              [this] { mount_->Kill().IgnoreError(); });
+  }
+  ASSERT_EQ(failures.size(), 1);
+  EXPECT_TRUE(failures.GetTestPartResult(0).fatally_failed());
+  EXPECT_THAT(failures.GetTestPartResult(0).message(),
+              ::testing::HasSubstr("did not reach the hold point"));
+}
+
+}  // namespace
+}  // namespace dcfs
