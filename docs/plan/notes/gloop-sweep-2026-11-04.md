@@ -268,6 +268,3 @@ directory-existence loop that named `~/.cache/bazel` paths -- they listed
 directory names only, read no file contents, and were not refused by any hook;
 every subsequent access to those trees used the Read/Grep/Glob tools as
 required. No tracked file was modified.
-
-
-

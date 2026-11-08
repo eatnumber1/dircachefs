@@ -85,7 +85,7 @@ in the Bazel test. A rule text would carry `mechanized:` pointing at the check,
 as the one-copy rule does (docs/rules/style/one-copy-of-each-library.md,
 `mechanized: repo_shape:one_copy_of_each_library`).
 
-#### (b) Transitive closure from BUILD files: the example `gtl:interval`
+### (b) Transitive closure from BUILD files: the example `gtl:interval`
 
 The target exists: `gloop/util/gtl/BUILD:289-301` (pin),
 `hdrs = ["interval.h"]`, deps `:heterogeneous_lookup`,
@@ -135,7 +135,7 @@ becoming linked is invisible: `module:protobuf` is already "linked",
 tools/repo_shape_libraries.txt); (3) the rule analysis behind an approval was
 done against a specific closure, and (c) shows pins do change closures.
 
-#### (c) A pin bump changes an allowlisted target's deps -- three comparisons
+### (c) A pin bump changes an allowlisted target's deps -- three comparisons
 
 | target | 20260708.rc1 | 20261006.0 | change |
 |---|---|---|---|
@@ -166,7 +166,7 @@ row", tools/repo_shape_libraries.txt; enforced at
 tools/repo_shape.py), and their licences are unread today
 (unverified).
 
-#### (d) Build flags gloop expects: enforced per header, applicable per target
+### (d) Build flags gloop expects: enforced per header, applicable per target
 
 The guard, quoted (gloop/enforce_gloop_support.h, identical in both pins --
 same line numbers in 20261006.0):
@@ -256,7 +256,7 @@ decision ("a toolchain feature or a `.bazelrc` copt, the step picks which",
 step 25.66 in docs/plan/phases/25-style-convergence.md) independent of the
 allowlist.
 
-#### (e) One-copy and licences for a small allowlisted target
+### (e) One-copy and licences for a small allowlisted target
 
 **What `gtl:interval` would link:** only abseil-cpp objects (strings, cord,
 crc32c, str_format_internal, synchronization internals, time) -- all in an
@@ -297,7 +297,7 @@ read).
   docs/licenses.md): the inventory row and, on shipping, the obligations
   table (docs/licenses.md pattern).
 
-#### (f) Cost of reviewing a request, and its shape
+### (f) Cost of reviewing a request, and its shape
 
 Steps per request, with what is already mechanical:
 
@@ -321,7 +321,7 @@ targets/packages), `build-flags plan` (the copts/per_file_copt lines),
 `edits carried` (allowlist row, closure golden, one-copy rows, licence decls,
 SBOM rows), `decision` (russ: date + quote).
 
-#### Summary for russ
+### Summary for russ
 
 | question | finding | evidence | open point for russ |
 |---|---|---|---|
@@ -350,7 +350,7 @@ Delegated: none (the brief names no delegation lane).
 | (f) request cost | 6 | 5 | 1 (EINTR cite), 1 mis-cited range | 1 (`deps intersect` filter, not run) |
 | **total** | **~95** | **~81** | **~10** | **~7** |
 
-#### Wrong or unsupported claims, with corrections
+### Wrong or unsupported claims, with corrections
 
 1. **Preamble, line 3.** An earlier draft of this note said gloop reaches the
    shipped binaries
@@ -447,7 +447,7 @@ Delegated: none (the brief names no delegation lane).
      test concern rather than a rule. Cite paths at
      `docs/rules/style/no-paths-after-startup.md`.
 
-#### Confirmed and supplementary notes
+### Confirmed and supplementary notes
 
 - **Confirmed (the report is right):** every `path:line` and quoted guard line
   in (d), including the final pin's lines (`:36`, `:40`, `:70`, `:87`, `:93`,
@@ -469,7 +469,7 @@ Delegated: none (the brief names no delegation lane).
   building with Bazel; the report says so. Q13 is yes: each finding above
   carries its path:line. Delegated: none.
 
-#### UNVERIFIED (not checked, or checked and not settled)
+### UNVERIFIED (not checked, or checked and not settled)
 
 - The number of targets in the `gtl:interval` closure (no query run).
 - Whether a dependency's `.bazelrc` is read by our build (Bazel docs not read

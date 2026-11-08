@@ -79,14 +79,14 @@ absl's macros and defines none -- no clash with our unqualified
 `RETURN_IF_ERROR` (dcfs/status.h).
 
 **1.2 RET_CHECK.** Ours: dcfs/ret_check.h, failure returns a kInternal
-`absl::StatusBuilder` (:30-34), no logging, no flags. gloop's:
+`absl::StatusBuilder`, no logging, no flags. gloop's:
 gloop/util/status/ret_check.h:21-53, same names ending in `util::StatusBuilder`;
 on failure it logs the stack trace to ERROR (:38-39) and declares
 `--ret_check_abort_on_failure`, which turns failure into FATAL (:50-53); its
 target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
 
 **1.3 The rest of the grep:**
-- `dcfs/concat.h` `CONCAT` (token pasting, :11-12) -> gloop: none. Real users:
+- `dcfs/concat.h` `CONCAT` (token pasting) -> gloop: none. Real users:
   dcfs/testonly/assert_ok_and_assign.h;
   tools/style_matchers/tidy_good.cc is a clang-tidy fixture.
 - `dcfs::FixedString` (dcfs/fixed_string.h) -> none.
@@ -191,8 +191,9 @@ std::thread, which is banned" (thread.h:22-24). Neighbours: `ThreadPool` with
   that does own threads is fixed future work: "dcfs becomes multi-threaded, with
   a worker pool ... A worker thread will need its own umask, through
   `unshare(CLONE_FS)`" (docs/design.md), cancellation as per-request
-  tokens over io_uring (docs/design.md; the four no-io_uring ops on a
-  worker thread, :360-376). "No thread, and nothing runs while dcfs is idle"
+  tokens over io_uring (docs/design.md, which also lists the four ops that
+  have no io_uring form and would run on a worker thread). "No thread, and
+  nothing runs while dcfs is idle"
   (docs/rules/design/design-cancellation.md).
 - Sleep + retry loop in thread creation -- "we wrap pthread_create in a
   retry loop when it returns EAGAIN, with successively longer backoffs", 20

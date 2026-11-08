@@ -415,7 +415,7 @@ Rule:
 > "The repository has at most one copy of any library" --
 > `docs/rules/style/one-copy-of-each-library.md`.
 
-Its scope is linked/loaded libraries (the same rule file, `:20-24`;
+Its scope is linked/loaded libraries (the same rule file;
 `tools/repo_shape_libraries.txt` restates it). Existing rows already
 designate both providers:
 
