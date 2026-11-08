@@ -902,6 +902,16 @@ class InboxTest(unittest.TestCase):
         self.assertTrue(foreman_session.is_deciding(
             foreman_session.DECIDING + "anything"))
 
+    def test_the_head_of_a_message_reaches_its_first_non_blank_line(self):
+        # No byte count decides how much of a message is read: the blank
+        # lines before the first one may be of any length.
+        for text, deciding in (("\n" * 900 + "GATE: x lane-3\nmore", True),
+                               ("\n" * 900 + "status\nGATE: x", False),
+                               ("GATE: " + "x" * 5000, True)):
+            head = foreman_session.head_of(io.StringIO(text))
+            self.assertEqual(foreman_session.is_deciding(head), deciding)
+            self.assertLessEqual(len(head), len(text))
+
     def test_the_first_non_blank_line_decides(self):
         self.assertTrue(foreman_session.is_deciding("\n \n  GATE: x lane-3"))
         self.assertFalse(foreman_session.is_deciding("\n\nstatus\nGATE: x"))
