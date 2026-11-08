@@ -699,18 +699,13 @@ def hand_over(lane_dir, log_path, argv, stdout, reexec):
 
 
 def same_land_as_main(lane_dir, moved):
-    """Under the land lock, where the hand-over cannot exec (it would drop
-    the lock): GATE is moved to origin/main, and a land.py,
-    review_verdict.py, premerge.py or dashboard_lanes.py there that is not
-    what this process started on (the merge that moved main changed it)
-    refuses the land, since the regate's rebase and step 2's judge would
-    run on the old copies (F474)."""
+    """Whether, with GATE moved to origin/main, the land.py,
+    review_verdict.py, premerge.py and dashboard_lanes.py there are the bytes
+    this process started on (F474). Called under the land lock, where the
+    hand-over cannot exec."""
     refresh_gate(moved.number, moved.name, lane_dir, moved.log, "a")
     tools = os.path.join(gate_dir(lane_dir), "tools/agents")
-    if read_sources(tools) != STARTED_WITH:
-        raise StepFailed(moved.number, moved.name, "main's land changed "
-                         "while this land waited for the lock: run land "
-                         "again", moved.log)
+    return read_sources(tools) == STARTED_WITH
 
 
 def presubmit_steps(env, lane_dir, branch, stdout):
@@ -793,20 +788,29 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                  branch)
         hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
         presubmit_steps(env, lane_dir, branch, stdout)
+        changed = None
         with land_lock(env, stdout, flock):
             try:
                 locked_steps(lane_dir, lane, branch, stdout, False)
             except MainMoved as moved:
-                # An exec would drop the lock, so a land that main's
-                # merge changed is refused, not handed over.
-                same_land_as_main(lane_dir, moved)
-                # The regate runs the review and the presubmit again, under
-                # the lock: the Bazel cache holds what the rebase left as
-                # it was. It reports as the step that found the move.
-                regate(lane_dir, moved.log, env.dashboard_dir, stdout,
-                       moved.number, moved.name)
-                presubmit_steps(env, lane_dir, branch, stdout)
-                locked_steps(lane_dir, lane, branch, stdout, True)
+                if not same_land_as_main(lane_dir, moved):
+                    # An exec would drop the lock: hand over after it.
+                    changed = moved
+                else:
+                    # The regate runs the review and the presubmit again,
+                    # under the lock: the Bazel cache holds what the rebase
+                    # left as it was. It reports as the step that found the
+                    # move.
+                    regate(lane_dir, moved.log, env.dashboard_dir, stdout,
+                           moved.number, moved.name)
+                    presubmit_steps(env, lane_dir, branch, stdout)
+                    locked_steps(lane_dir, lane, branch, stdout, True)
+        if changed is not None:
+            hand_over(lane_dir, changed.log, argv, stdout, reexec)
+            raise StepFailed(changed.number, changed.name, "main's land is "
+                             "the one this process started on again (it "
+                             "changed and changed back while the lock was "
+                             "held): run land again", changed.log)
     except StepFailed as failed:
         stderr.write("land: step %d (%s) failed: %s\n"
                      % (failed.number, failed.name, failed.why))

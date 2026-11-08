@@ -1137,9 +1137,11 @@ the verdicts).
    replaces the process, and a lock held across it would be dropped with the
    old image, so nothing takes the lock until the hand-over is done. Under
    the lock land fetches, and a main that moved since the branch was gated
-   is the regate below (refused, "main's land changed", when the merge that
-   moved it changed land.py, review_verdict.py, premerge.py or
-   dashboard_lanes.py: an exec would drop the lock, so run land again),
+   is the regate below (when the merge that moved it changed land.py,
+   review_verdict.py, premerge.py or dashboard_lanes.py, land leaves the
+   lock and execs main's land, which regates and runs the presubmit again;
+   the refusal that was here lost two presubmits of about 100 minutes on
+   2026-11-08, Main's message 624),
    with the review and the presubmit run again under the lock (Bazel's
    cache holds what the rebase left as it was: about 102 s against 647 s
    cold, measured 2026-11-07 in the evidence note). Then
