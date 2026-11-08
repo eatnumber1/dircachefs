@@ -1344,11 +1344,13 @@ pools then stand.
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
 - An `api/MODEL` job (provider `api`) is judged by the pool whose `providers`
   name `api`: the Anthropic API credit, paced like the others from the
-  Console's reading. The seed (`config/pools.toml`) carries that pool, so a
-  job is never unpaced; a job that matches no pool is refused, and so is one
-  whose ledger path cannot be resolved (`~` with no HOME). It is also refused
-  while the credit ledger (`--api-ledger`, default the ledger of
-  `api_credit.py`) has a poison marker, because a poisoned ledger may count
+  Console's reading. The seed (`config/pools.toml`) carries that pool only for
+  the case of no local file: a local `pools.toml` replaces the seed's pools as
+  a whole and must restate the API credit pool with `providers = ["api"]`.
+  What guarantees the pacing is the refusal of an `api/` job that matches no
+  pool, and of one whose ledger path cannot be resolved (`~` with no HOME). It
+  is also refused while the credit ledger (`--api-ledger`, default the ledger
+  of `api_credit.py`) has a poison marker, because a poisoned ledger may count
   less than was spent; the `--pool` form of the credit pool checks it too. Any
   other model ignores the marker. Main's interim rule is that `api/` follows
   Max: it is taken only when Max refused (burn or ceiling) and the credit pool

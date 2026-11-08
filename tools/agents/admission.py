@@ -499,7 +499,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
             print("admission: no pool named %s, which is no answer: refused"
                   % args.pool, file=stderr)
             return 1
-        if API_PROVIDER in pool.get("providers", []):
+        if API_PROVIDER in [name.lower()
+                            for name in pool.get("providers", ())]:
             why = ledger_refusal(API_PROVIDER + "/", expand(args.api_ledger))
             if why:
                 print("admission: %s" % why, file=stderr)

@@ -45,9 +45,11 @@ meter = "claude_usage"
 reading = "Claude session"
 
 # The Anthropic API promotional credit (api/MODEL routes, spent through the
-# local forwarder): the Console's balance, read by console_balance.py. It is
-# in the seed so that an api/ job is never unpaced; the plan and the window
-# are in ~/.config/dcfs/pools.toml and the ledger's window file.
+# local forwarder): the Console's balance, read by console_balance.py. The
+# seed covers only the case of no local pools file: a local file replaces the
+# seed's [[pool]] tables as a whole, so ~/.config/dcfs/pools.toml must restate
+# this pool, with providers = ["api"]. The refusal of an api/ job that matches
+# no pool (admission.py) is what guarantees it is paced.
 [[pool]]
 name = "Anthropic API credit"
 plan = "set in ~/.config/dcfs/pools.toml"
