@@ -208,6 +208,11 @@ the guide. A rule a check enforces is in
 - [Builtin Commands vs. External
   Commands](/docs/rules/google/shell-builtin-commands-vs-external-commands.md)
 
+## A second reviewer
+
+- [A second reviewer of another
+  family](/docs/rules/orchestrator/second-reviewer.md)
+
 ## A step, start to finish
 
 - [Fleet services run from main, changes from their
