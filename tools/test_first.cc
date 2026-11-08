@@ -1468,12 +1468,13 @@ absl::btree_map<std::string_view, const BuildRule *> ByName(
   return by_name;
 }
 
-// Whether a rule may change in a tests-only commit: a test, a test_suite (it
-// lists tests) or testonly. A macro call is a rule of the macro's kind, so the
-// files a test macro makes are covered by its name.
+// Whether a rule may change in a tests-only commit: a test, a test_suite or a
+// macro named *_test_suite (they list or make tests) or testonly. A macro call
+// is a rule of the macro's kind, so the files a test macro makes are covered by
+// its name.
 bool IsTestRule(const BuildRule &rule) {
-  return rule.kind.ends_with("_test") || rule.kind == "test_suite" ||
-         rule.testonly;
+  return rule.kind.ends_with("_test") || rule.kind.ends_with("_test_suite") ||
+         rule.kind == "test_suite" || rule.testonly;
 }
 
 // The repository path of a srcs entry of the package: `//p:f.cc` and `f.cc`
