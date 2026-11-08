@@ -106,6 +106,21 @@ with open(os.path.join(_HOME.name, "pools.toml"), "w",
           encoding="utf-8") as f:
     f.write("pool = []\n")
 os.environ["DCFS_POOLS"] = os.path.join(_HOME.name, "pools.toml")
+# A coordinator's drainer asks admission before a turn (F531). These tests
+# are about the turn, not the pools: the stub admits every model, and
+# foreman_session_test.py covers a refusal.
+with open(os.path.join(_HOME.name, "admit.py"), "w", encoding="utf-8") as f:
+    f.write("import sys\n"
+            "print('admitted: ' + sys.argv[sys.argv.index('--model') + 1])\n")
+os.environ["DCFS_ADMISSION_CMD"] = "%s -I %s" % (
+    sys.executable, os.path.join(_HOME.name, "admit.py"))
+
+
+def session_environ():
+    """The environment of a foreman_session.py call: a PATH and the stub that
+    admits every turn."""
+    return {"PATH": os.environ["PATH"],
+            "DCFS_ADMISSION_CMD": os.environ["DCFS_ADMISSION_CMD"]}
 
 
 def fake_environ(**extra):
@@ -117,6 +132,7 @@ def fake_environ(**extra):
 
 def tearDownModule():
     os.environ.pop("DCFS_POOLS", None)
+    os.environ.pop("DCFS_ADMISSION_CMD", None)
     _HOME.cleanup()
 
 
@@ -1030,8 +1046,7 @@ class ForemanTest(unittest.TestCase):
             argv += ["--opencode-bin", fake, "--claude-bin", fake,
                      "--agy-bin", fake]
         return foreman_session.main(
-            argv, {"PATH": os.environ["PATH"]} if environ is None
-            else environ)
+            argv, session_environ() if environ is None else environ)
 
     def _drained(self, state, environ=None, fake=None):
         """Waits for the drainers of state; with `fake`, a message left
@@ -1360,7 +1375,7 @@ class ForemanTest(unittest.TestCase):
         self.assertEqual(session_fixture.inbox_names(state), [])
         self.assertEqual(foreman_session.main(
             [state, "more", "--backend", "claude", "--claude-bin", fake],
-            {"PATH": os.environ["PATH"]}), 0)
+            session_environ()), 0)
         self._drained(state)
         self.assertIn("more", session_fixture.calls(fake)[-1]["text"])
 

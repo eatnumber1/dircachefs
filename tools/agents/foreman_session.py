@@ -2,11 +2,23 @@
 # SPDX-License-Identifier: MIT
 """Create or message a persistent coordinator, not a bounded --single job.
 
-Usage: foreman_session.py STATE_FILE [MESSAGE] [--lane DIR --model MODEL]
+Usage: foreman_session.py [--deciding] STATE_FILE [MESSAGE]
+                          [--lane DIR --model MODEL]
                           [--backend auto|agy|claude|opencode]
 
 The first call needs lane and model. Later calls use the saved session,
 directory and model. Ending a turn is waiting; no completion marker is used.
+
+Before a turn starts, the drainer asks admission.py (F531) whether the
+coordinator's pool admits it: `check --model M --priority 3`, M being `claude`
+for a Claude coordinator, with `--deciding` when a message of the batch starts
+with "[deciding] " (a call with `--deciding` puts it there; a land order, a
+verdict and Main's messages are deciding). A refused batch stays queued; the
+drainer writes STATE.deferred (the reason and the time), reports it once in
+STATE.drain.log and ends. The next ask is a new message or a sweep (a call
+with no message), which `dashboard_lanes.py sweep-deferred` makes after each
+refresh. An admission that cannot answer refuses too. DCFS_ADMISSION_CMD
+overrides DEFAULT_ADMISSION, the command that is run.
 
 A call queues MESSAGE in the coordinator's inbox and returns: its exit status
 says only whether the message is durably queued. A detached drainer runs the
@@ -64,11 +76,13 @@ import json
 import os
 import re
 import select
+import shlex
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
@@ -85,6 +99,16 @@ BACKENDS = ("agy", "claude", "opencode")
 NAME = re.compile(r"[0-9]{20}")
 # The key of the notices of STATE.pending.jsonl in the mark and a batch.
 LEGACY = "pending"
+# The first line of a deciding message; the coordinator reads it as text.
+DECIDING = "[deciding] "
+# The command that judges a turn; DCFS_ADMISSION_CMD overrides it.
+DEFAULT_ADMISSION = shlex.join([
+    sys.executable, "-I",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "admission.py")])
+# A bound on the one call into admission, not a delay: a call that runs this
+# long is stuck and is no answer. The same bound as foreman's wait for
+# admission.py (EXTERNAL_TIMEOUT_S, 90 s, russ 2026-11-05, F485).
+ADMISSION_SECONDS = foreman.EXTERNAL_TIMEOUT_S
 BOOTSTRAP = "Do not call tools. Reply READY only."
 # What a turn is told of a message whose name the old mark held (answer 6).
 MAY_REPEAT = ("may repeat one you already read; if you acted on it, do not "
@@ -157,6 +181,7 @@ class Files:
         self.turns = self.state + ".turns.jsonl"
         self.log = self.state + ".drain.log"
         self.pending = self.state + ".pending.jsonl"
+        self.deferred = self.state + ".deferred"
 
 
 def fsync_directory(path):
@@ -248,9 +273,12 @@ def create_state(files, state):
         os.unlink(tmp)
 
 
-def queue(files, message):
+def queue(files, message, deciding=False):
     """Makes `message` a file of the inbox under the next name (the model's
-    Begin, SeqLock, Claim, Store and Link); returns the name."""
+    Begin, SeqLock, Claim, Store and Link); returns the name. A deciding
+    message (a land order, a verdict, Main's) starts with DECIDING."""
+    if deciding:
+        message = DECIDING + message
     os.makedirs(files.inbox, exist_ok=True)
     # An unnamed file (man 2 open, O_TMPFILE): a call that dies before the
     # link leaves nothing to clean.
@@ -752,6 +780,48 @@ class LiveFeed:
             self.close()
 
 
+def admission_refusal(files, state, names, environ):
+    """Why admission does not admit the turn that reads `names`, or None:
+    `admission.py check --model M --priority 3`, with --deciding when a
+    message starts with DECIDING. A model of no pool is admitted. A command
+    that cannot run, does not answer in time or exits 0 without
+    `admitted: M` is no answer, and refuses (the drainer fails closed)."""
+    deciding = False
+    for name in names:
+        with open(os.path.join(files.inbox, name), encoding="utf-8",
+                  errors="surrogateescape") as f:
+            deciding = deciding or f.read(len(DECIDING)) == DECIDING
+    # Every Claude coordinator draws the Claude pools, whatever its alias.
+    model = ("claude" if state.get("backend") == "claude"
+             else state.get("model") or "")
+    cmd = shlex.split(environ.get("DCFS_ADMISSION_CMD") or DEFAULT_ADMISSION)
+    cmd += ["check", "--model", model, "--priority", "3"]
+    if deciding:
+        cmd.append("--deciding")
+    try:
+        done = subprocess.run(cmd, env=environ, capture_output=True,
+                              text=True, timeout=ADMISSION_SECONDS)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"admission gave no answer ({type(e).__name__})"
+    if done.returncode != 0:
+        return (done.stderr.strip()
+                or f"admission exited {done.returncode} without a reason")
+    if f"admitted: {model}" not in done.stdout.splitlines():
+        return f"admission gave no answer (it did not say admitted: {model})"
+    return None
+
+
+def defer(files, reason, keys, unread, reported):
+    """Leaves the batch queued with STATE.deferred naming the reason: the
+    drainer ends, and the next try is a new message or a sweep (the model's
+    Defer). The reason goes to STATE.drain.log once per drainer (`reported`)."""
+    write_durably(files.deferred, json.dumps(
+        {"reason": reason, "at": time.time()}) + "\n")
+    unread |= keys
+    report(f"deferred: {reason}; the messages stay queued until admission "
+           "admits the turn", reported)
+
+
 def drain_held(files, environ, bins, unread, reported):
     """Runs a turn per listing until one is empty. `unread` gathers the
     keys of turns that ended before their read (the CLI failed to start the
@@ -764,6 +834,15 @@ def drain_held(files, environ, bins, unread, reported):
         if interactive(files):
             # Left queued; drain() returns after it releases the lock.
             return
+        with open(files.state, encoding="utf-8") as f:
+            reason = admission_refusal(files, json.load(f), names, environ)
+        if reason:
+            defer(files, reason, keys, unread, reported)
+            return
+        try:
+            os.unlink(files.deferred)
+        except FileNotFoundError:
+            pass
         old_mark = read_mark(files)
         write_durably(files.mark, "".join(key + "\n" for key in sorted(keys)))
         if not run_batch(files, environ, bins, names, legacy,
@@ -1090,13 +1169,23 @@ def parse(line):
     return events[0] if events else None
 
 
-def main(argv, environ=os.environ):
+def parse_args(argv):
+    """The command line of a call. `--deciding` goes before the state file:
+    the producers (foreman.py, wake_orchestrator.py, tell.py) put it there,
+    since an optional message after a flag that follows the state file is
+    refused by older argparse (the host's 3.12); every Python refuses it
+    here, so the order is not the interpreter's to decide."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("state_file")
     parser.add_argument(
         "message", nargs="?",
         help="omitted, the call only sweeps: it starts a drainer if "
         "messages wait and none runs")
+    parser.add_argument(
+        "--deciding", action="store_true",
+        help="MESSAGE orders a land, is a verdict or is Main's: its turn "
+        "asks admission as a deciding job (no burn-rate refusal, never the "
+        "ceiling)")
     parser.add_argument("--lane")
     parser.add_argument("--model")
     parser.add_argument(
@@ -1111,6 +1200,17 @@ def main(argv, environ=os.environ):
         help="run as the drainer that holds the session lock on this "
         "descriptor (what a call starts)")
     args = parser.parse_args(argv)
+    if args.message is not None and "--deciding" in argv:
+        # The message is the first argument after the state file that is
+        # not a flag of the call: the flag may precede both or follow both.
+        flag = argv.index("--deciding")
+        if argv.index(args.state_file) < flag < argv.index(args.message):
+            parser.error("--deciding goes before the state file")
+    return args
+
+
+def main(argv, environ=os.environ):
+    args = parse_args(argv)
     files = Files(args.state_file)
     bins = {"opencode": args.opencode_bin, "claude": args.claude_bin,
             "agy": args.agy_bin}
@@ -1129,7 +1229,7 @@ def main(argv, environ=os.environ):
     elif args.message is not None:
         try:
             configure(files, args.lane, args.model, args.backend)
-            queue(files, args.message)
+            queue(files, args.message, args.deciding)
         except (OSError, ValueError) as e:
             print(f"foreman_session: {args.message!r} not queued: {e}",
                   file=sys.stderr)
