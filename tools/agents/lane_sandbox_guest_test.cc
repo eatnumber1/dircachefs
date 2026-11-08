@@ -157,7 +157,7 @@ class LaneSandboxGuestTest : public ::testing::Test {
     ASSERT_EQ(unsetenv("RUNFILES_DIR"), 0);
     ASSERT_EQ(unsetenv("RUNFILES_MANIFEST_FILE"), 0);
     for (std::string_view dir : std::initializer_list<std::string_view>{
-             "/usr/bin", "/etc", "/proc", "/dev", "/tmp", "/cov", kCache,
+             "/usr/bin", "/etc", "/proc", "/dev", "/tmp", "/run", "/cov", kCache,
              kDiskCache, kBazelisk, kSlots, "/home/.ssh", kLane, kOtherLane}) {
       ASSERT_THAT(MakeDirectories(Outside(dir)), IsOk());
     }

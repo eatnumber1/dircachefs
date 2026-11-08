@@ -34,6 +34,10 @@ constexpr std::string_view kPath = "/usr/bin:/bin";
 
 // Where the host's cgroup v2 hierarchy is mounted.
 constexpr std::string_view kCgroupFiles = "/sys/fs/cgroup";
+// The resolver's stub file: what /etc/resolv.conf links to on a host with
+// systemd-resolved.
+constexpr std::string_view kResolverStubFile =
+    "/run/systemd/resolve/stub-resolv.conf";
 
 // The first descriptor number an inherited one can have: 0, 1 and 2 are the
 // command's own standard input, output and error (stdin(3)).
@@ -199,6 +203,17 @@ absl::Status AppendEnvironment(std::vector<std::string> &argv,
 // filesystems come along (docs/plan/notes/lane-sandbox-2026-10-27.md, §10).
 void AppendHostRoot(std::vector<std::string> &argv) {
   Append(argv, {"--ro-bind", "/", "/"});
+}
+
+// F663: /run holds the host's control sockets (Docker, the D-Bus buses,
+// systemd, snapd, the screen session, gpg-agent). A socket file on a read-only
+// bind still connects, so /run is an empty tmpfs (/var/run links to it) and
+// only the resolver's stub file, which /etc/resolv.conf links to, is bound back
+// read-only; `-try`: a host without systemd-resolved has none. bubblewrap
+// creates the missing parent directories of a destination.
+void AppendHostRun(std::vector<std::string> &argv) {
+  Append(argv, {"--tmpfs", "/run"});
+  Append(argv, {"--ro-bind-try", kResolverStubFile, kResolverStubFile});
 }
 
 // A directory that is bound at its own path when named: the one `path` leads
@@ -452,6 +467,7 @@ absl::StatusOr<std::vector<std::string>> BuildBwrapArgv(
   // lane's own: an empty tmpfs, so nothing of the host's /tmp is seen and
   // nothing the lane makes there is the host's.
   Append(argv, {"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"});
+  AppendHostRun(argv);
   // The strict `--dev-bind`: a listed device is one the caller asked for, so
   // its being missing is refused above rather than skipped (bwrap.xml of
   // bubblewrap 0.12.0: "--dev-bind-try ... ignores non-existent SRC").
