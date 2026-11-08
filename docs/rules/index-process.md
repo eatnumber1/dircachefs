@@ -119,18 +119,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - The orchestrator and the style reviewer decide style questions; russ is asked
   rarely (russ, 2026-10-10).
   [process](/docs/rules/process/style-review-decides.md)
-- DeepSeek v4 pro (on any route, until the 30-unit evaluation replaces the seat;
-  the prepaid credit entry ends 2026-11-24) carries deciding reviews, never of
-  protocol, model, concurrency or guard steps; its FIX counts like any deciding
-  reviewer's; in a deciding `dcfs-reviewer` round, a MERGE from a model whose
-  latest screen fails the bar does not decide, and a later review of the same
-  tree from a model whose latest screen passes decides (Main relaying russ,
-  2026-11-04; Main, 2026-11-06).
-  [process](/docs/rules/process/deepseek-deciding-role.md)
-- kimi-k3 holds a deciding seat on the DeepSeek terms, until the 30-unit
-  evaluation replaces it, after the DeepSeek entries in the dcfs-reviewer chain
-  (Main relaying russ, 2026-11-04).
-  [process](/docs/rules/process/kimi-deciding-role.md)
+- One review bar for every path: a model decides a step alone only if it holds
+  status deciding for every review slice in docs/plan/slice-screen.tsv on main;
+  Opus holds the unscored seat, which the table is not read for (russ,
+  2026-11-07). [process](/docs/rules/process/one-review-bar.md)
 - Stop and report on any permission denial (russ, 2026-10-05).
   [process](/docs/rules/process/stop-on-denial.md)
 - Never push, open pull requests, publish or send anything outside the

@@ -442,130 +442,426 @@ class JudgeTest(Repo):
             review_verdict.backed_trailers(self.dashboard, self.tree)
 
 
-class DeepseekTest(Repo):
-    """docs/rules/process/deepseek-deciding-role.md (F493): a MERGE of
-    deepseek-v4-pro decides a step alone (russ, 2026-11-05: no second
-    reviewer) and never decides a protocol, model, concurrency or guard
-    step."""
+class OneBarTest(Repo):
+    """docs/rules/process/one-review-bar.md (russ, 2026-11-07: "I want a high
+    quality bar everywhere"): one bar for every path. The deciding round of
+    a step stands only when Opus, whose seat no screen has measured, or a
+    model that holds status `deciding` for every slice in main's
+    docs/plan/slice-screen.tsv has passed the tree."""
 
-    def deepseek(self, commit_id=None, verdict="MERGE", round_number="1"):
-        self.recorded(commit_id=commit_id, model=DEEPSEEK, verdict=verdict,
+    TABLE = "docs/plan/slice-screen.tsv"
+    SLICES = ("tests", "errors", "facts", "evidence")
+
+    def deciding(self, commit_id=None, model=DEEPSEEK, verdict="MERGE",
+                 round_number="1"):
+        self.recorded(commit_id=commit_id, model=model, verdict=verdict,
                       round_number=round_number)
 
-    def sensitive(self, name):
-        """The step branch's tip, which also changes `name`."""
-        tip = commit(self.repo, "1.2: sensitive", name=name, text="s\n")
+    def step_touching(self, name):
+        """The step branch's tip, which also changes `name` (each call
+        writes different text, so that a repeated name still commits)."""
+        self.touches = getattr(self, "touches", 0) + 1
+        tip = commit(self.repo, "1.2: touches", name=name,
+                     text="s%d\n" % self.touches)
         self.style(commit_id=tip)
         return tip
 
-    def test_a_deepseek_merge_alone_lets_it_merge(self):
+    def screen(self, rows):
+        """Commits `rows` ((model, slice, status)) to main's table, then
+        returns to the step branch."""
+        header = ["model", "slice", "corpus", "hits", "positives",
+                  "recall_lo", "alarms", "cleans", "alarm_hi", "alarm_bar",
+                  "status", "measured", "evidence"]
+        lines = ["\t".join(header)] + [
+            "\t".join([model, name, "c", "9", "9", "0.9", "0", "9", "0.1",
+                        "0", status, "2026-11-07", "e"])
+            for model, name, status in rows]
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, "1.1: screen", name=self.TABLE,
+               text="\n".join(lines) + "\n")
+        git(self.repo, "checkout", "-q", "step")
+
+    def full_status(self, model, status="deciding"):
+        return [(model, name, status) for name in self.SLICES]
+
+    def test_opus_alone_decides_a_step(self):
         self.style()
-        self.deepseek()
+        self.deciding(model=OPUS)
 
         problem, trailers = self.judge()
 
         self.assertIsNone(problem)
         self.assertEqual(len(trailers), 2)
 
-    def test_a_second_family_s_merge_on_the_tree_lets_it_merge(self):
+    def test_a_deepseek_merge_alone_decides_no_step(self):
         self.style()
-        self.recorded(model=OPUS, round_number="1")
-        self.deepseek(round_number="2")
+        self.deciding()
 
         problem, _ = self.judge()
 
-        self.assertIsNone(problem)
+        self.assertIn("one-review-bar", problem)
+        self.assertIn(DEEPSEEK, problem)
+
+    def test_no_unmeasured_model_decides_alone_on_any_path(self):
+        for model in (DEEPSEEK, SONNET, "kimi-k3", "gpt-6.1-sol",
+                      "gemini-3.8-flash-high", "lamport-delta-read"):
+            for name in ("docs/note.md", "tools/x.py", "dcfs/a.cc"):
+                tip = self.step_touching(name)
+                self.deciding(commit_id=tip, model=model)
+
+                problem, _ = self.judge(tip)
+
+                self.assertIn("one-review-bar", problem, (model, name))
+
+    def test_opus_decides_a_protocol_step(self):
+        tip = self.step_touching("formal/x.tla")
+        self.deciding(commit_id=tip, model=OPUS)
+
+        self.assertIsNone(self.judge(tip)[0])
+
+    def test_a_model_deciding_on_every_slice_decides_alone(self):
+        self.screen(self.full_status(DEEPSEEK))
+        self.style()
+        self.deciding()
+
+        self.assertIsNone(self.judge()[0])
+
+    def test_a_model_deciding_on_every_slice_decides_a_protocol_step(self):
+        self.screen(self.full_status(DEEPSEEK))
+        tip = self.step_touching("dcfs/backing.cc")
+        self.deciding(commit_id=tip)
+
+        self.assertIsNone(self.judge(tip)[0])
+
+    def test_one_missing_slice_refuses(self):
+        self.screen(self.full_status(DEEPSEEK)[:-1])
+        self.style()
+        self.deciding()
+
+        problem, _ = self.judge()
+
+        self.assertIn("evidence", problem)
+
+    def test_an_advisory_slice_refuses(self):
+        rows = self.full_status(DEEPSEEK)
+        rows[1] = (DEEPSEEK, "errors", "advisory")
+        self.screen(rows)
+        self.style()
+        self.deciding()
+
+        problem, _ = self.judge()
+
+        self.assertIn("errors", problem)
+
+    def test_the_status_of_another_model_does_not_count(self):
+        self.screen(self.full_status("kimi-k3"))
+        self.style()
+        self.deciding()
+
+        self.assertIn("one-review-bar", self.judge()[0])
+
+    def test_a_table_that_cannot_be_read_is_no_answer(self):
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, "1.1: screen", name=self.TABLE, text="not a table\n")
+        git(self.repo, "checkout", "-q", "step")
+        self.style()
+        self.deciding()
+
+        problem, _ = self.judge()
+
+        self.assertIn("slice-screen.tsv", problem)
+        self.assertIn(premerge_no_answer(), problem)
+
+    def test_a_second_reviewer_s_opus_merge_lets_a_deepseek_merge_stand(self):
+        self.style()
+        self.deciding(model=OPUS, round_number="1")
+        self.deciding(round_number="2")
+
+        self.assertIsNone(self.judge()[0])
+
+    def test_an_opus_fix_before_a_deepseek_merge_does_not_stand(self):
+        self.style()
+        self.deciding(model=OPUS, verdict="FIX", round_number="1")
+        self.deciding(round_number="2")
+
+        self.assertIn("one-review-bar", self.judge()[0])
 
     def test_a_deepseek_fix_is_trusted(self):
         self.style()
-        self.deepseek(verdict="FIX")
+        self.deciding(verdict="FIX")
 
-        problem, _ = self.judge()
+        self.assertIn("is FIX", self.judge()[0])
 
-        self.assertIn("is FIX", problem)
-
-    def test_a_nits_fixed_after_a_deepseek_merge_lets_it_merge(self):
+    def test_a_nits_fixed_after_a_deepseek_merge_decides_nothing(self):
         self.style(commit_id=self.first)
-        self.deepseek(commit_id=self.first)
+        self.deciding(commit_id=self.first)
         self.style()
         self.recorded("--reviewed", self.first, model=DEEPSEEK,
                       verdict="NITS-FIXED")
 
-        problem, _ = self.judge()
+        self.assertIn("one-review-bar", self.judge()[0])
 
-        self.assertIsNone(problem)
+    def test_a_nits_fixed_after_an_opus_merge_stands(self):
+        self.style(commit_id=self.first)
+        self.deciding(commit_id=self.first, model=OPUS)
+        self.style()
+        self.recorded("--reviewed", self.first, model=OPUS,
+                      verdict="NITS-FIXED")
 
-    def test_deepseek_never_decides_a_sensitive_step(self):
-        for name in ("formal/x.tla", "dcfs/backing.cc",
-                     "tools/agents/bash_guard.py",
-                     "tools/agents/model_chain.py"):
-            tip = self.sensitive(name)
-            self.recorded(commit_id=tip, model=OPUS, round_number="1")
-            self.deepseek(commit_id=tip, round_number="2")
+        self.assertIsNone(self.judge()[0])
 
-            problem, _ = self.judge(tip)
+    def test_a_vendor_prefixed_id_is_not_opus_or_deepseek_by_prefix(self):
+        self.style()
+        self.deciding(model="openrouter-deepseek-v4-pro")
 
-            self.assertIn("protocol, model, concurrency or guard", problem,
-                          name)
-
-    def test_opus_decides_a_sensitive_step(self):
-        tip = self.sensitive("formal/x.tla")
-        self.deepseek(commit_id=tip, round_number="1")
-        self.recorded(commit_id=tip, model=OPUS, round_number="2")
-
-        problem, _ = self.judge(tip)
-
-        self.assertIsNone(problem)
-
-    def test_a_vendor_prefixed_deepseek_id_is_deepseek(self):
-        # `deepseek/deepseek-v4-pro` cannot be recorded (MODEL), so the id
-        # gets a prefix: `openrouter-deepseek-v4-pro` is still DeepSeek.
-        tip = self.sensitive("formal/x.tla")
-        self.recorded(commit_id=tip, model="openrouter-deepseek-v4-pro")
-
-        problem, _ = self.judge(tip)
-
-        self.assertIn("protocol, model, concurrency or guard", problem)
+        self.assertIn("one-review-bar", self.judge()[0])
 
     def test_a_nits_fixed_naming_an_unknown_commit_is_no_answer(self):
-        # A carried NITS-FIXED skips nits_fixed_problem: the DeepSeek rule
-        # must refuse, not crash, when it cannot find the reviewed tree.
         rounds = [{"verdict": "NITS-FIXED", "reviewed": "f" * 40,
                    "model": OPUS, "round": 1, "role": REVIEWER}]
 
         with self.assertRaises(review_verdict.RecordError):
-            review_verdict.deepseek_problem(
-                self.repo, self.dashboard, "main", self.second, REVIEWER,
-                rounds)
+            review_verdict.bar_problem(
+                self.repo, self.dashboard, "main", REVIEWER, rounds)
 
-    def test_the_gating_and_concurrency_tools_are_sensitive(self):
-        for name in ("tools/agents/premerge.py",
-                     "tools/agents/foreman_session.py"):
-            tip = self.sensitive(name)
-            self.recorded(commit_id=tip, model=OPUS, round_number="1")
-            self.deepseek(commit_id=tip, round_number="2")
-
-            problem, _ = self.judge(tip)
-
-            self.assertIn("protocol, model, concurrency or guard", problem,
-                          name)
-
-    def test_git_failing_to_name_the_files_refuses(self):
+    def test_an_opus_fix_is_not_outvoted_by_an_earlier_opus_merge(self):
         self.style()
-        self.recorded(model=OPUS, round_number="1")
-        self.deepseek(round_number="2")
+        self.deciding(model=OPUS, round_number="1")
+        self.deciding(model=OPUS, verdict="FIX", round_number="2")
+        self.deciding(round_number="3")
+
+        self.assertIn("one-review-bar", self.judge()[0])
+
+    def test_a_deepseek_nits_fixed_after_an_opus_fix_refuses(self):
+        self.style(commit_id=self.first)
+        self.deciding(commit_id=self.first)
+        self.style()
+        self.deciding(model=OPUS, verdict="FIX", round_number="1")
+        self.recorded("--reviewed", self.first, model=DEEPSEEK,
+                      verdict="NITS-FIXED", round_number="2")
+
+        self.assertIn("one-review-bar", self.judge()[0])
+
+    def test_an_opus_nits_fixed_of_a_deepseek_merge_refuses(self):
+        # Fixing the nits of a review is not a review: the model that
+        # decided is the one that wrote the MERGE.
+        self.style(commit_id=self.first)
+        self.deciding(commit_id=self.first)
+        self.style()
+        self.recorded("--reviewed", self.first, model=OPUS,
+                      verdict="NITS-FIXED")
+
+        self.assertIn("one-review-bar", self.judge()[0])
+
+    def test_only_a_claude_opus_id_is_opus(self):
+        for model in ("qwen3-4b-claude-opus-distill", "lamport-opus-delta-read",
+                      "claude-opus-3", "opus", "claude-opus-5-5-x"):
+            tip = self.step_touching("tools/%s.py" % model)
+            self.deciding(commit_id=tip, model=model)
+
+            self.assertIn("one-review-bar", self.judge(tip)[0], model)
+
+    def test_a_claude_opus_id_with_an_effort_is_opus(self):
+        for model in ("claude-opus-5-5-high", "claude-opus-5-5-low",
+                      "claude-opus-5"):
+            tip = self.step_touching("tools/%s.py" % model)
+            self.deciding(commit_id=tip, model=model)
+
+            self.assertIsNone(self.judge(tip)[0], model)
+
+    def test_a_step_with_no_deciding_reviewer_round_refuses(self):
+        self.style()
+
+        problem, _ = self.judge()
+
+        self.assertIn("dcfs-reviewer", problem)
+        self.assertIn("one-review-bar", problem)
+
+    def test_a_deepseek_review_recorded_as_a_fact_check_does_not_decide(self):
+        self.style()
+        self.recorded(model=DEEPSEEK, role="dcfs-fact-checker")
+
+        self.assertIn("one-review-bar", self.judge()[0])
+
+    def commit_table(self, text):
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, "1.1: screen", name=self.TABLE, text=text)
+        git(self.repo, "checkout", "-q", "step")
+
+    def test_a_table_with_two_rows_for_a_model_and_slice_is_no_answer(self):
+        rows = self.full_status(DEEPSEEK)
+        self.screen(rows + [(DEEPSEEK, "tests", "advisory")])
+        self.style()
+        self.deciding()
+
+        problem, _ = self.judge()
+
+        self.assertIn("twice", problem)
+        self.assertIn(premerge_no_answer(), problem)
+
+    def test_a_table_with_only_its_header_decides_nothing(self):
+        self.screen([])
+        self.style()
+        self.deciding()
+
+        self.assertIn("one-review-bar", self.judge()[0])
+
+    def test_a_row_with_no_status_is_no_answer(self):
+        self.commit_table("model\tslice\tstatus\n%s\ttests\n" % DEEPSEEK)
+        self.style()
+        self.deciding()
+
+        self.assertIn("no status", self.judge()[0])
+
+    def test_a_table_that_is_not_utf8_is_no_answer(self):
+        path = os.path.join(self.repo, self.TABLE)
+        git(self.repo, "checkout", "-q", "main")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(b"model\tslice\tstatus\n\xff\xfe\n")
+        git(self.repo, "add", self.TABLE)
+        git(self.repo, "commit", "-q", "-m", "1.1: screen")
+        git(self.repo, "checkout", "-q", "step")
+        self.style()
+        self.deciding()
+
+        problem, _ = self.judge()
+
+        self.assertIn("slice-screen.tsv", problem)
+
+    def test_git_failing_to_read_main_refuses_a_model_that_needs_the_table(
+            self):
+        self.style()
+        self.deciding()
 
         problem, _ = review_verdict.judge(self.repo, self.dashboard,
                                           self.second, "no-such-main")
 
-        self.assertIn("protocol, model, concurrency or guard", problem)
+        self.assertIn("slice-screen.tsv", problem)
+        self.assertIn(premerge_no_answer(), problem)
 
-    def test_deepseek_decides_a_step_that_touches_none_of_them(self):
+    def test_an_empty_slice_set_decides_nothing(self):
+        self.screen(self.full_status(DEEPSEEK))
         self.style()
-        self.recorded(model=OPUS, round_number="1")
-        self.deepseek(round_number="2")
+        self.deciding()
+
+        with mock.patch.object(review_verdict, "SLICES", ()):
+            self.assertIn("one-review-bar", self.judge()[0])
+
+    def test_a_route_prefixed_opus_id_is_opus(self):
+        # The chain entries max/claude-opus-5-5#high and
+        # agy/claude-opus-5-5-high, as the table's model form writes them.
+        for model in ("max-claude-opus-5-5-high", "agy-claude-opus-5-5-high",
+                      "claude-opus-10"):
+            tip = self.step_touching("tools/%s.py" % model)
+            self.deciding(commit_id=tip, model=model)
+
+            self.assertIsNone(self.judge(tip)[0], model)
+
+    def test_a_trailing_newline_does_not_make_an_opus_id(self):
+        self.assertFalse(review_verdict.is_opus("claude-opus-5-5\n"))
+        self.assertFalse(review_verdict.is_opus("openrouter-claude-opus-5"))
+
+    def test_an_earlier_nits_fixed_naming_a_main_commit_refuses(self):
+        # r1 NITS-FIXED reviewed a commit already on main (whose tree has
+        # an earlier step's Opus MERGE), r2 deepseek MERGE: the last round
+        # passes, but the Opus MERGE is no review of this step.
+        self.style()
+        main_tip = git(self.repo, "rev-parse", "main")
+        self.deciding(commit_id=main_tip, model=OPUS)
+        self.recorded("--reviewed", main_tip, model=OPUS,
+                      verdict="NITS-FIXED", round_number="1")
+        self.deciding(round_number="2")
+
+        self.assertIn("is on main", self.judge()[0])
+
+    def test_a_nits_fixed_whose_reviewed_tree_ends_in_a_fix_refuses(self):
+        self.style(commit_id=self.first)
+        self.deciding(commit_id=self.first, model=OPUS, round_number="1")
+        self.deciding(commit_id=self.first, model=OPUS, verdict="FIX",
+                      round_number="2")
+        self.style()
+        self.recorded("--reviewed", self.first, model=OPUS,
+                      verdict="NITS-FIXED")
+
+        self.assertIn("no MERGE of", self.judge()[0])
+
+    def test_an_opus_merge_then_a_deepseek_merge_of_the_reviewed_tree_stands(
+            self):
+        self.style(commit_id=self.first)
+        self.deciding(commit_id=self.first, model=OPUS, round_number="1")
+        self.deciding(commit_id=self.first, round_number="2")
+        self.style()
+        self.recorded("--reviewed", self.first, model=DEEPSEEK,
+                      verdict="NITS-FIXED")
 
         self.assertIsNone(self.judge()[0])
+
+    def test_a_block_resets_the_merges_before_it(self):
+        self.style()
+        self.deciding(model=OPUS, round_number="1")
+        self.deciding(model=OPUS, verdict="BLOCK", round_number="2")
+        self.deciding(round_number="3")
+
+        self.assertIn("one-review-bar", self.judge()[0])
+
+    def test_rounds_count_by_number_not_by_file_name(self):
+        # "dcfs-reviewer-10.json" sorts before "dcfs-reviewer-2.json".
+        self.style()
+        self.deciding(model=OPUS, round_number="2")
+        self.deciding(model=OPUS, verdict="FIX", round_number="10")
+
+        self.assertIn("is FIX", self.judge()[0])
+
+    def test_a_nits_fixed_two_levels_down_naming_a_main_commit_refuses(self):
+        # tip: deepseek NITS-FIXED of first; first: Opus NITS-FIXED of a
+        # commit on main (whose tree has an Opus MERGE), then a deepseek
+        # MERGE. The tip's own check passes; the deeper one must not.
+        self.style(commit_id=self.first)
+        main_tip = git(self.repo, "rev-parse", "main")
+        self.deciding(commit_id=main_tip, model=OPUS)
+        self.recorded("--reviewed", main_tip, model=OPUS,
+                      commit_id=self.first, verdict="NITS-FIXED",
+                      round_number="1")
+        self.deciding(commit_id=self.first, round_number="2")
+        self.style()
+        self.recorded("--reviewed", self.first, model=DEEPSEEK,
+                      verdict="NITS-FIXED")
+
+        self.assertIn("is on main", self.judge()[0])
+
+    def test_an_opus_decides_even_when_the_table_rates_it_advisory(self):
+        self.screen([(OPUS, name, "advisory") for name in self.SLICES])
+        self.style()
+        self.deciding(model=OPUS)
+
+        self.assertIsNone(self.judge()[0])
+
+    def test_the_refusal_names_the_models_of_the_merges(self):
+        self.style(commit_id=self.first)
+        self.deciding(commit_id=self.first)
+        self.style()
+        self.recorded("--reviewed", self.first, model=OPUS,
+                      verdict="NITS-FIXED")
+
+        self.assertIn(DEEPSEEK, self.judge()[0])
+
+    def test_a_fact_check_by_any_model_is_not_held_to_the_bar(self):
+        self.style()
+        self.deciding(model=OPUS)
+        self.recorded(model=DEEPSEEK, role="dcfs-fact-checker")
+
+        self.assertIsNone(self.judge()[0])
+
+    def test_the_style_and_fact_roles_are_not_held_to_the_bar(self):
+        self.style()
+        self.deciding(model=OPUS)
+
+        self.assertIsNone(self.judge()[0])
+
+
+def premerge_no_answer():
+    return review_verdict.premerge.NO_ANSWER
 
 
 LEDGER = "docs/plan/followups.tsv"

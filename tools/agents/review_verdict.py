@@ -74,19 +74,21 @@ FIELDS = ("tree", "commit", "reviewed", "rebased_from", "model", "role",
 # The branch a record is judged against when none is named: land's, which
 # fetches origin before it judges.
 DEFAULT_MAIN = "origin/main"
-DEEPSEEK_RULE = "docs/rules/process/deepseek-deciding-role.md"
-DEEPSEEK = "deepseek"
-# The paths of the steps that the rule keeps off deepseek-v4-pro as the
-# deciding reviewer: the protocol and its model (dcfs/, formal/), and the
-# gating tools, the guard (bash_guard, bazel_gate, land, merge_lane,
-# premerge, review_verdict), the model routing (model_chain) and the
-# foreman inbox, which has a formal model (foreman_session). fnmatch patterns.
-SENSITIVE_PATHS = (
-    "formal/*", "dcfs/*", "tools/agents/bash_guard*",
-    "tools/agents/bazel_gate*", "tools/agents/land*",
-    "tools/agents/merge_lane*", "tools/agents/review_verdict*",
-    "tools/agents/model_chain*", "tools/agents/premerge*",
-    "tools/agents/foreman_session*")
+BAR_RULE = "docs/rules/process/one-review-bar.md"
+# The table of narrow-screen results, read from main (the commit the tip
+# fast-forwards), so that a status takes effect once landed there.
+SLICE_TABLE = "docs/plan/slice-screen.tsv"
+# The review slices a model must hold `deciding` for, every one, to decide a
+# step alone: the slice ids of the narrow screens. The step's files do not
+# choose among them yet.
+SLICES = ("tests", "errors", "facts", "evidence")
+# Opus holds the seat that no screen has measured (the rulings this bar
+# replaces, F493 and F532, left Opus the deciding reviewer). The id is the
+# chain entry as the records hold it: an optional route (`max-`, `agy-`),
+# claude-opus 5 or later, an effort suffix at most. A longer name that merely
+# contains "opus" is not Opus.
+OPUS = re.compile(r"(max-|agy-)?claude-opus-([5-9]|[1-9][0-9]+)(-[0-9]+)*"
+                  r"(-(low|medium|high|max))?")
 
 
 class RecordError(Exception):
@@ -829,57 +831,115 @@ def judge(repo, directory, commit, main, seen=frozenset()):
     return None, [trailer(entry) for entry in chosen]
 
 
-def is_deepseek(model):
-    """Whether `model` names DeepSeek anywhere in its id: a vendor prefix
-    (`openrouter-deepseek-v4-pro`) does not hide it."""
-    return DEEPSEEK in model.lower()
+def is_opus(model):
+    return OPUS.fullmatch(model) is not None
 
 
-def sensitive_paths(repo, main, commit):
-    """The files that `commit` changes over its merge base with `main` and
-    SENSITIVE_PATHS names; a placeholder name when git fails, so that the
-    step counts as sensitive."""
-    status, base = git(repo, "merge-base", main, commit)
+def deciding_slices(repo, main):
+    """{model: slices it holds `deciding` for} in SLICE_TABLE on `main`;
+    empty when main has no table. RecordError when git or the table cannot
+    be read, or names a model and slice twice: no answer, never a pass."""
+    def no_answer(why):
+        return RecordError("%s of %s %s, which is no answer (%s)" % (
+            SLICE_TABLE, main, why, premerge.NO_ANSWER))
+
+    status, listing = git(repo, "ls-tree", main, "--", SLICE_TABLE)
     if status != 0:
-        return ["(merge base of %s and %s)" % (main, commit[:12])]
-    status, names = git(repo, "diff", "--name-only", "--no-renames", base,
-                        commit)
+        raise no_answer("cannot be read by git")
+    if not listing.strip():
+        return {}
+    try:
+        status, text = git(repo, "show", "%s:%s" % (main, SLICE_TABLE))
+    except UnicodeDecodeError:
+        raise no_answer("is not UTF-8") from None
     if status != 0:
-        return ["(diff of %s)" % commit[:12]]
-    return [name for name in names.splitlines()
-            if any(fnmatch.fnmatchcase(name, pattern)
-                   for pattern in SENSITIVE_PATHS)]
+        raise no_answer("cannot be shown by git")
+    rows = [line.split("\t") for line in text.splitlines()]
+    if not rows or rows[0][:2] != ["model", "slice"] \
+            or "status" not in rows[0]:
+        raise no_answer("has no model, slice and status columns")
+    column = rows[0].index("status")
+    held, seen = {}, set()
+    for row in rows[1:]:
+        if len(row) <= column:
+            raise no_answer("has a row with no status")
+        if tuple(row[:2]) in seen:
+            raise no_answer("names %s on %s twice" % (row[0], row[1]))
+        seen.add(tuple(row[:2]))
+        if row[column] == "deciding":
+            held.setdefault(row[0], set()).add(row[1])
+    return held
 
 
-def deepseek_problem(repo, directory, main, commit, role, rounds):
-    """Why the deciding verdict of `role` (its `rounds`, passing) may not
-    stand under DEEPSEEK_RULE, or None. deepseek-v4-pro's MERGE decides
-    alone, with no second reviewer, but not a step that
-    changes SENSITIVE_PATHS. A NITS-FIXED stands for the MERGE of the tree it
-    reviewed, so its model counts too."""
-    last = rounds[-1]
-    deciding = [last]
-    if last["verdict"] == NITS_FIXED and last["reviewed"] is not None:
-        tree = resolve(repo, last["reviewed"], "tree")
+def standing_merges(repo, directory, main, role, rounds, commit=None,
+                    trees=frozenset()):
+    """The passing entries that stand for the tree of `rounds`, each the
+    MERGE that decides: the rounds after the last FIX or BLOCK (a later
+    verdict of the same reviewer outvotes an earlier one), with each
+    NITS-FIXED replaced by the standing merges of the tree it reviewed
+    (fixing the nits of a review is not a review). Each NITS-FIXED passes
+    nits_fixed_problem at every level: against `commit` (the judged tip) at
+    the first, and against the entry's own commit below it: the tip is not
+    the commit those entries were recorded against, and `contained` of the
+    tip would refuse a rebased history. RecordError when one does not, or
+    names no commit of the checkout."""
+    after = []
+    for entry in rounds:
+        after = [] if entry["verdict"] not in PASSING else after + [entry]
+    merges = []
+    for entry in after:
+        if entry["verdict"] != NITS_FIXED:
+            merges.append(entry)
+            continue
+        tree = (resolve(repo, entry["reviewed"], "tree")
+                if entry["reviewed"] is not None else None)
         if tree is None:
             raise RecordError("the NITS-FIXED of %s names %s, which is no "
                               "commit of the checkout: no answer (%s)" % (
-                                  role, last["reviewed"][:12],
+                                  role, (entry["reviewed"] or "nothing")[:12],
                                   premerge.NO_ANSWER))
-        reviewed = rounds_by_role(read_entries(directory, tree)).get(role, [])
-        deciding += reviewed[-1:]
-    if role != DECIDING_ROLE or not any(
-            is_deepseek(entry["model"]) for entry in deciding):
+        if entry.get("rebased_from") is None:
+            problem = nits_fixed_problem(
+                repo, directory, entry, commit or entry["commit"], main)
+            if problem is not None:
+                raise RecordError(problem)
+        if tree not in trees:
+            reviewed = rounds_by_role(read_entries(directory, tree)).get(
+                role, [])
+            merges += standing_merges(repo, directory, main, role, reviewed,
+                                      None, trees | {tree})
+    return merges
+
+
+def bar_problem(repo, directory, main, role, rounds, commit=None):
+    """Why the deciding verdict of `role` (its `rounds`, passing) may not
+    stand under BAR_RULE, or None: one bar on every path. The deciding
+    reviewer stands for a tree only when Opus, or a model that holds
+    `deciding` for every one of SLICES, has a MERGE that stands for it
+    (standing_merges)."""
+    if role != DECIDING_ROLE:
         return None
-    touched = sensitive_paths(repo, main, commit)
-    if touched:
-        return ("the deciding verdict of %s (round %d) is by %s, which may "
-                "not decide a protocol, model, concurrency or guard step, "
-                "and the tree changes %s: review it with another model, as "
-                "the rule says (%s)" % (role, last["round"], last["model"],
-                                        ", ".join(touched[:3]),
-                                        DEEPSEEK_RULE))
-    return None
+    merges = standing_merges(repo, directory, main, role, rounds, commit)
+    if any(is_opus(entry["model"]) for entry in merges):
+        return None
+    held = deciding_slices(repo, main) if merges else {}
+    last = rounds[-1]
+    lacking = list(SLICES)
+    for entry in merges:
+        missing = [name for name in SLICES
+                   if name not in held.get(entry["model"], ())]
+        if SLICES and not missing:
+            return None
+        if entry["model"] == last["model"]:
+            lacking = missing or lacking
+    return ("the deciding verdict of %s (round %d) stands on the MERGE of "
+            "%s, which may not decide a step alone: it holds no deciding "
+            "status in %s for %s (one bar for every path, %s); review the "
+            "tree with Opus or a model that does" % (
+                role, last["round"],
+                ", ".join(sorted({e["model"] for e in merges}) or
+                          [last["model"]]),
+                SLICE_TABLE, ", ".join(lacking), BAR_RULE))
 
 
 def verdicts_problem(repo, directory, commit, main, tree, entries, seen):
@@ -901,6 +961,10 @@ def verdicts_problem(repo, directory, commit, main, tree, entries, seen):
         return ("no %s verdict is recorded for tree %s: every step's diff is "
                 "reviewed by %s before it merges (%s)" % (
                     STYLE_ROLE, tree, STYLE_ROLE, STEP_REVIEW))
+    if DECIDING_ROLE not in roles:
+        return ("no %s verdict is recorded for tree %s: every step needs a "
+                "deciding review that meets the bar (%s)" % (
+                    DECIDING_ROLE, tree, BAR_RULE))
     for role, rounds in sorted(roles.items()):
         last = rounds[-1]
         if last["verdict"] == NITS_FIXED and last["rebased_from"] is None:
@@ -908,8 +972,7 @@ def verdicts_problem(repo, directory, commit, main, tree, entries, seen):
             if problem is not None:
                 return problem
     for role, rounds in sorted(roles.items()):
-        problem = deepseek_problem(repo, directory, main, commit, role,
-                                   rounds)
+        problem = bar_problem(repo, directory, main, role, rounds, commit)
         if problem is not None:
             return problem
     for old in sorted({entry["rebased_from"] for entry in entries

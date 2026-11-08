@@ -174,10 +174,10 @@ the rule is applied from this file.
    code it added (from Phase 7), any deviation from the plan, and any
    design decision with a real alternative (see "Rules for every agent").
 5. **Review** (the `dcfs-style-reviewer` subagent plus the orchestrator,
-   in the lane; and the Opus `dcfs-reviewer` too, on every step: [one
-   quality bar](/docs/rules/process/one-quality-bar.md)): before a step
-   merges, its full diff is reviewed by `dcfs-style-reviewer` (russ,
-   2026-10-16: the per-step review he asked
+   in the lane; and a deciding `dcfs-reviewer` round on every step, by
+   Opus or a model that meets `one-review-bar.md`): before a step merges,
+   its full diff is reviewed by `dcfs-style-reviewer` (russ, 2026-10-16:
+   the per-step review he asked
    for on 2026-10-12; `dcfs-code-reviewer` existed only in the temporary
    orchestrator's harness), which enforces `AGENTS.md`, `docs/style.md` (including section 1.9's
    Comments & Documentation Standards), Abseil Tips of the Week, and the
@@ -265,11 +265,8 @@ the rule is applied from this file.
    2. After each slice the implementer reports. The orchestrator dispatches
       that slice's review over its diff only, in three passes: mechanical
       gates (no model); a fact pass on a cheaper model (citations, doc
-      claims, comments, naming); Opus correctness on every diff, the fact
-      pass being an addition to it, not a substitute (Main, 2026-11-07:
-      "Opus correctness on all code until measured otherwise, and the fact
-      pass is an addition, not a substitute"; [one quality
-      bar](/docs/rules/process/one-quality-bar.md)).
+      claims, comments, naming); Opus correctness only for protocol and
+      model diffs.
    3. Fixes are follow-up commits in the slice; each round reviews the
       whole slice, not only the fix (Main, 2026-11-05). The same implementer
       is resumed with `SendMessage` for the next slice. Reviews of docs and
@@ -744,9 +741,8 @@ Bazel admission is always on: the gate has no switch (F214; see
     an unused remainder goes to queued work. The count of concurrently
     running Sonnet or Opus agents is what the orchestrator limits
     (2026-10-11, after the pace broke: 91% to 98% in one day), and an
-    interactive session with russ counts as one. Opus reviews follow [one
-    quality bar](/docs/rules/process/one-quality-bar.md), not the path;
-    rules are front-loaded into
+    interactive session with russ counts as one. Opus reviews only for
+    protocol, identity and oracle steps; rules are front-loaded into
     dispatch prompts so a review is a check, not a second design pass; low
     effort for mechanical work. A red push still gets fixed whatever the
     pace.
@@ -839,99 +835,40 @@ from the orchestrator on 2026-10-31).
   versions as code, what each costs, where else the choice shows up), one at a
   time, not in batches. russ reads the dated rulings in `docs/style.md`
   (generated) at his leisure and overrides any he disagrees with.
-- **DeepSeek v4 pro carries deciding reviews, in a narrow role, on any route
-  (OpenCode Go, Ollama Pro, the prepaid DeepSeek credit) until the
-  model-quality foreman's evaluation on the 30-unit corpus
-  (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, section 3)
-  replaces the seat with measured results; only the prepaid DeepSeek entry
-  ends on 2026-11-24, when it returns to last resort** (Main relaying russ,
-  2026-11-04: "Yes to your question about deepseek", to the proposal below;
-  Main's reading of russ's ruling, 2026-11-04: the 11-24 date is about the
-  prepaid credit as a stopgap until OpenCode Go Plus resets, not about the
-  seat; the Ollama entry: Main relaying russ, 2026-11-04: "I'm on Ollama Pro
-  now. It is perishable credit. Make sure it gets used."). This is an explicit
-  exception to "the DeepSeek credit pool is last in every chain"
-  (`docs/plan/efforts/observability/AGENTS.md`, Rulings) and to
-  `non-perishable-credits.md`: until 2026-11-24 the prepaid credit is treated
-  as perishable, so `spend-perishable-quota.md` applies.
-  `ollama-cloud/deepseek-v4-pro:0813`, `opencode-go/deepseek-v4-pro` and
-  `deepseek/deepseek-v4-pro` (the terms follow the model, not the provider:
-  Main relaying russ, 2026-11-04) may be the deciding reviewer of a
-  non-protocol step only: never a protocol, model, concurrency or guard step
-  (russ's list; the protocol part is the protocol row of `AGENTS.md` and
-  `docs/rules/index-protocol.md`), which stay on Opus. Its FIX counts like any
-  deciding reviewer's. In a deciding `dcfs-reviewer` round, a MERGE from a
-  model whose latest model-quality screen fails the bar the model-quality
-  foreman sets does not decide; a later review of the same tree from a model
-  whose latest screen passes decides. The rule follows the screen, not the
-  model (Main, 2026-11-06, under russ's ruling of 2026-11-05: "Ok. We can
-  remove the restriction and let Knuth refine as it goes."). A model the
-  screens have not measured keeps the seat its own rule gives it (Church's
-  reading, 2026-11-06: Main's decision names Opus, not yet scored, as a
-  deciding reviewer). On Knuth's rescored C2 screen (key 20 FIX, 8 MERGE;
-  Main, 2026-11-06, relaying Knuth; F562 adds the note's path), gpt-6.1-sol
-  caught 18 of 20 FIX with 1 false alarm in 8 and passes; DeepSeek v4 pro
-  caught 5 of 20, with no false alarm, and fails. kimi-k3's run stopped at
-  unit c22 and answered 12 of the 20 FIX units, catching 6 of them; until its
-  rerun is scored (Knuth plans it for 2026-11-24), Main holds its decision and
-  its MERGE is treated as DeepSeek's is (Main, 2026-11-06). So a DeepSeek or
-  kimi-k3 FIX stands, and its MERGE is followed by a deciding review from the
-  next entry of the `dcfs-reviewer` chain whose screen passes (Main,
-  2026-11-06: Sol first, then Opus, on agy then Max). Until F562 makes land
-  check this rule, the foreman whose deciding review is such a MERGE requests
-  the follow-up review itself; F532 removed land's second-MERGE check, and the
-  refusal of the excluded steps stays. kimi-k3 holds the same seat under
-  `kimi-deciding-role.md`.
+- **One review bar for every path** (russ, 2026-11-07: "Why are you holding
+  dcfs/ and formal/ to a different review bar than the rest of our code? I want
+  a high quality bar everywhere."): every step needs a `dcfs-reviewer` round,
+  and its deciding round stands only when a MERGE of Opus (recorded as
+  `claude-opus-5` or later, with the route `max-` or `agy-` and an effort suffix
+  at most, e.g. `max-claude-opus-5-5-high`) or of a model that holds status
+  `deciding` for every slice of `docs/plan/slice-screen.tsv` on main (tests,
+  errors, facts, evidence) stands for the tree. `review_verdict.py`
+  (`bar_problem`) refuses otherwise. Only the MERGEs after a reviewer's last FIX
+  or BLOCK on the tree count (a BLOCK resets like a FIX). A NITS-FIXED counts as
+  the MERGE it reviewed, never as its own model's review, since fixing the nits
+  of a review is not a review. Each NITS-FIXED of the tree, at every level,
+  passes the NITS-FIXED check. A table it cannot read, one that names a model
+  and slice twice, or a failing git is no answer. Opus keeps the seat that no
+  screen has measured, and the table is not read for an Opus id; a rule change,
+  not a table row, would replace that seat. The rule replaces
+  `deepseek-deciding-role`, `kimi-deciding-role` and `SENSITIVE_PATHS` (Main
+  relaying russ, 2026-11-07). A branch with a DeepSeek or kimi MERGE as its
+  deciding round is refused now.
 
-  Why: the blind F211 screen of 2026-11-04 gave 4 of 5 verdicts right on the key
-  as first written and 3 of 5 on the re-checked key
-  (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, section 1), no
-  false FIX on either, though the screen cannot tell a reviewer from a constant
-  FIX, and missed a FIX on U4 (both keys) and on U1 (re-checked key); it cost
-  $0.81 for five units, about $0.16 a review
-  (`docs/plan/notes/f211-blind-screen-2026-11-04.md`). That screen was too small
-  to tell one model's MERGE from another's; the larger C2 screen did, and the
-  model-quality foreman refines the seat as measurements come in (russ,
-  2026-11-05).
-  The Ollama entry is the same model on Ollama Pro's perishable credit; it
-  comes before the prepaid entry in the chain, because Ollama's credit expires
-  and the prepaid one does not, and Ollama allows 3 requests at once (both:
-  Main relaying russ, 2026-11-04). The chain entries are in
-  `~/.config/dcfs/model_chains.toml` and the meters in `pools.toml`. The
-  prepaid balance is read in dollars and the observability foreman (Lamport)
-  tells Main when it reaches $2 (Main relaying russ to Lamport, 2026-11-04);
-  the Ollama meter (`ollama_meter.py`) reads percent of the monthly allowance
-  used, which the observability foreman paces to a target near 95% spent at
-  the reset, not early exhaustion (Main relaying russ, 2026-11-04), and no $2
-  trigger applies to it. F355's canary of the Go models is a separate row.
-- **kimi-k3 holds a deciding seat on the terms of `deepseek-deciding-role.md`,
-  sunset included** (Main relaying russ, 2026-11-04: "For the Kimi question: yes
-  I agree."): kimi-k3 on any route (`ollama-cloud/kimi-k3` and
-  `opencode-go/kimi-k3` are in the chain) is a deciding entry of
-  `dcfs-reviewer`, for the steps that rule allows and with the trust it gives
-  DeepSeek. One difference: kimi-k3's entries come after the DeepSeek entries in
-  the `dcfs-reviewer` chain, because a kimi review costs more than a DeepSeek
-  one (Kimi K3 is $3.00 in and $15.00 out a million tokens,
-  `docs/plan/notes/kimi-deepseek-capacity-2026-11-04.md`), so most reviews go to
-  DeepSeek and "the DeepSeek credit pool is last in every chain"
-  (`docs/plan/efforts/observability/AGENTS.md`, Rulings) gives way here. Its
-  MERGE follows the screen clause of `deepseek-deciding-role.md`; its C2 run
-  stopped early, and until its rerun is scored (Knuth plans it for
-  2026-11-24) its MERGE is treated as DeepSeek's is (Main, 2026-11-06).
+  The table is written by the slice scorer (not yet on main), one row per
+  model and slice, the model being the chain entry with every run of
+  characters outside `[A-Za-z0-9._-]` turned into one `-`; a record holds the
+  same string, and a model not recorded in that form has no row. Open until
+  Main rules (asked 2026-11-07): the status of a delta round on an earlier
+  deciding round, and whether "deciding" includes the tests having run.
 
-  Why: the seats of DeepSeek v4 pro and kimi-k3 rest on russ's rulings of
-  2026-11-04, not on the five-unit screen, which cannot tell a reviewer from a
-  constant (Main relaying russ, 2026-11-04: kimi's FIX is trusted on
-  DeepSeek's terms). The model-quality foreman re-checked the F211 key, and
-  the re-check turned unit U1's key from MERGE to FIX; U2 was not re-checked,
-  and U3, U4 and K24 stand. On the re-checked key DeepSeek and kimi-k3
-  (Ollama) each got 3 of 5 verdicts, so the five-unit screen cannot separate
-  them (`docs/plan/notes/model-quality-calibration-2026-11-04.md`, "Scores
-  against the re-checked key"; the F211 note's 4 of 5 for DeepSeek was the
-  first scoring, on the old key). The land check of F493 matches `deepseek` in
-  the model id only; until F499 extends its `SENSITIVE_PATHS` refusal to kimi,
-  the foreman keeps the protocol, model, concurrency and guard steps off
-  kimi-k3, as `deepseek-deciding-role.md` excludes them.
+  Why: a path-tiered bar kept `dcfs/` and `formal/` to Opus but let DeepSeek
+  and kimi-k3 decide the rest, which russ read as a lower bar for most of the
+  code; the screens that could justify it measure per slice, so the bar
+  follows the slice. Fail closed: an unmeasured model, an absent table or a
+  missing slice means a review by Opus, and relaxing the bar is a table edit,
+  not a code change. The step's files do not choose the slices yet; every
+  slice is required, and an empty set of slices decides nothing.
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An
@@ -1967,9 +1904,6 @@ claim with no citation is `not supported`. It lands only after
    or `cannot tell`, changing nothing; it recomputes each `COMPUTED` figure
    instead of looking for a page.
 
-These are in addition to the review every change gets ([reviewed
-slices](/docs/rules/process/reviewed-slices.md)); they replace no part of it.
-
 The fact-checker starts after `research_check.py` has passed, so it checks what
 a program cannot: whether the cited page or lines say what the claim says. A
 fact-checker of a note that cites the web runs on a route that can fetch pages
@@ -2308,10 +2242,9 @@ first.
   mid-sized step: <1% of the weekly quota (83% before at 12:55, 83% after at
   13:22). Use it to size the lumps above.
   The orchestrator itself is the largest consumer: lean turns, hands-on work
-  delegated, Opus implementers only for protocol, identity, oracle and
+  delegated, Opus subagents only for protocol, identity, oracle and
   security-relevant work, Sonnet for routine implementation, Haiku for
-  mechanical batches. Reviews are not paced down by path: they follow [one
-  quality bar](/docs/rules/process/one-quality-bar.md).
+  mechanical batches.
 - **Move every read-only job off the Claude plan when a pool allows it:**
   reviews, investigations and audits go to agy's Claude/GPT pool first (same
   models, separate quota), then to Gemini 4 Argon (whole-repository reading),

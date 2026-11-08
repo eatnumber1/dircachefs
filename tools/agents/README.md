@@ -1517,10 +1517,10 @@ refusal, exit 1.
 them: `dcfs-reviewer`, `dcfs-style-reviewer` and `dcfs-fact-checker`. A
 tree merges only with a `dcfs-style-reviewer` verdict among its records:
 step-review has every step's full diff reviewed by `dcfs-style-reviewer`
-before it merges. The rule's other parts are not required by the tool:
-the Opus `dcfs-reviewer` on every step ([one quality
-bar](/docs/rules/process/one-quality-bar.md); row F744 makes the tool
-require it) and the orchestrator's checks.
+before it merges, and with a passing `dcfs-reviewer` round that meets
+[one-review-bar](../../docs/rules/process/one-review-bar.md) (below; [one quality
+bar](../../docs/rules/process/one-quality-bar.md)). The orchestrator's own checks depend on what the step is, which no record says,
+so the tool does not require them.
 
 **Verdicts.** `MERGE`, `NITS-FIXED`, `FIX` and `BLOCK`. `NITS-FIXED` is a
 round that said MERGE with nits, recorded on the commit with the nits fixed:
@@ -1612,17 +1612,17 @@ reviewer's verdict passes. What keeps a record from being wrong by accident:
   answer, never a pass
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
 
-**DeepSeek.** judge also holds the rule of
-[deepseek-deciding-role](../../docs/rules/process/deepseek-deciding-role.md)
-(F493). A DeepSeek MERGE of the deciding `dcfs-reviewer` round (an id that
-contains `deepseek`, whatever its prefix) decides alone: no second reviewer
-of another family is needed (a deciding NITS-FIXED is judged with the
-deciding round of the tree it reviewed). A tree that changes `formal/`,
-`dcfs/` or a gating, routing or inbox tool (`SENSITIVE_PATHS` in `review_verdict.py`: bash_guard,
-bazel_gate, land, merge_lane, premerge, review_verdict, model_chain,
-foreman_session) is refused whoever else passed. A DeepSeek FIX is trusted: it
-refuses like any FIX. The style and fact-check roles are not deciding reviews
-and are not held.
+**One bar.** judge also holds the rule of
+[one-review-bar](../../docs/rules/process/one-review-bar.md). Every tree needs
+a `dcfs-reviewer` round, and it stands only when a MERGE of Opus
+(`claude-opus-5` or later, with the route `max-` or `agy-` and an effort
+suffix at most), or of a model that holds `deciding` for every slice
+(tests, errors, facts, evidence) in `docs/plan/slice-screen.tsv` on main,
+stands for the tree (`bar_problem`): on any path, protocol steps included.
+Only the MERGEs after the reviewer's last FIX or BLOCK count; a NITS-FIXED
+counts as the MERGE it reviewed, not as its own model's review. A table that
+cannot be read or names a model and slice twice is no answer. The style and
+fact-check roles are not deciding reviews and are not held.
 
 Like the pre-merge record this is self-attestation, not proof: a record
 written by hand for a review that never ran is deliberate, and out of scope.
