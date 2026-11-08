@@ -798,14 +798,20 @@ class LiveFeed:
             self.close()
 
 
-# How much of a message is read to tell whether it is deciding: the first line
-# of a request is short.
-DECIDING_READ = 400
+def head_of(f):
+    """The text of the open file `f` up to and with its first non-blank
+    line: all that is_deciding looks at."""
+    head = ""
+    for line in f:
+        head += line
+        if line.strip():
+            break
+    return head
 
 
 def is_deciding(text):
     """Whether a message is deciding: it starts with DECIDING, or its first
-    line starts with one of DECIDING_FORMS."""
+    non-blank line starts with one of DECIDING_FORMS."""
     if text.startswith(DECIDING):
         return True
     first = text.lstrip().split("\n", 1)[0].lower()
@@ -822,7 +828,7 @@ def admission_refusal(files, state, names, environ):
     for name in names:
         with open(os.path.join(files.inbox, name), encoding="utf-8",
                   errors="surrogateescape") as f:
-            deciding = deciding or is_deciding(f.read(DECIDING_READ))
+            deciding = deciding or is_deciding(head_of(f))
     # Every Claude coordinator draws the Claude pools, whatever its alias.
     model = ("claude" if state.get("backend") == "claude"
              else state.get("model") or "")
