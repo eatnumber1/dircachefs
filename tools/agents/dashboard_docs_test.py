@@ -38,6 +38,17 @@ class RealQuestionsTest(unittest.TestCase):
         self.assertEqual(first.split("\t"), dashboard.QUESTION_COLUMNS)
 
 
+class RealFollowupsQuestionsTest(unittest.TestCase):
+
+    def test_every_russ_asks_row_is_a_question_the_collector_reads(self):
+        rows, problems = dashboard.followups.parse(
+            read_plan_file("followups.tsv"))
+        self.assertEqual(problems, [])
+        found = dashboard.questions_from_followups(rows)
+        marked = [r for r in rows if r["what"].startswith("russ asks")]
+        self.assertEqual(len(found), len(marked))
+
+
 class RealReadmeTest(unittest.TestCase):
 
     def test_every_milestone_has_entries_and_a_gate(self):
