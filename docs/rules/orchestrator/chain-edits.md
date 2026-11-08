@@ -21,5 +21,6 @@ comment at its top, checks it with
 `python3 -I tools/agents/model_chain.py show`, and tells russ what changed.
 "No need to ask" is about russ's approval, not review (Main's reading,
 2026-11-05): a chain kept in the repository changes by a reviewed, landed
-commit like any other file. Other files under `~/.config` and the crontab
-still need russ's approval (Main's note of the ruling, 2026-10-24).
+commit like any other file. Other host config follows [default to the
+repository](/docs/rules/process/default-to-the-repo.md) (russ, 2026-11-07,
+replacing Main's 2026-10-24 note that it needed his approval).

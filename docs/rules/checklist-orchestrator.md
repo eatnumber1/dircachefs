@@ -101,12 +101,10 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 ## before-asking-russ
 
 1. Is the question beyond ratified principles?
-   [decide and report](/docs/rules/process/principle-settles-question.md)
+   [decide and report](/docs/rules/process/principle-settles-question.md),
+   [default to the repository](/docs/rules/process/default-to-the-repo.md)
 2. Is the answer unavailable from source?
    [check before claiming](/docs/rules/orchestrator/check-before-claiming.md)
-3. Is the question one that the list of what stays out of the repository
-   does not settle?
-   [default to the repository](/docs/rules/process/default-to-the-repo.md)
 
 ## after-compaction
 
