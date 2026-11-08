@@ -244,26 +244,50 @@ def stale(foreman, drainers, main_info):
                         f"the main files' mtime {main_info.mtime:.0f}"))
     if not bad:
         return None
-    return Finding(foreman.name, "P2", CORBATO, f"drainers {bad}",
+    return Finding(foreman.name, "P2", CORBATO,
+                   f"drainers {sorted(pid for pid, _ in bad)}",
                    [f"drainer {pid} {why}" for pid, why in bad], None)
 
 
+def wait_end(start, waits, by_pid):
+    """Follows the holder of each lock from the holder START, while that
+    holder waits for another lock: ("gone", pid), ("cycle", pid) or None
+    when the chain ends in a holder that runs."""
+    seen, pid = set(), start
+    while True:
+        if pid not in by_pid:
+            return "gone", pid
+        if pid in seen:
+            return "cycle", pid
+        seen.add(pid)
+        if pid not in waits:
+            return None
+        pid = waits[pid]
+
+
 def gate_wait(foreman, drainer_owner, procs, locks):
+    """P6: a wait on a gate lock is the gate working unless the chain of
+    waits ends in a holder that is gone or comes back to a waiter."""
     by_pid = {p.pid: p for p in procs}
+    waits = {w: lock.holder for lock in locks for w in lock.waiters}
     pairs, evidence, owner = [], [], None
     for lock in locks:
         mine = [w for w in lock.waiters
                 if foreman_of(w, procs, drainer_owner) == foreman.name]
-        if not mine:
-            continue
-        holder = by_pid.get(lock.holder)
-        holder_foreman = foreman_of(lock.holder, procs, drainer_owner)
-        owner = owner or holder_foreman or "unknown"
-        argv = " ".join(holder.argv) if holder else "gone"
-        pairs += [(w, lock.holder) for w in mine]
-        evidence.append(f"lock held by pid {lock.holder} "
-                        f"({holder_foreman}: {argv}); waiters "
-                        f"{sorted(lock.waiters)}")
+        for waiter in mine:
+            end = wait_end(lock.holder, waits, by_pid) \
+                if waiter != lock.holder else ("cycle", waiter)
+            if not end:
+                continue
+            kind, pid = end
+            holder = by_pid.get(lock.holder)
+            holder_foreman = foreman_of(lock.holder, procs, drainer_owner)
+            owner = owner or holder_foreman or "unknown"
+            argv = " ".join(holder.argv) if holder else "gone"
+            pairs.append((waiter, lock.holder))
+            evidence.append(f"{kind} at pid {pid}: lock held by pid "
+                            f"{lock.holder} ({holder_foreman}: {argv}); "
+                            f"waiter {waiter}")
     if not pairs:
         return None
     return Finding(foreman.name, "P6", owner, f"waits {sorted(pairs)}",
@@ -336,6 +360,15 @@ def describe(finding):
             f"remedy: {finding.remedy}")
 
 
+def recipient(finding, cache_dir, lamport):
+    """The owner of the cause when it has a session here, else LAMPORT."""
+    if STATE_FILE.fullmatch(finding.owner + ".session.json") and \
+            os.path.exists(os.path.join(
+                cache_dir, finding.owner + ".session.json")):
+        return finding.owner
+    return lamport
+
+
 def resolve(value):
     return value() if callable(value) else value
 
@@ -360,7 +393,8 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
         for finding in confirmed:
             key = f"{finding.foreman}|{finding.predicate}"
             try:
-                send(lamport, describe(finding))
+                send(recipient(finding, cache_dir, lamport),
+                     describe(finding))
             except Exception as e:
                 new[key]["reported"] = ledger.get(key, {}).get("reported")
                 append_log(log_path, f"send failed {finding.foreman} "
