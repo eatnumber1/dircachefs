@@ -5525,6 +5525,12 @@ class ClaudeBackendTest(unittest.TestCase):
         key = os.path.join(self.root, "anthropic.key")
         with open(key, "w", encoding="utf-8") as f:
             f.write("sk-ant-SENTINELKEY-0123\n")
+        # The credit's window is the Console's reading; without one every
+        # reader refuses, so a run starts from a recorded window.
+        utc = datetime.timezone.utc
+        api_credit.write_window(
+            self.ledger, datetime.datetime(2026, 11, 1, tzinfo=utc),
+            datetime.datetime(2026, 12, 10, tzinfo=utc))
         options = dict(
             ledger=self.ledger, key_file=key, upstream=fake_api_upstream,
             now=lambda: datetime.datetime(
