@@ -187,10 +187,11 @@ scores about as much as tier did.
 #### A second reviewer
 
 A reviewer from a different model family tends to catch different
-mistakes than the family that wrote the code. On a protocol step, or any
-step where an escape would be expensive, add a second `dcfs-reviewer`
-dispatch on a model from another family, after the first review and
-without showing it the first findings. Record both in
+mistakes than the family that wrote the code. On every step, add a second
+`dcfs-reviewer` dispatch on a model from another family, after the first
+review and without showing it the first findings (Main, 2026-11-07: "The
+other-family second reviewer applies to every step."; [one quality
+bar](/docs/rules/process/one-quality-bar.md)). Record both in
 `docs/plan/review-findings.tsv`; the reviewer column names the model. The
 step merges on the first review's verdict, and the second review's findings
 are triaged like any other review's. After about ten such pairs, compare
