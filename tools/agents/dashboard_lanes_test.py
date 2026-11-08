@@ -1605,6 +1605,8 @@ class QuotaCommandTest(Fixture):
         super().setUp()
         self.env.now = lambda: "2026-10-17T15:00:00Z"
         self.env.environ = {"TZ": "America/Los_Angeles"}
+        self.env.state_dir = os.path.join(os.path.dirname(self.dash), "states")
+        os.makedirs(self.env.state_dir)
         self.claude_output = CLAUDE_USAGE_FIXTURE
         self.agy_output = AGY_USAGE_FIXTURE
         self.codex_output = CODEX_USAGE_FIXTURE
@@ -1805,6 +1807,131 @@ class QuotaCommandTest(Fixture):
             "target": None,
             "actual": 57,
         })
+
+    def deferred_coordinator(self, name="foreman-3"):
+        """A coordinator whose drainer deferred a batch: its STATE.deferred."""
+        state = os.path.join(self.env.state_dir, name + ".session.json")
+        self.write(state, "{}\n")
+        self.write(state + ".deferred", '{"reason": "over budget"}\n')
+        return state
+
+    def run_command(self, name):
+        dashboard_lanes.main(
+            [name], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=io.StringIO(), env=self.env)
+
+    def quota_with_launches(self, sweep=True):
+        """`quota`, then `sweep-deferred` (the refresh unit runs it after the
+        refresh folded the reading into the history); the launches."""
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+        self.run_command("quota")
+        if sweep:
+            self.run_command("sweep-deferred")
+        return launched
+
+    def stalled(self):
+        try:
+            with open(self.env.path("deferred_stalled.json"),
+                      encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return None
+
+    def test_a_new_claude_reading_sweeps_the_deferred_coordinators(self):
+        state = self.deferred_coordinator()
+        self.write(os.path.join(self.env.state_dir, "foreman-4.session.json"),
+                   "{}\n")
+
+        launched = self.quota_with_launches()
+
+        sweeps = [c for c in launched if "foreman_session.py" in c[-2]]
+        self.assertEqual(len(sweeps), 1, launched)
+        self.assertEqual(sweeps[0][-1], state)
+        self.assertEqual(sweeps[0][1], "-I")
+        self.assertIsNone(self.stalled())
+
+    def test_quota_alone_does_not_sweep(self):
+        # Admission reads pools_history.json, which the refresh writes from
+        # quota.json: a sweep before the refresh would judge the old history.
+        self.deferred_coordinator()
+
+        launched = self.quota_with_launches(sweep=False)
+
+        self.assertEqual(
+            [c for c in launched if "foreman_session.py" in c[-2]], [])
+
+    def test_a_failed_claude_read_with_a_deferred_coordinator_is_loud(self):
+        state = self.deferred_coordinator()
+        self.claude_fail = True
+
+        launched = self.quota_with_launches()
+
+        self.assertEqual(
+            [c for c in launched if "foreman_session.py" in c[-2]], [])
+        found = self.stalled()
+        self.assertEqual(found["reason"], "reader failed")
+        self.assertEqual(found["deferred"], [state])
+
+    def test_a_claude_text_that_does_not_parse_is_a_failed_read(self):
+        self.deferred_coordinator()
+        self.claude_output = "not the usage panel\n"
+
+        launched = self.quota_with_launches()
+
+        self.assertEqual(
+            [c for c in launched if "foreman_session.py" in c[-2]], [])
+        self.assertEqual(self.stalled()["reason"], "reader failed")
+
+    def test_no_reading_at_all_is_a_failed_read(self):
+        self.deferred_coordinator()
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        self.assertEqual(launched, [])
+        self.assertEqual(self.stalled()["reason"], "reader failed")
+
+    def test_a_reading_of_hours_ago_is_a_failed_read(self):
+        # The timer died: the last good reading no longer says the reader
+        # works now.
+        self.deferred_coordinator()
+        self.quota_with_launches(sweep=False)
+        self.env.now = lambda: "2026-10-17T19:00:00Z"
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        self.assertEqual(launched, [])
+        self.assertEqual(self.stalled()["reason"], "reader failed")
+
+    def test_a_coordinator_without_a_state_file_is_not_swept(self):
+        state = self.deferred_coordinator()
+        os.unlink(state)
+
+        launched = self.quota_with_launches()
+
+        self.assertEqual(launched, [])
+        self.assertIsNone(self.stalled())
+
+    def test_a_good_reading_clears_the_stalled_notice(self):
+        self.deferred_coordinator()
+        self.claude_fail = True
+        self.quota_with_launches()
+        self.claude_fail = False
+
+        self.quota_with_launches()
+
+        self.assertIsNone(self.stalled())
+
+    def test_a_failed_claude_read_with_nothing_deferred_says_nothing(self):
+        self.claude_fail = True
+
+        self.quota_with_launches()
+
+        self.assertIsNone(self.stalled())
 
     def test_quota_retains_previous_rows_on_meter_failure(self):
         # First run succeeds.
