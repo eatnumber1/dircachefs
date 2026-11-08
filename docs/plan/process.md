@@ -907,7 +907,12 @@ rule does not claim those mechanisms have landed.
 - Never push, open pull requests or send email; russ does that.
 - Confirm destructive actions first.
 - Keep a list of failures and open questions for russ in `log.md`
-  ("Needs russ"), so russ can catch up after being away.
+  ("Needs russ"), so russ can catch up after being away. (Main's decision,
+  2026-11-07:) a question to russ open for more than 6 hours is checked in
+  the 3-hourly pass of the
+  [orchestrator checklist](/docs/rules/checklist-orchestrator.md). (Reading,
+  not russ's or Main's words:) it is asked again, answered from ratified
+  principles, or dropped as no longer needed.
 - When russ is away, keep going with whatever does not need russ, and
   collect what does.
 
@@ -1713,6 +1718,11 @@ its observability merged.
      blocks it, and the rule applies to the routing foreman too;
   6. the dashboard's liveness collector computes that flag per foreman, and the
      NOW view shows it, so the check acts on a computed fact.
+
+  (Main's decision, 2026-11-07:) each pool runs on its line to about 99% used
+  at its reset, paced by foreman's admission, and its pacing is never a
+  question for russ; Main checks it in the 3-hourly pass of the
+  [orchestrator checklist](/docs/rules/checklist-orchestrator.md).
 - **The routing foreman routes; it does not report what waits** (russ,
   2026-11-05, after routing questions kept reaching him and Main: "You're doing
   a lot of fixing of routing when I ask. Isn't Lamport supposed to be doing

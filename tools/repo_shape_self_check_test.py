@@ -2168,7 +2168,7 @@ class ChecklistsTest(unittest.TestCase):
         text = "# Checklist\n\n"
         for moment in ("before-dispatch", "before-merge", "run-ended",
                        "before-stop", "before-asking-russ", "after-compaction",
-                       "end-of-turn"):
+                       "end-of-turn", "three-hourly-pass"):
             text += "## %s\n\n" % moment
             text += "1. Is it fine? [rule](%s)\n\n" % CHECKLIST_RULE
         write(self.root, "docs/rules/checklist-orchestrator.md", text)

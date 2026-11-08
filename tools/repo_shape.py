@@ -3084,7 +3084,8 @@ CHECKLIST_ROLES = ("coder", "reviewer", "orchestrator",
 CHECKLIST_QUESTIONS = (8, 13)
 ORCHESTRATOR_MOMENTS = (
     "before-dispatch", "before-merge", "run-ended", "before-stop",
-    "before-asking-russ", "after-compaction", "end-of-turn")
+    "before-asking-russ", "after-compaction", "end-of-turn",
+    "three-hourly-pass")
 AGENT_BRIEF_DIRS = (".claude/agents", ".opencode/agents")
 ORCHESTRATOR_NOTES = "docs/plan/orchestrator.md"
 QUESTION_RE = re.compile(r"^\d+\.\s")
@@ -3194,10 +3195,11 @@ def checklists(root):
             names = sections[1::2]
             if sorted(names) != sorted(ORCHESTRATOR_MOMENTS):
                 problems.append(problem(
-                    path, "does not have exactly the seven moment sections",
+                    path, "does not have exactly the eight moment sections",
                     "use before-dispatch, before-merge, run-ended, "
                     "before-stop, "
-                    "before-asking-russ, after-compaction and end-of-turn",
+                    "before-asking-russ, after-compaction, end-of-turn "
+                    "and three-hourly-pass",
                     CHECKLIST_ANCHOR))
             # A moment can be one question; retain the role list's upper bound.
             lists = [(name, checklist_questions(body),

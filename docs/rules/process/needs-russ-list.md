@@ -14,4 +14,9 @@ index_text: Keep a list of failures and open questions for russ, and keep going 
 ---
 
 Keep a list of failures and open questions for russ in `log.md`
-("Needs russ"), so russ can catch up after being away.
+("Needs russ"), so russ can catch up after being away. (Main's decision,
+2026-11-07:) a question to russ open for more than 6 hours is checked in
+the 3-hourly pass of the
+[orchestrator checklist](/docs/rules/checklist-orchestrator.md). (Reading,
+not russ's or Main's words:) it is asked again, answered from ratified
+principles, or dropped as no longer needed.

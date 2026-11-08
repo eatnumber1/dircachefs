@@ -128,3 +128,20 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    [never push](/docs/rules/process/never-push.md)
 5. Is every script that something durable depends on checked in as a tool?
    [scratch becomes a tool](/docs/rules/style/scratch-becomes-a-tool.md)
+
+## three-hourly-pass
+
+1. Did you read the observability foreman's turns and digest since the last
+   pass?
+   [escalate to Main](/docs/rules/process/escalate-to-main.md)
+2. Did you look at the struggle outliers and ask why each rule they hit
+   exists before applying it?
+   [find and fix problems](/docs/rules/orchestrator/find-and-fix-problems.md)
+3. Did you look for problems that should not exist?
+   [find and fix problems](/docs/rules/orchestrator/find-and-fix-problems.md),
+   [fix a repeated mistake now](/docs/rules/process/fix-repeated-mistakes-now.md)
+4. Is every perishable pool on its line, paced by admission?
+   [spend perishable quota](/docs/rules/process/spend-perishable-quota.md),
+   [pace Claude quota](/docs/rules/process/pace-claude-quota.md)
+5. Is any question to russ open for more than its limit?
+   [needs russ list](/docs/rules/process/needs-russ-list.md)

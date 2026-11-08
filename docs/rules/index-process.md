@@ -328,6 +328,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   finding, file:line); before proposing or withdrawing a step, search for the
   evidence against it; no plan change on an unchecked claim (russ, 2026-10-23).
   [orchestrator](/docs/rules/orchestrator/check-before-claiming.md)
+- Main finds and fixes problems without russ, and looks for agents solving
+  problems that should not exist (russ, 2026-11-07: "I want you finding and
+  fixing more problems without me having to do it"); the checks run in the
+  orchestrator checklist's 3-hourly pass.
+  [orchestrator](/docs/rules/orchestrator/find-and-fix-problems.md)
 - A design, or a change to a rule or gate, states its intent and the costs russ
   named, lists its requirements, models the property before the mechanism, and
   is checked against the intent; a second occurrence of a problem class is a

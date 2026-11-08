@@ -49,3 +49,8 @@ check labelled idle foremen "moving"):
    blocks it, and the rule applies to the routing foreman too;
 6. the dashboard's liveness collector computes that flag per foreman, and the
    NOW view shows it, so the check acts on a computed fact.
+
+(Main's decision, 2026-11-07:) each pool runs on its line to about 99% used
+at its reset, paced by foreman's admission, and its pacing is never a
+question for russ; Main checks it in the 3-hourly pass of the
+[orchestrator checklist](/docs/rules/checklist-orchestrator.md).
