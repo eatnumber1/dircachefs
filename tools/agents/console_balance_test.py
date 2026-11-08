@@ -228,6 +228,9 @@ class MainTest(unittest.TestCase):
         self.assertIn("month  12.5% used  resets 2026-12-10T00:00:00Z", out)
         self.assertIn("promotional $175.00 left of $200.00", out)
         self.assertIn("purchased $12.34", out)
+        self.assertEqual(
+            out.splitlines()[2],
+            "window 2026-11-07T01:00:00Z to 2026-12-10T00:00:00Z")
         self.assertNotIn("SECRETVALUE", out)
 
     def test_an_expired_session_is_loud_and_exits_two(self):
@@ -274,7 +277,7 @@ class RecordTest(unittest.TestCase):
             (datetime.datetime(2026, 11, 7, 1, 0,
                                tzinfo=datetime.timezone.utc),
              datetime.datetime(2026, 12, 10, tzinfo=datetime.timezone.utc)))
-        self.assertIn("window 2026-11-07T01:00:00Z to 2026-12-10", out)
+        self.assertIn("recorded", out.splitlines()[2])
 
     def test_a_reading_below_the_ledger_lowers_what_it_believes_left(self):
         api_credit.write_window(

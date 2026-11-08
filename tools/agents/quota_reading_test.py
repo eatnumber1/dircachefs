@@ -60,6 +60,12 @@ MINIMAX_PANEL = (
     "week  4.0% used  resets 2026-11-11T03:56:09Z\n"
 )
 
+CONSOLE_PANEL = (
+    "month  12.5% used  resets 2026-12-10T00:00:00Z\n"
+    "promotional $175.00 left of $200.00; purchased $15.37 (recorded, never "
+    "spent toward); source Console prepaid/credits, read "
+    "2026-11-08T04:28:27Z\n"
+    "window 2026-11-07T01:46:14Z to 2026-12-10T00:00:00Z; recorded\n")
 OLLAMA_PANEL = "month  25.0% used  resets 2026-12-04T17:17:55Z\n"
 
 
@@ -83,6 +89,7 @@ class MeterFixture(unittest.TestCase):
         self.cloudflare = CLOUDFLARE_PANEL
         self.minimax = MINIMAX_PANEL
         self.ollama = OLLAMA_PANEL
+        self.console = CONSOLE_PANEL
         self.env.runner = self.runner
 
     def runner(self, cmd, **kwargs):
@@ -97,6 +104,9 @@ class MeterFixture(unittest.TestCase):
             text = self.minimax
         elif cmd == ["python3", "-I", "tools/agents/ollama_meter.py"]:
             text = self.ollama
+        elif cmd == ["python3", "-I", "tools/agents/console_balance.py",
+                     "read", "--record"]:
+            text = self.console
         elif cmd[0] == "python3":
             text = self.claude
         else:
@@ -144,6 +154,9 @@ class QuotaReadingTest(MeterFixture):
             "MiniMax week: 4% used, resets 2026-11-11T03:56:09Z", text)
         self.assertIn(
             "Ollama Pro month: 25% used, resets 2026-12-04T17:17:55Z", text)
+        self.assertIn(
+            "Anthropic API credit: 12.5% used, resets 2026-12-10T00:00:00Z",
+            text)
         self.assertNotIn("unreadable", text)
 
     def test_marks_claude_unreadable_when_its_meter_fails(self):
@@ -240,6 +253,16 @@ class QuotaReadingTest(MeterFixture):
         self.assertFalse(complete)
         self.assertIn("Ollama Pro month: unreadable", text)
         self.assertIn("MiniMax week: 4% used", text)
+
+    def test_marks_the_api_credit_unreadable_when_the_console_fails(self):
+        self.console = subprocess.CalledProcessError(
+            2, "python3 -I tools/agents/console_balance.py")
+
+        text, complete = self.read()
+
+        self.assertFalse(complete)
+        self.assertIn("Anthropic API credit: unreadable", text)
+        self.assertIn("Ollama Pro month: 25% used", text)
 
     def test_marks_cloudflare_unreadable_on_a_bad_line(self):
         self.cloudflare = "daily  lots used\n"

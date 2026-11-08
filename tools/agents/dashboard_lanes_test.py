@@ -17,6 +17,7 @@ import unittest
 from unittest import mock
 
 import dashboard_lanes
+import console_balance
 import ollama_meter
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
@@ -1310,7 +1311,17 @@ GO_USAGE_FIXTURE = (
 )
 
 CLOUDFLARE_USAGE_FIXTURE = "daily  25.0% used  resets 2026-11-03T00:00:00Z\n"
+CONSOLE_CMD = ["python3", "-I", "tools/agents/console_balance.py", "read",
+               "--record"]
+
 OLLAMA_USAGE_FIXTURE = "month  25.0% used  resets 2026-12-04T17:17:55Z\n"
+
+CONSOLE_USAGE_FIXTURE = (
+    "month  12.5% used  resets 2026-12-10T00:00:00Z\n"
+    "promotional $175.00 left of $200.00; purchased $15.37 (recorded, never "
+    "spent toward); source Console prepaid/credits, read "
+    "2026-11-08T04:28:27Z\n"
+    "window 2026-11-07T01:46:14Z to 2026-12-10T00:00:00Z; recorded\n")
 
 MINIMAX_USAGE_FIXTURE = (
     "five-hour  1.0% used  resets 2026-11-04T08:56:09Z\n"
@@ -1468,6 +1479,39 @@ class UsageParsersTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=text):
                 dashboard_lanes.parse_ollama_usage(text)
 
+    def test_parse_console_balance(self):
+        rows = dashboard_lanes.parse_console_balance(CONSOLE_USAGE_FIXTURE)
+        self.assertEqual(rows, [{
+            "pool": "Anthropic API credit",
+            "used_pct": 12.5,
+            "resets": "2026-12-10T00:00:00Z",
+            "starts": "2026-11-07T01:46:14Z",
+        }])
+
+    def test_parse_console_balance_rejects_other_text(self):
+        lines = CONSOLE_USAGE_FIXTURE.splitlines(keepends=True)
+        for text in ("", lines[0], "".join(lines[:2]),
+                     "".join(lines[:2]) + "window x to y\n",
+                     "".join(lines[1:]),
+                     "week  1.0% used  resets 2026-12-10T00:00:00Z\n"
+                     + "".join(lines[1:])):
+            with self.assertRaises(ValueError, msg=text):
+                dashboard_lanes.parse_console_balance(text)
+
+    def test_the_console_reads_with_record_and_a_bound_above_its_own(self):
+        seen = []
+
+        def runner(cmd, **kwargs):
+            seen.append((cmd, kwargs["timeout"]))
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        env = types.SimpleNamespace(
+            runner=runner, main_repo="/", stderr=io.StringIO())
+        dashboard_lanes.read_console_balance(env, runner)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0][0], CONSOLE_CMD)
+        self.assertGreater(seen[0][1], console_balance.TIMEOUT_S)
+
     def test_parse_cloudflare_usage_rejects_other_text(self):
         for text in ("", "daily  25.0% used  not started\n",
                      "week  25.0% used  resets 2026-11-03T00:00:00Z\n"):
@@ -1570,6 +1614,8 @@ class QuotaCommandTest(Fixture):
         self.minimax_output = MINIMAX_USAGE_FIXTURE
         self.minimax_fail = False
         self.ollama_output = OLLAMA_USAGE_FIXTURE
+        self.console_output = CONSOLE_USAGE_FIXTURE
+        self.console_fail = False
         self.ollama_fail = False
         self.claude_fail = False
         self.agy_fail = False
@@ -1651,6 +1697,18 @@ class QuotaCommandTest(Fixture):
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=self.ollama_output, stderr=""
                 )
+            elif cmd == CONSOLE_CMD:
+                self.assertEqual(kwargs.get("cwd"), self.main_repo)
+                self.assertEqual(kwargs.get("timeout"), 90)
+                if self.console_fail:
+                    return subprocess.CompletedProcess(
+                        cmd, 2, stdout="",
+                        stderr="console_balance: SESSION EXPIRED (the "
+                               "Console answered 401)"
+                    )
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=self.console_output, stderr=""
+                )
             elif cmd == GH_LIST:
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=json.dumps(CI_RUNS), stderr=""
@@ -1683,7 +1741,7 @@ class QuotaCommandTest(Fixture):
 
         with open(self.env.path("quota.json"), encoding="utf-8") as f:
             quota_data = json.load(f)
-        self.assertEqual(len(quota_data), 16)
+        self.assertEqual(len(quota_data), 17)
         self.assertEqual(quota_data[0]["pool"], "Claude session")
         self.assertEqual(quota_data[1]["pool"], "Claude week")
         self.assertEqual(quota_data[1]["used_pct"], 57)
@@ -1869,6 +1927,29 @@ class QuotaCommandTest(Fixture):
                  if line.strip()]
         self.assertEqual(len(lines), 1)
         self.assertIn("ollama_meter.py", lines[0])
+
+    def test_an_expired_console_session_drops_only_its_row_and_says_so(self):
+        self.console_fail = True
+        err = io.StringIO()
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            pools = [r["pool"] for r in json.load(f)]
+        self.assertNotIn("Anthropic API credit", pools)
+        self.assertIn("Ollama Pro month", pools)
+        self.assertIn("SESSION EXPIRED", err.getvalue())
+
+    def test_the_consoles_row_carries_where_its_window_began(self):
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=io.StringIO(), env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            rows = {r["pool"]: r for r in json.load(f)}
+        self.assertEqual(rows["Anthropic API credit"]["starts"],
+                         "2026-11-07T01:46:14Z")
 
     def test_cloudflare_meter_with_a_bad_line_is_noted_and_drops_its_row(
             self):
@@ -2163,6 +2244,10 @@ class QuotaStopTest(Fixture):
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=OLLAMA_USAGE_FIXTURE, stderr=""
                 )
+            elif cmd == CONSOLE_CMD:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=CONSOLE_USAGE_FIXTURE, stderr=""
+                )
             elif cmd == GH_LIST:
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=json.dumps(CI_RUNS), stderr=""
@@ -2299,7 +2384,8 @@ class CiRunsTest(Fixture):
                    ["python3", "-I", "tools/agents/opencode_go.py"],
                    ["python3", "-I", "tools/agents/cloudflare_meter.py"],
                    ["python3", "-I", "tools/agents/minimax_meter.py"],
-                   ["python3", "-I", "tools/agents/ollama_meter.py"]):
+                   ["python3", "-I", "tools/agents/ollama_meter.py"],
+                   CONSOLE_CMD):
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
         raise AssertionError("unexpected command: %r" % cmd)
 

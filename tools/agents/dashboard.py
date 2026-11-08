@@ -57,7 +57,8 @@ QUESTION_COLUMNS = ["id", "date", "kind", "text", "provisional", "status"]
 QUESTION_KINDS = {"question", "approval", "review", "denial"}
 
 POOL_KINDS = {"weekly", "monthly", "session", "daily", "credit"}
-USAGE_METERS = {"claude_usage", "agy", "minimax", "ollama", "codex"}
+USAGE_METERS = {"claude_usage", "agy", "minimax", "ollama", "codex",
+                "console_balance"}
 # The meters of a `credit` pool: OpenCode's per-model cost against a ceiling,
 # and a provider's own prepaid balance (DeepSeek).
 CREDIT_METERS = {"opencode_cost", "deepseek_balance"}
@@ -710,8 +711,13 @@ def newest_reading(candidates, row_name):
     for read, source, rows in reversed(candidates):
         for row in rows:
             if row.get("pool") == row_name:
-                return {"used_pct": row["used_pct"], "resets": row["resets"],
-                        "read_at": base.fmt(read), "source": source}
+                found = {"used_pct": row["used_pct"], "resets": row["resets"],
+                         "read_at": base.fmt(read), "source": source}
+                # A meter that says where its window began (the Console's
+                # credit does) is not second-guessed by a fixed length.
+                if row.get("starts"):
+                    found["starts"] = row["starts"]
+                return found
     return None
 
 

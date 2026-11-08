@@ -380,6 +380,7 @@ POOL_ORDER = [
     "MiniMax five-hour",
     "MiniMax week",
     "Ollama Pro month",
+    "Anthropic API credit",
 ]
 
 
@@ -689,6 +690,36 @@ def parse_ollama_usage(text):
     }]
 
 
+# The three lines console_balance.py prints: the month line (the promotional
+# credit's percent used and its expiry), the amounts, and the window. The
+# window is where the credit's own grant began and expires, so the pool's
+# length is the Console's, not a configured one.
+CONSOLE_MONTH_RE = re.compile(r"^month\s+(\d+\.\d)% used\s+resets (\S+)$")
+CONSOLE_WINDOW_RE = re.compile(r"^window (\S+) to (\S+?)(?:;.*)?$")
+
+
+def parse_console_balance(text):
+    """The Anthropic API credit row of console_balance.py's lines.
+
+    Text that is not those three lines, or whose window does not end where
+    the month line says, raises ValueError, as parse_ollama_usage does.
+    """
+    lines = text.splitlines()
+    if len(lines) != 3:
+        raise ValueError("not console_balance lines")
+    month = CONSOLE_MONTH_RE.match(lines[0])
+    window = CONSOLE_WINDOW_RE.match(lines[2])
+    if (not month or not lines[1].startswith("promotional ") or not window
+            or window.group(2) != month.group(2)):
+        raise ValueError("not console_balance lines")
+    return [{
+        "pool": "Anthropic API credit",
+        "used_pct": float(month.group(1)),
+        "resets": month.group(2),
+        "starts": window.group(1),
+    }]
+
+
 def run_meter(cmd, runner, env, **kwargs):
     cmd_name = " ".join(cmd)
     try:
@@ -956,6 +987,33 @@ def read_ollama_meter(env, runner):
     )
 
 
+def read_console_balance(env, runner):
+    """The text of console_balance.py's lines; None if it could not be read.
+
+    --record also writes the credit's window beside the API credit ledger
+    and lets the reading lower what the ledger believes is left. Its
+    stderr names the failure (SESSION EXPIRED when russ's cookies no longer
+    work), never a cookie.
+    """
+    return run_meter(
+        ["python3", "-I", "tools/agents/console_balance.py", "read",
+         "--record"],
+        runner,
+        env,
+        cwd=env.main_repo,
+        # Bounds the child process, which cannot say it is stuck
+        # (docs/rules/style/no-timers.md, rule-no-timers). Above the
+        # meter's own 15 s request bound (console_balance.TIMEOUT_S,
+        # tested). The 90 s is a bound on waiting, not a measurement; it is
+        # the literal of the other meters (russ approved 2026-11-05, F485:
+        # one timeout per external call, no retry).
+        timeout=90,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
 def quota(env):
     runner = getattr(env, "runner", None) or subprocess.run
     claude_out = read_claude_meter(env, runner)
@@ -965,6 +1023,7 @@ def quota(env):
     cloudflare_out = read_cloudflare_meter(env, runner)
     minimax_out = read_minimax_meter(env, runner)
     ollama_out = read_ollama_meter(env, runner)
+    console_out = read_console_balance(env, runner)
 
     existing = load_json(env.path("quota.json"), [])
     by_pool = {r["pool"]: r for r in existing if "pool" in r}
@@ -1029,6 +1088,14 @@ def quota(env):
         except (ValueError, TypeError, KeyError, IndexError) as e:
             env.stderr.write(
                 "dashboard_lanes: parse ollama_meter: %r\n" % e)
+
+    if console_out is not None:
+        try:
+            for r in parse_console_balance(console_out):
+                by_pool[r["pool"]] = r
+        except (ValueError, TypeError, KeyError, IndexError) as e:
+            env.stderr.write(
+                "dashboard_lanes: parse console_balance: %r\n" % e)
 
     ordered_rows = []
     for p in POOL_ORDER:

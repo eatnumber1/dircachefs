@@ -1753,6 +1753,7 @@ balance, which is recorded and never spent toward. It prints:
 ```
 month  0.0% used  resets 2026-12-10T00:00:00Z
 promotional $200.00 left of $200.00; purchased $15.37 (recorded, never spent toward); source Console prepaid/credits, read 2026-11-08T04:28:27Z
+window 2026-11-07T01:46:14Z to 2026-12-10T00:00:00Z
 ```
 
 The reset is the promotional credit's own `expires_at`, read from the
@@ -1767,6 +1768,15 @@ nothing assumes a renewal day or hour. It also lets the reading lower what
 the ledger believes is left (`api_credit.reconcile`, never raising it). The
 tests are `//tools/agents:console_balance_test`, with a fake
 opener (no network).
+
+`dashboard_lanes.py quota` runs `read --record` and records the row
+`Anthropic API credit` (`parse_console_balance`: exactly the three lines,
+the window ending where the month line says), with `starts`, the tranche's
+grant, as the row's window start; `quota_reading.py` prints it. A pool shows
+it when `pools.toml` names it with `meter = "console_balance"` and
+`reading = "Anthropic API credit"`; the dashboard then takes its window from
+the reading, not from `window_days`. An expired session drops the row and
+says SESSION EXPIRED on stderr; the row is never carried forward.
 
 ## stale_branches
 

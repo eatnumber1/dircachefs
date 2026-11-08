@@ -652,6 +652,20 @@ class CollectPoolsTest(Fixture):
         self.assertIn("a/usage.after", pool["source"])
         self.assertEqual(pool["resets"], "2026-10-30T08:00:00Z")
 
+    def test_the_api_credit_pools_window_is_the_consoles_not_a_length(self):
+        self.write(self.pools_path, pool_toml(
+            dict(name="Anthropic API credit", kind="monthly",
+                 meter="console_balance", reading="Anthropic API credit",
+                 target=99, plan="Anthropic API promo credit")))
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+            {"pool": "Anthropic API credit", "used_pct": 12.5,
+             "resets": "2026-12-10T00:00:00Z",
+             "starts": "2026-11-07T01:46:14Z"}]), age=HOUR)
+        pool = self.pool(dashboard.refresh(self.env), "Anthropic API credit")
+        self.assertEqual(pool["used_pct"], 12.5)
+        self.assertEqual(pool["resets"], "2026-12-10T00:00:00Z")
+        self.assertEqual(pool["window_start"], "2026-11-07T01:46:14Z")
+
     def test_a_codex_pool_takes_its_reading_from_the_quota_record(self):
         self.write(self.pools_path, pool_toml(
             dict(name="ChatGPT Plus week", kind="weekly", meter="codex",

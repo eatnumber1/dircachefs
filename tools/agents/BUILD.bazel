@@ -134,6 +134,7 @@ py_test(
     data = glob(["testdata/*"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":console_balance_lib",
         ":dashboard_lanes_lib",
         ":ollama_meter_lib",
     ],
@@ -159,6 +160,7 @@ py_library(
         "bazel_gate.py",
         "cloudflare_meter.py",
         "codex_meter.py",
+        "console_balance.py",
         "cost_data.py",
         "cost_model.py",
         "cost_reserve.py",
