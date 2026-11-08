@@ -5,7 +5,9 @@ is the one it starts and the coordinator is a fake CLI (session_fixture).
 Nothing sleeps: a test waits on fifos, locks and processes, and a timeout is
 only a hang guard."""
 
+import contextlib
 import fcntl
+import io
 import json
 import os
 import signal
@@ -786,6 +788,82 @@ class InboxTest(unittest.TestCase):
             foreman_session.start_drainer(files, lock, environ, bins)
         self.assertNotIn(liveness_scan.SUPPRESS, popen.call_args.kwargs["env"])
         self.assertEqual("1", environ[liveness_scan.SUPPRESS])
+
+    def lane_script(self):
+        """A main checkout holding the drainer file and a lane copy of it;
+        returns (main file, lane file)."""
+        root = tempfile.mkdtemp(dir=self.root)
+        main = os.path.join(root, "tools", "agents", "foreman_session.py")
+        lane = os.path.join(root, "lanes", "lane-3", "tools", "agents",
+                            "foreman_session.py")
+        for path in (main, lane):
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("")
+        return main, lane
+
+    def test_main_script_is_the_main_checkouts_file(self):
+        main, lane = self.lane_script()
+        self.assertEqual(foreman_session.main_script(lane), main)
+        self.assertEqual(foreman_session.main_script(main), main)
+        gone = lane.replace("lane-3", "lane-4")
+        self.assertEqual(foreman_session.main_script(gone), gone)
+
+    def test_a_drainer_is_started_from_the_main_checkouts_file(self):
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        lock = foreman_session.try_lock(files)
+        bins = {"opencode": fake, "claude": fake, "agy": fake}
+        main, lane = self.lane_script()
+        with unittest.mock.patch.object(foreman_session, "SCRIPT", lane), \
+                unittest.mock.patch.object(
+                    foreman_session.subprocess, "Popen") as popen:
+            foreman_session.start_drainer(files, lock, self.environ, bins)
+        self.assertEqual(popen.call_args.args[0][2], main)
+
+    def test_a_drainer_reloads_main_code_between_turns(self):
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        foreman_session.queue(files, "m1")
+        lock = foreman_session.try_lock(files)
+        bins = {"opencode": fake, "claude": fake, "agy": fake}
+        main, lane = self.lane_script()
+
+        class Reloaded(Exception):
+            pass
+
+        def execv(path, argv):
+            raise Reloaded(argv)
+
+        with unittest.mock.patch.object(foreman_session, "SCRIPT", lane), \
+                unittest.mock.patch.object(
+                    foreman_session.os, "execv", execv), \
+                contextlib.redirect_stderr(io.StringIO()) as log, \
+                self.assertRaises(Reloaded) as reloaded:
+            foreman_session.drain(files, lock, self.environ, bins)
+        argv = reloaded.exception.args[0]
+        self.assertEqual(argv[2], main)
+        self.assertEqual(argv[3], state)
+        self.assertEqual(argv[argv.index("--drain-fd") + 1], str(lock))
+        self.assertTrue(os.get_inheritable(lock))
+        # It reloads before it reads: the message is for the new code.
+        self.assertEqual(fixture.calls(fake), [])
+        self.assertIn(f"reload: {lane} -> {main}", log.getvalue())
+
+    def test_a_drainer_on_main_code_does_not_reload(self):
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        foreman_session.queue(files, "m1")
+        lock = foreman_session.try_lock(files)
+        bins = {"opencode": fake, "claude": fake, "agy": fake}
+        main, _ = self.lane_script()
+        with unittest.mock.patch.object(foreman_session, "SCRIPT", main), \
+                unittest.mock.patch.object(
+                    foreman_session.os, "execv") as execv:
+            foreman_session.drain(files, lock, self.environ, bins)
+        execv.assert_not_called()
+        turn, = fixture.calls(fake)
+        self.assertIn("m1", turn["text"])
 
     def test_a_send_scans_after_it_queued_its_message(self):
         state, fake = self.coordinator()
