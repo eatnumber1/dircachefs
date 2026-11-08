@@ -15,10 +15,16 @@ index_text: An agent neither researches nor rules on a provider's terms; it name
 
 **An agent neither researches nor rules on a provider's terms** (russ,
 2026-11-07, relayed by Main: "Whenever there is a question in the future of
-provider terms ask me and I will review them and judge."). (Main's reading,
-2026-11-07:) whether a provider's terms of service or usage policy allow a use
-of its models or its quota is a question for russ, not a ruling any agent
-makes from a principle ([principle settles
+provider terms ask me and I will review them and judge." and "Proceed on the
+assumption that T is acceptable without wasting further tokens investigating
+provider terms.", T being option T of Kleinrock's OpenCode-harness design:
+OpenCode drives the agent loop and calls the unmodified `claude` and `agy`
+CLIs once per turn, with their tools off, under russ's Claude subscription;
+the terms in question were Anthropic's on subscription credentials, which
+russ read himself and ruled allowed). (Main's reading, 2026-11-07:) whether a
+provider's terms of service or usage policy allow a use of its models or its
+quota is a question for russ, not a ruling any agent makes from a principle
+([principle settles
 question](/docs/rules/process/principle-settles-question.md) does not reach
 it). The agent that meets such a question names it in one sentence (the
 provider, the use, and what depends on the answer) and sends it to Main, who
