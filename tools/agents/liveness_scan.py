@@ -15,6 +15,7 @@ findings as JSON and sends and kills nothing.
 
 import argparse
 import collections
+import ctypes
 import fcntl
 import json
 import os
@@ -36,8 +37,11 @@ STATE_FILE = re.compile(r"(foreman-[0-9]+)\.session\.json")
 CLI_NAMES = ("claude", "agy", "opencode")
 TAIL_BYTES = 1 << 20
 
-Proc = collections.namedtuple("Proc", "pid ppid start argv cwd",
-                              defaults=("",))
+# `ticks` is the raw starttime of /proc/PID/stat: two reads of one process
+# agree on it exactly, which the derived `start` (btime + ticks / CLK_TCK)
+# need not.
+Proc = collections.namedtuple("Proc", "pid ppid start argv cwd ticks",
+                              defaults=("", 0))
 Lock = collections.namedtuple("Lock", "holder waiters")
 MainInfo = collections.namedtuple("MainInfo", "script mtime")
 Finding = collections.namedtuple(
@@ -367,7 +371,8 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
                 now = read_foreman(finding.foreman, os.path.join(
                     cache_dir, finding.foreman + ".session.json"))
                 if (now.last_event != "result" or not now.unread
-                        or now.last_offset != seen_at[finding.foreman]):
+                        or now.last_offset != seen_at[finding.foreman]
+                        or now.unread_mtime > now.turns_mtime):
                     append_log(log_path, f"kill {cli.pid} skipped: "
                                f"{finding.foreman} moved on")
                     continue
@@ -406,7 +411,8 @@ def read_procs():
         except OSError:
             cwd = ""
         procs.append(Proc(int(entry), int(rest[1]),
-                          boot + int(rest[19]) / ticks, argv, cwd))
+                          boot + int(rest[19]) / ticks, argv, cwd,
+                          int(rest[19])))
     return procs
 
 
@@ -454,26 +460,44 @@ def read_main_info():
 
 
 def verified_kill(seen, read, kill):
-    """Kills the CLI SEEN by the scan only if, read again now, that pid
-    has the same start time, argv and parent and no child: the pid may
+    """Kills the CLI SEEN by the scan only if, in one fresh snapshot, that
+    pid has the same start ticks, argv and parent and no child: the pid may
     have been reused, even as another foreman's CLI, since the scan read
     it. The caller holds a pidfd of the pid, so no reuse follows this
     check (see kill_pidfd)."""
-    now = {p.pid: p for p in read()}.get(seen.pid)
-    if (now is None or (now.start, now.argv, now.ppid) !=
-            (seen.start, seen.argv, seen.ppid) or not is_cli(now)
-            or any(p.ppid == seen.pid for p in read())):
+    procs = read()
+    now = next((p for p in procs if p.pid == seen.pid), None)
+    if (now is None or (now.ticks, now.argv, now.ppid) !=
+            (seen.ticks, seen.argv, seen.ppid) or not is_cli(now)
+            or any(p.ppid == seen.pid for p in procs)):
         raise OSError(f"pid {seen.pid} is no longer the idle CLI seen")
     kill(seen.pid)
+
+
+SYS_PIDFD_SEND_SIGNAL = 424  # the same number on every architecture
+SYS_PIDFD_OPEN = 434          # since Linux 5.3 and 5.1 (pidfd_open(2))
+
+
+def syscall(number, *args):
+    """A raw Linux syscall: the hermetic Python of the Bazel tests has no
+    os.pidfd_open, so one path through libc serves both."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    result = libc.syscall(number, *args)
+    if result < 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+    return result
 
 
 def kill_pidfd(seen):
     """SIGTERM to SEEN through a pidfd opened before the check. SIGTERM is
     never escalated; a process of another user fails with EPERM, logged."""
-    fd = os.pidfd_open(seen.pid)
+    fd = syscall(SYS_PIDFD_OPEN, seen.pid, 0)
     try:
-        verified_kill(seen, read_procs,
-                      lambda _: signal.pidfd_send_signal(fd, signal.SIGTERM))
+        verified_kill(
+            seen, read_procs,
+            lambda _: syscall(SYS_PIDFD_SEND_SIGNAL, fd, signal.SIGTERM,
+                              None, 0))
     finally:
         os.close(fd)
 
