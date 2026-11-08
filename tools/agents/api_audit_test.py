@@ -196,5 +196,17 @@ class UnauditedTest(AuditCase):
         self.assertIsNone(api_audit.refusal(self.ledger))
 
 
+class MarginTest(unittest.TestCase):
+
+    def test_the_margin_is_what_three_unaudited_runs_can_hide(self):
+        # api_credit.MARGIN_MICRO is derived in its comment: the mispricing
+        # of the runs that may go unaudited, plus two readings' rounding.
+        hidden = (api_audit.MAX_UNAUDITED * api_credit.RUN_MAX_MICRO
+                  * api_credit.MISPRICE)
+
+        self.assertEqual(api_credit.MARGIN_MICRO,
+                         round(hidden) + 2 * api_audit.CENT_MICRO)
+
+
 if __name__ == "__main__":
     unittest.main()

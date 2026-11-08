@@ -147,7 +147,7 @@ class RefusalTest(RouteCase):
         start = datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC)
         end = datetime.datetime(2026, 12, 10, tzinfo=UTC)
         for left_micro in (api_credit.MARGIN_MICRO,
-                           api_credit.MARGIN_MICRO - 1, 5_000_000, 0):
+                           api_credit.MARGIN_MICRO - 1, api_credit.MARGIN_MICRO // 2, 0):
             with self.subTest(promo_left_micro=left_micro):
                 ledger = os.path.join(self.dir.name,
                                       "ledger-%d.jsonl" % left_micro)
