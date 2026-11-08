@@ -55,17 +55,27 @@ x $0.01 = $1.52 (Main, 2026-11-08: derive it, do not keep $10 by habit).
 The Console's lag, the one assumption: a reading is confirmed (it restarts
 the unread count) only when the ledger has been still for LAG_SETTLE_SECONDS
 before it (`quiet`: no cost or reservation that recent, none in flight, no
-orphan), and the margin is valid only if the Console is current by then. A
-reading taken sooner is floored (never above the held one less the costs
-since) and does not confirm, so a Console that lags, even by a growing
+orphan; a row dated in the future keeps it false until its date), and the
+margin is valid only if the Console is current by then. Every reading, in
+any window, is floored and confirmed by that rule alone: the floor counts
+from the last confirmed reading, never above it less the costs the ledger
+records since (a bound row's reserve is added back once, at the first quiet
+reading, and never above the Console's own reading). A reading taken sooner
+is floored and does not confirm, so a Console that lags, even by a growing
 amount, cannot hide a cost or restart the count: what stays unread is
-bounded by UNREAD_MAX_MICRO and mispriced by at most MISPRICE of it. A
-confirmed reading is the Console's own, off by the cent it rounds to. The
+bounded by UNREAD_MAX_MICRO and mispriced by at most MISPRICE of it. The
 price of the assumption is liveness: under continuous use no reading is
 quiet, and the unread limit then refuses until one is (run
-`console_balance.py read --record` after a pause). The model check
-(api_credit_model_test.py) drives this code against a Console that lags by
-up to half of LAG_SETTLE_SECONDS.
+`console_balance.py read --record` after a pause). If the Console lags
+longer than LAG_SETTLE_SECONDS the bound rows' add-back is not bounded by
+the margin (the model check shows the overdraw), so nothing may be admitted
+until the lag is measured: LAG_SETTLE_MEASURED is None until a follow-up
+sets it with LAG_SETTLE_SECONDS, from live readings against known spend, at
+least twice the worst lag seen, with the date; `admissible` refuses while it
+is None unless ledger.jsonl.measuring exists, which the maintainer makes for
+that one run (unmeasured_text). The model check (api_credit_model_test.py)
+drives this code against a Console that lags by up to half of
+LAG_SETTLE_SECONDS.
 RUN_MAX_MICRO is enforced too: a request that would take its run past it is
 refused (403, "run limit"). RUN_MAX_MICRO and MISPRICE are chosen, not
 measured: the runs so far cost $0.11 to $0.63, and the three real calls
@@ -120,6 +130,11 @@ CENT_MICRO = 10_000
 # recorded in the module text, at least twice the worst seen) before the
 # first live run.
 LAG_SETTLE_SECONDS = 30 * 60
+# The date (YYYY-MM-DD) of the measurement LAG_SETTLE_SECONDS rests on, or
+# None while it is the provisional value: admission is closed then, save for
+# the measurement run, marked by MEASURING_SUFFIX (`admissible`). The
+# follow-up commit that sets one sets both.
+LAG_SETTLE_MEASURED = None
 # The most the ledger admits since the last reading the Console confirmed:
 # MAX_UNAUDITED (api_audit.py) runs at the run limit. api_proxy refuses
 # past it.
@@ -130,6 +145,9 @@ MARGIN_MICRO = 1_520_000
 WINDOW_SUFFIX = ".window"
 # The Console's latest reading of the promotion left, beside the ledger.
 READING_SUFFIX = ".reading"
+# Beside the ledger: an empty file the maintainer makes for the one run that
+# measures LAG_SETTLE_SECONDS, and removes after it (`unmeasured_text`).
+MEASURING_SUFFIX = ".measuring"
 # Beside the ledger: the flock that orders its writers and readers.
 LOCK_SUFFIX = ".lock"
 # Beside the ledger: the marker of a ledger that may count less than was
@@ -214,33 +232,46 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
                 held_start = window(path)[0]
             except CreditError:
                 held_start = start
-        confirmed = when
+        settled = quiet(path, start, when)
         if held and held_start == start:
             # The promotion only falls within its window, and the Console
             # can lag a run's last costs: a reading never raises what is
-            # left above the held one less the costs the ledger records
-            # since it, so a lagged reading cannot erase a cost from both
-            # counts. A reading of a new window is taken as it is.
+            # left above the last confirmed one less the costs the ledger
+            # records since it, so a lagged reading cannot erase a cost
+            # from both counts.
+            base, base_at = confirmation(path)
             since = sum(round(cost * 1e6) for taken, cost in costs
-                        if held[1] <= taken < when)
-            floor = max(0, held[0] - since)
-            if quiet(path, start, when):
+                        if base_at <= taken < when)
+            if settled:
                 # The Console is current by the assumption in the module
-                # text: it confirms the reading, and shows the truth about
-                # a bound row that cost less than its reserve, which is
-                # all it may add to what the ledger left.
-                floor += sum(round(cost * 1e6)
+                # text, and shows the truth about a bound row that cost less
+                # than its reserve: all of the add-back, once (the next
+                # base is this reading), and never above the Console's own
+                # reading (the minimum below).
+                since -= sum(round(cost * 1e6)
                              for taken, cost in bound_costs(path)
-                             if held[1] <= taken < when)
-            else:
+                             if base_at <= taken < when)
+            floor = max(0, base - since)
+            left_micro = min(left_micro, floor)
+            if not settled:
                 # The Console may lag: not confirmed, and the unread count
                 # stays where the last confirmed reading put it
                 # (unread_micro).
-                confirmed = confirmed_at(path)
-            left_micro = min(left_micro, floor)
+                confirmed = (base, base_at)
+        elif not settled:
+            # No confirmed reading of this window (a new window, none, or
+            # none that can be read) and costs the Console may not have
+            # shown: taken as if it showed none of them.
+            confirmed = (left_micro, start)
+            left_micro = max(0, left_micro - sum(
+                round(cost * 1e6) for taken, cost in costs
+                if start <= taken < when))
+        if settled:
+            confirmed = (left_micro, when)
         body = {"left_micro": left_micro, "read_at": format_time(when),
                 "start": format_time(start),
-                "confirmed_at": format_time(confirmed)}
+                "confirmed_left_micro": confirmed[0],
+                "confirmed_at": format_time(confirmed[1])}
         if granted_micro is not None:
             body["granted_micro"] = granted_micro
         put_whole(path + READING_SUFFIX, body)
@@ -290,20 +321,32 @@ def reading(path):
     return left, when, granted, start
 
 
-def confirmed_at(path):
-    """When a reading was last confirmed (record_reading: the ledger was
-    quiet), which is not the reading's own time for one taken too soon
-    after a cost. A reading file without it is confirmed at its own time.
-    A reading file with neither `start` nor a window file is floored as of
-    this window; `console_balance.py read --record` writes a whole one."""
-    read_at = reading(path)[1]
+def confirmation(path):
+    """(left_micro, when) of the last confirmed reading (record_reading: the
+    ledger was quiet): the base the floor counts from. It is not the latest
+    reading for one taken too soon after a cost. A reading file without it
+    is confirmed at its own time and value. A reading file with neither
+    `start` nor a window file is floored as of this window;
+    `console_balance.py read --record` writes a whole one."""
+    left, read_at, _, _ = reading(path)
     with open(path + READING_SUFFIX, encoding="utf-8") as f:
-        text = json.load(f).get("confirmed_at")
+        body = json.load(f)
+    text, value = body.get("confirmed_at"), body.get("confirmed_left_micro")
     try:
-        return read_at if text is None else min(read_at, parse_time(text))
+        when = read_at if text is None else min(read_at, parse_time(text))
     except (ValueError, TypeError):
         raise CreditError("%s is not a reading" % (path + READING_SUFFIX)
                           ) from None
+    if value is None:
+        value = left
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise CreditError("%s is not a reading" % (path + READING_SUFFIX))
+    return value, when
+
+
+def confirmed_at(path):
+    """When the last confirmed reading was taken (`confirmation`)."""
+    return confirmation(path)[1]
 
 
 def remaining_micro(path, now):
@@ -348,16 +391,34 @@ def held_since(path, since, start):
     return spent_ + held
 
 
-def admissible(left, unread, reserve_micro):
-    """None if a request reserving `reserve_micro` may be admitted when
-    remaining_micro says `left` and unread_micro says `unread`, else why
-    not: "unread" (UNREAD_MAX_MICRO) or "credit" (MARGIN_MICRO). The proxy
-    admits by this, and so does the model test of the whole rule."""
+def admissible(path, left, unread, reserve_micro):
+    """None if a request reserving `reserve_micro` may be admitted on the
+    ledger `path` when remaining_micro says `left` and unread_micro says
+    `unread`, else why not: "unmeasured" (LAG_SETTLE_SECONDS is not
+    measured, and no measurement run is marked), "unread"
+    (UNREAD_MAX_MICRO) or "credit" (MARGIN_MICRO). The proxy and the route
+    admit by this, and so does the model test of the whole rule."""
+    if (LAG_SETTLE_MEASURED is None
+            and not os.path.exists(path + MEASURING_SUFFIX)):
+        return "unmeasured"
     if unread + reserve_micro > UNREAD_MAX_MICRO:
         return "unread"
     if left - reserve_micro < MARGIN_MICRO:
         return "credit"
     return None
+
+
+def unmeasured_text(path):
+    """Why `admissible` says "unmeasured", and the way out."""
+    marker = path + MEASURING_SUFFIX
+    return (
+        "api/ is closed: LAG_SETTLE_SECONDS (api_credit.py) is not measured "
+        "yet, and the credit's margin rests on it. For the one measurement "
+        "run, create the empty file %s, read the Console every minute with "
+        "`console_balance.py read --record` for the length of the lag, then "
+        "set LAG_SETTLE_SECONDS and LAG_SETTLE_MEASURED (the date) in "
+        "api_credit.py from the worst lag seen, at least twice it, and "
+        "remove %s" % (marker, marker))
 
 
 def window(path):

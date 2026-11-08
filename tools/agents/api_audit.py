@@ -12,7 +12,10 @@ interval. A drop more than a cent above the most the ledger could have
 spent poisons the route (api_credit.poison): the ledger undercounts, and the
 credit may be spent faster than the ledger shows. A drop more than a cent
 below the least it spent poisons it too, but only when the next audit finds
-it still short, since the Console can lag a run's usage by a moment.
+it still short and both audits are quiet (api_credit.quiet: the ledger was
+still for LAG_SETTLE_SECONDS before them), since the Console can lag a run's
+usage by that long; a short audit sooner is busy, not judged, and counts
+toward nothing.
 
 Why a cent: the Console reports whole cents. Each reading is the true
 balance rounded or truncated to a cent, so it is off by less than a cent
@@ -154,8 +157,10 @@ def audit(ledger, start, end, left_micro, read_at):
     """Judges the Console's reading (`left_micro` of the promotion left at
     `read_at`, in the credit window [start, end)) against the ledger, under
     its lock, and returns a Verdict: baseline (the first reading, or the
-    window changed), ok, busy (a request is in flight), short (waiting for
-    the Console to catch up), stale (older than the baseline) or poisoned."""
+    window changed), ok, busy (a request is in flight, or the ledger is
+    within its settle time and the Console may still lag), short (waiting
+    for the Console to catch up), stale (older than the baseline) or
+    poisoned."""
     with api_credit.locked(ledger):
         state = load(ledger)
         done, held, open_ = spend(ledger, start, end, min(end, read_at))
@@ -196,6 +201,13 @@ def audit(ledger, start, end, left_micro, read_at):
             api_credit.poison(ledger, reason)
             return noted(ledger, state, Verdict("poisoned", reason))
         if least - drop > CENT_MICRO:
+            if not api_credit.quiet(ledger, start, read_at):
+                # The Console may lag by up to LAG_SETTLE_SECONDS
+                # (api_credit.py, the one assumption): a short drop is no
+                # evidence before then, and does not count toward two.
+                return noted(ledger, state, Verdict(
+                    "busy", "the Console has not yet shown the ledger's "
+                    "cost, within its settle time: not judged. " + interval))
             if state["short"]:
                 reason = ("the Console's balance has stayed short of the "
                           "ledger's cost over two audits: " + interval

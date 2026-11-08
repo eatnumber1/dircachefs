@@ -93,6 +93,8 @@ class ApiRoute:
                     "the forwarder would refuse it")
         if not os.path.isfile(self.key_file):
             return f"the API key file {self.key_file} is missing"
+        if api_credit.admissible(self.ledger, 0, 0, 0) == "unmeasured":
+            return api_credit.unmeasured_text(self.ledger)
         try:
             unaudited = api_audit.refusal(self.ledger)
             if unaudited:
