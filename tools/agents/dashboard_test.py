@@ -1475,94 +1475,94 @@ class QuestionsTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
 
 
-QUESTIONS_FILE = """# russ's open questions (Main's tracker)
-
-Format: Asked is `MM-DD HH:MM`. Status is `OPEN: text`, `PARTIAL: text`, or
-`ANSWERED MM-DD HH:MM: answer`.
-
-| Asked | Question | Owner | Status |
-|---|---|---|---|
-| 11-07 18:50 | Is the old one answered? | Dijkstra | ANSWERED 11-07 18:55: not yet: F348 first |
-| 11-07 19:10 | A newer open one? | Hopper | OPEN: Main is looking |
-| 11-06 21:15 | An older partial one | Backus | PARTIAL: half done: a: b |
-"""
+def question_row(number, owner, what, status):
+    return "F%d\t2026-11-07\t%s\tnow\t%s\t%s\n" % (
+        number, owner, what, status)
 
 
-class ParseOpenQuestionsTest(unittest.TestCase):
+QUESTION_ROWS = [
+    question_row(1, "Dijkstra (containment)",
+                 "russ asks (2026-11-07 18:50): Is the old one answered?",
+                 "done: answered 2026-11-07 18:55: not yet: F348 first"),
+    question_row(2, "Hopper (tooling)",
+                 "russ asks (2026-11-07 19:10): A newer open one?",
+                 "open: Main is looking"),
+    question_row(3, "Backus (mechanization)",
+                 "russ asks (2026-11-06 21:15): An older partial one",
+                 "open: partial: half done: a: b"),
+    question_row(4, "Hopper (tooling)", "an ordinary follow-up",
+                 "open"),
+]
+
+
+class QuestionsFromFollowupsTest(unittest.TestCase):
+
+    def rows(self, lines):
+        rows, problems = followups.parse(FOLLOWUPS_HEADER + "".join(lines))
+        self.assertEqual(problems, [])
+        return rows
 
     def test_rows_come_newest_first_with_state_and_answer_time(self):
-        rows = dashboard.parse_open_questions(QUESTIONS_FILE)
+        found = dashboard.questions_from_followups(
+            self.rows(QUESTION_ROWS))
 
-        self.assertEqual([r["asked"] for r in rows],
-                         ["11-07 19:10", "11-07 18:50", "11-06 21:15"])
-        self.assertEqual([r["state"] for r in rows],
+        self.assertEqual([r["asked"] for r in found],
+                         ["2026-11-07 19:10", "2026-11-07 18:50",
+                          "2026-11-06 21:15"])
+        self.assertEqual([r["state"] for r in found],
                          ["open", "answered", "partial"])
-        self.assertEqual(rows[1]["answered_at"], "11-07 18:55")
-        self.assertEqual(rows[1]["text"], "not yet: F348 first")
-        self.assertIsNone(rows[0]["answered_at"])
-        self.assertEqual(rows[2]["text"], "half done: a: b")
-        self.assertEqual(rows[0]["owner"], "Hopper")
-        self.assertEqual(rows[0]["question"], "A newer open one?")
+        self.assertEqual(found[1]["answered_at"], "2026-11-07 18:55")
+        self.assertEqual(found[1]["text"], "not yet: F348 first")
+        self.assertIsNone(found[0]["answered_at"])
+        self.assertEqual(found[2]["text"], "half done: a: b")
+        self.assertEqual(found[0]["owner"], "Hopper (tooling)")
+        self.assertEqual(found[0]["question"], "A newer open one?")
+        self.assertEqual(found[0]["id"], "F2")
 
-    def test_a_second_table_after_the_questions_is_not_read(self):
-        text = QUESTIONS_FILE + "\nNotes\n\n| A | B |\n|---|---|\n| x | y |\n"
+    def test_a_row_without_the_marker_is_not_a_question(self):
+        found = dashboard.questions_from_followups(
+            self.rows(QUESTION_ROWS[3:]))
 
-        self.assertEqual(len(dashboard.parse_open_questions(text)), 3)
+        self.assertEqual(found, [])
 
-    def test_a_file_with_no_table_is_refused(self):
-        with self.assertRaisesRegex(ValueError, "table"):
-            dashboard.parse_open_questions("# nothing here\n")
-
-    def test_a_row_with_the_wrong_number_of_cells_is_refused(self):
-        text = QUESTIONS_FILE + "| 11-07 19:20 | too | few |\n"
-        with self.assertRaisesRegex(ValueError, "3 cells"):
-            dashboard.parse_open_questions(text)
-
-    def test_a_bad_time_or_status_is_refused_with_its_line(self):
-        for row, word in (
-                ("| 7 Nov | q | o | OPEN: x |", "Asked"),
-                ("| 11-07 19:20 | q | o | maybe |", "Status"),
-                ("| 11-07 19:20 | q | o | ANSWERED soon: x |", "Status")):
-            with self.subTest(row=row):
-                with self.assertRaisesRegex(ValueError, word):
-                    dashboard.parse_open_questions(
-                        QUESTIONS_FILE + row + "\n")
+    def test_a_marker_row_that_does_not_fit_is_refused_with_its_id(self):
+        for what, status, word in (
+                ("russ asks (7 Nov): q", "open: x", "asked"),
+                ("russ asks (2026-11-07 19:20) q", "open: x", "asked"),
+                ("russ asks (2026-11-07 19:20): q", "done: finished",
+                 "answered"),
+                ("russ asks (2026-11-07 19:20): q",
+                 "done: answered 2026-11-07 19:30: ", "answer"),
+                ("russ asks (2026-11-07 19:20): q",
+                 "done: answered 2026-11-07 19:10: x", "before")):
+            with self.subTest(what=what, status=status):
+                rows = self.rows([question_row(9, "o (x)", what, status)])
+                with self.assertRaisesRegex(ValueError, "F9.*" + word):
+                    dashboard.questions_from_followups(rows)
 
 
 class CollectQuestionsTest(Fixture):
 
-    def test_no_path_means_no_private_file_and_no_error(self):
+    def test_the_marker_rows_of_followups_are_the_dataset(self):
+        self.plan_file("followups.tsv",
+                       FOLLOWUPS_HEADER + "".join(QUESTION_ROWS))
+
         state = dashboard.refresh(self.env)
-
-        self.assertEqual(state["questions"], [])
-        self.assertFalse(
-            [e for e in state["errors"] if e.startswith("questions")])
-
-    def test_the_file_at_the_path_is_the_dataset(self):
-        path = self.write(os.path.join(self.root, "q.md"), QUESTIONS_FILE)
-        env = dataclasses.replace(self.env, questions_path=path)
-
-        state = dashboard.refresh(env)
 
         self.assertEqual([r["state"] for r in state["questions"]],
                          ["open", "answered", "partial"])
-
-    def test_a_missing_file_at_a_set_path_is_an_error(self):
-        env = dataclasses.replace(
-            self.env, questions_path=os.path.join(self.root, "none.md"))
-
-        state = dashboard.refresh(env)
-
-        self.assertTrue(
+        self.assertFalse(
             [e for e in state["errors"] if e.startswith("questions")])
 
-    def test_a_malformed_file_keeps_the_last_good_dataset(self):
-        path = self.write(os.path.join(self.root, "q.md"), QUESTIONS_FILE)
-        env = dataclasses.replace(self.env, questions_path=path)
-        dashboard.refresh(env)
-        self.write(path, QUESTIONS_FILE + "| bad row |\n")
+    def test_a_malformed_marker_row_keeps_the_last_good_dataset(self):
+        self.plan_file("followups.tsv",
+                       FOLLOWUPS_HEADER + "".join(QUESTION_ROWS))
+        dashboard.refresh(self.env)
+        bad = question_row(9, "o (x)", "russ asks (soon): q", "open")
+        self.plan_file("followups.tsv",
+                       FOLLOWUPS_HEADER + "".join(QUESTION_ROWS) + bad)
 
-        state = dashboard.refresh(env)
+        state = dashboard.refresh(self.env)
 
         self.assertEqual(len(state["questions"]), 3)
         self.assertIn("questions", state["stale"])
@@ -4769,7 +4769,8 @@ class RenderTest(unittest.TestCase):
 
     def test_questions_for_russ_show_newest_first_with_the_answer(self):
         state = sample_state()
-        state["questions"] = dashboard.parse_open_questions(QUESTIONS_FILE)
+        state["questions"] = dashboard.questions_from_followups(
+            followups.parse(FOLLOWUPS_HEADER + "".join(QUESTION_ROWS))[0])
 
         text = self.text(state)
 
@@ -5262,7 +5263,8 @@ class RenderHtmlTest(unittest.TestCase):
 
     def test_the_questions_panel_lists_the_answer_and_when(self):
         state = sample_state()
-        state["questions"] = dashboard.parse_open_questions(QUESTIONS_FILE)
+        state["questions"] = dashboard.questions_from_followups(
+            followups.parse(FOLLOWUPS_HEADER + "".join(QUESTION_ROWS))[0])
 
         page = self.html(state)
 
