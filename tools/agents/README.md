@@ -1342,12 +1342,20 @@ pools then stand.
   pace pool with no reading in the last day, or an unreadable file, is no
   answer and refuses
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
-- An `api/MODEL` job (provider `api`) is judged by the pool whose
-  `providers` name `api`: the Anthropic API credit, paced like the others from
-  the Console's reading. It is also refused while the credit ledger
-  (`--api-ledger`, default the ledger of `api_credit.py`) has a poison marker,
-  because a poisoned ledger may count less than was spent. Any other model
-  ignores the marker.
+- An `api/MODEL` job (provider `api`) is judged by the pool whose `providers`
+  name `api`: the Anthropic API credit, paced like the others from the
+  Console's reading. The seed (`config/pools.toml`) carries that pool, so a
+  job is never unpaced; a job that matches no pool is refused, and so is one
+  whose ledger path cannot be resolved (`~` with no HOME). It is also refused
+  while the credit ledger (`--api-ledger`, default the ledger of
+  `api_credit.py`) has a poison marker, because a poisoned ledger may count
+  less than was spent; the `--pool` form of the credit pool checks it too. Any
+  other model ignores the marker. Main's interim rule is that `api/` follows
+  Max: it is taken only when Max refused (burn or ceiling) and the credit pool
+  is under its line, any Claude model. Admission enforces the line and the
+  ledger, not the order: the order is by hand (a job asks for `api/MODEL`
+  after Max refused) until the chains have an `api/` entry after `max/`
+  (F755).
 - A pool with `concurrency` and `providers` keys in `pools.toml` starts a
   job only while fewer jobs run on those providers than the limit; a job's
   provider is the part of its model before the slash.

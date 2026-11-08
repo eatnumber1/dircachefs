@@ -44,6 +44,20 @@ kind = "session"
 meter = "claude_usage"
 reading = "Claude session"
 
+# The Anthropic API promotional credit (api/MODEL routes, spent through the
+# local forwarder): the Console's balance, read by console_balance.py. It is
+# in the seed so that an api/ job is never unpaced; the plan and the window
+# are in ~/.config/dcfs/pools.toml and the ledger's window file.
+[[pool]]
+name = "Anthropic API credit"
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
+kind = "monthly"
+meter = "console_balance"
+reading = "Anthropic API credit"
+target = 95
+providers = ["api"]
+
 [[pool]]
 name = "Claude week"
 plan = "set in ~/.config/dcfs/pools.toml"

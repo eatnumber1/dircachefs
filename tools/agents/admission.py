@@ -5,11 +5,12 @@
         [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...]
         [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON]
         [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE]
-        [--deciding]
+        [--deciding] [--api-ledger FILE]
 
 With --model, a live model_chain mark on the model's provider, on the model
 or on its variant refuses the job, named or picked; the provider's
-`@non-deciding` mark refuses it unless --deciding.
+`@non-deciding` mark refuses it unless --deciding. An `api/MODEL` job is
+refused on a poisoned --api-ledger and when no pool paces it.
 
 Exit 0 and "admitted" when the job may start; exit 1 and the reason on
 stderr when not. Nothing running is ever stopped: the check is made at
@@ -86,10 +87,14 @@ API_PROVIDER = "api"
 def ledger_refusal(model, ledger):
     """Why the Anthropic API credit ledger `ledger` bars an `api/MODEL` job,
     or None: a poisoned ledger may count less than was spent, which is no
-    answer (docs/rules/process/fail-no-answer.md). Any other model is not
-    barred."""
+    answer (docs/rules/process/fail-no-answer.md), and a ledger path that
+    cannot be resolved (None: `~` with no HOME) is none either. Any other
+    model is not barred."""
     if provider_of(model) != API_PROVIDER:
         return None
+    if ledger is None:
+        return ("the Anthropic API credit ledger cannot be found (no HOME), "
+                "which is no answer: refused")
     reason = api_credit.poisoned(ledger)
     if reason is None:
         return None
@@ -477,8 +482,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         if why:
             print("admission: %s" % why, file=stderr)
             return 1
-        why = ledger_refusal(args.model,
-                             os.path.expanduser(args.api_ledger))
+        why = ledger_refusal(args.model, expand(args.api_ledger))
+        if not why and provider_of(args.model) == API_PROVIDER and not (
+                pools_of(args.model, pools)):
+            why = ("%s matches no pool, so nothing paces it: refused"
+                   % args.model)
         if why:
             print("admission: %s" % why, file=stderr)
             return 1
@@ -491,6 +499,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
             print("admission: no pool named %s, which is no answer: refused"
                   % args.pool, file=stderr)
             return 1
+        if API_PROVIDER in pool.get("providers", []):
+            why = ledger_refusal(API_PROVIDER + "/", expand(args.api_ledger))
+            if why:
+                print("admission: %s" % why, file=stderr)
+                return 1
         decision = admit(pool, history, job, running, queued, now)
         label = args.pool
     if not decision.admitted:
