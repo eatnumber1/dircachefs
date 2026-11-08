@@ -400,6 +400,41 @@ class PoisonTest(unittest.TestCase):
                 api_credit.poison(self.ledger, "first")
 
 
+class RunSpentTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+
+    def write(self, *rows):
+        with open(self.ledger, "w", encoding="utf-8") as out:
+            for row in rows:
+                out.write(json.dumps(row) + "\n")
+
+    def test_it_sums_one_runs_costs_and_its_open_reservations(self):
+        when = "2026-11-08T00:00:00Z"
+        self.write(
+            {"when": when, "reserve_usd": 3.0, "run": "a", "id": "r1"},
+            {"when": when, "cost_usd": 1.5, "run": "a", "settles": "r1"},
+            {"when": when, "reserve_usd": 2.0, "run": "a", "id": "r2"},
+            {"when": when, "cost_usd": 4.0, "run": "b"})
+
+        self.assertEqual(api_credit.run_spent(self.ledger, "a"), 3.5)
+        self.assertEqual(api_credit.run_spent(self.ledger, "b"), 4.0)
+        self.assertEqual(api_credit.run_spent(self.ledger, "c"), 0.0)
+
+    def test_a_missing_ledger_is_zero(self):
+        self.assertEqual(api_credit.run_spent(self.ledger, "a"), 0.0)
+
+    def test_a_row_that_is_not_a_cost_is_an_error(self):
+        with open(self.ledger, "w", encoding="utf-8") as out:
+            out.write("not json\n")
+
+        with self.assertRaises(api_credit.CreditError):
+            api_credit.run_spent(self.ledger, "a")
+
+
 class MainTest(unittest.TestCase):
 
     def run_main(self, ledger, *args, now="2026-11-20T00:00:00Z"):

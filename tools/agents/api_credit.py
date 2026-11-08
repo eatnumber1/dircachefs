@@ -212,6 +212,24 @@ def sync_directories(path):
             os.close(fd)
 
 
+def run_spent(path, run):
+    """Dollars the run named `run` cost: every cost row of that run, and the
+    reserve of each of its reservations no cost settles, at its most. The
+    whole ledger is read first (read_rows), so a bad row is an error."""
+    read_rows(path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f]
+    except FileNotFoundError:
+        return 0.0
+    mine = [row for row in rows if row.get("run") == run]
+    settled = {row["settles"] for row in mine if row.get("settles")}
+    return float(sum(
+        row["cost_usd"] if "cost_usd" in row
+        else row["reserve_usd"] if row["id"] not in settled else 0.0
+        for row in mine))
+
+
 def make_directory(path):
     """Makes the directory that holds `path`, and any parent it lacks; the
     writer that relies on them syncs them (sync_directories)."""
