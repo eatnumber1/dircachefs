@@ -32,10 +32,10 @@ stay local. Handoffs are dated snapshots, not replacements for current rules.
 | durability | Gray (foreman-17; sub-foreman of Brooks) |
 | identity | Saltzer (foreman-24; sub-foreman of Brooks; from 2026-11-07) |
 | kernel-boundary | Ritchie (foreman-25; sub-foreman of Brooks; from 2026-11-07) |
-| quota-pools | Erlang (foreman-20) |
-| model-chains | Kleinrock (foreman-23) |
-| admission | Corbato (foreman-18) |
-| review-gate | Fagan (foreman-19) |
+| quota | Erlang (foreman-20) |
+| model-routes | Kleinrock (foreman-23) |
+| runtime | Corbato (foreman-18) |
+| review-pipeline | Fagan (foreman-19) |
 
 ## Backlogs (no foreman yet)
 
