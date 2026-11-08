@@ -718,6 +718,31 @@ class InboxTest(unittest.TestCase):
         self.assertIn(
             "comply refusal rule-no-bash-bazel-cache, turn continues", log)
 
+    def drain(self, files, lock, bins, batches=1):
+        """Runs foreman_session.drain, which loops while messages wait, and
+        stops it by count where a drain that never empties the inbox would
+        hang: the ack must have deleted what it was given when it returns,
+        and the drainer may run at most `batches` turns."""
+        real_ack = foreman_session.ack
+        real_run = foreman_session.run_batch
+        turns = []
+
+        def ack(files, names, legacy):
+            real_ack(files, names, legacy)
+            left = [name for name in names
+                    if os.path.exists(os.path.join(files.inbox, name))]
+            self.assertEqual([], left, "the ack left messages in the inbox")
+
+        def run_batch(*args, **kwargs):
+            turns.append(1)
+            self.assertLessEqual(len(turns), batches, "the drainer reran")
+            return real_run(*args, **kwargs)
+
+        with unittest.mock.patch.object(foreman_session, "ack", ack), \
+                unittest.mock.patch.object(
+                    foreman_session, "run_batch", run_batch):
+            foreman_session.drain(files, lock, self.environ, bins)
+
     # An interactive session (a live session of russ's, F-row of message
     # 206): its state file says so, and no drainer writes to it.
 
@@ -913,7 +938,7 @@ class InboxTest(unittest.TestCase):
 
         with unittest.mock.patch.object(
                 foreman_session, "interactive", interactive):
-            foreman_session.drain(files, lock, self.environ, bins)
+            self.drain(files, lock, bins)
 
         turn, = fixture.calls(fake)
         self.assertIn("m1", turn["text"])
@@ -1073,7 +1098,7 @@ class InboxTest(unittest.TestCase):
                 unittest.mock.patch.object(foreman_session, "CODE", code), \
                 unittest.mock.patch.object(
                     foreman_session.os, "execv") as execv:
-            foreman_session.drain(files, lock, self.environ, bins)
+            self.drain(files, lock, bins)
         execv.assert_not_called()
         turn, = fixture.calls(fake)
         self.assertIn("m1", turn["text"])
@@ -1111,7 +1136,7 @@ class InboxTest(unittest.TestCase):
         lock = foreman_session.try_lock(files)
         bins = {"opencode": fake, "claude": fake, "agy": fake}
         with contextlib.redirect_stderr(io.StringIO()) as log:
-            foreman_session.drain(files, lock, self.environ, bins)
+            self.drain(files, lock, bins)
         self.assertIn(
             f"code: {foreman_session.CODE} {foreman_session.SCRIPT}",
             log.getvalue())
@@ -1151,7 +1176,7 @@ class InboxTest(unittest.TestCase):
 
         with unittest.mock.patch.object(
                 liveness_scan, "after_event", after_event):
-            foreman_session.drain(files, lock, self.environ, bins)
+            self.drain(files, lock, bins)
 
         self.assertEqual(seen, [(self.root, 1, [])])
 
