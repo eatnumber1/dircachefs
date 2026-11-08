@@ -629,9 +629,10 @@ Order after 12.12's audit, which may reorder them with the approved
   step: fetch SibylFS (pin it under `third_party/sibylfs/` as a reading
   reference with a README; check its licence), list the Lem definitions
   for our operations, and state the ideal spec's module interface before
-  writing actions. Owner: dcfs-protocol; Fable review of the mapping's
-  design is warranted (the one place judgement, not labour, is the
-  bottleneck).
+  writing actions. Owner: dcfs-protocol; an Opus 5.5 review of the
+  mapping's design is warranted (the one place judgement, not labour, is
+  the bottleneck; russ, 2026-11-07: "Don't use Fable. Opus 5.5 is
+  better.").
   Its operation set includes open's flags as a client observes them
   (russ, 2026-10-17): each flag dcfs passes through (23.12's inventory:
   `O_NOATIME`'s owner rule and access-time effect, `O_APPEND`, `O_TRUNC`,
