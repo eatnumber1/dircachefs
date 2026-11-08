@@ -1,0 +1,1 @@
+F788	2026-11-07	Hopper (tooling)	now (Main, log 09:45Z)	the 25.69 daily sweeps were ownerless (they report to the orchestrator): Hopper owns them and routes their findings; lane-sweeps is not a trusted numbered lane; the report's quota section is empty	open
