@@ -333,21 +333,26 @@ def interactive(files):
         return False
 
 
-# This file's path; tests replace it.
-SCRIPT = os.path.abspath(__file__)
+# This file's real path; tests replace it.
+SCRIPT = os.path.realpath(__file__)
 
 
 def main_script(script):
-    """The copy of `script` in the main checkout, or `script` itself when
-    it is not in a lane or main has no such file. Fleet services run main's
-    code (russ, 2026-11-07), not the code of the lane that started them; the
-    lane is found as bash_guard.lane_of_project finds it, by its name."""
-    index = script.rfind("/lanes/lane-")
-    if index < 0:
-        return script
-    rest = script[script.find("/", index + len("/lanes/lane-")):]
-    main = script[:index] + rest
+    """The copy of `script` in the main checkout, or `script` itself when it
+    is not in a lane or main has no such file. Fleet services run main's
+    code (russ, 2026-11-07), not the code of the lane that started them; one
+    function finds main's copy for this file and for the liveness scan
+    (liveness_scan.main_copy)."""
+    main = liveness_scan.main_copy(script)
     return main if os.path.isfile(main) else script
+
+
+def drainer_argv(script, files, lock, bins):
+    """The command line of the drainer that holds `lock`: the start and the
+    reload build it alike, so a reloaded drainer runs the same CLIs."""
+    return [sys.executable, "-I", script, files.state, "--drain-fd",
+            str(lock), "--opencode-bin", bins["opencode"],
+            "--claude-bin", bins["claude"], "--agy-bin", bins["agy"]]
 
 
 def kick(files, environ, bins):
@@ -380,9 +385,7 @@ def start_drainer(files, lock, environ, bins):
     log = os.open(files.log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     try:
         return subprocess.Popen(
-            [sys.executable, "-I", main_script(SCRIPT), files.state,
-             "--drain-fd", str(lock), "--opencode-bin", bins["opencode"],
-             "--claude-bin", bins["claude"], "--agy-bin", bins["agy"]],
+            drainer_argv(main_script(SCRIPT), files, lock, bins),
             stdin=subprocess.DEVNULL, stdout=log, stderr=log,
             pass_fds=(lock,), start_new_session=True,
             # A send the scan made carries SUPPRESS; the drainer must scan.
@@ -455,20 +458,22 @@ def read_mark(files):
 
 
 def reload_from_main(files, lock, bins):
-    """Between turns, re-executes main's copy of this file when the running
-    one is another (a drainer a lane started), with the same STATE and lock
-    descriptor. execv keeps the descriptor and its flock (man 2 execve,
-    flock(2)); only the unread counts are lost, and the new drainer lists
-    the inbox afresh."""
+    """Before each batch of turns (so also before the first), re-executes
+    main's copy of this file when the running one is another (a drainer a
+    lane started), with the same STATE and lock descriptor. execv keeps the
+    descriptor and its flock (man 2 execve, flock(2)); only the unread
+    counts are lost, and the new drainer lists the inbox afresh.
+
+    Scope: a drainer already running main's file, from before main's files
+    changed, has the same path and does not reload; its start time survives
+    execve, so a reload would not clear the liveness scan's P2 for it
+    either. Only a restart (the roll-over) does."""
     main = main_script(SCRIPT)
     if main == SCRIPT:
         return
     report(f"reload: {SCRIPT} -> {main}")
     os.set_inheritable(lock, True)
-    os.execv(sys.executable, [
-        sys.executable, "-I", main, files.state, "--drain-fd", str(lock),
-        "--opencode-bin", bins["opencode"], "--claude-bin", bins["claude"],
-        "--agy-bin", bins["agy"]])
+    os.execv(sys.executable, drainer_argv(main, files, lock, bins))
 
 
 def drain(files, lock, environ, bins):

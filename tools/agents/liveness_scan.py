@@ -487,10 +487,22 @@ def imported_modules(script):
     return found
 
 
+def main_copy(path):
+    """The copy of `path` in the main checkout, as its real path: `path`
+    with its /lanes/lane-N part removed, or the real path of `path` itself
+    when it is not in a lane. The innermost lane counts, as a test's
+    temporary tree may stand in one. Whether main has the file is for the
+    caller (foreman_session.main_script)."""
+    path = os.path.realpath(path)
+    index = path.rfind("/lanes/lane-")
+    if index < 0:
+        return path
+    rest = path.find("/", index + len("/lanes/lane-"))
+    return path[:index] + path[rest:] if rest >= 0 else path
+
+
 def main_checkout():
-    here = os.path.dirname(os.path.realpath(__file__))
-    root = here.split("/lanes/")[0]
-    return os.path.join(root, "tools", "agents") if root != here else here
+    return os.path.dirname(main_copy(os.path.realpath(__file__)))
 
 
 def read_main_info():

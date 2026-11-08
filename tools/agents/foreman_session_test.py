@@ -10,6 +10,7 @@ import fcntl
 import io
 import json
 import os
+import shutil
 import signal
 import struct
 import subprocess
@@ -790,16 +791,18 @@ class InboxTest(unittest.TestCase):
         self.assertEqual("1", environ[liveness_scan.SUPPRESS])
 
     def lane_script(self):
-        """A main checkout holding the drainer file and a lane copy of it;
-        returns (main file, lane file)."""
+        """A main checkout holding the drainer file and its sibling modules,
+        and a lane copy of them; returns (main file, lane file)."""
         root = tempfile.mkdtemp(dir=self.root)
+        real = foreman_session.__file__
         main = os.path.join(root, "tools", "agents", "foreman_session.py")
         lane = os.path.join(root, "lanes", "lane-3", "tools", "agents",
                             "foreman_session.py")
         for path in (main, lane):
             os.makedirs(os.path.dirname(path))
-            with open(path, "w", encoding="utf-8") as f:
-                f.write("")
+            for module in liveness_scan.imported_modules(real):
+                shutil.copy(module, os.path.join(
+                    os.path.dirname(path), os.path.basename(module)))
         return main, lane
 
     def test_main_script_is_the_main_checkouts_file(self):
@@ -809,46 +812,91 @@ class InboxTest(unittest.TestCase):
         gone = lane.replace("/agents/", "/other/")
         self.assertEqual(foreman_session.main_script(gone), gone)
 
+    def test_main_script_is_main_through_a_symlinked_checkout(self):
+        main, lane = self.lane_script()
+        link = os.path.join(self.root, "link")
+        os.symlink(os.path.dirname(os.path.dirname(os.path.dirname(main))),
+                   link)
+        through = os.path.join(link, "lanes", "lane-3", "tools", "agents",
+                               "foreman_session.py")
+        self.assertEqual(foreman_session.main_script(through),
+                         os.path.realpath(main))
+
+    BINS = {"opencode": "oc", "claude": "cl", "agy": "ag"}
+
+    def argv(self, script, state, lock):
+        return [sys.executable, "-I", script, state, "--drain-fd",
+                str(lock), "--opencode-bin", "oc", "--claude-bin", "cl",
+                "--agy-bin", "ag"]
+
     def test_a_drainer_is_started_from_the_main_checkouts_file(self):
         state, fake = self.coordinator()
         files = foreman_session.Files(state)
         lock = foreman_session.try_lock(files)
-        bins = {"opencode": fake, "claude": fake, "agy": fake}
         main, lane = self.lane_script()
         with unittest.mock.patch.object(foreman_session, "SCRIPT", lane), \
                 unittest.mock.patch.object(
                     foreman_session.subprocess, "Popen") as popen:
-            foreman_session.start_drainer(files, lock, self.environ, bins)
-        self.assertEqual(popen.call_args.args[0][2], main)
+            foreman_session.start_drainer(
+                files, lock, self.environ, self.BINS)
+        self.assertEqual(popen.call_args.args[0],
+                         self.argv(main, state, lock))
 
-    def test_a_drainer_reloads_main_code_between_turns(self):
+    def test_a_drainer_reloads_main_code_before_its_first_turn(self):
         state, fake = self.coordinator()
         files = foreman_session.Files(state)
         foreman_session.queue(files, "m1")
         lock = foreman_session.try_lock(files)
-        bins = {"opencode": fake, "claude": fake, "agy": fake}
         main, lane = self.lane_script()
 
         class Reloaded(Exception):
             pass
 
         def execv(path, argv):
-            raise Reloaded(argv)
+            raise Reloaded(path, argv)
 
         with unittest.mock.patch.object(foreman_session, "SCRIPT", lane), \
                 unittest.mock.patch.object(
                     foreman_session.os, "execv", execv), \
                 contextlib.redirect_stderr(io.StringIO()) as log, \
                 self.assertRaises(Reloaded) as reloaded:
-            foreman_session.drain(files, lock, self.environ, bins)
-        argv = reloaded.exception.args[0]
-        self.assertEqual(argv[2], main)
-        self.assertEqual(argv[3], state)
-        self.assertEqual(argv[argv.index("--drain-fd") + 1], str(lock))
+            foreman_session.drain(files, lock, self.environ, self.BINS)
+        path, argv = reloaded.exception.args
+        self.assertEqual(path, sys.executable)
+        self.assertEqual(argv, self.argv(main, state, lock))
         self.assertTrue(os.get_inheritable(lock))
         # It reloads before it reads: the message is for the new code.
         self.assertEqual(fixture.calls(fake), [])
         self.assertIn(f"reload: {lane} -> {main}", log.getvalue())
+
+    def test_a_lane_drainer_execs_into_main_and_keeps_its_lock(self):
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        foreman_session.queue(files, "m1")
+        fixture.hold_next_turn(fake)
+        main, lane = self.lane_script()
+        bins = {"opencode": fake, "claude": fake, "agy": fake}
+        lock = foreman_session.try_lock(files)
+        drainer = subprocess.Popen(
+            foreman_session.drainer_argv(lane, files, lock, bins),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, pass_fds=(lock,), env=self.environ,
+            text=True)
+        os.close(lock)
+        self.addCleanup(drainer.stdout.close)
+        self.addCleanup(drainer.wait)
+        self.addCleanup(fixture.unblock, fake)
+        # The held turn is the new code's: it started after the exec.
+        fixture.wait_held(self, fake)
+        with open(f"/proc/{drainer.pid}/cmdline", "rb") as f:
+            cmdline = f.read().decode().split("\0")
+        self.assertEqual(cmdline[2], main)
+        self.assertIsNone(foreman_session.try_lock(files))
+        fixture.release_turn(fake)
+        self.assertEqual(drainer.wait(), 0)
+        turn, = fixture.calls(fake)
+        self.assertIn("m1", turn["text"])
+        self.assertIn(f"reload: {lane} -> {main}", drainer.stdout.read())
 
     def test_a_drainer_on_main_code_does_not_reload(self):
         state, fake = self.coordinator()

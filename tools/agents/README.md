@@ -2907,6 +2907,16 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
     [--lane DIR --model M] [--backend auto|agy|claude|opencode]
 ```
 
+- A drainer runs main's copy of `foreman_session.py`, never a lane's (russ,
+  2026-11-07: fleet services run from main only). A send from a lane starts
+  the drainer from main's file (`main_script`, which shares
+  `liveness_scan.main_copy` with the liveness scan), and a drainer that a lane
+  copy started re-executes main's file before its next batch of turns, with
+  the same STATE and lock descriptor (`execv` keeps the flock), and writes
+  `reload: <old path> -> <main path>` to STATE.drain.log. A drainer already on
+  main's file from before main changed has the same path and does not reload:
+  its start time survives `execve`, so the scan's P2 for it clears only on a
+  restart (the roll-over).
 - The backend is chosen once, on the first call, from the model name as
   `foreman.py` chooses (`--backend auto`: `provider/model` is opencode, `haiku`,
   `sonnet`, `opus`, `fable` or `claude-*` is Claude, anything else is agy), or
