@@ -16,6 +16,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/fd_raw.h"
@@ -42,6 +43,14 @@ inline absl::StatusOr<std::string> ReadAll(const FileDescriptor &fd) {
 // it.
 inline int DescriptorNumber(const FileDescriptor &fd) {
   return FdAccess::Get(fd);
+}
+
+// The mount data (mount(2)'s last argument) that makes the filesystem type
+// "fuse" serve through `fd`, an open /dev/fuse: for a test that mounts without
+// libfuse and so never reads the number itself.
+inline std::string FuseMountData(const FileDescriptor &fd) {
+  return absl::StrCat("fd=", DescriptorNumber(fd),
+                      ",rootmode=40000,user_id=0,group_id=0");
 }
 
 // The number of a descriptor that something else owns and closes from now on
