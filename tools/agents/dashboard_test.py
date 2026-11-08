@@ -1475,6 +1475,93 @@ class QuestionsTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
 
 
+QUESTIONS_FILE = """# russ's open questions (Main's tracker)
+
+Format: Asked is `MM-DD HH:MM`. Status is `OPEN: text`, `PARTIAL: text`, or
+`ANSWERED MM-DD HH:MM: answer`.
+
+| Asked | Question | Owner | Status |
+|---|---|---|---|
+| 11-07 18:50 | Is the old one answered? | Dijkstra | ANSWERED 11-07 18:55: not yet: F348 first |
+| 11-07 19:10 | A newer open one? | Hopper | OPEN: Main is looking |
+| 11-06 21:15 | An older partial one | Backus | PARTIAL: half done: a: b |
+"""
+
+
+class ParseOpenQuestionsTest(unittest.TestCase):
+
+    def test_rows_come_newest_first_with_state_and_answer_time(self):
+        rows = dashboard.parse_open_questions(QUESTIONS_FILE)
+
+        self.assertEqual([r["asked"] for r in rows],
+                         ["11-07 19:10", "11-07 18:50", "11-06 21:15"])
+        self.assertEqual([r["state"] for r in rows],
+                         ["open", "answered", "partial"])
+        self.assertEqual(rows[1]["answered_at"], "11-07 18:55")
+        self.assertEqual(rows[1]["text"], "not yet: F348 first")
+        self.assertIsNone(rows[0]["answered_at"])
+        self.assertEqual(rows[2]["text"], "half done: a: b")
+        self.assertEqual(rows[0]["owner"], "Hopper")
+        self.assertEqual(rows[0]["question"], "A newer open one?")
+
+    def test_a_file_with_no_table_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "table"):
+            dashboard.parse_open_questions("# nothing here\n")
+
+    def test_a_row_with_the_wrong_number_of_cells_is_refused(self):
+        text = QUESTIONS_FILE + "| 11-07 19:20 | too | few |\n"
+        with self.assertRaisesRegex(ValueError, "4 cells"):
+            dashboard.parse_open_questions(text)
+
+    def test_a_bad_time_or_status_is_refused_with_its_line(self):
+        for row, word in (
+                ("| 7 Nov | q | o | OPEN: x |", "Asked"),
+                ("| 11-07 19:20 | q | o | maybe |", "Status"),
+                ("| 11-07 19:20 | q | o | ANSWERED soon: x |", "Status")):
+            with self.subTest(row=row):
+                with self.assertRaisesRegex(ValueError, word):
+                    dashboard.parse_open_questions(
+                        QUESTIONS_FILE + row + "\n")
+
+
+class CollectQuestionsTest(Fixture):
+
+    def test_no_path_means_no_private_file_and_no_error(self):
+        state = dashboard.refresh(self.env)
+
+        self.assertEqual(state["questions"], [])
+        self.assertFalse([e for e in state["errors"] if "questions" in e])
+
+    def test_the_file_at_the_path_is_the_dataset(self):
+        path = self.write(os.path.join(self.root, "q.md"), QUESTIONS_FILE)
+        env = dataclasses.replace(self.env, questions_path=path)
+
+        state = dashboard.refresh(env)
+
+        self.assertEqual([r["state"] for r in state["questions"]],
+                         ["open", "answered", "partial"])
+
+    def test_a_missing_file_at_a_set_path_is_an_error(self):
+        env = dataclasses.replace(
+            self.env, questions_path=os.path.join(self.root, "none.md"))
+
+        state = dashboard.refresh(env)
+
+        self.assertTrue([e for e in state["errors"] if "questions" in e])
+
+    def test_a_malformed_file_keeps_the_last_good_dataset(self):
+        path = self.write(os.path.join(self.root, "q.md"), QUESTIONS_FILE)
+        env = dataclasses.replace(self.env, questions_path=path)
+        dashboard.refresh(env)
+        self.write(path, QUESTIONS_FILE + "| bad row |\n")
+
+        state = dashboard.refresh(env)
+
+        self.assertEqual(len(state["questions"]), 3)
+        self.assertIn("questions", state["stale"])
+        self.assertTrue([e for e in state["errors"] if "questions" in e])
+
+
 class CollectWaitingTest(Fixture):
 
     def test_open_rows_only_and_a_branch_awaiting_merge_is_not_russs(self):
@@ -4672,6 +4759,24 @@ class RenderTest(unittest.TestCase):
         del state["followups"]
         self.assertIn("(no open follow-up)", self.text(state))
 
+    def test_questions_for_russ_show_newest_first_with_the_answer(self):
+        state = sample_state()
+        state["questions"] = dashboard.parse_open_questions(QUESTIONS_FILE)
+
+        text = self.text(state)
+
+        self.assertIn("Questions for russ", text)
+        self.assertLess(text.index("A newer open one?"),
+                        text.index("Is the old one answered?"))
+        self.assertIn("not yet: F348 first", text)
+        self.assertIn("11-07 18:55", text)
+
+    def test_a_state_from_before_questions_still_renders(self):
+        state = sample_state()
+        state.pop("questions", None)
+
+        self.assertIn("Questions for russ", self.text(state))
+
     def test_ops_panels(self):
         text = self.text()
         for panel in ("Pools", "Waiting on russ", "Lanes", "Foremen",
@@ -5143,8 +5248,20 @@ class RenderHtmlTest(unittest.TestCase):
     def test_every_panel_is_on_the_page(self):
         page = self.html()
         for panel in ("Open follow-ups", "Pools on track", "Quota burn rate",
-                      "Waiting on russ", "Merged and CI", "Liveness"):
+                      "Waiting on russ", "Merged and CI", "Liveness",
+                      "Questions for russ"):
             self.assertIn(panel, page)
+
+    def test_the_questions_panel_lists_the_answer_and_when(self):
+        state = sample_state()
+        state["questions"] = dashboard.parse_open_questions(QUESTIONS_FILE)
+
+        page = self.html(state)
+
+        self.assertIn("not yet: F348 first", page)
+        self.assertIn("11-07 18:55", page)
+        self.assertLess(page.index("A newer open one?"),
+                        page.index("Is the old one answered?"))
 
     def test_the_deleted_panels_are_not_on_the_page(self):
         page = self.html()
