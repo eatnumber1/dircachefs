@@ -6,11 +6,12 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| K1 F605 | A reply the kernel no longer waits for (`fuse_reply_err` returning ENOENT) is not logged at ERROR; red test first, after reading the pinned kernel and libfuse | queued: first, from launch | F605 |
+| K1 F605 | Record the second sighting in the row; check whether the ERROR line is a reply the kernel no longer waits for (`fuse_reply_err` returning ENOENT) against the pinned kernel and libfuse; if so, red test first, then that reply is not logged at ERROR | queued: first, from launch | F605 |
 | K2 17.2f, 17.2g | M1's file-semantics steps | queued behind K1, when their entries' prerequisites have merged | F297 |
 | K3 12.20a, 12.20b | M1's kernel-cache model and its trace | when 12.16a, 12.27 items 1-3, 25.28b and 24.2 have merged | F297 |
 | K4 26.40a-c, 26.39 | Kernel-boundary M1 steps after 12.20a | queued behind K3 | F297 |
-| K5 F70, F169 | The xattr errno fold; the FUSE stack depth | queued | F70, F169 |
+| K5 F70 | The xattr errno fold | queued | F70 |
+| K6 F169 | The FUSE stack depth (after main is green; touches INIT and passthrough) | queued | F169 |
 
 ## Scope
 

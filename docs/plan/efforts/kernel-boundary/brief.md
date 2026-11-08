@@ -3,10 +3,10 @@
 The brief Brooks (foreman-15, product) gives the sub-foreman of subjects 4
 and 5; its restart point, refreshed at each milestone. Written 2026-11-07:
 the [subject split](/docs/plan/notes/product-subject-split-2026-11-05.md)
-("Order" 3) set its launch at M1 reaching 12.20a and 17.2f; Brooks calls it
-early because F605's reply fix is ready and has no owner (Main's go,
-2026-11-07). Registered under Brooks; Lamport launches and tracks it, and
-admission paces it.
+("Order" 3) set its launch at M1 reaching 12.20a and 17.2f; Brooks calls
+it early so that row F605, a failure on the reply path with its cause
+open, has a subject owner (Main's go, 2026-11-07). Registered under
+Brooks; Lamport launches and tracks it, and admission paces it.
 
 ## Who and why
 
@@ -39,15 +39,18 @@ escalates to Main.
 
 ## Order of work
 
-1. F605 (slice K1): Liskov traced its second sighting to
-   `fuse_request.cc`'s `ReplyFailureAndLogIfNotOk` logging at ERROR a
-   `fuse_reply_err` that returned ENOENT, which the kernel gives for a
-   unique id with no pending request. Read the pinned kernel's FUSE device
-   write path and the pinned libfuse, cite them as
-   [kernel citation form](/docs/rules/style/kernel-citation-form.md) says,
-   then a red test, then map only that reply outcome. Which request it was,
-   and why the kernel stopped waiting, stays open in the row. Take the row
-   over from Liskov.
+1. F605 (slice K1): take the row over from Liskov, and first record in it
+   what Liskov reported to Brooks on 2026-11-07, which the row does not yet
+   hold: a second sighting (Church's land of F648), where every probe of the
+   test passed and the test failed only on an ERROR line in the daemon's
+   log, logged by `fuse_request.cc`'s `ReplyFailureAndLogIfNotOk` for a
+   `fuse_reply_err` that returned ENOENT. Liskov's reading, not yet
+   checked: the kernel returns ENOENT for a reply whose unique id has no
+   pending request. Check it in the pinned kernel's FUSE device write path
+   and the pinned libfuse, citing them as
+   [kernel citation form](/docs/rules/style/kernel-citation-form.md) says;
+   if it holds, a red test, then map only that reply outcome. Which request
+   it was, and why the kernel stopped waiting, stays open in the row.
 2. M1: 17.2f and 17.2g; 12.20a and 12.20b once their prerequisites have
    merged (12.20a's entry: 12.16a, 12.27 items 1-3, 25.28b, 22.5, and 24.2);
    12.20c's cost invariants with the performance subject (Brooks); 26.40a-c,
