@@ -8,6 +8,9 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 |---|---|---|---|
 | D1 24.9 | Extra root fsync only where the kernel needs it | landed (dc26bdb2b, 2026-11-08) | F297 |
 | D2 24.10 | A backing probe in `formal/` can fail without answering | next, model first | F297 |
+| D2b | Probes of an unlink's and a rename's lookups in `formal/`: a failed probe in a mutation's phase 1 replies EIO and leaves the mutation unstarted | queued behind D2 | F297 |
+| D2c | The readdir and `getdents64` probes: a partial `getdents64` failure records no listing and replies the error (the audit's first open question) | queued behind D2 | F297 |
+| D2d | The probe of a recovered row: recovery keeps the row dirty (the audit's second open question) | queued behind D2 | F297 |
 | D3 24.8 | Idle ext4 journal abort and the sync contract | queued behind D2 | F297 |
 | D4 24.7 | btrfs lookup-read-error on the minimum kernel; then 24.2's merge | queued behind D3 | F39 |
 
