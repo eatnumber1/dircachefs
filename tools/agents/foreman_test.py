@@ -28,6 +28,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission
+import api_credit
 import bash_guard
 import cloudflare_meter
 import codex_meter
@@ -142,6 +143,36 @@ def wait_for_worker_or_foreman_end(ready_fifo, stopped, exit_read):
 
 
 TEST_MODEL = "test-model"
+
+
+class FakeApiReply:
+    status = 200
+    content_type = "text/event-stream"
+    headers = {}
+    data = (
+        'event: message_start\n'
+        'data: {"type":"message_start","message":{"model":"claude-opus-5-5",'
+        '"usage":{"input_tokens":1000,"output_tokens":1}}}\n\n'
+        'event: message_delta\n'
+        'data: {"type":"message_delta","usage":{"output_tokens":500}}\n\n'
+        'event: message_stop\n'
+        'data: {"type":"message_stop"}\n\n').encode()
+
+    def __init__(self):
+        self.left = self.data
+
+    def read1(self, size):
+        chunk, self.left = self.left[:size], self.left[size:]
+        return chunk
+
+    def close(self):
+        pass
+
+
+def fake_api_upstream(method, path, headers, body):
+    """api_proxy's upstream: 1000 input and 500 output tokens of
+    claude-opus-5-5 ($4 and $20 per million): $0.014."""
+    return FakeApiReply()
 
 
 def run_foreman_with_model(*args, **kwargs):
@@ -3752,6 +3783,29 @@ if log_file:
         f.write(json.dumps(args) + "\\n")
 
 
+api_log = os.environ.get("FAKE_CLAUDE_API_LOG")
+if api_log:
+    import http.client
+    base = os.environ.get("ANTHROPIC_BASE_URL", "")
+    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    status = None
+    if base and os.environ.get("FAKE_CLAUDE_API_CALL"):
+        conn = http.client.HTTPConnection(base.split("//")[1])
+        conn.request("POST", "/v1/messages", body=json.dumps(
+            {"model": "claude-opus-5-5", "messages": [], "max_tokens": 100}),
+            headers={"content-type": "application/json", "x-api-key": key})
+        reply = conn.getresponse()
+        reply.read()
+        status = reply.status
+    with open(api_log, "a", encoding="utf-8") as f:
+        f.write(json.dumps({
+            "base": base, "has_key": bool(key),
+            "key_in_argv": bool(key) and any(key in a for a in args),
+            "haiku": os.environ.get("ANTHROPIC_DEFAULT_HAIKU_MODEL"),
+            "status": status, "model": args[args.index("--model") + 1]}
+        ) + "\\n")
+
+
 def emit(event):
     sys.stdout.write(json.dumps(event) + "\\n")
     sys.stdout.flush()
@@ -5411,6 +5465,131 @@ class ClaudeBackendTest(unittest.TestCase):
                          "Read,Glob,Grep,WebFetch,WebSearch")
         self.assertIn("--strict-mcp-config", cmd)
         self.assertNotIn("--dangerously-skip-permissions", cmd)
+
+    def test_the_api_route_is_chosen_by_its_prefix_alone(self):
+        self.assertEqual(
+            foreman.choose_backend("auto", "api/claude-opus-5-5"), "api")
+        self.assertEqual(
+            foreman.choose_backend("auto", "opencode-go/x"), "opencode")
+        self.assertEqual(foreman.route_entry("api", "claude-opus-5-5"),
+                         "api/claude-opus-5-5")
+
+    def test_the_api_route_is_never_a_deciding_reviewer(self):
+        why = foreman.deciding_refusal(
+            "auto", "api/claude-opus-5-5", {"HOME": self.root})
+        self.assertIsNotNone(why)
+
+    def test_the_sandbox_passes_the_api_names_only_for_a_loopback_url(self):
+        env = {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "k",
+               "ANTHROPIC_BASE_URL": "http://127.0.0.1:4000",
+               "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5"}
+        self.assertEqual(
+            foreman.lane_sandbox_env_names(env, self.lane),
+            ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL",
+             "ANTHROPIC_DEFAULT_HAIKU_MODEL", "PATH"])
+        del env["ANTHROPIC_BASE_URL"]
+        self.assertEqual(
+            foreman.lane_sandbox_env_names(env, self.lane), ["PATH"])
+        env["ANTHROPIC_BASE_URL"] = "https://api.anthropic.com"
+        self.assertEqual(
+            foreman.lane_sandbox_env_names(env, self.lane), ["PATH"])
+
+    def _api_run(self, env=None, **kwargs):
+        self.api_log = os.path.join(self.root, "api.log")
+        self.ledger = os.path.join(self.root, "api_ledger.jsonl")
+        key = os.path.join(self.root, "anthropic.key")
+        with open(key, "w", encoding="utf-8") as f:
+            f.write("sk-ant-SENTINELKEY-0123\n")
+        options = dict(
+            ledger=self.ledger, key_file=key, upstream=fake_api_upstream,
+            now=lambda: datetime.datetime(
+                2026, 11, 8, tzinfo=datetime.timezone.utc))
+        options.update(kwargs.pop("api_options", {}))
+        return self._run(
+            env=dict({"FAKE_CLAUDE_API_LOG": self.api_log,
+                      "FAKE_CLAUDE_API_CALL": "1"}, **(env or {})),
+            backend="auto", model="api/claude-opus-5-5",
+            api_options=options, **kwargs)
+
+    def _api_calls(self):
+        with open(self.api_log, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def test_an_api_run_gives_the_cli_the_forwarder_in_its_environment(self):
+        threads = threading.active_count()
+
+        self.assertEqual(self._api_run(), 0)
+
+        (call,) = self._api_calls()
+        self.assertRegex(call["base"], r"^http://127\.0\.0\.1:\d+$")
+        self.assertTrue(call["has_key"])
+        self.assertFalse(call["key_in_argv"])
+        self.assertEqual(call["status"], 200)
+        self.assertEqual(call["haiku"], "claude-haiku-5-5")
+        self.assertEqual(call["model"], "claude-opus-5-5")
+        self.assertEqual(threading.active_count(), threads)
+
+    def test_an_api_runs_cost_is_the_ledgers_and_names_its_source(self):
+        self.assertEqual(self._api_run(), 0)
+
+        sessions = self._tokens()["sessions"]
+        self.assertAlmostEqual(sessions[0]["cost_usd"], 0.014)
+        self.assertEqual(sessions[0]["cost_source"],
+                         "Anthropic API credit ledger (api_proxy)")
+        self.assertAlmostEqual(self._tokens()["total"]["cost_usd"], 0.014)
+        self.assertIn("Anthropic API credit ledger (api_proxy)",
+                      self._out("summary.md"))
+        self.assertIn("Anthropic API credit ledger (api_proxy)",
+                      self._ledger_rows()[0]["notes"])
+
+    def test_a_plain_claude_run_has_no_api_environment(self):
+        self.assertEqual(self._run(env={
+            "FAKE_CLAUDE_API_LOG": os.path.join(self.root, "api.log")}), 0)
+
+        with open(os.path.join(self.root, "api.log"),
+                  encoding="utf-8") as f:
+            call = json.loads(f.read())
+        self.assertEqual(call["base"], "")
+        self.assertFalse(call["has_key"])
+
+    def test_a_poisoned_ledger_refuses_an_api_run_before_the_cli_starts(self):
+        err = io.StringIO()
+        api_credit.poison(os.path.join(self.root, "api_ledger.jsonl"),
+                          "a reply cost more")
+
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self._api_run(), 2)
+
+        self.assertIn("poisoned", err.getvalue())
+        self.assertFalse(os.path.exists(self.api_log))
+        self.assertFalse(os.path.exists(self.log_file))
+
+    def test_an_api_run_without_credit_left_is_refused(self):
+        err = io.StringIO()
+        api_credit.record(
+            os.path.join(self.root, "api_ledger.jsonl"),
+            datetime.datetime(2026, 11, 8, tzinfo=datetime.timezone.utc),
+            "claude-opus-5-5", 200.0, "old")
+
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self._api_run(), 2)
+
+        self.assertIn("no credit left", err.getvalue())
+        self.assertFalse(os.path.exists(self.api_log))
+
+    def test_an_api_run_asks_no_claude_subscription_meter(self):
+        self.assertEqual(self._api_run(), 0)
+
+        self.assertNotIn("usage", [c[0] for c in self._calls()])
+
+    def test_the_forwarder_stops_when_the_run_is_interrupted(self):
+        threads = threading.active_count()
+        with mock.patch.object(foreman, "run_claude_session",
+                               side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self._api_run()
+
+        self.assertEqual(threading.active_count(), threads)
 
     def test_backend_is_chosen_by_model_name(self):
         for model in ("haiku", "sonnet", "opus", "fable", "claude-haiku-5-5",

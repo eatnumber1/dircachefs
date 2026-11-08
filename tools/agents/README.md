@@ -3258,6 +3258,35 @@ CLI is how it is spent.
   documents `dontAsk`. Accounting still records what the CLI reports,
   not what foreman requested.
 
+### API backend (`api/MODEL`)
+
+`--model api/claude-opus-5-5` runs the Claude CLI on `claude-opus-5-5`
+against the Anthropic API instead of the subscription (plan step F633,
+`api_route.py`). The prefix is the only way in: `--backend auto` takes
+`api/...` for this route (not opencode's `provider/model`), and the route is
+on no `model_chain` default chain.
+
+- foreman starts `api_proxy.py` for the run (loopback, ephemeral port, a
+  random token) and starts the CLI with `ANTHROPIC_BASE_URL`,
+  `ANTHROPIC_API_KEY` (the token, not the key) and
+  `ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5` (a priced model for the
+  CLI's background calls) in its environment, never its argv. The lane
+  sandbox passes those names in only when the base URL is the loopback
+  forwarder's. The key stays in `~/.config/dcfs/anthropic.key`, which only
+  the forwarder reads.
+- The run is refused (exit 2) before anything starts when the model has no
+  price in `api_prices.py`, the key file is missing, the credit ledger is
+  poisoned (`api_credit.py`, "Poisoned") or the credit period's spend has
+  reached the ceiling (`api_credit.CREDIT_USD`).
+- The forwarder stops when the run ends, on an error and on SIGTERM; `stop`
+  waits for each request in flight to be charged, so the run's cost is
+  complete. That cost is read back from the ledger (`api_credit.run_spent`)
+  and put in `tokens.json` in place of the CLI's estimate, with
+  `cost_source` "Anthropic API credit ledger (api_proxy)".
+- The admission entry is `api/MODEL` (`route_entry`); the pool for it is
+  admission.py's. Reviews of an API run do not run on the API, the claude
+  quota meter is not read for it, and it is never a deciding reviewer.
+
 ### OpenCode backend
 
 `--backend opencode` (or a `--model` that is `provider/model`, which

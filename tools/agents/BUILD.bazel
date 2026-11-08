@@ -151,6 +151,10 @@ py_library(
     # the end-of-run wake that default_wake_cmd names.
     data = [
         "admission.py",
+        "api_credit.py",
+        "api_prices.py",
+        "api_proxy.py",
+        "api_route.py",
         "bash_guard.py",
         "bazel_gate.py",
         "cloudflare_meter.py",

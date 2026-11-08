@@ -75,6 +75,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import signal
@@ -86,6 +87,8 @@ import time
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import api_credit  # noqa: E402
+import api_route  # noqa: E402
 import bash_guard  # noqa: E402
 import bazel_gate  # noqa: E402
 import codex_meter as plus_meter  # noqa: E402
@@ -359,12 +362,17 @@ def parse_stream_usage(jsonl_path):
 
 
 def choose_backend(backend, model):
-    """Returns "agy", "claude" or "opencode": backend as given, or by model.
+    """Returns "agy", "claude", "opencode" or "api": backend as given, or
+    by model.
 
-    A provider/model name is opencode's; the others have no slash.
+    A provider/model name is opencode's; the others have no slash. The one
+    exception is api/MODEL (api_route.py), the claude backend on the
+    Anthropic API: it is reached by that prefix alone.
     """
     if backend != "auto":
         return backend
+    if api_route.model_of(model):
+        return "api"
     name = model.split("[")[0]
     if "/" in name:
         return "opencode"
@@ -1150,6 +1158,12 @@ def tokens_table(tokens):
                          "runs include shared spending)" % (
                              "unknown" if cost is None else "$%.4f" % cost,
                              " and ".join(delta_sources)))
+        elif any(s.get("cost_source") == api_route.SOURCE
+                 for s in tokens["sessions"]):
+            cost = t["cost_usd"]
+            lines.append("cost %s (%s, for the whole run)" % (
+                "unknown" if cost is None else "$%.4f" % cost,
+                api_route.SOURCE))
         elif t["cost_usd"] is None:
             lines.append("cost unknown (the CLI sent no result)")
         else:
@@ -1780,9 +1794,11 @@ EXTERNAL_TIMEOUT_S = 90
 
 def route_entry(backend, model):
     """`model` as the model_chain entry its backend runs: `max/NAME` for the
-    claude backend, `agy/NAME` for agy, the whole `provider/model` for
-    opencode. The marks and the pools of admission.py are keyed by it."""
-    prefix = {"claude": "max/", "agy": "agy/"}.get(backend, "")
+    claude backend, `api/NAME` for the API route, `agy/NAME` for agy, the
+    whole `provider/model` for opencode. The marks and the pools of
+    admission.py are keyed by it."""
+    prefix = {"claude": "max/", "agy": "agy/", "api": "api/"}.get(
+        backend, "")
     return prefix + model.strip().split("[")[0]
 
 
@@ -2497,6 +2513,12 @@ LANE_SANDBOX_ENV_NAMES = (
     "PATH", "LANG", "LANGUAGE", "TERM", "COLORTERM", "USER", "LOGNAME",
     "SHELL", "TZ")
 LANE_SANDBOX_ENV_PREFIXES = ("LC_", "DCFS_", "OPENCODE_")
+# What an api/MODEL run (api_route.py) gives its CLI. They are passed in only
+# when ANTHROPIC_BASE_URL is a loopback URL, the forwarder's: a host that has
+# its own ANTHROPIC_API_KEY does not hand it to a subscription run.
+LANE_SANDBOX_API_NAMES = (
+    "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL")
 # The agents' shell environment, set over the host's in every wrapped CLI:
 # all agents on bash (russ, 2026-11-02, relayed by Main), and a CLI takes its
 # shell from SHELL. The rest of the definition goes here; each name is passed
@@ -2607,12 +2629,16 @@ def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
 
 def lane_sandbox_env_names(env, lane):
     """The names of `env` the launcher passes in: LANE_SANDBOX_ENV_NAMES,
-    _PREFIXES and AGENT_SHELL_ENVIRONMENT's, but not the launcher's own mark,
+    _PREFIXES, AGENT_SHELL_ENVIRONMENT's and, for a forwarder run,
+    LANE_SANDBOX_API_NAMES, but not the launcher's own mark,
     and TMPDIR only when it is in the lane (a TMPDIR elsewhere is read-only
     inside; the sandbox's own /tmp is used instead)."""
+    forwarder = env.get("ANTHROPIC_BASE_URL", "").startswith(
+        api_route.LOOPBACK_URL)
     names = [name for name in env
              if (name in LANE_SANDBOX_ENV_NAMES
                  or name in AGENT_SHELL_ENVIRONMENT
+                 or (forwarder and name in LANE_SANDBOX_API_NAMES)
                  or name.startswith(LANE_SANDBOX_ENV_PREFIXES))
              and name != IN_LANE_SANDBOX]
     tmpdir = env.get("TMPDIR")
@@ -4409,6 +4435,7 @@ def run_foreman(
     codex_meter=None,
     lane_sandbox_launcher=None,
     unwrapped_reason=None,
+    api_options=None,
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -4501,8 +4528,26 @@ def run_foreman(
     "--lane-sandbox off"), says the run is unwrapped on purpose: foreman prints
     a notice and the run's ledger rows note "unwrapped" (the note's section
     10: `off` is not a silent fallback).
+
+    A model api/MODEL (backend "api") runs the claude backend on MODEL
+    through the spend-capped forwarder of api_route.py: the run is refused,
+    exit 2, when the credit ledger is poisoned or has no credit left, the
+    forwarder lives for the run, and the cost in tokens.json is the ledger's
+    (api_route.SOURCE). api_options overrides ApiRoute's arguments (ledger,
+    key_file, upstream, now), for tests. Its reviews are not on the API.
     """
     backend = choose_backend(backend, model)
+    api = None
+    if backend == "api":
+        api = api_route.ApiRoute(
+            api_route.model_of(model) or model.strip(),
+            f"foreman-{step}-{os.getpid()}-{secrets.token_hex(4)}",
+            os.path.join(out_dir or default_out_dir(step, environ=environ),
+                         "api_proxy.log"),
+            **(api_options or {}))
+        backend, route_name, model = "claude", "api", api.model
+    else:
+        route_name = backend
     claude = backend == "claude"
     opencode = backend == "opencode"
     if opencode:
@@ -4626,7 +4671,11 @@ def run_foreman(
     plus_models = [m for m in opencode_models
                    if provider_of(m).strip().lower()
                    == model_chain.CODEX_PROVIDER]
-    uses_claude = claude or claude_reviews
+    uses_claude = (claude and not api) or claude_reviews
+    why = api.refusal() if api else None
+    if why:
+        print(f"foreman: {why}; not starting.", file=sys.stderr)
+        return end(2, f"refused: {why}")
     uses_agy = backend == "agy" or agy_reviews
     chain_cmd = model_chain_cmd or [
         sys.executable, "-I", os.path.join(agents_dir, "model_chain.py")]
@@ -4715,7 +4764,7 @@ def run_foreman(
     # the same thing. A deciding review has the first priority, a job the
     # third (new authoring).
     if admission_cmd:
-        entries = [route_entry(backend, model)]
+        entries = [route_entry(route_name, model)]
         if mode == "orchestrator":
             entries.append(route_entry(review_backend, review_model))
         why = admission_refusal(admission_cmd, entries,
@@ -4876,11 +4925,28 @@ def run_foreman(
     # turn's own cost is the difference.
     cost_so_far = 0.0
     claude_session = None
+    # The environment of the worker's CLI: the caller's, and for an API run
+    # (api_route.py) the forwarder's base URL and token on top, set once it
+    # is listening. The token goes in the child's environment, never argv.
+    claude_environ = environ
     # The opencode worker's session, and its totals after the last turn.
     opencode_session = None
     opencode_so_far = None
 
     def finish(error=None):
+        if api:
+            # The forwarder first: it charges each request still in flight.
+            api.stop()
+            try:
+                api_cost = api.cost()
+            except api_credit.CreditError as e:
+                print(f"foreman: cannot read the API run's cost: {e}",
+                      file=sys.stderr)
+                api_cost = None
+            api_sessions = [s for s in sessions if s["role"] != "review"]
+            for i, session in enumerate(api_sessions):
+                session["cost_usd"] = api_cost if i == 0 else 0.0
+                session["cost_source"] = api_route.SOURCE
         meters = read_meters()
         ua = "".join(meters[:3]) + meters[4]
         router_sessions = [s for s in sessions
@@ -4982,6 +5048,9 @@ def run_foreman(
                              else "deepseek balance delta; overlapping runs "
                              "include shared spending"
                              if deepseek_group
+                             else api_route.SOURCE
+                             if api and row_backend == "claude"
+                             and worker_side
                              else None),
             )
         return end(1, f"failed: {error}") if error else end(0, "done")
@@ -5002,7 +5071,8 @@ def run_foreman(
             if mode == "orchestrator":
                 if claude_session is None:
                     claude_session = ClaudeSession(
-                        claude_bin, model, effort, lane, environ=environ)
+                        claude_bin, model, effort, lane,
+                        environ=claude_environ)
                 ok, err = claude_session.turn(prompt, jsonl, out_txt)
             else:
                 ok, err = run_claude_session(
@@ -5014,7 +5084,7 @@ def run_foreman(
                     out_txt_path=out_txt,
                     lane=lane,
                     read_only=read_only,
-                    environ=environ,
+                    environ=claude_environ,
                     auto_compact_tokens=auto_compact_tokens,
                 )
             usage = parse_claude_stream_usage(jsonl)
@@ -5277,6 +5347,9 @@ def run_foreman(
     journal = _journal = RunJournal(os.path.join(out_dir, JOURNAL_FILE))
     _lane_sandbox = sandbox
     try:
+        if api:
+            api.start()
+            claude_environ = dict(environ, **api.env())
         # The lane is set up (setup_git_branch) and the checks passed.
         journal.record("admit")
         try:
@@ -5313,6 +5386,10 @@ def run_foreman(
             journal.record("release")
         return code
     finally:
+        if api:
+            # Also on a stop signal (stop_running_children raises SystemExit)
+            # and on a crash: no forwarder outlives its run.
+            api.stop()
         _journal = None
         _lane_sandbox = None
         journal.close()
@@ -5629,7 +5706,9 @@ def main(argv, environ=os.environ):
         print(f"foreman: step {args.step}: {problem}", file=sys.stderr)
         return 2
     backend = choose_backend(args.backend, args.model)
-    if args.effort and backend != "claude":
+    # The API route is the claude backend (run_foreman).
+    claude_cli = backend in ("claude", "api")
+    if args.effort and not claude_cli:
         parser.error("--effort needs the claude backend")
     if backend == "opencode" and "/" not in args.model:
         parser.error("--backend opencode needs --model PROVIDER/MODEL, for "
@@ -5646,14 +5725,14 @@ def main(argv, environ=os.environ):
         parser.error("--review-backend has no effect with --single")
     if args.no_history_check and args.single:
         parser.error("--no-history-check has no effect with --single")
-    if args.compact_above and backend != "claude":
+    if args.compact_above and not claude_cli:
         parser.error("--compact-above needs the claude backend")
-    if args.no_compact and backend != "claude":
+    if args.no_compact and not claude_cli:
         parser.error("--no-compact needs the claude backend")
     if args.no_compact and args.compact_above:
         parser.error("--no-compact excludes --compact-above")
     compact_above = None
-    if backend == "claude" and not args.no_compact:
+    if claude_cli and not args.no_compact:
         compact_above = args.compact_above or DEFAULT_COMPACT_ABOVE
     if args.read_only:
         if len(args.rest) != 1:
