@@ -1533,6 +1533,23 @@ its observability merged.
   goes in the repository (briefs, rules, follow-up rows, notes); a handoff is
   session state, a local cache that nobody reviews, and a brief must restart
   its foreman from nothing.
+
+  Host config is generated from the repository too (russ, 2026-11-07,
+  confirming Main's statement of it: "Yes that's correct"): systemd user
+  units, crontab lines and `~/.config` files other than the exclusions above
+  are generated from the repository and installed by a reviewed installer, as
+  `tools/agents/cron.tsv` is by `tools/agents/cron_install.py`. A hand edit is
+  only a stopgap, with a follow-up row to bring it into the repository. Such an
+  edit needs no separate approval from russ; his approval covers only what is
+  on his list, or what the permission classifier stops. An installer writes
+  only what dcfs owns: `~/.config/dcfs/`, `dcfs-*` systemd units and dcfs's own
+  cron lines (russ, 2026-11-07: "... also remember that ~/.config is more than
+  just dcfs. It's config for my entire user and everything I do on the
+  machine. So you do want to apply some care when touching it."). (Main's
+  decision, 2026-11-07:) an edit to shared tool config (`opencode.json`,
+  `~/.claude/settings.json`, `~/.gemini/`, git config) also changes russ's own
+  use of those tools, so it merges only dcfs's keys, never overwrites the file,
+  keeps a backup and is reported to russ.
 - **Main sends russ a push notification only for an event that needs him**
   (russ, 2026-11-05, approving Main's proposed criteria: "Yeah, that sounds
   good. Please do that."): something only russ can fix is down and work is
