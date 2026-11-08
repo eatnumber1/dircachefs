@@ -181,6 +181,41 @@ regates by `MaxMoves` alone. A claim is an exact oracle of liveness in the
 model (the flock); what the flock needs of the code is above: take it before
 publishing, keep it in the child, take it after `hand_over`.
 
+## What land.py does today (F722), and why it is not this model
+
+`land.py` took the smaller design first (Main, messages 588 and 589): one
+`flock(2)` on `lanes/.land.lock`, taken at step 4 and held to the merge, with
+the presubmit outside it. That is the scope `"45"` of this model, which the
+known bug `scope45` calls a loss: a land that enters behind another's merge
+finds its gate stale. The code answers that stale gate where the model says it
+cannot be avoided, with the regate under the lock (review and presubmit again,
+cached by Bazel, about 100 s against 650 s cold): a stale gate costs a cached
+presubmit and no failure, and `NoStaleMerge` holds because `merge_lane`
+merges with `--ff-only` (`merge_lane.py`), which refuses a main that moved;
+the fetch and ancestor test under the lock only turn that refusal into the
+regate. The FIFO tickets and claim files of scope `"345"` were set
+aside because they cost a claim protocol (publish before waiting, reap dead
+claims, keep the lock in the merge child) for a saving of that cached
+presubmit; the lock a land waits on is the kernel's, so the claim files'
+failure modes (`EEXIST`, a stale claim, `Reap`) do not exist.
+
+What the model has not been given, and the code differs on:
+
+- No order among waiters: `flock` wakes any one, so a land can wait behind
+  later ones. `Termination` holds while every land ends; fairness is open
+  (F587).
+- The merge child (`merge_lane`) does not hold the lock. A land killed while
+  `merge_lane` runs drops the lock with its process (SIGKILL included) and the
+  child goes on to move main, so the next land's fetch sees the move and
+  regates. `test_a_process_a_step_leaves_behind_does_not_keep_the_lock`
+  shows the lock does not follow a child. `pid_liveness` is the F587 piece
+  for it.
+- The step-1 regate before any gating (a rebase only) is not modelled; it
+  changes the branch, not main.
+
+A model of this hybrid (scope `"45"` with `Stale` keeping the lock, a no-loss
+property that allows one regate, and `Termination`) is F587's remaining part.
+
 [flock(2)]: https://man7.org/linux/man-pages/man2/flock.2.html
 [open(2)]: https://man7.org/linux/man-pages/man2/open.2.html
 [rename(2)]: https://man7.org/linux/man-pages/man2/rename.2.html

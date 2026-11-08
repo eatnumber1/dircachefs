@@ -1048,8 +1048,9 @@ other error is not skipped and fails the tool. The tests are
 ## land
 
 Lands a lane's step branch: the review verdict, the presubmit, merge_lane's
-check and the merge, in that order, 2 to 5 again after a regate (it replaces
-the private shell scripts the foremen each kept for this):
+check and the merge, in that order, 2 to 5 again after a regate under the
+lock (it replaces the private shell scripts the foremen each kept for
+this):
 
 ```
 python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH
@@ -1064,16 +1065,20 @@ tool happens to have. Each step's commands write both streams to
 command, as `> .review/land-NAME.log 2>&1` writes; that is the evidence
 a failure quotes. The runner is dumb on purpose: no model calls, no
 polling, no loops, one attempt per step (steps 2 to 5 run a second time only
-after the one regate of step 5), and it never pushes -- the merge itself is
+after a regate under the lock), and it never pushes -- the merge itself is
 merge_lane's, which never pushes either. Its writes to the branch are the
 tip's message in step 2 and the regate's rebase (undone when it cannot carry
 the verdicts).
 
-1. **ancestor**: `git fetch -q origin`, then origin/main must be an ancestor
-   of HEAD (`git merge-base --is-ancestor`, exit status 1 means no) and the
-   tree clean (`git status --porcelain` empty). Else step 1 fails naming
-   "rebase onto origin/main in the lane and run land again": step 1 never
-   rebases; the one rebase land does is the regate of step 5.
+1. **ancestor**: `git fetch -q origin`, then the tree must be clean
+   (`git status --porcelain` empty; else step 1 fails naming "rebase onto
+   origin/main in the lane and run land again") and origin/main an ancestor
+   of HEAD (`git merge-base --is-ancestor`, exit status 1 means no). A main
+   that moved, as it has when another land merged, is the regate at once (the
+   hand-over below first, as the fetch is done): land rebases the branch,
+   carries the verdicts of the old tip (patch-id; F645 is the limit) and
+   runs step 1 again. A conflict or a record that cannot be carried is the
+   refusal, with the branch put back where it was.
 2. **review**: the branch adds a commit to origin/main, and the review
    verdicts recorded for the tree of HEAD pass against origin/main
    (`review_verdict`, below: no record, no `dcfs-style-reviewer` verdict, or
@@ -1097,8 +1102,27 @@ the verdicts).
    (`premerge.COMMAND`), whatever path the harness ran from, so a harness
    from the gate checkout writes the same record; the tree it records is
    the working directory's, the lane's.
-4. **check**: merge_lane's gates as a check, every reason a merge would be
-   refused. The gate checkout is moved to origin/main first; Bazel builds
+4. **check**: the **land lock** is taken here (Main, msgs 588 and 589,
+   2026-11-07: lands livelocked on a moving main, each attempt costing a
+   gate run). It is an
+   `flock(2)` on `lanes/.land.lock`, held to the merge, so the check and the
+   merge run one land at a time and none can lose to another land whose
+   merge moves main under it; the presubmit, the long part, runs outside
+   it. A land that finds it taken prints `land: waiting for the land lock`
+   and waits (the kernel frees the lock with the process, SIGKILL included),
+   and prints `land: held the land lock for Ns` when it lets go, to measure
+   what the lock costs. The hand-over (below) comes before the lock: it
+   replaces the process, and a lock held across it would be dropped with the
+   old image, so nothing takes the lock until the hand-over is done. Under
+   the lock land fetches, and a main that moved since the branch was gated
+   is the regate below (refused, "main's land changed", when the merge that
+   moved it changed land.py, review_verdict.py, premerge.py or
+   dashboard_lanes.py: an exec would drop the lock, so run land again),
+   with the review and the presubmit run again under the lock (Bazel's
+   cache holds what the rebase left as it was: about 102 s against 647 s
+   cold, measured 2026-11-07 in the evidence note). Then
+   merge_lane's gates as a check, every reason a merge would be refused. The
+   gate checkout is moved to origin/main first; Bazel builds
    `//tools/agents:merge_lane` in the lane, through the gate checkout's
    `bazel_gate.py` (`bazel build`; a failing build, a missing file or an empty
    answer fails the step), and the three inputs are read from that binary's
@@ -1111,16 +1135,17 @@ the verdicts).
    the flags `--check`, `--lane`, `--branch`, `--test-graph`, `--test-list`
    and `--pinned-file`, those `bazel run //tools/agents:merge_lane` gives it.
 5. **merge**: first a fetch and the ancestor test of step 1 again. A main
-   that moved while the presubmit and the check ran is the **regate**
+   that moved while the branch was gated is the **regate**
    (F549; `formal/README-land-hold.md` models it): land rebases the branch
    onto origin/main in the lane (`git rebase`; a conflict is aborted and
    refused), carries the verdict records of the old tip to the new one
    (`review_verdict.rebased_entries`, the `record --rebased-from` rule: a
    rebase that changed the patch, or an old tip whose verdicts no longer
    pass, is refused and the branch put back), and runs steps 2 to 5 again,
-   which move the gate checkout to the new main. Once: a main that moves
-   again is refused ("main moved again after the regate"), and that or any
-   later failure leaves the branch rebased, its records carried. A move
+   which move the gate checkout to the new main. Once under the lock (a land
+   can also regate once at step 1, before anything is gated): a main that
+   moves again is refused ("main moved again after the regate"), and that
+   or any later failure leaves the branch rebased, its records carried. A move
    during step 5 itself (after its fetch, before merge_lane's fast-forward
    check) is refused without a pass: only the ancestor test triggers the
    regate. Verdicts of
@@ -1156,8 +1181,9 @@ record names no harness, and `bazel_gate.py` and `premerge.py`, the writers of
 the record, are not among merge_lane's gate sources, so merge_lane cannot tell
 which copy wrote it.
 
-"is not main's" can still print when main moved after step 1 (land does not
-fetch before steps 4 and 5; the lane's origin/main is the step 1 fetch's),
+"is not main's" can still print when main moved after step 1 (land fetches again
+under the lock in steps 4 and 5, so only a push that did not take the land
+lock can have moved main since, and it is the regate's trigger if it did),
 and the move changed a gate source: the gate checkout is at the older
 origin/main, while merge_lane compares with the main checkout's
 `refs/heads/main`, which has moved. The refusal says to rebase the branch onto

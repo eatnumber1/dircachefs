@@ -8,9 +8,14 @@ Main's copy, in the gate checkout beside the lane (foreman.py makes it; it
 is a worktree at origin/main), never the branch's own tools/agents/land.py:
 a branch that edits land.py is landed by main's (F474). A copy started from
 the lane hands over to the gate's. Run with the branch checked out in the
-lane. The steps
+lane. The check and the merge run one land at a time: land takes the land lock
+(an flock(2) on `lanes/.land.lock`, let go when the process ends) before
+step 4 and holds it to the merge, saying "waiting for the land lock" while
+another land has it, so that a land that has passed its checks cannot lose
+to another land whose merge moves main (Main, msgs 588 and 589, 2026-11-07); the
+presubmit, the long part, runs outside it. The steps
 run in `lanes/lane-N`, the checkout `--lane` names, one attempt each (steps
-2 to 5 run a second time only after the one regate of step 5), no retries,
+2 to 5 run a second time only after a regate), no retries,
 stopping at the first failure with
 
     land: step K (NAME) failed: WHY
@@ -18,10 +23,14 @@ stopping at the first failure with
 and the last 20 lines of that step's log (`.review/land-NAME.log`, both
 streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
 
-1. ancestor: `git fetch -q origin`, then origin/main must be an ancestor of
-   HEAD and the tree clean (`git status --porcelain` empty); else it names
-   "rebase onto origin/main in the lane and run land again" -- step 1
-   never rebases; the one rebase land does is the regate of step 5.
+1. ancestor: `git fetch -q origin`, then the tree must be clean (`git status
+   --porcelain` empty; else it names "rebase onto origin/main in the lane and
+   run land again") and origin/main an ancestor of HEAD. A main that moved
+   (another land merged) is the regate, here and before anything is gated:
+   land hands over to main's land.py if that is not this one, rebases the
+   branch, carries the verdicts and runs step 1 again; a conflict or a
+   record that cannot be carried is the refusal, the branch put back where
+   it was.
 2. review: the branch adds a commit to origin/main, and the review verdicts
    recorded for the tree of HEAD pass (review_verdict.judge, which merge_lane
    runs again in steps 4 and 5; a step merges after its review,
@@ -37,7 +46,12 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    where GATE is `lanes/lane-N.gate`, main's tip: the harness that writes the
    pre-merge record for the lane's tree is main's (F417; tools/agents/README.md,
    "The pre-merge record").
-4. check: GATE is first moved to origin/main (git only, detached, forced).
+4. check: the land lock is taken here, then a fetch and the ancestor test of
+   step 1 again: a main that moved since the branch was gated (another land
+   merged) is the regate (F549, once under the lock; below), the review and
+   presubmit running again under the lock, where Bazel's cache holds what
+   the rebase left as it was. Then GATE is moved to origin/main (git only,
+   detached, forced).
    Bazel builds //tools/agents:merge_lane in the lane, through GATE's
    bazel_gate.py (the lane's warm base; Bazel never runs in GATE), and the
    test graph, test list and pinned Google guide are read from that binary's
@@ -45,9 +59,10 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    --check --lane N --branch BRANCH --test-graph ... --test-list ...
    --pinned-file ...` runs in GATE, every reason a merge would be refused.
    The lane is never switched to another commit.
-5. merge: first a fetch and the ancestor test of step 1 again. A main that
-   moved while the presubmit and the check ran is the regate (F549, once):
-   land rebases the branch onto origin/main in the lane, carries the
+5. merge: first a fetch and the ancestor test of step 1 again. Under the
+   lock only a push that did not take it can have moved main; that, as the
+   move step 4 finds, is the regate (F549, once under the lock): land
+   rebases the branch onto origin/main in the lane, carries the
    verdicts of the old tip to the new one (review_verdict.rebased_entries:
    only a rebase that keeps the patch), and runs steps 2 to 5 again, the
    gate checkout moving to the new main with step 3. A conflict, a record
@@ -70,13 +85,15 @@ merge_lane.py (with the review_verdict.py it loads) are main's, from GATE.
 Each step prints its name when it starts and its duration when it ends
 (time.monotonic, for the human; no timeout anywhere). The runner is dumb on
 purpose: no model calls, no polling, no loops, and it never pushes
-or resets, but for the one regate of step 5 -- the merge itself is
-merge_lane's, which never pushes either. Its writes to the branch are the
-tip's message in step 2 and that rebase (undone when its verdicts cannot be
-carried).
+or resets, but for the regate (one at step 1, one under the lock) -- the
+merge itself is merge_lane's, which never pushes either. Its writes to the
+branch are the tip's message in step 2 and that rebase (undone when its
+verdicts cannot be carried).
 """
 
 import argparse
+import contextlib
+import fcntl
 import os
 import subprocess
 import sys
@@ -119,11 +136,14 @@ STEP_LOG = os.path.join(LOG_DIR, "land-%s.log")
 # The tail a failed step prints: the land spec's "the last 20 lines of that
 # step's log".
 TAIL_LINES = 20
-# The advice every step-1 refusal names; only step 5's regate rebases.
+# The advice a refusal names when the branch is not on main: the regate
+# rebases it by itself, so this is for a regate that failed.
 REBASE_ADVICE = "rebase onto origin/main in the lane and run land again"
-# What step 5 finds when main moved while the branch was gated: the regate's
-# trigger (a refusal only if the regate itself fails).
+# What step 4 or 5 finds when main moved while the branch was gated: the
+# regate's trigger (a refusal only if the regate itself fails).
 MAIN_MOVED = "main moved while the branch was gated: regate once"
+# The lock that lands take, one at a time, in the directory of the lanes.
+LAND_LOCK = ".land.lock"
 ANCESTOR = "ancestor"
 REVIEW = "review"
 PRESUBMIT = "presubmit"
@@ -145,8 +165,8 @@ class StepFailed(Exception):
 
 
 class MainMoved(StepFailed):
-    """Step 5 found origin/main past the branch's base: the one failure the
-    regate answers (once)."""
+    """Step 1, 4 or 5 found origin/main past the branch's base: the one
+    failure the regate answers (once at step 1, once under the lock)."""
 
 
 def gate_dir(lane_dir):
@@ -349,8 +369,9 @@ def merge_lane_inputs(number, name, lane_dir, log_path):
 
 def run_ancestor(number, name, lane_dir, log_path, branch):
     """Step 1: branch checked out, origin fetched, then origin/main an ancestor
-    of HEAD and the tree clean (`git status --porcelain` empty). A refusal
-    names the rebase and changes nothing: step 1 never rebases."""
+    of HEAD and the tree clean (`git status --porcelain` empty). A tree that is
+    not clean is refused. A main that moved is MainMoved: land answers it with
+    the regate, and only a regate that fails is a refusal."""
     if not os.path.isdir(lane_dir):
         raise StepFailed(number, name, "no %s at %s"
                          % (os.path.basename(lane_dir), lane_dir))
@@ -371,16 +392,6 @@ def run_ancestor(number, name, lane_dir, log_path, branch):
         why = result.stderr.strip() or status_why(result.returncode)
         raise StepFailed(number, name, "git fetch origin failed: %s"
                          % why, log_path)
-    # git-merge-base(1), --is-ancestor: exit status 1 says "no", and any
-    # other non-zero status is an error of the call, not a "no".
-    result = run_git(lane_dir, log_path, "a", "merge-base", "--is-ancestor",
-                     "origin/main", "HEAD")
-    if result.returncode == 1:
-        raise StepFailed(number, name, "origin/main is not an ancestor of "
-                         "HEAD: " + REBASE_ADVICE, log_path)
-    if result.returncode != 0:
-        raise StepFailed(number, name, "git merge-base failed: %s"
-                         % result.stderr.strip(), log_path)
     result = run_git(lane_dir, log_path, "a", "status", "--porcelain")
     if result.returncode != 0:
         raise StepFailed(number, name, "git status failed: %s"
@@ -389,6 +400,16 @@ def run_ancestor(number, name, lane_dir, log_path, branch):
         raise StepFailed(number, name, "the tree is not clean (git status "
                          "--porcelain is not empty): " + REBASE_ADVICE,
                          log_path)
+    # git-merge-base(1), --is-ancestor: exit status 1 says "no", and any
+    # other non-zero status is an error of the call, not a "no".
+    result = run_git(lane_dir, log_path, "a", "merge-base", "--is-ancestor",
+                     "origin/main", "HEAD")
+    if result.returncode == 1:
+        raise MainMoved(number, name, "origin/main is not an ancestor of "
+                        "HEAD: " + REBASE_ADVICE, log_path)
+    if result.returncode != 0:
+        raise StepFailed(number, name, "git merge-base failed: %s"
+                         % result.stderr.strip(), log_path)
 
 
 def git_out(number, name, lane_dir, log_path, *args):
@@ -460,7 +481,10 @@ def rewrite_tip(number, name, lane_dir, log_path, branch, message,
 
 def run_review(number, name, lane_dir, log_path, branch, dashboard, stdout):
     """Step 2: a verdict that passes for HEAD's tree, earlier trailers that
-    records back, then the tip's trailers from the records."""
+    records back, then the tip's trailers from the records. The log is
+    truncated first, as the first command of a step writes it."""
+    with open(log_path, "w", encoding="utf-8"):
+        pass
     count = git_out(number, name, lane_dir, log_path, "rev-list", "--count",
                     "origin/main..HEAD").strip()
     if count == "0":
@@ -515,20 +539,13 @@ def run_merge_lane(number, name, lane_dir, log_path, lane, branch, check):
                          log_path)
 
 
-def run_check(number, name, lane_dir, log_path, lane, branch):
-    """Step 4: the gate checkout at origin/main, then merge_lane --check
-    from it."""
-    refresh_gate(number, name, lane_dir, log_path, "w")
-    run_merge_lane(number, name, lane_dir, log_path, lane, branch, True)
-
-
-def run_merge(number, name, lane_dir, log_path, lane, branch, regated):
-    """Step 5: fetch and the ancestor test of step 1 again -- a main that
-    moved while the presubmit and the check ran is MainMoved, with the merge
-    not attempted, and after a regate the refusal, as one regate is all there
-    is -- then the gate checkout at origin/main again and the merge from
-    it."""
-    result = run_git(lane_dir, log_path, "w", "fetch", "-q", "origin")
+def still_current(number, name, lane_dir, log_path, regated, mode):
+    """Fetch and the ancestor test of step 1 again, under the land lock: a
+    main that moved since the branch was gated is MainMoved, which the regate
+    answers once under the lock; after that regate it is the refusal, as
+    one regate under the lock is all there is (only a push that did not
+    take the land lock can move main under the lock)."""
+    result = run_git(lane_dir, log_path, mode, "fetch", "-q", "origin")
     if result.returncode != 0:
         why = result.stderr.strip() or status_why(result.returncode)
         raise StepFailed(number, name, "git fetch origin failed: %s" % why,
@@ -544,20 +561,43 @@ def run_merge(number, name, lane_dir, log_path, lane, branch, regated):
         why = result.stderr.strip() or status_why(result.returncode)
         raise StepFailed(number, name, "git merge-base failed: %s"
                          % why, log_path)
+
+
+def run_check(number, name, lane_dir, log_path, lane, branch, regated):
+    """Step 4, the first under the land lock: main must still be behind the
+    branch, then the gate checkout at origin/main, then merge_lane --check
+    from it."""
+    still_current(number, name, lane_dir, log_path, regated, "w")
+    refresh_gate(number, name, lane_dir, log_path, "a")
+    run_merge_lane(number, name, lane_dir, log_path, lane, branch, True)
+
+
+def run_merge(number, name, lane_dir, log_path, lane, branch, regated):
+    """Step 5: main must still be behind the branch (it is, with the lock
+    held, unless something else pushed), then the gate checkout at
+    origin/main again and the merge from it."""
+    still_current(number, name, lane_dir, log_path, regated, "w")
     refresh_gate(number, name, lane_dir, log_path, "a")
     run_merge_lane(number, name, lane_dir, log_path, lane, branch, False)
 
 
-def regate(lane_dir, log_path, dashboard, stdout):
+def regate(lane_dir, log_path, dashboard, stdout, number, name):
     """F549: main moved past the branch while it was gated. Rebases the
     branch onto origin/main in the lane (git rebase; the lane's HEAD stays on
     the branch), carries the verdicts of the old tip to the new one
     (review_verdict.rebased_entries: the same patch, every record
     rewritten), and the steps then run again on the new tip. A conflict or a
-    record that cannot be carried restores the old tip and fails step 5
-    with the reason; records already written stay (they are of the new tree,
-    and judged again at merge)."""
-    old = git_out(5, MERGE, lane_dir, log_path, "rev-parse", "HEAD")
+    record that cannot be carried restores the old tip and fails the step
+    that found the move with the reason; records already written stay (they
+    are of the new tree, and judged again at merge)."""
+    status = git_out(number, name, lane_dir, log_path, "status",
+                     "--porcelain")
+    if status.strip():
+        raise StepFailed(number, name, "regate: the tree is not clean (git "
+                         "status --porcelain is not empty): commit or "
+                         "discard what changed in the lane, then run land "
+                         "again", log_path)
+    old = git_out(number, name, lane_dir, log_path, "rev-parse", "HEAD")
     old = old.strip()
     result = run_git(lane_dir, log_path, "a", "rebase", "-q", "origin/main")
     if result.returncode != 0:
@@ -566,10 +606,11 @@ def regate(lane_dir, log_path, dashboard, stdout):
         if undo.returncode != 0:
             why += "; git rebase --abort failed too: %s" % (
                 undo.stderr.strip() or status_why(undo.returncode))
-        raise StepFailed(5, MERGE, "regate: rebase onto origin/main "
+        raise StepFailed(number, name, "regate: rebase onto origin/main "
                          "conflicted: %s: %s" % (why, REBASE_ADVICE),
                          log_path)
-    new = git_out(5, MERGE, lane_dir, log_path, "rev-parse", "HEAD").strip()
+    new = git_out(number, name, lane_dir, log_path, "rev-parse",
+                  "HEAD").strip()
     try:
         entries = review_verdict.rebased_entries(
             lane_dir, dashboard, new, old, "origin/main",
@@ -585,8 +626,8 @@ def regate(lane_dir, log_path, dashboard, stdout):
             why += ("; git reset --hard %s failed too, the branch is left "
                     "rebased: %s" % (old[:12], undo.stderr.strip()
                                      or status_why(undo.returncode)))
-        raise StepFailed(5, MERGE, "regate: the verdicts cannot be carried: "
-                         "%s" % why, log_path)
+        raise StepFailed(number, name, "regate: the verdicts cannot be "
+                         "carried: %s" % why, log_path)
     stdout.write("land: regate: main moved; the branch is rebased, %s was "
                  "%s, %d verdict records carried\n"
                  % (new[:12], old[:12], len(entries)))
@@ -657,36 +698,115 @@ def hand_over(lane_dir, log_path, argv, stdout, reexec):
     reexec("python3", ["python3", "-I", main_land, *argv])
 
 
-def gated_steps(env, lane_dir, lane, branch, stdout, regated):
-    """Steps 2 to 5, once each per pass; the logs are the lane's, a later pass
-    replacing an earlier one's."""
+def same_land_as_main(lane_dir, moved):
+    """Under the land lock, where the hand-over cannot exec (it would drop
+    the lock): GATE is moved to origin/main, and a land.py,
+    review_verdict.py, premerge.py or dashboard_lanes.py there that is not
+    what this process started on (the merge that moved main changed it)
+    refuses the land, since the regate's rebase and step 2's judge would
+    run on the old copies (F474)."""
+    refresh_gate(moved.number, moved.name, lane_dir, moved.log, "a")
+    tools = os.path.join(gate_dir(lane_dir), "tools/agents")
+    if read_sources(tools) != STARTED_WITH:
+        raise StepFailed(moved.number, moved.name, "main's land changed "
+                         "while this land waited for the lock: run land "
+                         "again", moved.log)
+
+
+def presubmit_steps(env, lane_dir, branch, stdout):
+    """Steps 2 and 3, outside the land lock: the review and the presubmit,
+    the long part of a land (102 s with the Bazel cache warm, 647 s cold:
+    the land runs of 2026-11-07,
+    docs/plan/notes/land-lock-evidence-2026-11-07.md)."""
     review_log = os.path.join(lane_dir, STEP_LOG % REVIEW)
     presubmit_log = os.path.join(lane_dir, STEP_LOG % PRESUBMIT)
-    check_log = os.path.join(lane_dir, STEP_LOG % CHECK)
-    merge_log = os.path.join(lane_dir, STEP_LOG % MERGE)
     step(2, REVIEW, run_review, stdout, lane_dir, review_log, branch,
          env.dashboard_dir, stdout)
     step(3, PRESUBMIT, run_presubmit, stdout, lane_dir, presubmit_log)
-    step(4, CHECK, run_check, stdout, lane_dir, check_log, lane, branch)
+
+
+def locked_steps(lane_dir, lane, branch, stdout, regated):
+    """Steps 4 and 5, under the land lock: the check against the main of now,
+    and the merge. The logs are the lane's, a later pass replacing an earlier
+    one's."""
+    check_log = os.path.join(lane_dir, STEP_LOG % CHECK)
+    merge_log = os.path.join(lane_dir, STEP_LOG % MERGE)
+    step(4, CHECK, run_check, stdout, lane_dir, check_log, lane, branch,
+         regated)
     step(5, MERGE, run_merge, stdout, lane_dir, merge_log, lane, branch,
          regated)
 
 
-def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp):
+def lock_path(env):
+    """The land lock: one file for all the lanes of the host."""
+    return os.path.join(env.lanes_root, LAND_LOCK)
+
+
+@contextlib.contextmanager
+def land_lock(env, stdout, flock):
+    """Holds the land lock until the caller leaves the with block. Lands
+    check and merge one at a time, from the check against the main of now to
+    the merge (the presubmit runs outside it): a land that has passed its
+    checks must not lose to another land, whose merge moves main and voids
+    them (Main, messages 588 and 589, 2026-11-07). It is flock(2), so it
+    goes with the process, SIGKILL included; a land that finds it taken says
+    so and waits for it.
+    https://man7.org/linux/man-pages/man2/flock.2.html
+    Prints how long it was held, to measure what the lock costs.
+    """
+    os.makedirs(env.lanes_root, exist_ok=True)
+    with open(lock_path(env), "a", encoding="utf-8") as handle:
+        try:
+            flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            stdout.write("land: waiting for the land lock: another land "
+                         "runs\n")
+            stdout.flush()
+            flock(handle.fileno(), fcntl.LOCK_EX)
+        held = time.monotonic()
+        try:
+            yield
+        finally:
+            stdout.write("land: held the land lock for %.1fs\n"
+                         % (time.monotonic() - held))
+
+
+def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
+         flock=fcntl.flock):
     """The five steps in order (2 to 5 again after a regate); 0, or 1 at the
-    first failure."""
+    first failure. A main that moved before step 1 passed is the regate too.
+    The land lock is held from the check of step 4 to the merge."""
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
     ancestor_log = os.path.join(lane_dir, STEP_LOG % ANCESTOR)
     merge_log = os.path.join(lane_dir, STEP_LOG % MERGE)
     try:
-        step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
-             branch)
-        hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
         try:
-            gated_steps(env, lane_dir, lane, branch, stdout, False)
+            step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
+                 branch)
         except MainMoved:
-            regate(lane_dir, merge_log, env.dashboard_dir, stdout)
-            gated_steps(env, lane_dir, lane, branch, stdout, True)
+            # Step 1 has fetched: main's land.py does the rebase and the
+            # carrying of the verdicts, not a copy this process started on.
+            hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
+            regate(lane_dir, ancestor_log, env.dashboard_dir, stdout, 1,
+                   ANCESTOR)
+            step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
+                 branch)
+        hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
+        presubmit_steps(env, lane_dir, branch, stdout)
+        with land_lock(env, stdout, flock):
+            try:
+                locked_steps(lane_dir, lane, branch, stdout, False)
+            except MainMoved as moved:
+                # An exec would drop the lock, so a land that main's
+                # merge changed is refused, not handed over.
+                same_land_as_main(lane_dir, moved)
+                # The regate runs the review and the presubmit again, under
+                # the lock: the Bazel cache holds what the rebase left as
+                # it was. It reports as the step that found the move.
+                regate(lane_dir, moved.log, env.dashboard_dir, stdout,
+                       moved.number, moved.name)
+                presubmit_steps(env, lane_dir, branch, stdout)
+                locked_steps(lane_dir, lane, branch, stdout, True)
     except StepFailed as failed:
         stderr.write("land: step %d (%s) failed: %s\n"
                      % (failed.number, failed.name, failed.why))
@@ -701,13 +821,14 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp):
 
 
 def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr,
-         reexec=os.execvp):
+         reexec=os.execvp, flock=fcntl.flock):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--lane", required=True, help="the lane's number")
     parser.add_argument("--branch", required=True, help="the step branch")
     args = parser.parse_args(argv)
     env = env or dashboard_lanes.Env.from_environ(os.environ)
-    return land(env, args.lane, args.branch, stdout, stderr, argv, reexec)
+    return land(env, args.lane, args.branch, stdout, stderr, argv, reexec,
+                flock)
 
 
 if __name__ == "__main__":

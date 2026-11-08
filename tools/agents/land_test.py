@@ -11,11 +11,14 @@ the dashboard directory, and each test records a MERGE of dcfs-reviewer and
 of dcfs-style-reviewer for the tip's tree unless it says otherwise.
 """
 
+import fcntl
 import io
 import json
 import os
 import re
 import shutil
+import signal
+import threading
 import unittest
 from unittest import mock
 
@@ -117,6 +120,18 @@ if os.environ.get("LAND_FAKE_GATE") and step == "check":
     print("merge_lane.py is not main's: a gating check runs from main's "
           "code, never from the branch's (F218)")
     sys.exit(1)
+if os.environ.get("LAND_FAKE_GRANDCHILD") and step == "check":
+    # A process that outlives the land (F587: the merge child), with no
+    # pipe or lock of the land's.
+    # It blocks reading a FIFO the test holds open, so no timer ends it.
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import sys; open(sys.argv[1]).read()",
+         os.environ["LAND_FAKE_GRANDCHILD"] + ".fifo"],
+        start_new_session=True, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open(os.environ["LAND_FAKE_GRANDCHILD"], "w",
+              encoding="utf-8") as f:
+        f.write(str(child.pid))
 if step == "merge":
     print("merged %s of lane-%s into main: aaaaaaaa..bbbbbbbb (2 commits)"
           % (argv[argv.index("--branch") + 1],
@@ -228,7 +243,7 @@ class LandTest(LandFixture):
         return git(self.lane, "log", "-1", "--format=%B", rev)
 
     def land(self, fail=None, move=0, lines=0, lane="3", gate=False,
-             move_path=None):
+             move_path=None, grandchild=None):
         wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
                   "LAND_FAKE_LANE": self.lane}
         if fail:
@@ -241,6 +256,8 @@ class LandTest(LandFixture):
             wanted["LAND_FAKE_LINES"] = str(lines)
         if gate:
             wanted["LAND_FAKE_GATE"] = "1"
+        if grandchild:
+            wanted["LAND_FAKE_GRANDCHILD"] = grandchild
         patch = mock.patch.dict(os.environ, wanted)
         patch.start()
         self.addCleanup(patch.stop)
@@ -359,17 +376,55 @@ class LandTest(LandFixture):
             "rebase onto origin/main in the lane and run land again", err)
         self.assertEqual(self.ran(), [])
 
-    def test_a_branch_behind_origin_main_is_refused_at_step_1(self):
+    def test_a_branch_behind_origin_main_is_rebased_at_step_1(self):
+        # Message 588 (Main): a land that waited behind another found main
+        # moved, was refused at step 1 and cost a gate run and a message
+        # each time. A pure rebase is the regate, inside the same land.
         commit(self.main, "1.4: main work", name="other")
+        old_tip = git(self.lane, "rev-parse", "HEAD")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("land: regate: main moved", out)
+        self.assertNotEqual(git(self.lane, "rev-parse", "HEAD"), old_tip)
+        self.assertEqual(git(self.lane, "rev-parse", "step-1~1"),
+                         self.origin_main())
+        # One pass of the gated steps, on the rebased tip.
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK, self.MERGE])
+        self.assertIn("land: step 1 (ancestor) done in ", out)
+
+    def test_a_conflicting_move_is_refused_at_step_1_and_changes_nothing(
+            self):
+        base = git(self.lane, "rev-parse", "HEAD~1")
+        tip = git(self.lane, "rev-parse", "HEAD")
+        commit(self.main, "1.4: main work", name=".gitignore")
 
         code, out, err = self.land()
 
         self.assertEqual(code, 1)
         self.assertIn("land: step 1 (ancestor) failed:", err)
-        self.assertIn("origin/main is not an ancestor of HEAD", err)
-        self.assertIn(
-            "rebase onto origin/main in the lane and run land again", err)
+        self.assertIn("regate: rebase onto origin/main conflicted", err)
         self.assertEqual(self.ran(), [])
+        self.assert_not_rebased(base, tip)
+
+    def test_a_move_whose_verdicts_cannot_be_carried_is_refused_at_step_1(
+            self):
+        base = git(self.lane, "rev-parse", "HEAD~1")
+        tip = git(self.lane, "rev-parse", "HEAD")
+        commit(self.main, "1.4: main work", name="other")
+        error = review_verdict.RecordError("the patch differs")
+
+        with mock.patch.object(review_verdict, "rebased_entries",
+                               side_effect=error):
+            code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed: regate: the verdicts "
+                      "cannot be carried: the patch differs", err)
+        self.assertEqual(self.ran(), [])
+        self.assert_not_rebased(base, tip)
 
     def test_wrong_branch_checked_out_is_refused_at_step_1(self):
         git(self.lane, "checkout", "-q", "-b", "other-branch")
@@ -779,11 +834,11 @@ class LandTest(LandFixture):
         code, out, err = self.land(move=1)
 
         self.assertEqual((code, err), (0, ""))
-        # The first pass's merge was never attempted: the fetch in step 5
+        # The first pass's check was never run: the fetch under the lock
         # saw the move, the branch was rebased and steps 2 to 5 ran again.
         self.assertEqual([call["argv"] for call in self.ran()],
-                         [self.PRESUBMIT, self.CHECK, self.PRESUBMIT,
-                          self.CHECK, self.MERGE])
+                         [self.PRESUBMIT, self.PRESUBMIT, self.CHECK,
+                          self.MERGE])
         self.assertIn("land: regate: main moved", out)
         new_tip = git(self.lane, "rev-parse", "HEAD")
         self.assertNotEqual(new_tip, old_tip)
@@ -803,12 +858,17 @@ class LandTest(LandFixture):
         for entry in entries:
             self.assertEqual(entry["rebased_from"][:12], was)
 
-    def assert_not_rebased(self, base):
-        """The branch is still on its old base, checked out, tree clean:
-        land's own step-2 rewrite of the tip is the only change."""
+    def assert_not_rebased(self, base, tip=None):
+        """The branch is still on its old base, checked out, tree clean.
+        With `tip` (a refusal of step 1, before step 2 can rewrite anything)
+        the branch is exactly that commit; without it (a later refusal) land's
+        own step-2 rewrite of the tip's message is the only change, so the
+        parent is compared."""
         self.assertEqual(git(self.lane, "rev-parse", "step-1~1"), base)
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"),
                          git(self.lane, "rev-parse", "step-1"))
+        if tip is not None:
+            self.assertEqual(git(self.lane, "rev-parse", "step-1"), tip)
         self.assertEqual(git(self.lane, "status", "--porcelain"), "")
 
     def test_a_conflicting_regate_is_refused_and_changes_nothing(self):
@@ -819,7 +879,7 @@ class LandTest(LandFixture):
         self.assertEqual(code, 1)
         self.assertIn("regate: rebase onto origin/main conflicted", err)
         self.assertEqual([call["argv"] for call in self.ran()],
-                         [self.PRESUBMIT, self.CHECK])
+                         [self.PRESUBMIT])
         self.assert_not_rebased(base)
         self.assertEqual(git(self.lane, "status", "--porcelain"), "")
 
@@ -836,7 +896,7 @@ class LandTest(LandFixture):
                       "differs", err)
         self.assert_not_rebased(base)
         self.assertEqual([call["argv"] for call in self.ran()],
-                         [self.PRESUBMIT, self.CHECK])
+                         [self.PRESUBMIT])
 
     def test_a_record_that_cannot_be_written_restores_the_branch(self):
         base = git(self.lane, "rev-parse", "HEAD~1")
@@ -854,17 +914,254 @@ class LandTest(LandFixture):
         code, out, err = self.land(move=2)
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 5 (merge) failed: main moved again after "
+        self.assertIn("land: step 4 (check) failed: main moved again after "
                       "the regate: " + land.REBASE_ADVICE, err)
         self.assertEqual([call["argv"] for call in self.ran()],
-                         [self.PRESUBMIT, self.CHECK, self.PRESUBMIT,
-                          self.CHECK])
+                         [self.PRESUBMIT, self.PRESUBMIT])
         # Left rebased onto the first move, its records carried.
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"),
                          git(self.lane, "rev-parse", "step-1"))
         self.assertEqual(git(self.lane, "status", "--porcelain"), "")
         self.assertTrue(review_verdict.read_entries(
             self.dashboard, git(self.lane, "rev-parse", "HEAD^{tree}")))
+
+    def lock_file(self):
+        return land.lock_path(self.env)
+
+    def test_the_land_lock_is_held_from_the_check_to_the_merge(self):
+        # Messages 588 and 589: a land that has passed its checks must not
+        # lose to another land, so the check and the merge run one land at a
+        # time; the presubmit, the long part, runs outside the lock. The
+        # lock is the kernel's flock: it goes with the process, a SIGKILL
+        # included.
+        seen = []
+        merge_lane, presubmit = land.run_merge_lane, land.run_presubmit
+
+        def merge(*args, **kwargs):
+            seen.append(("merge_lane", self.lock_is_taken()))
+            return merge_lane(*args, **kwargs)
+
+        def submit(*args, **kwargs):
+            seen.append(("presubmit", self.lock_is_taken()))
+            return presubmit(*args, **kwargs)
+
+        with mock.patch.object(land, "run_merge_lane", merge):
+            with mock.patch.object(land, "run_presubmit", submit):
+                code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(seen, [("presubmit", False), ("merge_lane", True),
+                                ("merge_lane", True)])
+        self.assertFalse(self.lock_is_taken())
+        # What the lock costs is measured on every land.
+        self.assertRegex(out, r"land: held the land lock for [0-9.]+s")
+
+    def test_a_regate_runs_the_presubmit_again_under_the_lock(self):
+        seen = []
+        presubmit = land.run_presubmit
+
+        def submit(*args, **kwargs):
+            seen.append(self.lock_is_taken())
+            return presubmit(*args, **kwargs)
+
+        with mock.patch.object(land, "run_presubmit", submit):
+            code, out, err = self.land(move=1)
+
+        self.assertEqual((code, err), (0, ""))
+        # The first presubmit is outside the lock, the second (cached by
+        # Bazel for what the rebase left as it was) inside it.
+        self.assertEqual(seen, [False, True])
+
+    def lock_is_taken(self):
+        """Whether another open file description cannot take the lock."""
+        with open(self.lock_file(), "a", encoding="utf-8") as handle:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+
+    def test_the_hand_over_happens_before_the_lock_is_taken(self):
+        # hand_over execs: Python's contexts do not unwind through a real
+        # exec, and a lock held across it would be dropped with the old
+        # image (the file is close-on-exec) and taken again by the new one.
+        # The lock is taken at step 4, after the hand-over, so nothing execs
+        # under it.
+        held = []
+        reexec = self.reexec
+
+        def exec_(*argv):
+            held.append(self.lock_is_taken())
+            return reexec(*argv)
+
+        stale = {name: b"an older main's" for name in land.SELF_FILES}
+        with mock.patch.object(land, "STARTED_WITH", stale):
+            with mock.patch.object(self, "reexec", exec_):
+                self.land()
+
+        self.assertEqual(held, [False])
+
+    def test_a_process_a_step_leaves_behind_does_not_keep_the_lock(self):
+        # flock(2): the lock belongs to the open file description, which a
+        # child gets only if the descriptor is passed on. Python opens it
+        # non-inheritable (PEP 446) and subprocess closes descriptors
+        # (close_fds=True), so either mechanism keeps it from a long-lived
+        # process that a step started (the merge child of F587); the test
+        # guards the outcome, not which of the two does it.
+        pid_file = os.path.join(self.out, "grandchild.pid")
+        os.mkfifo(pid_file + ".fifo")
+        # The writer keeps the child reading until the test closes it.
+        writer = os.open(pid_file + ".fifo", os.O_RDWR)
+        self.addCleanup(os.close, writer)
+
+        code, out, err = self.land(grandchild=pid_file)
+
+        with open(pid_file, encoding="utf-8") as f:
+            pid = int(f.read())
+        self.addCleanup(self.kill, pid)
+        os.kill(pid, 0)
+        self.assertEqual((code, err), (0, ""))
+        self.assertFalse(self.lock_is_taken())
+
+    @staticmethod
+    def kill(pid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def test_a_move_found_at_step_1_hands_over_before_the_rebase(self):
+        # Step 1 has fetched, so a stale land.py would judge the rebase and
+        # the carried verdicts: the hand-over comes first, and main's copy
+        # does the regate.
+        commit(self.main, "1.4: main work", name="other")
+        tip = git(self.lane, "rev-parse", "HEAD")
+        at_exec = []
+        reexec = self.reexec
+
+        def exec_(*argv):
+            at_exec.append(git(self.lane, "rev-parse", "HEAD"))
+            return reexec(*argv)
+
+        stale = {name: b"an older main's" for name in land.SELF_FILES}
+        with mock.patch.object(land, "STARTED_WITH", stale):
+            with mock.patch.object(self, "reexec", exec_):
+                self.land()
+
+        self.assertEqual(at_exec, [tip])
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+
+    def test_a_move_that_changed_main_s_land_is_refused_under_the_lock(self):
+        # The hand-over cannot exec under the lock (it would drop it), so a
+        # main whose land.py changed while this land waited is refused
+        # before the rebase, the verdicts and the judge run on old copies.
+        base = git(self.lane, "rev-parse", "HEAD~1")
+
+        code, out, err = self.land(move=1, move_path="tools/agents/land.py")
+
+        self.assertEqual(code, 1)
+        self.assertIn("main's land changed while this land waited for the "
+                      "lock: run land again", err)
+        # Not rebased (step 2's trailer rewrite changed only the tip).
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD~1"), base)
+        self.assertFalse(self.lock_is_taken())
+
+    def test_the_review_step_truncates_its_log(self):
+        log = os.path.join(self.lane, land.STEP_LOG % land.REVIEW)
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("an earlier land's line\n")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+        with open(log, encoding="utf-8") as f:
+            self.assertNotIn("an earlier land's line", f.read())
+
+    def test_the_regate_under_the_lock_names_the_step_that_found_the_move(
+            self):
+        base = git(self.lane, "rev-parse", "HEAD~1")
+
+        code, out, err = self.land(move=1, move_path=".gitignore")
+
+        # The check (step 4) saw the move, not the merge.
+        self.assertIn("land: step 4 (check) failed: regate: rebase", err)
+        self.assertNotIn("step 5", err)
+        self.assert_not_rebased(base)
+
+    def test_a_dirty_tree_under_the_lock_is_named_not_called_a_conflict(
+            self):
+        base = git(self.lane, "rev-parse", "HEAD~1")
+        presubmit = land.run_presubmit
+
+        def dirty(*args, **kwargs):
+            presubmit(*args, **kwargs)
+            tracked = git(self.lane, "ls-files").splitlines()[0]
+            with open(os.path.join(self.lane, tracked), "a",
+                      encoding="utf-8") as f:
+                f.write("edited while the presubmit ran\n")
+
+        with mock.patch.object(land, "run_presubmit", dirty):
+            code, out, err = self.land(move=1)
+
+        self.assertEqual(code, 1)
+        self.assertIn("the tree is not clean", err)
+        self.assertNotIn("conflicted", err)
+        self.assertEqual(git(self.lane, "rev-parse", "step-1~1"), base)
+
+    def test_the_land_lock_is_let_go_when_a_step_fails(self):
+        code, out, err = self.land(fail="merge")
+
+        self.assertEqual(code, 1)
+        self.assertFalse(self.lock_is_taken())
+        # A failure before the lock never takes it.
+        code, out, err = self.land(fail="presubmit")
+        self.assertNotIn("land lock", out)
+
+    def test_a_land_waits_for_the_land_before_it_and_says_so(self):
+        os.makedirs(self.env.lanes_root, exist_ok=True)
+        other = open(self.lock_file(), "a", encoding="utf-8")
+        self.addCleanup(other.close)
+        fcntl.flock(other.fileno(), fcntl.LOCK_EX)
+        blocked = threading.Event()
+        calls = []
+
+        def flock(fd, how):
+            # The land's blocking call: signal it, then block in the kernel
+            # (a hang is ended by the Bazel timeout).
+            calls.append(how)
+            if how == fcntl.LOCK_EX:
+                blocked.set()
+            return fcntl.flock(fd, how)
+
+        result = []
+        out, err = io.StringIO(), io.StringIO()
+
+        def run():
+            result.append(land.main(
+                ["--lane", "3", "--branch", "step-1"], env=self.env,
+                stdout=out, stderr=err, reexec=self.reexec, flock=flock))
+
+        wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
+                  "LAND_FAKE_LANE": self.lane}
+        with mock.patch.dict(os.environ, wanted):
+            thread = threading.Thread(target=run)
+            thread.start()
+            blocked.wait()
+            # Past the presubmit, not past the lock: the check has not run.
+            self.assertIn("land: step 3 (presubmit) done", out.getvalue())
+            self.assertNotIn("land: step 4", out.getvalue())
+            self.assertIn("land: waiting for the land lock", out.getvalue())
+            self.assertEqual([call["argv"] for call in self.ran()],
+                             [self.PRESUBMIT])
+            fcntl.flock(other.fileno(), fcntl.LOCK_UN)
+            thread.join()
+
+        self.assertEqual((result, err.getvalue()), ([0], ""))
+        self.assertEqual(calls, [fcntl.LOCK_EX | fcntl.LOCK_NB,
+                                 fcntl.LOCK_EX])
+        self.assertEqual([call["argv"] for call in self.ran()],
+                         [self.PRESUBMIT, self.CHECK, self.MERGE])
 
     def test_a_failure_shows_the_last_20_lines_of_the_log(self):
         code, out, err = self.land(fail="presubmit", lines=30)

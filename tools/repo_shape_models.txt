@@ -83,10 +83,10 @@ gap: land | land.py emits no events a *Trace.tla replays; its regate (F549) is t
 
 # land.py: the queue of lands for main (F587). land_lock.tla models the claim
 # files, the tickets, the flock that says a claim is live, the merge child and
-# the scope of the claim (formal/README-land-lock.md); the code is not written
-# yet and will emit no trace.
+# the scope of the claim (formal/README-land-lock.md); the code took the
+# smaller lock of F722 and emits no trace.
 land_queue | tools/agents/land.py | formal/land_lock.tla | -
-gap: land_queue | land.py has no queue yet (F587): the model comes first, the code follows test first; it will emit no events a *Trace.tla replays, and //tools/agents:land_test will check the queue against real repositories (F587 decides whether land emits a trace)
+gap: land_queue | land.py has the smaller design, a host-wide flock held from step 4 to the merge with a regate under it (F722; formal/README-land-lock.md, "What land.py does today"), not the tickets and claims of this model; the hybrid is not modelled yet (F587); it emits no events a *Trace.tla replays, and //tools/agents:land_test checks the lock against real repositories
 
 # gate_queue.py: the order in which bazel_gate.py's claims reach admission
 # (the ticket queue and lands-waiting). formal/gate_order.tla models it; the
