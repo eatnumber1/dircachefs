@@ -307,8 +307,9 @@ With `MC_foreman_inbox.cfg`:
   is never read: `EveryMessageRead` fails.
 
 - `noReadingWake` (control `MC_foreman_inbox.cfg`): admission refused a batch
-  and a new Claude reading (`dashboard_lanes.py quota` and its `sweep_deferred`)
-  sweeps nothing, so a quiet inbox is never drained: `DeferredIsWoken` fails.
+  and a new Claude reading (`dashboard_lanes.py quota`, then the timer's
+  `sweep-deferred`) sweeps nothing, so a quiet inbox is never drained:
+  `DeferredIsWoken` fails.
   Admission-refused batches are modelled at most `MaxDefers` times (1).
 - `blockingSend`: the send waits on `flock(LOCK_EX)` of the session lock, as
   today. `SendNeverBlocks` fails.

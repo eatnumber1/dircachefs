@@ -1213,7 +1213,7 @@ def parse_args(argv):
     since an optional message after a flag that follows the state file is
     refused by older argparse (the host's 3.12); every Python refuses it
     here, so the order is not the interpreter's to decide."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("state_file")
     parser.add_argument(
         "message", nargs="?",
