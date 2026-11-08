@@ -1720,7 +1720,7 @@ its observability merged.
      NOW view shows it, so the check acts on a computed fact.
 
   (Main's decision, 2026-11-07:) each pool runs on its line, paced by
-  foreman's admission: for the Claude Max week the line
+  admission (`tools/agents/admission.py`): for the Claude Max week the line
   [pace Claude quota](/docs/rules/process/pace-claude-quota.md) sets, for the
   others about 99% used at its reset. Its pacing is not a question for russ,
   except as [when to notify russ](/docs/rules/process/push-notifications.md)
