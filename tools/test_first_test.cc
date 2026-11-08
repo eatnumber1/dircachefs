@@ -2703,6 +2703,34 @@ TEST(CheckTest, ATestAnUntouchedMacroStatementMakesIsNotCreditedToATouchedOne) {
               Contains(HasSubstr("no test the slice adds fails at the first")));
 }
 
+TEST(CheckTest, AFailureOfAnExternalTargetIsNotCreditedToATouchedStatement) {
+  // The label has no `//` prefix of its own (`@@dep//dcfs:x_inner`), and a
+  // label without a `:` names no package and test.
+  ScriptedRunner runner = BzlRunner();
+  runner.graph = TestsNamed("//dcfs:x_inner\n");
+  ScriptEditedX(runner, {});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "@@dep//dcfs:x_inner            FAILED in 1s\n"
+           "//dcfs                         FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest, ATestWhoseNameDoesNotStartWithATouchedStatementIsNotCredited) {
+  ScriptedRunner runner = BzlRunner();
+  runner.graph = TestsNamed("//dcfs:y_inner\n");
+  ScriptEditedX(runner, {});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:y_inner                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
 TEST(CheckTest, AFailureInAnotherPackageIsNotCreditedToATouchedStatement) {
   ScriptedRunner runner = BzlRunner();
   runner.graph = TestsNamed("//other:x_inner\n");
