@@ -239,14 +239,14 @@ must remain dirty after failure. Feed the result into 25.28f's directory
 sync assumptions. Order: after 24.10, before 24.7 and 24.2's merge.
 Owner: dcfs-protocol; deterministic failing tests first.
 
-## 24.9 Extra root fsync only where the kernel needs it
+## 24.9 Extra root fsync only where the kernel needs it (done)
 
-Open, M1 (inventory, 2026-10-24). Restrict the extra backing-root fsync
-to kernels without `150c174a6053`; do not impose that backing I/O on
-kernels containing the fix. Verify the stable backports, not just the
-release number, and pin both sides with kernel-facts/native guest tests
-before the implementation. Preserve 24.4's shutdown/restart guarantee.
-Order: after 24.5, before 24.11 and 24.2's merge. Owner: dcfs-protocol.
+Merged dc26bdb2b, M1 (inventory, 2026-10-24). Restrict the extra backing-root
+fsync to kernels without `150c174a6053`; do not impose that backing I/O on
+kernels containing the fix. Verify the stable backports, not just the release
+number, and pin both sides with kernel-facts/native guest tests before the
+implementation. Preserve 24.4's shutdown/restart guarantee. Order: after 24.5,
+before 24.11 and 24.2's merge. Owner: dcfs-protocol.
 
 ## 24.10 A backing probe in formal/ can fail without answering
 
