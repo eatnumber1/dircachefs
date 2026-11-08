@@ -145,3 +145,6 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    [pace Claude quota](/docs/rules/process/pace-claude-quota.md)
 5. Is any question to russ open for more than its limit?
    [needs russ list](/docs/rules/process/needs-russ-list.md)
+6. Did you look for mechanisms that are special cases of one model, and does
+   each unification's owner have it?
+   [look for unifications](/docs/rules/orchestrator/look-for-unifications.md)
