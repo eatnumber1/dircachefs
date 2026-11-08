@@ -1377,6 +1377,12 @@ pools then stand.
   the ceiling: a pool at or past its target less its reserve refuses every
   job (the reserve is russ's). A pool's `period_hours` (default 168, a week)
   is the length over which its `reserve` shrinks to nothing.
+- A pool with `hold_over_pace = true` (Gemini week) refuses every job that is
+  not a deciding review while its reading is above its pace line, the target
+  by the share of `period_hours` gone, whatever the burn says: the burn
+  window and the job's cost rate (zero until the job cost lands) cannot see
+  runs that start between two readings. A deciding review is exempt, so a
+  merge never waits on it, and stops only at the ceiling.
 
 The count has two known gaps, both in row F531, which puts them in the
 model: a foreman inside a lane sandbox sees only its own PID namespace, so

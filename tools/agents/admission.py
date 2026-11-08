@@ -22,7 +22,10 @@ budget rate, (target - used) / hours to the reset, both in points an hour. A
 pool's `reserve`, in points, is taken off its target at the start of the week
 and shrinks to nothing at the reset (russ's reserve on the Claude week); a
 pool at or past that ceiling refuses every job, a deciding review included,
-which skips only the burn-rate refusal. A pace
+which skips only the burn-rate refusal. A pool with
+`hold_over_pace = true` also refuses a job that is not a deciding review
+while it is above its pace line, the target by the share of the period gone,
+whatever the burn says (Gemini week). A pace
 pool with no reading of the last day is no answer and refuses
 (docs/rules/process/fail-no-answer.md). A pool with a `concurrency` key
 admits a job only while fewer jobs run on its `providers` than that. A
@@ -223,6 +226,15 @@ def pool_target(pool, resets, now):
     return target - reserve * left
 
 
+def pace_line(pool, resets, now):
+    """The percent `pool` would be at if it drew evenly to its target: the
+    target by the share of the period gone."""
+    hours = (parse_time(resets) - now).total_seconds() / 3600.0
+    gone = 1.0 - min(max(hours / pool.get("period_hours", WEEK_HOURS), 0.0),
+                     1.0)
+    return pool.get("target", DEFAULT_TARGET) * gone
+
+
 def budget_rate(used, target, resets, now):
     """Points an hour a pool may still burn to be at `target` at its reset:
     (target - used) / hours to `resets`, 0 when it is past the target or the
@@ -316,6 +328,12 @@ def budget_refusal(pool, history, job, now):
                                                 ceiling))
     if job.get("deciding"):
         return None
+    if pool.get("hold_over_pace"):
+        line = pace_line(pool, latest["resets"], now)
+        if latest["used_pct"] > line:
+            return ("%s is at %.1f%%, over its pace line of %.1f%% (the "
+                    "target by the share of the period gone): refused"
+                    % (name, latest["used_pct"], line))
     budget = budget_rate(latest["used_pct"], ceiling, latest["resets"], now)
     burn = burn_rate(history, name, now) or 0.0
     cost = job.get("cost_rate", 0.0)

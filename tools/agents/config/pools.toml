@@ -77,6 +77,7 @@ kind = "weekly"
 meter = "agy"
 reading = "Gemini week"
 target = 95
+hold_over_pace = true
 
 [[pool]]
 name = "Gemini five-hour"
