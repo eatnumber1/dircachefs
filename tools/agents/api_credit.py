@@ -6,8 +6,10 @@ The credit's window is the promotional tranche's own: its grant and its
 expiry, as the Console reports them (console_balance.py read --record writes
 them beside the ledger, WINDOW_SUFFIX). Nothing assumes a renewal day or
 hour: with no recorded window, or a time outside it, the window is unknown
-and every reader and the forwarder refuse (docs/rules/process/
-fail-no-answer.md). What is left at the expiry is lost. The account's own cost report needs an admin key, which this machine
+and every reader and the forwarder refuse
+(docs/rules/process/fail-no-answer.md). What is left at the expiry is lost.
+
+The account's own cost report needs an admin key, which this machine
 does not have (the standard key's reply to /v1/organizations/cost_report is
 401, Main 2026-11-07), so the spend is the cost that api_proxy.py priced
 from each reply's usage. The proxy is the ledger's only writer (`record` and
@@ -24,8 +26,8 @@ admin key appears, the reader switches to the cost report.
     api_credit.py read [--credit-usd 200]
 
 `read` prints one line like the other meters: `month  25.0% used  resets
-2026-12-10T00:00:00Z`, the recorded window's end. A ledger row that is not a cost, or a poisoned
-ledger, is no answer: the reader exits 1 and says so
+2026-12-10T00:00:00Z`, the recorded window's end. A ledger row that is not
+a cost, or a poisoned ledger, is no answer: the reader exits 1 and says so
 (docs/rules/process/fail-no-answer.md).
 
 Reconciled: a console reading of the credit left may lower what the

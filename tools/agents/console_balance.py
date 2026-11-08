@@ -47,7 +47,9 @@ import sys
 import urllib.error
 import urllib.request
 
-import api_credit
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import api_credit  # noqa: E402
 
 COOKIES = "~/.config/dcfs/anthropic-console.cookies"
 URL = "https://platform.claude.com/api/organizations/%s/prepaid/credits"
@@ -214,10 +216,9 @@ def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
         except (api_credit.CreditError, OSError) as e:
             stderr.write("console_balance: cannot record: %s\n" % e)
             return 1
-        recorded = "window %s to %s" % (reading["granted_at"],
-                                        reading["resets"])
+        recorded = "; recorded"
         if correction is not None:
-            recorded += "; reconciled the ledger by $%.2f" % correction
+            recorded += ", reconciled the ledger by $%.2f" % correction
     stdout.write("month  %.1f%% used  resets %s\n"
                  % (reading["used_pct"], reading["resets"]))
     stdout.write(
@@ -225,8 +226,8 @@ def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
         "spent toward); source Console prepaid/credits, read %s\n"
         % (reading["left"], reading["granted"], reading["purchased"],
            when.strftime("%Y-%m-%dT%H:%M:%SZ")))
-    if recorded:
-        stdout.write(recorded + "\n")
+    stdout.write("window %s to %s%s\n" % (
+        reading["granted_at"], reading["resets"], recorded))
     return 0
 
 
