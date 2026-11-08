@@ -4,8 +4,9 @@
 # plan step it belongs to (`N.M:` or `N:`, optionally with a letter suffix, a
 # `-N.M` / `/N.M` second step and a parenthesized note) or one of the
 # prefixes `plan:`, `style:`, `process:`, `warnings:`, `notes:`,
-# `audits:`, `agents:`, `R<n>:` and `R<n>.<m>:` (docs/style.md, "Docs and
-# commits"). Co-Authored-By lines are trailers, not subjects.
+# `audits:`, `agents:`, `R<n>:`, `R<n>.<m>:` and `F<n>:`, the followups row
+# that owns a change outside a plan step (docs/style.md, "Commit subject").
+# Co-Authored-By lines are trailers, not subjects.
 #
 # Also (docs/style.md 7, "Commit subject" and "Commit body"): a subject and
 # every body line are at most 72 columns, except a body line that is indented
@@ -30,7 +31,7 @@
 set -euo pipefail
 
 readonly STEP='[0-9]+(\.[0-9]+[a-z]?)?([-/][0-9]+(\.[0-9]+[a-z]?)?)*( \([^)]*\))?'
-readonly PREFIX='(plan|style|process|warnings|notes|audits|agents|R[0-9]+(\.[0-9]+)?)'
+readonly PREFIX='(plan|style|process|warnings|notes|audits|agents|R[0-9]+(\.[0-9]+)?|F[0-9]+)'
 readonly PATTERN="^(${STEP}|${PREFIX}): ."
 readonly MAX_COLUMNS=72
 
@@ -43,7 +44,7 @@ check_commit() {
     echo "commit ${hash}: subject does not start with a plan step (N.M:)" \
       "or one of" \
       "plan:, style:, process:, warnings:, notes:, audits:, agents:," \
-      "R<n>.<m>: -> ${subject}" >&2
+      "R<n>.<m>:, F<n>: -> ${subject}" >&2
     bad=1
   fi
   if ((${#subject} > MAX_COLUMNS)); then

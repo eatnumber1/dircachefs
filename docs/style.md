@@ -2442,10 +2442,17 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   question; `tools/repo_shape.py`'s `long_lines` already checks only Markdown,
   Python, shell and Bazel files, each against its own rule).
 - **Commit subject**: `N.M: area: what changed` for a plan step (`23.4:
-  copy_file_range, the ioctl allowlist and O_TMPFILE`); `plan:`, `notes:`
-  and `agents:` for orchestrator edits, notes and agent instructions, and
-  `style:` for a mechanical reformat (1.1). No trailing period; about
-  72 columns (62 of 323 are longer).
+  copy_file_range, the ioctl allowlist and O_TMPFILE`), and
+  `FNNN: area: what changed` for a change that a row of
+  `docs/plan/followups.tsv` owns outside a plan step
+  (`F605: dcfs/fuse: ...`); `plan:`, `process:`, `notes:` and `agents:` for
+  orchestrator edits, process and rule text, notes and agent instructions;
+  `style:` and `warnings:` for a mechanical reformat or a warning batch
+  (1.1); `audits:` for an audit; `R<n>:` or `R<n>.<m>:` for review
+  findings. No trailing period; about 72 columns (62 of 323 are
+  longer). (Church's decision, 2026-11-07, on Brooks's report that
+  row-owned changes to `dcfs/` had no form and borrowed `plan:`: the row
+  stands where the step stands.)
 - **Commit body**: wrapped at 72, says why. A bug fix or behavior change
   quotes the failing-first run under a "Failing first" heading (about 30
   bodies), then the model and test results. It ends with the model's
