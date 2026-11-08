@@ -35,6 +35,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - A non-reproducible failure is cleared as green only after changes that make it
   more debuggable or observable (russ, 2026-10-30).
   [process](/docs/rules/process/nonreproducible-failure-ratchet.md)
+- Docs are code, so the project's rules on code quality apply to them, because
+  docs steer AI behavior (russ, 2026-11-07: "Docs are code exists because it
+  controls AI behavior and I want project rules about code quality to apply to
+  the code AIs use too."). [process](/docs/rules/process/docs-are-code.md)
 - A step is a series of reviewed slices (about 800 changed lines or one
   subsystem each, three review passes per slice), merged once (russ, 2026-10-19:
   "I agree, however this means we need to allow a coding agent to make multiple

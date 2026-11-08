@@ -434,6 +434,10 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Agent report](/docs/rules/process/agent-report.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
 
+## Docs are code
+
+- [Docs are code](/docs/rules/process/docs-are-code.md)
+
 ## Running tests
 
 - [Bazel KVM](/docs/rules/process/bazel-kvm.md)
