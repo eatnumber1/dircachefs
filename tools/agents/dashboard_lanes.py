@@ -147,6 +147,9 @@ class Env:
     # The directory of the pinned Google guides (merge_lane's --pinned-file,
     # Bazel data) that merge_lane hands repo_shape.py; "" when none was given.
     pinned_guides: str = ""
+    # Where the coordinators' STATE files live (foreman_session.py); "" when
+    # none is to be swept.
+    state_dir: str = ""
 
     @classmethod
     def from_environ(cls, environ):
@@ -174,6 +177,7 @@ class Env:
             stderr=sys.stderr,
             environ=dict(environ),
             projects_dir=os.path.join(home, ".claude", "projects"),
+            state_dir=os.path.join(home, ".cache", "dcfs"),
         )
 
     def path(self, name):
@@ -1032,6 +1036,7 @@ def quota(env):
     # the previous week row in quota.json, so the check needs the history.
     budget = load_json(env.path("budget.json"), [])
     refused = False
+    claude_parsed = False
     if claude_out is not None:
         try:
             for r in parse_claude_usage(claude_out, env):
@@ -1041,6 +1046,8 @@ def quota(env):
                         refused = True
                         continue
                 by_pool[r["pool"]] = r
+                if r["pool"] == "Claude week":
+                    claude_parsed = True
         except (ValueError, KeyError, IndexError) as e:
             env.stderr.write("dashboard_lanes: parse claude: %r\n" % e)
 
@@ -1130,7 +1137,76 @@ def quota(env):
             env.path("budget.json"), json.dumps(budget, indent=2) + "\n"
         )
 
+    # Whether this run read the Claude meter, for sweep_deferred (run after
+    # the refresh has folded the reading into pools_history.json).
+    write_atomic(env.path(CLAUDE_READING), json.dumps({
+        "ok": claude_parsed and not refused, "at": env.current_time()}) + "\n")
     read_ci(env)
+    return ""
+
+
+CLAUDE_READING = "claude_reading.json"
+# A good Claude reading says the reader works for this long; the refresh timer
+# runs it every 15 minutes.
+READER_FRESH_SECONDS = 2 * 3600
+
+
+def claude_reader_works(env):
+    """Whether the last `quota` run read and parsed the Claude meter, in the
+    last READER_FRESH_SECONDS. No record, or an old one, is no answer."""
+    try:
+        with open(env.path(CLAUDE_READING), encoding="utf-8") as f:
+            record = json.load(f)
+        age = (get_current_datetime(env)
+               - parse_iso_datetime(record["at"])).total_seconds()
+        return record["ok"] is True and 0 <= age <= READER_FRESH_SECONDS
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def sweep_deferred(env):
+    """Wakes the coordinators whose drainer deferred a batch (STATE.deferred,
+    foreman_session.py) after a new Claude reading, or says that the reader
+    failed. A coordinator waits for admission, and admission waits for a
+    reading: a reading that does not come freezes every deferred coordinator,
+    so it is written to deferred_stalled.json (F750: liveness_stall does not
+    report it yet) and not skipped. A reading that came sweeps each coordinator
+    once (a call of foreman_session.py with no message: its drainer asks
+    admission again) and clears the notice. It runs after the refresh that
+    folds the reading into the history admission reads. A deferred batch whose
+    session state file is gone (a retired coordinator) is left alone."""
+    stalled = env.path("deferred_stalled.json")
+    states = []
+    if env.state_dir:
+        for name in sorted(glob.glob(os.path.join(
+                env.state_dir, "*.session.json.deferred"))):
+            if os.path.exists(name[:-len(".deferred")]):
+                states.append(name[:-len(".deferred")])
+    claude_read = claude_reader_works(env)
+    if not states or claude_read:
+        try:
+            os.unlink(stalled)
+        except FileNotFoundError:
+            pass
+    if not states:
+        return ""
+    if claude_read:
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "foreman_session.py")
+        launcher = getattr(env, "launcher", None) or subprocess.Popen
+        for state in states:
+            try:
+                launcher([sys.executable, "-I", script, state],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True,
+                         env=dict(env.environ) if env.environ else None)
+            except (OSError, subprocess.SubprocessError) as e:
+                env.stderr.write("dashboard_lanes: sweep %s: %r\n"
+                                 % (state, e))
+        return ""
+    write_atomic(stalled, json.dumps({
+        "reason": "reader failed", "at": env.current_time(),
+        "deferred": states}, indent=2) + "\n")
     return ""
 
 
@@ -2622,7 +2698,8 @@ def lock(env):
 HOOKS = {"post-agent": post_agent, "post-message": post_message,
          "subagent-stop": subagent_stop, "stop": stop}
 # The others are run by hand and read no stdin.
-MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan}
+MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan,
+          "sweep-deferred": sweep_deferred}
 
 
 # A table dispatch, not argparse: a hook must exit 0 with one line on
