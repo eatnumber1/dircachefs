@@ -84,7 +84,7 @@ def mark_entry(model):
     route, whose marks (`max`, `max/NAME`) cover it."""
     name = model.strip().split("[")[0]
     if "/" not in name and (name.lower().startswith("claude-")
-                            or name.lower() in CLAUDE_ALIASES):
+                            or name.lower() in CLAUDE_ALIASES + ("claude",)):
         return model_chain.MAX_ROUTE + "/" + name
     return name
 
