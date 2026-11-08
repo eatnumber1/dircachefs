@@ -1245,6 +1245,15 @@ TEST(BuildRuleViolationsTest, AChangedTestSuiteIsAllowed) {
       IsEmpty());
 }
 
+TEST(BuildRuleViolationsTest, ACallOfAMacroNamedLikeATestSuiteIsAllowed) {
+  EXPECT_THAT(
+      Violations({{.kind = "refusals_test_suite", .name = "refusals_test"}},
+                 {{.kind = "refusals_test_suite",
+                   .name = "refusals_test",
+                   .others = {{"size", "\"small\"", "small"}}}}),
+      IsEmpty());
+}
+
 TEST(BuildRuleViolationsTest, ANewLibraryThatIsNotTestonlyIsRefused) {
   EXPECT_THAT(Violations({}, {{.kind = "cc_library", .name = "helper"}}),
               ElementsAre(HasSubstr("//dcfs:helper (cc_library) is new")));
