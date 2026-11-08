@@ -434,6 +434,32 @@ class RunSpentTest(unittest.TestCase):
         with self.assertRaises(api_credit.CreditError):
             api_credit.run_spent(self.ledger, "a")
 
+    def test_a_torn_row_written_after_the_first_read_is_an_error(self):
+        # The proxy appends under the exclusive lock; run_spent reads once,
+        # under the shared one, so no write can land between two reads. With
+        # a ledger the validating read passes and the second read does not,
+        # the error is still a CreditError, which foreman handles.
+        with open(self.ledger, "w", encoding="utf-8") as out:
+            out.write('{"when": "2026-11-08T00:00:00Z", "cost_us')
+
+        with mock.patch.object(api_credit, "read_rows",
+                               return_value=([], {}, set())):
+            with self.assertRaises(api_credit.CreditError):
+                api_credit.run_spent(self.ledger, "a")
+
+    def test_run_spent_waits_for_a_writer_holding_the_exclusive_lock(self):
+        seen = []
+        real = api_credit.locked
+
+        def locked(path, shared=False):
+            seen.append(shared)
+            return real(path, shared=shared)
+
+        with mock.patch.object(api_credit, "locked", locked):
+            api_credit.run_spent(self.ledger, "a")
+
+        self.assertEqual(seen, [True])
+
 
 class MainTest(unittest.TestCase):
 

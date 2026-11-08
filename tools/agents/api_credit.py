@@ -215,13 +215,19 @@ def sync_directories(path):
 def run_spent(path, run):
     """Dollars the run named `run` cost: every cost row of that run, and the
     reserve of each of its reservations no cost settles, at its most. The
-    whole ledger is read first (read_rows), so a bad row is an error."""
-    read_rows(path)
-    try:
-        with open(path, encoding="utf-8") as f:
-            rows = [json.loads(line) for line in f]
-    except FileNotFoundError:
-        return 0.0
+    ledger is read under the shared lock, so no writer's row is torn under
+    the read, and read_rows checks every row first, so a bad row is a
+    CreditError."""
+    with locked(path, shared=True):
+        read_rows(path)
+        try:
+            with open(path, encoding="utf-8") as f:
+                rows = [json.loads(line) for line in f]
+        except FileNotFoundError:
+            return 0.0
+        except (OSError, ValueError) as e:
+            raise CreditError(
+                "cannot read %s: %s" % (path, type(e).__name__)) from None
     mine = [row for row in rows if row.get("run") == run]
     settled = {row["settles"] for row in mine if row.get("settles")}
     return float(sum(
