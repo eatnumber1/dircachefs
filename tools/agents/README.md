@@ -1759,7 +1759,13 @@ The reset is the promotional credit's own `expires_at`, read from the
 Console; nothing here assumes a renewal day or hour. An expired session (a
 401 or 403, a redirect to the login page, an HTML reply) prints SESSION
 EXPIRED and exits 2; any other failure exits 1. A reading is never carried
-forward. The tests are `//tools/agents:console_balance_test`, with a fake
+forward. `read --record [--ledger FILE]` also records the credit's window (the
+tranche's `granted_at` to its `expires_at`) beside the API credit ledger, which
+`api_credit.py`, `api_route.py` and `api_proxy.py` need: with no recorded
+window, or a time outside it, they refuse and say the window is unknown, and
+nothing assumes a renewal day or hour. It also lets the reading lower what
+the ledger believes is left (`api_credit.reconcile`, never raising it). The
+tests are `//tools/agents:console_balance_test`, with a fake
 opener (no network).
 
 ## stale_branches

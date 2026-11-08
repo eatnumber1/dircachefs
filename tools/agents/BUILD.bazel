@@ -540,6 +540,7 @@ py_library(
     srcs = ["console_balance.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":api_credit_lib"],
 )
 
 py_test(

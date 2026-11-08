@@ -10,6 +10,7 @@ import tempfile
 import unittest
 import urllib.error
 
+import api_credit
 import console_balance
 
 SECRET = "sessionKey=SECRETVALUE123; other=OTHERSECRET456"
@@ -239,6 +240,98 @@ class MainTest(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertIn("SESSION EXPIRED", err)
         self.assertNotIn("SECRETVALUE", err)
+
+
+class RecordTest(unittest.TestCase):
+    """--record writes the credit's window and reconciles the ledger."""
+
+    NOW = datetime.datetime(2026, 11, 7, 20, 0, tzinfo=datetime.timezone.utc)
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+        self.cookies = write(self.dir.name, COOKIES)
+
+    def record(self, reply=REPLY, error=None):
+        def opener(request, timeout):
+            if error:
+                raise error
+            return FakeResponse(json.dumps(reply), request.full_url)
+        out, err = io.StringIO(), io.StringIO()
+        code = console_balance.main(
+            ["read", "--record", "--cookies", self.cookies,
+             "--ledger", self.ledger],
+            opener=opener, stdout=out, stderr=err, now=self.NOW)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_window_is_the_tranches_grant_and_expiry(self):
+        code, out, _ = self.record()
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            api_credit.window(self.ledger),
+            (datetime.datetime(2026, 11, 7, 1, 0,
+                               tzinfo=datetime.timezone.utc),
+             datetime.datetime(2026, 12, 10, tzinfo=datetime.timezone.utc)))
+        self.assertIn("window 2026-11-07T01:00:00Z to 2026-12-10", out)
+
+    def test_a_reading_below_the_ledger_lowers_what_it_believes_left(self):
+        api_credit.write_window(
+            self.ledger,
+            datetime.datetime(2026, 11, 7, 1, 0,
+                              tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 12, 10, tzinfo=datetime.timezone.utc))
+        api_credit.record(self.ledger, datetime.datetime(
+            2026, 11, 7, 10, 0, tzinfo=datetime.timezone.utc), "m", 5.0, "r")
+
+        code, out, _ = self.record()
+
+        self.assertEqual(code, 0)
+        start, end = api_credit.period(self.ledger, self.NOW)
+        # 175 left per the Console, less the margin: 25 spent by it, plus
+        # the margin, of which 5 the ledger had.
+        self.assertAlmostEqual(
+            200.0 - api_credit.spent(self.ledger, start, end),
+            175.0 - api_credit.MARGIN_MICRO / 1e6)
+        self.assertIn("reconciled", out)
+
+    def test_a_reading_above_the_ledger_changes_nothing(self):
+        api_credit.write_window(
+            self.ledger,
+            datetime.datetime(2026, 11, 7, 1, 0,
+                              tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 12, 10, tzinfo=datetime.timezone.utc))
+        api_credit.record(self.ledger, datetime.datetime(
+            2026, 11, 7, 10, 0, tzinfo=datetime.timezone.utc), "m", 90.0, "r")
+
+        code, out, _ = self.record()
+
+        self.assertEqual(code, 0)
+        start, end = api_credit.period(self.ledger, self.NOW)
+        self.assertAlmostEqual(api_credit.spent(self.ledger, start, end), 90.0)
+        self.assertNotIn("reconciled", out)
+
+    def test_an_expired_session_records_nothing(self):
+        code, _, err = self.record(
+            error=urllib.error.HTTPError(URL, 401, "no", {}, None))
+
+        self.assertEqual(code, 2)
+        self.assertIn("SESSION EXPIRED", err)
+        self.assertFalse(os.path.exists(
+            self.ledger + api_credit.WINDOW_SUFFIX))
+
+    def test_without_record_the_ledger_is_untouched(self):
+        out, err = io.StringIO(), io.StringIO()
+
+        code = console_balance.main(
+            ["read", "--cookies", self.cookies, "--ledger", self.ledger],
+            opener=lambda request, timeout: FakeResponse(
+                json.dumps(REPLY), request.full_url),
+            stdout=out, stderr=err, now=self.NOW)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(os.listdir(self.dir.name), ["cookies"])
 
 
 if __name__ == "__main__":

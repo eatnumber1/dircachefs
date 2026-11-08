@@ -2,7 +2,7 @@
 """Reads the Anthropic API credit balance from the Console's billing page,
 with the cookies of russ's own browser session.
 
-    console_balance.py read [--cookies FILE]
+    console_balance.py read [--cookies FILE] [--record [--ledger FILE]]
 
 The Admin API is unavailable on an individual account (legacy reports answer
 403, the analytics API 404; Main, 2026-11-07), so the balance is read the way
@@ -23,6 +23,12 @@ lists `promo_tranches` (the perishable credit that subscriptions grant, with
 (the purchased balance). The pool is the promotional credit; the purchased
 balance is recorded beside it and never spent toward (russ's standing rule).
 
+--record also writes the credit's window (the tranche's `granted_at` to its
+`expires_at`) beside the API credit ledger (api_credit.write_window), which
+every reader of the ledger and the forwarder need, and lets the reading lower
+what the ledger believes is left (api_credit.reconcile; the reading counts
+the usage up to the moment it was fetched). Nothing else writes the window.
+
 The cookies are read from the file at each use and appear in no output, log
 or error. An expired session (a 401 or 403, a redirect to the login page, or
 an HTML reply) is printed as SESSION EXPIRED and exits 2; the reading is never
@@ -41,6 +47,8 @@ import sys
 import urllib.error
 import urllib.request
 
+import api_credit
+
 COOKIES = "~/.config/dcfs/anthropic-console.cookies"
 URL = "https://platform.claude.com/api/organizations/%s/prepaid/credits"
 ORG_RE = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -49,6 +57,8 @@ HOSTS = ("console.anthropic.com", "platform.claude.com")
 # the literal of the other meters (ollama_meter.py, minimax_meter.py).
 TIMEOUT_S = 15
 RESET_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+# The grant time as the live reply gives it, with a fraction of a second.
+GRANT_RE = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z")
 USER_AGENT = "dcfs-console-balance/1"
 
 
@@ -141,8 +151,10 @@ def parse_balance(text):
         soon = [t for t in tranches if t["expires_at"] == first]
         left = sum(usd(t["remaining_amount_minor_units"], "remaining")
                    for t in soon)
+        left_minor = sum(t["remaining_amount_minor_units"] for t in soon)
         granted = sum(usd(t["granted_amount_minor_units"], "granted")
                       for t in soon)
+        grant = GRANT_RE.fullmatch(min(t["granted_at"] for t in soon))
     except BalanceError:
         raise
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -152,8 +164,12 @@ def parse_balance(text):
         raise BalanceError("the promotional amounts do not add up")
     if not RESET_RE.fullmatch(first):
         raise BalanceError("expires_at is not a UTC time")
+    if grant is None or grant.group(1) + "Z" >= first:
+        raise BalanceError("granted_at is not a UTC time before expires_at")
     return {"used_pct": 100.0 * (granted - left) / granted, "left": left,
-            "granted": granted, "resets": first, "purchased": purchased}
+            "left_micro": left_minor * 10_000, "granted": granted,
+            "granted_at": grant.group(1) + "Z", "resets": first,
+            "purchased": purchased}
 
 
 def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
@@ -163,6 +179,11 @@ def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
     sub = parser.add_subparsers(dest="command", required=True)
     read = sub.add_parser("read")
     read.add_argument("--cookies", default=COOKIES)
+    read.add_argument(
+        "--record", action="store_true",
+        help="record the credit's window beside the ledger and let the "
+             "reading lower what the ledger believes is left")
+    read.add_argument("--ledger", default=api_credit.LEDGER)
     try:
         with contextlib.redirect_stdout(stdout), \
                 contextlib.redirect_stderr(stderr):
@@ -181,6 +202,22 @@ def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
         stderr.write("console_balance: %s\n" % e)
         return 1
     when = now or datetime.datetime.now(datetime.timezone.utc)
+    recorded = ""
+    if args.record:
+        ledger = os.path.expanduser(args.ledger)
+        try:
+            api_credit.write_window(
+                ledger, api_credit.parse_time(reading["granted_at"]),
+                api_credit.parse_time(reading["resets"]))
+            correction = api_credit.reconcile(
+                ledger, reading["left_micro"], when, reading["granted"])
+        except (api_credit.CreditError, OSError) as e:
+            stderr.write("console_balance: cannot record: %s\n" % e)
+            return 1
+        recorded = "window %s to %s" % (reading["granted_at"],
+                                        reading["resets"])
+        if correction is not None:
+            recorded += "; reconciled the ledger by $%.2f" % correction
     stdout.write("month  %.1f%% used  resets %s\n"
                  % (reading["used_pct"], reading["resets"]))
     stdout.write(
@@ -188,6 +225,8 @@ def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
         "spent toward); source Console prepaid/credits, read %s\n"
         % (reading["left"], reading["granted"], reading["purchased"],
            when.strftime("%Y-%m-%dT%H:%M:%SZ")))
+    if recorded:
+        stdout.write(recorded + "\n")
     return 0
 
 
