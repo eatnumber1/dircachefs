@@ -150,6 +150,15 @@ class StaleTest(Fixture):
         self.assertEqual(1, len(self.found([drainer(10, state, start=900.0)],
                                            "P2")))
 
+    def test_one_report_per_drainer_whatever_main_s_mtime(self):
+        # A later edit of main's files must not make a new finding of the
+        # same stale drainer, until Corbato's roll-over replaces it.
+        state = self.foreman()
+        procs = [drainer(10, state, start=900.0)]
+        [first] = self.found(procs, "P2", mtime=1000.0)
+        [later] = self.found(procs, "P2", mtime=1200.0)
+        self.assertEqual(first.fingerprint, later.fingerprint)
+
     def test_a_current_drainer_of_main_is_fine(self):
         state = self.foreman()
         self.assertEqual([], self.found([drainer(10, state)], "P2"))
@@ -200,15 +209,39 @@ class DeniedTest(Fixture):
 
 class GateWaitTest(Fixture):
 
-    def test_waiting_on_a_lock_another_foreman_holds(self):
+    def two(self):
         a = self.foreman(name="foreman-9")
         b = self.foreman(name="foreman-8")
-        procs = [drainer(10, a), claude(11, 10), tool(12, 11, ["gate"]),
-                 drainer(20, b), claude(21, 20), tool(22, 21, ["bazel"])]
-        [f] = self.found(procs, "P6", locks=[Lock(22, [12])])
+        return [drainer(10, a), claude(11, 10), tool(12, 11, ["gate"]),
+                drainer(20, b), claude(21, 20), tool(22, 21, ["bazel"])]
+
+    def test_a_wait_on_a_live_holder_is_the_gate_working(self):
+        self.assertEqual([], self.found(self.two(), "P6",
+                                        locks=[Lock(22, [12])]))
+
+    def test_a_wait_on_a_holder_that_is_gone_is_a_stall(self):
+        [f] = self.found(self.two(), "P6", locks=[Lock(999, [12])])
         self.assertEqual("foreman-9", f.foreman)
-        self.assertEqual("foreman-8", f.owner)
-        self.assertIn("bazel", " ".join(f.evidence))
+        self.assertEqual("unknown", f.owner)
+        self.assertIn("999", " ".join(f.evidence))
+
+    def test_a_cycle_of_waits_is_a_stall_for_each_member(self):
+        found = self.found(self.two(), "P6",
+                           locks=[Lock(22, [12]), Lock(12, [22])])
+        self.assertEqual(["foreman-8", "foreman-9"],
+                         sorted(f.foreman for f in found))
+        self.assertIn("cycle", " ".join(found[0].evidence))
+
+    def test_a_chain_ending_in_a_live_runner_is_not_a_stall(self):
+        procs = self.two() + [tool(32, 1, ["bazel"])]
+        self.assertEqual([], self.found(
+            procs, "P6", locks=[Lock(22, [12]), Lock(32, [22])]))
+
+    def test_a_chain_ending_in_a_gone_holder_is_a_stall(self):
+        found = self.found(self.two(), "P6",
+                           locks=[Lock(22, [12]), Lock(999, [22])])
+        self.assertEqual(["foreman-8", "foreman-9"],
+                         sorted(f.foreman for f in found))
 
     def test_no_waiter_no_finding(self):
         a = self.foreman()
@@ -288,10 +321,25 @@ class ScanTest(Fixture):
         self.run_scan(procs)
         self.assertEqual([claude(11, 10)], self.killed)
         [(to, text)] = self.sent
-        self.assertEqual(LAMPORT, to)
+        self.assertEqual("foreman-18", to)
         self.assertIn("foreman-9", text)
         self.assertIn("P1", text)
         self.assertIn("foreman-18", text)
+
+    def test_a_finding_goes_to_its_owner_not_to_lamport(self):
+        state = self.foreman(name="foreman-9", events=[
+            {"type": "result", "result": CLAIM}])
+        procs = [drainer(10, state), claude(11, 10)]
+        self.run_scan(procs)
+        self.run_scan(procs)
+        self.assertEqual([("foreman-9", True)],
+                         [(to, "P7" in text) for to, text in self.sent])
+
+    def test_an_owner_with_no_session_goes_to_lamport(self):
+        self.foreman(mode="interactive", unread=[1])  # P5, owner Brooks
+        self.run_scan([])
+        self.run_scan([])
+        self.assertEqual([LAMPORT], [to for to, _ in self.sent])
 
     def test_the_log_records_each_report_and_remedy(self):
         state = self.foreman(unread=[1])
