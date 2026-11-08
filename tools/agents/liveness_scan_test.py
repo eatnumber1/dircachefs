@@ -209,6 +209,40 @@ class DeliveryTest(Fixture):
         self.foreman()
         self.assertEqual([], self.evaluate([]))
 
+    def test_a_deferred_coordinator_is_not_undelivered(self):
+        state = self.foreman(unread=[3])
+        with open(state + ".deferred", "w", encoding="utf-8") as f:
+            json.dump({"reason": "quota", "at": "t"}, f)
+        self.assertEqual([], self.found([], "P3"))
+
+    def test_the_fingerprint_does_not_grow_with_the_unread(self):
+        self.foreman(unread=[3])
+        [before] = self.found([], "P3")
+        self.foreman(unread=[3, 4, 5])
+        [after] = self.found([], "P3")
+        self.assertEqual(before.fingerprint, after.fingerprint)
+        self.assertIn("5", " ".join(after.evidence))
+
+    def test_the_p5_fingerprint_does_not_grow_with_the_unread(self):
+        self.foreman(name="foreman-15", mode="interactive", unread=[3])
+        [before] = self.found([], "P5")
+        self.foreman(name="foreman-15", mode="interactive",
+                     unread=[3, 4, 5])
+        [after] = self.found([], "P5")
+        self.assertEqual(before.fingerprint, after.fingerprint)
+
+    def test_a_deferral_with_an_old_unread_is_undelivered(self):
+        # The refusals rewrite .deferred, so its age says nothing: the
+        # oldest unread message does.
+        state = self.foreman(unread=[3, 4])
+        with open(state + ".deferred", "w", encoding="utf-8") as f:
+            json.dump({"reason": "quota", "at": "T9"}, f)
+        os.utime(state + ".deferred", (NOW, NOW))
+        later = 4000 + scan.DEFERRED_GRACE + 1
+        [f] = self.found([], "P3", now=later)
+        self.assertIn("%020d" % 3, f.fingerprint)
+        self.assertEqual([], self.found([], "P3", now=later - 2))
+
 
 class DeniedTest(Fixture):
 
@@ -329,10 +363,10 @@ class ScanTest(Fixture):
         self.ledger = os.path.join(self.dir, "ledger.json")
         self.log = os.path.join(self.dir, "scan.log")
 
-    def run_scan(self, procs, locks=()):
+    def run_scan(self, procs, locks=(), now=NOW):
         return scan.scan(self.dir, procs, locks,
                          scan.MainInfo(MAIN, MAIN_MTIME), self.ledger,
-                         self.log, LAMPORT,
+                         self.log, LAMPORT, now=now,
                          send=lambda to, text: self.sent.append((to, text)),
                          kill=self.killed.append)
 
@@ -359,6 +393,71 @@ class ScanTest(Fixture):
         self.run_scan(procs)
         self.assertEqual([("foreman-9", True)],
                          [(to, "P7" in text) for to, text in self.sent])
+
+    def test_a_finding_never_goes_to_the_inbox_it_is_about(self):
+        self.foreman(name="foreman-18", unread=[1])  # P3, owner foreman-18
+        self.run_scan([])
+        self.run_scan([])
+        self.assertEqual([LAMPORT], [to for to, _ in self.sent])
+
+    def test_a_report_that_adds_an_unread_is_not_reported_again(self):
+        # Lamport is stuck, Corbato has no session: the P3 about Lamport
+        # goes into Lamport's own inbox, which each report grows.
+        state = self.foreman(name=LAMPORT, unread=[1])
+        count = [1]
+
+        def into_inbox(to, text):
+            self.sent.append((to, text))
+            count[0] += 1
+            name = os.path.join(self.dir, to + ".session.json.inbox",
+                                "%020d" % count[0])
+            open(name, "w", encoding="utf-8").close()
+
+        for _ in range(6):
+            scan.scan(self.dir, [], (), scan.MainInfo(MAIN, MAIN_MTIME),
+                      self.ledger, self.log, LAMPORT, now=NOW,
+                      send=into_inbox, kill=self.killed.append)
+        self.assertEqual([LAMPORT], [to for to, _ in self.sent])
+
+    def test_an_old_deferral_is_reported_once_per_oldest_unread(self):
+        later = 4000 + scan.DEFERRED_GRACE + 1
+        state = self.foreman(name="foreman-9", unread=[3, 4])
+        with open(state + ".deferred", "w", encoding="utf-8") as f:
+            json.dump({"reason": "quota", "at": "T9"}, f)
+        for _ in range(2):
+            self.run_scan([], now=later)
+        self.assertEqual(1, len(self.sent))
+        self.run_scan([], now=later)
+        self.assertEqual(1, len(self.sent))
+        self.foreman(name="foreman-9", unread=[4], marked=[3])
+        with open(state + ".deferred", "w", encoding="utf-8") as f:
+            json.dump({"reason": "quota", "at": "T10"}, f)
+        for _ in range(2):
+            self.run_scan([], now=later)
+        self.assertEqual(2, len(self.sent))
+
+    def test_p1_does_not_name_the_unread_in_its_fingerprint(self):
+        state = self.foreman(unread=[1])
+        procs = [drainer(10, state), claude(11, 10)]
+        [before] = scan.evaluate(scan.read_foremen(self.dir), procs, (),
+                                 scan.MainInfo(MAIN, MAIN_MTIME), NOW)
+        self.foreman(unread=[1, 2])
+        [after] = scan.evaluate(scan.read_foremen(self.dir), procs, (),
+                                scan.MainInfo(MAIN, MAIN_MTIME), NOW)
+        self.assertEqual(before.fingerprint, after.fingerprint)
+
+    def test_a_denial_goes_to_the_denied_foreman(self):
+        self.foreman(name="foreman-18", log=[DENIED], turns_newer=False)
+        self.run_scan([])
+        self.run_scan([])
+        self.assertEqual(["foreman-18"], [to for to, _ in self.sent])
+
+    def test_a_stale_drainer_of_the_owner_goes_to_the_owner(self):
+        state = self.foreman(name="foreman-18")
+        procs = [drainer(10, state, path="/old/foreman_session.py")]
+        self.run_scan(procs)
+        self.run_scan(procs)
+        self.assertEqual(["foreman-18"], [to for to, _ in self.sent])
 
     def test_an_owner_with_no_session_goes_to_lamport(self):
         self.foreman(mode="interactive", unread=[1])  # P5, owner Brooks
