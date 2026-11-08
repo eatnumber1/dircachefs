@@ -23,7 +23,9 @@ tearDownModule = hermetic_home.tear_down_module
 
 
 def at(minute):
-    return datetime.datetime(2026, 11, 8, 12, minute, 0, tzinfo=UTC)
+    """`minute` minutes after 12:00 on the day of the tests."""
+    return datetime.datetime(2026, 11, 8, 12, 0, 0, tzinfo=UTC) \
+        + datetime.timedelta(minutes=minute)
 
 
 class AuditCase(unittest.TestCase):
@@ -146,26 +148,46 @@ class AuditTest(AuditCase):
         self.baseline()
         self.spend(0.30)
 
-        first = self.audit(FULL - 28 * CENT, 2)
+        first = self.audit(FULL - 28 * CENT, 40)
 
         self.assertEqual(first.status, "short")
         self.assertIsNone(api_credit.poisoned(self.ledger))
 
+    def test_a_short_audit_inside_the_settle_time_is_not_counted(self):
+        # Opus r6 S6: the Console may lag by up to LAG_SETTLE_SECONDS, so
+        # two back-to-back runs with a lagging Console are no undercount.
+        self.baseline()
+        self.spend(0.30)
+
+        verdicts = [self.audit(FULL - 28 * CENT, minute).status
+                    for minute in (2, 3, 4)]
+
+        self.assertEqual(verdicts, ["busy"] * 3)
+        self.assertIsNone(api_credit.poisoned(self.ledger))
+        self.assertEqual(self.audit(FULL - 30 * CENT, 40).status, "ok")
+
+    def test_a_short_audit_with_a_request_in_flight_is_not_counted(self):
+        self.baseline()
+        self.spend(0.30)
+        api_credit.reserve(self.ledger, at(2), MODEL, 1.0, "run", "orphan")
+
+        self.assertEqual(self.audit(FULL - 28 * CENT, 60).status, "busy")
+
     def test_a_drop_that_catches_up_clears_the_wait(self):
         self.baseline()
         self.spend(0.30)
-        self.audit(FULL - 28 * CENT, 2)
+        self.audit(FULL - 28 * CENT, 40)
 
-        self.assertEqual(self.audit(FULL - 30 * CENT, 3).status, "ok")
-        self.spend(0.30, minute=4)
-        self.assertEqual(self.audit(FULL - 60 * CENT, 5).status, "ok")
+        self.assertEqual(self.audit(FULL - 30 * CENT, 41).status, "ok")
+        self.spend(0.30, minute=42)
+        self.assertEqual(self.audit(FULL - 60 * CENT, 80).status, "ok")
 
     def test_a_drop_still_short_at_the_next_audit_poisons_the_route(self):
         self.baseline()
         self.spend(0.30)
-        self.audit(FULL - 28 * CENT, 2)
+        self.audit(FULL - 28 * CENT, 40)
 
-        verdict = self.audit(FULL - 28 * CENT, 3)
+        verdict = self.audit(FULL - 28 * CENT, 41)
 
         self.assertEqual(verdict.status, "poisoned")
         self.assertIn("Console", api_credit.poisoned(self.ledger))

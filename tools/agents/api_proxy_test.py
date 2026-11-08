@@ -149,6 +149,12 @@ class ProxyCase(unittest.TestCase):
             patch = mock.patch.object(api_credit, name, 10**12)
             patch.start()
             self.addCleanup(patch.stop)
+        # The settle time is measured, for these tests (the gate has its
+        # own below).
+        patch = mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
+                                  "2026-11-09")
+        patch.start()
+        self.addCleanup(patch.stop)
         self.write_key(SENTINEL)
         self.upstream = FakeUpstream()
 
@@ -1219,6 +1225,26 @@ class ReserveTest(ProxyCase):
         self.assertIn("run limit", text)
         self.assertEqual(other_status, 200)
 
+    def test_an_unmeasured_settle_time_refuses_a_request(self):
+        proxy = self.start(ceiling=100.0)
+        with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED", None):
+            status, text = self.post(proxy)
+
+        self.assertEqual(status, 403)
+        self.assertIn("LAG_SETTLE_SECONDS", text)
+        self.assertIn("remove", text)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_the_measuring_marker_admits_the_measurement_run(self):
+        proxy = self.start(ceiling=100.0)
+        with open(self.ledger + api_credit.MEASURING_SUFFIX, "w",
+                  encoding="utf-8"):
+            pass
+        with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED", None):
+            status, _ = self.post(proxy)
+
+        self.assertEqual(status, 200)
+
     def test_runs_together_are_held_to_the_unread_limit(self):
         # Each run is under its own limit; together they have spent more
         # since the latest reading than the margin was derived for.
@@ -1239,6 +1265,7 @@ class ReserveTest(ProxyCase):
         self.assertIn("unread limit", text)
         self.assertIn("orphan", text)
         self.assertIn("read --record", text)
+        self.assertIn("future", text)
 
     def test_costs_since_the_reading_count_toward_the_unread_limit(self):
         limit = round(RESERVE * 1.5 * 1e6)

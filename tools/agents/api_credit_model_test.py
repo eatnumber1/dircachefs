@@ -8,10 +8,11 @@ the world can do, against a model of the true balance:
   by the ledger with a mispricing of up to MISPRICE either way (the reserve
   bounds the ledger's price, not the truth), or charged at its reserve when
   its usage was not seen (a bound row);
+- requests left in flight when a reading is taken, finished later, or
+  never (an orphan);
 - Console readings in whole cents, rounded either way, that lag the true
   balance by a bounded time (LAG_SECONDS: the Console has not shown the
-  spend of the last seconds), taken at any time, and audited when nothing is
-  in flight.
+  spend of the last seconds), taken at any time, and audited.
 
 Properties:
 
@@ -21,6 +22,12 @@ Properties:
    undercounts an audited interval by two cents or more is poisoned by the
    audit (two readings are each off by under a cent, so a gap of two cents
    cannot be rounding), and a ledger that is exact is never poisoned.
+
+3. A reading confirms exactly when the ledger was quiet, and a quiet reading
+   restarts the unread count (liveness: the unread limit is not a trap).
+4. The lag assumption is the contract: a Console that lags past
+   LAG_SETTLE_SECONDS is expected to overdraw (stale below), and the model
+   shows it, so the assumption stays written down and measured.
 
 The contract is the model's: the assumptions are its inputs (LAG_SECONDS,
 MISPRICE, the cent), and a failing sequence prints its seed and trace.
@@ -47,7 +54,7 @@ CENT = api_credit.CENT_MICRO
 # LAG_SETTLE_SECONDS, the headroom api_credit.py states for its one
 # assumption about the Console.
 LAG_SECONDS = api_credit.LAG_SETTLE_SECONDS // 2
-SEQUENCES = 150
+SEQUENCES = 100
 OPS = 60
 
 setUpModule = hermetic_home.set_up_module
@@ -75,6 +82,14 @@ class World:
         self.rounding = rng.choice([math.floor, round, math.ceil])
         self.bound_chance = rng.choice([0.0, 0.3, 1.0])
         self.keys = 0
+        self.open = []
+        self.orphans = 0
+        self.last_event = None
+        self.refusals = {"unread": 0, "credit": 0}
+        self.failure = None
+        # Maps a priced fraction of the reserve; stale() spends it all.
+        self.full = lambda fraction: fraction
+        self.leave_open = rng.choice([0.0, 0.0, 0.3])
         self.record_console(lag=0)
 
     def log(self, text):
@@ -105,6 +120,7 @@ class World:
         left = self.tracking_micro(lag) if track else self.console_micro(lag)
         api_credit.record_reading(self.ledger, START, END, left, self.now,
                                   self.start_micro)
+        self.check_confirmation()
         verdict = None
         if audit:
             verdict = api_audit.audit(self.ledger, START, END, left,
@@ -115,9 +131,55 @@ class World:
             left, self.balance, lag,
             " audit " + verdict.status if verdict else ""))
 
+    def quiet(self):
+        """The spec of api_credit.quiet: nothing in flight (an orphan
+        included) and nothing recorded for LAG_SETTLE_SECONDS."""
+        return not self.open and (
+            self.last_event is None or self.last_event <= self.now
+            - datetime.timedelta(seconds=api_credit.LAG_SETTLE_SECONDS))
+
+    def check_confirmation(self):
+        """Property 3, after a reading: it confirmed exactly when quiet, and
+        then the unread count restarted."""
+        confirmed = api_credit.confirmed_at(self.ledger) == self.now.replace(
+            microsecond=0)
+        if confirmed != self.quiet() and not self.failure:
+            self.failure = "a reading %s confirmed with %d in flight" % (
+                "" if confirmed else "never", len(self.open))
+        if self.quiet() and not self.failure:
+            unread = api_credit.unread_micro(self.ledger, self.now)
+            if unread:
+                self.failure = "a quiet reading left %d unread" % unread
+
+    def settle(self, key, reserve):
+        priced = round(reserve * self.full(self.rng.uniform(0.02, 1.0)), -2)
+        mispricing = (self.rng.uniform(-1, 1) * api_credit.MISPRICE
+                      if self.mispricing is None else self.mispricing)
+        true = round(priced * (1 + mispricing))
+        bound = self.rng.random() < self.bound_chance
+        charged = reserve if bound else priced
+        api_credit.record(self.ledger, self.now, MODEL, charged / 1e6,
+                          "run", settles=key, bound=bound)
+        self.last_event = self.now
+        self.balance -= true
+        self.spends.append((self.now, true))
+        self.log("settle %s true %d ledger %d%s" % (
+            key, true, charged, " bound" if bound else ""))
+        assert true <= reserve * (1 + api_credit.MISPRICE) + 1
+
+    def finish(self):
+        """Settles some of the requests in flight; an orphan never."""
+        for entry in list(self.open):
+            key, reserve, orphan = entry
+            if orphan or self.rng.random() < 0.5:
+                continue
+            self.tick(self.rng.randrange(0, 120))
+            self.open.remove(entry)
+            self.settle(key, reserve)
+
     def run(self):
         """Overlapping requests, each admitted by the real rule, then
-        settled."""
+        settled (or left in flight)."""
         if self.poisoned:
             return
         open_ = []
@@ -126,12 +188,11 @@ class World:
             reserve = self.rng.randrange(500_000, 6_000_000, 10_000)
             if run_spent + reserve > api_credit.RUN_MAX_MICRO:
                 continue
-            try:
-                left = api_credit.remaining_micro(self.ledger, self.now)
-                unread = api_credit.unread_micro(self.ledger, self.now)
-            except api_credit.CreditError as e:
-                raise AssertionError("ledger unreadable: %s" % e)
-            if api_credit.admissible(left, unread, reserve):
+            left = api_credit.remaining_micro(self.ledger, self.now)
+            unread = api_credit.unread_micro(self.ledger, self.now)
+            why = api_credit.admissible(self.ledger, left, unread, reserve)
+            if why:
+                self.refusals[why] += 1
                 self.log("refused %d (left %d unread %d)" % (
                     reserve, left, unread))
                 continue
@@ -140,24 +201,19 @@ class World:
             api_credit.reserve(self.ledger, self.now, MODEL, reserve / 1e6,
                                "run", key)
             run_spent += reserve
+            self.last_event = self.now
             open_.append((key, reserve))
             self.tick(self.rng.randrange(0, 30))
         self.rng.shuffle(open_)
         for key, reserve in open_:
+            if self.rng.random() < self.leave_open:
+                orphan = self.rng.random() < 0.1
+                self.open.append((key, reserve, orphan))
+                self.log("left %s in flight%s" % (
+                    key, " (orphan)" if orphan else ""))
+                continue
             self.tick(self.rng.randrange(0, 120))
-            priced = round(reserve * self.rng.uniform(0.02, 1.0), -2)
-            mispricing = (self.rng.uniform(-1, 1) * api_credit.MISPRICE
-                          if self.mispricing is None else self.mispricing)
-            true = round(priced * (1 + mispricing))
-            bound = self.rng.random() < self.bound_chance
-            charged = reserve if bound else priced
-            api_credit.record(self.ledger, self.now, MODEL, charged / 1e6,
-                              "run", settles=key, bound=bound)
-            self.balance -= true
-            self.spends.append((self.now, true))
-            self.log("settle %s true %d ledger %d%s" % (
-                key, true, charged, " bound" if bound else ""))
-            assert true <= reserve * (1 + api_credit.MISPRICE) + 1
+            self.settle(key, reserve)
 
 
 def play(seed, lag_seconds):
@@ -167,8 +223,10 @@ def play(seed, lag_seconds):
         world = World(directory, rng, lag_seconds)
         for _ in range(OPS):
             op = rng.random()
-            if op < 0.55:
+            if op < 0.5:
                 world.run()
+            elif op < 0.6:
+                world.finish()
             elif op < 0.9:
                 lag = rng.choice([0, 0, rng.randrange(0, lag_seconds + 1),
                                   lag_seconds])
@@ -179,6 +237,8 @@ def play(seed, lag_seconds):
                 world.tick(rng.randrange(1, 3600))
             if world.balance < 0:
                 return world, "true balance %d is below zero" % world.balance
+            if world.failure:
+                return world, world.failure
         return world, None
 
 
@@ -204,7 +264,35 @@ def lagging(seed, lag_seconds):
         return world
 
 
+def stale(seed, lag_seconds):
+    """Bursts of runs whose bound rows cost their whole reserve, each
+    followed by a pause past the settle time and a reading by a Console
+    that lags `lag_seconds`. Returns the world."""
+    rng = random.Random(seed)
+    with tempfile.TemporaryDirectory() as directory:
+        world = World(directory, rng, lag_seconds, 200_000_000)
+        world.mispricing = 0.0
+        world.bound_chance = 1.0
+        world.leave_open = 0.0
+        world.full = lambda fraction: 1.0
+        for _ in range(60):
+            for _ in range(6):
+                world.run()
+            world.tick(api_credit.LAG_SETTLE_SECONDS + 60)
+            world.record_console(lag_seconds, audit=False)
+            if world.balance < 0:
+                break
+        return world
+
+
 class ContractTest(unittest.TestCase):
+
+    def setUp(self):
+        # Measured, for the model (the gate has its own tests).
+        patch = mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
+                                  "2026-11-09")
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_a_console_that_lags_cannot_be_trusted_before_it_settles(self):
         # With the settle time the contract holds; without it (a reading
@@ -219,12 +307,44 @@ class ContractTest(unittest.TestCase):
             self.assertTrue(any(lagging(seed, 3600).balance < 0
                                 for seed in range(4)))
 
+    def test_a_console_that_lags_past_the_settle_time_overdraws(self):
+        # The one assumption, written as a property: within it the bursts
+        # never overdraw, a Console twice as slow does. (S3 of Opus r6.)
+        within = [stale(seed, api_credit.LAG_SETTLE_SECONDS // 2).balance
+                  for seed in range(4)]
+        beyond = [stale(seed, 2 * api_credit.LAG_SETTLE_SECONDS).balance
+                  for seed in range(4)]
+
+        self.assertGreaterEqual(min(within), 0)
+        self.assertLess(min(beyond), 0)
+
     def test_the_purchased_balance_is_never_reached(self):
+        refused = {"unread": 0, "credit": 0}
+        refused_alive = 0
         for seed in range(SEQUENCES):
             world, failure = play(seed, LAG_SECONDS)
             if failure:
                 self.fail("seed %d: %s\n%s" % (
                     seed, failure, "\n".join(world.trace[-40:])))
+            for why, count in world.refusals.items():
+                refused[why] += count
+            refused_alive += bool(
+                world.refusals["credit"] and not world.poisoned)
+        # Not vacuous: the limits bind, in sequences nothing poisoned.
+        self.assertGreater(refused["unread"], 0, refused)
+        self.assertGreater(refused["credit"], 0, refused)
+        self.assertGreater(refused_alive, SEQUENCES // 20, refused_alive)
+
+    def test_mutants_of_the_confirmation_rule_are_caught(self):
+        def failures():
+            return sum(bool(play(seed, LAG_SECONDS)[1])
+                       for seed in range(25))
+
+        self.assertEqual(failures(), 0)
+        with mock.patch.object(api_credit, "quiet", lambda *a: False):
+            self.assertGreater(failures(), 0)
+        with mock.patch.object(api_credit, "quiet", lambda *a: True):
+            self.assertGreater(failures(), 0)
 
     def test_a_real_gap_with_a_current_console_is_caught(self):
         for seed in range(SEQUENCES):

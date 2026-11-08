@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import api_audit
 import api_credit
@@ -81,6 +82,12 @@ class RouteCase(unittest.TestCase):
         self.set_credit(100.0)
         with open(self.key, "w", encoding="utf-8") as f:
             f.write(SENTINEL + "\n")
+        # The settle time is measured, for these tests (the gate has its
+        # own in RefusalTest).
+        patch = mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
+                                  "2026-11-09")
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def set_credit(self, usd):
         """The Console's reading: `usd` to spend above the margin kept
@@ -122,6 +129,21 @@ class RefusalTest(RouteCase):
 
     def test_a_ready_route_is_not_refused(self):
         self.assertIsNone(self.route().refusal())
+
+    def test_an_unmeasured_settle_time_is_refused_with_the_way_out(self):
+        with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED", None):
+            why = self.route().refusal()
+
+        self.assertIn("LAG_SETTLE_SECONDS", why)
+        self.assertIn(self.ledger + api_credit.MEASURING_SUFFIX, why)
+        self.assertIn("remove", why)
+
+    def test_the_measuring_marker_lets_the_measurement_run_start(self):
+        with open(self.ledger + api_credit.MEASURING_SUFFIX, "w",
+                  encoding="utf-8"):
+            pass
+        with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED", None):
+            self.assertIsNone(self.route().refusal())
 
     def test_a_model_without_a_price_is_refused(self):
         self.assertIn("no price", self.route("claude-nope-9").refusal())
