@@ -1444,7 +1444,8 @@ def collect_waiting(env, state):
 
 OPEN_QUESTION_TIME = re.compile(r"[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
 OPEN_QUESTION_STATUS = re.compile(
-    r"(OPEN|PARTIAL): (.*)|ANSWERED ([0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}): (.*)",
+    r"(OPEN|PARTIAL): (.*)"
+    r"|ANSWERED ([0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}): (.*)",
     re.DOTALL)
 
 
@@ -1478,9 +1479,11 @@ def parse_open_questions(text):
             raise ValueError("line %d: Status %r is not OPEN: / PARTIAL: / "
                              "ANSWERED MM-DD HH:MM:" % (lineno, status))
         if found.group(3):
-            state, answered_at, body = "answered", found.group(3), found.group(4)
+            state, answered_at = "answered", found.group(3)
+            body = found.group(4)
         else:
-            state, answered_at, body = found.group(1).lower(), None, found.group(2)
+            state, answered_at = found.group(1).lower(), None
+            body = found.group(2)
         rows.append({"asked": asked, "question": question, "owner": owner,
                      "state": state, "answered_at": answered_at,
                      "text": body})
