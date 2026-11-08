@@ -138,6 +138,25 @@ class HeldTest(Fixture):
         self.assertIsNone(f.remedy)
 
 
+class CodeIdentityTest(Fixture):
+    def tree(self, name, text):
+        directory = os.path.join(self.dir, name)
+        os.makedirs(directory)
+        for module, source in (("main.py", "import dep\n"), ("dep.py", text)):
+            with open(os.path.join(directory, module), "w",
+                      encoding="utf-8") as f:
+                f.write(source)
+        return os.path.join(directory, "main.py")
+
+    def test_the_identity_is_of_the_code_not_of_the_path(self):
+        self.assertEqual(scan.code_identity(self.tree("a", "X = 1\n")),
+                         scan.code_identity(self.tree("b", "X = 1\n")))
+
+    def test_a_changed_sibling_module_changes_the_identity(self):
+        self.assertNotEqual(scan.code_identity(self.tree("a", "X = 1\n")),
+                            scan.code_identity(self.tree("b", "X = 2\n")))
+
+
 class StaleTest(Fixture):
 
     def test_a_drainer_from_another_path(self):

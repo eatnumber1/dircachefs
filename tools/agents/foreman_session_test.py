@@ -73,6 +73,18 @@ class InboxTest(unittest.TestCase):
             f.write(ADMISSION_STUB % (self.verdict, self.asked_path))
         self.environ = {"PATH": os.environ["PATH"], "HOME": self.root,
                         "DCFS_ADMISSION_CMD": f"{sys.executable} -I {stub}"}
+        # In a lane or gate checkout main_script names main's real file, and
+        # a drain() would execv into it, replacing the test process (the
+        # test then "passes" with exit 0). So the code under test is a file
+        # that is its own main, unless a test patches SCRIPT itself.
+        script = os.path.join(self.root, "foreman_session.py")
+        for name, value in (
+                ("SCRIPT", script),
+                ("CODE", liveness_scan.code_identity(script))):
+            patcher = unittest.mock.patch.object(
+                foreman_session, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def coordinator(self, kind="claude", session=True):
         """A saved coordinator of `kind` and its fake CLI: (state, fake)."""
@@ -1056,13 +1068,53 @@ class InboxTest(unittest.TestCase):
         lock = foreman_session.try_lock(files)
         bins = {"opencode": fake, "claude": fake, "agy": fake}
         main, _ = self.lane_script()
+        code = liveness_scan.code_identity(main)
         with unittest.mock.patch.object(foreman_session, "SCRIPT", main), \
+                unittest.mock.patch.object(foreman_session, "CODE", code), \
                 unittest.mock.patch.object(
                     foreman_session.os, "execv") as execv:
             foreman_session.drain(files, lock, self.environ, bins)
         execv.assert_not_called()
         turn, = fixture.calls(fake)
         self.assertIn("m1", turn["text"])
+
+    def test_a_drainer_on_main_code_reloads_when_main_changed(self):
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        foreman_session.queue(files, "m1")
+        lock = foreman_session.try_lock(files)
+        self.addCleanup(os.close, lock)
+        main, _ = self.lane_script()
+
+        class Reloaded(Exception):
+            pass
+
+        def execv(path, argv):
+            raise Reloaded(argv)
+
+        with unittest.mock.patch.object(foreman_session, "SCRIPT", main), \
+                unittest.mock.patch.object(foreman_session, "CODE", "old"), \
+                unittest.mock.patch.object(
+                    foreman_session.os, "execv", execv), \
+                contextlib.redirect_stderr(io.StringIO()) as log, \
+                self.assertRaises(Reloaded) as reloaded:
+            foreman_session.drain(files, lock, self.environ, self.BINS)
+        self.assertEqual(reloaded.exception.args[0][2], main)
+        self.assertEqual(fixture.calls(fake), [])
+        new = liveness_scan.code_identity(main)
+        self.assertIn(f"reload: code old -> {new}", log.getvalue())
+
+    def test_a_drainer_logs_the_code_it_runs(self):
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        foreman_session.queue(files, "m1")
+        lock = foreman_session.try_lock(files)
+        bins = {"opencode": fake, "claude": fake, "agy": fake}
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            foreman_session.drain(files, lock, self.environ, bins)
+        self.assertIn(
+            f"code: {foreman_session.CODE} {foreman_session.SCRIPT}",
+            log.getvalue())
 
     def test_a_send_scans_after_it_queued_its_message(self):
         state, fake = self.coordinator()
