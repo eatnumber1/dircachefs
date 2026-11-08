@@ -32,6 +32,30 @@
 
 namespace dcfs {
 
+namespace {
+
+// The status of a fuse_reply_*() call, whose `error_number` is the negated
+// return. The kernel's write of a reply fails with ENOENT when the connection
+// was aborted, or no request it read has the reply's unique id
+// (fs/fuse/dev.c:2217 and :2258, Linux v6.18, `fuse_dev_do_write`); libfuse
+// passes it on as "interrupted" (lib/fuse_lowlevel.c:247, libfuse 3.18.2,
+// `fuse_write_msg_dev`), its reading: the kernel waits out an interrupted
+// request the daemon has read (fs/fuse/dev.c:581-585, `request_wait_answer`).
+// It is no failure of dcfs, so it is not marked as produced by it (the handler
+// logs only what ProducedByDcfs says), but why the kernel stopped waiting is
+// open (F605), so it is logged below ERROR.
+absl::Status ReplyOutcomeToStatus(int error_number, std::string_view message) {
+  if (error_number != ENOENT) {
+    return ProducedErrnoToStatus(error_number, message);
+  }
+  LOG(WARNING) << "The kernel no longer waits for the reply (" << message
+               << "): the connection was aborted, or no request it read has "
+                  "this id";
+  return ErrnoToStatus(error_number, message);
+}
+
+}  // namespace
+
 size_t AppendDirEntries(fuse_req_t req, char *buf, size_t bufsize,
                         std::span<const FuseDirEntry> entries) {
   size_t used = 0;
@@ -80,8 +104,8 @@ FuseRequest::~FuseRequest() {
 
 absl::Status FuseRequest::ReplyEntryParam(const fuse_entry_param &param) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ProducedErrnoToStatus(-fuse_reply_entry(*req_, &param),
-                                          "fuse_reply_entry");
+  absl::Status st = ReplyOutcomeToStatus(-fuse_reply_entry(*req_, &param),
+                                         "fuse_reply_entry");
   req_ = std::nullopt;
   return st;
 }
@@ -110,7 +134,7 @@ absl::Status FuseRequest::ReplyNegativeEntry(absl::Duration entry_timeout) {
 absl::Status FuseRequest::ReplyAttr(const struct stat &attr,
                                     absl::Duration attr_timeout) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ProducedErrnoToStatus(
+  absl::Status st = ReplyOutcomeToStatus(
       -fuse_reply_attr(*req_, &attr, absl::ToDoubleSeconds(attr_timeout)),
       "fuse_reply_attr");
   req_ = std::nullopt;
@@ -122,7 +146,7 @@ absl::Status FuseRequest::ReplyReadlink(std::string_view target) {
   // fuse_reply_readlink() wants a NUL-terminated C string; `target` is not
   // guaranteed to be one.
   std::string target_str(target);
-  absl::Status st = ProducedErrnoToStatus(
+  absl::Status st = ReplyOutcomeToStatus(
       -fuse_reply_readlink(*req_, target_str.c_str()), "fuse_reply_readlink");
   req_ = std::nullopt;
   return st;
@@ -131,7 +155,7 @@ absl::Status FuseRequest::ReplyReadlink(std::string_view target) {
 absl::Status FuseRequest::ReplyOpen(const fuse_file_info &fi) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   absl::Status st =
-      ProducedErrnoToStatus(-fuse_reply_open(*req_, &fi), "fuse_reply_open");
+      ReplyOutcomeToStatus(-fuse_reply_open(*req_, &fi), "fuse_reply_open");
   req_ = std::nullopt;
   return st;
 }
@@ -139,23 +163,23 @@ absl::Status FuseRequest::ReplyOpen(const fuse_file_info &fi) {
 absl::Status FuseRequest::ReplyCreate(const fuse_entry_param &entry,
                                       const fuse_file_info &fi) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ProducedErrnoToStatus(
-      -fuse_reply_create(*req_, &entry, &fi), "fuse_reply_create");
+  absl::Status st = ReplyOutcomeToStatus(-fuse_reply_create(*req_, &entry, &fi),
+                                         "fuse_reply_create");
   req_ = std::nullopt;
   return st;
 }
 
 absl::Status FuseRequest::ReplyWrite(size_t count) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ProducedErrnoToStatus(-fuse_reply_write(*req_, count),
-                                          "fuse_reply_write");
+  absl::Status st =
+      ReplyOutcomeToStatus(-fuse_reply_write(*req_, count), "fuse_reply_write");
   req_ = std::nullopt;
   return st;
 }
 
 absl::Status FuseRequest::ReplyIoctl(int result, std::string_view buf) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ProducedErrnoToStatus(
+  absl::Status st = ReplyOutcomeToStatus(
       -fuse_reply_ioctl(*req_, result, buf.data(), buf.size()),
       "fuse_reply_ioctl");
   req_ = std::nullopt;
@@ -274,7 +298,7 @@ absl::Status FuseRequest::ReplyErrno(int errnum) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   errno_sent_ = errnum;
   absl::Status st =
-      ProducedErrnoToStatus(-fuse_reply_err(*req_, errnum), "fuse_reply_err");
+      ReplyOutcomeToStatus(-fuse_reply_err(*req_, errnum), "fuse_reply_err");
   req_ = std::nullopt;
   return st;
 }
@@ -300,12 +324,15 @@ void FuseRequest::ReplyFailureAndLogIfNotOk(const absl::Status &status) {
   // of that reply, logged above): there is nothing left to reply to.
   if (!req_.has_value()) return;
   absl::Status reply_s = ReplyFailure(status);
-  LOG_IF(ERROR, !reply_s.ok()) << "Failed to reply with failure: " << reply_s;
+  // The same policy as above: a reply the kernel no longer waits for
+  // (ReplyOutcomeToStatus) is not produced by dcfs.
+  LOG_IF(ERROR, ProducedByDcfs(reply_s))
+      << "Failed to reply with failure: " << reply_s;
 }
 
 absl::Status FuseRequest::ReplyBuf(std::string_view buf) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ProducedErrnoToStatus(
+  absl::Status st = ReplyOutcomeToStatus(
       -fuse_reply_buf(*req_, buf.data(), buf.size()), "fuse_reply_buf");
   req_ = std::nullopt;
   return st;
@@ -314,7 +341,7 @@ absl::Status FuseRequest::ReplyBuf(std::string_view buf) {
 absl::Status FuseRequest::ReplyXattrSize(size_t size) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   absl::Status st =
-      ProducedErrnoToStatus(-fuse_reply_xattr(*req_, size), "fuse_reply_xattr");
+      ReplyOutcomeToStatus(-fuse_reply_xattr(*req_, size), "fuse_reply_xattr");
   req_ = std::nullopt;
   return st;
 }
@@ -337,8 +364,8 @@ absl::Status FuseRequest::ReplyDirsPlus(std::span<FuseDirEntryPlus> entries,
 
 absl::Status FuseRequest::ReplyStatfs(const struct statvfs &stbuf) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ProducedErrnoToStatus(-fuse_reply_statfs(*req_, &stbuf),
-                                          "fuse_reply_statfs");
+  absl::Status st = ReplyOutcomeToStatus(-fuse_reply_statfs(*req_, &stbuf),
+                                         "fuse_reply_statfs");
   req_ = std::nullopt;
   return st;
 }
