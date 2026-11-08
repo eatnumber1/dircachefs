@@ -154,7 +154,7 @@ Arrive(p) ==
 \* counterexample names the step.)
 F == UNCHANGED <<mode, muts, crashes>>
 LookupStep(p)      == LK(p) /\ F
-ResolveProbe(p)    == RNProbe(p) /\ F
+ResolveProbe(p)    == (RNProbe(p) \/ RNProbeFails(p)) /\ F
 ResolveCommit(p)   == RNCommit(p) /\ F
 PopulateRead(p)    == PDRead(p) /\ F
 PopulateCommit(p)  == PDCommit(p) /\ F

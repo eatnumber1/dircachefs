@@ -226,7 +226,7 @@ NoRes == [k |-> "none", name |-> None, o |-> NoObj, s |-> {}, v |-> 0]
 (* other request is one the model never replies; a trace with one is cut   *)
 (* there (README, "Trace validation").                                     *)
 Errnos == {"ok", "ENOENT", "EEXIST", "EAGAIN", "EINTR", "EREFUSED",
-           "ENOTDIR", "EISDIR"}
+           "ENOTDIR", "EISDIR", "EIO"}
 Rep(e, a) == [e |-> e, a |-> a, k |-> None]
 NoRep == Rep(None, {})
 
@@ -752,21 +752,51 @@ RNProbe(p) ==
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
+\* The probe fails with EIO (a lookup's: the name is
+\* unknown, not absent). Off unless a configuration overrides ProbeMayFail
+\* (MC_probe_fail.cfg), so no other configuration's states change.
+ProbeMayFail == FALSE
+ProbeErr == "!"
+RNProbeFails(p) ==
+    /\ ProbeMayFail
+    /\ At(p, "RN_probe") /\ ps[p].kind = "lookup"
+    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "RN_commit",
+                                     !.snap = IF ps[p].lk \in ENames
+                                              THEN ge.seq ELSE seq,
+                                     !.rdObj = ProbeErr, !.eff = "EIO"])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
+
+\* Whether a failed probe is an error (the code: it records nothing and
+\* the lookup replies EIO). known_bugs/probe_error_as_absent overrides it
+\* with ErrorAsAbsent.
+ProbeErrorSurfaces == TRUE
+\* Not the code: a failed probe taken for ENOENT.
+ErrorAsAbsent == FALSE
+\* For the configurations: the override of ProbeMayFail.
+ProbeCanFail == TRUE
+
 \* ResolveName: record the name (present or absent) if CanFill(D), and
 \* answer from what the probe read either way.
 RNCommit(p) ==
     /\ At(p, "RN_commit")
     /\ LET r == ps[p]
            n == r.lk
-           o == r.rdObj
-       IN /\ IF CanFillAt(n, r.snap)
-             THEN Commit([dbCur EXCEPT !.dent[n] = IF o = NoObj THEN Absent
-                                                   ELSE o], FALSE)
-             ELSE UnchangedDB
-          /\ Then(p, [r EXCEPT !.pc = r.cont, !.res = FoundOrNeg(n, o),
-                               !.lk = None, !.cont = None, !.snap = 0,
-                               !.rdObj = NoObj])
+           failed == r.rdObj = ProbeErr
+           o == IF failed THEN NoObj ELSE r.rdObj
+       IN IF failed /\ ProbeErrorSurfaces
+          THEN /\ Reply(p, r, Rep("EIO", {}))
+               /\ UnchangedDB
+          ELSE /\ IF CanFillAt(n, r.snap)
+                  THEN Commit([dbCur EXCEPT
+                                 !.dent[n] = IF o = NoObj THEN Absent ELSE o],
+                              FALSE)
+                  ELSE UnchangedDB
+               /\ Then(p, [r EXCEPT !.pc = r.cont, !.res = FoundOrNeg(n, o),
+                                    !.lk = None, !.cont = None, !.snap = 0,
+                                    !.rdObj = NoObj])
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>
+
 
 \* PopulateDirectory: the fill snapshot and D's epoch (after OpenNode),
 \* and phase A: getdents64 and a probe of every child (D's: no name of E).
