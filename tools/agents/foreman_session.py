@@ -333,7 +333,8 @@ def interactive(files):
         return False
 
 
-# This file's real path; tests replace it.
+# The file this code was loaded from, a name so that a test can stand
+# another file in its place.
 SCRIPT = os.path.realpath(__file__)
 
 
@@ -461,8 +462,11 @@ def reload_from_main(files, lock, bins):
     """Before each batch of turns (so also before the first), re-executes
     main's copy of this file when the running one is another (a drainer a
     lane started), with the same STATE and lock descriptor. execv keeps the
-    descriptor and its flock (man 2 execve, flock(2)); only the unread
-    counts are lost, and the new drainer lists the inbox afresh.
+    descriptor and its flock (man 2 execve, flock(2)); the unread and
+    reported sets are lost, and the new drainer lists the inbox afresh.
+    execve closes a close-on-exec descriptor, and Python opens them so (PEP
+    446): pass_fds cleared the flag in a spawned drainer, and
+    os.set_inheritable (the os module docs) makes sure of it.
 
     Scope: a drainer already running main's file, from before main's files
     changed, has the same path and does not reload; its start time survives

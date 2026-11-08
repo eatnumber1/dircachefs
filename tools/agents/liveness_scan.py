@@ -502,7 +502,7 @@ def main_copy(path):
 
 
 def main_checkout():
-    return os.path.dirname(main_copy(os.path.realpath(__file__)))
+    return os.path.dirname(main_copy(__file__))
 
 
 def read_main_info():

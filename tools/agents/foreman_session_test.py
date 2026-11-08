@@ -790,17 +790,21 @@ class InboxTest(unittest.TestCase):
         self.assertNotIn(liveness_scan.SUPPRESS, popen.call_args.kwargs["env"])
         self.assertEqual("1", environ[liveness_scan.SUPPRESS])
 
-    def lane_script(self):
-        """A main checkout holding the drainer file and its sibling modules,
-        and a lane copy of them; returns (main file, lane file)."""
-        root = tempfile.mkdtemp(dir=self.root)
+    def lane_script(self, modules=False):
+        """A main checkout holding the drainer file and a lane copy of it;
+        returns (main file, lane file). With `modules`, both hold the real
+        drainer file and the modules it imports, to run."""
+        temp = tempfile.TemporaryDirectory(dir=self.root)
+        self.addCleanup(temp.cleanup)
+        root = temp.name
         real = foreman_session.__file__
         main = os.path.join(root, "tools", "agents", "foreman_session.py")
         lane = os.path.join(root, "lanes", "lane-3", "tools", "agents",
                             "foreman_session.py")
         for path in (main, lane):
             os.makedirs(os.path.dirname(path))
-            for module in liveness_scan.imported_modules(real):
+            for module in (liveness_scan.imported_modules(real) if modules
+                           else [real]):
                 shutil.copy(module, os.path.join(
                     os.path.dirname(path), os.path.basename(module)))
         return main, lane
@@ -812,8 +816,25 @@ class InboxTest(unittest.TestCase):
         gone = lane.replace("/agents/", "/other/")
         self.assertEqual(foreman_session.main_script(gone), gone)
 
+    def test_main_copy_takes_the_innermost_lane(self):
+        # A tree under a lane (a test's, or a gate checkout's) holds its own.
+        root = tempfile.TemporaryDirectory(dir=self.root)
+        self.addCleanup(root.cleanup)
+        outer = os.path.join(root.name, "lanes", "lane-9")
+        inner = os.path.join(outer, "lanes", "lane-3", "tools", "agents",
+                             "foreman_session.py")
+        self.assertEqual(
+            liveness_scan.main_copy(inner),
+            os.path.join(outer, "tools", "agents", "foreman_session.py"))
+
+    def test_main_copy_leaves_a_bare_lane_directory_alone(self):
+        root = tempfile.TemporaryDirectory(dir=self.root)
+        self.addCleanup(root.cleanup)
+        bare = os.path.realpath(os.path.join(root.name, "lanes", "lane-3"))
+        self.assertEqual(liveness_scan.main_copy(bare), bare)
+
     def test_main_script_is_main_through_a_symlinked_checkout(self):
-        main, lane = self.lane_script()
+        main, _ = self.lane_script()
         link = os.path.join(self.root, "link")
         os.symlink(os.path.dirname(os.path.dirname(os.path.dirname(main))),
                    link)
@@ -830,9 +851,10 @@ class InboxTest(unittest.TestCase):
                 "--agy-bin", "ag"]
 
     def test_a_drainer_is_started_from_the_main_checkouts_file(self):
-        state, fake = self.coordinator()
+        state, _ = self.coordinator()
         files = foreman_session.Files(state)
         lock = foreman_session.try_lock(files)
+        self.addCleanup(os.close, lock)
         main, lane = self.lane_script()
         with unittest.mock.patch.object(foreman_session, "SCRIPT", lane), \
                 unittest.mock.patch.object(
@@ -847,6 +869,7 @@ class InboxTest(unittest.TestCase):
         files = foreman_session.Files(state)
         foreman_session.queue(files, "m1")
         lock = foreman_session.try_lock(files)
+        self.addCleanup(os.close, lock)
         main, lane = self.lane_script()
 
         class Reloaded(Exception):
@@ -874,7 +897,7 @@ class InboxTest(unittest.TestCase):
         files = foreman_session.Files(state)
         foreman_session.queue(files, "m1")
         fixture.hold_next_turn(fake)
-        main, lane = self.lane_script()
+        main, lane = self.lane_script(modules=True)
         bins = {"opencode": fake, "claude": fake, "agy": fake}
         lock = foreman_session.try_lock(files)
         drainer = subprocess.Popen(
