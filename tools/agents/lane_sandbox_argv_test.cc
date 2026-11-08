@@ -170,6 +170,30 @@ TEST(BuildBwrapArgvTest, TheHostRootIsBoundReadOnlyAndNothingOfItBoundApart) {
   EXPECT_EQ(IndexOfPair(options, "--tmpfs", "/etc"), -1);
 }
 
+// F663: /run is a tmpfs over the host's, so none of its sockets (Docker, the
+// D-Bus buses, systemd) is reachable, and only the resolver's stub file that
+// /etc/resolv.conf links to is bound back, read-only, after it.
+TEST(BuildBwrapArgvTest, RunIsEmptyExceptTheResolversStubFile) {
+  ASSERT_OK_AND_ASSIGN(Fixture fixture, MakeFixture());
+  std::vector<std::string> options = Options(fixture);
+  int root = IndexOf(options, "--ro-bind", "/", "/");
+  int run = IndexOfPair(options, "--tmpfs", "/run");
+  int stub = IndexOf(options, "--ro-bind-try",
+                     "/run/systemd/resolve/stub-resolv.conf",
+                     "/run/systemd/resolve/stub-resolv.conf");
+  ASSERT_GE(root, 0);
+  ASSERT_GE(run, 0);
+  ASSERT_GE(stub, 0);
+  EXPECT_LT(root, run);
+  EXPECT_LT(run, stub);
+  for (std::string_view socket :
+       {"/run/docker.sock", "/var/run/docker.sock", "/run/dbus",
+        "/run/systemd/private", "/run/user"}) {
+    EXPECT_EQ(IndexOf(options, "--bind", socket, socket), -1) << socket;
+    EXPECT_EQ(IndexOf(options, "--ro-bind", socket, socket), -1) << socket;
+  }
+}
+
 // Root first, then /proc and /dev, the private /tmp, then HOME's tmpfs before
 // anything is bound into it.
 TEST(BuildBwrapArgvTest, TheMountsAreRootProcDevTmpHomeThenTheBindsInHome) {

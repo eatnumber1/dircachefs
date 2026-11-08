@@ -28,8 +28,11 @@
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
+#include <cerrno>
 #include <csignal>
 #include <cstddef>
 #include <initializer_list>
@@ -585,6 +588,91 @@ TEST_F(LaneSandboxGuestTest, ThePathFindsTheHostsTools) {
   EXPECT_EQ(outcome.exit_status, 0) << outcome.output;
   ASSERT_OK_AND_ASSIGN(Outcome failed, Run({"false"}));
   EXPECT_EQ(failed.exit_status, 1) << failed.output;
+}
+
+// --- Host services ----------------------------------------------------------
+
+// Listens on a Unix stream socket at `path`, as a host service (Docker, D-Bus,
+// systemd) does; the descriptor is closed with the returned cleanup.
+absl::StatusOr<int> ListenAt(const std::string &path) {
+  struct sockaddr_un address = {};
+  if (path.size() >= sizeof(address.sun_path)) {
+    return absl::InvalidArgumentError("socket path too long");
+  }
+  address.sun_family = AF_UNIX;
+  path.copy(address.sun_path, path.size());
+  int sock = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  if (sock < 0) return dcfs::ErrnoToStatus(errno, "socket");
+  if (::bind(sock, reinterpret_cast<struct sockaddr *>(&address),
+             sizeof(address)) != 0 ||
+      ::listen(sock, 1) != 0) {
+    int error = errno;
+    ::close(sock);
+    return dcfs::ErrnoToStatus(error, "bind/listen");
+  }
+  return sock;
+}
+
+// F663: a sandbox must not reach the host's control sockets. The host root is
+// read-only, but a read-only socket file still connects, so each is hidden:
+// /run shows nothing of the host's but the resolver's stub file. The sockets
+// are the ones probed on 2026-11-07 (Docker, the system and the user D-Bus,
+// systemd, snapd, the screen session, gpg-agent). /var/run is /run.
+TEST_F(LaneSandboxGuestTest, TheHostsControlSocketsAreNotReachable) {
+  ASSERT_THAT(MakeDirectories(Outside("/var")), IsOk());
+  ASSERT_THAT(syscalls::symlink("/run", Outside("/var/run")), IsOk());
+  std::vector<int> sockets;
+  absl::Cleanup close_all = [&sockets] {
+    for (int sock : sockets) ::close(sock);
+  };
+  for (std::string_view socket :
+       {"/run/docker.sock", "/run/dbus/system_bus_socket",
+        "/run/systemd/private", "/run/snapd.socket", "/run/lxd-installer.socket",
+        "/run/screen/S-russ/3130.pts-1.host", "/run/user/1000/bus",
+        "/run/user/1000/gnupg/S.gpg-agent"}) {
+    ASSERT_THAT(MakeDirectories(Outside(socket.substr(0, socket.rfind('/')))),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(int sock, ListenAt(Outside(socket)));
+    sockets.push_back(sock);
+    // A control: the host's own process reaches it.
+    int host = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    ASSERT_GE(host, 0);
+    struct sockaddr_un address = {};
+    address.sun_family = AF_UNIX;
+    Outside(socket).copy(address.sun_path, sizeof(address.sun_path) - 1);
+    EXPECT_EQ(::connect(host, reinterpret_cast<struct sockaddr *>(&address),
+                        sizeof(address)),
+              0)
+        << socket;
+    ::close(host);
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> inside,
+                         Probe({"connect", std::string(socket)}));
+    EXPECT_THAT(inside, ElementsAre(absl::StrCat("connect ", ENOENT)))
+        << socket;
+  }
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> through_link,
+                       Probe({"connect", "/var/run/docker.sock"}));
+  EXPECT_THAT(through_link, ElementsAre(absl::StrCat("connect ", ENOENT)));
+}
+
+// The resolver's stub file is what /etc/resolv.conf links to on the host, so
+// it stays, read-only; the rest of /run does not.
+TEST_F(LaneSandboxGuestTest, TheResolversStubFileStaysInRun) {
+  ASSERT_THAT(MakeDirectories(Outside("/run/systemd/resolve")), IsOk());
+  ASSERT_THAT(WriteFile(Outside("/run/systemd/resolve/stub-resolv.conf"),
+                        "nameserver 127.0.0.53\n", kDataMode),
+              IsOk());
+  ASSERT_THAT(WriteFile(Outside("/run/systemd/resolve/other"), "x", kDataMode),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> lines,
+                       Probe({"read", "/run/systemd/resolve/stub-resolv.conf"}));
+  EXPECT_THAT(lines, ElementsAre("nameserver 127.0.0.53"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> written,
+                       Probe({"write", "/run/systemd/resolve/stub-resolv.conf"}));
+  EXPECT_THAT(written, ElementsAre(absl::StrCat("write ", EROFS)));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> hidden,
+                       Probe({"exists", "/run/systemd/resolve/other"}));
+  EXPECT_THAT(hidden, ElementsAre("/run/systemd/resolve/other no"));
 }
 
 // --- /tmp, the PID namespace, the gate slots ------------------------------

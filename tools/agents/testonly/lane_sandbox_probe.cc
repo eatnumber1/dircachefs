@@ -29,6 +29,8 @@
 //                    SIGTERM it creates TERM_MARKER and exits 0: a file is
 //                    what a payload that saw the signal leaves
 //   statvfs PATH     statvfs(3) on PATH: `statvfs ro` or `statvfs rw`
+//   connect PATH     connects a Unix stream socket to PATH: `connect ok` or
+//                    `connect ERRNO` (the number)
 // The BUILD rule links it with fully_static_link (except under a sanitizer):
 // the sandbox shows it /usr, and no dynamic loader or library of the guest.
 
@@ -40,6 +42,8 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/sysmacros.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -162,6 +166,30 @@ absl::Status Statvfs(std::string_view path) {
     return dcfs::ErrnoToStatus(errno, "statvfs");
   }
   absl::PrintF("statvfs %s\n", (st.f_flag & ST_RDONLY) != 0 ? "ro" : "rw");
+  return absl::OkStatus();
+}
+
+// Whether a Unix stream socket connects to `path`: what a mistaken `docker`
+// or `systemctl` would do to a host service's socket. A socket file that is
+// only read-only is still connectable, so the answer is the sandbox's own.
+absl::Status Connect(std::string_view path) {
+  struct sockaddr_un address = {};
+  if (path.size() >= sizeof(address.sun_path)) {
+    return absl::InvalidArgumentError("socket path too long");
+  }
+  address.sun_family = AF_UNIX;
+  path.copy(address.sun_path, path.size());
+  int sock = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  if (sock < 0) return dcfs::ErrnoToStatus(errno, "socket");
+  int result = ::connect(sock, reinterpret_cast<struct sockaddr *>(&address),
+                         sizeof(address));
+  int error = errno;
+  ::close(sock);
+  if (result == 0) {
+    absl::PrintF("connect ok\n");
+  } else {
+    absl::PrintF("connect %d\n", error);
+  }
   return absl::OkStatus();
 }
 
@@ -297,6 +325,9 @@ absl::Status Dispatch(const std::vector<std::string_view> &args) {
   }
   if (command == "statvfs") {
     return Statvfs(rest[0]);
+  }
+  if (command == "connect") {
+    return Connect(rest[0]);
   }
   return absl::InvalidArgumentError("usage: see the file header");
 }
