@@ -39,6 +39,7 @@ import sys
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import api_credit  # noqa: E402
 import model_chain  # noqa: E402
 
 DEFAULT_POOLS = "~/.config/dcfs/pools.toml"
@@ -77,6 +78,23 @@ def provider_of(model):
                                   or head in CLAUDE_ALIASES)):
         return "claude"
     return head
+
+
+API_PROVIDER = "api"
+
+
+def ledger_refusal(model, ledger):
+    """Why the Anthropic API credit ledger `ledger` bars an `api/MODEL` job,
+    or None: a poisoned ledger may count less than was spent, which is no
+    answer (docs/rules/process/fail-no-answer.md). Any other model is not
+    barred."""
+    if provider_of(model) != API_PROVIDER:
+        return None
+    reason = api_credit.poisoned(ledger)
+    if reason is None:
+        return None
+    return ("the Anthropic API credit ledger is poisoned (%s), which is no "
+            "answer: refused" % reason)
 
 
 def mark_entry(model):
@@ -419,6 +437,9 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
                        "model_chain.py)")
     check.add_argument("--deciding", action="store_true",
                        help="the job is a deciding review")
+    check.add_argument("--api-ledger", default=api_credit.LEDGER,
+                       help="the Anthropic API credit ledger whose poison "
+                       "marker bars api/ jobs")
     args = parser.parse_args(argv)
     try:
         pools = read_pools(args.pools)
@@ -453,6 +474,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
             print("admission: cannot read the marks (%s), which is no "
                   "answer: refused" % error, file=stderr)
             return 1
+        if why:
+            print("admission: %s" % why, file=stderr)
+            return 1
+        why = ledger_refusal(args.model,
+                             os.path.expanduser(args.api_ledger))
         if why:
             print("admission: %s" % why, file=stderr)
             return 1

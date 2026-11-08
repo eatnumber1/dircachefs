@@ -1308,7 +1308,7 @@ python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --prior
     [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
     [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON] \
     [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE] \
-    [--deciding]
+    [--deciding] [--api-ledger FILE]
 ```
 
 Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or
@@ -1342,6 +1342,12 @@ pools then stand.
   pace pool with no reading in the last day, or an unreadable file, is no
   answer and refuses
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
+- An `api/MODEL` job (provider `api`) is judged by the pool whose
+  `providers` name `api`: the Anthropic API credit, paced like the others from
+  the Console's reading. It is also refused while the credit ledger
+  (`--api-ledger`, default the ledger of `api_credit.py`) has a poison marker,
+  because a poisoned ledger may count less than was spent. Any other model
+  ignores the marker.
 - A pool with `concurrency` and `providers` keys in `pools.toml` starts a
   job only while fewer jobs run on those providers than the limit; a job's
   provider is the part of its model before the slash.
