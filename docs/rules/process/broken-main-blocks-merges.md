@@ -24,7 +24,8 @@ tools/agents:foreman_test is a host-only unit test sized large, so a
 foreman.py change could merge without it running (found by foreman-4 on
 25.193, 2026-10-26). A docs merge is blocked only when the change reaches a
 red target through the test graph (russ, 2026-10-24: "No, only code changes.",
-superseded by his 2026-11-01 "docs are code"); every merge needs a passing
+superseded by russ's 2026-11-01
+"[docs are code](/docs/rules/process/docs-are-code.md)"); every merge needs a passing
 pre-merge record for its exact tree. While `main` is broken the fix is the
 top priority: a step whose `test_first` was rejected because `main` was red
 is replayed on the fixed `main` and re-checked, never judged unrelated by eye
@@ -52,7 +53,8 @@ through `tools/agents/bazel_gate.py`, on the exact tree that main
 fast-forwards to, so that nothing runs again after the merge. `bazel_gate.py`
 writes a record for the tree when Bazel exits 0 on a clean tree, and
 `merge_lane` refuses a merge without a passing record for the tip's tree
-(every merge, docs included: russ, 2026-11-01: "docs are code"). A hand-picked
+(every merge, docs included: russ, 2026-11-01:
+"[docs are code](/docs/rules/process/docs-are-code.md)"). A hand-picked
 set once missed `//test/qemu:cov_objects_test`, which reads
 `//tools/agents:BUILD.bazel` (found at F207-w2); `premerge_set_test` keeps
 that case. For a merge that changes C++ the record also holds the

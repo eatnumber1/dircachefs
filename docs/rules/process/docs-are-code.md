@@ -24,10 +24,11 @@ thing."
 History. On 2026-11-01 russ ended the docs-only exemptions to the merge
 gate: every merge, docs included, needs a passing pre-merge record for its
 exact tree ([broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md);
-`docs/plan/followups.tsv` row F338, merged 892ec26f). On 2026-11-05 he ended
-the exemption that let nit and docs fixes merge without another review round
+`docs/plan/followups.tsv` row F338, merged 892ec26f). On 2026-11-05 russ
+ended the exemption that let nit and docs fixes merge without another review round
 (russ, 2026-11-05: "Docs are code for agents and it's important to get it
 right since it's so unstructured."; row F369, superseded;
 [reviewed slices](/docs/rules/process/reviewed-slices.md) item 3).
-(Main's decision, 2026-11-07:) an exemption Fagan proposed for changes that
-touch only the ledgers is withdrawn.
+(Main's decision, 2026-11-07, in its message relaying russ's purpose; row
+F652:) an exemption Fagan proposed for changes that touch only the ledgers
+is withdrawn.
