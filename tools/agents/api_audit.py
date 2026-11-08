@@ -36,7 +36,10 @@ matches. A run is counted as unaudited when its route starts
 (note_unaudited), so one that dies before its audit stays counted, and only
 an audit that reads the Console and returns baseline or ok clears the count
 (busy, short and stale keep it); at MAX_UNAUDITED the route refuses, naming
-the last verdict, since a route nothing checks would run on faith. A busy
+the last verdict, since a route nothing checks would run on faith. The usual
+cause is no pause since the last run: an audit or a baseline inside
+LAG_SETTLE_SECONDS of the ledger's newest row is busy (the Console may
+lag), so run `console_balance.py audit` by hand after a pause. A busy
 verdict that never clears is an orphan reservation, a request whose proxy
 died: api_credit.py says how to settle it, and the hand-run audit that
 returns ok is the last step.
@@ -176,6 +179,12 @@ def audit(ledger, start, end, left_micro, read_at):
             return noted(ledger, state, Verdict(
                 "busy", "a request is in flight: not judged"))
         if base is None or base["start"] != fresh["start"]:
+            if not api_credit.quiet(ledger, start, read_at):
+                # A baseline the Console still lags would make the next
+                # drop larger than the ledger's cost: wait for a quiet one.
+                return noted(ledger, state, Verdict(
+                    "busy", "within the ledger's settle time the Console "
+                    "may lag: no baseline yet"))
             return noted(ledger, dict(state, baseline=fresh, short=False,
                                       unaudited=0), Verdict(
                 "baseline", "baseline %s left at %s"
@@ -256,6 +265,8 @@ def refusal(ledger):
         return ("the last %d API runs were not audited against the Console "
                 "(%s): not starting; only `console_balance.py audit` run "
                 "by hand and returning ok clears it, after the cause "
-                "(a settled orphan reservation, a login) is fixed"
-                % (unaudited, why))
+                "(a settled orphan reservation, a login, or a pause of "
+                "%d minutes with no run, after which the ledger is quiet) "
+                "is fixed"
+                % (unaudited, why, api_credit.LAG_SETTLE_SECONDS // 60))
     return None

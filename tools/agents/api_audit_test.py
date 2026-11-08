@@ -203,7 +203,7 @@ class AuditTest(AuditCase):
         self.spend(0.5)
         later = START + datetime.timedelta(days=1)
 
-        verdict = api_audit.audit(self.ledger, later, END, FULL, at(2))
+        verdict = api_audit.audit(self.ledger, later, END, FULL, at(40))
 
         self.assertEqual(verdict.status, "baseline")
 

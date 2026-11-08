@@ -66,8 +66,8 @@ amount, cannot hide a cost or restart the count: what stays unread is
 bounded by UNREAD_MAX_MICRO and mispriced by at most MISPRICE of it. A
 ledger that overcounts (a bound row, or a price above the truth) is safe
 but lossy: the floor keeps it until a quiet reading adds a bound row back,
-and an overpriced non-bound row keeps costing credit until the Console,
-being lower than the floor, takes over at the next reading. The
+and an overpriced non-bound row costs credit for the rest of the window:
+each quiet reading is the floor, which is below the Console. The
 price of the assumption is liveness: under continuous use no reading is
 quiet, and the unread limit then refuses until one is (run
 `console_balance.py read --record` after a pause). If the Console lags
@@ -115,6 +115,7 @@ import json
 import math
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -428,29 +429,34 @@ def measured(path):
             and re.fullmatch(r"\d{4}-\d{2}-\d{2}", LAG_SETTLE_MEASURED)):
         return True
     age = marker_age(path)
-    return age is not None and age <= MEASURING_MAX_SECONDS
+    return age is not None and 0 <= age <= MEASURING_MAX_SECONDS
 
 
 def marker_age(path):
-    """Seconds since the measuring marker beside `path` was made, or None
-    if there is none."""
+    """Seconds since the measuring marker beside `path` was made (negative
+    for one dated in the future), or None if there is no regular file: a
+    symlink would stay fresh whatever it points to."""
     try:
-        return time.time() - os.path.getmtime(path + MEASURING_SUFFIX)
+        made = os.lstat(path + MEASURING_SUFFIX)
     except OSError:
         return None
+    if not stat.S_ISREG(made.st_mode):
+        return None
+    return time.time() - made.st_mtime
 
 
 def unmeasured_text(path):
     """Why `admissible` says "unmeasured", and the way out."""
     marker = path + MEASURING_SUFFIX
     age = marker_age(path)
-    if age is not None:
+    if age is not None or os.path.lexists(marker):
         return (
-            "api/ is closed: the measuring marker %s expired (made %d "
-            "hours ago, valid for %d): remove it, and if the measurement "
-            "run is not finished make a fresh one (api_credit.py, "
-            "LAG_SETTLE_SECONDS)" % (marker, age // 3600,
-                                     MEASURING_MAX_SECONDS // 3600))
+            "api/ is closed: the measuring marker %s is not valid (it "
+            "expired, made more than %d hours ago, or is dated in the "
+            "future, or is not a regular file): remove it, and if the "
+            "measurement run is not finished make a fresh one "
+            "(api_credit.py, LAG_SETTLE_SECONDS)"
+            % (marker, MEASURING_MAX_SECONDS // 3600))
     return (
         "api/ is closed: LAG_SETTLE_SECONDS (api_credit.py) is not measured "
         "yet, and the credit's margin rests on it. For the one measurement "
