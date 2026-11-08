@@ -21,8 +21,6 @@ docs/plan/notes/coverage-branch-underflow-2026-10-09.md 1
 docs/plan/notes/coverage-determinism-2026-10-08.md 3
 docs/plan/notes/coverage-fork-artifacts-2026-10-09.md 2
 docs/plan/notes/formal-coverage-audit-2026-10-09.md 2
-docs/plan/notes/handoff-2026-10-17.md 1
-docs/plan/notes/handoff-2026-10-18.md 1
 docs/plan/notes/kernel-bugs-2026-10-09.md 3
 docs/plan/notes/load-agnostic-tests-2026-10-17.md 3
 docs/plan/notes/passthrough-write-cost-17.2c.md 1

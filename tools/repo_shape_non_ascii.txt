@@ -33,16 +33,10 @@ docs/plan/notes/foreman-prompts-2026-10-23/compaction-probe-claude.md 3
 docs/plan/notes/formal-prior-art-2026-10-07.md 5
 docs/plan/notes/guard-parity-design-2026-11-01.md 2
 docs/plan/notes/guard-parity-research-2026-11-01.md 8
-docs/plan/notes/handoff-2026-10-11.md 2
-docs/plan/notes/handoff-2026-10-17.md 1
-docs/plan/notes/handoff-2026-10-18.md 1
-docs/plan/notes/handoff-2026-10-22.md 2
-docs/plan/notes/handoff-gemini-to-claude-2026-10-16.md 2
 docs/plan/notes/ir-embeddings-survey-2026-11-02.md 3
 docs/plan/notes/kernel-patches.md 1
 docs/plan/notes/lane-containment-model-2026-10-30.md 10
 docs/plan/notes/m0-status-2026-10-23.md 13
-docs/plan/notes/main-handoff-2026-10-31.md 1
 docs/plan/notes/model-quality-calibration-2026-11-04.md 2
 docs/plan/notes/model-trial-2026-10-21/t1-scores.md 14
 docs/plan/notes/p6-rename-tests-design-2026-10-31.md 7
