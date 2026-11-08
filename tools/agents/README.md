@@ -2616,17 +2616,17 @@ The README's shape makes some of it approximate, and the panels say so.
 (`open` shows under waiting on russ), tab-separated, one row per question.
 
 The `questions` section is russ's questions and their answers, read from
-`docs/plan/followups.tsv` (no private tracker). A question is a row whose
-`what` starts with `russ asks (YYYY-MM-DD HH:MM): ` and then the question;
-its owner is who must answer or act. It is answered when its status is
-`done: answered YYYY-MM-DD HH:MM: <answer>`, partial when it is `open:
-partial: <text>`, open otherwise. The section lists the rows newest first,
-each with its state, the time it was answered and the answer. A marked row
-that does not fit fails the collector, which keeps the last good rows (named
-in `stale`) and adds an error line naming the row, so a question is never
-dropped silently (`dashboard.py:questions_from_followups`). It is the
-"Questions for russ" panel; `docs/plan/questions.tsv` still feeds "Waiting on
-russ".
+`docs/plan/followups.tsv` (no private tracker). A question is a row
+whose `what` starts with the marker `russ asks (YYYY-MM-DD HH:MM): ` and
+then the question; its owner is who must answer or act. It is answered when
+its status is `done: answered YYYY-MM-DD HH:MM: <answer>`, partial when the
+status is `open: partial: <text>`, and open otherwise. The section lists
+the rows newest first, each with its state, the time it was answered and
+the answer. A marked row that does not fit fails the collector, which keeps
+the last good rows (named in `stale`) and adds an error line naming the
+row, so a question is never dropped silently
+(`dashboard.py:questions_from_followups`). It is the "Questions for russ"
+panel; `docs/plan/questions.tsv` still feeds "Waiting on russ".
 
 The tests are `//tools/agents:dashboard_test`, over fixtures with an injected
 clock, command runner and fake `/proc` (the page is compared with
