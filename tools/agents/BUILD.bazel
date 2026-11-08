@@ -1319,6 +1319,7 @@ py_binary(
 py_test(
     name = "review_verdict_test",
     size = "small",
+    timeout = "moderate",
     srcs = ["review_verdict_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [

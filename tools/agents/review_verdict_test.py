@@ -976,9 +976,9 @@ class RebasedTest(Repo):
 
 
 class MechanicalCarryTest(Repo):
-    """F738, slice 1: a review is keyed by the delta (the branch's own +/-
-    lines), and a rebase that main's change is independent of needs no
-    record carried by hand."""
+    """A review is keyed by the delta (the branch's own +/- lines, F738),
+    and a rebase that main's change is independent of needs no record
+    carried by hand."""
 
     TEXT = "".join("line %d\n" % n for n in range(1, 21))
 
@@ -1181,6 +1181,61 @@ class MechanicalCarryTest(Repo):
 
         self.assertIsNone(self.carried()[0])
 
+    def test_a_later_style_fix_stops_the_carry_from_an_older_pass(self):
+        # Hamming's Opus round (msg 632): A passed both roles, a rebase B
+        # got a style FIX, main moved again: A must not carry past it.
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        second = self.rebase()
+        self.now = "2026-11-03T12:00:00Z"
+        self.recorded(commit_id=second)
+        self.style(commit_id=second, verdict="FIX")
+        self.move_main("docs/b.txt", 5)
+        self.now = "2026-11-04T12:00:00Z"
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("no review verdict is recorded", problem)
+        self.assertIn("FIX", problem)
+
+    def test_a_record_that_cannot_be_read_stops_the_carry(self):
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        where = os.path.join(self.dashboard, "review", "0" * 40)
+        os.makedirs(where)
+        with open(os.path.join(where, "dcfs-reviewer-1.json"), "w",
+                  encoding="utf-8") as f:
+            f.write("{not json")
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("cannot be read", problem)
+
+    def test_a_record_is_refused_when_git_gives_no_delta(self):
+        with mock.patch.object(review_verdict, "delta_id",
+                               return_value=None):
+            with self.assertRaises(review_verdict.RecordError) as raised:
+                review_verdict.make_entry(
+                    self.repo, self.reviewed, "m", "dcfs-reviewer", "MERGE",
+                    "1", None, "2026-11-02T12:00:00Z", main="main")
+
+        self.assertIn("no delta", str(raised.exception))
+
+    def test_a_mode_change_by_main_is_not_carried_past_far_lines(self):
+        git(self.repo, "checkout", "-q", "main")
+        path = os.path.join(self.repo, "docs/a.txt")
+        os.chmod(path, 0o755)
+        git(self.repo, "add", "docs/a.txt")
+        git(self.repo, "commit", "-q", "-m", "1.5: mode")
+        git(self.repo, "checkout", "-q", "work")
+        self.move_main("docs/a.txt", 1)
+
+        problem, _ = self.carried()
+
+        self.assertIn("mode", problem)
+
     def test_a_different_change_with_the_same_lines_is_not_carried(self):
         # The delta_id is a multiset of +/- lines per file: two edits that
         # swap which line gets which text have the same one and are not the
@@ -1301,14 +1356,18 @@ class MechanicalCarryTest(Repo):
 
     def test_a_record_whose_delta_is_not_that_of_its_commit_is_not_carried(
             self):
+        # A commit on the same base whose delta is another: the record
+        # names a commit it does not describe.
         self.move_main("docs/b.txt", 3)
         self.reviewed_by_both()
-        self.tamper(commit=self.second)
+        other = self.edit("docs/a.txt", 15)
+        git(self.repo, "reset", "-q", "--hard", self.reviewed)
+        self.tamper(commit=other)
 
         problem, _ = review_verdict.judge(self.repo, self.dashboard,
                                           self.rebase(), "main")
 
-        self.assertIn("no review verdict is recorded", problem)
+        self.assertIn("is not the delta its record names", problem)
 
     def test_a_changed_delta_is_not_a_carry(self):
         self.move_main("docs/b.txt", 3)

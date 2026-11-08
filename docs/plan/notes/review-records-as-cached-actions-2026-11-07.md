@@ -1,6 +1,7 @@
 # Review records as cached actions (design, 2026-11-07)
 
-Hopper (tooling). Asked by Main (msgs 583, 602). Design only; no code yet.
+Hopper (tooling). Asked by Main (msgs 583, 602); rulings in msgs 603,
+609 and 629.
 
 ## The problem
 
@@ -26,8 +27,10 @@ A build action is keyed by its inputs and cached, never "carried". A review
 has inputs too. The key is what the reviewer judged, not the commit it sat
 on:
 
-    key   = (delta_id, rules_version, role, model)
-    value = (verdict, round, reviewed, date)
+```text
+key   = (delta_id, rules_version, role, model)
+value = (verdict, round, reviewed, date)
+```
 
 - `delta_id`: the hash of the branch's own change, normalised so a rebase
   does not move it (below).
@@ -42,8 +45,10 @@ is never rewritten, so there is nothing to carry. What replaces "carry" is
 a predicate evaluated when land (or `show`) asks whether the record applies
 to *this* base:
 
-    applies(record, base_now) =
-        independent(record.base, base_now, delta)
+```text
+applies(record, base_now) =
+    independence(record.base, base_now, delta)
+```
 
 where `record.base` is the base the reviewer read. Cache hit: a record with
 the key whose predicate holds. Cache miss: no record, or the predicate fails.
@@ -56,7 +61,7 @@ and prints why it held.
 
 For the branch's commits over its merge base with main, outside nothing:
 
-1. `git diff -U0 --no-renames --binary BASE..TIP`, per file, hunk header
+1. `git diff -U0 --no-renames --text BASE..TIP`, per file, hunk header
    line numbers dropped.
 2. Per file: path, mode, then the sorted `+` and `-` lines (sorted, so
    reordering hunks cannot move it; the multiset is what was reviewed
@@ -90,7 +95,7 @@ Main's change since the reviewed base, and the carry:
   lines (Gray's D1): a small delta read, everywhere. The reviewer reads
   main's change against the delta's lines, not the branch again.
 - It touches a changed line, renames or deletes a file of the delta, changes
-  a file by mode or as a binary, or the rebase conflicts: a miss, a delta
+  a file by mode (on either side), or the rebase conflicts: a miss, a delta
   read of the resolution.
 - The merge of main's change into the reviewed commit is not the branch's
   tree (the delta_id is a multiset of lines, so two edits can share one): a
@@ -124,9 +129,11 @@ Records. One file per record, under `docs/plan/reviews/` in the repository
 in a per-host dashboard directory, invisible to a lane on another host and
 to a reader of the history):
 
-    docs/plan/reviews/<delta_id>/<role>-r<N>.json
-    { delta_id, base, commit, rules_version, model, role,
-      verdict, round, reviewed, date }
+```text
+docs/plan/reviews/<delta_id>/<role>-r<N>.json
+{ delta_id, base, commit, rules_version, model, role,
+  verdict, round, reviewed, date }
+```
 
 `show` and `judge` read the directory for the branch's delta_id; no file is
 ever rewritten (a new round is a new file). Union merges cannot duplicate
@@ -153,10 +160,12 @@ key second.
 
 ## Slices (each test first, each a land)
 
-1. `delta_id` and `independent` in `review_verdict`, pure, tested over
+1. `delta_id` and `independence` in `review_verdict`, pure, tested over
    fixture repositories (every row of the table, Gray's case included),
    `judge` using them beside the tree key. Smallest; fixes the bottleneck
-   alone, since land's regate then needs no carrying for these cases.
+   for `judge` and `show`; land's regate still carries by patch-id until
+   slice 2, so a branch that edits a ledger row is carried by a person's
+   rebase plus `judge`, not by land alone.
 2. land: the regate stops writing carried records (`rebased_entries` goes);
    the refusal of F645 closes. `land_test` cases for each row.
 3. Records as files under `docs/plan/reviews/`, `review_verdict record`

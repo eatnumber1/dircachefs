@@ -156,8 +156,9 @@ def writable_path(directory, entry):
 # The ledgers: a rebase onto a moved main changes the context lines of the
 # rows a branch adds to them, and the patch-id keeps context, so they are
 # compared as rows added (ledger_problem), the rest by patch-id. A ledger is
-# not append-only (a closing step edits a row's status), but a branch that
-# changes or removes a row is never carried. A row's position is ignored.
+# not append-only (a closing step edits a row's status), and the patch-id
+# path never carries a branch that changes or removes a row (the delta carry
+# of F738 does, delta_files). A row's position is ignored.
 LEDGERS = ("docs/plan/followups.tsv", "docs/plan/review-findings.tsv")
 
 # What patch_id says of a change with nothing outside the ledgers.
@@ -398,15 +399,18 @@ def independence(repo, old_base, old_tip, new_base):
     if not shared:
         return "no shared file", None
     for path in shared:
+        if delta[path][0] or moved[path][0]:
+            return None, ("%s has a mode change on one side: a small delta "
+                          "read of main's change is needed" % path)
         if not delta[path][2] or not moved[path][2]:
-            return None, ("%s is changed by both with no line to compare "
-                          "(a mode or a binary change): a small delta read "
-                          "of main's change is needed" % path)
+            return None, ("%s is changed by both with no line to compare: a "
+                          "small delta read of main's change is needed"
+                          % path)
         for mine in delta[path][2]:
             if path in LEDGERS and mine[1] == 0:
-                # Rows added to an append-only ledger commute with whatever
-                # main did to it (the union driver keeps both sides); the
-                # tree check of the carry stands for the merge.
+                # Rows added to a ledger commute with whatever main did to it
+                # (the union driver keeps both sides); the tree check of the
+                # carry stands for the merge.
                 continue
             for theirs in moved[path][2]:
                 a, b = hunk_span(mine), hunk_span(theirs)
@@ -425,16 +429,19 @@ def independence(repo, old_base, old_tip, new_base):
 
 
 def delta_records(directory, delta):
-    """Every record that names `delta`."""
-    found = []
+    """(every readable record whose `delta_id` is `delta`, how many files
+    under the record directory cannot be read as a record): an unreadable
+    file may be a later FIX, so the caller refuses."""
+    found, unreadable = [], 0
     try:
         trees = os.listdir(os.path.join(directory, RECORD_DIR))
     except OSError:
-        return found
+        return found, unreadable
     for tree in trees:
         try:
             names = os.listdir(record_dir(directory, tree))
         except OSError:
+            unreadable += 1
             continue
         for name in names:
             try:
@@ -442,10 +449,13 @@ def delta_records(directory, delta):
                           encoding="utf-8") as f:
                     entry = json.load(f)
             except (OSError, ValueError):
+                unreadable += 1
                 continue
-            if isinstance(entry, dict) and entry.get("delta_id") == delta:
+            if not isinstance(entry, dict):
+                unreadable += 1
+            elif entry.get("delta_id") == delta:
                 found.append(entry)
-    return found
+    return found, unreadable
 
 
 def delta_sources(records):
@@ -462,9 +472,11 @@ def delta_sources(records):
 
 def reproduces(repo, base, new_base, source, commit):
     """Whether main's change `base..new_base` merged into `source` gives
-    exactly the tree of `commit`: the delta_id is a multiset of lines, so
-    two different edits can share one, and the carry stands only for the
-    edit that was read."""
+    exactly the tree of `commit` (git-merge-tree(1), `--write-tree`: exit
+    status 0 for a clean merge, and the first line of stdout is the id of
+    the toplevel tree): the delta_id is a multiset of lines, so two
+    different edits can share one, and the carry stands only for the edit
+    that was read."""
     status, out = git(repo, "merge-tree", "--write-tree", "--merge-base",
                       base, new_base, source)
     return (status == 0 and out.split("\n")[0] ==
@@ -479,13 +491,21 @@ def carry_from(repo, directory, commit, main, seen):
     if found is None:
         return None, None, [], None
     delta, new_base = found
-    records = delta_records(directory, delta)
-    # A deciding round that did not pass, later than a source, ends it:
-    # the delta was read again and found wanting.
-    failed = max(((entry.get("date", ""), entry.get("verdict"))
-                  for entry in records
-                  if entry.get("role") == DECIDING_ROLE and
-                  entry.get("verdict") not in PASSING), default=None)
+    records, unreadable = delta_records(directory, delta)
+    if unreadable:
+        return None, None, [], ("%d file(s) under %s cannot be read as a "
+                                "record (no answer, %s)" % (
+                                    unreadable, RECORD_DIR,
+                                    premerge.NO_ANSWER))
+    # The newest round of a role that did not pass, later than a source,
+    # ends it: the delta was read again and found wanting.
+    newest = {}
+    for entry in records:
+        role = entry.get("role")
+        if role not in newest or entry.get("date", "") > newest[role][0]:
+            newest[role] = (entry.get("date", ""), entry.get("verdict"))
+    failed = max((found for found in newest.values()
+                  if found[1] not in PASSING), default=None)
     reasons = []
     for source, base, date in delta_sources(records):
         if source in seen or base is None or source == commit:
@@ -584,8 +604,13 @@ def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
             "the trailer `%s` is over %d columns, which "
             ".github/ci/commit_subjects.sh refuses: name the model or the "
             "role shorter" % (trailer(entry), MAX_COLUMNS))
-    found = delta_id(repo, main, full) if main is not None else None
-    if found is not None:
+    if main is not None:
+        found = delta_id(repo, main, full)
+        if found is None:
+            raise RecordError(
+                "git gave no delta of %s over %s (no answer, %s): a record "
+                "without one would hide a later round from the carry" % (
+                    commit[:12], main, premerge.NO_ANSWER))
         entry["delta_id"], entry["base"] = found
     return entry
 
