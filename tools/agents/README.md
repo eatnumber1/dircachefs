@@ -189,7 +189,7 @@ and the reason `reader failed`. `liveness_stall` does not read that notice yet
 deciding turns included, on a reading over a day old, so a meter that fails
 for a day defers every Claude coordinator. A refresh that fails skips the unit's
 `ExecStartPost`, so a failed refresh sweeps nothing and writes no notice
-(F750). A later reading clears it.
+(F738). A later reading clears it.
 
 Subcommands (all read the hook JSON from stdin, all exit 0):
 
@@ -1482,6 +1482,26 @@ and that commit's tree has a deciding `MERGE` of the same role: a `FIX`
 whose findings were fixed is a new round on the new tree, never a
 `NITS-FIXED`. These are checked when land and merge_lane judge, not only
 when the record is written.
+
+Mechanical carry (F738, slice 1; the design is
+`docs/plan/notes/review-records-as-cached-actions-2026-11-07.md`). A record
+written with `--main` also names `delta_id` and `base`: the hash of the branch's
+own change (per file, its path, mode lines and the sorted +/- lines of a
+zero-context `git diff`, no line number and no context) and the merge base the
+reviewer read it on. A tree with no record of its own is judged by the records
+that name the same delta on another base, when main's change since that base is
+independent of the delta (`independence`): no file of the delta is touched ("no
+shared file"); a file is touched but no line of the delta's hunks, nor within
+the three context lines ("disjoint hunks"); for every path alike. A
+change of main within the context window is a small delta read, not a carry. The
+carry also needs the merge of main's change into the reviewed commit to be the
+branch's tree (`git merge-tree`); a ledger row edit is part of the delta (F738:
+rows added commute, a changed row needs its neighbours alone); a delta that
+differs, a source that does not pass, a later deciding round that did not
+pass and a record without a `delta_id` (those written before F738) are not
+carried. `show` prints `carried mechanically (ROW) from COMMIT`, so a wrong row
+is visible, and judge's refusal ends with the reasons the carries were
+refused. Land's regate still carries by patch-id first (slice 2 removes it).
 
 A commit after the review makes a new tree, which has no record: the
 verdict is void, as the pre-merge record is. A rebase onto a moved main

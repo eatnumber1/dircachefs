@@ -35,6 +35,7 @@ class Repo(unittest.TestCase):
         self.first = commit(self.repo, "1.2: first", text="1\n")
         self.second = commit(self.repo, "1.2: second", text="2\n")
         self.tree = self.tree_of(self.second)
+        self.now = "2026-11-02T12:00:00Z"
 
     def tree_of(self, rev):
         return git(self.repo, "rev-parse", rev + "^{tree}")
@@ -43,7 +44,7 @@ class Repo(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         code = review_verdict.main(
             argv, environ={"DCFS_DASHBOARD_DIR": self.dashboard},
-            stdout=out, stderr=err, now=lambda: "2026-11-02T12:00:00Z")
+            stdout=out, stderr=err, now=lambda: self.now)
         return code, out.getvalue(), err.getvalue()
 
     def record(self, *extra, commit_id=None, model=OPUS, role=REVIEWER,
@@ -52,7 +53,7 @@ class Repo(unittest.TestCase):
             ["record", "--repo", self.repo,
              "--commit", commit_id or self.second, "--model", model,
              "--role", role, "--verdict", verdict, "--round", round_number,
-             *extra])
+             "--main", "main", *extra])
 
     def recorded(self, *extra, **kwargs):
         code, _, err = self.record(*extra, **kwargs)
@@ -88,7 +89,10 @@ class RecordTest(Repo):
             "tree": self.tree, "commit": self.second,
             "reviewed": self.second, "rebased_from": None, "model": OPUS,
             "role": REVIEWER, "verdict": "MERGE", "round": 1,
-            "date": "2026-11-02T12:00:00Z"})
+            "date": "2026-11-02T12:00:00Z",
+            "delta_id": review_verdict.delta_id(
+                self.repo, "main", self.second)[0],
+            "base": git(self.repo, "rev-parse", "main")})
 
     def test_a_short_commit_id_is_resolved_to_the_full_one(self):
         self.recorded(commit_id=self.second[:12])
@@ -969,6 +973,397 @@ class RebasedTest(Repo):
         problem, _ = self.judge(self.rebased)
 
         self.assertIn("rebased from %s" % self.second[:12], problem)
+
+
+class MechanicalCarryTest(Repo):
+    """F738, slice 1: a review is keyed by the delta (the branch's own +/-
+    lines), and a rebase that main's change is independent of needs no
+    record carried by hand."""
+
+    TEXT = "".join("line %d\n" % n for n in range(1, 21))
+
+    def setUp(self):
+        super().setUp()
+        git(self.repo, "checkout", "-q", "main")
+        for name in ("docs/a.txt", "formal/m.tla"):
+            commit(self.repo, "1.3: " + name, name=name, text=self.TEXT)
+        git(self.repo, "checkout", "-q", "-b", "work")
+        self.reviewed = self.edit("docs/a.txt", 10)
+        self.old_tree = self.tree_of(self.reviewed)
+
+    def edit(self, name, line, text="changed\n"):
+        lines = self.TEXT.splitlines(keepends=True)
+        lines[line - 1] = text
+        return commit(self.repo, "1.4: edit", name=name, text="".join(lines))
+
+    def move_main(self, name, line, text="main's\n"):
+        git(self.repo, "checkout", "-q", "main")
+        tip = commit(self.repo, "1.5: main moves", name=name,
+                     text=self.main_text(name, line, text))
+        git(self.repo, "checkout", "-q", "work")
+        return tip
+
+    def main_text(self, name, line, text):
+        lines = self.TEXT.splitlines(keepends=True)
+        lines[line - 1] = text
+        return "".join(lines)
+
+    def rebase(self):
+        git(self.repo, "rebase", "-q", "main")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def reviewed_by_both(self):
+        self.recorded(commit_id=self.reviewed)
+        self.style(commit_id=self.reviewed)
+
+    def test_a_record_names_the_delta_and_the_base_it_was_read_on(self):
+        self.recorded(commit_id=self.reviewed)
+
+        entry = self.read_entry(tree=self.old_tree)
+        found = review_verdict.delta_id(self.repo, "main", self.reviewed)
+        self.assertEqual(found[1], git(self.repo, "rev-parse", "main"))
+        self.assertEqual((entry["delta_id"], entry["base"]), found)
+
+    def test_the_delta_id_ignores_context_and_sees_a_changed_line(self):
+        before = review_verdict.delta_id(self.repo, "main", self.reviewed)
+        self.move_main("docs/a.txt", 8)
+        after = self.rebase()
+        again = review_verdict.delta_id(self.repo, "main", after)
+        # The context moved, the patch-id with it, and the delta did not.
+        self.assertNotEqual(
+            review_verdict.patch_id(self.repo, "main", self.reviewed),
+            review_verdict.patch_id(self.repo, "main", after))
+        self.assertEqual(before[0], again[0])
+        other = self.edit("docs/a.txt", 10, "something else\n")
+        self.assertNotEqual(
+            before[0], review_verdict.delta_id(self.repo, "main", other)[0])
+
+    def carried(self):
+        self.reviewed_by_both()
+        return review_verdict.judge(self.repo, self.dashboard, self.rebase(),
+                                    "main")
+
+    def test_a_move_of_other_files_is_a_mechanical_carry(self):
+        self.move_main("docs/b.txt", 3)
+
+        self.assertEqual(self.carried()[0], None)
+        row, source = review_verdict.mechanical_carry(
+            self.repo, self.dashboard, "HEAD", "main")
+        self.assertEqual((row, source), ("no shared file", self.reviewed))
+
+    def test_a_move_of_far_lines_of_the_same_file_is_a_carry(self):
+        self.move_main("docs/a.txt", 1)
+
+        self.assertEqual(self.carried()[0], None)
+        row, _ = review_verdict.mechanical_carry(
+            self.repo, self.dashboard, "HEAD", "main")
+        self.assertEqual(row, "disjoint hunks")
+
+    def test_a_move_into_the_context_window_is_a_delta_read(self):
+        # Gray's D1, 2026-11-07, and Main's ruling (msg 609, russ: one bar
+        # for all code): main's change lands within the delta's context
+        # window, so the reviewer reads main's change against the delta's
+        # lines, not the branch again. Not a mechanical carry.
+        self.move_main("docs/a.txt", 8)
+
+        problem, _ = self.carried()
+
+        self.assertIn("no review verdict is recorded", problem)
+        self.assertIn("context window", problem)
+        self.assertEqual(review_verdict.mechanical_carry(
+            self.repo, self.dashboard, "HEAD", "main")[0], None)
+
+    def test_a_move_next_to_the_delta_is_a_delta_read_too(self):
+        tip = self.move_main("docs/a.txt", 11)
+
+        why = review_verdict.independence(
+            self.repo, git(self.repo, "merge-base", "main", self.reviewed),
+            self.reviewed, tip)
+
+        self.assertEqual(why[0], None)
+        self.assertIn("context window", why[1])
+
+    def test_a_move_of_a_changed_line_is_not_a_carry(self):
+        tip = self.move_main("docs/a.txt", 10)
+
+        why = review_verdict.independence(
+            self.repo, git(self.repo, "merge-base", "main", self.reviewed),
+            self.reviewed, tip)
+
+        self.assertEqual(why[0], None)
+        self.assertIn("changes lines 10 of docs/a.txt", why[1])
+
+    def test_a_protocol_file_has_the_same_bar_as_any_other(self):
+        # russ, 2026-11-07: "I want a high quality bar everywhere": the
+        # rows do not depend on the path. Far from the delta it is a carry
+        # (rows 1 and 2), within its context window a delta read.
+        self.edit("formal/m.tla", 10)
+        self.reviewed = git(self.repo, "rev-parse", "HEAD")
+        self.move_main("formal/m.tla", 1)
+
+        self.assertIsNone(self.carried()[0])
+        self.assertEqual(review_verdict.mechanical_carry(
+            self.repo, self.dashboard, "HEAD", "main")[0], "disjoint hunks")
+
+    def test_a_protocol_file_moved_near_the_delta_is_a_delta_read(self):
+        self.edit("formal/m.tla", 10)
+        self.reviewed = git(self.repo, "rev-parse", "HEAD")
+        self.move_main("formal/m.tla", 13)
+
+        problem, _ = self.carried()
+
+        self.assertIn("context window", problem)
+
+    def test_a_move_of_other_files_carries_a_protocol_change_too(self):
+        self.edit("formal/m.tla", 10)
+        self.reviewed = git(self.repo, "rev-parse", "HEAD")
+        self.move_main("docs/b.txt", 1)
+
+        self.assertIsNone(self.carried()[0])
+
+    ROWS = ["F%d\t2026-11-08\tx\ty\tz\topen\n" % n for n in range(1, 21)]
+
+    def ledger_edit(self, rows, name=LEDGER):
+        return commit(self.repo, "1.4: ledger", name=name,
+                      text="".join(rows))
+
+    def ledger_branch(self):
+        """main has the ledger; `work` (reviewed) edits the row of F3."""
+        git(self.repo, "checkout", "-q", "main")
+        self.ledger_edit(self.ROWS)
+        git(self.repo, "checkout", "-q", "-B", "work")
+        rows = list(self.ROWS)
+        rows[2] = rows[2].replace("open", "done: it landed")
+        self.reviewed = self.ledger_edit(rows)
+        self.old_tree = self.tree_of(self.reviewed)
+
+    def test_a_ledger_row_edit_is_carried_past_main_adding_rows(self):
+        # Main, msg 629 (F738): a branch that edits a ledger row lost a full
+        # Opus and Argon round each time main moved. The edit is part of
+        # the delta like any other line.
+        self.ledger_branch()
+        git(self.repo, "checkout", "-q", "main")
+        self.ledger_edit(self.ROWS + ["F21\t2026-11-08\tx\ty\tz\topen\n"])
+        git(self.repo, "checkout", "-q", "work")
+
+        self.assertIsNone(self.carried()[0])
+        self.assertEqual(review_verdict.mechanical_carry(
+            self.repo, self.dashboard, "HEAD", "main")[0], "disjoint hunks")
+
+    def test_a_ledger_row_edit_is_not_carried_past_an_edit_of_a_neighbour(
+            self):
+        self.ledger_branch()
+        git(self.repo, "checkout", "-q", "main")
+        rows = list(self.ROWS)
+        rows[4] = rows[4].replace("open", "done")
+        self.ledger_edit(rows)
+        git(self.repo, "checkout", "-q", "work")
+
+        problem, _ = self.carried()
+
+        self.assertIn("context window", problem)
+
+    def test_rows_added_at_the_end_are_carried_past_main_adding_rows(self):
+        git(self.repo, "checkout", "-q", "main")
+        write_union = os.path.join(self.repo, ".gitattributes")
+        with open(write_union, "w", encoding="utf-8") as f:
+            f.write("%s merge=union\n" % LEDGER)
+        git(self.repo, "add", ".gitattributes")
+        git(self.repo, "commit", "-q", "-m", "1.3: union")
+        self.ledger_edit(self.ROWS)
+        git(self.repo, "checkout", "-q", "-B", "work")
+        self.reviewed = self.ledger_edit(
+            self.ROWS + ["F22\t2026-11-08\tx\ty\tz\topen\n"])
+        self.old_tree = self.tree_of(self.reviewed)
+        git(self.repo, "checkout", "-q", "main")
+        self.ledger_edit(self.ROWS + ["F21\t2026-11-08\tx\ty\tz\topen\n"])
+        git(self.repo, "checkout", "-q", "work")
+
+        self.assertIsNone(self.carried()[0])
+
+    def test_a_different_change_with_the_same_lines_is_not_carried(self):
+        # The delta_id is a multiset of +/- lines per file: two edits that
+        # swap which line gets which text have the same one and are not the
+        # same change. The carry must reproduce the branch's own tree.
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "checkout", "-q", "-b", "first")
+        lines = self.TEXT.splitlines(keepends=True)
+        lines[9], lines[11] = "other\n", "changed\n"
+        reviewed = commit(self.repo, "1.4: edit", name="docs/a.txt",
+                          text="".join(lines))
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "checkout", "-q", "-b", "swapped")
+        lines[9], lines[11] = "changed\n", "other\n"
+        swapped = commit(self.repo, "1.4: edit", name="docs/a.txt",
+                         text="".join(lines))
+        self.assertEqual(
+            review_verdict.delta_id(self.repo, "main", reviewed),
+            review_verdict.delta_id(self.repo, "main", swapped))
+        self.recorded(commit_id=reviewed)
+        self.style(commit_id=reviewed)
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard, swapped,
+                                          "main")
+
+        self.assertIn("no review verdict is recorded", problem)
+        self.assertIn("does not reproduce", problem)
+
+    def test_a_removed_line_that_starts_with_dashes_is_part_of_the_delta(
+            self):
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, "1.3: sql", name="docs/q.sql",
+               text="-- one\n-- two\nselect 1;\n")
+        ids = []
+        for line in ("-- one\n", "-- two\n"):
+            git(self.repo, "checkout", "-q", "-B", "q", "main")
+            kept = "-- two\n" if line == "-- one\n" else "-- one\n"
+            tip = commit(self.repo, "1.4: sql", name="docs/q.sql",
+                         text=kept + "select 1;\n")
+            ids.append(review_verdict.delta_id(self.repo, "main", tip)[0])
+        self.assertNotEqual(*ids)
+
+    def test_a_path_git_quotes_is_no_delta(self):
+        # A header git writes quoted would file its lines under the file
+        # before it: no answer, never a guess.
+        git(self.repo, "checkout", "-q", "main")
+        tip = commit(self.repo, "1.3: tab", name="docs/a\tb.txt", text="x\n")
+        git(self.repo, "checkout", "-q", "-B", "q", "main~1")
+
+        self.assertIsNone(review_verdict.delta_id(self.repo, "main~1", tip))
+
+    def test_a_git_that_fails_gives_no_delta(self):
+        with mock.patch.object(review_verdict, "git_bytes",
+                               return_value=(128, b"")):
+            self.assertIsNone(review_verdict.delta_id(
+                self.repo, "main", self.reviewed))
+
+    def test_a_newer_verdict_that_does_not_pass_stops_the_carry(self):
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        second = self.rebase()
+        self.now = "2026-11-03T12:00:00Z"
+        self.recorded(commit_id=second, verdict="FIX")
+        self.style(commit_id=second)
+        self.move_main("docs/b.txt", 5)
+        self.now = "2026-11-04T12:00:00Z"
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("no review verdict is recorded", problem)
+        self.assertIn("FIX", problem)
+
+    def test_a_rebased_record_names_the_delta_on_its_new_base(self):
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        new = self.rebase()
+        code, _, err = self.run_main(
+            ["record", "--repo", self.repo, "--main", "main", "--commit",
+             new, "--rebased-from", self.reviewed])
+        self.assertEqual((code, err), (0, ""))
+
+        entry = self.read_entry(tree=self.tree_of(new))
+
+        self.assertEqual(entry["base"], git(self.repo, "rev-parse", "main"))
+        self.assertNotEqual(entry["base"], git(self.repo, "rev-parse",
+                                               self.reviewed + "~1"))
+
+    def tamper(self, **fields):
+        """Rewrites every record of the reviewed tree with `fields`."""
+        where = os.path.join(self.dashboard, "review", self.old_tree)
+        for name in os.listdir(where):
+            path = os.path.join(where, name)
+            with open(path, encoding="utf-8") as f:
+                entry = json.load(f)
+            entry.update(fields)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(entry, f)
+
+    def test_a_record_whose_base_is_not_a_commit_is_not_carried(self):
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        self.tamper(base="0123456789abcdef0123456789abcdef01234567")
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("is no commit of the checkout", problem)
+
+    def test_a_record_whose_base_is_not_behind_main_is_not_carried(self):
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        self.tamper(base=self.second)
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("is not behind this one", problem)
+
+    def test_a_record_whose_delta_is_not_that_of_its_commit_is_not_carried(
+            self):
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        self.tamper(commit=self.second)
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("no review verdict is recorded", problem)
+
+    def test_a_changed_delta_is_not_a_carry(self):
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        self.rebase()
+        self.edit("docs/a.txt", 15)
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard, "HEAD",
+                                          "main")
+
+        self.assertIn("no review verdict is recorded", problem)
+
+    def test_a_record_without_a_delta_is_not_carried(self):
+        self.reviewed_by_both()
+        for entry_dir in os.listdir(os.path.join(self.dashboard, "review")):
+            for name in os.listdir(
+                    os.path.join(self.dashboard, "review", entry_dir)):
+                path = os.path.join(self.dashboard, "review", entry_dir, name)
+                with open(path, encoding="utf-8") as f:
+                    entry = json.load(f)
+                for key in ("delta_id", "base"):
+                    entry.pop(key)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(entry, f)
+        self.move_main("docs/b.txt", 3)
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("no review verdict is recorded", problem)
+
+    def test_a_source_that_does_not_pass_is_not_carried(self):
+        self.recorded(commit_id=self.reviewed, verdict="FIX")
+        self.style(commit_id=self.reviewed)
+        self.move_main("docs/b.txt", 3)
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("no review verdict is recorded", problem)
+
+    def test_show_says_which_row_held_and_whose_review_it_is(self):
+        self.move_main("docs/a.txt", 1)
+        self.reviewed_by_both()
+        self.rebase()
+        out, err = io.StringIO(), io.StringIO()
+
+        code = review_verdict.main(
+            ["show", "--repo", self.repo, "--main", "main", "--commit",
+             "HEAD"], environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+            stdout=out, stderr=err)
+
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn("carried mechanically (disjoint hunks) from %s"
+                      % self.reviewed[:12], out.getvalue())
 
 
 class TrailersTest(Repo):

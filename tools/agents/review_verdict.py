@@ -16,11 +16,13 @@ has none that passes (judge), and land writes the Reviewed-By trailers of
 the records, never of text a foreman types, on the branch's tip
 (with_trailers). A later commit changes the tree, so it voids the verdict as
 it voids the pre-merge record; a rebase that keeps the patch carries it
-(--rebased-from).
+(--rebased-from), and one that main's change is independent of (a record
+names its delta_id and base) needs no record at all (mechanical_carry).
 """
 
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -283,9 +285,258 @@ def ledger_changed(repo, main, commit):
         ledger_rows(repo, main, commit, path) for path in LEDGERS))
 
 
+# F738 (docs/plan/notes/review-records-as-cached-actions-2026-11-07.md): a
+# review is of the delta, the branch's own +/- lines, whatever base it sits
+# on. delta_id names the delta; independence says whether main's change since
+# the base the reviewer read cannot have changed what the reviewer judged.
+HUNK_HEADER = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
+# git's default context window: the lines around a change that a reader of
+# the diff sees.
+CONTEXT_LINES = 3
+# The header lines of a file's diff that are part of its delta.
+FILE_HEADERS = (b"old mode ", b"new mode ", b"new file mode ",
+                b"deleted file mode ")
+
+
+def delta_files(repo, base, tip):
+    """{path: (its header lines, its +/- lines in order, its hunks as
+    (first old line, old line count))} of `tip` over `base`; None when git
+    gives no answer. A row of a ledger is a line like any other (F738)."""
+    status, diff = git_bytes(
+        repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+        "--text", "--no-renames", "--unified=0", base, tip, "--", ".")
+    if status != 0:
+        return None
+    files, current = {}, None
+    for line in diff.split(b"\n")[:-1] if diff else []:
+        if line.startswith(b"diff --git "):
+            # A path git quotes (a tab, a newline, a quote) has no parse
+            # here, and its lines would be filed under the file before it:
+            # no answer.
+            if not line.startswith(b"diff --git a/"):
+                return None
+            rest = line[len(b"diff --git a/"):]
+            current = rest[:(len(rest) - len(b" b/")) // 2].decode(
+                "utf-8", "replace")
+            files[current] = ([], [], [])
+        elif current is None:
+            return None
+        elif line.startswith(b"@@ "):
+            found = HUNK_HEADER.match(line)
+            if found is None:
+                return None
+            count = 1 if found.group(2) is None else int(found.group(2))
+            files[current][2].append((int(found.group(1)), count))
+        elif files[current][2]:
+            # Inside a hunk every line is the file's: a removed line
+            # `-- x` begins with `--- ` too. `\ No newline` belongs to the
+            # line before it.
+            if line.startswith(b"\\") and files[current][1]:
+                files[current][1][-1] += b"\n" + line
+            elif line.startswith((b"+", b"-")):
+                files[current][1].append(line)
+        elif line.startswith(FILE_HEADERS):
+            files[current][0].append(line)
+    return files
+
+
+def delta_id(repo, main, commit):
+    """(the id of the delta `commit` makes over its merge base with `main`,
+    that merge base), or None when git gives no answer. The id hashes, per
+    file in path order, the path, the mode lines and the +/- lines sorted:
+    no line number and no context, which are the base's and not the
+    branch's."""
+    status, base = git(repo, "merge-base", main, commit)
+    if status != 0:
+        return None
+    files = delta_files(repo, base, commit)
+    if files is None:
+        return None
+    return files_hash(files), base
+
+
+def files_hash(files):
+    """The id of delta_files' answer."""
+    digest = hashlib.sha256()
+    for path in sorted(files):
+        headers, changes, _ = files[path]
+        for part in (path.encode("utf-8"), *headers, *sorted(changes)):
+            digest.update(len(part).to_bytes(8, "big") + part)
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def hunk_span(hunk):
+    """The old-side lines a hunk covers as (first, last); an insertion is a
+    point between two lines."""
+    start, count = hunk
+    return (start, start + count - 1) if count else (start + .5, start + .5)
+
+
+def lines_named(hunks):
+    """The old-side lines of `hunks`, as a person reads them."""
+    return ", ".join(
+        "%d" % h[0] if h[1] <= 1 else "%d-%d" % (h[0], h[0] + h[1] - 1)
+        for h in hunks)
+
+
+def independence(repo, old_base, old_tip, new_base):
+    """(the row that holds, None) or (None, why not): whether main's change
+    `old_base..new_base` is independent of the delta of `old_tip` over
+    `old_base`, so that a review of the delta stands on `new_base`, whatever
+    the path (russ, 2026-11-07: one bar for all code).
+    "no shared file": main touches no file of the delta. "disjoint hunks":
+    it touches a file but none of the delta's lines, nor within
+    CONTEXT_LINES of them. Otherwise none: main's change is in the delta's
+    lines or its context window and a person reads it against the delta."""
+    delta = delta_files(repo, old_base, old_tip)
+    moved = delta_files(repo, old_base, new_base)
+    if delta is None or moved is None:
+        return None, ("git gave no diff of the delta or of main's change "
+                      "(no answer, %s)" % premerge.NO_ANSWER)
+    shared = sorted(set(delta) & set(moved))
+    if not shared:
+        return "no shared file", None
+    for path in shared:
+        if not delta[path][2] or not moved[path][2]:
+            return None, ("%s is changed by both with no line to compare "
+                          "(a mode or a binary change): a small delta read "
+                          "of main's change is needed" % path)
+        for mine in delta[path][2]:
+            if path in LEDGERS and mine[1] == 0:
+                # Rows added to an append-only ledger commute with whatever
+                # main did to it (the union driver keeps both sides); the
+                # tree check of the carry stands for the merge.
+                continue
+            for theirs in moved[path][2]:
+                a, b = hunk_span(mine), hunk_span(theirs)
+                gap = max(b[0] - a[1], a[0] - b[1])
+                if gap <= 0:
+                    return None, ("main changes lines %s of %s, which the "
+                                  "delta changes: a small delta read of "
+                                  "main's change is needed" % (
+                                      lines_named([theirs]), path))
+                if gap <= CONTEXT_LINES:
+                    return None, ("main changes lines %s of %s, in the "
+                                  "context window of the delta: a small "
+                                  "delta read of main's change is needed"
+                                  % (lines_named([theirs]), path))
+    return "disjoint hunks", None
+
+
+def delta_records(directory, delta):
+    """Every record that names `delta`."""
+    found = []
+    try:
+        trees = os.listdir(os.path.join(directory, RECORD_DIR))
+    except OSError:
+        return found
+    for tree in trees:
+        try:
+            names = os.listdir(record_dir(directory, tree))
+        except OSError:
+            continue
+        for name in names:
+            try:
+                with open(os.path.join(record_dir(directory, tree), name),
+                          encoding="utf-8") as f:
+                    entry = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if isinstance(entry, dict) and entry.get("delta_id") == delta:
+                found.append(entry)
+    return found
+
+
+def delta_sources(records):
+    """The (commit, base, date) of `records`, newest first, one per
+    commit."""
+    found = {}
+    for entry in records:
+        key = entry.get("commit")
+        known = found.get(key)
+        if known is None or entry.get("date", "") > known[2]:
+            found[key] = (key, entry.get("base"), entry.get("date", ""))
+    return sorted(found.values(), key=lambda source: source[2], reverse=True)
+
+
+def reproduces(repo, base, new_base, source, commit):
+    """Whether main's change `base..new_base` merged into `source` gives
+    exactly the tree of `commit`: the delta_id is a multiset of lines, so
+    two different edits can share one, and the carry stands only for the
+    edit that was read."""
+    status, out = git(repo, "merge-tree", "--write-tree", "--merge-base",
+                      base, new_base, source)
+    return (status == 0 and out.split("\n")[0] ==
+            resolve(repo, commit, "tree"))
+
+
+def carry_from(repo, directory, commit, main, seen):
+    """(row, source commit, trailers, None) when the verdicts recorded for
+    the same delta on another base stand for `commit`, else (None, None, [],
+    why not or None when no record names the delta)."""
+    found = delta_id(repo, main, commit)
+    if found is None:
+        return None, None, [], None
+    delta, new_base = found
+    records = delta_records(directory, delta)
+    # A deciding round that did not pass, later than a source, ends it:
+    # the delta was read again and found wanting.
+    failed = max(((entry.get("date", ""), entry.get("verdict"))
+                  for entry in records
+                  if entry.get("role") == DECIDING_ROLE and
+                  entry.get("verdict") not in PASSING), default=None)
+    reasons = []
+    for source, base, date in delta_sources(records):
+        if source in seen or base is None or source == commit:
+            continue
+        label = (source or "?")[:12]
+        if failed is not None and date < failed[0]:
+            reasons.append("a later round of the delta was %s, after %s" %
+                           (failed[1], label))
+            continue
+        if resolve(repo, source, "commit") is None or resolve(
+                repo, base, "commit") is None:
+            reasons.append("%s or its base is no commit of the checkout"
+                           % label)
+            continue
+        if not is_ancestor(repo, base, new_base) or not is_ancestor(
+                repo, base, source):
+            reasons.append("the base of %s is not behind this one" % label)
+            continue
+        files = delta_files(repo, base, source)
+        if files is None or files_hash(files) != delta:
+            reasons.append("%s is not the delta its record names" % label)
+            continue
+        row, why = independence(repo, base, source, new_base)
+        if row is None:
+            reasons.append("from %s: %s" % (label, why))
+            continue
+        if not reproduces(repo, base, new_base, source, commit):
+            reasons.append("main's change merged into %s does not "
+                           "reproduce this tree" % label)
+            continue
+        problem, trailers = judge(repo, directory, source, main,
+                                  seen | {commit})
+        if problem is not None:
+            reasons.append("from %s: %s" % (label, problem))
+            continue
+        return row, source, trailers, None
+    return None, None, [], "; ".join(reasons) or None
+
+
+def mechanical_carry(repo, directory, commit, main):
+    """(the row, the source commit) or (None, why not)."""
+    row, source, _, why = carry_from(repo, directory, commit, main,
+                                     frozenset())
+    return (row, source) if row is not None else (None, why)
+
+
 def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
-               date):
-    """The record of one round, checked; RecordError says what is wrong."""
+               date, main=None):
+    """The record of one round, checked; RecordError says what is wrong.
+    With `main` it names the delta of the commit and its base (delta_id), so
+    that a rebase main's change is independent of needs no record carried."""
     if not COMMIT_ID.match(commit):
         raise RecordError(
             "--commit %s: name the commit the reviewer read by its id (as "
@@ -333,6 +584,9 @@ def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
             "the trailer `%s` is over %d columns, which "
             ".github/ci/commit_subjects.sh refuses: name the model or the "
             "role shorter" % (trailer(entry), MAX_COLUMNS))
+    found = delta_id(repo, main, full) if main is not None else None
+    if found is not None:
+        entry["delta_id"], entry["base"] = found
     return entry
 
 
@@ -359,7 +613,12 @@ def rebased_entries(repo, directory, commit, old, main, date):
         problem, _ = judge(repo, directory, old, main)
     if problem is not None:
         raise RecordError("--rebased-from %s: %s" % (old[:12], problem))
-    return [dict(entry, tree=tree, commit=new, rebased_from=old, date=date)
+    moved = {}
+    found = delta_id(repo, main, new)
+    if found is not None:
+        moved = {"delta_id": found[0], "base": found[1]}
+    return [dict(entry, tree=tree, commit=new, rebased_from=old, date=date,
+                 **moved)
             for entry in read_entries(directory, old_tree)]
 
 
@@ -506,6 +765,15 @@ def judge(repo, directory, commit, main, seen=frozenset()):
                                    entries, seen | {commit})
     except RecordError as error:
         return str(error), []
+    if problem is not None and not entries:
+        # No verdict of this tree: the verdicts of the same delta on another
+        # base stand when main's change is independent of it (F738).
+        _, _, trailers, why = carry_from(repo, directory, commit, main,
+                                         seen | {commit})
+        if trailers:
+            return None, trailers
+        if why:
+            problem += "; no mechanical carry: " + why
     if problem is not None:
         return problem, []
     roles = rounds_by_role(entries)
@@ -725,7 +993,8 @@ def entries_to_record(repo, args, directory, now):
     if missing:
         raise RecordError("a round's record needs %s" % ", ".join(missing))
     return [make_entry(repo, args.commit, args.model, args.role,
-                       args.verdict, args.round, args.reviewed, now())]
+                       args.verdict, args.round, args.reviewed, now(),
+                       args.main)]
 
 
 def cmd_record(args, environ, stdout, stderr, now):
@@ -766,8 +1035,19 @@ def cmd_show(args, environ, stdout, stderr):
     if problem is not None:
         stderr.write("review_verdict: %s\n" % problem)
         return 1
+    tree = resolve(repo, commit, "tree")
+    try:
+        own = read_entries(premerge.dashboard_dir(environ), tree)
+    except RecordError:
+        own = []
+    if not own:
+        row, source, _, _ = carry_from(
+            repo, premerge.dashboard_dir(environ), commit, args.main,
+            frozenset())
+        stdout.write("carried mechanically (%s) from %s\n" % (
+            row, (source or "")[:12]))
     stdout.write("tree %s may merge; land writes:\n%s\n" % (
-        resolve(repo, commit, "tree"), "\n".join(trailers)))
+        tree, "\n".join(trailers)))
     return 0
 
 
