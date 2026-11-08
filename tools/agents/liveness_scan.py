@@ -17,6 +17,7 @@ import argparse
 import collections
 import ctypes
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -485,6 +486,18 @@ def imported_modules(script):
                                    re.MULTILINE):
                 todo.append(os.path.join(directory, name + ".py"))
     return found
+
+
+def code_identity(script):
+    """A short digest of SCRIPT and the sibling modules it imports (their
+    names and bytes, not their paths or times): the same for the same code
+    wherever it lies, and not for a changed module."""
+    digest = hashlib.sha256()
+    for path in sorted(imported_modules(script)):
+        digest.update(os.path.basename(path).encode() + b"\0")
+        with open(path, "rb") as f:
+            digest.update(f.read() + b"\0")
+    return digest.hexdigest()[:12]
 
 
 def main_copy(path):

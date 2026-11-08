@@ -2940,10 +2940,11 @@ python3 -I tools/agents/foreman_session.py [--deciding] STATE [MESSAGE]
   `liveness_scan.main_copy` with the liveness scan), and a drainer that a lane
   copy started re-executes main's file before its next batch of turns, with
   the same STATE and lock descriptor (`execv` keeps the flock), and writes
-  `reload: <old path> -> <main path>` to STATE.drain.log. A drainer already on
-  main's file from before main changed has the same path and does not reload:
-  its start time survives `execve`, so the scan's P2 for it clears only on a
-  restart (the roll-over).
+  `reload: <old path> -> <main path>` to STATE.drain.log. A drainer logs
+  `code: <identity> <path>` when it starts (the identity is a digest of the
+  file and the modules it imports, `liveness_scan.code_identity`), and one on
+  main's own file re-executes it too when main's identity changes, logging
+  `reload: code <old> -> <new>`.
 - Admission judges each batch the drainer starts a turn for (F531); turns
   streamed into a running CLI (`LiveFeed`) are not asked. Before it writes the
   mark the drainer asks `admission.py check --model M --priority 3`, `M` being

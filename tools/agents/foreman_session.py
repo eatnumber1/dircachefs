@@ -364,6 +364,9 @@ def interactive(files):
 # The file this code was loaded from, a name so that a test can stand
 # another file in its place.
 SCRIPT = os.path.realpath(__file__)
+# The identity of the code this process loaded (liveness_scan.code_identity),
+# taken at load: a change of the files afterwards is a change to reload.
+CODE = liveness_scan.code_identity(SCRIPT)
 
 
 def main_script(script):
@@ -496,14 +499,19 @@ def reload_from_main(files, lock, bins):
     446): pass_fds cleared the flag in a spawned drainer, and
     os.set_inheritable (the os module docs) makes sure of it.
 
-    Scope: a drainer already running main's file, from before main's files
-    changed, has the same path and does not reload; its start time survives
-    execve, so a reload would not clear the liveness scan's P2 for it
-    either. Only a restart (the roll-over) does."""
+    A drainer on main's own file reloads too when the identity of main's
+    files (liveness_scan.code_identity) differs from the one it loaded. The
+    scan's P2 still compares start time with mtime, which a reload cannot
+    clear (the start time survives execve); comparing identities is the
+    next slice."""
     main = main_script(SCRIPT)
-    if main == SCRIPT:
-        return
-    report(f"reload: {SCRIPT} -> {main}")
+    if main != SCRIPT:
+        report(f"reload: {SCRIPT} -> {main}")
+    else:
+        now = liveness_scan.code_identity(main)
+        if now == CODE:
+            return
+        report(f"reload: code {CODE} -> {now}")
     os.set_inheritable(lock, True)
     os.execv(sys.executable, drainer_argv(main, files, lock, bins))
 
@@ -514,6 +522,7 @@ def drain(files, lock, environ, bins):
     Retry)."""
     unread = set()
     reported = set()
+    report(f"code: {CODE} {SCRIPT}")
     while lock is not None:
         reload_from_main(files, lock, bins)
         drain_held(files, environ, bins, unread, reported)
