@@ -49,7 +49,7 @@ import api_credit
 
 AUDIT_SUFFIX = ".audit"
 # One cent in micro-dollars, the Console's resolution.
-CENT_MICRO = 10_000
+CENT_MICRO = api_credit.CENT_MICRO
 # Chosen: three runs without a Console reading in a row stop the route. A
 # session cookie lasts days, so a few runs of grace cover a moment's outage.
 MAX_UNAUDITED = 3
@@ -182,7 +182,8 @@ def audit(ledger, start, end, left_micro, read_at):
         least = done - base["settled_micro"]
         # What bound rows may still hide: those since the baseline and the
         # slack the last audit left of the rows before it (a bound row's
-        # cost can reach the Console one audit late, and no later).
+        # cost can reach the Console one audit late, and no later: the
+        # bound counts audits, not time).
         fresh_bound = held - base.get("bound_micro", 0)
         slack = base.get("slack_micro", 0) + fresh_bound
         most = least + slack

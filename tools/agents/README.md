@@ -1860,7 +1860,8 @@ reserve and spend at most `api_credit.RUN_MAX_MICRO` (the proxy refuses
 past it, "run limit"), and the ledger may hold at most
 `api_credit.UNREAD_MAX_MICRO` since the last reading the Console confirmed
 (a reading `record_reading` had to floor for a Console that lags confirms
-nothing; refusal "unread limit"), which is what the margin is derived from.
+nothing, unless the lag is a cent or what the bound rows allow; refusal
+"unread limit"). The margin is twice that limit's mispricing plus two cents.
 A bound row's unused slack expires after one later `ok`.
 The state is `ledger.jsonl.audit`.
 

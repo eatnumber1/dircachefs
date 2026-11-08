@@ -71,13 +71,13 @@ What it does, and refuses:
   beyond their bytes). It is admitted only if what is left, the Console's
   latest reading less what the ledger records since it
   (api_credit.remaining_micro), less its reserve, is at least
-  api_credit.MARGIN_MICRO, and what the ledger holds since that reading
-  with this reserve is at most api_credit.UNREAD_MAX_MICRO; else 403. What
-  is left counts every reservation still open in the ledger, a request in
-  flight in this run or in any other that shares the ledger. The check and
-  the reservation are one step under the ledger's flock
-  (api_credit.locked), and the request's cost, written before its reply
-  ends, settles its reservation. So the spend stays
+  api_credit.MARGIN_MICRO, and what the ledger holds since the last
+  reading the Console confirmed (api_credit.unread_micro) with this
+  reserve is at most api_credit.UNREAD_MAX_MICRO; else 403. What is left counts
+  every reservation still open in the ledger, a request in flight in this run
+  or in any other that shares the ledger. The check and the reservation are one
+  step under the ledger's flock (api_credit.locked), and the request's cost,
+  written before its reply ends, settles its reservation. So the spend stays
   within the reading while each reply costs at most its reserve. A reply that
   costs more is charged in full and poisons the proxy; the requests then in
   flight may exceed theirs too, so the reading can be passed by the sum of
@@ -950,10 +950,10 @@ class Proxy:
         if unread + reservation.micro > api_credit.UNREAD_MAX_MICRO:
             return None, (403, (
                 "API unread limit reached: the ledger holds $%.2f since "
-                "the Console's latest reading and this request reserves "
-                "$%.2f, of the $%.2f allowed before the Console confirms "
-                "a reading (an orphan reservation counts until a cost row "
-                "settles it: api_credit.py)"
+                "the Console's last confirmed reading and this request "
+                "reserves $%.2f, of the $%.2f allowed before the Console "
+                "confirms a reading (an orphan reservation counts until a "
+                "cost row settles it: api_credit.py)"
                 % (unread / 1e6, reservation.usd,
                    api_credit.UNREAD_MAX_MICRO / 1e6)))
         if left - reservation.micro < api_credit.MARGIN_MICRO:

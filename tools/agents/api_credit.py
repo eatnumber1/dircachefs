@@ -45,12 +45,16 @@ purchased balance is never to be reached (russ's standing rule). With the
 Console as the authority, a reservation for each call in flight (a bound: a
 reply costs at most its reserve) and the per-run audit, the ledger can be
 wrong about the spend only by the mispricing of what it admitted since the
-latest reading, and by the cent each of the audit's two readings is off.
-What it admits since the reading is held to UNREAD_MAX_MICRO, MAX_UNAUDITED
-runs x RUN_MAX_MICRO (the proxy refuses past it, 403 "unread limit", under
-the same flock as the admission: runs that overlap share it). So
-MARGIN_MICRO is UNREAD_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = $30 x 5% + 2 x
-$0.01 = $1.52 (Main, 2026-11-08: derive it, do not keep $10 by habit).
+last reading the Console confirmed, and by the cent each of the audit's two
+readings is off. What it admits since then is held to UNREAD_MAX_MICRO,
+MAX_UNAUDITED runs x RUN_MAX_MICRO (the proxy refuses past it, 403 "unread
+limit", under the same flock as the admission: runs that overlap share it).
+A confirming reading can itself lag by the mispricing of that interval (the
+Console shows less than the ledger by up to MISPRICE x UNREAD_MAX_MICRO and
+the reading still agrees), and the next interval can add as much. So
+MARGIN_MICRO is 2 x UNREAD_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = 2 x $30 x
+5% + 2 x $0.01 = $3.02 (Main, 2026-11-08: derive it, do not keep $10 by
+habit; Opus review r4: the lag of a confirming reading counts twice).
 RUN_MAX_MICRO is enforced too: a request that would take its run past it is
 refused (403, "run limit"). RUN_MAX_MICRO and MISPRICE are chosen, not
 measured: the runs so far cost $0.11 to $0.63, and the three real calls
@@ -96,10 +100,13 @@ TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # RUN_MAX_MICRO (enforced by api_proxy) and MISPRICE are chosen, not measured.
 RUN_MAX_MICRO = 10_000_000
 MISPRICE = 0.05
-# The most the ledger admits since the latest reading: MAX_UNAUDITED
-# (api_audit.py) runs at the run limit. api_proxy refuses past it.
+# One cent in micro-dollars, the Console's resolution.
+CENT_MICRO = 10_000
+# The most the ledger admits since the last reading the Console confirmed:
+# MAX_UNAUDITED (api_audit.py) runs at the run limit. api_proxy refuses
+# past it.
 UNREAD_MAX_MICRO = 3 * RUN_MAX_MICRO
-MARGIN_MICRO = 1_520_000
+MARGIN_MICRO = 3_020_000
 # Beside the ledger: the credit's window, one JSON object with the grant
 # (`start`) and the expiry (`end`) of the promotional tranche.
 WINDOW_SUFFIX = ".window"
@@ -183,9 +190,12 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
         held_start = held[3] if held else None
         if held and held_start is None:
             # A reading file from before `start` was kept: the window file
-            # says which window it was of.
-            with contextlib.suppress(CreditError):
+            # says which window it was of, and with neither it is taken as
+            # this one (floored, which fails closed).
+            try:
                 held_start = window(path)[0]
+            except CreditError:
+                held_start = start
         confirmed = when
         if held and held_start == start:
             # The promotion only falls within its window, and the Console
@@ -196,7 +206,13 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
             since = sum(round(cost * 1e6) for taken, cost in costs
                         if held[1] <= taken < when)
             floor = max(0, held[0] - since)
-            if left_micro > floor:
+            # A bound row was charged at its reserve and may have cost much
+            # less, so the Console may show less of it than the ledger
+            # counts and still agree; and it shows whole cents.
+            allowed = sum(round(cost * 1e6)
+                          for taken, cost in bound_costs(path)
+                          if held[1] <= taken < when) + CENT_MICRO
+            if left_micro > floor + allowed:
                 # The Console has not shown those costs: its reading is
                 # not confirmed, and the unread count stays where the last
                 # confirmed reading put it (unread_micro).
@@ -411,7 +427,7 @@ def settled_at(path):
     except FileNotFoundError:
         return {}
     return {row["settles"]: parse_time(row["when"]) for row in rows
-            if "cost_usd" in row and row.get("settles")}
+            if "cost_usd" in row and row.get("settles") is not None}
 
 
 def spent(path, start, end):
