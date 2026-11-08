@@ -1,1 +1,1 @@
-F771	2026-11-07	Lamport (observability)	now (Main, log 06:55Z and 06:56Z)	lane owner census: a permanent owner column for the lane census (now hand-kept in ~/.cache); owners confirm lanes 7, 21, 22, 27, 28, 31 and 34	open
+F771	2026-11-07	Hoare (tests)	now (Main, log 04:51Z)	infra property: set HOME inside TEST_TMPDIR for every host test, so a test cannot read or write the real ~/.cache or ~/.config. Related row F770	open
