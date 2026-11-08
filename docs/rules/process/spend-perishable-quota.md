@@ -50,7 +50,10 @@ check labelled idle foremen "moving"):
 6. the dashboard's liveness collector computes that flag per foreman, and the
    NOW view shows it, so the check acts on a computed fact.
 
-(Main's decision, 2026-11-07:) each pool runs on its line to about 99% used
-at its reset, paced by foreman's admission, and its pacing is never a
-question for russ; Main checks it in the 3-hourly pass of the
+(Main's decision, 2026-11-07:) each pool runs on its line, paced by
+foreman's admission: for the Claude Max week the line
+[pace Claude quota](/docs/rules/process/pace-claude-quota.md) sets, for the
+others about 99% used at its reset. Its pacing is not a question for russ,
+except as [when to notify russ](/docs/rules/process/push-notifications.md)
+says; Main checks it in the 3-hourly pass of the
 [orchestrator checklist](/docs/rules/checklist-orchestrator.md).

@@ -4,8 +4,8 @@ kind: local
 mechanized: none
 audience: [orchestrator]
 strength: rule
-section: followups-file
-order: 30
+section: orchestrator-delegates
+order: 20
 layout: block
 title: Find and fix problems without russ
 index: process

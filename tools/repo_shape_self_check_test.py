@@ -2175,11 +2175,7 @@ class ChecklistsTest(unittest.TestCase):
         return text
 
     def test_the_three_hourly_pass_is_a_moment(self):
-        text = self.moments()
-        if "## three-hourly-pass\n" not in text:
-            text += "## three-hourly-pass\n\n"
-            text += "1. Is it fine? [rule](%s)\n\n" % CHECKLIST_RULE
-        write(self.root, "docs/rules/checklist-orchestrator.md", text)
+        self.moments()
         self.assertEqual([], repo_shape.checklists(self.root))
 
     def test_short_moment_sections_are_checked(self):
