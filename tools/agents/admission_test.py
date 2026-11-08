@@ -752,16 +752,13 @@ class ApiCreditTest(unittest.TestCase):
                          ("monthly", "console_balance", POOL, 95, ["api"]))
 
     def test_an_api_job_that_matches_no_pool_is_refused(self):
-        seed = os.path.join(os.path.dirname(self.pools), "seed.toml")
-        with open(seed, "w", encoding="utf-8") as f:
-            f.write("")
+        # A local pools file replaces the seed's pools as a whole, so this
+        # one leaves api/ with no pool.
         with open(self.pools, "w", encoding="utf-8") as f:
             f.write('[[pool]]\nname = "Other"\nkind = "session"\n'
                     'providers = ["ollama-cloud"]\n')
-        with mock.patch.object(admission.model_chain, "config_seed",
-                               return_value=seed):
-            code, _, err = self.run_main("api/claude-opus-5-5")
-            other = self.run_main("ollama-cloud/kimi-k3")[0]
+        code, _, err = self.run_main("api/claude-opus-5-5")
+        other = self.run_main("ollama-cloud/kimi-k3")[0]
 
         self.assertEqual(code, 1)
         self.assertIn("no pool", err)
@@ -791,6 +788,21 @@ class ApiCreditTest(unittest.TestCase):
 
         self.assertEqual((code, by_pool), (1, 1))
         self.assertIn("poisoned", err)
+
+    def test_the_pool_name_form_reads_the_providers_in_lower_case(self):
+        self.poison()
+        with open(self.pools, "w", encoding="utf-8") as f:
+            f.write('[[pool]]\nname = "Anthropic API credit"\n'
+                    'kind = "monthly"\ntarget = 95\nproviders = ["API"]\n')
+
+        by_pool = admission.main(
+            ["check", "--pools", self.pools, "--history", self.history,
+             "--api-ledger", self.ledger, "--availability",
+             self.availability, "--now", "2026-11-04T12:00:00Z",
+             "--pool", POOL, "--priority", "3"], io.StringIO(),
+            io.StringIO())
+
+        self.assertEqual(by_pool, 1)
 
     def test_a_poison_marker_does_not_stop_a_max_job(self):
         self.poison()
