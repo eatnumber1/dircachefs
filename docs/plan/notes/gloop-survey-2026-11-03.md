@@ -243,26 +243,27 @@ apply only to the root module.
 
 Against docs/rules/style/one-copy-of-each-library.md ("at most one copy of any
 library", russ 2026-10-24) and tools/repo_shape_libraries.txt: gloop is already
-a linked module (:52). The new linkage a swap creates is the point: protobuf
-is "linked into test binaries only" per docs/licenses.md, though
-tools/repo_shape_libraries.txt says "linked by the tools and their tests" --
-any gloop status helper links the full runtime into `//dcfs:main` (the biggest
-cost, sitting under exactly the helpers russ named); re2 is already linked
-by the tools (:60) and would ride into dcfs via
-symbolize/topology/regexp_flag/string_view_utils; zlib is already linked by
-the tools (:62) with its exception row (tools/repo_shape_one_copy.txt,
-`module:zlib repository:tcl`, F360) and gloop's only zlib user is symbolize --
-no new copy; tcmalloc (:99) and boringssl (:73) are today
-outside/unverified and would move to linked if thread/unique_array/symbolize or
-cc_embed_data are adopted. Small-target advice: the only genuinely small gloop
-target is `gloop/util/os/core:syscalls`, and even that changes EINTR behaviour.
-Also, all but three gloop headers include `gloop/enforce_gloop_support.h`,
-which `#error`s without Clang >= 21, C++20, Linux x86-64/ARM64, kernel >= 6.6,
-libc++ >= 21, glibc >= 2.39, `-funsigned-char` (`static_assert((char)-1 > 0)`,
-:100-101) and `-fno-exceptions` (:103-105); our toolchain is clang
-22/libc++/C++20 (MODULE.bazel) but nothing in .bazelrc, user.bazelrc or
-dcfs/BUILD.bazel copts sets the two flags (grep) -- any gloop include needs new
-copts (today's compile result: UNVERIFIED, not built).
+a linked module (the row `module:gloop`). The new linkage a swap creates is the
+point: protobuf is "linked into test binaries only" per docs/licenses.md, though
+tools/repo_shape_libraries.txt says "linked by the tools and their tests" -- any
+gloop status helper links the full runtime into `//dcfs:main` (the biggest cost,
+sitting under exactly the helpers russ named); re2 is already linked by the
+tools (the row `module:re2`) and would ride into dcfs via
+symbolize/topology/regexp_flag/string_view_utils; zlib is already linked by the
+tools (the row `module:zlib`) with its exception row
+(tools/repo_shape_one_copy.txt, `module:zlib repository:tcl`, F360) and gloop's
+only zlib user is symbolize -- no new copy; tcmalloc (the row `module:tcmalloc`)
+and boringssl (the row `module:boringssl`) are today outside/unverified and
+would move to linked if thread/unique_array/symbolize or cc_embed_data are
+adopted. Small-target advice: the only genuinely small gloop target is
+`gloop/util/os/core:syscalls`, and even that changes EINTR behaviour. Also, all
+but three gloop headers include `gloop/enforce_gloop_support.h`, which `#error`s
+without Clang >= 21, C++20, Linux x86-64/ARM64, kernel >= 6.6, libc++ >= 21,
+glibc >= 2.39, `-funsigned-char` (`static_assert((char)-1 > 0)`, :100-101) and
+`-fno-exceptions` (:103-105); our toolchain is clang 22/libc++/C++20
+(MODULE.bazel) but nothing in .bazelrc, user.bazelrc or dcfs/BUILD.bazel copts
+sets the two flags (grep) -- any gloop include needs new copts (today's compile
+result: UNVERIFIED, not built).
 
 ## 4. Release
 

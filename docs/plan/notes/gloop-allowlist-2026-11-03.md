@@ -5,8 +5,9 @@ Fact-checked by: max/claude-haiku-5-5#low
 
 By Milner (foreman-12) for Main and russ. Authored by GLM 5.3 Flash (a free
 model), fact-checked by Claude Haiku 5.5 against the pinned gloop 20260708.rc1,
-20261006.0 and our tree. The fact checker's corrections follow the report and
-override it where they differ. Research for russ's provisional ruling of
+20261006.0 and our tree. The fact checker's corrections follow the report; where
+the two differ, the correction is what the fact checker found in the sources.
+Research for russ's provisional ruling of
 2026-11-03 ("adopt only parts of gloop, on an allowlist-only basis"); the
 ruling is his to finalize (F436).
 
@@ -72,7 +73,9 @@ one list file:
 ```text
 # FORMAT, one row per (first-party dependent, gloop target) pair:
 #   dependent | gloop target | approved | why
-//dcfs/status:status_test | @@gloop+//gloop/util/gtl:interval | F436 | header-only interval; recorded closure tools/gloop_closure_interval.txt is abseil+gloop only (no protobuf, tcmalloc, timers)
+//dcfs/status:status_test | @@gloop+//gloop/util/gtl:interval | F436 | header-only
+#   (why: tools/gloop_closure_interval.txt records a closure of abseil+gloop
+#   only, with no protobuf, tcmalloc or timers)
 ```
 
 repo_shape.py gets a small offline part (row shape + that every closure golden
@@ -178,7 +181,7 @@ same line numbers in 20261006.0):
   `#if !defined(_LIBCPP_VERSION) || _LIBCPP_VERSION < 210000` /
   `#error "Gloop requires libc++ 21 or later."`
 - glibc >= 2.39: :91-93
-  `#if !defined(__GLIBC__) || !defined(__GLIBC_MINOR__) || __GLIBC__ < 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 39)`
+  `#if` on `__GLIBC__` and `__GLIBC_MINOR__` being below 2.39
   / `#error "Gloop requires glibc 2.39 or later."`
 - `-funsigned-char`: :100-101
   `static_assert((char)-1 > 0, "Gloop does not support signed chars (use -funsigned-char)");`
@@ -250,7 +253,8 @@ over dcfs/tools/bench/test: no matches), but the audit obligation is the same
 shape as 25.66's. Neither breakage is required if the flags stay scoped to the
 targets that include gloop headers -- and scoped flags also keep plan 25.66's
 decision ("a toolchain feature or a `.bazelrc` copt, the step picks which",
-:3372-3374) independent of the allowlist.
+step 25.66 in docs/plan/phases/25-style-convergence.md) independent of the
+allowlist.
 
 #### (e) One-copy and licences for a small allowlisted target
 
@@ -259,7 +263,7 @@ crc32c, str_format_internal, synchronization internals, time) -- all in an
 already-linked module
 (`module:abseil-cpp | abseil-cpp | linked | linked by dcfs and by its tests`,
 tools/repo_shape_libraries.txt); gloop itself is already a linked provider
-row (`module:gloop | gloop | linked | linked by dcfs`, :52) and already declared
+row (`module:gloop | gloop | linked | linked by dcfs`) and already declared
 (`"@@gloop+": "Apache-2.0"`, tools/licenses.json; Apache-2.0 read from
 `gloop/LICENSE:2-3` "Apache License Version 2.0, January 2004";
 docs/licenses.md). **No new library, no new licence, no SBOM edit for an
@@ -370,8 +374,8 @@ Delegated: none (the brief names no delegation lane).
      (`shipped_link_inputs`), whose scope is
      `SHIPPED_BINARIES + _TEST_FIRST_TOOL_LINK_DEPS`. `SHIPPED_BINARIES` starts
      at `tools/BUILD.bazel` and also includes `//test/qemu:pressure_probe`
-     and `//tools:banned_symbols_fixture`. The test-first deps are at
-     `:433-441`.
+     and `//tools:banned_symbols_fixture`. The test-first deps are
+     `_TEST_FIRST_TOOL_LINK_DEPS` in the same file.
    - Also, `tools/licenses.json` says the walk is "deps() of every cc_binary
      that is not testonly," which the rule does not implement. The report quotes
      that comment without flagging the mismatch.
@@ -412,7 +416,8 @@ Delegated: none (the brief names no delegation lane).
      Bazel docs).
 
 6. **(e) omission: the tcmalloc row.** The report cites
-   `tools/repo_shape_libraries.txt` for protobuf but never mentions `:99`.
+   `tools/repo_shape_libraries.txt` for protobuf but never mentions its row
+   `module:tcmalloc`.
    - Found: `tools/repo_shape_libraries.txt` is
      `module:tcmalloc | tcmalloc | outside | declared by gloop; unverified...`.
      Gloop's `gloop/util/gtl/BUILD:682` (`unique_array`) and
@@ -436,7 +441,8 @@ Delegated: none (the brief names no delegation lane).
      in `docs/testing.md` and `docs/coverage.md`, and no rule
      file contains it. The "paths" rule sits at
      `docs/rules/style/no-paths-after-startup.md`, outside the cited range. The
-     other items (timers, crashes, retries, raw syscalls) are at `:44-76`.
+     other items are the rules `no-timers`, `no-intentional-crashes`,
+     `no-retry-loops` and `no-raw-syscalls`, listed in docs/rules/index-code.md.
    - Correction: drop EINTR from the rule list, or cite `docs/testing.md` as a
      test concern rather than a rule. Cite paths at
      `docs/rules/style/no-paths-after-startup.md`.

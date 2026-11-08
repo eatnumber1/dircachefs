@@ -213,7 +213,7 @@ Our rule includes assertions, not just CHECK:
 
 Remaining crash sites require individual approval:
 
-> "Every remaining crash site is one russ approved" -- same file, `:32-34`.
+> "Every remaining crash site is one russ approved" -- same rule file, `no-intentional-crashes`.
 
 **The complete directly inspected gloop crash-site list is one call:**
 
@@ -240,7 +240,8 @@ compile-time checks (`gloop/enforce_gloop_support.h:31-105`).
 The repository itself records this expectation:
 
 > "`DCHECK*` (a CHECK in this fastbuild)" -- `tools/banned_symbols.txt`.
-> "the fastbuild does not define NDEBUG" -- `:126`.
+> "the fastbuild does not define NDEBUG" -- the `__assert_fail` allow line
+> of `tools/banned_symbols.txt`.
 
 Changing to optimized mode is not a legitimate substitute for obtaining
 crash-site approval; it also removes `Split`'s progress assertion while leaving
@@ -278,7 +279,8 @@ particular Interval instantiations is UNVERIFIED.
 
 Existing allowances are deliberately scoped: `tools/banned_symbols.txt`
 permits Abseil-owned assertion frames and compiler exception landing pads;
-`:145-149` permits specified Abseil object behavior. None constitutes a blanket
+its `allow abseil-cpp+/* ...` lines for `snprintf`, `strerror_r` and the like
+permit specified Abseil object behavior. None constitutes a blanket
 allowance for an assertion in a gtl function instantiated into a dcfs
 object.
 
@@ -293,7 +295,8 @@ Rules:
 
 > "No timers in the codebase ... wait on the event." --
 > `docs/rules/index-code.md`
-> "No retry loops ... 'if you think one is necessary, come to me'." -- `:66-67`
+> "No retry loops ... 'if you think one is necessary, come to me'." -- the
+> rule `no-retry-loops`
 
 The gloop interval implementation's only iterative algorithm is a progressing
 split:

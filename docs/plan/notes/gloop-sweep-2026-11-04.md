@@ -56,7 +56,8 @@ Neither `-funsigned-char` nor `-fno-exceptions` is set for the normal Bazel C++
 build (tools/dedup/ir_sim.py passes `-fno-exceptions` to its separate
 IR-comparison clang invocation, which is not a build setting): the `.bazelrc`
 copts are `-D_FILE_OFFSET_BITS=64` (.bazelrc), the per-file warning filters
-(`--per_file_copt` rows of `.bazelrc`) and sanitizer/coverage flags -- grep found no other; dcfs/BUILD.bazel copts are
+(`--per_file_copt` rows of `.bazelrc`) and sanitizer/coverage flags -- grep
+found no other; dcfs/BUILD.bazel copts are
 `["-O2"]` only (dcfs/BUILD.bazel). So every allowlist entry needs new copts (or
 a toolchain-wide flag decision) -- that is one request to russ, not a
 workaround. (Whether the gloop targets then compile is UNVERIFIED: nothing was
