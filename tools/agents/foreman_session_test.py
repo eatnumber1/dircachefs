@@ -33,6 +33,23 @@ MAY_REPEAT = ("may repeat one you already read; if you acted on it, do not "
               "act again")
 
 
+ADMISSION_STUB = """\
+import json, os, sys
+verdict = %r
+with open(%r, "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+model = sys.argv[sys.argv.index("--model") + 1]
+word = open(verdict, encoding="utf-8").read() if os.path.exists(verdict) else ""
+if word.startswith("refuse"):
+    print("admission: Claude week budget is 0.40 points an hour, the burn "
+          "1.93 does not fit", file=sys.stderr)
+    sys.exit(1)
+if word.startswith("silent"):
+    sys.exit(0)
+print("admitted: " + model)
+"""
+
+
 class InboxTest(unittest.TestCase):
 
     def setUp(self):
@@ -41,13 +58,21 @@ class InboxTest(unittest.TestCase):
         self.root = temp.name
         self.lane = os.path.join(self.root, "lane")
         os.makedirs(self.lane)
-        self.environ = {"PATH": os.environ["PATH"], "HOME": self.root}
         # No test here runs a real scan (/proc, Main's checkout, the ledger
         # flock) unless it patches after_event itself.
         patcher = unittest.mock.patch.object(
             liveness_scan, "after_event", lambda cache_dir, environ: None)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Admission is a stub that admits unless the verdict file says
+        # otherwise, and logs the arguments it was asked with.
+        self.verdict = os.path.join(self.root, "verdict")
+        self.asked_path = os.path.join(self.root, "asked.jsonl")
+        stub = os.path.join(self.root, "admit_stub.py")
+        with open(stub, "w", encoding="utf-8") as f:
+            f.write(ADMISSION_STUB % (self.verdict, self.asked_path))
+        self.environ = {"PATH": os.environ["PATH"], "HOME": self.root,
+                        "DCFS_ADMISSION_CMD": f"{sys.executable} -I {stub}"}
 
     def coordinator(self, kind="claude", session=True):
         """A saved coordinator of `kind` and its fake CLI: (state, fake)."""
@@ -739,6 +764,109 @@ class InboxTest(unittest.TestCase):
         turn, = fixture.calls(fake)
         self.assertLess(turn["text"].index("m1"), turn["text"].index("m2"))
         self.assertEqual(fixture.inbox_names(state), [])
+
+    def refuse(self, word="refuse"):
+        with open(self.verdict, "w", encoding="utf-8") as f:
+            f.write(word)
+
+    def asked(self):
+        with open(self.asked_path, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def test_a_refused_batch_stays_queued_and_the_state_says_why(self):
+        state, fake = self.coordinator()
+        self.refuse()
+
+        done = self.send(state, fake, "m1")
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        fixture.wait_drained(state)
+        self.assertEqual(fixture.calls(fake), [])
+        self.assertEqual(len(fixture.inbox_names(state)), 1)
+        self.assertFalse(os.path.exists(state + ".mark"))
+        with open(state + ".deferred", encoding="utf-8") as f:
+            deferred = json.load(f)
+        self.assertIn("Claude week budget", deferred["reason"])
+        self.assertEqual(
+            self.asked()[0][:5],
+            ["check", "--model", "claude", "--priority", "3"])
+
+    def test_a_sweep_runs_a_deferred_batch_once_admission_admits(self):
+        state, fake = self.coordinator()
+        self.refuse()
+        self.send(state, fake, "m1")
+        fixture.wait_drained(state)
+        os.unlink(self.verdict)
+
+        self.send(state, fake)
+        fixture.wait_drained(state)
+
+        turn, = fixture.calls(fake)
+        self.assertIn("m1", turn["text"])
+        self.assertEqual(fixture.inbox_names(state), [])
+        self.assertFalse(os.path.exists(state + ".deferred"))
+
+    def test_a_sweep_that_is_refused_again_asks_once_and_defers_again(self):
+        state, fake = self.coordinator()
+        self.refuse()
+        self.send(state, fake, "m1")
+        fixture.wait_drained(state)
+
+        self.send(state, fake)
+        fixture.wait_drained(state)
+
+        self.assertEqual(len(self.asked()), 2)
+        self.assertEqual(len(fixture.inbox_names(state)), 1)
+        self.assertTrue(os.path.exists(state + ".deferred"))
+
+    def test_a_deciding_message_asks_admission_as_deciding(self):
+        state, fake = self.coordinator()
+
+        done = subprocess.run(
+            fixture.session_argv(state, fake, "land it", "--deciding"),
+            env=self.environ, capture_output=True, text=True,
+            timeout=fixture.HANG_GUARD_SECONDS)
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        fixture.wait_drained(state)
+        self.assertIn("--deciding", self.asked()[0])
+        turn, = fixture.calls(fake)
+        self.assertIn(foreman_session.DECIDING + "land it", turn["text"])
+
+    def test_deciding_between_the_state_file_and_the_message_is_refused(self):
+        # Older argparse refuses this order with "unrecognized arguments"
+        # and a newer one accepts it, so the order is checked here, not
+        # left to the interpreter: the producers put the flag first.
+        for argv in (["s.json", "--deciding", "m"],
+                     ["s.json", "--deciding", "--", "m"]):
+            with self.assertRaises(SystemExit), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                foreman_session.parse_args(argv)
+        for argv in (["--deciding", "s.json", "m"],
+                     ["--deciding", "s.json", "--", "m"],
+                     ["s.json", "m", "--deciding"]):
+            parsed = foreman_session.parse_args(argv)
+            self.assertEqual((parsed.deciding, parsed.message),
+                             (True, "m"))
+
+    def test_a_plain_message_does_not_ask_as_deciding(self):
+        state, fake = self.coordinator()
+
+        self.send(state, fake, "m1")
+        fixture.wait_drained(state)
+
+        self.assertNotIn("--deciding", self.asked()[0])
+
+    def test_an_answer_that_is_not_admitted_defers_the_batch(self):
+        state, fake = self.coordinator()
+        self.refuse("silent")
+
+        self.send(state, fake, "m1")
+        fixture.wait_drained(state)
+
+        self.assertEqual(fixture.calls(fake), [])
+        with open(state + ".deferred", encoding="utf-8") as f:
+            self.assertIn("no answer", json.load(f)["reason"])
 
     def test_a_drainer_stops_when_its_session_turns_interactive(self):
         state, fake = self.coordinator()
