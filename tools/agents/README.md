@@ -2949,14 +2949,17 @@ python3 -I tools/agents/foreman_session.py [--deciding] STATE [MESSAGE]
   streamed into a running CLI (`LiveFeed`) are not asked. Before it writes the
   mark the drainer asks `admission.py check --model M --priority 3`, `M` being
   `claude` for a Claude coordinator, with `--deciding` if a message of the batch
-  starts with `[deciding] ` (the `--deciding` flag of a call puts it there; the
-  tools that send land orders and verdicts, and Main, pass it; a foreman does
-  not on its own messages). A refused batch, or an admission that gives no
-  answer, stays queued: the drainer writes `STATE.deferred`
-  (`{"reason", "at"}`), reports the reason once in `STATE.drain.log` and ends.
-  The turn starts at the next ask that admits it, which removes
-  `STATE.deferred`: a new message, or a sweep (a call with no message). The
-  model is `formal/foreman_inbox.tla` (`Defer`, `Reading`, `WakeDeferred`,
+  is deciding (`is_deciding`): it starts with `[deciding] ` (the `--deciding`
+  flag of a call puts it there; the tools that send land orders and verdicts,
+  and Main, pass it), or its first line starts, in any case, with one of
+  `DECIDING_FORMS` (`gate:`, `ready for`, `review request:`, `land request:`,
+  `land order:`: what the foremen send by hand to ask for a land or a review).
+  The same words further down a message do not count. A refused batch, or an
+  admission that gives no answer, stays queued: the drainer writes
+  `STATE.deferred` (`{"reason", "at"}`), reports the reason once in
+  `STATE.drain.log` and ends. The turn starts at the next ask that admits it,
+  which removes `STATE.deferred`: a new message, or a sweep (a call with no
+  message). The model is `formal/foreman_inbox.tla` (`Defer`, `Reading`, `WakeDeferred`,
   `DeferredIsWoken`; the known bug `noReadingWake`).
 - The backend is chosen once, on the first call, from the model name as
   `foreman.py` chooses (`--backend auto`: `provider/model` is opencode, `haiku`,

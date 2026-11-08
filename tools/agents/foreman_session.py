@@ -101,6 +101,13 @@ NAME = re.compile(r"[0-9]{20}")
 LEGACY = "pending"
 # The first line of a deciding message; the coordinator reads it as text.
 DECIDING = "[deciding] "
+# The case-insensitive prefixes of the first line of a request for a land or a
+# review, which the foremen send by hand: a message with one is deciding like
+# one that starts with DECIDING (russ's ruling that verdict and land traffic
+# is deciding; Lamport, msg 183, listed the forms). Only the first line
+# counts, so a report that mentions them further down is not deciding.
+DECIDING_FORMS = ("gate:", "ready for", "review request:", "land request:",
+                  "land order:")
 # The command that judges a turn; DCFS_ADMISSION_CMD overrides it.
 DEFAULT_ADMISSION = shlex.join([
     sys.executable, "-I",
@@ -789,17 +796,31 @@ class LiveFeed:
             self.close()
 
 
+# How much of a message is read to tell whether it is deciding: the first line
+# of a request is short.
+DECIDING_READ = 400
+
+
+def is_deciding(text):
+    """Whether a message is deciding: it starts with DECIDING, or its first
+    line starts with one of DECIDING_FORMS."""
+    if text.startswith(DECIDING):
+        return True
+    first = text.lstrip().split("\n", 1)[0].lower()
+    return first.startswith(DECIDING_FORMS)
+
+
 def admission_refusal(files, state, names, environ):
     """Why admission does not admit the turn that reads `names`, or None:
     `admission.py check --model M --priority 3`, with --deciding when a
-    message starts with DECIDING. A model of no pool is admitted. A command
+    message is deciding (is_deciding). A model of no pool is admitted. A command
     that cannot run, does not answer in time or exits 0 without
     `admitted: M` is no answer, and refuses (the drainer fails closed)."""
     deciding = False
     for name in names:
         with open(os.path.join(files.inbox, name), encoding="utf-8",
                   errors="surrogateescape") as f:
-            deciding = deciding or f.read(len(DECIDING)) == DECIDING
+            deciding = deciding or is_deciding(f.read(DECIDING_READ))
     # Every Claude coordinator draws the Claude pools, whatever its alias.
     model = ("claude" if state.get("backend") == "claude"
              else state.get("model") or "")
