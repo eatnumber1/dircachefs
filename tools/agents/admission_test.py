@@ -127,6 +127,73 @@ class BudgetTest(unittest.TestCase):
             [reading("Claude week", 0, 5.0)], "Claude week", NOW))
 
 
+def draw(pool, end_hours_ago, hours, tokens):
+    end = NOW - datetime.timedelta(hours=end_hours_ago)
+    start = end - datetime.timedelta(hours=hours)
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    return {"pool": pool, "run": "r", "step": None, "tokens": tokens,
+            "start": start.strftime(fmt), "end": end.strftime(fmt)}
+
+
+class CostEstimateTest(unittest.TestCase):
+    """A job's cost rate is an estimate from what the pool's runs drew
+    (pool_draws) against how far its meter rose (Main, 2026-11-08: Gemini
+    week rose 3 points an hour with the job cost at zero)."""
+
+    HISTORY = [reading("Gemini week", 6, 60.0), reading("Gemini week", 3, 63.0),
+               reading("Gemini week", 0, 66.0)]
+    DRAWS = [draw("Gemini week", 4, 0.5, 1000000),
+             draw("Gemini week", 1, 0.5, 2000000),
+             draw("Claude week", 1, 0.5, 9000000)]
+
+    def test_the_estimate_is_the_largest_measured_rate_of_the_pool(self):
+        # 6 points rose over 3M tokens: 2 points a million. The 2M-token run
+        # was 4 points in half an hour, 8 an hour; the other run 4 an hour.
+        rate = admission.cost_estimate("Gemini week", self.HISTORY,
+                                       self.DRAWS, NOW)
+
+        self.assertAlmostEqual(rate, 8.0)
+
+    def test_no_draws_is_no_measure_and_costs_nothing(self):
+        self.assertEqual(admission.cost_estimate(
+            "Gemini week", self.HISTORY, [], NOW), 0.0)
+
+    def test_a_meter_that_did_not_rise_is_no_measure(self):
+        history = [reading("Gemini week", 6, 66.0),
+                   reading("Gemini week", 0, 66.0)]
+
+        self.assertEqual(admission.cost_estimate(
+            "Gemini week", history, self.DRAWS, NOW), 0.0)
+
+    def test_a_job_without_a_cost_rate_is_judged_by_the_estimate(self):
+        # 48 hours left at 66 of 95: 0.60 an hour of budget; the estimate is
+        # 8 an hour and the burn 0.
+        pool = weekly("Gemini week")
+        history = [reading("Gemini week", 6, 60.0),
+                   reading("Gemini week", 0, 60.0)]
+        draws = [draw("Gemini week", 4, 0.5, 1000000)]
+
+        decision = admission.admit(
+            pool, history, {"priority": 3, "cost_rate": None, "draws": draws},
+            [], [], NOW)
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("estimated", decision.reason)
+
+    def test_a_given_cost_rate_is_not_estimated(self):
+        pool = weekly("Gemini week")
+        history = [reading("Gemini week", 6, 60.0),
+                   reading("Gemini week", 3, 60.0),
+                   reading("Gemini week", 0, 60.0)]
+        draws = [draw("Gemini week", 1, 0.5, 1000000)]
+
+        decision = admission.admit(
+            pool, history, {"priority": 3, "cost_rate": 0.0, "draws": draws},
+            [], [], NOW)
+
+        self.assertTrue(decision.admitted)
+
+
 class PaceLineTest(unittest.TestCase):
     """A pool with `hold_over_pace` refuses a job that is not a deciding
     review while the pool is above its pace line, whatever the burn says
@@ -151,6 +218,17 @@ class PaceLineTest(unittest.TestCase):
 
     def test_a_job_under_the_pace_line_is_admitted(self):
         self.assertTrue(self.admit(60.0).admitted)
+
+    def test_a_pool_exactly_at_the_pace_line_is_admitted(self):
+        # target 84: the line is 84 * 120 / 168 = 60.0 exactly.
+        pool = weekly("Gemini week", target=84, hold_over_pace=True)
+
+        for used, want in ((60.0, True), (60.1, False)):
+            history = [reading("Gemini week", 1, used),
+                       reading("Gemini week", 0, used)]
+            decision = admission.admit(
+                pool, history, {"priority": 3}, [], [], NOW)
+            self.assertEqual(decision.admitted, want, used)
 
     def test_a_deciding_review_is_exempt_from_the_pace_line(self):
         self.assertTrue(self.admit(69.0, deciding=True).admitted)
