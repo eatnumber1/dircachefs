@@ -140,7 +140,7 @@ of Google's guides that a rule file links,
 | Coordinating an effort as a foreman (messages to Main and to other foremen) | [foreman](docs/rules/index-foreman.md), [process](docs/rules/index-process.md) |
 | A style review (`dcfs-style-reviewer`) | [style review](docs/rules/reviewer-style-review.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
 | A review by `dcfs-reviewer` | [correctness](docs/rules/reviewer-correctness.md), [protocol review](docs/rules/reviewer-protocol.md), and the [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md), [protocol](docs/rules/index-protocol.md) and [process](docs/rules/index-process.md) |
-| A fact check of a doc, a comment or a citation (a cheaper model) | [fact check](docs/rules/reviewer-fact-check.md) |
+| A fact check of a doc, a comment or a citation (a cheaper model, in addition to the correctness review, never in its place) | [fact check](docs/rules/reviewer-fact-check.md) |
 | A rules review of a rule change (the model `rule-rules-review` names) | [rules review](docs/rules/reviewer-rules.md), [the rules-reviewer checklist](docs/rules/checklist-rules-reviewer.md) and the [process](docs/rules/index-process.md) index |
 
 The topic indexes: [code](docs/rules/index-code.md),
