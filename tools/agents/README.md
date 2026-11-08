@@ -3345,12 +3345,20 @@ on no `model_chain` default chain.
 
 - foreman starts `api_proxy.py` for the run (loopback, ephemeral port, a
   random token) and starts the CLI with `ANTHROPIC_BASE_URL`,
-  `ANTHROPIC_API_KEY` (the token, not the key) and
   `ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5` (a priced model for the
-  CLI's background calls) in its environment, never its argv. The lane
-  sandbox passes those names in only when the base URL is the loopback
-  forwarder's. The key stays in `~/.config/dcfs/anthropic.key`, which only
-  the forwarder reads.
+  CLI's background calls) and `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` in
+  its environment, never its argv. The token reaches the CLI through
+  `apiKeyHelper` in `--settings` (a command that prints a 0600 file), not
+  `ANTHROPIC_API_KEY`, which the run drops from the CLI's environment. The
+  lane sandbox passes the names `api_route.NAMES` in, for an API run only. The
+  key stays in `~/.config/dcfs/anthropic.key`, which only the forwarder reads.
+- Betas: with the variable set the CLI sends three `anthropic-beta` tokens
+  (`interleaved-thinking-2025-05-14`, `claude-code-20250219`,
+  `effort-2025-11-24`), and the forwarder passes exactly those; any other
+  token is refused (400, "no price for the beta ..."), as is fast mode.
+  `claude-code-20250219` and `effort-2025-11-24` have no price on any page;
+  three real calls (ledger $0.6267, Console drop $0.63, 2026-11-08) showed no
+  premium beyond a cent.
 - The run is refused (exit 2) before anything starts when the model has no
   price in `api_prices.py`, the key file is missing, the credit ledger is
   poisoned (`api_credit.py`, "Poisoned"), the credit's window is unknown

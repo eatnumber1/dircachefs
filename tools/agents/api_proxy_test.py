@@ -879,6 +879,51 @@ class UnpricedUsageTest(ProxyCase):
         self.assertEqual(self.upstream.requests[0][2]["anthropic-beta"],
                          betas)
 
+    def test_a_beta_token_is_matched_whole_and_by_case(self):
+        # Exact tokens only: a pair joined by a space, an allowed token with
+        # something before or after it, and a different case are each one
+        # unlisted token, so a substring or prefix test would pass them.
+        proxy = self.start()
+        for beta in ("interleaved-thinking-2025-05-14 effort-2025-11-24",
+                     "interleaved-thinking-2025-05-14-x",
+                     "x-interleaved-thinking-2025-05-14",
+                     "Claude-Code-20250219", "effort-2025-11-24;x"):
+            with self.subTest(beta=beta):
+                status, text = self.post(proxy, headers={
+                    "anthropic-beta": beta})
+
+                self.assertEqual(status, 400)
+                self.assertIn("no price for the beta", text)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_repeated_beta_header_forwards_only_what_was_checked(self):
+        # The proxy passes one anthropic-beta line up; the line it checks
+        # must be that line, whichever order a client sends them in.
+        proxy = self.start()
+        allowed, unlisted = "effort-2025-11-24", "context-1m-2025-08-07"
+        for lines in ((allowed, unlisted), (unlisted, allowed)):
+            with self.subTest(lines=lines):
+                self.upstream.requests.clear()
+                conn = http.client.HTTPConnection("127.0.0.1", proxy.port)
+                conn.putrequest("POST", "/v1/messages?beta=true")
+                conn.putheader("content-type", "application/json")
+                conn.putheader("x-api-key", proxy.token)
+                for line in lines:
+                    conn.putheader("anthropic-beta", line)
+                data = json.dumps(BODY).encode()
+                conn.putheader("content-length", str(len(data)))
+                conn.endheaders(data)
+                reply = conn.getresponse()
+                reply.read()
+                conn.close()
+
+                for _, _, headers, _ in self.upstream.requests:
+                    self.assertEqual(headers["anthropic-beta"], allowed)
+                self.assertEqual(
+                    len(self.upstream.requests),
+                    1 if reply.status == 200 else 0)
+                self.assertIn(reply.status, (200, 400))
+
     def test_the_betas_of_an_untrimmed_claude_cli_are_refused(self):
         # The full set the CLI sends without the variable: its extra
         # tokens are pre-release features with no price read.

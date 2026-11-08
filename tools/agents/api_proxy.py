@@ -719,6 +719,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             # Not JSON, or nested deeper than json parses: refused below.
             pass
+        # count_tokens is free (https://platform.claude.com/docs/en/
+        # build-with-claude/token-counting, "Pricing and rate limits", read
+        # 2026-11-08), so it is neither checked nor charged, and its headers,
+        # betas included, go up as sent.
         charged = path == MESSAGES
         model = parsed.get("model") if isinstance(parsed, dict) else None
         if not isinstance(parsed, dict) or (

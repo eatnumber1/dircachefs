@@ -5500,7 +5500,7 @@ class ClaudeBackendTest(unittest.TestCase):
         env = dict(api.env(), PATH="/usr/bin")
 
         names = foreman.lane_sandbox_env_names(
-            env, self.lane, api_names=tuple(api.env()))
+            env, self.lane, api_names=tuple(api_route.NAMES))
 
         self.assertEqual(names, ["ANTHROPIC_BASE_URL",
                                  "ANTHROPIC_DEFAULT_HAIKU_MODEL",

@@ -104,7 +104,7 @@ class RouteCase(unittest.TestCase):
                      headers={"content-type": "application/json",
                               "x-api-key": self.helper_output(route)})
         reply = conn.getresponse()
-        reply.read()
+        self.reply_text = reply.read().decode()
         conn.close()
         return reply.status
 
@@ -168,6 +168,7 @@ class RefusalTest(RouteCase):
         status = self.post(route)
 
         self.assertEqual(status, 403)
+        self.assertIn("ceiling", self.reply_text)
 
     def test_a_time_past_the_windows_end_refuses_the_start(self):
         late = datetime.datetime(2026, 12, 10, tzinfo=UTC)
@@ -215,6 +216,9 @@ class LifecycleTest(RouteCase):
         self.assertEqual(env["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
                          api_route.HAIKU)
         self.assertEqual(env["CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"], "1")
+        # foreman passes these names into the sandbox by NAMES; a variable
+        # env() sets and NAMES lacks never reaches the CLI.
+        self.assertEqual(set(api_route.NAMES), set(env))
         self.assertNotIn("ANTHROPIC_API_KEY", env)
         self.assertNotIn(route.proxy.token, json.dumps(env))
         self.assertNotIn(SENTINEL, json.dumps(env))
