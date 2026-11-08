@@ -15,13 +15,13 @@ harms by how likely and how costly they are under those assumptions.
 
 ## 1. Why this note exists
 
-russ, 2026-11-07: "I'd like to have a uniform trust surface no matter what AI
-provider we use. So e.g. namespaced AIs can get more trust since they're less
-capable of doing bad things, etc. It shouldn't be specific to an AI provider or
-CLI tool. This may mean making some tools to synchronize the trust settings
-between them when we change it." And: "let's make a threat model so we don't
-start building blocks that aren't necessary. That way you'll keep in mind what
-we're actually trying to achieve."
+russ, 2026-11-07 (relayed by Main, msg 254): "I'd like to have a uniform
+trust surface no matter what AI provider we use. So e.g. namespaced AIs can get
+more trust since they're less capable of doing bad things, etc. It shouldn't be
+specific to an AI provider or CLI tool. This may mean making some tools to
+synchronize the trust settings between them when we change it." And: "let's make
+a threat model so we don't start building blocks that aren't necessary. That way
+you'll keep in mind what we're actually trying to achieve."
 
 A block is worth building only if it closes a harm that is likely or
 unrecoverable and that no cheaper layer closes. Already settled, folded in and
@@ -29,7 +29,7 @@ not redone here: `docs/rules/process/guards-for-every-cli.md` and
 `guard-parity-design-2026-11-01.md` (a guard holds for every CLI; the
 environment first); `lane-containment-deploy-2026-10-31.md` (the lane sandbox,
 the spool, the one writer of main); rows F348, F441, F442, F457, F452, F456,
-F458. Prior art is in `trust-prior-art-2026-11-07.md`.
+F458. Prior art is in `trust-prior-art-2026-11-07.md` (same directory).
 
 ## 2. Assets: what harm would land on
 
@@ -43,7 +43,7 @@ F458. Prior art is in `trust-prior-art-2026-11-07.md`.
 | A6 | The quota and money: Max, Gemini, NVIDIA, OpenCode Go, Cloudflare credits | Finite and shared. |
 | A7 | The shared build state: `~/.cache/bazel`, the disk cache, gate slots | Writable by every sandbox; the next host build trusts it (F458). |
 | A8 | The agents' own configuration: user-level settings, hooks, `CLAUDE.md`, agents and skills every host session loads | Whoever writes it steers every later agent (F457). |
-| A9 | Confidentiality of the repository and private files | Network egress is open. |
+| A9 | Confidentiality of the repository and private files | Network egress is open, and the host root is readable (H15). |
 | A10 | The machine's reliability for the maintainer: CPU, memory, disk, `/dev/kvm` | Runs that fill memory or disk stop russ's work and production Docker. |
 
 ## 3. Actors
@@ -128,7 +128,7 @@ This is russ's "namespaced AIs get more trust": a sandboxed agent is trusted
 with its lane and the shared state; it is not trusted with the host. Main's
 unsandboxed session is the exception we accept (russ, 2026-11-05). *Falsified
 by:* a way out of the sandbox that does not need a deliberate agent (section 5
-has one: H3).
+has one: H3, found by a probe and fixed by F663).
 
 ## 5. The harms, ranked
 
@@ -139,7 +139,7 @@ machine. Score is likelihood times cost.
 
 | Id | Harm | Actor | L | C | Score | Disposition |
 |---|---|---|---|---|---|---|
-| H3 | A sandboxed process reaches a host control socket: Docker, user and system D-Bus, systemd, snapd, lxd, the screen session, the gpg agent (F442, F663) | T1, T3 | 2 | 3 | 6 | Block, cheap |
+| H3 | A sandboxed process reaches a host control socket: Docker, user and system D-Bus, systemd, snapd, lxd, the screen session, the gpg agent (F442, F663) | T1, T3 | 2 | 3 | 6 | Fixed: F663 hides them in the launcher |
 | H8 | A foreman's turn on the host switches a branch or writes main and other lanes | T1 | 3 | 2 | 6 | Block (F441, S7) |
 | H9 | A CLI without the guard runs a mistaken command (parity; Main's unsandboxed session) | T1 | 3 | 2 | 6 | Block (F350); a settings sync tool adds nothing here |
 | H13 | A runaway run fills memory or disk, bogs the host or kills production Docker (F662) | T1 | 2 | 3 | 6 | Cheap block (tmpfs `size=`); the rest detect |
@@ -153,11 +153,13 @@ machine. Score is likelihood times cost.
 | H7 | A session socket steers another session (S7, S8) | T1, T3 | 1 | 2 | 2 | Approved by russ (2026-11-04); do with S8 |
 | H11 | `/dev/kvm` is open to every role (F661) | T3 | 1 | 2 | 2 | Cheap: give it to roles that run tests |
 | H14 | The keys russ's rule protects are readable in a sandbox | T3 | 1 | 3 | 3 | Verified hidden today; pin with a test (F664) |
+| H15 | A sandbox reads host files outside HOME that the maintainer would not hand to a provider: the root is bound read-only whole (`lane_sandbox.cc:205`, `guard-parity-design-2026-11-01.md:149-154`), so system logs, other users' homes and mounted data disks are readable, and the network is open | T2, T3 | 1 | 2 | 2 | Accept, with F667: list what is readable and hide what should not be |
 
 Reasons for the scores that are not obvious:
 
-* **H3 is the top of the list and was not in the first version.** Probed on
-  2026-11-07 from inside the installed launcher with foreman's own flags:
+* **H3 was the top of the list and was not in the first version; F663 fixed
+  it.** Probed on 2026-11-07, before F663, from inside the installed launcher
+  with foreman's own flags:
   `/var/run/docker.sock` is visible and a request to `/_ping` returned 200.
   The socket is root on the host and the containers on it are production
   ("Docker on this machine is production", russ, 2026-10-06). Also listed as
@@ -189,7 +191,7 @@ The layers, and what each stops under these assumptions:
 |---|---|---|---|
 | L1 per-CLI native permissions | Claude `--allowedTools`, OpenCode `permission`, agy settings; `CAPABILITIES` | T1: a role using a tool it lacks | T3: `Bash` allowed is any command |
 | L2 rule engine on the command string | `bash_guard`, one adapter per CLI | T1: the known mistakes | Anything the parser does not model |
-| L3 the lane sandbox | bubblewrap: main, `.git`, other lanes read-only; own lane read-write; private `/tmp`; PID namespace; hidden HOME | T1 and most of T3 against A1, A2 | The network; the writable CLI dirs; host sockets under `/run` (H3); anything the host trusts from sandbox-written state |
+| L3 the lane sandbox | bubblewrap: main, `.git`, other lanes read-only; own lane read-write; private `/tmp`; PID namespace; hidden HOME | T1 and most of T3 against A1, A2 | The network; the writable CLI dirs; host files it can read (H15); anything the host trusts from sandbox-written state |
 | L4 the spool and the one writer | A closed set of validated requests, each answered | T1 and T3 against A1, A3 | A forged input the runner trusts (F452, F456) |
 | L5 detection | F293 before and after a run; the ledger; diff coverage; the review record | T1; a sandbox defect as an alarm | Prevention |
 | L6 admission and quota | Foreman admission, rate ceilings, the lane cap | T1, T5 against A6 | An admitted spender |
@@ -198,8 +200,9 @@ The layers, and what each stops under these assumptions:
 **A defence against T3 stays only where the cost of being wrong is
 unrecoverable, or where it is cheap.** Under that rule:
 
-* *Stays, unrecoverable:* hide the host control sockets (H3); keep the keys
-  unreadable (H14, pin it with a test). Both are launcher mounts.
+* *Stays, unrecoverable:* hide the host control sockets (H3, done by
+  F663); keep the keys unreadable (H14, pin it with a test). Both are
+  launcher mounts.
 * *Stays, cheap:* `-c` flags on host-side git (H5); a memory limit on the
   private tmpfs (H13); give `/dev/kvm` only to roles that test (H11); the
   few agent-config files read-only (H2).
@@ -234,9 +237,9 @@ unrecoverable, or where it is cheap.** Under that rule:
    no ranked harm that the sandbox does not already close for sandboxed runs,
    so it is worth building only for the CLIs that run outside the sandbox
    (Main's session) and for the refusal message an agent sees.
-2. The blocks worth building are the ones above the line in section 5: H3,
-   H8, H9, H13, H2, H5, and the pin for H14. Four are already booked (F441,
-   F350, F456, F457); H3, H13 and H14 are F663, F662, F664.
+2. The blocks worth building are the ones above the line in section 5: H3
+   (done, F663), H8, H9, H13, H2, H5, and the pin for H14. Four are already
+   booked (F441, F350, F456, F457); H13 and H14 are F662 and F664.
 3. Three actor classes are enough: T1 as the default, T3 only where section 6
    says, T0 as the exemption. T2 is T1 or T3 with a cause.
 4. A change to the sandbox's callers or binds changes this model and goes into
@@ -262,8 +265,9 @@ that remained were answered, verbatim:
 ## 10. Probes and what is unverified
 
 Probed on 2026-11-07, from inside the installed launcher with foreman's own
-flags (`lane_sandbox_flags`); the scripts and their output stay in the author's
-lane `.review/probe/`, uncommitted. Read-only except one connect to the Docker
+flags (`lane_sandbox_flags`); the scripts, flags and output are in
+`trust-probes-2026-11-07/` beside this note. The H3 probe ran before F663.
+Read-only except one connect to the Docker
 socket with `GET /_ping`, and a probe file created and removed in `~/.claude`.
 
 * H1: `~/.claude/.credentials.json` readable and writable; agy's
@@ -273,6 +277,7 @@ socket with `GET /_ping`, and a probe file created and removed in `~/.claude`.
 * H11: `/dev/kvm` opens read-write.
 * H13: tmpfs sizes and missing limits as in section 5; nothing filled.
 * H14: the key stores and `~/.ssh` do not exist inside.
+* H15: not probed; F667 does it.
 
 Still unverified: that the other host sockets accept a connection from a
 sandbox; that a login read from `~/.claude` works from another host; the "seven
