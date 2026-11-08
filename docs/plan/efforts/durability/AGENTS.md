@@ -10,7 +10,7 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 | D2 24.10 | A backing probe in `formal/` can fail without answering | next, model first | F297 |
 | D2b | Probes of an unlink's and a rename's lookups in `formal/`: a failed probe in a mutation's phase 1 replies the backing's own errno and leaves the mutation unstarted (the audit does not cover these sites yet: [the D2 audit](d2-audit.md) lists `CProbe` only; EIO is not assumed) | queued behind D2 | F297 |
 | D2c | The readdir and `getdents64` probes: a partial `getdents64` failure records no listing and replies the error (the first open question of [the D2 audit](d2-audit.md)) | queued behind D2 | F297 |
-| D2d | The probe of a recovered row (`ProbesDone`, `ProbeRow`, `Start`): recovery keeps the row dirty (the second open question of [the D2 audit](d2-audit.md)) | queued behind D2 | F297 |
+| D2d | The probe of a recovered row (`ProbesDone` in `formal/dcfs_steps.tla`, `ProbeRow` in `formal/lifetime.tla`; `formal/ident.tla` already has the error outcome): recovery keeps the row dirty (the second open question of [the D2 audit](d2-audit.md)) | queued behind D2 | F297 |
 | D3 24.8 | Idle ext4 journal abort and the sync contract | queued behind D2 | F297 |
 | D4 24.7 | btrfs lookup-read-error on the minimum kernel; then 24.2's merge | queued behind D3 | F39 |
 

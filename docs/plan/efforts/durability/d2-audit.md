@@ -18,7 +18,7 @@ listing into `rdList`) and a later step records it. The read sites:
 | `FLookupFrom` | `formal/dcfs_borndirty.tla` | `ResolveName` of F's name | `bCur.fn` into `rdLink` and `bCur.f` into `rdVer`; `FLCommit` commits `fDent = "absent"` when `~r.rdLink`, so an error there would be taken for absence |
 | `ProbesDone` | `formal/dcfs_steps.tla` | `backing::Startup`'s probe (`ProbeRecoveredRows`) | `bCur.fn`; its comment says the probe's failure is not modelled for D |
 | `ProbeRow` | `formal/lifetime.tla` | `ProbeRecoveredRows`, one row by handle | `bState[obj[i]] = "dead"`: two outcomes only, a real D2 site |
-| `Start` | `formal/ident.tla` | `ProbeRecoveredRows` (`OpenNode`) | the handle probe: resolves to ESTALE or a live object, no error outcome |
+| `Start` | `formal/ident.tla` | `ProbeRecoveredRows` (`OpenNode`) | the handle probe, `Resolve`: answers an object, `Estale` or `Eio` (transient during an outage); `Start` drops a dirty row only if `Confirmed(r)`, so an error keeps it (`BugForgetOnError`, `BugUnconfirmedEstale` are the bugs) |
 
 (`CSys` in `formal/dcfs_ns_mutations.tla` reads `bCur.names[n]` as the
 mutation's own syscall, as do `bCur.names[r.n]` and `bCur.names[r.m]` in the
@@ -28,11 +28,12 @@ rename steps of the same file: not probes.)
 
 Every name read above answers `NoObj` (absent) or an object; the file reads
 (`FCProbe`, `FLookupFrom`, `ProbesDone`, `ProbeRow`) answer a flag or a
-version, and none has an error outcome either. A probe whose syscall
-fails with an error that says nothing about the name (`EIO`, `EACCES`,
-`ENOMEM`, any errno but `ENOENT`) is not a step of the model at all, so the
-model cannot conflate it with absence, and also cannot show that dcfs does
-not. `RNCommit` installs `Absent` exactly when `o = NoObj`
+version, and none has an error outcome either. `formal/ident.tla` is the
+exception: its `Resolve` already answers `Eio`, and `Start` keeps a row on it.
+A probe whose syscall fails with an error that says nothing about the name
+(`EIO`, `EACCES`, `ENOMEM`, any errno but `ENOENT`) is not a step of the model
+at all, so the model cannot conflate it with absence, and also cannot show
+that dcfs does not. `RNCommit` installs `Absent` exactly when `o = NoObj`
 (`formal/dcfs_base.tla`, `RNCommit`), `CRec` replies `ENOENT` the same way
 (`formal/dcfs_ns_mutations.tla`, `CRec`).
 
@@ -66,8 +67,9 @@ shown by a deterministic fault test per site, not by this reading.
   outcome: `getdents64` fails halfway, so some names were read and the rest
   are unknown? The code returns the error before phase B; the model would
   have to say that the read names are not recorded either.
-- `ProbesDone` (`formal/dcfs_steps.tla`), `ProbeRow` (`formal/lifetime.tla`)
-  and `Start` (`formal/ident.tla`), the probe of a recovered row: whether a
+- `ProbesDone` (`formal/dcfs_steps.tla`) and `ProbeRow`
+  (`formal/lifetime.tla`), the probes of a recovered row
+  (`formal/ident.tla`'s `Start` already has the error outcome): whether a
   failed probe there must keep the row dirty. By reading,
   `ProbeRecoveredRows` keeps it; unchecked.
 - `FLookupFrom` and `FCProbe` (`formal/dcfs_borndirty.tla`): the file's probe
