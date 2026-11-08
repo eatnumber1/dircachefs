@@ -24,8 +24,9 @@ running log is a local handoff file, not in the repository.
   [live quota](/docs/rules/process/live-quota-readings.md),
   [pace Claude quota](/docs/rules/process/pace-claude-quota.md),
   `docs/rules/orchestrator/chain-*.md`. Free routes first, then Yubaba, agy,
-  Max; Opus on Max only for protocol, formal-model, concurrency and
-  guard steps.
+  Max; Opus on Max authors only protocol, formal-model, concurrency and
+  guard steps; reviews follow [one quality
+  bar](/docs/rules/process/one-quality-bar.md).
 - `foreman.py` is frozen (rule `foreman-py-freeze`); new behavior goes into
   the C++ foreman.
 - No new shell scripts: rewrite into C++ (russ, 2026-11-01).

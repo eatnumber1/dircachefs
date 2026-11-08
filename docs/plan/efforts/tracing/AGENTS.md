@@ -53,7 +53,9 @@ repository.
 - Routing:
   [route before dispatch](/docs/rules/process/route-before-dispatch.md),
   [model choice](/docs/rules/process/model-choice.md). Free routes first;
-  Opus on Max only for protocol, formal-model, concurrency and guard steps.
+  Opus on Max authors only protocol, formal-model, concurrency and guard
+  steps; reviews follow [one quality
+  bar](/docs/rules/process/one-quality-bar.md).
 - No new shell, even scratch (russ, 2026-11-01): rewrite into C++. TCG and
   `-icount` only surgically, for a run that needs determinism.
 - Merge with `tools/agents/land.py`; fixes are re-reviewed as

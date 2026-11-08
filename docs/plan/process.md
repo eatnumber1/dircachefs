@@ -174,8 +174,8 @@ the rule is applied from this file.
    code it added (from Phase 7), any deviation from the plan, and any
    design decision with a real alternative (see "Rules for every agent").
 5. **Review** (the `dcfs-style-reviewer` subagent plus the orchestrator,
-   in the lane; and the Opus `dcfs-reviewer` too for protocol, identity
-   and oracle steps): before a step merges, its full diff is reviewed by
+   in the lane; and the Opus `dcfs-reviewer` too, on every step: [one
+   quality bar](/docs/rules/process/one-quality-bar.md)): before a step merges, its full diff is reviewed by
    `dcfs-style-reviewer` (russ, 2026-10-16: the per-step review he asked
    for on 2026-10-12; `dcfs-code-reviewer` existed only in the temporary
    orchestrator's harness), which enforces `AGENTS.md`, `docs/style.md` (including section 1.9's
@@ -264,8 +264,11 @@ the rule is applied from this file.
    2. After each slice the implementer reports. The orchestrator dispatches
       that slice's review over its diff only, in three passes: mechanical
       gates (no model); a fact pass on a cheaper model (citations, doc
-      claims, comments, naming); Opus correctness only for protocol and
-      model diffs.
+      claims, comments, naming); Opus correctness on every diff, the fact
+      pass being an addition to it, not a substitute (Main, 2026-11-07:
+      "Opus correctness on all code until measured otherwise, and the fact
+      pass is an addition, not a substitute"; [one quality
+      bar](/docs/rules/process/one-quality-bar.md)).
    3. Fixes are follow-up commits in the slice; each round reviews the
       whole slice, not only the fix (Main, 2026-11-05). The same implementer
       is resumed with `SendMessage` for the next slice. Reviews of docs and
@@ -2265,9 +2268,10 @@ first.
   mid-sized step: <1% of the weekly quota (83% before at 12:55, 83% after at
   13:22). Use it to size the lumps above.
   The orchestrator itself is the largest consumer: lean turns, hands-on work
-  delegated, Opus subagents only for protocol, identity, oracle and
+  delegated, Opus implementers only for protocol, identity, oracle and
   security-relevant work, Sonnet for routine implementation, Haiku for
-  mechanical batches.
+  mechanical batches. Reviews are not paced down by path: they follow [one
+  quality bar](/docs/rules/process/one-quality-bar.md).
 - **Move every read-only job off the Claude plan when a pool allows it:**
   reviews, investigations and audits go to agy's Claude/GPT pool first (same
   models, separate quota), then to Gemini 4 Argon (whole-repository reading),

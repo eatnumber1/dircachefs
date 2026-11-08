@@ -29,8 +29,11 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
    2. After each slice the implementer reports. The orchestrator dispatches
       that slice's review over its diff only, in three passes: mechanical
       gates (no model); a fact pass on a cheaper model (citations, doc
-      claims, comments, naming); Opus correctness only for protocol and
-      model diffs.
+      claims, comments, naming); Opus correctness on every diff, the fact
+      pass being an addition to it, not a substitute (Main, 2026-11-07:
+      "Opus correctness on all code until measured otherwise, and the fact
+      pass is an addition, not a substitute"; [one quality
+      bar](/docs/rules/process/one-quality-bar.md)).
    3. Fixes are follow-up commits in the slice; each round reviews the
       whole slice, not only the fix (Main, 2026-11-05). The same implementer
       is resumed with `SendMessage` for the next slice. Reviews of docs and
