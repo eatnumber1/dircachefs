@@ -208,6 +208,11 @@ the guide. A rule a check enforces is in
 - [Builtin Commands vs. External
   Commands](/docs/rules/google/shell-builtin-commands-vs-external-commands.md)
 
+## A step, start to finish
+
+- [Fleet services run from main, changes from their
+  lane](/docs/rules/process/fleet-services-run-from-main.md)
+
 ## Rules for every agent
 
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)

@@ -430,6 +430,8 @@ text on one page is [docs/style.md](/docs/style.md).
 
 ## A step, start to finish
 
+- [Fleet services run from main, changes from their
+  lane](/docs/rules/process/fleet-services-run-from-main.md)
 - [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
 - [Agent report](/docs/rules/process/agent-report.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)

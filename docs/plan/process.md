@@ -68,6 +68,26 @@ process (its waves and file ownership table) is in `history.md`.
    (`numbered-trusted-lanes.md`). (Not the agent tool's automatic worktree
    isolation: on russ's machine it picked the home-directory dotfiles
    repository and triggered ssh prompts.)
+
+**A fleet service runs from the main checkout only, and a change under work runs
+from its lane only** (russ, 2026-11-07, ratifying Main's proposal: "I agree with
+your suggestion"; rows F713 and F727). (Main's proposal, 2026-11-07:) each entry
+point is classed by what it acts on. A fleet service reads or writes state
+shared across lanes, or enforces rules on other agents: the message handler and
+inbox, `bazel_gate`, admission, the liveness scan, land, the dashboard refresh,
+cron jobs, guards and hooks, and `foreman.py`. A change under work is the lane's
+own build and tests, including a lane copy of a fleet tool under test. The test:
+if two versions running at once could corrupt shared state, or apply different
+rules to different agents, the entry point is a fleet service. Each service
+refuses to start from the wrong place.
+
+Why (Main, 2026-11-07): drainers ran lane copies of `foreman_session.py`
+(2026-11-07), `bazel_gate` ran per lane, hooks ran through
+`$CLAUDE_PROJECT_DIR`, and a Bazel command run from the main checkout built the
+wrong tree ([cd into the lane](/docs/rules/agents/cd-into-lane.md), 2026-10-06).
+Hopper and Corbato build the refusals; until they land, the rule is applied from
+this file, and a fleet tool is run by its main-checkout path
+(`~/Sources/dircachefs/tools/agents/...`).
 Dispatch every job into one of the lanes (`~/Sources/dircachefs/lanes/lane-N`,
 set up with `tools/agents/setup_lane.py`; which lanes,
 `numbered-trusted-lanes.md`), never a fresh clone per job (the orchestrator's
