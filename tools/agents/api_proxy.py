@@ -947,16 +947,20 @@ class Proxy:
             unread = api_credit.unread_micro(self.ledger, self.now())
         except api_credit.CreditError:
             return None, (503, "the credit ledger is unreadable: refused")
-        if unread + reservation.micro > api_credit.UNREAD_MAX_MICRO:
+        why = api_credit.admissible(left, unread, reservation.micro)
+        if why == "unread":
             return None, (403, (
                 "API unread limit reached: the ledger holds $%.2f since "
                 "the Console's last confirmed reading and this request "
                 "reserves $%.2f, of the $%.2f allowed before the Console "
-                "confirms a reading (an orphan reservation counts until a "
-                "cost row settles it: api_credit.py)"
+                "confirms a reading, which needs a pause of %d minutes with "
+                "no run (run console_balance.py read --record after it); "
+                "an orphan reservation counts until a cost row settles it "
+                "(api_credit.py)"
                 % (unread / 1e6, reservation.usd,
-                   api_credit.UNREAD_MAX_MICRO / 1e6)))
-        if left - reservation.micro < api_credit.MARGIN_MICRO:
+                   api_credit.UNREAD_MAX_MICRO / 1e6,
+                   api_credit.LAG_SETTLE_SECONDS // 60)))
+        if why == "credit":
             return None, (403, (
                 "API credit exhausted: $%.2f left by the Console's reading "
                 "and the ledger since, of which $%.2f is kept back; this "

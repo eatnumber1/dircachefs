@@ -1859,9 +1859,15 @@ marked `"bound": true` and counted at most, never at least. A run may
 reserve and spend at most `api_credit.RUN_MAX_MICRO` (the proxy refuses
 past it, "run limit"), and the ledger may hold at most
 `api_credit.UNREAD_MAX_MICRO` since the last reading the Console confirmed
-(a reading `record_reading` had to floor for a Console that lags confirms
-nothing, unless the lag is a cent or what the bound rows allow; refusal
-"unread limit"). The margin is twice that limit's mispricing plus two cents.
+(refusal "unread limit"). A reading confirms only when the ledger has been
+still for `api_credit.LAG_SETTLE_SECONDS` (no cost or reservation that
+recent, none in flight, no orphan): the one assumption is that the Console
+is current by then, and `LAG_SETTLE_SECONDS` is provisional until it is
+measured against live readings. Under continuous use no reading is quiet and
+the unread limit refuses until one is: pause, then run
+`console_balance.py read --record`. The margin is the limit's mispricing plus
+two cents, $1.52, and `api_credit_model_test` checks the contract against a
+Console that lags.
 A bound row's unused slack expires after one later `ok`.
 The state is `ledger.jsonl.audit`.
 

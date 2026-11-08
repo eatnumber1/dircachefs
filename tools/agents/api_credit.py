@@ -49,12 +49,23 @@ last reading the Console confirmed, and by the cent each of the audit's two
 readings is off. What it admits since then is held to UNREAD_MAX_MICRO,
 MAX_UNAUDITED runs x RUN_MAX_MICRO (the proxy refuses past it, 403 "unread
 limit", under the same flock as the admission: runs that overlap share it).
-A confirming reading can itself lag by the mispricing of that interval (the
-Console shows less than the ledger by up to MISPRICE x UNREAD_MAX_MICRO and
-the reading still agrees), and the next interval can add as much. So
-MARGIN_MICRO is 2 x UNREAD_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = 2 x $30 x
-5% + 2 x $0.01 = $3.02 (Main, 2026-11-08: derive it, do not keep $10 by
-habit; Opus review r4: the lag of a confirming reading counts twice).
+MARGIN_MICRO is UNREAD_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = $30 x 5% + 2
+x $0.01 = $1.52 (Main, 2026-11-08: derive it, do not keep $10 by habit).
+
+The Console's lag, the one assumption: a reading is confirmed (it restarts
+the unread count) only when the ledger has been still for LAG_SETTLE_SECONDS
+before it (`quiet`: no cost or reservation that recent, none in flight, no
+orphan), and the margin is valid only if the Console is current by then. A
+reading taken sooner is floored (never above the held one less the costs
+since) and does not confirm, so a Console that lags, even by a growing
+amount, cannot hide a cost or restart the count: what stays unread is
+bounded by UNREAD_MAX_MICRO and mispriced by at most MISPRICE of it. A
+confirmed reading is the Console's own, off by the cent it rounds to. The
+price of the assumption is liveness: under continuous use no reading is
+quiet, and the unread limit then refuses until one is (run
+`console_balance.py read --record` after a pause). The model check
+(api_credit_model_test.py) drives this code against a Console that lags by
+up to half of LAG_SETTLE_SECONDS.
 RUN_MAX_MICRO is enforced too: a request that would take its run past it is
 refused (403, "run limit"). RUN_MAX_MICRO and MISPRICE are chosen, not
 measured: the runs so far cost $0.11 to $0.63, and the three real calls
@@ -102,11 +113,18 @@ RUN_MAX_MICRO = 10_000_000
 MISPRICE = 0.05
 # One cent in micro-dollars, the Console's resolution.
 CENT_MICRO = 10_000
+# How long the ledger must have been still before a Console reading is
+# taken to be current: the one assumption the margin rests on (module text,
+# "The Console's lag"). NOT YET MEASURED: provisional, to be set from live
+# readings against known spend (several, with the lag range and the date
+# recorded in the module text, at least twice the worst seen) before the
+# first live run.
+LAG_SETTLE_SECONDS = 30 * 60
 # The most the ledger admits since the last reading the Console confirmed:
 # MAX_UNAUDITED (api_audit.py) runs at the run limit. api_proxy refuses
 # past it.
 UNREAD_MAX_MICRO = 3 * RUN_MAX_MICRO
-MARGIN_MICRO = 3_020_000
+MARGIN_MICRO = 1_520_000
 # Beside the ledger: the credit's window, one JSON object with the grant
 # (`start`) and the expiry (`end`) of the promotional tranche.
 WINDOW_SUFFIX = ".window"
@@ -206,16 +224,18 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
             since = sum(round(cost * 1e6) for taken, cost in costs
                         if held[1] <= taken < when)
             floor = max(0, held[0] - since)
-            # A bound row was charged at its reserve and may have cost much
-            # less, so the Console may show less of it than the ledger
-            # counts and still agree; and it shows whole cents.
-            allowed = sum(round(cost * 1e6)
-                          for taken, cost in bound_costs(path)
-                          if held[1] <= taken < when) + CENT_MICRO
-            if left_micro > floor + allowed:
-                # The Console has not shown those costs: its reading is
-                # not confirmed, and the unread count stays where the last
-                # confirmed reading put it (unread_micro).
+            if quiet(path, start, when):
+                # The Console is current by the assumption in the module
+                # text: it confirms the reading, and shows the truth about
+                # a bound row that cost less than its reserve, which is
+                # all it may add to what the ledger left.
+                floor += sum(round(cost * 1e6)
+                             for taken, cost in bound_costs(path)
+                             if held[1] <= taken < when)
+            else:
+                # The Console may lag: not confirmed, and the unread count
+                # stays where the last confirmed reading put it
+                # (unread_micro).
                 confirmed = confirmed_at(path)
             left_micro = min(left_micro, floor)
         body = {"left_micro": left_micro, "read_at": format_time(when),
@@ -226,6 +246,23 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
         put_whole(path + READING_SUFFIX, body)
         put_window(path, start, end)
         return True
+
+
+def quiet(path, start, when):
+    """True if the ledger has been still for LAG_SETTLE_SECONDS before
+    `when`: no cost or reservation dated after that, and no reservation of
+    this window no cost settles (a request in flight, or an orphan: spend
+    the Console may not have shown). Called under the lock; a ledger that
+    cannot be read raises CreditError, which confirms nothing."""
+    costs, reserves, settled = read_rows(path)
+    if any(key not in settled and taken >= start
+           for key, (taken, _) in reserves.items()):
+        return False
+    newest = max([taken for taken, _ in costs]
+                 + [taken for taken, _ in reserves.values()],
+                 default=None)
+    return newest is None or newest <= when - datetime.timedelta(
+        seconds=LAG_SETTLE_SECONDS)
 
 
 def reading(path):
@@ -254,9 +291,11 @@ def reading(path):
 
 
 def confirmed_at(path):
-    """When the Console last gave a reading the ledger's costs did not
-    contradict, which is not the reading's own time when record_reading
-    floored it. A reading file without it is confirmed at its own time."""
+    """When a reading was last confirmed (record_reading: the ledger was
+    quiet), which is not the reading's own time for one taken too soon
+    after a cost. A reading file without it is confirmed at its own time.
+    A reading file with neither `start` nor a window file is floored as of
+    this window; `console_balance.py read --record` writes a whole one."""
     read_at = reading(path)[1]
     with open(path + READING_SUFFIX, encoding="utf-8") as f:
         text = json.load(f).get("confirmed_at")
@@ -289,7 +328,7 @@ def remaining_micro(path, now):
 def unread_micro(path, now):
     """What the ledger holds that the Console has not confirmed: every cost
     it records from the last confirmed reading's second on (confirmed_at:
-    a reading record_reading floored for a Console that lags confirms
+    a reading taken before the ledger was quiet confirms
     nothing, so it cannot restart the count) and the reserve of every
     reservation no cost settles. api_proxy holds it to UNREAD_MAX_MICRO.
     It is more than remaining_micro takes off, which counts from the
@@ -307,6 +346,18 @@ def held_since(path, since, start):
     held = sum(round(amount * 1e6) for key, (when, amount) in reserves.items()
                if key not in settled and when >= start)
     return spent_ + held
+
+
+def admissible(left, unread, reserve_micro):
+    """None if a request reserving `reserve_micro` may be admitted when
+    remaining_micro says `left` and unread_micro says `unread`, else why
+    not: "unread" (UNREAD_MAX_MICRO) or "credit" (MARGIN_MICRO). The proxy
+    admits by this, and so does the model test of the whole rule."""
+    if unread + reserve_micro > UNREAD_MAX_MICRO:
+        return "unread"
+    if left - reserve_micro < MARGIN_MICRO:
+        return "credit"
+    return None
 
 
 def window(path):
@@ -496,7 +547,8 @@ def run_spent_locked(path, run):
         raise CreditError(
             "cannot read %s: %s" % (path, type(e).__name__)) from None
     mine = [row for row in rows if row.get("run") == run]
-    settled = {row["settles"] for row in mine if row.get("settles")}
+    settled = {row["settles"] for row in mine
+               if row.get("settles") is not None}
     return float(sum(
         row["cost_usd"] if "cost_usd" in row
         else row["reserve_usd"] if row["id"] not in settled else 0.0
