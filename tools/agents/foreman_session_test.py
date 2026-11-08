@@ -902,6 +902,10 @@ class InboxTest(unittest.TestCase):
         self.assertTrue(foreman_session.is_deciding(
             foreman_session.DECIDING + "anything"))
 
+    def test_the_first_non_blank_line_decides(self):
+        self.assertTrue(foreman_session.is_deciding("\n \n  GATE: x lane-3"))
+        self.assertFalse(foreman_session.is_deciding("\n\nstatus\nGATE: x"))
+
     def test_a_form_in_the_body_of_a_message_is_not_deciding(self):
         report = ("status of lane-3\nthe build is green\nnothing to land\n"
                   "waiting\nready for review\nGATE: not a request\n")

@@ -11,9 +11,11 @@ directory and model. Ending a turn is waiting; no completion marker is used.
 
 Before a turn starts, the drainer asks admission.py (F531) whether the
 coordinator's pool admits it: `check --model M --priority 3`, M being `claude`
-for a Claude coordinator, with `--deciding` when a message of the batch starts
-with "[deciding] " (a call with `--deciding` puts it there; a land order, a
-verdict and Main's messages are deciding). A refused batch stays queued; the
+for a Claude coordinator, with `--deciding` when a message of the batch is
+deciding (is_deciding): it starts with "[deciding] " (a call with
+`--deciding` puts it there), or its first non-blank line starts, in any case,
+with one of DECIDING_FORMS (what the foremen send to ask for a land or a
+review). A refused batch stays queued; the
 drainer writes STATE.deferred (the reason and the time), reports it once in
 STATE.drain.log and ends. The next ask is a new message or a sweep (a call
 with no message), which `dashboard_lanes.py sweep-deferred` makes after each
@@ -101,11 +103,11 @@ NAME = re.compile(r"[0-9]{20}")
 LEGACY = "pending"
 # The first line of a deciding message; the coordinator reads it as text.
 DECIDING = "[deciding] "
-# The case-insensitive prefixes of the first line of a request for a land or a
-# review, which the foremen send by hand: a message with one is deciding like
-# one that starts with DECIDING (russ's ruling that verdict and land traffic
-# is deciding; Lamport, msg 183, listed the forms). Only the first line
-# counts, so a report that mentions them further down is not deciding.
+# The case-insensitive prefixes of the first non-blank line of a request for a
+# land or a review, which the foremen send by hand: a message with one is
+# deciding like one that starts with DECIDING (russ's ruling that verdict and
+# land traffic is deciding; Lamport, msg 183, listed the forms). Only that
+# line counts, so a report that mentions them further down is not deciding.
 DECIDING_FORMS = ("gate:", "ready for", "review request:", "land request:",
                   "land order:")
 # The command that judges a turn; DCFS_ADMISSION_CMD overrides it.
