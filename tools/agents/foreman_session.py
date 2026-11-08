@@ -342,7 +342,7 @@ def main_script(script):
     it is not in a lane or main has no such file. Fleet services run main's
     code (russ, 2026-11-07), not the code of the lane that started them; the
     lane is found as bash_guard.lane_of_project finds it, by its name."""
-    index = script.find("/lanes/lane-")
+    index = script.rfind("/lanes/lane-")
     if index < 0:
         return script
     rest = script[script.find("/", index + len("/lanes/lane-")):]
@@ -456,9 +456,10 @@ def read_mark(files):
 
 def reload_from_main(files, lock, bins):
     """Between turns, re-executes main's copy of this file when the running
-    one is another (a drainer a lane started), with the same STATE and lock descriptor. execv keeps
-    the descriptor and its flock (man 2 execve, flock(2)); only the unread
-    counts are lost, and the new drainer lists the inbox afresh."""
+    one is another (a drainer a lane started), with the same STATE and lock
+    descriptor. execv keeps the descriptor and its flock (man 2 execve,
+    flock(2)); only the unread counts are lost, and the new drainer lists
+    the inbox afresh."""
     main = main_script(SCRIPT)
     if main == SCRIPT:
         return
