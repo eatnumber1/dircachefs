@@ -4291,12 +4291,12 @@ period ($200 a month, russ's figure; Main, 2026-10-22: "land a little
 short of $200, then stop until the reset"; the configured
 `ceiling_usd` and period are `testdata/pools.example.toml`'s) and every
 subscription to be spent fully each week ([spend perishable
-quota](/docs/rules/process/spend-perishable-quota.md)). Both are one budget per period to
-use up, so the credit's week (its ceiling over its period, scaled to 7 days)
-is set equal to a pool's 100 points. For a $195 ceiling over the 31 days to
-2026-11-07 that is $44.03 a week and 2.27 points a dollar; $200 over 30 days
-gives 2.14. With no credit pool that has a period, the rate and the paid
-prices are unmeasured.
+quota](/docs/rules/process/spend-perishable-quota.md)). Both are one budget
+per period to use up, so the credit's week (its ceiling over its period,
+scaled to 7 days) is set equal to a pool's 100 points. For a $195 ceiling
+over the 31 days to 2026-11-07 that is $44.03 a week and 2.27 points a
+dollar; $200 over 30 days gives 2.14. With no credit pool that has a period,
+the rate and the paid prices are unmeasured.
 
 What the rate does not know: a point of a subscription may buy much more than a
 credit week's share of work. On 2026-10-24 the Claude week's sessions with both
