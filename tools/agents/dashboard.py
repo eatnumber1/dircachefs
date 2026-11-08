@@ -186,7 +186,6 @@ class Env(lanes.Env):
     trial_draft: str = ""
     # Main's private table of russ's open questions; empty means there is
     # none to read (a test, or a machine without the file).
-    questions_path: str = ""
     read_meters: bool = False
     # {tool: path} from pools.toml (TOOLS).
     tools: dict = dataclasses.field(default_factory=dict)
@@ -226,7 +225,6 @@ class Env(lanes.Env):
             chains=model_chain.chains_path(None, environ),
             trial_draft=os.path.join(home, ".cache", "dcfs-trial",
                                      "dec-scores-draft.md"),
-            questions_path=os.path.join(cache, "main-open-questions.md"),
             wake_script=os.path.join(home, ".config", "dcfs",
                                      "wake-orchestrator.sh"),
             followups_attempted=os.path.join(
@@ -1442,71 +1440,63 @@ def collect_waiting(env, state):
     return waiting
 
 
-OPEN_QUESTION_TIME = re.compile(r"[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
-OPEN_QUESTION_STATUS = re.compile(
-    r"(OPEN|PARTIAL): (.*)"
-    r"|ANSWERED ([0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}): (.*)",
+QUESTION_MARKER = "russ asks"
+QUESTION_WHAT = re.compile(
+    r"russ asks \(([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})\): (\S.*)",
     re.DOTALL)
+QUESTION_DONE = re.compile(
+    r"done: answered ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}): "
+    r"(\S.*)", re.DOTALL)
 
 
-def parse_open_questions(text):
-    """The rows of Main's table of russ's open questions, newest first.
+def questions_from_followups(rows):
+    """russ's questions among the follow-up rows, newest first.
 
-    The table is `| Asked | Question | Owner | Status |`: Asked is
-    `MM-DD HH:MM`, Status is `OPEN: text`, `PARTIAL: text` or
-    `ANSWERED MM-DD HH:MM: answer`. A row that does not fit raises
-    ValueError naming its line: a dropped question would be one russ never
-    sees.
+    A question is a row whose `what` starts with `russ asks (YYYY-MM-DD
+    HH:MM): `. It is answered when its status is `done: answered YYYY-MM-DD
+    HH:MM: <answer>` (the time not before the asked time), partial when the
+    status is `open: partial: <text>`, and open otherwise. A marked row that
+    does not fit raises ValueError naming its id: a dropped question would be
+    one russ never sees.
     """
-    lines = text.split("\n")
-    start = next((i for i, line in enumerate(lines)
-                  if line.startswith("| Asked |")), None)
-    if start is None:
-        raise ValueError("no table with an Asked column found")
-    rows = []
-    for lineno, line in enumerate(lines[start + 2:], start + 3):
-        if not line.startswith("|"):
-            break
-        cells = [c.strip() for c in line.strip().strip("|").split(" | ")]
-        if len(cells) != 4:
-            raise ValueError("line %d: %d cells, want 4" % (lineno, len(cells)))
-        asked, question, owner, status = cells
-        if not OPEN_QUESTION_TIME.fullmatch(asked):
-            raise ValueError("line %d: Asked %r is not MM-DD HH:MM"
-                             % (lineno, asked))
-        found = OPEN_QUESTION_STATUS.fullmatch(status)
-        if not found:
-            raise ValueError("line %d: Status %r is not OPEN: / PARTIAL: / "
-                             "ANSWERED MM-DD HH:MM:" % (lineno, status))
-        if found.group(3):
-            state, answered_at = "answered", found.group(3)
-            body = found.group(4)
+    found = []
+    for row in rows:
+        if not row["what"].startswith(QUESTION_MARKER):
+            continue
+        asked = QUESTION_WHAT.fullmatch(row["what"])
+        if not asked:
+            raise ValueError("%s: asked is not 'russ asks (YYYY-MM-DD "
+                             "HH:MM): question'" % row["id"])
+        status = row["status"]
+        answered_at = None
+        if followups.status_word(row) == "done":
+            done = QUESTION_DONE.fullmatch(status)
+            if not done:
+                raise ValueError("%s: a done question is 'done: answered "
+                                 "YYYY-MM-DD HH:MM: answer'" % row["id"])
+            answered_at, text = done.groups()
+            if answered_at < asked.group(1):
+                raise ValueError("%s: answered %s is before it was asked"
+                                 % (row["id"], answered_at))
+            state = "answered"
+        elif status.startswith("open: partial: "):
+            state, text = "partial", status[len("open: partial: "):]
         else:
-            state, answered_at = found.group(1).lower(), None
-            body = found.group(2)
-        rows.append({"asked": asked, "question": question, "owner": owner,
-                     "state": state, "answered_at": answered_at,
-                     "text": body})
-    rows.sort(key=lambda r: r["asked"], reverse=True)
-    return rows
+            state, text = "open", status.partition(": ")[2]
+        found.append({"id": row["id"], "asked": asked.group(1),
+                      "question": asked.group(2), "owner": row["owner"],
+                      "state": state, "answered_at": answered_at,
+                      "text": text})
+    found.sort(key=lambda r: r["asked"], reverse=True)
+    return found
 
 
 def collect_questions(env, state):
-    """russ's questions and their answers, from the private file Main keeps.
-
-    An empty path means this machine has none; a path that does not read is
-    an error, so the panel says so instead of looking like no questions.
-    """
-    if not env.questions_path:
-        return []
-    try:
-        text = lanes.read_text(env.questions_path)
-    except OSError as e:
-        raise CollectorError("cannot read %s: %s" % (env.questions_path, e))
-    try:
-        return parse_open_questions(text)
-    except ValueError as e:
-        raise CollectorError("%s: %s" % (env.questions_path, e))
+    """russ's questions and their answers, from the follow-up rows."""
+    rows, problems = followups.parse(read_plan_file(env, "followups.tsv"))
+    if problems:
+        raise ValueError("; ".join(problems[:3]))
+    return questions_from_followups(rows)
 
 
 def collect_followups(env, state):
