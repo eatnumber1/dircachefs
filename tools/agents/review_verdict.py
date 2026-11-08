@@ -882,7 +882,7 @@ def standing_merges(repo, directory, main, role, rounds, commit=None,
     level: against `commit`, the judged tip, when it is given (the first
     level), and against the entry's own commit otherwise (the levels
     below, whose entries were recorded against another commit than the
-    tip). A carried NITS-FIXED is not checked (F744). RecordError when a
+    tip). A carried NITS-FIXED is not checked (F746). RecordError when a
     check fails, or a NITS-FIXED names no commit of the checkout."""
     after = []
     for entry in rounds:

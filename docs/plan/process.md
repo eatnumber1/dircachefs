@@ -175,7 +175,8 @@ the rule is applied from this file.
    design decision with a real alternative (see "Rules for every agent").
 5. **Review** (the `dcfs-style-reviewer` subagent plus the orchestrator,
    in the lane; and a deciding `dcfs-reviewer` round on every step, by
-   Opus or a model that meets `one-review-bar.md`): before a step merges,
+   Opus or a model that meets `one-review-bar.md`; [one quality
+   bar](/docs/rules/process/one-quality-bar.md)): before a step merges,
    its full diff is reviewed by `dcfs-style-reviewer` (russ, 2026-10-16:
    the per-step review he asked
    for on 2026-10-12; `dcfs-code-reviewer` existed only in the temporary
@@ -265,8 +266,11 @@ the rule is applied from this file.
    2. After each slice the implementer reports. The orchestrator dispatches
       that slice's review over its diff only, in three passes: mechanical
       gates (no model); a fact pass on a cheaper model (citations, doc
-      claims, comments, naming); Opus correctness only for protocol and
-      model diffs.
+      claims, comments, naming); Opus correctness on every diff, the fact
+      pass being an addition to it, not a substitute (Main, 2026-11-07:
+      "Opus correctness on all code until measured otherwise, and the fact
+      pass is an addition, not a substitute"; [one quality
+      bar](/docs/rules/process/one-quality-bar.md)).
    3. Fixes are follow-up commits in the slice; each round reviews the
       whole slice, not only the fix (Main, 2026-11-05). The same implementer
       is resumed with `SendMessage` for the next slice. Reviews of docs and
@@ -741,8 +745,9 @@ Bazel admission is always on: the gate has no switch (F214; see
     an unused remainder goes to queued work. The count of concurrently
     running Sonnet or Opus agents is what the orchestrator limits
     (2026-10-11, after the pace broke: 91% to 98% in one day), and an
-    interactive session with russ counts as one. Opus reviews only for
-    protocol, identity and oracle steps; rules are front-loaded into
+    interactive session with russ counts as one. Opus reviews follow [one
+    quality bar](/docs/rules/process/one-quality-bar.md), not the path;
+    rules are front-loaded into
     dispatch prompts so a review is a check, not a second design pass; low
     effort for mechanical work. A red push still gets fixed whatever the
     pace.
@@ -1904,6 +1909,9 @@ claim with no citation is `not supported`. It lands only after
    or `cannot tell`, changing nothing; it recomputes each `COMPUTED` figure
    instead of looking for a page.
 
+These are in addition to the review every change gets ([reviewed
+slices](/docs/rules/process/reviewed-slices.md)); they replace no part of it.
+
 The fact-checker starts after `research_check.py` has passed, so it checks what
 a program cannot: whether the cited page or lines say what the claim says. A
 fact-checker of a note that cites the web runs on a route that can fetch pages
@@ -2242,9 +2250,10 @@ first.
   mid-sized step: <1% of the weekly quota (83% before at 12:55, 83% after at
   13:22). Use it to size the lumps above.
   The orchestrator itself is the largest consumer: lean turns, hands-on work
-  delegated, Opus subagents only for protocol, identity, oracle and
+  delegated, Opus implementers only for protocol, identity, oracle and
   security-relevant work, Sonnet for routine implementation, Haiku for
-  mechanical batches.
+  mechanical batches. Reviews are not paced down by path: they follow [one
+  quality bar](/docs/rules/process/one-quality-bar.md).
 - **Move every read-only job off the Claude plan when a pool allows it:**
   reviews, investigations and audits go to agy's Claude/GPT pool first (same
   models, separate quota), then to Gemini 4 Argon (whole-repository reading),
