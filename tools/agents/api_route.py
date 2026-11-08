@@ -67,7 +67,7 @@ class ApiRoute:
     stop() around it, env() for the CLI, cost() after stop()."""
 
     def __init__(self, model, run, log_path, ledger=api_credit.LEDGER,
-                 key_file=KEY_FILE, ceiling_usd=api_credit.CREDIT_USD,
+                 key_file=KEY_FILE,
                  prices=api_prices.PRICES, upstream=api_proxy.https_upstream,
                  now=None, audit=None):
         self.model = model
@@ -75,7 +75,6 @@ class ApiRoute:
         self.log_path = log_path
         self.ledger = os.path.expanduser(ledger)
         self.key_file = os.path.expanduser(key_file)
-        self.ceiling_usd = ceiling_usd
         self.prices = prices
         self.upstream = upstream
         self.now = now or (lambda: datetime.datetime.now(api_credit.UTC))
@@ -101,20 +100,19 @@ class ApiRoute:
             if reason:
                 return (f"the API credit ledger is poisoned ({reason}): see "
                         f"{self.ledger + api_credit.POISON_SUFFIX}")
-            start, end = api_credit.period(self.ledger, self.now())
-            spent = api_credit.spent(self.ledger, start, end)
+            left = api_credit.remaining_micro(self.ledger, self.now())
         except api_credit.CreditError as e:
             return f"cannot read the API credit ledger: {e}"
-        if spent >= self.ceiling_usd:
-            return (f"no credit left: ${spent:.2f} spent or reserved of "
-                    f"${self.ceiling_usd:.2f} this period")
+        if left <= api_credit.MARGIN_MICRO:
+            return (f"no credit left: ${left / 1e6:.2f} by the Console's "
+                    f"reading and the ledger since, of which "
+                    f"${api_credit.MARGIN_MICRO / 1e6:.2f} is kept back")
         return None
 
     def start(self):
         self.proxy = api_proxy.Proxy(
             key_file=self.key_file, ledger=self.ledger, prices=self.prices,
-            ceiling_usd=self.ceiling_usd, upstream=self.upstream,
-            run=self.run, log_path=self.log_path, now=self.now)
+            upstream=self.upstream, run=self.run, log_path=self.log_path, now=self.now)
         self.proxy.start()
         # O_EXCL: never write the token into a file that was there (the
         # start is refused and the file stays, for stop() leaves a file this

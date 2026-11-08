@@ -24,10 +24,12 @@ lists `promo_tranches` (the perishable credit that subscriptions grant, with
 balance is recorded beside it and never spent toward (russ's standing rule).
 
 --record also writes the credit's window (the tranche's `granted_at` to its
-`expires_at`) beside the API credit ledger (api_credit.write_window), which
-every reader of the ledger and the forwarder need, and lets the reading lower
-what the ledger believes is left (api_credit.reconcile; the reading counts
-the usage up to the moment it was fetched). Nothing else writes the window.
+`expires_at`) and the reading itself beside the API credit ledger
+(api_credit.record_reading), which every reader of the ledger and the
+forwarder need: the Console is the authority for what is left, and the
+forwarder admits against the latest reading less what the ledger records
+since it (api_credit.remaining_micro). The reading counts the usage up to
+the moment it was fetched. Only --record and `audit` write the window.
 
 The cookies are read from the file at each use and appear in no output, log
 or error. An expired session (a 401 or 403, a redirect to the login page, or
@@ -209,6 +211,12 @@ def audit_ledger(ledger, cookies=COOKIES, opener=urllib.request.urlopen,
             text += " (and cannot count it: %s)" % e2
         return code, text
     try:
+        # The reading first: what admission reads is the Console's, whatever
+        # the audit finds.
+        api_credit.record_reading(
+            ledger, api_credit.parse_time(reading["granted_at"]),
+            api_credit.parse_time(reading["resets"]),
+            reading["left_micro"], when, round(reading["granted"] * 1e6))
         verdict = api_audit.audit(
             ledger, api_credit.parse_time(reading["granted_at"]),
             api_credit.parse_time(reading["resets"]),
@@ -228,8 +236,8 @@ def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
     read.add_argument("--cookies", default=COOKIES)
     read.add_argument(
         "--record", action="store_true",
-        help="record the credit's window beside the ledger and let the "
-             "reading lower what the ledger believes is left")
+        help="record the credit's window and the reading beside the ledger: "
+             "what the forwarder admits against")
     read.add_argument("--ledger", default=api_credit.LEDGER)
     audit = sub.add_parser(
         "audit", help="compare the Console's drop with the ledger's cost "
@@ -263,21 +271,17 @@ def main(argv, opener=urllib.request.urlopen, stdout=sys.stdout,
     if args.record:
         ledger = os.path.expanduser(args.ledger)
         try:
-            # The window and the correction land together or not at all
-            # (record_reading), against the gates' own ceiling, not this
-            # grant: the proxy and the route admit up to
-            # api_credit.CREDIT_USD, so a grant below it must lower what
-            # they believe is left.
-            correction = api_credit.record_reading(
+            # The window and the reading land together or not at all
+            # (record_reading).
+            api_credit.record_reading(
                 ledger, api_credit.parse_time(reading["granted_at"]),
                 api_credit.parse_time(reading["resets"]),
-                reading["left_micro"], when, api_credit.CREDIT_USD)
+                reading["left_micro"], when,
+                round(reading["granted"] * 1e6))
         except (api_credit.CreditError, OSError) as e:
             stderr.write("console_balance: cannot record: %s\n" % e)
             return 1
         recorded = "; recorded"
-        if correction is not None:
-            recorded += ", reconciled the ledger by $%.2f" % correction
     stdout.write("month  %.1f%% used  resets %s\n"
                  % (reading["used_pct"], reading["resets"]))
     stdout.write(

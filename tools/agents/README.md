@@ -1815,8 +1815,12 @@ forward. `read --record [--ledger FILE]` also records the credit's window (the
 tranche's `granted_at` to its `expires_at`) beside the API credit ledger, which
 `api_credit.py`, `api_route.py` and `api_proxy.py` need: with no recorded
 window, or a time outside it, they refuse and say the window is unknown, and
-nothing assumes a renewal day or hour. It also lets the reading lower what
-the ledger believes is left (`api_credit.reconcile`, never raising it). The
+nothing assumes a renewal day or hour. It records the reading itself too
+(`ledger.jsonl.reading`): the Console is the authority for what is left (russ,
+2026-11-08), and the forwarder and the route admit against the latest reading
+less what the ledger records since it (`api_credit.remaining_micro`), keeping
+`api_credit.MARGIN_MICRO` back. The ledger only attributes spend to runs; the
+per-run audit below checks that against the Console. The
 tests are `//tools/agents:console_balance_test`, with a fake
 opener (no network).
 
@@ -1830,7 +1834,8 @@ the reading, not from `window_days`. An expired session adds no row and
 says SESSION EXPIRED on stderr; a row `quota.json` already holds stays, as
 with every meter, and ages by the file's own reading time.
 
-`console_balance.py audit` is the per-run check of the credit ledger
+`console_balance.py audit` records its reading beside the ledger as
+`read --record` does, and is the per-run check of the credit ledger
 against the Console (`api_audit.py`). foreman runs it after every `api/` run,
 once the forwarder has stopped: it reads the Console's balance and compares
 its drop since the last audit with the ledger's settled cost over the same
@@ -3454,8 +3459,9 @@ on no `model_chain` default chain.
   price in `api_prices.py`, the key file is missing, the credit ledger is
   poisoned (`api_credit.py`, "Poisoned"), the credit's window is unknown
   (no `console_balance.py read --record` yet, or the time is outside the
-  recorded window) or the window's spend has reached the ceiling
-  (`api_credit.CREDIT_USD`).
+  recorded window, or no reading in it) or what is left, the Console's
+  latest reading less the ledger's spend since, is at the margin
+  (`api_credit.MARGIN_MICRO`).
 - The forwarder stops when the run ends, on an error and on SIGTERM; `stop`
   waits for each request in flight to be charged, so the run's cost is
   complete. That cost is read back from the ledger (`api_credit.run_spent`)

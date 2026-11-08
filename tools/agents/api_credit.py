@@ -23,15 +23,20 @@ flock beside the ledger (`locked`). The ledger covers only the calls
 foreman makes: spend by anything else on the account is not in it. When an
 admin key appears, the reader switches to the cost report.
 
-    api_credit.py read [--credit-usd 200]
+    api_credit.py read
 
 `read` prints one line like the other meters: `month  25.0% used  resets
-2026-12-10T00:00:00Z`, the recorded window's end. A ledger row that is not
+2026-12-10T00:00:00Z`, the recorded window's end; the percent is the grant
+less what remaining_micro says, of the grant. A ledger row that is not
 a cost, or a poisoned ledger, is no answer: the reader exits 1 and says so
 (docs/rules/process/fail-no-answer.md).
 
-Reconciled: a console reading of the credit left may lower what the
-ledger believes is left, never raise it (reconcile, MARGIN_MICRO).
+The Console is the authority for what is left (russ, 2026-11-08: "Why are
+we calculating our own costs instead of querying the source of truth?"): what
+admission reads is the Console's latest reading less what the ledger records
+since it (remaining_micro, READING_SUFFIX), and it keeps MARGIN_MICRO back.
+The ledger only attributes spend to runs, below a cent; the per-run audit
+(api_audit.py) checks that attribution against the Console.
 
 Poisoned: when a reply used what the price table lacks, when a reply costs
 (or could cost) more than its reserve, or when a ledger write fails, the
@@ -57,22 +62,22 @@ import tempfile
 
 UTC = datetime.timezone.utc
 LEDGER = "~/.cache/dcfs/anthropic_api_ledger.jsonl"
-# The credit's size in dollars (russ, 2026-11-07).
-CREDIT_USD = 200.0
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-# What a console reading of the credit left is lowered by before the ledger
-# takes it (reconcile), so the pool stops while this much is still left:
+# What admission keeps back of the Console's reading of the credit left
+# (remaining_micro), so the pool stops while this much is still left:
 # the docs do not give the order in which a promotional grant and a
 # purchased balance are drawn, only that a plan's monthly credits are
 # "Used first" and that purchased credits expire a year after purchase
 # (both read 2026-11-07):
 # https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans
 # https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-api-usage
-# $10 (5% of CREDIT_USD) is chosen, pending a ruling.
+# $10 (5% of the $200 credit, russ 2026-11-07) is chosen, pending a ruling.
 MARGIN_MICRO = 10_000_000
 # Beside the ledger: the credit's window, one JSON object with the grant
 # (`start`) and the expiry (`end`) of the promotional tranche.
 WINDOW_SUFFIX = ".window"
+# The Console's latest reading of the promotion left, beside the ledger.
+READING_SUFFIX = ".reading"
 # Beside the ledger: the flock that orders its writers and readers.
 LOCK_SUFFIX = ".lock"
 # Beside the ledger: the marker of a ledger that may count less than was
@@ -103,10 +108,14 @@ def put_window(path, start, end):
     """write_window under the caller's exclusive lock on the ledger."""
     if not start < end:
         raise CreditError("the window does not end after it starts")
-    make_directory(path)
-    target = path + WINDOW_SUFFIX
-    data = (json.dumps({"start": format_time(start), "end": format_time(end)})
-            + "\n").encode()
+    put_whole(path + WINDOW_SUFFIX,
+              {"start": format_time(start), "end": format_time(end)})
+
+
+def put_whole(target, body):
+    """Writes `body` as JSON to `target`, whole or not at all and durably."""
+    make_directory(target)
+    data = (json.dumps(body) + "\n").encode()
     fd, temp = tempfile.mkstemp(
         dir=os.path.dirname(target), prefix=".window-")
     try:
@@ -122,16 +131,14 @@ def put_window(path, start, end):
     sync_directories(target)
 
 
-def record_reading(path, start, end, remaining_micro, read_at, ceiling_usd):
+def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
     """Takes a Console reading whole: the credit's window `start` to `end`
-    and, as of `read_at`, `remaining_micro` micro-dollars left of
-    `ceiling_usd` (reconcile), under one flock. The correction is appended
-    first, against the new window, and the window is recorded after it: a
-    failing window write (a full disk fails any restore of the old one just
-    as well) leaves the old window with the correction counted in it, which
-    can only over-count, never admit more. A reading older than the last
-    correction changes nothing, the window included: the newer reading's
-    stays. Returns reconcile's correction in dollars, or None."""
+    and, as of `read_at`, `left_micro` micro-dollars left of the
+    `granted_micro` granted, under one flock. The reading is written first
+    and the window after it, each whole or not at all. A reading older than
+    the one held changes nothing, the window included, and returns None;
+    otherwise it returns True. A higher reading than the last is taken as
+    it is: the Console is the authority for the balance."""
     if not start < end:
         raise CreditError("the window does not end after it starts")
     if read_at.utcoffset() is None:
@@ -139,12 +146,64 @@ def record_reading(path, start, end, remaining_micro, read_at, ceiling_usd):
     when = read_at.astimezone(UTC).replace(microsecond=0)
     with locked(path):
         read_rows(path)
-        if any(when < taken for taken, _ in readings(path)):
+        try:
+            held = reading(path)
+        except CreditError:
+            held = None
+        if held and when < held[1]:
             return None
-        correction = reconcile_locked(
-            path, remaining_micro, read_at, ceiling_usd, bounds=(start, end))
+        body = {"left_micro": left_micro, "read_at": format_time(when)}
+        if granted_micro is not None:
+            body["granted_micro"] = granted_micro
+        put_whole(path + READING_SUFFIX, body)
         put_window(path, start, end)
-        return correction
+        return True
+
+
+def reading(path):
+    """(left_micro, read_at, granted_micro or None) of the latest Console
+    reading, or CreditError."""
+    try:
+        with open(path + READING_SUFFIX, encoding="utf-8") as f:
+            body = json.load(f)
+        left, when = body["left_micro"], parse_time(body["read_at"])
+        granted = body.get("granted_micro")
+    except FileNotFoundError:
+        raise CreditError(
+            "no Console reading is recorded (console_balance.py read "
+            "--record)") from None
+    except (OSError, ValueError, TypeError, KeyError):
+        raise CreditError("%s is not a reading" % (path + READING_SUFFIX)
+                          ) from None
+    if (not isinstance(left, int) or isinstance(left, bool) or left < 0
+            or not (granted is None or (isinstance(granted, int)
+                                        and not isinstance(granted, bool)
+                                        and granted > 0))):
+        raise CreditError("%s is not a reading" % (path + READING_SUFFIX))
+    return left, when, granted
+
+
+def remaining_micro(path, now):
+    """What is left to admit against at `now`: the Console's latest reading
+    less every cost the ledger records from the reading's second on and the
+    reserve of every reservation no cost settles. The cost rows before the
+    reading are in it already. Admission reads this, not a count of its
+    own: the Console is the authority for the balance, the ledger only
+    attributes spend to runs (russ, 2026-11-08). A cost the Console has not
+    yet counted when the reading is taken, one dated before it, is missed
+    until the next reading, which MARGIN_MICRO covers. CreditError when no
+    reading falls in the window `now` is in."""
+    start, _ = period(path, now)
+    left, read_at, _ = reading(path)
+    if read_at < start:
+        raise CreditError(
+            "no Console reading is recorded for the credit's current "
+            "window (console_balance.py read --record)")
+    costs, reserves, settled = read_rows(path)
+    since = sum(round(cost * 1e6) for when, cost in costs if when >= read_at)
+    held = sum(round(amount * 1e6) for key, (when, amount) in reserves.items()
+               if key not in settled)
+    return left - since - held
 
 
 def window(path):
@@ -356,85 +415,6 @@ def record(path, when, model, cost_usd, run, settles=None):
     append(path, row)
 
 
-def reconcile(path, remaining_micro, read_at, ceiling_usd):
-    """Takes a console reading, `remaining_micro` micro-dollars of the
-    credit left as of `read_at`, into the ledger `path`: it may lower what
-    the ledger believes is left of `ceiling_usd`, to the reading less
-    MARGIN_MICRO, and never raises it. Returns the correction in dollars,
-    or None.
-
-    `read_at` is the time through which the reading counts usage, not
-    when it was fetched: a cost the console has not counted yet must be
-    dated after it. The cost rows dated before it count as in the
-    reading, and so do the corrections dated `read_at` itself, from
-    readings through the same second: the same reading again adds
-    nothing, and a lower one adds the difference. Every other row, a cost
-    at `read_at`, a later one, or a reservation still open (its cost may
-    come after), counts on top of the correction, more than was spent if
-    the reading had it already, never less. A reading older than the last
-    correction is ignored: that one already took the costs up to its own
-    time. The correction is a cost row dated `read_at`, which `spent`
-    counts like any other. `read_at` is taken to UTC and to its whole
-    second, as the ledger stores every time (TIME_FORMAT, which says "Z"
-    whatever the offset): a cost row of that second may have come after
-    any part of it. A `read_at` with no offset is a TypeError: astimezone
-    would take it as local time."""
-    with locked(path):
-        return reconcile_locked(path, remaining_micro, read_at, ceiling_usd)
-
-
-def reconcile_locked(path, remaining_micro, read_at, ceiling_usd,
-                     bounds=None):
-    """reconcile under the caller's exclusive lock on the ledger, in the
-    window `bounds` (start, end) when given, else the recorded one."""
-    if read_at.utcoffset() is None:
-        raise TypeError("read_at has no UTC offset")
-    read_at = read_at.astimezone(UTC).replace(microsecond=0)
-    costs, _, _ = read_rows(path)
-    corrections = readings(path)
-    if any(read_at < when for when, _ in corrections):
-        return None
-    if bounds is None:
-        start, _ = period(path, read_at)
-    else:
-        start, end = bounds
-        if not start <= read_at < end:
-            raise CreditError("the reading is outside the credit's window")
-    before = sum(cost for when, cost in costs if start <= when < read_at)
-    # A correction is a whole number of micro-dollars, the ceiling of
-    # what was over, so the same reading again computes the same
-    # left_micro less at least that excess, exactly: nothing is added.
-    # The float arithmetic is exact here: whole micro-dollars below 2**28
-    # (268 dollars, above the 200 ceiling) are exact in a double, and
-    # taking a whole number from one is too. (Reasoning of the money-path
-    # review, 2026-11-08; 2,000,000 randomised readings gave no second
-    # correction.) A cost row of six decimals can still carry a sub-micro
-    # fraction; the worst that does is one extra correction of $0.000001
-    # when the Console shows less than the margin left.
-    taken = sum(round(cost * 1e6) for when, cost in corrections
-                if when == read_at)
-    left_micro = ceiling_usd * 1e6 - before * 1e6 - taken
-    target_micro = remaining_micro - MARGIN_MICRO
-    if left_micro <= target_micro:
-        return None
-    correction = math.ceil(left_micro - target_micro) / 1e6
-    append(path, {"when": format_time(read_at), "cost_usd": correction,
-                  "remaining_micro": remaining_micro})
-    return correction
-
-
-def readings(path):
-    """The correction rows of the ledger (reconcile), as (time, dollars).
-    read_rows has read the ledger whole first, so every row parses."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            rows = [json.loads(line) for line in f]
-    except FileNotFoundError:
-        return []
-    return [(parse_time(row["when"]), float(row["cost_usd"]))
-            for row in rows if "remaining_micro" in row]
-
-
 def poison(path, reason):
     """Marks the ledger `path` as one that may count less than was spent.
     The first reason stays; the marker stays until a human deletes it."""
@@ -472,7 +452,6 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     command = sub.add_parser("read")
     command.add_argument("--ledger", default=LEDGER)
     command.add_argument("--now", help="a UTC time, for tests")
-    command.add_argument("--credit-usd", type=float, default=CREDIT_USD)
     try:
         with contextlib.redirect_stdout(stdout), \
                 contextlib.redirect_stderr(stderr):
@@ -483,8 +462,6 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
            else datetime.datetime.now(UTC))
     ledger = os.path.expanduser(args.ledger)
     try:
-        if not math.isfinite(args.credit_usd) or args.credit_usd <= 0:
-            raise CreditError("--credit-usd is not a positive number")
         with locked(ledger, shared=True):
             reason = poisoned(ledger)
             if reason:
@@ -492,12 +469,17 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
                     "the ledger is poisoned (%s): see %s" % (
                         reason, ledger + POISON_SUFFIX))
             start, end = period(ledger, now)
-            used = spent(ledger, start, end)
+            left = remaining_micro(ledger, now)
+            granted = reading(ledger)[2]
+            if granted is None:
+                raise CreditError(
+                    "the Console reading records no grant (console_balance."
+                    "py read --record)")
     except CreditError as e:
         stderr.write("api_credit: %s\n" % e)
         return 1
     stdout.write("month  %.1f%% used  resets %s\n"
-                 % (100.0 * used / args.credit_usd, format_time(end)))
+                 % (100.0 * (granted - left) / granted, format_time(end)))
     return 0
 
 

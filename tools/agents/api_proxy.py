@@ -68,15 +68,17 @@ What it does, and refuses:
   the most it can cost (reserve_micro: max_tokens at the model's highest
   output price plus prompt_tokens at its highest prompt price, from
   api_prices.py: a token per body byte, plus what images, PDFs and tools cost
-  beyond their bytes). It is admitted only if the spend of the credit period
-  plus its reserve is within `ceiling_usd`; else 403. The spend counts every
-  reservation still open in the ledger, a request in flight in this run or in
-  any other that shares the ledger. The check and the reservation are one
+  beyond their bytes). It is admitted only if what is left, the Console's
+  latest reading less what the ledger records since it
+  (api_credit.remaining_micro), less its reserve, is at least
+  api_credit.MARGIN_MICRO; else 403. What is left counts every reservation
+  still open in the ledger, a request in flight in this run or in any other
+  that shares the ledger. The check and the reservation are one
   step under the ledger's flock (api_credit.locked), and the request's cost,
   written before its reply ends, settles its reservation. So the spend stays
-  within the ceiling while each reply costs at most its reserve. A reply that
+  within the reading while each reply costs at most its reserve. A reply that
   costs more is charged in full and poisons the proxy; the requests then in
-  flight may exceed theirs too, so the ceiling can be passed by the sum of
+  flight may exceed theirs too, so the reading can be passed by the sum of
   their excesses, over at most MAX_CLIENTS requests per run. An unreadable
   ledger is 503.
 - It lives and dies with the run: start() and stop(). The serving thread
@@ -630,6 +632,7 @@ class Reservation:
     def __init__(self, key, model, micro):
         self.key = key
         self.model = model
+        self.micro = micro
         self.usd = micro / 1e6
 
 
@@ -872,15 +875,14 @@ class Server(http.server.ThreadingHTTPServer):
 class Proxy:
     """One run's forwarder."""
 
-    def __init__(self, key_file, ledger, prices, ceiling_usd, upstream,
-                 run, log_path, now):
+    def __init__(self, key_file, ledger, prices, upstream, run, log_path,
+                 now):
         self.key_file = key_file
         self.ledger = ledger
         # A private copy, read-only at the top (its inner dicts are not):
         # nothing here writes it and a caller's later change does not reach
         # it, so a model admitted has its price when its reply is charged.
         self.prices = types.MappingProxyType(copy.deepcopy(prices))
-        self.ceiling_usd = ceiling_usd
         self.upstream = upstream
         self.run = run
         self.log_path = log_path
@@ -926,15 +928,16 @@ class Proxy:
         if reason:
             return None, (503, "the proxy stopped charging: " + reason)
         try:
-            start, end = api_credit.period(self.ledger, self.now())
-            spent = api_credit.spent(self.ledger, start, end)
+            left = api_credit.remaining_micro(self.ledger, self.now())
         except api_credit.CreditError:
             return None, (503, "the credit ledger is unreadable: refused")
-        if spent + reservation.usd > self.ceiling_usd:
+        if left - reservation.micro < api_credit.MARGIN_MICRO:
             return None, (403, (
-                "API credit ceiling reached: $%.2f spent or reserved of "
-                "$%.2f in the credit's window; this request reserves $%.2f"
-                % (spent, self.ceiling_usd, reservation.usd)))
+                "API credit exhausted: $%.2f left by the Console's reading "
+                "and the ledger since, of which $%.2f is kept back; this "
+                "request reserves $%.2f"
+                % (left / 1e6, api_credit.MARGIN_MICRO / 1e6,
+                   reservation.usd)))
         try:
             api_credit.reserve(self.ledger, self.now(), reservation.model,
                                reservation.usd, self.run, reservation.key)

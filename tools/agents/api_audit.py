@@ -22,6 +22,11 @@ than a cent, and a gap of more than a cent between that difference and the
 ledger's cost is real, not rounding (Main, 2026-11-08). A gap of exactly one
 cent can still be rounding.
 
+The same reading is also recorded beside the ledger (api_credit.
+record_reading), which is what admission reads: the Console is the authority
+for what is left, and this audit checks that the ledger's attribution of
+spend to runs agrees with it (russ, 2026-11-08).
+
 The state is one JSON file beside the ledger (AUDIT_SUFFIX), written whole
 or not at all under the ledger's lock. The baseline moves only when an audit
 matches. Runs whose audit could not read the Console are counted
@@ -90,13 +95,12 @@ def micro(dollars):
 
 def spend(ledger, start, end):
     """(settled, open) micro-dollars the ledger records in [start, end): the
-    costs of the requests that finished, less the correction rows that
-    reconcile appends (they lower what the ledger believes is left, and are
-    not spend), and the reserve of each request no cost settles."""
+    costs of the requests that finished, and the reserve of each request no
+    cost settles. (An old ledger's correction rows, from the reconcile this
+    replaced, stay in the settled sum; they were all written before the first
+    baseline and cancel in every difference.)"""
     costs, reserves, settled = api_credit.read_rows(ledger)
-    corrections = api_credit.readings(ledger)
     done = sum(micro(c) for when, c in costs if start <= when < end)
-    done -= sum(micro(c) for when, c in corrections if start <= when < end)
     open_ = sum(micro(a) for key, (when, a) in reserves.items()
                 if key not in settled and start <= when < end)
     return done, open_
