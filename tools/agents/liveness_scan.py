@@ -319,10 +319,10 @@ def evaluate(foremen, procs, locks, main_info, now):
         # its oldest unread message is DEFERRED_GRACE old (every refusal
         # rewrites STATE.deferred, so its age says nothing); after that it
         # is P3 once per oldest unread.
-        waiting = foreman.deferred and \
-            now - foreman.oldest_mtime < DEFERRED_GRACE
-        if foreman.unread and not drainers and not foreman.interactive \
-                and not waiting:
+        waiting = (foreman.deferred
+                   and now - foreman.oldest_mtime < DEFERRED_GRACE)
+        if (foreman.unread and not drainers and not foreman.interactive
+                and not waiting):
             findings.append(Finding(
                 foreman.name, "P3", CORBATO,
                 "unread, no drainer" + (f", deferred, oldest "
@@ -384,8 +384,8 @@ def recipient(finding, cache_dir, lamport):
     """The owner of the cause when it has a session here, else LAMPORT.
     A finding about the owner's own inbox goes to LAMPORT: the message
     would add the unread it reports (P1 and P3 report an unread inbox)."""
-    if finding.owner == finding.foreman and \
-            finding.predicate in ("P1", "P3"):
+    if (finding.owner == finding.foreman
+            and finding.predicate in ("P1", "P3")):
         return lamport
     if STATE_FILE.fullmatch(finding.owner + ".session.json") and \
             os.path.exists(os.path.join(
@@ -400,7 +400,7 @@ def resolve(value):
 
 def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
          send, kill, now=time.time):
-    """One scan under an exclusive flock of the ledger. PROCS, LOCKS and
+    """One scan under an exclusive flock of the ledger. PROCS, LOCKS,
     MAIN_INFO and NOW (epoch seconds) are data or callables that read them,
     called under the lock (the model's observe-after-lock)."""
     with open(ledger_path, "a+", encoding="utf-8") as f:
