@@ -886,6 +886,37 @@ class InboxTest(unittest.TestCase):
             self.assertEqual((parsed.deciding, parsed.message),
                              (True, "m"))
 
+    def test_a_request_for_a_land_or_a_review_is_deciding_by_its_form(self):
+        # What the foremen send today (Lamport, msg 183): the first line
+        # alone decides, whatever the case.
+        for first in ("GATE: bazel-test lane-3 abc123",
+                      "gate: land lane-3 abc123",
+                      "Ready for your Opus round on lane-3 abc123",
+                      "ready for review: quota-x tip abc",
+                      "Review request: lane-3 abc",
+                      "LAND REQUEST: lane-3 abc",
+                      "land order: quota-x"):
+            self.assertTrue(foreman_session.is_deciding(first + "\nmore"),
+                            first)
+            self.assertTrue(foreman_session.is_deciding(first), first)
+        self.assertTrue(foreman_session.is_deciding(
+            foreman_session.DECIDING + "anything"))
+
+    def test_a_form_in_the_body_of_a_message_is_not_deciding(self):
+        report = ("status of lane-3\nthe build is green\nnothing to land\n"
+                  "waiting\nready for review\nGATE: not a request\n")
+        for text in (report, "", "gated", "We are ready for review",
+                     "reviewing, ready for", "land the plane"):
+            self.assertFalse(foreman_session.is_deciding(text), text)
+
+    def test_a_gate_request_asks_admission_as_deciding(self):
+        state, fake = self.coordinator()
+
+        self.send(state, fake, "GATE: bazel-test lane-3 abc123")
+        fixture.wait_drained(state)
+
+        self.assertIn("--deciding", self.asked()[0])
+
     def test_a_plain_message_does_not_ask_as_deciding(self):
         state, fake = self.coordinator()
 
