@@ -293,7 +293,7 @@ class MainTest(unittest.TestCase):
 
 
 class RecordTest(unittest.TestCase):
-    """--record writes the credit's window and reconciles the ledger."""
+    """--record writes the credit's window and the reading."""
 
     NOW = datetime.datetime(2026, 11, 7, 20, 0, tzinfo=datetime.timezone.utc)
 
@@ -453,7 +453,8 @@ class AuditCommandTest(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def spend(self, dollars):
-        api_credit.reserve(self.ledger, self.NOW, "m", 1.0, "r", "k%f" % dollars)
+        api_credit.reserve(self.ledger, self.NOW, "m", 1.0, "r",
+                           "k%f" % dollars)
         api_credit.record(self.ledger, self.NOW, "m", dollars, "r",
                           settles="k%f" % dollars)
 
@@ -485,6 +486,7 @@ class AuditCommandTest(unittest.TestCase):
 
     def test_an_expired_session_leaves_the_run_unaudited(self):
         error = urllib.error.HTTPError(URL, 401, "no", {}, None)
+        api_audit.note_unaudited(self.ledger)
 
         code, _, err = self.audit(error=error)
 
@@ -493,14 +495,26 @@ class AuditCommandTest(unittest.TestCase):
         self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
 
     def test_a_failed_read_leaves_the_run_unaudited(self):
+        api_audit.note_unaudited(self.ledger)
+
         code, _, err = self.audit(body="not json")
 
         self.assertEqual(code, 1)
         self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
 
+    def test_a_failed_reading_write_leaves_the_count_up(self):
+        api_audit.note_unaudited(self.ledger)
+
+        with mock.patch.object(api_credit.tempfile, "mkstemp",
+                               side_effect=OSError("disk full")):
+            code, _, _ = self.audit(20000)
+
+        self.assertEqual(code, 1)
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
+
     def test_an_audit_that_reads_clears_the_unaudited_count(self):
-        self.audit(body="not json")
-        self.audit(body="not json")
+        api_audit.note_unaudited(self.ledger)
+        api_audit.note_unaudited(self.ledger)
         self.assertEqual(api_audit.load(self.ledger)["unaudited"], 2)
 
         self.audit(20000)

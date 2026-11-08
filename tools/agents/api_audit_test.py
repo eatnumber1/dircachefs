@@ -127,14 +127,6 @@ class AuditTest(AuditCase):
         self.assertEqual(verdict.status, "poisoned")
         self.assertIn("Console", api_credit.poisoned(self.ledger))
 
-    def test_an_unsettled_reservation_is_room_for_the_drop(self):
-        # A request whose proxy died is counted at its reserve, so the
-        # Console's drop may be anything up to it.
-        self.baseline()
-        api_credit.reserve(self.ledger, at(1), MODEL, 1.0, "run", "dead")
-
-        self.assertEqual(self.audit(FULL - 50 * CENT, 2).status, "ok")
-
     def test_spend_before_the_baseline_is_not_judged(self):
         self.spend(5.0, minute=0)
         self.baseline(FULL - 500 * CENT, minute=1)
@@ -150,10 +142,29 @@ class AuditTest(AuditCase):
 
         self.assertEqual(verdict.status, "baseline")
 
-    def test_a_balance_that_rose_starts_a_new_baseline(self):
+    def test_a_balance_that_rose_is_judged_not_taken_as_a_baseline(self):
+        # The promotion only falls within its window: a rise is the Console
+        # lagging or misreading, not a new start, and clears nothing.
         self.baseline(FULL - 5 * CENT)
+        api_audit.note_unaudited(self.ledger)
 
-        self.assertEqual(self.audit(FULL, 2).status, "baseline")
+        verdict = self.audit(FULL, 2)
+
+        self.assertEqual(verdict.status, "short")
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
+
+    def test_a_request_in_flight_leaves_the_run_unaudited(self):
+        # An open reserve lets any Console drop pass as "ok", so a
+        # mispricing could never show: judge nothing while one is open.
+        self.baseline()
+        api_credit.reserve(self.ledger, at(1), MODEL, 1.0, "other", "open")
+        api_audit.note_unaudited(self.ledger)
+
+        verdict = self.audit(FULL - 50 * CENT, 2)
+
+        self.assertEqual(verdict.status, "busy")
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
+        self.assertIsNone(api_credit.poisoned(self.ledger))
 
     def test_an_older_reading_changes_nothing(self):
         self.baseline(minute=5)
@@ -163,15 +174,6 @@ class AuditTest(AuditCase):
 
         self.assertEqual(verdict.status, "stale")
         self.assertIsNone(api_credit.poisoned(self.ledger))
-
-    def test_the_audit_is_read_back_from_disk(self):
-        self.baseline()
-        self.spend(0.18)
-
-        again = api_audit.audit(self.ledger, START, END,
-                                FULL - 20 * CENT - 1, at(2))
-
-        self.assertEqual(again.status, "poisoned")
 
 
 class UnauditedTest(AuditCase):
@@ -191,6 +193,14 @@ class UnauditedTest(AuditCase):
         self.audit(FULL, 0)
 
         self.assertIsNone(api_audit.refusal(self.ledger))
+
+    def test_a_malformed_baseline_is_an_error_not_a_crash(self):
+        with open(self.ledger + api_audit.AUDIT_SUFFIX, "w",
+                  encoding="utf-8") as f:
+            f.write('{"unaudited": 0, "short": false, "baseline": 7}\n')
+
+        with self.assertRaises(api_credit.CreditError):
+            api_audit.load(self.ledger)
 
     def test_a_ledger_with_no_audit_state_is_not_refused(self):
         self.assertIsNone(api_audit.refusal(self.ledger))

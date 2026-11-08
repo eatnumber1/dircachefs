@@ -28,8 +28,9 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission
-import api_route
+import api_audit
 import api_credit
+import api_route
 import bash_guard
 import cloudflare_meter
 import codex_meter
@@ -5622,6 +5623,12 @@ class ClaudeBackendTest(unittest.TestCase):
 
         self.assertEqual(result, 1)
         self.assertIn("console dropped $2.00", self._out("summary.md"))
+
+    def test_a_run_whose_audit_cannot_read_stays_counted_as_unaudited(self):
+        self.assertEqual(self._api_run(api_options={
+            "audit": lambda ledger: (1, "cannot audit")}), 0)
+
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
 
     def test_an_expired_console_login_only_warns(self):
         result = self._api_run(api_options={

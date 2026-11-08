@@ -147,7 +147,8 @@ class RefusalTest(RouteCase):
         start = datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC)
         end = datetime.datetime(2026, 12, 10, tzinfo=UTC)
         for left_micro in (api_credit.MARGIN_MICRO,
-                           api_credit.MARGIN_MICRO - 1, api_credit.MARGIN_MICRO // 2, 0):
+                           api_credit.MARGIN_MICRO - 1,
+                           api_credit.MARGIN_MICRO // 2, 0):
             with self.subTest(promo_left_micro=left_micro):
                 ledger = os.path.join(self.dir.name,
                                       "ledger-%d.jsonl" % left_micro)
@@ -181,6 +182,30 @@ class RefusalTest(RouteCase):
             api_audit.note_unaudited(self.ledger)
 
         self.assertIn("not audited", self.route().refusal())
+
+    def test_starting_a_route_counts_its_run_as_unaudited(self):
+        # Counted at the start, so a run that dies before its audit stays
+        # counted; only an audit that reads the Console clears it.
+        route = self.route()
+        route.start()
+        self.addCleanup(route.stop)
+
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
+
+    def test_three_runs_that_never_audited_refuse_the_fourth(self):
+        for _ in range(api_audit.MAX_UNAUDITED):
+            route = self.route()
+            route.start()
+            route.stop()
+
+        self.assertIn("not audited", self.route().refusal())
+
+    def test_a_malformed_audit_state_is_a_refusal_not_a_crash(self):
+        with open(self.ledger + api_audit.AUDIT_SUFFIX, "w",
+                  encoding="utf-8") as f:
+            f.write('{"unaudited": 0, "short": false, "baseline": 7}\n')
+
+        self.assertIn("audit", self.route().refusal())
 
     def test_a_route_with_few_unaudited_runs_is_not_refused(self):
         api_audit.note_unaudited(self.ledger)
