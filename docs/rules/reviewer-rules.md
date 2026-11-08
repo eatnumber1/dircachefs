@@ -15,6 +15,8 @@ the guide. A rule a check enforces is in
 
 - [Principle settles
   question](/docs/rules/process/principle-settles-question.md)
+- [Provider terms are russ's to
+  judge](/docs/rules/process/provider-terms-are-russs.md)
 
 ## Timers (russ, 2026-10-17)
 

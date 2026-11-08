@@ -1442,6 +1442,18 @@ its observability merged.
   do"). The same look comes before offering russ an option, for a ruling that
   excludes it (russ, 2026-10-28, on an option a row ruled out: "No. Hermeticity
   is a firm rule.").
+- **An agent neither researches nor rules on a provider's terms** (russ,
+  2026-11-07, relayed by Main: "Whenever there is a question in the future of
+  provider terms ask me and I will review them and judge."). (Main's reading,
+  2026-11-07:) whether a provider's terms of service or usage policy allow a use
+  of its models or its quota is a question for russ, not a ruling any agent
+  makes from a principle ([principle settles
+  question](/docs/rules/process/principle-settles-question.md) does not reach
+  it). The agent that meets such a question names it in one sentence (the
+  provider, the use, and what depends on the answer) and sends it to Main, who
+  asks russ; it does not fetch or read the terms to settle it, and spends no
+  further tokens on it. russ's judgment stands until he changes it, and work
+  that does not depend on the answer goes on meanwhile.
 - **The fix for a mistake Main keeps repeating goes to the top of the priorities
   now, not filed behind other work** (russ, 2026-10-25, when Main filed the
   orchestrator's checklists as one high-priority step: "No, not H priority. You

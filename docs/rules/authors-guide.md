@@ -509,6 +509,8 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Non-reproducible failures
   ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md)
+- [Provider terms are russ's to
+  judge](/docs/rules/process/provider-terms-are-russs.md)
 - [No way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
 - [The Gemini CLI may skip its trust
   prompt](/docs/rules/process/no-trust-gate-bypass-gemini-cli.md)
