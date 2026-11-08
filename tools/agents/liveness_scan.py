@@ -35,6 +35,8 @@ CONFIRM_AT = 2
 NAME = re.compile(r"[0-9]{20}")
 STATE_FILE = re.compile(r"(foreman-[0-9]+)\.session\.json")
 CLI_NAMES = ("claude", "agy", "opencode")
+# A bound on the tail read: the last JSON event and log line are within the
+# last mebibyte of a file (a result line is a few KiB; no measurement kept).
 TAIL_BYTES = 1 << 20
 
 # `ticks` is the raw starttime of /proc/PID/stat: two reads of one process
@@ -178,7 +180,7 @@ def foreman_of(pid, procs, drainer_owner):
             return drainer_owner[pid]
         seen.add(pid)
         pid = by_pid[pid].ppid
-    return drainer_owner.get(pid)
+    return None
 
 
 def held(foreman, drainers, procs):
@@ -434,6 +436,9 @@ def read_locks():
 
 def imported_modules(script):
     """SCRIPT and the sibling modules it imports, transitively."""
+    # A regex, not ast: only a module named by a line-leading `import X` or
+    # `from X` counts, which is the form foreman_session.py and its siblings
+    # use; a missed module makes P2 miss a stale drainer, never invent one.
     directory = os.path.dirname(script)
     found, todo = [], [script]
     while todo:
@@ -532,7 +537,7 @@ def after_event(cache_dir, environ, run=run):
             pass
 
 
-def main(argv, out=sys.stdout):
+def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache-dir",
                         default=os.path.expanduser("~/.cache/dcfs"))
@@ -542,8 +547,8 @@ def main(argv, out=sys.stdout):
     if args.dry_run:
         findings = evaluate(read_foremen(args.cache_dir), read_procs(),
                             read_locks(), read_main_info())
-        json.dump([f._asdict() for f in findings], out, indent=1)
-        out.write("\n")
+        json.dump([f._asdict() for f in findings], sys.stdout, indent=1)
+        sys.stdout.write("\n")
         return 0
     run(args.cache_dir)
     return 0

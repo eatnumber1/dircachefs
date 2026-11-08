@@ -10,7 +10,6 @@ waiters), and the session directory is a temporary one.
 
 import json
 import os
-import shutil
 import signal
 import subprocess
 import tempfile
@@ -46,8 +45,9 @@ def tool(pid, ppid, argv=("sleep", "100")):
 class Fixture(unittest.TestCase):
 
     def setUp(self):
-        self.dir = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.dir)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = temp.name
 
     def foreman(self, name="foreman-9", mode=None, unread=(), marked=(),
                 events=({"type": "result"},), log=(), turns_newer=True,
@@ -58,21 +58,21 @@ class Fixture(unittest.TestCase):
                 "session": "S1"}
         if mode:
             data["mode"] = mode
-        with open(state, "w") as f:
+        with open(state, "w", encoding="utf-8") as f:
             json.dump(data, f)
         inbox = state + ".inbox"
         os.makedirs(inbox, exist_ok=True)
         for n in list(unread) + list(marked):
             name = os.path.join(inbox, "%020d" % n)
-            open(name, "w").close()
+            open(name, "w", encoding="utf-8").close()
             os.utime(name, (unread_at,) * 2)
-        with open(state + ".mark", "w") as f:
+        with open(state + ".mark", "w", encoding="utf-8") as f:
             f.write(" ".join("%020d" % n for n in marked))
-        with open(state + ".turns.jsonl", "w") as f:
+        with open(state + ".turns.jsonl", "w", encoding="utf-8") as f:
             f.write("not json\n")
             for event in events:
                 f.write(json.dumps(event) + "\n")
-        with open(state + ".drain.log", "w") as f:
+        with open(state + ".drain.log", "w", encoding="utf-8") as f:
             f.write("".join(line + "\n" for line in log))
         older, newer = 5000, 6000
         os.utime(state + ".drain.log",
@@ -298,7 +298,7 @@ class ScanTest(Fixture):
         procs = [drainer(10, state), claude(11, 10)]
         self.run_scan(procs)
         self.run_scan(procs)
-        text = open(self.log).read()
+        text = open(self.log, encoding="utf-8").read()
         self.assertEqual(2, len(text.splitlines()))
         self.assertIn("kill 11", text)
 
@@ -338,7 +338,7 @@ class ScanTest(Fixture):
 
         def send(to, text):
             self.sent.append((to, text))
-            with open(state + ".turns.jsonl", "a") as f:
+            with open(state + ".turns.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"type": "result"}) + "\n")
 
         scan.scan(self.dir, procs, (), scan.MainInfo(MAIN, MAIN_MTIME),
@@ -356,7 +356,7 @@ class ScanTest(Fixture):
         def send(to, text):
             self.sent.append((to, text))
             name = state + ".inbox/%020d" % 2
-            open(name, "w").close()
+            open(name, "w", encoding="utf-8").close()
             os.utime(name, (9000,) * 2)
 
         scan.scan(self.dir, procs, (), scan.MainInfo(MAIN, MAIN_MTIME),
