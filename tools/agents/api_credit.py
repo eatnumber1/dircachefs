@@ -63,7 +63,11 @@ records since (a bound row's reserve is added back once, at the first quiet
 reading, and never above the Console's own reading). A reading taken sooner
 is floored and does not confirm, so a Console that lags, even by a growing
 amount, cannot hide a cost or restart the count: what stays unread is
-bounded by UNREAD_MAX_MICRO and mispriced by at most MISPRICE of it. The
+bounded by UNREAD_MAX_MICRO and mispriced by at most MISPRICE of it. A
+ledger that overcounts (a bound row, or a price above the truth) is safe
+but lossy: the floor keeps it until a quiet reading adds a bound row back,
+and an overpriced non-bound row keeps costing credit until the Console,
+being lower than the floor, takes over at the next reading. The
 price of the assumption is liveness: under continuous use no reading is
 quiet, and the unread limit then refuses until one is (run
 `console_balance.py read --record` after a pause). If the Console lags
@@ -110,8 +114,10 @@ import fcntl
 import json
 import math
 import os
+import re
 import sys
 import tempfile
+import time
 
 UTC = datetime.timezone.utc
 LEDGER = "~/.cache/dcfs/anthropic_api_ledger.jsonl"
@@ -148,6 +154,9 @@ READING_SUFFIX = ".reading"
 # Beside the ledger: an empty file the maintainer makes for the one run that
 # measures LAG_SETTLE_SECONDS, and removes after it (`unmeasured_text`).
 MEASURING_SUFFIX = ".measuring"
+# The marker is honoured for this long after it was made (its mtime), so one
+# forgotten does not open api/ for good: a measurement run is under an hour.
+MEASURING_MAX_SECONDS = 4 * 3600
 # Beside the ledger: the flock that orders its writers and readers.
 LOCK_SUFFIX = ".lock"
 # Beside the ledger: the marker of a ledger that may count less than was
@@ -329,8 +338,12 @@ def confirmation(path):
     `start` nor a window file is floored as of this window;
     `console_balance.py read --record` writes a whole one."""
     left, read_at, _, _ = reading(path)
-    with open(path + READING_SUFFIX, encoding="utf-8") as f:
-        body = json.load(f)
+    try:
+        with open(path + READING_SUFFIX, encoding="utf-8") as f:
+            body = json.load(f)
+    except (OSError, ValueError):
+        raise CreditError("%s is not a reading" % (path + READING_SUFFIX)
+                          ) from None
     text, value = body.get("confirmed_at"), body.get("confirmed_left_micro")
     try:
         when = read_at if text is None else min(read_at, parse_time(text))
@@ -398,8 +411,7 @@ def admissible(path, left, unread, reserve_micro):
     measured, and no measurement run is marked), "unread"
     (UNREAD_MAX_MICRO) or "credit" (MARGIN_MICRO). The proxy and the route
     admit by this, and so does the model test of the whole rule."""
-    if (LAG_SETTLE_MEASURED is None
-            and not os.path.exists(path + MEASURING_SUFFIX)):
+    if not measured(path):
         return "unmeasured"
     if unread + reserve_micro > UNREAD_MAX_MICRO:
         return "unread"
@@ -408,9 +420,37 @@ def admissible(path, left, unread, reserve_micro):
     return None
 
 
+def measured(path):
+    """True if admission is open on the ledger `path`: LAG_SETTLE_MEASURED
+    is a date (anything else, a wrong type included, is not a
+    measurement), or a measurement run's marker is fresh."""
+    if (isinstance(LAG_SETTLE_MEASURED, str)
+            and re.fullmatch(r"\d{4}-\d{2}-\d{2}", LAG_SETTLE_MEASURED)):
+        return True
+    age = marker_age(path)
+    return age is not None and age <= MEASURING_MAX_SECONDS
+
+
+def marker_age(path):
+    """Seconds since the measuring marker beside `path` was made, or None
+    if there is none."""
+    try:
+        return time.time() - os.path.getmtime(path + MEASURING_SUFFIX)
+    except OSError:
+        return None
+
+
 def unmeasured_text(path):
     """Why `admissible` says "unmeasured", and the way out."""
     marker = path + MEASURING_SUFFIX
+    age = marker_age(path)
+    if age is not None:
+        return (
+            "api/ is closed: the measuring marker %s expired (made %d "
+            "hours ago, valid for %d): remove it, and if the measurement "
+            "run is not finished make a fresh one (api_credit.py, "
+            "LAG_SETTLE_SECONDS)" % (marker, age // 3600,
+                                     MEASURING_MAX_SECONDS // 3600))
     return (
         "api/ is closed: LAG_SETTLE_SECONDS (api_credit.py) is not measured "
         "yet, and the credit's margin rests on it. For the one measurement "

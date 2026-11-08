@@ -971,6 +971,9 @@ class Proxy:
                 "request reserves $%.2f"
                 % (left / 1e6, api_credit.MARGIN_MICRO / 1e6,
                    reservation.usd)))
+        if why:
+            # A reason this code does not know refuses too.
+            return None, (403, "API admission refused: %s" % why)
         try:
             api_credit.reserve(self.ledger, self.now(), reservation.model,
                                reservation.usd, self.run, reservation.key)

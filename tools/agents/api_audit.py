@@ -217,6 +217,10 @@ def audit(ledger, start, end, left_micro, read_at):
             return noted(ledger, dict(state, short=True), Verdict(
                 "short", "the Console has not yet shown the ledger's "
                 "cost: " + interval))
+        if not api_credit.quiet(ledger, start, read_at):
+            return noted(ledger, state, Verdict(
+                "busy", "within the ledger's settle time the Console may "
+                "lag: the baseline stays. " + interval))
         # The slack carried on is what this interval's own bound rows did
         # not use: slack from before it expires after this audit.
         fresh["slack_micro"] = min(

@@ -54,6 +54,8 @@ CENT = api_credit.CENT_MICRO
 # LAG_SETTLE_SECONDS, the headroom api_credit.py states for its one
 # assumption about the Console.
 LAG_SECONDS = api_credit.LAG_SETTLE_SECONDS // 2
+# Each sequence does more than before (requests left in flight, orphans), so
+# there are fewer of them to keep the test inside its timeout.
 SEQUENCES = 100
 OPS = 60
 

@@ -1864,11 +1864,12 @@ still for `api_credit.LAG_SETTLE_SECONDS` (no cost or reservation that
 recent, none in flight, no orphan): the one assumption is that the Console
 is current by then, and `LAG_SETTLE_SECONDS` is provisional until it is
 measured against live readings: while `api_credit.LAG_SETTLE_MEASURED` is
-`None`, `api_credit.admissible` refuses every `api/` request ("api/ is
+`None`, `api_credit.admissible` refuses every charged `api/` request ("api/ is
 closed") unless the empty file `ledger.jsonl.measuring` exists, which is
 made for the one measurement run and removed after it (the refusal says
-how). An audit short of the ledger's cost inside the settle time is `busy`,
-not judged. Under continuous use no reading is quiet and
+how; a marker over four hours old no longer counts, and `LAG_SETTLE_MEASURED`
+must be a `YYYY-MM-DD` date). An audit inside the settle time is `busy`,
+not judged, and moves no baseline. Under continuous use no reading is quiet and
 the unread limit refuses until one is: pause, then run
 `console_balance.py read --record`. The margin is the limit's mispricing plus
 two cents, $1.52, and `api_credit_model_test` checks the contract against a
