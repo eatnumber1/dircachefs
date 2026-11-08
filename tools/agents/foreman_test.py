@@ -5556,9 +5556,10 @@ class ClaudeBackendTest(unittest.TestCase):
         # The credit's window is the Console's reading; without one every
         # reader refuses, so a run starts from a recorded window.
         utc = datetime.timezone.utc
-        api_credit.write_window(
+        api_credit.record_reading(
             self.ledger, datetime.datetime(2026, 11, 1, tzinfo=utc),
-            datetime.datetime(2026, 12, 10, tzinfo=utc))
+            datetime.datetime(2026, 12, 10, tzinfo=utc), 200_000_000,
+            datetime.datetime(2026, 11, 1, tzinfo=utc))
         options = dict(
             ledger=self.ledger, key_file=key, upstream=fake_api_upstream,
             now=lambda: datetime.datetime(

@@ -78,16 +78,24 @@ class RouteCase(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.key = os.path.join(self.dir.name, "anthropic.key")
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
-        api_credit.write_window(
-            self.ledger, datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC),
-            datetime.datetime(2026, 12, 10, tzinfo=UTC))
+        self.set_credit(100.0)
         with open(self.key, "w", encoding="utf-8") as f:
             f.write(SENTINEL + "\n")
 
-    def route(self, model="claude-opus-5-5", ceiling=100.0, run="run-1"):
+    def set_credit(self, usd):
+        """The Console's reading: `usd` to spend above the margin kept
+        back, as of the window's start."""
+        start = datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC)
+        api_credit.record_reading(
+            self.ledger, start, datetime.datetime(2026, 12, 10, tzinfo=UTC),
+            round(usd * 1e6) + api_credit.MARGIN_MICRO, start)
+
+    def route(self, model="claude-opus-5-5", ceiling=None, run="run-1"):
+        if ceiling is not None:
+            self.set_credit(ceiling)
         return api_route.ApiRoute(
             model, run, os.path.join(self.dir.name, "proxy.log"),
-            ledger=self.ledger, key_file=self.key, ceiling_usd=ceiling,
+            ledger=self.ledger, key_file=self.key,
             upstream=fake_upstream, now=lambda: NOW)
 
     def helper_output(self, route):
@@ -144,13 +152,11 @@ class RefusalTest(RouteCase):
                 ledger = os.path.join(self.dir.name,
                                       "ledger-%d.jsonl" % left_micro)
                 api_credit.record_reading(
-                    ledger, start, end, left_micro, NOW,
-                    api_credit.CREDIT_USD)
+                    ledger, start, end, left_micro, NOW)
                 route = api_route.ApiRoute(
                     "claude-opus-5-5", "run-1",
                     os.path.join(self.dir.name, "proxy.log"),
                     ledger=ledger, key_file=self.key,
-                    ceiling_usd=api_credit.CREDIT_USD,
                     upstream=fake_upstream, now=lambda: NOW)
 
                 self.assertIn("no credit left", route.refusal())
@@ -160,16 +166,15 @@ class RefusalTest(RouteCase):
         start = datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC)
         end = datetime.datetime(2026, 12, 10, tzinfo=UTC)
         api_credit.record_reading(
-            self.ledger, start, end, api_credit.MARGIN_MICRO + 1, NOW,
-            api_credit.CREDIT_USD)
-        route = self.route(ceiling=api_credit.CREDIT_USD)
+            self.ledger, start, end, api_credit.MARGIN_MICRO + 1, NOW)
+        route = self.route()
         route.start()
         self.addCleanup(route.stop)
 
         status = self.post(route)
 
         self.assertEqual(status, 403)
-        self.assertIn("ceiling", self.reply_text)
+        self.assertIn("exhausted", self.reply_text)
 
     def test_a_route_with_unaudited_runs_is_refused(self):
         for _ in range(api_audit.MAX_UNAUDITED):
@@ -187,7 +192,7 @@ class RefusalTest(RouteCase):
         route = api_route.ApiRoute(
             "claude-opus-5-5", "run-1",
             os.path.join(self.dir.name, "proxy.log"), ledger=self.ledger,
-            key_file=self.key, ceiling_usd=100.0, upstream=fake_upstream,
+            key_file=self.key, upstream=fake_upstream,
             now=lambda: late)
 
         self.assertIn("does not hold", route.refusal())
@@ -196,6 +201,15 @@ class RefusalTest(RouteCase):
         os.unlink(self.ledger + api_credit.WINDOW_SUFFIX)
 
         self.assertIn("window is unknown", self.route().refusal())
+
+    def test_a_newer_console_reading_below_the_margin_refuses_the_start(self):
+        # The ledger holds nothing of the spend the Console shows.
+        start = datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC)
+        api_credit.record_reading(
+            self.ledger, start, datetime.datetime(2026, 12, 10, tzinfo=UTC),
+            api_credit.MARGIN_MICRO - 1, NOW)
+
+        self.assertIn("no credit left", self.route().refusal())
 
     def test_a_ledger_under_its_ceiling_is_not(self):
         api_credit.record(self.ledger, NOW, "claude-opus-5-5", 99.0, "old")

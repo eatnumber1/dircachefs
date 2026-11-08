@@ -326,7 +326,7 @@ class RecordTest(unittest.TestCase):
              datetime.datetime(2026, 12, 10, tzinfo=datetime.timezone.utc)))
         self.assertIn("recorded", out.splitlines()[2])
 
-    def test_a_reading_below_the_ledger_lowers_what_it_believes_left(self):
+    def test_the_reading_is_what_admission_reads(self):
         api_credit.write_window(
             self.ledger,
             datetime.datetime(2026, 11, 7, 1, 0,
@@ -338,58 +338,26 @@ class RecordTest(unittest.TestCase):
         code, out, _ = self.record()
 
         self.assertEqual(code, 0)
-        start, end = api_credit.period(self.ledger, self.NOW)
-        # 175 left per the Console, less the margin: 25 spent by it, plus
-        # the margin, of which 5 the ledger had.
-        self.assertAlmostEqual(
-            200.0 - api_credit.spent(self.ledger, start, end),
-            175.0 - api_credit.MARGIN_MICRO / 1e6)
-        self.assertIn("reconciled", out)
-
-    def test_a_reading_above_the_ledger_changes_nothing(self):
-        api_credit.write_window(
-            self.ledger,
-            datetime.datetime(2026, 11, 7, 1, 0,
-                              tzinfo=datetime.timezone.utc),
-            datetime.datetime(2026, 12, 10, tzinfo=datetime.timezone.utc))
-        api_credit.record(self.ledger, datetime.datetime(
-            2026, 11, 7, 10, 0, tzinfo=datetime.timezone.utc), "m", 90.0, "r")
-
-        code, out, _ = self.record()
-
-        self.assertEqual(code, 0)
-        start, end = api_credit.period(self.ledger, self.NOW)
-        self.assertAlmostEqual(api_credit.spent(self.ledger, start, end), 90.0)
+        # The Console says 175 left as of NOW; the 5 the ledger recorded
+        # before it are in that already.
+        self.assertEqual(api_credit.remaining_micro(self.ledger, self.NOW),
+                         175_000_000)
+        self.assertEqual(api_credit.reading(self.ledger),
+                         (175_000_000, self.NOW, 200_000_000))
         self.assertNotIn("reconciled", out)
 
-    def test_a_grant_below_the_gates_ceiling_still_caps_the_ledger(self):
-        # The proxy and the route gate on api_credit.CREDIT_USD, not on what
-        # this Console grants: a grant of 100 with 100 left and an empty
-        # ledger must leave the gates no more than 100 less the margin to
-        # admit, not the 200 they would count against an empty ledger.
-        reply = json.loads(json.dumps(REPLY))
-        tranche = reply["promo_tranches"][0]
-        tranche["granted_amount_minor_units"] = 10000
-        tranche["remaining_amount_minor_units"] = 10000
+    def test_a_reading_above_the_ledgers_count_raises_what_is_left(self):
+        api_credit.record_reading(
+            self.ledger, datetime.datetime(2026, 11, 7, 1, 0,
+                                           tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 12, 10, tzinfo=datetime.timezone.utc),
+            10_000_000, self.NOW - datetime.timedelta(hours=1))
 
-        code, _, _ = self.record(reply)
+        code, _, _ = self.record()
 
         self.assertEqual(code, 0)
-        start, end = api_credit.period(self.ledger, self.NOW)
-        self.assertLessEqual(
-            api_credit.CREDIT_USD - api_credit.spent(self.ledger, start, end),
-            100.0 - api_credit.MARGIN_MICRO / 1e6 + 1e-6)
-
-    def test_a_grant_above_the_gates_ceiling_changes_nothing_more(self):
-        reply = json.loads(json.dumps(REPLY))
-        tranche = reply["promo_tranches"][0]
-        tranche["granted_amount_minor_units"] = 30000
-        tranche["remaining_amount_minor_units"] = 30000
-
-        code, out, _ = self.record(reply)
-
-        self.assertEqual(code, 0)
-        self.assertNotIn("reconciled", out)
+        self.assertEqual(api_credit.remaining_micro(self.ledger, self.NOW),
+                         175_000_000)
 
     def test_a_date_that_does_not_exist_is_a_failed_read_not_a_traceback(self):
         for field, value in (("expires_at", "2026-13-10T00:00:00Z"),
@@ -406,16 +374,14 @@ class RecordTest(unittest.TestCase):
         self.assertFalse(os.path.exists(
             self.ledger + api_credit.WINDOW_SUFFIX))
 
-    def test_a_failed_correction_leaves_the_previous_window(self):
+    def test_a_failed_reading_write_leaves_the_previous_window(self):
         before = (datetime.datetime(2026, 10, 1,
                                     tzinfo=datetime.timezone.utc),
                   datetime.datetime(2026, 11, 30,
                                     tzinfo=datetime.timezone.utc))
         api_credit.write_window(self.ledger, *before)
-        api_credit.record(self.ledger, datetime.datetime(
-            2026, 11, 7, 10, 0, tzinfo=datetime.timezone.utc), "m", 5.0, "r")
 
-        with mock.patch.object(api_credit, "append",
+        with mock.patch.object(api_credit.tempfile, "mkstemp",
                                side_effect=OSError("disk full")):
             code, _, err = self.record()
 
@@ -556,12 +522,19 @@ class AuditCommandTest(unittest.TestCase):
 
         self.assertEqual(api_audit.load(self.ledger)["unaudited"], 0)
 
+    def test_the_audit_records_the_reading_admission_reads(self):
+        self.audit(20000)
+
+        self.assertEqual(
+            api_credit.remaining_micro(self.ledger, self.NOW), 200_000_000)
+
     def test_the_audit_writes_nothing_else_beside_the_ledger(self):
         self.audit(20000)
 
         self.assertEqual(sorted(os.listdir(self.dir.name)),
                          ["cookies", "ledger.jsonl.audit",
-                          "ledger.jsonl.lock"])
+                          "ledger.jsonl.lock", "ledger.jsonl.reading",
+                          "ledger.jsonl.window"])
 
 if __name__ == "__main__":
     unittest.main()

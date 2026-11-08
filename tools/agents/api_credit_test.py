@@ -105,8 +105,8 @@ class PeriodTest(unittest.TestCase):
 
 
 class RecordReadingTest(unittest.TestCase):
-    """The window and the correction of one Console reading land together
-    or not at all, under one flock."""
+    """The reading and the window of one Console reading land together or
+    not at all, under one flock."""
 
     W1 = (at("2026-10-01T00:00:00Z"), at("2026-11-30T00:00:00Z"))
     W2 = (at("2026-11-07T01:46:14Z"), at("2026-12-10T00:00:00Z"))
@@ -117,101 +117,143 @@ class RecordReadingTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
 
-    def test_the_window_and_the_correction_are_both_recorded(self):
-        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
-                          10.0, "r")
+    def test_the_reading_and_the_window_are_both_recorded(self):
         api_credit.write_window(self.ledger, *self.W1)
 
-        correction = api_credit.record_reading(
-            self.ledger, *self.W2, 150_000_000, self.READ_AT, 200.0)
+        result = api_credit.record_reading(
+            self.ledger, *self.W2, 150_000_000, self.READ_AT, 200_000_000)
 
-        self.assertIsNotNone(correction)
+        self.assertTrue(result)
         self.assertEqual(api_credit.window(self.ledger), self.W2)
+        self.assertEqual(api_credit.reading(self.ledger),
+                         (150_000_000, self.READ_AT, 200_000_000))
 
-    def test_a_failed_correction_leaves_the_previous_window(self):
-        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
-                          10.0, "r")
-        api_credit.write_window(self.ledger, *self.W1)
-
-        with mock.patch.object(api_credit, "append",
-                               side_effect=OSError("disk full")):
-            with self.assertRaises(OSError):
-                api_credit.record_reading(
-                    self.ledger, *self.W2, 150_000_000, self.READ_AT, 200.0)
-
-        self.assertEqual(api_credit.window(self.ledger), self.W1)
-
-    def test_a_failed_correction_with_no_window_before_leaves_none(self):
-        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
-                          10.0, "r")
-
-        with mock.patch.object(api_credit, "append",
-                               side_effect=OSError("disk full")):
-            with self.assertRaises(OSError):
-                api_credit.record_reading(
-                    self.ledger, *self.W2, 150_000_000, self.READ_AT, 200.0)
-
-        with self.assertRaisesRegex(api_credit.CreditError, "unknown"):
-            api_credit.window(self.ledger)
-
-    def test_a_failing_window_write_leaves_only_an_over_count(self):
-        # The correction goes in first: when the window then cannot be
-        # written (ENOSPC fails the restore of the old one just as well),
-        # the old window stays and the ledger only counts more.
-        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
-                          10.0, "r")
+    def test_a_failed_reading_write_leaves_the_previous_window(self):
         api_credit.write_window(self.ledger, *self.W1)
 
         with mock.patch.object(api_credit.tempfile, "mkstemp",
                                side_effect=OSError("no space")):
             with self.assertRaises(OSError):
                 api_credit.record_reading(
-                    self.ledger, *self.W2, 150_000_000, self.READ_AT, 200.0)
+                    self.ledger, *self.W2, 150_000_000, self.READ_AT)
 
         self.assertEqual(api_credit.window(self.ledger), self.W1)
-        start, end = api_credit.period(self.ledger, self.READ_AT)
-        self.assertGreater(api_credit.spent(self.ledger, start, end), 10.0)
+        with self.assertRaisesRegex(api_credit.CreditError, "no Console"):
+            api_credit.reading(self.ledger)
 
-    def test_both_the_correction_and_the_window_failing_change_nothing(self):
-        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
-                          10.0, "r")
-        api_credit.write_window(self.ledger, *self.W1)
-
-        with mock.patch.object(api_credit, "append",
-                               side_effect=OSError("no space")), \
-                mock.patch.object(api_credit.tempfile, "mkstemp",
-                                  side_effect=OSError("no space")):
-            with self.assertRaises(OSError):
-                api_credit.record_reading(
-                    self.ledger, *self.W2, 150_000_000, self.READ_AT, 200.0)
-
-        self.assertEqual(api_credit.window(self.ledger), self.W1)
-        start, end = api_credit.period(self.ledger, self.READ_AT)
-        self.assertAlmostEqual(api_credit.spent(self.ledger, start, end), 10.0)
-
-    def test_a_reading_older_than_the_last_correction_keeps_the_window(self):
-        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
-                          10.0, "r")
-        api_credit.write_window(self.ledger, *self.W1)
+    def test_a_reading_older_than_the_held_one_keeps_both(self):
         api_credit.record_reading(
-            self.ledger, *self.W1, 150_000_000, self.READ_AT, 200.0)
+            self.ledger, *self.W1, 150_000_000, self.READ_AT)
 
         result = api_credit.record_reading(
             self.ledger, *self.W2, 100_000_000,
-            self.READ_AT - datetime.timedelta(hours=1), 200.0)
+            self.READ_AT - datetime.timedelta(hours=1))
 
         self.assertIsNone(result)
         self.assertEqual(api_credit.window(self.ledger), self.W1)
+        self.assertEqual(api_credit.reading(self.ledger)[0], 150_000_000)
 
-    def test_a_reading_before_the_windows_start_changes_nothing(self):
-        api_credit.write_window(self.ledger, *self.W1)
-
+    def test_a_window_that_ends_before_it_starts_changes_nothing(self):
         with self.assertRaises(api_credit.CreditError):
             api_credit.record_reading(
-                self.ledger, *self.W2, 150_000_000,
-                at("2026-11-07T01:00:00Z"), 200.0)
+                self.ledger, self.W2[1], self.W2[0], 1, self.READ_AT)
 
-        self.assertEqual(api_credit.window(self.ledger), self.W1)
+        self.assertFalse(os.path.exists(self.ledger + api_credit.READING_SUFFIX))
+
+    def test_a_reading_with_no_offset_is_refused(self):
+        with self.assertRaises(TypeError):
+            api_credit.record_reading(
+                self.ledger, *self.W2, 1, datetime.datetime(2026, 11, 9))
+
+
+class RemainingTest(unittest.TestCase):
+    """What is left to admit against is the Console's latest reading less
+    what the ledger records since it: the Console is the authority for the
+    balance, the ledger only attributes spend (russ, 2026-11-08)."""
+
+    READ_AT = at("2026-11-08T12:00:00Z")
+    WINDOW = (at("2026-11-07T01:46:14Z"), at("2026-12-10T00:00:00Z"))
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+
+    def read(self, left_usd, read_at=READ_AT):
+        return api_credit.record_reading(
+            self.ledger, *self.WINDOW, round(left_usd * 1e6), read_at)
+
+    def remaining(self, now=at("2026-11-08T13:00:00Z")):
+        return api_credit.remaining_micro(self.ledger, now)
+
+    def test_no_reading_is_no_answer(self):
+        api_credit.write_window(self.ledger, *self.WINDOW)
+
+        with self.assertRaisesRegex(api_credit.CreditError, "no Console"):
+            self.remaining()
+
+    def test_the_reading_alone_is_what_is_left(self):
+        self.read(150.0)
+
+        self.assertEqual(self.remaining(), 150_000_000)
+
+    def test_costs_before_the_reading_are_in_it_already(self):
+        api_credit.record(self.ledger, at("2026-11-08T11:00:00Z"), "m",
+                          10.0, "r")
+        self.read(150.0)
+
+        self.assertEqual(self.remaining(), 150_000_000)
+
+    def test_costs_from_the_reading_on_come_off(self):
+        self.read(150.0)
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          2.5, "r")
+
+        self.assertEqual(self.remaining(), 147_500_000)
+
+    def test_an_open_reservation_comes_off_whenever_it_was_made(self):
+        api_credit.reserve(self.ledger, at("2026-11-08T11:59:59Z"), "m",
+                           3.0, "r", "k1")
+        self.read(150.0)
+
+        self.assertEqual(self.remaining(), 147_000_000)
+
+    def test_a_newer_reading_replaces_the_older_whole(self):
+        self.read(150.0)
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          2.5, "r")
+        self.read(140.0, at("2026-11-08T12:45:00Z"))
+
+        self.assertEqual(self.remaining(), 140_000_000)
+
+    def test_an_older_reading_changes_nothing(self):
+        self.read(150.0)
+
+        self.assertIsNone(self.read(10.0, at("2026-11-08T11:00:00Z")))
+        self.assertEqual(self.remaining(), 150_000_000)
+
+    def test_a_higher_reading_raises_what_is_left(self):
+        # The Console is the authority: a top-up or a reset shows.
+        self.read(150.0)
+        self.read(190.0, at("2026-11-08T12:45:00Z"))
+
+        self.assertEqual(self.remaining(), 190_000_000)
+
+    def test_a_reading_from_before_the_window_began_is_no_answer(self):
+        self.read(150.0, at("2026-11-08T12:00:00Z"))
+        api_credit.put_window(
+            self.ledger, at("2026-11-09T00:00:00Z"), at("2026-12-10T00:00:00Z"))
+
+        with self.assertRaisesRegex(api_credit.CreditError, "no Console"):
+            self.remaining(at("2026-11-09T01:00:00Z"))
+
+    def test_a_torn_reading_file_is_no_answer(self):
+        self.read(150.0)
+        with open(self.ledger + api_credit.READING_SUFFIX, "w") as f:
+            f.write("{")
+
+        with self.assertRaisesRegex(api_credit.CreditError, "not a reading"):
+            self.remaining()
 
 
 class SpentTest(unittest.TestCase):
@@ -334,153 +376,6 @@ def up_to_root(path):
     to /: a finite list, PurePosixPath.parents."""
     return [str(parent) for parent in
             pathlib.PurePosixPath(os.path.realpath(path)).parents]
-
-
-class ReconcileTest(unittest.TestCase):
-    """A console reading of the credit left may lower what the ledger
-    believes is left, to the reading less MARGIN_MICRO, and never raise
-    it."""
-
-    CEILING = 200.0
-    READ_AT = at("2026-11-09T00:00:00Z")
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
-        self.margin = api_credit.MARGIN_MICRO / 1e6
-        api_credit.write_window(self.ledger, at("2026-11-07T01:46:14Z"),
-                                at("2026-12-10T00:00:00Z"))
-        api_credit.record(self.ledger, at("2026-11-08T01:00:00Z"), "m",
-                          10.0, "r")
-
-    def left(self):
-        """What the ledger believes is left of the ceiling this period."""
-        start, end = api_credit.period(self.ledger, self.READ_AT)
-        return self.CEILING - api_credit.spent(self.ledger, start, end)
-
-    def reconcile(self, remaining_usd, read_at=READ_AT):
-        return api_credit.reconcile(self.ledger, round(remaining_usd * 1e6),
-                                    read_at, self.CEILING)
-
-    def test_a_reading_below_the_ledger_lowers_it(self):
-        self.reconcile(150.0)
-
-        self.assertAlmostEqual(self.left(), 150.0 - self.margin)
-
-    def test_a_reading_above_the_ledger_does_not_raise_it(self):
-        with open(self.ledger, "rb") as f:
-            before = f.read()
-
-        self.reconcile(190.0 + self.margin + 5.0)
-
-        with open(self.ledger, "rb") as f:
-            self.assertEqual(f.read(), before)
-        self.assertAlmostEqual(self.left(), 190.0)
-
-    def test_rows_from_the_reading_on_count_on_top(self):
-        # The reading predates them; one at the reading's second may not
-        # be in it either.
-        api_credit.record(self.ledger, self.READ_AT, "m", 1.0, "r")
-        api_credit.record(self.ledger, at("2026-11-09T01:00:00Z"), "m", 5.0,
-                          "r")
-
-        self.reconcile(150.0)
-
-        self.assertAlmostEqual(self.left(), 150.0 - self.margin - 1.0 - 5.0)
-
-    def test_an_open_reservation_counts_on_top_once_settled_too(self):
-        # A request in flight at the reading: its cost may not be in it.
-        api_credit.reserve(self.ledger, at("2026-11-08T02:00:00Z"), "m", 20.0,
-                           "r", "id-1")
-
-        self.reconcile(150.0)
-        open_left = self.left()
-        api_credit.record(self.ledger, at("2026-11-09T01:00:00Z"), "m", 20.0,
-                          "r", settles="id-1")
-
-        self.assertAlmostEqual(open_left, 150.0 - self.margin - 20.0)
-        self.assertAlmostEqual(self.left(), 150.0 - self.margin - 20.0)
-
-    def test_the_ledger_runs_out_while_the_margin_remains(self):
-        self.reconcile(self.margin + 1.0)
-        one_dollar = self.left()
-        self.reconcile(0.0, read_at=at("2026-11-09T01:00:00Z"))
-
-        self.assertAlmostEqual(one_dollar, 1.0)
-        self.assertAlmostEqual(self.left(), -self.margin)
-
-    def test_a_cost_in_a_fractional_readings_second_counts_on_top(self):
-        # The ledger keeps whole seconds: the cost's row says READ_AT,
-        # though it may have come after 0.3 s past it.
-        api_credit.record(self.ledger, self.READ_AT, "m", 1.0, "r")
-
-        self.reconcile(150.0, read_at=self.READ_AT + FRACTION)
-
-        self.assertAlmostEqual(self.left(), 150.0 - self.margin - 1.0)
-
-    def test_fractional_readings_of_one_second_are_of_that_second(self):
-        self.reconcile(150.0, read_at=self.READ_AT
-                       + datetime.timedelta(milliseconds=700))
-
-        self.reconcile(100.0, read_at=self.READ_AT + FRACTION)
-
-        self.assertAlmostEqual(self.left(), 100.0 - self.margin)
-
-    def test_a_newer_reading_counts_the_costs_after_the_last(self):
-        self.reconcile(150.0)
-        api_credit.record(self.ledger, at("2026-11-09T01:00:00Z"), "m", 5.0,
-                          "r")
-
-        self.reconcile(140.0, read_at=at("2026-11-09T02:00:00Z"))
-
-        self.assertAlmostEqual(self.left(), 140.0 - self.margin)
-
-    def test_a_higher_reading_after_a_lower_of_its_second_adds_nothing(self):
-        self.reconcile(100.0)
-
-        self.reconcile(150.0)
-
-        self.assertAlmostEqual(self.left(), 100.0 - self.margin)
-
-    def test_a_reading_at_another_offset_is_dated_its_utc_instant(self):
-        plus_two = datetime.timezone(datetime.timedelta(hours=2))
-
-        self.reconcile(150.0, read_at=self.READ_AT.astimezone(plus_two))
-
-        self.assertEqual(api_credit.readings(self.ledger)[0][0], self.READ_AT)
-
-    def test_a_reading_with_no_offset_is_refused(self):
-        with self.assertRaises(TypeError):
-            self.reconcile(150.0, read_at=self.READ_AT.replace(tzinfo=None))
-
-    def test_a_reading_older_than_the_last_correction_is_ignored(self):
-        self.reconcile(150.0)
-
-        self.reconcile(100.0, read_at=at("2026-11-08T12:00:00Z"))
-
-        self.assertAlmostEqual(self.left(), 150.0 - self.margin)
-
-    def test_a_lower_reading_at_the_last_corrections_time_lowers(self):
-        # Two readings through the same second: the lower one counted more.
-        self.reconcile(150.0)
-
-        self.reconcile(100.0)
-
-        self.assertAlmostEqual(self.left(), 100.0 - self.margin)
-
-    def test_a_reading_again_at_the_last_corrections_time_adds_nothing(self):
-        # A retry of the same reading, or a higher one, of the same second.
-        self.reconcile(150.0)
-        with open(self.ledger, "rb") as f:
-            before = f.read()
-
-        for remaining in (150.0, 160.0):
-            with self.subTest(remaining=remaining):
-                self.assertIsNone(self.reconcile(remaining))
-
-                with open(self.ledger, "rb") as f:
-                    self.assertEqual(f.read(), before)
 
 
 class DurableTest(unittest.TestCase):
@@ -643,12 +538,13 @@ class MainTest(unittest.TestCase):
     def test_read_prints_the_percent_used_and_the_reset(self):
         with tempfile.TemporaryDirectory() as tmp:
             ledger = os.path.join(tmp, "l.jsonl")
-            api_credit.write_window(ledger, at("2026-11-07T01:46:14Z"),
-                                    at("2026-12-10T00:00:00Z"))
+            api_credit.record_reading(
+                ledger, at("2026-11-07T01:46:14Z"), at("2026-12-10T00:00:00Z"),
+                200_000_000, at("2026-11-07T02:00:00Z"), 200_000_000)
             api_credit.record(ledger, at("2026-11-08T00:00:00Z"), "m", 50.0,
                               "r")
 
-            code, out, _ = self.run_main(ledger, "--credit-usd", "200")
+            code, out, _ = self.run_main(ledger)
 
         self.assertEqual(code, 0)
         self.assertEqual(
@@ -700,16 +596,6 @@ class MainTest(unittest.TestCase):
             stdout=out, stderr=err)
 
         self.assertNotEqual(code, 0)
-
-    def test_a_credit_that_is_not_a_positive_number_is_no_answer(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            ledger = os.path.join(tmp, "l.jsonl")
-            for bad in ("nan", "inf", "0", "-5"):
-                code, out, err = self.run_main(
-                    ledger, "--credit-usd", bad)
-
-                self.assertEqual(code, 1, bad)
-                self.assertEqual(out, "")
 
 
 if __name__ == "__main__":

@@ -135,14 +135,6 @@ class AuditTest(AuditCase):
 
         self.assertEqual(self.audit(FULL - 50 * CENT, 2).status, "ok")
 
-    def test_a_correction_row_is_not_spend(self):
-        self.baseline()
-        api_credit.append(self.ledger, {
-            "when": api_credit.format_time(at(1)), "cost_usd": 10.0,
-            "remaining_micro": 190_000_000})
-
-        self.assertEqual(self.audit(FULL, 2).status, "ok")
-
     def test_spend_before_the_baseline_is_not_judged(self):
         self.spend(5.0, minute=0)
         self.baseline(FULL - 500 * CENT, minute=1)

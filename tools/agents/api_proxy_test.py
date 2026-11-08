@@ -142,22 +142,30 @@ class ProxyCase(unittest.TestCase):
         self.key = os.path.join(self.dir.name, "anthropic.key")
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
         self.log = os.path.join(self.dir.name, "proxy.log")
-        api_credit.write_window(
-            self.ledger, datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC),
-            datetime.datetime(2026, 12, 10, tzinfo=UTC))
+        self.set_credit(100.0)
         self.write_key(SENTINEL)
         self.upstream = FakeUpstream()
+
+    def set_credit(self, usd, read_at=None):
+        """The Console's reading: `usd` to spend above the margin kept
+        back, as of `read_at` (the window's start by default)."""
+        start = datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC)
+        api_credit.record_reading(
+            self.ledger, start, datetime.datetime(2026, 12, 10, tzinfo=UTC),
+            round(usd * 1e6) + api_credit.MARGIN_MICRO, read_at or start)
 
     def write_key(self, text):
         with open(self.key, "w", encoding="utf-8") as f:
             f.write(text + "\n")
         os.chmod(self.key, 0o600)
 
-    def start(self, ceiling=100.0, prices=PRICES, run="run-1"):
+    def start(self, ceiling=None, prices=PRICES, run="run-1"):
+        if ceiling is not None:
+            self.set_credit(ceiling)
         proxy = api_proxy.Proxy(
             key_file=self.key, ledger=self.ledger, prices=prices,
-            ceiling_usd=ceiling, upstream=self.upstream, run=run,
-            log_path=self.log, now=lambda: NOW)
+            upstream=self.upstream, run=run, log_path=self.log,
+            now=lambda: NOW)
         proxy.start()
         self.addCleanup(proxy.stop)
         return proxy
@@ -214,7 +222,7 @@ class AccessTest(ProxyCase):
         first = self.start()
         second = api_proxy.Proxy(
             key_file=self.key, ledger=self.ledger, prices=PRICES,
-            ceiling_usd=1.0, upstream=self.upstream, run="r2",
+            upstream=self.upstream, run="r2",
             log_path=self.log, now=lambda: NOW)
         self.addCleanup(second.server.server_close)
 
@@ -392,8 +400,30 @@ class CeilingTest(ProxyCase):
         status, text = self.post(proxy)
 
         self.assertEqual(status, 403)
-        self.assertIn("ceiling", text)
+        self.assertIn("exhausted", text)
         self.assertEqual(self.upstream.requests, [])
+
+    def test_a_newer_lower_console_reading_refuses_what_the_ledger_allows(
+            self):
+        # Spend the ledger never saw: the Console is the authority.
+        proxy = self.start(ceiling=5.0)
+        self.set_credit(0.0, read_at=NOW)
+
+        status, text = self.post(proxy)
+
+        self.assertEqual(status, 403)
+        self.assertIn("exhausted", text)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_a_newer_higher_console_reading_admits_what_the_ledger_refused(
+            self):
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 5.0, "earlier")
+        proxy = self.start(ceiling=5.0)
+        self.set_credit(50.0, read_at=NOW + datetime.timedelta(seconds=1))
+
+        status, _ = self.post(proxy)
+
+        self.assertEqual(status, 200)
 
     def test_below_the_ceiling_the_request_goes_through(self):
         api_credit.record(self.ledger, NOW, "claude-opus-5-5", 4.0, "earlier")
@@ -557,7 +587,7 @@ class FailurePathTest(ProxyCase):
         late = datetime.datetime(2026, 12, 10, tzinfo=UTC)
         proxy = api_proxy.Proxy(
             key_file=self.key, ledger=self.ledger, prices=PRICES,
-            ceiling_usd=100.0, upstream=self.upstream, run="run-1",
+            upstream=self.upstream, run="run-1",
             log_path=self.log, now=lambda: late)
         proxy.start()
         self.addCleanup(proxy.stop)
@@ -1159,7 +1189,7 @@ class ReserveTest(ProxyCase):
         first.join()
 
         self.assertEqual(status, 403)
-        self.assertIn("ceiling", text)
+        self.assertIn("exhausted", text)
         self.assertEqual(len(self.upstream.requests), 1)
 
     def test_another_runs_request_in_flight_is_reserved_too(self):
@@ -1175,7 +1205,7 @@ class ReserveTest(ProxyCase):
         first.join()
 
         self.assertEqual(status, 403)
-        self.assertIn("ceiling", text)
+        self.assertIn("exhausted", text)
 
     def test_the_reserve_is_settled_by_the_cost_when_the_reply_ends(self):
         proxy = self.start(ceiling=RESERVE * 1.5)
@@ -1495,14 +1525,18 @@ class ReserveTest(ProxyCase):
 
     def synced_before_upstream(self):
         """The paths fsynced before the one request posted goes upstream."""
-        # The window comes first, from a Console reading: made here by hand,
-        # so no directory has been synced by it and the ledger's own writes
-        # must do every sync.
+        # The window and the reading come first, from a Console reading: made
+        # here by hand, so no directory has been synced by them and the
+        # ledger's own writes must do every sync.
         os.makedirs(os.path.dirname(self.ledger), exist_ok=True)
         with open(self.ledger + api_credit.WINDOW_SUFFIX, "w",
                   encoding="utf-8") as f:
             f.write('{"start": "2026-11-07T01:46:14Z", '
                     '"end": "2026-12-10T00:00:00Z"}\n')
+        with open(self.ledger + api_credit.READING_SUFFIX, "w",
+                  encoding="utf-8") as f:
+            f.write('{"left_micro": 110000000, '
+                    '"read_at": "2026-11-07T01:46:14Z"}\n')
         events = []
         inner = self.upstream
 
