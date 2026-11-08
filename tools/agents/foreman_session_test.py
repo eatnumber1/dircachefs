@@ -875,6 +875,8 @@ class InboxTest(unittest.TestCase):
         # and a newer one accepts it, so the order is checked here, not
         # left to the interpreter: the producers put the flag first.
         for argv in (["s.json", "--deciding", "m"],
+                     ["s.json", "--decid", "m"],
+                     ["--decid", "s.json", "m"],
                      ["s.json", "--deciding", "--", "m"]):
             with self.assertRaises(SystemExit), \
                     contextlib.redirect_stderr(io.StringIO()):
