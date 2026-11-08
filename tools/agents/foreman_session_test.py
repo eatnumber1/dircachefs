@@ -924,11 +924,17 @@ class InboxTest(unittest.TestCase):
             self.assertFalse(foreman_session.is_deciding(text), text)
 
     def test_a_gate_request_asks_admission_as_deciding(self):
-        state, fake = self.coordinator()
+        # Called in this process: a drainer started from a lane re-executes
+        # main's copy of foreman_session.py (reload_from_main), which has no
+        # forms until this change has landed.
+        state, _ = self.coordinator()
+        files = foreman_session.Files(state)
+        name = foreman_session.queue(files, "GATE: bazel-test lane-3 abc1")
 
-        self.send(state, fake, "GATE: bazel-test lane-3 abc123")
-        fixture.wait_drained(state)
+        why = foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], self.environ)
 
+        self.assertIsNone(why)
         self.assertIn("--deciding", self.asked()[0])
 
     def test_a_plain_message_does_not_ask_as_deciding(self):
