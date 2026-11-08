@@ -194,7 +194,6 @@ def audit_ledger(ledger, cookies=COOKIES, opener=urllib.request.urlopen,
     or an older reading; 3 when the route is poisoned; 2 for an expired
     session and 1 for any other failed read, both of which leave the run
     counted as unaudited (api_route.start counted it)."""
-    when = now or datetime.datetime.now(datetime.timezone.utc)
     try:
         jar = load_cookies(os.path.expanduser(cookies))
         reading = parse_balance(fetch(URL % org_of(jar), jar, opener))
@@ -206,6 +205,8 @@ def audit_ledger(ledger, cookies=COOKIES, opener=urllib.request.urlopen,
         else:
             code, text = 1, "console_balance: %s; the run is unaudited" % e
         return code, text
+    # Taken after the fetch: a cost written while it ran is not in it.
+    when = now or datetime.datetime.now(datetime.timezone.utc)
     try:
         # The reading first: what admission reads is the Console's, whatever
         # the audit finds.

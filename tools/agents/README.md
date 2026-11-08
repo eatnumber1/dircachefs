@@ -1852,12 +1852,16 @@ the count (`busy`, `short`, `stale`, an expired login, exit 2, or an
 unreadable page, exit 1, only warn). After three unaudited runs
 `ApiRoute.refusal()` refuses to start another, naming the last verdict. A
 `busy` that never clears is an orphan reservation (a request whose proxy
-died): settle it as `api_credit.py`'s text says. A reply charged at its
-reserve because its usage was not seen is marked `"bound": true` and counted
-at most, never at least. A run may reserve and spend at most
-`api_credit.RUN_MAX_MICRO` (the proxy refuses past it, "run limit"), and the
-ledger may hold at most `api_credit.UNREAD_MAX_MICRO` since the latest reading
-(the same refusal, "unread limit"), which is what the margin is derived from.
+died): settle it as `api_credit.py`'s text says, then run
+`console_balance.py audit` by hand: the refusal stays until an audit returns
+`ok`. A reply charged at its reserve because its usage was not seen is
+marked `"bound": true` and counted at most, never at least. A run may
+reserve and spend at most `api_credit.RUN_MAX_MICRO` (the proxy refuses
+past it, "run limit"), and the ledger may hold at most
+`api_credit.UNREAD_MAX_MICRO` since the last reading the Console confirmed
+(a reading `record_reading` had to floor for a Console that lags confirms
+nothing; refusal "unread limit"), which is what the margin is derived from.
+A bound row's unused slack expires after one later `ok`.
 The state is `ledger.jsonl.audit`.
 
 ## stale_branches

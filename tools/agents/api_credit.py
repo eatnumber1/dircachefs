@@ -68,11 +68,14 @@ console's usage page (correct or add the cost row of each request in doubt,
 keeping one row per line), and only then delete the marker.
 
 An orphan reservation (a request whose proxy died before its cost row)
-stays counted at its most, and keeps the audit "busy" (api_audit.py), so
-the route ends up refusing for unaudited runs. Settle it by appending a cost
-row to the ledger whose `settles` is the reservation's `id` and whose
-`cost_usd` is what the usage page shows for that request (the reserve if
-unknown, with `"bound": true`), one row on its own line.
+stays counted at its most, in the unread spend too (an orphan of an earlier
+window is dropped with the window's reading), and keeps the audit "busy"
+(api_audit.py), so the route ends up refusing for unaudited runs. Settle it
+by appending a cost row to the ledger whose `settles` is the reservation's
+`id` and whose `cost_usd` is what the usage page shows for that request (the
+reserve if unknown, with `"bound": true`), one row on its own line. Then
+run `console_balance.py audit` by hand: the refusal stays until an audit
+returns ok, and the unread count until a reading the Console confirms.
 """
 
 import argparse
@@ -177,7 +180,14 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
             held = None
         if held and when < held[1]:
             return None
-        if held and held[3] == start:
+        held_start = held[3] if held else None
+        if held and held_start is None:
+            # A reading file from before `start` was kept: the window file
+            # says which window it was of.
+            with contextlib.suppress(CreditError):
+                held_start = window(path)[0]
+        confirmed = when
+        if held and held_start == start:
             # The promotion only falls within its window, and the Console
             # can lag a run's last costs: a reading never raises what is
             # left above the held one less the costs the ledger records
@@ -185,9 +195,16 @@ def record_reading(path, start, end, left_micro, read_at, granted_micro=None):
             # counts. A reading of a new window is taken as it is.
             since = sum(round(cost * 1e6) for taken, cost in costs
                         if held[1] <= taken < when)
-            left_micro = max(0, min(left_micro, held[0] - since))
+            floor = max(0, held[0] - since)
+            if left_micro > floor:
+                # The Console has not shown those costs: its reading is
+                # not confirmed, and the unread count stays where the last
+                # confirmed reading put it (unread_micro).
+                confirmed = confirmed_at(path)
+            left_micro = min(left_micro, floor)
         body = {"left_micro": left_micro, "read_at": format_time(when),
-                "start": format_time(start)}
+                "start": format_time(start),
+                "confirmed_at": format_time(confirmed)}
         if granted_micro is not None:
             body["granted_micro"] = granted_micro
         put_whole(path + READING_SUFFIX, body)
@@ -220,6 +237,20 @@ def reading(path):
     return left, when, granted, start
 
 
+def confirmed_at(path):
+    """When the Console last gave a reading the ledger's costs did not
+    contradict, which is not the reading's own time when record_reading
+    floored it. A reading file without it is confirmed at its own time."""
+    read_at = reading(path)[1]
+    with open(path + READING_SUFFIX, encoding="utf-8") as f:
+        text = json.load(f).get("confirmed_at")
+    try:
+        return read_at if text is None else min(read_at, parse_time(text))
+    except (ValueError, TypeError):
+        raise CreditError("%s is not a reading" % (path + READING_SUFFIX)
+                          ) from None
+
+
 def remaining_micro(path, now):
     """What is left to admit against at `now`: the Console's latest reading
     less every cost the ledger records from the reading's second on and the
@@ -236,21 +267,30 @@ def remaining_micro(path, now):
         raise CreditError(
             "no Console reading is recorded for the credit's current "
             "window (console_balance.py read --record)")
-    return left - unread_micro(path, now)
+    return left - held_since(path, read_at, start)
 
 
 def unread_micro(path, now):
-    """What the ledger holds that the latest reading does not: every cost
-    it records from the reading's second on and the reserve of every
+    """What the ledger holds that the Console has not confirmed: every cost
+    it records from the last confirmed reading's second on (confirmed_at:
+    a reading record_reading floored for a Console that lags confirms
+    nothing, so it cannot restart the count) and the reserve of every
     reservation no cost settles. api_proxy holds it to UNREAD_MAX_MICRO.
-    CreditError as for remaining_micro."""
-    period(path, now)
-    read_at = reading(path)[1]
+    It is more than remaining_micro takes off, which counts from the
+    reading itself. CreditError as for remaining_micro."""
+    start, _ = period(path, now)
+    return held_since(path, confirmed_at(path), start)
+
+
+def held_since(path, since, start):
+    """Micro-dollars of the costs the ledger records from `since` on and of
+    the reservations no cost settles, dated from the credit window's
+    `start` on: an orphan of an earlier window is not this window's."""
     costs, reserves, settled = read_rows(path)
-    since = sum(round(cost * 1e6) for when, cost in costs if when >= read_at)
+    spent_ = sum(round(cost * 1e6) for when, cost in costs if when >= since)
     held = sum(round(amount * 1e6) for key, (when, amount) in reserves.items()
-               if key not in settled)
-    return since + held
+               if key not in settled and when >= start)
+    return spent_ + held
 
 
 def window(path):
@@ -360,6 +400,18 @@ def bound_costs(path):
         return []
     return [(parse_time(row["when"]), float(row["cost_usd"]))
             for row in rows if row.get("bound") is True and "cost_usd" in row]
+
+
+def settled_at(path):
+    """{reservation id: when its cost row was written}."""
+    read_rows(path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f]
+    except FileNotFoundError:
+        return {}
+    return {row["settles"]: parse_time(row["when"]) for row in rows
+            if "cost_usd" in row and row.get("settles")}
 
 
 def spent(path, start, end):

@@ -35,7 +35,8 @@ an audit that reads the Console and returns baseline or ok clears the count
 (busy, short and stale keep it); at MAX_UNAUDITED the route refuses, naming
 the last verdict, since a route nothing checks would run on faith. A busy
 verdict that never clears is an orphan reservation, a request whose proxy
-died: api_credit.py says how to settle it.
+died: api_credit.py says how to settle it, and the hand-run audit that
+returns ok is the last step.
 """
 
 import collections
@@ -76,6 +77,9 @@ def load(ledger):
                 and all(isinstance(base.get(key), int)
                         and not isinstance(base.get(key), bool)
                         for key in ("left_micro", "settled_micro"))
+                and all(isinstance(base.get(key, 0), int)
+                        and not isinstance(base.get(key, 0), bool)
+                        for key in ("bound_micro", "slack_micro"))
                 and all(isinstance(base.get(key), str)
                         for key in ("read_at", "start"))))):
         raise api_credit.CreditError("the audit state is malformed")
@@ -122,7 +126,8 @@ def spend(ledger, start, end, read_at):
     end): the costs dated before `read_at` of the requests that finished
     (a later one is not in the Console's reading), those charged as a bound
     (api_credit.record: they are at most that, not exactly) apart, and the
-    reserve of each request no cost settles. (An old ledger's correction
+    reserve of each request in flight to the reading: none settles it, or
+    its cost is dated at or after `read_at`. (An old ledger's correction
     rows, from the reconcile this replaced, stay in the settled sum; they
     were all written before the first baseline and cancel in every
     difference.)"""
@@ -131,8 +136,13 @@ def spend(ledger, start, end, read_at):
     held = sum(micro(c) for when, c in bounds if start <= when < read_at)
     done = sum(micro(c) for when, c in costs
                if start <= when < read_at) - held
+    when_settled = api_credit.settled_at(ledger)
+    # In flight to the reading: no cost yet, or a cost written at or after
+    # it, which the Console may or may not have counted.
     open_ = sum(micro(a) for key, (when, a) in reserves.items()
-                if key not in settled and start <= when < end)
+                if start <= when < end and (
+                    key not in settled
+                    or (when < read_at <= when_settled[key])))
     return done, held, open_
 
 
@@ -171,17 +181,17 @@ def audit(ledger, start, end, left_micro, read_at):
         drop = base["left_micro"] - left_micro
         least = done - base["settled_micro"]
         # What bound rows may still hide: those since the baseline and the
-        # slack the last audit left (a bound row's cost can reach the
-        # Console over several audits).
-        slack = base.get("slack_micro", 0) + held - base.get(
-            "bound_micro", 0)
-        most = least + slack + open_
+        # slack the last audit left of the rows before it (a bound row's
+        # cost can reach the Console one audit late, and no later).
+        fresh_bound = held - base.get("bound_micro", 0)
+        slack = base.get("slack_micro", 0) + fresh_bound
+        most = least + slack
         interval = "since %s the Console fell %s and the ledger spent %s" \
             % (base["read_at"], dollars(drop), dollars(least))
         if drop - most > CENT_MICRO:
             reason = ("the Console's balance fell by more than the ledger "
-                      "counts: " + interval + " (at most %s with open "
-                      "reservations; api_audit.py)" % dollars(most))
+                      "counts: " + interval + " (at most %s; api_audit.py)"
+                      % dollars(most))
             api_credit.poison(ledger, reason)
             return noted(ledger, state, Verdict("poisoned", reason))
         if least - drop > CENT_MICRO:
@@ -194,7 +204,10 @@ def audit(ledger, start, end, left_micro, read_at):
             return noted(ledger, dict(state, short=True), Verdict(
                 "short", "the Console has not yet shown the ledger's "
                 "cost: " + interval))
-        fresh["slack_micro"] = max(0, slack - max(0, drop - least))
+        # The slack carried on is what this interval's own bound rows did
+        # not use: slack from before it expires after this audit.
+        fresh["slack_micro"] = min(
+            fresh_bound, max(0, slack - max(0, drop - least)))
         return noted(ledger, dict(state, baseline=fresh, short=False,
                                   unaudited=0), Verdict("ok", interval))
 
@@ -224,5 +237,8 @@ def refusal(ledger):
         why = ("last audit: %s, %s" % (last["status"], last["text"])
                if last else "no audit has judged a run yet")
         return ("the last %d API runs were not audited against the Console "
-                "(%s): not starting" % (unaudited, why))
+                "(%s): not starting; only `console_balance.py audit` run "
+                "by hand and returning ok clears it, after the cause "
+                "(a settled orphan reservation, a login) is fixed"
+                % (unaudited, why))
     return None

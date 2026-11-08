@@ -951,7 +951,9 @@ class Proxy:
             return None, (403, (
                 "API unread limit reached: the ledger holds $%.2f since "
                 "the Console's latest reading and this request reserves "
-                "$%.2f, of the $%.2f allowed before the next reading"
+                "$%.2f, of the $%.2f allowed before the Console confirms "
+                "a reading (an orphan reservation counts until a cost row "
+                "settles it: api_credit.py)"
                 % (unread / 1e6, reservation.usd,
                    api_credit.UNREAD_MAX_MICRO / 1e6)))
         if left - reservation.micro < api_credit.MARGIN_MICRO:
