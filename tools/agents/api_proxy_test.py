@@ -143,6 +143,11 @@ class ProxyCase(unittest.TestCase):
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
         self.log = os.path.join(self.dir.name, "proxy.log")
         self.set_credit(100.0)
+        # The per-run limit is tested on its own; the others' requests may
+        # reserve more than it allows.
+        patch = mock.patch.object(api_credit, "RUN_MAX_MICRO", 10**12)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.write_key(SENTINEL)
         self.upstream = FakeUpstream()
 
@@ -414,6 +419,18 @@ class CeilingTest(ProxyCase):
         self.assertEqual(status, 403)
         self.assertIn("exhausted", text)
         self.assertEqual(self.upstream.requests, [])
+
+    def test_a_runs_settled_cost_counts_toward_its_limit(self):
+        limit = round(RESERVE * 1.5 * 1e6)
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5",
+                          limit / 1e6 - RESERVE / 2, "run-1")
+        with mock.patch.object(api_credit, "RUN_MAX_MICRO", limit):
+            proxy = self.start(ceiling=100.0)
+
+            status, text = self.post(proxy)
+
+        self.assertEqual(status, 403)
+        self.assertIn("run limit", text)
 
     def test_below_the_ceiling_the_request_goes_through(self):
         api_credit.record(self.ledger, NOW, "claude-opus-5-5", 4.0, "earlier")
@@ -1181,6 +1198,25 @@ class ReserveTest(ProxyCase):
         self.assertEqual(status, 403)
         self.assertIn("exhausted", text)
         self.assertEqual(len(self.upstream.requests), 1)
+
+    def test_a_run_over_its_limit_is_refused_with_credit_left(self):
+        started, release = self.hold_upstream()
+        limit = round(RESERVE * 1.5 * 1e6)
+        with mock.patch.object(api_credit, "RUN_MAX_MICRO", limit):
+            proxy = self.start(ceiling=100.0)
+            other = self.start(ceiling=100.0, run="run-2")
+            first = threading.Thread(target=self.post, args=(proxy,))
+            first.start()
+            started.wait()
+
+            status, text = self.post(proxy)
+            other_status, _ = self.post(other)
+            release.set()
+            first.join()
+
+        self.assertEqual(status, 403)
+        self.assertIn("run limit", text)
+        self.assertEqual(other_status, 200)
 
     def test_another_runs_request_in_flight_is_reserved_too(self):
         started, release = self.hold_upstream()
