@@ -256,6 +256,41 @@ class RemainingTest(unittest.TestCase):
 
         self.assertLessEqual(self.remaining(), 195_000_000)
 
+    def test_a_reading_with_no_start_is_floored_by_the_windows_start(self):
+        # An older reading file has no `start`: the window file says it.
+        api_credit.write_window(self.ledger, *self.WINDOW)
+        with open(self.ledger + api_credit.READING_SUFFIX, "w",
+                  encoding="utf-8") as f:
+            f.write('{"left_micro": 200000000, '
+                    '"read_at": "2026-11-08T12:00:00Z"}\n')
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          5.0, "r")
+        self.read(200.0, at("2026-11-08T12:45:00Z"))
+
+        self.assertLessEqual(self.remaining(), 195_000_000)
+
+    def test_a_lagged_reading_does_not_restart_the_unread_count(self):
+        # The floor writes the ledger's own pricing as the reading; the
+        # Console has not confirmed those costs, so they stay unread.
+        self.read(200.0)
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          5.0, "r")
+        self.read(200.0, at("2026-11-08T12:45:00Z"))
+
+        self.assertEqual(self.remaining(), 195_000_000)
+        self.assertEqual(api_credit.unread_micro(
+            self.ledger, at("2026-11-08T13:00:00Z")), 5_000_000)
+
+    def test_a_reading_the_console_confirms_restarts_the_unread_count(self):
+        self.read(200.0)
+        api_credit.record(self.ledger, at("2026-11-08T12:30:00Z"), "m",
+                          5.0, "r")
+        self.read(200.0, at("2026-11-08T12:45:00Z"))
+        self.read(194.0, at("2026-11-08T12:50:00Z"))
+
+        self.assertEqual(api_credit.unread_micro(
+            self.ledger, at("2026-11-08T13:00:00Z")), 0)
+
     def test_the_unread_spend_is_what_the_ledger_holds_since_the_reading(
             self):
         api_credit.record(self.ledger, at("2026-11-08T11:00:00Z"), "m",

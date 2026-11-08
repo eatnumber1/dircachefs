@@ -77,6 +77,16 @@ class AuditTest(AuditCase):
 
         self.assertEqual(verdict.status, "poisoned")
 
+    def test_slack_a_bound_row_left_unused_expires_after_an_audit(self):
+        self.baseline()
+        self.spend(1.0, bound=True)
+        self.assertEqual(self.audit(FULL, 2).status, "ok")
+        self.assertEqual(self.audit(FULL, 3).status, "ok")
+
+        verdict = self.audit(FULL - 50 * CENT, 4)
+
+        self.assertEqual(verdict.status, "poisoned")
+
     def test_a_drop_past_a_bound_row_still_poisons(self):
         self.baseline()
         self.spend(1.0, bound=True)
@@ -218,6 +228,36 @@ class JudgementTest(AuditCase):
 
         self.assertEqual(verdict.status, "busy")
         self.assertIsNone(api_audit.load(self.ledger)["baseline"])
+
+    def test_a_request_settled_after_the_reading_is_in_flight_to_it(self):
+        self.baseline()
+        api_credit.reserve(self.ledger, at(1), MODEL, 1.0, "run", "k")
+        api_credit.record(self.ledger, at(3), MODEL, 0.5, "run",
+                          settles="k")
+
+        verdict = self.audit(FULL, 2)
+
+        self.assertEqual(verdict.status, "busy")
+
+    def test_the_refusal_names_the_audit_that_clears_it(self):
+        for _ in range(api_audit.MAX_UNAUDITED):
+            api_audit.note_unaudited(self.ledger)
+
+        self.assertIn("console_balance.py audit",
+                      api_audit.refusal(self.ledger))
+        self.assertIn("ok", api_audit.refusal(self.ledger))
+
+    def test_a_bound_total_that_is_not_a_number_is_an_error(self):
+        with open(self.ledger + api_audit.AUDIT_SUFFIX, "w",
+                  encoding="utf-8") as f:
+            f.write('{"unaudited": 0, "short": false, "baseline": {'
+                    '"left_micro": 1, "settled_micro": 0, '
+                    '"bound_micro": "x", '
+                    '"read_at": "2026-11-08T12:00:00Z", '
+                    '"start": "2026-11-07T01:46:14Z"}}\n')
+
+        with self.assertRaises(api_credit.CreditError):
+            api_audit.load(self.ledger)
 
     def test_a_cost_after_the_reading_is_not_judged_against_it(self):
         self.baseline()
