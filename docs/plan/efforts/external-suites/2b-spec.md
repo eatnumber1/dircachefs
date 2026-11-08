@@ -21,6 +21,9 @@ unmerged (an ancestor of main, checked 2026-11-07), so 2b starts here.
   (`test/qemu/guest/sqlite_verdict.h`, merged in 2a); `kSameUnlisted` and
   `kDcfsFailure` fail the test and `kNoAnswer` is never a pass. It writes
   per-file wall seconds to the summary (slice 3 sets the tier from them).
+  Its red case, shown before the dcfs run exists: the guest runs the native
+  files, produces no dcfs result, and the test fails with `kNoAnswer`. A
+  guest test that passes without a dcfs result is wrong.
 
 ## Rules for the author
 

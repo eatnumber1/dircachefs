@@ -6,7 +6,7 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| 2b-i | SQLite rootfs: testfixture, Tcl library, test files | queued: first, waits on the Bazel hold | F360 |
+| 2b-i | SQLite rootfs: testfixture, Tcl library, test files | author run waits on admission; WIP on branch sqlite-rootfs | F360 |
 | 2b-ii | Guest test: run SQLite's test files native and through dcfs | queued behind 2b-i | F360 |
 | 2c | Group list of file-touching SQLite tests, known failures | queued behind 2b-ii | F360 |
 | 3 | SQLite tier, shards, CI job, coverage note | queued behind 2c | F360 |
