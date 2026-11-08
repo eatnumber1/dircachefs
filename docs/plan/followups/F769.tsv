@@ -1,0 +1,1 @@
+F769	2026-11-07	Kleinrock (model chains)	after api-betas landed (Main, log 07:00Z and 07:32Z)	per-run audit of the api/ route: reconcile each run's ledger cost with the Console drop, and auto-poison the pool when the gap is too large (the calibration of 3 calls was $0.6267 against a Console drop of $0.63)	open

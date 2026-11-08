@@ -1,0 +1,1 @@
+F913	2026-11-07	Dijkstra (containment)	after F663 (Lamport: tier 2)	named profile for act roles, which need the docker socket (russ, 2026-11-07, as Main logged it: act roles need the docker socket, fenced to act containers): bash_guard fence plus detection	open

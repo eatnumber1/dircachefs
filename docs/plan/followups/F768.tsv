@@ -1,0 +1,1 @@
+F768	2026-11-07	Hoare (tests)	now (Main, log 04:51Z)	infra property: set HOME inside TEST_TMPDIR for every host test, so a test cannot read or write the real ~/.cache or ~/.config. Related row F767	open
