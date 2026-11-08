@@ -9,14 +9,20 @@ environment names the forwarder, so its requests are priced and charged to
 the credit ledger (api_credit.py); the forwarder lives for the run
 (start, stop); and the run's cost is what the ledger says the run spent.
 
-The forwarder's token reaches the CLI in the child's environment only,
-never in argv. This module never reads the API key: api_proxy reads it per
-request, and refusal() only checks that the file exists. The route is
-reached by this prefix alone and is on no model_chain default chain.
+The forwarder's token is spendable by any local user who has it, so it is in
+neither argv nor an environment variable: a sandbox passes a variable by
+copying its value into bubblewrap's argv (lane_sandbox.cc), which any local
+user reads from /proc. The CLI gets it from an apiKeyHelper command that
+prints it from a file only the run's user reads (settings()). This module
+never reads the API key: api_proxy reads it per request, and refusal() only
+checks that the file exists. The route is reached by this prefix alone and is
+on no model_chain default chain.
 """
 
 import datetime
+import json
 import os
+import shlex
 import sys
 
 # python3 -I does not put the script's directory on sys.path.
@@ -34,6 +40,9 @@ SOURCE = "Anthropic API credit ledger (api_proxy)"
 # env-vars, ANTHROPIC_DEFAULT_HAIKU_MODEL, read 2026-11-07).
 HAIKU = "claude-haiku-5-5"
 LOOPBACK_URL = "http://127.0.0.1:"
+TOKEN_FILE = "api_token"
+# The variables env() sets, for a sandbox to pass in by name.
+NAMES = ("ANTHROPIC_BASE_URL", "ANTHROPIC_DEFAULT_HAIKU_MODEL")
 
 
 def model_of(name):
@@ -64,6 +73,9 @@ class ApiRoute:
         self.upstream = upstream
         self.now = now or (lambda: datetime.datetime.now(api_credit.UTC))
         self.proxy = None
+        # In the run's output directory, which the sandbox binds.
+        self.token_path = os.path.join(os.path.dirname(log_path),
+                                       TOKEN_FILE)
 
     def refusal(self):
         """Why the run may not start, or None."""
@@ -92,21 +104,36 @@ class ApiRoute:
             ceiling_usd=self.ceiling_usd, upstream=self.upstream,
             run=self.run, log_path=self.log_path, now=self.now)
         self.proxy.start()
+        # O_EXCL: never write the token into a file that was there, and
+        # 0600 whatever the umask.
+        fd = os.open(self.token_path,
+                     os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(self.proxy.token + "\n")
 
     def env(self):
         """The variables the CLI is started with (its child environment, not
-        its argv)."""
+        its argv). None of them is a secret."""
         return {
             "ANTHROPIC_BASE_URL": f"{LOOPBACK_URL}{self.proxy.port}",
-            "ANTHROPIC_API_KEY": self.proxy.token,
             "ANTHROPIC_DEFAULT_HAIKU_MODEL": HAIKU,
         }
+
+    def settings(self):
+        """The CLI's `--settings` value: the apiKeyHelper command that
+        prints the token (it names the file, not the token)."""
+        return json.dumps(
+            {"apiKeyHelper": "cat " + shlex.quote(self.token_path)})
 
     def stop(self):
         """Stops the forwarder, after each request in flight is charged. It
         may be called again, and before start()."""
         if self.proxy is not None:
             self.proxy.stop()
+        try:
+            os.unlink(self.token_path)
+        except FileNotFoundError:
+            pass
 
     def cost(self):
         """Dollars the ledger says this run spent; read after stop()."""

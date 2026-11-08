@@ -2085,7 +2085,7 @@ def auto_compact_window(percent):
 
 
 def claude_command(claude_bin, model, effort, read_only,
-                   auto_compact_tokens=None, resume=None):
+                   auto_compact_tokens=None, resume=None, settings=None):
     """Returns the argument vector of a held-open Claude stream-json session.
 
     Needs claude CLI 2.1.259 or later (--permission-prompts). Permission
@@ -2150,6 +2150,10 @@ def claude_command(claude_bin, model, effort, read_only,
         cmd += ["--autocompact", str(auto_compact_tokens)]
     if resume:
         cmd += ["--resume", resume]
+    if settings:
+        # An API run's apiKeyHelper (api_route.ApiRoute.settings); --settings
+        # takes a JSON string (https://code.claude.com/docs/en/cli-reference).
+        cmd += ["--settings", settings]
     return cmd
 
 
@@ -2513,12 +2517,10 @@ LANE_SANDBOX_ENV_NAMES = (
     "PATH", "LANG", "LANGUAGE", "TERM", "COLORTERM", "USER", "LOGNAME",
     "SHELL", "TZ")
 LANE_SANDBOX_ENV_PREFIXES = ("LC_", "DCFS_", "OPENCODE_")
-# What an api/MODEL run (api_route.py) gives its CLI. They are passed in only
-# when ANTHROPIC_BASE_URL is a loopback URL, the forwarder's: a host that has
-# its own ANTHROPIC_API_KEY does not hand it to a subscription run.
-LANE_SANDBOX_API_NAMES = (
-    "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY",
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL")
+# The variables an api/MODEL run (api_route.py) passes to its CLI are the
+# names that run gives (LaneSandbox.api_names), none of them a secret: the
+# launcher copies a passed variable's value into bubblewrap's argv, which any
+# local user reads from /proc (lane_sandbox.cc, AppendEnvironment).
 # The agents' shell environment, set over the host's in every wrapped CLI:
 # all agents on bash (russ, 2026-11-02, relayed by Main), and a CLI takes its
 # shell from SHELL. The rest of the definition goes here; each name is passed
@@ -2627,18 +2629,16 @@ def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
     return flags
 
 
-def lane_sandbox_env_names(env, lane):
+def lane_sandbox_env_names(env, lane, api_names=()):
     """The names of `env` the launcher passes in: LANE_SANDBOX_ENV_NAMES,
-    _PREFIXES, AGENT_SHELL_ENVIRONMENT's and, for a forwarder run,
-    LANE_SANDBOX_API_NAMES, but not the launcher's own mark,
+    _PREFIXES, AGENT_SHELL_ENVIRONMENT's and the `api_names` of an API run,
+    but not the launcher's own mark,
     and TMPDIR only when it is in the lane (a TMPDIR elsewhere is read-only
     inside; the sandbox's own /tmp is used instead)."""
-    forwarder = env.get("ANTHROPIC_BASE_URL", "").startswith(
-        api_route.LOOPBACK_URL)
     names = [name for name in env
              if (name in LANE_SANDBOX_ENV_NAMES
                  or name in AGENT_SHELL_ENVIRONMENT
-                 or (forwarder and name in LANE_SANDBOX_API_NAMES)
+                 or name in api_names
                  or name.startswith(LANE_SANDBOX_ENV_PREFIXES))
              and name != IN_LANE_SANDBOX]
     tmpdir = env.get("TMPDIR")
@@ -2654,6 +2654,7 @@ class LaneSandbox:
     launcher: str
     lane: str
     flags: list
+    api_names: tuple = ()
 
     def argv(self, cmd, cwd, env):
         """The launcher's argv that runs `cmd` in the lane with `env`.
@@ -2664,7 +2665,7 @@ class LaneSandbox:
         the main checkout) enters it with env -C (`env --help`: "-C,
         --chdir=DIR change working directory to DIR").
         """
-        names = lane_sandbox_env_names(env, self.lane)
+        names = lane_sandbox_env_names(env, self.lane, self.api_names)
         program = shutil.which(cmd[0], path=env.get("PATH")) or cmd[0]
         command = [program] + list(cmd[1:])
         if cwd and os.path.realpath(cwd) != os.path.realpath(self.lane):
@@ -2821,10 +2822,12 @@ class ClaudeSession:
     """
 
     def __init__(self, claude_bin, model, effort, lane, read_only=False,
-                 environ=os.environ, auto_compact_tokens=None):
+                 environ=os.environ, auto_compact_tokens=None,
+                 settings=None):
         self.proc = start_child(
             claude_command(
-                claude_bin, model, effort, read_only, auto_compact_tokens),
+                claude_bin, model, effort, read_only, auto_compact_tokens,
+                settings=settings),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -3024,6 +3027,7 @@ def run_claude_session(
     read_only=False,
     environ=os.environ,
     auto_compact_tokens=None,
+    settings=None,
 ):
     """Runs a single worker session of the Claude Code CLI: one final turn.
 
@@ -3034,7 +3038,7 @@ def run_claude_session(
     """
     session = ClaudeSession(
         claude_bin, model, effort, lane, read_only=read_only, environ=environ,
-        auto_compact_tokens=auto_compact_tokens)
+        auto_compact_tokens=auto_compact_tokens, settings=settings)
     try:
         return session.turn(prompt, out_jsonl_path, out_txt_path, final=True)
     except BaseException:
@@ -4929,6 +4933,7 @@ def run_foreman(
     # (api_route.py) the forwarder's base URL and token on top, set once it
     # is listening. The token goes in the child's environment, never argv.
     claude_environ = environ
+    claude_settings = None
     # The opencode worker's session, and its totals after the last turn.
     opencode_session = None
     opencode_so_far = None
@@ -5072,7 +5077,7 @@ def run_foreman(
                 if claude_session is None:
                     claude_session = ClaudeSession(
                         claude_bin, model, effort, lane,
-                        environ=claude_environ)
+                        environ=claude_environ, settings=claude_settings)
                 ok, err = claude_session.turn(prompt, jsonl, out_txt)
             else:
                 ok, err = run_claude_session(
@@ -5086,6 +5091,7 @@ def run_foreman(
                     read_only=read_only,
                     environ=claude_environ,
                     auto_compact_tokens=auto_compact_tokens,
+                    settings=claude_settings,
                 )
             usage = parse_claude_stream_usage(jsonl)
             if usage.rate_limit:
@@ -5342,7 +5348,8 @@ def run_foreman(
         sandbox = LaneSandbox(
             launcher=lane_sandbox_launcher, lane=os.path.abspath(lane),
             flags=[f"--bwrap={lane_sandbox_bwrap(lane_sandbox_launcher)}"]
-            + sandbox_flags)
+            + sandbox_flags,
+            api_names=tuple(api_route.NAMES) if api else ())
     global _journal, _lane_sandbox
     journal = _journal = RunJournal(os.path.join(out_dir, JOURNAL_FILE))
     _lane_sandbox = sandbox
@@ -5350,6 +5357,7 @@ def run_foreman(
         if api:
             api.start()
             claude_environ = dict(environ, **api.env())
+            claude_settings = api.settings()
         # The lane is set up (setup_git_branch) and the checks passed.
         journal.record("admit")
         try:

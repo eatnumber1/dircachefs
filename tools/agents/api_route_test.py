@@ -7,6 +7,8 @@ import datetime
 import http.client
 import json
 import os
+import stat
+import subprocess
 import tempfile
 import unittest
 
@@ -79,13 +81,20 @@ class RouteCase(unittest.TestCase):
             ledger=self.ledger, key_file=self.key, ceiling_usd=ceiling,
             upstream=fake_upstream, now=lambda: NOW)
 
+    def helper_output(self, route):
+        """What the CLI gets from apiKeyHelper: the helper runs through a
+        shell and prints the key."""
+        helper = json.loads(route.settings())["apiKeyHelper"]
+        return subprocess.run(helper, shell=True, capture_output=True,
+                              text=True, check=True).stdout.strip()
+
     def post(self, route):
         env = route.env()
         port = int(env["ANTHROPIC_BASE_URL"].rsplit(":", 1)[1])
         conn = http.client.HTTPConnection("127.0.0.1", port)
         conn.request("POST", "/v1/messages", body=json.dumps(BODY),
                      headers={"content-type": "application/json",
-                              "x-api-key": env["ANTHROPIC_API_KEY"]})
+                              "x-api-key": self.helper_output(route)})
         reply = conn.getresponse()
         reply.read()
         conn.close()
@@ -132,7 +141,7 @@ class RefusalTest(RouteCase):
 
 class LifecycleTest(RouteCase):
 
-    def test_the_child_environment_names_the_proxy_and_holds_the_token(self):
+    def test_the_child_environment_names_the_proxy_and_holds_no_secret(self):
         route = self.route()
         route.start()
         self.addCleanup(route.stop)
@@ -141,10 +150,38 @@ class LifecycleTest(RouteCase):
 
         self.assertRegex(env["ANTHROPIC_BASE_URL"],
                          r"^http://127\.0\.0\.1:\d+$")
-        self.assertEqual(env["ANTHROPIC_API_KEY"], route.proxy.token)
         self.assertEqual(env["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
                          api_route.HAIKU)
+        self.assertNotIn("ANTHROPIC_API_KEY", env)
+        self.assertNotIn(route.proxy.token, json.dumps(env))
         self.assertNotIn(SENTINEL, json.dumps(env))
+
+    def test_the_token_is_handed_over_by_a_helper_that_reads_a_private_file(
+            self):
+        # The CLI asks apiKeyHelper for its key
+        # (https://code.claude.com/docs/en/llm-gateway-connect, "Rotate
+        # credentials with apiKeyHelper"), so the token is in a file only its
+        # user reads, not in any environment or argv.
+        route = self.route()
+        route.start()
+        self.addCleanup(route.stop)
+
+        settings = route.settings()
+
+        self.assertEqual(self.helper_output(route), route.proxy.token)
+        self.assertNotIn(route.proxy.token, settings)
+        mode = stat.S_IMODE(os.stat(route.token_path).st_mode)
+        self.assertEqual(mode, 0o600)
+        self.assertEqual(os.path.dirname(route.token_path), self.dir.name)
+
+    def test_stop_removes_the_token_file(self):
+        route = self.route()
+        route.start()
+        self.assertTrue(os.path.exists(route.token_path))
+
+        route.stop()
+
+        self.assertFalse(os.path.exists(route.token_path))
 
     def test_a_request_with_the_token_is_charged_to_the_run(self):
         route = self.route()

@@ -28,6 +28,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission
+import api_route
 import api_credit
 import bash_guard
 import cloudflare_meter
@@ -3787,7 +3788,15 @@ api_log = os.environ.get("FAKE_CLAUDE_API_LOG")
 if api_log:
     import http.client
     base = os.environ.get("ANTHROPIC_BASE_URL", "")
-    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    env_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    key = ""
+    helper = ""
+    if "--settings" in args:
+        helper = json.loads(args[args.index("--settings") + 1]).get(
+            "apiKeyHelper", "")
+    if helper:
+        key = subprocess.run(helper, shell=True, capture_output=True,
+                             text=True, check=True).stdout.strip()
     status = None
     if base and os.environ.get("FAKE_CLAUDE_API_CALL"):
         conn = http.client.HTTPConnection(base.split("//")[1])
@@ -3799,7 +3808,7 @@ if api_log:
         status = reply.status
     with open(api_log, "a", encoding="utf-8") as f:
         f.write(json.dumps({
-            "base": base, "has_key": bool(key),
+            "base": base, "has_key": bool(key), "has_env_key": bool(env_key),
             "key_in_argv": bool(key) and any(key in a for a in args),
             "haiku": os.environ.get("ANTHROPIC_DEFAULT_HAIKU_MODEL"),
             "status": status, "model": args[args.index("--model") + 1]}
@@ -5479,20 +5488,34 @@ class ClaudeBackendTest(unittest.TestCase):
             "auto", "api/claude-opus-5-5", {"HOME": self.root})
         self.assertIsNotNone(why)
 
-    def test_the_sandbox_passes_the_api_names_only_for_a_loopback_url(self):
-        env = {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "k",
-               "ANTHROPIC_BASE_URL": "http://127.0.0.1:4000",
-               "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5"}
-        self.assertEqual(
-            foreman.lane_sandbox_env_names(env, self.lane),
-            ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL",
-             "ANTHROPIC_DEFAULT_HAIKU_MODEL", "PATH"])
-        del env["ANTHROPIC_BASE_URL"]
-        self.assertEqual(
-            foreman.lane_sandbox_env_names(env, self.lane), ["PATH"])
-        env["ANTHROPIC_BASE_URL"] = "https://api.anthropic.com"
-        self.assertEqual(
-            foreman.lane_sandbox_env_names(env, self.lane), ["PATH"])
+    def test_the_sandbox_passes_the_api_names_a_run_names_and_no_secret(self):
+        # A name passed is copied, value and all, into bubblewrap's argv by
+        # the launcher (lane_sandbox.cc, AppendEnvironment), which any local
+        # user reads from /proc/PID/cmdline: the forwarder's token must not
+        # be in a variable the sandbox passes (api_proxy.py's header).
+        api = api_route.ApiRoute("claude-opus-5-5", "run", "log")
+        api.proxy = mock.Mock(port=4000, token="TOKEN-XYZ")
+        env = dict(api.env(), PATH="/usr/bin")
+
+        names = foreman.lane_sandbox_env_names(
+            env, self.lane, api_names=tuple(api.env()))
+
+        self.assertEqual(names, ["ANTHROPIC_BASE_URL",
+                                 "ANTHROPIC_DEFAULT_HAIKU_MODEL", "PATH"])
+        self.assertNotIn("TOKEN-XYZ", env.values())
+
+    def test_a_run_without_the_api_route_passes_no_anthropic_names(self):
+        # Not by the URL's text: "http://127.0.0.1:1@evil.example/" starts
+        # with the loopback prefix and goes to evil.example.
+        for url in ("http://127.0.0.1:1@evil.example/",
+                    "http://127.0.0.1:4000", "https://api.anthropic.com"):
+            with self.subTest(url=url):
+                env = {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "k",
+                       "ANTHROPIC_BASE_URL": url,
+                       "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5"}
+                self.assertEqual(
+                    foreman.lane_sandbox_env_names(env, self.lane),
+                    ["PATH"])
 
     def _api_run(self, env=None, **kwargs):
         self.api_log = os.path.join(self.root, "api.log")
@@ -5523,6 +5546,7 @@ class ClaudeBackendTest(unittest.TestCase):
         (call,) = self._api_calls()
         self.assertRegex(call["base"], r"^http://127\.0\.0\.1:\d+$")
         self.assertTrue(call["has_key"])
+        self.assertFalse(call["has_env_key"])
         self.assertFalse(call["key_in_argv"])
         self.assertEqual(call["status"], 200)
         self.assertEqual(call["haiku"], "claude-haiku-5-5")
