@@ -1970,8 +1970,9 @@ def default_wake_cmd(environ=os.environ):
     A foreman session (foreman_session.py) sets DCFS_DISPATCHER_STATE and
     DCFS_DISPATCHER in the environment of everything it starts, so a run's
     end resumes that session: through foreman_session.py, which serializes
-    turns, or, with DCFS_DISPATCHER alone (a route such as
-    `claude-code NAME`), through wake_orchestrator.py. With neither, no
+    turns and takes the notice as deciding (a verdict, F531), or, with
+    DCFS_DISPATCHER alone (a route such as `claude-code NAME`), through
+    wake_orchestrator.py. With neither, no
     launcher is recorded and russ's script wakes the orchestrator. The script
     is russ's machine configuration, outside the repository (see
     "wake_orchestrator" in tools/agents/README.md); it holds the one place
@@ -1980,7 +1981,7 @@ def default_wake_cmd(environ=os.environ):
     if environ.get("DCFS_DISPATCHER_STATE"):
         return [sys.executable, "-I", os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "foreman_session.py"),
-                environ["DCFS_DISPATCHER_STATE"]]
+                "--deciding", environ["DCFS_DISPATCHER_STATE"]]
     if environ.get("DCFS_DISPATCHER"):
         return [sys.executable, "-I", os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "wake_orchestrator.py")]

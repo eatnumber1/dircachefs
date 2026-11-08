@@ -209,7 +209,9 @@ def send_to_session(state, message, run):
     else the error text."""
     script = os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "foreman_session.py")
-    rc, out = run([sys.executable, "-I", script, state, message], "")
+    # A run's end is a verdict: the turn asks admission as a deciding job.
+    rc, out = run(
+        [sys.executable, "-I", script, "--deciding", state, message], "")
     if rc == 0:
         return None
     return f"foreman_session send to {state} exited {rc}: {out.strip()}"

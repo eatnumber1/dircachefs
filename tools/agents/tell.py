@@ -62,6 +62,10 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("name")
     parser.add_argument("message")
+    parser.add_argument(
+        "--deciding", action="store_true",
+        help="the message orders a land, is a verdict or grants a gate: its "
+        "turn asks admission as a deciding job (F531)")
     parser.add_argument("--efforts", default=DEFAULT_EFFORTS)
     parser.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
     parser.add_argument("--session-cmd", default=None, help="the command "
@@ -98,7 +102,9 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         sys.executable, "-I", os.path.join(
             os.path.dirname(os.path.abspath(__file__)),
             "foreman_session.py")])
-    return subprocess.run(cmd + [state, "--", args.message]).returncode
+    flags = ["--deciding"] if args.deciding else []
+    return subprocess.run(
+        cmd + [*flags, state, "--", args.message]).returncode
 
 
 if __name__ == "__main__":
