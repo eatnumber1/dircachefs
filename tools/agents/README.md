@@ -167,8 +167,29 @@ until a deadline.
 Keeps the "lanes" table and "Code size" panel of the dashboard current.
 Claude Code hooks call it with the hook's JSON on stdin; it records which
 subagents run on which lane, computes code size (SLOC) over the main checkout,
-and writes the dashboard files. Everything is event-driven except the hourly
-meter reading, an approved timer exception: nothing polls.
+and writes the dashboard files. Everything is event-driven except the meter
+reading, an approved timer exception: nothing polls. A reading is the main
+session's Stop hook launching `dashboard_lanes.py quota` (through
+`quota_reading.py`) when the last was an hour ago, and the
+timer run of `dcfs-dashboard-refresh.service` (`ExecStartPre`, every 15
+minutes, so `dashboard.py refresh` folds the reading into `pools_history.json`
+before admission is asked), which needs no session to stop: with every
+coordinator deferred no session would. `dashboard.py refresh --read-meters` is
+not the Claude reading; it reads the provider balances.
+
+After each refresh (`dashboard_lanes.py sweep-deferred`, the unit's
+`ExecStartPost`), `STATE.deferred` files in `~/.cache/dcfs/` (a coordinator
+whose batch admission refused, `foreman_session.py`) are swept: if the Claude
+meter was read lately, each deferred coordinator gets a call of
+`foreman_session.py STATE` with no message, whose drainer asks admission again;
+if it was not (the read failed or the week row was refused), nothing is swept
+and `deferred_stalled.json` in the dashboard directory names the coordinators
+and the reason `reader failed`. `liveness_stall` does not read that notice yet
+(follow-up row F750); until it does, nobody is told. Admission fails closed,
+deciding turns included, on a reading over a day old, so a meter that fails
+for a day defers every Claude coordinator. A refresh that fails skips the unit's
+`ExecStartPost`, so a failed refresh sweeps nothing and writes no notice
+(F750). A later reading clears it.
 
 Subcommands (all read the hook JSON from stdin, all exit 0):
 
@@ -431,6 +452,7 @@ previous rows are kept and the failure is reported to stderr.
 State is in `$DCFS_DASHBOARD_DIR` (default `~/.cache/dcfs-dashboard/`):
 `running.json`, `finished.json`, `lanes.json`, `lane_states.json`,
 `sloc.json`, `sloc.head`, `quota.json`, `quota.read_at`, `quota.log`,
+`deferred_stalled.json`,
 `budget.json`, `ci.json`, `ci.read_sha`, `ci.log`, `plan.json`, `plan.head`,
 `clerk_queue.md`, `clerk_brief.last.md`, `clerk_queue.dispatched`,
 `f_numbers.issued` (one `F<n>` per line, kept for good), `mechanize.nudged`,
@@ -1227,7 +1249,7 @@ invokes all three gated steps through it.
 ## tell
 
 ```
-python3 -I tools/agents/tell.py NAME MESSAGE
+python3 -I tools/agents/tell.py [--deciding] NAME MESSAGE
 ```
 
 Queues MESSAGE in another foreman's inbox by name (F522). NAME is a foreman of
@@ -1235,6 +1257,10 @@ the table in `docs/plan/efforts/README.md` (or its old `foreman-N`); the
 message goes through `foreman_session.py` to
 `~/.cache/dcfs/foreman-N.session.json`. An unknown name, or a table that
 cannot be read, is refused (exit 2) and the valid names are listed.
+`--deciding` marks a land order, a verdict or a gate grant: the receiving
+coordinator's turn asks admission as a deciding job, so a burn-rate refusal
+cannot defer it and stall a land (F531). A run's end notice is a verdict and
+always goes that way (`foreman.py`'s wake command, `wake_orchestrator.py`).
 
 ## liveness_stall
 
@@ -2904,7 +2930,7 @@ means waiting. The session can be an opencode, a Claude Code or an agy one
 (F248).
 
 ```
-python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
+python3 -I tools/agents/foreman_session.py [--deciding] STATE [MESSAGE]
     [--lane DIR --model M] [--backend auto|agy|claude|opencode]
 ```
 
@@ -2918,6 +2944,19 @@ python3 -I tools/agents/foreman_session.py STATE [MESSAGE]
   main's file from before main changed has the same path and does not reload:
   its start time survives `execve`, so the scan's P2 for it clears only on a
   restart (the roll-over).
+- Admission judges each batch the drainer starts a turn for (F531); turns
+  streamed into a running CLI (`LiveFeed`) are not asked. Before it writes the
+  mark the drainer asks `admission.py check --model M --priority 3`, `M` being
+  `claude` for a Claude coordinator, with `--deciding` if a message of the batch
+  starts with `[deciding] ` (the `--deciding` flag of a call puts it there; the
+  tools that send land orders and verdicts, and Main, pass it; a foreman does
+  not on its own messages). A refused batch, or an admission that gives no
+  answer, stays queued: the drainer writes `STATE.deferred`
+  (`{"reason", "at"}`), reports the reason once in `STATE.drain.log` and ends.
+  The turn starts at the next ask that admits it, which removes
+  `STATE.deferred`: a new message, or a sweep (a call with no message). The
+  model is `formal/foreman_inbox.tla` (`Defer`, `Reading`, `WakeDeferred`,
+  `DeferredIsWoken`; the known bug `noReadingWake`).
 - The backend is chosen once, on the first call, from the model name as
   `foreman.py` chooses (`--backend auto`: `provider/model` is opencode, `haiku`,
   `sonnet`, `opus`, `fable` or `claude-*` is Claude, anything else is agy), or
