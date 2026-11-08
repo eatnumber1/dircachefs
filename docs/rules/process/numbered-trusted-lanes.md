@@ -37,7 +37,9 @@ trust (`no-trust-gate-bypass.md`).
 
 Why: foremen had made a fresh worktree per step, each with a cold Bazel output
 base, which gave cold builds and three inode emergencies
-(`docs/plan/notes/main-handoff-2026-10-31.md`, row d). On 2026-11-06 new
+(`docs/plan/notes/main-handoff-2026-10-31.md`, row d, a handoff checked in
+before [handoffs were kept out](/docs/rules/process/default-to-the-repo.md)).
+On 2026-11-06 new
 checkouts russ had not trusted denied agents their permissions, and Knuth's
 `lane-15.s1` and `.s2` were the fifth case of an ephemeral checkout Main
 counted. Until the checks of F601 refuse an untrusted or ephemeral checkout,
