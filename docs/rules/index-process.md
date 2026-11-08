@@ -185,11 +185,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   committed (russ, 2026-11-07, of the Console cookies; widened by Main the same
   day). [process](/docs/rules/process/keys-stay-on-this-machine.md)
 - Everything goes in the repository except what russ enumerated (Main's list:
-  keys and credentials, screen answer keys, the Gemini quota source, handoffs
-  and Main's log); dcfs's own host config is generated from the repository by
-  reviewed installers, which write only what dcfs owns (russ, 2026-11-07: "I've
-  enumerated what I don't want in the repo, and everything else should be.").
-  [process](/docs/rules/process/default-to-the-repo.md)
+  keys and credentials, screen answer keys, the Gemini quota source, handoffs,
+  and in Main's reading his log); dcfs's own host config is generated from the
+  repository by reviewed installers, which write only what dcfs owns (russ,
+  2026-11-07: "I've enumerated what I don't want in the repo, and everything
+  else should be."). [process](/docs/rules/process/default-to-the-repo.md)
 - Within the order of work, tests, formal models and tooling come before the
   feature work they serve, and a step that proves a property missing comes
   before the step that adds it (russ, 2026-10-19).

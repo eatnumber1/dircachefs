@@ -10,7 +10,7 @@ layout: bullet
 title: Default to the repository
 index: process
 index_order: 422
-index_text: Everything goes in the repository except what russ enumerated (Main's list: keys and credentials, screen answer keys, the Gemini quota source, handoffs and Main's log); dcfs's own host config is generated from the repository by reviewed installers, which write only what dcfs owns (russ, 2026-11-07: "I've enumerated what I don't want in the repo, and everything else should be.").
+index_text: Everything goes in the repository except what russ enumerated (Main's list: keys and credentials, screen answer keys, the Gemini quota source, handoffs, and in Main's reading his log); dcfs's own host config is generated from the repository by reviewed installers, which write only what dcfs owns (russ, 2026-11-07: "I've enumerated what I don't want in the repo, and everything else should be.").
 ---
 
 **Everything goes in the repository except what russ enumerated** (russ,
@@ -23,24 +23,26 @@ and of the foremen (`foreman-N.handoff.md`, Main's log). (Main's reading,
 2026-11-07:) the rule is about the project's durable state; it does not move
 caches, records a re-run re-derives (Bazel outputs, merge evidence, session
 ids), scratch that still serves its one task ([scratch becomes a
-tool](/docs/rules/style/scratch-becomes-a-tool.md)), or the maintainer's
-gitignored `*.local.md` machine files. Anything else goes in the repository
+tool](/docs/rules/style/scratch-becomes-a-tool.md)). The maintainer's
+`*.local.md` machine files stay out too (`AGENTS.local.md`, in russ's words:
+"gitignored and never committed"). Anything else goes in the repository
 without asking russ whether it may; what a change to it needs (review, gated
 files, a binary blob's approval) is unchanged.
 
-Handoffs and Main's log stay out (russ, 2026-11-04: "Foreman handoffs should
-stay private.", and the log with them,
+Handoffs stay out (russ, 2026-11-04: "Foreman handoffs should stay private.",
 `docs/plan/notes/cold-boot-state-2026-11-04.md` section 2; the rest of russ's
 answer, relayed by Main on 2026-11-07: "The initial prompts however need
 periodic refinement in case a foreman is shut down and needs to be restarted
-from nothing"). (Main's reading, 2026-11-07:) the repository will be public,
-and a handoff carries machine names, routing, costs and the day-to-day
-running, is not reviewed and can hold the Gemini quota source. Durable truth
-goes in the repository (briefs, rules, follow-up rows, notes); a handoff is
-session state, a local cache that nobody reviews, and a brief must restart
-its foreman from nothing. The handoffs checked in before 2026-11-07 leave the
-tree in a slice of their own, once what cites them has moved (Main,
-2026-11-07).
+from nothing"), and so does Main's running log (Main's reading of that
+ruling, 2026-11-07: it is session state like a handoff, unreviewed, and
+carries routing and pool detail). (Main's reading, 2026-11-07:) the
+repository will be public, and a handoff carries machine names, routing,
+costs and the day-to-day running, is not reviewed and can hold the Gemini
+quota source. Durable truth goes in the repository (briefs, rules, follow-up
+rows, notes); a handoff is session state, a local cache that nobody reviews,
+and a brief must restart its foreman from nothing. The handoffs checked in
+before 2026-11-07 leave the tree in a slice of their own, once what cites
+them has moved (Main, 2026-11-07).
 
 dcfs's host config (its systemd user units, its crontab lines and its files
 under `~/.config`), other than the exclusions above, is generated from the
