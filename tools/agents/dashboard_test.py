@@ -1519,6 +1519,15 @@ class QuestionsFromFollowupsTest(unittest.TestCase):
         self.assertEqual(found[0]["question"], "A newer open one?")
         self.assertEqual(found[0]["id"], "F2")
 
+    def test_a_superseded_question_is_not_listed(self):
+        gone = question_row(5, "o (x)", "russ asks (2026-11-07 19:30): q",
+                            "superseded: asked again as F2")
+
+        found = dashboard.questions_from_followups(
+            self.rows(QUESTION_ROWS + [gone]))
+
+        self.assertEqual(len(found), 3)
+
     def test_a_row_without_the_marker_is_not_a_question(self):
         found = dashboard.questions_from_followups(
             self.rows(QUESTION_ROWS[3:]))
