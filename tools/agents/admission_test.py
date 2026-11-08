@@ -127,6 +127,47 @@ class BudgetTest(unittest.TestCase):
             [reading("Claude week", 0, 5.0)], "Claude week", NOW))
 
 
+class PaceLineTest(unittest.TestCase):
+    """A pool with `hold_over_pace` refuses a job that is not a deciding
+    review while the pool is above its pace line, whatever the burn says
+    (Main, 2026-11-08: Gemini week went 63% to 69% in two hours at 23% of
+    the week, because the job cost was zero and the burn was not read)."""
+
+    def admit(self, used, **job):
+        # 48 hours to the reset of a 168-hour week: 120 elapsed, so the line
+        # is 95 * 120 / 168 = 67.857.
+        pool = weekly("Gemini week", hold_over_pace=True)
+        history = [reading("Gemini week", 1, used),
+                   reading("Gemini week", 0, used)]
+        return admission.admit(
+            pool, history, dict({"priority": 3}, **job), [], [], NOW)
+
+    def test_a_job_over_the_pace_line_is_refused_with_no_burn(self):
+        decision = self.admit(69.0)
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("pace line", decision.reason)
+        self.assertIn("67.9", decision.reason)
+
+    def test_a_job_under_the_pace_line_is_admitted(self):
+        self.assertTrue(self.admit(60.0).admitted)
+
+    def test_a_deciding_review_is_exempt_from_the_pace_line(self):
+        self.assertTrue(self.admit(69.0, deciding=True).admitted)
+
+    def test_a_deciding_review_still_stops_at_the_ceiling(self):
+        self.assertFalse(self.admit(95.0, deciding=True).admitted)
+
+    def test_a_pool_without_the_key_has_no_pace_line(self):
+        history = [reading("Claude week", 1, 69.0),
+                   reading("Claude week", 0, 69.0)]
+
+        decision = admission.admit(
+            weekly(), history, {"priority": 3}, [], [], NOW)
+
+        self.assertTrue(decision.admitted)
+
+
 class AdmitTest(unittest.TestCase):
 
     def admit(self, pool=None, history=None, job=None, running=(),
