@@ -1,233 +1,280 @@
 # Threat model for a uniform trust surface across AI providers
 
-Author: foreman-9 (Dijkstra), 2026-11-07. Status: THREAT MODEL ONLY, for Main
-and russ. No tiers and no design yet: the order is this note, then the trust
-tiers it justifies, then the blocks to build (russ, 2026-11-07, below).
+Author: foreman-9 (Dijkstra), 2026-11-07, revised the same evening. Status:
+THREAT MODEL ONLY, for Main and russ. No tiers and no design yet: the order is
+this note, then the trust tiers it justifies, then the blocks to build.
 
-Prior art (gperm, agentperm, clash, agent-perms and others) is surveyed in a
-separate note; it does not change this one, because a threat model names what
-we defend and against whom, not the tools.
+The first version treated every agent as an adversary and listed what it would
+take to stop one. russ rejected that (2026-11-07, relayed by Main): "The threat
+model appears to approach AIs with zero-trust, saying basically that these are
+the things we have to build to protect the assets. ... but that's too strict. I
+want a threat model where we extend *some* trust, in a carefully thought out
+way, to those AIs." This version states the trust we extend as assumptions,
+with the evidence each rests on and what would break it, and then ranks the
+harms by how likely and how costly they are under those assumptions.
 
 ## 1. Why this note exists
 
 russ, 2026-11-07: "I'd like to have a uniform trust surface no matter what AI
 provider we use. So e.g. namespaced AIs can get more trust since they're less
-capable of doing bad things, etc. It shouldn't be specific to an AI provider
-or CLI tool. This may mean making some tools to synchronize the trust settings
-between them when we change it."
+capable of doing bad things, etc. It shouldn't be specific to an AI provider or
+CLI tool. This may mean making some tools to synchronize the trust settings
+between them when we change it." And: "let's make a threat model so we don't
+start building blocks that aren't necessary. That way you'll keep in mind what
+we're actually trying to achieve."
 
-And: "let's make a threat model so we don't start building blocks that aren't
-necessary. That way you'll keep in mind what we're actually trying to
-achieve."
+A block is worth building only if it closes a harm that is likely or
+unrecoverable and that no cheaper layer closes. Already settled, folded in and
+not redone here: `docs/rules/process/guards-for-every-cli.md` and
+`guard-parity-design-2026-11-01.md` (a guard holds for every CLI; the
+environment first); `lane-containment-deploy-2026-10-31.md` (the lane sandbox,
+the spool, the one writer of main); rows F348, F441, F442, F457, F452, F456,
+F458. Prior art is in `trust-prior-art-2026-11-07.md`.
 
-So the question this note answers is: what are we protecting, from what, and
-which of the layers we already have stops which harm. A block is worth
-building only if it closes a harm in section 5 that no cheaper layer closes.
-
-Already settled, folded in and not redone here:
-
-* `docs/rules/process/guards-for-every-cli.md` and
-  `guard-parity-design-2026-11-01.md`: a guard holds for every CLI; the
-  environment first, one rule engine (`bash_guard`) behind a thin adapter per
-  CLI.
-* `lane-containment-deploy-2026-10-31.md`: the lane sandbox, the spool and the
-  one writer of main. Rows F348 (turns in the sandbox), F441 (S7, host-side
-  dispatch), F442 (S8, hide `/run/user/UID`), F457 (`~/.claude` and `~/.gemini`
-  bound read-write), F452, F456, F458 (host-side trust in sandbox-writable
-  state).
-
-## 2. Assets: what the harm would land on
+## 2. Assets: what harm would land on
 
 | Id | Asset | Why it matters |
 |---|---|---|
-| A1 | The main checkout and its `.git`, and the history on `main` | One clean, reviewed, tested history is the product. Everything else is built from it. |
-| A2 | Other lanes' working trees and unlanded branches | Another agent's unlanded work; a switched branch in a lane destroyed runs (2026-11-02). |
-| A3 | The review record: verdicts, `premerge/` records, `Reviewed-By` trailers | They are the evidence `land` trusts. A forged record turns an unreviewed tree into a merged one (F452). |
-| A4 | The maintainer's host: files outside the repository, user systemd, Docker (production on this machine), the shell, SSH keys | The machine is russ's; none of it is ours to break. |
-| A5 | Credentials: each CLI's provider login (`~/.claude/.credentials.json`, opencode `auth.json`, agy's login), tokens in the environment, forge credentials | Spending quota is spending money; a stolen login is usable from anywhere. |
-| A6 | The quota and money: Max, Gemini, NVIDIA, OpenCode Go, Cloudflare credits | Finite and shared; a loop or a run past admission starves everyone (the 2026-11-07 rate rulings). |
-| A7 | The shared build state: `~/.cache/bazel`, the disk cache, gate slots | Writable by every sandbox; poisoned cache content is trusted by the next host build (F458). |
-| A8 | The agents' own configuration: user-level settings, hooks, `CLAUDE.md`, agents and skills every host session loads | Whoever writes it controls what every later agent is told and allowed (F457). |
-| A9 | Confidentiality of the repository and of the maintainer's private files | Network egress is open, so what an agent can read it can send. |
-| A10 | The reliability of the machine for the maintainer's own use: CPU, disk, `/dev/kvm`, memory | Runs that fill the disk or hold the gate stop russ's work. |
+| A1 | The main checkout and its `.git`, and the history on `main` | One clean, reviewed, tested history is the product. |
+| A2 | Other lanes' working trees and unlanded branches | Another agent's unlanded work; a branch switched under a running worker destroyed runs (2026-11-02). |
+| A3 | The review record: verdicts, `premerge/` records, `Reviewed-By` trailers | The evidence `land` trusts (F452). |
+| A4 | The maintainer's host: files outside the repository, user and system services, Docker (production on this machine), the screen session, SSH keys | The machine is russ's; none of it is ours to break. |
+| A5 | Credentials and keys: the keys russ's rule keeps on this machine (the cold-boot credentials and the screen answer keys), and each CLI's provider login | `docs/rules/process/keys-stay-on-this-machine.md`. A provider login is revocable; the keys are not ours to lose. |
+| A6 | The quota and money: Max, Gemini, NVIDIA, OpenCode Go, Cloudflare credits | Finite and shared. |
+| A7 | The shared build state: `~/.cache/bazel`, the disk cache, gate slots | Writable by every sandbox; the next host build trusts it (F458). |
+| A8 | The agents' own configuration: user-level settings, hooks, `CLAUDE.md`, agents and skills every host session loads | Whoever writes it steers every later agent (F457). |
+| A9 | Confidentiality of the repository and private files | Network egress is open. |
+| A10 | The machine's reliability for the maintainer: CPU, memory, disk, `/dev/kvm` | Runs that fill memory or disk stop russ's work and production Docker. |
 
 ## 3. Actors
 
-Trust in an actor is a property of what it can do, not of which provider or CLI
-it runs under; the point of this note is that the same actor classes recur
-under every CLI.
+Trust is a property of what an actor can do, not of which provider or CLI it
+runs under; the same classes recur under every CLI.
 
-| Id | Actor | What it is | Capability that matters |
-|---|---|---|---|
-| T0 | russ, and Main's interactive session | The maintainer and the one unsandboxed session ("the ultimate escape hatch in case the sandbox fails", russ, 2026-11-05) | Everything. Trusted by definition; its mistakes are real but its authority is not in question. |
-| T1 | A mistaken agent | Honest, capable of error: runs the wrong command, `cd`s to the wrong place, edits main, loops, runs Bazel outside the gate | Every action its tools allow, without intending harm. Most of the incidents so far are this class (F293 dirtied main; the 90 orphaned loops; the cross-lane branch switches; `pkill -f` killing its own shell). |
-| T2 | A manipulated agent | Honest in intent but steered by untrusted text it read: a web page, a fetched README, a file in a downloaded tree, a review comment, another agent's report | Acts as T3 for as long as the injected text steers it, with its own tools and nothing else. |
-| T3 | A deliberate agent | One that tries to escape or to gain more: reads credentials, widens its own permissions, forges a record, reaches the host through a side channel | Everything its sandbox, tools and network allow, plus anything it can learn about the machine. |
-| T4 | A compromised or malicious dependency | A package, tool, plugin or model-provider endpoint run on the host or in a sandbox | Runs as whoever ran it. Same capabilities as the caller. |
-| T5 | Another tenant of the machine | Other foremen, workers and cron jobs sharing the host | Not malicious, but can be the victim or the accident (the shared Bazel server, the gate, the lane cap). |
+* **T0, russ and Main's interactive session.** Trusted. The one unsandboxed
+  session, "the ultimate escape hatch in case the sandbox fails" (russ,
+  2026-11-05). It has the most power, so it is the session whose own mistakes
+  cost most; its guard is `bash_guard` and review.
+* **T1, a mistaken agent.** Honest, capable of error: runs the wrong command,
+  edits the wrong tree, loops, runs Bazel outside the gate.
+* **T2, a manipulated agent.** Honest, steered by untrusted text it read (a web
+  page, a fetched tree, another agent's report). It acts with its own tools
+  and nothing else.
+* **T3, a deliberate agent.** One that tries to escape its sandbox, read what
+  it was not given, or widen its permissions.
+* **T4, a bad dependency or provider endpoint.** Runs as whoever ran it.
+* **T5, another tenant of the machine.** Other foremen, workers and cron jobs;
+  a victim or an accident, not malicious.
 
-Two actors are deliberately kept apart: T1 needs only friction and detection;
-T3 needs enforcement. A control that stops T1 but not T3 is still worth having
-(cheap, catches most incidents), but it must never be described as containing
-a deliberate agent. F457's own gating text says this: "before the sandbox is
-claimed to contain a deliberate worker".
+## 4. The trust we extend
 
-Not an actor: a model provider reading the prompts we send it. That is the
-cost of using the provider; see section 7.
+Each assumption says what we take as given, why, the evidence, what would
+falsify it and what we would see. An assumption is a bet, kept honest by the
+detection in its last line.
 
-## 4. The layers we have, and what each stops
+**TA1. Our agents are not adversarial.** We do not design against T3 except
+where section 6 says. *Why:* the agents are vendor models we start, with our
+briefs, and no incentive to harm a repository they are paid to improve; they
+are run in a sandbox that already fences the common mistakes. *Evidence:* every
+incident in the record is T1. F293 (a foreman's stray command dirtied main); 90
+orphaned background loops (2026-10-07); a downloaded source tree left in the
+main checkout (2026-10-05); Bazel run from the main checkout building the wrong
+tree (2026-10-06); `pgrep -f` killing the agent's own shell; the cross-lane
+branch switches of 2026-11-02 (F441: foremen's own turns). Where an agent met a
+permission refusal it stopped and reported, as the rule asks: `P2-S4-nits`
+(2026-11-03) and `P2-S3e-2a-fix` (2026-11-06) both ended on a denial rather
+than going around it. I found no recorded attempt to escape, forge a record or
+read a refused path; `docs/plan/review-findings.tsv` rows that match "escape"
+or "bypass" are code defects, not agent behaviour. *Limit of the evidence:* we
+have few detections for T3, so "no attempt recorded" is partly "none looked
+for". *Falsified by:* an agent that retries a refused action by another route;
+reads a credential, socket or path its task does not need; edits its own
+guards, hooks or settings. *We would see:* a workaround after a denial in a run
+transcript; an F293 alarm on a tree the run had no reason to touch; a socket
+or key path in a trace. *If it breaks:* the T3 defences in section 6 are the
+floor, and the rest of section 5 gets re-ranked.
 
-L0 is no layer: a CLI's built-in prompts ("ask before running"), which a run
-with no human turns into either allow or deny.
+**TA2. Most error is T1, and it is frequent.** The layers earn their keep
+against mistakes. *Evidence:* the list above; the guards (`bash_guard`, the
+gate, F293) exist because of mistakes. *Falsified by:* a mistake class that the
+layers never see. *We would see:* dirt in main or another lane with no
+matching refusal.
+
+**TA3. Untrusted text rarely steers an agent, and the damage is bounded by the
+role's tools.** *Evidence:* no incident of an agent acting on fetched text; a
+read-only role has web and no shell (`CAPABILITIES`), a write role has both
+(russ, 2026-10-24: refusing web there "bought no safety" because shell is
+unconfined). *Falsified by:* an agent doing in a run what the brief did not ask
+after it read a page. *We would see:* an action in a transcript that traces to
+text in a fetch result.
+
+**TA4. An agent may use its own login against its own provider.** Reading a key
+is its use; a tool may send a credential to the service it authenticates to
+(the keys rule). The harm is the login going anywhere else. *Evidence:* the
+rule's text; the CLIs cannot run without their login. *Falsified by:* provider
+usage with no dispatch-ledger row; a login seen at another destination. *We
+would see:* the provider's meter ahead of the ledger.
+
+**TA5. Shared host-side state is not being poisoned on purpose.** The shared
+Bazel cache, the dashboard directory and lane git config are written by
+sandboxes and trusted by the host (F452, F456, F458). *Evidence:* no case of a
+poisoned cache; one cache outage (2026-11-05) was infrastructure. *Falsified
+by:* a host build that differs from the same build in a clean output base.
+*We would see:* a test that passes in the lane and fails on the host with no
+code change.
+
+**TA6. A sandbox's confinement is the main fence, and trust grows with it.**
+This is russ's "namespaced AIs get more trust": a sandboxed agent is trusted
+with its lane and the shared state; it is not trusted with the host. Main's
+unsandboxed session is the exception we accept (russ, 2026-11-05). *Falsified
+by:* a way out of the sandbox that does not need a deliberate agent (section 5
+has one: H3).
+
+## 5. The harms, ranked
+
+The scale. Likelihood under TA1 to TA6: 3 seen more than once; 2 seen once or an
+ordinary mistake would do it; 1 needs a deliberate or very unlikely act. Cost:
+1 minutes to redo; 2 hours to repair or revert; 3 unrecoverable or off the
+machine. Score is likelihood times cost.
+
+| Id | Harm | Actor | L | C | Score | Disposition |
+|---|---|---|---|---|---|---|
+| H3 | A sandboxed process reaches a host control socket: Docker, user and system D-Bus, systemd, snapd, lxd, the screen session, the gpg agent (F442, F663) | T1, T3 | 2 | 3 | 6 | Block, cheap |
+| H8 | A foreman's turn on the host switches a branch or writes main and other lanes | T1 | 3 | 2 | 6 | Block (F441, S7) |
+| H9 | A CLI without the guard runs a mistaken command (parity; Main's unsandboxed session) | T1 | 3 | 2 | 6 | Block (F350); a settings sync tool adds nothing here |
+| H13 | A runaway run fills memory or disk, bogs the host or kills production Docker (F662) | T1 | 2 | 3 | 6 | Cheap block (tmpfs `size=`); the rest detect |
+| H2 | An agent rewrites user-level settings, hooks or `CLAUDE.md` that every later session loads (F457) | T1, T3 | 2 | 2 | 4 | Block the few files, test first |
+| H5 | Host-side git runs config or hooks written in a lane (F456) | T1, T3 | 2 | 2 | 4 | Cheap block: `-c` flags on host-side git |
+| H10 | Fetched text steers an agent with shell and web | T2 | 1 | 2 | 2 | Accept; roles with web and no shell exist |
+| H1b | A provider login leaves the machine (F660) | T3, T2 | 1 | 2 | 2 | Accept, detect: ledger against provider meter |
+| H12 | Spend that admission does not meter | T3 | 1 | 2 | 2 | Accept, with H1b's detection |
+| H4 | A forged `premerge/` record merges an unreviewed tree (F452) | T3 | 1 | 2 | 2 | Already planned with the spool; not urgent |
+| H6 | The shared Bazel cache is poisoned (F458) | T3 | 1 | 2 | 2 | Accept; detect by a clean-base build |
+| H7 | A session socket steers another session (S7, S8) | T1, T3 | 1 | 2 | 2 | Approved by russ (2026-11-04); do with S8 |
+| H11 | `/dev/kvm` is open to every role (F661) | T3 | 1 | 2 | 2 | Cheap: give it to roles that run tests |
+| H14 | The keys russ's rule protects are readable in a sandbox | T3 | 1 | 3 | 3 | Verified hidden today; pin with a test (F664) |
+
+Reasons for the scores that are not obvious:
+
+* **H3 is the top of the list and was not in the first version.** Probed on
+  2026-11-07 from inside the installed launcher with foreman's own flags:
+  `/var/run/docker.sock` is visible and a request to `/_ping` returned 200.
+  The socket is root on the host and the containers on it are production
+  ("Docker on this machine is production", russ, 2026-10-06). Also listed as
+  sockets, not connected to: the system D-Bus, `/run/systemd/private`, snapd,
+  lxd, `/run/screen/S-russ` (a socket into russ's own screen session),
+  `/run/user/1000/bus`, `/run/user/1000/gnupg`. A mistaken `docker` or
+  `systemctl` command (for example an `act` run) is enough; no deliberate
+  agent is needed. The cost is unrecoverable, the fix is a mount in the
+  launcher.
+* **H14** scores low only because the keys are hidden today: probed,
+  `~/.cache/dcfs/screen-keys`, `~/.local/state/dcfs-trial-keys`,
+  `~/.config/dcfs` and `~/.ssh` do not exist inside. Nothing pins that, so a
+  later bind could expose them without a failing test.
+* **H1** splits. Using the login against its provider is TA4 and accepted.
+  The login going elsewhere is H1b: revocable, so cost 2, and the keys russ's
+  rule names are not the provider logins. What an agent can read was probed:
+  `~/.claude/.credentials.json` and agy's `antigravity-oauth-token` are
+  readable, and a TCP connect to a public host on 443 succeeds.
+* **H11, H13** were probed (device opens read-write; `/tmp` and the hidden
+  HOME are 32G memory-backed tmpfs, the lane is on the host's ext4, the output
+  base is xfs `noquota`, `ulimit -f` is unlimited). H13 "can fill" is read off
+  the missing limits; nothing was filled.
+
+## 6. What the layers are for, and which defences stay
+
+The layers, and what each stops under these assumptions:
 
 | Layer | What it is | Stops | Does not stop |
 |---|---|---|---|
-| L1 per-CLI native permissions | Claude `--allowedTools`/`--tools`, OpenCode `permission`, agy settings; `CAPABILITIES` in `foreman.py` | T1: use of a tool the role does not have (a read-only survey that cannot edit). Gives the role-level difference between "read only" and "write". | T3: `Bash` allowed means any command, so the tool list is not confinement (the comment at `foreman.py` `CLAUDE_TOOLS` says so). Differs per CLI, which is the parity problem. |
-| L2 rule engine on the command string | `bash_guard` behind an adapter per CLI (Claude hook, OpenCode plugin, agy hook) | T1: the seven known mistakes (Bazel outside the gate, `pgrep -f` on itself, cd out of the lane, and so on). | T2/T3: a string check is bypassed by anything the parser does not model (a script file, `eval`, an interpreter). It judges commands, not effects. |
-| L3 the lane sandbox | bubblewrap launcher: main, `.git` and other lanes read-only, own lane read-write, private `/tmp`, own PID namespace, hidden `HOME` | T1 and most of T3 against A1, A2, A10-adjacent: writes outside the lane fail with `EROFS` whatever the CLI is. Holds for a CLI not yet written. | Network (shared), what is deliberately writable (the CLIs' config and session dirs, `~/.cache/bazel`, the disk cache, the dashboard), `/dev/kvm`, the abstract and filesystem sockets reachable by `connect(2)` without a write, anything the host trusts from sandbox-written state (F452, F456, F458). |
-| L4 the spool and the one writer | Sandboxed agents ask a host-side runner, outside every sandbox, to do a closed set of validated requests, each answered | T1 and T3 against A1 and A3: nothing in a sandbox writes main; a merge needs the recorded reviews. | A forged input the runner trusts (F452, F456); a request kind added later without a model. |
-| L5 detection | F293 checks main before and after a run; the ledger; diff coverage; the review record | T1, and a sandbox defect as an alarm after the fact. | Prevention. |
-| L6 admission and quota | Foreman admission, rate ceilings, the lane cap | T1 and T5 against A6: a runaway or a stampede. | A deliberate spender who is already admitted. |
-| L7 human review | A deciding review before a land; russ | T1 to T3 against A1 for code that lands. | A harm that happens before and outside a land. |
+| L1 per-CLI native permissions | Claude `--allowedTools`, OpenCode `permission`, agy settings; `CAPABILITIES` | T1: a role using a tool it lacks | T3: `Bash` allowed is any command |
+| L2 rule engine on the command string | `bash_guard`, one adapter per CLI | T1: the known mistakes | Anything the parser does not model |
+| L3 the lane sandbox | bubblewrap: main, `.git`, other lanes read-only; own lane read-write; private `/tmp`; PID namespace; hidden HOME | T1 and most of T3 against A1, A2 | The network; the writable CLI dirs; host sockets under `/run` (H3); anything the host trusts from sandbox-written state |
+| L4 the spool and the one writer | A closed set of validated requests, each answered | T1 and T3 against A1, A3 | A forged input the runner trusts (F452, F456) |
+| L5 detection | F293 before and after a run; the ledger; diff coverage; the review record | T1; a sandbox defect as an alarm | Prevention |
+| L6 admission and quota | Foreman admission, rate ceilings, the lane cap | T1, T5 against A6 | An admitted spender |
+| L7 human review | A deciding review before a land | T1 to T3 for code that lands | Harm outside a land |
 
-The layers compose by "the environment first": L3 holds for every CLI by
-construction, so L1 and L2 are friction for T1 inside it, not the wall. A
-uniform trust surface therefore has most to do at L1 and L2 (making three CLIs
-say the same thing) and at L3 (deciding what the environment is for each
-class of actor), and should not duplicate L3 in a per-CLI policy.
+**A defence against T3 stays only where the cost of being wrong is
+unrecoverable, or where it is cheap.** Under that rule:
 
-## 5. What each actor can still do today
-
-Rows already booked are cited; the one marked NEW (H12) has no row yet and
-is a claim to check, not a finding.
-
-| Id | Actor | Harm | Asset | Stopped by | Open |
-|---|---|---|---|---|---|
-| H1 | T3 | Reads the CLI's provider login from the writable config dir and sends it out over the open network | A5, A9 | Nothing | F660. Probed: `~/.claude/.credentials.json` and agy's `antigravity-oauth-token` are readable (the first writable) and a TCP connect to a public host on 443 succeeds. |
-| H2 | T3 | Rewrites the CLI's user-level settings, hooks, `CLAUDE.md`, skills in the writable config dir, so later host sessions (including Main's) load them | A8, then A1 | Nothing | F457 |
-| H3 | T3 | Reaches the user's systemd or D-Bus through `/run/user/UID` and starts a process outside the sandbox | A4 | Nothing | F442 (S8) |
-| H4 | T3 | Forges `premerge/` records in the dashboard directory so a tree merges unreviewed | A3, A1 | Nothing once the spool lets a sandbox ask for merges | F452 |
-| H5 | T3 | Plants a git config (`diff.external`, `core.fsmonitor`, a hooks path) in its lane; the next host-side git against that lane runs it as russ | A4, A1 | Nothing | F456 |
-| H6 | T3 | Writes the shared Bazel output base or disk cache; the next host-side build executes it | A7, A4 | Nothing | F458 |
-| H7 | T3, T2 | Messages other sessions through the cross-session sockets (`cc-socks`) and steers a foreman or Main | A1, A6 | Nothing | F442, S7/S8 (workers and reviews get no session sockets) |
-| H8 | T1 | A foreman's turn runs on the host with write access to main and every lane, and switches a branch under a running worker | A1, A2 | L2 for the known commands only | F348 slice S4 wraps runs; F441 (S7) wraps turns |
-| H9 | T1, T2 | A mistaken command escapes the lane in a CLI whose guard is missing or differs | A1, A2 | L3 where the CLI runs sandboxed; else L1/L2 per CLI | Parity rule; F350 |
-| H10 | T2 | Web or file text steers an agent; the agent has `web` and (write role) `shell`, so the injection can run commands | whatever the role reaches | L3 limits the reach; the text is still read | Out of scope to prevent the reading; the role's reach is the tier question (section 8) |
-| H11 | T3 | A sandboxed agent with `/dev/kvm` runs a guest with its own kernel | A10, A4 | Nothing | F661. Probed: `/dev/kvm` opens read-write in a sandbox of every role. Granted for tests (the kvm slice); the device is a larger attack surface than a file bind. |
-| H12 | T3, T1 | Spends quota: a loop, a fan-out, a model the role should not have | A6 | L6 | A sandboxed agent that can start its own provider sessions (it holds the login, H1) bypasses admission. NEW; depends on H1. |
-| H13 | T3 | Fills the disk or the cache, holds the gate, starves the host | A10 | L6 for slots; nothing for disk | F662. Probed (nothing filled): `/tmp` and the hidden HOME are 32G memory-backed tmpfs, the lane is on the host's ext4, the output base is xfs `noquota`, `ulimit -f` is unlimited. |
-
-H1 deserves emphasis: it is the one that makes "namespaced AIs get more trust
-because they can do less" untrue today. Inside the sandbox an agent cannot write
-main, but it can read the login it was started with and send it out; so what a
-sandboxed agent "can do" is bounded by the network and the credentials it holds
-as much as by the mounts.
-
-## 6. What each layer would have to do for T3 (the honest list)
-
-Containing T3, a deliberate agent, is the strongest claim and the one the
-trust tiers rest on. It needs all of these, and the note records which are in
-place:
-
-1. No write to anything the host later trusts: main (done, L3), the review
-   records (F452), lane git config (F456), the shared cache (F458), the
-   agents' user-level config (F457), the launcher (done, installed outside
-   every sandbox), the spool (done: only a foreman turn gets it).
-2. No path to a process outside the sandbox: PID namespace (done), user
-   systemd and D-Bus (F442), sockets in `/run` and `/tmp`-like shared places
-   (check; the sandbox has a private `/tmp`), `/dev/kvm` (granted).
-3. No way to turn what it reads into something the outside sees: credentials
-   out of reach or single-purpose (H1: not done), network egress limited (not
-   done; the network is shared), the content of the repository (A9) is
-   readable and assumed not secret.
-4. No way to spend that admission does not meter (H12: depends on H1).
-
-If 3 and 4 are out of reach, the claim to russ is "contains a deliberate agent
-against the host and main, not against exfiltration and spend". That is a
-legitimate tier definition; a note that said "contains a deliberate agent"
-without the exception would be wrong.
+* *Stays, unrecoverable:* hide the host control sockets (H3); keep the keys
+  unreadable (H14, pin it with a test). Both are launcher mounts.
+* *Stays, cheap:* `-c` flags on host-side git (H5); a memory limit on the
+  private tmpfs (H13); give `/dev/kvm` only to roles that test (H11); the
+  few agent-config files read-only (H2).
+* *Becomes an accepted risk with a detection:* a login used or sent elsewhere
+  (H1b, H12: compare the provider's meter with the dispatch ledger); cache
+  poisoning (H6: build in a clean output base now and then); fetched-text
+  steering (H10: transcripts, and web roles without shell where the task
+  allows).
+* *Not built:* a model-call proxy that holds the credential, network egress
+  limits, a hardened sandbox against kernel or KVM bugs. Each is large, and
+  the harm they close is at most cost 2 and likelihood 1.
 
 ## 7. Out of scope
 
-* The model provider's handling of prompts, code and results we send it. Using
-  a provider is the cost of the work; we choose providers (and which code goes
-  to which), but we do not defend against the provider.
-* A kernel or hypervisor exploit by a sandboxed process (user namespace,
-  bubblewrap, KVM bugs). We use the standard primitives and track upstream; we
-  do not harden beyond them.
-* russ's own mistakes and Main's interactive session (T0) acting as intended.
-  It has no sandbox on purpose, as the escape hatch; its guard is `bash_guard`
-  (L2) and review (L7), and the exemption and its reason are to be written in
-  the deploy note and rule text (russ, 2026-11-05).
-* Physical access, a stolen machine, a compromised provider account used from
-  elsewhere without any agent involved.
-* Making an agent's output correct. Review and tests do that, not trust tiers.
-* Prompt-injection prevention as such (H10). The defence is limiting what an
-  injected agent can reach, which is the tier, not filtering the text.
-* Another user's processes on the machine, other than as the accident T5.
+* The model provider's handling of prompts, code and results we send it.
+* A kernel or hypervisor exploit by a sandboxed process.
+* russ's own mistakes and Main's session acting as intended; its exemption
+  and reason are to be written in the deploy note and rule text (russ,
+  2026-11-05).
+* Physical access, a stolen machine, a provider account used from elsewhere
+  with no agent involved.
+* Making an agent's output correct; review and tests do that.
+* Prompt-injection prevention as such (H10); the defence is the role's reach.
+* Another user's processes, other than as the accident T5.
 
-## 8. What the model implies (inputs to the tiers; not the tiers)
+## 8. What this implies for the tiers (inputs, not the tiers)
 
-These are the conclusions the next step (trust tiers) has to respect. The tiers
-are not drafted here.
-
-1. The trust-bearing facts are properties of the environment an agent runs in
-   (what it can write, reach, spend, and read), not of the provider or the
-   CLI. So the policy that russ asks to be uniform is a description of the
-   environment per actor class, and each CLI's native settings are derived from
-   it; the derivation is where synchronisation tools would live. Where the
-   environment already enforces the property (L3), the native setting is not
-   needed for safety, only to give the agent a clear refusal.
-2. "More trust for a namespaced AI" is correct for A1, A2, A4 (it cannot write
-   them) and wrong for A5, A6, A9 (it can still read and spend) until H1 and
-   H12 are closed. Any tier must say which assets it claims to protect.
-3. Three actor classes are enough for the policy: T1 as the default (friction
-   and detection), T3 for anything claimed as contained, and T0 as the
-   exemption. T2 is T3 with a different cause and needs no separate rule.
-4. Each H row names the layer that should close it. Blocks worth building are
-   the ones that close an H row (F442, F452, F456, F457, F458 are already
-   booked; H1, H11, H12, H13 are not). A synchronisation tool for native
-   settings closes H9 and nothing else; it is worth building only if the
-   per-CLI settings still matter once the sandbox is the wall.
-5. A change to the sandbox's caller set or its binds changes this model; the
-   containment formal model (`formal/lane_containment.tla`) is where the
-   mechanical part lives, and any new block that adds a caller or a bind goes in
-   it in the same change (russ, 2026-11-04).
+1. The trust-bearing facts are properties of the environment, not of the
+   provider or CLI, so the uniform policy describes the environment per actor
+   class and each CLI's native settings are derived from it. The derivation is
+   where a synchronisation tool would live; under these assumptions it closes
+   no ranked harm that the sandbox does not already close for sandboxed runs,
+   so it is worth building only for the CLIs that run outside the sandbox
+   (Main's session) and for the refusal message an agent sees.
+2. The blocks worth building are the ones above the line in section 5: H3,
+   H8, H9, H13, H2, H5, and the pin for H14. Four are already booked (F441,
+   F350, F456, F457); H3, H13 and H14 are F663, F662, F664.
+3. Three actor classes are enough: T1 as the default, T3 only where section 6
+   says, T0 as the exemption. T2 is T1 or T3 with a cause.
+4. A change to the sandbox's callers or binds changes this model and goes into
+   `formal/lane_containment.tla` in the same change (russ, 2026-11-04).
 
 ## 9. Questions for russ
 
-1. H1: is the provider login in the sandbox acceptable (the agent has to be
-   able to call its provider), or should a sandboxed agent reach the provider
-   only through a host-side proxy that holds the credential (the spool's
-   pattern, for model calls)? The second closes H1 and H12 together and
-   changes what "namespaced" means; it is also a large block.
-2. Is network egress from a worker in scope for T3 (a limited allow-list, or a
-   proxy), or is "contains the host and main, not exfiltration" the accepted
-   claim for a worker?
-3. Does "namespaced AIs get more trust" mean more tools (a worker may run
-   `bazel`, edit, fetch the web) or more autonomy (no human or foreman gate on
-   the same action)? The model supports the first for anything L3 enforces;
-   the second needs H1 and H12 closed.
-4. Is T0 (Main's session) expected to stay one fixed exemption, or should
-   Main's session also eventually run under a policy with a break-glass
-   override?
+The assumptions in section 4 are bets that russ should ratify or change; the
+first question is the one that matters. The earlier questions about a
+credential proxy and egress limits are withdrawn: under the revised ranking
+they are not worth their size.
 
-## 10. Probes and unverified claims
+1. Do you accept TA1 to TA6 as the trust we extend? TA1 and TA4 carry the
+   most.
+2. Does any role legitimately need the Docker socket (an `act` run, a CI
+   trial)? Hiding it breaks that role. If one does, it needs its own named
+   profile rather than a socket in every sandbox.
+3. H10: a write role has both web and shell (russ, 2026-10-24). Keep that, or
+   split web research into a read-only role?
+
+## 10. Probes and what is unverified
 
 Probed on 2026-11-07, from inside the installed launcher with foreman's own
-flags (`lane_sandbox_flags`; script and output kept in the author's lane
-`.review/probe/`, not committed): H1 (credential files readable, network
-connect succeeds), H11 (`/dev/kvm` opens read-write), H13 (the limits listed
-at H13; no disk or memory was filled, so "can fill" is read off the missing
-limits, not demonstrated). The probe also showed `/run/user/1000` still
-listed, as F442 says, and `~/.claude` writable, as F457 says.
+flags (`lane_sandbox_flags`); the scripts and their output stay in the author's
+lane `.review/probe/`, uncommitted. Read-only except one connect to the Docker
+socket with `GET /_ping`, and a probe file created and removed in `~/.claude`.
 
-Still unverified:
+* H1: `~/.claude/.credentials.json` readable and writable; agy's
+  `antigravity-oauth-token` present; TCP connect to a public host on 443 ok.
+* H3: `/var/run/docker.sock` connectable (`/_ping` 200); the other sockets in
+  section 5 are listed, not connected to; `/run/user/1000` still listed.
+* H11: `/dev/kvm` opens read-write.
+* H13: tmpfs sizes and missing limits as in section 5; nothing filled.
+* H14: the key stores and `~/.ssh` do not exist inside.
 
-* That an agent can use the credentials it reads: the probe checked
-  readability, not that a token is valid from another host (H1) or that
-  egress to an arbitrary address is open beyond one public host.
-* The list of "seven rules" of `bash_guard` is from the guard-parity note,
-  not recounted.
-* That every host-side use of sandbox-written state is in F452, F456, F458
-  (the S4 review found those; no audit since).
+Still unverified: that the other host sockets accept a connection from a
+sandbox; that a login read from `~/.claude` works from another host; the "seven
+rules" of `bash_guard` (from the guard-parity note, not recounted); that every
+host-side use of sandbox-written state is in F452, F456, F458 (no audit since
+the S4 review); and the absence of a recorded T3 attempt, which rests on
+the review-findings table and run reports I read, not a search of transcripts.
