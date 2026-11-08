@@ -877,12 +877,13 @@ def standing_merges(repo, directory, main, role, rounds, commit=None,
     MERGE that decides: the rounds after the last FIX or BLOCK (a later
     verdict of the same reviewer outvotes an earlier one), with each
     NITS-FIXED replaced by the standing merges of the tree it reviewed
-    (fixing the nits of a review is not a review). Each NITS-FIXED passes
-    nits_fixed_problem at every level: against `commit` (the judged tip) at
-    the first, and against the entry's own commit below it: the tip is not
-    the commit those entries were recorded against, and `contained` of the
-    tip would refuse a rebased history. RecordError when one does not, or
-    names no commit of the checkout."""
+    (fixing the nits of a review is not a review). A NITS-FIXED that is not
+    a rebase carry (no `rebased_from`) passes nits_fixed_problem, at every
+    level: against `commit`, the judged tip, when it is given (the first
+    level), and against the entry's own commit otherwise (the levels
+    below, whose entries were recorded against another commit than the
+    tip). A carried NITS-FIXED is not checked (F744). RecordError when a
+    check fails, or a NITS-FIXED names no commit of the checkout."""
     after = []
     for entry in rounds:
         after = [] if entry["verdict"] not in PASSING else after + [entry]
