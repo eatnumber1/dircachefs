@@ -71,8 +71,8 @@ TraceBound == Len(Log)
 TraceLock == IOEnv.DCFS_TRACE_LOCK = "true"
 
 \* The code's renames: flags 0, RENAME_NOREPLACE and RENAME_EXCHANGE (the
-\* recorder cuts RENAME_WHITEOUT), and a renameat2 that may fail with an
-\* errno the model does not tell apart.
+\* recorder cuts RENAME_WHITEOUT, which the model has since F321), and a
+\* renameat2 that may fail with an errno the model does not tell apart.
 TraceRenameFlags == {"none", "noreplace", "exchange"}
 TraceRenameCanRefuse == TRUE
 

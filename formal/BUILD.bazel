@@ -623,6 +623,18 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# rename_whiteout_test: RENAME_WHITEOUT in rename_test's bounds (F321):
+# 278,238 distinct states, 1 min 35 s alone (2026-11-08).
+tlc_test(
+    name = "rename_whiteout_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_rename_whiteout.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 # rename_liveness_test: 15,556 distinct states, 15 s alone (2026-10-31).
 tlc_test(
     name = "rename_liveness_test",
@@ -1248,6 +1260,8 @@ KNOWN_BUGS = {
     # F1 and sync_during_mutation for a rename.
     "rename_drops_dst_early": "Action property RenameObservedAtomic is violated",
     "rename_keeps_src_known": "Action property RenameObservedAtomic is violated",
+    # F321: RENAME_WHITEOUT; phase 3 records the whiteout's name absent.
+    "rename_whiteout_records_absent": "Invariant CacheNeverWrong is violated",
     "rename_phase3_before_syscall": "Action property RenameErrorAtomic is violated",
     "rename_reply_eagain": "Action property RenameNeverRefused is violated",
     "unlink_reply_eagain": "Action property UnlinkNeverRefused is violated",

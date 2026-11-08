@@ -200,8 +200,8 @@ TraceRecorder::Mapping TraceRecorder::Map(const Frame &r, Ino dir) {
         unmodelled("cross-directory-rename: a rename across directories");
       } else if (r.flags != 0 && r.flags != RENAME_NOREPLACE &&
                  r.flags != RENAME_EXCHANGE) {
-        // RENAME_WHITEOUT, an open question (Q2 of
-        // docs/plan/notes/p6-rename-tests-design-2026-10-31.md).
+        // RENAME_WHITEOUT: in the model since F321 (MC_rename_whiteout.cfg)
+        // but not in Trace.tla's replay.
         unmodelled("rename-flags: a rename with a flag the model lacks");
       } else if (r.name == r.newname) {
         unmodelled("rename-flags: a rename of a name onto itself");

@@ -537,9 +537,8 @@ TEST_F(TraceRecorderTest, RenameWithAFlagTheModelHasIsItsRequest) {
   EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"unexplained\""))));
 }
 
-// RENAME_WHITEOUT is not (an open question, Q2 of
-// docs/plan/notes/p6-rename-tests-design-2026-10-31.md): it still ends the
-// trace.
+// RENAME_WHITEOUT is in the model since F321 but not in Trace.tla's replay: it
+// still ends the trace.
 TEST_F(TraceRecorderTest, RenameWithWhiteoutIsCut) {
   ASSERT_OK_AND_ASSIGN(InodeId a, Make(20, S_IFREG | 0644));
   ASSERT_THAT(cache::LinkDentry(ctx_, cache::kRootInode, "a", a), IsOk());

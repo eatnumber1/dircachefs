@@ -192,10 +192,11 @@ U3(p) ==
 
 (* Rename within D (DirCacheFS::Rename): flags 0, RENAME_NOREPLACE or     *)
 (* RENAME_EXCHANGE (`fl`: "none", "noreplace", "exchange"; RenameFlags).  *)
-(* RENAME_WHITEOUT, which dcfs refuses with EINVAL, is not modelled: an    *)
-(* open question (docs/plan/notes/p6-rename-tests-design-2026-10-31.md,    *)
-(* Q2). P6-S7: or between D and E (Cross: either name is E's), a move or  *)
-(* an exchange; its phase 1 marks E as it marks D (RenameMarks), its       *)
+(* RENAME_WHITEOUT (`fl` "whiteout"; followups row F321: dcfs's refusal   *)
+(* of it is a bug): one backing step, m names what n named and n a new     *)
+(* object (the whiteout), which phase 3 leaves unknown. P6-S7: or between  *)
+(* D and E (Cross: either name is E's), a move or an exchange; its phase 1 *)
+(* marks E as it marks D (RenameMarks), its                                *)
 (* phase 3 records each name if it owns that name's directory, and it     *)
 (* refreshes D's attributes, then E's (RefreshAfterRename).                *)
 
@@ -248,9 +249,11 @@ R1(p) ==
 RenameCanRefuse == FALSE
 \* What renameat2(D, n, D, m) with flags fl makes of D's names o, when it
 \* succeeds: a swap for RENAME_EXCHANGE, else m names what n named and n
-\* nothing (RSys; RenameObservedAtomic).
+\* nothing, or for RENAME_WHITEOUT a new object, the whiteout (RSys;
+\* RenameObservedAtomic).
 RenamedNames(o, n, m, fl) ==
     IF fl = "exchange" THEN [o EXCEPT ![m] = o[n], ![n] = o[m]]
+    ELSE IF fl = "whiteout" THEN [o EXCEPT ![m] = o[n], ![n] = Obj(stamp)]
     ELSE [o EXCEPT ![m] = o[n], ![n] = NoObj]
 \* Phase 2: renameat2(D, n, D, m, fl) on what the names hold now: ENOENT if
 \* n is gone, or if m is for a RENAME_EXCHANGE; EEXIST if m exists for a
@@ -295,10 +298,13 @@ RSys(p) ==
     /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED servedWrong
 
 \* Phase 3, one transaction: m -> the source (resolved before phase 1, and
-\* verified by it) if the mutation Owns m's directory, n absent, or for an
-\* exchange n -> the destination, if it Owns n's (each directory's test of
-\* its own guard, R3Owns: D's or E's). End; RefreshAfterRename's
-\* RefreshAttrs(D) as a fill.
+\* verified by it) if the mutation Owns m's directory, n absent (for a
+\* whiteout WhiteoutEntry: unknown), or for an exchange n -> the
+\* destination, if it Owns n's (each directory's test of its own guard,
+\* R3Owns: D's or E's). End; RefreshAfterRename's RefreshAttrs(D) as a fill.
+\* What phase 3 records for the name a whiteout was left at: unknown (the
+\* whiteout is a new object the transaction did not see).
+WhiteoutEntry(cur) == cur
 R3Owns(r, x) == IF x \in ENames THEN OwnsE(r) ELSE Owns(r)
 R3(p) ==
     /\ At(p, "R3")
@@ -307,6 +313,8 @@ R3(p) ==
                  ELSE dbCur
            d2 == IF R3Owns(r, r.n)
                  THEN [d1 EXCEPT !.dent[r.n] = IF r.fl = "exchange" THEN r.dst
+                                               ELSE IF r.fl = "whiteout"
+                                               THEN WhiteoutEntry(@)
                                                ELSE Absent]
                  ELSE d1
        IN

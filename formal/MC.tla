@@ -43,9 +43,10 @@ RenameLivenessRequests == {"lookup", "rename"}
 \* of D's names, so no request can take the source away after it.
 RenameFailLivenessRequests == {"lookup", "create", "rename"}
 NoReplaceOnly == {"noreplace"}
-\* Every flag of a rename within D the model has (RenameFlags); not
-\* RENAME_WHITEOUT, which dcfs refuses with EINVAL (an open question).
+\* Every flag of a rename within D the model has (RenameFlags) but whiteout.
 AllRenameFlags == {"none", "noreplace", "exchange"}
+\* A plain rename or RENAME_WHITEOUT (followups row F321).
+PlainOrWhiteout == {"none", "whiteout"}
 \* A plain rename or an exchange, no NOREPLACE (the DotDotFollows premise).
 ExchangeOrPlain == {"none", "exchange"}
 \* The two-directory configurations (P6-S7, followups row F331): D's names
