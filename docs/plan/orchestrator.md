@@ -77,6 +77,21 @@ the 3-hourly pass of the [orchestrator
 checklist](/docs/rules/checklist-orchestrator.md), with [find and fix
 problems](/docs/rules/orchestrator/find-and-fix-problems.md).
 
+**Main re-evaluates the work and re-prioritizes it toward the project's goals
+without being asked** (russ, 2026-11-07, relayed by Main: "I want another
+standing order for you to continually re-evaluate our work and re-prioritize
+as needed to meet our overall goals"). (Main's reading, 2026-11-07:) at each
+3-hourly pass of the [orchestrator
+checklist](/docs/rules/checklist-orchestrator.md), Main measures where effort
+and credits went since the last pass: lands by area (`dcfs/`, tests and
+`formal/` against `tools/` and docs) and the Claude Max and pool draw by
+foreman. It sets them against the goals: dcfs itself, with testing, modeling
+and tooling before features ([tests and tooling
+first](/docs/rules/process/tests-and-tooling-first.md)). Where they diverge it
+re-prioritizes: it pauses or resumes foremen, shifts credits, or changes the
+gate order, within the [order of work](/docs/rules/process/order-of-work.md),
+and then tells russ what changed.
+
 Definitions are in `.claude/agents/`. A step that fails review twice moves
 up one row (implementer to protocol, mechanical to implementer).
 
