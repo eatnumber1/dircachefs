@@ -1068,8 +1068,8 @@ These are rules, enforced partly by tooling and partly by review, from
 - **Never weaken a test** to make it faster or to make it pass (`AGENTS.md`).
   Gates that could rot into vacuous passes carry self-checks (above).
 - **Review before merge.** Every step's full diff is reviewed by a style
-  reviewer and, for protocol, identity and oracle steps, by a second reviewer
-  of a stronger model, before the orchestrator merges it
+  reviewer, the Opus `dcfs-reviewer` and a second `dcfs-reviewer` from another
+  family, before the orchestrator merges it
   (`docs/plan/process.md`, "A step, start to finish", step 5; the checklist
   includes test first, behave-like-the-backing, the invariants, coverage of new
   code, the TLA+ model updated for protocol changes, and a self-check for every

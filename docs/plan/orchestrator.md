@@ -188,15 +188,17 @@ scores about as much as tier did.
 
 A reviewer from a different model family tends to catch different
 mistakes than the family that wrote the code. On every step, add a second
-`dcfs-reviewer` dispatch on a model from another family, after the first
-review and without showing it the first findings (Main, 2026-11-07: "The
-other-family second reviewer applies to every step."; [one quality
-bar](/docs/rules/process/one-quality-bar.md)). Record both in
-`docs/plan/review-findings.tsv`; the reviewer column names the model. The
-step merges on the first review's verdict, and the second review's findings
-are triaged like any other review's. After about ten such pairs, compare
-how many findings each found that the other missed, and keep the second
-reviewer only if it adds findings.
+`dcfs-reviewer` dispatch on a model from a family other than the author's and
+the first reviewer's, after the first review and without showing it the
+first findings (Main, 2026-11-07: "The other-family second reviewer applies
+to every step."; [one quality bar](/docs/rules/process/one-quality-bar.md)).
+Record both in `docs/plan/review-findings.tsv`; the reviewer column names the
+model. The step merges on the deciding review's verdict once the second
+review's findings are triaged; a finding triaged as a fix gets a fix round
+like any other review's. The pairs are input to slice scoring
+(`tools/agents/slice_score.py`): the second reviewer is dropped or lightened
+for a kind of job only where that scoring has measured that the lighter
+setup meets the same bar.
 
 #### Small, free and rate-limited models
 
