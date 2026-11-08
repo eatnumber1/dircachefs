@@ -3,10 +3,10 @@
 directories and process tables, and the dedup of their findings.
 
 docs/plan/notes/liveness-scan-2026-11-07.md defines each predicate. Nothing
-here but RealKillTest reads /proc, the real clock or a real foreman: a process is a Proc(pid,
-ppid, start, argv, cwd, ticks) with `start` in epoch seconds and `ticks` the
-raw starttime, a lock is a Lock(holder,
-waiters), and the session directory is a temporary one.
+here but RealKillTest reads /proc, the real clock or a real foreman: a
+process is a Proc(pid, ppid, start, argv, cwd, ticks) with `start` in epoch
+seconds and `ticks` the raw starttime, a lock is a Lock(holder, waiters), and
+the session directory is a temporary one.
 """
 
 import json
