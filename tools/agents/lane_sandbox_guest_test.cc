@@ -157,8 +157,9 @@ class LaneSandboxGuestTest : public ::testing::Test {
     ASSERT_EQ(unsetenv("RUNFILES_DIR"), 0);
     ASSERT_EQ(unsetenv("RUNFILES_MANIFEST_FILE"), 0);
     for (std::string_view dir : std::initializer_list<std::string_view>{
-             "/usr/bin", "/etc", "/proc", "/dev", "/tmp", "/run", "/cov", kCache,
-             kDiskCache, kBazelisk, kSlots, "/home/.ssh", kLane, kOtherLane}) {
+             "/usr/bin", "/etc", "/proc", "/dev", "/tmp", "/run", "/cov",
+             kCache, kDiskCache, kBazelisk, kSlots, "/home/.ssh", kLane,
+             kOtherLane}) {
       ASSERT_THAT(MakeDirectories(Outside(dir)), IsOk());
     }
     ASSERT_THAT(CopyExecutable(kGuestBusybox, Outside("/usr/bin/busybox")),
@@ -627,9 +628,9 @@ TEST_F(LaneSandboxGuestTest, TheHostsControlSocketsAreNotReachable) {
   };
   for (std::string_view socket :
        {"/run/docker.sock", "/run/dbus/system_bus_socket",
-        "/run/systemd/private", "/run/snapd.socket", "/run/lxd-installer.socket",
-        "/run/screen/S-russ/3130.pts-1.host", "/run/user/1000/bus",
-        "/run/user/1000/gnupg/S.gpg-agent"}) {
+        "/run/systemd/private", "/run/snapd.socket",
+        "/run/lxd-installer.socket", "/run/screen/S-russ/3130.pts-1.host",
+        "/run/user/1000/bus", "/run/user/1000/gnupg/S.gpg-agent"}) {
     ASSERT_THAT(MakeDirectories(Outside(socket.substr(0, socket.rfind('/')))),
                 IsOk());
     ASSERT_OK_AND_ASSIGN(int sock, ListenAt(Outside(socket)));
@@ -664,11 +665,13 @@ TEST_F(LaneSandboxGuestTest, TheResolversStubFileStaysInRun) {
               IsOk());
   ASSERT_THAT(WriteFile(Outside("/run/systemd/resolve/other"), "x", kDataMode),
               IsOk());
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> lines,
-                       Probe({"read", "/run/systemd/resolve/stub-resolv.conf"}));
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> lines,
+      Probe({"read", "/run/systemd/resolve/stub-resolv.conf"}));
   EXPECT_THAT(lines, ElementsAre("nameserver 127.0.0.53"));
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> written,
-                       Probe({"write", "/run/systemd/resolve/stub-resolv.conf"}));
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> written,
+      Probe({"write", "/run/systemd/resolve/stub-resolv.conf"}));
   EXPECT_THAT(written, ElementsAre(absl::StrCat("write ", EROFS)));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> hidden,
                        Probe({"exists", "/run/systemd/resolve/other"}));

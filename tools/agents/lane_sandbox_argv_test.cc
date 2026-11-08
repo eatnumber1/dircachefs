@@ -178,9 +178,9 @@ TEST(BuildBwrapArgvTest, RunIsEmptyExceptTheResolversStubFile) {
   std::vector<std::string> options = Options(fixture);
   int root = IndexOf(options, "--ro-bind", "/", "/");
   int run = IndexOfPair(options, "--tmpfs", "/run");
-  int stub = IndexOf(options, "--ro-bind-try",
-                     "/run/systemd/resolve/stub-resolv.conf",
-                     "/run/systemd/resolve/stub-resolv.conf");
+  int stub =
+      IndexOf(options, "--ro-bind-try", "/run/systemd/resolve/stub-resolv.conf",
+              "/run/systemd/resolve/stub-resolv.conf");
   ASSERT_GE(root, 0);
   ASSERT_GE(run, 0);
   ASSERT_GE(stub, 0);
