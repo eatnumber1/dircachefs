@@ -1435,7 +1435,7 @@ has no size exemption):
 
 ```
 python3 -I tools/agents/review_verdict.py record --commit ID --model MODEL \
-    --role ROLE --verdict VERDICT --round N [--reviewed ID]
+    --role ROLE --verdict VERDICT --round N [--reviewed ID] [--route ROUTE]
 python3 -I tools/agents/review_verdict.py record --commit ID \
     --rebased-from ID [--main REV]
 python3 -I tools/agents/review_verdict.py show --commit REV [--main REV]
@@ -1448,7 +1448,9 @@ tree of `--commit`, as `git rev-parse ID^{tree}` gives it in the checkout
 (`--repo`, default the current one). The record names the tree, the commit,
 the commit the reviewer read (`reviewed`), the commit a rebase carried it
 from (`rebased_from`, else null), the model, the role, the verdict, the
-round and the date. One file per role and round, written whole or not at
+round, the date and, when `--route` gave it, the route the model was
+reached by (`max`, `api`, `agy`; the trailer does not carry it). One file
+per role and round, written whole or not at
 all (`premerge.write_json`: a temporary file, `fsync`, `rename`): two
 reviewers of one tree never write the same file. Recording a role's round
 again with the same verdict replaces it; with another verdict it is
@@ -3551,8 +3553,12 @@ on no `model_chain` default chain.
   and put in `tokens.json` in place of the CLI's estimate, with
   `cost_source` "Anthropic API credit ledger (api_proxy)".
 - The admission entry is `api/MODEL` (`route_entry`); the pool for it is
-  admission.py's. Reviews of an API run do not run on the API, the claude
-  quota meter is not read for it, and it is never a deciding reviewer.
+  admission.py's. Reviews of an API run do not run on the API and the
+  claude quota meter is not read for it. `--deciding-review` accepts
+  `api/MODEL` when MODEL holds a deciding claude-backend entry in the
+  reviewer chains (`max/MODEL`) or `api/MODEL` is one itself: the reviewer
+  is the model, the route is billing (Main, 2026-11-09). The reviewer
+  records the round with `--route api`.
 
 ### OpenCode backend
 

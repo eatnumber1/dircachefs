@@ -562,7 +562,7 @@ def mechanical_carry(repo, directory, commit, main):
 
 
 def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
-               date, main=None):
+               date, main=None, route=None):
     """The record of one round, checked; RecordError says what is wrong.
     With `main` it names the delta of the commit and its base (delta_id), so
     that a rebase main's change is independent of needs no record carried."""
@@ -577,6 +577,9 @@ def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
     if not MODEL.match(model):
         raise RecordError("--model %r: letters, digits, `.`, `_` and `-` "
                           "only" % model)
+    if route is not None and not MODEL.match(route):
+        raise RecordError("--route %r: letters, digits, `.`, `_` and `-` "
+                          "only" % route)
     if role not in ROLES:
         raise RecordError("--role %r: one of the reviewer roles, %s" % (
             role, ", ".join(ROLES)))
@@ -608,6 +611,8 @@ def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
              "reviewed": seen, "rebased_from": None, "model": model,
              "role": role, "verdict": verdict, "round": int(round_number),
              "date": date}
+    if route is not None:
+        entry["route"] = route
     if len(trailer(entry)) > MAX_COLUMNS:
         raise RecordError(
             "the trailer `%s` is over %d columns, which "
@@ -679,6 +684,10 @@ def entry_defect(entry, tree, name):
         return "its model %r cannot be a trailer's" % (entry["model"],)
     if entry["role"] not in ROLES:
         return "its role %r is none of %s" % (entry["role"], ", ".join(ROLES))
+    route = entry.get("route")
+    if route is not None and (not isinstance(route, str)
+                              or not MODEL.match(route)):
+        return "its route %r cannot be a name" % (route,)
     number = entry["round"]
     if type(number) is not int or number < 1:
         return "its round %r is no round" % (number,)
@@ -1008,7 +1017,7 @@ def repo_of(path):
 
 # The options of a round's record, which a rebased record takes from the
 # records it carries.
-ROUND_OPTIONS = ("model", "role", "verdict", "round", "reviewed")
+ROUND_OPTIONS = ("model", "role", "verdict", "round", "reviewed", "route")
 
 
 def entries_to_record(repo, args, directory, now):
@@ -1028,7 +1037,7 @@ def entries_to_record(repo, args, directory, now):
         raise RecordError("a round's record needs %s" % ", ".join(missing))
     return [make_entry(repo, args.commit, args.model, args.role,
                        args.verdict, args.round, args.reviewed, now(),
-                       args.main)]
+                       args.main, args.route)]
 
 
 def cmd_record(args, environ, stdout, stderr, now):
@@ -1097,6 +1106,9 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
                         help="the reviewer's model, e.g. claude-opus-5-5")
     record.add_argument("--role", help="the reviewer's role: one of " +
                         ", ".join(ROLES))
+    record.add_argument("--route", default=None,
+                        help="how the model was reached, e.g. max, api, "
+                        "agy: the record names it, the trailer does not")
     record.add_argument("--verdict", choices=VERDICTS)
     record.add_argument("--round", help="the review round, from 1")
     record.add_argument("--reviewed", default=None,

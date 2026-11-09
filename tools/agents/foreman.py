@@ -392,6 +392,19 @@ def deciding_entries(chains):
     return found
 
 
+def same_reviewer(entry, resolved, model):
+    """Whether the chain entry is the reviewer that `resolved` and `model`
+    name. api/MODEL is the claude CLI and MODEL on the API, billed to the
+    credit, so it is the reviewer of every claude-backend entry (max/MODEL)
+    of that model, besides an entry api/MODEL of its own: the reviewer is
+    the model, the route is billing (Main, 2026-11-09)."""
+    if resolved == "api":
+        name = api_route.model_of(model) or model
+        return (entry.backend, entry.model) in (
+            ("claude", name), ("opencode", api_route.API_PREFIX + name))
+    return (entry.backend, entry.model) == (resolved, model)
+
+
 def deciding_refusal(backend, model, environ):
     """Returns why a deciding review may not run on backend and model, or
     None when it may. Only a deciding entry of the dcfs-reviewer or
@@ -411,7 +424,7 @@ def deciding_refusal(backend, model, environ):
                 f"--backend) of a deciding entry in {path}: {names}")
     resolved = choose_backend(backend, model)
     for _, entry in entries:
-        if (entry.backend, entry.model) == (resolved, model):
+        if same_reviewer(entry, resolved, model):
             return None
     why = "is in no reviewer chain"
     for role in model_chain.DECIDING_ROLES:
@@ -419,7 +432,7 @@ def deciding_refusal(backend, model, environ):
             continue
         for text in chains.roles[role].non_deciding:
             entry = model_chain.parse_entry(text)
-            if (entry.backend, entry.model) == (resolved, model):
+            if same_reviewer(entry, resolved, model):
                 why = f"is non_deciding in the {role} chain"
     return (f"--deciding-review: {resolved} model {model} {why}, so it is not "
             f"a deciding reviewer; the deciding entries in {path}: {names}")
