@@ -57,10 +57,10 @@ the unread count) only when the ledger has been still for LAG_SETTLE_SECONDS
 before it (`quiet`: no cost or reservation that recent, none in flight, no
 orphan; a row dated in the future keeps it false until its date), and the
 margin is valid only if the Console is current by then, and that the wall
-clock tracks real time (a forward step longer than LAG_SETTLE_SECONDS less
-the Console's lag, half of it at the worst measured lag, between the last
-row and a reading would confirm it too soon: the second assumption, open
-until the clock item of followups row F794 is closed, before
+clock tracks real time (a forward step longer than LAG_SETTLE_SECONDS less the
+Console's lag, which is at least half of it as the lag is held to at most half,
+between the last row and a reading would confirm it too soon: the second
+assumption, open until the clock item of followups row F794 is closed, before
 LAG_SETTLE_MEASURED is set).
 Every reading, in any window, is floored and confirmed by that rule alone:
 the floor counts from the last confirmed reading, never above it less the
@@ -138,18 +138,20 @@ CENT_MICRO = 10_000
 # The worst Console lag seen in the live measurement of 2026-11-09: a charge
 # of $0.0404 at 06:04:48Z, shown by the Console (cent resolution) at
 # 06:04:57Z, nine seconds later, and unchanged over four later reads to
-# 06:09:06Z. One sample: the lag may be shorter, and a slower page is what the
-# factor of two and the margin below cover.
+# 06:09:06Z (docs/plan/notes/console-lag-2026-11-09.md). One sample, and an
+# upper bound: the lag may be shorter. A slower page is what the factor of
+# two covers; the margin does not (module text, "The Console's lag").
 LAG_SEEN_SECONDS = 9
 # How long the ledger must have been still before a Console reading is
 # taken to be current: the first assumption the margin rests on (module text,
 # "The Console's lag"). At least twice LAG_SEEN_SECONDS, from one sample.
 LAG_SETTLE_SECONDS = 120
 # The date (YYYY-MM-DD) of the measurement LAG_SETTLE_SECONDS rests on, or
-# None while it is the provisional value: admission is closed then, save for
-# the measurement run, marked by MEASURING_SUFFIX (`admissible`). The
-# follow-up commit that sets one sets both, and only once the clock item of
-# followups row F794 is closed (the wall clock is the second assumption).
+# None until the follow-up commit that sets it, only once the clock item of
+# followups row F794 is closed (the wall clock is the second assumption)
+# and the samples F794 asks for are in: admission is closed while it is None,
+# save for a measurement run, marked by MEASURING_SUFFIX (`admissible`),
+# whose readings confirm at LAG_SETTLE_SECONDS like any other.
 LAG_SETTLE_MEASURED = None
 # The most the ledger admits since the last reading the Console confirmed:
 # MAX_UNAUDITED (api_audit.py) runs at the run limit. api_proxy refuses
@@ -492,10 +494,10 @@ def unmeasured_text(path):
         "yet, and the credit's margin rests on it. For the one measurement "
         "run, create the empty file %s, read the Console every minute with "
         "`console_balance.py read --record` for the length of the lag, then "
-        "set LAG_SETTLE_SECONDS and LAG_SETTLE_MEASURED (the date) in "
-        "api_credit.py from the worst lag seen, at least twice it, but "
-        "only once the clock item of followups row F794 is closed, and "
-        "remove %s" % (marker, marker))
+        "compare LAG_SEEN_SECONDS and LAG_SETTLE_SECONDS (at least twice "
+        "it) in api_credit.py with the lag seen, set LAG_SETTLE_MEASURED "
+        "(the date) only once the clock item of followups row F794 is "
+        "closed, and remove %s" % (marker, marker))
 
 
 def window(path):
