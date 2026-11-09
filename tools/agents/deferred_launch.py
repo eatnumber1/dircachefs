@@ -10,7 +10,8 @@ price over the cap, a brief) is a "no" and stays foreman's exit 2. foreman.py
 exits 4 and leaves a record here: the argv to run again, the model_chain
 entries the job needs, the launcher's notify command and why it waits. There
 is no expiry. A record ends on an event only: the job starts, an entry leaves
-the model chains, or `cancel ID`.
+the model chains, `cancel ID`, or its re-run is refused for good, crashes or
+cannot start.
 
   deferred_launch.py [--dir DIR] list
   deferred_launch.py [--dir DIR] cancel ID

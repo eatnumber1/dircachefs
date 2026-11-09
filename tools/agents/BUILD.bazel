@@ -150,7 +150,8 @@ py_library(
     # cost_model.py (reserve) for the Go reserve of an opencode-go job, and
     # wake_orchestrator.py and foreman_session.py (which imports foreman) for
     # the end-of-run wake that default_wake_cmd names, and pool_draws.py,
-    # which admission.py imports at run time to cost a job (cost_estimate).
+    # which admission.py imports at run time to cost a job (cost_estimate),
+    # and deferred_launch.py (as a dep) to record a launch a full pool defers.
     data = [
         "admission.py",
         "api_audit.py",

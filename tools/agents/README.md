@@ -1344,15 +1344,20 @@ notify command (`--notify`, default the `--wake-cmd`, so the launcher that
 flag, a dirty main checkout, a brief that names the main checkout, a lane
 with commits), a price refusal, a meter that cannot be read (OpenRouter,
 DeepSeek) and admission's `NOT_CAPACITY` stay exit 2, and so does every
-refusal under `--no-defer`. A record has no expiry. It ends only when
-the job starts, when one of its entries is on no model chain (the launcher is
-told) or by `deferred_launch.py cancel ID` (the launcher is told).
+refusal under `--no-defer`. A record has no expiry. It ends when the job
+starts, when one of its entries is on no model chain (the launcher is told),
+by `deferred_launch.py cancel ID` (the launcher is told), when its re-run is
+refused for good or crashes (the launcher is told), or when a sweep cannot
+start it (the launcher is told). A re-run that finds its record gone, at
+the start or after its checks, is cancelled: it is refused with exit 2.
 
 `deferred_launch.py sweep` walks the records oldest first and, for each
 provider, starts at most one: the job's argv again with `--detach` (so it has
 its `run.log` and `run.pid`) and `--deferred-id ID`, in the launcher's
-`DCFS_DISPATCHER*` environment. The record is marked tried first and left
-alone for `CLAIM_SECONDS` (120), so a second sweep inside the run's admission
+`DCFS_DISPATCHER*` environment and otherwise in the sweep's own (the
+dashboard unit's `PATH`, `DCFS_MAIN_REPO`, `DCFS_POOLS`), which may differ
+from the launch's. The record is marked tried first and left
+alone for `CLAIM_SECONDS` (600), so a second sweep inside the run's admission
 does not start it twice. That run removes its record when it passes every
 capacity check, and rewrites the reason when it is refused again. A pool that
 has been removed from `pools.toml` admits the model (a model of no pool is
@@ -3048,8 +3053,9 @@ wake script (the `wake_orchestrator` tool, below):
 
 `VERDICT` is on one line: `done` (exit 0); `failed: ERROR` (exit 1, the error
 that `summary.md` has under "error"); `refused: REASON` (exit 2: a model that
-foreman never spends, a missing `--review-model`, a price over the cap or a
-dirty main checkout); `deferred: REASON` (exit 4: a pool is full, a weekly
+foreman never spends, a missing `--review-model`, a price over the cap, a
+dirty main checkout or a meter that cannot be read); `deferred: REASON`
+(exit 4: a pool is full, a weekly
 pool under `--min-weekly-pct` among them; see deferred_launch.py in the
 admission section); or `crashed: TYPE: MESSAGE` (an uncaught
 exception, below). `PATH` is `summary.md` in `--out`. A refusal writes
@@ -3748,11 +3754,10 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   with `codex_meter.py` (`GET /backend-api/wham/usage`; the sources are in the
   `codex_meter` section) and writes them to `usage.before` and `usage.after`.
   It refuses, exit 4 (a deferred launch; 2 with `--no-defer`) with nothing
-  started, when the
-  five-hour window is used
-  up, when the week is used up or has less than `--min-weekly-pct` left, or
-  when the meter cannot be read (the reason is said: no credential, an expired
-  token, an HTTP status; never the token or account id). `--min-weekly-pct 0`
+  started, when the five-hour window is used up or the week is used up or has
+  less than `--min-weekly-pct` left; when the meter cannot be read it refuses
+  with exit 2 (the reason is said: no credential, an expired token, an HTTP
+  status; never the token or account id). `--min-weekly-pct 0`
   skips the meter. The refusal names the window that is spent and its reset
   (`openai five-hour window used up, resets TIME; not starting.`) and marks the
   `openai` pool unavailable until that reset through `model_chain.py`, so the

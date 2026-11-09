@@ -102,8 +102,9 @@ delegate and say so in your report.
    left, choose a small job that is safe to abandon. Foreman repeats the
    check itself and refuses (exit 4, a deferred launch, or 2 with
    `--no-defer`; nothing started, no ledger row) when
-   the Gemini (or Claude) weekly pool is under `--min-weekly-pct` or the
-   meter is unreadable. The default is 1, so only an empty pool refuses (a
+   the Gemini (or Claude) weekly pool is under `--min-weekly-pct`, and
+   refuses with exit 2 when the meter is unreadable. The default is 1, so
+   only an empty pool refuses (a
    429 mid-run hangs foreman); pass a threshold sized to the job ("don't
    start work you can't finish"), for example `--min-weekly-pct 15` for a
    large survey. An exit 2 is final: report it and do the work yourself or

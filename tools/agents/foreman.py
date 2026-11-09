@@ -39,9 +39,9 @@ the paid anthropic and google providers are refused.
 An openai/* model (Sol, ChatGPT Plus) is gated by the Plus windows, read from
 the Codex usage endpoint (codex_meter.py) at that moment: the job is refused,
 exit 4 (2 with --no-defer) with nothing changed, when the five-hour window
-is used up, the week has
-less than --min-weekly-pct left, or the meter cannot be read (the reason is
-said, never the token or account id; --min-weekly-pct 0 skips the meter). The
+is used up or the week has less than --min-weekly-pct left; a meter that
+cannot be read is exit 2 (the reason is said, never the token or account id;
+--min-weekly-pct 0 skips the meter). The
 refusal names the window and its reset and marks the openai pool unavailable
 until that reset through model_chain.py, so the chain falls through.
 `codex_meter.py --reset` prints the reset of the window that is used up, for a
@@ -4516,10 +4516,10 @@ def run_foreman(
     error and on agy's spent-quota line (it marks agy/MODEL), to mark the
     model unavailable.
     outcome, when given, is a dict that gets "verdict" (one line: "done",
-    "failed: ERROR" or "refused: REASON"; main adds "crashed: TYPE:
-    MESSAGE" for an uncaught exception) and "summary" (the path summary.md
-    has, or would have: a refusal writes none) at every return, for
-    wake_orchestrator.
+    "failed: ERROR", "refused: REASON" or "deferred: REASON"; main adds
+    "crashed: TYPE: MESSAGE" for an uncaught exception) and "summary" (the
+    path summary.md has, or would have: a refusal writes none) at every
+    return, for wake_orchestrator.
 
     For an opencode-go/* model foreman also counts the other opencode-go
     foreman jobs in proc_root (/proc) and refuses a third (GO_MAX_JOBS), then
@@ -4974,7 +4974,11 @@ def run_foreman(
                 [route_entry(route_name, model)])
     if deferred_id and deferred_dir is not None:
         # Every capacity check has passed: the launch is no longer deferred.
-        deferred_launch.remove(deferred_dir, deferred_id)
+        # A record already gone was cancelled while the checks ran.
+        if not deferred_launch.remove(deferred_dir, deferred_id):
+            why = f"the deferred launch {deferred_id} was cancelled"
+            print(f"foreman: {why}; not starting.", file=sys.stderr)
+            return end(2, f"refused: {why}")
 
     base = None
     if not read_only:
@@ -5811,12 +5815,26 @@ def main(argv, environ=os.environ):
         "refused; needed with --lane-sandbox on outside a sandbox",
     )
     args = parser.parse_args(argv)
+
+    def early_refusal(message):
+        """Exit 2 for a refusal before the run starts. A run a sweep started
+        ends its record and wakes the launcher once: nothing retries it."""
+        print(f"foreman: {message}", file=sys.stderr)
+        if args.deferred_id:
+            drop_deferred_record(args, environ)
+            finish(args, {
+                "verdict": " ".join(f"refused: {message}".split()),
+                "summary": os.path.join(
+                    args.out or default_out_dir(args.step, environ=environ),
+                    "summary.md"),
+            }, environ)
+        return 2
+
     problem = lane_argument_problem(args.lane)
     if problem:
         # Before anything else: every use of the lane, git calls included,
         # comes after this check.
-        print(f"foreman: {problem}", file=sys.stderr)
-        return 2
+        return early_refusal(problem)
     launcher = None
     unwrapped_reason = None
     in_sandbox = environ.get(IN_LANE_SANDBOX) == "1"
@@ -5834,19 +5852,15 @@ def main(argv, environ=os.environ):
     if args.deciding_review:
         refusal = deciding_refusal(args.backend, args.model, environ)
         if refusal:
-            print(f"foreman: {refusal}", file=sys.stderr)
-            return 2
+            return early_refusal(refusal)
     elif not args.model:
         # No silent default: a run that took Flash unasked twice dropped
         # half its task without saying so. foreman has no task-class or role
         # flag whose chain could pick a model.
-        print("foreman: no default model: pass --model",
-              file=sys.stderr)
-        return 2
+        return early_refusal("no default model: pass --model")
     problem = f_number_problem(args.step, environ)
     if problem:
-        print(f"foreman: step {args.step}: {problem}", file=sys.stderr)
-        return 2
+        return early_refusal(f"step {args.step}: {problem}")
     backend = choose_backend(args.backend, args.model)
     # The API route is the claude backend (run_foreman).
     claude_cli = backend in ("claude", "api")

@@ -3696,6 +3696,28 @@ else:
 
         self.assertEqual(deferred_launch.load(self.dl_dir), [])
 
+    def test_a_rerun_refused_before_run_foreman_ends_its_record(self):
+        import deferred_launch
+        wake = write_fake_wake(self.root)
+        _, (rec,) = self._deferral_cycle(wake)
+        not_a_toplevel = os.path.join(self.root, "not-a-lane")
+        os.makedirs(not_a_toplevel)
+        argv = ["25.96", not_a_toplevel, self.prompt_file, "--single",
+                "--read-only", "--out", self.out_dir,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+                "--wake-cmd", wake, "--deferred-dir", self.dl_dir,
+                "--deferred-id", rec["id"]]
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = main_with_model(argv, fake_environ(
+                DCFS_MAIN_REPO=self.main_repo,
+                DCFS_DASHBOARD_DIR=self.dashboard))
+
+        self.assertEqual(ret, 2)
+        self.assertEqual(deferred_launch.load(self.dl_dir), [])
+        self.assertEqual(len(wake_messages(wake)), 2)
+        self.assertRegex(wake_messages(wake)[1], "^25.96 finished: refused")
+
     def test_a_quota_refusal_wakes_the_orchestrator_once(self):
         wake = write_fake_wake(self.root)
         ret, err = self._main_wake(wake, extra=["--min-weekly-pct", "90"])
@@ -10359,6 +10381,16 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(records, [])
         self.assertIn("cancelled", err)
+
+    def test_a_rerun_cancelled_while_it_checks_is_refused_not_started(self):
+        # The record is gone when the run has passed every check: a cancel
+        # that landed during admission or the meters.
+        code, err, records = self._deferring(
+            reserve_entry(10.0), deferred_id="dl-1-cancelled")
+
+        self.assertEqual((code, records), (2, []), err)
+        self.assertIn("cancelled", err)
+        self.assertEqual(self._calls(), [], "nothing started")
 
     def test_a_check_that_gives_no_answer_is_refused_not_deferred(self):
         hang = [sys.executable, "-c", "import time; time.sleep(3600)"]
