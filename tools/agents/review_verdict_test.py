@@ -1213,6 +1213,62 @@ class MechanicalCarryTest(Repo):
 
         self.assertIn("cannot be read", problem)
 
+    def test_a_temporary_file_beside_a_record_does_not_stop_the_carry(self):
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        review = os.path.join(self.dashboard, "review")
+        for tree in os.listdir(review):
+            with open(os.path.join(review, tree, ".tmp-x"), "w",
+                      encoding="utf-8") as f:
+                f.write("{half")
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIsNone(problem)
+
+    def test_a_refusal_names_the_file_that_cannot_be_read(self):
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        where = os.path.join(self.dashboard, "review", "0" * 40)
+        os.makedirs(where)
+        with open(os.path.join(where, "x-1.json"), "w",
+                  encoding="utf-8") as f:
+            f.write("{not json")
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("x-1.json", problem)
+
+    def test_the_delta_ignores_the_users_diff_configuration(self):
+        before = review_verdict.delta_id(self.repo, "main", self.reviewed)
+        git(self.repo, "config", "diff.noprefix", "true")
+        git(self.repo, "config", "diff.algorithm", "patience")
+        git(self.repo, "config", "core.quotePath", "true")
+
+        self.assertEqual(
+            review_verdict.delta_id(self.repo, "main", self.reviewed),
+            before)
+
+    def test_a_record_with_a_date_that_is_no_string_is_refused(self):
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        review = os.path.join(self.dashboard, "review")
+        for tree in os.listdir(review):
+            for name in os.listdir(os.path.join(review, tree)):
+                path = os.path.join(review, tree, name)
+                with open(path, encoding="utf-8") as f:
+                    entry = json.load(f)
+                entry["date"] = 7
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(entry, f)
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIsNotNone(problem)
+
     def test_a_record_is_refused_when_git_gives_no_delta(self):
         with mock.patch.object(review_verdict, "delta_id",
                                return_value=None):

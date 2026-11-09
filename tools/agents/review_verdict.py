@@ -304,8 +304,10 @@ def delta_files(repo, base, tip):
     (first old line, old line count))} of `tip` over `base`; None when git
     gives no answer. A row of a ledger is a line like any other (F738)."""
     status, diff = git_bytes(
-        repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv",
-        "--text", "--no-renames", "--unified=0", base, tip, "--", ".")
+        repo, "-c", "core.quotePath=false", "diff", "--no-color",
+        "--no-ext-diff", "--no-textconv", "--text", "--no-renames",
+        "--diff-algorithm=myers", "--src-prefix=a/", "--dst-prefix=b/",
+        "--unified=0", base, tip, "--", ".")
     if status != 0:
         return None
     files, current = {}, None
@@ -429,10 +431,11 @@ def independence(repo, old_base, old_tip, new_base):
 
 
 def delta_records(directory, delta):
-    """(every readable record whose `delta_id` is `delta`, how many files
-    under the record directory cannot be read as a record): an unreadable
-    file may be a later FIX, so the caller refuses."""
-    found, unreadable = [], 0
+    """(every readable record whose `delta_id` is `delta`, the paths under
+    the record directory that cannot be read as a record): an unreadable
+    file may be a later FIX, so the caller refuses. Names without `.json`
+    are the temporary files of a writer (premerge.write_json)."""
+    found, unreadable = [], []
     try:
         trees = os.listdir(os.path.join(directory, RECORD_DIR))
     except OSError:
@@ -441,21 +444,29 @@ def delta_records(directory, delta):
         try:
             names = os.listdir(record_dir(directory, tree))
         except OSError:
-            unreadable += 1
+            unreadable.append(tree)
             continue
         for name in names:
+            if not name.endswith(".json"):
+                continue  # premerge.write_json's .tmp-* files
             try:
                 with open(os.path.join(record_dir(directory, tree), name),
                           encoding="utf-8") as f:
                     entry = json.load(f)
             except (OSError, ValueError):
-                unreadable += 1
+                unreadable.append(os.path.join(tree, name))
                 continue
             if not isinstance(entry, dict):
-                unreadable += 1
+                unreadable.append(os.path.join(tree, name))
             elif entry.get("delta_id") == delta:
                 found.append(entry)
     return found, unreadable
+
+
+def record_date(entry):
+    """The date of a record, "" when it is no string (an unvalidated file)."""
+    date = entry.get("date")
+    return date if isinstance(date, str) else ""
 
 
 def delta_sources(records):
@@ -465,8 +476,8 @@ def delta_sources(records):
     for entry in records:
         key = entry.get("commit")
         known = found.get(key)
-        if known is None or entry.get("date", "") > known[2]:
-            found[key] = (key, entry.get("base"), entry.get("date", ""))
+        if known is None or record_date(entry) > known[2]:
+            found[key] = (key, entry.get("base"), record_date(entry))
     return sorted(found.values(), key=lambda source: source[2], reverse=True)
 
 
@@ -494,16 +505,17 @@ def carry_from(repo, directory, commit, main, seen):
     records, unreadable = delta_records(directory, delta)
     if unreadable:
         return None, None, [], ("%d file(s) under %s cannot be read as a "
-                                "record (no answer, %s)" % (
-                                    unreadable, RECORD_DIR,
-                                    premerge.NO_ANSWER))
+                                "record (no answer, %s): %s" % (
+                                    len(unreadable), RECORD_DIR,
+                                    premerge.NO_ANSWER,
+                                    ", ".join(sorted(unreadable)[:5])))
     # The newest round of a role that did not pass, later than a source,
     # ends it: the delta was read again and found wanting.
     newest = {}
     for entry in records:
         role = entry.get("role")
-        if role not in newest or entry.get("date", "") > newest[role][0]:
-            newest[role] = (entry.get("date", ""), entry.get("verdict"))
+        if role not in newest or record_date(entry) > newest[role][0]:
+            newest[role] = (record_date(entry), entry.get("verdict"))
     failed = max((found for found in newest.values()
                   if found[1] not in PASSING), default=None)
     reasons = []

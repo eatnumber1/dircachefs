@@ -1502,8 +1502,9 @@ differs, a source that does not pass, a later round of any role that did not
 pass, an unreadable record file, and a record without a `delta_id` (those
 written before F738). `show` prints the row the carry used, so a wrong
 row is visible, and judge's refusal ends with the reasons the carries were
-refused. Only `judge` and `show` carry this way: land's regate still
-carries by patch-id until slice 2 moves it onto the same rule.
+refused. So far `judge` and `show` use this rule; land's regate (the
+re-check land does itself) still carries by patch-id until slice 2 moves
+it onto the same rule.
 
 A commit after the review makes a new tree, which has no record: the
 verdict is void, as the pre-merge record is. A rebase onto a moved main
