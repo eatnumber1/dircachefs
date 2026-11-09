@@ -1498,6 +1498,18 @@ py_test(
     deps = [":admission_lib"],
 )
 
+py_test(
+    name = "admission_adversary_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["admission_adversary_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":admission_lib",
+        ":gate_adversary_lib",
+    ],
+)
+
 # What one more unit of use costs in each pool now. See README.md in this
 # directory ("cost_model").
 py_library(
