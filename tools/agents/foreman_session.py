@@ -840,8 +840,9 @@ def deciding_by_role(state_path, roles=None, efforts=None):
     """Whether the coordinator whose session file is `state_path`
     (foreman-N.session.json) is named in the roles table as deciding: its
     name is the one the efforts roster gives foreman N. A file, a table or a
-    roster that cannot be read, or a state file with no foreman number, is
-    not deciding: the role only widens what a coordinator may do."""
+    roster that cannot be read or parsed, a table with an entry that is not a
+    name, or a state file with no foreman number, is not deciding: the role
+    only widens what a coordinator may do."""
     match = re.match(r"foreman-(\d+)\.", os.path.basename(state_path))
     if not match:
         return False
@@ -850,7 +851,7 @@ def deciding_by_role(state_path, roles=None, efforts=None):
             deciding = {n.lower() for n in tomllib.load(f).get("deciding", [])}
         with open(efforts or DEFAULT_EFFORTS, encoding="utf-8") as f:
             names = tell.foremen(f.read())
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError, TypeError):
         return False
     return any(deciding_name in deciding and number == int(match.group(1))
                for deciding_name, number in names.items())

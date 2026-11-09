@@ -36,6 +36,7 @@ stay local. Handoffs are dated snapshots, not replacements for current rules.
 | model-routes | Kleinrock (foreman-23) |
 | runtime | Corbato (foreman-18) |
 | review-pipeline | Fagan (foreman-19) |
+| review-and-land | Hamming (foreman-26; reviews and lands, from 2026-11-08) |
 
 ## Backlogs (no foreman yet)
 

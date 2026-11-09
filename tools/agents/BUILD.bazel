@@ -162,6 +162,7 @@ py_library(
         "bazel_gate.py",
         "cloudflare_meter.py",
         "codex_meter.py",
+        "config/coordinator_roles.toml",
         "console_balance.py",
         "cost_data.py",
         "cost_model.py",
@@ -184,11 +185,13 @@ py_library(
         "premerge.py",
         "quota_share.py",
         "review_findings.py",
-        "tell.py",
         "wake_orchestrator.py",
-    ] + glob(["config/coordinator_roles.toml"]),
+    ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    # foreman_session.py imports tell.py (the roster's names) and reads
+    # config/coordinator_roles.toml (who is deciding by role).
+    deps = [":tell_lib"],
 )
 
 py_binary(
@@ -287,6 +290,7 @@ py_test(
     timeout = "moderate",
     srcs = ["foreman_session_test.py"],
     data = [
+        "//:docs/plan/efforts/README.md",
         "config/coordinator_roles.toml",
         "testdata/claude_stream_replay.jsonl",
     ],
