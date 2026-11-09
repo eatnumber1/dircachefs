@@ -20,7 +20,7 @@ called 14.3 "today" in 14.9 was wrong (fixed below).
 
 | Step | State | Evidence |
 |---|---|---|
-| 14.1 tests first | not built | `test/qemu/guest/nfs.sh` still has `nfs-db-wipe-estale` (the case that does not survive); `handles.sh` has no db-wipe case; no `dcfs/handle_identity*` and no decoder test exist |
+| 14.1 tests first | not built | `test/qemu/guest/handles.sh` still has `db-wipe-estale` and `nfs.sh` still has `nfs-db-wipe-estale` (the cases that do not survive); no `dcfs/handle_identity*` and no decoder test exist |
 | 14.2 handle decoders | not built | no `dcfs/handle_identity.{h,cc}`; `dcfs/file_handle.{h,cc}` keeps the handle bytes, it does not decode ino or generation |
 | 14.3 schema and cache identity | not built | `schema.sql` `inodes.id ... AUTOINCREMENT`, random `fuse_gen` |
 | 14.4 request path | not built | follows 14.3; uncached nodeids still answer ESTALE |
