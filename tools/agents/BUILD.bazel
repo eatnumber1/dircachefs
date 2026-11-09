@@ -901,7 +901,8 @@ py_test(
 )
 
 # Runs a model screen: one blind review per corpus unit, each on a git-archive
-# snapshot of the unit's TIP in its run's directory, so no lane is used. See
+# snapshot of the unit's TIP in a private directory under --trees, outside
+# the runs, so no lane is used. See
 # README.md in this directory.
 py_library(
     name = "screen_driver_lib",

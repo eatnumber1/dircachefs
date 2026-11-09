@@ -2,10 +2,11 @@
 """Runs a model screen: one blind review per corpus unit (F816).
 
 Each unit's TIP, with the unit's mutant folded in when it has one, is
-exported with `git archive` into the unit's run directory and committed
-there as a repository of one commit, which foreman reviews as its lane. A
-screen so holds no lane, never moves a checkout and never writes into the
-source repository. See README.md in this directory, "screen_driver".
+exported with `git archive` into a private directory under TREES (--trees,
+outside RUNS) and committed there as a repository of one commit, which
+foreman reviews as its lane. A screen so holds no lane, never moves a
+checkout and never writes into the source repository. See README.md in
+this directory, "screen_driver".
 """
 
 import argparse
@@ -141,14 +142,15 @@ def snapshot(repo, base, tip, patch, tree, unit):
     base = _text(repo, "merge-base", base, tip)
     with tempfile.TemporaryDirectory() as objects:
         target, env = _tree_with_patch(repo, tip, patch, objects)
-        # gitglossary(7), "pathspec": the exclude magic.
-        diff = _git(repo, "diff", base, target, "--", ".",
-                    f":(exclude){LEDGER}", env=env)
+        # gitglossary(7), "pathspec": the top and exclude magic, so the
+        # paths are from the top however deep --repo names the checkout.
+        diff = _git(repo, "diff", base, target, "--", ":/",
+                    f":(top,exclude){LEDGER}", env=env)
         archive = _git(repo, "archive", "--format=tar", target, env=env)
     log = _git(repo, "log", "--oneline", f"{base}..{tip}")
     messages = _git(repo, "log", "--format=%h %s%n%b---", f"{base}..{tip}")
     message = _git(repo, "log", "-1", "--format=%B", tip)
-    os.makedirs(tree)
+    os.makedirs(tree, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(tree, filter="tar")
     ledger = _truncate_ledger(tree)
@@ -259,12 +261,15 @@ def run(*, repo, corpus, narrow_map, runs, trees, tag, units, launch,
 
     A unit is claimed by creating its directory, so several drivers share
     a queue and a directory that exists is never taken again. Each unit's
-    tree is TREES/TAG-UNIT: outside RUNS, where one directory up would
-    hold its twin's answer. Each guard is asked before a unit starts and
-    stops the run with its reason. A launch foreman refused (quota, or any
-    "not starting") is set aside as UNIT.quota-fail-N, and one that never
-    started as UNIT.launch-fail-N, unscored, and either stops the run: no
-    answer is never a pass. `launch` returns whether a worker started.
+    tree is a fresh mkdtemp directory TREES/TAG-UNIT-XXXX, mode 0700:
+    outside RUNS, where one directory up would hold its twin's answer, and
+    named so a twin cannot find it by name. The review sandbox still sees
+    the whole filesystem, so the outside-lane audit stays the guard (F818).
+    Each guard is asked before a unit starts and stops the run with its
+    reason. A launch foreman refused (quota, or any "not starting") is set
+    aside as UNIT.quota-fail-N, and one that never started as
+    UNIT.launch-fail-N, unscored, and either stops the run: no answer is
+    never a pass. `launch` returns whether a worker started.
     Returns "done", "guard", "quota" or "launch".
     """
     rows = read_corpus(corpus)
@@ -291,13 +296,14 @@ def run(*, repo, corpus, narrow_map, runs, trees, tag, units, launch,
             os.mkdir(out)
         except FileExistsError:
             continue
-        tree = os.path.join(trees, f"{tag}-{unit}")
-        shutil.rmtree(tree, ignore_errors=True)  # a crashed run's leftover
+        os.makedirs(trees, exist_ok=True)
+        tree = tempfile.mkdtemp(prefix=f"{tag}-{unit}-", dir=trees)
         patch = os.path.join(corpus, row["patch"]) if row["patch"] else ""
         try:
             snap = snapshot(repo, row["base"], row["tip"], patch, tree, unit)
         except SnapshotError as e:
             log(f"{unit} snapshot failed: {e}")
+            shutil.rmtree(tree, ignore_errors=True)
             shutil.rmtree(out)
             continue
         template = _read(os.path.join(os.path.dirname(narrow_map),
@@ -684,6 +690,8 @@ def parse_args(argv, environ, cwd=None):
         if value:
             setattr(args, name, os.path.normpath(os.path.join(base, value)))
     args.tools = args.tools or args.repo
+    if (args.trees + os.sep).startswith(args.runs + os.sep):
+        parser.error("--trees must lie outside --runs")
     return args
 
 

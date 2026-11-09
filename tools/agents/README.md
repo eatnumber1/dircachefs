@@ -5740,10 +5740,15 @@ mutant under `C`, or empty for a clean unit. The narrow map's lines are
 
 Relative paths are taken from the directory `bazel run` was called in.
 
-Each unit is exported into `TREES/TAG-UNIT` with `git archive` from
-`--repo`, which defaults to the checkout `bazel run` started in. `--trees`
-defaults to `~/.cache/dcfs/screen-trees`. It must lie outside `RUNS`, where
-one directory up from a tree would hold its twin's answer. Its mutant
+Each unit is exported with `git archive` from `--repo`, which defaults to
+the checkout `bazel run` started in, into a fresh directory
+`TREES/TAG-UNIT-XXXX` that only its owner can list. `--trees` defaults to
+`~/.cache/dcfs/screen-trees`. It must lie outside `RUNS`, where one
+directory up from a tree would hold its twin's answer, and the driver
+refuses one that does not. The random name keeps a twin of the same TIP from
+finding the tree by name, but the review sandbox can read the whole
+filesystem, so the outside-lane audit is what catches a worker that reads
+another tree (F818). Its mutant
 is applied first, in a scratch object directory with the source's objects as
 an alternate. The tree is committed as a repository of one commit, with
 TIP's message and author and no parent, and foreman reviews it as its lane.
@@ -5752,7 +5757,8 @@ source. Review rows go on the step's own branch, so the rows that BASE..TIP
 adds name the change's own findings. The review ledger keeps only its
 header, in the commit too, and the diff leaves the ledger out. The diff from
 merge-base(BASE, TIP), the commit list and the messages are in the tree's
-`.screen/`. The tree is removed when the unit ends. Only then is
+`.screen/`. The tree is removed when the unit ends, or when its snapshot
+fails. Only then is
 `RUNS/TAG/UNIT/snapshot.txt` written, with the commits the tree was built
 from and its patch.
 

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 from tools.agents import screen_driver
@@ -208,6 +209,15 @@ class SnapshotTest(Fixture):
                          read(os.path.join(tree, ".screen",
                                            "diff-u1.patch")))
 
+    def test_a_repo_given_as_a_subdirectory_still_hides_the_ledger(self):
+        # The pathspecs are from the repository's top, not from --repo.
+        tree = os.path.join(self.root, "out", "tree")
+        screen_driver.snapshot(os.path.join(self.repo, "docs"), self.base,
+                               self.tip, "", tree, "u1")
+        diff = read(os.path.join(tree, ".screen", "diff-u1.patch"))
+        self.assertIn("+    return a < b", diff)
+        self.assertNotIn("the key", diff)
+
     def test_a_patch_that_does_not_apply_raises(self):
         write(os.path.join(self.corpus, "cand", "bad.patch"),
               "--- a/calc.py\n+++ b/calc.py\n@@ -1,1 +1,1 @@\n"
@@ -281,8 +291,8 @@ class RunTest(Fixture):
         self.run_driver(launcher, ["s01", "k01"])
         self.assertEqual([c[0] for c in launcher.calls], ["s01", "k01"])
         s01_tree = launcher.calls[0][1]
-        self.assertEqual(s01_tree, os.path.join(self.root, "trees",
-                                                "t1-s01"))
+        self.assertEqual(os.path.dirname(s01_tree),
+                         os.path.join(self.root, "trees"))
         self.assertIn(f"Your lane is {s01_tree}.", launcher.calls[0][2])
 
     def test_no_tree_lies_under_the_runs(self):
@@ -293,6 +303,23 @@ class RunTest(Fixture):
         tree = os.path.realpath(launcher.calls[0][1])
         self.assertFalse(tree.startswith(os.path.realpath(self.runs)
                                          + os.sep))
+
+    def test_each_tree_is_private_and_unguessable(self):
+        # Twins of one TIP run side by side in TREES; a name nobody can
+        # predict, in a directory only its owner can list, keeps a worker
+        # from finding its twin's tree by name.
+        seen = {}
+
+        def launch(unit, tree, out, prompt):
+            seen[unit] = (tree, os.stat(tree).st_mode & 0o777)
+            write(os.path.join(out, "worker.out"), "VERDICT: FIX\n")
+            return True
+
+        self.run_driver(launch, ["s01"])
+        tree, mode = seen["s01"]
+        self.assertTrue(os.path.basename(tree).startswith("t1-s01-"))
+        self.assertNotEqual(os.path.basename(tree), "t1-s01-")
+        self.assertEqual(mode, 0o700)
 
     def test_the_snapshot_record_is_written_after_the_launch(self):
         launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
@@ -386,6 +413,15 @@ class RunTest(Fixture):
         self.assertEqual([c[0] for c in launcher.calls], ["k01"])
         self.assertFalse(os.path.exists(os.path.join(self.runs, "t1",
                                                      "s01")))
+
+    def test_a_failed_snapshot_leaves_no_tree(self):
+        write(os.path.join(self.corpus, "cand", "s01.patch"),
+              "--- a/calc.py\n+++ b/calc.py\n@@ -1,1 +1,1 @@\n"
+              "-no such line\n+other\n")
+        self.run_driver(FakeLauncher({}), ["s01"])
+        trees = os.path.join(self.root, "trees")
+        self.assertEqual(os.listdir(trees) if os.path.isdir(trees) else [],
+                         [])
 
     def test_a_patch_that_fails_releases_the_unit(self):
         write(os.path.join(self.corpus, "cand", "s01.patch"),
@@ -557,6 +593,12 @@ class ArgsTest(unittest.TestCase):
             self.BASE, {"BUILD_WORKING_DIRECTORY": "/caller"}, cwd="/rf")
         self.assertEqual(args.corpus, "/caller/c")
 
+    def test_trees_inside_the_runs_are_refused(self):
+        argv = self.BASE[:-1] + ["runs/trees"]
+        with self.assertRaises(SystemExit) as raised:
+            screen_driver.parse_args(argv, {}, cwd="/work")
+        self.assertEqual(raised.exception.code, 2)
+
     def test_a_max_entry_needs_its_ceiling_reader(self):
         with self.assertRaises(SystemExit) as raised:
             screen_driver.parse_args(["max/m"] + self.BASE[1:], {},
@@ -625,12 +667,23 @@ class WaitTest(unittest.TestCase):
         # The child lives until its stdin closes; nothing here reaps it
         # before the check, so a wait that returned at once would see it
         # still running (poll() None). A zombie has ended (pidfd_open(2)).
+        # stdin is closed from a timer only after the wait has begun, so a
+        # wait that returned at once would return before the close.
         child = subprocess.Popen(
             [sys.executable, "-c", "import sys; sys.stdin.read()"],
             stdin=subprocess.PIPE)
         self.addCleanup(child.wait)
-        child.stdin.close()
+        closed = threading.Event()
+
+        def close():
+            child.stdin.close()
+            closed.set()
+
+        timer = threading.Timer(0.5, close)
+        timer.start()
+        self.addCleanup(timer.join)
         screen_driver.wait_for_exit(child.pid)
+        self.assertTrue(closed.is_set())
         self.assertIsNotNone(child.poll())
 
     def test_a_pid_that_is_gone_has_ended(self):
