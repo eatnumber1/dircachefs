@@ -146,12 +146,25 @@ class SnapshotTest(Fixture):
         tree, _ = self.snap()
         diff = read(os.path.join(tree, ".screen", "diff-u1.patch"))
         self.assertIn("+    return a < b", diff)
-        self.assertIn("the key", diff)
         self.assertIn("F1: add under",
                       read(os.path.join(tree, ".screen", "log-u1.txt")))
         self.assertIn("The body says why.",
                       read(os.path.join(tree, ".screen",
                                         "messages-u1.txt")))
+
+    def test_no_file_of_the_tree_holds_tips_ledger_rows(self):
+        # The rows BASE..TIP adds are the change's own review findings
+        # (docs/rules/process/track-review-findings.md: rows go on the
+        # step's own branch), so neither the tree nor the diff has them.
+        tree, _ = self.snap()
+        for root, dirs, files in os.walk(tree):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for name in files:
+                with open(os.path.join(root, name), "rb") as f:
+                    self.assertNotIn(b"the key", f.read(),
+                                     os.path.join(root, name))
+        self.assertNotIn(LEDGER, read(os.path.join(tree, ".screen",
+                                                    "diff-u1.patch")))
 
     def test_the_tree_is_clean_with_its_screen_files_and_tmp(self):
         tree, _ = self.snap()
@@ -225,19 +238,31 @@ class FakeLauncher:
         self.answers = answers
         self.calls = []
         self.trees_seen = False
+        self.snapshot_seen = False
 
     def __call__(self, unit, tree, out, prompt):
         self.calls.append((unit, tree, read(prompt)))
         self.trees_seen = os.path.isdir(tree)
+        self.snapshot_seen |= os.path.exists(os.path.join(out,
+                                                          "snapshot.txt"))
         kind, text = self.answers[unit]
+        if kind == "nolaunch":
+            write(os.path.join(out, "launch.log"), text)
+            return False
         if kind == "answer":
             write(os.path.join(out, "worker.out"), text)
             write(os.path.join(out, "worker.jsonl"),
                   '{"path": "%s/calc.py"}\n{"path": "/home/russ/x"}\n'
-                  % tree)
+                  '{"path": "%s/../up.txt"}\n' % (tree, tree))
             write(os.path.join(out, "run.log"), "ok\n")
+        elif kind == "quoted":
+            # An answer whose summary quotes a refused command verbatim.
+            write(os.path.join(out, "worker.out"), "VERDICT: MERGE\n")
+            write(os.path.join(out, "summary.md"),
+                  "denied: `bazel test` (foreman: not starting)\n")
         else:
             write(os.path.join(out, "run.log"), text)
+        return True
 
 
 class RunTest(Fixture):
@@ -246,8 +271,9 @@ class RunTest(Fixture):
         return screen_driver.run(
             repo=self.repo, corpus=self.corpus,
             narrow_map=os.path.join(self.corpus, "narrow", "map.tsv"),
-            runs=self.runs, tag="t1", units=units, launch=launcher,
-            guards=guards, log=lambda line: None)
+            runs=self.runs, trees=os.path.join(self.root, "trees"),
+            tag="t1", units=units, launch=launcher, guards=guards,
+            log=lambda line: None)
 
     def test_each_unit_runs_on_its_own_snapshot(self):
         launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n"),
@@ -255,16 +281,32 @@ class RunTest(Fixture):
         self.run_driver(launcher, ["s01", "k01"])
         self.assertEqual([c[0] for c in launcher.calls], ["s01", "k01"])
         s01_tree = launcher.calls[0][1]
-        self.assertEqual(s01_tree, os.path.join(self.runs, "t1", "s01",
-                                                "tree"))
+        self.assertEqual(s01_tree, os.path.join(self.root, "trees",
+                                                "t1-s01"))
         self.assertIn(f"Your lane is {s01_tree}.", launcher.calls[0][2])
+
+    def test_no_tree_lies_under_the_runs(self):
+        # A tree beside the runs would let the worker read a twin's
+        # answer, or the unit's own patch line, one directory up.
+        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
+        self.run_driver(launcher, ["s01"])
+        tree = os.path.realpath(launcher.calls[0][1])
+        self.assertFalse(tree.startswith(os.path.realpath(self.runs)
+                                         + os.sep))
+
+    def test_the_snapshot_record_is_written_after_the_launch(self):
+        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
+        self.run_driver(launcher, ["s01"])
+        self.assertFalse(launcher.snapshot_seen)
+        self.assertIn("cand/s01.patch", read(os.path.join(
+            self.runs, "t1", "s01", "snapshot.txt")))
 
     def test_the_tree_is_removed_once_the_unit_ends(self):
         launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
         self.run_driver(launcher, ["s01"])
         self.assertTrue(launcher.trees_seen)
         out = os.path.join(self.runs, "t1", "s01")
-        self.assertFalse(os.path.exists(os.path.join(out, "tree")))
+        self.assertFalse(os.path.exists(launcher.calls[0][1]))
         self.assertEqual(read(os.path.join(out, "worker.out")),
                          "VERDICT: FIX\n")
 
@@ -274,8 +316,10 @@ class RunTest(Fixture):
         out = os.path.join(self.runs, "t1", "s01")
         self.assertEqual(read(os.path.join(out, "ledger-state.txt")),
                          "ledger=truncated\n")
-        self.assertEqual(read(os.path.join(out, "outside-lane.txt")),
-                         '"/home/russ/x"\n')
+        up = os.path.join(self.root, "trees", "up.txt")
+        self.assertEqual(
+            set(read(os.path.join(out, "outside-lane.txt")).splitlines()),
+            {'"/home/russ/x"', f'"{up}"'})
         self.assertIn(self.base, read(os.path.join(out, "snapshot.txt")))
 
     def test_a_claimed_unit_is_not_run_again(self):
@@ -297,6 +341,25 @@ class RunTest(Fixture):
         self.assertFalse(os.path.exists(os.path.join(
             self.runs, "t1", "s01.quota-fail-1", "tree")))
         self.assertEqual(result, "quota")
+
+    def test_a_launch_that_never_started_is_set_aside_and_stops(self):
+        launcher = FakeLauncher({
+            "s01": ("nolaunch", "foreman: error: bad flag\n"),
+            "k01": ("answer", "VERDICT: MERGE\n")})
+        result = self.run_driver(launcher, ["s01", "k01"])
+        self.assertEqual([c[0] for c in launcher.calls], ["s01"])
+        self.assertEqual(result, "launch")
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.runs, "t1", "s01.launch-fail-1")))
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "t1",
+                                                     "s01")))
+
+    def test_an_answer_quoting_a_refusal_is_an_answer(self):
+        launcher = FakeLauncher({"s01": ("quoted", "")})
+        result = self.run_driver(launcher, ["s01"])
+        self.assertEqual(result, "done")
+        self.assertTrue(os.path.isdir(os.path.join(self.runs, "t1",
+                                                   "s01")))
 
     def test_a_second_quota_refusal_takes_the_next_number(self):
         os.makedirs(os.path.join(self.runs, "t1", "s01.quota-fail-1"))
@@ -363,23 +426,42 @@ class GuardTest(unittest.TestCase):
             "five-hour", 70, inclusive=False)
         self.assertIsNone(guard("s01"))
 
+    # `model_chain.py show` lines (cmd_show, describe_mark), 2026-11-09.
+    SHOW = (
+        "review:\n"
+        "  1. nvidia/z-ai/glm-5.3-flash [free] exhausted "
+        "nvidia/z-ai/glm-5.3-flash until 2026-11-09T21:30:52Z "
+        "(rate limited (HTTP 429))\n"
+        "  2. opencode/glm-5.3-flash-free [free] exhausted opencode until "
+        "2026-11-10T00:00:00Z (free usage cap)\n"
+        "  3. yubaba/qwen3.8-27b#medium [free] available\n")
+
+    def exhausted(self, entry):
+        return screen_driver.exhausted_guard(lambda: self.SHOW,
+                                             entry)("s01")
+
     def test_an_exhausted_entry_stops(self):
-        guard = screen_driver.exhausted_guard(
-            lambda: " c  yubaba/qwen3.8-27b  exhausted until x\n",
-            "yubaba/qwen3.8-27b#medium")
-        self.assertIn("marked exhausted", guard("s01"))
+        self.assertIn("marked exhausted",
+                      self.exhausted("nvidia/z-ai/glm-5.3-flash"))
 
-    def test_an_exhausted_provider_stops(self):
-        guard = screen_driver.exhausted_guard(
-            lambda: " c  yubaba/other  exhausted yubaba until x\n",
-            "yubaba/qwen3.8-27b#medium")
-        self.assertIsNotNone(guard("s01"))
+    def test_an_entry_of_an_exhausted_provider_stops(self):
+        self.assertIsNotNone(self.exhausted("opencode/other-free"))
 
-    def test_an_entry_not_marked_runs(self):
-        guard = screen_driver.exhausted_guard(
-            lambda: " c  yubaba/qwen3.8-27b  ok\n",
-            "yubaba/qwen3.8-27b#medium")
-        self.assertIsNone(guard("s01"))
+    def test_an_exhausted_entry_stops_at_any_effort(self):
+        self.assertIsNotNone(self.exhausted("nvidia/z-ai/glm-5.3-flash#high"))
+
+    def test_an_available_entry_runs(self):
+        self.assertIsNone(self.exhausted("yubaba/qwen3.8-27b#medium"))
+
+    def test_gemini_reads_padded_cells(self):
+        usage = " Gemini Models \t Five Hour window \t 39% \n"
+        self.assertIn("39.0% left",
+                      screen_driver.gemini_guard(lambda: usage, 40)("s01"))
+
+    def test_a_gemini_cell_that_is_no_number_is_unreadable(self):
+        usage = "Gemini Models\tFive Hour window\tn/a\n"
+        self.assertIn("unreadable",
+                      screen_driver.gemini_guard(lambda: usage, 40)("s01"))
 
     def test_gemini_stops_under_its_five_hour_line(self):
         usage = "Gemini Models\tFive Hour window\t39%\n"
@@ -439,9 +521,47 @@ class GuardTest(unittest.TestCase):
 
     def test_nvidia_refuses_while_another_nvidia_job_runs(self):
         self.assertIsNotNone(screen_driver.nvidia_busy(
-            ["foreman.py x --model nvidia/z-ai/glm-5.3-flash"]))
+            {7: "foreman.py x --model nvidia/z-ai/glm-5.3-flash"}, {1}))
         self.assertIsNone(screen_driver.nvidia_busy(
-            ["foreman.py x --model yubaba/qwen"]))
+            {7: "foreman.py x --model yubaba/qwen"}, {1}))
+
+    def test_nvidia_never_counts_the_driver_or_its_ancestors(self):
+        # The driver's own command line holds --flags '--model nvidia/...'.
+        procs = {7: "screen_driver.py --flags --model nvidia/m",
+                 3: "bash -c screen_driver.py --flags --model nvidia/m"}
+        self.assertIsNone(screen_driver.nvidia_busy(procs, {7, 3}))
+
+    def test_the_ancestors_run_from_a_pid_to_init(self):
+        parents = {9: 7, 7: 3, 3: 1, 1: 0}
+        self.assertEqual(screen_driver.ancestors(9, parents.get),
+                         {9, 7, 3, 1})
+
+
+class ArgsTest(unittest.TestCase):
+
+    BASE = ["nvidia/m", "t1", "--repo", "r", "--corpus", "c",
+            "--narrow-map", "c/narrow/map.tsv", "--runs", "runs",
+            "--trees", "trees"]
+
+    def test_relative_paths_are_made_absolute(self):
+        # bazel run starts the binary in its runfiles tree, not the
+        # caller's directory, so a relative path must be resolved first.
+        args = screen_driver.parse_args(self.BASE, {}, cwd="/work")
+        self.assertEqual((args.repo, args.corpus, args.narrow_map,
+                          args.runs, args.trees),
+                         ("/work/r", "/work/c", "/work/c/narrow/map.tsv",
+                          "/work/runs", "/work/trees"))
+
+    def test_bazel_runs_from_the_callers_directory(self):
+        args = screen_driver.parse_args(
+            self.BASE, {"BUILD_WORKING_DIRECTORY": "/caller"}, cwd="/rf")
+        self.assertEqual(args.corpus, "/caller/c")
+
+    def test_a_max_entry_needs_its_ceiling_reader(self):
+        with self.assertRaises(SystemExit) as raised:
+            screen_driver.parse_args(["max/m"] + self.BASE[1:], {},
+                                     cwd="/work")
+        self.assertEqual(raised.exception.code, 2)
 
 
 FAKE_FOREMAN = """import os, sys
@@ -450,21 +570,27 @@ with open(os.path.join(os.path.dirname(__file__), "args"), "w",
     f.write("\\n".join(sys.argv[1:]))
 print(f"foreman: launched {os.getpid()}; results x")
 """
+BROKEN_FOREMAN = """import sys
+sys.exit("foreman: error: --lane-sandbox on needs a launcher")
+"""
 
 
 class LauncherTest(unittest.TestCase):
 
-    def launch(self, entry):
+    def launch(self, entry, foreman=FAKE_FOREMAN):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         write(os.path.join(d.name, "tools", "agents", "foreman.py"),
-              FAKE_FOREMAN)
+              foreman)
         out = os.path.join(d.name, "out")
         os.makedirs(out)
         args_file = os.path.join(d.name, "tools", "agents", "args")
         launch = screen_driver.foreman_launcher(d.name, entry, "t1",
                                                 ["--model", entry])
-        launch("s01", "/snap/tree", out, os.path.join(out, "prompt.md"))
+        self.started = launch("s01", "/snap/tree", out,
+                              os.path.join(out, "prompt.md"))
+        if not os.path.exists(args_file):
+            return None, read(os.path.join(out, "launch.log"))
         return read(args_file).split("\n"), read(os.path.join(out,
                                                               "launch.log"))
 
@@ -479,6 +605,15 @@ class LauncherTest(unittest.TestCase):
         self.assertNotIn("--min-weekly-pct", args)
         self.assertIn("launched", launch_log)
 
+    def test_a_foreman_that_launched_nothing_says_so(self):
+        _, launch_log = self.launch("nvidia/m", BROKEN_FOREMAN)
+        self.assertFalse(self.started)
+        self.assertIn("needs a launcher", launch_log)
+
+    def test_a_launch_says_it_started(self):
+        self.launch("nvidia/m")
+        self.assertTrue(self.started)
+
     def test_agy_turns_foremans_weekly_guard_off(self):
         args, _ = self.launch("agy/gemini-x")
         self.assertEqual(args[args.index("--min-weekly-pct") + 1], "0")
@@ -486,12 +621,17 @@ class LauncherTest(unittest.TestCase):
 
 class WaitTest(unittest.TestCase):
 
-    def test_the_wait_returns_once_the_process_has_ended(self):
-        child = subprocess.Popen([sys.executable, "-c", "pass"])
+    def test_the_wait_returns_only_once_the_process_has_ended(self):
+        # The child lives until its stdin closes; nothing here reaps it
+        # before the check, so a wait that returned at once would see it
+        # still running (poll() None). A zombie has ended (pidfd_open(2)).
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdin.read()"],
+            stdin=subprocess.PIPE)
         self.addCleanup(child.wait)
+        child.stdin.close()
         screen_driver.wait_for_exit(child.pid)
-        # pidfd_open(2): readable once terminated; a zombie has ended.
-        self.assertEqual(child.wait(), 0)
+        self.assertIsNotNone(child.poll())
 
     def test_a_pid_that_is_gone_has_ended(self):
         child = subprocess.Popen([sys.executable, "-c", "pass"])
