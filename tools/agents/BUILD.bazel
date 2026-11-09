@@ -464,6 +464,7 @@ py_test(
     deps = [
         ":api_credit_lib",
         ":api_proxy_lib",
+        ":gate_adversary_lib",
         ":hermetic_home_lib",
     ],
 )

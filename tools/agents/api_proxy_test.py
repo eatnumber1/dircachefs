@@ -20,6 +20,7 @@ from unittest import mock
 
 import api_credit
 import api_proxy
+import gate_adversary
 import hermetic_home
 
 SENTINEL = "sk-ant-SENTINELKEY-0123456789"
@@ -1286,6 +1287,22 @@ class ReserveTest(ProxyCase):
         self.assertEqual(status, 403)
         self.assertIn("something new", text)
         self.assertEqual(self.upstream.requests, [])
+
+    def test_no_refusal_reason_falls_through_to_an_admission(self):
+        # The reasons admissible gives, and reasons it might give one day
+        # (an empty one, a falsy one, another case): all refuse, except
+        # None, which is the admission.
+        proxy = self.start(ceiling=100.0)
+
+        def admitted(reason):
+            with mock.patch.object(api_credit, "admissible",
+                                   return_value=reason):
+                status, _ = self.post(proxy)
+            return status == 200
+
+        known = ("unmeasured", "unread", "credit", None)
+        gate_adversary.assert_reasons_handled(
+            self, admitted, known[:3], known)
 
     def test_the_measuring_marker_admits_the_measurement_run(self):
         proxy = self.start(ceiling=100.0)
