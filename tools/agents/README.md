@@ -5751,7 +5751,10 @@ its listed HOME directories, so a worker in it does not see the default
 TREES at all. A `--trees` outside HOME and `/tmp`, or a run with no lane
 sandbox, shows the worker every tree; there the random name keeps a twin
 from finding its tree by name, and the outside-lane audit catches a read of
-it (F818). A crashed run's tree is removed once its unit is claimed again.
+it (F818). A crashed run's tree is removed once its unit is claimed again,
+after its `RUNS/TAG/UNIT` has been removed by hand. So a tag names one
+`RUNS` for one `TREES`: two drivers of one tag on two `RUNS` would each
+claim the unit and remove each other's live tree.
 The unit's mutant is applied first, in a scratch object directory with the
 source's objects as an alternate. The tree is committed as a repository of
 one commit, with TIP's message and author and no parent, and foreman

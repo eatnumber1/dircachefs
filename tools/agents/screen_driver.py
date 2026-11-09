@@ -261,9 +261,13 @@ def _sweep(trees, prefix):
     """Removes the trees mkdtemp named `prefix` + its 8 characters
     (CPython's Lib/tempfile.py, _RandomNameSequence: eight of a-z, 0-9, _).
 
-    Only the unit's claim holder runs this, so a match is a crashed run's.
-    The fixed length keeps another tag that starts with this one's name
-    (tag "t1-s01" beside tag "t1" and unit "s01") from matching.
+    Only the unit's claim holder runs this, so a match is a crashed run's:
+    that holds while a tag names one RUNS for one TREES (two drivers of one
+    tag on two RUNS would each claim the unit and sweep each other's live
+    tree), and a crashed unit's RUNS/TAG/UNIT is removed by hand before the
+    unit runs again (its claim is otherwise never retaken). The fixed
+    length keeps another tag that starts with this one's name (tag
+    "t1-s01" beside tag "t1" and unit "s01") from matching.
     """
     name = re.compile(re.escape(prefix) + r"[a-z0-9_]{8}")
     for entry in os.listdir(trees):
