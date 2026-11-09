@@ -94,6 +94,29 @@ class RecordTest(Repo):
                 self.repo, "main", self.second)[0],
             "base": git(self.repo, "rev-parse", "main")})
 
+    def test_the_route_is_recorded_when_given_and_absent_when_not(self):
+        self.recorded("--route", "api")
+        self.assertEqual(self.read_entry()["route"], "api")
+
+    def test_a_record_without_a_route_has_none(self):
+        self.recorded()
+        self.assertNotIn("route", self.read_entry())
+
+    def test_a_record_with_a_malformed_route_is_no_answer(self):
+        self.recorded("--route", "api")
+        self.style()
+        path = self.entry_path()
+        entry = self.read_entry()
+        entry["route"] = "a b"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(entry, f)
+        self.assertIn("route", self.judge()[0])
+
+    def test_a_route_that_would_break_the_trailer_is_refused(self):
+        code, _, err = self.record("--route", "a b")
+        self.assertEqual(code, 1)
+        self.assertIn("--route", err)
+
     def test_a_short_commit_id_is_resolved_to_the_full_one(self):
         self.recorded(commit_id=self.second[:12])
         self.style()

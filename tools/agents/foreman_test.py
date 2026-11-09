@@ -5518,11 +5518,6 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(foreman.route_entry("api", "claude-opus-5-5"),
                          "api/claude-opus-5-5")
 
-    def test_the_api_route_is_never_a_deciding_reviewer(self):
-        why = foreman.deciding_refusal(
-            "auto", "api/claude-opus-5-5", {"HOME": self.root})
-        self.assertIsNotNone(why)
-
     def test_the_sandbox_passes_the_api_names_a_run_names_and_no_secret(self):
         # A name passed is copied, value and all, into bubblewrap's argv by
         # the launcher (lane_sandbox.cc, AppendEnvironment), which any local
@@ -10789,10 +10784,12 @@ class DecidingGuardTest(unittest.TestCase):
     CHAINS = """
 [dcfs-reviewer]
 models = ["opencode-go/kimi-k2.7-code", "max/claude-opus-5-5#high"]
-non_deciding = ["opencode-go/glm-9", "agy/gemini-3.8-flash-medium"]
+non_deciding = ["opencode-go/glm-9", "agy/gemini-3.8-flash-medium",
+                "max/claude-sonnet-5-5#low"]
 
 [dcfs-style-reviewer]
-models = ["openai/gpt-6.1-sol#high", "agy/gemini-3.8-pro-high"]
+models = ["openai/gpt-6.1-sol#high", "agy/gemini-3.8-pro-high",
+          "api/claude-haiku-5-5"]
 
 [dcfs-implementer]
 models = ["opencode-go/implementer-only"]
@@ -10846,6 +10843,25 @@ models = ["opencode-go/implementer-only"]
             code, err, run = self._main(*flags)
             self.assertEqual(code, 0, (flags, err))
             self.assertEqual(run.call_args.kwargs["model"], model)
+
+    def test_an_api_entry_decides_when_its_model_holds_a_deciding_entry(self):
+        # api/MODEL is the claude CLI and MODEL on the API, billed to the
+        # credit: the reviewer is the model, the route is billing. Here
+        # max/claude-opus-5-5#high is deciding, so api/claude-opus-5-5 is;
+        # api/claude-haiku-5-5 is a deciding entry itself.
+        for model in ("api/claude-opus-5-5", "api/claude-haiku-5-5"):
+            code, err, run = self._main("--model", model)
+            self.assertEqual(code, 0, (model, err))
+            self.assertEqual(run.call_args.kwargs["model"], model)
+
+    def test_an_api_entry_of_a_model_with_no_deciding_entry_is_refused(self):
+        for model, why in (("api/claude-sonnet-5-5", "non_deciding"),
+                           ("api/claude-fable-5-1", "is in no reviewer chain"),
+                           ("api/gemini-3.8-pro-high", "is in no reviewer")):
+            code, err, _ = self._main("--model", model)
+            self.assertEqual(code, 2, model)
+            self.assertIn(why, err)
+            self.assertIn(model, err)
 
     def test_a_non_deciding_entry_is_refused(self):
         code, err, _ = self._main("--model", "opencode-go/glm-9")
