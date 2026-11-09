@@ -1874,6 +1874,9 @@ how; a marker over four hours old, dated in the future, a symlink or a hard
 link no longer counts, and `LAG_SETTLE_MEASURED` must be a real
 `YYYY-MM-DD` date). An audit inside the settle time is `busy`,
 not judged and takes or moves no baseline (an over-drop still poisons).
+A clock stepped back before the latest reading refuses every request
+(503, naming the clock and the reading) until it passes the reading again,
+and a cost settled meanwhile is dated at the reading.
 Under continuous use no reading is quiet and
 the unread limit refuses until one is: pause, then run
 `console_balance.py read --record`. The margin is the limit's mispricing plus

@@ -931,8 +931,9 @@ class Proxy:
             return None, (503, "the proxy stopped charging: " + reason)
         try:
             left = api_credit.remaining_micro(self.ledger, self.now())
-        except api_credit.CreditError:
-            return None, (503, "the credit ledger is unreadable: refused")
+        except api_credit.CreditError as e:
+            return None, (503, "the credit ledger cannot be counted: "
+                          "refused (%s)" % e)
         try:
             mine = api_credit.run_spent_locked(self.ledger, self.run)
         except api_credit.CreditError:
@@ -945,8 +946,9 @@ class Proxy:
                              api_credit.RUN_MAX_MICRO / 1e6)))
         try:
             unread = api_credit.unread_micro(self.ledger, self.now())
-        except api_credit.CreditError:
-            return None, (503, "the credit ledger is unreadable: refused")
+        except api_credit.CreditError as e:
+            return None, (503, "the credit ledger cannot be counted: "
+                          "refused (%s)" % e)
         why = api_credit.admissible(
             self.ledger, left, unread, reservation.micro)
         if why == "unmeasured":
@@ -999,7 +1001,7 @@ class Proxy:
                 if poison:
                     self.poison(poison)
                 try:
-                    api_credit.record(self.ledger, self.now(),
+                    api_credit.record(self.ledger, self.dated(),
                                       reservation.model, cost, self.run,
                                       settles=reservation.key, bound=bound)
                 except (OSError, api_credit.CreditError):
@@ -1007,6 +1009,17 @@ class Proxy:
         except OSError:
             # The flock could not be taken: nothing was written.
             self.poison("a ledger write failed")
+
+    def dated(self):
+        """The time for a cost row: the clock, but never before the
+        Console reading the counts start from, or a clock stepped back
+        since it would date the cost where no count sees it
+        (api_credit.check_clock refuses the admissions meanwhile)."""
+        now = self.now()
+        try:
+            return max(now, api_credit.reading(self.ledger)[1])
+        except api_credit.CreditError:
+            return now
 
     def poison(self, reason):
         """Stops charging: this proxy at once, and every proxy on the

@@ -371,7 +371,10 @@ def remaining_micro(path, now):
     attributes spend to runs (russ, 2026-11-08). A cost the Console has not
     yet counted when the reading is taken, one dated before it, is missed
     until the next reading; record_reading's floor and the audit catch it.
-    CreditError when no reading falls in the window `now` is in."""
+    CreditError when no reading falls in the window `now` is in, and when
+    `now` is before the reading (a clock stepped back: nothing is admitted
+    until it passes the reading again; api_proxy dates a cost row no
+    earlier than the reading for the same reason)."""
     start, _ = period(path, now)
     left, read_at, _, _ = reading(path)
     check_clock(now, read_at)
