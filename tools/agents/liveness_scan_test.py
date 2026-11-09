@@ -184,9 +184,9 @@ class StaleTest(Fixture):
         self.assertEqual(first.fingerprint, later.fingerprint)
 
     def test_a_drainer_older_than_main_before_a_turn_is_expected(self):
-        # Every drainer reloads from main between turns: one that began
-        # before main changed heals at its next turn, so it is no stall
-        # until a turn has ended since the change.
+        # A drainer reloads from main before each batch of turns: one that
+        # began before main changed heals at its next batch, so it is no
+        # stall until a turn has ended with a result since the change.
         state = self.foreman()  # its last turn ended at 6000
         procs = [drainer(10, state, start=900.0)]
         self.assertEqual([], self.found(procs, "P2", mtime=7000.0))
