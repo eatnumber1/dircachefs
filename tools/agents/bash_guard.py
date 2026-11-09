@@ -19,6 +19,8 @@ See README.md in this directory for the hook configuration.
     rule-parallelism-and-budget heavy Bazel outside bazel_gate.py
     rule-no-bash-bazel-cache  a command that names a path under ~/.cache/bazel
                               or a bazel-testlogs component
+    rule-no-direct-test-run   a test run outside Bazel: a *_test script or
+                              binary, pytest, python -m unittest
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
