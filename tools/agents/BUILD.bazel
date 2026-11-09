@@ -489,6 +489,16 @@ py_test(
     ],
 )
 
+# Test helpers that attack a gate (F797); the test uses toy gates that fail
+# open in the ways the api-audit found.
+py_test(
+    name = "gate_adversary_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["gate_adversary_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # The Anthropic API credit: the cost of each of our API runs, summed over the
 # promotional credit's window, as the Console reports it. The test reaches no
 # network.
