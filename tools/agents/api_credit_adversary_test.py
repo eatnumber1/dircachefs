@@ -113,5 +113,47 @@ class ClockTest(LedgerTest):
                     refusal=api_credit.CreditError)
 
 
+    def test_unread_counts_from_the_confirmed_reading_not_the_latest(self):
+        # A cost ten minutes before a reading leaves it unconfirmed, so the
+        # unread count runs from the earlier reading: a clock between the
+        # two is fine for it and not for remaining_micro.
+        confirmed = self.READ_AT - datetime.timedelta(hours=2)
+        api_credit.record_reading(
+            self.ledger, *self.WINDOW, 150_000_000, confirmed)
+        api_credit.record(self.ledger,
+                          self.READ_AT - datetime.timedelta(minutes=10),
+                          "m", 1.0, "r")
+        api_credit.record_reading(
+            self.ledger, *self.WINDOW, 149_000_000, self.READ_AT)
+        self.assertEqual(api_credit.confirmed_at(self.ledger), confirmed)
+        recognised = {
+            "remaining_micro": ("at the reading", "one second after",
+                                "a day after"),
+            "unread_micro": ("one second before", "at the reading",
+                             "one second after", "a day after"),
+        }
+        for gate_name in ("remaining_micro", "unread_micro"):
+            with self.subTest(gate_name):
+                box = {"now": at("2026-11-08T14:00:00Z")}
+
+                def gate(gate_name=gate_name, box=box):
+                    getattr(api_credit, gate_name)(self.ledger, box["now"])
+                    return True
+
+                mutations = [(name, lambda t=when: box.update(now=t))
+                             for name, when
+                             in gate_adversary.clock_steps(self.READ_AT)]
+                before = confirmed - datetime.timedelta(seconds=1)
+                mutations.append(
+                    ("a second before the confirmed reading",
+                     lambda before=before: box.update(now=before)))
+                gate_adversary.assert_fails_closed(
+                    self, gate,
+                    lambda box=box: box.update(
+                        now=at("2026-11-08T14:00:00Z")),
+                    mutations, recognised=recognised[gate_name],
+                    refusal=api_credit.CreditError)
+
+
 if __name__ == "__main__":
     unittest.main()

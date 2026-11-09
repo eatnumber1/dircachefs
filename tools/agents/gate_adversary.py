@@ -3,12 +3,12 @@
 
 A gate is a function that admits or refuses: it returns a truthy value to
 admit, a falsy one to refuse, or raises its own refusal type. The api-audit
-(F794) found gates that failed open in three ways: a marker checked by its
-existence (a directory, a FIFO or a hard link passes), a constant checked
-only against None (a wrong type passes), and a refusal reason nobody handled
-(it fell through to an admission). A gate that crashes with any other
-exception fails open too, because a crashing PreToolUse hook lets the call
-through, so that counts as a failure here.
+of the API credit gates found gates that failed open in three ways: a
+marker checked by its existence (a directory, a FIFO or a hard link passes),
+a constant checked only against None (a wrong type passes), and a refusal
+reason nobody handled (it fell through to an admission). A gate that
+crashes with any other exception fails open too, because a crashing
+PreToolUse hook lets the call through, so that counts as a failure here.
 
 assert_fails_closed takes a state that is admitted and every mutation of it
 the caller generates, and requires the gate to refuse each one that the
@@ -56,14 +56,15 @@ def attempt(gate, refusal):
 
 
 def assert_fails_closed(test, gate, admit, mutations, recognised=(),
-                        refusal=Exception):
+                        refusal=()):
     """Fail `test` unless `gate` refuses every mutation.
 
     `admit()` puts the state into one the gate admits; `mutations` is a
     list of (name, mutate) pairs, `mutate()` changing that state; `gate()`
     reads the state. A mutation named in `recognised` is one the gate
     explicitly accepts and must still admit. Any exception other than
-    `refusal` is a failure, not a refusal. Every failure is listed in one
+    `refusal` (an exception type or a tuple of them; none by default) is a
+    failure, not a refusal. Every failure is listed in one
     message, by mutation name."""
     admit()
     got = attempt(gate, refusal)
@@ -94,7 +95,8 @@ def assert_reasons_handled(test, handler, reasons, known, refusal=()):
     """Fail `test` unless `handler` refuses every reason in `reasons` (the
     ones the gate emits) and every reason invented here that is not in
     `known`. `handler(reason)` returns truthy to admit; an exception that
-    is not `refusal` is a failure."""
+    is not `refusal` is a failure. F798 applies it to the proxy's
+    real handling of admissible's reasons."""
     failures = []
     for reason in tuple(reasons) + tuple(
             r for r in UNKNOWN_REASONS if r not in known):
