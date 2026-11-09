@@ -1138,21 +1138,46 @@ TEST(ExitFactsTest, AKilledProcessReleasesItsFilesNewestFirst) {
 // What a sync point relies on (dcfs/backing.cc, SyncfsMadeDurable): an ext4
 // that stopped fails fsync, and its syncfs fails from Linux 6.13 on but
 // succeeds on 6.12. The ext4 is the test's own (test/qemu/BUILD.bazel,
-// kernel_facts_test_*: vdc), mounted errors=remount-ro and stopped by an error,
-// through ext4's sysfs trigger of ext4_error (trigger_test_error). Under that
-// option ext4_handle_error stops it: 6.12 sets the shutdown flag
-// FS_IOC_SHUTDOWN sets (fs/ext4/super.c:703-704 at v6.12), 6.15 and later
-// emergency_ro. ext4_sync_file then fails first thing: EIO for the shutdown
-// flag at v6.12 (fs/ext4/fsync.c:135-136), ext4_emergency_state's EIO or
-// EROFS now. Lines of the newest code are Linux v7.3-rc7's: the trigger
-// fs/ext4/sysfs.c:118 (117 at v6.12), emergency_ro fs/ext4/super.c:748,
-// fs/ext4/fsync.c:134-136, fs/ext4/ext4.h:2434-2441.
+// kernel_facts_test_ext4 and _btrfs: vdc), mounted errors=remount-ro and
+// stopped by an error, through ext4's sysfs trigger of ext4_error
+// (trigger_test_error). Under that option ext4_handle_error stops it: 6.12 sets
+// the shutdown flag FS_IOC_SHUTDOWN sets (fs/ext4/super.c:703-704 at
+// v6.12), 6.15 and later emergency_ro. ext4_sync_file then fails first thing:
+// EIO for the shutdown flag at v6.12 (fs/ext4/fsync.c:135-136),
+// ext4_emergency_state's EIO or EROFS now. Lines of the newest code are Linux
+// v7.3-rc7's: the trigger fs/ext4/sysfs.c:118 (117 at v6.12), emergency_ro
+// fs/ext4/super.c:748, fs/ext4/fsync.c:134-136, fs/ext4/ext4.h:2434-2441.
 // ---------------------------------------------------------------------------
+
+// Whether the block device holds a filesystem whose superblock has `magic` at
+// `offset`: vdc is ext4 in two kernel_facts_test_* variants and xfs in the
+// third (a microvm guest has no device left for a second one), and each test
+// of it skips where vdc is not its filesystem.
+bool DeviceHasMagic(std::string_view device, off_t offset,
+                    std::string_view magic) {
+  absl::StatusOr<FileDescriptor> fd =
+      backing::Openat(DirFd::Cwd(), device, O_RDONLY);
+  if (!fd.ok()) return false;
+  std::string buf(magic.size(), '\0');
+  absl::StatusOr<size_t> n =
+      backing::Pread(*fd, buf.data(), buf.size(), offset);
+  return n.ok() && *n == buf.size() && buf == magic;
+}
+
+// The ext4 magic 0xEF53, little-endian, at s_magic: 56 bytes into the
+// superblock, which starts 1024 bytes in.
+constexpr off_t kExt4MagicOffset = 1024 + 56;
+
+bool VdcIsExt4() {
+  return DeviceHasMagic("/dev/vdc", kExt4MagicOffset,
+                        std::string_view("\x53\xEF", 2));
+}
 
 // The ext4 on vdc, mounted, and its root open.
 class StoppedExt4FactsTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    if (!VdcIsExt4()) GTEST_SKIP() << "vdc is not ext4 in this variant";
     ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
                                            TestTmp(), "/stopped_XXXXXX")));
     ASSERT_THAT(backing::Mount("/dev/vdc", mount_point_, "ext4", 0,
@@ -1217,20 +1242,23 @@ TEST_F(StoppedExt4FactsTest, SyncfsFailsFromLinux6Point13On) {
 // v7.3-rc7, 2899-2900 at v6.18, 2920-2921 at v6.12; -EIO at its out_error). So
 // syncfs on a shut-down xfs fails on every kernel from 5.17, the floor's 6.12
 // included. The xfs is the test's own (test/qemu/BUILD.bazel,
-// kernel_facts_test_*: vdd), shut down by `testutil shutdown nologflush`
+// kernel_facts_test_xfs: vdc), shut down by `testutil shutdown nologflush`
 // (tools/testutil.c:cmd_shutdown, FS_IOC_SHUTDOWN, the ioctl xfs has as
 // XFS_IOC_GOINGDOWN).
 // ---------------------------------------------------------------------------
 
 constexpr char kTestutil[] = "/test/data/testutil";
 
-// The xfs on vdd, mounted, and its root open.
+// The xfs on vdc, mounted, and its root open.
 class ShutDownXfsFactsTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    if (!DeviceHasMagic("/dev/vdc", 0, "XFSB")) {
+      GTEST_SKIP() << "vdc is not xfs in this variant";
+    }
     ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
                                            TestTmp(), "/shutdown_XXXXXX")));
-    ASSERT_THAT(backing::Mount("/dev/vdd", mount_point_, "xfs", 0, nullptr),
+    ASSERT_THAT(backing::Mount("/dev/vdc", mount_point_, "xfs", 0, nullptr),
                 IsOk());
     mounted_ = true;
     ASSERT_OK_AND_ASSIGN(root_, backing::Openat(DirFd::Cwd(), mount_point_,

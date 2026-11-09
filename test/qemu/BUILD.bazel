@@ -1629,12 +1629,12 @@ cc_library(
     dcfs = True,
     # testutil: ShutDownXfsFactsTest shuts the xfs down with it.
     data = ["//tools:testutil"],
-    # vdc: the ext4 StoppedExt4FactsTest stops; vdd: the xfs
-    # ShutDownXfsFactsTest shuts down.
+    # vdc: the ext4 StoppedExt4FactsTest stops, and in the xfs variant the
+    # xfs ShutDownXfsFactsTest shuts down (each test skips where vdc is not
+    # its filesystem); a fifth disk would exceed the 4 virtio-mmio devices.
     disks = [
         ("vdb", fstype, "320M"),
-        ("vdc", "ext4", "32M"),
-        ("vdd", "xfs", "320M"),
+        ("vdc", "xfs", "320M") if fstype == "xfs" else ("vdc", "ext4", "32M"),
     ],
     deps = [
         ":kernel_facts_lib",
