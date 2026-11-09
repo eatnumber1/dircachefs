@@ -1156,6 +1156,18 @@ py_test(
     deps = [":bash_guard_lib"],
 )
 
+py_test(
+    name = "bash_guard_adversary_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["bash_guard_adversary_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":bash_guard_lib",
+        ":gate_adversary_lib",
+    ],
+)
+
 # Fake main checkout and lane clone for the lane script tests.
 py_library(
     name = "lane_fixture",
