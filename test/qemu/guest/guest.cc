@@ -406,6 +406,11 @@ absl::StatusOr<uint64_t> SectorsRead(std::string_view device) {
   return sectors;
 }
 
+absl::StatusOr<uint64_t> CgroupReadRequests(std::string_view, unsigned,
+                                            unsigned) {
+  return absl::UnimplementedError("not yet");
+}
+
 namespace {
 
 absl::Status DropCaches(std::string_view backing_dir) {

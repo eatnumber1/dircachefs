@@ -158,6 +158,14 @@ absl::Status CompareTrees(std::string_view a, std::string_view b);
 // /sys/class/block is another device, guest/lib.sh `block_sysfs`).
 absl::StatusOr<uint64_t> SectorsRead(std::string_view device);
 
+// The read requests ("rios") that the tasks of a cgroup issued to the block
+// device major:minor, from the text of the cgroup's io.stat (one line per
+// device: "8:16 rbytes=.. wbytes=.. rios=.. wios=.. dbytes=.. dios=.."); 0
+// when the device has no line (nothing of the cgroup has touched it yet).
+// Error if a line of the device has no rios field.
+absl::StatusOr<uint64_t> CgroupReadRequests(std::string_view io_stat,
+                                            unsigned major, unsigned minor);
+
 // What guest/lib.sh `drop_caches_quiesced` does for the filesystem holding
 // `backing_dir`: sync, drop the kernel's caches, freeze and thaw the
 // filesystem (xfs finishes its deferred inode inactivation then, which would

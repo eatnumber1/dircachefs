@@ -200,6 +200,33 @@ TEST_F(CompareTreesTest, AMissingFileFails) {
               StatusIs(absl::StatusCode::kInternal, HasSubstr("< ./f f 3")));
 }
 
+constexpr std::string_view kIoStat =
+    "8:0 rbytes=4096 wbytes=0 rios=1 wios=0 dbytes=0 dios=0\n"
+    "8:16 rbytes=20480 wbytes=8192 rios=5 wios=2 dbytes=0 dios=0\n"
+    "254:0 rbytes=1 wbytes=1 rios=9 wios=9 dbytes=0 dios=0\n";
+
+TEST(CgroupReadRequestsTest, ReadsTheRiosOfTheDevicesLine) {
+  EXPECT_THAT(CgroupReadRequests(kIoStat, 8, 16), IsOkAndHolds(5));
+  EXPECT_THAT(CgroupReadRequests(kIoStat, 8, 0), IsOkAndHolds(1));
+  EXPECT_THAT(CgroupReadRequests(kIoStat, 254, 0), IsOkAndHolds(9));
+}
+
+TEST(CgroupReadRequestsTest, ADeviceWithNoLineHasIssuedNone) {
+  EXPECT_THAT(CgroupReadRequests(kIoStat, 8, 32), IsOkAndHolds(0));
+  EXPECT_THAT(CgroupReadRequests("", 8, 16), IsOkAndHolds(0));
+}
+
+TEST(CgroupReadRequestsTest, TheMinorNumberIsNotAPrefixMatch) {
+  EXPECT_THAT(
+      CgroupReadRequests("8:160 rbytes=0 wbytes=0 rios=7 wios=0\n", 8, 16),
+      IsOkAndHolds(0));
+}
+
+TEST(CgroupReadRequestsTest, ALineWithoutRiosIsAnError) {
+  EXPECT_THAT(CgroupReadRequests("8:16 rbytes=0 wbytes=0\n", 8, 16),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("rios")));
+}
+
 TEST(ExpectSameAsBackingTest, EqualAnswersPass) {
   ExpectSameAsBacking("nlink=0", "nlink=0");
 }
