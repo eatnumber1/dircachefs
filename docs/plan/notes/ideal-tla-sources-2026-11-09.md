@@ -206,9 +206,10 @@ clause of each lemma), and "the condition" is the clause of the operation's
   - `ENOENT` when the source resolves to nothing
     (`fs_spec/src/t_fs_spec.lem_cppo:3529`, "no src file;
     posix/rename.md ENOENT:1"); also when the destination resolves to
-    nothing and ends in a slash and the source is a file, on Linux or
-    FreeBSD (`:3552-3561`), and when the destination's parent is the root
-    and the source is a directory (`:3649-3650`, `ENOTEMPTY` **or**
+    nothing and ends in a slash and the source is a file, on macOS (when
+    the path is not a symlink) and FreeBSD only (`:3552-3561`, guard
+    `:3559`); on Linux that case is `ENOTDIR` (`:3544`); and when the
+    destination's parent is the root and the source is a directory (`:3649-3650`, `ENOTEMPTY` **or**
     `EEXIST`).
   - `EISDIR` when the source is a file and the destination is a directory
     (`:3542`, "renaming files into non-files"; `posix/rename.md EISDIR:1`).
@@ -230,8 +231,9 @@ clause of each lemma), and "the condition" is the clause of the operation's
     (`:3592-3598`); `EISDIR` on macOS and FreeBSD in the same case. On
     Linux the rename of the root answers `EBUSY`.
   - `EACCES` and `EPERM` from the permission checks (`:3662-3699`).
-- **Nondeterminism**: the `ENOTEMPTY`/`EEXIST` pair above; the `fsm_choice`
-  in `fsop_rename` is only for macOS path mapping, not Linux's.
+- **Nondeterminism**: the `ENOTEMPTY`/`EEXIST` pair above. `fsop_rename`
+  (`:3787-3795`) has no `fsm_choice`; its only arch branch is the macOS
+  path mapping, `mac_os_x_map_rpath` (`:3793`), which Linux does not take.
 
 ### 2.3 Unlink
 
@@ -282,7 +284,7 @@ create operation is a case of section 2.10.
   - `ENOENT` when the path's resolution failed with `ENOTDIR`
     (`:2852-2853`, "posix/mkdir.md ENOENT:4; probable POSIX spec error").
   - `EEXIST` on Linux when the resolution failed with `ENOTDIR` and the
-    path resolved to something (`:2854-2855`, `tr/22`).
+    path resolved to something (`:2853`, `tr/22`).
   - `EACCES` from the permission check (`:2841`).
 - **Nondeterminism**: with an `RN_error` resolution, the model offers the
   resolution's own error, and sometimes `ENOENT` or `EEXIST` beside it.
@@ -582,7 +584,7 @@ either
 |---|---|---|
 | rename | `EBUSY` when the source is the root | `fs_spec/src/t_fs_spec.lem_cppo:3592-3598` |
 | rename | `ENOTDIR` when the source or the destination is a symlink with a trailing slash | `fs_spec/src/t_fs_spec.lem_cppo:3569-3573` |
-| rename | `ENOENT` when the destination resolves to nothing, ends in a slash, the source is a file, and the path is not a symlink | `fs_spec/src/t_fs_spec.lem_cppo:3552-3561` |
+| rename | `ENOTDIR` (not macOS/FreeBSD's `ENOENT`, `:3552-3561`) when the destination resolves to nothing, ends in a slash, and the source is a file | `fs_spec/src/t_fs_spec.lem_cppo:3544` |
 | rename | `ENOTDIR` when the source is a file, the destination is a directory and the destination ends in a slash | `fs_spec/src/t_fs_spec.lem_cppo:3564-3565` |
 | unlink | `ENOTDIR` when the path ends in a slash and resolves to nothing | `fs_spec/src/t_fs_spec.lem_cppo:4036` |
 | unlink | `EISDIR` (with `EPERM`) when the path is a directory | `fs_spec/src/t_fs_spec.lem_cppo:4037-4039` |
@@ -590,9 +592,9 @@ either
 | link | `ENOENT` when the destination ends in a slash | `fs_spec/src/t_fs_spec.lem_cppo:2764-2766` |
 | link | `ENOTDIR`/`EPERM`/`ENOENT` when the source is a symlink with a trailing slash | `fs_spec/src/t_fs_spec.lem_cppo:2775-2782` |
 | link | `EEXIST` when the resolution failed with `ENOTDIR` and the path resolved to something | `fs_spec/src/t_fs_spec.lem_cppo:2754-2757` |
-| mkdir | `EEXIST` when the resolution failed with `ENOTDIR` and the path resolved to something | `fs_spec/src/t_fs_spec.lem_cppo:2854-2855` |
+| mkdir | `EEXIST` when the resolution failed with `ENOTDIR` and the path resolved to something | `fs_spec/src/t_fs_spec.lem_cppo:2853` |
 | open | `EISDIR` when the path is a directory and `O_TRUNC` is given | `fs_spec/src/t_fs_spec.lem_cppo:3018-3020` |
-| open | `EISDIR` when the path is a directory and `O_CREAT` is given | `fs_spec/src/t_fs_spec.lem_cppo:3064-3065` |
+| open | `EISDIR` when the path is a directory and `O_CREAT` is given | `fs_spec/src/t_fs_spec.lem_cppo:3068` |
 | open | `ENOENT`/`ENOTDIR` when `O_CREAT` is given and the path ends in a slash (the destination resolves to nothing, or to an error) | `fs_spec/src/t_fs_spec.lem_cppo:3049-3051`, `:3066-3079` |
 | open | `ELOOP` when `O_NOFOLLOW` is given and the last component is a symlink (Linux's answer; FreeBSD's is `EMLINK`) | `fs_spec/src/t_fs_spec.lem_cppo:3040-3042` |
 | open | the model does **not** check that `O_EXCL` comes with `O_CREAT`, that `O_TRUNC` comes with a write mode, or that exactly one access mode is given: those checks are guarded by "not Linux" | `fs_spec/src/t_fs_spec.lem_cppo:2966-2994`, `:608-671` |
@@ -628,7 +630,7 @@ set has `ELOOP`, so it is in).
 | **`renameat2`'s `RENAME_NOREPLACE` and `RENAME_EXCHANGE`** | the model has plain `rename` only: `FS_RENAME of (res_name * res_name)` | `fs_spec/src/t_fs_spec.lem_cppo:785`, and `ty_fs_command_to_fsmonad` (`:4459-4474`) |
 | **`RENAME_WHITEOUT`** | nothing | as above |
 | **`O_TMPFILE`** | nothing | as above |
-| **`statx`, birth times** | `stat`/`lstat` only, with a `file_stats` record that has no birth time | `file_stats` (`fs_spec/src/t_fs_spec.lem_cppo:386-400`) |
+| **`statx`, birth times** | `stat`/`lstat` only, with a `ty_stats` record that has no birth time | `ty_stats` (`fs_spec/src/t_fs_spec.lem_cppo:378-391`) |
 | **`io_uring`** | nothing | the command set, as above |
 | **Hard links to a directory, links across directories** | linking a directory is unsupported: `arch_link_directories = false` and the model answers `EPERM` | `fs_spec/src/t_fs_spec.lem_cppo:919`, `:1519`, `:2783-2793` |
 | **`mmap`** | nothing | the command set, as above |
@@ -860,7 +862,7 @@ the ideal spec's state after that action equals what dcfs's reply says.
    lock)"). The slice split's a3 also says the cross-directory rename is
    12.16b/12.20's business.
 6. **`RENAME_EXCHANGE` and `RENAME_NOREPLACE`.** dcfs's model has them
-   (`formal/dcfs_base.tla:RenameFlags`), SibylFS does not (section 4). The
+   (`formal/dcfs_steps.tla:RenameFlags`), SibylFS does not (section 4). The
    ideal spec must either state them from dcfs's own model or leave them
    out; leaving them out means the mapping has no action to map them to,
    which is another refinement failure.
