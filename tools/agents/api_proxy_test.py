@@ -177,7 +177,7 @@ class ProxyCase(unittest.TestCase):
         proxy = api_proxy.Proxy(
             key_file=self.key, ledger=self.ledger, prices=prices,
             upstream=self.upstream, run=run, log_path=self.log,
-            now=lambda: now)
+            now=now if callable(now) else (lambda: now))
         proxy.start()
         self.addCleanup(proxy.stop)
         return proxy
@@ -1224,6 +1224,36 @@ class ReserveTest(ProxyCase):
         self.assertEqual(status, 403)
         self.assertIn("run limit", text)
         self.assertEqual(other_status, 200)
+
+    def test_a_cost_settled_with_the_clock_behind_the_reading_is_counted(
+            self):
+        # Opus high r10: the cost row is dated by the clock at the end of
+        # the request, and a clock stepped back since the reading dates it
+        # before it, where no count sees it.
+        reading = NOW + datetime.timedelta(hours=1)
+        self.set_credit(100.0, read_at=reading)
+        clock = [reading + datetime.timedelta(minutes=10)]
+        started, release = self.hold_upstream()
+        proxy = self.start(now=lambda: clock[0])
+        poster = threading.Thread(target=self.post, args=(proxy,))
+        poster.start()
+        started.wait()
+        clock[0] = reading - datetime.timedelta(minutes=10)
+        release.set()
+        poster.join()
+
+        later = reading + datetime.timedelta(minutes=20)
+        poisoned = api_credit.poisoned(self.ledger)
+        self.assertTrue(poisoned or api_credit.remaining_micro(
+            self.ledger, later) < api_credit.reading(self.ledger)[0])
+
+    def test_a_clock_refusal_says_what_it_is(self):
+        self.set_credit(100.0, read_at=NOW + datetime.timedelta(hours=1))
+        proxy = self.start(ceiling=None)
+
+        _, text = self.post(proxy)
+
+        self.assertIn("clock", text)
 
     def test_a_clock_behind_the_reading_is_refused(self):
         self.set_credit(100.0, read_at=NOW + datetime.timedelta(hours=1))

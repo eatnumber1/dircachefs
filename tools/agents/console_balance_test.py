@@ -377,7 +377,6 @@ class RecordTest(unittest.TestCase):
         self.assertFalse(os.path.exists(
             self.ledger + api_credit.WINDOW_SUFFIX))
 
-
     def test_a_failed_reading_write_leaves_the_previous_window(self):
         before = (datetime.datetime(2026, 10, 1,
                                     tzinfo=datetime.timezone.utc),
