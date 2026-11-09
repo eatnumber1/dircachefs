@@ -215,7 +215,7 @@ class LiveBoundaryTest(unittest.TestCase):
 class MeasuredTest(unittest.TestCase):
     """Admission is closed until LAG_SETTLE_SECONDS is measured (Lamport,
     2026-11-08: the margin rests on it, so a forgotten follow-up must fail
-    closed), save for the one measurement run, marked by a file."""
+    closed), save for a measurement run, marked by a file."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

@@ -1875,9 +1875,9 @@ recent, none in flight, no orphan): the first assumption is that the Console
 is current by then, and `LAG_SETTLE_SECONDS` (120) is at least twice the lag of
 the one live sample, 9 s (2026-11-09; `LAG_SEEN_SECONDS`). The second
 assumption is that the wall clock tracks real time: a forward step longer than
-`LAG_SETTLE_SECONDS` less the Console's lag (at least half of it, as the lag is
-held to at most half) would confirm a reading too soon, and followups row F794
-closes it before `LAG_SETTLE_MEASURED` is set. While
+`LAG_SETTLE_SECONDS` less the Console's lag (a difference of at least half of
+it, since the lag is held to at most half) would confirm a reading too soon,
+and followups row F794 closes it before `LAG_SETTLE_MEASURED` is set. While
 `api_credit.LAG_SETTLE_MEASURED` is
 `None`, `api_credit.admissible` refuses every charged `api/` request ("api/ is
 closed") unless the empty file `ledger.jsonl.measuring` exists, which is

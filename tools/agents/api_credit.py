@@ -58,10 +58,10 @@ before it (`quiet`: no cost or reservation that recent, none in flight, no
 orphan; a row dated in the future keeps it false until its date), and the
 margin is valid only if the Console is current by then, and that the wall
 clock tracks real time (a forward step longer than LAG_SETTLE_SECONDS less the
-Console's lag, which is at least half of it as the lag is held to at most half,
-between the last row and a reading would confirm it too soon: the second
-assumption, open until the clock item of followups row F794 is closed, before
-LAG_SETTLE_MEASURED is set).
+Console's lag, a difference of at least half of LAG_SETTLE_SECONDS since the
+lag is held to at most half, between the last row and a reading would confirm
+it too soon: the second assumption, open until the clock item of followups row
+F794 is closed, before LAG_SETTLE_MEASURED is set).
 Every reading, in any window, is floored and confirmed by that rule alone:
 the floor counts from the last confirmed reading, never above it less the
 costs the ledger records since (a bound row's reserve is added back once,
@@ -79,13 +79,13 @@ quiet, and the unread limit then refuses until one is (run
 `console_balance.py read --record` after a pause). If the Console lags
 longer than LAG_SETTLE_SECONDS the bound rows' add-back is not bounded by
 the margin (the model check shows the overdraw), so nothing may be admitted
-until the lag is measured: LAG_SETTLE_MEASURED is None until a follow-up
-sets it with LAG_SETTLE_SECONDS, from live readings against known spend, at
-least twice the worst lag seen, with the date; `admissible` refuses while it
-is None unless ledger.jsonl.measuring exists, which the maintainer makes for
-that one run (unmeasured_text). The model check (api_credit_model_test.py)
-drives this code against a Console that lags by up to half of
-LAG_SETTLE_SECONDS.
+until the lag is measured: LAG_SETTLE_MEASURED is None until the follow-up
+commit that sets it (the date), once F794 is closed and its samples are in,
+with LAG_SETTLE_SECONDS at least twice LAG_SEEN_SECONDS; `admissible` refuses
+while it is None unless ledger.jsonl.measuring exists, which the maintainer
+makes for a measurement run (unmeasured_text). The model check
+(api_credit_model_test.py) drives this code against a Console that lags by up
+to half of LAG_SETTLE_SECONDS.
 RUN_MAX_MICRO is enforced too: a request that would take its run past it is
 refused (403, "run limit"). RUN_MAX_MICRO and MISPRICE are chosen, not
 measured: the runs so far cost $0.11 to $0.63, and the three real calls
@@ -491,7 +491,7 @@ def unmeasured_text(path):
             % (marker, MEASURING_MAX_SECONDS // 3600))
     return (
         "api/ is closed: LAG_SETTLE_SECONDS (api_credit.py) is not measured "
-        "yet, and the credit's margin rests on it. For the one measurement "
+        "yet, and the credit's margin rests on it. For a measurement "
         "run, create the empty file %s, read the Console every minute with "
         "`console_balance.py read --record` for the length of the lag, then "
         "compare LAG_SEEN_SECONDS and LAG_SETTLE_SECONDS (at least twice "

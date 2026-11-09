@@ -50,12 +50,12 @@ START = datetime.datetime(2026, 11, 7, 1, 0, 0, tzinfo=UTC)
 END = datetime.datetime(2026, 12, 10, tzinfo=UTC)
 MODEL = "claude-opus-5-5"
 CENT = api_credit.CENT_MICRO
-# The Console shows all spend older than this many seconds: half of
-# LAG_SETTLE_SECONDS, the headroom api_credit.py states for its one
-# assumption about the Console.
 # The scale the world's steps (seconds to minutes) are laid out on; the live
 # value is run by LiveValueTest.
 MODEL_SETTLE = 1800
+# The Console shows all spend older than this many seconds: half of the
+# settle time, the headroom api_credit.py states for its one assumption
+# about the Console.
 LAG_SECONDS = MODEL_SETTLE // 2
 # Each sequence does more than before (requests left in flight, orphans), so
 # there are fewer of them to keep the test inside its timeout.
@@ -305,11 +305,15 @@ class LiveValueTest(unittest.TestCase):
 
     def test_the_balance_never_goes_below_zero_at_the_live_value(self):
         lag = api_credit.LAG_SETTLE_SECONDS // 2
+        admitted = 0
         for seed in range(self.SEQUENCES):
             world, failure = play(seed, lag)
             if failure:
                 self.fail("seed %d: %s\n%s" % (
                     seed, failure, "\n".join(world.trace[-25:])))
+            admitted += world.keys
+        # Not vacuous: requests were admitted and settled.
+        self.assertGreater(admitted, self.SEQUENCES)
 
 
 class ContractTest(unittest.TestCase):
