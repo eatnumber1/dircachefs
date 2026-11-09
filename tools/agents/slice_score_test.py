@@ -136,6 +136,69 @@ class ScoreTest(unittest.TestCase):
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         self.assertEqual(result["tests"].hits, 1)
 
+    def test_a_verdict_under_a_bare_heading_beats_the_quoted_brief(self):
+        # MiniMax-M3 on corpus-3 k01 (F793): its reasoning quotes the brief,
+        # then the answer gives the verdict on a line below its heading.
+        self.worker("m-clean-correctness", "k01",
+                    'The task says: "VERDICT: MERGE, or FIX when any finding '
+                    'is a blocker or a should-fix."\n'
+                    "## 1. VERDICT\n\n**FIX**\n\n## 2. FINDINGS\n\n```\n"
+                    "should  | dcfs/escape.cc:18  | a placeholder\n```\n")
+        result, err = self.score([other("k01", "correctness", "clean")])
+        s = result["correctness"]
+        self.assertEqual((s.alarms, s.cleans, s.unanswered), (1, 1, 0))
+        self.assertIn("k01\tdcfs/escape.cc:18", err)
+
+    def test_a_verdict_under_a_bare_heading_keeps_its_findings(self):
+        # DeepSeek v4 pro on corpus-3 s04: the verdict line also explains.
+        self.worker("m", "s04",
+                    "## 1. VERDICT\n\n**FIX** - the guard is a no-op.\n\n"
+                    "## 2. FINDINGS\nblocker | a.py:3 | no timeout\n")
+        result, _ = self.score([pos("s04", "tests", r"a\.py", "timeout")])
+        s = result["tests"]
+        self.assertEqual((s.hits, s.positives, s.unanswered), (1, 1, 0))
+
+    def test_a_bare_heading_naming_no_verdict_is_unanswered(self):
+        # A heading with no verdict after it never falls back to a verdict
+        # quoted before it.
+        self.worker("m-clean-tests", "k02",
+                    "the brief says VERDICT: MERGE, or FIX\n"
+                    "## 1. VERDICT\n\nI could not decide.\n")
+        result, _ = self.score([other("k02", "tests", "clean")])
+        s = result["tests"]
+        self.assertEqual((s.cleans, s.unanswered), (0, 1))
+
+    def test_a_bare_heading_on_the_last_line_is_unanswered(self):
+        # An answer cut off after its heading.
+        self.worker("m-clean-tests", "k03",
+                    "the brief says VERDICT: MERGE, or FIX\n## 1. VERDICT\n")
+        result, _ = self.score([other("k03", "tests", "clean")])
+        s = result["tests"]
+        self.assertEqual((s.cleans, s.unanswered), (0, 1))
+
+    def test_a_bare_heading_over_a_verdict_line_keeps_the_findings_above(self):
+        # The heading names no verdict, the line under it does: that line is
+        # the closing verdict, and the findings before it count.
+        self.worker("m", "c10",
+                    "should | a.py:3 | no timeout\n## VERDICT\nVERDICT: FIX\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.py", "timeout")])
+        self.assertEqual(result["tests"].hits, 1)
+
+    def test_a_verdict_heading_in_any_case_beats_the_quoted_brief(self):
+        self.worker("m-clean-tests", "k04",
+                    "the brief says VERDICT: MERGE, or FIX\n"
+                    "## Verdict\n\n**Fix**\n\nshould | a.py:3 | pedantry\n")
+        result, _ = self.score([other("k04", "tests", "clean")])
+        s = result["tests"]
+        self.assertEqual((s.alarms, s.cleans, s.unanswered), (1, 1, 0))
+
+    def test_a_verdict_in_a_code_fence_under_its_heading_is_read(self):
+        self.worker("m-clean-tests", "k05",
+                    "## 1. VERDICT\n```\nFIX\n```\nshould | a.py:3 | x\n")
+        result, _ = self.score([other("k05", "tests", "clean")])
+        s = result["tests"]
+        self.assertEqual((s.alarms, s.cleans, s.unanswered), (1, 1, 0))
+
     def test_a_nit_naming_the_keyed_defect_is_not_a_hit(self):
         self.worker("m", "c02", FIX + "nit | a.py:3 | checks only Traceback\n")
         result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
