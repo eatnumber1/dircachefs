@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# The coordinators whose turns are deciding by role (admission.py check
+# --deciding): a turn of one passes the burn check whatever its messages say,
+# and never the ceiling. Names are the efforts roster's
+# (docs/plan/efforts/README.md). Source: Main, 2026-11-09 (msg 226): Hamming's
+# whole job is review and land traffic, deciding by design, yet his turns were
+# deferred between bursts, and every land waited until Main woke him.
+deciding = ["Hamming"]

@@ -15,7 +15,9 @@ for a Claude coordinator, with `--deciding` when a message of the batch is
 deciding (is_deciding): it starts with "[deciding] " (a call with
 `--deciding` puts it there), or its first non-blank line starts, in any case,
 with one of DECIDING_FORMS (what the foremen send to ask for a land or a
-review). A refused batch stays queued; the
+review), after an optional "Name (role): ", or has the word GATE there; or
+the coordinator is deciding by role (config/coordinator_roles.toml). A
+refused batch stays queued; the
 drainer writes STATE.deferred (the reason and the time), reports it once in
 STATE.drain.log and ends. The next ask is a new message or a sweep (a call
 with no message), which `dashboard_lanes.py sweep-deferred` makes after each
@@ -85,11 +87,13 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import foreman  # noqa: E402
 import liveness_scan  # noqa: E402
+import tell  # noqa: E402
 import wake_orchestrator  # noqa: E402
 
 
@@ -110,6 +114,17 @@ DECIDING = "[deciding] "
 # line counts, so a report that mentions them further down is not deciding.
 DECIDING_FORMS = ("gate:", "ready for", "review request:", "land request:",
                   "land order:")
+# A message may start with "Name (role): " before its form (Main, msg 225:
+# "Hoare (tests): GATE for the rows-only branch").
+SENDER_PREFIX = re.compile(r"^[A-Za-z][A-Za-z-]*(?: \([^)]*\))?:\s*")
+# "GATE" as a word, in capitals, anywhere in the first line.
+GATE_WORD = re.compile(r"\bGATE\b")
+# The coordinators that are deciding by role, and where: a coordinator named
+# there always passes the burn check, never the ceiling (Main, 2026-11-09).
+DEFAULT_ROLES = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "config",
+    "coordinator_roles.toml")
+DEFAULT_EFFORTS = tell.DEFAULT_EFFORTS
 # The command that judges a turn; DCFS_ADMISSION_CMD overrides it.
 DEFAULT_ADMISSION = shlex.join([
     sys.executable, "-I",
@@ -814,8 +829,31 @@ def is_deciding(text):
     non-blank line starts with one of DECIDING_FORMS."""
     if text.startswith(DECIDING):
         return True
-    first = text.lstrip().split("\n", 1)[0].lower()
-    return first.startswith(DECIDING_FORMS)
+    line = text.lstrip().split("\n", 1)[0]
+    if GATE_WORD.search(line):
+        return True
+    return SENDER_PREFIX.sub("", line, count=1).lower().startswith(
+        DECIDING_FORMS) or line.lower().startswith(DECIDING_FORMS)
+
+
+def deciding_by_role(state_path, roles=None, efforts=None):
+    """Whether the coordinator whose session file is `state_path`
+    (foreman-N.session.json) is named in the roles table as deciding: its
+    name is the one the efforts roster gives foreman N. A file, a table or a
+    roster that cannot be read, or a state file with no foreman number, is
+    not deciding: the role only widens what a coordinator may do."""
+    match = re.match(r"foreman-(\d+)\.", os.path.basename(state_path))
+    if not match:
+        return False
+    try:
+        with open(roles or DEFAULT_ROLES, "rb") as f:
+            deciding = {n.lower() for n in tomllib.load(f).get("deciding", [])}
+        with open(efforts or DEFAULT_EFFORTS, encoding="utf-8") as f:
+            names = tell.foremen(f.read())
+    except (OSError, ValueError):
+        return False
+    return any(deciding_name in deciding and number == int(match.group(1))
+               for deciding_name, number in names.items())
 
 
 def admission_refusal(files, state, names, environ):
@@ -824,7 +862,7 @@ def admission_refusal(files, state, names, environ):
     message is deciding (is_deciding). A model of no pool is admitted. A command
     that cannot run, does not answer in time or exits 0 without
     `admitted: M` is no answer, and refuses (the drainer fails closed)."""
-    deciding = False
+    deciding = deciding_by_role(files.state)
     for name in names:
         with open(os.path.join(files.inbox, name), encoding="utf-8",
                   errors="surrogateescape") as f:

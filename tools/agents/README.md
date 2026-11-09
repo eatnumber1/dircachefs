@@ -3073,12 +3073,17 @@ python3 -I tools/agents/foreman_session.py [--deciding] STATE [MESSAGE]
   and verdicts, and Main, pass it), or its first non-blank line starts, in any
   case, with one of `DECIDING_FORMS` (`gate:`, `ready for`, `review request:`,
   `land request:`, `land order:`: what the foremen send by hand to ask for a
-  land or a review). The same words further down a message do not count. A
-  refused batch, or an admission that gives no answer, stays queued: the
-  drainer writes `STATE.deferred` (`{"reason", "at"}`), reports the reason
-  once in `STATE.drain.log` and ends. The turn starts at the next ask that
-  admits it, which removes `STATE.deferred`: a new message, or a sweep (a call
-  with no message). The model is `formal/foreman_inbox.tla` (`Defer`,
+  land or a review), after an optional `Name (role): ` before the form, or
+  has `GATE` as a capitalised word anywhere in that line. The same words
+  further down a message do not count. A coordinator named in
+  `config/coordinator_roles.toml` (`deciding`, by the efforts roster's name
+  for its `foreman-N.session.json`; Hamming, whose whole traffic is reviews
+  and lands) asks as deciding for every turn: it passes the burn check, never
+  the ceiling. A refused batch, or an admission that gives no answer, stays
+  queued: the drainer writes `STATE.deferred` (`{"reason", "at"}`), reports
+  the reason once in `STATE.drain.log` and ends. The turn starts at the next
+  ask that admits it, which removes `STATE.deferred`: a new message, or a
+  sweep (a call with no message). The model is `formal/foreman_inbox.tla` (`Defer`,
   `Reading`, `WakeDeferred`, `DeferredIsWoken`; the known bug
   `noReadingWake`).
 - The backend is chosen once, on the first call, from the model name as
