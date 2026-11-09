@@ -114,7 +114,6 @@ import fcntl
 import json
 import math
 import os
-import re
 import stat
 import sys
 import tempfile
@@ -375,6 +374,7 @@ def remaining_micro(path, now):
     CreditError when no reading falls in the window `now` is in."""
     start, _ = period(path, now)
     left, read_at, _, _ = reading(path)
+    check_clock(now, read_at)
     if read_at < start:
         raise CreditError(
             "no Console reading is recorded for the credit's current "
@@ -391,7 +391,19 @@ def unread_micro(path, now):
     It is more than remaining_micro takes off, which counts from the
     reading itself. CreditError as for remaining_micro."""
     start, _ = period(path, now)
-    return held_since(path, confirmed_at(path), start)
+    confirmed = confirmed_at(path)
+    check_clock(now, confirmed)
+    return held_since(path, confirmed, start)
+
+
+def check_clock(now, since):
+    """CreditError if `now` is before `since`, a reading's time: a clock
+    stepped back by D dates the next D of costs before the reading, where
+    no count sees them, so nothing is admitted until it catches up."""
+    if now < since:
+        raise CreditError(
+            "the clock (%s) is behind the Console reading it counts from "
+            "(%s)" % (format_time(now), format_time(since)))
 
 
 def held_since(path, since, start):
@@ -425,22 +437,27 @@ def measured(path):
     """True if admission is open on the ledger `path`: LAG_SETTLE_MEASURED
     is a date (anything else, a wrong type included, is not a
     measurement), or a measurement run's marker is fresh."""
-    if (isinstance(LAG_SETTLE_MEASURED, str)
-            and re.fullmatch(r"\d{4}-\d{2}-\d{2}", LAG_SETTLE_MEASURED)):
-        return True
+    if isinstance(LAG_SETTLE_MEASURED, str):
+        try:
+            datetime.datetime.strptime(LAG_SETTLE_MEASURED, "%Y-%m-%d")
+        except ValueError:
+            pass
+        else:
+            return True
     age = marker_age(path)
     return age is not None and 0 <= age <= MEASURING_MAX_SECONDS
 
 
 def marker_age(path):
     """Seconds since the measuring marker beside `path` was made (negative
-    for one dated in the future), or None if there is no regular file: a
-    symlink would stay fresh whatever it points to."""
+    for one dated in the future), or None if there is no regular file with
+    one link: a symlink or a hard link to the ledger would stay fresh with
+    every append."""
     try:
         made = os.lstat(path + MEASURING_SUFFIX)
     except OSError:
         return None
-    if not stat.S_ISREG(made.st_mode):
+    if not stat.S_ISREG(made.st_mode) or made.st_nlink != 1:
         return None
     return time.time() - made.st_mtime
 
@@ -453,8 +470,8 @@ def unmeasured_text(path):
         return (
             "api/ is closed: the measuring marker %s is not valid (it "
             "expired, made more than %d hours ago, or is dated in the "
-            "future, or is not a regular file): remove it, and if the "
-            "measurement run is not finished make a fresh one "
+            "future, or is not a regular file with one link): remove it, "
+            "and if the measurement run is not finished make a fresh one "
             "(api_credit.py, LAG_SETTLE_SECONDS)"
             % (marker, MEASURING_MAX_SECONDS // 3600))
     return (

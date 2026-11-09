@@ -171,13 +171,13 @@ class ProxyCase(unittest.TestCase):
             f.write(text + "\n")
         os.chmod(self.key, 0o600)
 
-    def start(self, ceiling=None, prices=PRICES, run="run-1"):
+    def start(self, ceiling=None, prices=PRICES, run="run-1", now=NOW):
         if ceiling is not None:
             self.set_credit(ceiling)
         proxy = api_proxy.Proxy(
             key_file=self.key, ledger=self.ledger, prices=prices,
             upstream=self.upstream, run=run, log_path=self.log,
-            now=lambda: NOW)
+            now=lambda: now)
         proxy.start()
         self.addCleanup(proxy.stop)
         return proxy
@@ -1303,11 +1303,12 @@ class ReserveTest(ProxyCase):
         api_credit.record(self.ledger, NOW, "claude-opus-5-5",
                           limit / 1e6 - RESERVE / 2, "other-run")
         with mock.patch.object(api_credit, "UNREAD_MAX_MICRO", limit):
-            proxy = self.start(ceiling=100.0)
+            later = NOW + datetime.timedelta(
+                seconds=api_credit.LAG_SETTLE_SECONDS + 1)
+            proxy = self.start(ceiling=100.0, now=later)
             # The Console shows the cost: a confirmed reading.
             self.set_credit(100.0 - limit / 1e6 + RESERVE / 2,
-                            read_at=NOW + datetime.timedelta(
-                                seconds=api_credit.LAG_SETTLE_SECONDS + 1))
+                            read_at=later)
 
             status, _ = self.post(proxy)
 

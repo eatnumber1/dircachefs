@@ -302,7 +302,7 @@ class RemainingTest(unittest.TestCase):
         return api_credit.record_reading(
             self.ledger, *self.WINDOW, round(left_usd * 1e6), read_at)
 
-    def remaining(self, now=at("2026-11-08T13:00:00Z")):
+    def remaining(self, now=at("2026-11-08T14:00:00Z")):
         return api_credit.remaining_micro(self.ledger, now)
 
     def test_no_reading_is_no_answer(self):

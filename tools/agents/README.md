@@ -1856,7 +1856,8 @@ unreadable page, exit 1, only warn). After three unaudited runs
 is an orphan reservation (a request whose proxy
 died): settle it as `api_credit.py`'s text says, then run
 `console_balance.py audit` by hand: the refusal stays until an audit returns
-`ok`. A reply charged at its reserve because its usage was not seen is
+`ok` or `baseline`. A reply charged at its reserve because its usage was not
+seen is
 marked `"bound": true` and counted at most, never at least. A run may
 reserve and spend at most `api_credit.RUN_MAX_MICRO` (the proxy refuses
 past it, "run limit"), and the ledger may hold at most
@@ -1869,8 +1870,9 @@ measured against live readings: while `api_credit.LAG_SETTLE_MEASURED` is
 `None`, `api_credit.admissible` refuses every charged `api/` request ("api/ is
 closed") unless the empty file `ledger.jsonl.measuring` exists, which is
 made for the one measurement run and removed after it (the refusal says
-how; a marker over four hours old no longer counts, and `LAG_SETTLE_MEASURED`
-must be a `YYYY-MM-DD` date). An audit inside the settle time is `busy`,
+how; a marker over four hours old, dated in the future, a symlink or a hard
+link no longer counts, and `LAG_SETTLE_MEASURED` must be a real
+`YYYY-MM-DD` date). An audit inside the settle time is `busy`,
 not judged and takes or moves no baseline (an over-drop still poisons).
 Under continuous use no reading is quiet and
 the unread limit refuses until one is: pause, then run

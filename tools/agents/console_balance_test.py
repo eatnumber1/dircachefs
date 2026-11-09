@@ -547,7 +547,9 @@ class AuditCommandTest(unittest.TestCase):
         self.audit(20000)
 
         self.assertEqual(
-            api_credit.remaining_micro(self.ledger, self.NOW), 200_000_000)
+            api_credit.remaining_micro(
+                self.ledger, self.NOW + datetime.timedelta(hours=2)),
+            200_000_000)
 
     def test_the_audit_writes_nothing_else_beside_the_ledger(self):
         self.audit(20000)

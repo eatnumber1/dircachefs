@@ -42,7 +42,7 @@ LAG_SETTLE_SECONDS of the ledger's newest row is busy (the Console may
 lag), so run `console_balance.py audit` by hand after a pause. A busy
 verdict that never clears is an orphan reservation, a request whose proxy
 died: api_credit.py says how to settle it, and the hand-run audit that
-returns ok is the last step.
+returns ok (or baseline) is the last step.
 """
 
 import collections
@@ -264,8 +264,8 @@ def refusal(ledger):
                if last else "no audit has judged a run yet")
         return ("the last %d API runs were not audited against the Console "
                 "(%s): not starting; only `console_balance.py audit` run "
-                "by hand and returning ok clears it, after the cause "
-                "(a settled orphan reservation, a login, or a pause of "
+                "by hand and returning ok or baseline clears it, after the "
+                "cause (a settled orphan reservation, a login, or a pause of "
                 "%d minutes with no run, after which the ledger is quiet) "
                 "is fixed"
                 % (unaudited, why, api_credit.LAG_SETTLE_SECONDS // 60))
