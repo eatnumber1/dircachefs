@@ -1,7 +1,7 @@
-# The ideal filesystem specification for 12.16: the SibylFS pin, the Lem definitions per operation, and a module interface for `formal/Ideal.tla`
+# Ideal.tla's sources: the SibylFS pin, its Lem definitions, an interface
 
 Researched by: opencode/minimax-m3
-Fact-checked by:
+Fact-checked by: yubaba/qwen3.8-27b (three rounds, through Hamming)
 
 Slice a0 of plan step 12.16 (the reading-reference pin, the Lem definitions
 per operation, and the module interface before any action is written). The
@@ -220,8 +220,8 @@ clause of each lemma), and "the condition" is the clause of the operation's
     source or the destination is a symlink with a trailing slash
     (`:3569-3573`).
   - `ENOTEMPTY` **or** `EEXIST` when the destination is a directory that is
-    not empty (`:3575-3583`, "link to a non-empty directory"; `tr/6
-    ENOTEMPTY:1`). This is the model's one place where a rename has two
+    not empty (`:3575-3583`, "link to a non-empty directory";
+    `tr/6 ENOTEMPTY:1`). This is the model's one place where a rename has two
     possible errors for one state; the property lemma states both:
     `rename_spec (OSp_error EEXIST) && rename_spec (OSp_error ENOTEMPTY)`
     (`fs_spec/src/t_fs_spec_fs_command_properties.lem_cppo:973-975`).
@@ -837,7 +837,7 @@ the ideal spec's state after that action equals what dcfs's reply says.
    `formal/dcfs_ns_mutations.tla:ReplyEagain`). The plan's a1 text names
    "unlink, rename and readdir". The expected-red config must therefore
    reach one of them, and the shortest is probably the readdir's.
-3. **`EINTR` — SibylFS's or ours?** Section 4 shows SibylFS raises it
+3. **`EINTR`: SibylFS's or ours?** Section 4 shows SibylFS raises it
    nowhere, while the 12.16 entry says the ideal spec offers it "for a
    cancelled request". So the ideal spec's `EINTR` has no Lem citation. The
    review should decide whether the ideal spec states it (and cites
