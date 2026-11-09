@@ -725,9 +725,9 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
       their read step (lookup's, getattr's and readdir's backing reads),
       not at the reply.
     - The ideal spec allows every errno the backing can return on that
-      path (EIO, ENAMETOOLONG, ENOSPC among them: `RNProbeFails`,
-      `LongNames`); no operation is "never an error" (`docs/style.md`
-      1.12).
+      path (the model's EIO from `RNProbeFails` and its ENOENT and EIO
+      from `LongNames` among them); no operation is "never an error"
+      (`rule-fuse-op-keeps-backing-contract`).
     - Every step of `dcfs.tla` maps: attribute changes, a rename as an
       attribute change of its directories, writes, and reads that change
       nothing (stutter) get Ideal actions or are named as stutters.
@@ -738,7 +738,7 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
       flavour constant, permissions (dcfs runs with `default_permissions`
       as root). Two flat directories, D and E. The open flags start at
       O_CREAT and O_EXCL (a3); the other flags dcfs passes through, which
-      russ's 2026-10-17 ruling below puts in the operation set, come in
+      russ's 2026-10-17 ruling above puts in the operation set, come in
       their own slice (a4), so the design review's cut of the flag set is
       a cut of a3's state, not of the step. RENAME_NOREPLACE and
       RENAME_EXCHANGE are in; agreement with SibylFS (12.16b) is at flags
@@ -746,20 +746,29 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
       SibylFS's weak listing. EINTR only from a call that has not
       linearized.
   - a1: the skeleton (Call, Linearize, Return, the view) and rename, the
-    hardest guard. Rename no longer replies EAGAIN (P6-S1: it waits and
+    hardest guard, with a rename as an attribute change of its
+    directories. Rename no longer replies EAGAIN (P6-S1: it waits and
     resolves again), so the expected-red config does not go here.
-  - a2: unlink, create, mkdir, link, setattr. Prerequisite: a1.
+  - a2: unlink, create, mkdir, link, setattr, the attribute changes
+    (`ASys`) and writes; the limitation for `FCRecFailed`; and an
+    assertion that `CRec`'s ENOENT branch is unreachable under its guard,
+    in place of a mapping. Prerequisite: a1.
   - a3: lookup, getattr, readdir (weak: entries added or removed during a
-    readdir may appear or not, so 22.7 needs no amendment), sync kinds.
-    Prerequisite: a1. With readdir, the expected-red config
+    readdir may appear or not, so 22.7 needs no amendment), readdirplus
+    mapped to one Readdir, sync kinds, and the reads that change nothing
+    (`FRead`, the access-time expiry) as stutters. Prerequisite: a1.
+    With readdir, the expected-red config
     `formal/limitations/atomicity_eagain.cfg` and a TLC test that expects
     its counterexample (with its length): readdir still replies EAGAIN
-    after a second populate attempt, which no Ideal action allows (row
+    when its listing is not complete after one populate and a second
+    completeness check (`RDFromCode`), which no Ideal action allows (row
     F818 removes it, model first; it then retires the config into the
     model). The smallest config the design review proposes: one name, two
-    slots, readdir against a rename or a prune, the kernel's lock, one
-    mutation. If F818 has merged first, a3 shows the property green and
-    adds no red config.
+    slots, readdir against a rename of D (`drename`) or a prune, the
+    kernel's lock, one mutation. If F818 has merged first, a3 shows the
+    property green and adds no red config. If russ declines expected-red
+    configs on main, a3 lands on a branch with F818 as red then green
+    commits.
   - a4: open's other flags as a client observes them (23.12's inventory:
     `O_NOATIME`'s owner rule and access-time effect, `O_APPEND`, `O_TRUNC`,
     `O_NOFOLLOW`...), each with its allowed outcomes. Prerequisite: a3.

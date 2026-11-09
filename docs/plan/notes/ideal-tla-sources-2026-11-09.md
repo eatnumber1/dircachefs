@@ -658,6 +658,13 @@ addition, and the note records that it has no Lem definition to cite.
 
 ## 5. A proposed module interface for `formal/Ideal.tla`
 
+Superseded in part (2026-11-09): an Opus 5.5 design review of this section
+(GO WITH CHANGES) refuted parts of it, among them items 1 and 2 of 5.6 (the
+linearization points, and where `EAGAIN` still comes from). The design the
+slices build is the amended 12.16a entry,
+`docs/plan/phases/12-formal-model-and-trace-validation.md:12-16-amended-verify-against-sibylfs-then-retire-it`;
+the review's findings are in `docs/plan/review-findings.tsv` under 12.16a.
+
 This is a proposal for the design review (Opus 5.5), not a specification.
 No TLA+ file is written here.
 
