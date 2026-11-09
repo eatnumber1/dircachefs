@@ -66,6 +66,11 @@ import sys
 FINDING = re.compile(
     r"^\W*(?:\d+[.)]\W*)?(blocker|must|should)\s*\|\s*([^|]*)\|(.*)$")
 VERDICT = re.compile(r"VERDICT\W*(MERGE|FIX|BLOCK)")
+# A heading that holds no verdict, "## 1. VERDICT" or "**Verdict:**": the
+# verdict is the first word of the next line that is neither blank nor a code
+# fence ("**FIX** - ..."). Any case, as FINDINGS.
+VERDICT_HEADING = re.compile(r"^\W*(?:\d+[.)]\W*)?VERDICT\W*$", re.I)
+VERDICT_WORD = re.compile(r"^\W*(MERGE|FIX|BLOCK)\b", re.I)
 # The heading of a findings list: "FINDINGS:", "2. FINDINGS", "**Findings**".
 FINDINGS = re.compile(r"^\W*(?:\d+[.)]\W*)?FINDINGS\b", re.I)
 # One-sided 95% bounds, as the bar note's cp_lower: each tail holds 5%.
@@ -140,6 +145,12 @@ def read_answer(path):
     the last line naming a verdict. Only when no findings line follows it
     (neither a finding nor a FINDINGS heading, such as "FINDINGS: none") are
     they those between the line before that names one (or the start) and it.
+
+    A VERDICT heading that holds no verdict names the one on its next line
+    that is neither blank nor a code fence, and that line counts as the one
+    naming it; a line that itself names a verdict counts on its own. When the
+    last such heading is followed by no verdict, there is no verdict: a
+    verdict quoted before it (a model quoting its brief) never stands in.
     """
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -147,10 +158,22 @@ def read_answer(path):
     except FileNotFoundError:
         return None, []
     lines = text.splitlines()
-    starts = [i for i, line in enumerate(lines) if VERDICT.search(line)]
-    if not starts:
+    starts, verdicts = [], []
+    for i, line in enumerate(lines):
+        if VERDICT.search(line):
+            starts.append(i)
+            verdicts.append(VERDICT.findall(line)[-1])
+        elif VERDICT_HEADING.match(line):
+            j = next((j for j in range(i + 1, len(lines))
+                      if lines[j].strip().strip("`")), None)
+            if j is not None and VERDICT.search(lines[j]):
+                continue
+            word = None if j is None else VERDICT_WORD.match(lines[j])
+            starts.append(i if j is None else j)
+            verdicts.append(word[1].upper() if word else None)
+    if not starts or verdicts[-1] is None:
         return None, []
-    verdict = VERDICT.findall(lines[starts[-1]])[-1]
+    verdict = verdicts[-1]
     after = lines[starts[-1] + 1:]
     if any(FINDING.match(line) or FINDINGS.match(line) for line in after):
         answer = lines[starts[-1]:]
