@@ -175,6 +175,35 @@ class DeferredLaunchTest(unittest.TestCase):
                                          "DCFS_DISPATCHER_STATE": "/state"})
         self.assertEqual(kwargs["cwd"], "/lane")
 
+    def test_the_sweeps_own_launcher_environment_does_not_leak_in(self):
+        calls = []
+        rec = {"id": "dl-1", "argv": ["foreman.py"], "env": {}}
+
+        deferred_launch.start_again(
+            rec, popen=lambda *a, **k: calls.append(k),
+            environ={"HOME": "/h", "DCFS_DISPATCHER_STATE": "/unit",
+                     "DCFS_DISPATCHER": "orchestrator"})
+
+        self.assertEqual(calls[0]["env"], {"HOME": "/h"})
+
+    def test_a_start_that_cannot_run_ends_the_record_and_tells(self):
+        first = self.defer(entries=("agy/gemini-3",))
+        second = self.defer(entries=("opencode-go/glm",), at=NOW + 1)
+
+        def start(rec):
+            if rec["id"] == first:
+                raise FileNotFoundError("lane gone")
+            self.started.append(rec)
+
+        result = deferred_launch.sweep(
+            self.dir, NOW + 10, lambda e: False, start,
+            lambda rec, message: self.told.append((rec["id"], message)))
+
+        self.assertEqual(result, [(first, "failed"), (second, "tried")])
+        self.assertEqual([r["id"] for r in deferred_launch.load(self.dir)],
+                         [second])
+        self.assertIn("lane gone", self.told[0][1])
+
     def test_the_launchers_environment_is_kept_at_the_deferral(self):
         ident = deferred_launch.defer(
             self.dir, ["f"], "/lane", ["agy/m"], "full", [], NOW,
@@ -206,6 +235,14 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(ident, out.getvalue())
         self.assertIn("pool over its line", out.getvalue())
+
+    def test_a_record_refused_again_is_tried_at_the_next_sweep(self):
+        ident = self.defer()
+        self.sweep(now=NOW + 10)
+
+        deferred_launch.update_reason(self.dir, ident, "still full", NOW + 15)
+
+        self.assertEqual(self.sweep(now=NOW + 20), [(ident, "tried")])
 
     def test_update_reason_says_whether_the_record_existed(self):
         ident = self.defer()

@@ -1164,6 +1164,29 @@ def claude_reader_works(env):
         return False
 
 
+def sweep_deferred_launches(env):
+    """Starts the sweep of the deferred launches (deferred_launch.py) when
+    foreman.py has left any in `state_dir`/deferred-launches, where it keeps
+    them by default. It does not wait for a Claude reading: a launch waits
+    for its own pool, and the sweep is what asks again."""
+    if not env.state_dir:
+        return
+    path = os.path.join(env.state_dir, "deferred-launches")
+    if not glob.glob(os.path.join(path, "dl-*.json")):
+        return
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "deferred_launch.py")
+    launcher = getattr(env, "launcher", None) or subprocess.Popen
+    try:
+        launcher([sys.executable, "-I", script, "--dir", path, "sweep"],
+                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                 stderr=subprocess.DEVNULL, start_new_session=True,
+                 env=dict(env.environ) if env.environ else None)
+    except (OSError, subprocess.SubprocessError) as e:
+        env.stderr.write("dashboard_lanes: sweep of the deferred launches: "
+                         "%r\n" % (e,))
+
+
 def sweep_deferred(env):
     """Wakes the coordinators whose drainer deferred a batch (STATE.deferred,
     foreman_session.py) after a new Claude reading, or says that the reader
@@ -1174,7 +1197,10 @@ def sweep_deferred(env):
     once (a call of foreman_session.py with no message: its drainer asks
     admission again) and clears the notice. It runs after the refresh that
     folds the reading into the history admission reads. A deferred batch whose
-    session state file is gone (a retired coordinator) is left alone."""
+    session state file is gone (a retired coordinator) is left alone. It
+    also starts the sweep of the deferred launches (F750,
+    sweep_deferred_launches)."""
+    sweep_deferred_launches(env)
     stalled = env.path("deferred_stalled.json")
     states = []
     if env.state_dir:

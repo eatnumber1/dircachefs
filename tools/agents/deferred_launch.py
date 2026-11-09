@@ -2,23 +2,27 @@
 # SPDX-License-Identifier: MIT
 """Launches that foreman.py deferred instead of refusing (F750 follow-up).
 
-A capacity refusal (admission, the Workers AI day, the DeepSeek balance, the
-Go meter) is not a "no": the job is fine, the pool is full. foreman.py exits
-4 and leaves a record here: the argv to run again, the model_chain entries
-the job needs, the launcher's notify command and why it waits. There is no
-expiry. A record ends on an event only: the job starts, an entry leaves the
-model chains, or `cancel ID`.
+A capacity refusal (admission's exit 1, the quota windows of Gemini, Claude,
+agy, Go and Plus, the Go cap and reserve, the Workers AI day, the OpenRouter
+balance and day, the DeepSeek balance) is not a "no": the job is fine, the
+pool is full. A check that gives no answer (a meter that cannot be read, a
+price over the cap, a brief) is a "no" and stays foreman's exit 2. foreman.py
+exits 4 and leaves a record here: the argv to run again, the model_chain
+entries the job needs, the launcher's notify command and why it waits. There
+is no expiry. A record ends on an event only: the job starts, an entry leaves
+the model chains, or `cancel ID`.
 
   deferred_launch.py [--dir DIR] list
   deferred_launch.py [--dir DIR] cancel ID
   deferred_launch.py [--dir DIR] sweep
 
-`sweep` is run by the dashboard refresh (a timer; a foreman run's end does
-not run it yet). It walks the records oldest first and, per pool (provider),
-starts at most one: the job's foreman.py argv again with `--detach` and
-`--deferred-id ID`, in the launcher's DCFS_DISPATCHER* environment, so that
-foreman.py itself removes the record when it passes every check and rewrites
-the reason when it is refused again. A record just tried is left alone for
+`sweep` is run by `dashboard_lanes.py sweep-deferred` (the refresh unit's
+ExecStartPost); a foreman run's end does not run it yet. It walks the records
+oldest first and, per pool (provider), starts at most one: the job's
+foreman.py argv again with `--detach` and `--deferred-id ID`, in the
+launcher's DCFS_DISPATCHER* environment, so that foreman.py itself removes the
+record when it passes every check and rewrites the reason when it is refused
+again. A record just tried is left alone for
 CLAIM_SECONDS, the time its admission may take.
 """
 
@@ -32,9 +36,13 @@ import time
 
 DEFAULT_DIR = "~/.cache/dcfs/deferred-launches"
 EXIT_DEFERRED = 4
-# A record a sweep has just started is not started again for this long: the
-# run's admission may take up to foreman.EXTERNAL_TIMEOUT_S (90 s) to answer.
-CLAIM_SECONDS = 120
+# A record a sweep has just started is not started again for this long. The
+# run asks admission once for each model of the job (up to two, 90 s each,
+# foreman.EXTERNAL_TIMEOUT_S) and then the Workers AI, Claude, agy, Go and
+# Plus meters, which take as long again; a run that is refused again clears
+# the claim (update_reason), so the bound only has to cover the runs that
+# pass.
+CLAIM_SECONDS = 600
 # The environment of the launcher that a re-run needs, so that its end wakes
 # the launcher and not the sweep's own unit.
 LAUNCHER_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER")
@@ -113,6 +121,7 @@ def update_reason(dir_, ident, reason, now):
         if rec["id"] == ident:
             rec["reason"] = reason
             rec["checked"] = now
+            rec.pop("tried_at", None)
             write(dir_, rec)
             return True
     return False
@@ -151,7 +160,15 @@ def sweep(dir_, now, entry_gone, start, tell):
         # admission window must not start it twice.
         rec["tried_at"] = now
         write(dir_, rec)
-        start(rec)
+        try:
+            start(rec)
+        except OSError as e:
+            # A lane freed meanwhile, a script gone: the launch cannot run.
+            remove(dir_, rec["id"])
+            tell(rec, "deferred launch %s ended: it cannot start (%s)"
+                 % (rec["id"], e))
+            done.append((rec["id"], "failed"))
+            continue
         done.append((rec["id"], "tried"))
     return done
 
@@ -166,7 +183,8 @@ def tell_launcher(rec, message, runner=subprocess.run):
 def start_again(rec, popen=subprocess.Popen, environ=None):
     """foreman.py again for the deferred job: `--detach`, so that it has its
     run.log and run.pid, in the launcher's environment."""
-    env = dict(os.environ if environ is None else environ)
+    env = {k: v for k, v in (os.environ if environ is None
+                             else environ).items() if k not in LAUNCHER_ENV}
     env.update(rec.get("env") or {})
     popen(list(rec["argv"]) + ["--detach", "--deferred-id", rec["id"]],
           cwd=rec.get("cwd") or None, env=env, stdin=subprocess.DEVNULL,

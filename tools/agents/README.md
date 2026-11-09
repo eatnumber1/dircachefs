@@ -1358,10 +1358,13 @@ capacity check, and rewrites the reason when it is refused again. A pool that
 has been removed from `pools.toml` admits the model (a model of no pool is
 admitted, an `api/` model of no pool is not: admission exits 3 and the run is
 refused), so the next sweep starts it. A re-run whose record was cancelled
-meanwhile records its launch again, and a re-run that is deferred again does
-not wake the launcher. `list` prints the records. The sweep is run by the
-`ExecStartPost` of `dcfs-dashboard-refresh.service`, a unit outside the
-repository (F653); the foreman exit does not trigger it yet. `not_before`
+meanwhile is refused (exit 2) and records nothing; a re-run that is refused
+for good or crashes ends its record and wakes the launcher once; a re-run that
+is deferred again does not wake the launcher. `list` prints the records.
+The sweep is run by
+`dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
+`dcfs-dashboard-refresh.service` calls (F653); the foreman exit does not
+trigger it yet. `not_before`
 holds a record until a time and is set by no caller yet.
 
 - With `--model`, a live model_chain mark on the model's provider, on the
@@ -3744,7 +3747,8 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   names no reset). Before and after the run foreman reads the Plus windows
   with `codex_meter.py` (`GET /backend-api/wham/usage`; the sources are in the
   `codex_meter` section) and writes them to `usage.before` and `usage.after`.
-  It refuses, exit 4 (a deferred launch) with nothing started, when the
+  It refuses, exit 4 (a deferred launch; 2 with `--no-defer`) with nothing
+  started, when the
   five-hour window is used
   up, when the week is used up or has less than `--min-weekly-pct` left, or
   when the meter cannot be read (the reason is said: no credential, an expired

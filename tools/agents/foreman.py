@@ -1834,6 +1834,15 @@ def run_external(cmd, environ, what):
                       "which is no answer")
 
 
+# A refusal that says a meter or a check gave no answer is not a full pool:
+# waiting for the pool would wait for nothing, so the launch is refused.
+NO_ANSWER = ("cannot read", "cannot run", "did not answer", "no answer")
+
+
+def is_no_answer(why):
+    return any(words in why for words in NO_ANSWER)
+
+
 class CapacityRefusal(str):
     """A refusal reason that says a pool is full (admission.py exit 1), as
     opposed to one that says no answer or a job that cannot run
@@ -1925,7 +1934,9 @@ def read_reserve(reserve_cmd, main_repo, environ=os.environ):
 
 def go_reserve_refused(reserve_cmd, chain_cmd, deciding_review, main_repo,
                        environ):
-    """Whether the Go reserve refuses this job, said on stderr and marked.
+    """Whether the Go reserve refuses this job (True), or could not be read
+    (the string "cannot read the Go reserve", also true), said on stderr and
+    marked.
 
     A refusal marks the provider until the time cost_reserve.gate gives:
     for every job but a deciding review where the reserve is what refused,
@@ -1943,7 +1954,7 @@ def go_reserve_refused(reserve_cmd, chain_cmd, deciding_review, main_repo,
             return False
         print(f"foreman: {message}; the reserve is taken to be kept; not "
               "starting.", file=sys.stderr)
-        return True
+        return "cannot read the Go reserve"
     refusal = cost_reserve.gate(entry, deciding_review)
     if refusal is None:
         return False
@@ -4494,7 +4505,7 @@ def run_foreman(
     providers are refused, exit 2). go_meter returns the Go plan's
     opencode_go.GoStatus or raises GoMeterError (default: read the console);
     for an opencode-go/* model it is read before and after the run, and the
-    run is refused (exit 4, a deferred launch; 2 with no_defer) when the
+    run is refused (exit 4, a deferred launch; 2 with `--no-defer`) when the
     five-hour or week window is used up or
     the week has less than min_weekly_pct left. codex_meter is the same for
     an openai/* model: it returns a codex_meter.CodexStatus or raises
@@ -4601,14 +4612,17 @@ def run_foreman(
         with `deferred_dir` the launch is recorded and the run exits 4
         (deferred_launch), else it is refused with exit 2. A run started by
         a sweep (`deferred_id`) rewrites its record's reason."""
-        if deferred_dir is None or not capacity:
+        if deferred_dir is None or not capacity or is_no_answer(why):
             return end(2, f"refused: {why}")
-        if deferred_id and deferred_launch.update_reason(
-                deferred_dir, deferred_id, why, int(clock())):
+        if deferred_id:
+            if not deferred_launch.update_reason(
+                    deferred_dir, deferred_id, why, int(clock())):
+                # Cancelled (or ended) while this re-run was starting.
+                why = f"the deferred launch {deferred_id} was cancelled"
+                print(f"foreman: {why}; not starting.", file=sys.stderr)
+                return end(2, f"refused: {why}")
             ident = deferred_id
         else:
-            # A first deferral, or a re-run whose record was cancelled or
-            # swept away meanwhile: the launch is not dropped.
             ident = deferred_launch.defer(
                 deferred_dir, launch_argv or [], os.getcwd(),
                 [e for e in entries if e], why, notify_cmd, int(clock()),
@@ -4952,10 +4966,12 @@ def run_foreman(
     if go_models and min_weekly_pct > 0:
         reserve_cmd = reserve_cmd or [
             sys.executable, "-I", os.path.join(agents_dir, "cost_model.py")]
-        if go_reserve_refused(reserve_cmd, chain_cmd, deciding_review,
-                              default_main_repo(environ), environ):
-            return refuse_capacity("the Go reserve",
-                                   [route_entry(route_name, model)])
+        reserve = go_reserve_refused(reserve_cmd, chain_cmd, deciding_review,
+                                     default_main_repo(environ), environ)
+        if reserve:
+            return refuse_capacity(
+                reserve if isinstance(reserve, str) else "the Go reserve",
+                [route_entry(route_name, model)])
     if deferred_id and deferred_dir is not None:
         # Every capacity check has passed: the launch is no longer deferred.
         deferred_launch.remove(deferred_dir, deferred_id)
@@ -5488,6 +5504,23 @@ def whole_percent(text):
     return value
 
 
+def deferred_dir_of(args, environ):
+    """Where this run keeps deferred launches, or None under --no-defer."""
+    if args.no_defer:
+        return None
+    return args.deferred_dir or os.path.join(
+        environ.get("HOME") or os.path.expanduser("~"),
+        ".cache", "dcfs", "deferred-launches")
+
+
+def drop_deferred_record(args, environ):
+    """Ends the record of a run a sweep started, when the run ends for good
+    (a refusal that is final, a crash): it is not deferred any more."""
+    directory = deferred_dir_of(args, environ)
+    if args.deferred_id and directory:
+        deferred_launch.remove(directory, args.deferred_id)
+
+
 def finish(args, outcome, environ):
     """Refreshes the dashboard, then wakes the launcher, at a run's end."""
     refresh_dashboard(
@@ -5876,6 +5909,7 @@ def main(argv, environ=os.environ):
                     continue_branch=args.continue_branch)
             except BranchHasCommitsError as e:
                 print(f"foreman: {e}", file=sys.stderr)
+                drop_deferred_record(args, environ)
                 finish(args, {
                     "verdict": f"refused: {e}",
                     "summary": os.path.join(out_dir, "summary.md"),
@@ -5931,10 +5965,7 @@ def main(argv, environ=os.environ):
             outcome=outcome,
             allow_expensive=args.allow_expensive,
             continue_branch=args.continue_branch,
-            deferred_dir=(None if args.no_defer else (
-                args.deferred_dir or os.path.join(
-                    environ.get("HOME") or os.path.expanduser("~"),
-                    ".cache", "dcfs", "deferred-launches"))),
+            deferred_dir=deferred_dir_of(args, environ),
             deferred_id=args.deferred_id,
             launch_argv=[sys.executable, "-I",
                          os.path.abspath(__file__)] + [
@@ -5953,11 +5984,16 @@ def main(argv, environ=os.environ):
         outcome["summary"] = os.path.join(
             args.out or default_out_dir(args.step, environ=environ),
             "summary.md")
+        drop_deferred_record(args, environ)
         finish(args, outcome, environ)
         raise
     # A sweep's re-run that is deferred again has nothing new to say: the
-    # launcher heard of the first deferral.
-    if not (args.deferred_id and code == deferred_launch.EXIT_DEFERRED):
+    # launcher heard of the first deferral. Any other end is the last of the
+    # launch, and of its record.
+    if code != deferred_launch.EXIT_DEFERRED:
+        drop_deferred_record(args, environ)
+        finish(args, outcome, environ)
+    elif not args.deferred_id:
         finish(args, outcome, environ)
     return code
 

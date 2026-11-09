@@ -1851,6 +1851,43 @@ class QuotaCommandTest(Fixture):
         self.assertEqual(sweeps[0][1], "-I")
         self.assertIsNone(self.stalled())
 
+    def deferred_launches(self):
+        """A deferred launch in the state directory, where foreman.py keeps
+        them by default."""
+        path = os.path.join(self.env.state_dir, "deferred-launches")
+        os.makedirs(path, exist_ok=True)
+        self.write(os.path.join(path, "dl-1.json"),
+                   '{"id": "dl-1", "argv": ["f"], "since": 1}\n')
+        return path
+
+    def test_sweep_deferred_runs_the_sweep_of_the_deferred_launches(self):
+        path = self.deferred_launches()
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        (cmd,) = launched
+        self.assertTrue(cmd[2].endswith("deferred_launch.py"))
+        self.assertEqual(cmd[3:], ["--dir", path, "sweep"])
+
+    def test_sweep_deferred_runs_it_whatever_the_claude_reader_did(self):
+        self.deferred_launches()
+        self.deferred_coordinator()
+        self.claude_fail = True
+        launched = self.quota_with_launches()
+
+        self.assertEqual(
+            len([c for c in launched if "deferred_launch.py" in c[2]]), 1)
+
+    def test_sweep_deferred_with_no_deferred_launch_runs_no_sweep(self):
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        self.assertEqual(launched, [])
+
     def test_quota_alone_does_not_sweep(self):
         # Admission reads pools_history.json, which the refresh writes from
         # quota.json: a sweep before the refresh would judge the old history.

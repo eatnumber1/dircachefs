@@ -3201,7 +3201,8 @@ else:
             "foreman",
             wait_for_worker_or_foreman_end(ready_fifo, stopped, exit_read))
         _, err = stopped.communicate()
-        self.assertEqual(stopped.returncode, 4)
+        # A meter that cannot be read is a "no", not a full pool.
+        self.assertEqual(stopped.returncode, 2)
         self.assertIn("usage meter failed", err)
 
     def _run_read_only(self, env=None, **kwargs):
@@ -3635,6 +3636,65 @@ else:
         self.assertRegex(
             message, "^25.96 finished: failed: .+; summary "
             + re.escape(self._summary_path()) + "$")
+
+    def _deferral_cycle(self, wake):
+        """A quota refusal through main with a deferred dir of its own:
+        (exit status, the one record)."""
+        import deferred_launch
+        self.dl_dir = os.path.join(self.root, "dl")
+        ret, _ = self._main_wake(wake, extra=[
+            "--min-weekly-pct", "90", "--deferred-dir", self.dl_dir])
+        return ret, deferred_launch.load(self.dl_dir)
+
+    def test_a_deferral_records_the_argv_without_detach_flags(self):
+        wake = write_fake_wake(self.root)
+        self._main_wake(wake, extra=[
+            "--min-weekly-pct", "90", "--deferred-dir",
+            os.path.join(self.root, "dl"), "--detached-run"])
+
+        import deferred_launch
+        (rec,) = deferred_launch.load(os.path.join(self.root, "dl"))
+        self.assertNotIn("--detached-run", rec["argv"])
+        self.assertNotIn("--detach", rec["argv"])
+
+    def test_a_rerun_deferred_again_does_not_wake_the_launcher_again(self):
+        wake = write_fake_wake(self.root)
+        ret, (rec,) = self._deferral_cycle(wake)
+        self.assertEqual((ret, len(wake_messages(wake))), (4, 1))
+
+        ret, _ = self._main_wake(wake, extra=[
+            "--min-weekly-pct", "90", "--deferred-dir", self.dl_dir,
+            "--deferred-id", rec["id"]])
+
+        self.assertEqual(ret, 4)
+        self.assertEqual(len(wake_messages(wake)), 1)
+
+    def test_a_rerun_that_is_finally_refused_ends_its_record_and_wakes(self):
+        import deferred_launch
+        wake = write_fake_wake(self.root)
+        _, (rec,) = self._deferral_cycle(wake)
+
+        ret, _ = self._main_wake(wake, extra=[
+            "--backend", "opencode", "--model", "anthropic/claude-haiku-5-5",
+            "--deferred-dir", self.dl_dir, "--deferred-id", rec["id"]])
+
+        self.assertEqual(ret, 2)
+        self.assertEqual(deferred_launch.load(self.dl_dir), [])
+        self.assertEqual(len(wake_messages(wake)), 2)
+
+    def test_a_rerun_that_crashes_ends_its_record(self):
+        import deferred_launch
+        wake = write_fake_wake(self.root)
+        _, (rec,) = self._deferral_cycle(wake)
+
+        with mock.patch.object(foreman, "run_foreman",
+                               side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self._main_wake(wake, extra=[
+                    "--deferred-dir", self.dl_dir,
+                    "--deferred-id", rec["id"]])
+
+        self.assertEqual(deferred_launch.load(self.dl_dir), [])
 
     def test_a_quota_refusal_wakes_the_orchestrator_once(self):
         wake = write_fake_wake(self.root)
@@ -10285,19 +10345,56 @@ class OpencodeBackendTest(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertEqual(records, [])
 
-    def test_a_rerun_whose_record_is_gone_records_the_launch_again(self):
+    def test_a_rerun_whose_record_is_gone_is_cancelled_not_recreated(self):
         _, _, (first,) = self._deferring(
             reserve_entry(10.0),
             admission_cmd=self._admission(1, "admission: pool X is full\n"))
         import deferred_launch
         deferred_launch.remove(self.deferred_dir, first["id"])
 
-        code, _, (rec,) = self._deferring(
+        code, err, records = self._deferring(
             reserve_entry(10.0), deferred_id=first["id"],
             admission_cmd=self._admission(1, "admission: pool X is full\n"))
 
-        self.assertEqual(code, 4)
-        self.assertNotEqual(rec["id"], first["id"])
+        self.assertEqual(code, 2)
+        self.assertEqual(records, [])
+        self.assertIn("cancelled", err)
+
+    def test_a_check_that_gives_no_answer_is_refused_not_deferred(self):
+        hang = [sys.executable, "-c", "import time; time.sleep(3600)"]
+        cases = {
+            "admission exits 0 without admitted":
+                dict(admission_cmd=self._admission(0, silent=True)),
+            "admission hangs": dict(admission_cmd=hang),
+            "go reserve unreadable": dict(env=True),
+        }
+        for name, kwargs in cases.items():
+            with self.subTest(name), mock.patch.object(
+                    foreman, "EXTERNAL_TIMEOUT_S", 0.5):
+                if kwargs.get("env"):
+                    # Written now: the other cases overwrite the file.
+                    code, err, records = self._deferring(
+                        None, env=self._reserve_env(text="{", code=0))
+                else:
+                    code, err, records = self._deferring(
+                        reserve_entry(10.0), **kwargs)
+
+                self.assertEqual(code, 2, err)
+                self.assertEqual(records, [])
+
+    def test_a_meter_that_cannot_be_read_is_refused_not_deferred(self):
+        cases = {
+            "workers ai garbled": dict(
+                model=self.CF_MODEL, cloudflare_cmd=self._cloudflare(
+                    0, "daily  1.2.% used  resets x\n")),
+            "go meter": dict(go_meter=self._meter(None, error="boom")),
+        }
+        for name, kwargs in cases.items():
+            with self.subTest(name):
+                code, records = self._deferred_run(**kwargs)
+
+                self.assertEqual(code, 2)
+                self.assertEqual(records, [])
 
     def test_the_launcher_environment_is_kept_in_the_record(self):
         _, _, (rec,) = self._deferring(
