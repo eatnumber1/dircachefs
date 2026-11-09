@@ -51,7 +51,8 @@ An opencode-go/* job is also gated by the Go reserve (cost_reserve.py, read
 with cost_model.py reserve): a job that would dip into the points kept for
 deciding reviews is refused, unless --deciding-review (read-only jobs only)
 says it is one, and so is any job while two others run or the five-hour
-window is at 95%. A refusal exits 2 and marks the pool for model_chain.py, so
+window is at 95%. A refusal exits 4 (a deferred launch; 2 with --no-defer)
+and marks the pool for model_chain.py, so
 the chain falls through.
 
 --deciding-review is itself refused (exit 2, nothing started, the reason on
@@ -1833,6 +1834,12 @@ def run_external(cmd, environ, what):
                       "which is no answer")
 
 
+class CapacityRefusal(str):
+    """A refusal reason that says a pool is full (admission.py exit 1), as
+    opposed to one that says no answer or a job that cannot run
+    (admission.NOT_CAPACITY, a timeout, a missing command)."""
+
+
 def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
                       deciding=False):
     """Why admission.py refuses the job, or None: `check --model` for each
@@ -1853,8 +1860,10 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
         if why:
             return why
         if res.returncode != 0:
-            return (res.stderr.strip() or
-                    f"admission exited {res.returncode} without a reason")
+            reason = (res.stderr.strip() or
+                      f"admission exited {res.returncode} without a reason")
+            return (CapacityRefusal(reason) if res.returncode == 1
+                    else reason)
         if f"admitted: {name}" not in res.stdout.splitlines():
             return (f"admission exited 0 without saying 'admitted: {name}', "
                     "which is no answer")
@@ -4485,7 +4494,8 @@ def run_foreman(
     providers are refused, exit 2). go_meter returns the Go plan's
     opencode_go.GoStatus or raises GoMeterError (default: read the console);
     for an opencode-go/* model it is read before and after the run, and the
-    run is refused (exit 2) when the five-hour or week window is used up or
+    run is refused (exit 4, a deferred launch; 2 with no_defer) when the
+    five-hour or week window is used up or
     the week has less than min_weekly_pct left. codex_meter is the same for
     an openai/* model: it returns a codex_meter.CodexStatus or raises
     CodexMeterError (default: read the Codex usage endpoint), is read before
@@ -4586,21 +4596,23 @@ def run_foreman(
                 "summary.md")
         return code
 
-    def refuse_capacity(why, entries):
+    def refuse_capacity(why, entries, capacity=True):
         """A refusal because a pool is full, not because the job is wrong:
         with `deferred_dir` the launch is recorded and the run exits 4
         (deferred_launch), else it is refused with exit 2. A run started by
         a sweep (`deferred_id`) rewrites its record's reason."""
-        if deferred_dir is None:
+        if deferred_dir is None or not capacity:
             return end(2, f"refused: {why}")
-        if deferred_id:
-            deferred_launch.update_reason(deferred_dir, deferred_id, why,
-                                          int(clock()))
+        if deferred_id and deferred_launch.update_reason(
+                deferred_dir, deferred_id, why, int(clock())):
             ident = deferred_id
         else:
+            # A first deferral, or a re-run whose record was cancelled or
+            # swept away meanwhile: the launch is not dropped.
             ident = deferred_launch.defer(
                 deferred_dir, launch_argv or [], os.getcwd(),
-                [e for e in entries if e], why, notify_cmd, int(clock()))
+                [e for e in entries if e], why, notify_cmd, int(clock()),
+                environ=environ)
         print(f"foreman: deferred as {ident}: {why}", file=sys.stderr)
         return end(deferred_launch.EXIT_DEFERRED, f"deferred: {why}")
 
@@ -4730,14 +4742,17 @@ def run_foreman(
     router_before = None
     if router_models:
         target, until = "openrouter", "cleared"
+        router_full = False
         try:
             router_before = router_read()
             router_before_read_at = utc_iso(clock())
             if router_before["balance"] < router.BALANCE_FLOOR:
                 why = "OpenRouter balance is below the $10 floor"
+                router_full = True
             elif router_before["usage_daily"] > router.DAILY_CAP:
                 why = "OpenRouter spent more than $5 today (UTC)"
                 until = "next-utc-midnight"
+                router_full = True
             else:
                 why = None
                 prices = (openrouter_models or router.read_models)()
@@ -4760,7 +4775,8 @@ def run_foreman(
         if why:
             print("foreman: %s; not starting." % why, file=sys.stderr)
             mark_unavailable(chain_cmd, target, until, why, environ=environ)
-            return refuse_capacity(why, [route_entry(route_name, model)])
+            return refuse_capacity(why, [route_entry(route_name, model)],
+                                   router_full)
 
     # DeepSeek's own prepaid balance (openrouter_meter.py): the job is
     # refused when the balance cannot cover the most such a job has cost.
@@ -4779,6 +4795,7 @@ def run_foreman(
         router.db_path(environ.get("HOME", "/"))))
     deepseek_before = None
     if deepseek_jobs:
+        deepseek_full = False
         try:
             deepseek_before = deepseek_read()
             deepseek_before_read_at = utc_iso(clock())
@@ -4790,6 +4807,7 @@ def run_foreman(
                 why = ("DeepSeek balance $%.2f cannot cover this job's "
                        "expected cost, up to $%.2f"
                        % (deepseek_before["balance"], need))
+                deepseek_full = True
             else:
                 why = None
         except router.OpenrouterMeterError as e:
@@ -4800,7 +4818,8 @@ def run_foreman(
             print("foreman: %s; not starting." % why, file=sys.stderr)
             mark_unavailable(chain_cmd, "deepseek", "cleared", why,
                              environ=environ)
-            return refuse_capacity(why, [route_entry(route_name, model)])
+            return refuse_capacity(why, [route_entry(route_name, model)],
+                                   deepseek_full)
 
     # The one call into admission.py (F430, F494): the pace of the model's
     # pools and their concurrency, judged there so that the C++ foreman asks
@@ -4815,7 +4834,8 @@ def run_foreman(
                                 environ, deciding=deciding_review)
         if why:
             print(f"foreman: {why}; not starting.", file=sys.stderr)
-            return refuse_capacity(why, entries)
+            return refuse_capacity(why, entries,
+                                   isinstance(why, CapacityRefusal))
 
     # Workers AI's daily neurons (F414), read from cloudflare_meter.py.
     if cloudflare_cmd:
@@ -5686,9 +5706,11 @@ def main(argv, environ=os.environ):
         "--no-defer",
         action="store_true",
         help="Refuse with exit 2 when a pool is full, as before: by default "
-        "such a refusal (admission, the Workers AI day, the DeepSeek "
-        "balance, the Go meter) exits 4 and leaves a deferred launch "
-        "(deferred_launch.py) that a sweep starts when the pool has room",
+        "such a refusal (admission; the Gemini, Claude, agy, Go and Plus "
+        "weekly or five-hour windows; the Go cap and reserve; the Workers AI "
+        "day; the OpenRouter balance or day; the DeepSeek balance) exits 4 "
+        "and leaves a deferred launch (deferred_launch.py) that a sweep "
+        "starts when the pool has room",
     )
     parser.add_argument(
         "--deferred-dir",
@@ -5916,7 +5938,8 @@ def main(argv, environ=os.environ):
             deferred_id=args.deferred_id,
             launch_argv=[sys.executable, "-I",
                          os.path.abspath(__file__)] + [
-                             a for a in argv if a != "--detach"],
+                             a for a in argv
+                             if a not in ("--detach", "--detached-run")],
             notify_cmd=(shlex.split(args.notify) if args.notify
                         else shlex.split(args.wake_cmd) if args.wake_cmd
                         else default_wake_cmd(environ)),
@@ -5932,7 +5955,10 @@ def main(argv, environ=os.environ):
             "summary.md")
         finish(args, outcome, environ)
         raise
-    finish(args, outcome, environ)
+    # A sweep's re-run that is deferred again has nothing new to say: the
+    # launcher heard of the first deferral.
+    if not (args.deferred_id and code == deferred_launch.EXIT_DEFERRED):
+        finish(args, outcome, environ)
     return code
 
 

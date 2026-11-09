@@ -10210,6 +10210,105 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(records, [])
 
+    def _deferred_run(self, **kwargs):
+        """(exit code, the deferred launches) of a run that may defer."""
+        import deferred_launch
+        self.deferred_dir = os.path.join(
+            self.root, "deferred-%d" % next(self._branches))
+        code = self._run(deferred_dir=self.deferred_dir,
+                         launch_argv=["foreman.py"], notify_cmd=["wake"],
+                         **kwargs)
+        return code, deferred_launch.load(self.deferred_dir)
+
+    def test_each_capacity_site_defers_and_each_price_or_meter_site_does_not(
+            self):
+        def meter(balance, daily):
+            return lambda: dict(balance=balance, usage_daily=daily,
+                                balance_source='key limit')
+
+        def read_broken():
+            raise ValueError('secret')
+
+        deferred = {
+            "openrouter balance": dict(
+                model='openrouter/test/model',
+                openrouter_meter=meter(9.99, 0),
+                openrouter_models=lambda: {'test/model': 0.0}),
+            "openrouter day": dict(
+                model='openrouter/test/model',
+                openrouter_meter=meter(20, 5.01),
+                openrouter_models=lambda: {'test/model': 0.0}),
+            "deepseek balance": dict(
+                model=self.DEEPSEEK, read_only=True, branch=None,
+                clock=lambda: self.PEAK,
+                deepseek_meter=lambda: self._deepseek_status(0.0)),
+            "cloudflare": dict(
+                model=self.CF_MODEL, cloudflare_cmd=self._cloudflare(
+                    0, "daily  99.5% used  resets x\n")),
+            "go meter": dict(go_meter=self._meter(go_status(five_hour=100))),
+        }
+        refused = {
+            "openrouter price": dict(
+                model='openrouter/test/model',
+                openrouter_meter=meter(20, 0),
+                openrouter_models=lambda: {'test/model': 1.0}),
+            "openrouter no price": dict(
+                model='openrouter/test/model',
+                openrouter_meter=meter(20, 0),
+                openrouter_models=lambda: {}),
+            "openrouter unreadable": dict(
+                model='openrouter/test/model', openrouter_meter=read_broken),
+            "deepseek unreadable": dict(
+                model=self.DEEPSEEK, read_only=True, branch=None,
+                deepseek_meter=read_broken),
+        }
+        for name, kwargs in deferred.items():
+            with self.subTest(deferred=name):
+                code, records = self._deferred_run(**kwargs)
+                self.assertEqual(code, 4)
+                self.assertEqual(len(records), 1)
+        for name, kwargs in refused.items():
+            with self.subTest(refused=name):
+                code, records = self._deferred_run(**kwargs)
+                self.assertEqual(code, 2)
+                self.assertEqual(records, [])
+
+    def test_admission_that_is_not_about_capacity_is_refused_not_deferred(
+            self):
+        for code_of_admission in (3, 2):
+            with self.subTest(admission=code_of_admission):
+                code, _, records = self._deferring(
+                    reserve_entry(10.0),
+                    admission_cmd=self._admission(
+                        code_of_admission, "admission: no answer\n"))
+
+                self.assertEqual(code, 2)
+                self.assertEqual(records, [])
+
+    def test_a_rerun_whose_record_is_gone_records_the_launch_again(self):
+        _, _, (first,) = self._deferring(
+            reserve_entry(10.0),
+            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+        import deferred_launch
+        deferred_launch.remove(self.deferred_dir, first["id"])
+
+        code, _, (rec,) = self._deferring(
+            reserve_entry(10.0), deferred_id=first["id"],
+            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+
+        self.assertEqual(code, 4)
+        self.assertNotEqual(rec["id"], first["id"])
+
+    def test_the_launcher_environment_is_kept_in_the_record(self):
+        _, _, (rec,) = self._deferring(
+            reserve_entry(10.0),
+            admission_cmd=self._admission(1, "admission: pool X is full\n"),
+            env={"DCFS_DISPATCHER_STATE": "/state/foreman-9.session.json"})
+
+        self.assertEqual(rec["env"],
+                         {"DCFS_DISPATCHER_STATE":
+                          "/state/foreman-9.session.json"})
+
     def test_a_job_admission_admits_starts_and_was_asked_by_model(self):
         proc = self._proc()
 
@@ -10373,6 +10472,14 @@ class OpencodeBackendTest(unittest.TestCase):
 
     # At most two opencode-go jobs at once, counted from the running
     # foreman processes in /proc.
+
+    def test_a_third_go_job_and_a_dip_into_the_reserve_are_deferred(self):
+        code, _, records = self._deferring(
+            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
+        self.assertEqual((code, len(records)), (4, 1))
+
+        code, _, records = self._deferring(reserve_entry(80.0))
+        self.assertEqual((code, len(records)), (4, 2))
 
     def test_a_third_go_job_is_refused_and_its_model_marked(self):
         err = self._gate_refused(

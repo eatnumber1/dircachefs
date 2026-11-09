@@ -477,6 +477,12 @@ def read_draws(runs, now):
     return pool_draws.draws(runs, now, COST_WINDOW.total_seconds() / 3600.0)
 
 
+# The exit of a refusal that is not a pool being full: a file that cannot be
+# read, a poisoned ledger, an api/ model of no pool. foreman.py defers a
+# launch on exit 1 (capacity) and refuses it on this one.
+NOT_CAPACITY = 3
+
+
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -531,7 +537,7 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         print("admission: cannot read the %s, which is no answer: refused"
               % (error.args[0] if isinstance(error, InputError)
                  else "pools or queue"), file=stderr)
-        return 1
+        return NOT_CAPACITY
     now = (parse_time(args.now) if args.now
            else datetime.datetime.now(datetime.timezone.utc))
     job = {"priority": args.priority, "cost_rate": args.cost_rate,
@@ -551,7 +557,7 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         except model_chain.ChainError as error:
             print("admission: cannot read the marks (%s), which is no "
                   "answer: refused" % error, file=stderr)
-            return 1
+            return NOT_CAPACITY
         if why:
             print("admission: %s" % why, file=stderr)
             return 1
@@ -562,7 +568,7 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
                    % args.model)
         if why:
             print("admission: %s" % why, file=stderr)
-            return 1
+            return NOT_CAPACITY
         decision = admit_model(args.model, pools, history, job, running,
                                queued, now)
         label = args.model
@@ -571,13 +577,13 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         if pool is None:
             print("admission: no pool named %s, which is no answer: refused"
                   % args.pool, file=stderr)
-            return 1
+            return NOT_CAPACITY
         if API_PROVIDER in [name.lower()
                             for name in pool.get("providers", ())]:
             why = ledger_refusal(API_PROVIDER + "/", expand(args.api_ledger))
             if why:
                 print("admission: %s" % why, file=stderr)
-                return 1
+                return NOT_CAPACITY
         decision = admit(pool, history, job, running, queued, now)
         label = args.pool
     if not decision.admitted:

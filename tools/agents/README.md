@@ -1321,35 +1321,45 @@ running job. `foreman.py` asks it once per model_chain entry of a run
 opencode); `--model` checks every pool the entry's provider is in;
 `--running-from-proc` counts the running foreman processes, one job each
 whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
-and its parent's). foreman.py refuses when admission refuses, does
-not answer within 90 s (F485) or exits 0 without the line `admitted: ENTRY`:
-with exit 4 and a deferred launch (below), or exit 2 under `--no-defer`.
+and its parent's). foreman.py refuses when admission refuses (exit 1: a pool is full), does
+not answer within 90 s (F485), exits 0 without the line `admitted: ENTRY` or
+exits 3 (`NOT_CAPACITY`: a file it cannot read, a poisoned ledger, an `api/`
+model of no pool, an unknown pool): with exit 4 and a deferred launch
+(below) for the first, exit 2 for the rest and under `--no-defer`.
 A pools file named by `--pools` or `$DCFS_POOLS` must exist: a missing one is
 no answer, not "no pools". Only the default file may be missing; the seed
 pools then stand.
 
 ### deferred_launch.py: a full pool defers a launch, it does not refuse it
 
-A capacity refusal says the job is fine and the pool is full: admission's,
-the Workers AI day's, the DeepSeek balance's, the OpenRouter day's and the Go
-meter's and cap (the quota windows of agy, Go and Plus, the Go reserve). By
-default `foreman.py` then exits 4 and leaves a record in
+A capacity refusal says the job is fine and the pool is full: admission's
+exit 1, the weekly or five-hour windows (Gemini, Claude, agy, Go, Plus), the
+Go cap and reserve, the Workers AI day, the OpenRouter balance and day and the
+DeepSeek balance. By default `foreman.py` then exits 4 and leaves a record in
 `~/.cache/dcfs/deferred-launches/` (`--deferred-dir`): the argv to run again
 (without `--detach`), the model_chain entries and their providers, the reason,
-when it was deferred and the launcher's notify command (`--notify`, default
-the `--wake-cmd`, so the launcher that `DCFS_DISPATCHER_STATE` names). A
-refusal of the input or the brief (a bad flag, a dirty main checkout, a brief
-that names the main checkout, a lane with commits) stays exit 2, and so does
-every refusal under `--no-defer`. A record has no expiry. It ends only when
+when it was deferred, the launcher's `DCFS_DISPATCHER*` environment and its
+notify command (`--notify`, default the `--wake-cmd`, so the launcher that
+`DCFS_DISPATCHER_STATE` names). A refusal of the input or the brief (a bad
+flag, a dirty main checkout, a brief that names the main checkout, a lane
+with commits), a price refusal, a meter that cannot be read (OpenRouter,
+DeepSeek) and admission's `NOT_CAPACITY` stay exit 2, and so does every
+refusal under `--no-defer`. A record has no expiry. It ends only when
 the job starts, when one of its entries is on no model chain (the launcher is
 told) or by `deferred_launch.py cancel ID` (the launcher is told).
 
 `deferred_launch.py sweep` walks the records oldest first and, for each
-provider, starts at most one: the job's argv again, detached, with
-`--deferred-id ID`. That run removes its record when it passes every capacity
+provider, starts at most one: the job's argv again with `--detach` (so it
+has its `run.log` and `run.pid`) and `--deferred-id ID`, in the launcher's
+`DCFS_DISPATCHER*` environment. The record is marked tried first and left
+alone for `CLAIM_SECONDS` (120), so a second sweep inside the run's admission
+does not start it twice. That run removes its record when it passes every capacity
 check, and rewrites the reason when it is refused again. A pool that has been
-removed from `pools.toml` admits the model (a model of no pool is admitted),
-so the next sweep starts it. `list` prints the records. The sweep is run
+removed from `pools.toml` admits the model (a model of no pool is admitted,
+an `api/` model of no pool is not: admission exits 3 and the run is refused),
+so the next sweep starts it. A re-run whose record was cancelled meanwhile
+records its launch again, and a re-run that is deferred again does not wake
+the launcher. `list` prints the records. The sweep is run
 by the `ExecStartPost` of `dcfs-dashboard-refresh.service`, a unit outside
 the repository (F653); the foreman exit does not trigger it yet. `not_before`
 holds a record until a time and is set by no caller yet.
@@ -3034,9 +3044,11 @@ wake script (the `wake_orchestrator` tool, below):
 ```
 
 `VERDICT` is on one line: `done` (exit 0); `failed: ERROR` (exit 1, the error
-that `summary.md` has under "error"); `refused: REASON` (exit 2: a weekly
-pool under `--min-weekly-pct` or unreadable, a model that foreman never
-spends, or a missing `--review-model`); or `crashed: TYPE: MESSAGE` (an uncaught
+that `summary.md` has under "error"); `refused: REASON` (exit 2: a model that
+foreman never spends, a missing `--review-model`, a price over the cap or a
+dirty main checkout); `deferred: REASON` (exit 4: a pool is full, a weekly
+pool under `--min-weekly-pct` among them; see deferred_launch.py in the
+admission section); or `crashed: TYPE: MESSAGE` (an uncaught
 exception, below). `PATH` is `summary.md` in `--out`. A refusal writes
 none. Attached, it touches no `--out` directory, so the path only says where
 the summary would be and the reason is in the message and on stderr. With
@@ -3732,7 +3744,8 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   names no reset). Before and after the run foreman reads the Plus windows
   with `codex_meter.py` (`GET /backend-api/wham/usage`; the sources are in the
   `codex_meter` section) and writes them to `usage.before` and `usage.after`.
-  It refuses, exit 2 with nothing started, when the five-hour window is used
+  It refuses, exit 4 (a deferred launch) with nothing started, when the
+  five-hour window is used
   up, when the week is used up or has less than `--min-weekly-pct` left, or
   when the meter cannot be read (the reason is said: no credential, an expired
   token, an HTTP status; never the token or account id). `--min-weekly-pct 0`
@@ -3753,7 +3766,8 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   model. A pool that resets unspent is lost, but the deciding reviewer has to
   be of another family than the author, so the Go plan keeps points for
   deciding reviews until its reset (`cost_model.py reserve`, above). Before
-  the run foreman refuses, with exit 2, nothing started and the pool marked
+  the run foreman refuses, with exit 4 (a deferred launch; 2 with
+  `--no-defer`), nothing started and the pool marked
   for `model_chain.py`, so that the chain falls through instead of the run
   failing:
   - a third job: when two other foreman processes with an `opencode-go/*`
@@ -5362,7 +5376,9 @@ unless that job passes `--allow-expensive`; the flag bypasses no money
 gate. Equality is allowed. Missing balance or pricing fails closed.
 The anthropic/google/Cloudflare prohibitions remain unchanged.
 
-Refusals exit 2 before branch setup or model execution and mark availability
+Refusals exit 2 (4 when the balance or the day is spent: a deferred
+launch; the price refusals stay 2) before branch setup or model execution
+and mark availability
 through `model_chain.py exhausted`: balance or unreadable meter marks
 `openrouter` until cleared; daily spend marks it until the next UTC
 midnight; price marks only the model until cleared, allowing cheaper
@@ -5447,8 +5463,8 @@ An input figure of the ledger is the cache-miss count and a cache-read figure
 the cache-hit count.
 
 **Foreman.** Before it starts any job whose worker, or whose orchestrated
-review model, is `deepseek/*`, foreman reads the balance and refuses (exit 2,
-nothing started, `deepseek` marked unavailable until cleared so
+review model, is `deepseek/*`, foreman reads the balance and refuses (exit 4, a deferred
+launch; nothing started, `deepseek` marked unavailable until cleared so
 `model_chain.py pick` passes over it) when the balance is below the job's
 bound at the current time, or the meter cannot be read. `--deciding-review`
 and `--min-weekly-pct 0` do not bypass this gate. A mark on the provider is the

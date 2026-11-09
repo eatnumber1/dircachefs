@@ -13,11 +13,13 @@ model chains, or `cancel ID`.
   deferred_launch.py [--dir DIR] cancel ID
   deferred_launch.py [--dir DIR] sweep
 
-`sweep` is run by the dashboard refresh (a timer) and when a foreman run
-ends. It walks the records oldest first and, per pool (provider), starts at
-most one: the job's foreman.py argv again, detached, with `--deferred-id ID`,
-so that foreman.py itself removes the record when it passes every check and
-rewrites the reason when it is refused again.
+`sweep` is run by the dashboard refresh (a timer; a foreman run's end does
+not run it yet). It walks the records oldest first and, per pool (provider),
+starts at most one: the job's foreman.py argv again with `--detach` and
+`--deferred-id ID`, in the launcher's DCFS_DISPATCHER* environment, so that
+foreman.py itself removes the record when it passes every check and rewrites
+the reason when it is refused again. A record just tried is left alone for
+CLAIM_SECONDS, the time its admission may take.
 """
 
 import argparse
@@ -30,6 +32,12 @@ import time
 
 DEFAULT_DIR = "~/.cache/dcfs/deferred-launches"
 EXIT_DEFERRED = 4
+# A record a sweep has just started is not started again for this long: the
+# run's admission may take up to foreman.EXTERNAL_TIMEOUT_S (90 s) to answer.
+CLAIM_SECONDS = 120
+# The environment of the launcher that a re-run needs, so that its end wakes
+# the launcher and not the sweep's own unit.
+LAUNCHER_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER")
 
 
 def directory(path):
@@ -55,14 +63,18 @@ def providers_of(entries):
     return sorted({e.split("/", 1)[0] for e in entries})
 
 
-def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None):
-    """Records a deferred launch and returns its id."""
+def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
+          environ=None):
+    """Records a deferred launch and returns its id. `environ` is the
+    launcher's: its LAUNCHER_ENV is kept for the re-run."""
     ident = "dl-%d-%s" % (now, os.urandom(3).hex())
     write(dir_, {
         "id": ident, "argv": list(argv), "cwd": cwd,
         "entries": list(entries), "pools": providers_of(entries),
         "reason": reason, "since": now, "not_before": not_before,
-        "notify": list(notify or [])})
+        "notify": list(notify or []),
+        "env": {k: v for k, v in (environ or {}).items()
+                if k in LAUNCHER_ENV}})
     return ident
 
 
@@ -96,11 +108,14 @@ def remove(dir_, ident):
 
 
 def update_reason(dir_, ident, reason, now):
+    """Whether record `ident` existed (and now says `reason`)."""
     for rec in load(dir_):
         if rec["id"] == ident:
             rec["reason"] = reason
             rec["checked"] = now
             write(dir_, rec)
+            return True
+    return False
 
 
 def sweep(dir_, now, entry_gone, start, tell):
@@ -123,11 +138,19 @@ def sweep(dir_, now, entry_gone, start, tell):
         if rec.get("not_before") and now < rec["not_before"]:
             done.append((rec["id"], "not yet"))
             continue
+        if now - rec.get("tried_at", -CLAIM_SECONDS) < CLAIM_SECONDS:
+            done.append((rec["id"], "claimed"))
+            started |= set(rec.get("pools", ()))
+            continue
         pools = set(rec.get("pools", ()))
         if pools & started:
             done.append((rec["id"], "waits"))
             continue
         started |= pools
+        # Claim the record before the run: a second sweep inside its
+        # admission window must not start it twice.
+        rec["tried_at"] = now
+        write(dir_, rec)
         start(rec)
         done.append((rec["id"], "tried"))
     return done
@@ -140,29 +163,36 @@ def tell_launcher(rec, message, runner=subprocess.run):
                text=True, timeout=90, check=False)
 
 
-def start_again(rec, popen=subprocess.Popen):
-    """foreman.py again, detached, for the deferred job."""
-    popen(list(rec["argv"]) + ["--deferred-id", rec["id"]],
-          cwd=rec.get("cwd") or None, start_new_session=True,
-          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-          stderr=subprocess.DEVNULL)
+def start_again(rec, popen=subprocess.Popen, environ=None):
+    """foreman.py again for the deferred job: `--detach`, so that it has its
+    run.log and run.pid, in the launcher's environment."""
+    env = dict(os.environ if environ is None else environ)
+    env.update(rec.get("env") or {})
+    popen(list(rec["argv"]) + ["--detach", "--deferred-id", rec["id"]],
+          cwd=rec.get("cwd") or None, env=env, stdin=subprocess.DEVNULL,
+          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def chain_entry_gone(chains_path=None):
-    """A function: whether an entry is on no role's list of the chains."""
+def chain_entry_gone(chains_path=None, environ=None):
+    """A function: whether an entry is on no role's list of the chains. The
+    chains carry `#effort` variants (max/claude-haiku-5-5#low) that a run's
+    entry does not, so entries are compared without them."""
     import model_chain
-    chains = model_chain.load_chains(chains_path)
+    environ = os.environ if environ is None else environ
+    chains = model_chain.load_chains(
+        model_chain.chains_path(chains_path, environ), environ)
     listed = set()
     for role in chains.roles.values():
-        listed.update(role.models)
-        listed.update(role.non_deciding)
+        listed.update(e.split("#", 1)[0] for e in role.models)
+        listed.update(e.split("#", 1)[0] for e in role.non_deciding)
 
     def gone(entry):
-        return entry not in listed
+        return entry.split("#", 1)[0] not in listed
     return gone
 
 
-def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time):
+def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
+         tell=None, start=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dir", default=None)
     parser.add_argument("--chains", default=None)
@@ -182,12 +212,13 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time):
         for rec in load(dir_):
             if rec["id"] == args.id:
                 remove(dir_, args.id)
-                tell_launcher(rec, "deferred launch %s cancelled" % args.id)
+                (tell or tell_launcher)(
+                    rec, "deferred launch %s cancelled" % args.id)
                 return 0
         print("no deferred launch %s" % args.id, file=err)
         return 1
     for ident, what in sweep(dir_, clock(), chain_entry_gone(args.chains),
-                             start_again, tell_launcher):
+                             start or start_again, tell or tell_launcher):
         print("%s\t%s" % (ident, what), file=out)
     return 0
 

@@ -717,7 +717,7 @@ class CommandTest(unittest.TestCase):
                     "--pool", "Claude week", "--priority", "3",
                     "--queued", queued)
 
-                self.assertEqual(code, 1)
+                self.assertEqual(code, admission.NOT_CAPACITY)
                 self.assertIn("--queued", err)
                 self.assertNotIn("Traceback", err)
 
@@ -758,7 +758,7 @@ class CommandTest(unittest.TestCase):
         code, _, err = self.run_main("--model", "claude-opus-5-5",
                                      "--priority", "3")
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, admission.NOT_CAPACITY)
         self.assertIn("pools", err)
 
     def test_excluded_pids_are_not_counted(self):
@@ -789,7 +789,7 @@ class CommandTest(unittest.TestCase):
     def test_an_unknown_pool_is_no_answer_and_refuses(self):
         code, _, err = self.run_main("--pool", "Nope", "--priority", "3")
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, admission.NOT_CAPACITY)
         self.assertIn("no pool named Nope", err)
 
     def test_an_unreadable_history_is_no_answer_and_refuses(self):
@@ -799,7 +799,7 @@ class CommandTest(unittest.TestCase):
         code, _, err = self.run_main("--pool", "Claude week",
                                      "--priority", "3")
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, admission.NOT_CAPACITY)
         self.assertIn("history", err)
 
 
@@ -860,7 +860,7 @@ class ApiCreditTest(unittest.TestCase):
 
         code, _, err = self.run_main("api/claude-opus-5-5")
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, admission.NOT_CAPACITY)
         self.assertIn("poisoned", err)
         self.assertIn("a reply was lost", err)
 
@@ -892,7 +892,7 @@ class ApiCreditTest(unittest.TestCase):
         code, _, err = self.run_main("api/claude-opus-5-5")
         other = self.run_main("ollama-cloud/kimi-k3")[0]
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, admission.NOT_CAPACITY)
         self.assertIn("no pool", err)
         self.assertEqual(other, 0)
 
@@ -903,7 +903,7 @@ class ApiCreditTest(unittest.TestCase):
                                          ledger="~/ledger.jsonl")
             other = self.run_main("ollama-cloud/kimi-k3",
                                   ledger="~/ledger.jsonl")[0]
-        self.assertEqual(code, 1)
+        self.assertEqual(code, admission.NOT_CAPACITY)
         self.assertIn("ledger", err)
         self.assertEqual(other, 0)
 
@@ -918,7 +918,8 @@ class ApiCreditTest(unittest.TestCase):
              "--pool", POOL, "--priority", "3"], io.StringIO(),
             io.StringIO())
 
-        self.assertEqual((code, by_pool), (1, 1))
+        self.assertEqual((code, by_pool),
+                         (admission.NOT_CAPACITY, admission.NOT_CAPACITY))
         self.assertIn("poisoned", err)
 
     def test_the_pool_name_form_reads_the_providers_in_lower_case(self):
@@ -934,7 +935,7 @@ class ApiCreditTest(unittest.TestCase):
              "--pool", POOL, "--priority", "3"], io.StringIO(),
             io.StringIO())
 
-        self.assertEqual(by_pool, 1)
+        self.assertEqual(by_pool, admission.NOT_CAPACITY)
 
     def test_a_poison_marker_does_not_stop_a_max_job(self):
         self.poison()
@@ -1022,7 +1023,7 @@ class MarkTest(unittest.TestCase):
 
         code, err = self.run_main("ollama-cloud/glm-5")
 
-        self.assertEqual(code, 1)
+        self.assertEqual(code, admission.NOT_CAPACITY)
         self.assertIn("no answer", err)
 
 

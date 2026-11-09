@@ -35,7 +35,8 @@ refused are listed in `summary.md` and on stderr: read them, a job that
 
 **OpenCode backend.** `--backend opencode`, or any `provider/model` name
 (`--model opencode-go/claude-haiku-5-5`), spends the OpenCode Go plan or a
-free model. Foreman reads the Go windows first and refuses (exit 2) when
+free model. Foreman reads the Go windows first and refuses (exit 4, a
+deferred launch, below; 2 with `--no-defer`) when
 the five-hour or week window is used up or the week is under
 `--min-weekly-pct`; a failed run's error goes to `model_chain.py from-error`
 and the run is not retried. Models of the anthropic and google providers are
@@ -76,7 +77,7 @@ where foreman runs.
 
 The claude quota guard reads the subscription's all-models weekly meter
 (`tools/agents/claude_usage.py`, which needs a `claude` login, and costs no
-model call) and refuses, exit 2, when the percent left is under
+model call) and refuses, exit 4 (a deferred launch), when the percent left is under
 `--min-weekly-pct`; the same flag and default as for Gemini, whose meter is
 also read when agy runs any session of the job. Whose quota to spend, and
 how fast, is the maintainer's policy, kept outside the repository in the
@@ -98,13 +99,17 @@ delegate and say so in your report.
    trusts; an outer deadline includes lock queue time). Size the job to the
    pool left; with little
    left, choose a small job that is safe to abandon. Foreman repeats the
-   check itself and refuses (exit 2, nothing started, no ledger row) when
+   check itself and refuses (exit 4, a deferred launch, or 2 with
+   `--no-defer`; nothing started, no ledger row) when
    the Gemini (or Claude) weekly pool is under `--min-weekly-pct` or the
    meter is unreadable. The default is 1, so only an empty pool refuses (a
    429 mid-run hangs foreman); pass a threshold sized to the job ("don't
    start work you can't finish"), for example `--min-weekly-pct 15` for a
-   large survey. A refusal is final: report it and do the work yourself or
-   leave it; never rerun in a loop.
+   large survey. An exit 2 is final: report it and do the work yourself or
+   leave it; never rerun in a loop. An exit 4 is not a no: the pool is full
+   and the launch waits as a deferred launch (`deferred_launch.py list`,
+   `cancel ID`; `tools/agents/README.md`, "deferred_launch.py"); do not
+   rerun it, the sweep starts it and your launcher is woken when it ends.
 2. **Lane and branch.** Use the lane your brief names and a new branch
    name, such as `delegate-STEP-WHAT`. A `--read-only` survey needs no
    branch and changes nothing in the lane.

@@ -5,6 +5,7 @@ import io
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import deferred_launch
 
@@ -86,12 +87,10 @@ class DeferredLaunchTest(unittest.TestCase):
     def test_cancel_removes_the_record_and_tells(self):
         ident = self.defer()
         told = []
-        deferred_launch.tell_launcher = lambda rec, msg: told.append(msg)
-        self.addCleanup(setattr, deferred_launch, "tell_launcher",
-                        deferred_launch.tell_launcher)
 
-        code = deferred_launch.main(["--dir", self.dir, "cancel", ident],
-                                    out=io.StringIO(), err=io.StringIO())
+        code = deferred_launch.main(
+            ["--dir", self.dir, "cancel", ident], out=io.StringIO(),
+            err=io.StringIO(), tell=lambda rec, msg: told.append(msg))
 
         self.assertEqual(code, 0)
         self.assertEqual(deferred_launch.load(self.dir), [])
@@ -112,6 +111,109 @@ class DeferredLaunchTest(unittest.TestCase):
             f.write("{")
 
         self.assertEqual(len(deferred_launch.load(self.dir)), 1)
+
+    def test_a_record_just_tried_is_not_started_again(self):
+        ident = self.defer()
+        self.sweep(now=NOW + 10)
+
+        result = self.sweep(now=NOW + 20)
+
+        self.assertEqual(result, [(ident, "claimed")])
+        self.assertEqual(len(self.started), 1)
+        result = self.sweep(now=NOW + 10 + deferred_launch.CLAIM_SECONDS)
+        self.assertEqual(result, [(ident, "tried")])
+        self.assertEqual(len(self.started), 2)
+
+    def test_a_claimed_record_still_holds_its_pool(self):
+        first = self.defer()
+        second = self.defer(at=NOW + 1)
+        self.sweep(now=NOW + 10)
+        self.started.clear()
+
+        result = self.sweep(now=NOW + 20)
+
+        self.assertEqual(result, [(first, "claimed"), (second, "waits")])
+
+    def test_the_sweep_runs_with_no_chains_flag(self):
+        # The default chain file is HOME's, over the seed.
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(
+                os.environ, {"HOME": home}):
+            self.defer(entries=("max/claude-haiku-5-5",))
+            out = io.StringIO()
+
+            code = deferred_launch.main(
+                ["--dir", self.dir, "sweep"], out=out, err=io.StringIO(),
+                clock=lambda: NOW + 10, start=self.started.append,
+                tell=lambda rec, msg: None)
+
+        self.assertEqual(code, 0)
+        self.assertIn("tried", out.getvalue())
+
+    def test_an_entry_with_an_effort_variant_in_the_chains_is_not_gone(self):
+        with tempfile.TemporaryDirectory() as home:
+            gone = deferred_launch.chain_entry_gone(
+                environ={"HOME": home})
+
+        # The seed lists max/claude-haiku-5-5#low; a run's entry has no
+        # #effort.
+        self.assertFalse(gone("max/claude-haiku-5-5"))
+        self.assertTrue(gone("max/claude-no-such-model"))
+
+    def test_start_again_detaches_and_restores_the_launchers_environment(self):
+        calls = []
+        rec = {"id": "dl-1", "argv": ["foreman.py", "x"], "cwd": "/lane",
+               "env": {"DCFS_DISPATCHER_STATE": "/state"}}
+
+        deferred_launch.start_again(
+            rec, popen=lambda *a, **k: calls.append((a, k)),
+            environ={"HOME": "/h"})
+
+        (argv,), kwargs = calls[0]
+        self.assertEqual(argv, ["foreman.py", "x", "--detach",
+                                "--deferred-id", "dl-1"])
+        self.assertEqual(kwargs["env"], {"HOME": "/h",
+                                         "DCFS_DISPATCHER_STATE": "/state"})
+        self.assertEqual(kwargs["cwd"], "/lane")
+
+    def test_the_launchers_environment_is_kept_at_the_deferral(self):
+        ident = deferred_launch.defer(
+            self.dir, ["f"], "/lane", ["agy/m"], "full", [], NOW,
+            environ={"DCFS_DISPATCHER_STATE": "/s", "PATH": "/bin"})
+
+        (rec,) = deferred_launch.load(self.dir)
+
+        self.assertEqual(rec["id"], ident)
+        self.assertEqual(rec["env"], {"DCFS_DISPATCHER_STATE": "/s"})
+
+    def test_tell_launcher_runs_the_notify_command_with_the_message(self):
+        calls = []
+
+        deferred_launch.tell_launcher(
+            {"notify": ["wake", "STATE"]}, "it ended",
+            runner=lambda cmd, **k: calls.append(cmd))
+        deferred_launch.tell_launcher(
+            {"notify": []}, "nobody", runner=lambda cmd, **k: calls.append(1))
+
+        self.assertEqual(calls, [["wake", "STATE", "it ended"]])
+
+    def test_list_prints_each_record(self):
+        ident = self.defer()
+        out = io.StringIO()
+
+        code = deferred_launch.main(["--dir", self.dir, "list"], out=out,
+                                    err=io.StringIO())
+
+        self.assertEqual(code, 0)
+        self.assertIn(ident, out.getvalue())
+        self.assertIn("pool over its line", out.getvalue())
+
+    def test_update_reason_says_whether_the_record_existed(self):
+        ident = self.defer()
+
+        self.assertTrue(deferred_launch.update_reason(
+            self.dir, ident, "x", NOW))
+        self.assertFalse(deferred_launch.update_reason(
+            self.dir, "dl-none", "x", NOW))
 
     def test_update_reason_keeps_the_record(self):
         ident = self.defer()
