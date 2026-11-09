@@ -173,6 +173,18 @@ class RecordReadingTest(unittest.TestCase):
 QUIET = at("2026-11-08T13:05:00Z")
 
 
+class LagMeasurementTest(unittest.TestCase):
+    """The settle time rests on the live measurement of 2026-11-09 (a charge
+    of $0.0404 at 06:04:48Z, the Console showing it at 06:04:57Z): at least
+    twice the worst lag seen, and no longer the provisional half hour."""
+
+    def test_the_settle_time_is_at_least_twice_the_worst_lag_seen(self):
+        self.assertEqual(api_credit.LAG_SEEN_SECONDS, 9)
+        self.assertGreaterEqual(
+            api_credit.LAG_SETTLE_SECONDS, 2 * api_credit.LAG_SEEN_SECONDS)
+        self.assertEqual(api_credit.LAG_SETTLE_SECONDS, 120)
+
+
 class MeasuredTest(unittest.TestCase):
     """Admission is closed until LAG_SETTLE_SECONDS is measured (Lamport,
     2026-11-08: the margin rests on it, so a forgotten follow-up must fail
