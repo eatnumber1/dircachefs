@@ -5366,6 +5366,12 @@ class ClaudeBackendTest(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
+        # The API credit's settle time is measured, for these tests (the
+        # gate has its own, api_credit_test.MeasuredTest).
+        patch = mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
+                                  "2026-11-09")
+        patch.start()
+        self.addCleanup(patch.stop)
         self.root = self.temp_dir.name
         self.fake_claude = self._script("fake_claude.py", FAKE_CLAUDE_SCRIPT)
         self.fake_usage = self._script("fake_usage.py",
