@@ -291,9 +291,9 @@ def stale(seed, lag_seconds):
 
 
 class LiveValueTest(unittest.TestCase):
-    """The safety properties (1 and 3) at the live LAG_SETTLE_SECONDS, with
-    a Console that lags by half of it (Opus high on aa-measure: the model
-    must not run only at a patched scale)."""
+    """Property 1 at the live LAG_SETTLE_SECONDS, with a Console that lags
+    by half of it, so the model does not run only at a patched scale
+    (followups row F794)."""
 
     SEQUENCES = 30
 

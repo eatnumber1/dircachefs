@@ -176,7 +176,7 @@ QUIET = at("2026-11-08T13:05:00Z")
 class LagMeasurementTest(unittest.TestCase):
     """The settle time rests on the live measurement of 2026-11-09 (a charge
     of $0.0404 at 06:04:48Z, the Console showing it at 06:04:57Z): at least
-    twice the worst lag seen, and no longer the provisional half hour."""
+    twice the worst lag seen (docs/plan/notes/console-lag-2026-11-09.md)."""
 
     def test_the_settle_time_is_at_least_twice_the_worst_lag_seen(self):
         self.assertEqual(api_credit.LAG_SEEN_SECONDS, 9)
@@ -187,7 +187,7 @@ class LagMeasurementTest(unittest.TestCase):
 
 class LiveBoundaryTest(unittest.TestCase):
     """A reading confirms exactly LAG_SETTLE_SECONDS after the last cost, at
-    the live value (Opus high on aa-measure)."""
+    the live value (followups row F794)."""
 
     WINDOW = (at("2026-11-07T01:46:14Z"), at("2026-12-10T00:00:00Z"))
     COST = at("2026-11-08T12:30:00Z")
@@ -316,14 +316,15 @@ class MeasuredTest(unittest.TestCase):
         self.assertIn("F794", text)
 
     def test_a_dated_measurement_carries_the_lag_it_rests_on(self):
-        # Opus high on aa-measure: once the date is set, the settle time is
-        # at least twice a lag seen.
-        if api_credit.LAG_SETTLE_MEASURED is not None:
+        # Once the date is set (patched here, as it is None until F794
+        # closes), the settle time is at least twice a lag seen.
+        with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
+                               "2026-11-09"):
             self.assertRegex(api_credit.LAG_SETTLE_MEASURED,
                              r"^\d{4}-\d{2}-\d{2}$")
-            self.assertGreater(api_credit.LAG_SEEN_SECONDS, 0)
-            self.assertGreaterEqual(api_credit.LAG_SETTLE_SECONDS,
-                                    2 * api_credit.LAG_SEEN_SECONDS)
+        self.assertGreater(api_credit.LAG_SEEN_SECONDS, 0)
+        self.assertGreaterEqual(api_credit.LAG_SETTLE_SECONDS,
+                                2 * api_credit.LAG_SEEN_SECONDS)
 
     def test_the_closed_text_points_at_the_measured_lag(self):
         text = api_credit.unmeasured_text(self.ledger)

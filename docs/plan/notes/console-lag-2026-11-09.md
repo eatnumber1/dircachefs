@@ -1,4 +1,4 @@
-# Console lag measurement, 2026-11-09
+# Console lag measurement, 2026-11-09 (UTC)
 
 The measurement run behind `api_credit.LAG_SEEN_SECONDS` (F633, F794).
 Times are UTC. The Console is read with `console_balance.py read` (the

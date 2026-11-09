@@ -58,10 +58,10 @@ before it (`quiet`: no cost or reservation that recent, none in flight, no
 orphan; a row dated in the future keeps it false until its date), and the
 margin is valid only if the Console is current by then, and that the wall
 clock tracks real time (a forward step longer than LAG_SETTLE_SECONDS less the
-Console's lag, a difference of at least half of LAG_SETTLE_SECONDS since the
-lag is held to at most half, between the last row and a reading would confirm
-it too soon: the second assumption, open until the clock item of followups row
-F794 is closed, before LAG_SETTLE_MEASURED is set).
+Console's lag, a difference of at least half of LAG_SETTLE_SECONDS on the
+model's assumption that the lag is at most half, between the last row and a
+reading would confirm it too soon: the second assumption, open until the clock
+item of followups row F794 is closed, before LAG_SETTLE_MEASURED is set).
 Every reading, in any window, is floored and confirmed by that rule alone:
 the floor counts from the last confirmed reading, never above it less the
 costs the ledger records since (a bound row's reserve is added back once,
