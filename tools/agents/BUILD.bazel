@@ -529,6 +529,20 @@ py_test(
     ],
 )
 
+# api_credit's gates attacked with gate_adversary (F797).
+py_test(
+    name = "api_credit_adversary_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["api_credit_adversary_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":api_credit_lib",
+        ":gate_adversary_lib",
+        ":hermetic_home_lib",
+    ],
+)
+
 # The per-run audit of the Console's balance against the credit ledger
 # (api_audit.py); console_balance.py reads the Console and calls it.
 py_library(
