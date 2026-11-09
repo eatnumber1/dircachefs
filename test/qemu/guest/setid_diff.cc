@@ -1,0 +1,838 @@
+// SPDX-License-Identifier: MIT
+// The differential setid harness's cases, phases and checks. Every case of
+// the cross product runs on a directory of the backing file system itself
+// (Native(), which dcfs never touches) and through the mount (/mnt), with
+// native as the oracle; the phases are the warm one (the cache as the
+// setup left it), and, after DropCachesQuiesced, the cold one on files made
+// before the drop and the restat of the warm ones. The ids of the users are
+// guest.h's; the callers that are more than a credential switch are made
+// the way testutil's dropcap, userns and runascap make them, in the child.
+//
+// A difference between the sides is a divergence-table row or a finding;
+// both are handled in CheckCase and judged against the table in the last
+// test. The tables are data: a slice adds its operation family to
+// BuildCases and, when a price is approved, a row to Divergences().
+
+#include "test/qemu/guest/setid_diff.h"
+
+#include <fcntl.h>
+#include <linux/capability.h>
+#include <linux/prctl.h>
+#include <sched.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#include <cstddef>
+#include <cstring>
+#include <future>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
+#include "absl/cleanup/cleanup.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/capabilities.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs::setid_diff {
+
+using ::absl_testing::IsOk;
+
+std::string_view CallerName(CallerKind kind) {
+  switch (kind) {
+    case CallerKind::kOwner:
+      return "owner";
+    case CallerKind::kOther:
+      return "other";
+    case CallerKind::kMember:
+      return "member";
+    case CallerKind::kRoot:
+      return "root";
+    case CallerKind::kNoFsetid:
+      return "nofsetid";
+    case CallerKind::kUserNs:
+      return "userns";
+    case CallerKind::kFsetid:
+      return "fsetid";
+  }
+  return "unknown";
+}
+
+std::optional<Identity> CallerIdentity(CallerKind kind) {
+  switch (kind) {
+    case CallerKind::kOwner:
+    case CallerKind::kOther:
+      return Identity{.uid = kBobUid, .gid = kBobGid, .groups = {kBobGid}};
+    case CallerKind::kMember:
+      return Identity{.uid = kAliceUid,
+                      .gid = kAliceGid,
+                      .groups = {kAliceGid, kSharedGroup}};
+    case CallerKind::kRoot:
+    case CallerKind::kNoFsetid:
+    case CallerKind::kUserNs:
+    case CallerKind::kFsetid:
+      return std::nullopt;
+  }
+  return std::nullopt;
+}
+
+uid_t CallerFileUid(CallerKind kind) {
+  return kind == CallerKind::kOwner ? kBobUid : 0;
+}
+
+std::string_view OpName(OpKind op) {
+  switch (op) {
+    case OpKind::kWrite:
+      return "write";
+    case OpKind::kHeld:
+      return "held";
+    case OpKind::kCapWrite:
+      return "capwrite";
+    case OpKind::kCapHeld:
+      return "capheld";
+    case OpKind::kChmodHeld:
+      return "chmodheld";
+    case OpKind::kCapChmodHeld:
+      return "capchmodheld";
+  }
+  return "unknown";
+}
+
+absl::StatusOr<FileState> ReadState(std::string_view path) {
+  ASSIGN_OR_RETURN(struct stat st, syscalls::stat(path));
+  FileState state{.uid = st.st_uid,
+                  .gid = st.st_gid,
+                  .mode = static_cast<mode_t>(st.st_mode & kModeBits),
+                  .xattrs = {}};
+  // chosen: 4 KiB, one page. The name list of a file whose only xattr is
+  // the 20-byte file capability is 21 bytes; a buffer too short fails with
+  // ERANGE rather than truncating (listxattr(3)).
+  constexpr size_t kListBytes = 4096;
+  std::vector<char> list(kListBytes);
+  ASSIGN_OR_RETURN(size_t n,
+                   backing::Listxattr(path, list.data(), list.size()));
+  for (size_t i = 0; i < n;) {
+    const char *name = list.data() + i;
+    i += std::strlen(name) + 1;
+    std::vector<char> value(kListBytes);
+    ASSIGN_OR_RETURN(size_t got,
+                     backing::Getxattr(path, name, value.data(), value.size()));
+    std::string hex;
+    for (size_t j = 0; j < got; ++j) {
+      absl::StrAppendFormat(&hex, "%02x",
+                            static_cast<unsigned char>(value[j]));
+    }
+    state.xattrs.push_back(absl::StrCat(name, "=", hex));
+  }
+  absl::c_sort(state.xattrs);
+  return state;
+}
+
+std::string StateText(const FileState &state) {
+  return absl::StrFormat(
+      "%u:%u %o %s", state.uid, state.gid, state.mode,
+      state.xattrs.empty() ? std::string_view("-")
+                           : absl::StrJoin(state.xattrs, ","));
+}
+
+bool NameMatches(std::string_view pattern, std::string_view name) {
+  // A glob with * and ?: the tails of a * are matched recursively, the rest
+  // literally.
+  while (!pattern.empty()) {
+    if (pattern.front() == '*') {
+      pattern.remove_prefix(1);
+      if (pattern.empty()) return true;
+      for (size_t i = 0; i <= name.size(); ++i) {
+        if (NameMatches(pattern, name.substr(i))) return true;
+      }
+      return false;
+    }
+    if (name.empty() ||
+        (pattern.front() != '?' && pattern.front() != name.front())) {
+      return false;
+    }
+    pattern.remove_prefix(1);
+    name.remove_prefix(1);
+  }
+  return name.empty();
+}
+
+namespace {
+
+// guest/init made the mount point and the directory of the cache database.
+constexpr std::string_view kMnt = "/mnt";
+
+// The directory of the mount's files, relative to the mount point.
+constexpr std::string_view kMountSubdir = "pub";
+
+// The backing directory (on the test's disk, so on the file system under
+// test), the directory dcfs never touches inside it, and the backing path
+// of the mount's files.
+const std::string &Src() {
+  static const absl::NoDestructor<std::string> kSrc(
+      absl::StrCat(TestTmp(), "/src"));
+  return *kSrc;
+}
+const std::string &Native() {
+  static const absl::NoDestructor<std::string> kNative(
+      absl::StrCat(Src(), "/native"));
+  return *kNative;
+}
+const std::string &MountDir() {
+  static const absl::NoDestructor<std::string> kMountDir(
+      absl::StrCat(Src(), "/", kMountSubdir));
+  return *kMountDir;
+}
+
+std::string Path(std::string_view dir, std::string_view name) {
+  return absl::StrCat(dir, "/", name);
+}
+
+// Root without CAP_FSETID, as `testutil dropcap 4` leaves a program: the
+// capability is out of the bounding set, so no exec brings it back, and out
+// of the sets this child keeps (no exec happens here, so the capset is
+// what the exec would rederive).
+absl::Status BecomeNoFsetid() {
+  RETURN_IF_ERROR(syscalls::prctl<PR_CAPBSET_DROP>(CAP_FSETID));
+  ASSIGN_OR_RETURN(syscalls::CapabilitySets have, syscalls::capget());
+  return syscalls::capset(
+      {.effective = testonly::Without(have.effective, CAP_FSETID),
+       .permitted = testonly::Without(have.permitted, CAP_FSETID),
+       .inheritable = testonly::Without(have.inheritable, CAP_FSETID)});
+}
+
+// bob holding CAP_FSETID, with the effective set `testutil runascap 4`
+// leaves a program: bob's ids, and the capability raised from the permitted
+// set, which the setresuid keeps -- cap_emulate_setxuid clears the
+// permitted and effective sets only when the real, effective and saved ids
+// all leave 0 (security/commoncap.c:1120-1141 (Linux v7.3-rc7)), so the
+// saved id stays 0 and the capset can raise what runascap's
+// prctl(PR_SET_KEEPCAPS) let its execed program keep. No ambient
+// capability is needed: nothing here execs, and the effective set is what
+// the kernel's capable(CAP_FSETID) reads and /proc shows.
+absl::Status BecomeFsetid() {
+  std::vector<gid_t> groups = {kBobGid};
+  RETURN_IF_ERROR(syscalls::setgroups(groups));
+  RETURN_IF_ERROR(syscalls::setresgid(kBobGid, kBobGid, kBobGid));
+  RETURN_IF_ERROR(syscalls::setresuid(kBobUid, kBobUid, 0));
+  CapabilitySet fsetid;
+  fsetid.Add(CAP_FSETID);
+  return syscalls::capset(
+      {.effective = fsetid, .permitted = fsetid, .inheritable = fsetid});
+}
+
+// Writes `text` to the procfs file `path` in one write(2), as a user
+// namespace's map must be written (user_namespaces(7)). The three helpers
+// of the user namespace are caller_capabilities_test.cc's, which pins the
+// same namespace facts this caller's cases run among.
+absl::Status WriteProc(std::string_view path, std::string_view text) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
+  return backing::Write(fd, text.data(), text.size()).status();
+}
+
+// Reads a pid from `socket`, maps that process's user namespace (uid 0
+// alone, and the gids of `gid_map`), and tells it so with one byte.
+absl::Status MapUserNamespace(const FileDescriptor &socket,
+                              std::string_view gid_map) {
+  pid_t pid = 0;
+  ASSIGN_OR_RETURN(size_t n, backing::Read(socket, &pid, sizeof(pid)));
+  if (n != sizeof(pid)) {
+    return InternalErrorBuilder()
+           << "The child sent no pid (" << n << " bytes)";
+  }
+  RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/uid_map"), "0 0 1"));
+  RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/gid_map"), gid_map));
+  return backing::Write(socket, "m", 1).status();
+}
+
+// What `fn` returns, run in a child that is the root of a user namespace of
+// its own, mapping uid 0 and the gids of `gid_map` to themselves, with no
+// supplementary groups. It holds every capability in that namespace and
+// none outside it. A map of more than the creator's own ids takes a writer
+// with CAP_SETUID and CAP_SETGID over the parent namespace
+// (user_namespaces(7)), so a thread of this process writes the maps once
+// the child has unshared.
+absl::StatusOr<std::string> InUserNamespace(
+    std::string_view gid_map,
+    absl::FunctionRef<absl::StatusOr<std::string>()> fn) {
+  ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  auto &[here, there] = ends;
+  std::future<absl::Status> mapped = std::async(
+      std::launch::async, MapUserNamespace, std::cref(here), gid_map);
+  absl::StatusOr<std::string> result =
+      InChild([&]() -> absl::StatusOr<std::string> {
+        RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWUSER));
+        pid_t pid = syscalls::getpid();
+        RETURN_IF_ERROR(backing::Write(there, &pid, sizeof(pid)).status());
+        char ack = 0;
+        ASSIGN_OR_RETURN(size_t n, backing::Read(there, &ack, 1));
+        if (n != 1) {
+          return InternalErrorBuilder() << "The user namespace was not mapped";
+        }
+        RETURN_IF_ERROR(syscalls::setgroups({}));
+        return fn();
+      });
+  {
+    // The mapper's read ends, if the child sent nothing, once no end of
+    // `there` is left: the child's went with it.
+    FileDescriptor closing = std::move(there);
+  }
+  RETURN_IF_ERROR(mapped.get());
+  return result;
+}
+
+// Runs `op` in a child as `kind`: with its identity where that is one
+// credential switch away, otherwise with the child making itself the
+// caller first.
+absl::StatusOr<std::string> RunAsCaller(
+    CallerKind kind, absl::FunctionRef<absl::StatusOr<std::string>()> op) {
+  switch (kind) {
+    case CallerKind::kOwner:
+    case CallerKind::kOther:
+    case CallerKind::kMember:
+      return InChild(op, *CallerIdentity(kind));
+    case CallerKind::kRoot:
+      return InChild(op);
+    case CallerKind::kNoFsetid:
+      return InChild([op]() -> absl::StatusOr<std::string> {
+        RETURN_IF_ERROR(BecomeNoFsetid());
+        return op();
+      });
+    case CallerKind::kFsetid:
+      return InChild([op]() -> absl::StatusOr<std::string> {
+        RETURN_IF_ERROR(BecomeFsetid());
+        return op();
+      });
+    case CallerKind::kUserNs:
+      return InUserNamespace("0 0 1", op);
+  }
+  return InternalErrorBuilder() << "no such caller";
+}
+
+// "ok", or the errno's name.
+std::string Outcome(const absl::Status &status) {
+  if (status.ok()) return "ok";
+  return ErrnoToErrorName(StatusToErrno(status));
+}
+
+// The operation of every write-family case: the caller appends a line to
+// `path`.
+absl::StatusOr<std::string> WriteOutcome(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(path, O_WRONLY | O_APPEND));
+  return Outcome(backing::Write(fd, "x\n", 2).status());
+}
+
+// A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data,
+// include/uapi/linux/capability.h:63-69 (Linux v7.3-rc7)), the one
+// credentials.sh sets.
+vfs_cap_data FileCapability() {
+  vfs_cap_data capability{};
+  capability.magic_etc = VFS_CAP_REVISION_2;
+  capability.data[0].permitted = 1U << CAP_NET_RAW;
+  return capability;
+}
+
+absl::Status SetFileCapability(std::string_view path) {
+  vfs_cap_data capability = FileCapability();
+  return backing::Setxattr(
+      path, "security.capability",
+      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
+                               sizeof(capability)),
+      0);
+}
+
+bool HasCapability(OpKind op) {
+  return op == OpKind::kCapWrite || op == OpKind::kCapHeld ||
+         op == OpKind::kCapChmodHeld;
+}
+
+bool IsReadHeld(OpKind op) {
+  return op == OpKind::kHeld || op == OpKind::kCapHeld;
+}
+
+bool IsChmodHeld(OpKind op) {
+  return op == OpKind::kChmodHeld || op == OpKind::kCapChmodHeld;
+}
+
+// The cells credentials.sh's case table pins for the write family (its
+// write, held, capwrite and chmodheld operations), by caller, mode and
+// operation, with the check name each logs. The table's rows not about the
+// write family stay in credentials.sh for their own slices.
+struct PortedCase {
+  CallerKind caller;
+  OpKind op;
+  mode_t mode;
+  std::string_view name;
+};
+
+constexpr PortedCase kPorted[] = {
+    {CallerKind::kOwner, OpKind::kWrite, 06666, "sgid2b-suid-owner-write"},
+    {CallerKind::kOther, OpKind::kWrite, 06666, "sgid2b-suid-other-write"},
+    {CallerKind::kMember, OpKind::kWrite, 06666, "sgid2b-suid-member-write"},
+    {CallerKind::kRoot, OpKind::kWrite, 06666, "sgid2b-suid-root-write"},
+    {CallerKind::kOther, OpKind::kWrite, 02666, "sgid2b-sgid-other-write"},
+    {CallerKind::kMember, OpKind::kWrite, 02666, "sgid2b-sgid-member-write"},
+    {CallerKind::kRoot, OpKind::kWrite, 02666, "sgid2b-sgid-root-write"},
+    {CallerKind::kOther, OpKind::kWrite, 04666, "sgid2b-setuid-other-write"},
+    {CallerKind::kOwner, OpKind::kWrite, 04666, "sgid2b-setuid-owner-write"},
+    {CallerKind::kRoot, OpKind::kWrite, 04666, "sgid2b-setuid-root-write"},
+    {CallerKind::kOther, OpKind::kWrite, 02776, "sgid2b-sgid-gx-other-write"},
+    {CallerKind::kMember, OpKind::kWrite, 02776, "sgid2b-sgid-gx-member-write"},
+    {CallerKind::kRoot, OpKind::kWrite, 02776, "sgid2b-sgid-gx-root-write"},
+    {CallerKind::kMember, OpKind::kWrite, 06776, "sgid2b-suid-gx-member-write"},
+    {CallerKind::kNoFsetid, OpKind::kWrite, 04666,
+     "sgid2b-setuid-nofsetid-write"},
+    {CallerKind::kNoFsetid, OpKind::kWrite, 02666,
+     "sgid2b-sgid-nofsetid-write"},
+    {CallerKind::kUserNs, OpKind::kWrite, 04666, "sgid2b-setuid-userns-write"},
+    {CallerKind::kUserNs, OpKind::kWrite, 06666, "sgid2b-suid-userns-write"},
+    {CallerKind::kFsetid, OpKind::kWrite, 06666, "sgid2b-suid-fsetid-write"},
+    {CallerKind::kOther, OpKind::kHeld, 06666, "sgid2b-suid-other-held"},
+    {CallerKind::kOther, OpKind::kHeld, 02666, "sgid2b-sgid-other-held"},
+    {CallerKind::kMember, OpKind::kHeld, 02776, "sgid2b-sgid-gx-member-held"},
+    {CallerKind::kRoot, OpKind::kCapWrite, 04666,
+     "sgid2b-setuid-root-capwrite"},
+    {CallerKind::kOther, OpKind::kCapWrite, 04666,
+     "sgid2b-setuid-other-capwrite"},
+    {CallerKind::kNoFsetid, OpKind::kCapWrite, 04666,
+     "sgid2b-setuid-nofsetid-capwrite"},
+    {CallerKind::kUserNs, OpKind::kCapWrite, 04666,
+     "sgid2b-setuid-userns-capwrite"},
+    {CallerKind::kOther, OpKind::kChmodHeld, 06666,
+     "sgid2b-suid-other-chmodheld"},
+    {CallerKind::kMember, OpKind::kChmodHeld, 06666,
+     "sgid2b-suid-member-chmodheld"},
+};
+
+// The checks of credentials.sh's setgid block that a product cell subsumes,
+// by the cell they belong to: bob's append to his own 02666 file and the
+// group-member control, whose results the same cell's comparison answers.
+struct AliasedCase {
+  CallerKind caller;
+  OpKind op;
+  mode_t mode;
+  std::string_view warm_first;
+  std::string_view warm_second;
+  std::string_view cold;
+};
+
+constexpr AliasedCase kAliased[] = {
+    {.caller = CallerKind::kOwner,
+     .op = OpKind::kWrite,
+     .mode = 02666,
+     .warm_first = "sgid-op-write",
+     .warm_second = "sgid-write-matches-native",
+     .cold = "sgid-write-cold-cache"},
+};
+
+CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, uid_t file_uid) {
+  CaseSpec c{.base = absl::StrFormat("%04o-%s-%s",
+                                     static_cast<unsigned>(mode),
+                                     CallerName(caller), OpName(op)),
+             .caller = caller,
+             .op = op,
+             .mode = mode,
+             .file_uid = file_uid != 0 ? file_uid : CallerFileUid(caller)};
+  for (const PortedCase &p : kPorted) {
+    if (p.caller == caller && p.op == op && p.mode == mode) {
+      c.base = std::string(p.name);
+    }
+  }
+  for (const AliasedCase &a : kAliased) {
+    if (a.caller == caller && a.op == op && a.mode == mode) {
+      if (!a.warm_first.empty()) c.warm_aliases.emplace_back(a.warm_first);
+      if (!a.warm_second.empty()) c.warm_aliases.emplace_back(a.warm_second);
+      if (!a.cold.empty()) c.cold_aliases.emplace_back(a.cold);
+    }
+  }
+  return c;
+}
+
+std::vector<CaseSpec> BuildCases() {
+  // One case, until the product's registry replaces this list.
+  std::vector<CaseSpec> cases;
+  cases.push_back(MakeCase(CallerKind::kOther, OpKind::kWrite, 04666, 0));
+  return cases;
+}
+
+// The prices docs/design.md, "Caller credentials", records for the
+// operations this harness does not run yet, with what the native file
+// system and the mount answered when they were pinned. The slice that adds
+// the operation moves each into Divergences() with the exact results.
+struct PendingDivergence {
+  std::string_view name;
+  std::string_view native;
+  std::string_view dcfs;
+  std::string_view reason;
+};
+
+constexpr PendingDivergence kPendingChownRows[] = {
+    {.name = "setuid-root-capchownheld",
+     .native = "0:666",
+     .dcfs = "0:4666",
+     .reason = "root's chown(path, -1, -1) of a held file with "
+               "security.capability is a REMOVEXATTR and an empty SETATTR, "
+               "as that holder's write; the unsafe direction"},
+    {.name = "capchown-other-strips-then-fails",
+     .native = "EPERM, the capability untouched",
+     .dcfs = "EPERM, the capability removed",
+     .reason = "fuse_setattr drops the setuid mode change before "
+               "setattr_prepare's owner check, so the REMOVEXATTR comes "
+               "before the EPERM"},
+    {.name = "sgid-fsetid-chown",
+     .native = "0:2666",
+     .dcfs = "1:2666",
+     .reason = "the chown decides setgid as if the caller lacked CAP_FSETID "
+               "unless it is root; the holder loses setgid of a file whose "
+               "group it is not in"},
+    {.name = "sgid-nofsetid-chown",
+     .native = "0:666",
+     .dcfs = "0:2666",
+     .reason = "root without CAP_FSETID keeps setgid on a chown of a file "
+               "without group execute whose group it is not in, where the "
+               "native file system clears it"},
+};
+
+}  // namespace
+
+const std::vector<CaseSpec> &AllCases() {
+  static const absl::NoDestructor<std::vector<CaseSpec>> kCases(BuildCases());
+  return *kCases;
+}
+
+const std::vector<Divergence> &Divergences() {
+  // Empty until a slice pins one: every case of the write family ends the
+  // way the native file system does. The chown family's prices are in
+  // kPendingChownRows above, logged by the last test.
+  static const absl::NoDestructor<std::vector<Divergence>> kDivergences;
+  return *kDivergences;
+}
+
+namespace {
+
+// Which instance of a case runs: the warm one, the cold one (its own file,
+// made before the caches dropped), or the restat of the warm file after
+// the drop.
+enum class Phase { kWarm, kCold, kRestat };
+
+std::string FileName(const CaseSpec &c, Phase phase) {
+  return c.base + (phase == Phase::kCold ? ".cold" : "");
+}
+
+// The check names the instance logs: its own, with the phase's suffix, and
+// the aliases of the checks the instance answers.
+std::vector<std::string> InstanceNames(const CaseSpec &c, Phase phase) {
+  switch (phase) {
+    case Phase::kWarm: {
+      std::vector<std::string> names = {c.base};
+      names.insert(names.end(), c.warm_aliases.begin(), c.warm_aliases.end());
+      return names;
+    }
+    case Phase::kCold: {
+      std::vector<std::string> names = {c.base + "-cold-cache"};
+      names.insert(names.end(), c.cold_aliases.begin(), c.cold_aliases.end());
+      return names;
+    }
+    case Phase::kRestat:
+      return {c.base + "-restat"};
+  }
+  return {};
+}
+
+// The paths of one side: where the operation happens, and the same file
+// seen on the backing file system (for the native side they are the same
+// path; for the mount side the backing path is the one dcfs serves).
+struct Sides {
+  std::string op_path;
+  std::string backing_path;
+};
+
+Sides NativeSides(const CaseSpec &c, Phase phase) {
+  std::string file = FileName(c, phase);
+  return {.op_path = Path(Native(), file),
+          .backing_path = Path(Native(), file)};
+}
+
+Sides MountSides(const CaseSpec &c, Phase phase) {
+  std::string file = FileName(c, phase);
+  return {.op_path = Path(kMnt, absl::StrCat(kMountSubdir, "/", file)),
+          .backing_path = Path(MountDir(), file)};
+}
+
+// The case's file at `path`, with contents, owned by `owner`:group, in its
+// mode. A chmod-held case's file starts at 0666: its chmod to the case's
+// mode happens inside the case, with the hold open, so that the backing
+// file and the passthrough were set up while it was 0666.
+absl::Status MakeCaseFile(const CaseSpec &c, std::string_view path,
+                          uid_t owner) {
+  RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
+  RETURN_IF_ERROR(
+      backing::Fchownat(DirFd::Cwd(), path, owner, kSharedGroup, 0));
+  return syscalls::chmod(
+      path, IsChmodHeld(c.op) ? static_cast<mode_t>(0666) : c.mode);
+}
+
+// The verdict on one case instance: the sides agree, the difference is a
+// table row's, the row's answers moved, or there is no row (a finding).
+enum class Verdict { kSame, kKnownDivergence, kChangedRow, kFinding };
+
+struct CaseRecord {
+  std::string name;
+  std::string native;
+  std::string mount;
+  std::string backing;
+  bool diverged;
+};
+
+// What the phases ran, for the table's test: suite-wide state.
+std::vector<CaseRecord> &Records() {
+  static absl::NoDestructor<std::vector<CaseRecord>> records;
+  return *records;
+}
+
+// Logs one check-name line, so a case name is findable in the log whatever
+// its verdict.
+void Log(std::string_view verdict, const std::vector<std::string> &names) {
+  for (const std::string &name : names) {
+    absl::PrintF("SETID-DIFF %s %s\n", verdict, name);
+  }
+}
+
+// Runs the case's operation on one side, as its caller, with the root steps
+// the operation asks for done first: the hold opened, the chmod made, the
+// capability set. The steps are the parent's (root's), the caller's write
+// the child's, the way credentials.sh's braces and redirections nest them.
+absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, Phase phase,
+                                        const Sides &sides) {
+  std::optional<FileDescriptor> hold;
+  if (IsChmodHeld(c.op)) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     syscalls::open(sides.op_path, O_WRONLY | O_APPEND));
+    hold = std::move(fd);
+    RETURN_IF_ERROR(syscalls::chmod(sides.op_path, c.mode));
+  }
+  if (HasCapability(c.op)) {
+    RETURN_IF_ERROR(SetFileCapability(sides.op_path));
+  }
+  if (IsReadHeld(c.op)) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     syscalls::open(sides.op_path, O_RDONLY));
+    hold = std::move(fd);
+  }
+  return RunAsCaller(c.caller, [&] { return WriteOutcome(sides.op_path); });
+}
+
+// One case, one instance: the operation natively and through the mount, the
+// three states, the verdict, the log line and the gtest failures. The
+// native result is the oracle: nothing else decides what the answers must
+// be, but a table row may pin an approved difference.
+void CheckCase(const CaseSpec &c, Phase phase) {
+  std::vector<std::string> names = InstanceNames(c, phase);
+  Sides native_sides = NativeSides(c, phase);
+  Sides mount_sides = MountSides(c, phase);
+
+  ASSERT_OK_AND_ASSIGN(std::string native_outcome,
+                       RunOpOnSide(c, phase, native_sides));
+  ASSERT_OK_AND_ASSIGN(std::string mount_outcome,
+                       RunOpOnSide(c, phase, mount_sides));
+  ASSERT_OK_AND_ASSIGN(FileState native_state,
+                       ReadState(native_sides.backing_path));
+  ASSERT_OK_AND_ASSIGN(FileState mount_state, ReadState(mount_sides.op_path));
+  ASSERT_OK_AND_ASSIGN(FileState backing_state,
+                       ReadState(mount_sides.backing_path));
+
+  std::string native_text =
+      absl::StrCat(native_outcome, " ", StateText(native_state));
+  std::string mount_state_text = StateText(mount_state);
+  std::string dcfs_text = absl::StrCat(mount_outcome, " ", mount_state_text);
+  std::string backing_text = StateText(backing_state);
+
+  Verdict verdict = Verdict::kSame;
+  const Divergence *row = nullptr;
+  if (native_text != dcfs_text || mount_state_text != backing_text) {
+    for (const Divergence &d : Divergences()) {
+      if (NameMatches(d.pattern, names.front())) {
+        row = &d;
+        break;
+      }
+    }
+    if (row != nullptr && row->native == native_text &&
+        row->dcfs == dcfs_text && mount_state_text == backing_text) {
+      verdict = Verdict::kKnownDivergence;
+    } else if (row != nullptr) {
+      verdict = Verdict::kChangedRow;
+    } else {
+      verdict = Verdict::kFinding;
+    }
+  }
+
+  switch (verdict) {
+    case Verdict::kSame:
+      Log("PASS", names);
+      break;
+    case Verdict::kKnownDivergence:
+      Log(absl::StrCat("PASS (divergence ", row->pattern, ")"), names);
+      break;
+    case Verdict::kChangedRow:
+      Log("FAIL (the divergence row changed)", names);
+      ADD_FAILURE() << names.front() << ": the divergence row " << row->pattern
+                    << " pins native '" << row->native << "' and dcfs '"
+                    << row->dcfs << "', and this run answered native '"
+                    << native_text << "', dcfs '" << dcfs_text
+                    << "', backing '" << backing_text << "'";
+      break;
+    case Verdict::kFinding:
+      Log("FAIL (finding, F\?\?\?)", names);
+      ADD_FAILURE() << names.front() << ": finding, F\?\?\? -- no approved "
+                    << "divergence row matches. native '" << native_text
+                    << "', dcfs '" << dcfs_text << "', backing '"
+                    << backing_text << "'. The row to add:\n{\"" << names[0]
+                    << "\", \"" << native_text << "\", \"" << dcfs_text
+                    << "\", \"finding, F\?\?\?\", \"<the approval>\"},";
+      break;
+  }
+
+  Records().push_back({.name = names.front(),
+                       .native = native_text,
+                       .mount = dcfs_text,
+                       .backing = backing_text,
+                       .diverged = verdict != Verdict::kSame});
+}
+
+// The warm file of a case, re-read after the caches dropped: what the mount
+// answers for it now, and what its backing file holds, must still be what
+// the native file holds. No operation runs.
+void RestatWarm(const CaseSpec &c) {
+  Sides native_sides = NativeSides(c, Phase::kRestat);
+  Sides mount_sides = MountSides(c, Phase::kRestat);
+  ASSERT_OK_AND_ASSIGN(FileState native_state,
+                       ReadState(native_sides.backing_path));
+  ASSERT_OK_AND_ASSIGN(FileState mount_state, ReadState(mount_sides.op_path));
+  ASSERT_OK_AND_ASSIGN(FileState backing_state,
+                       ReadState(mount_sides.backing_path));
+  std::string native_text = StateText(native_state);
+  std::string mount_text = StateText(mount_state);
+  std::string backing_text = StateText(backing_state);
+  Log("PASS", InstanceNames(c, Phase::kRestat));
+  EXPECT_EQ(native_text, mount_text) << "dcfs after the caches dropped";
+  EXPECT_EQ(mount_text, backing_text)
+      << "the backing file after the caches dropped";
+  Records().push_back({.name = InstanceNames(c, Phase::kRestat).front(),
+                       .native = native_text,
+                       .mount = mount_text,
+                       .backing = backing_text,
+                       .diverged = native_text != mount_text ||
+                                   mount_text != backing_text});
+}
+
+}  // namespace
+
+TEST(SetidDiffTest, EveryWriteMatchesTheBackingNativelyAndThroughTheMount) {
+  for (const CaseSpec &c : AllCases()) {
+    SCOPED_TRACE(c.base);
+    // The files of both instances are made now, so the cache holds the cold
+    // ones when the caches drop, as credentials.sh's second table loop
+    // makes name.cold beside name before any check.
+    for (Phase phase : {Phase::kWarm, Phase::kCold}) {
+      ASSERT_THAT(MakeCaseFile(c, NativeSides(c, phase).op_path, c.file_uid),
+                  IsOk());
+      ASSERT_THAT(MakeCaseFile(c, MountSides(c, phase).op_path, c.file_uid),
+                  IsOk());
+    }
+    ASSERT_NO_FATAL_FAILURE(CheckCase(c, Phase::kWarm));
+  }
+}
+
+TEST(SetidDiffTest, TheAnswersSurviveAColdCache) {
+  ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
+  for (const CaseSpec &c : AllCases()) {
+    SCOPED_TRACE(c.base);
+    ASSERT_NO_FATAL_FAILURE(CheckCase(c, Phase::kCold));
+    ASSERT_NO_FATAL_FAILURE(RestatWarm(c));
+  }
+  ASSERT_THAT(CompareTrees(Native(), MountDir()), IsOk())
+      << "the two trees differ";
+}
+
+TEST(SetidDiffTest, EveryDivergenceHasARowAndEveryRowDiverges) {
+  for (const PendingDivergence &p : kPendingChownRows) {
+    // The chown family's rows are not this build's operations: logged so a
+    // report can name what it could not exercise, and moved into
+    // Divergences() when the operation lands.
+    absl::PrintF("SETID-DIFF PENDING %s (native %s, dcfs %s): %s\n", p.name,
+                 p.native, p.dcfs, p.reason);
+  }
+  for (const Divergence &d : Divergences()) {
+    bool exercised = false;
+    for (const CaseRecord &r : Records()) {
+      if (r.diverged && NameMatches(d.pattern, r.name)) {
+        exercised = true;
+        break;
+      }
+    }
+    EXPECT_TRUE(exercised)
+        << "the divergence row " << d.pattern
+        << " is vanished: no case this run diverged the way it pins";
+  }
+  for (const CaseRecord &r : Records()) {
+    if (!r.diverged) continue;
+    bool has_row = false;
+    for (const Divergence &d : Divergences()) {
+      if (NameMatches(d.pattern, r.name)) {
+        has_row = true;
+        break;
+      }
+    }
+    EXPECT_TRUE(has_row) << "the divergence of " << r.name
+                         << " has no approved row: native '" << r.native
+                         << "', dcfs '" << r.mount << "'";
+  }
+}
+
+// The mount, and the two directories the cases live in.
+class SetidDiffEnvironment : public ::testing::Environment {
+ public:
+  void SetUp() override { ASSERT_THAT(Prepare(), IsOk()); }
+
+  void TearDown() override {
+    // SetUp may have failed before it mounted.
+    if (mount_ != nullptr) EXPECT_THAT(mount_->Unmount(), IsOk());
+  }
+
+ private:
+  absl::Status Prepare() {
+    RETURN_IF_ERROR(Mkdir(Src()));
+    RETURN_IF_ERROR(Mkdir(Native()));
+    RETURN_IF_ERROR(Mkdir(MountDir()));
+    ASSIGN_OR_RETURN(mount_,
+                     DcfsMount::Start({.source = Src(),
+                                       .mountpoint = std::string(kMnt),
+                                       .cache_db = "/cache/dcfs.db"}));
+    return absl::OkStatus();
+  }
+
+  std::unique_ptr<DcfsMount> mount_;
+};
+
+::testing::Environment *const kEnvironment =
+    ::testing::AddGlobalTestEnvironment(new SetidDiffEnvironment);
+
+}  // namespace dcfs::setid_diff

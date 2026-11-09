@@ -1648,6 +1648,56 @@ alias(
     actual = ":kernel_facts_test_ext4",
 )
 
+# The differential setid harness (guest/setid_diff.h): every operation of
+# the setid cross product, by every caller, on every file state, held or
+# not, warm or cold, on each backing file system, native as the oracle
+# (docs/plan/phases/17-xfstests-subset.md, the setid step). A library, so
+# that one source builds three tests; alwayslink, because the tests'
+# environment registers itself with a static initializer.
+cc_library(
+    name = "setid_diff_lib",
+    testonly = 1,
+    srcs = ["guest/setid_diff.cc"],
+    hdrs = ["guest/setid_diff.h"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:capabilities",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+[qemu_cc_test(
+    name = "setid_diff_test_" + fstype,
+    size = "small" if fstype == "ext4" else "medium",
+    timeout = "moderate",
+    srcs = [],
+    dcfs = True,
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":setid_diff_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
+alias(
+    name = "setid_diff_test",
+    actual = ":setid_diff_test_ext4",
+)
+
 # A golden that depends on the kernel, as data (guest/golden.h), and the
 # program that prints it for the running kernel, which guest/syscall_traces.sh
 # runs. The kernel rule is dcfs/kernel_release.h's.
