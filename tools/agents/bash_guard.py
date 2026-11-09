@@ -651,6 +651,11 @@ def check_direct_test(simple):
         ".review/NAME.log)." % BAZEL_GATE)
 
 
+CONTRACT_BROKEN = ("bash_guard: hook input unreadable: the harness's "
+                   "PreToolUse contract changed; see "
+                   "tools/agents/bash_guard.py main\n")
+
+
 # Tools whose input is a shell command: Monitor runs one in the background
 # and takes the same permission rules as Bash (the tools reference,
 # https://code.claude.com/docs/en/tools-reference, "Monitor").
@@ -665,7 +670,9 @@ def decide(hook, project_dir, home, tree_is_dirty):
     command = tool_input.get("command") if isinstance(tool_input,
                                                       dict) else None
     if not isinstance(command, str):
-        return []
+        # A shell tool call with no command: the harness changed its
+        # PreToolUse contract (F813), so refuse rather than allow.
+        return [Refusal("hook-contract", CONTRACT_BROKEN.rstrip("\n"))]
     simples = parse(command)
     if simples is None:
         return []
@@ -831,11 +838,6 @@ def checklist_context(hook, root=None):
         for moment in moments)
 
 
-CONTRACT_BROKEN = ("bash_guard: hook input unreadable: the harness's "
-                   "PreToolUse contract changed; see "
-                   "tools/agents/bash_guard.py main\n")
-
-
 def main(stdin, stderr, environ, stdout=None):
     """Runs the hook; 2 refuses the call, 0 allows it. Anything that goes
     wrong refuses (F813): unreadable input means the harness changed its
@@ -844,7 +846,7 @@ def main(stdin, stderr, environ, stdout=None):
     fixed, is loud, and the Edit tool is not behind this guard."""
     try:
         hook = json.load(stdin)
-    except (ValueError, OSError):
+    except Exception:  # unreadable: bad JSON, RecursionError, MemoryError
         hook = None
     if not isinstance(hook, dict):
         stderr.write(CONTRACT_BROKEN)
