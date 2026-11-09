@@ -273,6 +273,8 @@ class MeasuredTest(unittest.TestCase):
         self.assertIn(self.ledger + api_credit.MEASURING_SUFFIX, text)
         self.assertIn("remove", text)
         self.assertIn("LAG_SETTLE_MEASURED", text)
+        # The clock item that must close before it is set (Opus r12).
+        self.assertIn("F794", text)
 
     def test_a_changed_settle_time_needs_a_dated_measurement(self):
         # The provisional value may stand unmeasured (the gate holds); any
