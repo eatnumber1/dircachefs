@@ -52,14 +52,15 @@ limit", under the same flock as the admission: runs that overlap share it).
 MARGIN_MICRO is UNREAD_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = $30 x 5% + 2
 x $0.01 = $1.52 (Main, 2026-11-08: derive it, do not keep $10 by habit).
 
-The Console's lag, the one assumption: a reading is confirmed (it restarts
+The Console's lag, the first assumption: a reading is confirmed (it restarts
 the unread count) only when the ledger has been still for LAG_SETTLE_SECONDS
 before it (`quiet`: no cost or reservation that recent, none in flight, no
 orphan; a row dated in the future keeps it false until its date), and the
 margin is valid only if the Console is current by then, and that the wall
-clock tracks real time (a forward step of LAG_SETTLE_SECONDS or more between
-the last row and a reading would confirm it too soon: a second assumption,
-open until the wall-clock item of followups row F633 closes it, before
+clock tracks real time (a forward step longer than LAG_SETTLE_SECONDS less
+the Console's lag, half of it at the worst measured lag, between the last
+row and a reading would confirm it too soon: the second assumption, open
+until the clock item of followups row F794 is closed, before
 LAG_SETTLE_MEASURED is set).
 Every reading, in any window, is floored and confirmed by that rule alone:
 the floor counts from the last confirmed reading, never above it less the
@@ -135,7 +136,7 @@ MISPRICE = 0.05
 # One cent in micro-dollars, the Console's resolution.
 CENT_MICRO = 10_000
 # How long the ledger must have been still before a Console reading is
-# taken to be current: the one assumption the margin rests on (module text,
+# taken to be current: the first assumption the margin rests on (module text,
 # "The Console's lag"). NOT YET MEASURED: provisional, to be set from live
 # readings against known spend (several, with the lag range and the date
 # recorded in the module text, at least twice the worst seen) before the
@@ -144,7 +145,8 @@ LAG_SETTLE_SECONDS = 30 * 60
 # The date (YYYY-MM-DD) of the measurement LAG_SETTLE_SECONDS rests on, or
 # None while it is the provisional value: admission is closed then, save for
 # the measurement run, marked by MEASURING_SUFFIX (`admissible`). The
-# follow-up commit that sets one sets both.
+# follow-up commit that sets one sets both, and only once the clock item of
+# followups row F794 is closed (the wall clock is the second assumption).
 LAG_SETTLE_MEASURED = None
 # The most the ledger admits since the last reading the Console confirmed:
 # MAX_UNAUDITED (api_audit.py) runs at the run limit. api_proxy refuses
@@ -488,7 +490,8 @@ def unmeasured_text(path):
         "run, create the empty file %s, read the Console every minute with "
         "`console_balance.py read --record` for the length of the lag, then "
         "set LAG_SETTLE_SECONDS and LAG_SETTLE_MEASURED (the date) in "
-        "api_credit.py from the worst lag seen, at least twice it, and "
+        "api_credit.py from the worst lag seen, at least twice it, but "
+        "only once the clock item of followups row F794 is closed, and "
         "remove %s" % (marker, marker))
 
 

@@ -212,7 +212,7 @@ def audit(ledger, start, end, left_micro, read_at):
         if least - drop > CENT_MICRO:
             if not api_credit.quiet(ledger, start, read_at):
                 # The Console may lag by up to LAG_SETTLE_SECONDS
-                # (api_credit.py, the one assumption): a short drop is no
+                # (api_credit.py, the first assumption): a short drop is no
                 # evidence before then, and does not count toward two.
                 return noted(ledger, state, Verdict(
                     "busy", "the Console has not yet shown the ledger's "

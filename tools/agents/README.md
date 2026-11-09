@@ -1864,11 +1864,13 @@ past it, "run limit"), and the ledger may hold at most
 `api_credit.UNREAD_MAX_MICRO` since the last reading the Console confirmed
 (refusal "unread limit"). A reading confirms only when the ledger has been
 still for `api_credit.LAG_SETTLE_SECONDS` (no cost or reservation that
-recent, none in flight, no orphan): the one assumption is that the Console
+recent, none in flight, no orphan): the first assumption is that the Console
 is current by then, and `LAG_SETTLE_SECONDS` is provisional until it is
-measured against live readings (and the wall clock is assumed to track
-real time: a forward step of that length would confirm a reading too
-soon): while `api_credit.LAG_SETTLE_MEASURED` is
+measured against live readings. The second assumption is that the wall
+clock tracks real time: a forward step longer than `LAG_SETTLE_SECONDS`
+less the Console's lag would confirm a reading too soon, and followups row
+F794 closes it before `LAG_SETTLE_MEASURED` is set. While
+`api_credit.LAG_SETTLE_MEASURED` is
 `None`, `api_credit.admissible` refuses every charged `api/` request ("api/ is
 closed") unless the empty file `ledger.jsonl.measuring` exists, which is
 made for the one measurement run and removed after it (the refusal says
