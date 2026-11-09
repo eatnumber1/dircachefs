@@ -5473,9 +5473,10 @@ on the provider is the same mechanism as OpenRouter's,
 `[providers] deepseek = "paid"` is the kind (a provider not listed is `paid`
 already). After funding, clear the mark (`model_chain.py clear deepseek`).
 After the run foreman reads the balance again and records `before - after` as
-the first deepseek session's cost, with `cost_source=deepseek balance delta;
-overlapping runs include shared spending` in the ledger notes, `deepseek.json`
-in the run directory and the summary line naming it. A failed final reading
+the first deepseek session's cost, with
+`cost_source=deepseek balance delta; overlapping runs include shared spending`
+in the ledger notes, `deepseek.json` in the run directory and the summary line
+naming it. A failed final reading
 records `cost_usd=unknown`. As for OpenRouter, the delta includes every job
 that spent in between, so two overlapping runs must not be summed; and the
 dispatch check is not a reservation.
