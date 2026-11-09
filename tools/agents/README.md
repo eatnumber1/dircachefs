@@ -5846,7 +5846,7 @@ bazel run //tools/agents:slice_score -- KEYS RUNS c2n-gemini-4-argon-high \
 ```
 
 With `--stop-now`, it gives the early-failure rule's answer instead
-(F817). It prints one row per tag and slice, `model slice answer why`, and
+(F820). It prints one row per tag and slice, `model slice answer why`, and
 exits 3 when any row says `stop`, so a screen driver stops a model by
 program. A screen stops once even every open positive caught would leave
 `recall_lo` under 0.81; an open positive is a unit not yet run, or run with

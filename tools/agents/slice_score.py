@@ -38,7 +38,7 @@ defect, and refused otherwise. The table and the output give the bounds to
 four decimals.
 
 With --stop-now it answers instead whether each (TAG, slice) screen should
-stop now, by the early-failure rule (F817): "stop" once even every open
+stop now, by the early-failure rule (F820): "stop" once even every open
 positive caught (a unit not yet run, or run with no verdict) would leave
 recall_lo under the recall bar, or once more alarms than the alarm bar are
 false alarms a person confirmed, as listed in the --confirmed TSV (TAG,
