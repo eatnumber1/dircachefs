@@ -229,7 +229,8 @@ class StopNowTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.runs = self.dir.name
-        # corpus-3's correctness slice: 41 positives and one clean twin.
+        # An example size: 41 positives, where one miss more than three
+        # decides it, and one clean twin.
         rows = [pos(f"s{i:02d}", "correctness", r"a\.py", "bug")
                 for i in range(1, 42)]
         rows.append(other("k01", "correctness", "clean"))
@@ -250,12 +251,16 @@ class StopNowTest(unittest.TestCase):
             self.worker("m", f"s{i:02d}",
                         FIX + f"should | a.py:1 | {finding}\n")
 
-    def stop_now(self, *extra):
-        out = io.StringIO()
-        code = slice_score.main([self.keys, self.runs, "m", "--stop-now",
-                                 *extra], out, io.StringIO())
+    def stop_now(self, *extra, tags=("m",)):
+        out, self.err = io.StringIO(), io.StringIO()
+        code = slice_score.main([self.keys, self.runs, *tags, "--stop-now",
+                                 *extra], out, self.err)
         rows = [line.split("\t") for line in out.getvalue().splitlines()]
         return code, rows
+
+    def confirm(self, text):
+        with open(self.confirmed, "w", encoding="utf-8") as f:
+            f.write(text)
 
     def test_four_misses_of_41_stop(self):
         # 37 of 41 at best proves only recall >= 0.7905.
@@ -273,6 +278,7 @@ class StopNowTest(unittest.TestCase):
         self.assertEqual(rows[1][:3], ["m", "correctness", "go"])
 
     def test_the_header_names_the_columns(self):
+        self.answer(hits=1, misses=0)
         _, rows = self.stop_now()
         self.assertEqual(rows[0], ["model", "slice", "answer", "why"])
 
@@ -280,8 +286,9 @@ class StopNowTest(unittest.TestCase):
         # A worker.out with no verdict may be rerun, so it can still hit.
         self.answer(hits=0, misses=3)
         self.worker("m", "s04", "the worker stopped early\n")
-        code, _ = self.stop_now()
+        code, rows = self.stop_now()
         self.assertEqual(code, 0)
+        self.assertIn("at best 38 of 41", rows[1][3])
 
     def test_a_confirmed_false_alarm_stops(self):
         self.worker("m-clean-correctness", "k01", FIX
@@ -304,8 +311,9 @@ class StopNowTest(unittest.TestCase):
     def test_a_false_alarm_of_another_model_does_not_count(self):
         self.worker("m-clean-correctness", "k01", FIX
                     + "should | b.py:1 | maybe a defect\n")
-        with open(self.confirmed, "w", encoding="utf-8") as f:
-            f.write("other\tk01\n")
+        self.worker("other-clean-correctness", "k01", FIX
+                    + "should | b.py:1 | not a defect\n")
+        self.confirm("other\tk01\n")
         code, _ = self.stop_now("--confirmed", self.confirmed)
         self.assertEqual(code, 0)
 
@@ -315,6 +323,59 @@ class StopNowTest(unittest.TestCase):
             f.write("m\tk01\n")
         code, _ = self.stop_now("--confirmed", self.confirmed)
         self.assertEqual(code, 0)
+
+    def test_blank_lines_of_the_confirmed_file_are_skipped(self):
+        self.answer(hits=1, misses=0)
+        self.confirm("\n\n")
+        code, _ = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual(code, 0)
+
+    def test_a_confirmed_line_without_a_tab_is_refused(self):
+        # A ruling read as nothing would leave the screen going on.
+        self.answer(hits=1, misses=0)
+        self.confirm("m k01\n")
+        code, rows = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual((code, rows), (1, []))
+        self.assertIn("line 1", self.err.getvalue())
+
+    def test_a_confirmed_unit_that_is_not_clean_is_refused(self):
+        self.answer(hits=1, misses=0)
+        self.confirm("m\ts01\n")
+        code, _ = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual(code, 1)
+        self.assertIn("s01", self.err.getvalue())
+
+    def test_a_confirmed_tag_with_no_runs_is_refused(self):
+        # A misspelled tag, say.
+        self.answer(hits=1, misses=0)
+        self.confirm("n\tk01\n")
+        code, _ = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual(code, 1)
+        self.assertIn("'n'", self.err.getvalue())
+
+    def test_a_tag_with_no_runs_is_refused(self):
+        # A misspelled tag would count every unit open: go, forever.
+        code, rows = self.stop_now()
+        self.assertEqual((code, rows), (1, []))
+        self.assertIn("'m'", self.err.getvalue())
+
+    def test_keys_with_no_rows_are_refused(self):
+        self.answer(hits=1, misses=0)
+        with open(self.keys, "w", encoding="utf-8") as f:
+            f.write(HEADER)
+        code, _ = self.stop_now()
+        self.assertEqual(code, 1)
+
+    def test_confirmed_takes_stop_now(self):
+        with self.assertRaises(SystemExit) as raised:
+            slice_score.main([self.keys, self.runs, "m", "--confirmed",
+                              self.confirmed], io.StringIO(), io.StringIO())
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_stop_now_takes_no_table_flags(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.stop_now("--entry", "nvidia/m")
+        self.assertEqual(raised.exception.code, 2)
 
     def test_stop_now_takes_no_write(self):
         with self.assertRaises(SystemExit) as raised:
