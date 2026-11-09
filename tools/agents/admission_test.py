@@ -207,6 +207,73 @@ class CostEstimateTest(unittest.TestCase):
         self.assertTrue(decision.admitted)
 
 
+class WarmTurnTest(unittest.TestCase):
+    """A coordinator turn inside its cache lease is warm (Anthropic prompt
+    caching: a 1-hour ephemeral entry, refreshed on each use); one after it
+    is a cold resume, which writes the whole prefix again (measured: 92% of
+    the tokens of a message after a gap over an hour, 1-2% under it)."""
+
+    def admit(self, used, turn, hours_left=48, **pool_extra):
+        # Burning 2 points an hour at the line is over the budget.
+        pool = weekly("Claude week", **pool_extra)
+        history = [reading("Claude week", 3, used - 6.0),
+                   reading("Claude week", 0, used)]
+        return admission.admit(
+            pool, history, {"priority": 3, "turn": turn}, [], [], NOW)
+
+    def test_a_cold_turn_over_the_budget_is_refused(self):
+        self.assertFalse(self.admit(60.0, "cold").admitted)
+
+    def test_a_warm_turn_skips_the_burn_check(self):
+        self.assertTrue(self.admit(60.0, "warm").admitted)
+
+    def test_a_warm_turn_never_skips_the_ceiling(self):
+        decision = self.admit(95.0, "warm")
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("ceiling", decision.reason)
+
+    def test_a_warm_turn_never_skips_the_pace_line(self):
+        decision = self.admit(70.0, "warm", hold_over_pace=True)
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("pace line", decision.reason)
+
+    def test_a_cold_turn_costs_at_least_a_cold_resume(self):
+        # The pool rose 10 points over 1M tokens in a day; the only run drew
+        # 1000 tokens. A cold resume writes at least COLD_RESUME_TOKENS.
+        history = [reading("Claude week", 20, 50.0),
+                   reading("Claude week", 0, 60.0)]
+        draws = [draw("Claude week", 5, 0.5, 1000000 - 1000),
+                 draw("Claude week", 4, 0.5, 1000)]
+        job = admission.cost_estimate("Claude week", history, draws, NOW)
+        cold = admission.cost_estimate("Claude week", history, draws, NOW,
+                                       turn="cold")
+
+        self.assertGreater(cold, job)
+        self.assertAlmostEqual(
+            cold, admission.COLD_RESUME_TOKENS * 10.0 / 1000000
+            / (admission.BURN_WINDOW.total_seconds() / 3600.0))
+
+    def test_main_takes_the_turn_flag(self):
+        argv = ["check", "--pool", "Claude week", "--priority", "3",
+                "--turn", "warm"]
+        with tempfile.TemporaryDirectory() as root:
+            pools = os.path.join(root, "pools.toml")
+            with open(pools, "w", encoding="utf-8") as f:
+                f.write('[[pool]]\nname = "Claude week"\nkind = "weekly"\n'
+                        'target = 95\n')
+            history = os.path.join(root, "history.json")
+            with open(history, "w", encoding="utf-8") as f:
+                json.dump([reading("Claude week", 3, 54.0),
+                           reading("Claude week", 0, 60.0)], f)
+            code = admission.main(
+                argv + ["--pools", pools, "--history", history, "--now",
+                        "2026-11-04T12:00:00Z"], io.StringIO(), io.StringIO())
+
+        self.assertEqual(code, 0)
+
+
 class PaceLineTest(unittest.TestCase):
     """A pool with `hold_over_pace` refuses a job that is not a deciding
     review while the pool is above its pace line, whatever the burn says

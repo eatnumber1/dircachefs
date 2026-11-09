@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock
 
@@ -1054,6 +1055,62 @@ class InboxTest(unittest.TestCase):
             f.write('deciding = [1]\n')
 
         self.assertFalse(foreman_session.deciding_by_role(files.state))
+
+    def lease(self, files, age_s):
+        with open(files.state + ".lease", "w", encoding="utf-8") as f:
+            json.dump({"since": time.time() - age_s}, f)
+
+    def ask(self, files):
+        name = foreman_session.queue(files, "status of lane-3")
+        return foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], self.environ)
+
+    def test_a_turn_with_no_lease_is_asked_cold_and_starts_a_lease(self):
+        state, _ = self.coordinator()
+        files = foreman_session.Files(state)
+
+        self.assertIsNone(self.ask(files))
+
+        self.assertEqual(self.asked()[0][-2:], ["--turn", "cold"])
+        with open(files.state + ".lease", encoding="utf-8") as f:
+            self.assertAlmostEqual(json.load(f)["since"], time.time(), delta=60)
+
+    def test_a_turn_inside_the_lease_is_asked_warm_and_keeps_it(self):
+        state, _ = self.coordinator()
+        files = foreman_session.Files(state)
+        self.lease(files, 600)
+        with open(files.state + ".lease", encoding="utf-8") as f:
+            before = f.read()
+
+        self.assertIsNone(self.ask(files))
+
+        self.assertEqual(self.asked()[0][-2:], ["--turn", "warm"])
+        with open(files.state + ".lease", encoding="utf-8") as f:
+            self.assertEqual(f.read(), before)
+
+    def test_a_turn_after_the_lease_is_cold_and_starts_a_new_one(self):
+        state, _ = self.coordinator()
+        files = foreman_session.Files(state)
+        self.lease(files, foreman_session.LEASE_SECONDS + 60)
+
+        self.assertIsNone(self.ask(files))
+
+        self.assertEqual(self.asked()[0][-2:], ["--turn", "cold"])
+        with open(files.state + ".lease", encoding="utf-8") as f:
+            self.assertAlmostEqual(json.load(f)["since"], time.time(), delta=60)
+
+    def test_a_refused_turn_starts_no_lease(self):
+        state, _ = self.coordinator()
+        files = foreman_session.Files(state)
+        self.refuse()
+
+        self.assertIsNotNone(self.ask(files))
+
+        self.assertFalse(os.path.exists(files.state + ".lease"))
+
+    def test_the_lease_is_shorter_than_the_one_hour_cache(self):
+        self.assertLess(foreman_session.LEASE_SECONDS, 3600)
+        self.assertGreater(foreman_session.LEASE_SECONDS, 1800)
 
     def test_a_plain_message_does_not_ask_as_deciding(self):
         state, fake = self.coordinator()
