@@ -414,6 +414,43 @@ class AllowedTest(unittest.TestCase):
                 self.assertEqual(len(bash_guard.decide(
                     {"tool_name": tool}, LANE, HOME, lambda path: True)), 1)
 
+    def test_the_refusal_of_a_missing_command_names_that_cause(self):
+        # The input was readable, so "unreadable" would send the reader
+        # to the wrong place (Opus r2 on F813).
+        (refusal,) = bash_guard.decide(
+            {"tool_name": "Bash", "tool_input": {}}, LANE, HOME,
+            lambda path: True)
+        self.assertIn("has no command string", refusal.message)
+        self.assertNotIn("unreadable", refusal.message)
+
+    def test_a_monitor_websocket_watch_has_no_command_and_is_allowed(self):
+        # A WebSocket watch takes `ws` in place of `command` (the tools
+        # reference, "Monitor", as Opus r2 read it): no shell runs.
+        self.assertEqual(bash_guard.decide(
+            {"tool_name": "Monitor",
+             "tool_input": {"ws": {"url": "wss://example.test/x"}}},
+            LANE, HOME, lambda path: True), [])
+
+    def test_a_ws_alongside_a_missing_command_on_bash_is_still_refused(self):
+        self.assertEqual(len(bash_guard.decide(
+            {"tool_name": "Bash",
+             "tool_input": {"ws": {"url": "wss://example.test/x"}}},
+            LANE, HOME, lambda path: True)), 1)
+
+    def test_a_missing_or_non_string_tool_name_is_refused(self):
+        # The hook is registered only for Bash|Monitor, so a call with no
+        # tool_name means the harness renamed the key (Opus r2 on F813).
+        for hook_input in ({"tool_input": {"command": "pkill -f x"}},
+                           {"tool_name": None,
+                            "tool_input": {"command": "pkill -f x"}},
+                           {"tool_name": 3,
+                            "tool_input": {"command": "pkill -f x"}}):
+            with self.subTest(hook=hook_input):
+                refusals = bash_guard.decide(hook_input, LANE, HOME,
+                                             lambda path: True)
+                self.assertEqual(len(refusals), 1)
+                self.assertIn("tool_name", refusals[0].message)
+
     def test_a_tool_that_is_not_a_command_tool_is_allowed_without_one(self):
         self.assertEqual(bash_guard.decide(
             {"tool_name": "Read", "tool_input": {"file_path": "/x"}}, LANE,
@@ -659,6 +696,12 @@ class MainEntryTest(unittest.TestCase):
         code = bash_guard.main(stdin, err, {"HOME": HOME})
         self.assertEqual(code, 2)
         self.assertIn(self.CONTRACT, err.getvalue())
+
+    def test_a_command_under_a_renamed_tool_name_key_exits_2(self):
+        code, err = self.run_main(json.dumps(
+            {"tool": "Bash", "tool_input": {"command": "pkill -f x"}}))
+        self.assertEqual(code, 2)
+        self.assertIn("tool_name", err)
 
     def test_input_nested_past_the_recursion_limit_is_refused(self):
         code, err = self.run_main("[" * 100000)
