@@ -1866,7 +1866,9 @@ past it, "run limit"), and the ledger may hold at most
 still for `api_credit.LAG_SETTLE_SECONDS` (no cost or reservation that
 recent, none in flight, no orphan): the one assumption is that the Console
 is current by then, and `LAG_SETTLE_SECONDS` is provisional until it is
-measured against live readings: while `api_credit.LAG_SETTLE_MEASURED` is
+measured against live readings (and the wall clock is assumed to track
+real time: a forward step of that length would confirm a reading too
+soon): while `api_credit.LAG_SETTLE_MEASURED` is
 `None`, `api_credit.admissible` refuses every charged `api/` request ("api/ is
 closed") unless the empty file `ledger.jsonl.measuring` exists, which is
 made for the one measurement run and removed after it (the refusal says

@@ -56,11 +56,16 @@ The Console's lag, the one assumption: a reading is confirmed (it restarts
 the unread count) only when the ledger has been still for LAG_SETTLE_SECONDS
 before it (`quiet`: no cost or reservation that recent, none in flight, no
 orphan; a row dated in the future keeps it false until its date), and the
-margin is valid only if the Console is current by then. Every reading, in
-any window, is floored and confirmed by that rule alone: the floor counts
-from the last confirmed reading, never above it less the costs the ledger
-records since (a bound row's reserve is added back once, at the first quiet
-reading, and never above the Console's own reading). A reading taken sooner
+margin is valid only if the Console is current by then, and that the wall
+clock tracks real time (a forward step of LAG_SETTLE_SECONDS or more between
+the last row and a reading would confirm it too soon: a second assumption,
+open until the wall-clock item of followups row F633 closes it, before
+LAG_SETTLE_MEASURED is set).
+Every reading, in any window, is floored and confirmed by that rule alone:
+the floor counts from the last confirmed reading, never above it less the
+costs the ledger records since (a bound row's reserve is added back once,
+at the first quiet reading, and never above the Console's own reading). A
+reading taken sooner
 is floored and does not confirm, so a Console that lags, even by a growing
 amount, cannot hide a cost or restart the count: what stays unread is
 bounded by UNREAD_MAX_MICRO and mispriced by at most MISPRICE of it. A

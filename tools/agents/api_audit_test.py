@@ -97,7 +97,6 @@ class AuditTest(AuditCase):
 
         self.assertEqual(verdict.status, "poisoned")
 
-
     def test_the_first_reading_is_a_baseline_and_judges_nothing(self):
         verdict = self.audit(FULL, 0)
 

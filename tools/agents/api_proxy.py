@@ -1019,6 +1019,9 @@ class Proxy:
         try:
             return max(now, api_credit.reading(self.ledger)[1])
         except api_credit.CreditError:
+            # The reading file was removed or corrupted since the request
+            # was admitted: the clock is all there is, and it is safe, for
+            # admission fails closed without a reading.
             return now
 
     def poison(self, reason):

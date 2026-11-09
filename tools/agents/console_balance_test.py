@@ -436,7 +436,6 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.dir.name), ["cookies"])
 
 
-
 class AuditCommandTest(unittest.TestCase):
     """audit compares the Console's drop with the ledger's cost."""
 

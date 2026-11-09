@@ -1243,9 +1243,12 @@ class ReserveTest(ProxyCase):
         poster.join()
 
         later = reading + datetime.timedelta(minutes=20)
-        poisoned = api_credit.poisoned(self.ledger)
-        self.assertTrue(poisoned or api_credit.remaining_micro(
-            self.ledger, later) < api_credit.reading(self.ledger)[0])
+        costs, _, _ = api_credit.read_rows(self.ledger)
+        self.assertEqual(len(costs), 1)
+        self.assertIsNone(api_credit.poisoned(self.ledger))
+        self.assertEqual(
+            api_credit.remaining_micro(self.ledger, later),
+            api_credit.reading(self.ledger)[0] - round(costs[0][1] * 1e6))
 
     def test_a_clock_refusal_says_what_it_is(self):
         self.set_credit(100.0, read_at=NOW + datetime.timedelta(hours=1))
