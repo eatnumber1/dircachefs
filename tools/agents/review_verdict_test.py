@@ -1242,32 +1242,55 @@ class MechanicalCarryTest(Repo):
         self.assertIn("x-1.json", problem)
 
     def test_the_delta_ignores_the_users_diff_configuration(self):
-        before = review_verdict.delta_id(self.repo, "main", self.reviewed)
+        old = "".join(line + "\n" for line in (
+            "{", "a", "}", "", "{", "b", "}", "", "{", "c", "}"))
+        new = "".join(line + "\n" for line in (
+            "{", "b", "}", "", "{", "a", "}", "", "{", "c", "}", "", "{",
+            "d", "}"))
+        for name in ("docs/algo.txt", "docs/\u00e9.txt"):
+            with open(os.path.join(self.repo, name), "w",
+                      encoding="utf-8") as f:
+                f.write(old)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.5: old")
+        before = git(self.repo, "rev-parse", "HEAD")
+        for name in ("docs/algo.txt", "docs/\u00e9.txt"):
+            with open(os.path.join(self.repo, name), "w",
+                      encoding="utf-8") as f:
+                f.write(new)
+        git(self.repo, "commit", "-q", "-a", "-m", "1.5: new")
+        tip = git(self.repo, "rev-parse", "HEAD")
+        # The fixture is one where the two algorithms disagree.
+        self.assertNotEqual(
+            git(self.repo, "diff", "-U0", "--diff-algorithm=myers", before,
+                tip, "--", "docs/algo.txt"),
+            git(self.repo, "diff", "-U0", "--diff-algorithm=patience",
+                before, tip, "--", "docs/algo.txt"))
+        plain = review_verdict.delta_files(self.repo, before, tip)
         git(self.repo, "config", "diff.noprefix", "true")
         git(self.repo, "config", "diff.algorithm", "patience")
         git(self.repo, "config", "core.quotePath", "true")
 
+        self.assertIn("docs/\u00e9.txt", plain)
         self.assertEqual(
-            review_verdict.delta_id(self.repo, "main", self.reviewed),
-            before)
+            review_verdict.delta_files(self.repo, before, tip), plain)
 
-    def test_a_record_with_a_date_that_is_no_string_is_refused(self):
+    def test_a_later_fix_with_a_date_that_is_no_string_stops_the_carry(self):
         self.move_main("docs/b.txt", 3)
         self.reviewed_by_both()
-        review = os.path.join(self.dashboard, "review")
-        for tree in os.listdir(review):
-            for name in os.listdir(os.path.join(review, tree)):
-                path = os.path.join(review, tree, name)
-                with open(path, encoding="utf-8") as f:
-                    entry = json.load(f)
-                entry["date"] = 7
-                with open(path, "w", encoding="utf-8") as f:
-                    json.dump(entry, f)
+        entry = self.read_entry(tree=self.old_tree)
+        entry.update(tree="1" * 40, verdict="FIX", round=2, date=7)
+        where = os.path.join(self.dashboard, "review", "1" * 40)
+        os.makedirs(where)
+        with open(os.path.join(where, "dcfs-reviewer-2.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump(entry, f)
 
         problem, _ = review_verdict.judge(self.repo, self.dashboard,
                                           self.rebase(), "main")
 
-        self.assertIsNotNone(problem)
+        self.assertIn("dcfs-reviewer-2.json", problem)
+        self.assertNotIn("carried mechanically", problem)
 
     def test_a_record_is_refused_when_git_gives_no_delta(self):
         with mock.patch.object(review_verdict, "delta_id",
@@ -1418,7 +1441,7 @@ class MechanicalCarryTest(Repo):
         self.reviewed_by_both()
         other = self.edit("docs/a.txt", 15)
         git(self.repo, "reset", "-q", "--hard", self.reviewed)
-        self.tamper(commit=other)
+        self.tamper(commit=other, reviewed=other)
 
         problem, _ = review_verdict.judge(self.repo, self.dashboard,
                                           self.rebase(), "main")

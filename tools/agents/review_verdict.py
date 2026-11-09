@@ -433,8 +433,9 @@ def independence(repo, old_base, old_tip, new_base):
 def delta_records(directory, delta):
     """(every readable record whose `delta_id` is `delta`, the paths under
     the record directory that cannot be read as a record): an unreadable
-    file may be a later FIX, so the caller refuses. Names without `.json`
-    are the temporary files of a writer (premerge.write_json)."""
+    file, or a record of the delta that `entry_defect` refuses, may be a
+    later FIX, so the caller refuses. Names without `.json` are the
+    temporary files of a writer (premerge.write_json)."""
     found, unreadable = [], []
     try:
         trees = os.listdir(os.path.join(directory, RECORD_DIR))
@@ -456,17 +457,13 @@ def delta_records(directory, delta):
             except (OSError, ValueError):
                 unreadable.append(os.path.join(tree, name))
                 continue
-            if not isinstance(entry, dict):
+            if not isinstance(entry, dict) or (
+                    entry.get("delta_id") == delta
+                    and entry_defect(entry, tree, name) is not None):
                 unreadable.append(os.path.join(tree, name))
             elif entry.get("delta_id") == delta:
                 found.append(entry)
     return found, unreadable
-
-
-def record_date(entry):
-    """The date of a record, "" when it is no string (an unvalidated file)."""
-    date = entry.get("date")
-    return date if isinstance(date, str) else ""
 
 
 def delta_sources(records):
@@ -476,8 +473,8 @@ def delta_sources(records):
     for entry in records:
         key = entry.get("commit")
         known = found.get(key)
-        if known is None or record_date(entry) > known[2]:
-            found[key] = (key, entry.get("base"), record_date(entry))
+        if known is None or entry["date"] > known[2]:
+            found[key] = (key, entry.get("base"), entry["date"])
     return sorted(found.values(), key=lambda source: source[2], reverse=True)
 
 
@@ -514,8 +511,8 @@ def carry_from(repo, directory, commit, main, seen):
     newest = {}
     for entry in records:
         role = entry.get("role")
-        if role not in newest or record_date(entry) > newest[role][0]:
-            newest[role] = (record_date(entry), entry.get("verdict"))
+        if role not in newest or entry["date"] > newest[role][0]:
+            newest[role] = (entry["date"], entry.get("verdict"))
     failed = max((found for found in newest.values()
                   if found[1] not in PASSING), default=None)
     reasons = []
@@ -523,7 +520,7 @@ def carry_from(repo, directory, commit, main, seen):
         if source in seen or base is None or source == commit:
             continue
         label = (source or "?")[:12]
-        if failed is not None and date < failed[0]:
+        if failed is not None and date <= failed[0]:
             reasons.append("a later round of the delta was %s, after %s" %
                            (failed[1], label))
             continue
