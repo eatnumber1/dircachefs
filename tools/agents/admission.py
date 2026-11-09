@@ -286,6 +286,9 @@ def concurrency_refusal(pool, running):
     limit = pool.get("concurrency")
     if limit is None:
         return None
+    if isinstance(limit, bool) or not isinstance(limit, (int, float)):
+        return ("pool %s has a concurrency limit that is not a number "
+                "(%r): refused" % (pool["name"], limit))
     providers = {name.lower() for name in pool.get("providers", ())}
     count = sum(
         1 for job in running
@@ -295,7 +298,7 @@ def concurrency_refusal(pool, running):
     # false with both, and must refuse.
     if not count < limit:
         return ("pool %s is at its concurrency limit: %d running on %s, "
-                "limit %d" % (pool["name"], count,
+                "limit %s" % (pool["name"], count,
                               "/".join(sorted(providers)), limit))
     return None
 
