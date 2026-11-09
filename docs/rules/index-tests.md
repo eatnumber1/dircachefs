@@ -47,6 +47,11 @@ the date where there is one and a link to the section that holds its reasoning.
 - A test's verdict does not depend on host load or speed (russ, 2026-10-17: "in
   general for all our tests I'm interested in them being load-agnostic").
   [style 2](/docs/rules/style/load-agnostic-tests.md)
+- A measure that decides a design or gates a merge is an exact count that host
+  load cannot move; wall-clock time is reported, never decides (russ,
+  2026-11-07, on 25.28f.1: "Remember, it must not be load dependent"; for which
+  reports: "Only deciding measures").
+  [style 2](/docs/rules/style/deciding-measures.md)
 - Shard with Bazel's `shard_count` (russ, 2026-10-18, step 5.12).
   [style 2](/docs/rules/style/shard-count.md)
 - The kernel-facts pins test the kernel, not dcfs, so they run only weekly

@@ -796,6 +796,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Kernel invariants are pinned by a
   test](/docs/rules/style/kernel-invariants-pinned.md)
 - [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md)
+- [Deciding measures are load-agnostic](/docs/rules/style/deciding-measures.md)
 - [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md)
 - [A ported test takes a behavior
   sentence](/docs/rules/style/ported-test-names.md)
