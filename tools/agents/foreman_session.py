@@ -526,8 +526,8 @@ def reload_from_main(files, lock, bins):
     A drainer on main's own file reloads too when the identity of main's
     files (liveness_scan.code_identity) differs from the one it loaded. The
     scan's P2 compares that identity, which the drainer logs at load
-    ("code: ID SCRIPT"), with main's: a reload keeps the start time
-    (execve), so the start cannot say what runs."""
+    ("code: ID PID SCRIPT"), with main's: a reload keeps the start time
+    and the pid (execve), so the start cannot say what runs."""
     main = main_script(SCRIPT)
     if main != SCRIPT:
         report(f"reload: {SCRIPT} -> {main}")
@@ -546,7 +546,7 @@ def drain(files, lock, environ, bins):
     Retry)."""
     unread = set()
     reported = set()
-    report(f"code: {CODE} {SCRIPT}")
+    report(f"code: {CODE} {os.getpid()} {SCRIPT}")
     while lock is not None:
         reload_from_main(files, lock, bins)
         drain_held(files, environ, bins, unread, reported)

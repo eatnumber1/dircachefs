@@ -45,11 +45,11 @@ Unread messages of a foreman = names in `STATE.inbox/` minus names in
   one that began before main changed heals at its next batch; while a turn
   runs, `turns.jsonl` is written as it goes, so its mtime says nothing and
   only a last event `result` ends a turn. Other code is a
-  `foreman_session.py` from a path other than main's, or, for a lone
-  drainer, an identity in its drain log (the last `foreman_session: code:`
-  line, logged afresh by a reload, which keeps the start time) other than
-  main's `code_identity`; with several drainers (the log holds the newest
-  one's identity) or none logged, a start before main's files. Report only,
+  `foreman_session.py` from a path other than main's, or an identity in
+  its own line of the drain log (`foreman_session: code:` with the identity,
+  the pid and the script, logged afresh by a reload, which keeps the start
+  time and the pid) other than main's `code_identity`; with no line of its
+  own, a start before main's files. Report only,
   once per set of drainer pids. Owner: Corbato.
 - P3 undelivered: unread messages, `mode` not interactive, no live drainer,
   and no `STATE.deferred` whose oldest unread message is younger than 30

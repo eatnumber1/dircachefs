@@ -59,7 +59,7 @@ Finding = collections.namedtuple(
 Foreman = collections.namedtuple(
     "Foreman", "name state lane interactive unread last_event last_offset "
     "last_result last_log turns_mtime log_mtime unread_mtime deferred "
-    "oldest_unread oldest_mtime code")
+    "oldest_unread oldest_mtime codes")
 CLAIM = re.compile(r"in flight|in the background|wake me|will wake",
                    re.IGNORECASE)
 
@@ -110,17 +110,18 @@ def last_line(path):
     return ""
 
 
-LOGGED_CODE = re.compile(r"foreman_session: code: ([0-9a-f]{12}) ")
+LOGGED_CODE = re.compile(r"foreman_session: code: ([0-9a-f]{12}) (\d+) ")
 
 
 def logged_code(path):
-    """The identity the drainer logged when it last loaded ("code: ID
-    SCRIPT", foreman_session.drain), or "" when the log has none."""
-    for _, line in reversed(read_tail(path)[1]):
+    """{pid: identity} the drainers logged when they last loaded ("code: ID
+    PID SCRIPT", foreman_session.drain; a reload keeps the pid, execve)."""
+    codes = {}
+    for _, line in read_tail(path)[1]:
         match = LOGGED_CODE.match(line)
         if match:
-            return match.group(1)
-    return ""
+            codes[int(match.group(2))] = match.group(1)
+    return codes
 
 
 def read_names(directory):
@@ -266,9 +267,9 @@ def stale(foreman, drainers, main_info):
     turn runs (turns.jsonl is written as it goes) it is no stall either.
     It is one when a turn has ended with a result since main changed and
     the drainer still runs other code: another script, or (a reload keeps
-    the start time) another logged identity, which only a lone drainer
-    stands for, as the log holds the newest one's; else a start before
-    main's files."""
+    the start time) another identity in its own "code:" line of the drain
+    log (the pid ties the line to the drainer); else a start before main's
+    files."""
     if (foreman.last_event != "result"
             or foreman.turns_mtime <= main_info.mtime):
         return None
@@ -276,10 +277,11 @@ def stale(foreman, drainers, main_info):
     for drainer, script in drainers:
         if script != main_info.script:
             bad.append((drainer.pid, f"runs {script}, not {main_info.script}"))
-        elif len(drainers) == 1 and foreman.code and main_info.code:
-            if foreman.code != main_info.code:
-                bad.append((drainer.pid, f"loaded code {foreman.code}, main "
-                            f"has {main_info.code}"))
+        elif drainer.pid in foreman.codes and main_info.code:
+            if foreman.codes[drainer.pid] != main_info.code:
+                bad.append((drainer.pid, "loaded code "
+                            f"{foreman.codes[drainer.pid]}, main has "
+                            f"{main_info.code}"))
         elif drainer.start < main_info.mtime:
             bad.append((drainer.pid, f"began {drainer.start:.0f}, before "
                         f"the main files' mtime {main_info.mtime:.0f}"))
