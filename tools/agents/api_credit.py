@@ -151,15 +151,17 @@ LAG_SEEN_SECONDS = 9
 # overdraws at a lag of twice the settle time); the 13 times is what keeps
 # the real lag below it. Never less than twice LAG_SEEN_SECONDS.
 LAG_SETTLE_SECONDS = 120
-# The date (YYYY-MM-DD) of the measurement LAG_SETTLE_SECONDS rests on, or
-# None until the commit that sets it: admission is closed while it is None,
-# save for a measurement run, marked by MEASURING_SUFFIX (`admissible`),
-# whose readings confirm at LAG_SETTLE_SECONDS like any other. The second
-# assumption (the wall clock tracks real time) is accepted on the host's NTP
-# state, `timedatectl show`: NTP=yes, NTPSynchronized=yes, read by Main on
-# 2026-11-08 and by Kleinrock on 2026-11-09T07:18Z; followups row F804 reads
-# the clock from the Console's reply instead.
-LAG_SETTLE_MEASURED = None
+# The date (YYYY-MM-DD, UTC) of the measurement LAG_SETTLE_SECONDS rests on,
+# docs/plan/notes/console-lag-2026-11-09.md: one sample, accepted by Main for
+# the first land (2026-11-08); more samples and the lag recorded on every
+# audit follow in followups row F804. Admission is closed while it is None,
+# save for a measurement run, marked by MEASURING_SUFFIX (`admissible`), whose
+# readings confirm at LAG_SETTLE_SECONDS like any other. The second assumption
+# (the wall clock tracks real time) is accepted on the host's NTP state,
+# `timedatectl show`: NTP=yes, NTPSynchronized=yes, read by Main on 2026-11-08
+# and by Kleinrock on 2026-11-09T07:18Z; followups row F804 reads the clock
+# from the Console's reply instead.
+LAG_SETTLE_MEASURED = "2026-11-09"
 # The most the ledger admits since the last reading the Console confirmed:
 # MAX_UNAUDITED (api_audit.py) runs at the run limit. api_proxy refuses
 # past it.

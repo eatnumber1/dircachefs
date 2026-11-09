@@ -1880,7 +1880,8 @@ it, on the assumption, tested by one sample only, that the lag is at
 most half) would confirm a reading too soon, and Main accepted it on the host's
 NTP state (`timedatectl show`: NTP=yes, NTPSynchronized=yes, 2026-11-08; the
 check against the Console reply's Date header is followups row F804). While
-`api_credit.LAG_SETTLE_MEASURED` is
+`api_credit.LAG_SETTLE_MEASURED` (2026-11-09: one sample, accepted by Main;
+followups row F804 adds more) is
 `None`, `api_credit.admissible` refuses every charged `api/` request ("api/ is
 closed") unless the empty file `ledger.jsonl.measuring` exists, which is
 made for a measurement run and removed after it (the refusal says
