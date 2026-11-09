@@ -230,8 +230,9 @@ class SnapshotTest(Fixture):
                       read(os.path.join(tree, ".screen", "diff-u1.patch")))
 
     def test_a_repo_given_as_a_subdirectory_still_takes_the_mutant(self):
-        # git apply run below the top takes a patch's paths as relative to
-        # that directory (git-apply(1), DESCRIPTION), so this one would name
+        # git apply run below the top takes a traditional diff's paths as
+        # relative to the current directory (apply.c, prefix_patch;
+        # git-apply(1) does not document it), so this one would name
         # docs/calc.py, which TIP has not, and the unit would not build.
         tree = os.path.join(self.root, "out", "tree")
         screen_driver.snapshot(os.path.join(self.repo, "docs"), self.base,

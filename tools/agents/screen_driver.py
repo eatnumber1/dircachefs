@@ -284,12 +284,13 @@ def run(*, repo, corpus, narrow_map, runs, trees, tag, units, launch,
     tree is a fresh mkdtemp directory TREES/TAG-UNIT-XXXXXXXX: outside
     RUNS, where one directory up would hold its twin's answer, and named so
     a twin that can list TREES cannot find it by name (F818). A crashed
-    run's TAG-UNIT tree is removed once the unit is claimed again.
-    Each guard is asked before a unit starts and stops the run with its
-    reason. A launch foreman refused (quota, or any "not starting") is set
-    aside as UNIT.quota-fail-N, and one that never started as
-    UNIT.launch-fail-N, unscored, and either stops the run: no answer is
-    never a pass. `launch` returns whether a worker started.
+    run's TAG-UNIT tree is removed once the unit is claimed again, after
+    its RUNS/TAG/UNIT has been removed by hand. Each guard is asked before
+    a unit starts and stops the run with its reason. A launch foreman
+    refused (quota, or any "not starting") is set aside as
+    UNIT.quota-fail-N, and one that never started as UNIT.launch-fail-N,
+    unscored, and either stops the run: no answer is never a pass.
+    `launch` returns whether a worker started.
     Returns "done", "guard", "quota" or "launch".
     """
     rows = read_corpus(corpus)
