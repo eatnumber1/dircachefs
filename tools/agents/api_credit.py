@@ -61,8 +61,7 @@ clock tracks real time (a forward step longer than LAG_SETTLE_SECONDS less the
 Console's lag, a difference of at least half of LAG_SETTLE_SECONDS on the
 assumption, tested by one sample only, that the lag is at most half,
 between the last row and a reading would confirm it too soon: the second
-assumption, open until the clock item of followups row F794 is closed, before
-LAG_SETTLE_MEASURED is set).
+assumption, accepted on the host's NTP state, see LAG_SETTLE_MEASURED).
 Every reading, in any window, is floored and confirmed by that rule alone:
 the floor counts from the last confirmed reading, never above it less the
 costs the ledger records since (a bound row's reserve is added back once,
@@ -81,12 +80,12 @@ quiet, and the unread limit then refuses until one is (run
 longer than LAG_SETTLE_SECONDS the bound rows' add-back is not bounded by
 the margin (the model check shows the overdraw), so nothing may be admitted
 until the lag is measured: LAG_SETTLE_MEASURED is None until the follow-up
-commit that sets it (the date), once F794 is closed and its samples are in,
-with LAG_SETTLE_SECONDS at least twice LAG_SEEN_SECONDS; `admissible` refuses
-while it is None unless ledger.jsonl.measuring exists, which the maintainer
-makes for a measurement run (unmeasured_text). The model check
-(api_credit_model_test.py) holds the contract against a Console that lags by
-up to half of LAG_SETTLE_SECONDS, and overdraws at twice it.
+commit that sets it (the date), with LAG_SETTLE_SECONDS at least twice
+LAG_SEEN_SECONDS; `admissible` refuses while it is None unless
+ledger.jsonl.measuring exists, which the maintainer makes for a measurement run
+(unmeasured_text). The model check (api_credit_model_test.py) holds the
+contract against a Console that lags by up to half of LAG_SETTLE_SECONDS, and
+overdraws at twice it.
 RUN_MAX_MICRO is enforced too: a request that would take its run past it is
 refused (403, "run limit"). RUN_MAX_MICRO and MISPRICE are chosen, not
 measured: the runs so far cost $0.11 to $0.63, and the three real calls
@@ -145,16 +144,21 @@ CENT_MICRO = 10_000
 LAG_SEEN_SECONDS = 9
 # How long the ledger must have been still before a Console reading is
 # taken to be current: the first assumption the margin rests on (module text,
-# "The Console's lag"). Two minutes: 13 times the one sample, a margin for
-# a slower page, chosen by the maintainer's follow-up (Main's F794 ruling
-# names it); never less than twice LAG_SEEN_SECONDS.
+# "The Console's lag"). Two minutes: 13 times LAG_SEEN_SECONDS, a stated
+# margin for a slower page than the one sample. A settle time below the real
+# lag confirms a reading before the Console shows the spend and can
+# overdraw, by at most UNREAD_MAX_MICRO and the margin (api_credit_model_test
+# overdraws at a lag of twice the settle time); the 13 times is what keeps
+# the real lag below it. Never less than twice LAG_SEEN_SECONDS.
 LAG_SETTLE_SECONDS = 120
 # The date (YYYY-MM-DD) of the measurement LAG_SETTLE_SECONDS rests on, or
-# None until the follow-up commit that sets it, only once the clock item of
-# followups row F794 is closed (the wall clock is the second assumption)
-# and the samples F794 asks for are in: admission is closed while it is None,
+# None until the commit that sets it: admission is closed while it is None,
 # save for a measurement run, marked by MEASURING_SUFFIX (`admissible`),
-# whose readings confirm at LAG_SETTLE_SECONDS like any other.
+# whose readings confirm at LAG_SETTLE_SECONDS like any other. The second
+# assumption (the wall clock tracks real time) is accepted on the host's NTP
+# state, `timedatectl show`: NTP=yes, NTPSynchronized=yes, read by Main on
+# 2026-11-08 and by Kleinrock on 2026-11-09T07:18Z; followups row F804 reads
+# the clock from the Console's reply instead.
 LAG_SETTLE_MEASURED = None
 # The most the ledger admits since the last reading the Console confirmed:
 # MAX_UNAUDITED (api_audit.py) runs at the run limit. api_proxy refuses
@@ -499,8 +503,7 @@ def unmeasured_text(path):
         "`console_balance.py read --record` for the length of the lag, then "
         "compare LAG_SEEN_SECONDS and LAG_SETTLE_SECONDS (at least twice "
         "it) in api_credit.py with the lag seen, set LAG_SETTLE_MEASURED "
-        "(the date) only once the clock item of followups row F794 is "
-        "closed, and remove %s" % (marker, marker))
+        "(the date), and remove %s" % (marker, marker))
 
 
 def window(path):

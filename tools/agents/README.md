@@ -1877,8 +1877,9 @@ the one live sample, 9 s (2026-11-09; `LAG_SEEN_SECONDS`). The second
 assumption is that the wall clock tracks real time: a forward step longer than
 `LAG_SETTLE_SECONDS` less the Console's lag (a difference of at least half of
 it, on the assumption, tested by one sample only, that the lag is at
-most half) would confirm a reading too soon, and followups row F794 closes
-it before `LAG_SETTLE_MEASURED` is set. While
+most half) would confirm a reading too soon, and Main accepted it on the host's
+NTP state (`timedatectl show`: NTP=yes, NTPSynchronized=yes, 2026-11-08; the
+check against the Console reply's Date header is followups row F804). While
 `api_credit.LAG_SETTLE_MEASURED` is
 `None`, `api_credit.admissible` refuses every charged `api/` request ("api/ is
 closed") unless the empty file `ledger.jsonl.measuring` exists, which is

@@ -295,6 +295,8 @@ class LiveValueTest(unittest.TestCase):
     LAG_SETTLE_SECONDS, with a Console that lags by half of it, so the model
     does not run only at a patched scale."""
 
+    # Fewer than SEQUENCES: the live settle time is short, so a sequence
+    # confirms often, and 30 admit more than the non-vacuity check needs.
     SEQUENCES = 30
 
     def setUp(self):

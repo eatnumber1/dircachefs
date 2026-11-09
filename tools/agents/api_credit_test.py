@@ -313,8 +313,8 @@ class MeasuredTest(unittest.TestCase):
         self.assertIn(self.ledger + api_credit.MEASURING_SUFFIX, text)
         self.assertIn("remove", text)
         self.assertIn("LAG_SETTLE_MEASURED", text)
-        # The clock item that must close before it is set (Opus r12).
-        self.assertIn("F794", text)
+        # The clock item is accepted (F794); the text no longer gates on it.
+        self.assertNotIn("F794", text)
 
     def test_the_closed_text_points_at_the_measured_lag(self):
         text = api_credit.unmeasured_text(self.ledger)
