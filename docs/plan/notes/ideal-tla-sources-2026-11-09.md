@@ -208,9 +208,10 @@ clause of each lemma), and "the condition" is the clause of the operation's
     posix/rename.md ENOENT:1"); also when the destination resolves to
     nothing and ends in a slash and the source is a file, on macOS (when
     the path is not a symlink) and FreeBSD only (`:3552-3561`, guard
-    `:3559`); on Linux that case is `ENOTDIR` (`:3544`); and when the
-    destination's parent is the root and the source is a directory (`:3649-3650`, `ENOTEMPTY` **or**
-    `EEXIST`).
+    `:3559`); on Linux that case is `ENOTDIR` (`:3544`).
+  - `ENOTEMPTY` **or** `EEXIST` when the destination is a directory with no
+    parent (the root, or a disconnected directory) and the source is a
+    directory (`:3649-3650`).
   - `EISDIR` when the source is a file and the destination is a directory
     (`:3542`, "renaming files into non-files"; `posix/rename.md EISDIR:1`).
   - `ENOTDIR` when the source is a file, the destination resolves to nothing
