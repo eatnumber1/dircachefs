@@ -213,21 +213,44 @@ class LiveBoundaryTest(unittest.TestCase):
         self.assertTrue(self.confirmed_after(api_credit.LAG_SETTLE_SECONDS))
 
 
-class MeasuredTest(unittest.TestCase):
-    """Admission is closed until LAG_SETTLE_SECONDS is measured (Lamport,
-    2026-11-08: the margin rests on it, so a forgotten follow-up must fail
-    closed), save for a measurement run, marked by a file."""
+class LagDateTest(unittest.TestCase):
+    """The measurement date opens admission, and without it the gate
+    closes."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
 
-    def test_the_lag_is_unmeasured_until_a_follow_up_sets_it(self):
-        self.assertIsNone(api_credit.LAG_SETTLE_MEASURED)
-        self.assertEqual(
-            api_credit.admissible(self.ledger, 100_000_000, 0, 1_000_000),
-            "unmeasured")
+    def test_the_lag_is_measured_from_the_note_of_2026_11_09(self):
+        # The date of docs/plan/notes/console-lag-2026-11-09.md (UTC): one
+        # sample, accepted for this land (Main, 2026-11-08); more samples
+        # and the lag recording follow in F804.
+        self.assertEqual(api_credit.LAG_SETTLE_MEASURED, "2026-11-09")
+        self.assertIsNone(
+            api_credit.admissible(self.ledger, 100_000_000, 0, 1_000_000))
+
+    def test_an_unmeasured_lag_closes_admission(self):
+        with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED", None):
+            self.assertEqual(
+                api_credit.admissible(self.ledger, 100_000_000, 0, 1_000_000),
+                "unmeasured")
+
+
+class MeasuredTest(unittest.TestCase):
+    """Admission is closed until LAG_SETTLE_SECONDS is measured (Lamport,
+    2026-11-08: the margin rests on it, so a forgotten follow-up must fail
+    closed), save for a measurement run, marked by a file."""
+
+    def setUp(self):
+        # The gate is closed here whatever the live date is.
+        unmeasured = mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
+                                       None)
+        unmeasured.start()
+        self.addCleanup(unmeasured.stop)
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
 
     def test_a_marker_that_is_a_hard_link_does_not_open_admission(self):
         # A link to the ledger takes its mtime from every append.
