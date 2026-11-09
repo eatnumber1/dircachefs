@@ -137,15 +137,17 @@ def snapshot(repo, base, tip, patch, tree, unit):
     in the commit too, and the diff leaves it out. The commit has TIP's
     message and author and no parent, so the tree holds none of the
     source's history. The screen files (diff, commit list, messages) are
-    in `.screen/`, which the tree's git excludes.
+    in `.screen/`, which the tree's git excludes. `repo` may name a
+    directory inside the checkout: git apply, git archive and pathspecs
+    work from the current directory, so its top is used.
     """
+    repo = _text(repo, "rev-parse", "--show-toplevel")
     base = _text(repo, "merge-base", base, tip)
     with tempfile.TemporaryDirectory() as objects:
         target, env = _tree_with_patch(repo, tip, patch, objects)
-        # gitglossary(7), "pathspec": the top and exclude magic, so the
-        # paths are from the top however deep --repo names the checkout.
-        diff = _git(repo, "diff", base, target, "--", ":/",
-                    f":(top,exclude){LEDGER}", env=env)
+        # gitglossary(7), "pathspec": the exclude magic.
+        diff = _git(repo, "diff", base, target, "--", ".",
+                    f":(exclude){LEDGER}", env=env)
         archive = _git(repo, "archive", "--format=tar", target, env=env)
     log = _git(repo, "log", "--oneline", f"{base}..{tip}")
     messages = _git(repo, "log", "--format=%h %s%n%b---", f"{base}..{tip}")
@@ -255,16 +257,30 @@ def audit(out, tree, ledger):
     return len(outside), len(records)
 
 
+def _sweep(trees, prefix):
+    """Removes the trees mkdtemp named `prefix` + its 8 characters
+    (CPython's Lib/tempfile.py, _RandomNameSequence: eight of a-z, 0-9, _).
+
+    Only the unit's claim holder runs this, so a match is a crashed run's.
+    The fixed length keeps another tag that starts with this one's name
+    (tag "t1-s01" beside tag "t1" and unit "s01") from matching.
+    """
+    name = re.compile(re.escape(prefix) + r"[a-z0-9_]{8}")
+    for entry in os.listdir(trees):
+        if name.fullmatch(entry):
+            shutil.rmtree(os.path.join(trees, entry), ignore_errors=True)
+
+
 def run(*, repo, corpus, narrow_map, runs, trees, tag, units, launch,
         guards, log):
     """Screens `units` of `corpus` in turn under RUNS/TAG.
 
     A unit is claimed by creating its directory, so several drivers share
     a queue and a directory that exists is never taken again. Each unit's
-    tree is a fresh mkdtemp directory TREES/TAG-UNIT-XXXX, mode 0700:
-    outside RUNS, where one directory up would hold its twin's answer, and
-    named so a twin cannot find it by name. The review sandbox still sees
-    the whole filesystem, so the outside-lane audit stays the guard (F818).
+    tree is a fresh mkdtemp directory TREES/TAG-UNIT-XXXXXXXX: outside
+    RUNS, where one directory up would hold its twin's answer, and named so
+    a twin that can list TREES cannot find it by name (F818). A crashed
+    run's TAG-UNIT tree is removed once the unit is claimed again.
     Each guard is asked before a unit starts and stops the run with its
     reason. A launch foreman refused (quota, or any "not starting") is set
     aside as UNIT.quota-fail-N, and one that never started as
@@ -297,6 +313,7 @@ def run(*, repo, corpus, narrow_map, runs, trees, tag, units, launch,
         except FileExistsError:
             continue
         os.makedirs(trees, exist_ok=True)
+        _sweep(trees, f"{tag}-{unit}-")
         tree = tempfile.mkdtemp(prefix=f"{tag}-{unit}-", dir=trees)
         patch = os.path.join(corpus, row["patch"]) if row["patch"] else ""
         try:
@@ -690,7 +707,8 @@ def parse_args(argv, environ, cwd=None):
         if value:
             setattr(args, name, os.path.normpath(os.path.join(base, value)))
     args.tools = args.tools or args.repo
-    if (args.trees + os.sep).startswith(args.runs + os.sep):
+    trees, runs = os.path.realpath(args.trees), os.path.realpath(args.runs)
+    if (trees + os.sep).startswith(runs + os.sep):
         parser.error("--trees must lie outside --runs")
     return args
 

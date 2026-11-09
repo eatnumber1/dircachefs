@@ -5740,18 +5740,22 @@ mutant under `C`, or empty for a clean unit. The narrow map's lines are
 
 Relative paths are taken from the directory `bazel run` was called in.
 
-Each unit is exported with `git archive` from `--repo`, which defaults to
-the checkout `bazel run` started in, into a fresh directory
-`TREES/TAG-UNIT-XXXX` that only its owner can list. `--trees` defaults to
-`~/.cache/dcfs/screen-trees`. It must lie outside `RUNS`, where one
-directory up from a tree would hold its twin's answer, and the driver
-refuses one that does not. The random name keeps a twin of the same TIP from
-finding the tree by name, but the review sandbox can read the whole
-filesystem, so the outside-lane audit is what catches a worker that reads
-another tree (F818). Its mutant
-is applied first, in a scratch object directory with the source's objects as
-an alternate. The tree is committed as a repository of one commit, with
-TIP's message and author and no parent, and foreman reviews it as its lane.
+Each unit is exported with `git archive` from the top of `--repo`'s
+checkout (`--repo` defaults to the checkout `bazel run` started in) into a
+fresh directory `TREES/TAG-UNIT-XXXXXXXX`. `--trees` defaults to
+`~/.cache/dcfs/screen-trees`. It must lie outside `RUNS`, also through a
+link, where one directory up from a tree would hold its twin's answer, and
+the driver refuses one that does not. The lane sandbox mounts an empty
+tmpfs over HOME and `/tmp` and binds only the lane, the run's output and
+its listed HOME directories, so a worker in it does not see the default
+TREES at all. A `--trees` outside HOME and `/tmp`, or a run with no lane
+sandbox, shows the worker every tree; there the random name keeps a twin
+from finding its tree by name, and the outside-lane audit catches a read of
+it (F818). A crashed run's tree is removed once its unit is claimed again.
+The unit's mutant is applied first, in a scratch object directory with the
+source's objects as an alternate. The tree is committed as a repository of
+one commit, with TIP's message and author and no parent, and foreman
+reviews it as its lane.
 So a screen holds no lane, moves no checkout and writes nothing into the
 source. Review rows go on the step's own branch, so the rows that BASE..TIP
 adds name the change's own findings. The review ledger keeps only its

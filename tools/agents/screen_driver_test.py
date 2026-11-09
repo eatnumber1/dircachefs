@@ -209,14 +209,37 @@ class SnapshotTest(Fixture):
                          read(os.path.join(tree, ".screen",
                                            "diff-u1.patch")))
 
-    def test_a_repo_given_as_a_subdirectory_still_hides_the_ledger(self):
-        # The pathspecs are from the repository's top, not from --repo.
+    def assert_no_file_holds_the_key(self, tree):
+        for root, dirs, files in os.walk(tree):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for name in files:
+                with open(os.path.join(root, name), "rb") as f:
+                    self.assertNotIn(b"the key", f.read(),
+                                     os.path.join(root, name))
+
+    def test_a_repo_given_as_a_subdirectory_builds_the_whole_tree(self):
+        # --repo may name a directory inside the checkout; the tree, its
+        # ledger and its diff are still the whole repository's.
         tree = os.path.join(self.root, "out", "tree")
         screen_driver.snapshot(os.path.join(self.repo, "docs"), self.base,
                                self.tip, "", tree, "u1")
-        diff = read(os.path.join(tree, ".screen", "diff-u1.patch"))
-        self.assertIn("+    return a < b", diff)
-        self.assertNotIn("the key", diff)
+        self.assertEqual(read(os.path.join(tree, "calc.py")),
+                         "def under(a, b):\n    return a < b\n")
+        self.assert_no_file_holds_the_key(tree)
+        self.assertIn("+    return a < b",
+                      read(os.path.join(tree, ".screen", "diff-u1.patch")))
+
+    def test_a_repo_given_as_a_subdirectory_still_takes_the_mutant(self):
+        # git apply run below the top ignores a patch to a path outside
+        # that directory (git-apply(1), "--include"), so the seeded unit
+        # would be built clean.
+        tree = os.path.join(self.root, "out", "tree")
+        screen_driver.snapshot(os.path.join(self.repo, "docs"), self.base,
+                               self.tip,
+                               os.path.join(self.corpus, "cand", "s01.patch"),
+                               tree, "u1")
+        self.assertEqual(read(os.path.join(tree, "calc.py")),
+                         "def under(a, b):\n    return a <= b\n")
 
     def test_a_patch_that_does_not_apply_raises(self):
         write(os.path.join(self.corpus, "cand", "bad.patch"),
@@ -305,9 +328,10 @@ class RunTest(Fixture):
                                          + os.sep))
 
     def test_each_tree_is_private_and_unguessable(self):
-        # Twins of one TIP run side by side in TREES; a name nobody can
-        # predict, in a directory only its owner can list, keeps a worker
-        # from finding its twin's tree by name.
+        # Twins of one TIP run side by side in TREES. A worker runs as the
+        # same user, so the mode keeps out only other users; the name,
+        # which nobody can predict, keeps a worker that can list TREES
+        # from finding its twin's tree by name (F818).
         seen = {}
 
         def launch(unit, tree, out, prompt):
@@ -413,6 +437,14 @@ class RunTest(Fixture):
         self.assertEqual([c[0] for c in launcher.calls], ["k01"])
         self.assertFalse(os.path.exists(os.path.join(self.runs, "t1",
                                                      "s01")))
+
+    def test_a_crashed_runs_tree_is_swept_once_the_unit_is_claimed(self):
+        trees = os.path.join(self.root, "trees")
+        os.makedirs(os.path.join(trees, "t1-s01-abcd_123"))
+        os.makedirs(os.path.join(trees, "t1-s01-x-abcd_123"))  # another tag
+        self.run_driver(FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")}),
+                        ["s01"])
+        self.assertEqual(os.listdir(trees), ["t1-s01-x-abcd_123"])
 
     def test_a_failed_snapshot_leaves_no_tree(self):
         write(os.path.join(self.corpus, "cand", "s01.patch"),
@@ -599,6 +631,16 @@ class ArgsTest(unittest.TestCase):
             screen_driver.parse_args(argv, {}, cwd="/work")
         self.assertEqual(raised.exception.code, 2)
 
+    def test_trees_linked_into_the_runs_are_refused(self):
+        with tempfile.TemporaryDirectory() as work:
+            os.makedirs(os.path.join(work, "runs", "trees"))
+            os.symlink(os.path.join(work, "runs", "trees"),
+                       os.path.join(work, "link"))
+            argv = self.BASE[:-1] + ["link"]
+            with self.assertRaises(SystemExit) as raised:
+                screen_driver.parse_args(argv, {}, cwd=work)
+        self.assertEqual(raised.exception.code, 2)
+
     def test_a_max_entry_needs_its_ceiling_reader(self):
         with self.assertRaises(SystemExit) as raised:
             screen_driver.parse_args(["max/m"] + self.BASE[1:], {},
@@ -676,8 +718,8 @@ class WaitTest(unittest.TestCase):
         closed = threading.Event()
 
         def close():
-            child.stdin.close()
             closed.set()
+            child.stdin.close()
 
         timer = threading.Timer(0.5, close)
         timer.start()
