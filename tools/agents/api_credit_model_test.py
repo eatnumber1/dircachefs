@@ -53,8 +53,10 @@ CENT = api_credit.CENT_MICRO
 # The Console shows all spend older than this many seconds: half of
 # LAG_SETTLE_SECONDS, the headroom api_credit.py states for its one
 # assumption about the Console.
-api_credit.LAG_SETTLE_SECONDS = 1800  # the scale the world's steps are on
-LAG_SECONDS = api_credit.LAG_SETTLE_SECONDS // 2
+# The scale the world's steps (seconds to minutes) are laid out on; the live
+# value is run by LiveValueTest.
+MODEL_SETTLE = 1800
+LAG_SECONDS = MODEL_SETTLE // 2
 # Each sequence does more than before (requests left in flight, orphans), so
 # there are fewer of them to keep the test inside its timeout.
 SEQUENCES = 100
@@ -288,9 +290,35 @@ def stale(seed, lag_seconds):
         return world
 
 
+class LiveValueTest(unittest.TestCase):
+    """The safety properties (1 and 3) at the live LAG_SETTLE_SECONDS, with
+    a Console that lags by half of it (Opus high on aa-measure: the model
+    must not run only at a patched scale)."""
+
+    SEQUENCES = 30
+
+    def setUp(self):
+        patch = mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
+                                  "2026-11-09")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_balance_never_goes_below_zero_at_the_live_value(self):
+        lag = api_credit.LAG_SETTLE_SECONDS // 2
+        for seed in range(self.SEQUENCES):
+            world, failure = play(seed, lag)
+            if failure:
+                self.fail("seed %d: %s\n%s" % (
+                    seed, failure, "\n".join(world.trace[-25:])))
+
+
 class ContractTest(unittest.TestCase):
 
     def setUp(self):
+        settle = mock.patch.object(api_credit, "LAG_SETTLE_SECONDS",
+                                   MODEL_SETTLE)
+        settle.start()
+        self.addCleanup(settle.stop)
         # Measured, for the model (the gate has its own tests).
         patch = mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
                                   "2026-11-09")

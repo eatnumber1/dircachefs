@@ -185,6 +185,33 @@ class LagMeasurementTest(unittest.TestCase):
         self.assertEqual(api_credit.LAG_SETTLE_SECONDS, 120)
 
 
+class LiveBoundaryTest(unittest.TestCase):
+    """A reading confirms exactly LAG_SETTLE_SECONDS after the last cost, at
+    the live value (Opus high on aa-measure)."""
+
+    WINDOW = (at("2026-11-07T01:46:14Z"), at("2026-12-10T00:00:00Z"))
+    COST = at("2026-11-08T12:30:00Z")
+
+    def confirmed_after(self, seconds):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = os.path.join(directory, "ledger.jsonl")
+            api_credit.record_reading(
+                ledger, *self.WINDOW, 200_000_000, at("2026-11-08T12:00:00Z"))
+            api_credit.record(ledger, self.COST, "m", 5.0, "r")
+            when = self.COST + datetime.timedelta(seconds=seconds)
+            api_credit.record_reading(
+                ledger, *self.WINDOW, 195_000_000, when)
+            return api_credit.confirmed_at(ledger) == when
+
+    def test_a_reading_one_second_short_of_the_settle_time_is_unconfirmed(
+            self):
+        self.assertFalse(self.confirmed_after(
+            api_credit.LAG_SETTLE_SECONDS - 1))
+
+    def test_a_reading_at_the_settle_time_confirms(self):
+        self.assertTrue(self.confirmed_after(api_credit.LAG_SETTLE_SECONDS))
+
+
 class MeasuredTest(unittest.TestCase):
     """Admission is closed until LAG_SETTLE_SECONDS is measured (Lamport,
     2026-11-08: the margin rests on it, so a forgotten follow-up must fail
@@ -288,12 +315,21 @@ class MeasuredTest(unittest.TestCase):
         # The clock item that must close before it is set (Opus r12).
         self.assertIn("F794", text)
 
-    def test_a_changed_settle_time_needs_a_dated_measurement(self):
-        # The value may stand unmeasured (the gate holds); once set, it
-        # carries the date of the measurement behind it.
+    def test_a_dated_measurement_carries_the_lag_it_rests_on(self):
+        # Opus high on aa-measure: once the date is set, the settle time is
+        # at least twice a lag seen.
         if api_credit.LAG_SETTLE_MEASURED is not None:
             self.assertRegex(api_credit.LAG_SETTLE_MEASURED,
                              r"^\d{4}-\d{2}-\d{2}$")
+            self.assertGreater(api_credit.LAG_SEEN_SECONDS, 0)
+            self.assertGreaterEqual(api_credit.LAG_SETTLE_SECONDS,
+                                    2 * api_credit.LAG_SEEN_SECONDS)
+
+    def test_the_closed_text_points_at_the_measured_lag(self):
+        text = api_credit.unmeasured_text(self.ledger)
+
+        self.assertIn("LAG_SEEN_SECONDS", text)
+        self.assertNotIn("from the worst lag seen", text)
 
 
 class RemainingTest(unittest.TestCase):
