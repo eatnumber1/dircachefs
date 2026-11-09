@@ -1307,7 +1307,8 @@ class InboxTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as log:
             self.drain(files, lock, bins)
         self.assertIn(
-            f"code: {foreman_session.CODE} {foreman_session.SCRIPT}",
+            f"code: {foreman_session.CODE} {os.getpid()} "
+            f"{foreman_session.SCRIPT}",
             log.getvalue())
 
     def test_a_send_scans_after_it_queued_its_message(self):

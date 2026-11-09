@@ -194,12 +194,14 @@ class StaleTest(Fixture):
 
     def test_a_reloaded_drainer_on_main_s_code_is_fine(self):
         # execve keeps the start time; the drain log says what it loaded.
-        state = self.foreman(log=["foreman_session: code: abc123abc123 " + MAIN])
+        state = self.foreman(
+            log=["foreman_session: code: abc123abc123 10 " + MAIN])
         procs = [drainer(10, state, start=900.0)]
         self.assertEqual([], self.found(procs, "P2", code="abc123abc123"))
 
     def test_a_drainer_that_loaded_other_code_is_stale(self):
-        state = self.foreman(log=["foreman_session: code: 111111111111 " + MAIN])
+        state = self.foreman(
+            log=["foreman_session: code: 111111111111 10 " + MAIN])
         procs = [drainer(10, state, start=900.0)]
         self.assertEqual(1, len(self.found(procs, "P2",
                                            code="abc123abc123")))
@@ -214,15 +216,15 @@ class StaleTest(Fixture):
 
     def test_the_last_code_line_of_the_log_wins(self):
         state = self.foreman(log=[
-            "foreman_session: code: 111111111111 " + MAIN,
+            "foreman_session: code: 111111111111 10 " + MAIN,
             "foreman_session: reload: code 111111111111 -> abc123abc123",
-            "foreman_session: code: abc123abc123 " + MAIN])
+            "foreman_session: code: abc123abc123 10 " + MAIN])
         procs = [drainer(10, state, start=900.0)]
         self.assertEqual([], self.found(procs, "P2", code="abc123abc123"))
 
     def test_cli_output_in_the_log_is_not_a_code_line(self):
         state = self.foreman(log=[
-            "foreman_session: code: 111111111111 " + MAIN,
+            "foreman_session: code: 111111111111 10 " + MAIN,
             "claude said: code: abc123abc123 is fine"])
         procs = [drainer(10, state, start=900.0)]
         self.assertEqual(1, len(self.found(procs, "P2",
@@ -231,10 +233,19 @@ class StaleTest(Fixture):
     def test_with_two_drainers_the_start_judges_each(self):
         # The log's identity is the newest drainer's: the old one, still
         # finishing its last listing, is judged by its start.
-        state = self.foreman(log=["foreman_session: code: abc123abc123 "
+        state = self.foreman(log=["foreman_session: code: abc123abc123 11 "
                                   + MAIN])
         procs = [drainer(10, state, start=900.0),
                  drainer(11, state, start=2000.0)]
+        [f] = self.found(procs, "P2", code="abc123abc123")
+        self.assertEqual("drainers [10]", f.fingerprint)
+
+    def test_a_newer_drainer_that_exited_does_not_vouch_for_a_lone_one(self):
+        # B logged main's identity (pid 11) and exited; A (pid 10) still
+        # runs old code and is alone now.
+        state = self.foreman(log=["foreman_session: code: abc123abc123 11 "
+                                  + MAIN])
+        procs = [drainer(10, state, start=900.0)]
         [f] = self.found(procs, "P2", code="abc123abc123")
         self.assertEqual("drainers [10]", f.fingerprint)
 
