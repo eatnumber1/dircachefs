@@ -5853,7 +5853,9 @@ program. A screen stops once even every open positive caught would leave
 no verdict. With 41 positives, for example, four misses stop (37 of 41
 proves 0.7905) and three do not (38 of 41 proves 0.822). A screen also
 stops once it has more false alarms than `alarm_bar` allows, counting only
-those a person confirmed in `--confirmed TSV` (`TAG<TAB>UNIT` per line). An
+those a person confirmed in `--confirmed TSV` (`TAG<TAB>SLICE<TAB>UNIT`
+per line: a unit can be clean in more than one slice, and a ruling holds
+for its slice only). An
 alarm not yet adjudicated is listed as one to adjudicate and does not stop
 the screen, since a clean twin often holds a real defect ("What C2 showed"
 in `docs/plan/notes/slice-screen-bar-2026-11-06.md`).
@@ -5862,8 +5864,10 @@ It gives no answer, and exits 1, when there is nothing to answer from:
 
 - keys with no rows;
 - a tag with no runs, where a misspelled tag would count every unit open;
-- a `--confirmed` line that is not `TAG<TAB>UNIT`, names a unit that is not
-  a clean unit of the keys, or names a tag with no runs.
+- a `--confirmed` file that cannot be read, or a line of it that is not
+  `TAG<TAB>SLICE<TAB>UNIT` with no empty cell, names a unit that is not a
+  clean unit of that slice in the keys, or names a tag with no runs;
+- a runs directory that cannot be read.
 
 `--stop-now` takes none of the table's flags, and `--confirmed` takes
 `--stop-now`.

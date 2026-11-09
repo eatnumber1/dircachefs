@@ -234,6 +234,9 @@ class StopNowTest(unittest.TestCase):
         rows = [pos(f"s{i:02d}", "correctness", r"a\.py", "bug")
                 for i in range(1, 42)]
         rows.append(other("k01", "correctness", "clean"))
+        # A unit clean in two slices, as c12 is in the scoring tests.
+        rows.append(other("c12", "facts", "clean"))
+        rows.append(other("c12", "errors", "clean"))
         self.keys = os.path.join(self.runs, "keys.tsv")
         with open(self.keys, "w", encoding="utf-8") as f:
             f.write(HEADER + "".join("\t".join(r) + "\n" for r in rows))
@@ -294,10 +297,30 @@ class StopNowTest(unittest.TestCase):
         self.worker("m-clean-correctness", "k01", FIX
                     + "should | b.py:1 | not a defect\n")
         with open(self.confirmed, "w", encoding="utf-8") as f:
-            f.write("m\tk01\n")
+            f.write("m\tcorrectness\tk01\n")
         code, rows = self.stop_now("--confirmed", self.confirmed)
         self.assertEqual(code, 3)
         self.assertIn("1 confirmed false alarm", rows[1][3])
+
+    def test_a_ruling_in_one_slice_does_not_rule_another(self):
+        # c12 is clean in facts and in errors; its errors alarm is ruled
+        # false, its facts alarm is not, so facts goes on.
+        self.answer(hits=1, misses=0)
+        self.worker("m-clean-facts", "c12", FIX + "should | b.py:1 | x\n")
+        self.worker("m-clean-errors", "c12", FIX + "should | b.py:1 | x\n")
+        self.confirm("m\terrors\tc12\n")
+        code, rows = self.stop_now("--confirmed", self.confirmed)
+        answers = {row[1]: row[2] for row in rows[1:]}
+        self.assertEqual(answers["errors"], "stop")
+        self.assertEqual(answers["facts"], "go")
+        self.assertEqual(code, 3)
+
+    def test_a_ruling_on_a_unit_not_clean_in_its_slice_is_refused(self):
+        self.answer(hits=1, misses=0)
+        self.confirm("m\tcorrectness\tc12\n")
+        code, rows = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual((code, rows), (1, []))
+        self.assertIn("c12", self.err.getvalue())
 
     def test_an_alarm_not_yet_adjudicated_goes_on(self):
         # A clean twin often holds a real defect (corpus-2's lesson), so an
@@ -313,14 +336,14 @@ class StopNowTest(unittest.TestCase):
                     + "should | b.py:1 | maybe a defect\n")
         self.worker("other-clean-correctness", "k01", FIX
                     + "should | b.py:1 | not a defect\n")
-        self.confirm("other\tk01\n")
+        self.confirm("other\tcorrectness\tk01\n")
         code, _ = self.stop_now("--confirmed", self.confirmed)
         self.assertEqual(code, 0)
 
     def test_a_merge_on_a_confirmed_unit_is_no_alarm(self):
         self.worker("m-clean-correctness", "k01", "VERDICT: MERGE\n")
         with open(self.confirmed, "w", encoding="utf-8") as f:
-            f.write("m\tk01\n")
+            f.write("m\tcorrectness\tk01\n")
         code, _ = self.stop_now("--confirmed", self.confirmed)
         self.assertEqual(code, 0)
 
@@ -330,7 +353,35 @@ class StopNowTest(unittest.TestCase):
         code, _ = self.stop_now("--confirmed", self.confirmed)
         self.assertEqual(code, 0)
 
-    def test_a_confirmed_line_without_a_tab_is_refused(self):
+    def test_a_confirmed_line_of_two_cells_is_refused(self):
+        # The old TAG<TAB>UNIT form names no slice.
+        self.answer(hits=1, misses=0)
+        self.confirm("m\tk01\n")
+        code, rows = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual((code, rows), (1, []))
+        self.assertIn("line 1", self.err.getvalue())
+
+    def test_a_confirmed_line_with_an_empty_cell_is_refused(self):
+        self.answer(hits=1, misses=0)
+        self.confirm("m\t\tk01\n")
+        code, rows = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual((code, rows), (1, []))
+        self.assertIn("line 1", self.err.getvalue())
+
+    def test_a_missing_confirmed_file_is_refused(self):
+        self.answer(hits=1, misses=0)
+        code, rows = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual((code, rows), (1, []))
+        self.assertIn("confirmed.tsv", self.err.getvalue())
+
+    def test_a_missing_runs_directory_is_refused(self):
+        out, err = io.StringIO(), io.StringIO()
+        missing = os.path.join(self.runs, "no-such-runs")
+        code = slice_score.main([self.keys, missing, "m", "--stop-now"],
+                                out, err)
+        self.assertEqual((code, out.getvalue()), (1, ""))
+        self.assertIn("no-such-runs", err.getvalue())
+
         # A ruling read as nothing would leave the screen going on.
         self.answer(hits=1, misses=0)
         self.confirm("m k01\n")
@@ -340,7 +391,7 @@ class StopNowTest(unittest.TestCase):
 
     def test_a_confirmed_unit_that_is_not_clean_is_refused(self):
         self.answer(hits=1, misses=0)
-        self.confirm("m\ts01\n")
+        self.confirm("m\tcorrectness\ts01\n")
         code, _ = self.stop_now("--confirmed", self.confirmed)
         self.assertEqual(code, 1)
         self.assertIn("s01", self.err.getvalue())
@@ -348,7 +399,7 @@ class StopNowTest(unittest.TestCase):
     def test_a_confirmed_tag_with_no_runs_is_refused(self):
         # A misspelled tag, say.
         self.answer(hits=1, misses=0)
-        self.confirm("n\tk01\n")
+        self.confirm("n\tcorrectness\tk01\n")
         code, _ = self.stop_now("--confirmed", self.confirmed)
         self.assertEqual(code, 1)
         self.assertIn("'n'", self.err.getvalue())
@@ -363,8 +414,15 @@ class StopNowTest(unittest.TestCase):
         self.answer(hits=1, misses=0)
         with open(self.keys, "w", encoding="utf-8") as f:
             f.write(HEADER)
-        code, _ = self.stop_now()
-        self.assertEqual(code, 1)
+        code, rows = self.stop_now()
+        self.assertEqual((code, rows), (1, []))
+        self.assertIn("no rows", self.err.getvalue())
+
+    def test_an_empty_confirmed_path_still_takes_stop_now(self):
+        with self.assertRaises(SystemExit) as raised:
+            slice_score.main([self.keys, self.runs, "m", "--confirmed", ""],
+                             io.StringIO(), io.StringIO())
+        self.assertEqual(raised.exception.code, 2)
 
     def test_confirmed_takes_stop_now(self):
         with self.assertRaises(SystemExit) as raised:

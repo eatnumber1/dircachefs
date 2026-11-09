@@ -42,7 +42,8 @@ stop now, by the early-failure rule (F817): "stop" once even every open
 positive caught (a unit not yet run, or run with no verdict) would leave
 recall_lo under the recall bar, or once more alarms than the alarm bar are
 false alarms a person confirmed, as listed in the --confirmed TSV (TAG,
-unit). An alarm not yet confirmed does not stop the screen: a clean twin
+slice, unit: a unit can be clean in more than one slice, and a ruling holds
+for one). An alarm not yet confirmed does not stop the screen: a clean twin
 often holds a real defect. It prints one row per (TAG, slice) with the
 answer and why, and exits 3 when any row says stop, so a driver stops by
 program. Keys with no rows, a tag with no runs or a --confirmed line that
@@ -172,7 +173,8 @@ def key_rows(keys):
 def score(keys, runs, tag, err, confirmed=frozenset()):
     """Scores TAG's runs against KEYS: a dict of slice name to Slice.
 
-    `confirmed` holds the units whose alarm a person ruled false for TAG.
+    `confirmed` holds the (slice, unit) pairs whose alarm a person ruled
+    false for TAG.
     """
     rows = key_rows(keys)
     result = {}
@@ -194,7 +196,7 @@ def score(keys, runs, tag, err, confirmed=frozenset()):
             s.cleans += 1
             if verdict != "MERGE":
                 s.alarms += 1
-                s.false_alarms += row["unit"] in confirmed
+                s.false_alarms += (row["slice"], row["unit"]) in confirmed
                 for where, what in findings:
                     print("\t".join((tag, row["slice"], row["unit"], where,
                                      what)), file=err)
@@ -248,12 +250,13 @@ def has_runs(runs, tag):
 
 
 def read_confirmed(path, cleans, runs):
-    """The --confirmed TSV's units by tag: TAG<TAB>UNIT per line.
+    """The --confirmed TSV's (slice, unit) pairs by tag.
 
-    A ruling read as nothing would leave the screen going on, so a line
-    that is not TAG<TAB>UNIT, names a unit not among `cleans` or names a
-    tag with no runs raises ValueError (a check that fails gives no
-    answer). Blank lines are skipped.
+    Each line is TAG<TAB>SLICE<TAB>UNIT. A ruling read as nothing would
+    leave the screen going on, so a line that is not that, names a pair not
+    among `cleans` (the keys' clean (slice, unit) pairs) or names a tag
+    with no runs raises ValueError (a check that fails gives no answer).
+    Blank lines are skipped.
     """
     confirmed = {}
     with open(path, encoding="utf-8") as f:
@@ -261,17 +264,17 @@ def read_confirmed(path, cleans, runs):
             if not line.strip():
                 continue
             cells = line.rstrip("\n").split("\t")
-            if len(cells) != 2 or not all(cells):
-                raise ValueError(f"{path} line {number}: not TAG<TAB>UNIT: "
-                                 f"{line.rstrip()!r}")
-            tag, unit = cells
-            if unit not in cleans:
+            if len(cells) != 3 or not all(cells):
+                raise ValueError(f"{path} line {number}: not "
+                                 f"TAG<TAB>SLICE<TAB>UNIT: {line.rstrip()!r}")
+            tag, name, unit = cells
+            if (name, unit) not in cleans:
                 raise ValueError(f"{path} line {number}: {unit!r} is no "
-                                 "clean unit of the keys")
+                                 f"clean unit of slice {name!r} in the keys")
             if not has_runs(runs, tag):
                 raise ValueError(f"{path} line {number}: no runs of tag "
                                  f"{tag!r} in {runs}")
-            confirmed.setdefault(tag, set()).add(unit)
+            confirmed.setdefault(tag, set()).add((name, unit))
     return confirmed
 
 
@@ -289,8 +292,9 @@ def stop_now_main(keys, runs, tags, confirmed_path, out, err):
         if not has_runs(runs, tag):
             raise ValueError(f"no runs of tag {tag!r} in {runs}")
     confirmed = {}
-    if confirmed_path:
-        cleans = {row["unit"] for row in rows if row["kind"] == "clean"}
+    if confirmed_path is not None:
+        cleans = {(row["slice"], row["unit"]) for row in rows
+                  if row["kind"] == "clean"}
         confirmed = read_confirmed(confirmed_path, cleans, runs)
     answers = []
     for tag in tags:
@@ -364,10 +368,11 @@ def main(argv, out=sys.stdout, err=sys.stderr):
     parser.add_argument("--stop-now", action="store_true",
                         help="answer whether each screen should stop now")
     parser.add_argument("--confirmed", metavar="TSV",
-                        help="alarms ruled false: TAG<TAB>UNIT per line")
+                        help="alarms ruled false: TAG<TAB>SLICE<TAB>UNIT "
+                        "per line")
     args = parser.parse_args(argv)
     keys, runs, tags = args.keys, args.runs, args.tags
-    if args.confirmed and not args.stop_now:
+    if args.confirmed is not None and not args.stop_now:
         parser.error("--confirmed takes --stop-now")
     if args.stop_now:
         table = (args.write, args.entry, args.corpus, args.measured,
