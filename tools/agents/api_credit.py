@@ -59,7 +59,7 @@ orphan; a row dated in the future keeps it false until its date), and the
 margin is valid only if the Console is current by then, and that the wall
 clock tracks real time (a forward step longer than LAG_SETTLE_SECONDS less the
 Console's lag, a difference of at least half of LAG_SETTLE_SECONDS on the
-assumption, untested against the real Console, that the lag is at most half,
+assumption, tested by one sample only, that the lag is at most half,
 between the last row and a reading would confirm it too soon: the second
 assumption, open until the clock item of followups row F794 is closed, before
 LAG_SETTLE_MEASURED is set).
@@ -86,7 +86,7 @@ with LAG_SETTLE_SECONDS at least twice LAG_SEEN_SECONDS; `admissible` refuses
 while it is None unless ledger.jsonl.measuring exists, which the maintainer
 makes for a measurement run (unmeasured_text). The model check
 (api_credit_model_test.py) holds the contract against a Console that lags by
-up to half of LAG_SETTLE_SECONDS, and overdraws beyond it.
+up to half of LAG_SETTLE_SECONDS, and overdraws at twice it.
 RUN_MAX_MICRO is enforced too: a request that would take its run past it is
 refused (403, "run limit"). RUN_MAX_MICRO and MISPRICE are chosen, not
 measured: the runs so far cost $0.11 to $0.63, and the three real calls
@@ -145,7 +145,9 @@ CENT_MICRO = 10_000
 LAG_SEEN_SECONDS = 9
 # How long the ledger must have been still before a Console reading is
 # taken to be current: the first assumption the margin rests on (module text,
-# "The Console's lag"). At least twice LAG_SEEN_SECONDS, from one sample.
+# "The Console's lag"). Two minutes: 13 times the one sample, a margin for
+# a slower page, chosen by the maintainer's follow-up (Main's F794 ruling
+# names it); never less than twice LAG_SEEN_SECONDS.
 LAG_SETTLE_SECONDS = 120
 # The date (YYYY-MM-DD) of the measurement LAG_SETTLE_SECONDS rests on, or
 # None until the follow-up commit that sets it, only once the clock item of

@@ -180,6 +180,7 @@ class LagMeasurementTest(unittest.TestCase):
 
     def test_the_settle_time_is_at_least_twice_the_worst_lag_seen(self):
         self.assertEqual(api_credit.LAG_SEEN_SECONDS, 9)
+        self.assertGreater(api_credit.LAG_SEEN_SECONDS, 0)
         self.assertGreaterEqual(
             api_credit.LAG_SETTLE_SECONDS, 2 * api_credit.LAG_SEEN_SECONDS)
         self.assertEqual(api_credit.LAG_SETTLE_SECONDS, 120)
