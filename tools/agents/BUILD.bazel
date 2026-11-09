@@ -900,6 +900,17 @@ py_test(
     deps = [":slice_score_lib"],
 )
 
+# Runs a model screen: one blind review per corpus unit, each on a git-archive
+# snapshot of the unit's TIP in its run's directory, so no lane is used. See
+# README.md in this directory.
+py_test(
+    name = "screen_driver_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["screen_driver_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Checks the citations of a research note (URLs, arXiv titles, quoted numbers,
 # repository lines) before a fact-checker reads it. The tests inject the
 # fetcher: no test touches the network. See README.md in this directory.

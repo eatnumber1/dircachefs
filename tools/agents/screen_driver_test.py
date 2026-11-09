@@ -1,0 +1,503 @@
+# SPDX-License-Identifier: MIT
+"""Tests for screen_driver: blind model-screen runs on git-archive snapshots."""
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from tools.agents import screen_driver
+
+LEDGER = "docs/plan/review-findings.tsv"
+LEDGER_HEADER = "id\tstep\tfinding\n"
+TEMPLATE = (
+    "Review the change.\n"
+    "Change under review: BASE..TIP = @BASE@..@TIP@.\n"
+    "Your lane is /home/russ/Sources/dircachefs/lanes/lane-14.\n"
+    "The change under review is the commit range BASE..TIP. Run git.\n"
+    "Read the files it touches in full\n"
+    "wherever the diff needs context.\n"
+    "Then answer.\n")
+
+
+def git(repo, *args, stdin=None):
+    return subprocess.run(["git", "-C", repo, *args], input=stdin,
+                          capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def make_repo(root):
+    """A repository with BASE, then TIP adding calc.py and a ledger row."""
+    repo = os.path.join(root, "repo")
+    os.makedirs(repo)
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@example.com")
+    git(repo, "config", "user.name", "T")
+    git(repo, "config", "commit.gpgsign", "false")
+    write(os.path.join(repo, "README.md"), "base\n")
+    write(os.path.join(repo, LEDGER), LEDGER_HEADER)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "base")
+    base = git(repo, "rev-parse", "HEAD")
+    write(os.path.join(repo, "calc.py"),
+          "def under(a, b):\n    return a < b\n")
+    write(os.path.join(repo, LEDGER),
+          LEDGER_HEADER + "R1\tF1\tthe key: under is right\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "F1: add under\n\nThe body says why.")
+    tip = git(repo, "rev-parse", "HEAD")
+    return repo, base, tip
+
+
+def make_corpus(root, base, tip):
+    """A corpus with a clean unit k01 and a seeded unit s01 on TIP."""
+    corpus = os.path.join(root, "corpus")
+    write(os.path.join(corpus, "cand", "s01.patch"),
+          "--- a/calc.py\n+++ b/calc.py\n@@ -1,2 +1,2 @@\n"
+          " def under(a, b):\n-    return a < b\n+    return a <= b\n")
+    write(os.path.join(corpus, "CORPUS.tsv"),
+          "id\tlabel\tkey\tbase\ttip\tpatch\tsource\n"
+          f"s01\tFIX\tk\t{base}\t{tip}\tcand/s01.patch\tsurvival\n"
+          f"k01\tMERGE\tk\t{base}\t{tip}\t\tsurvival\n")
+    narrow = os.path.join(corpus, "narrow")
+    write(os.path.join(narrow, "prompt-correctness.md"), TEMPLATE)
+    write(os.path.join(narrow, "map.tsv"), "s01\tcorrectness\n"
+          "k01\tcorrectness\n")
+    return corpus
+
+
+class Fixture(unittest.TestCase):
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = d.name
+        self.repo, self.base, self.tip = make_repo(self.root)
+        self.corpus = make_corpus(self.root, self.base, self.tip)
+        self.runs = os.path.join(self.root, "runs")
+
+    def objects(self):
+        return sorted(git(self.repo, "rev-list", "--all", "--objects")
+                      .splitlines())
+
+
+class SnapshotTest(Fixture):
+
+    def snap(self, patch=""):
+        tree = os.path.join(self.root, "out", "tree")
+        snap = screen_driver.snapshot(
+            self.repo, self.base, self.tip,
+            os.path.join(self.corpus, patch) if patch else "", tree, "u1")
+        return tree, snap
+
+    def test_the_tree_holds_tip_and_is_a_git_toplevel(self):
+        tree, _ = self.snap()
+        self.assertEqual(read(os.path.join(tree, "calc.py")),
+                         "def under(a, b):\n    return a < b\n")
+        self.assertEqual(os.path.realpath(git(tree, "rev-parse",
+                                              "--show-toplevel")),
+                         os.path.realpath(tree))
+
+    def test_the_tree_has_one_commit_and_none_of_the_history(self):
+        tree, snap = self.snap()
+        self.assertEqual(git(tree, "rev-list", "--count", "HEAD"), "1")
+        self.assertEqual(git(tree, "rev-parse", "HEAD"), snap.tip)
+        for commit in (self.base, self.tip):
+            res = subprocess.run(["git", "-C", tree, "cat-file", "-e",
+                                  commit], capture_output=True, check=False)
+            self.assertNotEqual(res.returncode, 0, commit)
+
+    def test_the_commit_keeps_tips_message_and_author(self):
+        tree, _ = self.snap()
+        self.assertEqual(git(tree, "log", "-1", "--format=%B"),
+                         git(self.repo, "log", "-1", "--format=%B", self.tip))
+        self.assertEqual(git(tree, "log", "-1", "--format=%an %ae %aI"),
+                         git(self.repo, "log", "-1", "--format=%an %ae %aI",
+                             self.tip))
+
+    def test_the_ledger_holds_only_its_header_even_in_the_commit(self):
+        tree, snap = self.snap()
+        self.assertEqual(read(os.path.join(tree, LEDGER)), LEDGER_HEADER)
+        self.assertEqual(git(tree, "show", f"HEAD:{LEDGER}") + "\n",
+                         LEDGER_HEADER)
+        self.assertEqual(snap.ledger, "truncated")
+
+    def test_a_tip_without_a_ledger_says_absent(self):
+        git(self.repo, "rm", "-q", LEDGER)
+        git(self.repo, "commit", "-q", "-m", "drop the ledger")
+        self.tip = git(self.repo, "rev-parse", "HEAD")
+        tree, snap = self.snap()
+        self.assertFalse(os.path.exists(os.path.join(tree, LEDGER)))
+        self.assertEqual(snap.ledger, "absent")
+
+    def test_the_screen_files_hold_the_diff_log_and_messages(self):
+        tree, _ = self.snap()
+        diff = read(os.path.join(tree, ".screen", "diff-u1.patch"))
+        self.assertIn("+    return a < b", diff)
+        self.assertIn("the key", diff)
+        self.assertIn("F1: add under",
+                      read(os.path.join(tree, ".screen", "log-u1.txt")))
+        self.assertIn("The body says why.",
+                      read(os.path.join(tree, ".screen",
+                                        "messages-u1.txt")))
+
+    def test_the_tree_is_clean_with_its_screen_files_and_tmp(self):
+        tree, _ = self.snap()
+        self.assertTrue(os.path.isdir(os.path.join(tree, ".review", "tmp")))
+        self.assertEqual(git(tree, "status", "--porcelain",
+                             "--untracked-files=all"), "")
+
+    def test_a_patch_is_folded_into_the_tree_and_the_diff(self):
+        tree, _ = self.snap("cand/s01.patch")
+        self.assertEqual(read(os.path.join(tree, "calc.py")),
+                         "def under(a, b):\n    return a <= b\n")
+        self.assertIn("+    return a <= b",
+                      read(os.path.join(tree, ".screen", "diff-u1.patch")))
+
+    def test_a_patch_writes_no_object_into_the_source_repository(self):
+        before = self.objects()
+        count = git(self.repo, "count-objects", "-v")
+        self.snap("cand/s01.patch")
+        self.assertEqual(self.objects(), before)
+        self.assertEqual(git(self.repo, "count-objects", "-v"), count)
+
+    def test_the_source_checkout_is_never_moved(self):
+        head = git(self.repo, "symbolic-ref", "HEAD")
+        self.snap("cand/s01.patch")
+        self.assertEqual(git(self.repo, "symbolic-ref", "HEAD"), head)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_the_diff_starts_at_the_merge_base(self):
+        # BASE on a side branch: the diff is merge-base(BASE, TIP)..TIP.
+        git(self.repo, "checkout", "-q", "-b", "side", self.base)
+        write(os.path.join(self.repo, "side.txt"), "side\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "side")
+        side = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "checkout", "-q", "main")
+        tree = os.path.join(self.root, "out", "tree")
+        snap = screen_driver.snapshot(self.repo, side, self.tip, "", tree,
+                                      "u1")
+        self.assertEqual(snap.base, self.base)
+        self.assertNotIn("side.txt",
+                         read(os.path.join(tree, ".screen",
+                                           "diff-u1.patch")))
+
+    def test_a_patch_that_does_not_apply_raises(self):
+        write(os.path.join(self.corpus, "cand", "bad.patch"),
+              "--- a/calc.py\n+++ b/calc.py\n@@ -1,1 +1,1 @@\n"
+              "-no such line\n+other\n")
+        with self.assertRaises(screen_driver.SnapshotError):
+            self.snap("cand/bad.patch")
+
+
+class PromptTest(unittest.TestCase):
+
+    def test_the_prompt_points_at_the_tree_and_its_screen_files(self):
+        text = screen_driver.unit_prompt(TEMPLATE, "/snap/tree", "s01",
+                                         "a" * 40, "b" * 40)
+        self.assertIn("BASE..TIP = aaaaaaaa..bbbbbbbb.", text)
+        self.assertIn("Your lane is /snap/tree.", text)
+        self.assertNotIn("lane-14", text)
+        self.assertIn("- the diff: /snap/tree/.screen/diff-s01.patch", text)
+        self.assertIn("/snap/tree/.screen/messages-s01.txt", text)
+        self.assertNotIn("Run git.", text)
+        self.assertIn("Do not use webfetch or websearch.", text)
+        self.assertTrue(text.endswith("Then answer.\n"))
+
+
+class FakeLauncher:
+    """Writes a worker answer for each launched unit, as foreman would."""
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.calls = []
+        self.trees_seen = False
+
+    def __call__(self, unit, tree, out, prompt):
+        self.calls.append((unit, tree, read(prompt)))
+        self.trees_seen = os.path.isdir(tree)
+        kind, text = self.answers[unit]
+        if kind == "answer":
+            write(os.path.join(out, "worker.out"), text)
+            write(os.path.join(out, "worker.jsonl"),
+                  '{"path": "%s/calc.py"}\n{"path": "/home/russ/x"}\n'
+                  % tree)
+            write(os.path.join(out, "run.log"), "ok\n")
+        else:
+            write(os.path.join(out, "run.log"), text)
+
+
+class RunTest(Fixture):
+
+    def run_driver(self, launcher, units, guards=()):
+        return screen_driver.run(
+            repo=self.repo, corpus=self.corpus,
+            narrow_map=os.path.join(self.corpus, "narrow", "map.tsv"),
+            runs=self.runs, tag="t1", units=units, launch=launcher,
+            guards=guards, log=lambda line: None)
+
+    def test_each_unit_runs_on_its_own_snapshot(self):
+        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n"),
+                                 "k01": ("answer", "VERDICT: MERGE\n")})
+        self.run_driver(launcher, ["s01", "k01"])
+        self.assertEqual([c[0] for c in launcher.calls], ["s01", "k01"])
+        s01_tree = launcher.calls[0][1]
+        self.assertEqual(s01_tree, os.path.join(self.runs, "t1", "s01",
+                                                "tree"))
+        self.assertIn(f"Your lane is {s01_tree}.", launcher.calls[0][2])
+
+    def test_the_tree_is_removed_once_the_unit_ends(self):
+        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
+        self.run_driver(launcher, ["s01"])
+        self.assertTrue(launcher.trees_seen)
+        out = os.path.join(self.runs, "t1", "s01")
+        self.assertFalse(os.path.exists(os.path.join(out, "tree")))
+        self.assertEqual(read(os.path.join(out, "worker.out")),
+                         "VERDICT: FIX\n")
+
+    def test_the_unit_keeps_its_tip_and_the_audit(self):
+        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
+        self.run_driver(launcher, ["s01"])
+        out = os.path.join(self.runs, "t1", "s01")
+        self.assertEqual(read(os.path.join(out, "ledger-state.txt")),
+                         "ledger=truncated\n")
+        self.assertEqual(read(os.path.join(out, "outside-lane.txt")),
+                         '"/home/russ/x"\n')
+        self.assertIn(self.base, read(os.path.join(out, "snapshot.txt")))
+
+    def test_a_claimed_unit_is_not_run_again(self):
+        os.makedirs(os.path.join(self.runs, "t1", "s01"))
+        launcher = FakeLauncher({"k01": ("answer", "VERDICT: MERGE\n")})
+        self.run_driver(launcher, ["s01", "k01"])
+        self.assertEqual([c[0] for c in launcher.calls], ["k01"])
+
+    def test_a_quota_refusal_is_set_aside_and_stops_the_run(self):
+        launcher = FakeLauncher({
+            "s01": ("refused", "provider.quota: usage limit reached\n"),
+            "k01": ("answer", "VERDICT: MERGE\n")})
+        result = self.run_driver(launcher, ["s01", "k01"])
+        self.assertEqual([c[0] for c in launcher.calls], ["s01"])
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.runs, "t1", "s01.quota-fail-1")))
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "t1",
+                                                     "s01")))
+        self.assertFalse(os.path.exists(os.path.join(
+            self.runs, "t1", "s01.quota-fail-1", "tree")))
+        self.assertEqual(result, "quota")
+
+    def test_a_second_quota_refusal_takes_the_next_number(self):
+        os.makedirs(os.path.join(self.runs, "t1", "s01.quota-fail-1"))
+        launcher = FakeLauncher({
+            "s01": ("refused", "foreman: not starting\n")})
+        self.run_driver(launcher, ["s01"])
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.runs, "t1", "s01.quota-fail-2")))
+
+    def test_a_guard_that_says_stop_stops_before_the_launch(self):
+        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
+        result = self.run_driver(launcher, ["s01"],
+                                 guards=[lambda unit: "pool spent"])
+        self.assertEqual(launcher.calls, [])
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "t1",
+                                                     "s01")))
+        self.assertEqual(result, "guard")
+
+    def test_a_unit_without_a_slice_is_skipped_and_released(self):
+        write(os.path.join(self.corpus, "narrow", "map.tsv"),
+              "k01\tcorrectness\n")
+        launcher = FakeLauncher({"k01": ("answer", "VERDICT: MERGE\n")})
+        self.run_driver(launcher, ["s01", "k01"])
+        self.assertEqual([c[0] for c in launcher.calls], ["k01"])
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "t1",
+                                                     "s01")))
+
+    def test_a_patch_that_fails_releases_the_unit(self):
+        write(os.path.join(self.corpus, "cand", "s01.patch"),
+              "--- a/calc.py\n+++ b/calc.py\n@@ -1,1 +1,1 @@\n"
+              "-no such line\n+other\n")
+        launcher = FakeLauncher({"k01": ("answer", "VERDICT: MERGE\n")})
+        self.run_driver(launcher, ["s01", "k01"])
+        self.assertEqual([c[0] for c in launcher.calls], ["k01"])
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "t1",
+                                                     "s01")))
+
+
+class GuardTest(unittest.TestCase):
+
+    def test_minimax_stops_at_its_week_line(self):
+        guard = screen_driver.minimax_guard(
+            lambda: "week   95.0% used  resets x\n", stop_pct=95)
+        self.assertIn("MiniMax week 95.0%", guard("s01"))
+
+    def test_minimax_runs_under_its_week_line(self):
+        guard = screen_driver.minimax_guard(
+            lambda: "week   94.9% used  resets x\n", stop_pct=95)
+        self.assertIsNone(guard("s01"))
+
+    def test_an_unreadable_meter_stops(self):
+        guard = screen_driver.minimax_guard(lambda: "", stop_pct=95)
+        self.assertIn("unreadable", guard("s01"))
+
+    def test_a_percent_guard_past_its_line_stops(self):
+        guard = screen_driver.percent_guard(
+            "Plus five-hour", lambda: "five-hour  70.1% used\n",
+            "five-hour", 70, inclusive=False)
+        self.assertIn("Plus five-hour 70.1%", guard("s01"))
+
+    def test_an_exclusive_percent_guard_runs_at_its_line(self):
+        guard = screen_driver.percent_guard(
+            "Plus five-hour", lambda: "five-hour  70.0% used\n",
+            "five-hour", 70, inclusive=False)
+        self.assertIsNone(guard("s01"))
+
+    def test_an_exhausted_entry_stops(self):
+        guard = screen_driver.exhausted_guard(
+            lambda: " c  yubaba/qwen3.8-27b  exhausted until x\n",
+            "yubaba/qwen3.8-27b#medium")
+        self.assertIn("marked exhausted", guard("s01"))
+
+    def test_an_exhausted_provider_stops(self):
+        guard = screen_driver.exhausted_guard(
+            lambda: " c  yubaba/other  exhausted yubaba until x\n",
+            "yubaba/qwen3.8-27b#medium")
+        self.assertIsNotNone(guard("s01"))
+
+    def test_an_entry_not_marked_runs(self):
+        guard = screen_driver.exhausted_guard(
+            lambda: " c  yubaba/qwen3.8-27b  ok\n",
+            "yubaba/qwen3.8-27b#medium")
+        self.assertIsNone(guard("s01"))
+
+    def test_gemini_stops_under_its_five_hour_line(self):
+        usage = "Gemini Models\tFive Hour window\t39%\n"
+        self.assertIn("39.0% left",
+                      screen_driver.gemini_guard(lambda: usage, 40)("s01"))
+        usage = "Gemini Models\tFive Hour window\t40%\n"
+        self.assertIsNone(screen_driver.gemini_guard(lambda: usage,
+                                                     40)("s01"))
+
+    def balance_guard(self, balances, start=None):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        start_file = os.path.join(d.name, "start")
+        if start is not None:
+            write(start_file, f"{start}\n")
+        readings = iter(balances)
+        return (screen_driver.deepseek_guard(lambda: next(readings),
+                                             start_file, cap=5),
+                start_file)
+
+    def test_the_first_balance_starts_the_batch(self):
+        guard, start_file = self.balance_guard(["9.0000\n"])
+        self.assertIsNone(guard("s01"))
+        self.assertEqual(read(start_file), "9.0000\n")
+
+    def test_the_balance_stops_at_its_cap(self):
+        guard, _ = self.balance_guard(["4.0000\n"], start=9)
+        self.assertIn("cap $5", guard("s01"))
+
+    def test_the_balance_stops_under_its_floor(self):
+        guard, _ = self.balance_guard(["0.4900\n"], start=0.6)
+        self.assertIsNotNone(guard("s01"))
+
+    def test_an_unreadable_balance_stops(self):
+        guard, _ = self.balance_guard([""], start=9)
+        self.assertIn("unreadable", guard("s01"))
+
+    def max_guard(self, week, ceiling, start=None):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        start_file = os.path.join(d.name, "max.start")
+        if start is not None:
+            write(start_file, f"{start}\n")
+        usage = f"Current week (all models)\n  {week}% used\n"
+        return screen_driver.max_guard(
+            lambda: usage, lambda: f"meter ceiling {ceiling}\n",
+            start_file, share=8.4)
+
+    def test_max_runs_within_its_share_and_ceiling(self):
+        self.assertIsNone(self.max_guard(50, 90)("s01"))
+
+    def test_max_stops_once_its_share_is_used(self):
+        self.assertIn("share 8.4", self.max_guard(58.4, 90, start=50)("s01"))
+
+    def test_max_stops_at_the_account_ceiling(self):
+        self.assertIn("ceiling 90", self.max_guard(90, 90, start=89)("s01"))
+
+    def test_nvidia_refuses_while_another_nvidia_job_runs(self):
+        self.assertIsNotNone(screen_driver.nvidia_busy(
+            ["foreman.py x --model nvidia/z-ai/glm-5.3-flash"]))
+        self.assertIsNone(screen_driver.nvidia_busy(
+            ["foreman.py x --model yubaba/qwen"]))
+
+
+FAKE_FOREMAN = """import os, sys
+with open(os.path.join(os.path.dirname(__file__), "args"), "w",
+          encoding="utf-8") as f:
+    f.write("\\n".join(sys.argv[1:]))
+print(f"foreman: launched {os.getpid()}; results x")
+"""
+
+
+class LauncherTest(unittest.TestCase):
+
+    def launch(self, entry):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        write(os.path.join(d.name, "tools", "agents", "foreman.py"),
+              FAKE_FOREMAN)
+        out = os.path.join(d.name, "out")
+        os.makedirs(out)
+        args_file = os.path.join(d.name, "tools", "agents", "args")
+        launch = screen_driver.foreman_launcher(d.name, entry, "t1",
+                                                ["--model", entry])
+        launch("s01", "/snap/tree", out, os.path.join(out, "prompt.md"))
+        return read(args_file).split("\n"), read(os.path.join(out,
+                                                              "launch.log"))
+
+    def test_foreman_reviews_the_tree_read_only_and_detached(self):
+        args, launch_log = self.launch("nvidia/m")
+        self.assertEqual(args[:2], ["knuth-t1-s01", "/snap/tree"])
+        self.assertTrue(args[2].endswith("/out/prompt.md"))
+        for flag in ("--single", "--read-only", "--detach"):
+            self.assertIn(flag, args)
+        self.assertEqual(args[args.index("--model") + 1], "nvidia/m")
+        self.assertEqual(args[args.index("--wake-cmd") + 1], "/bin/true")
+        self.assertNotIn("--min-weekly-pct", args)
+        self.assertIn("launched", launch_log)
+
+    def test_agy_turns_foremans_weekly_guard_off(self):
+        args, _ = self.launch("agy/gemini-x")
+        self.assertEqual(args[args.index("--min-weekly-pct") + 1], "0")
+
+
+class WaitTest(unittest.TestCase):
+
+    def test_the_wait_returns_once_the_process_has_ended(self):
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        self.addCleanup(child.wait)
+        screen_driver.wait_for_exit(child.pid)
+        # pidfd_open(2): readable once terminated; a zombie has ended.
+        self.assertEqual(child.wait(), 0)
+
+    def test_a_pid_that_is_gone_has_ended(self):
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        screen_driver.wait_for_exit(child.pid)
+
+
+if __name__ == "__main__":
+    unittest.main()
