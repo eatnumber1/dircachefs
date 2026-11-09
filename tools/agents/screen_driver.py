@@ -1,0 +1,640 @@
+# SPDX-License-Identifier: MIT
+"""Runs a model screen: one blind review per corpus unit (F816).
+
+Each unit's TIP, with the unit's mutant folded in when it has one, is
+exported with `git archive` into the unit's run directory and committed
+there as a repository of one commit, which foreman reviews as its lane. A
+screen so holds no lane, never moves a checkout and never writes into the
+source repository. See README.md in this directory, "screen_driver".
+"""
+
+import argparse
+import ctypes
+import dataclasses
+import errno
+import io
+import os
+import re
+import select
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+LEDGER = "docs/plan/review-findings.tsv"
+VERDICT = re.compile(r"VERDICT\W{0,20}(MERGE|FIX|BLOCK)")
+# What a refused launch leaves in foreman's run.log or summary.md.
+REFUSED = re.compile(r"not starting|provider\.quota|usage limit reached|"
+                     r"agy quota spent|Individual quota reached")
+# Reads that may name a step's findings, inside or outside the tree.
+RECORDS = re.compile(r'"[^"]*(?:review-findings\.tsv|docs/plan/notes/|'
+                     r'screen-keys|dispatch-ledger)[^"]*"')
+ABSOLUTE = re.compile(r'"(/[^"]*)"')
+# The brief's lane, and its range paragraph, in the corpus's prompts.
+TEMPLATE_LANE = "/home/russ/Sources/dircachefs/lanes/lane-14"
+RANGE_PARAGRAPH = re.compile(
+    r"The change under review is the commit range.*?Read the files it "
+    r"touches in full\nwherever the diff needs context\.", re.S)
+EXTRACTED = (
+    "The change under review is already extracted for you:\n"
+    "- the diff: {tree}/.screen/diff-{unit}.patch\n"
+    "- the commit list: {tree}/.screen/log-{unit}.txt\n"
+    "- the commit messages: {tree}/.screen/messages-{unit}.txt\n"
+    "Read those with the Read tool. The lane's files are checked out at "
+    "TIP, so read\nthe files it touches in full wherever the diff needs "
+    "context. Read only inside\nyour lane; do not look for other reviews "
+    "or notes of this change anywhere else.\nDo not use webfetch or "
+    "websearch. Read at most 40 files in all; stop exploring and write "
+    "the verdict once you have them.\nDo not open files outside the diff's "
+    "own files and the style docs it cites.")
+
+
+class SnapshotError(Exception):
+    """A unit's tree could not be built (a patch that does not apply)."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Snapshot:
+    """A unit's tree: the diff's base, the tree's one commit, the ledger.
+
+    `ledger` is "truncated" when TIP has the review ledger (the tree keeps
+    its header only) and "absent" when it has none.
+    """
+    base: str
+    tip: str
+    ledger: str
+
+
+def _git(repo, *args, env=None, stdin=None):
+    """Runs git in `repo` and returns its stdout as bytes."""
+    res = subprocess.run(["git", "-C", repo, *args], input=stdin,
+                         capture_output=True, env=env, check=False)
+    if res.returncode != 0:
+        raise SnapshotError(f"git {' '.join(args)}: "
+                            f"{res.stderr.decode(errors='replace').strip()}")
+    return res.stdout
+
+
+def _text(repo, *args, env=None):
+    return _git(repo, *args, env=env).decode().strip()
+
+
+def _commit_env(repo, tip):
+    """TIP's author and committer, so the tree's commit carries them."""
+    fields = _text(repo, "log", "-1", "--format=%an%x00%ae%x00%aI%x00"
+                   "%cn%x00%ce%x00%cI", tip).split("\0")
+    names = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
+             "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+             "GIT_COMMITTER_DATE")
+    return dict(os.environ, **dict(zip(names, fields)))
+
+
+def _tree_with_patch(repo, tip, patch, objects):
+    """The tree of TIP with `patch` applied, written into `objects` only.
+
+    The source's object directory is an alternate (gitrepository-layout(5),
+    objects/info/alternates; GIT_ALTERNATE_OBJECT_DIRECTORIES in git(1)),
+    so the source repository gains nothing.
+    """
+    source = _text(repo, "rev-parse", "--path-format=absolute",
+                   "--git-path", "objects")
+    env = dict(os.environ, GIT_OBJECT_DIRECTORY=objects,
+               GIT_ALTERNATE_OBJECT_DIRECTORIES=source,
+               GIT_INDEX_FILE=os.path.join(objects, "index"))
+    if not patch:
+        return tip, env
+    _git(repo, "read-tree", tip, env=env)
+    _git(repo, "apply", "--cached", patch, env=env)
+    return _text(repo, "write-tree", env=env), env
+
+
+def _write(path, data):
+    with open(path, "wb") as f:
+        f.write(data)
+
+
+def _truncate_ledger(tree):
+    path = os.path.join(tree, LEDGER)
+    if not os.path.isfile(path):
+        return "absent"
+    with open(path, encoding="utf-8") as f:
+        header = f.readline()
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(header)
+    return "truncated"
+
+
+def snapshot(repo, base, tip, patch, tree, unit):
+    """Builds unit's tree at `tree` from `repo` and returns its Snapshot.
+
+    The diff is from merge-base(BASE, TIP): some corpus bases are not
+    ancestors of their tips. The review ledger keeps its header only, in
+    the commit too, since TIP's rows can name the change's own findings.
+    The commit has TIP's message and author and no parent, so the tree
+    holds none of the source's history. The screen files (diff, commit
+    list, messages) are in `.screen/`, which the tree's git excludes.
+    """
+    base = _text(repo, "merge-base", base, tip)
+    with tempfile.TemporaryDirectory() as objects:
+        target, env = _tree_with_patch(repo, tip, patch, objects)
+        diff = _git(repo, "diff", base, target, env=env)
+        archive = _git(repo, "archive", "--format=tar", target, env=env)
+    log = _git(repo, "log", "--oneline", f"{base}..{tip}")
+    messages = _git(repo, "log", "--format=%h %s%n%b---", f"{base}..{tip}")
+    message = _git(repo, "log", "-1", "--format=%B", tip)
+    os.makedirs(tree)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(tree, filter="tar")
+    ledger = _truncate_ledger(tree)
+    _git(tree, "init", "-q")
+    with open(os.path.join(tree, ".git", "info", "exclude"), "a",
+              encoding="utf-8") as f:
+        f.write("/.screen/\n/.review/\n")
+    _git(tree, "add", "-A")
+    _git(tree, "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+         "commit", "-q", "--no-verify",
+         "--allow-empty", "-F", "-", env=_commit_env(repo, tip),
+         stdin=message)
+    screen = os.path.join(tree, ".screen")
+    os.makedirs(screen)
+    os.makedirs(os.path.join(tree, ".review", "tmp"))
+    _write(os.path.join(screen, f"diff-{unit}.patch"), diff)
+    _write(os.path.join(screen, f"log-{unit}.txt"), log)
+    _write(os.path.join(screen, f"messages-{unit}.txt"), messages)
+    return Snapshot(base, _text(tree, "rev-parse", "HEAD"), ledger)
+
+
+def unit_prompt(template, tree, unit, base, tip):
+    """The unit's brief: the slice prompt pointed at the tree's files."""
+    text = template.replace("@BASE@", base[:8]).replace("@TIP@", tip[:8])
+    text = text.replace(TEMPLATE_LANE, tree)
+    text = re.sub(r"BASE\.\.TIP = [0-9a-f]+\.\.", f"BASE..TIP = {base[:8]}..",
+                  text)
+    return RANGE_PARAGRAPH.sub(
+        lambda m: EXTRACTED.format(tree=tree, unit=unit), text)
+
+
+def _tsv(path):
+    with open(path, encoding="utf-8") as f:
+        return [line.rstrip("\n").split("\t") for line in f if line.strip()]
+
+
+def read_corpus(corpus):
+    """CORPUS.tsv's rows by unit id."""
+    rows = _tsv(os.path.join(corpus, "CORPUS.tsv"))
+    header = rows[0]
+    return {row[0]: dict(zip(header, row + [""] * len(header)))
+            for row in rows[1:]}
+
+
+def answered(out):
+    """Whether a unit's run holds a report or a worker answer."""
+    report = os.path.join(out, "report.md")
+    if os.path.isfile(report) and os.path.getsize(report):
+        return True
+    try:
+        with open(os.path.join(out, "worker.out"), encoding="utf-8",
+                  errors="replace") as f:
+            return bool(VERDICT.search(f.read()))
+    except FileNotFoundError:
+        return False
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
+def refusal(out):
+    """The first line saying the launch was refused, else None."""
+    for name in ("run.log", "summary.md"):
+        for line in _read(os.path.join(out, name)).splitlines():
+            if REFUSED.search(line):
+                return line
+    return None
+
+
+def _set_aside(out):
+    n = 1
+    while os.path.exists(f"{out}.quota-fail-{n}"):
+        n += 1
+    os.rename(out, f"{out}.quota-fail-{n}")
+    return f"{os.path.basename(out)}.quota-fail-{n}"
+
+
+def audit(out, tree, ledger):
+    """Writes the unit's audit files and returns their line counts.
+
+    outside-lane.txt lists every absolute path the run named outside its
+    tree; records-read.txt lists paths of review records, notes or keys.
+    """
+    jsonl = _read(os.path.join(out, "worker.jsonl"))
+    outside = sorted({f'"{p}"' for p in ABSOLUTE.findall(jsonl)
+                      if p != tree and not p.startswith(tree + "/")})
+    records = sorted(set(RECORDS.findall(jsonl)))
+    for name, lines in (("outside-lane.txt", outside),
+                        ("records-read.txt", records)):
+        with open(os.path.join(out, name), "w", encoding="utf-8") as f:
+            f.writelines(line + "\n" for line in lines)
+    with open(os.path.join(out, "ledger-state.txt"), "w",
+              encoding="utf-8") as f:
+        f.write(f"ledger={ledger}\n")
+    return len(outside), len(records)
+
+
+def run(*, repo, corpus, narrow_map, runs, tag, units, launch, guards, log):
+    """Screens `units` of `corpus` in turn under RUNS/TAG.
+
+    A unit is claimed by creating its directory, so several drivers share
+    a queue and a directory that exists is never taken again. Each guard
+    is asked before a unit starts and stops the run with its reason. A
+    launch refused for quota is set aside as UNIT.quota-fail-N, unscored,
+    and stops the run: no answer is never a pass. Returns "done", "guard"
+    or "quota".
+    """
+    rows = read_corpus(corpus)
+    slices = {row[0]: row[1] for row in _tsv(narrow_map) if len(row) > 1}
+    top = os.path.join(runs, tag)
+    os.makedirs(top, exist_ok=True)
+    for unit in units:
+        out = os.path.join(top, unit)
+        if answered(out):
+            continue
+        for guard in guards:
+            why = guard(unit)
+            if why:
+                log(f"{unit} not started: {why}")
+                return "guard"
+        row = rows.get(unit)
+        if row is None:
+            log(f"{unit} not in corpus")
+            continue
+        if unit not in slices:
+            log(f"{unit} has no slice in {narrow_map}")
+            continue
+        try:
+            os.mkdir(out)
+        except FileExistsError:
+            continue
+        tree = os.path.join(out, "tree")
+        patch = os.path.join(corpus, row["patch"]) if row["patch"] else ""
+        try:
+            snap = snapshot(repo, row["base"], row["tip"], patch, tree, unit)
+        except SnapshotError as e:
+            log(f"{unit} snapshot failed: {e}")
+            shutil.rmtree(out)
+            continue
+        with open(os.path.join(out, "snapshot.txt"), "w",
+                  encoding="utf-8") as f:
+            f.write(f"base\t{snap.base}\ntip\t{row['tip']}\n"
+                    f"patch\t{row['patch']}\nsnapshot\t{snap.tip}\n")
+        template = _read(os.path.join(os.path.dirname(narrow_map),
+                                      f"prompt-{slices[unit]}.md"))
+        prompt = os.path.join(out, "prompt.md")
+        with open(prompt, "w", encoding="utf-8") as f:
+            f.write(unit_prompt(template, tree, unit, snap.base, snap.tip))
+        log(f"{unit} start {snap.base}..{row['tip']} as {snap.tip}")
+        try:
+            launch(unit, tree, out, prompt)
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)
+        why = refusal(out)
+        if why:
+            log(f"{unit} refused: {why}")
+            kept = _set_aside(out)
+            log(f"{unit} QUOTA FAILURE (kept as {kept}, not scored); "
+                "run stopped")
+            return "quota"
+        outside, records = audit(out, tree, snap.ledger)
+        log(f"{unit} done; ledger {snap.ledger}; outside-lane paths: "
+            f"{outside}; record reads: {records}")
+    return "done"
+
+
+def _percent(text, label):
+    """The N of a meter line `LABEL N% used`, else None."""
+    m = re.search(rf"^{label}\s+([0-9.]+)% used", text, re.M)
+    return float(m[1]) if m else None
+
+
+def minimax_guard(read_meter, stop_pct):
+    """Stops once the MiniMax week reaches stop_pct (Lamport msg 487: the
+    week is wasted below 99%, so 95)."""
+    def guard(unit):
+        del unit
+        week = _percent(read_meter(), "week")
+        if week is None or week >= stop_pct:
+            shown = "unreadable" if week is None else f"{week}%"
+            return f"MiniMax week {shown} (stop at {stop_pct}%)"
+        return None
+    return guard
+
+
+def nvidia_busy(cmdlines):
+    """Why an NVIDIA launch must wait (one job at a time, F161), else
+    None."""
+    for args in cmdlines:
+        if "--model nvidia/" in args:
+            return f"an NVIDIA job is running: {args[:120]}"
+    return None
+
+
+def percent_guard(label, read_meter, line, stop_pct, inclusive=True):
+    """Stops when the meter's `line` is at (or past) stop_pct used."""
+    def guard(unit):
+        del unit
+        used = _percent(read_meter(), line)
+        if used is None or used > stop_pct or (inclusive
+                                               and used == stop_pct):
+            shown = "unreadable" if used is None else f"{used}%"
+            return f"{label} {shown} used (stop at {stop_pct}%)"
+        return None
+    return guard
+
+
+def _command(argv, timeout):
+    """A meter reader: the command's stdout, or "" when it fails."""
+    def read():
+        try:
+            return subprocess.run(argv, capture_output=True, text=True,
+                                  timeout=timeout, check=False).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+    return read
+
+
+def _cmdlines():
+    lines = []
+    for pid in os.listdir("/proc"):
+        if pid.isdigit():
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    lines.append(f.read().replace(b"\0", b" ").decode(
+                        errors="replace"))
+            except OSError:
+                pass
+    return lines
+
+
+def exhausted_guard(read_chains, entry):
+    """Stops when model_chain marks the entry or its provider exhausted."""
+    provider = entry.split("/", 1)[0]
+    model = entry.split("#", 1)[0]
+
+    def guard(unit):
+        del unit
+        for line in read_chains().splitlines():
+            if ((f" {model} " in line and "exhausted" in line)
+                    or (f" {provider}/" in line
+                        and f"exhausted {provider} " in line)):
+                return f"{entry} or {provider} is marked exhausted"
+        return None
+    return guard
+
+
+def gemini_guard(read_usage, min_left):
+    """Stops while the Gemini five-hour window has under min_left% left
+    (Lamport msg 245)."""
+    def guard(unit):
+        del unit
+        for line in read_usage().splitlines():
+            cells = line.split("\t")
+            if (len(cells) > 2 and cells[0] == "Gemini Models"
+                    and "Five Hour" in cells[1]):
+                left = float(cells[2].rstrip("%"))
+                if left < min_left:
+                    return (f"Gemini five-hour {left}% left "
+                            f"(stop under {min_left}%)")
+                return None
+        return "Gemini five-hour unreadable"
+    return guard
+
+
+def max_week(text):
+    """The Max meter's "Current week (all models)" percent used."""
+    m = re.search(r"Current week \(all models\).*?\n[^\n]*?([0-9.]+)% used",
+                  text, re.S)
+    return float(m[1]) if m else None
+
+
+def max_guard(read_usage, read_ceiling, start_file, share):
+    """Stops once this run used `share` points of the Max week (Main msg
+    275) or the week reaches the account ceiling (Lamport msg 279)."""
+    def guard(unit):
+        del unit
+        week = max_week(read_usage())
+        if week is None:
+            return "Max week unreadable"
+        if not os.path.exists(start_file):
+            with open(start_file, "w", encoding="utf-8") as f:
+                f.write(f"{week}\n")
+        start = float(_read(start_file).strip())
+        # The meter prints one decimal; 58.4 - 50 is 8.3999... in floats.
+        if round(week - start, 6) >= share:
+            return (f"Max week {week}% used, start {start}% "
+                    f"(share {share} points)")
+        m = re.search(r"meter ceiling ([0-9.]+)", read_ceiling())
+        if not m or week >= float(m[1]):
+            return (f"Max week {week}% used, account ceiling "
+                    f"{m[1] if m else 'unreadable'}")
+        return None
+    return guard
+
+
+def deepseek_guard(read_balance, start_file, cap, floor=0.5):
+    """Stops once the batch spent `cap` dollars of the prepaid DeepSeek
+    balance, counted from its first unit, or the balance is under
+    `floor` (Lamport msg 351)."""
+    def guard(unit):
+        del unit
+        try:
+            balance = float(read_balance().strip())
+        except ValueError:
+            return "DeepSeek balance unreadable"
+        if not os.path.exists(start_file):
+            with open(start_file, "w", encoding="utf-8") as f:
+                f.write(f"{balance:.4f}\n")
+        start = float(_read(start_file).strip())
+        if round(start - balance, 4) >= cap or balance < floor:
+            return (f"DeepSeek balance ${balance:.4f}, batch start "
+                    f"${start:.4f} (cap ${cap})")
+        return None
+    return guard
+
+
+DEEPSEEK_BALANCE = (
+    "import os,sys; sys.path.insert(0,'.'); import openrouter_meter as r; "
+    "print('%.4f' % r.read_deepseek_status(r.db_path("
+    "os.environ['HOME']))['balance'])")
+
+
+def production_guards(entry, tools, top, args):
+    """The guards blind21.sh ran, for the entry's provider."""
+    agents = os.path.join(tools, "tools", "agents")
+    py = [sys.executable, "-I"]
+    provider = entry.split("/", 1)[0]
+    guards = []
+    if provider != "agy":
+        # agy's chain mark went stale on 2026-11-05 (Lamport msg 234);
+        # its /usage is read directly below.
+        guards.append(exhausted_guard(_command(
+            py + [os.path.join(agents, "model_chain.py"), "show"], 60),
+            entry))
+    if provider == "nvidia":
+        guards.append(lambda unit: nvidia_busy(_cmdlines()))
+    if provider == "deepseek":
+        guards.append(deepseek_guard(
+            lambda: subprocess.run(py + ["-c", DEEPSEEK_BALANCE],
+                                   cwd=agents, capture_output=True,
+                                   text=True, check=False).stdout,
+            args.balance_start, args.balance_cap))
+    if provider == "cloudflare-workers-ai":
+        guards.append(percent_guard("Cloudflare daily", _command(
+            py + [os.path.join(agents, "cloudflare_meter.py")], 60),
+            "daily", args.cf_stop_pct))
+    if provider == "minimax-coding-plan":
+        guards.append(minimax_guard(_command(
+            py + [os.path.join(agents, "minimax_meter.py")], 60),
+            args.max_week_pct))
+    if provider == "agy":
+        guards.append(gemini_guard(_command(["agy", "-p", "/usage"], 120),
+                                   40))
+    if provider == "openai":
+        codex = _command(py + [os.path.join(agents, "codex_meter.py")], 120)
+        guards.append(percent_guard("Plus five-hour", codex, "five-hour",
+                                    args.codex_5h_stop, inclusive=False))
+        guards.append(percent_guard("Plus week", codex, "week",
+                                    args.codex_week_stop))
+    if provider == "max":
+        guards.append(max_guard(
+            _command(py + [os.path.join(agents, "claude_usage.py")], 150),
+            _command(py + [os.path.expanduser(
+                "~/.cache/dcfs/foreman-11/max_line.py")], 60),
+            os.path.join(top, "max.start"), args.max_share))
+    return guards
+
+
+SYS_PIDFD_OPEN = 434  # pidfd_open(2), since Linux 5.3; same on every arch
+
+
+def wait_for_exit(pid):
+    """Blocks until process `pid` (not necessarily a child) has ended.
+
+    pidfd_open(2): a PID file descriptor polls readable once the process
+    terminates, so the wait needs no timer. A pid already gone (ESRCH) has
+    ended. The call goes through libc's syscall(2), as in liveness_scan.py:
+    the hermetic Python has no os.pidfd_open.
+    """
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.syscall(SYS_PIDFD_OPEN, pid, 0)
+    if fd < 0:
+        err = ctypes.get_errno()
+        if err == errno.ESRCH:
+            return
+        raise OSError(err, os.strerror(err))
+    try:
+        select.select([fd], [], [])
+    finally:
+        os.close(fd)
+
+
+def foreman_launcher(tools, entry, tag, flags):
+    """Launches foreman on a unit's tree and waits for its worker.
+
+    Units do not wake the session (--wake-cmd /bin/true, Main msgs 273,
+    275); the driver wakes it once when it ends. For agy, foreman's guard
+    looks for an Argon row /usage no longer has, so it is off
+    (--min-weekly-pct 0) and the Gemini guard reads /usage instead.
+    """
+    foreman = os.path.join(tools, "tools", "agents", "foreman.py")
+    extra = ["--min-weekly-pct", "0"] if entry.startswith("agy/") else []
+
+    def launch(unit, tree, out, prompt):
+        res = subprocess.run(
+            [sys.executable, "-I", foreman, f"knuth-{tag}-{unit}", tree,
+             prompt, "--single", "--read-only", *flags, *extra,
+             "--parent", "F158", "--out", out, "--detach",
+             "--wake-cmd", "/bin/true"],
+            capture_output=True, text=True, check=False)
+        _write(os.path.join(out, "launch.log"),
+               (res.stdout + res.stderr).encode())
+        m = re.search(r"launched (\d+);", res.stdout + res.stderr)
+        if m:
+            wait_for_exit(int(m[1]))
+    return launch
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("entry", help="a model_chain entry")
+    parser.add_argument("tag", help="the run's name under RUNS")
+    parser.add_argument("units", nargs="*",
+                        help="corpus unit ids (default: all, in order)")
+    workspace = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    parser.add_argument("--repo", default=workspace, required=not workspace,
+                        help="the repository holding the corpus commits")
+    parser.add_argument("--tools", help="the checkout whose tools/agents "
+                        "runs foreman and the meters (default: --repo)")
+    parser.add_argument("--corpus", required=True)
+    parser.add_argument("--narrow-map", required=True,
+                        help="unit<TAB>slice; prompt-SLICE.md beside it")
+    parser.add_argument("--runs", required=True)
+    parser.add_argument("--flags", help="foreman flags, overriding "
+                        "`model_chain.py foreman-args ENTRY`")
+    parser.add_argument("--wake", help="a foreman session to tell when the "
+                        "run ends")
+    parser.add_argument("--balance-start", help="the batch's first "
+                        "DeepSeek balance, shared by its runs")
+    parser.add_argument("--balance-cap", type=float, default=5)
+    parser.add_argument("--cf-stop-pct", type=float, default=80)
+    parser.add_argument("--max-week-pct", type=float, default=95)
+    parser.add_argument("--codex-5h-stop", type=float, default=70)
+    parser.add_argument("--codex-week-stop", type=float, default=73)
+    parser.add_argument("--max-share", type=float, default=8.4)
+    args = parser.parse_args(argv)
+    tools = args.tools or args.repo
+    if args.entry.startswith("deepseek/") and not args.balance_start:
+        parser.error("a deepseek/ entry needs --balance-start")
+    flags = args.flags
+    if flags is None:
+        res = subprocess.run(
+            [sys.executable, "-I",
+             os.path.join(tools, "tools", "agents", "model_chain.py"),
+             "foreman-args", args.entry],
+            capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            print(res.stderr, file=sys.stderr, end="")
+            return 1
+        flags = res.stdout
+    top = os.path.join(args.runs, args.tag)
+    os.makedirs(top, exist_ok=True)
+
+    def log(line):
+        with open(os.path.join(top, "run.log"), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} "
+                    f"{line}\n")
+    units = args.units or list(read_corpus(args.corpus))
+    result = run(repo=args.repo, corpus=args.corpus,
+                 narrow_map=args.narrow_map, runs=args.runs, tag=args.tag,
+                 units=units,
+                 launch=foreman_launcher(tools, args.entry, args.tag,
+                                         flags.split()),
+                 guards=production_guards(args.entry, tools, top, args),
+                 log=log)
+    if args.wake:
+        subprocess.run(
+            [sys.executable, "-I",
+             os.path.join(tools, "tools", "agents", "foreman_session.py"),
+             args.wake, f"screen_driver ended ({args.tag}, {result}): see "
+             f"{os.path.join(top, 'run.log')}"],
+            capture_output=True, check=False)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

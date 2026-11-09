@@ -903,12 +903,27 @@ py_test(
 # Runs a model screen: one blind review per corpus unit, each on a git-archive
 # snapshot of the unit's TIP in its run's directory, so no lane is used. See
 # README.md in this directory.
+py_library(
+    name = "screen_driver_lib",
+    srcs = ["screen_driver.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+py_binary(
+    name = "screen_driver",
+    srcs = ["screen_driver.py"],
+    main = "screen_driver.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":screen_driver_lib"],
+)
+
 py_test(
     name = "screen_driver_test",
     size = "small",
     timeout = "short",
     srcs = ["screen_driver_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":screen_driver_lib"],
 )
 
 # Checks the citations of a research note (URLs, arXiv titles, quoted numbers,
