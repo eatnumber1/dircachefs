@@ -67,10 +67,10 @@ BURN_WINDOW = datetime.timedelta(hours=6)
 WEEK_HOURS = 168.0
 # The runs and readings an estimate of a job's cost is measured over.
 COST_WINDOW = datetime.timedelta(hours=24)
-# The tokens a coordinator's cold resume writes at least: the first message
-# after a gap over the cache's hour wrote 69,000 and 70,000 tokens on foreman
-# 24 (docs/plan/notes/cache-gaps-2026-11-09.md); the 458 such messages of the
-# transcripts averaged 200,000.
+# About the tokens a coordinator's cold resume writes at least: the first
+# message after a gap over the cache's hour wrote 68,983 and 70,230 tokens on
+# foreman 24 (docs/plan/notes/cache-gaps-2026-11-09.md); the 458 such messages
+# of the transcripts averaged 200,000.
 COLD_RESUME_TOKENS = 70000
 # A reading older than this says nothing of the pool now.
 STALE = datetime.timedelta(days=1)

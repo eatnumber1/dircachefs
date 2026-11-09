@@ -883,8 +883,12 @@ def admission_refusal(files, state, names, environ):
     cmd += ["check", "--model", model, "--priority", "3"]
     if deciding:
         cmd.append("--deciding")
-    warm = lease_is_open(files)
-    cmd += ["--turn", "warm" if warm else "cold"]
+    # The lease is Anthropic's one-hour cache, measured on Claude transcripts:
+    # no other backend is asked a turn or given a lease.
+    leased = state.get("backend") == "claude"
+    warm = leased and lease_is_open(files)
+    if leased:
+        cmd += ["--turn", "warm" if warm else "cold"]
     try:
         done = subprocess.run(cmd, env=environ, capture_output=True,
                               text=True, timeout=ADMISSION_SECONDS)
@@ -895,7 +899,7 @@ def admission_refusal(files, state, names, environ):
                 or f"admission exited {done.returncode} without a reason")
     if f"admitted: {model}" not in done.stdout.splitlines():
         return f"admission gave no answer (it did not say admitted: {model})"
-    if not warm:
+    if leased and not warm:
         write_durably(files.lease, json.dumps({"since": time.time()}))
     return None
 

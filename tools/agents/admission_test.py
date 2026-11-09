@@ -213,7 +213,7 @@ class WarmTurnTest(unittest.TestCase):
     is a cold resume, which writes the whole prefix again (measured: 92% of
     the tokens of a message after a gap over an hour, 1-2% under it)."""
 
-    def admit(self, used, turn, hours_left=48, **pool_extra):
+    def admit(self, used, turn, **pool_extra):
         # Burning 2 points an hour at the line is over the budget.
         pool = weekly("Claude week", **pool_extra)
         history = [reading("Claude week", 3, used - 6.0),

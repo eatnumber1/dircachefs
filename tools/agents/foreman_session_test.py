@@ -1099,6 +1099,23 @@ class InboxTest(unittest.TestCase):
         with open(files.state + ".lease", encoding="utf-8") as f:
             self.assertAlmostEqual(json.load(f)["since"], time.time(), delta=60)
 
+    def test_a_coordinator_that_is_not_claude_is_never_asked_warm(self):
+        # The lease rests on Anthropic's one-hour cache, measured on Claude
+        # transcripts only.
+        state, _ = self.coordinator()
+        files = foreman_session.Files(state)
+        self.lease(files, 600)
+        name = foreman_session.queue(files, "status of lane-3")
+
+        why = foreman_session.admission_refusal(
+            files, {"backend": "agy", "model": "gemini-3"}, [name],
+            self.environ)
+
+        self.assertIsNone(why)
+        self.assertNotIn("--turn", self.asked()[0])
+        with open(files.state + ".lease", encoding="utf-8") as f:
+            self.assertLess(time.time() - json.load(f)["since"], 700)
+
     def test_a_refused_turn_starts_no_lease(self):
         state, _ = self.coordinator()
         files = foreman_session.Files(state)
