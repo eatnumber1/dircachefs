@@ -79,8 +79,8 @@ quiet, and the unread limit then refuses until one is (run
 `console_balance.py read --record` after a pause). If the Console lags
 longer than LAG_SETTLE_SECONDS the bound rows' add-back is not bounded by
 the margin (the model check shows the overdraw), so nothing may be admitted
-until the lag is measured: LAG_SETTLE_MEASURED is None until the follow-up
-commit that sets it (the date), with LAG_SETTLE_SECONDS at least twice
+until the lag is measured: LAG_SETTLE_MEASURED is the date of that
+measurement (None closes admission), with LAG_SETTLE_SECONDS at least twice
 LAG_SEEN_SECONDS; `admissible` refuses while it is None unless
 ledger.jsonl.measuring exists, which the maintainer makes for a measurement run
 (unmeasured_text). The model check (api_credit_model_test.py) holds the
@@ -144,23 +144,20 @@ CENT_MICRO = 10_000
 LAG_SEEN_SECONDS = 9
 # How long the ledger must have been still before a Console reading is
 # taken to be current: the first assumption the margin rests on (module text,
-# "The Console's lag"). Two minutes: 13 times LAG_SEEN_SECONDS, a stated
-# margin for a slower page than the one sample. A settle time below the real
-# lag confirms a reading before the Console shows the spend and can
-# overdraw, by at most UNREAD_MAX_MICRO and the margin (api_credit_model_test
-# overdraws at a lag of twice the settle time); the 13 times is what keeps
-# the real lag below it. Never less than twice LAG_SEEN_SECONDS.
+# "The Console's lag"). 120 s is chosen, not measured: the one sample is 9 s
+# (LAG_SEEN_SECONDS, 2026-11-09 UTC), and Main accepted 120 s for the first
+# land (ruling 186, 2026-11-08). A settle time below the real lag confirms a
+# reading before the Console shows the spend; the ledger can then overdraw by
+# at most UNREAD_MAX_MICRO and the margin per confirmed reading inside the lag,
+# and only bound rows can hide it (api_credit_model_test overdraws at a lag of
+# twice the settle time). Never less than twice LAG_SEEN_SECONDS.
 LAG_SETTLE_SECONDS = 120
-# The date (YYYY-MM-DD, UTC) of the measurement LAG_SETTLE_SECONDS rests on,
-# docs/plan/notes/console-lag-2026-11-09.md: one sample, accepted by Main for
-# the first land (2026-11-08); more samples and the lag recorded on every
-# audit follow in followups row F804. Admission is closed while it is None,
-# save for a measurement run, marked by MEASURING_SUFFIX (`admissible`), whose
-# readings confirm at LAG_SETTLE_SECONDS like any other. The second assumption
-# (the wall clock tracks real time) is accepted on the host's NTP state,
-# `timedatectl show`: NTP=yes, NTPSynchronized=yes, read by Main on 2026-11-08
-# and by Kleinrock on 2026-11-09T07:18Z; followups row F804 reads the clock
-# from the Console's reply instead.
+# The date (YYYY-MM-DD, UTC) of the measurement LAG_SETTLE_SECONDS rests on
+# (docs/plan/notes/console-lag-2026-11-09.md): one sample, accepted by Main
+# for the first land (ruling 186, 2026-11-08 PST); followups row F804 adds
+# more. None closes admission, save for a measurement run (MEASURING_SUFFIX).
+# The wall clock is accepted on the host's NTP state (timedatectl show:
+# NTP=yes, NTPSynchronized=yes, Main 2026-11-08, Kleinrock 2026-11-09T07:18Z).
 LAG_SETTLE_MEASURED = "2026-11-09"
 # The most the ledger admits since the last reading the Console confirmed:
 # MAX_UNAUDITED (api_audit.py) runs at the run limit. api_proxy refuses
@@ -172,8 +169,8 @@ MARGIN_MICRO = 1_520_000
 WINDOW_SUFFIX = ".window"
 # The Console's latest reading of the promotion left, beside the ledger.
 READING_SUFFIX = ".reading"
-# Beside the ledger: an empty file the maintainer makes for the one run that
-# measures LAG_SETTLE_SECONDS, and removes after it (`unmeasured_text`).
+# Beside the ledger: an empty file the maintainer makes for a run that
+# measures the lag, and removes after it (`unmeasured_text`).
 MEASURING_SUFFIX = ".measuring"
 # The marker is honoured for this long after it was made (its mtime), so one
 # forgotten does not open api/ for good: a measurement run is under an hour.

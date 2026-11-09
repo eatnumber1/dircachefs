@@ -18,4 +18,6 @@ Times are UTC. The Console is read with `console_balance.py read` (the
 The lag is at most 9 s: the first read after the charge already showed it.
 One sample, at cent resolution, so it is an upper bound and says nothing
 about a slower moment. `LAG_SETTLE_SECONDS` is 120, at least twice it.
-`LAG_SETTLE_MEASURED` stays unset (F794).
+`LAG_SETTLE_MEASURED` is set to this date (UTC) on this one sample, which
+Main accepted on 2026-11-08 (PST) for the first land; F804 adds more
+samples and the lag recorded on every audit.
