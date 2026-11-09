@@ -46,8 +46,10 @@ slice, unit: a unit can be clean in more than one slice, and a ruling holds
 for one). An alarm not yet confirmed does not stop the screen: a clean twin
 often holds a real defect. It prints one row per (TAG, slice) with the
 answer and why, and exits 3 when any row says stop, so a driver stops by
-program. Keys with no rows, a tag with no runs or a --confirmed line that
-does not parse give no answer (exit 1).
+program. It gives no answer (exit 1) on keys with no rows, a tag with no
+runs, a runs directory or --confirmed file that cannot be read, or a
+--confirmed line that does not parse, names a unit not clean in its slice
+or names a tag with no runs.
 """
 
 import argparse
@@ -283,7 +285,10 @@ def stop_now_main(keys, runs, tags, confirmed_path, out, err):
 
     Raises ValueError when there is nothing to answer from: keys with no
     rows, a tag with no runs (a misspelled one would count every unit
-    open, go forever), or a --confirmed file that does not parse.
+    open, go forever), or a --confirmed line that does not parse, names a
+    unit not clean in its slice or names a tag with no runs. Raises
+    OSError when the runs directory or the --confirmed file cannot be
+    read.
     """
     rows = key_rows(keys)
     if not rows:

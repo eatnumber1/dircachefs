@@ -5855,10 +5855,10 @@ proves 0.7905) and three do not (38 of 41 proves 0.822). A screen also
 stops once it has more false alarms than `alarm_bar` allows, counting only
 those a person confirmed in `--confirmed TSV` (`TAG<TAB>SLICE<TAB>UNIT`
 per line: a unit can be clean in more than one slice, and a ruling holds
-for its slice only). An
-alarm not yet adjudicated is listed as one to adjudicate and does not stop
-the screen, since a clean twin often holds a real defect ("What C2 showed"
-in `docs/plan/notes/slice-screen-bar-2026-11-06.md`).
+for its slice only). An alarm not yet adjudicated is listed as one to
+adjudicate and does not stop the screen, since a clean twin often holds a
+real defect ("What C2 showed" in
+`docs/plan/notes/slice-screen-bar-2026-11-06.md`).
 
 It gives no answer, and exits 1, when there is nothing to answer from:
 

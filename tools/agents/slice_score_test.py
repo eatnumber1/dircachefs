@@ -382,6 +382,12 @@ class StopNowTest(unittest.TestCase):
         self.assertEqual((code, out.getvalue()), (1, ""))
         self.assertIn("no-such-runs", err.getvalue())
 
+    def test_an_empty_confirmed_path_is_refused(self):
+        self.answer(hits=1, misses=0)
+        code, rows = self.stop_now("--confirmed", "")
+        self.assertEqual((code, rows), (1, []))
+
+    def test_a_confirmed_line_without_a_tab_is_refused(self):
         # A ruling read as nothing would leave the screen going on.
         self.answer(hits=1, misses=0)
         self.confirm("m k01\n")
