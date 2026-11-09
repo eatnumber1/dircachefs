@@ -1321,14 +1321,14 @@ running job. `foreman.py` asks it once per model_chain entry of a run
 opencode); `--model` checks every pool the entry's provider is in;
 `--running-from-proc` counts the running foreman processes, one job each
 whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
-and its parent's). foreman.py refuses when admission refuses (exit 1: a pool is full), does
-not answer within 90 s (F485), exits 0 without the line `admitted: ENTRY` or
-exits 3 (`NOT_CAPACITY`: a file it cannot read, a poisoned ledger, an `api/`
-model of no pool, an unknown pool): with exit 4 and a deferred launch
-(below) for the first, exit 2 for the rest and under `--no-defer`.
-A pools file named by `--pools` or `$DCFS_POOLS` must exist: a missing one is
-no answer, not "no pools". Only the default file may be missing; the seed
-pools then stand.
+and its parent's). foreman.py refuses when admission refuses (exit 1: a pool
+is full), does not answer within 90 s (F485), exits 0 without the line
+`admitted: ENTRY` or exits 3 (`NOT_CAPACITY`: a file it cannot read, a
+poisoned ledger, an `api/` model of no pool, an unknown pool): with exit 4 and
+a deferred launch (below) for the first, exit 2 for the rest and under
+`--no-defer`. A pools file named by `--pools` or `$DCFS_POOLS` must exist: a
+missing one is no answer, not "no pools". Only the default file may be
+missing; the seed pools then stand.
 
 ### deferred_launch.py: a full pool defers a launch, it does not refuse it
 
@@ -1349,19 +1349,19 @@ the job starts, when one of its entries is on no model chain (the launcher is
 told) or by `deferred_launch.py cancel ID` (the launcher is told).
 
 `deferred_launch.py sweep` walks the records oldest first and, for each
-provider, starts at most one: the job's argv again with `--detach` (so it
-has its `run.log` and `run.pid`) and `--deferred-id ID`, in the launcher's
+provider, starts at most one: the job's argv again with `--detach` (so it has
+its `run.log` and `run.pid`) and `--deferred-id ID`, in the launcher's
 `DCFS_DISPATCHER*` environment. The record is marked tried first and left
 alone for `CLAIM_SECONDS` (120), so a second sweep inside the run's admission
-does not start it twice. That run removes its record when it passes every capacity
-check, and rewrites the reason when it is refused again. A pool that has been
-removed from `pools.toml` admits the model (a model of no pool is admitted,
-an `api/` model of no pool is not: admission exits 3 and the run is refused),
-so the next sweep starts it. A re-run whose record was cancelled meanwhile
-records its launch again, and a re-run that is deferred again does not wake
-the launcher. `list` prints the records. The sweep is run
-by the `ExecStartPost` of `dcfs-dashboard-refresh.service`, a unit outside
-the repository (F653); the foreman exit does not trigger it yet. `not_before`
+does not start it twice. That run removes its record when it passes every
+capacity check, and rewrites the reason when it is refused again. A pool that
+has been removed from `pools.toml` admits the model (a model of no pool is
+admitted, an `api/` model of no pool is not: admission exits 3 and the run is
+refused), so the next sweep starts it. A re-run whose record was cancelled
+meanwhile records its launch again, and a re-run that is deferred again does
+not wake the launcher. `list` prints the records. The sweep is run by the
+`ExecStartPost` of `dcfs-dashboard-refresh.service`, a unit outside the
+repository (F653); the foreman exit does not trigger it yet. `not_before`
 holds a record until a time and is set by no caller yet.
 
 - With `--model`, a live model_chain mark on the model's provider, on the
@@ -5463,22 +5463,22 @@ An input figure of the ledger is the cache-miss count and a cache-read figure
 the cache-hit count.
 
 **Foreman.** Before it starts any job whose worker, or whose orchestrated
-review model, is `deepseek/*`, foreman reads the balance and refuses (exit 4, a deferred
-launch; nothing started, `deepseek` marked unavailable until cleared so
-`model_chain.py pick` passes over it) when the balance is below the job's
-bound at the current time, or the meter cannot be read. `--deciding-review`
-and `--min-weekly-pct 0` do not bypass this gate. A mark on the provider is the
-same mechanism as OpenRouter's, `model_chain.Availability.blocking` matches
-any provider name, and `[providers] deepseek = "paid"` is the kind (a provider
-not listed is `paid` already). After funding, clear the mark
-(`model_chain.py clear deepseek`). After the run foreman reads the balance
-again and records `before - after` as the first deepseek session's cost, with
-`cost_source=deepseek balance delta; overlapping runs include shared spending`
-in the ledger notes, `deepseek.json` in the run directory and the summary line
-naming it. A failed final reading records `cost_usd=unknown`. As for
-OpenRouter, the delta includes every job that spent in between, so two
-overlapping runs must not be summed; and the dispatch check is not a
-reservation.
+review model, is `deepseek/*`, foreman reads the balance and refuses (nothing
+started, `deepseek` marked unavailable until cleared so `model_chain.py pick`
+passes over it) when the balance is below the job's bound at the current time
+(exit 4, a deferred launch) or the meter cannot be read (exit 2).
+`--deciding-review` and `--min-weekly-pct 0` do not bypass this gate. A mark
+on the provider is the same mechanism as OpenRouter's,
+`model_chain.Availability.blocking` matches any provider name, and
+`[providers] deepseek = "paid"` is the kind (a provider not listed is `paid`
+already). After funding, clear the mark (`model_chain.py clear deepseek`).
+After the run foreman reads the balance again and records `before - after` as
+the first deepseek session's cost, with `cost_source=deepseek balance delta;
+overlapping runs include shared spending` in the ledger notes, `deepseek.json`
+in the run directory and the summary line naming it. A failed final reading
+records `cost_usd=unknown`. As for OpenRouter, the delta includes every job
+that spent in between, so two overlapping runs must not be summed; and the
+dispatch check is not a reservation.
 
 Tests inject the HTTP call and temporary credential stores
 (`//tools/agents:foreman_test`, `//tools/agents:dashboard_test`); Bazel never

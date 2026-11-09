@@ -175,7 +175,7 @@ def start_again(rec, popen=subprocess.Popen, environ=None):
 
 def chain_entry_gone(chains_path=None, environ=None):
     """A function: whether an entry is on no role's list of the chains. The
-    chains carry `#effort` variants (max/claude-haiku-5-5#low) that a run's
+    chains carry `#effort` variants (max/NAME#low) that a run's
     entry does not, so entries are compared without them."""
     import model_chain
     environ = os.environ if environ is None else environ

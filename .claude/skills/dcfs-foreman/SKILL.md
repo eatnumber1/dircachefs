@@ -77,9 +77,9 @@ where foreman runs.
 
 The claude quota guard reads the subscription's all-models weekly meter
 (`tools/agents/claude_usage.py`, which needs a `claude` login, and costs no
-model call) and refuses, exit 4 (a deferred launch), when the percent left is under
-`--min-weekly-pct`; the same flag and default as for Gemini, whose meter is
-also read when agy runs any session of the job. Whose quota to spend, and
+model call) and refuses, exit 4 (a deferred launch), when the percent left is
+under `--min-weekly-pct`; the same flag and default as for Gemini, whose meter
+is also read when agy runs any session of the job. Whose quota to spend, and
 how fast, is the maintainer's policy, kept outside the repository in the
 maintainer's local notes (`*.local.md`).
 
