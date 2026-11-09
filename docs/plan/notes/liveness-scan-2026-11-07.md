@@ -39,9 +39,14 @@ Unread messages of a foreman = names in `STATE.inbox/` minus names in
   Owner: Corbato.
   Main, 2026-11-07: Hopper, Erlang and Knuth looked held but were waiting on
   gate runs; a CLI with a live descendant is not idle.
-- P2 stale: a drainer runs `foreman_session.py` from a path other than main's,
-  or began before the mtime of main's `foreman_session.py` or a module it
-  imports. Report only. Owner: Corbato.
+- P2 stale: a turn has ended since the mtime of main's `foreman_session.py`
+  or a module it imports (every drainer reloads from main between turns, so
+  one that began before main changed heals at its next turn: not a stall),
+  and the drainer still runs other code: a `foreman_session.py` from a path
+  other than main's, or an identity in its drain log (`code: ID SCRIPT`,
+  which a reload logs afresh, as it keeps the start time) other than main's
+  `code_identity`, or, with no identity logged, a start before main's
+  files. Report only, once per set of drainer pids. Owner: Corbato.
 - P3 undelivered: unread messages, `mode` not interactive, no live drainer,
   and no `STATE.deferred` whose oldest unread message is younger than 30
   minutes (a deferred coordinator waits for admission, a stated reason;

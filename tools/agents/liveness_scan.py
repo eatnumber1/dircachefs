@@ -261,10 +261,21 @@ def claimed_run(foreman, drainers, procs):
 
 
 def stale(foreman, drainers, main_info):
+    """P2: a drainer reloads from main between turns, so one that began
+    before main changed heals at its next turn. It is a stall only if a
+    turn has ended since main changed and it still runs other code: another
+    script, or (a reload keeps the start time) another logged identity, or,
+    where it logged none, a start before main's files."""
+    if foreman.turns_mtime <= main_info.mtime:
+        return None
     bad = []
     for drainer, script in drainers:
         if script != main_info.script:
             bad.append((drainer.pid, f"runs {script}, not {main_info.script}"))
+        elif foreman.code and main_info.code:
+            if foreman.code != main_info.code:
+                bad.append((drainer.pid, f"loaded code {foreman.code}, main "
+                            f"has {main_info.code}"))
         elif drainer.start < main_info.mtime:
             bad.append((drainer.pid, f"began {drainer.start:.0f}, before "
                         f"the main files' mtime {main_info.mtime:.0f}"))
