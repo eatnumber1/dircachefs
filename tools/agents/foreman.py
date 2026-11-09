@@ -6,7 +6,8 @@ and review/fix rounds via agy in stream-json mode, holding stdin open until
 JOB-COMPLETE is signaled. With --single it runs the one worker session and
 nothing else; with --read-only as well it runs in agy plan mode, leaves the
 lane's git state alone and saves its text, minus the JOB-COMPLETE line, as
-report.md. It refuses to start (exit 2, nothing changed) when the Gemini
+report.md. It refuses to start (exit 4, a deferred launch; exit 2 with
+--no-defer; nothing changed) when the Gemini
 weekly pool is under --min-weekly-pct, and --parent records the delegating
 step in the ledger row. In orchestrator mode foreman also checks the
 branch's history itself (commit subjects, test-first) after the worker and
@@ -37,7 +38,8 @@ the paid anthropic and google providers are refused.
 
 An openai/* model (Sol, ChatGPT Plus) is gated by the Plus windows, read from
 the Codex usage endpoint (codex_meter.py) at that moment: the job is refused,
-exit 2 with nothing changed, when the five-hour window is used up, the week has
+exit 4 (2 with --no-defer) with nothing changed, when the five-hour window
+is used up, the week has
 less than --min-weekly-pct left, or the meter cannot be read (the reason is
 said, never the token or account id; --min-weekly-pct 0 skips the meter). The
 refusal names the window and its reset and marks the openai pool unavailable
@@ -93,6 +95,7 @@ import bash_guard  # noqa: E402
 import bazel_gate  # noqa: E402
 import codex_meter as plus_meter  # noqa: E402
 import cost_reserve  # noqa: E402
+import deferred_launch  # noqa: E402
 import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
 import openrouter_meter as router  # noqa: E402
@@ -4454,6 +4457,10 @@ def run_foreman(
     lane_sandbox_launcher=None,
     unwrapped_reason=None,
     api_options=None,
+    deferred_dir=None,
+    deferred_id=None,
+    launch_argv=None,
+    notify_cmd=None,
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -4578,6 +4585,24 @@ def run_foreman(
                 out_dir or default_out_dir(step, environ=environ),
                 "summary.md")
         return code
+
+    def refuse_capacity(why, entries):
+        """A refusal because a pool is full, not because the job is wrong:
+        with `deferred_dir` the launch is recorded and the run exits 4
+        (deferred_launch), else it is refused with exit 2. A run started by
+        a sweep (`deferred_id`) rewrites its record's reason."""
+        if deferred_dir is None:
+            return end(2, f"refused: {why}")
+        if deferred_id:
+            deferred_launch.update_reason(deferred_dir, deferred_id, why,
+                                          int(clock()))
+            ident = deferred_id
+        else:
+            ident = deferred_launch.defer(
+                deferred_dir, launch_argv or [], os.getcwd(),
+                [e for e in entries if e], why, notify_cmd, int(clock()))
+        print(f"foreman: deferred as {ident}: {why}", file=sys.stderr)
+        return end(deferred_launch.EXIT_DEFERRED, f"deferred: {why}")
 
     if single:
         mode = "read-only" if read_only else "single"
@@ -4735,7 +4760,7 @@ def run_foreman(
         if why:
             print("foreman: %s; not starting." % why, file=sys.stderr)
             mark_unavailable(chain_cmd, target, until, why, environ=environ)
-            return end(2, "refused: " + why)
+            return refuse_capacity(why, [route_entry(route_name, model)])
 
     # DeepSeek's own prepaid balance (openrouter_meter.py): the job is
     # refused when the balance cannot cover the most such a job has cost.
@@ -4775,7 +4800,7 @@ def run_foreman(
             print("foreman: %s; not starting." % why, file=sys.stderr)
             mark_unavailable(chain_cmd, "deepseek", "cleared", why,
                              environ=environ)
-            return end(2, "refused: " + why)
+            return refuse_capacity(why, [route_entry(route_name, model)])
 
     # The one call into admission.py (F430, F494): the pace of the model's
     # pools and their concurrency, judged there so that the C++ foreman asks
@@ -4790,7 +4815,7 @@ def run_foreman(
                                 environ, deciding=deciding_review)
         if why:
             print(f"foreman: {why}; not starting.", file=sys.stderr)
-            return end(2, f"refused: {why}")
+            return refuse_capacity(why, entries)
 
     # Workers AI's daily neurons (F414), read from cloudflare_meter.py.
     if cloudflare_cmd:
@@ -4800,7 +4825,7 @@ def run_foreman(
             environ)
         if why:
             print(f"foreman: {why}; not starting.", file=sys.stderr)
-            return end(2, f"refused: {why}")
+            return refuse_capacity(why, [route_entry(route_name, model)])
 
     # The cap needs no meter, so it comes first.
     running = running_go_jobs(proc_root, os.getpid()) if go_models else 0
@@ -4811,7 +4836,7 @@ def run_foreman(
         for name in dict.fromkeys(m.strip() for m in go_models):
             mark_unavailable(chain_cmd, name, GO_CAP_MARK_UNTIL, why,
                              environ=environ)
-        return end(2, f"refused: {why}")
+        return refuse_capacity(why, [route_entry(route_name, model)])
 
     def read_go_meter():
         """Returns (text, why not to start) for the Go plan's windows."""
@@ -4903,13 +4928,17 @@ def run_foreman(
             environ=environ)
     if refusal:
         print(f"foreman: {refusal}", file=sys.stderr)
-        return end(2, f"refused: {refusal}")
+        return refuse_capacity(refusal, [route_entry(route_name, model)])
     if go_models and min_weekly_pct > 0:
         reserve_cmd = reserve_cmd or [
             sys.executable, "-I", os.path.join(agents_dir, "cost_model.py")]
         if go_reserve_refused(reserve_cmd, chain_cmd, deciding_review,
                               default_main_repo(environ), environ):
-            return end(2, "refused: the Go reserve")
+            return refuse_capacity("the Go reserve",
+                                   [route_entry(route_name, model)])
+    if deferred_id and deferred_dir is not None:
+        # Every capacity check has passed: the launch is no longer deferred.
+        deferred_launch.remove(deferred_dir, deferred_id)
 
     base = None
     if not read_only:
@@ -5654,6 +5683,32 @@ def main(argv, environ=os.environ):
         "~/.config/dcfs/wake-orchestrator.sh)",
     )
     parser.add_argument(
+        "--no-defer",
+        action="store_true",
+        help="Refuse with exit 2 when a pool is full, as before: by default "
+        "such a refusal (admission, the Workers AI day, the DeepSeek "
+        "balance, the Go meter) exits 4 and leaves a deferred launch "
+        "(deferred_launch.py) that a sweep starts when the pool has room",
+    )
+    parser.add_argument(
+        "--deferred-dir",
+        default=None,
+        help="Where deferred launches are kept (default: "
+        "~/.cache/dcfs/deferred-launches)",
+    )
+    parser.add_argument(
+        "--deferred-id",
+        default=None,
+        help="Set by a sweep: this run is the deferred launch ID, which it "
+        "removes when it passes every capacity check",
+    )
+    parser.add_argument(
+        "--notify",
+        default=None,
+        help="Command that takes a message and tells the launcher when a "
+        "deferred launch ends without starting (default: --wake-cmd's)",
+    )
+    parser.add_argument(
         "--parent",
         default=None,
         help="Step of the subagent delegating this run, recorded in the "
@@ -5854,6 +5909,17 @@ def main(argv, environ=os.environ):
             outcome=outcome,
             allow_expensive=args.allow_expensive,
             continue_branch=args.continue_branch,
+            deferred_dir=(None if args.no_defer else (
+                args.deferred_dir or os.path.join(
+                    environ.get("HOME") or os.path.expanduser("~"),
+                    ".cache", "dcfs", "deferred-launches"))),
+            deferred_id=args.deferred_id,
+            launch_argv=[sys.executable, "-I",
+                         os.path.abspath(__file__)] + [
+                             a for a in argv if a != "--detach"],
+            notify_cmd=(shlex.split(args.notify) if args.notify
+                        else shlex.split(args.wake_cmd) if args.wake_cmd
+                        else default_wake_cmd(environ)),
             environ=environ,
             lane_sandbox_launcher=launcher,
             unwrapped_reason=unwrapped_reason,

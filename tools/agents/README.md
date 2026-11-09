@@ -1321,11 +1321,38 @@ running job. `foreman.py` asks it once per model_chain entry of a run
 opencode); `--model` checks every pool the entry's provider is in;
 `--running-from-proc` counts the running foreman processes, one job each
 whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
-and its parent's). foreman.py refuses with exit 2 when admission refuses, does
-not answer within 90 s (F485) or exits 0 without the line `admitted: ENTRY`.
+and its parent's). foreman.py refuses when admission refuses, does
+not answer within 90 s (F485) or exits 0 without the line `admitted: ENTRY`:
+with exit 4 and a deferred launch (below), or exit 2 under `--no-defer`.
 A pools file named by `--pools` or `$DCFS_POOLS` must exist: a missing one is
 no answer, not "no pools". Only the default file may be missing; the seed
 pools then stand.
+
+### deferred_launch.py: a full pool defers a launch, it does not refuse it
+
+A capacity refusal says the job is fine and the pool is full: admission's,
+the Workers AI day's, the DeepSeek balance's, the OpenRouter day's and the Go
+meter's and cap (the quota windows of agy, Go and Plus, the Go reserve). By
+default `foreman.py` then exits 4 and leaves a record in
+`~/.cache/dcfs/deferred-launches/` (`--deferred-dir`): the argv to run again
+(without `--detach`), the model_chain entries and their providers, the reason,
+when it was deferred and the launcher's notify command (`--notify`, default
+the `--wake-cmd`, so the launcher that `DCFS_DISPATCHER_STATE` names). A
+refusal of the input or the brief (a bad flag, a dirty main checkout, a brief
+that names the main checkout, a lane with commits) stays exit 2, and so does
+every refusal under `--no-defer`. A record has no expiry. It ends only when
+the job starts, when one of its entries is on no model chain (the launcher is
+told) or by `deferred_launch.py cancel ID` (the launcher is told).
+
+`deferred_launch.py sweep` walks the records oldest first and, for each
+provider, starts at most one: the job's argv again, detached, with
+`--deferred-id ID`. That run removes its record when it passes every capacity
+check, and rewrites the reason when it is refused again. A pool that has been
+removed from `pools.toml` admits the model (a model of no pool is admitted),
+so the next sweep starts it. `list` prints the records. The sweep is run
+by the `ExecStartPost` of `dcfs-dashboard-refresh.service`, a unit outside
+the repository (F653); the foreman exit does not trigger it yet. `not_before`
+holds a record until a time and is set by no caller yet.
 
 - With `--model`, a live model_chain mark on the model's provider, on the
   model or on its variant refuses the job, named or picked (Main's rule for

@@ -191,7 +191,10 @@ py_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     # foreman_session.py imports tell.py (the roster's names) and reads
     # config/coordinator_roles.toml (who is deciding by role).
-    deps = [":tell_lib"],
+    deps = [
+        ":deferred_launch_lib",
+        ":tell_lib",
+    ],
 )
 
 py_binary(
@@ -302,6 +305,33 @@ py_test(
         ":tell_lib",
         ":wake_orchestrator_lib",
     ],
+)
+
+# Launches that foreman.py deferred (exit 4) because a pool was full, and the
+# sweep that starts them. See README.md in this directory.
+py_library(
+    name = "deferred_launch_lib",
+    srcs = ["deferred_launch.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":model_chain_lib"],
+)
+
+py_binary(
+    name = "deferred_launch",
+    srcs = ["deferred_launch.py"],
+    main = "deferred_launch.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":deferred_launch_lib"],
+)
+
+py_test(
+    name = "deferred_launch_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["deferred_launch_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":deferred_launch_lib"],
 )
 
 # A foreman's name to its inbox (F522): tell.py NAME MESSAGE queues through

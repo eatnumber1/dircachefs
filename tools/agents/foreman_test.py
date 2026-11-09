@@ -2789,6 +2789,18 @@ else:
         self.assertIsNone(
             foreman.weekly_remaining_pct("usage meter failed: x\n"))
 
+    def test_main_no_defer_refuses_a_full_pool_with_exit_2(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = main_with_model([
+                "25.97", self.lane, "--single", "--no-defer",
+                "--min-weekly-pct", "90", "--out", self.out_dir,
+                "--agy-bin", self.fake_agy_path, "br", self.prompt_file,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+            ], fake_environ())
+        self.assertEqual(ret, 2)
+        self.assertNotIn("deferred as", stderr.getvalue())
+
     def test_main_takes_parent_and_min_weekly_pct(self):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
@@ -2798,7 +2810,7 @@ else:
                 "--agy-bin", self.fake_agy_path, "br", self.prompt_file,
                 "--dashboard-cmd", write_fake_dashboard(self.root),
             ], fake_environ())
-        self.assertEqual(ret, 2)
+        self.assertEqual(ret, 4)
         self.assertIn("--min-weekly-pct 90", stderr.getvalue())
 
     def test_single_mode_failure_is_recorded(self):
@@ -3189,7 +3201,7 @@ else:
             "foreman",
             wait_for_worker_or_foreman_end(ready_fifo, stopped, exit_read))
         _, err = stopped.communicate()
-        self.assertEqual(stopped.returncode, 2)
+        self.assertEqual(stopped.returncode, 4)
         self.assertIn("usage meter failed", err)
 
     def _run_read_only(self, env=None, **kwargs):
@@ -3627,11 +3639,11 @@ else:
     def test_a_quota_refusal_wakes_the_orchestrator_once(self):
         wake = write_fake_wake(self.root)
         ret, err = self._main_wake(wake, extra=["--min-weekly-pct", "90"])
-        self.assertEqual(ret, 2)
+        self.assertEqual(ret, 4)
         self.assertIn("--min-weekly-pct 90", err)
         (message,) = wake_messages(wake)
         self.assertRegex(
-            message, "^25.96 finished: refused: .*--min-weekly-pct 90.*; "
+            message, "^25.96 finished: deferred: .*--min-weekly-pct 90.*; "
             "summary " + re.escape(self._summary_path()) + "$")
 
     def test_a_refusal_of_the_model_wakes_the_orchestrator_once(self):
@@ -3677,7 +3689,7 @@ else:
         ret, err = self._main_wake(
             os.path.join(self.root, "no-such-wake"),
             extra=["--min-weekly-pct", "90"])
-        self.assertEqual(ret, 2)
+        self.assertEqual(ret, 4)
         self.assertIn("foreman: wake orchestrator:", err)
 
     def test_a_failing_wake_script_is_reported_and_leaves_the_status(self):
@@ -5999,7 +6011,7 @@ class ClaudeBackendTest(unittest.TestCase):
             "--claude-usage-cmd", self.fake_usage,
             "--dashboard-cmd", write_fake_dashboard(self.root),
         ], fake_environ())
-        self.assertEqual(ret, 2)  # 60% left, under 90.
+        self.assertEqual(ret, 4)  # 60% left, under 90: deferred.
 
     def test_default_usage_command_runs_claude_usage_py_in_agents_dir(self):
         agents_dir = os.path.join(self.root, "tools", "agents")
@@ -10130,6 +10142,73 @@ class OpencodeBackendTest(unittest.TestCase):
 
         self.assertIn("pool X is full", err)
         self.assertIn("not starting", err)
+
+    def _deferring(self, entry=None, **kwargs):
+        """A run that may defer: (exit code, stderr, the records)."""
+        import deferred_launch
+        self.deferred_dir = os.path.join(self.root, "deferred")
+        stderr = io.StringIO()
+        code = self._gated(
+            entry, stderr=stderr, deferred_dir=self.deferred_dir,
+            launch_argv=["foreman.py", "--model", "m"],
+            notify_cmd=["wake", "STATE"], **kwargs)
+        return code, stderr.getvalue(), deferred_launch.load(self.deferred_dir)
+
+    def test_a_capacity_refusal_defers_with_exit_4_when_it_may(self):
+        code, err, records = self._deferring(
+            reserve_entry(10.0),
+            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+
+        self.assertEqual(code, 4)
+        self.assertEqual(self._calls(), [], "nothing started")
+        (rec,) = records
+        self.assertIn("pool X is full", rec["reason"])
+        self.assertEqual(rec["argv"], ["foreman.py", "--model", "m"])
+        self.assertEqual(rec["notify"], ["wake", "STATE"])
+        self.assertIn(rec["id"], err)
+
+    def test_a_capacity_refusal_exits_2_when_it_may_not_defer(self):
+        self._gate_refused(
+            reserve_entry(10.0),
+            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+
+    def test_a_refusal_that_is_not_capacity_does_not_defer(self):
+        with mock.patch.object(
+                foreman, "main_checkout_of", return_value="/main"
+        ), mock.patch.object(foreman, "main_checkout_dirt",
+                             return_value="the main checkout is dirty"):
+            code, _, records = self._deferring(
+                reserve_entry(10.0), admission_cmd=self._admission(0))
+
+        self.assertEqual(code, 2)
+        self.assertEqual(records, [])
+
+    def test_a_deferred_launch_run_again_updates_its_record(self):
+        import deferred_launch
+        _, _, (first,) = self._deferring(
+            reserve_entry(10.0),
+            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+
+        code, _, (rec,) = self._deferring(
+            reserve_entry(10.0), deferred_id=first["id"],
+            admission_cmd=self._admission(1, "admission: pool Y is full\n"))
+
+        self.assertEqual(code, 4)
+        self.assertEqual(rec["id"], first["id"])
+        self.assertIn("pool Y", rec["reason"])
+        self.assertEqual(len(deferred_launch.load(self.deferred_dir)), 1)
+
+    def test_a_deferred_launch_that_passes_removes_its_record(self):
+        _, _, (first,) = self._deferring(
+            reserve_entry(10.0),
+            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+
+        code, _, records = self._deferring(
+            reserve_entry(10.0), deferred_id=first["id"],
+            admission_cmd=self._admission(0))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(records, [])
 
     def test_a_job_admission_admits_starts_and_was_asked_by_model(self):
         proc = self._proc()
