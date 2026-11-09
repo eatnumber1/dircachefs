@@ -489,14 +489,22 @@ py_test(
     ],
 )
 
-# Test helpers that attack a gate (F797); the test uses toy gates that fail
-# open in the ways the api-audit found.
+# Test helpers that attack a gate with the states it must refuse (F797); the
+# test uses toy gates that fail open in the ways the api-audit found.
+py_library(
+    name = "gate_adversary_lib",
+    srcs = ["gate_adversary.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 py_test(
     name = "gate_adversary_test",
     size = "small",
     timeout = "short",
     srcs = ["gate_adversary_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":gate_adversary_lib"],
 )
 
 # The Anthropic API credit: the cost of each of our API runs, summed over the
