@@ -240,12 +240,12 @@ class WarmTurnTest(unittest.TestCase):
         self.assertIn("pace line", decision.reason)
 
     def test_a_cold_turn_costs_at_least_a_cold_resume(self):
-        # The pool rose 10 points over 1M tokens in a day; the only run drew
-        # 1000 tokens. A cold resume writes at least COLD_RESUME_TOKENS.
+        # The pool rose 10 points over 1M tokens in a day, in runs of 50,000.
+        # A cold resume writes at least COLD_RESUME_TOKENS.
         history = [reading("Claude week", 20, 50.0),
                    reading("Claude week", 0, 60.0)]
-        draws = [draw("Claude week", 5, 0.5, 1000000 - 1000),
-                 draw("Claude week", 4, 0.5, 1000)]
+        draws = [draw("Claude week", 1 + i / 10.0, 0.05, 50000)
+                 for i in range(20)]
         job = admission.cost_estimate("Claude week", history, draws, NOW)
         cold = admission.cost_estimate("Claude week", history, draws, NOW,
                                        turn="cold")

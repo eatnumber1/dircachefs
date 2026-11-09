@@ -3129,7 +3129,14 @@ python3 -I tools/agents/foreman_session.py [--deciding] STATE [MESSAGE]
   `config/coordinator_roles.toml` (`deciding`, by the efforts roster's name
   for its `foreman-N.session.json`; Hamming, whose whole traffic is reviews
   and lands) asks as deciding for every turn: it passes the burn check, never
-  the ceiling. A refused batch, or an admission that gives no answer, stays
+  the ceiling. The ask also says `--turn warm` inside the coordinator's
+  cache lease and `--turn cold` otherwise: the lease is `STATE.lease`
+  (`{"since"}`), written when a cold turn is admitted and open for
+  `LEASE_SECONDS` (55 minutes, the one-hour cache less five). A warm turn
+  skips the burn check, never the ceiling or the pace line; a cold one is
+  costed at no less than `COLD_RESUME_TOKENS` of the pool's points. The
+  measurement is `docs/plan/notes/cache-gaps-2026-11-09.md`. A refused batch,
+  or an admission that gives no answer, stays
   queued: the drainer writes `STATE.deferred` (`{"reason", "at"}`), reports
   the reason once in `STATE.drain.log` and ends. The turn starts at the next
   ask that admits it, which removes `STATE.deferred`: a new message, or a

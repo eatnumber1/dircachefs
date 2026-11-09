@@ -125,6 +125,13 @@ DEFAULT_ROLES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "config",
     "coordinator_roles.toml")
 DEFAULT_EFFORTS = tell.DEFAULT_EFFORTS
+# How long a coordinator that admission let start after a cold gap is warm:
+# Anthropic's 1-hour ephemeral cache ("Anthropic also offers a 1-hour cache
+# duration", platform.claude.com/docs/en/build-with-claude/prompt-caching,
+# read 2026-11-09), less a margin of five minutes. The cache cannot signal its
+# expiry, so the bound is named; the transcripts check it (docs/plan/notes/
+# cache-gaps-2026-11-09.md: 1-2% of tokens written under an hour, 92% over).
+LEASE_SECONDS = 55 * 60
 # The command that judges a turn; DCFS_ADMISSION_CMD overrides it.
 DEFAULT_ADMISSION = shlex.join([
     sys.executable, "-I",
@@ -206,6 +213,7 @@ class Files:
         self.log = self.state + ".drain.log"
         self.pending = self.state + ".pending.jsonl"
         self.deferred = self.state + ".deferred"
+        self.lease = self.state + ".lease"
 
 
 def fsync_directory(path):
@@ -875,6 +883,8 @@ def admission_refusal(files, state, names, environ):
     cmd += ["check", "--model", model, "--priority", "3"]
     if deciding:
         cmd.append("--deciding")
+    warm = lease_is_open(files)
+    cmd += ["--turn", "warm" if warm else "cold"]
     try:
         done = subprocess.run(cmd, env=environ, capture_output=True,
                               text=True, timeout=ADMISSION_SECONDS)
@@ -885,7 +895,21 @@ def admission_refusal(files, state, names, environ):
                 or f"admission exited {done.returncode} without a reason")
     if f"admitted: {model}" not in done.stdout.splitlines():
         return f"admission gave no answer (it did not say admitted: {model})"
+    if not warm:
+        write_durably(files.lease, json.dumps({"since": time.time()}))
     return None
+
+
+def lease_is_open(files):
+    """Whether the coordinator's last cold admission is younger than
+    LEASE_SECONDS: its turns are warm. A lease that cannot be read is no
+    lease, and the turn is asked cold."""
+    try:
+        with open(files.lease, encoding="utf-8") as f:
+            since = float(json.load(f)["since"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return 0 <= time.time() - since < LEASE_SECONDS
 
 
 def defer(files, reason, keys, unread, reported):

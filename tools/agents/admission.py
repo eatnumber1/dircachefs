@@ -2,7 +2,7 @@
 """Whether a foreman job may start now (F430, F494).
 
     admission.py check (--pool NAME | --model MODEL) --priority N
-        [--cost-rate R] [--runs DIR] [--queued-at WHEN]
+        [--cost-rate R] [--runs DIR] [--turn cold|warm] [--queued-at WHEN]
         [--running PROVIDER_OR_MODEL ...]
         [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON]
         [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE]
@@ -67,6 +67,11 @@ BURN_WINDOW = datetime.timedelta(hours=6)
 WEEK_HOURS = 168.0
 # The runs and readings an estimate of a job's cost is measured over.
 COST_WINDOW = datetime.timedelta(hours=24)
+# The tokens a coordinator's cold resume writes at least: the first message
+# after a gap over the cache's hour wrote 69,000 and 70,000 tokens on foreman
+# 24 (docs/plan/notes/cache-gaps-2026-11-09.md); the 458 such messages of the
+# transcripts averaged 200,000.
+COLD_RESUME_TOKENS = 70000
 # A reading older than this says nothing of the pool now.
 STALE = datetime.timedelta(days=1)
 
@@ -318,7 +323,7 @@ def priority_refusal(pool, job, queued):
     return None
 
 
-def cost_estimate(name, history, draws, now):
+def cost_estimate(name, history, draws, now, turn=None):
     """The points an hour a job is estimated to add to pool `name`: the
     points of the largest run in `draws` (pool_draws records) that ended in
     the last day on that pool, spread over the burn window, which is the
@@ -326,7 +331,8 @@ def cost_estimate(name, history, draws, now):
     measured points a token: the points its meter rose over the day (a drop
     is a reset and counts for nothing) per token drawn. 0.0 where there is
     nothing to measure: no run, or a meter that did not rise. It is an
-    estimate, not a reading: the meter is the authority."""
+    estimate, not a reading: the meter is the authority. For a coordinator's
+    cold resume (`turn`) the run is at least COLD_RESUME_TOKENS."""
     start = now - COST_WINDOW
     tokens = [d["tokens"] for d in draws if d.get("pool") == name
               and start <= parse_time(d["end"]) <= now and d.get("tokens")]
@@ -336,7 +342,10 @@ def cost_estimate(name, history, draws, now):
                for a, b in zip(rows, rows[1:]))
     if not tokens or rise <= 0:
         return 0.0
-    return (max(tokens) * rise / sum(tokens)
+    largest = max(tokens)
+    if turn == "cold":
+        largest = max(largest, COLD_RESUME_TOKENS)
+    return (largest * rise / sum(tokens)
             / (BURN_WINDOW.total_seconds() / 3600.0))
 
 
@@ -368,12 +377,16 @@ def budget_refusal(pool, history, job, now):
             return ("%s is at %.1f%%, over its pace line of %.1f%% (the "
                     "target by the share of the period gone): refused"
                     % (name, latest["used_pct"], line))
+    if job.get("turn") == "warm":
+        # Inside the cache lease: the prefix is read, not written again.
+        return None
     budget = budget_rate(latest["used_pct"], ceiling, latest["resets"], now)
     burn = burn_rate(history, name, now) or 0.0
     cost = job.get("cost_rate", 0.0)
     estimated = cost is None
     if estimated:
-        cost = cost_estimate(name, history, job.get("draws", ()), now)
+        cost = cost_estimate(name, history, job.get("draws", ()), now,
+                             job.get("turn"))
     if burn + cost > budget + 1e-9:
         return ("%s budget is %.2f points an hour, the burn %.2f plus the "
                 "job's %s%.2f does not fit"
@@ -517,6 +530,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     check.add_argument("--availability", default=None,
                        help="the model_chain marks file (default: as "
                        "model_chain.py)")
+    check.add_argument("--turn", choices=("cold", "warm"), default=None,
+                       help="the job is a coordinator's turn: warm inside "
+                       "its cache lease (it skips the burn check, never the "
+                       "ceiling), cold otherwise (costed as a resume that "
+                       "writes its prefix again)")
     check.add_argument("--deciding", action="store_true",
                        help="the job is a deciding review")
     check.add_argument("--api-ledger", default=api_credit.LEDGER,
@@ -541,7 +559,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     now = (parse_time(args.now) if args.now
            else datetime.datetime.now(datetime.timezone.utc))
     job = {"priority": args.priority, "cost_rate": args.cost_rate,
-           "queued_at": args.queued_at, "deciding": args.deciding}
+           "queued_at": args.queued_at, "deciding": args.deciding,
+           "turn": args.turn}
     if args.cost_rate is None:
         job["draws"] = read_draws(expand(args.runs), now)
     running = list(args.running)
