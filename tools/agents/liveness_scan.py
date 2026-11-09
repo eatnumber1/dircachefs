@@ -51,13 +51,15 @@ TAIL_BYTES = 1 << 20
 Proc = collections.namedtuple("Proc", "pid ppid start argv cwd ticks",
                               defaults=("", 0))
 Lock = collections.namedtuple("Lock", "holder waiters")
-MainInfo = collections.namedtuple("MainInfo", "script mtime")
+# `code` is the identity (code_identity) of main's files, "" when unknown.
+MainInfo = collections.namedtuple("MainInfo", "script mtime code",
+                                  defaults=("",))
 Finding = collections.namedtuple(
     "Finding", "foreman predicate owner fingerprint evidence remedy")
 Foreman = collections.namedtuple(
     "Foreman", "name state lane interactive unread last_event last_offset "
     "last_result last_log turns_mtime log_mtime unread_mtime deferred "
-    "oldest_unread oldest_mtime")
+    "oldest_unread oldest_mtime code")
 CLAIM = re.compile(r"in flight|in the background|wake me|will wake",
                    re.IGNORECASE)
 
@@ -108,6 +110,19 @@ def last_line(path):
     return ""
 
 
+LOGGED_CODE = re.compile(r"\bcode: ([0-9a-f]{12})\b")
+
+
+def logged_code(path):
+    """The identity the drainer logged when it last loaded ("code: ID
+    SCRIPT", foreman_session.drain), or "" when the log has none."""
+    for _, line in reversed(read_tail(path)[1]):
+        match = LOGGED_CODE.search(line)
+        if match:
+            return match.group(1)
+    return ""
+
+
 def read_names(directory):
     try:
         return {n for n in os.listdir(directory) if NAME.fullmatch(n)}
@@ -138,7 +153,8 @@ def read_foreman(name, state):
                    result, last_line(state + ".drain.log"),
                    mtime_of(state + ".turns.jsonl"),
                    mtime_of(state + ".drain.log"), unread_mtime, deferred,
-                   oldest, mtimes.get(oldest, 0.0))
+                   oldest, mtimes.get(oldest, 0.0),
+                   logged_code(state + ".drain.log"))
 
 
 def read_foremen(cache_dir):
@@ -544,7 +560,9 @@ def main_checkout():
 
 def read_main_info():
     script = os.path.join(main_checkout(), "foreman_session.py")
-    return MainInfo(script, max(mtime_of(p) for p in imported_modules(script)))
+    return MainInfo(script,
+                    max(mtime_of(p) for p in imported_modules(script)),
+                    code_identity(script))
 
 
 def verified_kill(seen, read, kill):

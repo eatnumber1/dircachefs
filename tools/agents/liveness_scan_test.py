@@ -86,9 +86,9 @@ class Fixture(unittest.TestCase):
                  (newer if turns_newer else older,) * 2)
         return state
 
-    def evaluate(self, procs, locks=(), mtime=MAIN_MTIME, now=NOW):
+    def evaluate(self, procs, locks=(), mtime=MAIN_MTIME, now=NOW, code=""):
         return scan.evaluate(scan.read_foremen(self.dir), procs, locks,
-                             scan.MainInfo(MAIN, mtime), now)
+                             scan.MainInfo(MAIN, mtime, code), now)
 
     def found(self, procs, predicate, **kw):
         return [f for f in self.evaluate(procs, **kw)
