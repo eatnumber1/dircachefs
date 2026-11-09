@@ -7,7 +7,10 @@ the hook's JSON on stdin and, for a command that breaks one of the rules below,
 exits 2 with the reasons on stderr, which Claude Code shows to the agent
 instead of running the command. Anything else exits 0 and the call proceeds,
 with a moment checklist in stdout JSON for dispatch, merge and stop commands.
-See README.md in this directory for the hook configuration.
+A hook input it cannot read, or any failure of its own, exits 2 as well
+(the harness's contract changed, or the guard broke: an allow then would
+leave every rule off without a word; F813). See README.md in this
+directory for the hook configuration.
 
     rule-no-pkill-self        pkill/pgrep -f whose pattern matches the shell
     rule-cd-into-lane         a Bazel command in the main checkout, run by a
@@ -828,14 +831,35 @@ def checklist_context(hook, root=None):
         for moment in moments)
 
 
+CONTRACT_BROKEN = ("bash_guard: hook input unreadable: the harness's "
+                   "PreToolUse contract changed; see "
+                   "tools/agents/bash_guard.py main\n")
+
+
 def main(stdin, stderr, environ, stdout=None):
+    """Runs the hook; 2 refuses the call, 0 allows it. Anything that goes
+    wrong refuses (F813): unreadable input means the harness changed its
+    PreToolUse contract, and a guard that then allowed would leave every
+    rule silently off. The cost, every Bash call blocked until it is
+    fixed, is loud, and the Edit tool is not behind this guard."""
     try:
         hook = json.load(stdin)
-    except ValueError:
+    except (ValueError, OSError):
         hook = None
     if not isinstance(hook, dict):
-        stderr.write("bash_guard: unreadable hook input, allowing\n")
-        return 0
+        stderr.write(CONTRACT_BROKEN)
+        return 2
+    try:
+        return decide_and_report(hook, stderr, environ, stdout)
+    except Exception as error:  # fail closed: see above
+        stderr.write("bash_guard: refused, the guard failed with %s: %s; "
+                     "see tools/agents/bash_guard.py main\n"
+                     % (type(error).__name__, error))
+        return 2
+
+
+def decide_and_report(hook, stderr, environ, stdout):
+    """main() for a hook input that is a JSON object."""
     refusals = decide(hook, environ.get("CLAUDE_PROJECT_DIR"),
                       environ.get("HOME", ""), git_tree_is_dirty)
     for refusal in refusals:

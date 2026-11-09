@@ -2486,7 +2486,10 @@ here-document, a `cd` into a variable, an invalid regex). It looks inside the
 script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` for
 `rule-no-bash-bazel-cache` and `rule-no-direct-test-run`, not inside
 `python -c` code or here-documents.
-Polling loops and Docker without `sg docker` are not
+A hook input it cannot read, or an exception of its own, is refused with
+a message naming the cause (F813): the harness's contract changed or the
+guard broke, and an allow would leave every rule off silently. Polling
+loops and Docker without `sg docker` are not
 refused (russ, 2026-10-20). Registered in the checked-in `.claude/settings.json`:
 
 Wrapped Bazel commands still get the existing lane, run-fast and pipeline
