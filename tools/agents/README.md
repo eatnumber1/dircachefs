@@ -2467,8 +2467,9 @@ commands the process rules forbid, before they run. Claude Code passes the
 tool call as JSON on stdin (`tool_name`, `tool_input.command`, `cwd`, which
 follows the shell's `cd`, and `agent_id` inside a subagent); a refusal is exit
 code 2 with the reasons on stderr, which Claude Code shows the agent; anything
-else exits 0, a malformed input too, since a failing hook can wedge the
-session. Each message names the rule's anchor and gives the one-line fix.
+else exits 0, except a malformed input or a failure of the guard itself,
+which exit 2 (F813, below). Each message names the rule's anchor and gives
+the one-line fix.
 
 | Refused | Rule |
 |---|---|
