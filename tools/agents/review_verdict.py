@@ -21,7 +21,6 @@ names its delta_id and base) needs no record at all (mechanical_carry).
 """
 
 import argparse
-import fnmatch
 import hashlib
 import json
 import os

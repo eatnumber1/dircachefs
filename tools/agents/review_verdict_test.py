@@ -610,10 +610,10 @@ class OneBarTest(Repo):
 
         self.assertIsNone(self.judge()[0])
 
-    def test_a_vendor_prefixed_id_is_not_opus_or_deepseek_by_prefix(self):
-        # The model holds every slice under its own name, so only the
-        # prefix keeps it from standing: without the table this would
-        # be refused for the missing table, not for the prefix.
+    def test_a_bare_id_gets_no_rows_of_a_prefixed_one(self):
+        # The table holds every slice under the prefixed name, so only
+        # the exact lookup keeps the bare id from standing: without the
+        # table this would be refused for the missing table instead.
         self.style()
         self.screen([("openrouter-deepseek-v4-pro", slice_, "deciding")
                      for slice_ in review_verdict.SLICES])
@@ -774,6 +774,8 @@ class OneBarTest(Repo):
 
     def test_a_trailing_newline_does_not_make_an_opus_id(self):
         self.assertFalse(review_verdict.is_opus("claude-opus-5-5\n"))
+
+    def test_a_vendor_prefix_does_not_make_an_opus_id(self):
         self.assertFalse(review_verdict.is_opus("openrouter-claude-opus-5"))
 
     def test_an_earlier_nits_fixed_naming_a_main_commit_refuses(self):
@@ -867,11 +869,14 @@ class OneBarTest(Repo):
 
         self.assertIsNone(self.judge()[0])
 
-    def test_the_style_and_fact_roles_are_not_held_to_the_bar(self):
+    def test_a_style_merge_by_a_model_with_no_table_row_passes(self):
         self.style()
         self.deciding(model=OPUS)
 
-        self.assertIsNone(self.judge()[0])
+        problem, trailers = self.judge()
+
+        self.assertIsNone(problem)
+        self.assertTrue(any(STYLE in line for line in trailers), trailers)
 
 
 def premerge_no_answer():

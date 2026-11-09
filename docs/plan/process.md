@@ -852,7 +852,7 @@ from the orchestrator on 2026-10-31).
   suffix at most, e.g. `max-claude-opus-5-5-high`) or of a model that holds
   status `deciding` for every slice of `docs/plan/slice-screen.tsv` on main
   (tests, errors, facts, evidence) stands for the tree. `review_verdict.py`
-  (`bar_problem`) refuses otherwise. Only the MERGEs after a reviewer's last
+  (`bar_problem`) refuses otherwise. Only the MERGEs after the role's last
   FIX or BLOCK on the tree count (a BLOCK resets like a FIX). A NITS-FIXED
   counts as the MERGE it reviewed, never as its own model's review, since
   fixing the nits of a review is not a review. Each NITS-FIXED of the tree, at
@@ -879,7 +879,10 @@ from the orchestrator on 2026-10-31).
   follows the slice. Fail closed: an unmeasured model, an absent table or a
   missing slice means a review by Opus, and relaxing the bar is a table edit,
   not a code change. The step's files do not choose the slices yet; every
-  slice is required, and an empty set of slices decides nothing.
+  slice is required, and an empty set of slices decides nothing. Accepted: a
+  model that holds `deciding` could, with its own MERGE, land an edit of the
+  table that keeps it deciding; the table is a file like any other, and the
+  model-quality foreman owns it (no path is held tighter than another).
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An

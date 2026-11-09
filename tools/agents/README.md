@@ -1518,8 +1518,9 @@ them: `dcfs-reviewer`, `dcfs-style-reviewer` and `dcfs-fact-checker`. A
 tree merges only with a `dcfs-style-reviewer` verdict among its records:
 step-review has every step's full diff reviewed by `dcfs-style-reviewer`
 before it merges, and with a passing `dcfs-reviewer` round that meets
-[one-review-bar](../../docs/rules/process/one-review-bar.md) (below; [one quality
-bar](../../docs/rules/process/one-quality-bar.md)). The orchestrator's own checks depend on what the step is, which no record says,
+[one-review-bar](../../docs/rules/process/one-review-bar.md) (below; [one
+quality bar](../../docs/rules/process/one-quality-bar.md)). The
+orchestrator's own checks depend on what the step is, which no record says,
 so the tool does not require them.
 
 **Verdicts.** `MERGE`, `NITS-FIXED`, `FIX` and `BLOCK`. `NITS-FIXED` is a
@@ -1619,12 +1620,12 @@ a `dcfs-reviewer` round, and it stands only when a MERGE of Opus
 suffix at most), or of a model that holds `deciding` for every slice
 (tests, errors, facts, evidence) in `docs/plan/slice-screen.tsv` on main,
 stands for the tree (`bar_problem`): on any path, protocol steps included.
-Only the MERGEs after the reviewer's last FIX or BLOCK count; a NITS-FIXED
+Only the MERGEs after the role's last FIX or BLOCK count; a NITS-FIXED
 counts as the MERGE it reviewed, not as its own model's review, and passes
 the NITS-FIXED check at every level but for a carried one (`rebased_from`,
-F821). A table that
-cannot be read or names a model and slice twice is no answer. The style and
-fact-check roles are not deciding reviews and are not held.
+F821). A table that cannot be read or names a model and slice twice is no
+answer. The style and fact-check roles are not deciding reviews and are not
+held.
 
 Like the pre-merge record this is self-attestation, not proof: a record
 written by hand for a review that never ran is deliberate, and out of scope.
