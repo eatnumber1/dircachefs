@@ -525,9 +525,9 @@ def reload_from_main(files, lock, bins):
 
     A drainer on main's own file reloads too when the identity of main's
     files (liveness_scan.code_identity) differs from the one it loaded. The
-    scan's P2 still compares start time with mtime, which a reload cannot
-    clear (the start time survives execve); comparing identities is the
-    next slice."""
+    scan's P2 compares that identity, which the drainer logs at load
+    ("code: ID SCRIPT"), with main's: a reload keeps the start time
+    (execve), so the start cannot say what runs."""
     main = main_script(SCRIPT)
     if main != SCRIPT:
         report(f"reload: {SCRIPT} -> {main}")

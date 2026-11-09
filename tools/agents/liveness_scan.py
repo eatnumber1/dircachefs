@@ -110,14 +110,14 @@ def last_line(path):
     return ""
 
 
-LOGGED_CODE = re.compile(r"\bcode: ([0-9a-f]{12})\b")
+LOGGED_CODE = re.compile(r"foreman_session: code: ([0-9a-f]{12}) ")
 
 
 def logged_code(path):
     """The identity the drainer logged when it last loaded ("code: ID
     SCRIPT", foreman_session.drain), or "" when the log has none."""
     for _, line in reversed(read_tail(path)[1]):
-        match = LOGGED_CODE.search(line)
+        match = LOGGED_CODE.match(line)
         if match:
             return match.group(1)
     return ""
@@ -261,18 +261,22 @@ def claimed_run(foreman, drainers, procs):
 
 
 def stale(foreman, drainers, main_info):
-    """P2: a drainer reloads from main between turns, so one that began
-    before main changed heals at its next turn. It is a stall only if a
-    turn has ended since main changed and it still runs other code: another
-    script, or (a reload keeps the start time) another logged identity, or,
-    where it logged none, a start before main's files."""
-    if foreman.turns_mtime <= main_info.mtime:
+    """P2: a drainer reloads from main before each batch of turns, so one
+    that began before main changed heals at its next batch, and while a
+    turn runs (turns.jsonl is written as it goes) it is no stall either.
+    It is one when a turn has ended with a result since main changed and
+    the drainer still runs other code: another script, or (a reload keeps
+    the start time) another logged identity, which only a lone drainer
+    stands for, as the log holds the newest one's; else a start before
+    main's files."""
+    if (foreman.last_event != "result"
+            or foreman.turns_mtime <= main_info.mtime):
         return None
     bad = []
     for drainer, script in drainers:
         if script != main_info.script:
             bad.append((drainer.pid, f"runs {script}, not {main_info.script}"))
-        elif foreman.code and main_info.code:
+        elif len(drainers) == 1 and foreman.code and main_info.code:
             if foreman.code != main_info.code:
                 bad.append((drainer.pid, f"loaded code {foreman.code}, main "
                             f"has {main_info.code}"))
