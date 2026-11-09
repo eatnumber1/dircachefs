@@ -130,16 +130,20 @@ def snapshot(repo, base, tip, patch, tree, unit):
     """Builds unit's tree at `tree` from `repo` and returns its Snapshot.
 
     The diff is from merge-base(BASE, TIP): some corpus bases are not
-    ancestors of their tips. The review ledger keeps its header only, in
-    the commit too, since TIP's rows can name the change's own findings.
-    The commit has TIP's message and author and no parent, so the tree
-    holds none of the source's history. The screen files (diff, commit
-    list, messages) are in `.screen/`, which the tree's git excludes.
+    ancestors of their tips. Review rows go on the step's own branch
+    (docs/rules/process/track-review-findings.md), so the rows BASE..TIP
+    adds name the change's own findings: the ledger keeps its header only,
+    in the commit too, and the diff leaves it out. The commit has TIP's
+    message and author and no parent, so the tree holds none of the
+    source's history. The screen files (diff, commit list, messages) are
+    in `.screen/`, which the tree's git excludes.
     """
     base = _text(repo, "merge-base", base, tip)
     with tempfile.TemporaryDirectory() as objects:
         target, env = _tree_with_patch(repo, tip, patch, objects)
-        diff = _git(repo, "diff", base, target, env=env)
+        # gitglossary(7), "pathspec": the exclude magic.
+        diff = _git(repo, "diff", base, target, "--", ".",
+                    f":(exclude){LEDGER}", env=env)
         archive = _git(repo, "archive", "--format=tar", target, env=env)
     log = _git(repo, "log", "--oneline", f"{base}..{tip}")
     messages = _git(repo, "log", "--format=%h %s%n%b---", f"{base}..{tip}")
@@ -219,23 +223,25 @@ def refusal(out):
     return None
 
 
-def _set_aside(out):
+def _set_aside(out, why):
     n = 1
-    while os.path.exists(f"{out}.quota-fail-{n}"):
+    while os.path.exists(f"{out}.{why}-{n}"):
         n += 1
-    os.rename(out, f"{out}.quota-fail-{n}")
-    return f"{os.path.basename(out)}.quota-fail-{n}"
+    os.rename(out, f"{out}.{why}-{n}")
+    return f"{os.path.basename(out)}.{why}-{n}"
 
 
 def audit(out, tree, ledger):
     """Writes the unit's audit files and returns their line counts.
 
     outside-lane.txt lists every absolute path the run named outside its
-    tree; records-read.txt lists paths of review records, notes or keys.
+    tree, normalized first so that TREE/../x counts as outside;
+    records-read.txt lists paths of review records, notes or keys.
     """
     jsonl = _read(os.path.join(out, "worker.jsonl"))
-    outside = sorted({f'"{p}"' for p in ABSOLUTE.findall(jsonl)
-                      if p != tree and not p.startswith(tree + "/")})
+    paths = {os.path.normpath(p) for p in ABSOLUTE.findall(jsonl)}
+    outside = sorted(f'"{p}"' for p in paths
+                     if p != tree and not p.startswith(tree + "/"))
     records = sorted(set(RECORDS.findall(jsonl)))
     for name, lines in (("outside-lane.txt", outside),
                         ("records-read.txt", records)):
@@ -247,15 +253,19 @@ def audit(out, tree, ledger):
     return len(outside), len(records)
 
 
-def run(*, repo, corpus, narrow_map, runs, tag, units, launch, guards, log):
+def run(*, repo, corpus, narrow_map, runs, trees, tag, units, launch,
+        guards, log):
     """Screens `units` of `corpus` in turn under RUNS/TAG.
 
     A unit is claimed by creating its directory, so several drivers share
-    a queue and a directory that exists is never taken again. Each guard
-    is asked before a unit starts and stops the run with its reason. A
-    launch refused for quota is set aside as UNIT.quota-fail-N, unscored,
-    and stops the run: no answer is never a pass. Returns "done", "guard"
-    or "quota".
+    a queue and a directory that exists is never taken again. Each unit's
+    tree is TREES/TAG-UNIT: outside RUNS, where one directory up would
+    hold its twin's answer. Each guard is asked before a unit starts and
+    stops the run with its reason. A launch foreman refused (quota, or any
+    "not starting") is set aside as UNIT.quota-fail-N, and one that never
+    started as UNIT.launch-fail-N, unscored, and either stops the run: no
+    answer is never a pass. `launch` returns whether a worker started.
+    Returns "done", "guard", "quota" or "launch".
     """
     rows = read_corpus(corpus)
     slices = {row[0]: row[1] for row in _tsv(narrow_map) if len(row) > 1}
@@ -281,7 +291,8 @@ def run(*, repo, corpus, narrow_map, runs, tag, units, launch, guards, log):
             os.mkdir(out)
         except FileExistsError:
             continue
-        tree = os.path.join(out, "tree")
+        tree = os.path.join(trees, f"{tag}-{unit}")
+        shutil.rmtree(tree, ignore_errors=True)  # a crashed run's leftover
         patch = os.path.join(corpus, row["patch"]) if row["patch"] else ""
         try:
             snap = snapshot(repo, row["base"], row["tip"], patch, tree, unit)
@@ -289,10 +300,6 @@ def run(*, repo, corpus, narrow_map, runs, tag, units, launch, guards, log):
             log(f"{unit} snapshot failed: {e}")
             shutil.rmtree(out)
             continue
-        with open(os.path.join(out, "snapshot.txt"), "w",
-                  encoding="utf-8") as f:
-            f.write(f"base\t{snap.base}\ntip\t{row['tip']}\n"
-                    f"patch\t{row['patch']}\nsnapshot\t{snap.tip}\n")
         template = _read(os.path.join(os.path.dirname(narrow_map),
                                       f"prompt-{slices[unit]}.md"))
         prompt = os.path.join(out, "prompt.md")
@@ -300,15 +307,25 @@ def run(*, repo, corpus, narrow_map, runs, tag, units, launch, guards, log):
             f.write(unit_prompt(template, tree, unit, snap.base, snap.tip))
         log(f"{unit} start {snap.base}..{row['tip']} as {snap.tip}")
         try:
-            launch(unit, tree, out, prompt)
+            started = launch(unit, tree, out, prompt)
         finally:
             shutil.rmtree(tree, ignore_errors=True)
-        why = refusal(out)
+        # Written only now: its patch line says whether the unit is seeded.
+        with open(os.path.join(out, "snapshot.txt"), "w",
+                  encoding="utf-8") as f:
+            f.write(f"base\t{snap.base}\ntip\t{row['tip']}\n"
+                    f"patch\t{row['patch']}\nsnapshot\t{snap.tip}\n")
+        if not started:
+            kept = _set_aside(out, "launch-fail")
+            log(f"{unit} LAUNCH FAILURE (kept as {kept}, not scored; see "
+                "its launch.log); run stopped")
+            return "launch"
+        # An answer whose summary quotes a refused command is an answer.
+        why = None if answered(out) else refusal(out)
         if why:
             log(f"{unit} refused: {why}")
-            kept = _set_aside(out)
-            log(f"{unit} QUOTA FAILURE (kept as {kept}, not scored); "
-                "run stopped")
+            kept = _set_aside(out, "quota-fail")
+            log(f"{unit} REFUSED (kept as {kept}, not scored); run stopped")
             return "quota"
         outside, records = audit(out, tree, snap.ledger)
         log(f"{unit} done; ledger {snap.ledger}; outside-lane paths: "
@@ -335,13 +352,36 @@ def minimax_guard(read_meter, stop_pct):
     return guard
 
 
-def nvidia_busy(cmdlines):
+def nvidia_busy(cmdlines, own):
     """Why an NVIDIA launch must wait (one job at a time, F161), else
-    None."""
-    for args in cmdlines:
-        if "--model nvidia/" in args:
+    None. `cmdlines` maps pids to command lines; the pids in `own` (the
+    driver and its ancestors, whose own lines may hold --flags '--model
+    nvidia/...') are never counted."""
+    for pid, args in cmdlines.items():
+        if pid not in own and "--model nvidia/" in args:
             return f"an NVIDIA job is running: {args[:120]}"
     return None
+
+
+def ancestors(pid, parent_of):
+    """`pid` and its ancestors, by `parent_of` (pid to parent pid)."""
+    seen = set()
+    while pid and pid not in seen:
+        seen.add(pid)
+        pid = parent_of(pid)
+    return seen
+
+
+def _parent(pid):
+    """The parent pid from /proc/PID/stat (proc(5)), else None."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8",
+                  errors="replace") as f:
+            # The command name may hold spaces and parentheses; the fields
+            # after its last ")" are state, then ppid.
+            return int(f.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, IndexError, ValueError):
+        return None
 
 
 def percent_guard(label, read_meter, line, stop_pct, inclusive=True):
@@ -361,7 +401,10 @@ def _command(argv, timeout):
     """A meter reader: the command's stdout, or "" when it fails."""
     def read():
         try:
-            return subprocess.run(argv, capture_output=True, text=True,
+            # No inherited stdin: one nobody writes or closes hung a run
+            # (foreman.py, read_usage).
+            return subprocess.run(argv, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True,
                                   timeout=timeout, check=False).stdout
         except (OSError, subprocess.TimeoutExpired):
             return ""
@@ -369,29 +412,38 @@ def _command(argv, timeout):
 
 
 def _cmdlines():
-    lines = []
+    """Every process's command line, by pid (proc(5), /proc/PID/cmdline)."""
+    lines = {}
     for pid in os.listdir("/proc"):
         if pid.isdigit():
             try:
                 with open(f"/proc/{pid}/cmdline", "rb") as f:
-                    lines.append(f.read().replace(b"\0", b" ").decode(
-                        errors="replace"))
+                    lines[int(pid)] = f.read().replace(b"\0", b" ").decode(
+                        errors="replace")
             except OSError:
                 pass
     return lines
 
 
+# A `model_chain.py show` line of a marked entry (cmd_show, describe_mark):
+# "  1. MODEL [kind] exhausted KEY until TIME (reason)", where KEY is the
+# model or its provider.
+SHOW_EXHAUSTED = re.compile(
+    r"^\s*\d+\.\s+(?:non-deciding )?(\S+) \[[^\]]*\] exhausted (\S+) ")
+
+
 def exhausted_guard(read_chains, entry):
-    """Stops when model_chain marks the entry or its provider exhausted."""
+    """Stops when model_chain marks the entry (at any effort) or its
+    provider exhausted."""
     provider = entry.split("/", 1)[0]
     model = entry.split("#", 1)[0]
 
     def guard(unit):
         del unit
         for line in read_chains().splitlines():
-            if ((f" {model} " in line and "exhausted" in line)
-                    or (f" {provider}/" in line
-                        and f"exhausted {provider} " in line)):
+            m = SHOW_EXHAUSTED.match(line)
+            if m and (m[1].split("#", 1)[0] == model
+                      or m[2].split("#", 1)[0] in (model, provider)):
                 return f"{entry} or {provider} is marked exhausted"
         return None
     return guard
@@ -403,10 +455,13 @@ def gemini_guard(read_usage, min_left):
     def guard(unit):
         del unit
         for line in read_usage().splitlines():
-            cells = line.split("\t")
-            if (len(cells) > 2 and cells[0] == "Gemini Models"
+            cells = [cell.strip() for cell in line.split("\t")]
+            if (len(cells) > 2 and "Gemini Models" in cells[0]
                     and "Five Hour" in cells[1]):
-                left = float(cells[2].rstrip("%"))
+                try:
+                    left = float(cells[2].rstrip("%"))
+                except ValueError:
+                    break
                 if left < min_left:
                     return (f"Gemini five-hour {left}% left "
                             f"(stop under {min_left}%)")
@@ -486,12 +541,14 @@ def production_guards(entry, tools, top, args):
             py + [os.path.join(agents, "model_chain.py"), "show"], 60),
             entry))
     if provider == "nvidia":
-        guards.append(lambda unit: nvidia_busy(_cmdlines()))
+        own = ancestors(os.getpid(), _parent)
+        guards.append(lambda unit: nvidia_busy(_cmdlines(), own))
     if provider == "deepseek":
         guards.append(deepseek_guard(
             lambda: subprocess.run(py + ["-c", DEEPSEEK_BALANCE],
-                                   cwd=agents, capture_output=True,
-                                   text=True, check=False).stdout,
+                                   cwd=agents, stdin=subprocess.DEVNULL,
+                                   capture_output=True, text=True,
+                                   check=False).stdout,
             args.balance_start, args.balance_cap))
     if provider == "cloudflare-workers-ai":
         guards.append(percent_guard("Cloudflare daily", _command(
@@ -513,13 +570,14 @@ def production_guards(entry, tools, top, args):
     if provider == "max":
         guards.append(max_guard(
             _command(py + [os.path.join(agents, "claude_usage.py")], 150),
-            _command(py + [os.path.expanduser(
-                "~/.cache/dcfs/foreman-11/max_line.py")], 60),
+            _command(py + [args.max_line], 60),
             os.path.join(top, "max.start"), args.max_share))
     return guards
 
 
-SYS_PIDFD_OPEN = 434  # pidfd_open(2), since Linux 5.3; same on every arch
+# pidfd_open(2), since Linux 5.3: 434 in the generic and x86-64 tables
+# (alpha alone numbers it 544; this tool runs on the x86-64 host).
+SYS_PIDFD_OPEN = 434
 
 
 def wait_for_exit(pid):
@@ -560,22 +618,34 @@ def foreman_launcher(tools, entry, tag, flags):
              prompt, "--single", "--read-only", *flags, *extra,
              "--parent", "F158", "--out", out, "--detach",
              "--wake-cmd", "/bin/true"],
-            capture_output=True, text=True, check=False)
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            check=False)
         _write(os.path.join(out, "launch.log"),
                (res.stdout + res.stderr).encode())
+        # foreman prints "foreman: launched PID; results OUT" once its
+        # detached owner runs; with no such line nothing started.
         m = re.search(r"launched (\d+);", res.stdout + res.stderr)
-        if m:
-            wait_for_exit(int(m[1]))
+        if not m:
+            return False
+        wait_for_exit(int(m[1]))
+        return True
     return launch
 
 
-def main(argv):
+def parse_args(argv, environ, cwd=None):
+    """main's arguments, every path made absolute.
+
+    `bazel run` starts the binary in its runfiles tree and names the
+    caller's directory in BUILD_WORKING_DIRECTORY, and the checkout in
+    BUILD_WORKSPACE_DIRECTORY (Bazel's user manual, "bazel run"), so a
+    relative path is taken from the caller's directory.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("entry", help="a model_chain entry")
     parser.add_argument("tag", help="the run's name under RUNS")
     parser.add_argument("units", nargs="*",
                         help="corpus unit ids (default: all, in order)")
-    workspace = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    workspace = environ.get("BUILD_WORKSPACE_DIRECTORY")
     parser.add_argument("--repo", default=workspace, required=not workspace,
                         help="the repository holding the corpus commits")
     parser.add_argument("--tools", help="the checkout whose tools/agents "
@@ -584,6 +654,10 @@ def main(argv):
     parser.add_argument("--narrow-map", required=True,
                         help="unit<TAB>slice; prompt-SLICE.md beside it")
     parser.add_argument("--runs", required=True)
+    parser.add_argument("--trees", default=os.path.join(
+        environ.get("HOME", "/"), ".cache", "dcfs", "screen-trees"),
+                        help="where the units' trees are built, outside "
+                        "RUNS (default: ~/.cache/dcfs/screen-trees)")
     parser.add_argument("--flags", help="foreman flags, overriding "
                         "`model_chain.py foreman-args ENTRY`")
     parser.add_argument("--wake", help="a foreman session to tell when the "
@@ -596,23 +670,41 @@ def main(argv):
     parser.add_argument("--codex-5h-stop", type=float, default=70)
     parser.add_argument("--codex-week-stop", type=float, default=73)
     parser.add_argument("--max-share", type=float, default=8.4)
+    parser.add_argument("--max-line", help="a script printing the Max "
+                        "account's 'meter ceiling N' (needed for max/)")
     args = parser.parse_args(argv)
-    tools = args.tools or args.repo
     if args.entry.startswith("deepseek/") and not args.balance_start:
         parser.error("a deepseek/ entry needs --balance-start")
+    if args.entry.startswith("max/") and not args.max_line:
+        parser.error("a max/ entry needs --max-line")
+    base = environ.get("BUILD_WORKING_DIRECTORY") or cwd or os.getcwd()
+    for name in ("repo", "tools", "corpus", "narrow_map", "runs", "trees",
+                 "balance_start", "max_line"):
+        value = getattr(args, name)
+        if value:
+            setattr(args, name, os.path.normpath(os.path.join(base, value)))
+    args.tools = args.tools or args.repo
+    return args
+
+
+def main(argv, environ=os.environ):
+    args = parse_args(argv, environ)
+    tools = args.tools
     flags = args.flags
     if flags is None:
         res = subprocess.run(
             [sys.executable, "-I",
              os.path.join(tools, "tools", "agents", "model_chain.py"),
              "foreman-args", args.entry],
-            capture_output=True, text=True, check=False)
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            check=False)
         if res.returncode != 0:
             print(res.stderr, file=sys.stderr, end="")
             return 1
         flags = res.stdout
     top = os.path.join(args.runs, args.tag)
     os.makedirs(top, exist_ok=True)
+    os.makedirs(args.trees, exist_ok=True)
 
     def log(line):
         with open(os.path.join(top, "run.log"), "a", encoding="utf-8") as f:
@@ -620,8 +712,8 @@ def main(argv):
                     f"{line}\n")
     units = args.units or list(read_corpus(args.corpus))
     result = run(repo=args.repo, corpus=args.corpus,
-                 narrow_map=args.narrow_map, runs=args.runs, tag=args.tag,
-                 units=units,
+                 narrow_map=args.narrow_map, runs=args.runs, trees=args.trees,
+                 tag=args.tag, units=units,
                  launch=foreman_launcher(tools, args.entry, args.tag,
                                          flags.split()),
                  guards=production_guards(args.entry, tools, top, args),
@@ -632,7 +724,7 @@ def main(argv):
              os.path.join(tools, "tools", "agents", "foreman_session.py"),
              args.wake, f"screen_driver ended ({args.tag}, {result}): see "
              f"{os.path.join(top, 'run.log')}"],
-            capture_output=True, check=False)
+            stdin=subprocess.DEVNULL, capture_output=True, check=False)
     return 0
 
 

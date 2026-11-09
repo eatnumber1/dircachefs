@@ -5738,17 +5738,23 @@ mutant under `C`, or empty for a clean unit. The narrow map's lines are
 `unit<TAB>slice`, and `prompt-SLICE.md` beside it is the brief, with
 `@BASE@` and `@TIP@` filled in.
 
-Each unit is exported into `RUNS/TAG/UNIT/tree` with `git archive` from
-`--repo`, which defaults to the checkout `bazel run` started in. Its mutant
+Relative paths are taken from the directory `bazel run` was called in.
+
+Each unit is exported into `TREES/TAG-UNIT` with `git archive` from
+`--repo`, which defaults to the checkout `bazel run` started in. `--trees`
+defaults to `~/.cache/dcfs/screen-trees`. It must lie outside `RUNS`, where
+one directory up from a tree would hold its twin's answer. Its mutant
 is applied first, in a scratch object directory with the source's objects as
 an alternate. The tree is committed as a repository of one commit, with
 TIP's message and author and no parent, and foreman reviews it as its lane.
 So a screen holds no lane, moves no checkout and writes nothing into the
-source. The review ledger keeps only its header, in the commit too, since
-TIP's rows can name the change's own findings. The diff from
+source. Review rows go on the step's own branch, so the rows that BASE..TIP
+adds name the change's own findings. The review ledger keeps only its
+header, in the commit too, and the diff leaves the ledger out. The diff from
 merge-base(BASE, TIP), the commit list and the messages are in the tree's
-`.screen/`. The tree is removed when the unit ends, and `snapshot.txt`
-keeps the commits it was built from.
+`.screen/`. The tree is removed when the unit ends. Only then is
+`RUNS/TAG/UNIT/snapshot.txt` written, with the commits the tree was built
+from and its patch.
 
 A unit is claimed by creating its directory, so several drivers can share
 one queue, and a directory that exists is never taken again.
@@ -5757,7 +5763,8 @@ Before each unit, the guards for the entry's provider are checked, and the
 first one that refuses stops the run:
 
 - `model_chain` has marked the entry or its provider exhausted.
-- `nvidia/`: another NVIDIA job is running.
+- `nvidia/`: another NVIDIA job is running, not counting the driver and
+  its ancestors.
 - `deepseek/`: the batch has spent `--balance-cap` dollars counted from
   `--balance-start`, or the balance is under $0.50.
 - `cloudflare-workers-ai/`: the daily use has reached `--cf-stop-pct`.
@@ -5766,13 +5773,15 @@ first one that refuses stops the run:
 - `openai/`: the five-hour use is past `--codex-5h-stop`, or the week has
   reached `--codex-week-stop`.
 - `max/`: the run has used `--max-share` points of the week, or the week has
-  reached the account ceiling.
+  reached the account ceiling that the `--max-line` script prints.
 
-A launch refused for quota is kept as `UNIT.quota-fail-N`, unscored, and it
-stops the run. After each answered unit:
+A launch that foreman refused is kept as `UNIT.quota-fail-N`, unscored,
+and it stops the run. Refusals are quota, or any other "not starting". A
+launch that never started (no `launched PID;` line) is kept the same way as
+`UNIT.launch-fail-N`; see its `launch.log`. After each answered unit:
 
 - `outside-lane.txt` lists the absolute paths the worker named outside its
-  tree.
+  tree, normalized so that `TREE/../x` counts as outside.
 - `records-read.txt` lists any review records, notes or keys it named.
 
 `--wake SESSION` tells a foreman session when the run ends. The tests are
