@@ -255,6 +255,15 @@ class WarmTurnTest(unittest.TestCase):
             cold, admission.COLD_RESUME_TOKENS * 10.0 / 1000000
             / (admission.BURN_WINDOW.total_seconds() / 3600.0))
 
+    def test_a_cold_turn_with_no_draws_costs_nothing_to_estimate(self):
+        # Tokens become points at a measured rate; with none there is no
+        # floor to apply.
+        history = [reading("Claude week", 20, 50.0),
+                   reading("Claude week", 0, 60.0)]
+
+        self.assertEqual(0.0, admission.cost_estimate(
+            "Claude week", history, [], NOW, turn="cold"))
+
     def test_main_takes_the_turn_flag(self):
         argv = ["check", "--pool", "Claude week", "--priority", "3",
                 "--turn", "warm"]

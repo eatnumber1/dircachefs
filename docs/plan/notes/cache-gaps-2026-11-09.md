@@ -68,9 +68,16 @@ a lease of `LEASE_SECONDS` (55 minutes: the documented hour, less a margin of
 five minutes, because the cache cannot signal its expiry); turns inside it
 ask admission `--turn warm`, which skips the burn check and never the ceiling
 or the pace line, and a turn after it asks `--turn cold` and is costed at no
-less than `COLD_RESUME_TOKENS` (70,000, the low end of the measured writes).
+less than `COLD_RESUME_TOKENS` (70,000, about the
+smallest cold resume measured: 68,983 and 70,230 tokens on foreman 24).
+The lease is fixed: a warm turn does not extend it, though the cache is
+refreshed on each use, so a busy coordinator is asked cold once an hour
+where the cache is still warm (it costs it a burn check, not a refusal it
+would not have had). The lease is written when the cold turn is admitted,
+before it runs: a turn that never reaches the model leaves up to 55 minutes
+of warm asks against a cache nobody wrote.
 A coordinator is then admitted for a burst of turns and deferred for longer.
 
 Not measured: foreman turns apart from interactive sessions (the sample is
-every lane's transcripts), and a finer cut of the one-hour step (it lies
-between 60 and about 65 minutes).
+every lane's transcripts), and a finer cut of the one-hour step (the 3 cheap
+gaps over an hour were all 1.0 h; no bin is finer).

@@ -902,8 +902,9 @@ def admission_refusal(files, state, names, environ):
 
 def lease_is_open(files):
     """Whether the coordinator's last cold admission is younger than
-    LEASE_SECONDS: its turns are warm. A lease that cannot be read is no
-    lease, and the turn is asked cold."""
+    LEASE_SECONDS: its turns are warm. The lease is fixed (a warm turn does
+    not extend it) and written at admission, before the turn runs. A lease
+    that cannot be read is no lease, and the turn is asked cold."""
     try:
         with open(files.lease, encoding="utf-8") as f:
             since = float(json.load(f)["since"])

@@ -332,7 +332,9 @@ def cost_estimate(name, history, draws, now, turn=None):
     is a reset and counts for nothing) per token drawn. 0.0 where there is
     nothing to measure: no run, or a meter that did not rise. It is an
     estimate, not a reading: the meter is the authority. For a coordinator's
-    cold resume (`turn`) the run is at least COLD_RESUME_TOKENS."""
+    cold resume (`turn`) the run is at least COLD_RESUME_TOKENS, where there is
+    a rate to cost it at: with no run or no rise the estimate is 0.0 even
+    cold, since tokens need a measured points a token to become points."""
     start = now - COST_WINDOW
     tokens = [d["tokens"] for d in draws if d.get("pool") == name
               and start <= parse_time(d["end"]) <= now and d.get("tokens")]

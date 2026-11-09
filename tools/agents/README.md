@@ -3132,17 +3132,20 @@ python3 -I tools/agents/foreman_session.py [--deciding] STATE [MESSAGE]
   the ceiling. The ask also says `--turn warm` inside the coordinator's
   cache lease and `--turn cold` otherwise: the lease is `STATE.lease`
   (`{"since"}`), written when a cold turn is admitted and open for
-  `LEASE_SECONDS` (55 minutes, the one-hour cache less five). A warm turn
-  skips the burn check, never the ceiling or the pace line; a cold one is
-  costed at no less than `COLD_RESUME_TOKENS` of the pool's points. The
-  measurement is `docs/plan/notes/cache-gaps-2026-11-09.md`. A refused batch,
-  or an admission that gives no answer, stays
-  queued: the drainer writes `STATE.deferred` (`{"reason", "at"}`), reports
-  the reason once in `STATE.drain.log` and ends. The turn starts at the next
-  ask that admits it, which removes `STATE.deferred`: a new message, or a
-  sweep (a call with no message). The model is `formal/foreman_inbox.tla` (`Defer`,
-  `Reading`, `WakeDeferred`, `DeferredIsWoken`; the known bug
-  `noReadingWake`).
+  `LEASE_SECONDS` (55 minutes, the one-hour cache less five). The lease is
+  fixed: a warm turn does not extend it, and it is written at admission,
+  before the turn runs, so a turn that never reaches the model leaves warm
+  asks against a cache nobody wrote. A warm turn skips the burn check, never
+  the ceiling or the pace line; a cold one is costed at no less than
+  `COLD_RESUME_TOKENS` of the pool's points where the pool has a measured
+  rate (with no draws or no rise in the meter its estimate is 0.0). The
+  measurement is `docs/plan/notes/cache-gaps-2026-11-09.md`. A refused
+  batch, or an admission that gives no answer, stays queued: the drainer
+  writes `STATE.deferred` (`{"reason", "at"}`), reports the reason once in
+  `STATE.drain.log` and ends. The turn starts at the next ask that admits it,
+  which removes `STATE.deferred`: a new message, or a sweep (a call with no
+  message). The model is `formal/foreman_inbox.tla` (`Defer`, `Reading`,
+  `WakeDeferred`, `DeferredIsWoken`; the known bug `noReadingWake`).
 - The backend is chosen once, on the first call, from the model name as
   `foreman.py` chooses (`--backend auto`: `provider/model` is opencode, `haiku`,
   `sonnet`, `opus`, `fable` or `claude-*` is Claude, anything else is agy), or
