@@ -113,7 +113,7 @@ is the integration (a renamed function the new lines call): that is not the
 reviewer's evidence at all, it is the presubmit's and the check's, which land
 runs on the rebased tree anyway (step 3 over `//...`, then the check of
 step 4). The mechanical carry therefore never replaces a test with a
-judgement; it only stops asking a person to re-read lines he has read. The
+judgement; it only stops asking a person to re-read lines they have read. The
 residue, a semantic coupling across files no test covers, is the same
 residue a human delta read has.
 

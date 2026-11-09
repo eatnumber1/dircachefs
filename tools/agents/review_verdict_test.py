@@ -1199,6 +1199,22 @@ class MechanicalCarryTest(Repo):
         self.assertIn("no review verdict is recorded", problem)
         self.assertIn("FIX", problem)
 
+    def test_a_fix_in_the_same_second_as_a_pass_stops_the_carry(self):
+        # The dates have one-second resolution: a tie is no order, so the
+        # pass cannot be said to be the later round.
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        second = self.rebase()
+        self.recorded(commit_id=second)
+        self.style(commit_id=second, verdict="FIX")
+        self.move_main("docs/b.txt", 5)
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("no review verdict is recorded", problem)
+        self.assertIn("a later round of the delta was FIX", problem)
+
     def test_a_record_that_cannot_be_read_stops_the_carry(self):
         self.move_main("docs/b.txt", 3)
         self.reviewed_by_both()
