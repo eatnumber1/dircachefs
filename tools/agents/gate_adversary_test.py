@@ -137,7 +137,8 @@ class MarkerByExistenceTest(unittest.TestCase):
                                        datetime.datetime.now().timestamp())
                 elif name == "past mtime":
                     self.assertLess(made.st_mtime,
-                                    datetime.datetime.now().timestamp() - 86400)
+                                    datetime.datetime.now().timestamp()
+                                    - gate_adversary.DAY)
 
 
 class CrashTest(unittest.TestCase):

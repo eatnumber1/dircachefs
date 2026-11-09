@@ -112,17 +112,18 @@ class ClockTest(LedgerTest):
                                 "a day after"),
                     refusal=api_credit.CreditError)
 
-
     def test_unread_counts_from_the_confirmed_reading_not_the_latest(self):
-        # A cost ten minutes before a reading leaves it unconfirmed, so the
-        # unread count runs from the earlier reading: a clock between the
-        # two is fine for it and not for remaining_micro.
+        # A cost inside the settle time before a reading leaves it
+        # unconfirmed, so the unread count runs from the earlier reading: a
+        # clock between the two is fine for it and not for remaining_micro.
         confirmed = self.READ_AT - datetime.timedelta(hours=2)
         api_credit.record_reading(
             self.ledger, *self.WINDOW, 150_000_000, confirmed)
-        api_credit.record(self.ledger,
-                          self.READ_AT - datetime.timedelta(minutes=10),
-                          "m", 1.0, "r")
+        api_credit.record(
+            self.ledger,
+            self.READ_AT - datetime.timedelta(
+                seconds=api_credit.LAG_SETTLE_SECONDS // 2),
+            "m", 1.0, "r")
         api_credit.record_reading(
             self.ledger, *self.WINDOW, 149_000_000, self.READ_AT)
         self.assertEqual(api_credit.confirmed_at(self.ledger), confirmed)
