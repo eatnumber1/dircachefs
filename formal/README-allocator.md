@@ -18,7 +18,7 @@ The implementation read for this model is the lane's base `16a026d4`
 | `issued` | `issued_f_numbers:2244-2250`, logical contents of `f_numbers.issued` |
 | `Allocate` | `f_number:2324-2345`, append/close issued and return `max+1`; the model still also queues the number, which the code no longer does (F524, Left) |
 | `queued`, `unrelated` | `clerk_items:2168-2174`, `clerk_add:2177-2188`; non-F text still makes the queue nonempty |
-| `Drain`, `EmptyDrain`, `lastBrief` | `clerk_drain:2191-2209`; a nonempty drain replaces the saved brief and empties the queue; an empty drain changes nothing |
+| `Drain`, `EmptyDrain`, `lastBrief` | `clerk_drain:2191-2209`; a nonempty drain replaces the saved brief and empties the queue; an empty drain changes nothing. The model lacks the skip of F524: the code drops add-row items whose id main has and, when none is left, deletes the queue without a brief or marker (Left in F524) |
 | `rows`, `SeedSubjects` | `merged_f_numbers:2253-2271`: followups **row IDs**, not all table text; merged step-subject labels, not arbitrary mentions |
 | `SeedMainBranches`, `SeedLaneBranches` | `branch_f_numbers:2274-2290`: labels in the main repository and lane clones with `.git` |
 | `readStatus`, `ReadsOK` | `run_git:2237-2241`, `merged_f_numbers`, `branch_f_numbers`, exception handler `main:2594-2604`; failed reads give **no number**, even though the CLI exits zero |

@@ -433,7 +433,7 @@ def followups_ids_problem(number, name, lane_dir, log_path, env):
                 % (register, added[0], FOLLOWUPS))
     try:
         issued = {"F%d" % n for n in dashboard_lanes.issued_f_numbers(env)}
-    except OSError as error:
+    except (OSError, ValueError) as error:
         return "the register of issued numbers, %s, cannot be read: %s" % (
             register, error)
     issued |= {"F%d" % n for n in dashboard_lanes.F_SEEDED}

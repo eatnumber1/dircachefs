@@ -2427,7 +2427,7 @@ def clerk_drain(env):
     satisfied = rows_on_main(env, items)
     if satisfied:
         # An add-row item for an id main has: the branch carried the row
-        # itself (F524, Brooks's F753).
+        # itself (F524).
         items = [item for item in items
                  if ADD_ROW.search(item) is None or
                  ADD_ROW.search(item).group(1) not in satisfied]
