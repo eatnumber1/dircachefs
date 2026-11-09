@@ -194,15 +194,62 @@ class StaleTest(Fixture):
 
     def test_a_reloaded_drainer_on_main_s_code_is_fine(self):
         # execve keeps the start time; the drain log says what it loaded.
-        state = self.foreman(log=["code: abc123abc123 " + MAIN])
+        state = self.foreman(log=["foreman_session: code: abc123abc123 " + MAIN])
         procs = [drainer(10, state, start=900.0)]
         self.assertEqual([], self.found(procs, "P2", code="abc123abc123"))
 
     def test_a_drainer_that_loaded_other_code_is_stale(self):
-        state = self.foreman(log=["code: 111111111111 " + MAIN])
+        state = self.foreman(log=["foreman_session: code: 111111111111 " + MAIN])
         procs = [drainer(10, state, start=900.0)]
         self.assertEqual(1, len(self.found(procs, "P2",
                                            code="abc123abc123")))
+
+    def test_a_turn_in_progress_is_not_a_missed_reload(self):
+        # A live-feed turn writes into turns.jsonl as it runs, so its
+        # mtime is newer than main's change: only a result ends a turn.
+        state = self.foreman(events=[{"type": "result"},
+                                     {"type": "assistant"}])
+        procs = [drainer(10, state, start=900.0)]
+        self.assertEqual([], self.found(procs, "P2", mtime=5000.0))
+
+    def test_the_last_code_line_of_the_log_wins(self):
+        state = self.foreman(log=[
+            "foreman_session: code: 111111111111 " + MAIN,
+            "foreman_session: reload: code 111111111111 -> abc123abc123",
+            "foreman_session: code: abc123abc123 " + MAIN])
+        procs = [drainer(10, state, start=900.0)]
+        self.assertEqual([], self.found(procs, "P2", code="abc123abc123"))
+
+    def test_cli_output_in_the_log_is_not_a_code_line(self):
+        state = self.foreman(log=[
+            "foreman_session: code: 111111111111 " + MAIN,
+            "claude said: code: abc123abc123 is fine"])
+        procs = [drainer(10, state, start=900.0)]
+        self.assertEqual(1, len(self.found(procs, "P2",
+                                           code="abc123abc123")))
+
+    def test_with_two_drainers_the_start_judges_each(self):
+        # The log's identity is the newest drainer's: the old one, still
+        # finishing its last listing, is judged by its start.
+        state = self.foreman(log=["foreman_session: code: abc123abc123 "
+                                  + MAIN])
+        procs = [drainer(10, state, start=900.0),
+                 drainer(11, state, start=2000.0)]
+        [f] = self.found(procs, "P2", code="abc123abc123")
+        self.assertEqual("drainers [10]", f.fingerprint)
+
+    def test_main_info_carries_the_identity_of_main_s_files(self):
+        main = os.path.join(self.dir, "main")
+        os.makedirs(main)
+        script = os.path.join(main, "foreman_session.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("import json\n")
+        original = scan.main_checkout
+        scan.main_checkout = lambda: main
+        self.addCleanup(setattr, scan, "main_checkout", original)
+        info = scan.read_main_info()
+        self.assertEqual(script, info.script)
+        self.assertEqual(scan.code_identity(script), info.code)
 
     def test_a_current_drainer_of_main_is_fine(self):
         state = self.foreman()
