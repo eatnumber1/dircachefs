@@ -51,6 +51,7 @@ RULE_FILE = {
     "rule-parallelism-and-budget":
         "docs/rules/process/parallelism-and-budget.md",
     "rule-no-bash-bazel-cache": "docs/rules/process/no-bash-bazel-cache.md",
+    "rule-no-direct-test-run": "docs/rules/process/no-direct-test-run.md",
 }
 
 # What each rule asks of an agent, in one sentence. foreman.py puts them in
@@ -81,6 +82,11 @@ RULE_SUMMARY = {
     "rule-no-bash-bazel-cache":
         "Read anything under ~/.cache/bazel or bazel-testlogs only with the "
         "Read or Grep tool, never cp, cat or any Bash command.",
+    "rule-no-direct-test-run":
+        "Run a test only through Bazel, as `python3 -I %s bazel test "
+        "//pkg:target`; never run a *_test.py, *_test.sh or test binary "
+        "(or pytest, or `python3 -m unittest`) directly." %
+        "tools/agents/bazel_gate.py",
 }
 
 OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
@@ -563,6 +569,83 @@ def check_bazel_cache(simple, cwd, home, in_pipeline=False):
     return None
 
 
+# A test file or binary by its name: x_test, x_test.py, x_test.sh.
+TEST_FILE = re.compile(r"_test(\.py|\.sh)?$")
+PYTHON = re.compile(r"python[0-9.]*$")
+TEST_RUNNERS = ("pytest", "py.test")
+RUNNER_MODULES = ("unittest", "pytest")
+
+
+def python_module(args):
+    """The module of `python -m MODULE`, or None when the command runs a
+    script, code or nothing."""
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "-m":
+            return args[i + 1] if i + 1 < len(args) else None
+        if arg.startswith("-m"):
+            return arg[2:]
+        if arg in PYTHON_VALUE_OPTIONS:
+            i += 2
+            continue
+        if not arg.startswith("-") or arg.startswith("-c"):
+            return None
+        i += 1
+    return None
+
+
+def direct_test(name, command, args):
+    """What a command runs as a test outside Bazel, or None: a Python
+    script, shell script or program whose name ends in _test (with .py or
+    .sh), pytest, or `python -m unittest|pytest|..._test`."""
+    if PYTHON.match(name):
+        script = python_script(args)
+        module = python_module(args)
+        if script and TEST_FILE.search(script):
+            return script
+        if module and (module.split(".")[0] in RUNNER_MODULES
+                       or TEST_FILE.search(module)):
+            return "-m " + module
+    elif name in SHELLS:
+        script = next((a for a in args if not a.startswith("-")), None)
+        if script and TEST_FILE.search(script):
+            return script
+    elif name in TEST_RUNNERS:
+        return name
+    elif "/" in command and TEST_FILE.search(command):
+        return command
+    return None
+
+
+def check_direct_test(simple):
+    """rule-no-direct-test-run: a test run outside Bazel (F796, Main's
+    ruling of 2026-11-07: api_credit_test, run directly with the real HOME,
+    wrote the real credit ledger). `sh -c` and `eval` scripts are checked as
+    commands."""
+    i = command_index(simple.words)
+    if i is None:
+        return None
+    name, command, args = (os.path.basename(simple.words[i]),
+                           simple.words[i], simple.words[i + 1:])
+    script = shell_script(name, args)
+    for inner in (parse(script) if script else None) or []:
+        found = check_direct_test(inner)
+        if found:
+            return found
+    test = None if script is not None else direct_test(name, command, args)
+    if test is None:
+        return None
+    return refuse(
+        "rule-no-direct-test-run",
+        "`%s` runs the test %s outside Bazel, with whatever environment the "
+        "shell has (a test that omits a path flag then writes the real "
+        "home)." % (name, test),
+        "run it through Bazel: `python3 -I %s bazel test //pkg:target` "
+        "(add --test_output=errors; to keep the log, redirect it to "
+        ".review/NAME.log)." % BAZEL_GATE)
+
+
 # Tools whose input is a shell command: Monitor runs one in the background
 # and takes the same permission rules as Bash (the tools reference,
 # https://code.claude.com/docs/en/tools-reference, "Monitor").
@@ -607,6 +690,7 @@ def decide(hook, project_dir, home, tree_is_dirty):
         in_pipeline = simple.op_before in PIPES or (
             index + 1 < len(simples) and simples[index + 1].op_before in PIPES)
         refusals.append(check_bazel_cache(simple, cwd, home, in_pipeline))
+        refusals.append(check_direct_test(simple))
         if name == "cd":
             cwd = resolve_cd(simple, cwd, home)
         elif name in ("pkill", "pgrep"):

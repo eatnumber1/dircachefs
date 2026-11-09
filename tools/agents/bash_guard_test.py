@@ -568,7 +568,7 @@ class DirectTestRunTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(rules(decide(command)), [DIRECT_TEST])
 
-    def test_the_run_of_a_pipeline_is_refused_once(self):
+    def test_each_run_of_a_pipeline_is_refused(self):
         found = decide("python3 a_test.py | python3 b_test.py")
         self.assertEqual(rules(found), [DIRECT_TEST, DIRECT_TEST])
 

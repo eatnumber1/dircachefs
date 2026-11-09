@@ -1081,6 +1081,39 @@ Bash `find` over it (F207-cov), the second denial of this kind since F256 put
 the sentence in every prompt; four workers in one week were denied for copying
 a test log out of `bazel-testlogs` (F256). A prompt line was not enough, so
 the hook refuses the command before it runs, with the fix in the message.
+**No direct test run** (Main's ruling of 2026-11-07 in
+[F796](/docs/plan/followups.tsv), on the stray row `api_credit_test` wrote to
+the real `~/.cache/dcfs` ledger): a Bash or Monitor command that runs a test
+outside Bazel is refused. That is `python3 tools/agents/x_test.py` (any
+`python`, with options, in a pipeline, `&&` chain, `sh -c` script or after
+`time`, `nohup` or `env`), `bash x_test.sh`, `./tools/x_test.py`, a test
+binary (`./bazel-bin/dcfs/foo_test`, `/abs/path/foo_test`), `pytest`, and
+`python3 -m unittest` or `-m pytest` or `-m pkg.x_test`. The message names the
+fix: `python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`.
+
+Why:
+[everything goes through Bazel](/docs/rules/style/everything-through-bazel.md)
+was a sentence an agent could break. Bazel gives every test `HOME=$TEST_TMPDIR`
+(measured on 2026-11-07, sandboxed and with `--spawn_strategy=local`) and a
+clean environment, so a test that forgets a path flag writes into a directory
+nobody reads. Run directly, the same test has the shell's `HOME`, and
+`api_credit_test` appended a row to the real credit ledger. The `.bazelrc` line
+`--test_env=HOME=...` that was proposed first could not have caught this: the
+run was not under Bazel.
+
+Not refused: reading, editing, listing or committing a test file (`cat`,
+`git add`, `wc`), `bazel test` and `bazel run` through the gate,
+`echo python3 x_test.py` (text), and a Python script whose name does not end
+in `_test` (the direct `python3 -I tools/repo_shape.py` route stays until
+F568).
+
+`tools/agents/bash_guard.py` enforces it and `//tools/agents:bash_guard_test`
+covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
+the OpenCode and agy adapters are F350's, and agy's gap is F621 (russ,
+2026-11-07: "Ok to the temporary gap."), so the gap for the rule is recorded
+there and not here
+([guards for every CLI](/docs/rules/process/guards-for-every-cli.md)). Foreman
+puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
 - **Main may clean, without asking, the Bazel output base of a checkout that
   will never be used again** (russ, 2026-10-25: "From now on: you own the bazel
   output directories, meaning you can clean them at your discretion.", and "You

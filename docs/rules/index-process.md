@@ -89,6 +89,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   never be used again, once no build or run uses it, through Bazel; russ advised
   against cleaning a live lane's (russ, 2026-10-25).
   [process](/docs/rules/process/bazel-output-bases.md)
+- Run a test only through Bazel
+  (`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a
+  `*_test.py`, `*_test.sh` or test binary directly, nor `pytest` or
+  `python3 -m unittest`; `tools/agents/bash_guard.py` refuses it (Main's ruling
+  in F796, 2026-11-07). [process](/docs/rules/process/no-direct-test-run.md)
 - Keep build and test output out of the context window: lanes run Bazel with
   `--config=agent`, the inner loop tests only changed targets, logs are read by
   grep, a subagent returns a summary (russ, 2026-10-18: "In general both pieces
