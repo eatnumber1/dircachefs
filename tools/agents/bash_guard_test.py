@@ -623,12 +623,38 @@ class MainEntryTest(unittest.TestCase):
         code, err = self.run_main(json.dumps(hook(GATE + "test //x")))
         self.assertEqual((code, err), (0, ""))
 
-    def test_malformed_input_exits_0_with_one_line(self):
-        for text in ("", "not json", "[1]", "null"):
+    CONTRACT = ("hook input unreadable: the harness's PreToolUse contract "
+                "changed; see tools/agents/bash_guard.py main")
+
+    def test_malformed_input_is_refused_naming_the_cause(self):
+        # Unreadable input means the harness changed its contract, and then
+        # every guard is silently off (Main, F813): fail closed, loudly.
+        for text in ("", "not json", "[1]", "null", "\xff"):
             with self.subTest(text=text):
                 code, err = self.run_main(text)
-                self.assertEqual(code, 0)
+                self.assertEqual(code, 2)
+                self.assertIn(self.CONTRACT, err)
                 self.assertLessEqual(len(err.splitlines()), 1)
+
+    def test_input_that_cannot_be_read_is_refused_too(self):
+        class Broken(io.StringIO):
+            def read(self, *args):
+                raise OSError("closed")
+
+        err = io.StringIO()
+        code = bash_guard.main(Broken(), err, {"HOME": HOME})
+        self.assertEqual(code, 2)
+        self.assertIn(self.CONTRACT, err.getvalue())
+
+    def test_a_guard_that_raises_refuses_naming_the_cause(self):
+        err = io.StringIO()
+        with mock.patch.object(bash_guard, "decide",
+                               side_effect=RuntimeError("boom")):
+            code = bash_guard.main(io.StringIO(json.dumps(hook("ls"))), err,
+                                   {"CLAUDE_PROJECT_DIR": LANE, "HOME": HOME})
+        self.assertEqual(code, 2)
+        self.assertIn("RuntimeError", err.getvalue())
+        self.assertIn("boom", err.getvalue())
 
     def test_no_project_directory_in_the_environment_is_allowed(self):
         err = io.StringIO()
