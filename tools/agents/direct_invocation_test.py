@@ -42,6 +42,10 @@ NO_OP = {
         [], {2},
         "reads the hook on stdin and rejects --help; with empty stdin it "
         "has no answer and fails closed, which is exit 2"),
+    "bash_guard.py": (
+        [], {2},
+        "reads the hook on stdin and rejects --help; with empty stdin it "
+        "has no answer and fails closed, which is exit 2 (F813)"),
 }
 
 
