@@ -1876,13 +1876,13 @@ is current by then, and `LAG_SETTLE_SECONDS` (120) is at least twice the lag of
 the one live sample, 9 s (2026-11-09; `LAG_SEEN_SECONDS`). The second
 assumption is that the wall clock tracks real time: a forward step longer than
 `LAG_SETTLE_SECONDS` less the Console's lag (a difference of at least half of
-it, on the model's assumption that the lag is at most half) would confirm a
-reading too soon, and followups row F794 closes it before
-`LAG_SETTLE_MEASURED` is set. While
+it, on the assumption, untested against the real Console, that the lag is at
+most half) would confirm a reading too soon, and followups row F794 closes
+it before `LAG_SETTLE_MEASURED` is set. While
 `api_credit.LAG_SETTLE_MEASURED` is
 `None`, `api_credit.admissible` refuses every charged `api/` request ("api/ is
 closed") unless the empty file `ledger.jsonl.measuring` exists, which is
-made for the one measurement run and removed after it (the refusal says
+made for a measurement run and removed after it (the refusal says
 how; a marker over four hours old, dated in the future, a symlink or a hard
 link no longer counts, and `LAG_SETTLE_MEASURED` must be a real
 `YYYY-MM-DD` date). An audit inside the settle time is `busy`,

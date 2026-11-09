@@ -54,8 +54,8 @@ CENT = api_credit.CENT_MICRO
 # value is run by LiveValueTest.
 MODEL_SETTLE = 1800
 # The Console shows all spend older than this many seconds: half of the
-# settle time, the headroom api_credit.py states for its one assumption
-# about the Console.
+# settle time, the lag the contract is run at; 2 * LAG_SETTLE_SECONDS is
+# run by the overdraw test.
 LAG_SECONDS = MODEL_SETTLE // 2
 # Each sequence does more than before (requests left in flight, orphans), so
 # there are fewer of them to keep the test inside its timeout.
@@ -291,9 +291,9 @@ def stale(seed, lag_seconds):
 
 
 class LiveValueTest(unittest.TestCase):
-    """Property 1 at the live LAG_SETTLE_SECONDS, with a Console that lags
-    by half of it, so the model does not run only at a patched scale
-    (followups row F794)."""
+    """The true balance never goes below zero at the live
+    LAG_SETTLE_SECONDS, with a Console that lags by half of it, so the model
+    does not run only at a patched scale."""
 
     SEQUENCES = 30
 

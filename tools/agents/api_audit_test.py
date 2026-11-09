@@ -33,7 +33,8 @@ class AuditCase(unittest.TestCase):
 
     def setUp(self):
         # These scenarios are laid out on a half-hour scale; the live value
-        # (LAG_SETTLE_SECONDS) is pinned by LagMeasurementTest in api_credit_test.
+        # (LAG_SETTLE_SECONDS) is pinned by LagMeasurementTest in
+        # api_credit_test.
         patcher = mock.patch.object(api_credit, "LAG_SETTLE_SECONDS", 1800)
         patcher.start()
         self.addCleanup(patcher.stop)

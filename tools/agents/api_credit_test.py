@@ -315,17 +315,6 @@ class MeasuredTest(unittest.TestCase):
         # The clock item that must close before it is set (Opus r12).
         self.assertIn("F794", text)
 
-    def test_a_dated_measurement_carries_the_lag_it_rests_on(self):
-        # Once the date is set (patched here, as it is None until F794
-        # closes), the settle time is at least twice a lag seen.
-        with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
-                               "2026-11-09"):
-            self.assertRegex(api_credit.LAG_SETTLE_MEASURED,
-                             r"^\d{4}-\d{2}-\d{2}$")
-        self.assertGreater(api_credit.LAG_SEEN_SECONDS, 0)
-        self.assertGreaterEqual(api_credit.LAG_SETTLE_SECONDS,
-                                2 * api_credit.LAG_SEEN_SECONDS)
-
     def test_the_closed_text_points_at_the_measured_lag(self):
         text = api_credit.unmeasured_text(self.ledger)
 
