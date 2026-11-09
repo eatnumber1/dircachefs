@@ -237,13 +237,15 @@ def status_why(returncode):
     return "exited with status %d" % returncode
 
 
-def run_git(lane_dir, log_path, mode, *args):
+def run_git(lane_dir, log_path, mode, *args, quiet=False):
     """One git command of a step, in the lane, its command line and its
-    output (both streams) in the step's log."""
+    output (both streams) in the step's log; with `quiet` only the command
+    line and stderr (the stdout is a file's text, not a log)."""
     result = subprocess.run(["git", *args], cwd=lane_dir, capture_output=True,
                             text=True, check=False)
     with open(log_path, mode, encoding="utf-8") as log:
-        log.write("$ git %s\n%s%s" % (" ".join(args), result.stdout,
+        log.write("$ git %s\n%s%s" % (" ".join(args),
+                                      "" if quiet else result.stdout,
                                       result.stderr))
     return result
 
@@ -379,29 +381,64 @@ def row_ids(text):
     return [line.split("\t")[0] for line in text.splitlines()[1:] if line]
 
 
+def followups_at(number, name, lane_dir, log_path, rev):
+    """The text of FOLLOWUPS at `rev`, None when `rev` has no such file; a git
+    failure is a StepFailed (docs/rules/process/fail-no-answer.md). The log
+    holds the command lines, not the ledger."""
+    listed = run_git(lane_dir, log_path, "a", "ls-tree", "--name-only", rev,
+                     "--", FOLLOWUPS)
+    if listed.returncode != 0:
+        raise StepFailed(number, name, "git ls-tree %s failed: %s" % (
+            rev, listed.stderr.strip() or status_why(listed.returncode)),
+                         log_path)
+    if not listed.stdout.strip():
+        return None
+    shown = run_git(lane_dir, log_path, "a", "show", "%s:%s" % (rev, FOLLOWUPS),
+                    quiet=True)
+    if shown.returncode != 0:
+        raise StepFailed(number, name, "git show %s:%s failed: %s" % (
+            rev, FOLLOWUPS,
+            shown.stderr.strip() or status_why(shown.returncode)), log_path)
+    return shown.stdout
+
+
 def followups_ids_problem(number, name, lane_dir, log_path, env):
     """Why the followups rows of HEAD may not merge, or None (F524): an id on
     two rows, or a new row (an id origin/main does not have) whose number
     `dashboard_lanes.py f-number allocate` did not issue. Most authors took
-    main's maximum plus one, and F750 was claimed three times. The register
-    is f_numbers.issued, a file of this host's dashboard, so repo_shape,
-    which runs in a sandbox, cannot read it: land is where it is checked."""
-    texts = []
-    for rev in ("origin/main", "HEAD"):
-        out = run_git(lane_dir, log_path, "a", "show", "%s:%s" % (rev,
-                                                                  FOLLOWUPS))
-        texts.append(out.stdout if out.returncode == 0 else "")
-    old, new = row_ids(texts[0]), row_ids(texts[1])
+    main's maximum plus one. The register is f_numbers.issued, a file of this
+    host's dashboard, so repo_shape, which runs in a sandbox, cannot read it:
+    land is where it is checked."""
+    old_text = followups_at(number, name, lane_dir, log_path, "origin/main")
+    new_text = followups_at(number, name, lane_dir, log_path, "HEAD")
+    if new_text is None:
+        if old_text is not None:
+            return "the branch deletes %s, which origin/main has" % FOLLOWUPS
+        return None
+    old, new = row_ids(old_text or ""), row_ids(new_text)
     for row in sorted(set(new), key=new.index):
         if new.count(row) > 1:
             return ("%s is on two rows of %s: two branches took the same "
                     "number; re-allocate the later one with `python3 -I "
                     "tools/agents/dashboard_lanes.py f-number allocate TEXT` "
                     "and renumber its row" % (row, FOLLOWUPS))
-    issued = {"F%d" % n for n in dashboard_lanes.issued_f_numbers(env)}
+    added = [row for row in new if row not in old]
+    if not added:
+        return None
+    register = env.path(dashboard_lanes.F_ISSUED)
+    if not os.path.exists(register):
+        return ("the register of issued numbers, %s, is missing: %s is a new "
+                "row of %s, and land cannot say whether `python3 -I tools/"
+                "agents/dashboard_lanes.py f-number allocate TEXT` issued it"
+                % (register, added[0], FOLLOWUPS))
+    try:
+        issued = {"F%d" % n for n in dashboard_lanes.issued_f_numbers(env)}
+    except OSError as error:
+        return "the register of issued numbers, %s, cannot be read: %s" % (
+            register, error)
     issued |= {"F%d" % n for n in dashboard_lanes.F_SEEDED}
-    for row in new:
-        if row not in old and row not in issued:
+    for row in added:
+        if row not in issued:
             return ("%s of %s was not issued by `python3 -I tools/agents/"
                     "dashboard_lanes.py f-number allocate TEXT`: take a "
                     "number from it, not main's maximum plus one, and "
@@ -409,7 +446,7 @@ def followups_ids_problem(number, name, lane_dir, log_path, env):
     return None
 
 
-def run_ancestor(number, name, lane_dir, log_path, branch, env=None):
+def run_ancestor(number, name, lane_dir, log_path, branch, env):
     """Step 1: branch checked out, origin fetched, then origin/main an ancestor
     of HEAD and the tree clean (`git status --porcelain` empty). A tree that is
     not clean is refused. A main that moved is MainMoved: land answers it with
@@ -452,10 +489,9 @@ def run_ancestor(number, name, lane_dir, log_path, branch, env=None):
     if result.returncode != 0:
         raise StepFailed(number, name, "git merge-base failed: %s"
                          % result.stderr.strip(), log_path)
-    if env is not None:
-        problem = followups_ids_problem(number, name, lane_dir, log_path, env)
-        if problem is not None:
-            raise StepFailed(number, name, problem, log_path)
+    problem = followups_ids_problem(number, name, lane_dir, log_path, env)
+    if problem is not None:
+        raise StepFailed(number, name, problem, log_path)
 
 
 def git_out(number, name, lane_dir, log_path, *args):

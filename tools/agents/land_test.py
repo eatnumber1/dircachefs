@@ -373,11 +373,11 @@ class LandTest(LandFixture):
         would; every other git command is the real one."""
         real = land.run_git
 
-        def run_git(lane_dir, log_path, mode, *args):
+        def run_git(lane_dir, log_path, mode, *args, **kwargs):
             if args[:1] == ("show",) and args[1].startswith(rev + ":"):
-                done = real(lane_dir, log_path, mode, "show", "no-such-rev:x")
-                return done
-            return real(lane_dir, log_path, mode, *args)
+                return real(lane_dir, log_path, mode, "show", "no-such-rev:x",
+                            **kwargs)
+            return real(lane_dir, log_path, mode, *args, **kwargs)
         patch = mock.patch.object(land, "run_git", run_git)
         patch.start()
         self.addCleanup(patch.stop)
@@ -405,7 +405,8 @@ class LandTest(LandFixture):
         self.assertNotIn("was not issued", err)
 
     def test_a_branch_that_deletes_the_followups_file_is_refused(self):
-        self.followup_rows(["F5"], [])
+        self.followup_rows(["F5"], ["F6"])
+        self.issue("F6")
         git(self.lane, "rm", "-q", "docs/plan/followups.tsv")
         git(self.lane, "commit", "-q", "-m", "1.4: delete the ledger")
         self.review_both()

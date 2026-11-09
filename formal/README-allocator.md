@@ -16,7 +16,7 @@ The implementation read for this model is the lane's base `16a026d4`
 | Whole `Allocate`, `Drain`, `AddUnrelated` commands | `main:2576-2584` holds the same lock for both subcommands |
 | `Taken`, `Maximum` | `f_number_max:2293-2308`, maximum of issued, main metadata, queue tokens, last-brief tokens, main/lane branch labels, and zero |
 | `issued` | `issued_f_numbers:2244-2250`, logical contents of `f_numbers.issued` |
-| `Allocate` | `f_number:2324-2345`, append/close issued **before** queueing and returning `max+1` |
+| `Allocate` | `f_number:2324-2345`, append/close issued and return `max+1`; the model still also queues the number, which the code no longer does (F524, Left) |
 | `queued`, `unrelated` | `clerk_items:2168-2174`, `clerk_add:2177-2188`; non-F text still makes the queue nonempty |
 | `Drain`, `EmptyDrain`, `lastBrief` | `clerk_drain:2191-2209`; a nonempty drain replaces the saved brief and empties the queue; an empty drain changes nothing |
 | `rows`, `SeedSubjects` | `merged_f_numbers:2253-2271`: followups **row IDs**, not all table text; merged step-subject labels, not arbitrary mentions |

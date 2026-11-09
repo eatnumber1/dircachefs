@@ -309,18 +309,19 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   `lanes/lane-*` (a lane directory with no `.git` is skipped; a lane whose
   git fails refuses to allocate). In the same locked call it records the
   number in `f_numbers.issued`, so a number stays taken for good. It queues
-  no clerk item: the row lands with the author's branch, `land` refuses a new
-  followups row whose number is not in `f_numbers.issued` or that is on two
-  rows (F524; the register is a file of this host's dashboard, which
-  repo_shape, running in a sandbox, cannot read), and `clerk-queue drain`
-  skips an old `add row F<n>` item whose id main has.
-  The register stays a file of this host's dashboard, not of the repository:
-  recording each issue in the repo would need a land per number, and every
-  lane runs on this host. Its outcome is in the repo (unique ids, which
-  repo_shape checks); a second host would need the repo route. A git
-  failure of the main repository refuses to allocate. Empty text or a
-  flag-looking word is a usage error. Briefs and workers take F numbers
-  only from this command.
+  no clerk item: the row lands with the author's branch, and `land` refuses
+  a new followups row whose number is not in `f_numbers.issued` (a missing or
+  unreadable register is a refusal that names it) or that is on two rows
+  (F524). The register is a file of this host's dashboard, not of the
+  repository: recording each issue in the repo would need a land per number,
+  every lane runs on this host, and repo_shape, running in a sandbox, cannot
+  read it, so land is where it is checked. A second host would need the repo
+  route. `clerk-queue drain` skips, and when nothing else is queued silently
+  removes, an old `add row F<n>` item whose id main has. A git failure of
+  the main repository refuses to allocate. Empty text or a flag-looking word
+  is a usage error. Briefs and workers take F numbers only from this
+  command. The check is of the host's register, not of who was issued which
+  number: the TEXT is not kept (F524, Left).
 - `f-number check F<n>`: prints `issued` when the number is F260 (issued by
   hand before the file existed), is in
   `f_numbers.issued`, a followups row on main or a commit subject on main,
