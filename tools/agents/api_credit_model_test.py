@@ -53,6 +53,7 @@ CENT = api_credit.CENT_MICRO
 # The Console shows all spend older than this many seconds: half of
 # LAG_SETTLE_SECONDS, the headroom api_credit.py states for its one
 # assumption about the Console.
+api_credit.LAG_SETTLE_SECONDS = 1800  # the scale the world's steps are on
 LAG_SECONDS = api_credit.LAG_SETTLE_SECONDS // 2
 # Each sequence does more than before (requests left in flight, orphans), so
 # there are fewer of them to keep the test inside its timeout.

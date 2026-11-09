@@ -6,6 +6,7 @@ import datetime
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import api_audit
 import api_credit
@@ -31,6 +32,11 @@ def at(minute):
 class AuditCase(unittest.TestCase):
 
     def setUp(self):
+        # These scenarios are laid out on a half-hour scale; the live value
+        # (LAG_SETTLE_SECONDS) is pinned by LagMeasurementTest.
+        patcher = mock.patch.object(api_credit, "LAG_SETTLE_SECONDS", 1800)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")

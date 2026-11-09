@@ -1872,10 +1872,11 @@ past it, "run limit"), and the ledger may hold at most
 (refusal "unread limit"). A reading confirms only when the ledger has been
 still for `api_credit.LAG_SETTLE_SECONDS` (no cost or reservation that
 recent, none in flight, no orphan): the first assumption is that the Console
-is current by then, and `LAG_SETTLE_SECONDS` is provisional until it is
-measured against live readings. The second assumption is that the wall
-clock tracks real time: a forward step longer than `LAG_SETTLE_SECONDS`
-less the Console's lag would confirm a reading too soon, and followups row
+is current by then, and `LAG_SETTLE_SECONDS` (120) is twice the lag of the one
+live sample, 9 s (2026-11-09; `LAG_SEEN_SECONDS`). The second assumption is
+that the wall clock tracks real time: a forward step longer than
+`LAG_SETTLE_SECONDS` less the Console's lag (half of it, at the worst measured
+lag) would confirm a reading too soon, and followups row
 F794 closes it before `LAG_SETTLE_MEASURED` is set. While
 `api_credit.LAG_SETTLE_MEASURED` is
 `None`, `api_credit.admissible` refuses every charged `api/` request ("api/ is

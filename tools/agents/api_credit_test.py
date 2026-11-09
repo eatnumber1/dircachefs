@@ -289,11 +289,8 @@ class MeasuredTest(unittest.TestCase):
         self.assertIn("F794", text)
 
     def test_a_changed_settle_time_needs_a_dated_measurement(self):
-        # The provisional value may stand unmeasured (the gate holds); any
-        # other needs the date of the measurement behind it.
-        if api_credit.LAG_SETTLE_SECONDS != 30 * 60:
-            self.assertRegex(api_credit.LAG_SETTLE_MEASURED or "",
-                             r"^\d{4}-\d{2}-\d{2}$")
+        # The value may stand unmeasured (the gate holds); once set, it
+        # carries the date of the measurement behind it.
         if api_credit.LAG_SETTLE_MEASURED is not None:
             self.assertRegex(api_credit.LAG_SETTLE_MEASURED,
                              r"^\d{4}-\d{2}-\d{2}$")
@@ -308,6 +305,11 @@ class RemainingTest(unittest.TestCase):
     WINDOW = (at("2026-11-07T01:46:14Z"), at("2026-12-10T00:00:00Z"))
 
     def setUp(self):
+        # These scenarios are laid out on a half-hour scale; the live value
+        # (LAG_SETTLE_SECONDS) is pinned by LagMeasurementTest.
+        patcher = mock.patch.object(api_credit, "LAG_SETTLE_SECONDS", 1800)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")

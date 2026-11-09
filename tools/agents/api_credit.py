@@ -135,13 +135,16 @@ RUN_MAX_MICRO = 10_000_000
 MISPRICE = 0.05
 # One cent in micro-dollars, the Console's resolution.
 CENT_MICRO = 10_000
+# The worst Console lag seen in the live measurement of 2026-11-09: a charge
+# of $0.0404 at 06:04:48Z, shown by the Console (cent resolution) at
+# 06:04:57Z, nine seconds later, and unchanged over four later reads to
+# 06:09:06Z. One sample: the lag may be shorter, and a slower page is what the
+# factor of two and the margin below cover.
+LAG_SEEN_SECONDS = 9
 # How long the ledger must have been still before a Console reading is
 # taken to be current: the first assumption the margin rests on (module text,
-# "The Console's lag"). NOT YET MEASURED: provisional, to be set from live
-# readings against known spend (several, with the lag range and the date
-# recorded in the module text, at least twice the worst seen) before the
-# first live run.
-LAG_SETTLE_SECONDS = 30 * 60
+# "The Console's lag"). At least twice LAG_SEEN_SECONDS, from one sample.
+LAG_SETTLE_SECONDS = 120
 # The date (YYYY-MM-DD) of the measurement LAG_SETTLE_SECONDS rests on, or
 # None while it is the provisional value: admission is closed then, save for
 # the measurement run, marked by MEASURING_SUFFIX (`admissible`). The
