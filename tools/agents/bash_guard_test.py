@@ -397,12 +397,29 @@ class AllowedTest(unittest.TestCase):
         self.assertNotEqual(moments, [])
         self.assertEqual(moments, bash_guard.checklist_moments(hook("kill 1")))
 
-    def test_input_without_a_command_is_allowed(self):
-        self.assertEqual(bash_guard.decide({"tool_name": "Bash"}, LANE, HOME,
+    def test_a_command_tool_without_a_command_is_refused(self):
+        # The harness changed its PreToolUse contract if a Bash call has
+        # no command string (Opus r1 on F813): every guard would be off.
+        for tool in bash_guard.COMMAND_TOOLS:
+            for tool_input in (None, {}, {"command": 3}, {"command": None},
+                               "ls", ["ls"]):
+                with self.subTest(tool=tool, tool_input=tool_input):
+                    refusals = bash_guard.decide(
+                        {"tool_name": tool, "tool_input": tool_input}, LANE,
+                        HOME, lambda path: True)
+                    self.assertEqual(len(refusals), 1)
+                    self.assertIn("PreToolUse contract changed",
+                                  refusals[0].message)
+            with self.subTest(tool=tool, tool_input="absent"):
+                self.assertEqual(len(bash_guard.decide(
+                    {"tool_name": tool}, LANE, HOME, lambda path: True)), 1)
+
+    def test_a_tool_that_is_not_a_command_tool_is_allowed_without_one(self):
+        self.assertEqual(bash_guard.decide(
+            {"tool_name": "Read", "tool_input": {"file_path": "/x"}}, LANE,
+            HOME, lambda path: True), [])
+        self.assertEqual(bash_guard.decide({"tool_name": "Read"}, LANE, HOME,
                                            lambda path: True), [])
-        self.assertEqual(bash_guard.decide({"tool_name": "Bash",
-                                            "tool_input": {"command": 3}},
-                                           LANE, HOME, lambda path: True), [])
 
 
 class MainCheckoutTest(unittest.TestCase):
@@ -629,12 +646,32 @@ class MainEntryTest(unittest.TestCase):
     def test_malformed_input_is_refused_naming_the_cause(self):
         # Unreadable input means the harness changed its contract, and then
         # every guard is silently off (Main, F813): fail closed, loudly.
-        for text in ("", "not json", "[1]", "null", "\xff"):
+        for text in ("", "not json", "[1]", "null"):
             with self.subTest(text=text):
                 code, err = self.run_main(text)
                 self.assertEqual(code, 2)
                 self.assertIn(self.CONTRACT, err)
                 self.assertLessEqual(len(err.splitlines()), 1)
+
+    def test_undecodable_input_is_refused_naming_the_cause(self):
+        stdin = io.TextIOWrapper(io.BytesIO(b"\xff"), encoding="utf-8")
+        err = io.StringIO()
+        code = bash_guard.main(stdin, err, {"HOME": HOME})
+        self.assertEqual(code, 2)
+        self.assertIn(self.CONTRACT, err.getvalue())
+
+    def test_input_nested_past_the_recursion_limit_is_refused(self):
+        code, err = self.run_main("[" * 100000)
+        self.assertEqual(code, 2)
+        self.assertIn(self.CONTRACT, err)
+
+    def test_input_too_large_to_hold_is_refused(self):
+        err = io.StringIO()
+        with mock.patch.object(bash_guard.json, "load",
+                               side_effect=MemoryError()):
+            code = bash_guard.main(io.StringIO("{}"), err, {"HOME": HOME})
+        self.assertEqual(code, 2)
+        self.assertIn(self.CONTRACT, err.getvalue())
 
     def test_input_that_cannot_be_read_is_refused_too(self):
         class Broken(io.StringIO):
@@ -815,6 +852,34 @@ class RealDocsTest(unittest.TestCase):
                     if tool in re.split(r"[|,]", g["matcher"])
                     for h in g["hooks"]]
                 self.assertTrue([c for c in commands if "bash_guard.py" in c])
+
+    def test_the_hook_blocks_the_call_when_it_fails(self):
+        # onFailure "block" (the hooks reference, "Block the action when a
+        # hook fails"): without it an import failure, python3 not starting
+        # or a timeout lets the command run (Opus r1 on F813).
+        groups = json.loads(self.read(".claude", "settings.json"))[
+            "hooks"]["PreToolUse"]
+        ours = [h for g in groups for h in g["hooks"]
+                if "bash_guard.py" in h["command"]]
+        self.assertEqual(len(ours), 1)
+        self.assertEqual(ours[0].get("onFailure"), "block")
+
+
+class EntryPointTest(unittest.TestCase):
+    """The program settings.json runs, `python3 -I bash_guard.py`."""
+
+    def run_program(self, stdin):
+        script = os.path.join(
+            os.path.dirname(os.path.abspath(bash_guard.__file__)),
+            "bash_guard.py")
+        return subprocess.run([sys.executable, "-I", script], input=stdin,
+                              capture_output=True, text=True, check=False,
+                              env={"HOME": HOME}, timeout=60)
+
+    def test_deeply_nested_input_exits_2_not_with_a_traceback(self):
+        done = self.run_program("[" * 100000)
+        self.assertEqual(done.returncode, 2)
+        self.assertNotIn("Traceback", done.stderr)
 
 
 def main():
