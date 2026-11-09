@@ -712,20 +712,57 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
 - **12.16a** `formal/Ideal.tla` and the refinement mapping, before 25.10a and
   without the FUSE-client model (12.18b is merged and is needed only by
   12.16b; the kernel's caches are 12.20, which follows this step). Slices:
-  - a1: rename, the hardest guard, plus the expected-red config
-    `formal/limitations/atomicity_eagain.cfg` and a TLC test that expects its
-    counterexample (with its length). Red today because `dcfs.tla` lets
-    unlink, rename and readdir reply EAGAIN after bounded retries and the
-    ideal outcomes have no EAGAIN; 25.10a removes the branches, retires the
-    config into the model and turns the property green. First action: show the
-    red config reachable under the current `Procs` and `MC_*` bounds, adding
-    the smallest config that reaches it. If russ declines expected-red
-    configs on main, a1 lands on a branch with 25.10a as red then green
-    commits.
+  - a0: the reading-reference pin, the Lem definitions per operation and
+    a proposed interface:
+    `docs/plan/notes/ideal-tla-sources-2026-11-09.md` (fact-checked). Its
+    section 5 had an Opus 5.5 design review (2026-11-09, GO WITH CHANGES,
+    findings in `docs/plan/review-findings.tsv` under 12.16a, round 1),
+    which sets the design the slices below build, where it differs from
+    the note:
+    - `Ideal.tla` has Call, Linearize and Return actions with per-process
+      pending state and at most a history flag per process, no prophecy
+      variable. Mutations linearize at their backing syscall step, reads at
+      their read step (lookup's, getattr's and readdir's backing reads),
+      not at the reply.
+    - The ideal spec allows every errno the backing can return on that
+      path (EIO, ENAMETOOLONG, ENOSPC among them: `RNProbeFails`,
+      `LongNames`); no operation is "never an error" (`docs/style.md`
+      1.12).
+    - Every step of `dcfs.tla` maps: attribute changes, a rename as an
+      attribute change of its directories, writes, and reads that change
+      nothing (stutter) get Ideal actions or are named as stutters.
+    - Named limitations, not silent gaps: `FCRecFailed` (EEXIST after a
+      create that succeeded), readdirplus's two reads (mapped to one
+      Readdir, without "."'s attributes), and EREFUSED.
+    - Cut from the state: nlink, attributes over every object, a backing
+      flavour constant, permissions (dcfs runs with `default_permissions`
+      as root). Two flat directories, D and E. The open flags start at
+      O_CREAT and O_EXCL (a3); the other flags dcfs passes through, which
+      russ's 2026-10-17 ruling below puts in the operation set, come in
+      their own slice (a4), so the design review's cut of the flag set is
+      a cut of a3's state, not of the step. RENAME_NOREPLACE and
+      RENAME_EXCHANGE are in; agreement with SibylFS (12.16b) is at flags
+      0 only. Readdir keeps
+      SibylFS's weak listing. EINTR only from a call that has not
+      linearized.
+  - a1: the skeleton (Call, Linearize, Return, the view) and rename, the
+    hardest guard. Rename no longer replies EAGAIN (P6-S1: it waits and
+    resolves again), so the expected-red config does not go here.
   - a2: unlink, create, mkdir, link, setattr. Prerequisite: a1.
   - a3: lookup, getattr, readdir (weak: entries added or removed during a
-    readdir may appear or not, so 22.7 needs no amendment), open flags, sync
-    kinds. Prerequisite: a1.
+    readdir may appear or not, so 22.7 needs no amendment), sync kinds.
+    Prerequisite: a1. With readdir, the expected-red config
+    `formal/limitations/atomicity_eagain.cfg` and a TLC test that expects
+    its counterexample (with its length): readdir still replies EAGAIN
+    after a second populate attempt, which no Ideal action allows (row
+    F818 removes it, model first; it then retires the config into the
+    model). The smallest config the design review proposes: one name, two
+    slots, readdir against a rename or a prune, the kernel's lock, one
+    mutation. If F818 has merged first, a3 shows the property green and
+    adds no red config.
+  - a4: open's other flags as a client observes them (23.12's inventory:
+    `O_NOATIME`'s owner rule and access-time effect, `O_APPEND`, `O_TRUNC`,
+    `O_NOFOLLOW`...), each with its allowed outcomes. Prerequisite: a3.
   Prerequisite: the reading-reference pin of SibylFS's Lem definitions.
   Out of scope: atomicity of a composite syscall (LOOKUP then UNLINK under the
   inode lock), which 12.16b and 12.20 cover. Milestone M1.
