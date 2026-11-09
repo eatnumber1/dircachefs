@@ -1620,7 +1620,9 @@ suffix at most), or of a model that holds `deciding` for every slice
 (tests, errors, facts, evidence) in `docs/plan/slice-screen.tsv` on main,
 stands for the tree (`bar_problem`): on any path, protocol steps included.
 Only the MERGEs after the reviewer's last FIX or BLOCK count; a NITS-FIXED
-counts as the MERGE it reviewed, not as its own model's review. A table that
+counts as the MERGE it reviewed, not as its own model's review, and passes
+the NITS-FIXED check at every level but for a carried one (`rebased_from`,
+F821). A table that
 cannot be read or names a model and slice twice is no answer. The style and
 fact-check roles are not deciding reviews and are not held.
 

@@ -29,3 +29,7 @@ Where nothing is measured, the strongest setup applies." Slice scoring is
 `tools/agents/slice_score.py`. A rule or tool that sets a lighter setup by
 path without that measurement conflicts with this one; row F741 in
 `docs/plan/followups.tsv` lists them until each is changed.
+
+The dcfs-reviewer round on every step is checked by
+[one review bar](/docs/rules/process/one-review-bar.md) (`review_verdict`,
+row F744).

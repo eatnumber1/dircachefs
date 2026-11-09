@@ -630,6 +630,10 @@ Where nothing is measured, the strongest setup applies." Slice scoring is
 path without that measurement conflicts with this one; row F741 in
 `docs/plan/followups.tsv` lists them until each is changed.
 
+The dcfs-reviewer round on every step is checked by
+[one review bar](/docs/rules/process/one-review-bar.md) (`review_verdict`,
+row F744).
+
 ## Running tests
 
 - Run Bazel with access to `/dev/kvm`. The login session has the `kvm` group
@@ -852,16 +856,17 @@ from the orchestrator on 2026-10-31).
   or BLOCK on the tree count (a BLOCK resets like a FIX). A NITS-FIXED counts as
   the MERGE it reviewed, never as its own model's review, since fixing the nits
   of a review is not a review. Each NITS-FIXED of the tree, at every level,
-  passes the NITS-FIXED check. A table it cannot read, one that names a model
-  and slice twice, or a failing git is no answer. Opus keeps the seat that no
-  screen has measured, and the table is not read for an Opus id; a rule change,
-  not a table row, would replace that seat. The rule replaces
+  passes the NITS-FIXED check, except one carried by a rebase
+  (`rebased_from`), which is not checked (F821). A table it cannot read, one that
+  names a model and slice twice, or a failing git is no answer. Opus keeps the
+  seat that no screen has measured, and the table is not read for an Opus id; a
+  rule change, not a table row, would replace that seat. The rule replaces
   `deepseek-deciding-role`, `kimi-deciding-role` and `SENSITIVE_PATHS` (Main
   relaying russ, 2026-11-07). A branch with a DeepSeek or kimi MERGE as its
   deciding round is refused now.
 
-  The table is written by the slice scorer (not yet on main), one row per
-  model and slice, the model being the chain entry with every run of
+  The table is written by the slice scorer (`tools/agents/slice_score.py`; the
+  table itself is not on main yet), one row per model and slice, the model being the chain entry with every run of
   characters outside `[A-Za-z0-9._-]` turned into one `-`; a record holds the
   same string, and a model not recorded in that form has no row. Open until
   Main rules (asked 2026-11-07): the status of a delta round on an earlier

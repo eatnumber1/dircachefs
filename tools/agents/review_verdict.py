@@ -88,7 +88,7 @@ SLICES = ("tests", "errors", "facts", "evidence")
 # claude-opus 5 or later, an effort suffix at most. A longer name that merely
 # contains "opus" is not Opus.
 OPUS = re.compile(r"(max-|agy-)?claude-opus-([5-9]|[1-9][0-9]+)(-[0-9]+)*"
-                  r"(-(low|medium|high|max))?")
+                  r"(-(low|medium|high|xhigh|max))?")
 
 
 class RecordError(Exception):
@@ -795,7 +795,9 @@ def judge(repo, directory, commit, main, seen=frozenset()):
     The verdicts are those of `commit`'s tree. Each role's last round
     decides for it. The tree merges when every role's deciding verdict
     passes (PASSING), the style reviewer's among them (step-review.md: every
-    step's diff is reviewed by dcfs-style-reviewer), every deciding
+    step's diff is reviewed by dcfs-style-reviewer), a dcfs-reviewer round
+    stands on the one review bar (bar_problem: Opus, or a model with
+    status deciding for every slice; one-review-bar.md), every deciding
     NITS-FIXED stands (nits_fixed_problem) and every record carried by a
     rebase still has the patch of a commit whose tree merges. Its trailers
     are each role's first round and its deciding one, by round and then
@@ -882,7 +884,7 @@ def standing_merges(repo, directory, main, role, rounds, commit=None,
     level: against `commit`, the judged tip, when it is given (the first
     level), and against the entry's own commit otherwise (the levels
     below, whose entries were recorded against another commit than the
-    tip). A carried NITS-FIXED is not checked (F746). RecordError when a
+    tip). A carried NITS-FIXED is not checked (F821). RecordError when a
     check fails, or a NITS-FIXED names no commit of the checkout."""
     after = []
     for entry in rounds:

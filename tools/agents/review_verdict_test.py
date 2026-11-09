@@ -611,10 +611,23 @@ class OneBarTest(Repo):
         self.assertIsNone(self.judge()[0])
 
     def test_a_vendor_prefixed_id_is_not_opus_or_deepseek_by_prefix(self):
+        # The model holds every slice under its own name, so only the
+        # prefix keeps it from standing: without the table this would
+        # be refused for the missing table, not for the prefix.
         self.style()
-        self.deciding(model="openrouter-deepseek-v4-pro")
+        self.screen([("openrouter-deepseek-v4-pro", slice_, "deciding")
+                     for slice_ in review_verdict.SLICES])
+        self.deciding(model="deepseek-v4-pro")
 
         self.assertIn("one-review-bar", self.judge()[0])
+
+    def test_a_vendor_prefixed_id_stands_by_its_own_table_rows(self):
+        self.style()
+        self.screen([("openrouter-deepseek-v4-pro", slice_, "deciding")
+                     for slice_ in review_verdict.SLICES])
+        self.deciding(model="openrouter-deepseek-v4-pro")
+
+        self.assertIsNone(self.judge()[0])
 
     def test_a_nits_fixed_naming_an_unknown_commit_is_no_answer(self):
         rounds = [{"verdict": "NITS-FIXED", "reviewed": "f" * 40,
@@ -663,6 +676,7 @@ class OneBarTest(Repo):
 
     def test_a_claude_opus_id_with_an_effort_is_opus(self):
         for model in ("claude-opus-5-5-high", "claude-opus-5-5-low",
+                      "claude-opus-5-5-xhigh", "max-claude-opus-5-5-xhigh",
                       "claude-opus-5"):
             tip = self.step_touching("tools/%s.py" % model)
             self.deciding(commit_id=tip, model=model)
