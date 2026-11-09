@@ -3571,8 +3571,8 @@ class FNumberTest(Fixture):
         self.assertEqual(self.queued(), [])
 
     def test_the_clerk_skips_an_add_row_whose_id_main_has(self):
-        # Brooks, F753: the branch carried its own row and an old item
-        # asked the clerk for it too (F524).
+        # The branch carried its own row and an old item asked the clerk
+        # for it too (F524).
         self.followups("F2")
         for item in ("add row F2: has landed", "add row F9: not yet"):
             dashboard_lanes.main(
@@ -3596,12 +3596,12 @@ class FNumberTest(Fixture):
         self.assertEqual(self.queued(), [])
 
     def test_a_drained_number_stays_taken_until_its_row_is_on_main(self):
+        # An item queued by the old allocate asks the clerk for the row;
+        # the number stays issued while the clerk has not committed it.
         self.followups("F2")
         a = self.f_number("allocate", "one")[0]
-        out, err = io.StringIO(), io.StringIO()
-        dashboard_lanes.main(
-            ["clerk-queue", "drain"], stdin=io.StringIO(""), stdout=out,
-            stderr=err, env=self.env)
+        self.add_item("docs/plan/followups.tsv: add row F3: one")
+        self.assertIn("add row F3", self.drain())
         b = self.f_number("allocate", "two")[0]
         self.assertEqual((a, b), ("F3\n", "F4\n"))
 
@@ -3647,15 +3647,10 @@ class FNumberTest(Fixture):
     def test_two_drains_before_a_clerk_commit_keep_numbers_taken(self):
         self.followups("F2")
         a = self.f_number("allocate", "one")[0]
-        self.assertEqual(self.drain(), "")
+        self.add_item("docs/plan/followups.tsv: add row F3: one")
+        self.assertIn("add row F3", self.drain())
         self.add_item("an unrelated item")
         self.assertNotIn("F3", self.drain())
-        b = self.f_number("allocate", "two")[0]
-        self.assertEqual((a, b), ("F3\n", "F4\n"))
-
-    def test_an_issued_number_stays_taken_after_its_queue_is_gone(self):
-        self.followups("F2")
-        a = self.f_number("allocate", "one")[0]
         b = self.f_number("allocate", "two")[0]
         self.assertEqual((a, b), ("F3\n", "F4\n"))
 

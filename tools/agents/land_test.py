@@ -336,8 +336,8 @@ class LandTest(LandFixture):
               "".join(n + "\n" for n in numbers))
 
     def test_a_new_followups_row_must_have_an_issued_number(self):
-        # F524: most authors took main's maximum plus one, and F750 was
-        # claimed three times. The allocator's file is the register.
+        # F524: most authors took main's maximum plus one. The allocator's
+        # file is the register.
         self.followup_rows(["F5"], ["F6"])
 
         code, _, err = self.land()
@@ -367,6 +367,85 @@ class LandTest(LandFixture):
         self.assertEqual(code, 1)
         self.assertIn("F6 is on two rows", err)
         self.assertEqual(self.ran(), [])
+
+    def fail_show(self, rev):
+        """git show of `rev`:followups.tsv fails, as a damaged repository
+        would; every other git command is the real one."""
+        real = land.run_git
+
+        def run_git(lane_dir, log_path, mode, *args):
+            if args[:1] == ("show",) and args[1].startswith(rev + ":"):
+                done = real(lane_dir, log_path, mode, "show", "no-such-rev:x")
+                return done
+            return real(lane_dir, log_path, mode, *args)
+        patch = mock.patch.object(land, "run_git", run_git)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_failed_git_show_of_head_is_a_refusal_not_no_rows(self):
+        self.followup_rows(["F5"], ["F6"])
+        self.issue("F6")
+        self.fail_show("HEAD")
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed:", err)
+        self.assertIn("git show HEAD", err)
+
+    def test_a_failed_git_show_of_main_is_a_refusal_not_not_issued(self):
+        self.followup_rows(["F5"], ["F6"])
+        self.issue("F6")
+        self.fail_show("origin/main")
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("git show origin/main", err)
+        self.assertNotIn("was not issued", err)
+
+    def test_a_branch_that_deletes_the_followups_file_is_refused(self):
+        self.followup_rows(["F5"], [])
+        git(self.lane, "rm", "-q", "docs/plan/followups.tsv")
+        git(self.lane, "commit", "-q", "-m", "1.4: delete the ledger")
+        self.review_both()
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("followups.tsv", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_missing_register_says_so(self):
+        self.followup_rows(["F5"], ["F6"])
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("f_numbers.issued", err)
+        self.assertIn("register", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_an_unreadable_register_is_a_refusal_not_a_traceback(self):
+        self.followup_rows(["F5"], ["F6"])
+        os.makedirs(os.path.join(self.dashboard, "f_numbers.issued"))
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed:", err)
+        self.assertIn("f_numbers.issued", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_the_ancestor_log_holds_no_copy_of_the_ledger(self):
+        self.followup_rows(["F5"], ["F6"])
+        self.issue("F6")
+
+        self.land()
+
+        with open(os.path.join(self.lane, ".review", "land-ancestor.log"),
+                  encoding="utf-8") as f:
+            self.assertNotIn("2026-11-08", f.read())
 
     def test_a_changed_followups_row_needs_no_issued_number(self):
         self.followup_rows(["F5"], [], edited=["F5"])
