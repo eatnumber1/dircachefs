@@ -1651,7 +1651,8 @@ stopped f2fs answers `syncfs` with 0 (`f2fs_sync_fs`,
 `fs/f2fs/super.c:2139-2140` at v7.3-rc7) and fails every fsync
 (`f2fs_sync_file`, `fs/f2fs/file.c:474-475`, same version), and it is not
 read-only, so the `fstatvfs` guard does not see it. A stopped xfs fails
-`syncfs` itself since v5.17 (2d86293c7075; `xfs_fs_sync_fs`,
+`syncfs` itself since v5.17 (2d86293c7075 and 5679897eb104;
+`xfs_fs_sync_fs`,
 `fs/xfs/xfs_super.c:874-876`, and `xfs_log_force`,
 `fs/xfs/xfs_log.c:2831-2832`, at v7.3-rc7; the guest pins it,
 `test/qemu/guest/kernel_facts_test.cc:ShutDownXfsFactsTest`), so for xfs the

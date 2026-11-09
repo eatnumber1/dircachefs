@@ -1631,7 +1631,8 @@ cc_library(
     data = ["//tools:testutil"],
     # vdc: the ext4 StoppedExt4FactsTest stops, and in the xfs variant the
     # xfs ShutDownXfsFactsTest shuts down (each test skips where vdc is not
-    # its filesystem); a fifth disk would exceed the 4 virtio-mmio devices.
+    # its filesystem). A third disk (vdd) would be a fifth virtio-mmio
+    # device: the four are the vda filler, vdb, vdc and the coverage disk.
     disks = [
         ("vdb", fstype, "320M"),
         ("vdc", "xfs", "320M") if fstype == "xfs" else ("vdc", "ext4", "32M"),

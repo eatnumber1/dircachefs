@@ -1149,35 +1149,39 @@ TEST(ExitFactsTest, AKilledProcessReleasesItsFilesNewestFirst) {
 // fs/ext4/super.c:748, fs/ext4/fsync.c:134-136, fs/ext4/ext4.h:2434-2441.
 // ---------------------------------------------------------------------------
 
-// Whether the block device holds a filesystem whose superblock has `magic` at
-// `offset`: vdc is ext4 in two kernel_facts_test_* variants and xfs in the
-// third (a microvm guest has no device left for a second one), and each test
-// of it skips where vdc is not its filesystem.
-bool DeviceHasMagic(std::string_view device, off_t offset,
-                    std::string_view magic) {
-  absl::StatusOr<FileDescriptor> fd =
-      backing::Openat(DirFd::Cwd(), device, O_RDONLY);
-  if (!fd.ok()) return false;
+// vdc is ext4 in two kernel_facts_test_* variants and xfs in the third (a
+// microvm guest has no device left for a second one). The variant is the
+// filesystem of vdb, where TestTmp() lives: vdc is xfs exactly when vdb is, so
+// a missing or unreadable vdc fails the test that needs it instead of
+// skipping it.
+absl::StatusOr<bool> VariantIsXfs() {
+  ASSIGN_OR_RETURN(struct statfs fs, syscalls::statfs(TestTmp()));
+  return static_cast<uint32_t>(fs.f_type) == XFS_SUPER_MAGIC;
+}
+
+// Fails unless vdc is readable and has `magic` at `offset` of its superblock.
+void ExpectVdcMagic(off_t offset, std::string_view magic) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       backing::Openat(DirFd::Cwd(), "/dev/vdc", O_RDONLY));
   std::string buf(magic.size(), '\0');
-  absl::StatusOr<size_t> n =
-      backing::Pread(*fd, buf.data(), buf.size(), offset);
-  return n.ok() && *n == buf.size() && buf == magic;
+  ASSERT_OK_AND_ASSIGN(size_t n,
+                       backing::Pread(fd, buf.data(), buf.size(), offset));
+  ASSERT_EQ(n, buf.size());
+  ASSERT_EQ(buf, magic);
 }
 
 // The ext4 magic 0xEF53, little-endian, at s_magic: 56 bytes into the
 // superblock, which starts 1024 bytes in.
 constexpr off_t kExt4MagicOffset = 1024 + 56;
 
-bool VdcIsExt4() {
-  return DeviceHasMagic("/dev/vdc", kExt4MagicOffset,
-                        std::string_view("\x53\xEF", 2));
-}
-
 // The ext4 on vdc, mounted, and its root open.
 class StoppedExt4FactsTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    if (!VdcIsExt4()) GTEST_SKIP() << "vdc is not ext4 in this variant";
+    ASSERT_OK_AND_ASSIGN(bool xfs, VariantIsXfs());
+    if (xfs) GTEST_SKIP() << "vdc is xfs in this variant";
+    ASSERT_NO_FATAL_FAILURE(
+        ExpectVdcMagic(kExt4MagicOffset, std::string_view("\x53\xEF", 2)));
     ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
                                            TestTmp(), "/stopped_XXXXXX")));
     ASSERT_THAT(backing::Mount("/dev/vdc", mount_point_, "ext4", 0,
@@ -1234,10 +1238,12 @@ TEST_F(StoppedExt4FactsTest, SyncfsFailsFromLinux6Point13On) {
 // ---------------------------------------------------------------------------
 // A shut-down xfs
 //
-// What a sync point relies on (dcfs/backing.cc:SyncBacking; F752):
+// What a sync point relies on (dcfs/backing.cc:SyncfsMadeDurable; F752):
 // xfs_fs_sync_fs returns xfs_log_force's error (fs/xfs/xfs_super.c:874-876 at
 // v7.3-rc7, 844-846 at v6.18, 783-785 at v6.12; commit 2d86293c7075, "xfs:
-// return errors in xfs_fs_sync_fs", v5.17-rc3), and xfs_log_force answers -EIO
+// return errors in xfs_fs_sync_fs", v5.17-rc3, and 5679897eb104, "vfs: make
+// sync_filesystem return errors from ->sync_fs", v5.17-rc3, which lets syncfs
+// see it), and xfs_log_force answers -EIO
 // once the log is shut down (xlog_is_shutdown, fs/xfs/xfs_log.c:2831-2832 at
 // v7.3-rc7, 2899-2900 at v6.18, 2920-2921 at v6.12; -EIO at its out_error). So
 // syncfs on a shut-down xfs fails on every kernel from 5.17, the floor's 6.12
@@ -1253,9 +1259,9 @@ constexpr char kTestutil[] = "/test/data/testutil";
 class ShutDownXfsFactsTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    if (!DeviceHasMagic("/dev/vdc", 0, "XFSB")) {
-      GTEST_SKIP() << "vdc is not xfs in this variant";
-    }
+    ASSERT_OK_AND_ASSIGN(bool xfs, VariantIsXfs());
+    if (!xfs) GTEST_SKIP() << "vdc is ext4 in this variant";
+    ASSERT_NO_FATAL_FAILURE(ExpectVdcMagic(0, "XFSB"));
     ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
                                            TestTmp(), "/shutdown_XXXXXX")));
     ASSERT_THAT(backing::Mount("/dev/vdc", mount_point_, "xfs", 0, nullptr),
