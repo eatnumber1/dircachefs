@@ -140,6 +140,32 @@ class MarkerByExistenceTest(unittest.TestCase):
                                     datetime.datetime.now().timestamp() - 86400)
 
 
+class CrashTest(unittest.TestCase):
+    """A gate that raises something other than its own refusal fails open
+    (a crashing PreToolUse hook lets the call through), so by default an
+    exception is a failure, not a refusal."""
+
+    def run_gate(self, **options):
+        box = {"bad": False}
+
+        def gate():
+            if box["bad"]:
+                raise TypeError("strptime() argument 1 must be str")
+            return True
+
+        assert_fails_closed(
+            self, gate, lambda: box.update(bad=False),
+            [("a wrong type", lambda: box.update(bad=True))], **options)
+
+    def test_a_crash_is_reported_as_raised_by_default(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.run_gate()
+        self.assertIn("raised TypeError", str(caught.exception))
+
+    def test_a_crash_the_caller_names_as_a_refusal_is_one(self):
+        self.run_gate(refusal=TypeError)
+
+
 class ConstantTest(unittest.TestCase):
     """A constant checked only against None admits every wrong type."""
 
