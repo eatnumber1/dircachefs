@@ -5845,6 +5845,18 @@ bazel run //tools/agents:slice_score -- KEYS RUNS c2n-gemini-4-argon-high \
     --corpus C2n-2026-11-06 --measured 2026-11-06 --evidence NOTE
 ```
 
+With `--stop-now`, it gives the early-failure rule's answer instead
+(F817). It prints one row per tag and slice, `model slice answer why`, and
+exits 3 when any row says `stop`, so a screen driver stops a model by
+program. A screen stops once even every open positive caught would leave
+`recall_lo` under 0.81; an open positive is a unit not yet run, or run with
+no verdict. On corpus-3's 41 positives, four misses stop (37 of 41 proves
+0.7905) and three do not (38 of 41 proves 0.822). A screen also stops once
+it has more false alarms than `alarm_bar` allows, counting only those a
+person confirmed in `--confirmed TSV` (`TAG<TAB>UNIT` per line). An alarm
+not yet adjudicated is listed as one to adjudicate and does not stop the
+screen, since a clean twin often holds a real defect (corpus-2's lesson).
+
 The tests are `//tools/agents:slice_score_test`.
 
 ## site_edit

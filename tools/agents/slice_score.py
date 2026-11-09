@@ -36,6 +36,16 @@ recall bar and the slice's clean answers, at least one, raised no alarm (the
 note's loose twin bar), advisory when the model found at least one keyed
 defect, and refused otherwise. The table and the output give the bounds to
 four decimals.
+
+With --stop-now it answers instead whether each (TAG, slice) screen should
+stop now, by the early-failure rule (F817): "stop" once even every open
+positive caught (a unit not yet run, or run with no verdict) would leave
+recall_lo under the recall bar, or once more alarms than the alarm bar are
+false alarms a person confirmed, as listed in the --confirmed TSV (TAG,
+unit). An alarm not yet confirmed does not stop the screen: a clean twin
+often holds a real defect. It prints one row per (TAG, slice) with the
+answer and why, and exits 3 when any row says stop, so a driver stops by
+program.
 """
 
 import argparse
@@ -79,6 +89,8 @@ class Slice:
     cleans: int = 0
     verdict_fix: int = 0
     unanswered: int = 0
+    open_positives: int = 0
+    false_alarms: int = 0
 
 
 def binomial_cdf(k, n, p):
@@ -150,8 +162,11 @@ def names_defect(findings, row):
                for where, what in findings)
 
 
-def score(keys, runs, tag, err):
-    """Scores TAG's runs against KEYS: a dict of slice name to Slice."""
+def score(keys, runs, tag, err, confirmed=frozenset()):
+    """Scores TAG's runs against KEYS: a dict of slice name to Slice.
+
+    `confirmed` holds the units whose alarm a person ruled false for TAG.
+    """
     with open(keys, encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
     result = {}
@@ -164,6 +179,7 @@ def score(keys, runs, tag, err):
             os.path.join(runs, run, row["unit"], "worker.out"))
         if verdict is None:
             s.unanswered += 1
+            s.open_positives += row["kind"] in ("pos", "real")
         elif row["kind"] in ("pos", "real"):
             s.positives += 1
             s.verdict_fix += verdict != "MERGE"
@@ -172,6 +188,7 @@ def score(keys, runs, tag, err):
             s.cleans += 1
             if verdict != "MERGE":
                 s.alarms += 1
+                s.false_alarms += row["unit"] in confirmed
                 for where, what in findings:
                     print("\t".join((tag, row["slice"], row["unit"], where,
                                      what)), file=err)
@@ -193,6 +210,37 @@ def status(s):
             and s.cleans and s.alarms <= ALARM_BAR):
         return "deciding"
     return "advisory" if s.hits else "refused"
+
+
+def stop_now(s):
+    """("stop" or "go", why) for a screen by the early-failure rule."""
+    best, _ = clopper_pearson(s.hits + s.open_positives,
+                              s.positives + s.open_positives)
+    if best is not None and best < RECALL_BAR:
+        return "stop", (f"recall: at best {s.hits + s.open_positives} of "
+                        f"{s.positives + s.open_positives} proves "
+                        f"{bound(best)}, under {RECALL_BAR}")
+    if s.false_alarms > ALARM_BAR:
+        plural = "" if s.false_alarms == 1 else "s"
+        return "stop", (f"{s.false_alarms} confirmed false alarm{plural}, "
+                        f"over the bar of {ALARM_BAR}")
+    pending = s.alarms - s.false_alarms
+    why = f"recall at best {bound(best) or 'unmeasured'}"
+    if pending:
+        why += f"; {pending} alarm{'' if pending == 1 else 's'} to adjudicate"
+    return "go", why
+
+
+def read_confirmed(path):
+    """The --confirmed TSV's units by tag: TAG<TAB>UNIT per line."""
+    confirmed = {}
+    if path:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                cells = line.rstrip("\n").split("\t")
+                if len(cells) >= 2:
+                    confirmed.setdefault(cells[0], set()).add(cells[1])
+    return confirmed
 
 
 def model_name(entry):
@@ -253,8 +301,26 @@ def main(argv, out=sys.stdout, err=sys.stderr):
     parser.add_argument("--corpus", help="the key the runs were scored on")
     parser.add_argument("--measured", help="the UTC date of the runs")
     parser.add_argument("--evidence", help="the result note of the runs")
+    parser.add_argument("--stop-now", action="store_true",
+                        help="answer whether each screen should stop now")
+    parser.add_argument("--confirmed", metavar="TSV",
+                        help="alarms ruled false: TAG<TAB>UNIT per line")
     args = parser.parse_args(argv)
     keys, runs, tags = args.keys, args.runs, args.tags
+    if args.stop_now:
+        if args.write:
+            parser.error("--stop-now takes no --write")
+        confirmed = read_confirmed(args.confirmed)
+        writer = csv.writer(out, delimiter="\t", lineterminator="\n")
+        writer.writerow(("model", "slice", "answer", "why"))
+        stop = False
+        for tag in tags:
+            for name, s in score(keys, runs, tag, err,
+                                 confirmed.get(tag, frozenset())).items():
+                answer, why = stop_now(s)
+                stop = stop or answer == "stop"
+                writer.writerow((tag, name, answer, why))
+        return 3 if stop else 0
     if args.write:
         needed = (args.entry, args.corpus, args.measured, args.evidence)
         if len(tags) != 1 or not all(needed):
