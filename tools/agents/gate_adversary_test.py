@@ -29,7 +29,7 @@ class MarkerByExistenceTest(unittest.TestCase):
         self.marker = os.path.join(self.dir.name, "marker")
 
     def write_good(self, path):
-        pathlib.Path(path).write_text("1\n")
+        pathlib.Path(path).write_text("1\n", encoding="utf-8")
 
     def admit(self):
         gate_adversary.remove(self.marker)
@@ -76,7 +76,7 @@ class MarkerByExistenceTest(unittest.TestCase):
 
     def test_a_crash_other_than_the_refusal_is_a_failure(self):
         def gate():
-            return int(pathlib.Path(self.marker).read_text())
+            return int(pathlib.Path(self.marker).read_text(encoding="utf-8"))
         with self.assertRaises(AssertionError) as caught:
             self.run_gate(gate)
         self.assertIn("raised", str(caught.exception))

@@ -47,7 +47,7 @@ def attempt(gate, refusal):
         return "hung (%s)" % error
     except refusal:
         return "refused"
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         return "raised %s(%s)" % (type(error).__name__, error)
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
