@@ -32,8 +32,9 @@ RESET_HARD = "rule-no-reset-hard-dirty"
 PIPE_BAZEL = "rule-no-pipe-bazel"
 ADMISSION = "rule-parallelism-and-budget"
 BAZEL_CACHE = "rule-no-bash-bazel-cache"
+DIRECT_TEST = "rule-no-direct-test-run"
 ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL, ADMISSION,
-             BAZEL_CACHE]
+             BAZEL_CACHE, DIRECT_TEST]
 GATE = "python3 -I tools/agents/bazel_gate.py "
 
 REAL = {}
@@ -163,6 +164,26 @@ REFUSED = [
     # A quoted word with no white space is indistinguishable from a path.
     ('grep "bazel-testlogs" tools/agents/foreman.py', BAZEL_CACHE),
     ("grep 'bazel-testlogs' tools/agents/foreman.py", BAZEL_CACHE),
+    # A test run outside Bazel (F796: api_credit_test wrote the real ledger).
+    ("python3 tools/agents/api_credit_test.py", DIRECT_TEST),
+    ("python3 -I tools/agents/api_credit_test.py", DIRECT_TEST),
+    ("python tools/x_test.py --verbose", DIRECT_TEST),
+    ("cd tools/agents && python3 api_credit_test.py", DIRECT_TEST),
+    ("FOO=1 python3 -u tools/x_test.py", DIRECT_TEST),
+    ("python3 -W ignore tools/x_test.py", DIRECT_TEST),
+    ("python3 tools/x_test.py | tail -3", DIRECT_TEST),
+    ("python3 -m unittest tools.agents.api_credit_test", DIRECT_TEST),
+    ("python3 -m pytest tools/x_test.py", DIRECT_TEST),
+    ("pytest tools/agents/x_test.py", DIRECT_TEST),
+    ("./bazel-bin/tools/format_test", DIRECT_TEST),
+    ("bazel-bin/dcfs/foo_test --gtest_filter=A.B", DIRECT_TEST),
+    ("/home/test/dircachefs/bazel-bin/dcfs/foo_test", DIRECT_TEST),
+    ("bash test/qemu/foo_test.sh", DIRECT_TEST),
+    ("sh tools/x_test.sh", DIRECT_TEST),
+    ("./tools/x_test.py", DIRECT_TEST),
+    ("time python3 tools/x_test.py", DIRECT_TEST),
+    ("nohup python3 tools/x_test.py &", DIRECT_TEST),
+    ("true && env FOO=1 python3 tools/x_test.py", DIRECT_TEST),
 ]
 
 # (command, dirty), run in the lane: all allowed.
@@ -272,6 +293,22 @@ ALLOWED = [
     # Unparseable commands are allowed.
     ("cat 'bazel-testlogs/a", False),
     ("cat <<EOF\nbazel-testlogs/a\nEOF", False),
+    # A test file is read, edited and committed freely; only running it
+    # outside Bazel is refused.
+    ("cat tools/agents/api_credit_test.py", False),
+    ("grep -n def tools/agents/api_credit_test.py", False),
+    ("git add tools/x_test.py && git commit -m x", False),
+    ("wc -l tools/x_test.py", False),
+    ("ls bazel-bin/tools/format_test", False),
+    ("echo python3 tools/x_test.py", False),
+    ("python3 -I tools/agents/api_credit.py report", False),
+    ("python3 -I tools/repo_shape.py", False),
+    ("python3 tools/gen_test_data.py", False),
+    ("python3 -c 'print(1)'", False),
+    ("python3 -m json.tool x.json", False),
+    ("python3 -I tools/agents/dashboard_lanes.py stop", False),
+    (GATE + "test //tools/agents:api_credit_test", False),
+    (GATE + "run //tools:test_first_tool -- --first=a", False),
 ]
 
 
@@ -516,6 +553,33 @@ class BazelCacheTest(unittest.TestCase):
         self.assertIn("~/.cache/bazel", sentence)
         self.assertIn("bazel-testlogs", sentence)
         self.assertIn("Read or Grep", sentence)
+
+
+class DirectTestRunTest(unittest.TestCase):
+
+    def test_the_message_points_to_bazel_test(self):
+        found = decide("python3 tools/agents/api_credit_test.py")
+        self.assertEqual(rules(found), [DIRECT_TEST])
+        self.assertIn("api_credit_test.py", found[0].message)
+        self.assertIn("bazel_gate.py bazel test //", found[0].message)
+
+    def test_a_test_binary_is_refused_whatever_its_directory(self):
+        for command in ("./x_test", "bazel-bin/x_test", "/abs/dir/x_test"):
+            with self.subTest(command=command):
+                self.assertEqual(rules(decide(command)), [DIRECT_TEST])
+
+    def test_the_run_of_a_pipeline_is_refused_once(self):
+        found = decide("python3 a_test.py | python3 b_test.py")
+        self.assertEqual(rules(found), [DIRECT_TEST, DIRECT_TEST])
+
+    def test_monitor_is_judged_like_bash(self):
+        self.assertEqual(
+            rules(decide("python3 tools/x_test.py", tool="Monitor")),
+            [DIRECT_TEST])
+
+    def test_the_summary_names_the_bazel_route(self):
+        sentence = bash_guard.RULE_SUMMARY.get(DIRECT_TEST, "")
+        self.assertIn("bazel_gate.py bazel test", sentence)
 
 
 class RuleSummaryTest(unittest.TestCase):
