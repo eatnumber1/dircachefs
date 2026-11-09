@@ -2,7 +2,7 @@
 // What the kernel and dcfs do for O_DIRECT and inotify, the kernel's rules
 // for setuid, setgid, file capabilities and the user namespace that dcfs
 // relies on, what becomes of a killed process's files and flocks, and what a
-// stopped ext4 answers fsync and syncfs, pinned.
+// stopped ext4 or shut-down xfs answers fsync and syncfs, pinned.
 //
 // Each test states a fact about the kernel that dcfs relies on, or that its
 // users meet, and fails when the fact stops being true, so that a kernel
@@ -1204,6 +1204,61 @@ TEST_F(StoppedExt4FactsTest, SyncfsFailsFromLinux6Point13On) {
   } else {
     EXPECT_EQ(Result(backing::Syncfs(root_)), "ok") << uts.release;
   }
+}
+
+// ---------------------------------------------------------------------------
+// A shut-down xfs
+//
+// What a sync point relies on (dcfs/backing.cc:SyncBacking; F752):
+// xfs_fs_sync_fs returns xfs_log_force's error (fs/xfs/xfs_super.c:874-876 at
+// v7.3-rc7, 844-846 at v6.18, 783-785 at v6.12; commit 2d86293c7075, "xfs:
+// return errors in xfs_fs_sync_fs", v5.17-rc3), and xfs_log_force answers -EIO
+// once the log is shut down (xlog_is_shutdown, fs/xfs/xfs_log.c:2831-2832 at
+// v7.3-rc7, 2899-2900 at v6.18, 2920-2921 at v6.12; -EIO at its out_error). So
+// syncfs on a shut-down xfs fails on every kernel from 5.17, the floor's 6.12
+// included. The xfs is the test's own (test/qemu/BUILD.bazel,
+// kernel_facts_test_*: vdd), shut down by `testutil shutdown nologflush`
+// (tools/testutil.c:cmd_shutdown, FS_IOC_SHUTDOWN, the ioctl xfs has as
+// XFS_IOC_GOINGDOWN).
+// ---------------------------------------------------------------------------
+
+constexpr char kTestutil[] = "/test/data/testutil";
+
+// The xfs on vdd, mounted, and its root open.
+class ShutDownXfsFactsTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
+                                           TestTmp(), "/shutdown_XXXXXX")));
+    ASSERT_THAT(backing::Mount("/dev/vdd", mount_point_, "xfs", 0, nullptr),
+                IsOk());
+    mounted_ = true;
+    ASSERT_OK_AND_ASSIGN(root_, backing::Openat(DirFd::Cwd(), mount_point_,
+                                                O_RDONLY | O_DIRECTORY));
+  }
+
+  void TearDown() override {
+    root_ = FileDescriptor();  // Closed before the unmount.
+    if (mounted_) EXPECT_THAT(backing::Umount2(mount_point_, 0), IsOk());
+  }
+
+  std::string mount_point_;
+  bool mounted_ = false;
+  FileDescriptor root_;
+};
+
+// Only syncfs is pinned: xfs_dir_fsync calls xfs_log_force_inode
+// (fs/xfs/xfs_file.c:78 at Linux v7.3-rc7), which returns 0 when the
+// directory has no uncommitted log item (!iip or !seq,
+// fs/xfs/xfs_inode.c:2681-2689 at Linux v7.3-rc7) without looking at
+// xlog_is_shutdown, so an fsync of an idle root cannot say that the xfs
+// stopped.
+TEST_F(ShutDownXfsFactsTest, SyncfsFails) {
+  ASSERT_EQ(Result(backing::Syncfs(root_)), "ok");
+  ASSERT_THAT(
+      testonly::RunCommand({kTestutil, "shutdown", mount_point_, "nologflush"}),
+      IsOk());
+  EXPECT_EQ(Result(backing::Syncfs(root_)), "EIO");
 }
 
 // fusectl, where the kernel keeps a directory per FUSE connection.

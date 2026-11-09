@@ -105,12 +105,17 @@ a stop there goes unseen: the idle-abort case step 24.8 (D3) owns. From 6.13 on
 the fsync is not made for an ext4 source (russ, 2026-10-24: "let's only do that
 on 6.12 and not 6.13"): Linux 150c174a6053 (v6.13-rc1) made a stopped ext4's
 `syncfs` fail itself, so there the fsync would only cost a backing call per sync
-point. It is made for every other filesystem on every kernel, because only
-ext4's `syncfs` was fixed: a stopped f2fs answers `syncfs` with 0
-(`f2fs_sync_fs`, `fs/f2fs/super.c:2139-2140` at v7.3-rc7) and fails every fsync
+point. It is made for every other filesystem on every kernel, because a
+stopped f2fs answers `syncfs` with 0 (`f2fs_sync_fs`,
+`fs/f2fs/super.c:2139-2140` at v7.3-rc7) and fails every fsync
 (`f2fs_sync_file`, `fs/f2fs/file.c:474-475`, same version), and it is not
-read-only, so the
-`fstatvfs` guard does not see it. Which kernel it is comes from its release
+read-only, so the `fstatvfs` guard does not see it. A stopped xfs fails
+`syncfs` itself since v5.17 (2d86293c7075; `xfs_fs_sync_fs`,
+`fs/xfs/xfs_super.c:874-876`, and `xfs_log_force`,
+`fs/xfs/xfs_log.c:2831-2832`, at v7.3-rc7; the guest pins it,
+`test/qemu/guest/kernel_facts_test.cc:ShutDownXfsFactsTest`), so for xfs the
+fsync is redundant; it is kept until skipping it is worth a slice (F752).
+Which kernel it is comes from its release
 (`uname`) and which filesystem from the source's `f_type`, both read once at the
 start (`SyncfsFailsOnStoppedSource`): no probe can stop the user's filesystem to
 ask. No 6.12.y release carries the change, to 6.12.114 (2026-10-21; the commit

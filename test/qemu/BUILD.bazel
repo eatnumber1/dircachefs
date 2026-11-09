@@ -1627,10 +1627,14 @@ cc_library(
     timeout = "moderate",
     srcs = [],
     dcfs = True,
-    # vdc: the ext4 StoppedExt4FactsTest stops.
+    # testutil: ShutDownXfsFactsTest shuts the xfs down with it.
+    data = ["//tools:testutil"],
+    # vdc: the ext4 StoppedExt4FactsTest stops; vdd: the xfs
+    # ShutDownXfsFactsTest shuts down.
     disks = [
         ("vdb", fstype, "320M"),
         ("vdc", "ext4", "32M"),
+        ("vdd", "xfs", "320M"),
     ],
     deps = [
         ":kernel_facts_lib",
