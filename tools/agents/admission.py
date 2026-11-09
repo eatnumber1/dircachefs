@@ -291,7 +291,9 @@ def concurrency_refusal(pool, running):
         1 for job in running
         if any(provider_of(m) in providers
                for m in ([job] if isinstance(job, str) else job)))
-    if count >= limit:
+    # `not count < limit`, not `count >= limit`: a limit of nan compares
+    # false with both, and must refuse.
+    if not count < limit:
         return ("pool %s is at its concurrency limit: %d running on %s, "
                 "limit %d" % (pool["name"], count,
                               "/".join(sorted(providers)), limit))
