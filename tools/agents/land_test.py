@@ -382,6 +382,37 @@ class LandTest(LandFixture):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def test_a_failed_git_ls_tree_is_a_refusal_naming_git(self):
+        self.followup_rows(["F5"], ["F6"])
+        self.issue("F6")
+        real = land.run_git
+
+        def run_git(lane_dir, log_path, mode, *args, **kwargs):
+            if args[:1] == ("ls-tree",):
+                return real(lane_dir, log_path, mode, "ls-tree", "no-such-rev",
+                            **kwargs)
+            return real(lane_dir, log_path, mode, *args, **kwargs)
+        patch = mock.patch.object(land, "run_git", run_git)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("git ls-tree", err)
+
+    def test_a_register_that_is_no_utf8_is_a_refusal(self):
+        self.followup_rows(["F5"], ["F6"])
+        with open(os.path.join(self.dashboard, "f_numbers.issued"),
+                  "wb") as f:
+            f.write(b"F6\n\xff\xfe\n")
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("f_numbers.issued", err)
+        self.assertNotIn("Traceback", err)
+
     def test_a_failed_git_show_of_head_is_a_refusal_not_no_rows(self):
         self.followup_rows(["F5"], ["F6"])
         self.issue("F6")
@@ -414,7 +445,7 @@ class LandTest(LandFixture):
         code, _, err = self.land()
 
         self.assertEqual(code, 1)
-        self.assertIn("followups.tsv", err)
+        self.assertIn("deletes", err)
         self.assertEqual(self.ran(), [])
 
     def test_a_missing_register_says_so(self):
