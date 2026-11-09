@@ -362,6 +362,22 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(api_credit.remaining_micro(self.ledger, self.NOW),
                          10_000_000)
 
+    def test_a_date_that_does_not_exist_is_a_failed_read_not_a_traceback(self):
+        for field, value in (("expires_at", "2026-13-10T00:00:00Z"),
+                             ("granted_at", "2026-02-30T01:00:00Z")):
+            reply = json.loads(json.dumps(REPLY))
+            reply["promo_tranches"][0][field] = value
+
+            code, out, err = self.record(reply)
+
+            self.assertEqual(code, 1, field)
+            self.assertEqual(out, "")
+            self.assertIn("console_balance:", err)
+            self.assertNotIn("Traceback", err)
+        self.assertFalse(os.path.exists(
+            self.ledger + api_credit.WINDOW_SUFFIX))
+
+
     def test_a_failed_reading_write_leaves_the_previous_window(self):
         before = (datetime.datetime(2026, 10, 1,
                                     tzinfo=datetime.timezone.utc),

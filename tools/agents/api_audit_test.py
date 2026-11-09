@@ -268,6 +268,7 @@ class JudgementTest(AuditCase):
         self.assertIn("console_balance.py audit",
                       api_audit.refusal(self.ledger))
         self.assertIn("ok", api_audit.refusal(self.ledger))
+        self.assertIn("baseline", api_audit.refusal(self.ledger))
         # The usual cause is no pause since the last run, not an orphan.
         self.assertIn("pause", api_audit.refusal(self.ledger))
 
@@ -313,6 +314,8 @@ class JudgementTest(AuditCase):
         verdict = self.audit(FULL - 30 * CENT, 2)
 
         self.assertEqual(verdict.status, "busy")
+        self.assertEqual(api_audit.load(self.ledger)["baseline"]["read_at"],
+                         api_credit.format_time(at(0)))
         self.assertEqual(self.audit(FULL - 30 * CENT, 40).status, "ok")
 
     def test_a_cost_after_the_reading_is_not_judged_against_it(self):

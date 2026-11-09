@@ -189,6 +189,16 @@ class MeasuredTest(unittest.TestCase):
             api_credit.admissible(self.ledger, 100_000_000, 0, 1_000_000),
             "unmeasured")
 
+    def test_a_marker_that_is_a_hard_link_does_not_open_admission(self):
+        # A link to the ledger takes its mtime from every append.
+        with open(self.ledger, "w", encoding="utf-8"):
+            pass
+        os.link(self.ledger, self.ledger + api_credit.MEASURING_SUFFIX)
+
+        self.assertEqual(
+            api_credit.admissible(self.ledger, 100_000_000, 0, 1_000_000),
+            "unmeasured")
+
     def test_the_measuring_marker_opens_admission(self):
         with open(self.ledger + api_credit.MEASURING_SUFFIX, "w",
                   encoding="utf-8"):
@@ -234,7 +244,8 @@ class MeasuredTest(unittest.TestCase):
         self.assertIn("regular file", api_credit.unmeasured_text(self.ledger))
 
     def test_only_a_dated_measurement_opens_admission(self):
-        for value in ("", "yesterday", 20261109, True, ["2026-11-09"]):
+        for value in ("", "yesterday", 20261109, True, ["2026-11-09"],
+                      "2026-13-45"):
             with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
                                    value):
                 self.assertEqual(api_credit.admissible(
@@ -469,6 +480,19 @@ class RemainingTest(unittest.TestCase):
         self.read(190.0, QUIET)
 
         self.assertEqual(self.remaining(), 190_000_000)
+
+    def test_a_clock_stepped_back_past_the_reading_is_refused(self):
+        # Opus high r9: a cost dated before the reading counts nowhere, so
+        # with the clock D behind, D of spend would go unseen.
+        self.read(200.0, at("2026-11-08T13:00:00Z"))
+        api_credit.record(self.ledger, at("2026-11-08T12:40:00Z"), "m",
+                          5.0, "r")
+        before = at("2026-11-08T12:30:00Z")
+
+        with self.assertRaisesRegex(api_credit.CreditError, "clock"):
+            api_credit.remaining_micro(self.ledger, before)
+        with self.assertRaisesRegex(api_credit.CreditError, "clock"):
+            api_credit.unread_micro(self.ledger, before)
 
     def test_a_new_window_reading_is_confirmed_only_when_quiet(self):
         # Opus r6 S2: a cost of the new window the Console may not have

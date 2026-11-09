@@ -1225,6 +1225,15 @@ class ReserveTest(ProxyCase):
         self.assertIn("run limit", text)
         self.assertEqual(other_status, 200)
 
+    def test_a_clock_behind_the_reading_is_refused(self):
+        self.set_credit(100.0, read_at=NOW + datetime.timedelta(hours=1))
+        proxy = self.start(ceiling=None)
+
+        status, text = self.post(proxy)
+
+        self.assertEqual(status, 503, text)
+        self.assertEqual(self.upstream.requests, [])
+
     def test_an_unmeasured_settle_time_refuses_a_request(self):
         proxy = self.start(ceiling=100.0)
         with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED", None):
