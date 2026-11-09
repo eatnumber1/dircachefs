@@ -1450,9 +1450,9 @@ the commit the reviewer read (`reviewed`), the commit a rebase carried it
 from (`rebased_from`, else null), the model, the role, the verdict, the
 round, the date and, when `--route` gave it, the route the model was
 reached by (`max`, `api`, `agy`; the trailer does not carry it). One file
-per role and round, written whole or not at
-all (`premerge.write_json`: a temporary file, `fsync`, `rename`): two
-reviewers of one tree never write the same file. Recording a role's round
+per role and round, written whole or not at all (`premerge.write_json`: a
+temporary file, `fsync`, `rename`): two reviewers of one tree never write
+the same file. Recording a role's round
 again with the same verdict replaces it; with another verdict it is
 refused, as a round's verdict is never rewritten: a new verdict is a new
 round. `show` prints what land would make of a commit (any ref) merged
@@ -3557,8 +3557,9 @@ on no `model_chain` default chain.
   claude quota meter is not read for it. `--deciding-review` accepts
   `api/MODEL` when MODEL holds a deciding claude-backend entry in the
   reviewer chains (`max/MODEL`) or `api/MODEL` is one itself: the reviewer
-  is the model, the route is billing (Main, 2026-11-09). The reviewer
-  records the round with `--route api`.
+  is the model, the route is billing (Main, 2026-11-09, F814). A chain
+  entry `api/MODEL#variant` matches no run: the route takes no variant.
+  The reviewer records the round with `--route api`.
 
 ### OpenCode backend
 
