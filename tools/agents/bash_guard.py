@@ -656,6 +656,13 @@ CONTRACT_BROKEN = ("bash_guard: hook input unreadable: the harness's "
                    "tools/agents/bash_guard.py main\n")
 
 
+NO_TOOL_NAME = ("bash_guard: refused, the hook input has no tool_name "
+                "string: the harness's PreToolUse contract changed; see "
+                "tools/agents/bash_guard.py decide\n")
+NO_COMMAND = ("bash_guard: refused, a Bash or Monitor call has no command "
+              "string: the harness's PreToolUse contract changed; see "
+              "tools/agents/bash_guard.py decide\n")
+
 # Tools whose input is a shell command: Monitor runs one in the background
 # and takes the same permission rules as Bash (the tools reference,
 # https://code.claude.com/docs/en/tools-reference, "Monitor").
@@ -664,15 +671,26 @@ COMMAND_TOOLS = ("Bash", "Monitor")
 
 def decide(hook, project_dir, home, tree_is_dirty):
     """Returns the Refusals for a PreToolUse hook input (empty to allow)."""
-    if hook.get("tool_name") not in COMMAND_TOOLS:
+    tool_name = hook.get("tool_name")
+    if not isinstance(tool_name, str):
+        # The hook is registered for Bash and Monitor only, so a call with
+        # no tool name means the harness renamed the key (F813).
+        return [Refusal("hook-contract", NO_TOOL_NAME.rstrip("\n"))]
+    if tool_name not in COMMAND_TOOLS:
         return []
     tool_input = hook.get("tool_input")
-    command = tool_input.get("command") if isinstance(tool_input,
-                                                      dict) else None
+    if not isinstance(tool_input, dict):
+        tool_input = {}
+    command = tool_input.get("command")
+    if tool_name == "Monitor" and "command" not in tool_input and (
+            "ws" in tool_input):
+        # A WebSocket watch takes `ws` in place of `command`: no shell runs
+        # (the tools reference, "Monitor").
+        return []
     if not isinstance(command, str):
         # A shell tool call with no command: the harness changed its
         # PreToolUse contract (F813), so refuse rather than allow.
-        return [Refusal("hook-contract", CONTRACT_BROKEN.rstrip("\n"))]
+        return [Refusal("hook-contract", NO_COMMAND.rstrip("\n"))]
     simples = parse(command)
     if simples is None:
         return []

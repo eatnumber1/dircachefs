@@ -2488,15 +2488,19 @@ script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` for
 `rule-no-bash-bazel-cache` and `rule-no-direct-test-run`, not inside
 `python -c` code or here-documents.
 A hook input it cannot read (not JSON, nested or large beyond what it can
-hold, not an object), a Bash or Monitor call with no command string, or an
-exception of its own, is refused with a message naming the cause (F813): the
-harness's contract changed or the guard broke, and an allow would leave every
-rule off silently. What the program cannot report itself (an import failure,
+hold, not an object), one with no `tool_name` string (the hook is registered
+for Bash and Monitor only, so the key was renamed), a Bash or Monitor call
+with no command string (a Monitor WebSocket watch, which has `ws` instead of
+`command`, runs no shell and is allowed), or an exception of its own, is
+refused with a message naming the cause (F813): the harness's contract
+changed or the guard broke, and an allow would leave every rule off
+silently. What the program cannot report itself (an import failure,
 `python3` not starting, the timeout) is blocked by `"onFailure": "block"` in
-the hook entry, as for `agent_guard` (the hooks reference, "Block the action
-when a hook fails"). Polling
-loops and Docker without `sg docker` are not
-refused (russ, 2026-10-20). Registered in the checked-in `.claude/settings.json`:
+the hook entry (Claude Code 2.1.295 and later, as for `agent_guard`; the
+hooks reference, "Block the action when a hook fails"). Polling loops and
+Docker without `sg docker` are not
+refused (russ, 2026-10-20). Registered in the checked-in
+`.claude/settings.json`:
 
 Wrapped Bazel commands still get the existing lane, run-fast and pipeline
 checks. Mentioning the wrapper in an `echo` does not authorize another
