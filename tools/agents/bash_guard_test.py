@@ -170,6 +170,8 @@ REFUSED = [
     ("python tools/x_test.py --verbose", DIRECT_TEST),
     ("cd tools/agents && python3 api_credit_test.py", DIRECT_TEST),
     ("FOO=1 python3 -u tools/x_test.py", DIRECT_TEST),
+    ('bash -c "python3 tools/x_test.py"', DIRECT_TEST),
+    ('eval "python3 tools/x_test.py"', DIRECT_TEST),
     ("python3 -W ignore tools/x_test.py", DIRECT_TEST),
     ("python3 tools/x_test.py | tail -3", DIRECT_TEST),
     ("python3 -m unittest tools.agents.api_credit_test", DIRECT_TEST),

@@ -1081,6 +1081,7 @@ Bash `find` over it (F207-cov), the second denial of this kind since F256 put
 the sentence in every prompt; four workers in one week were denied for copying
 a test log out of `bazel-testlogs` (F256). A prompt line was not enough, so
 the hook refuses the command before it runs, with the fix in the message.
+
 **No direct test run** (Main's ruling of 2026-11-07 in
 [F796](/docs/plan/followups.tsv), on the stray row `api_credit_test` wrote to
 the real `~/.cache/dcfs` ledger): a Bash or Monitor command that runs a test
@@ -1114,6 +1115,7 @@ the OpenCode and agy adapters are F350's, and agy's gap is F621 (russ,
 there and not here
 ([guards for every CLI](/docs/rules/process/guards-for-every-cli.md)). Foreman
 puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
+
 - **Main may clean, without asking, the Bazel output base of a checkout that
   will never be used again** (russ, 2026-10-25: "From now on: you own the bazel
   output directories, meaning you can clean them at your discretion.", and "You
