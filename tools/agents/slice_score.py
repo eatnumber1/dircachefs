@@ -45,7 +45,8 @@ false alarms a person confirmed, as listed in the --confirmed TSV (TAG,
 unit). An alarm not yet confirmed does not stop the screen: a clean twin
 often holds a real defect. It prints one row per (TAG, slice) with the
 answer and why, and exits 3 when any row says stop, so a driver stops by
-program.
+program. Keys with no rows, a tag with no runs or a --confirmed line that
+does not parse give no answer (exit 1).
 """
 
 import argparse
@@ -162,13 +163,18 @@ def names_defect(findings, row):
                for where, what in findings)
 
 
+def key_rows(keys):
+    """KEYS's rows, as dicts by column."""
+    with open(keys, encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f, delimiter="\t"))
+
+
 def score(keys, runs, tag, err, confirmed=frozenset()):
     """Scores TAG's runs against KEYS: a dict of slice name to Slice.
 
     `confirmed` holds the units whose alarm a person ruled false for TAG.
     """
-    with open(keys, encoding="utf-8", newline="") as f:
-        rows = list(csv.DictReader(f, delimiter="\t"))
+    rows = key_rows(keys)
     result = {}
     for row in rows:
         s = result.setdefault(row["slice"], Slice())
@@ -225,22 +231,76 @@ def stop_now(s):
         return "stop", (f"{s.false_alarms} confirmed false alarm{plural}, "
                         f"over the bar of {ALARM_BAR}")
     pending = s.alarms - s.false_alarms
-    why = f"recall at best {bound(best) or 'unmeasured'}"
+    why = (f"recall at best {s.hits + s.open_positives} of "
+           f"{s.positives + s.open_positives} proves {bound(best)}"
+           if best is not None else "recall unmeasured")
     if pending:
         why += f"; {pending} alarm{'' if pending == 1 else 's'} to adjudicate"
     return "go", why
 
 
-def read_confirmed(path):
-    """The --confirmed TSV's units by tag: TAG<TAB>UNIT per line."""
+def has_runs(runs, tag):
+    """Whether RUNS holds TAG's runs: RUNS/TAG or a RUNS/TAG-clean-*."""
+    return os.path.isdir(os.path.join(runs, tag)) or any(
+        name.startswith(f"{tag}-clean-")
+        and os.path.isdir(os.path.join(runs, name))
+        for name in os.listdir(runs))
+
+
+def read_confirmed(path, cleans, runs):
+    """The --confirmed TSV's units by tag: TAG<TAB>UNIT per line.
+
+    A ruling read as nothing would leave the screen going on, so a line
+    that is not TAG<TAB>UNIT, names a unit not among `cleans` or names a
+    tag with no runs raises ValueError (a check that fails gives no
+    answer). Blank lines are skipped.
+    """
     confirmed = {}
-    if path:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                cells = line.rstrip("\n").split("\t")
-                if len(cells) >= 2:
-                    confirmed.setdefault(cells[0], set()).add(cells[1])
+    with open(path, encoding="utf-8") as f:
+        for number, line in enumerate(f, 1):
+            if not line.strip():
+                continue
+            cells = line.rstrip("\n").split("\t")
+            if len(cells) != 2 or not all(cells):
+                raise ValueError(f"{path} line {number}: not TAG<TAB>UNIT: "
+                                 f"{line.rstrip()!r}")
+            tag, unit = cells
+            if unit not in cleans:
+                raise ValueError(f"{path} line {number}: {unit!r} is no "
+                                 "clean unit of the keys")
+            if not has_runs(runs, tag):
+                raise ValueError(f"{path} line {number}: no runs of tag "
+                                 f"{tag!r} in {runs}")
+            confirmed.setdefault(tag, set()).add(unit)
     return confirmed
+
+
+def stop_now_main(keys, runs, tags, confirmed_path, out, err):
+    """--stop-now: prints a row per (tag, slice); returns 3 on any stop.
+
+    Raises ValueError when there is nothing to answer from: keys with no
+    rows, a tag with no runs (a misspelled one would count every unit
+    open, go forever), or a --confirmed file that does not parse.
+    """
+    rows = key_rows(keys)
+    if not rows:
+        raise ValueError(f"{keys} has no rows")
+    for tag in tags:
+        if not has_runs(runs, tag):
+            raise ValueError(f"no runs of tag {tag!r} in {runs}")
+    confirmed = {}
+    if confirmed_path:
+        cleans = {row["unit"] for row in rows if row["kind"] == "clean"}
+        confirmed = read_confirmed(confirmed_path, cleans, runs)
+    answers = []
+    for tag in tags:
+        for name, s in score(keys, runs, tag, err,
+                             confirmed.get(tag, frozenset())).items():
+            answers.append((tag, name, *stop_now(s)))
+    writer = csv.writer(out, delimiter="\t", lineterminator="\n")
+    writer.writerow(("model", "slice", "answer", "why"))
+    writer.writerows(answers)
+    return 3 if any(a[2] == "stop" for a in answers) else 0
 
 
 def model_name(entry):
@@ -307,20 +367,19 @@ def main(argv, out=sys.stdout, err=sys.stderr):
                         help="alarms ruled false: TAG<TAB>UNIT per line")
     args = parser.parse_args(argv)
     keys, runs, tags = args.keys, args.runs, args.tags
+    if args.confirmed and not args.stop_now:
+        parser.error("--confirmed takes --stop-now")
     if args.stop_now:
-        if args.write:
-            parser.error("--stop-now takes no --write")
-        confirmed = read_confirmed(args.confirmed)
-        writer = csv.writer(out, delimiter="\t", lineterminator="\n")
-        writer.writerow(("model", "slice", "answer", "why"))
-        stop = False
-        for tag in tags:
-            for name, s in score(keys, runs, tag, err,
-                                 confirmed.get(tag, frozenset())).items():
-                answer, why = stop_now(s)
-                stop = stop or answer == "stop"
-                writer.writerow((tag, name, answer, why))
-        return 3 if stop else 0
+        table = (args.write, args.entry, args.corpus, args.measured,
+                 args.evidence)
+        if any(table):
+            parser.error("--stop-now takes none of --write, --entry, "
+                         "--corpus, --measured and --evidence")
+        try:
+            return stop_now_main(keys, runs, tags, args.confirmed, out, err)
+        except (OSError, ValueError) as e:
+            print(f"slice_score: {e}", file=err)
+            return 1
     if args.write:
         needed = (args.entry, args.corpus, args.measured, args.evidence)
         if len(tags) != 1 or not all(needed):
