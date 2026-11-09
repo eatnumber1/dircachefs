@@ -74,7 +74,6 @@ test/qemu/crash_states.c 2
 test/qemu/guest/cost_lib.sh 1
 test/qemu/guest/credentials.sh 1
 test/qemu/guest/flight_reader.h 1
-test/qemu/guest/guest.h 1
 test/qemu/guest/kernel_facts_test.cc 1
 test/qemu/guest/lib.sh 1
 test/qemu/guest/nfs.sh 1

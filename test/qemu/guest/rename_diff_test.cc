@@ -5,12 +5,14 @@
 // new directory of the backing filesystem that dcfs has never been asked
 // about, runs the same renameat2(2) on both, and requires the same errno, the
 // same names (type, mode, link count, size, owner, which object each name is,
-// the listing of every directory) and, with the caches dropped, the same
-// answer from dcfs again with the backing device read not at all: what dcfs
-// recorded after success or re-resolved after failure is what the backing
-// holds (RenameObservedAtomic's shape half and RenameErrorAtomic in
-// formal/dcfs.tla). Inode numbers differ between the trees, so objects are
-// compared as the relation "this name names what that name named".
+// the listing of every directory) and, with the caches dropped, the same answer
+// from dcfs again with no read of the backing device caused by dcfs or this
+// test (the cost cgroup's read requests, not the device's own counter, which
+// anything in the guest moves): what dcfs recorded after success or re-resolved
+// after failure is what the backing holds (RenameObservedAtomic's shape half
+// and RenameErrorAtomic in formal/dcfs.tla). Inode numbers differ between the
+// trees, so objects are compared as the relation "this name names what that
+// name named".
 
 #include <fcntl.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
@@ -553,12 +555,12 @@ void CheckCase(const Case &c) {
   // btrfs where directory items and inodes share metadata leaves), while dcfs
   // retains served's attributes in its daemon cache.
   ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
-  ASSERT_OK_AND_ASSIGN(uint64_t read_before, SectorsRead(kDevice));
+  ASSERT_OK_AND_ASSIGN(uint64_t reads_before, CostCgroupReadRequests(kDevice));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> served_after,
                        Observe(served, names, served_objects));
-  ASSERT_OK_AND_ASSIGN(uint64_t read_after, SectorsRead(kDevice));
+  ASSERT_OK_AND_ASSIGN(uint64_t reads_after, CostCgroupReadRequests(kDevice));
   EXPECT_EQ(served_after, native_after) << "dcfs after the call";
-  EXPECT_EQ(read_after, read_before)
+  EXPECT_EQ(reads_after, reads_before)
       << "dcfs read the backing device to answer after rename";
 }
 
@@ -567,6 +569,22 @@ TEST(RenameDiffTest, DcfsAnswersAsTheBackingDoes) {
     SCOPED_TRACE(c.name);
     ASSERT_NO_FATAL_FAILURE(CheckCase(c));
   }
+}
+
+// The counter the zero-reads check above relies on reads 0 for a device its
+// cgroup never touched, so it passes whatever dcfs does if it cannot see a
+// read at all (a wrong device, a missing io.stat line). With the caches
+// dropped, the test's own stat of a file of the twin tree must read the disk
+// and move it.
+TEST(RenameDiffCounterTest, SeesAReadOfTheBackingDevice) {
+  std::string probe = Path(Twin(), "counter-probe");
+  ASSERT_THAT(WriteFile(probe, "x"), IsOk());
+  ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t reads_before, CostCgroupReadRequests(kDevice));
+  ASSERT_THAT(syscalls::stat(probe).status(), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t reads_after, CostCgroupReadRequests(kDevice));
+  EXPECT_GT(reads_after, reads_before)
+      << "the cost cgroup's counter did not see a read of the disk";
 }
 
 // RENAME_WHITEOUT is a bug (russ, 2026-10-31, on Q2 of the P6 rename design;

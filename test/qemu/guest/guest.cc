@@ -384,31 +384,39 @@ absl::Status CompareTrees(std::string_view a, std::string_view b) {
          << absl::StrJoin(only_right, "\n> ");
 }
 
-absl::StatusOr<uint64_t> SectorsRead(std::string_view device) {
+absl::StatusOr<uint64_t> CgroupReadRequests(std::string_view io_stat,
+                                            unsigned major, unsigned minor) {
+  std::string device = absl::StrCat(major, ":", minor);
+  for (std::string_view line :
+       absl::StrSplit(io_stat, '\n', absl::SkipEmpty())) {
+    std::vector<std::string_view> fields =
+        absl::StrSplit(line, ' ', absl::SkipEmpty());
+    if (fields.empty() || fields[0] != device) continue;
+    for (std::string_view field : fields) {
+      uint64_t requests = 0;
+      if (absl::ConsumePrefix(&field, "rios=") &&
+          absl::SimpleAtoi(field, &requests)) {
+        return requests;
+      }
+    }
+    return InternalErrorBuilder()
+           << "No rios field in the io.stat line '" << line << "'";
+  }
+  return 0;
+}
+
+// The cgroup guest/init makes ($COST_CGROUP there) and starts the test binary
+// and the daemon in.
+constexpr std::string_view kCostCgroup = "/sys/fs/cgroup/dcfs";
+
+absl::StatusOr<uint64_t> CostCgroupReadRequests(std::string_view device) {
   std::string node_path = device.starts_with('/')
                               ? std::string(device)
                               : absl::StrCat("/dev/", device);
   ASSIGN_OR_RETURN(struct stat node, syscalls::stat(node_path));
-  ASSIGN_OR_RETURN(std::string stats,
-                   testonly::ReadFileToString(absl::StrFormat(
-                       "/sys/dev/block/%u:%u/stat", major(node.st_rdev),
-                       minor(node.st_rdev))));
-  std::vector<std::string_view> fields =
-      absl::StrSplit(stats, absl::ByAsciiWhitespace(), absl::SkipEmpty());
-  // The third field of the stat file, counting from one.
-  constexpr size_t kSectorsReadIndex = 2;
-  uint64_t sectors = 0;
-  if (fields.size() <= kSectorsReadIndex ||
-      !absl::SimpleAtoi(fields[kSectorsReadIndex], &sectors)) {
-    return InternalErrorBuilder() << "No sectors-read field in the stat of "
-                                  << device << ": '" << stats << "'";
-  }
-  return sectors;
-}
-
-absl::StatusOr<uint64_t> CgroupReadRequests(std::string_view, unsigned,
-                                            unsigned) {
-  return absl::UnimplementedError("not yet");
+  ASSIGN_OR_RETURN(std::string io_stat, testonly::ReadFileToString(absl::StrCat(
+                                            kCostCgroup, "/io.stat")));
+  return CgroupReadRequests(io_stat, major(node.st_rdev), minor(node.st_rdev));
 }
 
 namespace {

@@ -3276,9 +3276,9 @@ qemu_cc_test(
 # The differential oracle for rename errnos (guest/rename_diff_test.cc): each
 # case runs the same renameat2 in a tree of the mount and in a twin tree of
 # the backing filesystem and compares the errno, the names and, with the
-# caches dropped, dcfs's answer with zero sectors read. qemu_cc_test has no
-# matrix as qemu_test_matrix does, so the target is declared once per
-# filesystem; "rename_diff_test" is the ext4 one.
+# caches dropped, dcfs's answer with zero read requests from dcfs or the
+# test. qemu_cc_test has no matrix as qemu_test_matrix does, so the target is
+# declared once per filesystem; "rename_diff_test" is the ext4 one.
 [
     qemu_cc_test(
         name = "rename_diff_test" + ("" if fstype == "ext4" else "_" + fstype),

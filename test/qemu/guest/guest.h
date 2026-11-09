@@ -152,19 +152,24 @@ absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir);
 // that differ, each marked with the side it is on.
 absl::Status CompareTrees(std::string_view a, std::string_view b);
 
-// The "sectors read" counter of the block device `device` (vdb or /dev/vdb),
-// from its sysfs stat file by the node's major and minor number
-// (Documentation/admin-guide/iostats.rst, field 3; a RAM disk's name under
-// /sys/class/block is another device, guest/lib.sh `block_sysfs`).
-absl::StatusOr<uint64_t> SectorsRead(std::string_view device);
-
 // The read requests ("rios") that the tasks of a cgroup issued to the block
 // device major:minor, from the text of the cgroup's io.stat (one line per
-// device: "8:16 rbytes=.. wbytes=.. rios=.. wios=.. dbytes=.. dios=.."); 0
+// device: "8:16 rbytes=.. wbytes=.. rios=.. wios=.. dbytes=.. dios=.."; the
+// same fields guest/cost_lib.sh `cost_cgroup_io` sums); 0
 // when the device has no line (nothing of the cgroup has touched it yet).
 // Error if a line of the device has no rios field.
 absl::StatusOr<uint64_t> CgroupReadRequests(std::string_view io_stat,
                                             unsigned major, unsigned minor);
+
+// The read requests that the processes of the cost cgroup have issued to the
+// block device `device` (vdb or /dev/vdb) so far: the test binary and the
+// daemon, exited ones included (/sys/fs/cgroup/dcfs, which guest/init starts
+// them in). That is what dcfs and the test caused, not what else in the guest
+// read the disk (the kernel's own readers, the filesystem's workers), which the
+// device's own counter adds. A device the cgroup never touched counts 0, so a
+// check that expects 0 must also show that this counter sees a read
+// (rename_diff_test.cc, RenameDiffCounterTest).
+absl::StatusOr<uint64_t> CostCgroupReadRequests(std::string_view device);
 
 // What guest/lib.sh `drop_caches_quiesced` does for the filesystem holding
 // `backing_dir`: sync, drop the kernel's caches, freeze and thaw the
