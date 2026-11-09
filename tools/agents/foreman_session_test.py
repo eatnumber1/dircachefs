@@ -939,6 +939,80 @@ class InboxTest(unittest.TestCase):
         self.assertIsNone(why)
         self.assertIn("--deciding", self.asked()[0])
 
+    def test_a_form_after_a_name_or_gate_as_a_word_in_the_first_line_decides(
+            self):
+        # Main, 2026-11-09: "Hoare (tests): GATE for the rows-only branch"
+        # sat behind a deferral.
+        for text in ("Hoare (tests): GATE for the rows-only branch",
+                     "Hoare (tests): review request: lane-3 abc1",
+                     "Gray (identity): Land order: lane-4",
+                     "Hoare: ready for review lane-3",
+                     "the GATE is red on lane-3\nbody"):
+            self.assertTrue(foreman_session.is_deciding(text), text)
+        for text in ("Hoare (tests): the aggregate is green",
+                     "Hoare (tests): gated rows\nGATE for lane-3",
+                     "Hoare (tests): please gate lane-3",
+                     "we are ready for review (Hoare)"):
+            self.assertFalse(foreman_session.is_deciding(text), text)
+
+    def role_environment(self, name="foreman-26.session.json"):
+        """A state file named for foreman 26, a roster naming Hamming there
+        and a roles table that lists Hamming as deciding."""
+        roster = os.path.join(self.root, "efforts.md")
+        with open(roster, "w", encoding="utf-8") as f:
+            f.write("| rules | Church (foreman-14; split out) |\n"
+                    "| lands | Hamming (foreman-26; reviews) |\n")
+        roles = os.path.join(self.root, "roles.toml")
+        with open(roles, "w", encoding="utf-8") as f:
+            f.write('deciding = ["Hamming"]\n')
+        for attr, path in (("DEFAULT_EFFORTS", roster),
+                           ("DEFAULT_ROLES", roles)):
+            patcher = unittest.mock.patch.object(foreman_session, attr, path)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        state = os.path.join(self.root, name)
+        fixture.save_state(state, self.lane, "claude", session=True)
+        return foreman_session.Files(state)
+
+    def test_a_coordinator_that_is_deciding_by_role_asks_as_deciding(self):
+        files = self.role_environment()
+        name = foreman_session.queue(files, "status of lane-3")
+
+        why = foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], self.environ)
+
+        self.assertIsNone(why)
+        self.assertIn("--deciding", self.asked()[0])
+
+    def test_another_coordinator_does_not_ask_as_deciding(self):
+        files = self.role_environment("foreman-14.session.json")
+        name = foreman_session.queue(files, "status of lane-3")
+
+        foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], self.environ)
+
+        self.assertNotIn("--deciding", self.asked()[0])
+
+    def test_a_state_file_with_no_foreman_number_is_not_deciding_by_role(
+            self):
+        files = self.role_environment("hamming.json")
+        name = foreman_session.queue(files, "status of lane-3")
+
+        foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], self.environ)
+
+        self.assertNotIn("--deciding", self.asked()[0])
+
+    def test_an_unreadable_roles_table_is_not_deciding_by_role(self):
+        files = self.role_environment()
+        os.unlink(foreman_session.DEFAULT_ROLES)
+        name = foreman_session.queue(files, "status of lane-3")
+
+        foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], self.environ)
+
+        self.assertNotIn("--deciding", self.asked()[0])
+
     def test_a_plain_message_does_not_ask_as_deciding(self):
         state, fake = self.coordinator()
 
