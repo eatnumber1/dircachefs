@@ -220,6 +220,108 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(slice_score.status(s), "refused")
 
 
+class StopNowTest(unittest.TestCase):
+    """The early-failure rule (Main msgs 551, 554): stop a screen once its
+    recall bound can no longer reach the bar, or once it has more confirmed
+    false alarms than the bar allows."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.runs = self.dir.name
+        # corpus-3's correctness slice: 41 positives and one clean twin.
+        rows = [pos(f"s{i:02d}", "correctness", r"a\.py", "bug")
+                for i in range(1, 42)]
+        rows.append(other("k01", "correctness", "clean"))
+        self.keys = os.path.join(self.runs, "keys.tsv")
+        with open(self.keys, "w", encoding="utf-8") as f:
+            f.write(HEADER + "".join("\t".join(r) + "\n" for r in rows))
+        self.confirmed = os.path.join(self.runs, "confirmed.tsv")
+
+    def worker(self, run, unit, text):
+        os.makedirs(os.path.join(self.runs, run, unit))
+        with open(os.path.join(self.runs, run, unit, "worker.out"), "w",
+                  encoding="utf-8") as f:
+            f.write(text)
+
+    def answer(self, hits, misses):
+        for i in range(1, hits + misses + 1):
+            finding = "bug" if i <= hits else "other"
+            self.worker("m", f"s{i:02d}",
+                        FIX + f"should | a.py:1 | {finding}\n")
+
+    def stop_now(self, *extra):
+        out = io.StringIO()
+        code = slice_score.main([self.keys, self.runs, "m", "--stop-now",
+                                 *extra], out, io.StringIO())
+        rows = [line.split("\t") for line in out.getvalue().splitlines()]
+        return code, rows
+
+    def test_four_misses_of_41_stop(self):
+        # 37 of 41 at best proves only recall >= 0.7905.
+        self.answer(hits=2, misses=4)
+        code, rows = self.stop_now()
+        self.assertEqual(code, 3)
+        self.assertEqual(rows[1][:3], ["m", "correctness", "stop"])
+        self.assertIn("37 of 41 proves 0.7905", rows[1][3])
+
+    def test_three_misses_of_41_go_on(self):
+        # 38 of 41 at best proves recall >= 0.822, over the bar.
+        self.answer(hits=2, misses=3)
+        code, rows = self.stop_now()
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[1][:3], ["m", "correctness", "go"])
+
+    def test_the_header_names_the_columns(self):
+        _, rows = self.stop_now()
+        self.assertEqual(rows[0], ["model", "slice", "answer", "why"])
+
+    def test_a_run_with_no_answer_still_counts_as_open(self):
+        # A worker.out with no verdict may be rerun, so it can still hit.
+        self.answer(hits=0, misses=3)
+        self.worker("m", "s04", "the worker stopped early\n")
+        code, _ = self.stop_now()
+        self.assertEqual(code, 0)
+
+    def test_a_confirmed_false_alarm_stops(self):
+        self.worker("m-clean-correctness", "k01", FIX
+                    + "should | b.py:1 | not a defect\n")
+        with open(self.confirmed, "w", encoding="utf-8") as f:
+            f.write("m\tk01\n")
+        code, rows = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual(code, 3)
+        self.assertIn("1 confirmed false alarm", rows[1][3])
+
+    def test_an_alarm_not_yet_adjudicated_goes_on(self):
+        # A clean twin often holds a real defect (corpus-2's lesson), so an
+        # alarm stops the screen only once a person has ruled it false.
+        self.worker("m-clean-correctness", "k01", FIX
+                    + "should | b.py:1 | maybe a defect\n")
+        code, rows = self.stop_now()
+        self.assertEqual(code, 0)
+        self.assertIn("1 alarm to adjudicate", rows[1][3])
+
+    def test_a_false_alarm_of_another_model_does_not_count(self):
+        self.worker("m-clean-correctness", "k01", FIX
+                    + "should | b.py:1 | maybe a defect\n")
+        with open(self.confirmed, "w", encoding="utf-8") as f:
+            f.write("other\tk01\n")
+        code, _ = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual(code, 0)
+
+    def test_a_merge_on_a_confirmed_unit_is_no_alarm(self):
+        self.worker("m-clean-correctness", "k01", "VERDICT: MERGE\n")
+        with open(self.confirmed, "w", encoding="utf-8") as f:
+            f.write("m\tk01\n")
+        code, _ = self.stop_now("--confirmed", self.confirmed)
+        self.assertEqual(code, 0)
+
+    def test_stop_now_takes_no_write(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.stop_now("--write", os.path.join(self.runs, "t.tsv"))
+        self.assertEqual(raised.exception.code, 2)
+
+
 class ModelNameTest(unittest.TestCase):
 
     def test_the_chain_entry_keeps_its_effort(self):
