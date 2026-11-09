@@ -1013,6 +1013,48 @@ class InboxTest(unittest.TestCase):
 
         self.assertNotIn("--deciding", self.asked()[0])
 
+    def test_the_real_roster_and_roles_find_hamming_deciding(self):
+        # The shipped files, not fixtures: a roster with no row for Hamming
+        # made the role a no-op in production.
+        self.assertTrue(foreman_session.deciding_by_role(
+            "foreman-26.session.json"))
+        self.assertFalse(foreman_session.deciding_by_role(
+            "foreman-14.session.json"))
+
+    def test_a_missing_roster_is_not_deciding_by_role(self):
+        files = self.role_environment()
+        os.unlink(foreman_session.DEFAULT_EFFORTS)
+
+        self.assertFalse(foreman_session.deciding_by_role(files.state))
+
+    def test_an_unreadable_roster_is_not_deciding_by_role(self):
+        files = self.role_environment()
+        with open(foreman_session.DEFAULT_EFFORTS, "wb") as f:
+            f.write(b"\xff\xfe not utf-8 \xff")
+
+        self.assertFalse(foreman_session.deciding_by_role(files.state))
+
+    def test_a_roles_table_that_does_not_parse_is_not_deciding_by_role(self):
+        files = self.role_environment()
+        with open(foreman_session.DEFAULT_ROLES, "w", encoding="utf-8") as f:
+            f.write("deciding = [\n")
+
+        self.assertFalse(foreman_session.deciding_by_role(files.state))
+
+    def test_a_roles_table_that_is_not_utf8_is_not_deciding_by_role(self):
+        files = self.role_environment()
+        with open(foreman_session.DEFAULT_ROLES, "wb") as f:
+            f.write(b'deciding = ["\xff\xfe"]\n')
+
+        self.assertFalse(foreman_session.deciding_by_role(files.state))
+
+    def test_a_roles_entry_that_is_not_a_string_does_not_raise(self):
+        files = self.role_environment()
+        with open(foreman_session.DEFAULT_ROLES, "w", encoding="utf-8") as f:
+            f.write('deciding = [1]\n')
+
+        self.assertFalse(foreman_session.deciding_by_role(files.state))
+
     def test_a_plain_message_does_not_ask_as_deciding(self):
         state, fake = self.coordinator()
 
