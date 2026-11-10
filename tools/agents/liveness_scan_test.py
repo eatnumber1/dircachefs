@@ -11,6 +11,7 @@ the session directory is a temporary one.
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -69,10 +70,10 @@ class Fixture(unittest.TestCase):
         inbox = state + ".inbox"
         os.makedirs(inbox, exist_ok=True)
         for n in list(unread) + list(marked):
-            path = os.path.join(inbox, "%020d" % n)
-            with open(path, "w", encoding="utf-8") as f:
+            name = os.path.join(inbox, "%020d" % n)
+            with open(name, "w", encoding="utf-8") as f:
                 f.write(text)
-            os.utime(path, (unread_at,) * 2)
+            os.utime(name, (unread_at,) * 2)
         with open(state + ".mark", "w", encoding="utf-8") as f:
             f.write(" ".join("%020d" % n for n in marked))
         with open(state + ".turns.jsonl", "w", encoding="utf-8") as f:
@@ -324,6 +325,30 @@ class DeliveryTest(Fixture):
         later = 4000 + 6 * 3600
         self.assertEqual([], self.found([], "P3", now=later))
 
+    def defer(self, state, reason="quota", at="T9"):
+        with open(state + ".deferred", "w", encoding="utf-8") as f:
+            json.dump({"reason": reason, "at": at}, f)
+
+    def test_a_deferral_is_a_wait_however_old_the_unread(self):
+        state = self.foreman(unread=[3, 4])
+        self.defer(state)
+        self.assertEqual([], self.found([], "P3", now=10 ** 9))
+
+    def test_the_scan_s_own_messages_are_not_unread_work(self):
+        self.foreman(unread=[3, 4], text="liveness scan: foreman-9 P3; x")
+        self.assertEqual([], self.found([], "P3"))
+        self.foreman(name="foreman-15", mode="interactive", unread=[3],
+                     text="liveness scan: foreman-15 P5; x")
+        self.assertEqual([], self.found([], "P5"))
+
+    def test_a_message_beside_the_scan_s_own_is_work(self):
+        state = self.foreman(unread=[3], text="liveness scan: x")
+        with open(os.path.join(state + ".inbox", "%020d" % 4), "w",
+                  encoding="utf-8") as f:
+            f.write("[deciding] land it")
+        [f] = self.found([], "P3")
+        self.assertIn("%020d" % 4, " ".join(f.evidence))
+
 
 class DeniedTest(Fixture):
 
@@ -413,12 +438,13 @@ class DedupTest(unittest.TestCase):
             confirmed += new
         self.assertEqual(1, len(confirmed))
 
-    def test_a_changed_fingerprint_starts_again(self):
+    def test_a_changed_fingerprint_is_the_same_state(self):
         _, ledger = scan.confirm([self.finding("f1")], {})
-        new, ledger = scan.confirm([self.finding("f2")], ledger)
-        self.assertEqual([], new)
-        new, ledger = scan.confirm([self.finding("f2")], ledger)
+        new, ledger = scan.confirm([self.finding("f1")], ledger)
         self.assertEqual(1, len(new))
+        for _ in range(3):
+            new, ledger = scan.confirm([self.finding("f2")], ledger)
+            self.assertEqual([], new)
 
     def test_a_cleared_state_makes_the_next_occurrence_new(self):
         ledger = {}
@@ -512,6 +538,69 @@ class ScanTest(Fixture):
             self.run_scan([], now=later)
             self.run_scan([], now=later)
             self.run_scan([drainer(10, state)], now=later)
+        self.assertEqual([], self.sent)
+
+    def test_a_flap_of_one_scan_does_not_end_the_state(self):
+        self.foreman(name="foreman-18")  # the owner has a session
+        self.foreman(name="foreman-9", unread=[3])
+        for _ in range(2):
+            self.run_scan([])
+        shutil.rmtree(os.path.join(self.dir, "foreman-9.session.json.inbox"))
+        self.run_scan([])  # one scan sees nothing
+        self.foreman(name="foreman-9", unread=[3])
+        for _ in range(3):
+            self.run_scan([])
+        self.assertEqual(1, len(self.sent))
+
+    def test_a_state_is_reported_when_it_ends_and_once(self):
+        self.foreman(name="foreman-18")
+        self.foreman(name="foreman-9", unread=[3])
+        for _ in range(2):
+            self.run_scan([])
+        shutil.rmtree(os.path.join(self.dir, "foreman-9.session.json.inbox"))
+        for _ in range(4):
+            self.run_scan([])
+        self.assertEqual([False, True],
+                         ["ended" in text for _, text in self.sent])
+        self.assertIn("foreman-9 P3", self.sent[1][1])
+
+    def test_a_failed_end_report_is_retried(self):
+        self.foreman(name="foreman-18")
+        self.foreman(name="foreman-9", unread=[3])
+        for _ in range(2):
+            self.run_scan([])
+        shutil.rmtree(os.path.join(self.dir, "foreman-9.session.json.inbox"))
+
+        def broken(to, text):
+            raise OSError("no")
+
+        for _ in range(3):
+            self.run_scan([], send=broken)
+        self.assertEqual(1, len(self.sent))  # only the start report
+        self.run_scan([])
+        self.run_scan([])
+        self.assertEqual([False, True],
+                         ["ended" in text for _, text in self.sent])
+
+    def test_a_changed_fingerprint_inside_a_state_is_not_reported(self):
+        state = self.foreman(name="foreman-9")
+        one = [drainer(10, state, path="/lane/x.py")]
+        two = one + [drainer(11, state, path="/lane/x.py")]
+        for procs in (one, one, two, two, two):
+            self.run_scan(procs)
+        self.assertEqual(1, len(self.sent))
+
+    def test_the_waiting_deferred_are_written_for_the_dashboard(self):
+        state = self.foreman(name="foreman-20", unread=[3])
+        with open(state + ".deferred", "w", encoding="utf-8") as f:
+            json.dump({"reason": "quota", "at": "T9"}, f)
+        path = os.path.join(self.dir, "waiting.json")
+        self.run_scan([], waiting_path=path)
+        self.run_scan([], waiting_path=path)
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(
+                [{"foreman": "foreman-20", "reason": "quota", "at": "T9"}],
+                json.load(f)["waiting"])
         self.assertEqual([], self.sent)
 
     def test_p1_does_not_name_the_unread_in_its_fingerprint(self):
