@@ -620,6 +620,24 @@ class ModelChainTest(unittest.TestCase):
         )
         self.assertEqual(self.pick("dcfs-reviewer")[1], "pa/big#high\n")
 
+    def test_from_error_workers_ai_daily_allocation_marks_the_provider(self):
+        # Workers AI's answer once the day's free neurons are spent
+        # (c3-cf-glm-4.7-flash s05, 2026-11-10); they reset at 00:00 UTC.
+        code, out, _ = self.run_tool(
+            "from-error",
+            "--model",
+            "free-host/free-model",
+            "AiError: AiError: you have used up your daily free allocation "
+            "of 10,000 neurons, please upgrade to Cloudflare's Workers Paid "
+            "plan if you would like to continue usage.",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out,
+            "exhausted free-host until 2026-10-22T00:00:00Z: Workers AI "
+            "daily free neurons used up\n",
+        )
+
     def test_from_error_rate_limit_marks_only_the_model(self):
         code, out, _ = self.run_tool(
             "from-error", "--model", "pa/mid#medium", "HTTP 429"

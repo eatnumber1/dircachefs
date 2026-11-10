@@ -153,6 +153,21 @@ ERROR_PATTERNS = (
         "clerk batch 61: the free models share one daily cap per account",
     ),
     ErrorPattern(
+        re.compile(r"used up your daily free allocation", re.I),
+        "provider",
+        "midnight",
+        "Workers AI daily free neurons used up",
+        # Workers AI's answer once the account's 10,000 free neurons of the
+        # day are spent, as c3-cf-glm-4.7-flash s05 got it on 2026-11-10
+        # (an error event of type provider.rate-limit). The allowance resets
+        # at 00:00 UTC (cloudflare_meter.py's docstring, which cites
+        # Cloudflare's Workers AI pricing page).
+        'Workers AI, "you have used up your daily free allocation of '
+        '10,000 neurons", 2026-11-10 (c3-cf-glm-4.7-flash s05); the reset: '
+        "cloudflare_meter.py, citing "
+        "developers.cloudflare.com/workers-ai/platform/pricing/",
+    ),
+    ErrorPattern(
         re.compile(r"go usage limit exceeded", re.I),
         "provider",
         "go-reset",

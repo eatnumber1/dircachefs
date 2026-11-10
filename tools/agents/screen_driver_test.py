@@ -788,6 +788,25 @@ class ChainLauncherTest(unittest.TestCase):
         self.assertEqual(mine["argv"][mine["argv"].index("--wake-cmd") + 1],
                          " ".join(self.WAKE))
 
+    def test_a_unit_waiting_for_a_reset_is_deferred_without_foreman(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        write(os.path.join(d.name, "tools", "agents", "foreman.py"),
+              FAKE_FOREMAN)
+        out = os.path.join(d.name, "out")
+        os.makedirs(out)
+        deferred = os.path.join(d.name, "deferred")
+        launch = screen_driver.chain_launcher(
+            d.name, "yubaba/q", "t1", [], self.WAKE, deferred_dir=deferred)
+        how = launch("s01", "/t", out, os.path.join(out, "prompt.md"),
+                     defer="daily limit: neurons")
+        self.assertEqual(how, "deferred")
+        self.assertFalse(os.path.exists(
+            os.path.join(d.name, "tools", "agents", "args")))
+        records = screen_driver.deferred_launch.load(deferred)
+        self.assertEqual([r["reason"] for r in records],
+                         ["daily limit: neurons"])
+
     def test_another_pools_deferred_launches_do_not_hold_it(self):
         how, _ = self.launch(FAKE_FOREMAN, waiting=["nvidia/glm"])
         self.assertEqual(how, "started")
@@ -845,12 +864,22 @@ class ChainTest(Fixture):
         self.how = "started"
         self.stops = []
         self.asked = 0
+        self.meter = None
+        self.readings = []
+        self.holds = []
+        self.deferred = []
 
-    def launch(self, unit, tree, out, prompt):
+    def launch(self, unit, tree, out, prompt, defer=None):
         self.launched.append((unit, tree, out, os.path.isdir(tree),
                               os.path.exists(os.path.join(out,
                                                           "snapshot.txt"))))
+        if defer:
+            self.deferred.append((unit, defer, os.path.isfile(prompt)))
+            return "deferred"
         return self.how
+
+    def read_meter(self):
+        return self.readings.pop(0) if self.readings else None
 
     def stop_now(self):
         self.asked += 1
@@ -865,7 +894,8 @@ class ChainTest(Fixture):
             narrow_map=os.path.join(self.corpus, "narrow", "map.tsv"),
             runs=self.runs, trees=os.path.join(self.root, "trees"),
             tag="t1", units=list(units), launch=self.launch, guards=(),
-            stop_now=self.stop_now, log=lambda line: None)
+            stop_now=self.stop_now, log=lambda line: None, meter=self.meter,
+            hold=lambda why, until: self.holds.append((why, until)))
 
     def finish(self, unit, text="VERDICT: FIX\n"):
         out = os.path.join(self.runs, "t1", unit)
@@ -1058,6 +1088,88 @@ class ChainTest(Fixture):
         self.finish("s01")
         self.assertEqual(self.step(resume=True), "queued")
 
+    def daily_limit(self, unit, error):
+        out = os.path.join(self.runs, "t1", unit)
+        append(os.path.join(out, "run.log"), "ok\n")
+        write(os.path.join(out, "worker.out"), "")
+        write(os.path.join(out, "worker.jsonl"), json.dumps(
+            {"type": "error", "error": {"type": "provider.rate-limit",
+                                        "message": error}}) + "\n")
+
+    def test_a_unit_ending_on_a_daily_limit_waits_for_the_reset(self):
+        # Cloudflare's answer once the day's 10,000 free neurons are spent
+        # (c3-cf-glm-4.7-flash s05, 2026-11-10): the unit runs again after
+        # the reset, as a deferred launch the sweep starts once the entry's
+        # mark has cleared (Main msg 603).
+        self.step()
+        tree = self.launched[0][1]
+        self.daily_limit("s01", "AiError: AiError: you have used up your "
+                         "daily free allocation of 10,000 neurons, please "
+                         "upgrade to Cloudflare's Workers Paid plan")
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual([(u, d[:11], p) for u, d, p in self.deferred],
+                         [("s01", "daily limit", True)])
+        self.assertEqual(self.holds[0][1], "next-utc-midnight")
+        self.assertTrue(os.path.isdir(tree))
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.runs, "t1", "s01.daily-limit-1")))
+        self.assertEqual(os.listdir(os.path.join(self.runs, "t1", "s01")),
+                         ["prompt.md"])
+        self.assertEqual(self.step(), "busy")
+        self.finish("s01")
+        self.assertEqual(self.step(resume=True), "queued")
+
+    def test_an_answer_quoting_a_daily_limit_is_an_answer(self):
+        self.step()
+        self.finish("s01", text="VERDICT: FIX\nThe meter text 'used up "
+                    "your daily free allocation' is matched too late.\n")
+        self.assertEqual(self.step(resume=True), "queued")
+        self.assertEqual(self.deferred, [])
+
+    def test_opencodes_free_cap_waits_for_the_reset_too(self):
+        self.step()
+        out = os.path.join(self.runs, "t1", "s01")
+        append(os.path.join(out, "run.log"), "ok\n")
+        write(os.path.join(out, "summary.md"),
+              "## error\nopencode error provider.free-limit: Free usage "
+              "limit reached. Connect a provider or subscribe to OpenCode "
+              "Go to keep going, or switch models.\n")
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual(len(self.deferred), 1)
+
+    def test_a_unit_starts_only_when_the_day_covers_its_cost(self):
+        # s01 took 25 points of the day's neurons; with 80 used, k01 would
+        # die partway, so it waits for the meter's reset.
+        self.meter = self.read_meter
+        reset = "2026-11-11T00:00:00Z"
+        self.readings = [(10.0, reset), (35.0, reset), (80.0, reset)]
+        self.step()
+        self.finish("s01")
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual([u for u, _, _ in self.deferred], ["k01"])
+        self.assertEqual(self.holds[0][1], reset)
+        self.assertIn("25.0", self.holds[0][0])
+
+    def test_a_unit_the_day_covers_starts(self):
+        self.meter = self.read_meter
+        reset = "2026-11-11T00:00:00Z"
+        self.readings = [(10.0, reset), (35.0, reset), (75.0, reset)]
+        self.step()
+        self.finish("s01")
+        self.assertEqual(self.step(resume=True), "queued")
+        self.assertEqual(self.deferred, [])
+
+    def test_the_first_unit_starts_with_no_cost_measured(self):
+        self.meter = self.read_meter
+        self.readings = [(90.0, "2026-11-11T00:00:00Z")]
+        self.assertEqual(self.step(), "queued")
+        self.assertEqual(self.deferred, [])
+
+    def test_a_meter_that_cannot_be_read_starts_nothing(self):
+        self.meter = self.read_meter
+        self.assertEqual(self.step(), "guard")
+        self.assertEqual(self.launched, [])
+
     def test_a_failed_launch_stops_the_chain(self):
         self.how = "failed"
         self.assertEqual(self.step(), "launch")
@@ -1127,6 +1239,37 @@ class RouteGuardTest(unittest.TestCase):
         model = "cloudflare-workers-ai/@cf/z"
         self.assertEqual(screen_driver.opencode_model(
             ["--backend", "opencode", "--model", model]), model)
+
+
+class HoldEntryTest(unittest.TestCase):
+
+    def test_the_entry_is_marked_exhausted_until_the_reset(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        write(os.path.join(d.name, "tools", "agents", "model_chain.py"),
+              FAKE_FOREMAN.replace("launched", "marked"))
+        lines = []
+        screen_driver.hold_entry(d.name, "cloudflare-workers-ai/@cf/z",
+                                 lines.append)("80.0% used",
+                                               "2026-11-11T00:00:00Z")
+        args = read(os.path.join(d.name, "tools", "agents", "args"))
+        self.assertEqual(args.split("\n"), [
+            "exhausted", "cloudflare-workers-ai/@cf/z", "--until",
+            "2026-11-11T00:00:00Z", "--reason", "80.0% used"])
+        self.assertIn("exit 0", lines[0])
+
+
+class CloudflareMeterTest(unittest.TestCase):
+
+    def test_the_reading_and_reset_are_parsed(self):
+        read = screen_driver.cloudflare_reading(
+            lambda: "daily  56.4% used  resets 2026-11-11T00:00:00Z\n")
+        self.assertEqual(read(), (56.4, "2026-11-11T00:00:00Z"))
+
+    def test_no_reading_is_none(self):
+        for text in ("", "daily  ?% used\n", "daily  5% used\n"):
+            self.assertIsNone(screen_driver.cloudflare_reading(
+                lambda t=text: t)())
 
 
 class CleanLinksTest(unittest.TestCase):

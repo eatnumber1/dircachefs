@@ -5861,6 +5861,20 @@ would stand ahead of each launch made after it. A second start while a unit
 is in flight is refused as busy. `--wake` is told when the chain ends. The
 tests are `//tools/agents:screen_driver_test`.
 
+A unit whose last attempt hit a provider's daily limit (Workers AI's "used
+up your daily free allocation", OpenCode's "Free usage limit reached") runs
+again after the reset (F835). Its run is kept as `UNIT.daily-limit-N`, the
+entry is marked exhausted until the next UTC midnight
+(`model_chain.py exhausted`; foreman's `from-error` marks it too), and the
+unit is filed as
+a deferred launch, which the sweep starts once admission admits it. For a
+`cloudflare-workers-ai/` entry the driver reads `cloudflare_meter.py`
+before and after each unit: a unit's cost is the rise, and the next unit
+starts only when the day's rest covers the largest of the last three costs.
+Otherwise the entry is marked until the meter's reset and the unit waits
+as a deferred launch, so no unit dies partway. A meter that gives no
+reading starts nothing.
+
 ## slice_score
 
 Scores a model's narrow screen runs (F577: review slices tests, errors, facts,

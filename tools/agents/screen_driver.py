@@ -290,6 +290,29 @@ def no_answer(out):
     return None
 
 
+# A provider's daily allowance, spent: Workers AI's free neurons and
+# OpenCode's free models (model_chain.ERROR_PATTERNS, where foreman's
+# from-error marks them until the reset).
+DAILY_LIMIT = re.compile(
+    r"used up your daily free allocation|free usage limit reached", re.I)
+
+
+def daily_limit(out):
+    """The line saying the unit's last attempt hit a daily limit, else None.
+    An answer is an answer whatever it quotes.
+    """
+    if answered(out):
+        return None
+    texts = (worker_error(out) or "",
+             _last_attempt(_read(os.path.join(out, "run.log"))),
+             _read(os.path.join(out, "summary.md")))
+    for text in texts:
+        for line in text.splitlines():
+            if DAILY_LIMIT.search(line):
+                return line.strip()
+    return None
+
+
 def _worker_ran(out):
     return any(os.path.exists(os.path.join(out, name))
                for name in ("worker.out", "worker.jsonl", "report.md"))
@@ -507,7 +530,8 @@ def unit_step(tag, unit):
 
 
 def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
-               runs, trees, tag, units, launch, guards, stop_now, log):
+               runs, trees, tag, units, launch, guards, stop_now, log,
+               meter=None, hold=None):
     """One step of a chain: at most one unit of the tag in flight.
 
     A start (resume false) queues the first unit still to screen. A resume
@@ -526,6 +550,19 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
     the deferred launch runs it and wakes the driver again. A unit with
     no worker output and no refusal never started. `launch` returns
     "started", "deferred" or "failed".
+    A unit whose last attempt hit a provider's daily limit runs again
+    after the reset (Main msg 603): its run is kept as UNIT.daily-limit-N,
+    `hold(why, until)` marks the entry until the next UTC midnight, and
+    the unit is filed as a deferred launch (`launch(..., defer=WHY)`) that
+    the sweep starts once admission admits it.
+
+    With `meter` (it returns (percent of the day used, reset) or None), a
+    unit's cost is the meter's rise over its run, and a unit starts only
+    when the day's rest covers the largest of the last three costs; else
+    `hold` marks the entry until the meter's reset and the unit is
+    deferred, so no unit dies partway. A meter that gives no reading
+    starts nothing.
+
     Returns "queued", "busy" (a unit is in flight), "idle" (a resume with
     none), "waiting" (the unit was deferred), or as run() does, "stop"
     (stop_now's answer).
@@ -556,6 +593,22 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
         if pending and DEFERRAL_WAKE.match(wake):
             log(f"{pending['unit']} deferred: {wake}")
             return "waiting"
+        if pending and daily_limit(pending["out"]):
+            out, unit = pending["out"], pending["unit"]
+            limit = daily_limit(out)
+            kept = _set_aside(out, "daily-limit")
+            os.mkdir(out)
+            shutil.copy(os.path.join(top, kept, "prompt.md"), pending["prompt"])
+            log(f"{unit} hit a daily limit ({limit}); kept as {kept}; it "
+                "runs again after the reset")
+            why = f"daily limit: {limit[:200]}"
+            if hold:
+                hold(why, "next-utc-midnight")
+            pending["meter_before"] = None
+            _save(state_path, state)
+            log(f"{unit} " + launch(unit, pending["tree"], out,
+                                    pending["prompt"], defer=why))
+            return "waiting"
         if pending:
             out = pending["out"]
             why = refusal(out)
@@ -566,28 +619,48 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
             _save(state_path, state)
             if result:
                 return result
+            before = pending.get("meter_before")
+            reading = meter() if meter and before is not None else None
+            if reading and reading[0] >= before:
+                state.setdefault("costs", []).append(
+                    round(reading[0] - before, 1))
+                _save(state_path, state)
             why = stop_now()
             if why:
                 log(f"stop-now: {why}; chain stopped")
                 return "stop"
         try:
             for unit in _next_units(units, top, guards, log):
+                reading = meter() if meter else None
+                if meter and reading is None:
+                    log(f"{unit} not started: the meter gave no reading")
+                    return "guard"
                 pending = _prepare(unit=unit, rows=rows, slices=slices,
                                    repo=repo, corpus=corpus,
                                    narrow_map=narrow_map, top=top,
                                    trees=trees, tag=tag, log=log)
                 if pending is None:
                     continue
+                defer = None
+                costs = state.get("costs", [])[-3:]
+                if reading and costs and reading[0] + max(costs) > 100:
+                    defer = (f"{reading[0]:.1f}% of the day is used and a "
+                             f"unit takes up to {max(costs):.1f}%")
+                    if hold:
+                        hold(defer, reading[1])
+                pending["meter_before"] = (
+                    reading[0] if reading and not defer else None)
                 state["pending"] = pending
                 _save(state_path, state)
-                how = launch(unit, pending["tree"], pending["out"],
-                             pending["prompt"])
-                log(f"{unit} {how}")
+                args = (unit, pending["tree"], pending["out"],
+                        pending["prompt"])
+                how = launch(*args, defer=defer) if defer else launch(*args)
+                log(f"{unit} {how}" + (f": {defer}" if defer else ""))
                 if how == "failed":
                     state.pop("pending")
                     _save(state_path, state)
                     return _finish(pending, False, log)
-                return "queued"
+                return "waiting" if defer else "queued"
         except _Guarded:
             return "guard"
         return "done"
@@ -956,15 +1029,16 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
         deferred_dir = os.path.expanduser(deferred_launch.DEFAULT_DIR)
     pools = deferred_launch.providers_of([entry])
 
-    def launch(unit, tree, out, prompt):
+    def launch(unit, tree, out, prompt, defer=None):
+        """`defer`: why the unit waits; it is deferred without foreman."""
         argv = [sys.executable, "-I", foreman, unit_step(tag, unit), tree,
                 prompt, "--single", "--read-only", *flags, *extra,
                 "--parent", "F158", "--out", out,
                 "--wake-cmd", shlex.join(wake_cmd)]
         ahead = [rec["id"] for rec in deferred_launch.load(deferred_dir)
                  if set(rec.get("pools", ())) & set(pools)]
-        if ahead:
-            why = f"behind the deferred launches {', '.join(ahead)}"
+        if defer or ahead:
+            why = defer or f"behind the deferred launches {', '.join(ahead)}"
             ident = deferred_launch.defer(
                 deferred_dir, argv, os.getcwd(), [entry], why, wake_cmd,
                 int(time.time()), environ=os.environ)
@@ -980,6 +1054,36 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
             return "started"
         return "failed"
     return launch
+
+
+CLOUDFLARE_LINE = re.compile(
+    r"^daily\s+([0-9]+(?:\.[0-9]+)?)% used\s+resets (\S+)", re.M)
+
+
+def cloudflare_reading(read):
+    """A meter for chain_step from cloudflare_meter.py's output:
+    (percent of the day used, reset), or None with no reading."""
+    def meter():
+        found = CLOUDFLARE_LINE.search(read())
+        return (float(found[1]), found[2]) if found else None
+    return meter
+
+
+def hold_entry(tools, entry, log):
+    """A hold for chain_step: `model_chain.py exhausted ENTRY` until a
+    reset, so foreman's admission keeps the entry's deferred launch until
+    then."""
+    chain = os.path.join(tools, "tools", "agents", "model_chain.py")
+
+    def hold(why, until):
+        res = subprocess.run(
+            [sys.executable, "-I", chain, "exhausted", entry, "--until",
+             until, "--reason", why],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            check=False)
+        log(f"hold {entry} until {until}: exit {res.returncode} "
+            f"{(res.stdout + res.stderr).strip()}")
+    return hold
 
 
 def opencode_model(flags):
@@ -1168,6 +1272,11 @@ def main(argv, environ=os.environ):
                                   wake_cmd),
             guards=guards,
             stop_now=stop_now_check(tools, args.keys, args.runs, args.tag),
+            meter=cloudflare_reading(_command(
+                [sys.executable, "-I", os.path.join(
+                    tools, "tools", "agents", "cloudflare_meter.py")], 60))
+            if args.entry.startswith("cloudflare-workers-ai/") else None,
+            hold=hold_entry(tools, args.entry, log),
             log=log)
         print(f"screen_driver: {args.tag}: {result}")
         if result in ("queued", "idle", "waiting"):
