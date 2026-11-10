@@ -24,6 +24,9 @@ directory for the hook configuration.
                               or a bazel-testlogs component
     rule-no-direct-test-run   a test run outside Bazel: a *_test script or
                               binary, pytest, python -m unittest
+    rule-kill-only-your-own   kill, pkill or killall of a process that is
+                              not the caller's (its session, its tree or
+                              its lane)
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
@@ -57,6 +60,7 @@ RULE_FILE = {
         "docs/rules/process/parallelism-and-budget.md",
     "rule-no-bash-bazel-cache": "docs/rules/process/no-bash-bazel-cache.md",
     "rule-no-direct-test-run": "docs/rules/process/no-direct-test-run.md",
+    "rule-kill-only-your-own": "docs/rules/process/kill-only-your-own.md",
 }
 
 # What each rule asks of an agent, in one sentence. foreman.py puts them in
@@ -92,6 +96,10 @@ RULE_SUMMARY = {
         "//pkg:target`; never run a *_test.py, *_test.sh or test binary "
         "(or pytest, or `python3 -m unittest`) directly." %
         "tools/agents/bazel_gate.py",
+    "rule-kill-only-your-own":
+        "Signal only a process you started (in your session or process "
+        "tree) or one whose working directory is under your own lane; "
+        "never kill another lane's run.",
 }
 
 OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
@@ -325,6 +333,298 @@ def check_pgrep(simple, command):
         "`pkill` kills) your own shell." % (name, positional[0]),
         "anchor the pattern, as in `pgrep -f '^bazel\\(name\\)'`, or kill by "
         "PID.")
+
+
+class ProcUnreadable(Exception):
+    """A /proc entry that exists but cannot be read or understood."""
+
+
+class Procs:
+    """The process table (/proc) as bash_guard reads it, for the kill rule.
+
+    The caller is the process that runs the hook (pid, default this one): a
+    process is the caller's when it is in the same session or a descendant
+    of the topmost ancestor in that session (the harness that started the
+    shell). Anything else is another agent's or another user's.
+    """
+
+    def __init__(self, root="/proc", pid=None):
+        self.root = root
+        self.pid = os.getpid() if pid is None else pid
+        self._caller = None
+
+    def _read(self, pid, name, binary=False):
+        """Returns the file's content, or None if the process is gone."""
+        path = os.path.join(self.root, str(pid), name)
+        try:
+            with open(path, "rb" if binary else "r", encoding=(
+                    None if binary else "utf-8"), errors=(
+                    None if binary else "replace")) as f:
+                return f.read()
+        except (FileNotFoundError, ProcessLookupError):
+            return None
+        except OSError as error:
+            raise ProcUnreadable("%s: %s" % (path, error.strerror)) from error
+
+    def stat(self, pid):
+        """Returns (ppid, session) of pid, or None if it is gone."""
+        text = self._read(pid, "stat")
+        if text is None:
+            return None
+        try:
+            fields = text.rpartition(")")[2].split()
+            return int(fields[1]), int(fields[3])
+        except (IndexError, ValueError) as error:
+            raise ProcUnreadable("/proc/%s/stat is garbled" % pid) from error
+
+    def cwd(self, pid):
+        """Returns the working directory of pid; raises if unreadable."""
+        path = os.path.join(self.root, str(pid), "cwd")
+        try:
+            target = os.readlink(path)
+        except (FileNotFoundError, ProcessLookupError):
+            raise ProcUnreadable("%s is gone" % path) from None
+        except OSError as error:
+            raise ProcUnreadable("%s: %s" % (path, error.strerror)) from error
+        if target.endswith(" (deleted)"):
+            target = target[:-len(" (deleted)")]
+        return target
+
+    def ancestors(self, pid):
+        seen = []
+        while len(seen) < 64:
+            entry = self.stat(pid)
+            if entry is None or entry[0] <= 0 or entry[0] in seen:
+                break
+            pid = entry[0]
+            seen.append(pid)
+        return seen
+
+    def caller(self):
+        """Returns (session, topmost ancestor in that session)."""
+        if self._caller is None:
+            entry = self.stat(self.pid)
+            if entry is None:
+                raise ProcUnreadable("the hook's own /proc entry is gone")
+            top = self.pid
+            for ancestor in self.ancestors(self.pid):
+                above = self.stat(ancestor)
+                if above is None or above[1] != entry[1]:
+                    break
+                top = ancestor
+            self._caller = (entry[1], top)
+        return self._caller
+
+    def is_callers(self, pid):
+        entry = self.stat(pid)
+        if entry is None:
+            return True
+        session, top = self.caller()
+        return entry[1] == session or pid == top or top in self.ancestors(pid)
+
+    def matching(self, pattern, full=False, exact=False, ignore_case=False,
+                 regex=True):
+        """Returns the pids pkill (or killall) would signal."""
+        flags = re.IGNORECASE if ignore_case else 0
+        wanted = re.compile(pattern if regex else re.escape(pattern), flags)
+        found = []
+        for entry in sorted(os.listdir(self.root)):
+            if not entry.isdigit() or int(entry) == self.pid:
+                continue
+            if full:
+                raw = self._read(entry, "cmdline", binary=True)
+                text = None if raw is None else raw.replace(
+                    b"\0", b" ").decode("utf-8", "replace").strip()
+            else:
+                text = self._read(entry, "comm")
+                text = None if text is None else text.rstrip("\n")
+            if text is None:
+                continue
+            hit = wanted.fullmatch(text) if exact else wanted.search(text)
+            if hit:
+                found.append(int(entry))
+        return found
+
+
+LANE_IN_PATH = re.compile(r"/lanes/(lane-[0-9]+)(?:\.gate)?(?:/|$)")
+SIGNAL_WORD = re.compile(r"-([0-9]+|SIG[A-Z0-9+]+|[A-Z][A-Z0-9+]+)$")
+# pkill and killall options that do not change which processes match.
+PKILL_PLAIN = set("fxiel")
+PKILL_LONG_PLAIN = {"--full", "--exact", "--ignore-case", "--echo",
+                    "--list-name", "--list-full", "--signal"}
+KILLALL_PLAIN = set("eIiqvwlrV")
+
+
+def own_directories(project_dir):
+    """Returns (directories, excluded prefix) the caller's lane covers."""
+    if not project_dir:
+        return [], None
+    project = os.path.normpath(project_dir)
+    main, lane = lane_of_project(project)
+    if lane is not None:
+        return [lane, lane + ".gate"], None
+    return [main], main + "/lanes/"
+
+
+def under(path, directory):
+    return path == directory or path.startswith(directory + "/")
+
+
+def in_own_lane(cwd, project_dir):
+    """True if cwd is under the caller's lane (or its .gate tree); for the
+    main checkout, under it but not under one of its lanes."""
+    cwd = os.path.normpath(cwd)
+    directories, excluded = own_directories(project_dir)
+    if excluded is not None and (cwd + "/").startswith(excluded):
+        return False
+    return any(under(cwd, directory) for directory in directories)
+
+
+def owner_of(cwd, project_dir):
+    found = LANE_IN_PATH.search(cwd + "/")
+    if found:
+        return found.group(1)
+    main = lane_of_project(os.path.normpath(project_dir))[0] if project_dir \
+        else None
+    if main and under(cwd, main):
+        return "the main checkout"
+    return "no lane (working directory %s)" % cwd
+
+
+def signalled_pids(name, args):
+    """Returns (pids, pattern spec, problem): who `kill`, `pkill` or
+    `killall` would signal. pids is a list of ints for kill; for pkill and
+    killall the spec is (pattern, full, exact, ignore_case, regex)."""
+    if name == "kill":
+        pids, positional_only, i = [], False, 0
+        while i < len(args):
+            arg = args[i]
+            i += 1
+            if not positional_only and arg == "--":
+                positional_only = True
+            elif not positional_only and arg.startswith("-"):
+                if arg in ("-l", "-L", "--list", "-t", "--table", "-0"):
+                    return [], None, None
+                if arg in ("-s", "-n", "--signal") and i < len(args):
+                    i += 1
+            elif arg.startswith("%"):
+                continue
+            elif arg.isdigit() and int(arg) > 0:
+                pids.append(int(arg))
+            else:
+                return None, None, (
+                    "`%s` names a process that cannot be resolved here (a "
+                    "variable, a command substitution, a process group)"
+                    % arg)
+        return pids, None, None
+    full = exact = ignore_case = False
+    regex = name == "pkill"
+    positional = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if arg == "--":
+            positional += args[i:]
+            break
+        if i == 1 and SIGNAL_WORD.match(arg):
+            continue
+        if arg.startswith("--"):
+            option = arg.split("=", 1)[0]
+            if option == "--signal" and "=" not in arg:
+                i += 1
+            elif option in ("--regexp",) and name == "killall":
+                regex = True
+            elif option not in PKILL_LONG_PLAIN:
+                return None, None, (
+                    "`%s` selects processes by more than a name" % arg)
+            full |= option == "--full"
+            exact |= option == "--exact"
+            ignore_case |= option == "--ignore-case"
+        elif arg.startswith("-") and len(arg) > 1:
+            for j, letter in enumerate(arg[1:], 1):
+                if name == "killall" and letter == "s":
+                    if j == len(arg) - 1:
+                        i += 1
+                    break
+                if letter not in (KILLALL_PLAIN if name == "killall"
+                                  else PKILL_PLAIN):
+                    return None, None, (
+                        "`-%s` selects processes by more than a name"
+                        % letter)
+                full |= letter == "f"
+                exact |= letter == "x"
+                ignore_case |= letter == "i"
+                regex |= letter == "r" and name == "killall"
+        else:
+            positional.append(arg)
+    if name == "killall":
+        exact = True
+    if not positional:
+        return None, None, "it names no pattern"
+    try:
+        re.compile(positional[0])
+    except re.error:
+        return None, None, "its pattern is not a regular expression"
+    return None, (positional[0], full, exact, ignore_case, regex), None
+
+
+def check_kill(simple, procs, project_dir):
+    """rule-kill-only-your-own: a signal for a process that is not the
+    caller's (Main msg 378, F838: an agent killed another agent's
+    //tools/... test run without checking whose it was)."""
+    i = command_index(simple.words)
+    if i is None:
+        return None
+    name, args = os.path.basename(simple.words[i]), simple.words[i + 1:]
+    script = shell_script(name, args)
+    for inner in (parse(script) if script else None) or []:
+        found = check_kill(inner, procs, project_dir)
+        if found:
+            return found
+    if name not in ("kill", "pkill", "killall"):
+        return None
+    text = " ".join(simple.words[i:])
+    fix = ("leave it to its owner; stop only a process you started, or one "
+           "whose working directory (`ls -l /proc/PID/cwd`) is under your "
+           "own lane.")
+    pids, spec, problem = signalled_pids(name, args)
+    if procs is None:
+        procs = Procs()
+    if problem:
+        return refuse(
+            "rule-kill-only-your-own",
+            "`%s` cannot be checked: %s, so the guard cannot tell whose "
+            "process it signals." % (text, problem),
+            "name the processes by PID as plain numbers, after checking "
+            "whose they are: %s" % fix)
+    try:
+        if spec:
+            pids = procs.matching(*spec)
+        foreign = []
+        for pid in pids:
+            if procs.stat(pid) is None or procs.is_callers(pid):
+                continue
+            cwd = procs.cwd(pid)
+            if in_own_lane(cwd, project_dir):
+                continue
+            comm = (procs._read(pid, "comm") or "?").strip()
+            foreign.append("%d (%s, owner %s)" % (
+                pid, comm, owner_of(cwd, project_dir)))
+    except ProcUnreadable as error:
+        return refuse(
+            "rule-kill-only-your-own",
+            "`%s`: cannot tell whose process it signals (%s)." % (
+                text, error),
+            "an unreadable process entry is treated as not yours: %s" % fix)
+    if not foreign:
+        return None
+    return refuse(
+        "rule-kill-only-your-own",
+        "`%s` would signal %s, which %s not in your session or under your "
+        "lane." % (text, ", ".join(foreign),
+                   "is" if len(foreign) == 1 else "are"),
+        fix)
 
 
 def bazel_command(simple):
@@ -669,7 +969,7 @@ NO_COMMAND = ("bash_guard: refused, a Bash or Monitor call has no command "
 COMMAND_TOOLS = ("Bash", "Monitor")
 
 
-def decide(hook, project_dir, home, tree_is_dirty):
+def decide(hook, project_dir, home, tree_is_dirty, procs=None):
     """Returns the Refusals for a PreToolUse hook input (empty to allow)."""
     tool_name = hook.get("tool_name")
     if not isinstance(tool_name, str):
@@ -721,6 +1021,7 @@ def decide(hook, project_dir, home, tree_is_dirty):
             index + 1 < len(simples) and simples[index + 1].op_before in PIPES)
         refusals.append(check_bazel_cache(simple, cwd, home, in_pipeline))
         refusals.append(check_direct_test(simple))
+        refusals.append(check_kill(simple, procs, project_dir))
         if name == "cd":
             cwd = resolve_cd(simple, cwd, home)
         elif name in ("pkill", "pgrep"):
@@ -881,7 +1182,7 @@ def main(stdin, stderr, environ, stdout=None):
 def decide_and_report(hook, stderr, environ, stdout):
     """main() for a hook input that is a JSON object."""
     refusals = decide(hook, environ.get("CLAUDE_PROJECT_DIR"),
-                      environ.get("HOME", ""), git_tree_is_dirty)
+                      environ.get("HOME", ""), git_tree_is_dirty, Procs())
     for refusal in refusals:
         stderr.write(refusal.message + "\n")
     if not refusals:

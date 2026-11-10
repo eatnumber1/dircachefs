@@ -477,6 +477,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
 - [No Bash on the Bazel cache](/docs/rules/process/no-bash-bazel-cache.md)
 - [No direct test run](/docs/rules/process/no-direct-test-run.md)
+- [Kill only your own processes](/docs/rules/process/kill-only-your-own.md)
 - [Report design decisions](/docs/rules/process/report-design-decisions.md)
 - [Foreground commands](/docs/rules/process/foreground-commands.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)

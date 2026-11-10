@@ -13,6 +13,7 @@
 | [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools/agents:merge_lane_test`, `//tools/agents:premerge_test`, `//tools/agents:premerge_set_test` |
 | [Every Bazel client goes through the gate](/docs/rules/process/every-bazel-client-through-the-gate.md) | `repo_shape:bazel_through_the_gate` |
 | [Model everything stateful or concurrent](/docs/rules/process/formal-model-everything.md) | `repo_shape:formal_model_registry` |
+| [Kill only your own processes](/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
 | [No direct test run](/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |
 | [One review bar](/docs/rules/process/one-review-bar.md) | `//tools/agents:review_verdict_test` |
 | [Slice table](/docs/rules/process/slice-table.md) | `repo_shape:slice_tables` |

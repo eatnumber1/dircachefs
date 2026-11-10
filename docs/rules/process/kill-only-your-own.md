@@ -1,0 +1,49 @@
+---
+id: rule-kill-only-your-own
+kind: local
+mechanized: //tools/agents:bash_guard_test
+audience: [author, orchestrator]
+strength: rule
+section: kill-only-your-own
+order: 10
+layout: block
+title: Kill only your own processes
+index: process
+index_order: 159
+index_text: Signal only a process you started (in your session or process tree) or one whose working directory is under your own lane; `tools/agents/bash_guard.py` refuses a `kill`, `pkill` or `killall` of anyone else's and names the owner's lane (Main's ruling in F838, 2026-11-10).
+---
+
+**Kill only your own processes** (Main's ruling of 2026-11-10 in
+[F838](/docs/plan/followups.tsv): an agent killed another agent's
+`//tools/...` test run, PID 1381487, without checking whose it was, and the
+before-stop checklist was the only guard): a Bash or Monitor command that
+signals a process that is not the caller's is refused. A process is the
+caller's when its working directory is under the caller's lane (or that
+lane's `.gate` tree; for a session in the main checkout, under it but not
+under one of its lanes), or when it is in the caller's session or a
+descendant of the harness that started the shell. The refusal names the
+process and the lane that owns it.
+
+What is checked: `kill [-SIG] PID...` (plain numbers; a variable, a command
+substitution, `0` or a process group cannot be checked and is refused),
+`pkill` and `killall` (the processes their pattern matches, as `pkill` matches:
+the command name, or with `-f` the whole command line; a selector other than
+a name, such as `-u`, `-P`, `-t`, `-s`, `-g` or `-F`, cannot be checked and is
+refused), inside a pipeline, an `&&` chain or the script of `sh -c` and `eval`.
+Not refused: `kill -l`, `kill -0`, `kill %1` (the shell's own jobs), `pgrep`,
+text that mentions kill (`echo kill 123`), and a PID that no longer exists.
+
+Fails closed (the F798 ruling): a `/proc` entry that exists but cannot be read
+(another user's `cwd`, a garbled `stat`) is refused, because nothing proves it
+is the caller's.
+
+Why: lanes run in parallel and a PID is only a number. Two agents on one
+machine share a PID space, and a `kill` that was right for the caller's own
+run is wrong for a neighbour's.
+
+`tools/agents/bash_guard.py` enforces it and `//tools/agents:bash_guard_test`
+covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
+the OpenCode and agy adapters are F350's, and agy's gap is F621, so the gap
+for the rule is recorded there and not here
+([guards for every CLI](/docs/rules/process/guards-for-every-cli.md)). Foreman
+puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.

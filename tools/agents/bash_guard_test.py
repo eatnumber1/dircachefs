@@ -634,10 +634,11 @@ class KillOwnerTest(unittest.TestCase):
         self.allowed("pkill nothing-by-this-name")
 
     def test_pkill_f_matches_the_whole_command_line(self):
-        self.refused("pkill -f 'sleep 600'")
-        self.allowed("pkill -f 'sleep 601'")
-        self.refused("pkill -9 -f 'sleep 60'")
-        self.refused("pkill -KILL -f 'sleep 60'")
+        # Anchored: an unanchored pattern would match this very command.
+        self.refused("pkill -f '^sleep 600'")
+        self.allowed("pkill -f '^sleep 601'")
+        self.refused("pkill -9 -f '^sleep 60'")
+        self.refused("pkill -KILL -f '^sleep 60'")
 
     def test_pkill_of_only_the_callers_own_processes_is_allowed(self):
         write_proc(self.root, 370, "mytool", LANE, sid=370, cmdline="mytool 1")
@@ -672,7 +673,7 @@ class KillOwnerTest(unittest.TestCase):
 
     def test_pgrep_only_looks_and_is_allowed(self):
         self.allowed("pgrep sleep")
-        self.allowed("pgrep -af 'sleep 600'")
+        self.allowed("pgrep -af '^sleep 600'")
 
     def test_the_refusal_names_the_fix(self):
         (refusal,) = self.refused("kill %d" % FOREIGN)

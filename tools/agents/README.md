@@ -2545,11 +2545,12 @@ the one-line fix.
 | `bazel ... \| tail`, `\| head` or `\| grep` when an `&&` follows it, unless `set -o pipefail` came first | [`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md) |
 | any command (`cat`, `cp`, `find`, `grep`, `ls` ...) with an argument or redirection that names a path at or under `~/.cache/bazel` (`~`, `$HOME`, `${HOME}` or `/home/<user>` forms) or a `bazel-testlogs` path component, in a pipeline or `&&` chain too, in the script of `sh -c`/`bash -c`/`eval`, with a glob that can reach it or a `~name` home; the arguments of `echo` and `printf` count in a pipeline; not `bazel`/`bazelisk` (the gate wrapper too), `cd`, the arguments of `echo` and `printf` outside a pipeline, the `-m`/`--message`/`-b`/`--body`/`-t`/`--title` value of `git` and `gh`, or an argument with white space that does not start like a path (text); a redirection on a `bazel` command is still checked; a command run with its directory inside the cache is refused as well | [`rule-no-bash-bazel-cache`](/docs/rules/process/no-bash-bazel-cache.md) |
 | a test run outside Bazel: `python3 x_test.py` (any python, options, `time`/`nohup`/`env`, pipelines, `sh -c` scripts), `bash x_test.sh`, `./x_test.py`, a test binary (`./bazel-bin/.../x_test`), `pytest`, `python3 -m unittest`/`-m pytest`/`-m ..._test`; not reading, editing or committing a test file, `bazel`, or a script not named `*_test` | [`rule-no-direct-test-run`](/docs/rules/process/no-direct-test-run.md) |
+| `kill`, `pkill` or `killall` of a process that is not yours: its working directory is not under your lane (or its `.gate` tree) and it is not in your session or process tree; the refusal names the owner's lane. `kill $VAR`, process groups and `pkill` selectors other than a name (`-u`, `-P`, `-t` ...) cannot be checked and are refused; so is a `/proc` entry that cannot be read | [`rule-kill-only-your-own`](/docs/rules/process/kill-only-your-own.md) |
 
 It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
 here-document, a `cd` into a variable, an invalid regex). It looks inside the
 script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` for
-`rule-no-bash-bazel-cache` and `rule-no-direct-test-run`, not inside
+`rule-no-bash-bazel-cache`, `rule-no-direct-test-run` and `rule-kill-only-your-own`, not inside
 `python -c` code or here-documents.
 A hook input it cannot read (not JSON, nested or large beyond what it can
 hold, not an object), one with no `tool_name` string (the hook is registered
