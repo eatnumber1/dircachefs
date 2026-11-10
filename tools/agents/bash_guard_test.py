@@ -786,6 +786,51 @@ class KillOwnerTest(unittest.TestCase):
                 (refusal,) = self.refused(command)
                 self.assertIn("cannot", refusal.message)
 
+    def test_a_later_signal_option_overrides_dash_zero(self):
+        # Opus r3 1: bash parses -s and -n after -0, so the last wins.
+        for command in ("kill -0 -s KILL %d", "kill -0 -n 9 %d",
+                        "kill -0 --signal KILL %d", "kill -0 -s TERM %d"):
+            with self.subTest(command=command):
+                self.refused(command % FOREIGN)
+        for command in ("kill -0 %d", "kill -s 0 %d", "kill -n 0 %d",
+                        "kill -0 -- %d", "kill -0 $PID"):
+            with self.subTest(command=command):
+                self.allowed(command % FOREIGN if "%d" in command else command)
+
+    def test_a_bracket_class_anywhere_in_a_pattern_is_refused(self):
+        # Opus r3 2: `[:`, `[=` and `[.` in a bracket, first or not.
+        for command in ("pkill 'slee[p[:digit:]]'", "killall -r 'slee[p[=p=]]'",
+                        "pkill 'a[b[.c.]]'"):
+            with self.subTest(command=command):
+                (refusal,) = self.refused(command)
+                self.assertIn("cannot", refusal.message)
+
+    def test_a_kill_in_a_function_defined_with_the_keyword_is_checked(self):
+        # Opus r3 3.
+        for command in ("function f { kill %d; }; f",
+                        "function f() { kill %d; }; f"):
+            with self.subTest(command=command):
+                self.refused(command % FOREIGN)
+
+    def test_a_worker_started_under_the_same_shell_is_not_the_callers(self):
+        # Main's ruling (msg 394): the caller is the nearest agent CLI above
+        # the hook. The top of the session is russ's tmux pane, shared by
+        # Main and every worker a foreman started under it.
+        lane9 = MAIN + "/lanes/lane-9"
+        write_proc(self.root, 10, "tmux", "/", ppid=1, sid=10)
+        write_proc(self.root, 11, "claude", LANE, ppid=10, sid=10)
+        write_proc(self.root, 12, "python3", LANE, ppid=11, sid=10)
+        write_proc(self.root, 20, "python3", lane9, ppid=10, sid=10,
+                   cmdline="python3 -I tools/agents/foreman.py x")
+        write_proc(self.root, 21, "claude", lane9, ppid=20, sid=21)
+        write_proc(self.root, 22, "bazel", lane9, ppid=21, sid=22)
+        write_proc(self.root, 13, "sleep", "/tmp", ppid=11, sid=13)
+        self.procs = bash_guard.Procs(self.root, 12)
+        (refusal,) = self.refused("kill 22")
+        self.assertIn("lane-9", refusal.message)
+        self.refused("kill 21")
+        self.allowed("kill 13")
+
     def test_a_file_descriptor_before_a_redirect_is_not_a_pid(self):
         # Opus r2 S2: `kill PID 2>/dev/null` has the one PID.
         write_proc(self.root, 2, "kthreadd", "/", ppid=0, sid=0)
