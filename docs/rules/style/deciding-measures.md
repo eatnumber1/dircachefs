@@ -29,7 +29,7 @@ does not decide either: a block device's `stat` file counts requests after
 the block layer has merged them, so it moves with load whatever the timers
 do; the sync-point measurement decides instead on counts taken at bio
 submission and in the filesystem, with the timers that would add to them
-turned off before the window
+turned off or deferred before the window
 (`docs/plan/notes/sync-point-counts-2026-11-07.md`, sections 1.1 and 4). A
 bound read from the source rather than measured (a cited kernel path that,
 say, issues one to three flushes per `syncfs`) is stated in the report and
