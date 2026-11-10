@@ -523,6 +523,7 @@ class KillOwnerTest(unittest.TestCase):
 
     def refused(self, command, project=LANE):
         refusals = decide(command, project=project, procs=self.procs)
+        self.assertTrue(refusals, "not refused: " + command)
         self.assertEqual([r.rule for r in refusals], [KILL_OTHERS] * len(
             refusals), command)
         return refusals
@@ -716,6 +717,86 @@ class KillOwnerTest(unittest.TestCase):
         self.refused("killall -I SLEEP")
         self.allowed("killall -i SLEEP")
 
+    def test_a_word_with_a_dash_after_the_first_pid_is_refused(self):
+        # Opus r2 B1: bash ends option parsing at the first PID, so `-1`
+        # after it is a process group and `-l` is no longer the list option.
+        write_proc(self.root, 300, "sleep", LANE, sid=300)
+        for command in ("kill 300 -1", "kill 300 -%d" % FOREIGN,
+                        "kill %d -l" % FOREIGN, "kill %d -0" % FOREIGN,
+                        "kill %d --list" % FOREIGN, "kill 300 -- 5",
+                        "kill %1 -1"):
+            with self.subTest(command=command):
+                (refusal,) = self.refused(command)
+                self.assertIn("cannot", refusal.message)
+
+    def test_a_kill_after_a_reserved_word_is_checked(self):
+        # Opus r2 B2: `do`, `then`, `else`, `elif`, `{`, `!` and the like
+        # come before the command in the same simple command.
+        for command in ("for p in 1; do kill %d; done", "while true; do kill "
+                        "%d; done", "until false; do kill %d; done",
+                        "if true; then kill %d; fi", "if true; then :; else "
+                        "kill %d; fi", "if false; then :; elif kill %d; then "
+                        ":; fi", "{ kill %d; }", "f() { kill %d; }; f",
+                        "true || { kill %d; }", "if kill %d; then :; fi",
+                        "! kill %d", "while kill %d; do :; done"):
+            with self.subTest(command=command):
+                self.refused(command % FOREIGN)
+
+    def test_a_launcher_does_not_hide_a_shell_or_a_feeder(self):
+        # Opus r2 B3: strip the launchers, then check what they run.
+        for command in ("timeout 5 sh -c 'kill %d'",
+                        "nice -n 5 sh -c \"kill %d\"",
+                        "setsid bash -c 'kill %d'",
+                        "busybox sh -c 'kill %d'", "env sh -c 'kill %d'",
+                        "pgrep x | timeout 5 xargs kill",
+                        "pgrep x | sudo -u root xargs kill",
+                        "ls | nice -n 5 xargs -r kill",
+                        "echo 1 | timeout 5 parallel kill",
+                        "echo 1 | xargs sh -c 'kill $@' _",
+                        "echo 1 | xargs -n1 sh -c 'kill $0'",
+                        "flock /tmp/x -c 'kill %d'"):
+            with self.subTest(command=command):
+                self.refused(command % FOREIGN if "%d" in command else command)
+
+    def test_a_launcher_of_something_else_is_allowed(self):
+        for command in ("timeout 5 grep kill x", "sudo apt install killall",
+                        "nice -n 5 echo kill 4242", "timeout 5 ls",
+                        "ls | xargs -n1 echo", "timeout 5 sh -c 'echo kill'"):
+            with self.subTest(command=command):
+                self.allowed(command)
+
+    def test_killall_matches_the_way_killall_does(self):
+        # Opus r2 B4: -r is an extended-regex search; a name with a slash
+        # matches by executable; a long name is cut to 15 characters.
+        write_proc(self.root, 391, "abcdefghijklmno",
+                   MAIN + "/lanes/lane-9", sid=391)
+        self.refused("killall -r slee")
+        self.refused("killall --regexp slee")
+        self.allowed("killall -r '^nothing$'")
+        (refusal,) = self.refused("killall /usr/bin/sleep")
+        self.assertIn("cannot", refusal.message)
+        self.refused("killall abcdefghijklmnopqrs")
+        self.allowed("killall abcdefghijklmnX")
+
+    def test_a_pattern_only_ere_understands_is_refused(self):
+        # Opus r2 S5: \< \> and [[:class:]] mean other things in Python.
+        for command in ("pkill '\\<sleep\\>'", "pkill 'sl[[:alpha:]]ep'",
+                        "killall -r '[[:alpha:]]leep'", "pkill 'sl[[=e=]]ep'"):
+            with self.subTest(command=command):
+                (refusal,) = self.refused(command)
+                self.assertIn("cannot", refusal.message)
+
+    def test_a_file_descriptor_before_a_redirect_is_not_a_pid(self):
+        # Opus r2 S2: `kill PID 2>/dev/null` has the one PID.
+        write_proc(self.root, 2, "kthreadd", "/", ppid=0, sid=0)
+        write_proc(self.root, 300, "sleep", LANE, sid=300)
+        self.allowed("kill 300 2>/dev/null")
+        self.allowed("kill -9 300 2>&1")
+        self.allowed("kill 300 1>/dev/null 2>&1")
+        self.refused("kill 2")
+        self.refused("kill 2 >/dev/null")
+        self.refused("kill %d 2>/dev/null" % FOREIGN)
+
     def test_pgrep_only_looks_and_is_allowed(self):
         self.allowed("pgrep sleep")
         self.allowed("pgrep -af '^sleep 600'")
@@ -831,6 +912,25 @@ class KillOrphanTest(unittest.TestCase):
         (refusal,) = self.decide("pkill mytool")
         self.assertIn("602", refusal.message)
         self.assertNotIn("600 (", refusal.message)
+
+    def test_an_agent_in_the_main_checkout_with_a_shell_in_the_lane(self):
+        # Opus r2 S1: a subagent started by Main has the main checkout as
+        # its directory and cd's into the lane; its shell, not it, is there.
+        write_proc(self.root, 700, "claude", MAIN, ppid=1, sid=700)
+        write_proc(self.root, 701, "bash", self.lane11, ppid=700, sid=701)
+        write_proc(self.root, 702, "loop.sh", self.lane11, ppid=1, sid=703)
+        (refusal,) = self.decide("kill 702")
+        self.assertEqual(refusal.rule, KILL_OTHERS)
+        self.assertIn("lane-11", refusal.message)
+
+    def test_a_process_that_vanishes_during_the_agent_scan_is_skipped(self):
+        # Opus nit: a half-gone /proc entry is not an unreadable one.
+        os.makedirs(os.path.join(self.root, "730"))
+        with open(os.path.join(self.root, "730", "cmdline"), "wb") as f:
+            f.write(b"claude\0")
+        write_proc(self.root, 731, "loop.sh", self.lane11, ppid=1, sid=732)
+        write_proc(self.root, 732, "bash", self.lane11, ppid=1, sid=732)
+        self.assertEqual(self.decide("kill 731"), [])
 
     def test_a_run_in_a_lane_with_a_live_agent_is_not_an_orphan(self):
         # Every Bash shell is its own session (measured: the shell's sid is
