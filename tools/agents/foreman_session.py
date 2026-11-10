@@ -1180,7 +1180,7 @@ class Turn:
         of a user message with a text content (a tool result's is a list)
         may be the echo of a streamed message, a tool call that leaves a
         timer keeps stdin open, and a result ends a turn of the stream."""
-        content = (event.get("message") or {}).get("content")
+        content = foreman.message_content(event)
         for call, rule in foreman.comply_refusals(event).items():
             if call not in feed.comply:
                 feed.comply[call] = rule

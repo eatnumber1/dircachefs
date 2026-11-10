@@ -2212,6 +2212,16 @@ COMPLY_REFUSAL = re.compile(
     r"\((rule-[A-Za-z0-9_-]+)[^\n]* Fix: ")
 
 
+def message_content(event):
+    """The `content` of an event's `message`, or None where the message is
+    not an object: the CLI's system events (a permission_denied) carry a
+    string there, and a handler that took it for an object killed the
+    drainer (F823).
+    """
+    message = event.get("message")
+    return message.get("content") if isinstance(message, dict) else None
+
+
 def comply_refusals(event):
     """{tool_use_id: rule} of the comply refusals in one stream event: an
     is_error tool_result of a user event whose text carries bash_guard's
@@ -2221,7 +2231,7 @@ def comply_refusals(event):
     by that id. Any other shape is no comply refusal.
     """
     found = {}
-    content = (event.get("message") or {}).get("content")
+    content = message_content(event)
     if event.get("type") != "user" or not isinstance(content, list):
         return found
     for block in content:
