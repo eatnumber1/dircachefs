@@ -180,7 +180,9 @@ def mask_quoted_operators(command):
 
 def tokenize(command):
     """Returns the tokens of the command, or None if it cannot be parsed."""
-    lex = shlex.shlex(mask_quoted_operators(command), posix=True,
+    masked = re.sub(r"(^|[\s;&|()])[0-9]+(?=[<>])", r"\1",
+                    mask_quoted_operators(command))
+    lex = shlex.shlex(masked, posix=True,
                       punctuation_chars=OPERATOR_CHARS)
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
@@ -438,6 +440,10 @@ class Procs:
         text = raw.replace(b"\0", b" ").decode("utf-8", "replace").strip()
         return text or (self._read(pid, "comm") or "").strip()
 
+    def comm(self, pid):
+        """Returns the name of pid, or "?" if it is gone."""
+        return (self._read(pid, "comm") or "?").strip()
+
     def session_members(self, session):
         found = []
         for entry in sorted(os.listdir(self.root)):
@@ -464,21 +470,32 @@ class Procs:
         return cwd
 
     def live_agent_in_lane(self, lane):
-        """True if an agent of the caller's user has lane as its directory."""
+        """True if an agent of the caller's user is, or has a descendant
+        that is, in lane: a Main-started subagent has the main checkout as
+        its directory and its shells cd into a lane."""
         for entry in sorted(os.listdir(self.root)):
             if not entry.isdigit():
                 continue
+            pid = int(entry)
             try:
                 mine = os.stat(os.path.join(
                     self.root, entry)).st_uid == os.getuid()
             except OSError:
                 continue
-            text = self.command_line(int(entry)) if mine else None
-            if text is None or not AGENT_PROCESS.search(text):
+            if not mine:
                 continue
-            found = LANE_IN_PATH.search(self.cwd(int(entry)) + "/")
-            if found and found.group(1) == lane:
-                return True
+            try:
+                found = LANE_IN_PATH.search(self.cwd(pid) + "/")
+            except ProcUnreadable:
+                if self.stat(pid) is None:
+                    continue  # it exited while we looked
+                raise
+            if not found or found.group(1) != lane:
+                continue
+            for other in (pid, *self.ancestors(pid)):
+                text = self.command_line(other)
+                if text is not None and AGENT_PROCESS.search(text):
+                    return True
         return False
 
     def orphan_case(self, pid, cwd):
@@ -555,6 +572,9 @@ PKILL_PLAIN = set("fxiel")
 PKILL_LONG_PLAIN = {"--full", "--exact", "--ignore-case", "--echo",
                     "--list-name", "--list-full", "--signal"}
 KILLALL_PLAIN = set("eIiqvwlrV")
+# POSIX ERE (GNU) constructs whose meaning in Python differs.
+ERE_ONLY = re.compile(r"\\[<>]|\[\[[:=.]")
+COMM_LENGTH = 15  # TASK_COMM_LEN - 1: what /proc/PID/comm keeps of a name
 
 
 def own_directories(project_dir):
@@ -599,9 +619,16 @@ def signalled_pids(name, args):
     each spec is (pattern, full, exact, ignore_case, regex)."""
     if name == "kill":
         pids, positional_only, signal_seen, i = [], False, False, 0
+        operands = False
         while i < len(args):
             arg = args[i]
             i += 1
+            if not positional_only and operands and arg.startswith("-"):
+                # bash ends option parsing at the first operand: `-1` is
+                # then a process group and `-l` no longer lists.
+                return None, [], (
+                    "`%s` follows a PID, where bash reads it as a process "
+                    "group or an error" % arg)
             if not positional_only and arg == "--":
                 positional_only = True
             elif not positional_only and arg.startswith("-"):
@@ -617,8 +644,9 @@ def signalled_pids(name, args):
                 if arg in ("-s", "-n", "--signal") and i < len(args):
                     i += 1
             elif arg.startswith("%"):
-                continue
+                operands = True
             elif arg.isdigit() and int(arg) > 0:
+                operands = True
                 pids.append(int(arg))
             else:
                 return None, [], (
@@ -669,55 +697,93 @@ def signalled_pids(name, args):
         else:
             positional.append(arg)
     if name == "killall":
-        exact = True
+        exact = not regex  # killall -r searches; otherwise the name is whole
     else:
         positional = positional[:1]  # pkill takes one pattern
     if not positional:
         return None, [], "it names no pattern"
+    specs = []
     for pattern in positional:
+        if name == "killall" and "/" in pattern:
+            return None, [], (
+                "`%s` names an executable, which killall matches by file "
+                "and the guard cannot" % pattern)
+        if ERE_ONLY.search(pattern):
+            return None, [], (
+                "`%s` uses extended-regular-expression syntax (a word "
+                "boundary or a bracket class) that Python reads "
+                "differently" % pattern)
         try:
             re.compile(pattern)
         except re.error:
             return None, [], "its pattern is not a regular expression"
-    return None, [(pattern, full, exact, ignore_case, regex)
-                  for pattern in positional], None
+        if name == "killall" and not regex and len(pattern) > COMM_LENGTH:
+            # killall compares the 15 characters /proc keeps of the name.
+            pattern = pattern[:COMM_LENGTH]
+        specs.append((pattern, full, exact, ignore_case, regex))
+    return None, specs, None
 
 
 KILL_NAMES = ("kill", "pkill", "killall")
-# Programs that run the rest of their command line as a command.
-LAUNCHERS = {"timeout", "nice", "ionice", "setsid", "builtin", "busybox",
-             "stdbuf", "chrt", "taskset", "flock"}
-# Programs that build a command line from standard input.
-FEEDERS = {"xargs", "parallel"}
+# Words that come before the command in a compound command.
+RESERVED = {"do", "then", "else", "elif", "{", "if", "while", "until"}
+# Programs that run the rest of their command line as a command: the
+# options that take a value, and the positional words before the command.
+PREFIXES = {
+    "time": (set(), 0), "command": (set(), 0), "nohup": (set(), 0),
+    "!": (set(), 0), "builtin": (set(), 0), "busybox": (set(), 0),
+    "setsid": (set(), 0), "chrt": (set(), 1), "taskset": (set(), 1),
+    "exec": ({"-a"}, 0),
+    "env": ({"-u", "-C", "--unset", "--chdir"}, 0),
+    "sudo": ({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U",
+              "--user", "--group", "--host", "--prompt", "--chdir",
+              "--chroot", "--other-user"}, 0),
+    "timeout": ({"-s", "-k", "--signal", "--kill-after"}, 1),
+    "nice": ({"-n", "--adjustment"}, 0),
+    "ionice": ({"-c", "-n", "-p", "-P", "-u", "--class", "--classdata"}, 0),
+    "stdbuf": ({"-i", "-o", "-e", "--input", "--output", "--error"}, 0),
+    "flock": ({"-w", "-E", "--timeout", "--conflict-exit-code"}, 1),
+}
+# Programs that build a command line from standard input, and the options
+# of theirs that take a value.
+FEEDERS = {"xargs": {"-n", "-I", "-L", "-P", "-s", "-d", "-E", "-a", "-l",
+                     "--max-args", "--max-procs", "--delimiter"},
+           "parallel": {"-j", "-n", "-N", "-S", "-a", "-I", "--jobs"}}
 
 
-def kill_command(simple):
-    """Returns the Simple of the kill, pkill or killall that simple is or
-    runs behind a wrapper or launcher, else None."""
-    words = simple.words
-    k = 0
-    while k < len(words) and ENV_ASSIGNMENT.match(words[k]):
-        k += 1
-    if k == len(words):
-        return None
-    head = os.path.basename(words[k])
-    if head in KILL_NAMES:
-        return Simple(words[k:], simple.op_before)
-    if head in WRAPPERS or head in LAUNCHERS or head == "sudo":
-        for j in range(k + 1, len(words)):
-            if os.path.basename(words[j]) in KILL_NAMES:
-                return Simple(words[j:], simple.op_before)
-    return None
+def real_command(words):
+    """Returns words from the command a prefix, a reserved word or an
+    environment assignment leads to (`timeout 5 sudo -u x kill 1` gives
+    `kill 1`), or [] if none."""
+    i = 0
+    while i < len(words):
+        word = words[i]
+        spec = PREFIXES.get(os.path.basename(word))
+        if ENV_ASSIGNMENT.match(word) or word in RESERVED:
+            i += 1
+        elif spec is None:
+            return words[i:]
+        else:
+            values, positionals = spec
+            i += 1
+            while i < len(words) and words[i].startswith("-") and (
+                    len(words[i]) > 1):
+                i += 2 if words[i] in values else 1
+            i += positionals
+            if os.path.basename(word) == "flock" and words[i:i + 1] in (
+                    ["-c"], ["--command"]) and i + 1 < len(words):
+                return ["sh", "-c", words[i + 1]]
+    return []
 
 
 def check_kill(simple, procs, project_dir):
     """rule-kill-only-your-own: a signal for a process that is not the
     caller's (Main msg 378, F838: an agent killed another agent's
     //tools/... test run without checking whose it was)."""
-    i = command_index(simple.words)
-    if i is None:
+    words = real_command(simple.words)
+    if not words:
         return None
-    name, args = os.path.basename(simple.words[i]), simple.words[i + 1:]
+    name, args = os.path.basename(words[0]), words[1:]
     script = shell_script(name, args)
     for inner in (parse(script) if script else None) or []:
         found = check_kill(inner, procs, project_dir)
@@ -726,21 +792,24 @@ def check_kill(simple, procs, project_dir):
     fix = ("leave it to its owner; stop only a process you started, or one "
            "whose working directory (`ls -l /proc/PID/cwd`) is under your "
            "own lane.")
-    if name in FEEDERS and any(os.path.basename(a) in KILL_NAMES
-                               for a in args):
-        return refuse(
-            "rule-kill-only-your-own",
-            "`%s` cannot be checked: %s builds the kill from standard "
-            "input, so the guard cannot tell whose processes it signals." %
-            (" ".join(simple.words[i:]), name),
-            "name the processes by PID as plain numbers, after checking "
-            "whose they are: %s" % fix)
-    killing = kill_command(simple)
-    if killing is None:
+    if name in FEEDERS:
+        rest, j = args, 0
+        while j < len(rest) and rest[j].startswith("-") and len(rest[j]) > 1:
+            j += 2 if rest[j] in FEEDERS[name] else 1
+        fed = real_command(rest[j:])
+        if fed and os.path.basename(fed[0]) in KILL_NAMES:
+            return refuse(
+                "rule-kill-only-your-own",
+                "`%s` cannot be checked: %s builds the kill from standard "
+                "input, so the guard cannot tell whose processes it "
+                "signals." % (" ".join(words), name),
+                "name the processes by PID as plain numbers, after "
+                "checking whose they are: %s" % fix)
+        return check_kill(Simple(fed, simple.op_before), procs, project_dir) \
+            if fed else None
+    if name not in KILL_NAMES:
         return None
-    i = 0
-    name, args = os.path.basename(killing.words[0]), killing.words[1:]
-    text = " ".join(killing.words)
+    text = " ".join(words)
     pids, specs, problem = signalled_pids(name, args)
     if procs is None:
         procs = Procs()
@@ -770,10 +839,10 @@ def check_kill(simple, procs, project_dir):
                     "orphan: kill allowed for %d (%s, owner %s): %s, and no "
                     "agent is alive above it, in its session or in its "
                     "lane." % (
-                        pid, (procs._read(pid, "comm") or "?").strip(),
+                        pid, procs.comm(pid),
                         owner_of(cwd, project_dir), case))
                 continue
-            comm = (procs._read(pid, "comm") or "?").strip()
+            comm = procs.comm(pid)
             foreign.append("%d (%s, owner %s)" % (
                 pid, comm, owner_of(cwd, project_dir)))
     except ProcUnreadable as error:

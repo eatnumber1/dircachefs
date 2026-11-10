@@ -2548,10 +2548,11 @@ the one-line fix.
 | `kill`, `pkill` or `killall` of a process that is not yours: its working directory is not under your lane (or its `.gate` tree) and it is not in your session or process tree; the refusal names the owner's lane. `kill $VAR`, process groups and `pkill` selectors other than a name (`-u`, `-P`, `-t` ...) cannot be checked and are refused; so is a `/proc` entry that cannot be read. An orphan (its owner provably gone: session leader dead or reparented to init or a subreaper, no live agent above it, in its session or with its lane as directory, same user) may be killed, and the hook says which case applied | [`rule-kill-only-your-own`](/docs/rules/process/kill-only-your-own.md) |
 
 It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
-here-document, a `cd` into a variable, an invalid regex). It looks inside the
-script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` for
-`rule-no-bash-bazel-cache`, `rule-no-direct-test-run` and `rule-kill-only-your-own`, not inside
-`python -c` code or here-documents.
+here-document, a `cd` into a variable, an invalid regex; a `kill`, `pkill` or
+`killall` with a pattern it cannot read is refused instead). It looks inside
+the script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` for
+`rule-no-bash-bazel-cache`, `rule-no-direct-test-run` and
+`rule-kill-only-your-own`, not inside `python -c` code or here-documents.
 A hook input it cannot read (not JSON, nested or large beyond what it can
 hold, not an object), one with no `tool_name` string (the hook is registered
 for Bash and Monitor only, so the key was renamed), a Bash or Monitor call

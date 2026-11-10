@@ -27,18 +27,24 @@ lane of the nearest ancestor that has one (its Bazel server). The refusal
 names the process and the lane that owns it.
 
 What is checked: `kill [-SIG] PID...` (plain numbers; a variable, a command
-substitution, `0` or a process group, also after the signal as in
-`kill -9 -1`, cannot be checked and is refused), `pkill` and `killall` (the
-processes their pattern matches, as `pkill` matches: the command name, or with
-`-f` the whole command line; every name of a `killall`; a selector other than
-a name, such as `-u`, `-P`, `-t`, `-s`, `-g` or `-F`, cannot be checked and is
-refused), inside a pipeline, an `&&` chain or the script of `sh -c` and `eval`,
-and behind `sudo`, `env`, `nohup`, `time`, `timeout`, `nice`, `ionice`,
-`setsid`, `builtin`, `busybox`, `stdbuf`, `chrt`, `taskset` and `flock`. A
-kill fed by `xargs` or `parallel` takes its PIDs from standard input and is
-refused. Patterns are Python regular expressions, not POSIX extended ones, so
-an unusual pattern may match differently from `pkill`'s. Gap: a launcher this
-list does not name (`ssh host kill N`, a script that kills) is not seen.
+substitution, `0` or a process group cannot be checked and is refused, and so
+is any word that starts with `-` after the first PID, where bash reads `-1` as
+a process group), `pkill` and `killall` (the processes their pattern matches,
+as `pkill` matches: the command name, or with `-f` the whole command line;
+every name of a `killall`, a name cut to 15 characters, `-r` as a search; a
+selector other than a name, such as `-u`, `-P`, `-t`, `-s`, `-g` or `-F`, a
+`killall` name with a slash and a pattern with `\<`, `\>` or a bracket class
+cannot be checked and is refused), inside a pipeline, an `&&` chain, a loop or
+`if` body, a brace group or function body, or the script of `sh -c` and
+`eval`, and behind `sudo`, `env`, `nohup`, `time`, `timeout`, `nice`,
+`ionice`, `setsid`, `builtin`, `busybox`, `stdbuf`, `chrt`, `taskset` and
+`flock`, whatever those run (a kill, `sh -c`, `xargs`). A kill fed by `xargs`
+or `parallel` takes its PIDs from standard input and is refused. Patterns are
+Python regular expressions, not POSIX extended ones, so an unusual pattern may
+match differently from `pkill`'s. Gaps: a launcher this list does not name
+(`ssh host kill N`, a script that kills), a here-document, a backtick or
+`$(...)` command and a kill in an option value the guard takes for text are
+not seen.
 An orphan may be killed by anyone (Main, msg 380: otherwise a run whose owner
 is gone, as in the 2026-10-07 class of about 90 orphaned loops, could be
 stopped only by russ, and stop-on-denial means nobody works around a
@@ -48,8 +54,9 @@ reparented to init or a subreaper (`systemd`), and no agent (a Claude Code,
 OpenCode or agy CLI, a foreman or its drainer) is alive as that process, as
 one of its ancestors, in its session, or anywhere with that lane as its
 directory. The last condition matters: every Bash shell is its own session
-(measured on 2026-11-10: the shell's session is its own PID and its parent is
-Claude Code), so a backgrounded `bazel test &` or poll loop outlives the
+(measured on 2026-11-10 in a Bash tool shell, not in the hook's own process:
+the shell's session is its own PID and its parent is Claude Code), so a
+backgrounded `bazel test &` or poll loop outlives the
 shell and is reparented while its agent is alive; reparenting alone is no
 proof the owner is gone, and such a run stays unkillable by anyone else.
 The permission says which case applied, as context to the agent: the PID,

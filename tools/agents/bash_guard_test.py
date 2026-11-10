@@ -907,8 +907,10 @@ class KillOrphanTest(unittest.TestCase):
     def test_a_pkill_that_also_hits_a_live_run_is_refused(self):
         write_proc(self.root, 600, "mytool", self.lane11, ppid=1, sid=601)
         write_proc(self.root, 601, "bash", self.lane11, ppid=1, sid=601)
-        write_proc(self.root, 602, "mytool", self.lane11, ppid=FOREIGN_CLI,
-                   sid=602)
+        # 602 is a live run: its parent is alive and not an agent (an agent
+        # with a process in the lane would make 600 not an orphan too).
+        write_proc(self.root, 603, "bash", self.lane11, ppid=1, sid=603)
+        write_proc(self.root, 602, "mytool", self.lane11, ppid=603, sid=603)
         (refusal,) = self.decide("pkill mytool")
         self.assertIn("602", refusal.message)
         self.assertNotIn("600 (", refusal.message)
