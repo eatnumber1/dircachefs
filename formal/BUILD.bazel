@@ -5391,10 +5391,11 @@ tlc_test(
     ]
 ]
 
-# The dedup of the liveness scan (liveness_scan.tla, docs/plan/notes/
-# liveness-scan-2026-11-07.md): two scans at once under the ledger lock, a
-# report only at the second sighting of a fingerprint and once per episode,
-# a send that can fail. The control reads the world before the lock.
+# The edge-triggered report of the liveness scan (liveness_scan.tla,
+# docs/plan/notes/liveness-scan-2026-11-07.md): two scans at once under the
+# ledger lock, a start only at the second sighting of a fingerprint, an end
+# only at the second absence, starts and ends alternate, a send that can
+# fail. The controls read the world before the lock, and end at one absence.
 
 tlc_test(
     name = "liveness_scan_test",
@@ -5413,6 +5414,17 @@ tlc_test(
     timeout = "short",
     config = "known_bugs/liveness_scan_observeBeforeLock.cfg",
     expect_violation = "Invariant NoReportOnOneSighting is violated",
+    spec = "MCliveness_scan.tla",
+    srcs = ["liveness_scan.tla"],
+)
+
+tlc_test(
+    name = "known_bug_liveness_scan_endOnOneAbsence_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/liveness_scan_endOnOneAbsence.cfg",
+    expect_violation = "Invariant NoEndOnOneAbsence is violated",
     spec = "MCliveness_scan.tla",
     srcs = ["liveness_scan.tla"],
 )
