@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/time_convert.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <limits>

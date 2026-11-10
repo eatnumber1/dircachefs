@@ -1372,7 +1372,7 @@ cc_library(
     name = "time_convert",
     srcs = ["time_convert.cc"],
     hdrs = ["time_convert.h"],
-    visibility = ["//visibility:public"],
+    visibility = ["//dcfs:__subpackages__"],
     deps = [
       "@absl//absl/status",
       "@absl//absl/status:statusor",

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/time_convert.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 
@@ -12,6 +13,9 @@
 namespace dcfs {
 namespace {
 constexpr int64_t kNanosPerSecond = 1000000000;
+// "Never saturates" (time_convert.h) holds for a 64-bit time_t, whose range
+// is absl::Time's.
+static_assert(sizeof(time_t) == sizeof(int64_t));
 }  // namespace
 
 absl::StatusOr<absl::Time> FromTimespec(const struct timespec &ts) {
