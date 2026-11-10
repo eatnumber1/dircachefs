@@ -656,7 +656,7 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
                 _save(state_path, state)
                 args = (unit, pending["tree"], pending["out"],
                         pending["prompt"])
-                how = launch(*args, defer=defer) if defer else launch(*args)
+                how = launch(*args, defer=defer)
                 log(f"{unit} {how}" + (f": {defer}" if defer else ""))
                 if how == "failed":
                     state.pop("pending")
