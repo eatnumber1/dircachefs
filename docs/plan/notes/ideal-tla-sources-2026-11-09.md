@@ -721,7 +721,7 @@ Proposed, each with the reason it is a constant and not a definition:
 The abstract filesystem: names to objects, object kinds and attributes.
 Proposed as three variables (or one record), named for what they are:
 
-```
+```text
 \* The abstract filesystem's directory: a name to the object it holds, or
 \* NoObj for a name that holds nothing.
 entries       \in [Names -> Objects \cup {NoObj}]
@@ -800,7 +800,7 @@ The mapping goes from `dcfs.tla`'s replies to the ideal spec's actions. The
 ideal spec must expose a view of its state that the mapping can compare
 with what dcfs served. Proposed:
 
-```
+```text
 \* What a client observes of the abstract filesystem: each name's object
 \* (or NoObj) and each object's attributes and kind.
 View == [entries |-> entries,
