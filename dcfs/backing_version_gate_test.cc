@@ -40,9 +40,9 @@ using testonly::BackingTest;
 
 // A sync point fsyncs the source's root after its syncfs unless the source is
 // a filesystem known to fail syncfs once stopped (an ext4 on Linux 6.13 or
-// later): there the fsync is what fails on 6.12, and the syncfs fails itself
-// from 6.13 on, when the sync point makes only the syncfs and the read-only
-// guard's fstatvfs.
+// later, or an xfs from 5.17): there the fsync is what fails on 6.12, and the
+// syncfs fails itself from 6.13 on, when the sync point makes only the syncfs
+// and the read-only guard's fstatvfs.
 TEST_F(BackingTest, ASyncPointFsyncsTheRootOnlyIfSyncfsMissesAStoppedExt4) {
   BackingCallNames calls;
   ctx_.events = &calls;
@@ -69,11 +69,12 @@ TEST_F(BackingTest, InitRootReadsWhetherSyncfsFailsOnTheStoppedSource) {
   EXPECT_EQ(ctx_.syncfs_fails_if_stopped, reports) << uts.release;
 }
 
-// A source that is not ext4 keeps the sync point's fsync on every kernel, the
-// release saying what it will: InitRoot must read the source's f_type, not
-// only the release (a stopped f2fs answers syncfs with 0 and fails fsync). The
-// fake is set before SetUp, which runs InitRoot.
-class NotExt4SourceTest : public BackingTest {
+// A source that is f2fs, or any filesystem not known to fail syncfs once
+// stopped, keeps the sync point's fsync on every kernel, the release saying
+// what it will: InitRoot must read the source's f_type, not only the release
+// (a stopped f2fs answers syncfs with 0 and fails fsync). The fake is set
+// before SetUp, which runs InitRoot.
+class F2fsSourceTest : public BackingTest {
  protected:
   void SetUp() override {
     g_fake_f_type = F2FS_SUPER_MAGIC;
@@ -85,7 +86,7 @@ class NotExt4SourceTest : public BackingTest {
   }
 };
 
-TEST_F(NotExt4SourceTest, InitRootKeepsTheFsyncOnAnyKernel) {
+TEST_F(F2fsSourceTest, InitRootKeepsTheFsyncOnAnyKernel) {
   // The wrap took effect: the source reports f2fs, not the disk's ext4.
   ASSERT_OK_AND_ASSIGN(struct statfs source_fs, Fstatfs(SourceFd()));
   ASSERT_EQ(static_cast<int64_t>(source_fs.f_type), F2FS_SUPER_MAGIC);

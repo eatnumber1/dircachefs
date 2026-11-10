@@ -2394,7 +2394,7 @@ absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
   ctx.source_read_only_at_start = false;
   // The fsync only catches a stopped filesystem whose syncfs succeeded. Since
   // 150c174a6053 (v6.13-rc1) the syncfs of a stopped ext4 fails, and a stopped
-  // xfs's always has (v5.17), so for them the fsync would only cost a backing
+  // xfs's from v5.17, so for them the fsync would only cost a backing
   // call (SyncfsFailsOnStoppedSource, dcfs/kernel_release.h); every other
   // filesystem keeps it.
   if (ctx.syncfs_fails_if_stopped) return absl::OkStatus();
