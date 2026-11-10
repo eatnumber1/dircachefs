@@ -9,10 +9,11 @@ and accepts the backing file system. It is a second oracle beside
 `pjdfstest`: it checks sequences of system calls against a model, where
 pjdfstest checks single calls against expected results. Plan step 12.16
 builds a checker from `formal/Ideal.tla` and checks its agreement with this
-one; a pin stays while a test uses it (russ, 2026-11-09: "We can keep
-sibylfs in the repo if we have tests that use it"). The model's source is
-pinned too, as the reading reference `formal/Ideal.tla` is translated from
-(step 12.16a).
+one; the checker and the suite stay while a test uses them (russ,
+2026-11-09: "We can keep sibylfs in the repo if we have tests that use
+it"). The model's source is pinned too, as the reading reference
+`formal/Ideal.tla` is translated from (step 12.16a), and stays while
+`Ideal.tla` cites it.
 
 What is here:
 
@@ -69,7 +70,8 @@ All three are declared in `MODULE.bazel`.
 
 ## Licences
 
-Found on 2026-10-16 from the repositories and the archives themselves. No
+Found on 2026-10-16 from the repositories and the archives themselves (the
+source's row: read at its pin on 2026-11-09). No
 other statement was looked for or found (the project's site, `sibylfs.io`,
 and its documentation repository say where to download binaries and nothing
 about licences).
@@ -97,13 +99,15 @@ not in the binaries' symbols.
 
 ## What we do with it
 
-- Both are fetched by Bazel at build time, from the URLs above, with the
-  sha256 checked; neither is checked in.
-- They are used by `testonly` targets only: the guest initramfs of the QEMU
-  tests (`//test/qemu:initramfs`, `testonly = 1`) carries the two binaries,
-  their glibc and the suite tarball (`/sibylfs`), and the guest runs them.
-  Nothing from either is linked into dcfs, installed by it, or part of a
-  release artifact or package.
+- All three are fetched by Bazel, from the URLs above, with the sha256
+  checked; none is checked in.
+- The checker and the suite are used by `testonly` targets only: the guest
+  initramfs of the QEMU tests (`//test/qemu:initramfs`, `testonly = 1`)
+  carries the two binaries, their glibc and the suite tarball (`/sibylfs`),
+  and the guest runs them. The source is only read: its one target,
+  `spec_source`, is `testonly` and nothing depends on it. Nothing from any
+  pin is linked into dcfs, installed by it, or part of a release artifact or
+  package.
 - **russ ruled (2026-10-17)**: the test suite has no stated licence, and
   using it only in our tests is fine; a Bazel disk cache or CI cache that
   stores the fetched tarballs (and the initramfs built from them) is storage
@@ -122,7 +126,8 @@ not in the binaries' symbols.
 
 1. Pick the new release or commit. Download the asset, hash it (`sha256sum`)
    and set `url` and `sha256` in `MODULE.bazel`; for the suite, change the
-   commit in the URL.
+   commit in the URL; for the source, the commit in the URL and in
+   `strip_prefix`.
 2. Look the licences up again (the table above): a licence file may have
    appeared, and the checker's libraries change with a new build.
 3. Run `sibylfs_lib_test`, `sibylfs_selftest_test` and `sibylfs_test` of
@@ -132,3 +137,6 @@ not in the binaries' symbols.
    (`test/qemu/guest/sibylfs.<fstype>.expected_divergences`) may need to
    follow.
 4. Update `tools/sbom/pins.json` if the repository names changed.
+5. For the source: the note's citations
+   (`docs/plan/notes/ideal-tla-sources-2026-11-09.md`) and `formal/Ideal.tla`'s
+   are by line at the pin, so a new commit means checking each again.
