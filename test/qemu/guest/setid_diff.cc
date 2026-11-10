@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The differential setid harness's cases, phases and checks. Every case of
-// the cross product runs on a directory of the backing file system itself
+// The differential setid harness of 17.2f: its registry, checks and phases.
+// Every case of the cross product runs on a directory of the backing file
+// system itself
 // (Native(), which dcfs never touches) and through the mount (/mnt), with
 // native as the oracle; the phases are the warm one (the cache as the
 // setup left it), and, after DropCachesQuiesced, the cold one on files made
@@ -20,11 +21,12 @@
 #include <linux/prctl.h>
 #include <sched.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <functional>
 #include <future>
 #include <memory>
 #include <optional>
@@ -36,18 +38,20 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
-#include "absl/cleanup/cleanup.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
 
@@ -101,18 +105,13 @@ std::string_view OpName(OpKind op) {
   switch (op) {
     case OpKind::kWrite:
       return "write";
-    case OpKind::kHeld:
-      return "held";
-    case OpKind::kCapWrite:
-      return "capwrite";
-    case OpKind::kCapHeld:
-      return "capheld";
-    case OpKind::kChmodHeld:
-      return "chmodheld";
-    case OpKind::kCapChmodHeld:
-      return "capchmodheld";
   }
   return "unknown";
+}
+
+// The uid of a case's file: its file_uid, or its caller's default.
+uid_t CaseFileUid(const CaseSpec &spec) {
+  return spec.file_uid.value_or(CallerFileUid(spec.caller));
 }
 
 absl::StatusOr<FileState> ReadState(std::string_view path) {
@@ -136,42 +135,49 @@ absl::StatusOr<FileState> ReadState(std::string_view path) {
                      backing::Getxattr(path, name, value.data(), value.size()));
     std::string hex;
     for (size_t j = 0; j < got; ++j) {
-      absl::StrAppendFormat(&hex, "%02x",
-                            static_cast<unsigned char>(value[j]));
+      absl::StrAppendFormat(&hex, "%02x", static_cast<unsigned char>(value[j]));
     }
-    state.xattrs.push_back(absl::StrCat(name, "=", hex));
+    state.xattrs.push_back(absl::StrCat(std::string_view(name), "=", hex));
   }
   absl::c_sort(state.xattrs);
   return state;
 }
 
 std::string StateText(const FileState &state) {
-  return absl::StrFormat(
-      "%u:%u %o %s", state.uid, state.gid, state.mode,
-      state.xattrs.empty() ? std::string_view("-")
-                           : absl::StrJoin(state.xattrs, ","));
+  return absl::StrFormat("%u:%u %o %s", state.uid, state.gid, state.mode,
+                         state.xattrs.empty()
+                             ? std::string_view("-")
+                             : absl::StrJoin(state.xattrs, ","));
 }
 
 bool NameMatches(std::string_view pattern, std::string_view name) {
-  // A glob with * and ?: the tails of a * are matched recursively, the rest
-  // literally.
-  while (!pattern.empty()) {
-    if (pattern.front() == '*') {
-      pattern.remove_prefix(1);
-      if (pattern.empty()) return true;
-      for (size_t i = 0; i <= name.size(); ++i) {
-        if (NameMatches(pattern, name.substr(i))) return true;
-      }
+  // A glob with * and ?, matched iteratively (misc-no-recursion): a literal
+  // or ? consumes one character, a * is remembered with where its match
+  // started, and on a mismatch the match of the last * is backed up by one
+  // character; the pattern must end in *s to match a consumed name.
+  size_t star = std::string_view::npos;  // the last * in the pattern
+  size_t star_name = 0;                  // where its match had started
+  size_t p = 0;
+  size_t n = 0;
+  while (n < name.size()) {
+    if (p < pattern.size() &&
+        (pattern[p] == '?' || pattern[p] == name[n])) {
+      ++p;
+      ++n;
+    } else if (p < pattern.size() && pattern[p] == '*') {
+      star = p++;
+      star_name = n;
+    } else if (star != std::string_view::npos) {
+      p = star + 1;
+      n = ++star_name;
+    } else {
       return false;
     }
-    if (name.empty() ||
-        (pattern.front() != '?' && pattern.front() != name.front())) {
-      return false;
-    }
-    pattern.remove_prefix(1);
-    name.remove_prefix(1);
   }
-  return name.empty();
+  while (p < pattern.size() && pattern[p] == '*') {
+    ++p;
+  }
+  return p == pattern.size();
 }
 
 namespace {
@@ -303,11 +309,13 @@ absl::StatusOr<std::string> InUserNamespace(
 // caller first.
 absl::StatusOr<std::string> RunAsCaller(
     CallerKind kind, absl::FunctionRef<absl::StatusOr<std::string>()> op) {
+  std::optional<Identity> identity = CallerIdentity(kind);
   switch (kind) {
     case CallerKind::kOwner:
     case CallerKind::kOther:
     case CallerKind::kMember:
-      return InChild(op, *CallerIdentity(kind));
+      // These callers always name an identity (CallerIdentity).
+      return InChild(op, identity);
     case CallerKind::kRoot:
       return InChild(op);
     case CallerKind::kNoFsetid:
@@ -359,108 +367,163 @@ absl::Status SetFileCapability(std::string_view path) {
       0);
 }
 
-bool HasCapability(OpKind op) {
-  return op == OpKind::kCapWrite || op == OpKind::kCapHeld ||
-         op == OpKind::kCapChmodHeld;
-}
-
-bool IsReadHeld(OpKind op) {
-  return op == OpKind::kHeld || op == OpKind::kCapHeld;
-}
-
-bool IsChmodHeld(OpKind op) {
-  return op == OpKind::kChmodHeld || op == OpKind::kCapChmodHeld;
-}
-
 // The cells credentials.sh's case table pins for the write family (its
-// write, held, capwrite and chmodheld operations), by caller, mode and
-// operation, with the check name each logs. The table's rows not about the
-// write family stay in credentials.sh for their own slices.
+// write, held, capwrite and chmodheld operations), by every axis of a case,
+// with the check name each logs; file_uid is nullopt except where a pinned
+// cell's file belongs to someone other than its caller's default. The
+// table's rows not about the write family stay in credentials.sh for their
+// own slices.
 struct PortedCase {
   CallerKind caller;
   OpKind op;
   mode_t mode;
+  HeldKind held;
+  bool capability;
+  SetupKind setup;
+  std::optional<uid_t> file_uid;
   std::string_view name;
 };
 
 constexpr PortedCase kPorted[] = {
-    {CallerKind::kOwner, OpKind::kWrite, 06666, "sgid2b-suid-owner-write"},
-    {CallerKind::kOther, OpKind::kWrite, 06666, "sgid2b-suid-other-write"},
-    {CallerKind::kMember, OpKind::kWrite, 06666, "sgid2b-suid-member-write"},
-    {CallerKind::kRoot, OpKind::kWrite, 06666, "sgid2b-suid-root-write"},
-    {CallerKind::kOther, OpKind::kWrite, 02666, "sgid2b-sgid-other-write"},
-    {CallerKind::kMember, OpKind::kWrite, 02666, "sgid2b-sgid-member-write"},
-    {CallerKind::kRoot, OpKind::kWrite, 02666, "sgid2b-sgid-root-write"},
-    {CallerKind::kOther, OpKind::kWrite, 04666, "sgid2b-setuid-other-write"},
-    {CallerKind::kOwner, OpKind::kWrite, 04666, "sgid2b-setuid-owner-write"},
-    {CallerKind::kRoot, OpKind::kWrite, 04666, "sgid2b-setuid-root-write"},
-    {CallerKind::kOther, OpKind::kWrite, 02776, "sgid2b-sgid-gx-other-write"},
-    {CallerKind::kMember, OpKind::kWrite, 02776, "sgid2b-sgid-gx-member-write"},
-    {CallerKind::kRoot, OpKind::kWrite, 02776, "sgid2b-sgid-gx-root-write"},
-    {CallerKind::kMember, OpKind::kWrite, 06776, "sgid2b-suid-gx-member-write"},
-    {CallerKind::kNoFsetid, OpKind::kWrite, 04666,
-     "sgid2b-setuid-nofsetid-write"},
-    {CallerKind::kNoFsetid, OpKind::kWrite, 02666,
-     "sgid2b-sgid-nofsetid-write"},
-    {CallerKind::kUserNs, OpKind::kWrite, 04666, "sgid2b-setuid-userns-write"},
-    {CallerKind::kUserNs, OpKind::kWrite, 06666, "sgid2b-suid-userns-write"},
-    {CallerKind::kFsetid, OpKind::kWrite, 06666, "sgid2b-suid-fsetid-write"},
-    {CallerKind::kOther, OpKind::kHeld, 06666, "sgid2b-suid-other-held"},
-    {CallerKind::kOther, OpKind::kHeld, 02666, "sgid2b-sgid-other-held"},
-    {CallerKind::kMember, OpKind::kHeld, 02776, "sgid2b-sgid-gx-member-held"},
-    {CallerKind::kRoot, OpKind::kCapWrite, 04666,
-     "sgid2b-setuid-root-capwrite"},
-    {CallerKind::kOther, OpKind::kCapWrite, 04666,
-     "sgid2b-setuid-other-capwrite"},
-    {CallerKind::kNoFsetid, OpKind::kCapWrite, 04666,
-     "sgid2b-setuid-nofsetid-capwrite"},
-    {CallerKind::kUserNs, OpKind::kCapWrite, 04666,
-     "sgid2b-setuid-userns-capwrite"},
-    {CallerKind::kOther, OpKind::kChmodHeld, 06666,
-     "sgid2b-suid-other-chmodheld"},
-    {CallerKind::kMember, OpKind::kChmodHeld, 06666,
-     "sgid2b-suid-member-chmodheld"},
+    {CallerKind::kOwner, OpKind::kWrite, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-owner-write"},
+    {CallerKind::kOther, OpKind::kWrite, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-write"},
+    {CallerKind::kMember, OpKind::kWrite, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-member-write"},
+    {CallerKind::kRoot, OpKind::kWrite, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-root-write"},
+    {CallerKind::kOther, OpKind::kWrite, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-write"},
+    {CallerKind::kMember, OpKind::kWrite, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-member-write"},
+    {CallerKind::kRoot, OpKind::kWrite, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-root-write"},
+    {CallerKind::kOther, OpKind::kWrite, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-write"},
+    {CallerKind::kOwner, OpKind::kWrite, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-owner-write"},
+    {CallerKind::kRoot, OpKind::kWrite, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-write"},
+    {CallerKind::kOther, OpKind::kWrite, 02776, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-other-write"},
+    {CallerKind::kMember, OpKind::kWrite, 02776, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-member-write"},
+    {CallerKind::kRoot, OpKind::kWrite, 02776, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-root-write"},
+    {CallerKind::kMember, OpKind::kWrite, 06776, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-gx-member-write"},
+    {CallerKind::kNoFsetid, OpKind::kWrite, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-write"},
+    {CallerKind::kNoFsetid, OpKind::kWrite, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-nofsetid-write"},
+    {CallerKind::kUserNs, OpKind::kWrite, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-userns-write"},
+    {CallerKind::kUserNs, OpKind::kWrite, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-userns-write"},
+    {CallerKind::kFsetid, OpKind::kWrite, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-write"},
+    {CallerKind::kOther, OpKind::kWrite, 06666, HeldKind::kRead, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-held"},
+    {CallerKind::kOther, OpKind::kWrite, 02666, HeldKind::kRead, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-held"},
+    {CallerKind::kMember, OpKind::kWrite, 02776, HeldKind::kRead, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-member-held"},
+    // credentials.sh's 17.2 control: alice, in the file's group, writes
+    // bob's own 02666 file, where the product's member cell writes root's.
+    {CallerKind::kMember, OpKind::kWrite, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, kBobUid, "sgid-group-member-write"},
+    {CallerKind::kRoot, OpKind::kWrite, 02755, HeldKind::kNone, true,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-root-capwrite"},
+    {CallerKind::kRoot, OpKind::kWrite, 04666, HeldKind::kNone, true,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-capwrite"},
+    {CallerKind::kOther, OpKind::kWrite, 04666, HeldKind::kNone, true,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-capwrite"},
+    {CallerKind::kNoFsetid, OpKind::kWrite, 04666, HeldKind::kNone, true,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-capwrite"},
+    {CallerKind::kUserNs, OpKind::kWrite, 04666, HeldKind::kNone, true,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-userns-capwrite"},
+    {CallerKind::kOther, OpKind::kWrite, 06666, HeldKind::kWrite, false,
+     SetupKind::kChmodWhileHeld, std::nullopt, "sgid2b-suid-other-chmodheld"},
+    {CallerKind::kMember, OpKind::kWrite, 06666, HeldKind::kWrite, false,
+     SetupKind::kChmodWhileHeld, std::nullopt, "sgid2b-suid-member-chmodheld"},
 };
 
 // The checks of credentials.sh's setgid block that a product cell subsumes,
-// by the cell they belong to: bob's append to his own 02666 file and the
-// group-member control, whose results the same cell's comparison answers.
+// by every axis: bob's append to his own 02666 file, whose results the same
+// cell's comparison answers.
 struct AliasedCase {
   CallerKind caller;
   OpKind op;
   mode_t mode;
+  HeldKind held;
+  bool capability;
+  SetupKind setup;
   std::string_view warm_first;
   std::string_view warm_second;
   std::string_view cold;
 };
 
 constexpr AliasedCase kAliased[] = {
-    {.caller = CallerKind::kOwner,
-     .op = OpKind::kWrite,
-     .mode = 02666,
-     .warm_first = "sgid-op-write",
-     .warm_second = "sgid-write-matches-native",
-     .cold = "sgid-write-cold-cache"},
+    {CallerKind::kOwner, OpKind::kWrite, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, "sgid-op-write", "sgid-write-matches-native",
+     "sgid-write-cold-cache"},
 };
 
-CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, uid_t file_uid) {
-  CaseSpec c{.base = absl::StrFormat("%04o-%s-%s",
-                                     static_cast<unsigned>(mode),
-                                     CallerName(caller), OpName(op)),
+// The check name of a case the registry derives: the mode, the caller, the
+// operation, then each axis beyond them that is not its default, in a fixed
+// order. A case a kPorted row pins carries that row's name instead.
+std::string DerivedBase(CallerKind caller, OpKind op, mode_t mode,
+                        HeldKind held, bool capability, SetupKind setup) {
+  std::string name = absl::StrFormat("%04o-%s-%s", static_cast<unsigned>(mode),
+                                     CallerName(caller), OpName(op));
+  if (capability) {
+    absl::StrAppend(&name, "-cap");
+  }
+  switch (held) {
+    case HeldKind::kNone:
+      break;
+    case HeldKind::kRead:
+      absl::StrAppend(&name, "-held");
+      break;
+    case HeldKind::kWrite:
+      absl::StrAppend(&name, "-heldwrite");
+      break;
+  }
+  if (setup == SetupKind::kChmodWhileHeld) {
+    absl::StrAppend(&name, "-chmodheld");
+  }
+  return name;
+}
+
+CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, HeldKind held,
+                  bool capability, SetupKind setup, CacheKind cache,
+                  std::optional<uid_t> file_uid) {
+  CaseSpec c{.base = DerivedBase(caller, op, mode, held, capability, setup),
              .caller = caller,
              .op = op,
              .mode = mode,
-             .file_uid = file_uid != 0 ? file_uid : CallerFileUid(caller)};
+             .held = held,
+             .capability = capability,
+             .setup = setup,
+             .cache = cache,
+             .file_uid = file_uid};
   for (const PortedCase &p : kPorted) {
-    if (p.caller == caller && p.op == op && p.mode == mode) {
+    if (p.caller == caller && p.op == op && p.mode == mode && p.held == held &&
+        p.capability == capability && p.setup == setup &&
+        p.file_uid == file_uid) {
       c.base = std::string(p.name);
     }
   }
   for (const AliasedCase &a : kAliased) {
-    if (a.caller == caller && a.op == op && a.mode == mode) {
-      if (!a.warm_first.empty()) c.warm_aliases.emplace_back(a.warm_first);
-      if (!a.warm_second.empty()) c.warm_aliases.emplace_back(a.warm_second);
-      if (!a.cold.empty()) c.cold_aliases.emplace_back(a.cold);
+    if (a.caller == caller && a.op == op && a.mode == mode && a.held == held &&
+        a.capability == capability && a.setup == setup) {
+      if (cache == CacheKind::kWarm) {
+        if (!a.warm_first.empty()) c.aliases.emplace_back(a.warm_first);
+        if (!a.warm_second.empty()) c.aliases.emplace_back(a.warm_second);
+      } else if (!a.cold.empty()) {
+        c.aliases.emplace_back(a.cold);
+      }
     }
   }
   return c;
@@ -469,7 +532,11 @@ CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, uid_t file_uid) {
 std::vector<CaseSpec> BuildCases() {
   // One case, until the product's registry replaces this list.
   std::vector<CaseSpec> cases;
-  cases.push_back(MakeCase(CallerKind::kOther, OpKind::kWrite, 04666, 0));
+  for (CacheKind cache : {CacheKind::kWarm, CacheKind::kCold}) {
+    cases.push_back(MakeCase(CallerKind::kOther, OpKind::kWrite, 04666,
+                             HeldKind::kNone, false, SetupKind::kPlain, cache,
+                             std::nullopt));
+  }
   return cases;
 }
 
@@ -528,33 +595,19 @@ const std::vector<Divergence> &Divergences() {
 
 namespace {
 
-// Which instance of a case runs: the warm one, the cold one (its own file,
-// made before the caches dropped), or the restat of the warm file after
-// the drop.
-enum class Phase { kWarm, kCold, kRestat };
-
-std::string FileName(const CaseSpec &c, Phase phase) {
-  return c.base + (phase == Phase::kCold ? ".cold" : "");
+// The file of the case's instance in its tree: the warm one's, or the cold
+// one's own, made beside the warm one before the caches dropped.
+std::string FileName(const CaseSpec &c) {
+  return c.cache == CacheKind::kCold ? c.base + ".cold" : c.base;
 }
 
-// The check names the instance logs: its own, with the phase's suffix, and
-// the aliases of the checks the instance answers.
-std::vector<std::string> InstanceNames(const CaseSpec &c, Phase phase) {
-  switch (phase) {
-    case Phase::kWarm: {
-      std::vector<std::string> names = {c.base};
-      names.insert(names.end(), c.warm_aliases.begin(), c.warm_aliases.end());
-      return names;
-    }
-    case Phase::kCold: {
-      std::vector<std::string> names = {c.base + "-cold-cache"};
-      names.insert(names.end(), c.cold_aliases.begin(), c.cold_aliases.end());
-      return names;
-    }
-    case Phase::kRestat:
-      return {c.base + "-restat"};
-  }
-  return {};
+// The check names the instance logs: its own, with the cold instance's
+// "-cold-cache", and the aliases of the checks it answers.
+std::vector<std::string> InstanceNames(const CaseSpec &c) {
+  std::vector<std::string> names = {
+      c.cache == CacheKind::kCold ? c.base + "-cold-cache" : c.base};
+  names.insert(names.end(), c.aliases.begin(), c.aliases.end());
+  return names;
 }
 
 // The paths of one side: where the operation happens, and the same file
@@ -565,29 +618,30 @@ struct Sides {
   std::string backing_path;
 };
 
-Sides NativeSides(const CaseSpec &c, Phase phase) {
-  std::string file = FileName(c, phase);
+Sides NativeSides(const CaseSpec &c) {
+  std::string file = FileName(c);
   return {.op_path = Path(Native(), file),
           .backing_path = Path(Native(), file)};
 }
 
-Sides MountSides(const CaseSpec &c, Phase phase) {
-  std::string file = FileName(c, phase);
+Sides MountSides(const CaseSpec &c) {
+  std::string file = FileName(c);
   return {.op_path = Path(kMnt, absl::StrCat(kMountSubdir, "/", file)),
           .backing_path = Path(MountDir(), file)};
 }
 
 // The case's file at `path`, with contents, owned by `owner`:group, in its
-// mode. A chmod-held case's file starts at 0666: its chmod to the case's
-// mode happens inside the case, with the hold open, so that the backing
-// file and the passthrough were set up while it was 0666.
+// mode. A kChmodWhileHeld case's file starts at 0666: its chmod to the
+// case's mode happens inside the case, with the hold open, so that the
+// backing file and the passthrough were set up while it was 0666.
 absl::Status MakeCaseFile(const CaseSpec &c, std::string_view path,
                           uid_t owner) {
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
   RETURN_IF_ERROR(
       backing::Fchownat(DirFd::Cwd(), path, owner, kSharedGroup, 0));
-  return syscalls::chmod(
-      path, IsChmodHeld(c.op) ? static_cast<mode_t>(0666) : c.mode);
+  return syscalls::chmod(path, c.setup == SetupKind::kChmodWhileHeld
+                                   ? static_cast<mode_t>(0666)
+                                   : c.mode);
 }
 
 // The verdict on one case instance: the sides agree, the difference is a
@@ -617,42 +671,48 @@ void Log(std::string_view verdict, const std::vector<std::string> &names) {
 }
 
 // Runs the case's operation on one side, as its caller, with the root steps
-// the operation asks for done first: the hold opened, the chmod made, the
-// capability set. The steps are the parent's (root's), the caller's write
-// the child's, the way credentials.sh's braces and redirections nest them.
-absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, Phase phase,
-                                        const Sides &sides) {
+// its axes ask for done first, in the order credentials.sh's braces and
+// redirections nest them: the kChmodWhileHeld setup (the writable hold,
+// then the chmod), the capability, then the hold the operation runs beside.
+// The steps are the parent's (root's), the caller's operation the child's.
+absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
   std::optional<FileDescriptor> hold;
-  if (IsChmodHeld(c.op)) {
+  if (c.setup == SetupKind::kChmodWhileHeld) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
                      syscalls::open(sides.op_path, O_WRONLY | O_APPEND));
     hold = std::move(fd);
     RETURN_IF_ERROR(syscalls::chmod(sides.op_path, c.mode));
   }
-  if (HasCapability(c.op)) {
+  if (c.capability) {
     RETURN_IF_ERROR(SetFileCapability(sides.op_path));
   }
-  if (IsReadHeld(c.op)) {
+  if (c.held == HeldKind::kRead ||
+      (c.held == HeldKind::kWrite && c.setup != SetupKind::kChmodWhileHeld)) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
-                     syscalls::open(sides.op_path, O_RDONLY));
+                     syscalls::open(sides.op_path, c.held == HeldKind::kRead
+                                                       ? O_RDONLY
+                                                       : O_WRONLY | O_APPEND));
     hold = std::move(fd);
   }
-  return RunAsCaller(c.caller, [&] { return WriteOutcome(sides.op_path); });
+  switch (c.op) {
+    case OpKind::kWrite:
+      return RunAsCaller(c.caller, [&] { return WriteOutcome(sides.op_path); });
+  }
+  return InternalErrorBuilder() << "no such operation";
 }
 
 // One case, one instance: the operation natively and through the mount, the
 // three states, the verdict, the log line and the gtest failures. The
 // native result is the oracle: nothing else decides what the answers must
 // be, but a table row may pin an approved difference.
-void CheckCase(const CaseSpec &c, Phase phase) {
-  std::vector<std::string> names = InstanceNames(c, phase);
-  Sides native_sides = NativeSides(c, phase);
-  Sides mount_sides = MountSides(c, phase);
+void CheckCase(const CaseSpec &c) {
+  std::vector<std::string> names = InstanceNames(c);
+  Sides native_sides = NativeSides(c);
+  Sides mount_sides = MountSides(c);
 
   ASSERT_OK_AND_ASSIGN(std::string native_outcome,
-                       RunOpOnSide(c, phase, native_sides));
-  ASSERT_OK_AND_ASSIGN(std::string mount_outcome,
-                       RunOpOnSide(c, phase, mount_sides));
+                       RunOpOnSide(c, native_sides));
+  ASSERT_OK_AND_ASSIGN(std::string mount_outcome, RunOpOnSide(c, mount_sides));
   ASSERT_OK_AND_ASSIGN(FileState native_state,
                        ReadState(native_sides.backing_path));
   ASSERT_OK_AND_ASSIGN(FileState mount_state, ReadState(mount_sides.op_path));
@@ -696,8 +756,8 @@ void CheckCase(const CaseSpec &c, Phase phase) {
       ADD_FAILURE() << names.front() << ": the divergence row " << row->pattern
                     << " pins native '" << row->native << "' and dcfs '"
                     << row->dcfs << "', and this run answered native '"
-                    << native_text << "', dcfs '" << dcfs_text
-                    << "', backing '" << backing_text << "'";
+                    << native_text << "', dcfs '" << dcfs_text << "', backing '"
+                    << backing_text << "'";
       break;
     case Verdict::kFinding:
       Log("FAIL (finding, F\?\?\?)", names);
@@ -721,8 +781,8 @@ void CheckCase(const CaseSpec &c, Phase phase) {
 // answers for it now, and what its backing file holds, must still be what
 // the native file holds. No operation runs.
 void RestatWarm(const CaseSpec &c) {
-  Sides native_sides = NativeSides(c, Phase::kRestat);
-  Sides mount_sides = MountSides(c, Phase::kRestat);
+  Sides native_sides = NativeSides(c);
+  Sides mount_sides = MountSides(c);
   ASSERT_OK_AND_ASSIGN(FileState native_state,
                        ReadState(native_sides.backing_path));
   ASSERT_OK_AND_ASSIGN(FileState mount_state, ReadState(mount_sides.op_path));
@@ -731,16 +791,17 @@ void RestatWarm(const CaseSpec &c) {
   std::string native_text = StateText(native_state);
   std::string mount_text = StateText(mount_state);
   std::string backing_text = StateText(backing_state);
-  Log("PASS", InstanceNames(c, Phase::kRestat));
+  std::vector<std::string> names = {c.base + "-restat"};
+  Log("PASS", names);
   EXPECT_EQ(native_text, mount_text) << "dcfs after the caches dropped";
   EXPECT_EQ(mount_text, backing_text)
       << "the backing file after the caches dropped";
-  Records().push_back({.name = InstanceNames(c, Phase::kRestat).front(),
-                       .native = native_text,
-                       .mount = mount_text,
-                       .backing = backing_text,
-                       .diverged = native_text != mount_text ||
-                                   mount_text != backing_text});
+  Records().push_back(
+      {.name = names.front(),
+       .native = native_text,
+       .mount = mount_text,
+       .backing = backing_text,
+       .diverged = native_text != mount_text || mount_text != backing_text});
 }
 
 }  // namespace
@@ -748,16 +809,15 @@ void RestatWarm(const CaseSpec &c) {
 TEST(SetidDiffTest, EveryWriteMatchesTheBackingNativelyAndThroughTheMount) {
   for (const CaseSpec &c : AllCases()) {
     SCOPED_TRACE(c.base);
-    // The files of both instances are made now, so the cache holds the cold
-    // ones when the caches drop, as credentials.sh's second table loop
+    // The files of both cache kinds are made now, so the cache holds the
+    // cold ones when the caches drop, as credentials.sh's second table loop
     // makes name.cold beside name before any check.
-    for (Phase phase : {Phase::kWarm, Phase::kCold}) {
-      ASSERT_THAT(MakeCaseFile(c, NativeSides(c, phase).op_path, c.file_uid),
-                  IsOk());
-      ASSERT_THAT(MakeCaseFile(c, MountSides(c, phase).op_path, c.file_uid),
-                  IsOk());
+    ASSERT_THAT(MakeCaseFile(c, NativeSides(c).op_path, CaseFileUid(c)),
+                IsOk());
+    ASSERT_THAT(MakeCaseFile(c, MountSides(c).op_path, CaseFileUid(c)), IsOk());
+    if (c.cache == CacheKind::kWarm) {
+      ASSERT_NO_FATAL_FAILURE(CheckCase(c));
     }
-    ASSERT_NO_FATAL_FAILURE(CheckCase(c, Phase::kWarm));
   }
 }
 
@@ -765,8 +825,11 @@ TEST(SetidDiffTest, TheAnswersSurviveAColdCache) {
   ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
   for (const CaseSpec &c : AllCases()) {
     SCOPED_TRACE(c.base);
-    ASSERT_NO_FATAL_FAILURE(CheckCase(c, Phase::kCold));
-    ASSERT_NO_FATAL_FAILURE(RestatWarm(c));
+    if (c.cache == CacheKind::kCold) {
+      ASSERT_NO_FATAL_FAILURE(CheckCase(c));
+    } else {
+      ASSERT_NO_FATAL_FAILURE(RestatWarm(c));
+    }
   }
   ASSERT_THAT(CompareTrees(Native(), MountDir()), IsOk())
       << "the two trees differ";
@@ -822,10 +885,9 @@ class SetidDiffEnvironment : public ::testing::Environment {
     RETURN_IF_ERROR(Mkdir(Src()));
     RETURN_IF_ERROR(Mkdir(Native()));
     RETURN_IF_ERROR(Mkdir(MountDir()));
-    ASSIGN_OR_RETURN(mount_,
-                     DcfsMount::Start({.source = Src(),
-                                       .mountpoint = std::string(kMnt),
-                                       .cache_db = "/cache/dcfs.db"}));
+    ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = Src(),
+                                               .mountpoint = std::string(kMnt),
+                                               .cache_db = "/cache/dcfs.db"}));
     return absl::OkStatus();
   }
 

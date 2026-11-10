@@ -2,13 +2,14 @@
 #ifndef TEST_QEMU_GUEST_SETID_DIFF_H_
 #define TEST_QEMU_GUEST_SETID_DIFF_H_
 
-// The differential setid harness: every operation of the setid cross
-// product (docs/plan/phases/17-xfstests-subset.md, the setid step), by
-// every caller, on every file state, held or not, warm or cold, runs once
-// on a directory of the backing file system itself and once through the
-// dcfs mount, and the two answers must be the same one. Native is the
-// oracle: nothing here expects a mode by hand. After each case the mode,
-// owner, group and every xattr of the native file, of what the mount
+// The differential setid harness of 17.2f (docs/plan/phases/
+// 17-xfstests-subset.md, "17.2f Setuid and setgid, every case, against
+// native"): every case of its cross product, by every caller, on every file
+// state, held or not, with or without security.capability, warm or cold,
+// runs once on a directory of the backing file system itself and once
+// through the dcfs mount, and the two answers must be the same one. Native
+// is the oracle: nothing here expects a mode by hand. After each case the
+// mode, owner, group and every xattr of the native file, of what the mount
 // answers for, and of the backing file itself must all agree, and the
 // operation's exit status must be the same on both sides.
 //
@@ -17,9 +18,9 @@
 // well as a vanished one -- or a finding, which enters the table with the
 // reason "finding, F???" until the orchestrator issues its row id.
 //
-// The case registry, the phases and the tests live in setid_diff.cc; a
+// The case registry, the check names and the tests live in setid_diff.cc; a
 // slice adds its operation family to the registry there and nothing else.
-// The types here are what a case is made of and what the phases run.
+// The types here are what a case is made of and what the tests run.
 
 #include <sys/types.h>
 
@@ -56,46 +57,75 @@ std::string_view CallerName(CallerKind kind);
 // and a capset, kUserNs by unshare), so nullopt.
 std::optional<Identity> CallerIdentity(CallerKind kind);
 
-// The uid of the files this caller's cases act on: bob's own for kOwner,
-// root's for every other caller. Their group is kSharedGroup.
+// The uid of the files this caller's cases act on by default: bob's own for
+// kOwner, root's for every other caller. Their group is kSharedGroup. A
+// case's file_uid overrides it.
 uid_t CallerFileUid(CallerKind kind);
 
-// One operation of the cross product. The write family is the first; a
-// later slice adds its family here and to the registry in setid_diff.cc.
+// One operation of the cross product. The write is the first; a later
+// 17.2f slice adds its operation here and to the registry in setid_diff.cc,
+// and nothing else: the rest of a case (the caller, the file state, the
+// hold, the capability, the chmod-while-held setup and the cache) is the
+// rest of CaseSpec, and a new operation reuses their product.
 enum class OpKind {
   kWrite,  // open(O_WRONLY | O_APPEND) and write "x\n"
-  kHeld,   // kWrite while root holds the file open read-only
-  kCapWrite,  // root sets security.capability, then kWrite
-  kCapHeld,   // kCapWrite while root holds the file open read-only
-  kChmodHeld,  // root holds the file open for writing and chmods it to the
-               // case's mode (the file is created 0666), then the caller's
-               // kWrite: a file whose backing file and passthrough were set
-               // up while it was 0666
-  kCapChmodHeld,  // kChmodHeld, with security.capability set after the chmod
 };
 
+// The name a case logs for its operation.
 std::string_view OpName(OpKind op);
 
-// One cell of the cross product. `base` is the check name its instances
-// log (with "-cold-cache" and "-restat" for the cold and restat ones); a
-// cell that a credentials.sh row pins carries that row's check name, the
-// rest name themselves by mode, caller and operation. `warm_aliases` and
-// `cold_aliases` are further check names the instance covers, for the
-// checks of credentials.sh's setgid block that a cell subsumes. `file_uid`
-// overrides CallerFileUid for the one case whose file is bob's own.
-struct CaseSpec {
-  std::string base;
-  std::vector<std::string> warm_aliases;
-  std::vector<std::string> cold_aliases;
-  CallerKind caller;
-  OpKind op;
-  mode_t mode;    // the file's mode; for the chmod-held ops the chmod's target
-  uid_t file_uid;  // 0 for CallerFileUid(caller)
+// What root holds open in the guest while the caller's operation runs.
+enum class HeldKind {
+  kNone,   // nothing
+  kRead,   // the file, open read-only
+  kWrite,  // the file, open for writing
 };
 
-// The cases this build runs: the product of callers, file states and
-// operations of the harness's families, plus the cells individual
-// credentials.sh rows pin beyond it.
+// What root does to the file before the caller's operation.
+enum class SetupKind {
+  kPlain,  // nothing: the file is made in its mode
+  // The file is made 0666; root opens it for writing and chmods it to the
+  // case's mode, so the backing file and the passthrough were set up while
+  // the file had no setid bits. A kChmodWhileHeld case's hold is this one,
+  // so its held is always kWrite.
+  kChmodWhileHeld,
+};
+
+// Whether the case runs on a file the cache holds as the setup left it
+// (kWarm), or on a file of its own, made beside the warm one before
+// DropCachesQuiesced, whose operation runs after the drop (kCold).
+enum class CacheKind { kWarm, kCold };
+
+// One case of the cross product: the axes are orthogonal, so a later slice
+// adds an operation (or a caller, or a file state) without touching the
+// others. `base` is the check name the instance logs, a credentials.sh
+// check's name where one ports the case, else derived from the axes; the
+// cold instance of the same cell logs base with "-cold-cache" appended, the
+// way credentials.sh names its cold checks. `aliases` are further check
+// names the instance answers (the checks of credentials.sh's setgid block a
+// cell subsumes). `file_uid` overrides CallerFileUid(caller) for a case
+// whose file belongs to someone else.
+struct CaseSpec {
+  std::string base;
+  std::vector<std::string> aliases;
+  CallerKind caller;
+  OpKind op;
+  mode_t mode;  // the file's mode; for kChmodWhileHeld the chmod's target
+  HeldKind held;
+  bool capability;  // root sets security.capability on the file first
+  SetupKind setup;
+  CacheKind cache;
+  std::optional<uid_t> file_uid;  // nullopt: CallerFileUid(caller)
+};
+
+// The uid of the case's file: its file_uid, or CallerFileUid(caller) where
+// the case does not name one.
+uid_t CaseFileUid(const CaseSpec &spec);
+
+// The cases this build runs: the product of the axes, minus the
+// combinations that make no sense (each exclusion is listed in the
+// registry with its reason), plus the cells individual credentials.sh rows
+// pin beyond it.
 const std::vector<CaseSpec> &AllCases();
 
 // The state of one file: the owner, the group, the mode bits, and every
