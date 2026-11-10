@@ -762,7 +762,8 @@ class ChainLauncherTest(unittest.TestCase):
         for n, entry in enumerate(waiting):
             screen_driver.deferred_launch.defer(
                 self.deferred, ["foreman.py", "style"], "/", [entry],
-                "pool is at its concurrency limit", [], 100 + n)
+                "pool is at its concurrency limit", [], 100 + n,
+                entry_gone=lambda e: False)
         launch = screen_driver.chain_launcher(
             d.name, "yubaba/q", "t1", ["--model", "yubaba/q"], self.WAKE,
             deferred_dir=self.deferred)

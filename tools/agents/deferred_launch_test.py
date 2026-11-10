@@ -163,10 +163,13 @@ class DeferredLaunchTest(unittest.TestCase):
                          [(ident, "ended")])
 
     def test_a_fault_that_is_not_the_chain_file_is_not_swallowed(self):
-        def broken(entry):
-            raise TypeError(entry)
+        class Fault(Exception):
+            pass
 
-        with self.assertRaises(TypeError):
+        def broken(entry):
+            raise Fault(entry)
+
+        with self.assertRaises(Fault):
             self.defer(entry_gone=broken)
 
     def test_the_sources_are_read_from_the_chains_when_deferring(self):
@@ -322,7 +325,8 @@ class DeferredLaunchTest(unittest.TestCase):
     def test_the_launchers_environment_is_kept_at_the_deferral(self):
         ident = deferred_launch.defer(
             self.dir, ["f"], "/lane", ["agy/m"], "full", [], NOW,
-            environ={"DCFS_DISPATCHER_STATE": "/s", "PATH": "/bin"})
+            environ={"DCFS_DISPATCHER_STATE": "/s", "PATH": "/bin"},
+            entry_gone=lambda e: False)
 
         (rec,) = deferred_launch.load(self.dir)
 
