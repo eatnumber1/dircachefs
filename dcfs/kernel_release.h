@@ -21,13 +21,25 @@ namespace dcfs {
 // number is not known to have the change.
 bool SyncfsReportsStoppedExt4(std::string_view release);
 
+// Whether a kernel of release `release` fails syncfs(2) of a shut-down xfs:
+// from Linux 5.17 on, where xfs_fs_sync_fs returns xfs_log_force's error
+// (2d86293c7075, "xfs: return errors in xfs_fs_sync_fs") and sync_filesystem
+// passes it on (5679897eb104, "vfs: make sync_filesystem return errors from
+// ->sync_fs"), both v5.17-rc3. The floor's 6.12 is above it. Read from the
+// source at v6.12 (fs/xfs/xfs_super.c:783-785, fs/xfs/xfs_log.c:2920-2921) and
+// pinned on the guest's kernel by kernel_facts_test (ShutDownXfsFactsTest),
+// not yet on a 6.12 tier (F613). What does not start with a major and a minor
+// number is not known to have it.
+bool SyncfsReportsStoppedXfs(std::string_view release);
+
 // Whether a sync point may skip its fsync of the source's root: only for a
 // filesystem known to fail syncfs(2) once it is stopped, which today is ext4
-// (`f_type`, statfs(2)'s, EXT4_SUPER_MAGIC) on a kernel of that release. The
-// others keep the fsync on every kernel: a stopped f2fs answers syncfs with 0
-// (f2fs_sync_fs, fs/f2fs/super.c:2139-2140, Linux v7.3-rc7) and fails every
-// fsync (f2fs_sync_file, fs/f2fs/file.c:474-475, same version), and dcfs
-// accepts f2fs sources.
+// (`f_type`, statfs(2)'s, EXT4_SUPER_MAGIC) on a kernel of that release and
+// xfs (XFS_SUPER_MAGIC) on one of its. The others keep the fsync on every
+// kernel: a stopped f2fs answers syncfs with 0 (f2fs_sync_fs,
+// fs/f2fs/super.c:2139-2140, Linux v7.3-rc7) and fails every fsync
+// (f2fs_sync_file, fs/f2fs/file.c:474-475, same version), and dcfs accepts f2fs
+// sources.
 bool SyncfsFailsOnStoppedSource(std::string_view release, int64_t f_type);
 
 }  // namespace dcfs

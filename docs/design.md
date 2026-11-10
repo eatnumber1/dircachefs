@@ -1655,8 +1655,11 @@ read-only, so the `fstatvfs` guard does not see it. A stopped xfs fails
 `xfs_fs_sync_fs`,
 `fs/xfs/xfs_super.c:874-876`, and `xfs_log_force`,
 `fs/xfs/xfs_log.c:2831-2832`, at v7.3-rc7; the guest pins it,
-`test/qemu/guest/kernel_facts_test.cc:ShutDownXfsFactsTest`), so for xfs the
-fsync is redundant; it is kept until skipping it is worth a slice (F752).
+`test/qemu/guest/kernel_facts_test.cc:ShutDownXfsFactsTest`; at v6.12 the
+same lines are read from the source, not run, until the 6.12 tier, F613), so a
+sync point skips the fsync of an xfs source (F752). An fsync of an idle xfs
+root would not catch a stop anyway: `xfs_dir_fsync` returns 0 without
+looking at the shutdown.
 Which kernel it is comes from its release
 (`uname`) and which filesystem from the source's `f_type`, both read once at the
 start (`SyncfsFailsOnStoppedSource`): no probe can stop the user's filesystem to

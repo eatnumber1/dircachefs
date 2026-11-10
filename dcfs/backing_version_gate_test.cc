@@ -97,6 +97,33 @@ TEST_F(NotExt4SourceTest, InitRootKeepsTheFsyncOnAnyKernel) {
   ctx_.events = &NoProtocolEvents();
 }
 
+// A source that is xfs skips the sync point's fsync on every kernel the floor
+// allows: a stopped xfs fails syncfs itself from 5.17, and an fsync of its
+// idle root would answer ok anyway (xfs_dir_fsync, F752). The fake is set
+// before SetUp, which runs InitRoot.
+class XfsSourceTest : public BackingTest {
+ protected:
+  void SetUp() override {
+    g_fake_f_type = XFS_SUPER_MAGIC;
+    ASSERT_NO_FATAL_FAILURE(BackingTest::SetUp());
+  }
+  void TearDown() override {
+    BackingTest::TearDown();
+    g_fake_f_type.reset();
+  }
+};
+
+TEST_F(XfsSourceTest, InitRootSkipsTheFsync) {
+  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, Fstatfs(SourceFd()));
+  ASSERT_EQ(static_cast<int64_t>(source_fs.f_type), XFS_SUPER_MAGIC);
+  EXPECT_TRUE(ctx_.syncfs_fails_if_stopped);
+  BackingCallNames calls;
+  ctx_.events = &calls;
+  EXPECT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(calls.names, ElementsAre("syncfs", "fstatvfs"));
+  ctx_.events = &NoProtocolEvents();
+}
+
 // InitRoot cannot say whether the sync point may skip its fsync without the
 // kernel's release, so it fails with uname(2) rather than guess.
 TEST_F(BackingTest, InitRootFailsWhenTheKernelReleaseIsUnknown) {

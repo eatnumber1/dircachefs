@@ -2371,8 +2371,9 @@ namespace {
 // syncfs with success while writing nothing: one that went read-only during
 // the run (a btrfs transaction abort, or a remount of another mount of it),
 // and a stopped ext4 on Linux 6.12, or a stopped f2fs, whose root then fails
-// fsync. From 6.13 on a stopped ext4's syncfs fails itself
-// (SyncfsFailsOnStoppedSource), so the root of any other source is fsynced.
+// fsync. From 6.13 on a stopped ext4's syncfs fails itself, and a stopped
+// xfs's from 5.17 (SyncfsFailsOnStoppedSource), so the root of any other
+// source is fsynced.
 // docs/design.md, "A crashed backing filesystem" and "A filesystem that went
 // read-only by itself", has the kernel's code for both. A source read-only from
 // the start never had a change to lose, until it is remounted read-write
@@ -2392,9 +2393,10 @@ absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
   }
   ctx.source_read_only_at_start = false;
   // The fsync only catches a stopped filesystem whose syncfs succeeded. Since
-  // 150c174a6053 (v6.13-rc1) the syncfs of a stopped ext4 fails, so for it the
-  // fsync would only cost a backing call (SyncfsFailsOnStoppedSource,
-  // dcfs/kernel_release.h); every other filesystem keeps it.
+  // 150c174a6053 (v6.13-rc1) the syncfs of a stopped ext4 fails, and a stopped
+  // xfs's always has (v5.17), so for them the fsync would only cost a backing
+  // call (SyncfsFailsOnStoppedSource, dcfs/kernel_release.h); every other
+  // filesystem keeps it.
   if (ctx.syncfs_fails_if_stopped) return absl::OkStatus();
   BackingCall(ctx, "fsync");
   RETURN_IF_ERROR(Fsync(fd))

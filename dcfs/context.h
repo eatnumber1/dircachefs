@@ -145,8 +145,8 @@ struct Context {
   bool source_read_only_at_start = false;
   // Whether the source filesystem is known to fail syncfs once stopped on the
   // running kernel (SyncfsFailsOnStoppedSource of its release and f_type, read
-  // by InitRoot): ext4 from Linux 6.13. If not, a sync point fsyncs the
-  // source's root after its syncfs, which a stopped filesystem fails
+  // by InitRoot): ext4 from Linux 6.13, xfs from 5.17. If not, a sync point
+  // fsyncs the source's root after its syncfs, which a stopped filesystem fails
   // (backing::SyncBacking). The default is what a Context nothing has
   // initialised has: the fsync stays.
   bool syncfs_fails_if_stopped = false;

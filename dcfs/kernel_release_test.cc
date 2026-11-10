@@ -38,17 +38,36 @@ TEST(SyncfsReportsStoppedExt4Test, NotAReleaseIsNotKnownToHaveIt) {
   }
 }
 
+// A stopped xfs fails syncfs from Linux 5.17 (2d86293c7075 and
+// 5679897eb104, both in v5.17-rc3), well below the floor's 6.12.
+TEST(SyncfsReportsStoppedXfsTest, FromLinux5Point17On) {
+  EXPECT_FALSE(SyncfsReportsStoppedXfs("5.16.20"));
+  EXPECT_FALSE(SyncfsReportsStoppedXfs("4.19.0"));
+  EXPECT_TRUE(SyncfsReportsStoppedXfs("5.17.0-rc3"));
+  EXPECT_TRUE(SyncfsReportsStoppedXfs("5.17.0"));
+  EXPECT_TRUE(SyncfsReportsStoppedXfs("6.12.114-0-virt"));
+  EXPECT_TRUE(SyncfsReportsStoppedXfs("6.18.58-0-virt"));
+  EXPECT_TRUE(SyncfsReportsStoppedXfs("7.3.0-rc7"));
+  for (std::string_view release : {"", "7", ".13", "x.13", "6.x", "+7.0"}) {
+    EXPECT_FALSE(SyncfsReportsStoppedXfs(release)) << release;
+  }
+}
+
 // The sync point may skip its fsync only for a filesystem known to fail
-// syncfs once stopped: ext4 from 6.13. A stopped f2fs answers syncfs with 0
-// (f2fs_sync_fs, fs/f2fs/super.c:2139-2140, Linux v7.3-rc7) and fails fsync, so
-// on any kernel it keeps the fsync; so does every filesystem not known.
-TEST(SyncfsFailsOnStoppedSourceTest, OnlyExt4WithTheChange) {
+// syncfs once stopped: ext4 from 6.13, xfs from 5.17. A stopped f2fs answers
+// syncfs with 0 (f2fs_sync_fs, fs/f2fs/super.c:2139-2140, Linux v7.3-rc7) and
+// fails fsync, so on any kernel it keeps the fsync; so does every filesystem
+// not known.
+TEST(SyncfsFailsOnStoppedSourceTest, OnlyExt4AndXfsWithTheChange) {
   EXPECT_TRUE(SyncfsFailsOnStoppedSource("6.18.58-0-virt", EXT4_SUPER_MAGIC));
   EXPECT_TRUE(SyncfsFailsOnStoppedSource("6.13.0", EXT4_SUPER_MAGIC));
   EXPECT_FALSE(SyncfsFailsOnStoppedSource("6.12.114-0-virt", EXT4_SUPER_MAGIC));
-  for (int64_t f_type :
-       {int64_t{F2FS_SUPER_MAGIC}, int64_t{XFS_SUPER_MAGIC},
-        int64_t{BTRFS_SUPER_MAGIC}, int64_t{TMPFS_MAGIC}, int64_t{0}}) {
+  EXPECT_TRUE(SyncfsFailsOnStoppedSource("6.18.58-0-virt", XFS_SUPER_MAGIC));
+  EXPECT_TRUE(SyncfsFailsOnStoppedSource("6.12.114-0-virt", XFS_SUPER_MAGIC));
+  EXPECT_FALSE(SyncfsFailsOnStoppedSource("5.16.20", XFS_SUPER_MAGIC));
+  EXPECT_FALSE(SyncfsFailsOnStoppedSource("not a release", XFS_SUPER_MAGIC));
+  for (int64_t f_type : {int64_t{F2FS_SUPER_MAGIC}, int64_t{BTRFS_SUPER_MAGIC},
+                         int64_t{TMPFS_MAGIC}, int64_t{0}}) {
     EXPECT_FALSE(SyncfsFailsOnStoppedSource("6.18.58-0-virt", f_type))
         << f_type;
     EXPECT_FALSE(SyncfsFailsOnStoppedSource("7.0.0", f_type)) << f_type;
