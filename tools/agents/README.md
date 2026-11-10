@@ -5866,17 +5866,16 @@ up your daily free allocation", OpenCode's "Free usage limit reached") runs
 again after the reset (F835). Its run is kept as `UNIT.daily-limit-N`, the
 entry is marked exhausted until the next UTC midnight
 (`model_chain.py exhausted`; foreman's `from-error` marks it too), and the
-unit is filed as
-a deferred launch, which the sweep starts once admission admits it. For a
-`cloudflare-workers-ai/` entry the driver reads `cloudflare_meter.py`
-before and after each unit: a unit's cost is the rise, and the next unit
-starts only when the day's rest covers the largest of the last three costs.
-Otherwise the entry is marked until the meter's reset and the unit waits
-as a deferred launch, so a unit is unlikely to die partway; the cost is an
-estimate, and a unit that hits the limit anyway takes the daily-limit path.
-A meter that gives no reading starts nothing. A chain does not stop on the
-entry's exhausted mark or on the Workers AI day's percentage: foreman's
-admission defers the unit until then.
+unit is filed as a deferred launch, which the sweep starts once admission
+admits it. For a `cloudflare-workers-ai/` entry the driver reads
+`cloudflare_meter.py` before and after each unit: a unit's cost is the rise,
+and the next unit starts only when the day's rest covers the largest of the
+last three costs. Otherwise the entry is marked until the meter's reset and
+the unit waits as a deferred launch, so a unit is unlikely to die partway;
+the cost is an estimate, and a unit that hits the limit anyway takes the
+daily-limit path. A meter that gives no reading starts nothing. A chain does
+not stop on the entry's exhausted mark or on the Workers AI day's
+percentage: foreman's admission defers the unit until then.
 
 ## slice_score
 

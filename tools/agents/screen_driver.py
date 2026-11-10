@@ -298,7 +298,8 @@ DAILY_LIMIT = re.compile(
 
 
 def daily_limit(out):
-    """The line saying the unit's last attempt hit a daily limit, else None.
+    """Returns the line saying the last attempt hit a daily limit, or None.
+
     An answer is an answer whatever it quotes.
     """
     if answered(out):
@@ -1068,8 +1069,11 @@ CLOUDFLARE_LINE = re.compile(
 
 
 def cloudflare_reading(read):
-    """A meter for chain_step from cloudflare_meter.py's output:
-    (percent of the day used, reset), or None with no reading."""
+    """Returns a meter for chain_step from cloudflare_meter.py's output.
+
+    The meter returns (percent of the day used, reset), or None with no
+    reading.
+    """
     def meter():
         found = CLOUDFLARE_LINE.search(read())
         return (float(found[1]), found[2]) if found else None
@@ -1077,9 +1081,11 @@ def cloudflare_reading(read):
 
 
 def hold_entry(tools, entry, log):
-    """A hold for chain_step: `model_chain.py exhausted ENTRY` until a
-    reset, so foreman's admission keeps the entry's deferred launch until
-    then."""
+    """Returns a hold for chain_step that marks ENTRY exhausted.
+
+    The hold runs `model_chain.py exhausted ENTRY` until a reset, so
+    foreman's admission keeps the entry's deferred launch until then.
+    """
     chain = os.path.join(tools, "tools", "agents", "model_chain.py")
 
     def hold(why, until):
