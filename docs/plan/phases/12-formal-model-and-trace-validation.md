@@ -711,9 +711,10 @@ proven our model covers everything SibylFS does." So 12.16 ends with:
 sibylfs in the repo if we have tests that use it". 12.16b still builds the
 Ideal.tla checker and checks the agreement of item 2; the switch and the
 deletion of item 3 are no longer required. A SibylFS pin stays while a test
-uses it (today 12.18b's `sibylfs_test` and `sibylfs_sample_test` use the
-checker, the POSIX model and the suite) and is deleted only in the change
-that leaves no test using it.
+uses it (today 12.18b's guest tests use the checker, the POSIX model and
+the suite: `sibylfs_test`, `sibylfs_sample_test` and `sibylfs_full_test`
+among them) and is deleted only in the change that leaves no test using
+it.
 
 **Split into reviewed slices (backlog order, russ, 2026-10-19: "Yes I approve
 proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
