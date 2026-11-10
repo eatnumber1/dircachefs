@@ -3173,23 +3173,6 @@ TEST_F(DirCacheFSTest, TmpfileFailuresAreReplied) {
   EXPECT_EQ(Tmpfile(12345, O_RDWR).reply.error, -ESTALE);
 }
 
-// A stub whose row cannot be read (a stored birth time with nanoseconds of a
-// second or more, which GetStub refuses) is refused like any other stub: the
-// request gets ENOTSUP, and the log names the stub as unreadable, not gone.
-TEST_F(DirCacheFSTest, AStubWhoseRowCannotBeReadIsStillRefused) {
-  constexpr int64_t kNanosPerSecond = 1'000'000'000;
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
-  Start();
-  MountBelow("mp");
-  auto [lookup, entry] = Lookup(kRootInode, "mp");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId stub = static_cast<InodeId>(entry.nodeid);
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE stubs SET btime_ns = ",
-                                    kNanosPerSecond, " WHERE id = ", stub)),
-              IsOk());
-  EXPECT_EQ(Mkdir(stub, "x").first.error, -ENOTSUP);
-}
-
 TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   WriteFile(Path("src"));
   AppendToFile(Path("src"), "0123456789");
@@ -4081,6 +4064,29 @@ class ScopedVerbosity {
  private:
   int saved_;
 };
+
+// A stub whose row cannot be read (a stored birth time with nanoseconds of a
+// second or more, which GetStub refuses) is refused like any other stub: the
+// request gets ENOTSUP, and the log names the stub as unreadable, not gone.
+TEST_F(DirCacheFSTest, AStubWhoseRowCannotBeReadIsStillRefused) {
+  constexpr int64_t kNanosPerSecond = 1'000'000'000;
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  MountBelow("mp");
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId stub = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE stubs SET btime_ns = ",
+                                    kNanosPerSecond, " WHERE id = ", stub)),
+              IsOk());
+  AllLogCapture log;
+  EXPECT_EQ(Mkdir(stub, "x").first.error, -ENOTSUP);
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kError,
+                "refusing mkdir on or inside the boundary stub (unreadable)"),
+      1)
+      << log.Dump();
+}
 
 // A periodic durable point that fails (the WAL's fsync: an I/O error of the
 // cache disk) is logged, and the sync point's backing half has still
