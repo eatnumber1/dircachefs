@@ -1168,7 +1168,8 @@ def claude_reader_works(env):
 # What systemd-run may take to queue the sweep's unit (--no-block returns
 # once the start is queued, normally in milliseconds); a hung systemd-run is
 # killed after this. sweep-deferred runs under the dashboard lock, so a hang
-# costs the other hooks up to this long per deferred state.
+# costs the other hooks up to this long per sweep it starts (the launch
+# sweep, then one per coordinator state).
 SYSTEMD_RUN_SECONDS = 30
 
 

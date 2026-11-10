@@ -88,7 +88,8 @@ def settled(pid, seconds=2.0):
     sweep's transient unit (KillMode=control-group) stopping after the
     stand-in sweep exits; nothing waits for that unit (--no-block), so its
     kill lands about when this starts. 2 s bounds how long systemd takes
-    to stop that unit and the kernel to reap the sleeper.
+    to stop that unit and the user manager (a subreaper) to reap the
+    sleeper.
     """
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
