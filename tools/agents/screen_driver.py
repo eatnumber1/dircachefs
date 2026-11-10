@@ -235,6 +235,42 @@ def refusal(out):
     return None
 
 
+def worker_error(out):
+    """The worker's first error event in worker.jsonl, else None.
+
+    opencode's run --format json writes an event per line; a failed request
+    is {"type":"error",...} (c3-cf-nemotron-3-120b: provider.no-route).
+    """
+    for line in _read(os.path.join(out, "worker.jsonl")).splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "error":
+            return line
+    return None
+
+
+def no_answer(out):
+    """Why a unit's run gave no answer, else None: a worker error event or
+    no worker output, with no answer (docs/rules/process/fail-no-answer.md).
+    A run with output and no verdict is left to slice_score.
+    """
+    if answered(out):
+        return None
+    error = worker_error(out)
+    if error:
+        return f"worker error: {error[:300]}"
+    if not _read(os.path.join(out, "worker.out")).strip():
+        return "no worker output"
+    return None
+
+
+def _worker_ran(out):
+    return any(os.path.exists(os.path.join(out, name))
+               for name in ("worker.out", "worker.jsonl", "report.md"))
+
+
 def _set_aside(out, why):
     n = 1
     while os.path.exists(f"{out}.{why}-{n}"):
@@ -329,7 +365,9 @@ def _finish(pending, started, log):
     """Ends a unit `_prepare` built, once its worker has ended.
 
     Returns None for a unit that was screened, else why the run stops:
-    "launch" for one that never started, "quota" for one foreman refused.
+    "launch" for one that never started, "quota" for one foreman refused,
+    "no-answer" for one whose worker failed or wrote nothing (kept as
+    UNIT.no-answer-N, so slice_score never counts it as a miss).
     """
     unit, out, tree = pending["unit"], pending["out"], pending["tree"]
     shutil.rmtree(tree, ignore_errors=True)
@@ -350,6 +388,12 @@ def _finish(pending, started, log):
         kept = _set_aside(out, "quota-fail")
         log(f"{unit} REFUSED (kept as {kept}, not scored); run stopped")
         return "quota"
+    why = no_answer(out)
+    if why:
+        log(f"{unit} NO ANSWER: {why}")
+        kept = _set_aside(out, "no-answer")
+        log(f"{unit} NO ANSWER (kept as {kept}, not scored); run stopped")
+        return "no-answer"
     outside, records = audit(out, tree, pending["ledger"])
     log(f"{unit} done; ledger {pending['ledger']}; outside-lane paths: "
         f"{outside}; record reads: {records}")
@@ -390,9 +434,10 @@ def run(*, repo, corpus, narrow_map, runs, trees, tag, units, launch,
     a unit starts and stops the run with its reason. A launch foreman
     refused (quota, or any "not starting") is set aside as
     UNIT.quota-fail-N, and one that never started as UNIT.launch-fail-N,
-    unscored, and either stops the run: no answer is never a pass.
+    unscored, and either stops the run: no answer is never a pass. So does
+    a run whose worker failed or wrote nothing, kept as UNIT.no-answer-N.
     `launch` returns whether a worker started.
-    Returns "done", "guard", "quota" or "launch".
+    Returns "done", "guard", "quota", "launch" or "no-answer".
     """
     rows = read_corpus(corpus)
     slices = {row[0]: row[1] for row in _tsv(narrow_map) if len(row) > 1}
@@ -426,8 +471,13 @@ def _save(path, state):
     os.replace(tmp, path)
 
 
-def chain_step(*, state_path, resume, repo, corpus, narrow_map, runs, trees,
-               tag, units, launch, guards, stop_now, log):
+# foreman's wake message after a detached run deferred the launch (its
+# outcome's verdict is "deferred: WHY"; wake_orchestrator).
+DEFERRAL_WAKE = re.compile(r"\S+ finished: deferred: ")
+
+
+def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
+               runs, trees, tag, units, launch, guards, stop_now, log):
     """One step of a chain: at most one unit of the tag in flight.
 
     A start (resume false) queues the first unit still to screen. A resume
@@ -439,11 +489,16 @@ def chain_step(*, state_path, resume, repo, corpus, narrow_map, runs, trees,
     unit would stand ahead of each launch made after it.
 
     The unit's record is saved in STATE before its launch, under a lock
-    the resume also takes, so the unit's end cannot be read first. A unit
-    with no run.log never started. `launch` returns "started", "deferred"
-    or "failed"; a deferred unit keeps its tree until it has run.
+    the resume also takes, so the unit's end cannot be read first. A
+    detached foreman checks the pool only in its detached run, so a full
+    pool reaches the chain as a resume whose `wake` message says
+    "finished: deferred:": the unit stays in flight, with its tree, until
+    the deferred launch runs it and wakes the driver again. A unit with
+    no worker output and no refusal never started. `launch` returns
+    "started", "deferred" or "failed".
     Returns "queued", "busy" (a unit is in flight), "idle" (a resume with
-    none), or as run() does, "stop" (stop_now's answer).
+    none), "waiting" (the unit was deferred), or as run() does, "stop"
+    (stop_now's answer).
     """
     rows = read_corpus(corpus)
     slices = {row[0]: row[1] for row in _tsv(narrow_map) if len(row) > 1}
@@ -462,8 +517,12 @@ def chain_step(*, state_path, resume, repo, corpus, narrow_map, runs, trees,
         if not pending and resume:
             log("resumed with no unit in flight")
             return "idle"
+        if pending and DEFERRAL_WAKE.match(wake):
+            log(f"{pending['unit']} deferred: {wake}")
+            return "waiting"
         if pending:
-            started = os.path.exists(os.path.join(pending["out"], "run.log"))
+            out = pending["out"]
+            started = _worker_ran(out) or refusal(out) is not None
             result = _finish(pending, started, log)
             state.pop("pending")
             _save(state_path, state)
@@ -841,8 +900,10 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
 
     The unit's foreman runs `wake_cmd` when it ends, and so does a deferred
     launch that ends without starting (foreman's --notify defaults to
-    --wake-cmd). foreman exits 4 when it defers the launch until the pool
-    has room (tools/agents/README.md, "deferred_launch.py"). While another
+    --wake-cmd). foreman --detach prints "launched PID" and exits 0 before
+    any pool check, which its detached run makes (tools/agents/README.md,
+    "foreman.py"); a deferral there wakes the driver with "deferred:", for
+    chain_step. While another
     launch is deferred on the entry's pool, the unit is deferred behind it
     without asking foreman: a pool that frees between two sweeps would
     otherwise admit the unit ahead of the launch that waited. The record
@@ -878,8 +939,44 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
                (res.stdout + res.stderr).encode())
         if re.search(r"launched (\d+);", res.stdout + res.stderr):
             return "started"
-        return "deferred" if res.returncode == 4 else "failed"
+        return "failed"
     return launch
+
+
+def opencode_model(flags):
+    """The model of foreman flags for the opencode backend, else None."""
+    if "--model" not in flags[:-1] or "--backend" not in flags[:-1]:
+        return None
+    if flags[flags.index("--backend") + 1] != "opencode":
+        return None
+    return flags[flags.index("--model") + 1]
+
+
+def route_guard(read_models, model):
+    """Refuses a model `opencode models` does not list: opencode answers
+    provider.no-route for each of its runs. `read_models` returns
+    (exit status, stdout); a list that cannot be read refuses too.
+    """
+    def guard(unit):
+        del unit
+        status, text = read_models()
+        if status != 0 or not text.strip():
+            return f"cannot list opencode models (exit {status})"
+        if model not in text.split():
+            return (f"{model} is not in `opencode models`; opencode would "
+                    "answer provider.no-route")
+        return None
+    return guard
+
+
+def _read_models():
+    try:
+        res = subprocess.run(["opencode", "models"], stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=120,
+                             check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None, ""
+    return res.returncode, res.stdout
 
 
 def parse_args(argv, environ, cwd=None):
@@ -977,9 +1074,10 @@ def load_chain(state_path):
 
 def main(argv, environ=os.environ):
     resume = None
+    wake = ""
     if argv[:1] == ["--resume"]:
         # foreman appends its message ("STEP finished: ...") to the command.
-        resume = argv[1]
+        resume, wake = argv[1], " ".join(argv[2:])
         argv, environ, cwd = load_chain(resume)
         args = parse_args(argv, environ, cwd=cwd)
     else:
@@ -1006,6 +1104,10 @@ def main(argv, environ=os.environ):
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} "
                     f"{line}\n")
     units = args.units or list(read_corpus(args.corpus))
+    guards = production_guards(args.entry, tools, top, args)
+    model = opencode_model(flags.split())
+    if model:
+        guards.insert(0, route_guard(_read_models, model))
     if args.chain:
         state = os.path.join(args.runs, f"{args.tag}.chain.json")
         if resume is None:
@@ -1014,16 +1116,17 @@ def main(argv, environ=os.environ):
                     os.path.join(tools, "tools", "agents", "screen_driver.py"),
                     "--resume", state]
         result = chain_step(
-            state_path=state, resume=resume is not None, repo=args.repo,
+            state_path=state, resume=resume is not None, wake=wake,
+            repo=args.repo,
             corpus=args.corpus, narrow_map=args.narrow_map, runs=args.runs,
             trees=args.trees, tag=args.tag, units=units,
             launch=chain_launcher(tools, args.entry, args.tag, flags.split(),
                                   wake_cmd),
-            guards=production_guards(args.entry, tools, top, args),
+            guards=guards,
             stop_now=stop_now_check(tools, args.keys, args.runs, args.tag),
             log=log)
         print(f"screen_driver: {args.tag}: {result}")
-        if result in ("queued", "idle"):
+        if result in ("queued", "idle", "waiting"):
             return 0
         if result == "busy":
             return 1
@@ -1034,8 +1137,7 @@ def main(argv, environ=os.environ):
                      tag=args.tag, units=units,
                      launch=foreman_launcher(tools, args.entry, args.tag,
                                              flags.split()),
-                     guards=production_guards(args.entry, tools, top, args),
-                     log=log)
+                     guards=guards, log=log)
     if args.wake:
         subprocess.run(
             [sys.executable, "-I",

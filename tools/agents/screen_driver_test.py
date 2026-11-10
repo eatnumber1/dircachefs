@@ -739,17 +739,6 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(args[args.index("--min-weekly-pct") + 1], "0")
 
 
-DEFERRING_FOREMAN = """import os, sys
-with open(os.path.join(os.path.dirname(__file__), "args"), "w",
-          encoding="utf-8") as f:
-    f.write("\\n".join(sys.argv[1:]))
-sys.exit("foreman: deferred: pool Yubaba is at its concurrency limit")
-"""
-DEFERRING_FOREMAN = DEFERRING_FOREMAN.replace(
-    'sys.exit("foreman', 'print("foreman') + "sys.exit(4)\n"
-
-
-
 def _read(path):
     try:
         return read(path)
@@ -810,11 +799,13 @@ class ChainLauncherTest(unittest.TestCase):
                          "python3 -I /x/screen_driver.py --resume /s.json")
         self.assertIn("--detach", args)
 
-    def test_a_full_pool_defers_the_unit(self):
-        # foreman exits 4 for a deferred launch (tools/agents/README.md,
-        # "deferred_launch.py").
-        how, _ = self.launch(DEFERRING_FOREMAN)
-        self.assertEqual(how, "deferred")
+    def test_a_detached_launch_is_started_though_its_run_may_defer(self):
+        # foreman --detach prints "launched PID" and exits 0 before the
+        # pool is checked, in the detached run (foreman.py, main's
+        # args.detach branch); a deferral there reaches the chain only as
+        # its wake message (ChainTest).
+        how, _ = self.launch(FAKE_FOREMAN)
+        self.assertEqual(how, "started")
 
     def test_a_refused_launch_failed(self):
         d = tempfile.TemporaryDirectory()
@@ -850,9 +841,11 @@ class ChainTest(Fixture):
         self.asked += 1
         return self.stops.pop(0) if self.stops else None
 
-    def step(self, resume=False, units=("s01", "k01")):
+    def step(self, resume=False, units=("s01", "k01"),
+             wake="knuth-t1-s01 finished: FIX; summary /x/summary.md"):
         return screen_driver.chain_step(
-            state_path=self.state, resume=resume, repo=self.repo,
+            state_path=self.state, resume=resume,
+            wake=wake if resume else "", repo=self.repo,
             corpus=self.corpus,
             narrow_map=os.path.join(self.corpus, "narrow", "map.tsv"),
             runs=self.runs, trees=os.path.join(self.root, "trees"),
@@ -897,13 +890,91 @@ class ChainTest(Fixture):
 
     def test_a_unit_that_never_started_stops_the_chain(self):
         # A deferred record that was cancelled, or failed to start, wakes
-        # the launcher (the driver) with no run.log in --out.
+        # the launcher (the driver) with no worker output in --out.
         self.step()
-        self.assertEqual(self.step(resume=True), "launch")
+        self.assertEqual(self.step(
+            resume=True, wake="deferred launch dl-1 ended: x"), "launch")
         self.assertEqual(len(self.launched), 1)
         self.assertTrue(os.path.isdir(os.path.join(
             self.runs, "t1", "s01.launch-fail-1")))
         self.assertEqual(self.step(), "queued")  # the chain is free again
+
+    def test_a_deferral_wake_leaves_the_unit_waiting(self):
+        # The detached run found the pool full: foreman left a deferred
+        # record and woke the launcher once with "deferred: WHY"
+        # (foreman.py, main's end). The record runs the unit later, in its
+        # tree, and wakes the driver again when it ends.
+        self.step()
+        tree = self.launched[0][1]
+        out = os.path.join(self.runs, "t1", "s01")
+        write(os.path.join(out, "run.log"),
+              "foreman: deferred as dl-1-ab: pool Yubaba is at its "
+              "concurrency limit\n")
+        self.assertEqual(self.step(
+            resume=True, wake="knuth-t1-s01 finished: deferred: pool Yubaba "
+            "is at its concurrency limit; summary /x/summary.md"), "waiting")
+        self.assertTrue(os.path.isdir(tree))
+        self.assertFalse(os.path.exists(os.path.join(out, "snapshot.txt")))
+        self.assertEqual(self.step(), "busy")
+        self.finish("s01")
+        self.assertEqual(self.step(resume=True), "queued")
+        self.assertEqual([c[0] for c in self.launched], ["s01", "k01"])
+        self.assertFalse(os.path.exists(tree))
+
+    def test_a_cancelled_deferral_is_a_launch_failure(self):
+        # deferred_launch tells the launcher when a record ends without
+        # starting; the unit's run.log holds only the first deferral.
+        self.step()
+        out = os.path.join(self.runs, "t1", "s01")
+        write(os.path.join(out, "run.log"), "foreman: deferred as dl-1-ab\n")
+        self.assertEqual(self.step(
+            resume=True, wake="deferred launch dl-1-ab ended: it cannot "
+            "start (No such file or directory)"), "launch")
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.runs, "t1", "s01.launch-fail-1")))
+
+    def test_a_worker_error_is_no_answer_and_stops_the_chain(self):
+        # A route the provider does not serve fails every unit at once
+        # (c3-cf-nemotron-3-120b, 13 units); a failed run gives no answer,
+        # never a miss (docs/rules/process/fail-no-answer.md).
+        self.step()
+        out = os.path.join(self.runs, "t1", "s01")
+        write(os.path.join(out, "run.log"), "ok\n")
+        write(os.path.join(out, "worker.out"), "")
+        write(os.path.join(out, "worker.jsonl"),
+              '{"type":"error","error":{"type":"provider.no-route",'
+              '"message":"Model unavailable: cloudflare-workers-ai/@cf/x"}}'
+              "\n")
+        self.assertEqual(self.step(resume=True), "no-answer")
+        self.assertEqual(len(self.launched), 1)
+        self.assertEqual(self.asked, 0)
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.runs, "t1", "s01.no-answer-1")))
+
+    def test_a_worker_error_after_text_is_no_answer(self):
+        self.step()
+        out = os.path.join(self.runs, "t1", "s01")
+        write(os.path.join(out, "run.log"), "ok\n")
+        write(os.path.join(out, "worker.out"), "Reading the diff.\n")
+        write(os.path.join(out, "worker.jsonl"),
+              '{"type":"text","part":{"text":"Reading the diff."}}\n'
+              '{"type":"error","error":{"type":"provider.overloaded"}}\n')
+        self.assertEqual(self.step(resume=True), "no-answer")
+
+    def test_a_run_with_no_output_is_no_answer(self):
+        self.step()
+        out = os.path.join(self.runs, "t1", "s01")
+        write(os.path.join(out, "run.log"), "ok\n")
+        write(os.path.join(out, "worker.out"), "")
+        self.assertEqual(self.step(resume=True), "no-answer")
+
+    def test_an_answer_quoting_an_error_event_is_an_answer(self):
+        self.step()
+        self.finish("s01")
+        write(os.path.join(self.runs, "t1", "s01", "worker.jsonl"),
+              '{"type":"text","part":{"text":"not {\\"type\\":\\"error\\"}"}}'
+              "\n")
+        self.assertEqual(self.step(resume=True), "queued")
 
     def test_a_failed_launch_stops_the_chain(self):
         self.how = "failed"
@@ -939,6 +1010,36 @@ class ChainTest(Fixture):
     def test_a_resume_with_nothing_in_flight_starts_nothing(self):
         self.assertEqual(self.step(resume=True), "idle")
         self.assertEqual(self.launched, [])
+
+
+class RouteGuardTest(unittest.TestCase):
+
+    MODELS = "opencode/deepseek-v4.1-flash-free\ncloudflare-workers-ai/@cf/z\n"
+
+    def test_a_listed_model_passes(self):
+        guard = screen_driver.route_guard(
+            lambda: (0, self.MODELS), "cloudflare-workers-ai/@cf/z")
+        self.assertIsNone(guard("s01"))
+
+    def test_an_unlisted_model_is_refused(self):
+        # opencode answered provider.no-route for every unit of a model
+        # missing from `opencode models`.
+        guard = screen_driver.route_guard(
+            lambda: (0, self.MODELS), "cloudflare-workers-ai/@cf/nemotron")
+        self.assertIn("not in `opencode models`", guard("s01"))
+
+    def test_a_list_that_cannot_be_read_refuses(self):
+        for answer in ((1, self.MODELS), (0, ""), (None, "")):
+            guard = screen_driver.route_guard(
+                lambda a=answer: a, "cloudflare-workers-ai/@cf/z")
+            self.assertIn("cannot list", guard("s01"))
+
+    def test_an_entry_on_another_backend_is_not_asked(self):
+        self.assertIsNone(screen_driver.opencode_model(
+            ["--backend", "claude", "--model", "x"]))
+        model = "cloudflare-workers-ai/@cf/z"
+        self.assertEqual(screen_driver.opencode_model(
+            ["--backend", "opencode", "--model", model]), model)
 
 
 class CleanLinksTest(unittest.TestCase):

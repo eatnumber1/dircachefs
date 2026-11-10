@@ -5820,7 +5820,12 @@ first one that refuses stops the run:
 A launch that foreman refused is kept as `UNIT.quota-fail-N`, unscored,
 and it stops the run. Refusals are quota, or any other "not starting". A
 launch that never started (no `launched PID;` line) is kept the same way as
-`UNIT.launch-fail-N`; see its `launch.log`. After each answered unit:
+`UNIT.launch-fail-N`; see its `launch.log`. A run whose worker failed (an
+error event in `worker.jsonl`) or wrote nothing, with no answer, is no
+answer, never a miss: it is kept as `UNIT.no-answer-N`, unscored, and it
+stops the run too. For an opencode entry, a model that `opencode models`
+does not list is refused before each unit; opencode would answer
+`provider.no-route` for every one. After each answered unit:
 
 - `outside-lane.txt` lists the absolute paths the worker named outside its
   tree, normalized so that `TREE/../x` counts as outside.
@@ -5829,23 +5834,26 @@ launch that never started (no `launched PID;` line) is kept the same way as
 `--wake SESSION` tells a foreman session when the run ends.
 
 `--chain --keys KEYS` keeps one unit in flight and returns at once (F832).
-The driver records its arguments in `RUNS/TAG.chain.json`, claims and
-builds the next unit, saves it there and launches it detached. The unit's
-foreman runs `screen_driver.py --resume RUNS/TAG.chain.json` as its
-`--wake-cmd` when it ends. The resume finishes the unit as above, links
-the tag's real, clean and unsure units into `RUNS/TAG-clean-SLICE/`, and
-asks `slice_score --stop-now`. A stop, or no answer, ends the chain;
-otherwise it queues the next unit. A full pool defers the launch (foreman
-exits 4) and keeps the unit's tree until it runs. While another launch
-waits deferred on the entry's pool, the driver writes the unit's deferred
-launch itself, behind it, without running foreman: a pool that freed
-between two sweeps would otherwise admit the unit first. A deferred launch that
-ends without starting runs the same resume: the unit has no `run.log`, so
-it is kept as `UNIT.launch-fail-N` and the chain stops. One unit at a time
-is the point: `deferred_launch.py` starts records oldest first, so a queue
-of every unit would stand ahead of each launch made after it. A second
-start while a unit is in flight is refused as busy. `--wake` is told when
-the chain ends. The tests are `//tools/agents:screen_driver_test`.
+The driver records its arguments in `RUNS/TAG.chain.json`, claims and builds
+the next unit, saves it there and launches it detached. The unit's foreman
+runs `screen_driver.py --resume RUNS/TAG.chain.json` as its `--wake-cmd`
+when it ends. The resume finishes the unit as above, links the tag's real,
+clean and unsure units into `RUNS/TAG-clean-SLICE/`, and asks
+`slice_score --stop-now`. A stop, or no answer, ends the chain; otherwise it
+queues the next unit. foreman `--detach` exits 0 once its detached run is
+launched, and that run checks the pool. A full pool defers the launch there,
+and foreman wakes the driver with `STEP finished: deferred: WHY`; the resume
+leaves the unit in flight, with its tree, until the deferred launch runs it
+and wakes the driver again. While another launch waits deferred on the
+entry's pool, the driver writes the unit's deferred launch itself, behind
+it, without running foreman: a pool that freed between two sweeps would
+otherwise admit the unit first. A deferred launch that ends without starting
+runs the same resume: the unit has no worker output, so it is kept as
+`UNIT.launch-fail-N` and the chain stops. One unit at a time is the point:
+`deferred_launch.py` starts records oldest first, so a queue of every unit
+would stand ahead of each launch made after it. A second start while a unit
+is in flight is refused as busy. `--wake` is told when the chain ends. The
+tests are `//tools/agents:screen_driver_test`.
 
 ## slice_score
 
