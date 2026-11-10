@@ -5872,10 +5872,11 @@ a deferred launch, which the sweep starts once admission admits it. For a
 before and after each unit: a unit's cost is the rise, and the next unit
 starts only when the day's rest covers the largest of the last three costs.
 Otherwise the entry is marked until the meter's reset and the unit waits
-as a deferred launch, so no unit dies partway. A meter that gives no
-reading starts nothing. A chain does not stop on the entry's exhausted
-mark or on the Workers AI day's percentage: foreman's admission defers the
-unit until then.
+as a deferred launch, so a unit is unlikely to die partway; the cost is an
+estimate, and a unit that hits the limit anyway takes the daily-limit path.
+A meter that gives no reading starts nothing. A chain does not stop on the
+entry's exhausted mark or on the Workers AI day's percentage: foreman's
+admission defers the unit until then.
 
 ## slice_score
 

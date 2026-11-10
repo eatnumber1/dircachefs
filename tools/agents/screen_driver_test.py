@@ -1121,8 +1121,12 @@ class ChainTest(Fixture):
 
     def test_an_answer_quoting_a_daily_limit_is_an_answer(self):
         self.step()
-        self.finish("s01", text="VERDICT: FIX\nThe meter text 'used up "
-                    "your daily free allocation' is matched too late.\n")
+        quote = ("VERDICT: FIX\nThe meter text 'used up your daily free "
+                 "allocation' is matched too late.\n")
+        self.finish("s01", text=quote)
+        # foreman's summary quotes the answer, so the phrase is where
+        # daily_limit() looks.
+        write(os.path.join(self.runs, "t1", "s01", "summary.md"), quote)
         self.assertEqual(self.step(resume=True), "queued")
         self.assertEqual(self.deferred, [])
 

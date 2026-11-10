@@ -560,8 +560,9 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
     unit's cost is the meter's rise over its run, and a unit starts only
     when the day's rest covers the largest of the last three costs; else
     `hold` marks the entry until the meter's reset and the unit is
-    deferred, so no unit dies partway. A meter that gives no reading
-    starts nothing.
+    deferred, so a unit is unlikely to die partway (the cost is an
+    estimate; the daily-limit path above is the fallback). A meter that
+    gives no reading starts nothing.
 
     Returns "queued", "busy" (a unit is in flight), "idle" (a resume with
     none), "waiting" (the unit was deferred), or as run() does, "stop"
