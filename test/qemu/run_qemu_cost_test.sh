@@ -1,10 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Host-side test of run-qemu.sh's cost verdict (step 26.17): the guest's COST
-# line (guest/init's cost_report) is held to the budgets of the target under
-# test, and the run fails when the daemon's CPU time is past its budget plus
-# the tolerance. A fake qemu prints canned serial logs (nothing here needs root
-# or a kernel); the real guest/strace_lib.sh compares.
+# Host-side test of run-qemu.sh's cost report and I/O verdict: CPU time is
+# context, never a verdict (docs/rules/style/load-agnostic-tests.md and
+# docs/rules/style/deciding-measures.md). A fake qemu prints canned serial logs
+# (nothing here needs root or a kernel); the real guest/strace_lib.sh compares I/O.
 #
 # Usage: run_qemu_cost_test.sh <run-qemu.sh> <strace_lib.sh> <cpu_budgets.txt> <io_budgets.txt>
 set -eu
@@ -22,8 +21,7 @@ fail() {
 }
 
 mkdir "$WORK/bin" "$WORK/out"
-# The host's own CPU pressure must not decide these verdicts (a run that the
-# load flag marks is not held to its CPU budget): every run reads this file,
+# The host's own CPU pressure must not decide the diagnostic: every run reads this file,
 # whose counter does not move, unless a test points DCFS_PRESSURE_FILE elsewhere.
 printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' >"$WORK/quiet-psi"
 cat >"$WORK/bin/qemu" <<'E'
@@ -94,40 +92,43 @@ run() {
     --mke2fs "$WORK/bin/mke2fs" --mke2fs-conf "$WORK/mke2fs.conf" \
     --mkfs-xfs "$WORK/bin/mkfs-xfs" --mkfs-btrfs "$WORK/bin/mkfs-btrfs" \
     --budget-lib "$BUDGET_LIB" --cpu-budgets "$CPU_FILE" --io-budgets "$IO_FILE" \
-    "$WORK/kernel" "$WORK/initrd" >"$WORK/stdout" 2>&1 || RC=$?
+    --cmdline "${CMDLINE:-}" "$WORK/kernel" "$WORK/initrd" >"$WORK/stdout" 2>&1 || RC=$?
 }
 
-canned "COST cpu_us=400000"
-run //t:x
-[ "$RC" -eq 0 ] || fail "a run at its budget failed: $(cat "$WORK/stdout")"
-grep -q "run-qemu.sh: cost: dcfs CPU 0.400 s (budget 0.400 s, tolerance 100%" "$WORK/stdout" ||
-  fail "the cost line does not say the CPU and its budget: $(cat "$WORK/stdout")"
-echo "PASS: a run at its CPU budget passes, and says what it used and what it may"
+# CPU time is context even without the load-starved mark; I/O still fits.
+# docs/rules/style/{load-agnostic-tests,deciding-measures}.md forbid a CPU gate.
+canned "COST cpu_us=99000000 reads=50"
+run //t:both
+[ "$RC" -eq 0 ] || fail "CPU context over budget failed with I/O within budget: $(cat "$WORK/stdout")"
+grep -q "dcfs CPU 99.000 s (context: budget 0.400 s)" "$WORK/stdout" ||
+  fail "CPU context does not include the number and budget: $(cat "$WORK/stdout")"
+if grep -q "load-starved" "$WORK/stdout"; then
+  fail "the quiet run was marked load-starved"
+fi
+echo "PASS: CPU far over budget is context on a non-starved run with I/O within budget"
 
-canned "COST cpu_us=800000"
-run //t:x
-[ "$RC" -eq 0 ] || fail "a run within the tolerance failed: $(cat "$WORK/stdout")"
-echo "PASS: a run at the budget plus the 100% tolerance passes"
+# At budget, at the former tolerance, and one microsecond past it: all context.
+for cpu in 400000:0.400 800000:0.800 800001:0.800; do
+  canned "COST cpu_us=${cpu%%:*}"
+  run //t:x
+  [ "$RC" -eq 0 ] || fail "CPU ${cpu%%:*} failed: $(cat "$WORK/stdout")"
+  grep -q "dcfs CPU ${cpu#*:} s (context: budget 0.400 s)" "$WORK/stdout" ||
+    fail "the CPU report does not name both numbers: $(cat "$WORK/stdout")"
+done
+echo "PASS: CPU budget and former tolerance boundaries all report context"
 
-canned "COST cpu_us=800001"
-run //t:x
-[ "$RC" -ne 0 ] || fail "a run past budget plus tolerance passed: $(cat "$WORK/stdout")"
-grep -q "== RESULT: FAIL (over its cost budget" "$WORK/stdout" || fail "no FAIL verdict naming the budget: $(cat "$WORK/stdout")"
-grep -q "//t:x cpu_us: count rose from 400000 to 800001, past the 100% tolerance" "$WORK/stdout" ||
-  fail "the failure does not name the counts: $(cat "$WORK/stdout")"
-echo "PASS: a run past its budget plus the tolerance fails, naming both numbers"
-
-# A budget of zero allows nothing: a daemon that was meant not to run.
+# A zero CPU budget is context too, not a requirement that the daemon not run.
 canned "COST cpu_us=1"
 run //t:zero
-[ "$RC" -ne 0 ] || fail "CPU against a zero budget passed"
-echo "PASS: a zero budget allows no CPU"
+[ "$RC" -eq 0 ] || fail "CPU against a zero budget failed"
+grep -q "dcfs CPU 0.000 s (context: budget 0.000 s)" "$WORK/stdout" || fail "no zero CPU budget context"
+echo "PASS: a zero CPU budget is context"
 
 # A target with no budget line is not gated, and says so.
 canned "COST cpu_us=99000000"
 run //t:unlisted
 [ "$RC" -eq 0 ] || fail "a target without a budget failed: $(cat "$WORK/stdout")"
-grep -q "run-qemu.sh: cost: dcfs CPU 99.000 s (no line for //t:unlisted in cpu_budgets.txt)" "$WORK/stdout" ||
+grep -q "run-qemu.sh: cost: dcfs CPU 99.000 s (context: no line for //t:unlisted in cpu_budgets.txt)" "$WORK/stdout" ||
   fail "no note that the target has no budget: $(cat "$WORK/stdout")"
 echo "PASS: a target without a budget line is reported, not gated"
 
@@ -137,6 +138,9 @@ canned ""
 run //t:x
 [ "$RC" -ne 0 ] || fail "a run with a budget and no COST line passed"
 grep -q "== RESULT: FAIL (no COST line" "$WORK/stdout" || fail "no FAIL verdict for the missing COST line: $(cat "$WORK/stdout")"
+run //t:io
+[ "$RC" -ne 0 ] || fail "an I/O-budgeted run with no COST line passed"
+grep -q "== RESULT: FAIL (no COST line" "$WORK/stdout" || fail "no missing COST verdict for I/O"
 canned ""
 run //t:unlisted
 [ "$RC" -eq 0 ] || fail "a run with no budget and no COST line failed: $(cat "$WORK/stdout")"
@@ -149,32 +153,22 @@ run //t:x
 grep -q "//t:x cpu_us: no such count" "$WORK/stdout" || fail "no message for the missing count: $(cat "$WORK/stdout")"
 echo "PASS: a COST line without the budgeted count fails"
 
-# The budgets are for the plain build under KVM on the quiet kernel; the
-# others report what they used and are not held to them.
+# CPU context includes the budget on non-plain builds too.
 canned "COST cpu_us=9999999"
-run //t:x DCFS_NOISY=1
-[ "$RC" -eq 0 ] || fail "a noisy run was held to the budget: $(cat "$WORK/stdout")"
-grep -q "not held to the budgets: noisy kernel)" "$WORK/stdout" || fail "no reason for the noisy run: $(cat "$WORK/stdout")"
-run //t:x DCFS_FORCE_TCG=1
-[ "$RC" -eq 0 ] || fail "a TCG run was held to the budget: $(cat "$WORK/stdout")"
-grep -q "not held to the budgets: TCG)" "$WORK/stdout" || fail "no reason for the TCG run: $(cat "$WORK/stdout")"
-# run_flagged WORD: the run with WORD on the kernel command line.
-run_flagged() {
-  RC=0
-  env -u DCFS_NOISY DCFS_PRESSURE_FILE="$WORK/quiet-psi" TEST_TARGET=//t:x TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
-    sh "$RUN_QEMU" --unit --qemu "$WORK/bin/qemu" --qboot "$WORK/qboot.rom" \
-    --mke2fs "$WORK/bin/mke2fs" --mke2fs-conf "$WORK/mke2fs.conf" \
-    --mkfs-xfs "$WORK/bin/mkfs-xfs" --mkfs-btrfs "$WORK/bin/mkfs-btrfs" \
-    --budget-lib "$BUDGET_LIB" --cpu-budgets "$WORK/cpu_budgets.txt" --io-budgets "$WORK/io_budgets.txt" \
-    --cmdline "$1" "$WORK/kernel" "$WORK/initrd" >"$WORK/stdout" 2>&1 || RC=$?
-}
+run //t:x DCFS_NOISY=1; [ "$RC" -eq 0 ] || fail "a noisy run was held to the budget: $(cat "$WORK/stdout")"
+grep -q "dcfs CPU 10.000 s (context: budget 0.400 s)" "$WORK/stdout" || fail "no CPU context for the noisy run: $(cat "$WORK/stdout")"
+run //t:x DCFS_FORCE_TCG=1; [ "$RC" -eq 0 ] || fail "a TCG run was held to the budget: $(cat "$WORK/stdout")"
+grep -q "dcfs CPU 10.000 s (context: budget 0.400 s)" "$WORK/stdout" || fail "no CPU context for the TCG run: $(cat "$WORK/stdout")"
 for flagged in "dcfs_sanitizer=asan:asan build" "dcfs_sanitizer=ubsan:ubsan build" "dcfs_cov=/dev/vdz:coverage build"; do
-  run_flagged "${flagged%%:*}"
+  CMDLINE="${flagged%%:*}" run //t:x
   [ "$RC" -eq 0 ] || fail "a run with ${flagged%%:*} was held to the budget: $(cat "$WORK/stdout")"
-  grep -q "not held to the budgets: ${flagged#*:})" "$WORK/stdout" ||
-    fail "no reason for ${flagged%%:*}: $(cat "$WORK/stdout")"
+  grep -q "dcfs CPU 10.000 s (context: budget 0.400 s)" "$WORK/stdout" ||
+    fail "no CPU context for ${flagged%%:*}: $(cat "$WORK/stdout")"
 done
 echo "PASS: noisy, TCG and sanitizer runs report their CPU and are not held to the budget"
+# Nor is such a run failed for a missing COST line: it is not held at all.
+canned ""; CMDLINE="dcfs_sanitizer=asan" run //t:x
+[ "$RC" -eq 0 ] || fail "an unheld run failed on a missing COST line"
 
 # The console ends its lines with a carriage return: the last count of the COST
 # line has one in the serial log, and must not be printed or compared with it.
@@ -240,13 +234,14 @@ run //t:io
 [ "$RC" -eq 0 ] || fail "an I/O count without a budget line failed: $(cat "$WORK/stdout")"
 echo "PASS: only the kinds that have a line are held"
 
-# The CPU and the I/O are held separately, and both are reported.
+# CPU is context even when I/O fails, and both are reported.
 canned "COST cpu_us=800001 $(echo "$IO_OK" | sed 's/reads=50/reads=52/')"
 run //t:both
-[ "$RC" -ne 0 ] || fail "CPU and I/O both over passed"
-grep -q "^//t:both cpu_us: count rose" "$WORK/stdout" && grep -q "^//t:both reads: count rose" "$WORK/stdout" ||
-  fail "both failures are not reported: $(cat "$WORK/stdout")"
-echo "PASS: CPU and I/O over their budgets are both reported"
+[ "$RC" -ne 0 ] || fail "I/O over budget passed beside CPU context"
+grep -q "dcfs CPU 0.800 s (context: budget 0.400 s)" "$WORK/stdout" && grep -q "^//t:both reads: count rose" "$WORK/stdout" ||
+  fail "CPU context and I/O failure are not reported: $(cat "$WORK/stdout")"
+if grep -q "^//t:both cpu_us: count rose" "$WORK/stdout"; then fail "CPU comparison still failed"; fi
+echo "PASS: CPU context and an I/O budget failure are both reported"
 
 # A COST line without the I/O counts fails a target with an I/O budget.
 canned "COST cpu_us=400000"
@@ -255,24 +250,24 @@ run //t:io
 grep -q "//t:io reads: no such count" "$WORK/stdout" || fail "no message for the missing I/O counts: $(cat "$WORK/stdout")"
 echo "PASS: a COST line without the budgeted I/O counts fails"
 
-# A target with a CPU budget and none for I/O (and the reverse) is held by the
-# one it has; one with neither is reported.
+# A CPU-only target reports context; an I/O-only target holds just I/O.
 canned "COST cpu_us=400000 reads=999999"
 run //t:zero
-[ "$RC" -ne 0 ] || fail "//t:zero (a CPU budget of 0, none for I/O) passed 400000 CPU"
+[ "$RC" -eq 0 ] || fail "//t:zero (a CPU budget of 0, none for I/O) failed 400000 CPU"
+grep -q "dcfs CPU 0.400 s (context: budget 0.000 s)" "$WORK/stdout" || fail "no CPU-only context"
 canned "COST cpu_us=99999999 reads=5"
 run //t:y
 [ "$RC" -eq 0 ] || fail "a target with only an I/O budget was held to CPU: $(cat "$WORK/stdout")"
 grep -q "no line for //t:y in cpu_budgets.txt" "$WORK/stdout" || fail "no note that //t:y has no CPU budget: $(cat "$WORK/stdout")"
-echo "PASS: a target is held by the budget files that have a line for it"
+echo "PASS: CPU-only targets report context and I/O-only targets hold I/O"
 
-# The same runs that are not held to the CPU budgets are not held to the I/O
-# ones (noisy writeback changes the I/Os, TCG and the sanitizers their timing).
+# I/O exemptions stay (noisy writeback changes the I/Os, TCG and the
+# sanitizers their timing).
 canned "COST cpu_us=1 reads=99999"
 run //t:io DCFS_NOISY=1
 [ "$RC" -eq 0 ] || fail "a noisy run was held to the I/O budget: $(cat "$WORK/stdout")"
 grep -q "disk I/O .*not held to the budgets: noisy kernel" "$WORK/stdout" || fail "no reason for the noisy run's I/O: $(cat "$WORK/stdout")"
-echo "PASS: runs that are not held to the CPU budgets are not held to the I/O budgets"
+echo "PASS: a noisy run is still exempt from I/O budgets"
 
 # A target whose budget says it reads, and whose guest counted no read, did not
 # count (mounting a disk reads it); one with no such budget may have no read (a
@@ -336,23 +331,20 @@ run_loaded 0 2000000
 grep -q "^== RESULT: PASS .*\[load-starved\] ==" "$WORK/stdout" || fail "20% was not flagged: $(cat "$WORK/stdout")"
 echo "PASS: the flag starts at 20% of the wall time"
 
-# russ, 2026-10-17: "in general for all our tests I'm interested in them being
-# load-agnostic": CPU time stretches with the host's load, so a run the flag
-# marks is not held to its CPU budget; the number is printed with the reason,
-# as for a sanitizer or TCG run. The I/O counts do not move with load and stay
-# held, and a run that is not starved is held as before.
+# The pressure threshold changes only the diagnostic, not CPU context or I/O.
 canned "COST cpu_us=800001"
 run_loaded 0 3000000 //t:x
 [ "$RC" -eq 0 ] || fail "a load-starved run was held to its CPU budget: $(cat "$WORK/stdout")"
-grep -q "run-qemu.sh: cost: dcfs CPU 0.800 s (not held to the budgets: host load-starved)" "$WORK/stdout" ||
-  fail "the cost line does not say the CPU budget is not held for the load: $(cat "$WORK/stdout")"
+grep -q "run-qemu.sh: cost: dcfs CPU 0.800 s (context: budget 0.400 s)" "$WORK/stdout" ||
+  fail "the starved run lacks CPU context: $(cat "$WORK/stdout")"
 run_loaded 0 1900000 //t:x
-[ "$RC" -ne 0 ] || fail "a run below the starvation threshold was not held to its CPU budget"
+[ "$RC" -eq 0 ] || fail "a run below the starvation threshold failed on CPU time"
+grep -q "dcfs CPU 0.800 s (context: budget 0.400 s)" "$WORK/stdout" || fail "no CPU context below threshold"
 canned "COST cpu_us=400000 $(echo "$IO_OK" | sed 's/reads=50/reads=52/')"
 run_loaded 0 3000000 //t:io
 [ "$RC" -ne 0 ] || fail "a load-starved run was not held to its I/O budget: $(cat "$WORK/stdout")"
 grep -q "^//t:io reads: count rose from 50 to 52" "$WORK/stdout" || fail "the I/O failure is not reported: $(cat "$WORK/stdout")"
-echo "PASS: a load-starved run is not held to its CPU budget, and is held to its I/O budgets"
+echo "PASS: CPU is context above and below the pressure threshold; I/O stays held"
 
 canned "COST cpu_us=1"
 # A failing run is tagged too, and so is one that has no MEM line (a guest that

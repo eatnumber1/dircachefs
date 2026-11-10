@@ -864,7 +864,7 @@ gate is disabled.
 | the wall allowance covers the work the budgets allow (26.17: `cost_wall_allowance`; the refusal before the guest boots) | `//test/qemu:run_qemu_cost_test` (an allowance one second short of the floor is refused with the numbers and the guest is not booted, the floor itself is accepted, flushes count 20 ms each, a target without budgets has no floor) and `//test/qemu:strace_lib_test` (the arithmetic and its rounding) |
 | the xfstests cost lines (26.17: the daemon's CPU and the disks' I/O per test; the comparison with the native run; the notrun list read from them) | `//test/qemu:xfstests_costs_test` (canned dcfs and native logs: the numbers of a line, the order, extra time and how much of it is CPU, a test native did not run, a log from before the lines refused; the command line) and `//test/qemu:xfstests_notrun_test` (a log of the new form gives the list, the old form gives nothing); the guest script itself is run by the `xfstests` job, and by `xfstests_dev_test_<fstype>` (`manual`) |
 | the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `//test/qemu:cost_report_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `//test/qemu:run_qemu_cost_test` (a target with a budget for reads whose guest counted none fails) |
-| a run is held to its CPU and I/O budgets (26.17: `guest/cpu_budgets.txt`, `guest/io_budgets.txt`, the tolerance, the runs that are not held, a budgeted target with no COST line) | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh` and the real comparison: at the budget and at budget plus tolerance pass, one microsecond past fails, a zero budget allows nothing, a target with no line is reported, a COST line lacking the count and a missing COST line fail a budgeted target, and noisy, TCG, ASan, UBSan, coverage and load-starved runs are not held to the CPU budget, and a load-starved run is held to its I/O budgets) and `//test/qemu:strace_lib_test` (the tolerance arithmetic and `budget_unheld_reason`) |
+| CPU time is context and I/O budgets stay held (`guest/cpu_budgets.txt`, `guest/io_budgets.txt`); missing measurements still fail | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: CPU far over budget with I/O within budget passes without a load-starved mark; zero CPU budgets and the former tolerance boundary are context; CPU context includes the budget on noisy, TCG, ASan, UBSan, coverage and load-starved runs; missing COST lines or budgeted fields fail; I/O failures and exemptions stay) and `//test/qemu:strace_lib_test` (the hang-guard tolerance arithmetic and `budget_unheld_reason`) |
 | the TLA+ model passes its mechanical checks (12.27a: every constant a configuration needs assigned, every action's frame complete, no orphaned property, no undefined name; what the checks cannot read is a finding) | `//formal/spec_check:spec_check_self_check_test` (the real checks over committed known-bad modules, one per failure, with the exact file, line and name each must report, the 22.5 case (a constant of an extended module) included, and known-good ones; a module SANY rejects, a configuration TLC rejects and a recursive action fail closed) |
 | `check_cold` / `quiesce_daemon` (guest helper, not a gate of its own) | a helper whose gate, `quiesce_daemon`'s wait, is exercised by `//test/qemu:release_leak_test` and the `written-forgotten` check of idle (`guest/idle.sh`): both fail if the daemon is not quiesced |
 
@@ -1341,11 +1341,13 @@ compared. The budgets started at the observed counts.
 
 A test's wall time is the host's load as much as the test's: the same test took
 20 s alone and up to 59 s with eight busy loops beside it, and an xfstests shard
-132 s alone and 577 s. So a test is held to
-what it costs, not to how long it took: the CPU time of the processes that run
-dcfs's code (this section), the I/O operations it causes and the counts that
-already had budgets; wall time is left as the hang guard, and a run that lost a
-large share of its wall time to other guests says so.
+132 s alone and 577 s. CPU time also moves with load, so it and its budget
+are reported as context on every run, never used for a verdict
+([load-agnostic tests](/docs/rules/style/load-agnostic-tests.md),
+[deciding measures](/docs/rules/style/deciding-measures.md)). The I/O budgets
+and the other count budgets remain held as before; wall time is left as the
+hang guard, and a run that lost a large share of its wall time to other guests
+says so. `run_qemu_cost_test.sh` exercises these verdicts through `run-qemu.sh`.
 
 **Re-measuring.** A target's budget lines (CPU and I/O alike) are re-measured
 together or not at all, with one run count stated in the header of the section
@@ -1367,9 +1369,9 @@ process in a cgroup to its `cpu.stat`, exited ones too, so the total survives a
 daemon that was killed, unmounted and started again, which `/proc/<pid>/stat`
 (gone with the process, in 10 ms ticks) could not give. `usage_usec` is exact:
 `init` prints it at the end as `COST cpu_us=N` beside the `MEM` line, and
-`run-qemu.sh` prints it (`run-qemu.sh: cost: dcfs CPU 0.136 s (budget 0.136 s,
-tolerance 100%)`) and fails the run if it is more than the budget plus the
-tolerance. A test whose daemon is not started by `start_daemon`, or that a guest
+`run-qemu.sh` prints it (`run-qemu.sh: cost: dcfs CPU 0.136 s (context: budget
+0.136 s)`) without comparing it with a bound. A test whose daemon is not
+started by `start_daemon`, or that a guest
 under systemd runs, counts 0 and has no budget.
 
 xfstests puts its daemons in the same cgroup (`guest/xfstests.sh` makes
@@ -1379,19 +1381,15 @@ ticks of the live daemons that 17.3's first lines had lost a daemon that exited
 before the next reading; there is one mechanism for the CPU of dcfs.
 
 `guest/cpu_budgets.txt` has the format of the other budget files (`OP cpu_us
-MAX`, OP a Bazel label) and is compared by the same function
-(`strace_budget_compare`, which gained a tolerance). A target with no line is
-reported, not held, so a test gets a budget when someone measures it; the file's
-first lines are the eleven tests measured for this step (a bulk baseline of the
-other targets is a run of the suite with `--test_output=all` and a copy of their
-`cost:` lines). The budgets are for the plain build on KVM with the quiet
-kernel: a sanitizer, coverage, TCG and the noisy kernel spend CPU differently,
-so those runs print the number and say why they are not held
-(`budget_unheld_reason`). So does a run marked `load-starved` (step 26.36,
-"Load starvation" below): the CPU budget is not held there, and the I/O counts
-still are.
+MAX`, OP a Bazel label). The CPU number and budget are context regardless of
+build mode, accelerator, kernel mode or the load-starved diagnostic. A target
+with no line is reported with that fact. A target with a CPU line but no COST
+line or no `cpu_us` still fails for a missing measurement, not for exceeding a
+CPU budget. The I/O checks keep their existing exemptions
+(`budget_unheld_reason`); load starvation does not exempt I/O.
 
-**The tolerance is 100% (a doubling), and the data are why.** CPU time of the
+**The hang guard retains a 100% CPU allowance (a doubling).** The former
+CPU verdict used this tolerance; it no longer decides a verdict. CPU time of the
 daemon is exact and nearly constant on an idle host, but it is not the same
 under load: with other guests running, the hyperthreads of one core slow each
 other, and the same work takes more CPU time. Measured on the 4-core, 8-thread
@@ -1424,10 +1422,11 @@ column, where no guest was starved: the steal time the guests saw was under
 last column: 1.45 to 2.4 times) while its CPU time stays within a factor of 0.4
 to 1.7 of the quiet value (a CPU-bound unit test is the worst case; the five
 tests of under 150 ms use less CPU under load than quiet, which is unexplained
-and errs on the side of a budget that holds). The largest factor
-seen was 1.74, so the tolerance is 100%: a budget holds under load, and it
-catches the daemon spending twice what it did. Anything finer is the job of the
-counts (requests, syscalls, statement steps), which have no tolerance.
+and illustrates why CPU time cannot decide). The largest factor
+seen in these measurements was 1.74, which motivated the former 100% tolerance.
+That tolerance remains only in `cost_wall_allowance`, not in CPU enforcement.
+Regression verdicts belong to counts (requests, syscalls, statement steps),
+not CPU time.
 
 There are no CPU budgets for the operations inside a test. I tried them for the
 four of `request_counts_test` (`ls -l` of 100 entries, `find` over a tree, `stat`
@@ -1438,10 +1437,8 @@ up to 2.4 times the median, and with the host overloaded some read 0 to 5
 microseconds (the guest takes the time its vCPU did not run out of the time a
 task ran, and a short interval comes out empty). A gate of a doubling failed on
 a loaded host on its first try. Operations of milliseconds are measured by
-their counts, which `request_budgets.txt` has. If a
-tighter CPU gate is ever wanted, the way is to scale each reading by a
-calibration the guest measures itself (a fixed loop timed before and after),
-not to narrow the tolerance.
+their counts, which `request_budgets.txt` has. CPU time remains context rather
+than a gate, as the load-agnostic-test and deciding-measure rules require.
 
 ### Instructions instead of CPU time (step 26.36: measured, not switched)
 
@@ -1511,12 +1508,13 @@ time (not measured);
 **Recommendation (not done here).** Replace `cpu_us` in `cpu_budgets.txt` by
 `instr_user`, read from per-vCPU cgroup counters that `guest/init` opens before
 the test and reads in `cost_report`; hold it with a tolerance of 10% (the worst
-spread seen is 2.2%, so it still catches the daemon doing 10% more work, where
-CPU time's 100% catches a doubling); and where `perf_event_open` fails (TCG, no
-vPMU, CI if the probe says so) print the number and say that the budget is not
-held, as `budget_unheld_reason` does for a sanitizer, with one mechanism, not two
-(the CPU time stays in the `COST` line as information). The same counts would
-replace the CPU ticks of `readdir_boundary.sh`'s linear-versus-quadratic check.
+spread seen is 2.2%, so it would catch the daemon doing 10% more work, where
+the former CPU-time gate allowed a doubling); where `perf_event_open` fails
+(TCG, no vPMU, CI if the probe says so) print the number and say that the budget
+is not held, as `budget_unheld_reason` does for a sanitizer, with one mechanism,
+not two (the CPU time stays in the `COST` line as information). The same counts
+would replace the CPU ticks of `readdir_boundary.sh`'s linear-versus-quadratic
+check.
 Sanitizer, coverage and noisy-kernel runs retire
 other instructions and stay unheld. The budgets are then re-measured together,
 over one run count, per russ's rule above.
@@ -1694,15 +1692,15 @@ workload (18,105 reads, now about 2,100), failed the CI run on `writes`,
 `flushes` and `dcfs_writes`. The five write-side counts have no line, because
 no number holds on a host of any speed; the four read-side ones (generic/364
 reads 4 or 5 times) were measured again as the highest count plus the spread
-seen over these four runs. `run_qemu_cost_test` holds both hosts' COST lines to
-the checked-in budgets. The CPU line (20,809 ms with the 100% tolerance) was
+seen over these four runs. `run_qemu_cost_test` holds both hosts' I/O counts to
+the checked-in budgets and reports CPU as context. The CPU line (20,809 ms) was
 not re-measured: it takes a quiet host, and the shard used 17.1 to 19.2 s here
 under pressure and 8.3 s on CI. The audit of step 26.36 is where the other
 tests of this kind belong.
 
 ### Wall time: the hang guard
 
-Wall time is the one thing a test's budgets do not hold, and it stays as the
+Wall time, like CPU time, is not held to a performance budget. It stays as the
 guard against a hang: Bazel's `timeout` of the target, of which the guest gets
 all but 60 s (`run-qemu.sh`, "Guest timeout"). It must be long enough for the
 work the budgets of the target allow on a slow, shared host, and
@@ -1809,10 +1807,11 @@ pressure file: 30% flags a run, 19% does not, 20% does; a failing run and one
 with no `MEM` line carry the flag; no pressure file means no flag;
 `run_qemu_verdict_test` shows the flag on the first boot of a power cut.
 
-A flagged run is not held to its CPU budget (step 26.36; russ, 2026-10-17: "in
-general for all our tests I'm interested in them being load-agnostic"): the
-cost line prints the CPU with `not held to the budgets: host load-starved`, as
-it does for a sanitizer or TCG run. `//dcfs:backing_test`'s CPU ran 0.26 to
+A flagged run reports CPU time and its budget as context, just as an unflagged
+run does: the mark changes no CPU check. This follows
+[load-agnostic tests](/docs/rules/style/load-agnostic-tests.md) and
+[deciding measures](/docs/rules/style/deciding-measures.md).
+`//dcfs:backing_test`'s CPU ran 0.26 to
 1.0 s against a budget of 0.51 s (1.02 s with the tolerance) in 100 runs on a
 starved host (26.34), which no tolerance holds. The I/O budgets count requests
 and stay held; so do the syscall and request budgets.

@@ -1,15 +1,15 @@
-# CPU budgets (step 26.17): the CPU time, in microseconds, that the processes
-# running dcfs's code may spend, as the cgroup they are started in counts it
+# CPU context budgets: the CPU time, in microseconds, of the processes
+# running dcfs's code, as the cgroup they are started in counts it
 # (guest/init, "What a test costs": exact, exited processes included). Format:
-# OP cpu_us MAX, compared by guest/strace_lib.sh's strace_budget_compare with
-# the tolerance COST_CPU_TOLERANCE_PCT there (100%: a doubling;
-# test/qemu/README.md, "Budgets in three parts", has the measurements behind
-# it). OP is a Bazel label, a whole test: run-qemu.sh holds the guest's COST
-# line to it. The CPU is the daemon's of an e2e test started by start_daemon
-# (guest/lib.sh), or the binary of a unit test. Not held for a sanitizer,
-# coverage, TCG or noisy-kernel run (strace_lib.sh, budget_unheld_reason), nor for
-# a run marked load-starved (run-qemu.sh, step 26.36), and a
-# target with no line here is reported, not held. There are no budgets for an
+# OP cpu_us MAX. OP is a Bazel label, a whole test. run-qemu.sh reports the
+# guest's CPU time beside this budget as context on every run, never a verdict
+# (docs/rules/style/load-agnostic-tests.md and
+# docs/rules/style/deciding-measures.md;
+# test/qemu/run_qemu_cost_test.sh). These values still feed strace_lib.sh's
+# cost_wall_allowance with COST_CPU_TOLERANCE_PCT (100%) for the hang guard;
+# test/qemu/README.md, "Budgets in three parts", has the measurements.
+# The CPU is the daemon's of an e2e test started by start_daemon
+# (guest/lib.sh), or the binary of a unit test. There are no budgets for an
 # operation inside a test (ls -l, stat, cat in request_counts_test: 1 to 20 ms
 # of CPU): a single interrupt or a cache miss storm is as large as the
 # measurement, and the CPU time of a quiet run varied up to 2.4 times between

@@ -52,15 +52,15 @@
 #       <io_budgets.txt> (step 26.17): the guest prints one COST line (guest/
 #       init's cost_report): the CPU time of the processes that run dcfs's code,
 #       exact (cpu_us), the I/O of its disks (reads, writes, sectors, flushes)
-#       and what dcfs itself caused (dcfs_reads, ...). The run fails if a count
-#       is past the budget of this target ($TEST_TARGET's lines in the files;
-#       the CPU time with a tolerance, the I/O counts without), by the lib's
-#       strace_budget_compare, as the syscall and request budgets are
-#       compared. Held to the budgets only in a plain build on KVM with the
-#       quiet kernel (a sanitizer, coverage, TCG or the noisy kernel spend CPU
-#       and cause I/O differently); otherwise the line is printed and says so.
-#       The CPU budget is also not held on a run marked load-starved (step
-#       26.36: CPU time stretches with the host's load); the I/O counts still are.
+#       and what dcfs itself caused (dcfs_reads, ...). CPU time and its budget
+#       are context on every run, never a verdict
+#       (docs/rules/style/load-agnostic-tests.md and
+#       docs/rules/style/deciding-measures.md). The CPU budget still
+#       feeds cost_wall_allowance, the hang guard. I/O budgets are held by
+#       strace_budget_compare only in a plain build on KVM with the quiet
+#       kernel; sanitizer, coverage, TCG and noisy-kernel runs report why they
+#       are not held. The load-starved mark is diagnostic only; it changes
+#       neither CPU reporting nor I/O enforcement.
 #       A target with no line in a file is reported, not held; a budgeted one
 #       whose guest printed no COST line fails, and so does one with a budget
 #       for reads that counted no read (it counted nothing).
@@ -1184,13 +1184,10 @@ echo
 echo "run-qemu.sh: time: guest wall $(awk "BEGIN{printf \"%.1f\", $end-$start}") s, host CPU $(awk '
 	function secs(t) { split(t, p, "m"); return p[1] * 60 + p[2] }
 	FNR == 2 { u = secs($1); s = secs($2); if (FILENAME == ARGV[1]) { u0 = u; s0 = s } else { u -= u0; s -= s0; printf "%.1f s (user %.1f, system %.1f)", u + s, u, s } }' "$WORKDIR/times-start" "$WORKDIR/times-end"), $LOAD_NOTE"
-# Step 26.17: what the run cost, from the guest's COST line (guest/init), held to
-# the budgets of this target (the label Bazel sets in $TEST_TARGET) in
-# --cpu-budgets and --io-budgets: wall time is the host's load as much as the
-# test's, and the counts are not (guest/strace_lib.sh and test/qemu/README.md
-# have the tolerance of the CPU time, with the measurements). A reason the run is
-# not held to the budgets is printed with the numbers: they are the plain
-# build's on KVM with the quiet kernel.
+# The guest's COST line: CPU time is context, I/O budgets remain held.
+# docs/rules/style/load-agnostic-tests.md and
+# docs/rules/style/deciding-measures.md forbid a
+# CPU-time verdict, regardless of the pressure diagnostic.
 COST_LINE=$(grep -a '^COST ' "$LOG" | tail -n 1 | tr -d '\r')
 COST_FAIL=""
 COST_VERDICT=""
@@ -1203,7 +1200,6 @@ cost_secs() { awk "BEGIN{printf \"%.3f\", $1/1000000}"; }
 # them; sets COST_NOTE to what to say beside the numbers, and adds a failure to
 # COST_FAIL.
 cost_hold() {
-	COST_HELD=0
 	ch_name=$(basename "$1")
 	if ! grep -q "^$COST_TARGET " "$1"; then
 		COST_NOTE="no line for ${COST_TARGET:-this run (no TEST_TARGET)} in $ch_name"
@@ -1215,10 +1211,8 @@ cost_hold() {
 		COST_FAIL="no COST line in the serial log (guest/init's cost_report): $COST_TARGET has budgets in $ch_name, and nothing was measured"
 	elif ch_out=$(strace_budget_compare "$1" "$WORKDIR/cost-counts" "$COST_TARGET" "$ch_name" "$2"); then
 		COST_NOTE="within the budgets in $ch_name"
-		COST_HELD=1
 	else
 		COST_NOTE="past the budgets in $ch_name"
-		COST_HELD=1
 		COST_VERDICT="over its cost budget"
 		COST_FAIL="${COST_FAIL:+$COST_FAIL
 }$ch_out"
@@ -1226,24 +1220,26 @@ cost_hold() {
 }
 
 COST_TARGET=${TEST_TARGET:-}
-COST_REASON=""
 if [ -n "$CPU_BUDGETS$IO_BUDGETS" ]; then
 	. "$BUDGET_LIB"
 	COST_REASON=$(budget_unheld_reason "$append")
 fi
 if [ -n "$CPU_BUDGETS" ]; then
-	# CPU time stretches with the host's load (README, "Budgets in three
-	# parts"), so a run the load flag marks is not held to its CPU budget;
-	# the counts of the I/O budgets do not move with load and stay held.
-	CPU_REASON=$COST_REASON
-	if [ -z "$CPU_REASON" ] && [ -n "$LOAD_TAG" ]; then
-		CPU_REASON="host load-starved"
+	CPU_BUDGET=$(awk -v t="$COST_TARGET" '$1 == t && $2 == "cpu_us" { print $3 }' "$CPU_BUDGETS")
+	COST_NOTE="context: no line for ${COST_TARGET:-this run (no TEST_TARGET)} in $(basename "$CPU_BUDGETS")"
+	if [ -n "$CPU_BUDGET" ]; then
+		COST_NOTE="context: budget $(cost_secs "$CPU_BUDGET") s"
+		# A missing measurement is not a comparison with the CPU budget; a run
+		# with a reason not to be held (budget_unheld_reason) is not asked for one.
+		if [ -z "$COST_REASON" ] && [ -z "$COST_LINE" ]; then
+			COST_VERDICT="no COST line"
+			COST_FAIL="no COST line in the serial log (guest/init's cost_report): $COST_TARGET has a CPU budget, and nothing was measured"
+		elif [ -z "$COST_REASON" ] && [ "$(cost_count cpu_us)" = "?" ]; then
+			COST_VERDICT="no CPU count"
+			COST_FAIL="$COST_TARGET cpu_us: no such count in the COST line"
+		fi
 	fi
-	cost_hold "$CPU_BUDGETS" "$COST_CPU_TOLERANCE_PCT" "$CPU_REASON"
-	if [ "$COST_HELD" = 1 ]; then
-		COST_NOTE="budget $(cost_secs "$(awk -v t="$COST_TARGET" '$1 == t && $2 == "cpu_us" { print $3 }' "$CPU_BUDGETS")") s, tolerance $COST_CPU_TOLERANCE_PCT%"
-	fi
-	if [ -n "$COST_LINE" ]; then
+	if [ -n "$COST_LINE" ] && [ "$(cost_count cpu_us)" != "?" ]; then
 		echo "run-qemu.sh: cost: dcfs CPU $(cost_secs "$(cost_count cpu_us)") s ($COST_NOTE)"
 	fi
 fi
@@ -1379,7 +1375,7 @@ if grep -q -a "^DCFS-INVARIANT-VIOLATION " "$LOG"; then
 	result "FAIL (dcfs invariant violated; see $LOG)"
 	exit 1
 fi
-# Step 26.17: a run past its CPU budget (or one that has a budget and was not
+# A run past its I/O budget (or one that has a budget and was not
 # measured) fails whatever the test's own checks said.
 if [ -n "$COST_FAIL" ]; then
 	echo "run-qemu.sh: ERROR: $COST_VERDICT:" >&2
