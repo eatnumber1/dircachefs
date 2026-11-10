@@ -159,6 +159,61 @@ config_setting(
 ]]
 
 cc_library(
+    name = "sync_point_counts",
+    testonly = 1,
+    srcs = ["guest/sync_point_counts.cc"],
+    hdrs = ["guest/sync_point_counts.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+qemu_cc_test(
+    name = "sync_point_counts_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/sync_point_counts_test.cc"],
+    deps = [
+        ":sync_point_counts",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Fresh formats for every arm and repetition; opt-in investigation, note S4.
+qemu_cc_test(
+    name = "sync_point_cost_test",
+    size = "large",
+    timeout = "long",
+    tags = ["manual"],
+    srcs = ["guest/sync_point_cost_test.cc"],
+    data = [":fstools_cpio"],
+    disks = [("vdb", "ext4", "2G")],
+    modules = ["xfs", "btrfs"],
+    mem = 512,
+    deps = [
+        ":flight_reader",
+        ":sync_point_counts",
+        ":tracefs",
+        "//dcfs:backing_syscalls",
+        "//dcfs:kernel_release",
+        "//dcfs:status",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/cleanup",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "cost_attribution_lib",
     testonly = 1,
     visibility = ["//test/qemu/cost_attribution:__pkg__"],
