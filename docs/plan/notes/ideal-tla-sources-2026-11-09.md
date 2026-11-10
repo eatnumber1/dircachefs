@@ -530,13 +530,21 @@ and Ferrite's vocabulary), as
 says: "The crash contract is not SibylFS's (it has none): 12.8's regimes stay
 ours".
 
-### 2.13 Rmdir, symlink, readlink, lstat, pread, pwrite (for completeness)
+### 2.13 Rmdir, symlink, readlink, lstat, pread, pwrite
 
-Not in dcfs's operation set, but they are in the model and the note names
-them so the reader sees what the model has: `fsop_rmdir`
+Corrected 2026-11-09 (Brooks, from russ's question): an earlier draft said
+these are not in dcfs's operation set. They are: `MakeFuseOps`
+(`dcfs/fuse_ops.cc:MakeFuseOps`) registers `rmdir`, `symlink`, `readlink`,
+`read` and `write`, and the kernel serves `lstat` with dcfs's `lookup` and
+`getattr`. Their definitions: `fsop_rmdir`
 (`fs_spec/src/t_fs_spec.lem_cppo:3872-3884`), `fsop_symlink` (`:4356-4371`),
 `fsop_readlink` (`:4397-4410`), `fsop_lstat` (`:3923-3935`),
-`fsop_pread_rn` (`:3449-3463`), `fsop_pwrite_rn` (`:4296-4310`).
+`fsop_pread_rn` (`:3449-3463`), `fsop_pwrite_rn` (`:4296-4310`). The model
+already folds them into its kinds: `symlink` (with `mknod`, `mkdir` and
+`create`) is its `create` kind and `rmdir` (with `unlink`) its `unlink` kind
+(`formal/dcfs_ns_mutations.tla:CSys`, `:USys`); a read of a file is
+`FRead` (`formal/dcfs_atime.tla:FRead`). The plan's 12.16a slices place
+each. dcfs's `mknod` has no SibylFS command (the command set, section 4).
 
 ---
 

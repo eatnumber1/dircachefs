@@ -749,14 +749,17 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
     hardest guard, with a rename as an attribute change of its
     directories. Rename no longer replies EAGAIN (P6-S1: it waits and
     resolves again), so the expected-red config does not go here.
-  - a2: unlink, create, mkdir, link, setattr, the attribute changes
-    (`ASys`) and writes; the limitation for `FCRecFailed`; and an
+  - a2: unlink and rmdir (the model's `unlink` kind); create, mkdir,
+    mknod and symlink (its `create` kind); link, setattr, the attribute
+    changes (`ASys`) and writes; the limitation for `FCRecFailed`; and an
     assertion that `CRec`'s ENOENT branch is unreachable under its guard,
     in place of a mapping. Prerequisite: a1.
-  - a3: lookup, getattr, readdir (weak: entries added or removed during a
-    readdir may appear or not, so 22.7 needs no amendment), readdirplus
-    mapped to one Readdir, sync kinds, and the reads that change nothing
-    (`FRead`, the access-time expiry) as stutters. Prerequisite: a1.
+  - a3: lookup, getattr (a client's lstat is the two), readlink (no
+    `dcfs.tla` step yet: an Ideal action 12.16b's traces need), readdir
+    (weak: entries added or removed during a readdir may appear or not, so
+    22.7 needs no amendment), readdirplus mapped to one Readdir, sync kinds,
+    and the reads that change nothing (`FRead`, a file's read, and the
+    access-time expiry) as stutters. Prerequisite: a1.
     With readdir, the expected-red config
     `formal/limitations/atomicity_eagain.cfg` and a TLC test that expects
     its counterexample (with its length): readdir still replies EAGAIN
