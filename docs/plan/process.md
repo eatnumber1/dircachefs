@@ -1084,6 +1084,17 @@ substitution, `0` or a process group cannot be checked and is refused),
 the command name, or with `-f` the whole command line; a selector other than
 a name, such as `-u`, `-P`, `-t`, `-s`, `-g` or `-F`, cannot be checked and is
 refused), inside a pipeline, an `&&` chain or the script of `sh -c` and `eval`.
+An orphan may be killed by anyone (Main, msg 380: otherwise a run whose owner
+is gone, as in the 2026-10-07 class of about 90 orphaned loops, could be
+stopped only by russ, and stop-on-denial means nobody works around a
+refusal). A process is an orphan when it is the caller's user's, its
+working directory is in a lane, its session leader is dead or it was
+reparented to init or a subreaper (`systemd`), and no agent (a Claude Code,
+OpenCode or agy CLI, a foreman or its drainer) is alive as that process, as
+one of its ancestors or in its session. The permission says which case
+applied, as context to the agent: the PID, the command, the lane, and the
+case.
+
 Not refused: `kill -l`, `kill -0`, `kill %1` (the shell's own jobs), `pgrep`,
 text that mentions kill (`echo kill 123`), and a PID that no longer exists.
 

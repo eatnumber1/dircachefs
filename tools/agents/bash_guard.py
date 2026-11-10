@@ -26,7 +26,7 @@ directory for the hook configuration.
                               binary, pytest, python -m unittest
     rule-kill-only-your-own   kill, pkill or killall of a process that is
                               not the caller's (its session, its tree or
-                              its lane)
+                              its lane) and not an orphan
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
@@ -352,6 +352,7 @@ class Procs:
         self.root = root
         self.pid = os.getpid() if pid is None else pid
         self._caller = None
+        self.notes = []  # what was allowed as an orphan, for the agent
 
     def _read(self, pid, name, binary=False):
         """Returns the file's content, or None if the process is gone."""
@@ -422,6 +423,59 @@ class Procs:
         session, top = self.caller()
         return entry[1] == session or pid == top or top in self.ancestors(pid)
 
+    def uid_of(self, pid):
+        path = os.path.join(self.root, str(pid))
+        try:
+            return os.stat(path).st_uid
+        except OSError as error:
+            raise ProcUnreadable("%s: %s" % (path, error.strerror)) from error
+
+    def command_line(self, pid):
+        """Returns the command line of pid (its name if empty), or None."""
+        raw = self._read(pid, "cmdline", binary=True)
+        if raw is None:
+            return None
+        text = raw.replace(b"\0", b" ").decode("utf-8", "replace").strip()
+        return text or (self._read(pid, "comm") or "").strip()
+
+    def session_members(self, session):
+        found = []
+        for entry in sorted(os.listdir(self.root)):
+            if entry.isdigit():
+                stat = self.stat(int(entry))
+                if stat is not None and stat[1] == session:
+                    found.append(int(entry))
+        return found
+
+    def orphan_case(self, pid, cwd):
+        """Says why pid is an orphan whose owner is provably gone, or None.
+
+        A run of ours (the caller's user, a working directory in a lane)
+        whose session leader is dead or that was reparented to init or a
+        subreaper, with no agent (Claude Code, OpenCode, agy, a foreman or
+        its drainer) alive as the process, an ancestor or in its session.
+        """
+        if self.uid_of(pid) != os.getuid() or not LANE_IN_PATH.search(
+                cwd + "/"):
+            return None
+        parent, session = self.stat(pid)
+        if session != pid and self.stat(session) is None:
+            case = "its session leader %d is gone" % session
+        elif parent == 1:
+            case = "it was reparented to init"
+        else:
+            above = self._read(parent, "comm")
+            if above is None or above.strip() not in SUBREAPERS:
+                return None
+            case = "it was reparented to a subreaper (%s %d)" % (
+                above.strip(), parent)
+        for other in {pid, *self.ancestors(pid),
+                      *self.session_members(session)}:
+            text = self.command_line(other)
+            if text is not None and AGENT_PROCESS.search(text):
+                return None
+        return case
+
     def matching(self, pattern, full=False, exact=False, ignore_case=False,
                  regex=True):
         """Returns the pids pkill (or killall) would signal."""
@@ -446,6 +500,12 @@ class Procs:
         return found
 
 
+# Parents an orphan is reparented to, besides init (pid 1).
+SUBREAPERS = {"systemd", "init"}
+# The command lines of an agent: its Claude Code, OpenCode or agy CLI, a
+# foreman or the drainer of a foreman session.
+AGENT_PROCESS = re.compile(
+    r"(^|[ /])(claude|opencode|agy)( |$)|foreman(_session)?\.py")
 LANE_IN_PATH = re.compile(r"/lanes/(lane-[0-9]+)(?:\.gate)?(?:/|$)")
 SIGNAL_WORD = re.compile(r"-([0-9]+|SIG[A-Z0-9+]+|[A-Z][A-Z0-9+]+)$")
 # pkill and killall options that do not change which processes match.
@@ -607,6 +667,14 @@ def check_kill(simple, procs, project_dir):
                 continue
             cwd = procs.cwd(pid)
             if in_own_lane(cwd, project_dir):
+                continue
+            case = procs.orphan_case(pid, cwd)
+            if case:
+                procs.notes.append(
+                    "orphan: kill allowed for %d (%s, owner %s): %s, and no "
+                    "agent is alive above it or in its session." % (
+                        pid, (procs._read(pid, "comm") or "?").strip(),
+                        owner_of(cwd, project_dir), case))
                 continue
             comm = (procs._read(pid, "comm") or "?").strip()
             foreign.append("%d (%s, owner %s)" % (
@@ -1181,12 +1249,15 @@ def main(stdin, stderr, environ, stdout=None):
 
 def decide_and_report(hook, stderr, environ, stdout):
     """main() for a hook input that is a JSON object."""
+    procs = Procs()
     refusals = decide(hook, environ.get("CLAUDE_PROJECT_DIR"),
-                      environ.get("HOME", ""), git_tree_is_dirty, Procs())
+                      environ.get("HOME", ""), git_tree_is_dirty, procs)
     for refusal in refusals:
         stderr.write(refusal.message + "\n")
     if not refusals:
-        context = checklist_context(hook)
+        context = "\n\n".join(
+            part for part in (checklist_context(hook), "\n".join(procs.notes))
+            if part)
         if context:
             # Claude Code hooks: PreToolUse decision control, additionalContext.
             # https://code.claude.com/docs/en/hooks#pretooluse-decision-control
