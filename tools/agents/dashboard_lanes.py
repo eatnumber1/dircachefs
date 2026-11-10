@@ -1165,26 +1165,66 @@ def claude_reader_works(env):
         return False
 
 
+SYSTEMD_RUN_SECONDS = 30
+
+
 def outliving_command(env, command):
     """`command` as a unit of its own when this process runs in a systemd
-    unit (systemd sets INVOCATION_ID for a unit's processes), else as is.
-    The refresh unit is a oneshot with KillMode=control-group, and its end
-    kills every process left in its cgroup (systemd.kill(5)): a child with
-    start_new_session=True is still in the cgroup, so a sweep started from
-    it was killed with the unit and woke nobody (F755's sibling, Main
-    2026-11-09). systemd-run(1) starts the command in a transient service
-    in the user manager (--user), outside the refresh unit's cgroup;
-    --no-block returns at once, --collect frees the unit when the command
-    ends, and the transient unit's environment is the manager's, so what
-    the sweep reads (PATH, HOME, DCFS_*) is passed with --setenv."""
+    unit, else as is. The refresh unit is a oneshot with
+    KillMode=control-group, and its end kills every process left in its
+    cgroup (systemd.kill(5)): a child with start_new_session=True is still
+    in the cgroup, so a sweep started from it was killed with the unit and
+    woke nobody (F824, Main msg 252). systemd-run(1) starts the command as
+    a transient service in the user manager (--user), outside that cgroup.
+    Its own KillMode must be `process`: the sweep starts detached runs and
+    drainers and exits, and control-group would kill them with it
+    (systemd.kill(5), measured on this host: 0 of 15 survived; a --scope
+    survived 5 of 15, since the unit can end before systemd-run has moved
+    into the scope). --no-block returns once the start is queued,
+    --collect frees the unit when it ends, --expand-environment=no keeps a
+    `$` in a path as it is, and the transient unit's environment is the
+    manager's, so what the sweep reads (PATH, HOME, DCFS_*) is passed with
+    --setenv. INVOCATION_ID is set for every process a unit runs, not for
+    the refresh unit alone: a sweep started from another unit lands in a
+    unit of its own as well, which does it no harm. systemd-run is looked
+    for on the environment's PATH."""
     environ = env.environ or {}
-    run = shutil.which("systemd-run")
+    run = shutil.which("systemd-run", path=environ.get("PATH"))
     if not environ.get("INVOCATION_ID") or not run:
         return list(command)
     names = [n for n in ("PATH", "HOME") if n in environ]
     names += sorted(n for n in environ if n.startswith("DCFS_"))
-    return [run, "--user", "--collect", "--quiet", "--no-block"] + [
+    return [run, "--user", "--collect", "--quiet", "--no-block",
+            "--property=KillMode=process", "--expand-environment=no"] + [
         "--setenv=%s=%s" % (n, environ[n]) for n in names] + list(command)
+
+
+def start_sweep(env, command):
+    """Starts `command` so that it outlives the unit this runs in
+    (outliving_command). A command wrapped in systemd-run is waited for:
+    systemd-run returns once the start is queued, and a unit that ends
+    before that kills the client and the sweep with it; its failure is
+    said on env.stderr, not lost."""
+    wrapped = outliving_command(env, command)
+    launcher = getattr(env, "launcher", None) or subprocess.Popen
+    child = launcher(
+        wrapped, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=(subprocess.PIPE if wrapped != list(command)
+                else subprocess.DEVNULL),
+        start_new_session=True, text=True,
+        env=dict(env.environ) if env.environ else None)
+    if wrapped == list(command) or not hasattr(child, "communicate"):
+        return
+    try:
+        _, err = child.communicate(timeout=SYSTEMD_RUN_SECONDS)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        env.stderr.write("dashboard_lanes: systemd-run did not return in "
+                         "%d s\n" % SYSTEMD_RUN_SECONDS)
+        return
+    if child.returncode:
+        env.stderr.write("dashboard_lanes: systemd-run exit %d: %s\n"
+                         % (child.returncode, (err or "").strip()))
 
 
 def sweep_deferred_launches(env):
@@ -1199,14 +1239,9 @@ def sweep_deferred_launches(env):
         return
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "deferred_launch.py")
-    launcher = getattr(env, "launcher", None) or subprocess.Popen
     try:
-        launcher(outliving_command(
-                     env, [sys.executable, "-I", script, "--dir", path,
-                           "sweep"]),
-                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                 stderr=subprocess.DEVNULL, start_new_session=True,
-                 env=dict(env.environ) if env.environ else None)
+        start_sweep(env, [sys.executable, "-I", script, "--dir", path,
+                          "sweep"])
     except (OSError, subprocess.SubprocessError) as e:
         env.stderr.write("dashboard_lanes: sweep of the deferred launches: "
                          "%r\n" % (e,))
@@ -1244,14 +1279,9 @@ def sweep_deferred(env):
     if claude_read:
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                               "foreman_session.py")
-        launcher = getattr(env, "launcher", None) or subprocess.Popen
         for state in states:
             try:
-                launcher(outliving_command(
-                             env, [sys.executable, "-I", script, state]),
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True,
-                         env=dict(env.environ) if env.environ else None)
+                start_sweep(env, [sys.executable, "-I", script, state])
             except (OSError, subprocess.SubprocessError) as e:
                 env.stderr.write("dashboard_lanes: sweep %s: %r\n"
                                  % (state, e))

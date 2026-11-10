@@ -1379,12 +1379,16 @@ The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
 `dcfs-dashboard-refresh.service` calls (F653); the foreman exit does not
 trigger it yet. That unit is a oneshot with `KillMode=control-group`, which
-kills what is left in its cgroup when it ends, so under a unit (systemd sets
-`INVOCATION_ID`) the sweeps start through
-`systemd-run --user --collect --no-block` (`outliving_command`) and live in a
-unit of their own. Until
-this landed (F824) neither a deferred launch nor a deferred coordinator was
-woken from the timer. `not_before`
+kills what is left in its cgroup when it ends, and `start_new_session` stays
+in the cgroup. Under a unit (systemd sets `INVOCATION_ID`) the sweeps start
+through `systemd-run --user --collect --no-block` with `KillMode=process`
+(`outliving_command`, `start_sweep`): a unit of their own whose end leaves
+the detached runs and drainers the sweep started. A `--scope` was tried and
+lost the race with the unit's end. `sweep_unit_acceptance.py` is the host
+acceptance check (docs/rules/process/host-acceptance-check.md) that a
+detached grandchild outlives a oneshot unit; until F824 landed neither a
+deferred launch nor a deferred coordinator was woken from the timer.
+`not_before`
 holds a record until a time and is set by no caller yet.
 
 - With `--model`, a live model_chain mark on the model's provider, on the

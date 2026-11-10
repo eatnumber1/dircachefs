@@ -1895,14 +1895,52 @@ class QuotaCommandTest(Fixture):
         # systemd.kill(5): a oneshot unit's end kills every process left in
         # its cgroup, start_new_session or not; systemd-run(1) starts the
         # command in a unit of its own, which the refresh unit does not own.
+        # That unit must not kill what the sweep started (a detached run, a
+        # drainer) when the sweep itself exits: KillMode=process.
         self.assertEqual(
-            cmd[:6], ["/usr/bin/systemd-run", "--user", "--collect",
-                      "--quiet", "--no-block", "--setenv=PATH=/p"], cmd)
+            cmd[:5], ["/usr/bin/systemd-run", "--user", "--collect",
+                      "--quiet", "--no-block"], cmd)
+        self.assertIn("--property=KillMode=process", cmd)
+        self.assertIn("--expand-environment=no", cmd)
+        self.assertIn("--setenv=PATH=/p", cmd)
         self.assertIn("--setenv=HOME=/h", cmd)
         self.assertIn("--setenv=DCFS_DISPATCHER_STATE=/s", cmd)
         self.assertNotIn("--setenv=UNRELATED=x", cmd)
         self.assertNotIn("--setenv=INVOCATION_ID=abc", cmd)
         self.assertTrue(any(c.endswith(script) for c in cmd), cmd)
+
+    def test_a_systemd_run_that_fails_is_reported_not_lost(self):
+        self.deferred_launches()
+        self.under_a_unit()
+
+        class Failed:
+            returncode = 1
+
+            def communicate(self, timeout=None):
+                return "", "Failed to connect to bus"
+
+        self.env.launcher = lambda cmd, **kwargs: Failed()
+        err = io.StringIO()
+
+        dashboard_lanes.main(
+            ["sweep-deferred"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env)
+
+        self.assertIn("systemd-run", err.getvalue())
+        self.assertIn("Failed to connect to bus", err.getvalue())
+
+    def test_systemd_run_is_looked_for_on_the_environments_path(self):
+        self.deferred_launches()
+        self.under_a_unit()
+        self.env.environ["PATH"] = "/the/env/path"
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        with mock.patch.object(dashboard_lanes.shutil, "which",
+                               return_value=None) as which:
+            self.run_command("sweep-deferred")
+
+        which.assert_called_with("systemd-run", path="/the/env/path")
 
     def test_under_a_unit_the_coordinator_sweep_runs_in_a_unit_of_its_own(
             self):
