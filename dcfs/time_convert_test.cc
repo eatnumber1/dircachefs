@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+#include "dcfs/time_convert.h"
+
+#include <cstdint>
+#include <ctime>
+#include <limits>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
+
+constexpr int64_t kMinSec = std::numeric_limits<int64_t>::min();
+constexpr int64_t kMaxSec = std::numeric_limits<int64_t>::max();
+constexpr long kMaxNsec = 999999999;
+
+struct timespec Ts(int64_t sec, long nsec) {
+  return timespec{.tv_sec = static_cast<time_t>(sec), .tv_nsec = nsec};
+}
+
+// Every valid timespec the cache or the kernel can hold: nanosecond
+// resolution, negative times (before the epoch, tv_nsec stays positive),
+// and tv_sec at both ends of the int64 range.
+std::vector<struct timespec> ValidTimespecs() {
+  return {Ts(0, 0),
+          Ts(0, 1),
+          Ts(1, 0),
+          Ts(1, kMaxNsec),
+          Ts(1700000000, 123456789),
+          Ts(-1, 0),
+          Ts(-1, kMaxNsec),
+          Ts(-1, 1),
+          Ts(-1700000000, 987654321),
+          Ts(kMinSec, 0),
+          Ts(kMinSec, 1),
+          Ts(kMinSec, kMaxNsec),
+          Ts(kMaxSec, 0),
+          Ts(kMaxSec, 1),
+          Ts(kMaxSec, kMaxNsec)};
+}
+
+TEST(TimeConvertTest, EveryValidTimespecRoundTripsExactly) {
+  for (const struct timespec &in : ValidTimespecs()) {
+    SCOPED_TRACE(testing::Message() << in.tv_sec << "s " << in.tv_nsec << "ns");
+    absl::StatusOr<absl::Time> time = FromTimespec(in);
+    ASSERT_THAT(time, IsOk());
+    EXPECT_NE(*time, absl::InfiniteFuture());
+    EXPECT_NE(*time, absl::InfinitePast());
+    absl::StatusOr<struct timespec> out = TimespecFromTime(*time);
+    ASSERT_THAT(out, IsOk());
+    EXPECT_EQ(out->tv_sec, in.tv_sec);
+    EXPECT_EQ(out->tv_nsec, in.tv_nsec);
+  }
+}
+
+TEST(TimeConvertTest, DistinctTimespecsGiveDistinctTimesInOrder) {
+  std::vector<struct timespec> all = ValidTimespecs();
+  for (size_t i = 0; i < all.size(); ++i) {
+    for (size_t j = 0; j < all.size(); ++j) {
+      absl::StatusOr<absl::Time> a = FromTimespec(all[i]);
+      absl::StatusOr<absl::Time> b = FromTimespec(all[j]);
+      ASSERT_THAT(a, IsOk());
+      ASSERT_THAT(b, IsOk());
+      const bool same = all[i].tv_sec == all[j].tv_sec &&
+                        all[i].tv_nsec == all[j].tv_nsec;
+      const bool less = all[i].tv_sec < all[j].tv_sec ||
+                        (all[i].tv_sec == all[j].tv_sec &&
+                         all[i].tv_nsec < all[j].tv_nsec);
+      EXPECT_EQ(*a == *b, same) << i << " " << j;
+      EXPECT_EQ(*a < *b, less) << i << " " << j;
+    }
+  }
+}
+
+TEST(TimeConvertTest, ANanosecondOutsideZeroToABillionIsRefused) {
+  for (long bad : {-1L, 1000000000L, std::numeric_limits<long>::max()}) {
+    SCOPED_TRACE(bad);
+    EXPECT_THAT(FromTimespec(Ts(5, bad)),
+                StatusIs(absl::StatusCode::kInvalidArgument));
+  }
+}
+
+TEST(TimeConvertTest, TheInfiniteTimesHaveNoTimespec) {
+  EXPECT_THAT(TimespecFromTime(absl::InfinitePast()),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(TimespecFromTime(absl::InfiniteFuture()),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(TimeConvertTest, ATimeFinerThanANanosecondIsFlooredToTheNanosecond) {
+  // absl::Time counts quarter-nanosecond ticks.
+  const absl::Time epoch = absl::UnixEpoch();
+  absl::StatusOr<struct timespec> up =
+      TimespecFromTime(epoch + absl::Nanoseconds(3) + absl::Nanoseconds(0.75));
+  ASSERT_THAT(up, IsOk());
+  EXPECT_EQ(up->tv_sec, 0);
+  EXPECT_EQ(up->tv_nsec, 3);
+  absl::StatusOr<struct timespec> before =
+      TimespecFromTime(epoch - absl::Nanoseconds(0.25));
+  ASSERT_THAT(before, IsOk());
+  EXPECT_EQ(before->tv_sec, -1);
+  EXPECT_EQ(before->tv_nsec, kMaxNsec);
+}
+
+}  // namespace
+}  // namespace dcfs

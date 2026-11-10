@@ -1368,6 +1368,33 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "time_convert",
+    srcs = ["time_convert.cc"],
+    hdrs = ["time_convert.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+      "@absl//absl/time",
+    ],
+)
+
+qemu_cc_test(
+    name = "time_convert_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["time_convert_test.cc"],
+    deps = [
+      ":time_convert",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/time",
+      "@googletest//:gtest_main",
+    ],
+)
+
 qemu_cc_test(
     name = "file_handle_test",
     size = "small",
