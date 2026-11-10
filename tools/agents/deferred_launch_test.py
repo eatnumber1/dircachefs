@@ -145,15 +145,29 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(result, [(ident, "tried")])
         self.assertEqual(self.told, [])
 
-    def test_a_record_with_no_sources_keeps_the_chain_rule(self):
-        # Records written before sources were kept.
-        ident = self.defer()
-        (rec,) = deferred_launch.load(self.dir)
-        del rec["sources"]
-        deferred_launch.write(self.dir, rec)
+    def test_an_unreadable_chain_file_keeps_the_chain_rule_and_says_so(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as home:
+            chains = os.path.join(home, "chains.toml")
+            with open(chains, "w", encoding="utf-8") as f:
+                f.write("[[[\n")
+            ident = deferred_launch.defer(
+                self.dir, ["foreman.py"], "/lane", ["agy/gemini-3"], "full",
+                [], NOW, environ={"HOME": home, "DCFS_MODEL_CHAINS": chains},
+                err=err)
 
+        (rec,) = deferred_launch.load(self.dir)
+        self.assertIsNone(rec["sources"])
+        self.assertIn("cannot read chain file", err.getvalue())
         self.assertEqual(self.sweep(gone=("agy/gemini-3",)),
                          [(ident, "ended")])
+
+    def test_a_fault_that_is_not_the_chain_file_is_not_swallowed(self):
+        def broken(entry):
+            raise TypeError(entry)
+
+        with self.assertRaises(TypeError):
+            self.defer(entry_gone=broken)
 
     def test_the_sources_are_read_from_the_chains_when_deferring(self):
         with tempfile.TemporaryDirectory() as home:

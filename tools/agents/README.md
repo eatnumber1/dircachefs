@@ -1386,8 +1386,9 @@ with commits), a price refusal, a meter that cannot be read (OpenRouter,
 DeepSeek) and admission's `NOT_CAPACITY` stay exit 2, and so does every
 refusal under `--no-defer`. A record has no expiry. It ends when the job
 starts, when an entry the chains listed when it was deferred is on no model
-chain (the launcher is told; an entry the launcher named outright, a
-screen's, is recorded "explicit" and waits until cancelled, F839),
+chain (the launcher is told; an entry no chain listed when it was
+deferred, a screen's Cloudflare or :free model, is recorded "explicit"
+and does not end so, F839),
 by `deferred_launch.py cancel ID` (the launcher is told), when its re-run is
 refused for good or crashes (the launcher is told), or when a sweep cannot
 start it (the launcher is told). A re-run that finds its record gone, at

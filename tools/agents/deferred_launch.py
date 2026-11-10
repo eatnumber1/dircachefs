@@ -10,9 +10,9 @@ price over the cap, a brief) is a "no" and stays foreman's exit 2. foreman.py
 exits 4 and leaves a record here: the argv to run again, the model_chain
 entries the job needs, the launcher's notify command and why it waits. There
 is no expiry. A record ends on an event only: the job starts, an entry the
-chains listed when it was deferred leaves them (one the launcher named
-outright, on no chain, waits), `cancel ID`, or its re-run is refused for
-good, crashes or cannot start.
+chains listed when it was deferred leaves them (one no chain listed then
+does not end so), `cancel ID`, or its re-run is refused for good, crashes
+or cannot start.
 
   deferred_launch.py [--dir DIR] list
   deferred_launch.py [--dir DIR] cancel ID
@@ -80,25 +80,28 @@ def providers_of(entries):
 
 
 def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
-          environ=None, entry_gone=None):
+          environ=None, entry_gone=None, err=None):
     """Records a deferred launch and returns its id.
 
     `environ` is the launcher's: its LAUNCHER_ENV is kept for the re-run.
     Each entry's source is kept too: "chain" when a role's chain lists it
     now (`entry_gone`, default chain_entry_gone of the launcher's chain
-    file), else "explicit", a model the launcher named outright (a
-    screen's). Only a chain entry can be retired from its chain while it
-    waits; an explicit one waits until cancelled (Main msg 615). Chains
-    that cannot be read keep no sources, and the sweep treats every entry
-    as a chain entry.
+    file), else "explicit": no chain listed it when it was deferred (a
+    screen's Cloudflare or :free model). Only a chain entry's record ends
+    when its entry leaves the chains; an explicit one's ends on the other
+    events only (Main msg 615). A chain file that cannot be read is said
+    on `err` (default stderr) and keeps no sources, and the sweep treats
+    every entry as a chain entry.
     """
+    import model_chain
     ident = "dl-%d-%s" % (now, os.urandom(3).hex())
     sources = None
     try:
         gone = entry_gone or chain_entry_gone(None, environ)
         sources = {e: "explicit" if gone(e) else "chain" for e in entries}
-    except Exception:  # noqa: BLE001 - a chain file fault: the old rule.
-        pass
+    except model_chain.ChainError as e:
+        print("deferred_launch: no entry sources: %s" % e,
+              file=err or sys.stderr)
     write(dir_, {
         "id": ident, "argv": list(argv), "cwd": cwd,
         "entries": list(entries), "pools": providers_of(entries),
