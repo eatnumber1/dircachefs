@@ -65,7 +65,7 @@ uid_t CallerFileUid(CallerKind kind);
 // One operation of the cross product. The write is the first; a later
 // 17.2f slice adds its operation here and to the registry in setid_diff.cc,
 // and nothing else: the rest of a case (the caller, the file state, the
-// hold, the capability, the chmod-while-held setup and the cache) is the
+// hold, the file capability, the chmod-while-held setup and the cache) is the
 // rest of CaseSpec, and a new operation reuses their product.
 enum class OpKind {
   kWrite,  // open(O_WRONLY | O_APPEND) and write "x\n"
@@ -112,7 +112,10 @@ struct CaseSpec {
   OpKind op;
   mode_t mode;  // the file's mode; for kChmodWhileHeld the chmod's target
   HeldKind held;
-  bool capability;  // root sets security.capability on the file first
+  // Root sets security.capability on the file first. This is a property of
+  // the file, not of the caller: whether the caller holds CAP_FSETID is the
+  // caller's kind alone (kRoot, kNoFsetid, kFsetid), never a second axis.
+  bool file_capability;
   SetupKind setup;
   CacheKind cache;
   std::optional<uid_t> file_uid;  // nullopt: CallerFileUid(caller)
@@ -149,7 +152,10 @@ struct Divergence {
   std::string_view native;   // the exact native result
   std::string_view dcfs;     // the exact dcfs result, mount and backing file
   std::string_view reason;
-  std::string_view approval;  // where the price was approved
+  // russ's ruling that approved the price (its date and his words), or the
+  // follow-up row asking him: dcfs may not differ from the native twin
+  // without one (docs/rules/design/fuse-op-keeps-backing-contract.md).
+  std::string_view approval;
 };
 
 // The table's rows for the operations this build runs.

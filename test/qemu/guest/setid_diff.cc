@@ -128,8 +128,8 @@ absl::StatusOr<FileState> ReadState(std::string_view path) {
   ASSIGN_OR_RETURN(size_t n,
                    backing::Listxattr(path, list.data(), list.size()));
   for (size_t i = 0; i < n;) {
-    const char *name = list.data() + i;
-    i += std::strlen(name) + 1;
+    std::string name(list.data() + i);
+    i += name.size() + 1;
     std::vector<char> value(kListBytes);
     ASSIGN_OR_RETURN(size_t got,
                      backing::Getxattr(path, name, value.data(), value.size()));
@@ -137,7 +137,7 @@ absl::StatusOr<FileState> ReadState(std::string_view path) {
     for (size_t j = 0; j < got; ++j) {
       absl::StrAppendFormat(&hex, "%02x", static_cast<unsigned char>(value[j]));
     }
-    state.xattrs.push_back(absl::StrCat(std::string_view(name), "=", hex));
+    state.xattrs.push_back(absl::StrCat(name, "=", hex));
   }
   absl::c_sort(state.xattrs);
   return state;
@@ -160,8 +160,7 @@ bool NameMatches(std::string_view pattern, std::string_view name) {
   size_t p = 0;
   size_t n = 0;
   while (n < name.size()) {
-    if (p < pattern.size() &&
-        (pattern[p] == '?' || pattern[p] == name[n])) {
+    if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == name[n])) {
       ++p;
       ++n;
     } else if (p < pattern.size() && pattern[p] == '*') {
@@ -187,6 +186,11 @@ constexpr std::string_view kMnt = "/mnt";
 
 // The directory of the mount's files, relative to the mount point.
 constexpr std::string_view kMountSubdir = "pub";
+
+// The mode of a file with no setid bit, rw for everyone: what every case's
+// file is made with except where its axes name another, and what a
+// chmod-while-held case's file starts as.
+constexpr mode_t kNoSetidMode = 0666;
 
 // The backing directory (on the test's disk, so on the file system under
 // test), the directory dcfs never touches inside it, and the backing path
@@ -374,11 +378,25 @@ absl::Status SetFileCapability(std::string_view path) {
 // table's rows not about the write family stay in credentials.sh for their
 // own slices.
 struct PortedCase {
+  // A constructor, so the table below reads as one row per line of axes.
+  constexpr PortedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
+                       HeldKind held_in, bool file_capability_in,
+                       SetupKind setup_in, std::optional<uid_t> file_uid_in,
+                       std::string_view name_in)
+      : caller(caller_in),
+        op(op_in),
+        mode(mode_in),
+        held(held_in),
+        file_capability(file_capability_in),
+        setup(setup_in),
+        file_uid(file_uid_in),
+        name(name_in) {}
+
   CallerKind caller;
   OpKind op;
   mode_t mode;
   HeldKind held;
-  bool capability;
+  bool file_capability;
   SetupKind setup;
   std::optional<uid_t> file_uid;
   std::string_view name;
@@ -450,15 +468,33 @@ constexpr PortedCase kPorted[] = {
 };
 
 // The checks of credentials.sh's setgid block that a product cell subsumes,
-// by every axis: bob's append to his own 02666 file, whose results the same
-// cell's comparison answers.
+// by every axis (and the file's owner): bob's append to his own 02666 file,
+// and alice's to it, whose results the same cell's comparison answers.
 struct AliasedCase {
+  constexpr AliasedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
+                        HeldKind held_in, bool file_capability_in,
+                        SetupKind setup_in, std::optional<uid_t> file_uid_in,
+                        std::string_view warm_first_in,
+                        std::string_view warm_second_in,
+                        std::string_view cold_in)
+      : caller(caller_in),
+        op(op_in),
+        mode(mode_in),
+        held(held_in),
+        file_capability(file_capability_in),
+        setup(setup_in),
+        file_uid(file_uid_in),
+        warm_first(warm_first_in),
+        warm_second(warm_second_in),
+        cold(cold_in) {}
+
   CallerKind caller;
   OpKind op;
   mode_t mode;
   HeldKind held;
-  bool capability;
+  bool file_capability;
   SetupKind setup;
+  std::optional<uid_t> file_uid;
   std::string_view warm_first;
   std::string_view warm_second;
   std::string_view cold;
@@ -466,18 +502,22 @@ struct AliasedCase {
 
 constexpr AliasedCase kAliased[] = {
     {CallerKind::kOwner, OpKind::kWrite, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, "sgid-op-write", "sgid-write-matches-native",
-     "sgid-write-cold-cache"},
+     SetupKind::kPlain, std::nullopt, "sgid-op-write",
+     "sgid-write-matches-native", "sgid-write-cold-cache"},
+    // The control's mode check: alice's write leaves bob's 02666 file as the
+    // native one is left, setgid kept.
+    {CallerKind::kMember, OpKind::kWrite, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, kBobUid, "sgid-group-member-keeps", "", ""},
 };
 
 // The check name of a case the registry derives: the mode, the caller, the
 // operation, then each axis beyond them that is not its default, in a fixed
 // order. A case a kPorted row pins carries that row's name instead.
 std::string DerivedBase(CallerKind caller, OpKind op, mode_t mode,
-                        HeldKind held, bool capability, SetupKind setup) {
+                        HeldKind held, bool file_capability, SetupKind setup) {
   std::string name = absl::StrFormat("%04o-%s-%s", static_cast<unsigned>(mode),
                                      CallerName(caller), OpName(op));
-  if (capability) {
+  if (file_capability) {
     absl::StrAppend(&name, "-cap");
   }
   switch (held) {
@@ -496,46 +536,132 @@ std::string DerivedBase(CallerKind caller, OpKind op, mode_t mode,
   return name;
 }
 
+// Whether a table row is about the same cell of the axes as `c` (the cache
+// apart: a row names both its instances).
+template <typename Row>
+bool SameCell(const Row &row, const CaseSpec &c) {
+  return row.caller == c.caller && row.op == c.op && row.mode == c.mode &&
+         row.held == c.held && row.file_capability == c.file_capability &&
+         row.setup == c.setup && row.file_uid == c.file_uid;
+}
+
+// The extra check names the instance `c` of an aliased cell answers.
+void AddAliases(const AliasedCase &a, CaseSpec *c) {
+  if (c->cache == CacheKind::kCold) {
+    if (!a.cold.empty()) c->aliases.emplace_back(a.cold);
+    return;
+  }
+  if (!a.warm_first.empty()) c->aliases.emplace_back(a.warm_first);
+  if (!a.warm_second.empty()) c->aliases.emplace_back(a.warm_second);
+}
+
 CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, HeldKind held,
-                  bool capability, SetupKind setup, CacheKind cache,
+                  bool file_capability, SetupKind setup, CacheKind cache,
                   std::optional<uid_t> file_uid) {
-  CaseSpec c{.base = DerivedBase(caller, op, mode, held, capability, setup),
-             .caller = caller,
-             .op = op,
-             .mode = mode,
-             .held = held,
-             .capability = capability,
-             .setup = setup,
-             .cache = cache,
-             .file_uid = file_uid};
+  CaseSpec c{
+      .base = DerivedBase(caller, op, mode, held, file_capability, setup),
+      .caller = caller,
+      .op = op,
+      .mode = mode,
+      .held = held,
+      .file_capability = file_capability,
+      .setup = setup,
+      .cache = cache,
+      .file_uid = file_uid};
   for (const PortedCase &p : kPorted) {
-    if (p.caller == caller && p.op == op && p.mode == mode && p.held == held &&
-        p.capability == capability && p.setup == setup &&
-        p.file_uid == file_uid) {
-      c.base = std::string(p.name);
-    }
+    if (SameCell(p, c)) c.base = std::string(p.name);
   }
   for (const AliasedCase &a : kAliased) {
-    if (a.caller == caller && a.op == op && a.mode == mode && a.held == held &&
-        a.capability == capability && a.setup == setup) {
-      if (cache == CacheKind::kWarm) {
-        if (!a.warm_first.empty()) c.aliases.emplace_back(a.warm_first);
-        if (!a.warm_second.empty()) c.aliases.emplace_back(a.warm_second);
-      } else if (!a.cold.empty()) {
-        c.aliases.emplace_back(a.cold);
-      }
-    }
+    if (SameCell(a, c)) AddAliases(a, &c);
   }
   return c;
 }
 
+// The file states of the product: setuid, setgid with and without group
+// execute, both (with and without group execute), and neither.
+constexpr mode_t kProductModes[] = {06666, 04666, 02666,
+                                    02776, 06776, kNoSetidMode};
+
+constexpr CallerKind kProductCallers[] = {
+    CallerKind::kOwner,  CallerKind::kOther,    CallerKind::kMember,
+    CallerKind::kRoot,   CallerKind::kNoFsetid, CallerKind::kUserNs,
+    CallerKind::kFsetid,
+};
+
+constexpr OpKind kProductOps[] = {OpKind::kWrite};
+
+// Why a combination of the axes is not a case, or nullopt where it is one.
+// The product is every combination of the axes minus these; the reasons are
+// logged by the last test.
+std::optional<std::string_view> ExclusionReason(mode_t mode, HeldKind held,
+                                                SetupKind setup) {
+  if (setup == SetupKind::kChmodWhileHeld && held != HeldKind::kWrite) {
+    return "a chmod while held needs root's writable hold, which is the "
+           "case's hold, so its held is always for writing";
+  }
+  if (setup == SetupKind::kChmodWhileHeld && mode == kNoSetidMode) {
+    return "the chmod to 0666 changes nothing, so the case would be the "
+           "plain one";
+  }
+  return std::nullopt;
+}
+
+// The exclusions' reasons, each once, for the log.
+std::vector<std::string_view> ExclusionReasons() {
+  std::vector<std::string_view> reasons;
+  for (mode_t mode : kProductModes) {
+    for (HeldKind held : {HeldKind::kNone, HeldKind::kRead, HeldKind::kWrite}) {
+      for (SetupKind setup : {SetupKind::kPlain, SetupKind::kChmodWhileHeld}) {
+        std::optional<std::string_view> why =
+            ExclusionReason(mode, held, setup);
+        if (why.has_value() && absl::c_find(reasons, *why) == reasons.end()) {
+          reasons.push_back(*why);
+        }
+      }
+    }
+  }
+  return reasons;
+}
+
+// Every combination of the remaining axes for one operation, caller and file
+// state, minus the exclusions, as `add` takes them.
+void AddAxesOf(OpKind op, CallerKind caller, mode_t mode,
+               absl::FunctionRef<void(const CaseSpec &)> add) {
+  for (HeldKind held : {HeldKind::kNone, HeldKind::kRead, HeldKind::kWrite}) {
+    for (bool file_capability : {false, true}) {
+      for (SetupKind setup : {SetupKind::kPlain, SetupKind::kChmodWhileHeld}) {
+        if (ExclusionReason(mode, held, setup).has_value()) continue;
+        for (CacheKind cache : {CacheKind::kWarm, CacheKind::kCold}) {
+          add(MakeCase(caller, op, mode, held, file_capability, setup, cache,
+                       std::nullopt));
+        }
+      }
+    }
+  }
+}
+
 std::vector<CaseSpec> BuildCases() {
-  // One case, until the product's registry replaces this list.
   std::vector<CaseSpec> cases;
-  for (CacheKind cache : {CacheKind::kWarm, CacheKind::kCold}) {
-    cases.push_back(MakeCase(CallerKind::kOther, OpKind::kWrite, 04666,
-                             HeldKind::kNone, false, SetupKind::kPlain, cache,
-                             std::nullopt));
+  auto add = [&](const CaseSpec &c) {
+    for (const CaseSpec &have : cases) {
+      if (have.base == c.base && have.cache == c.cache) return;
+    }
+    cases.push_back(c);
+  };
+  for (OpKind op : kProductOps) {
+    for (CallerKind caller : kProductCallers) {
+      for (mode_t mode : kProductModes) {
+        AddAxesOf(op, caller, mode, add);
+      }
+    }
+  }
+  // The cells a credentials.sh row pins that the product does not hold: a
+  // mode or file owner beyond it.
+  for (const PortedCase &p : kPorted) {
+    for (CacheKind cache : {CacheKind::kWarm, CacheKind::kCold}) {
+      add(MakeCase(p.caller, p.op, p.mode, p.held, p.file_capability, p.setup,
+                   cache, p.file_uid));
+    }
   }
   return cases;
 }
@@ -639,10 +765,13 @@ absl::Status MakeCaseFile(const CaseSpec &c, std::string_view path,
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
   RETURN_IF_ERROR(
       backing::Fchownat(DirFd::Cwd(), path, owner, kSharedGroup, 0));
-  return syscalls::chmod(path, c.setup == SetupKind::kChmodWhileHeld
-                                   ? static_cast<mode_t>(0666)
-                                   : c.mode);
+  return syscalls::chmod(
+      path, c.setup == SetupKind::kChmodWhileHeld ? kNoSetidMode : c.mode);
 }
+
+// The reason a divergence row carries while it is a finding on this branch;
+// the orchestrator's allocator issues the row id before the review.
+constexpr std::string_view kFindingReason = "finding, F???";
 
 // The verdict on one case instance: the sides agree, the difference is a
 // table row's, the row's answers moved, or there is no row (a finding).
@@ -683,7 +812,7 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
     hold = std::move(fd);
     RETURN_IF_ERROR(syscalls::chmod(sides.op_path, c.mode));
   }
-  if (c.capability) {
+  if (c.file_capability) {
     RETURN_IF_ERROR(SetFileCapability(sides.op_path));
   }
   if (c.held == HeldKind::kRead ||
@@ -760,13 +889,14 @@ void CheckCase(const CaseSpec &c) {
                     << backing_text << "'";
       break;
     case Verdict::kFinding:
-      Log("FAIL (finding, F\?\?\?)", names);
-      ADD_FAILURE() << names.front() << ": finding, F\?\?\? -- no approved "
-                    << "divergence row matches. native '" << native_text
-                    << "', dcfs '" << dcfs_text << "', backing '"
-                    << backing_text << "'. The row to add:\n{\"" << names[0]
-                    << "\", \"" << native_text << "\", \"" << dcfs_text
-                    << "\", \"finding, F\?\?\?\", \"<the approval>\"},";
+      Log(absl::StrCat("FAIL (", kFindingReason, ")"), names);
+      ADD_FAILURE() << names.front() << ": " << kFindingReason
+                    << " -- no approved divergence row matches. native '"
+                    << native_text << "', dcfs '" << dcfs_text << "', backing '"
+                    << backing_text << "'. The row to add:\n"
+                    << absl::StrFormat(
+                           R"({"%s", "%s", "%s", "%s", "<approval>"},)",
+                           names[0], native_text, dcfs_text, kFindingReason);
       break;
   }
 
@@ -804,7 +934,19 @@ void RestatWarm(const CaseSpec &c) {
        .diverged = native_text != mount_text || mount_text != backing_text});
 }
 
-}  // namespace
+// Whether some case this run diverged, and its name is one the row covers.
+bool RowExercised(const Divergence &d) {
+  return absl::c_any_of(Records(), [&](const CaseRecord &r) {
+    return r.diverged && NameMatches(d.pattern, r.name);
+  });
+}
+
+// Whether some row of the table covers the case named `name`.
+bool HasRow(std::string_view name) {
+  return absl::c_any_of(Divergences(), [&](const Divergence &d) {
+    return NameMatches(d.pattern, name);
+  });
+}
 
 TEST(SetidDiffTest, EveryWriteMatchesTheBackingNativelyAndThroughTheMount) {
   for (const CaseSpec &c : AllCases()) {
@@ -836,6 +978,10 @@ TEST(SetidDiffTest, TheAnswersSurviveAColdCache) {
 }
 
 TEST(SetidDiffTest, EveryDivergenceHasARowAndEveryRowDiverges) {
+  absl::PrintF("SETID-DIFF CASES %d\n", AllCases().size());
+  for (std::string_view reason : ExclusionReasons()) {
+    absl::PrintF("SETID-DIFF EXCLUDED %s\n", reason);
+  }
   for (const PendingDivergence &p : kPendingChownRows) {
     // The chown family's rows are not this build's operations: logged so a
     // report can name what it could not exercise, and moved into
@@ -844,29 +990,15 @@ TEST(SetidDiffTest, EveryDivergenceHasARowAndEveryRowDiverges) {
                  p.native, p.dcfs, p.reason);
   }
   for (const Divergence &d : Divergences()) {
-    bool exercised = false;
-    for (const CaseRecord &r : Records()) {
-      if (r.diverged && NameMatches(d.pattern, r.name)) {
-        exercised = true;
-        break;
-      }
-    }
-    EXPECT_TRUE(exercised)
+    EXPECT_TRUE(RowExercised(d))
         << "the divergence row " << d.pattern
         << " is vanished: no case this run diverged the way it pins";
   }
   for (const CaseRecord &r : Records()) {
     if (!r.diverged) continue;
-    bool has_row = false;
-    for (const Divergence &d : Divergences()) {
-      if (NameMatches(d.pattern, r.name)) {
-        has_row = true;
-        break;
-      }
-    }
-    EXPECT_TRUE(has_row) << "the divergence of " << r.name
-                         << " has no approved row: native '" << r.native
-                         << "', dcfs '" << r.mount << "'";
+    EXPECT_TRUE(HasRow(r.name))
+        << "the divergence of " << r.name << " has no approved row: native '"
+        << r.native << "', dcfs '" << r.mount << "'";
   }
 }
 
@@ -896,5 +1028,7 @@ class SetidDiffEnvironment : public ::testing::Environment {
 
 ::testing::Environment *const kEnvironment =
     ::testing::AddGlobalTestEnvironment(new SetidDiffEnvironment);
+
+}  // namespace
 
 }  // namespace dcfs::setid_diff

@@ -349,7 +349,7 @@ chmod 0777 "$NAT" "$MNT/pub/sgid_ops"
 # (uid 1001) with group 2000 (which bob is not in). Under UNIX / Linux
 # semantics, an unprivileged owner outside the file's group drops the setgid bit
 # on modification.
-for op in fallocate punch zero write copy_file_range truncate; do
+for op in fallocate punch zero copy_file_range truncate; do
   echo "test-data-for-setgid-drop" >"$NAT/f_$op"
   echo "test-data-for-setgid-drop" >"$MNT/pub/sgid_ops/f_$op"
   chown 1001:2000 "$NAT/f_$op" "$MNT/pub/sgid_ops/f_$op"
@@ -370,9 +370,6 @@ bob "$TESTUTIL" fallocate "$NAT/f_punch" punch_hole 0 4096
 expect_ok sgid-op-zero bob "$TESTUTIL" fallocate "$MNT/pub/sgid_ops/f_zero" zero 0 4096
 bob "$TESTUTIL" fallocate "$NAT/f_zero" zero 0 4096
 
-expect_ok sgid-op-write bob sh -c "echo 'x' >>'$MNT/pub/sgid_ops/f_write'"
-bob sh -c "echo 'x' >>'$NAT/f_write'"
-
 expect_ok sgid-op-copy bob "$TESTUTIL" copyrange-into "$MNT/pub/sgid_ops/f_src" "$MNT/pub/sgid_ops/f_copy_file_range"
 bob "$TESTUTIL" copyrange-into "$NAT/f_src" "$NAT/f_copy_file_range"
 
@@ -380,7 +377,7 @@ expect_ok sgid-op-truncate bob "$TESTUTIL" truncate "$MNT/pub/sgid_ops/f_truncat
 bob "$TESTUTIL" truncate "$NAT/f_truncate" 4
 
 # Compare each operation against native directory and backing tree.
-for op in fallocate punch zero write copy_file_range truncate; do
+for op in fallocate punch zero copy_file_range truncate; do
   nat_mode=$(stat -c '%a' "$NAT/f_$op")
   mnt_mode=$(stat -c '%a' "$MNT/pub/sgid_ops/f_$op")
   src_mode=$(stat -c '%a' "$SRC/pub/sgid_ops/f_$op")
@@ -393,7 +390,7 @@ done
 
 # Cold cache: recheck after drop_caches.
 drop_caches_quiesced
-for op in fallocate punch zero write copy_file_range truncate; do
+for op in fallocate punch zero copy_file_range truncate; do
   nat_mode=$(stat -c '%a' "$NAT/f_$op")
   cold_mode=$(stat -c '%a' "$MNT/pub/sgid_ops/f_$op")
   if [ "$cold_mode" = "$nat_mode" ]; then
@@ -402,13 +399,6 @@ for op in fallocate punch zero write copy_file_range truncate; do
     fail "sgid-$op-cold-cache" "nat=$nat_mode cold=$cold_mode"
   fi
 done
-
-# Control: group member (alice in group 2000) keeps setgid bit.
-echo "member-data" >"$MNT/pub/sgid_ops/f_grp"
-chown 1001:2000 "$MNT/pub/sgid_ops/f_grp"
-chmod 02666 "$MNT/pub/sgid_ops/f_grp"
-expect_ok sgid-group-member-write alice sh -c "echo 'x' >>'$MNT/pub/sgid_ops/f_grp'"
-expect_stat sgid-group-member-keeps '%a' pub/sgid_ops/f_grp 2666
 
 # --- setuid and setgid through passthrough --------------------------------
 #
@@ -461,6 +451,11 @@ expect_stat sgid-group-member-keeps '%a' pub/sgid_ops/f_grp 2666
 #
 # Each case runs twice: on files made warm, and on files made at the same
 # time whose operation runs after the caches are dropped.
+#
+# The write, held, capwrite and chmodheld operations moved to the C++ harness
+# (guest/setid_diff.cc), which runs them against native for every caller and
+# file state; the rows of the other operations stay here until their slices
+# move them.
 
 NAT2=/src/native2b
 P2=pub/sgid2b
@@ -493,20 +488,10 @@ sgid_op() {
   dir=$3
   file=$4
   case $op in
-  write) $who sh -c "echo x >>'$dir/$file'" ;;
-  held) { $who sh -c "echo x >>'$dir/$file'"; } 3<"$dir/$file" ;;
-  capwrite)
-    "$TESTUTIL" setxattrhex "$dir/$file" security.capability \
-      "$CAPHEX" && $who sh -c "echo x >>'$dir/$file'"
-    ;;
   fallocate) $who "$TESTUTIL" fallocate "$dir/$file" 0 0 4096 ;;
   copy) $who "$TESTUTIL" copyrange-into "$dir/src" "$dir/$file" ;;
   truncate) $who "$TESTUTIL" truncate "$dir/$file" 4 ;;
   otrunc) $who sh -c ": >'$dir/$file'" ;;
-  chmodheld)
-    { chmod 6666 "$dir/$file" && $who sh -c "echo x >>'$dir/$file'"; } \
-      3>>"$dir/$file"
-    ;;
   chown) $who "$TESTUTIL" lchown "$dir/$file" -1 -1 ;;
   chownheld) { $who "$TESTUTIL" lchown "$dir/$file" -1 -1; } 3>>"$dir/$file" ;;
   capchownheld)
@@ -545,50 +530,25 @@ sgid_check() {
 
 # name owner mode user op want
 SGID2B_CASES="
-suid-owner-write 1001:2000 6666 bob write 0:666
-suid-other-write 0:2000 6666 bob write 0:666
-suid-other-held 0:2000 6666 bob held 0:666
 suid-other-fallocate 0:2000 6666 bob fallocate 0:666
 suid-other-copy 0:2000 6666 bob copy 0:666
 suid-other-truncate 0:2000 6666 bob truncate 0:666
-suid-member-write 0:2000 6666 alice write 0:2666
-suid-root-write 0:2000 6666 root write 0:6666
-sgid-other-write 0:2000 2666 bob write 0:666
-sgid-other-held 0:2000 2666 bob held 0:666
 sgid-other-fallocate 0:2000 2666 bob fallocate 0:666
 sgid-other-copy 0:2000 2666 bob copy 0:666
 sgid-other-truncate 0:2000 2666 bob truncate 0:666
 sgid-other-chown 0:2000 2666 bob chown 1:2666
-sgid-member-write 0:2000 2666 alice write 0:2666
-sgid-root-write 0:2000 2666 root write 0:2666
-sgid-gx-root-capwrite 0:2000 2755 root capwrite 0:2755
-setuid-other-write 0:2000 4666 bob write 0:666
 setuid-other-fallocate 0:2000 4666 bob fallocate 0:666
 setuid-other-copy 0:2000 4666 bob copy 0:666
 setuid-other-truncate 0:2000 4666 bob truncate 0:666
-setuid-owner-write 1001:2000 4666 bob write 0:666
-setuid-root-write 0:2000 4666 root write 0:4666
 setuid-other-otrunc 0:2000 4666 bob otrunc 0:666
 setuid-root-otrunc 0:2000 4666 root otrunc 0:4666
 suid-other-otrunc 0:2000 6666 bob otrunc 0:666
-sgid-gx-other-write 0:2000 2776 bob write 0:776
-sgid-gx-member-write 0:2000 2776 alice write 0:776
-sgid-gx-member-held 0:2000 2776 alice held 0:776
 sgid-gx-member-otrunc 0:2000 2776 alice otrunc 0:776
-sgid-gx-root-write 0:2000 2776 root write 0:2776
-suid-gx-member-write 0:2000 6776 alice write 0:776
 suid-gx-member-fallocate 0:2000 6776 alice fallocate 0:776
-suid-other-chmodheld 0:2000 0666 bob chmodheld 0:666
-suid-member-chmodheld 0:2000 0666 alice chmodheld 0:2666
-setuid-nofsetid-write 0:2000 4666 nofsetid write 0:666
 setuid-nofsetid-fallocate 0:2000 4666 nofsetid fallocate 0:666
 setuid-nofsetid-copy 0:2000 4666 nofsetid copy 0:666
 setuid-nofsetid-truncate 0:2000 4666 nofsetid truncate 0:666
-sgid-nofsetid-write 0:2000 2666 nofsetid write 0:666
 sgid-nofsetid-otrunc 0:2000 2666 nofsetid otrunc 0:666
-setuid-userns-write 0:2000 4666 userns write 0:666
-suid-userns-write 0:2000 6666 userns write 0:666
-suid-fsetid-write 0:2000 6666 fsetid write 0:6666
 suid-fsetid-fallocate 0:2000 6666 fsetid fallocate 0:6666
 suid-fsetid-copy 0:2000 6666 fsetid copy 0:6666
 suid-fsetid-truncate 0:2000 6666 fsetid truncate 0:6666
@@ -596,10 +556,6 @@ suid-fsetid-otrunc 0:2000 6666 fsetid otrunc 0:6666
 sgid-fsetid-fallocate 0:2000 2666 fsetid fallocate 0:2666
 sgid-fsetid-copy 0:2000 2666 fsetid copy 0:2666
 sgid-fsetid-truncate 0:2000 2666 fsetid truncate 0:2666
-setuid-root-capwrite 0:2000 4666 root capwrite 0:4666
-setuid-other-capwrite 0:2000 4666 bob capwrite 0:666
-setuid-nofsetid-capwrite 0:2000 4666 nofsetid capwrite 0:666
-setuid-userns-capwrite 0:2000 4666 userns capwrite 0:666
 setuid-root-chownheld 0:2000 4666 root chownheld 0:666
 sgid-gx-root-chownheld 0:2000 2776 root chownheld 0:776
 sgid-root-chownheld 0:2000 2666 root chownheld 0:2666|0:666
