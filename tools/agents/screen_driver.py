@@ -1068,20 +1068,25 @@ CLOUDFLARE_LINE = re.compile(
     r"^daily\s+([0-9]+(?:\.[0-9]+)?)% used\s+resets (\S+)", re.M)
 
 
-def cloudflare_reading(read):
-    """Returns a meter for chain_step from cloudflare_meter.py's output.
+OPENROUTER_FREE_LINE = re.compile(
+    r"^free\s+([0-9]+(?:\.[0-9]+)?)% used\s+resets (\S+)", re.M)
+
+
+def _reading(pattern, read):
+    """Returns a meter for chain_step from a meter's output line.
 
     The meter returns (percent of the day used, reset), or None with no
     reading.
     """
     def meter():
-        found = CLOUDFLARE_LINE.search(read())
+        found = pattern.search(read())
         return (float(found[1]), found[2]) if found else None
     return meter
 
 
-OPENROUTER_FREE_LINE = re.compile(
-    r"^free\s+([0-9]+(?:\.[0-9]+)?)% used\s+resets (\S+)", re.M)
+def cloudflare_reading(read):
+    """Returns a meter for chain_step from cloudflare_meter.py's output."""
+    return _reading(CLOUDFLARE_LINE, read)
 
 
 def chain_meter(entry, tools):
@@ -1100,13 +1105,9 @@ def chain_meter(entry, tools):
             [sys.executable, "-I",
              os.path.join(agents, "cloudflare_meter.py")], 60))
     if entry.startswith("openrouter/") and entry.endswith(":free"):
-        read = _command([sys.executable, "-I", os.path.join(
-            agents, "openrouter_meter.py"), "--free"], 60)
-
-        def meter():
-            found = OPENROUTER_FREE_LINE.search(read())
-            return (float(found[1]), found[2]) if found else None
-        return meter
+        return _reading(OPENROUTER_FREE_LINE, _command(
+            [sys.executable, "-I", os.path.join(
+                agents, "openrouter_meter.py"), "--free"], 60))
     return None
 
 

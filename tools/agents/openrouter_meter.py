@@ -321,8 +321,10 @@ def parse_free_requests(text):
     """Returns (used, limit): the account's :free requests today (UTC).
 
     /key's free_model_daily_requests counts them for the whole account,
-    every :free model together, and the limit resets at 00:00 UTC
-    (https://openrouter.ai/docs/api-reference/limits.md, read 2026-11-10).
+    every :free model together: "recorded so far in the current UTC day",
+    against those "allowed per UTC day"
+    (https://openrouter.ai/docs/api-reference/limits.md, read 2026-11-10),
+    so the reset at the next 00:00 UTC is inferred, not stated.
     """
     free = key_data(text).get('free_model_daily_requests')
     if not isinstance(free, dict):
@@ -352,12 +354,17 @@ def main(argv, stdout=None, stderr=None, urlopen=None, environ=None,
     parser.add_argument('--json', action='store_true')
     parser.add_argument(
         '--free', action='store_true',
-        help="print the account's :free requests used today and the reset")
+        help="print the account's :free requests used today and the reset "
+        "(OpenRouter only)")
     try:
         args = parser.parse_args(argv)
     except SystemExit as e:
         return e.code
     environ = os.environ if environ is None else environ
+    if args.free and args.provider != 'openrouter':
+        (stderr or sys.stderr).write(
+            'openrouter_meter: --free reads OpenRouter only\n')
+        return 2
     if args.free:
         try:
             path = args.db or db_path(environ.get('HOME', '/'))

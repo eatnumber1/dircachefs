@@ -8336,9 +8336,10 @@ class OpenrouterMeterTest(unittest.TestCase):
 
     def test_free_prints_the_accounts_free_requests_of_the_utc_day(self):
         # /key's free_model_daily_requests counts the account's :free
-        # requests "in the current UTC day", and the limit "resets at 00:00
-        # UTC" (https://openrouter.ai/docs/api-reference/limits.md, read
-        # 2026-11-10). Every :free chain shares it (Main msg 613).
+        # requests "recorded so far in the current UTC day", against those
+        # "allowed per UTC day" (https://openrouter.ai/docs/api-reference/
+        # limits.md, read 2026-11-10), so the reset at the next 00:00 UTC is
+        # inferred. Every :free chain shares it (Main msg 613).
         meter = foreman.router
         key = json.dumps({'data': {
             'limit': None, 'usage': 0, 'usage_daily': 0,
@@ -8356,6 +8357,15 @@ class OpenrouterMeterTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out.getvalue(),
                          'free  25.0% used  resets 2026-11-11T00:00:00Z\n')
+
+    def test_free_reads_openrouter_only(self):
+        # --free reads OpenRouter's /key; with --provider deepseek it would
+        # read OpenRouter silently.
+        err = io.StringIO()
+        self.assertEqual(foreman.router.main(
+            ['--provider', 'deepseek', '--free'], stdout=io.StringIO(),
+            stderr=err), 2)
+        self.assertIn('--free', err.getvalue())
 
     def test_free_without_a_counter_is_an_error(self):
         meter = foreman.router
