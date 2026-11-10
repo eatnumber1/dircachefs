@@ -675,6 +675,47 @@ class KillOwnerTest(unittest.TestCase):
         self.refused("killall -s TERM sleep")
         self.allowed("killall nothing-by-this-name")
 
+    def test_a_negative_pid_after_the_signal_is_a_process_group(self):
+        for command in ("kill -9 -1", "kill -KILL -%d" % FOREIGN,
+                        "kill -s TERM -%d" % FOREIGN, "kill -n 9 -1",
+                        "kill --signal TERM -1", "kill -TERM -1 -2"):
+            with self.subTest(command=command):
+                (refusal,) = self.refused(command)
+                self.assertIn("cannot", refusal.message)
+
+    def test_a_launcher_does_not_hide_the_kill(self):
+        for command in ("timeout 5 kill %d", "timeout -s KILL 5 kill %d",
+                        "nice kill %d", "nice -n 5 kill %d", "setsid kill %d",
+                        "builtin kill %d", "busybox kill %d",
+                        "stdbuf -o0 kill %d", "ionice -c3 kill %d",
+                        "env FOO=1 timeout 5 kill %d",
+                        "sudo -u root timeout 5 kill %d"):
+            with self.subTest(command=command):
+                self.refused(command % FOREIGN)
+
+    def test_a_kill_fed_by_xargs_or_parallel_cannot_be_checked(self):
+        for command in ("pgrep -f x | xargs kill", "xargs kill -9",
+                        "pgrep sleep | xargs -r kill", "ls | parallel kill",
+                        "pgrep x | xargs pkill", "echo 1 | xargs -n1 killall"):
+            with self.subTest(command=command):
+                (refusal,) = self.refused(command)
+                self.assertIn("cannot", refusal.message)
+
+    def test_xargs_of_something_else_is_allowed(self):
+        self.allowed("ls | xargs wc -l")
+        self.allowed("pgrep sleep | xargs echo")
+
+    def test_killall_checks_every_name(self):
+        write_proc(self.root, 390, "mytool", LANE, sid=390)
+        self.allowed("killall mytool")
+        self.refused("killall mytool sleep")
+        self.refused("killall sleep mytool")
+
+    def test_killall_dash_I_ignores_case_and_dash_i_does_not(self):
+        self.allowed("killall SLEEP")
+        self.refused("killall -I SLEEP")
+        self.allowed("killall -i SLEEP")
+
     def test_pgrep_only_looks_and_is_allowed(self):
         self.allowed("pgrep sleep")
         self.allowed("pgrep -af '^sleep 600'")
@@ -703,53 +744,53 @@ class KillOrphanTest(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="bash_guard_orphan_")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.procs = make_proc_table(self.root)
-        self.lane9 = MAIN + "/lanes/lane-9"
+        self.lane11 = MAIN + "/lanes/lane-11"
 
     def decide(self, command):
         return decide(command, procs=self.procs)
 
     def test_a_run_whose_session_leader_is_gone_is_allowed_and_says_so(self):
-        write_proc(self.root, 500, "loop.sh", self.lane9, ppid=501, sid=499)
-        write_proc(self.root, 501, "bash", self.lane9, ppid=1, sid=499)
+        write_proc(self.root, 500, "loop.sh", self.lane11, ppid=501, sid=499)
+        write_proc(self.root, 501, "bash", self.lane11, ppid=1, sid=499)
         self.assertEqual(self.decide("kill 500"), [])
         (note,) = self.procs.notes
         self.assertIn("500", note)
         self.assertIn("loop.sh", note)
-        self.assertIn("lane-9", note)
+        self.assertIn("lane-11", note)
         self.assertIn("session leader 499 is gone", note)
 
     def test_a_run_reparented_to_init_is_allowed_and_says_so(self):
-        write_proc(self.root, 510, "loop.sh", self.lane9, ppid=1, sid=511)
-        write_proc(self.root, 511, "bash", self.lane9, ppid=1, sid=511)
+        write_proc(self.root, 510, "loop.sh", self.lane11, ppid=1, sid=511)
+        write_proc(self.root, 511, "bash", self.lane11, ppid=1, sid=511)
         self.assertEqual(self.decide("kill 510"), [])
         (note,) = self.procs.notes
         self.assertIn("reparented to init", note)
 
     def test_a_run_reparented_to_a_subreaper_is_allowed(self):
         write_proc(self.root, 520, "systemd", "/", ppid=1, sid=520)
-        write_proc(self.root, 521, "loop.sh", self.lane9, ppid=520, sid=521)
+        write_proc(self.root, 521, "loop.sh", self.lane11, ppid=520, sid=521)
         self.assertEqual(self.decide("kill 521"), [])
         self.assertIn("subreaper", self.procs.notes[0])
 
     def test_a_run_with_a_live_claude_in_its_session_is_not_an_orphan(self):
-        write_proc(self.root, 530, "loop.sh", self.lane9, ppid=1, sid=531)
-        write_proc(self.root, 531, "claude", self.lane9, ppid=1, sid=531)
+        write_proc(self.root, 530, "loop.sh", self.lane11, ppid=1, sid=531)
+        write_proc(self.root, 531, "claude", self.lane11, ppid=1, sid=531)
         (refusal,) = self.decide("kill 530")
         self.assertEqual(refusal.rule, KILL_OTHERS)
-        self.assertIn("lane-9", refusal.message)
+        self.assertIn("lane-11", refusal.message)
 
     def test_a_run_below_a_live_foreman_is_not_an_orphan(self):
         # Its session leader is gone, but a drainer of the lane is its parent.
-        write_proc(self.root, 540, "python3", self.lane9, ppid=1, sid=541,
+        write_proc(self.root, 540, "python3", self.lane11, ppid=1, sid=541,
                    cmdline="python3 -I tools/agents/foreman_session.py x")
-        write_proc(self.root, 542, "loop.sh", self.lane9, ppid=540, sid=543)
+        write_proc(self.root, 542, "loop.sh", self.lane11, ppid=540, sid=543)
         (refusal,) = self.decide("kill 542")
         self.assertEqual(refusal.rule, KILL_OTHERS)
 
     def test_an_agent_that_is_itself_the_live_owner_is_not_an_orphan(self):
-        write_proc(self.root, 550, "claude", self.lane9, ppid=1, sid=550)
+        write_proc(self.root, 550, "claude", self.lane11, ppid=1, sid=550)
         self.assertEqual(len(self.decide("kill 550")), 1)
-        write_proc(self.root, 551, "python3", self.lane9, ppid=1, sid=551,
+        write_proc(self.root, 551, "python3", self.lane11, ppid=1, sid=551,
                    cmdline="python3 -I tools/agents/foreman.py x")
         self.assertEqual(len(self.decide("kill 551")), 1)
 
@@ -761,15 +802,15 @@ class KillOrphanTest(unittest.TestCase):
         self.assertEqual(self.procs.notes, [])
 
     def test_another_users_orphan_is_not_an_orphan_of_ours(self):
-        write_proc(self.root, 570, "loop.sh", self.lane9, ppid=1, sid=571)
+        write_proc(self.root, 570, "loop.sh", self.lane11, ppid=1, sid=571)
         with mock.patch.object(self.procs, "uid_of",
                                return_value=os.getuid() + 1):
             (refusal,) = self.decide("kill 570")
         self.assertEqual(refusal.rule, KILL_OTHERS)
 
     def test_an_orphans_session_that_cannot_be_read_refuses(self):
-        write_proc(self.root, 580, "loop.sh", self.lane9, ppid=1, sid=581)
-        write_proc(self.root, 581, "bash", self.lane9, ppid=1, sid=581)
+        write_proc(self.root, 580, "loop.sh", self.lane11, ppid=1, sid=581)
+        write_proc(self.root, 581, "bash", self.lane11, ppid=1, sid=581)
         os.unlink(os.path.join(self.root, "581", "cmdline"))
         os.mkdir(os.path.join(self.root, "581", "cmdline"))
         (refusal,) = self.decide("kill 580")
@@ -777,23 +818,76 @@ class KillOrphanTest(unittest.TestCase):
 
     def test_a_pkill_of_an_orphan_and_an_own_process_is_allowed(self):
         write_proc(self.root, 590, "mytool", LANE, sid=590)
-        write_proc(self.root, 591, "mytool", self.lane9, ppid=1, sid=592)
-        write_proc(self.root, 592, "bash", self.lane9, ppid=1, sid=592)
+        write_proc(self.root, 591, "mytool", self.lane11, ppid=1, sid=592)
+        write_proc(self.root, 592, "bash", self.lane11, ppid=1, sid=592)
         self.assertEqual(self.decide("pkill mytool"), [])
         self.assertEqual(len(self.procs.notes), 1)
 
     def test_a_pkill_that_also_hits_a_live_run_is_refused(self):
-        write_proc(self.root, 600, "mytool", self.lane9, ppid=1, sid=601)
-        write_proc(self.root, 601, "bash", self.lane9, ppid=1, sid=601)
-        write_proc(self.root, 602, "mytool", self.lane9, ppid=FOREIGN_CLI,
+        write_proc(self.root, 600, "mytool", self.lane11, ppid=1, sid=601)
+        write_proc(self.root, 601, "bash", self.lane11, ppid=1, sid=601)
+        write_proc(self.root, 602, "mytool", self.lane11, ppid=FOREIGN_CLI,
                    sid=602)
         (refusal,) = self.decide("pkill mytool")
         self.assertIn("602", refusal.message)
         self.assertNotIn("600 (", refusal.message)
 
+    def test_a_run_in_a_lane_with_a_live_agent_is_not_an_orphan(self):
+        # Every Bash shell is its own session (measured: the shell's sid is
+        # its own pid, its parent is Claude Code), so a backgrounded run
+        # outlives its shell and is reparented. That is not an abandoned
+        # run while an agent whose directory is the lane is alive (Opus r1).
+        write_proc(self.root, 720, "claude", self.lane11, ppid=1, sid=720)
+        write_proc(self.root, 721, "bazel", self.lane11, ppid=1, sid=722)
+        (refusal,) = self.decide("kill 721")
+        self.assertEqual(refusal.rule, KILL_OTHERS)
+        self.assertIn("lane-11", refusal.message)
+        self.assertEqual(self.procs.notes, [])
+
+    def test_an_agent_of_another_lane_does_not_own_this_lane(self):
+        write_proc(self.root, 725, "bazel", self.lane11, ppid=1, sid=726)
+        self.assertEqual(self.decide("kill 725"), [])
+
+    def test_an_npm_installed_claude_code_is_an_agent(self):
+        write_proc(self.root, 730, "node", "/tmp", ppid=1, sid=731,
+                   cmdline="node /usr/lib/node_modules/@anthropic-ai/"
+                   "claude-code/cli.js")
+        write_proc(self.root, 732, "loop.sh", self.lane11, ppid=1, sid=731)
+        write_proc(self.root, 731, "bash", self.lane11, ppid=1, sid=731)
+        (refusal,) = self.decide("kill 732")
+        self.assertEqual(refusal.rule, KILL_OTHERS)
+
+    def test_a_process_that_exits_while_it_is_judged_is_not_a_crash(self):
+        self.assertIsNone(self.procs.orphan_case(
+            999999, self.lane11 + "/x"))
+
+    def test_the_bazel_server_of_a_live_lane_is_not_an_orphan(self):
+        # The server is its own session leader under init, with the
+        # workspace as its directory.
+        write_proc(self.root, 740, "claude", self.lane11, ppid=1, sid=740)
+        write_proc(self.root, 741, "java", self.lane11, ppid=1, sid=741)
+        (refusal,) = self.decide("kill 741")
+        self.assertEqual(refusal.rule, KILL_OTHERS)
+
+    def test_a_test_run_in_the_output_base_belongs_to_its_servers_lane(self):
+        # The incident's own kind of process: a Bazel test whose directory
+        # is in the output base; its owner is the lane of its server.
+        write_proc(self.root, 750, "claude", self.lane11, ppid=1, sid=750)
+        write_proc(self.root, 751, "java", self.lane11, ppid=1, sid=751)
+        write_proc(self.root, 752, "bash", "/out/base/sandbox/9/execroot",
+                   ppid=751, sid=751)
+        (refusal,) = self.decide("kill 752")
+        self.assertIn("lane-11", refusal.message)
+
+    def test_a_test_run_below_the_callers_server_is_the_callers(self):
+        write_proc(self.root, 760, "java", LANE, ppid=1, sid=760)
+        write_proc(self.root, 761, "bash", "/out/base/sandbox/9/execroot",
+                   ppid=760, sid=760)
+        self.assertEqual(self.decide("kill 761"), [])
+
     def test_the_hook_tells_the_agent_which_case_applied(self):
-        write_proc(self.root, 610, "loop.sh", self.lane9, ppid=1, sid=611)
-        write_proc(self.root, 611, "bash", self.lane9, ppid=1, sid=611)
+        write_proc(self.root, 610, "loop.sh", self.lane11, ppid=1, sid=611)
+        write_proc(self.root, 611, "bash", self.lane11, ppid=1, sid=611)
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(bash_guard, "Procs", return_value=self.procs):
             code = bash_guard.main(
@@ -803,7 +897,7 @@ class KillOrphanTest(unittest.TestCase):
         context = json.loads(out.getvalue())["hookSpecificOutput"][
             "additionalContext"]
         self.assertIn("610", context)
-        self.assertIn("lane-9", context)
+        self.assertIn("lane-11", context)
         self.assertIn("orphan", context)
 
 
