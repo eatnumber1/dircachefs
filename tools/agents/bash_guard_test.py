@@ -831,6 +831,63 @@ class KillOwnerTest(unittest.TestCase):
         self.refused("kill 21")
         self.allowed("kill 13")
 
+    def test_the_real_agent_command_lines_are_agents(self):
+        # Opus r4: measured on 2026-11-10 (ps -eo args): a native install
+        # runs by its versioned path and the OpenCode server by its .exe.
+        for text in (
+                "claude", "claude -p --input-format stream-json --verbose",
+                "/home/russ/.local/share/claude/versions/2.1.316 --resume "
+                "/home/russ/.claude/projects/x/y.jsonl",
+                "/home/russ/.local/bin/claude daemon run --json-path x",
+                "/home/russ/.npm-packages/bin/opencode run --standalone",
+                "/home/russ/.npm-packages/lib/node_modules/@opencode/cli/bin/"
+                "opencode.exe serve --stdio --port 0",
+                "node /x/claude-code/cli.js", "agy -p hi",
+                "python3 -I tools/agents/foreman.py x"):
+            with self.subTest(text=text):
+                self.assertTrue(bash_guard.AGENT_PROCESS.search(text))
+        for text in ("grep claude notes", "vim claudes.txt",
+                     "python3 claude_test.py", "less /x/claude/versions/y",
+                     "bash -c echo"):
+            with self.subTest(text=text):
+                self.assertFalse(bash_guard.AGENT_PROCESS.search(text))
+
+    def test_a_native_cli_under_the_same_shell_is_the_caller(self):
+        # The same case as the tmux test, with the caller a native install.
+        lane9 = MAIN + "/lanes/lane-9"
+        native = "/home/russ/.local/share/claude/versions/2.1.316 --resume x"
+        write_proc(self.root, 10, "tmux", "/", ppid=1, sid=10)
+        write_proc(self.root, 11, "2.1.316", LANE, ppid=10, sid=10,
+                   cmdline=native)
+        write_proc(self.root, 12, "python3", LANE, ppid=11, sid=10)
+        write_proc(self.root, 20, "2.1.316", lane9, ppid=10, sid=10,
+                   cmdline=native)
+        write_proc(self.root, 22, "bazel", lane9, ppid=20, sid=22)
+        write_proc(self.root, 13, "sleep", "/tmp", ppid=11, sid=13)
+        self.procs = bash_guard.Procs(self.root, 12)
+        self.refused("kill 22")
+        self.allowed("kill 13")
+
+    def test_with_no_agent_above_the_hook_the_session_top_is_the_caller(self):
+        # A hook run by hand: the old rule, and the note says so.
+        write_proc(self.root, 70, "bash", "/tmp", ppid=1, sid=70)
+        write_proc(self.root, 71, "python3", LANE, ppid=70, sid=70)
+        write_proc(self.root, 72, "sleep", "/tmp", ppid=70, sid=72)
+        self.procs = bash_guard.Procs(self.root, 71)
+        self.allowed("kill 72")
+        self.refused("kill %d" % FOREIGN)
+        self.assertTrue(any("no agent" in note for note in self.procs.notes))
+
+    def test_a_backslash_escape_outside_the_safe_list_is_refused(self):
+        # Opus r4: \d \A \Z \' and \` differ between glibc ERE and Python.
+        for command in ("pkill 'sl\\d'", "pkill 'slee\\Zp'", "pkill \"a\\'b\"",
+                        "pkill 'a\\`b'", "killall -r 'a\\Ab'"):
+            with self.subTest(command=command):
+                (refusal,) = self.refused(command)
+                self.assertIn("cannot", refusal.message)
+        self.allowed("pkill 'a\\.b'")
+        self.allowed("pkill 'a\\(b\\)'")
+
     def test_a_file_descriptor_before_a_redirect_is_not_a_pid(self):
         # Opus r2 S2: `kill PID 2>/dev/null` has the one PID.
         write_proc(self.root, 2, "kthreadd", "/", ppid=0, sid=0)
@@ -850,6 +907,7 @@ class KillOwnerTest(unittest.TestCase):
         (refusal,) = self.refused("kill %d" % FOREIGN)
         self.assertIn("Fix:", refusal.message)
         self.assertIn("owner", refusal.message)
+        self.assertIn("your agent", refusal.message)
 
     def test_the_hook_exits_2_for_a_foreign_kill(self):
         err = io.StringIO()
