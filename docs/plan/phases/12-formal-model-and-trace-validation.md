@@ -707,6 +707,14 @@ proven our model covers everything SibylFS does." So 12.16 ends with:
    scripts may stay as a pinned corpus if they still feed the guest test,
    without the checker.
 
+**Amended (russ, 2026-11-09, asked what Ideal.tla is):** "We can keep
+sibylfs in the repo if we have tests that use it". 12.16b still builds the
+Ideal.tla checker and checks the agreement of item 2; the switch and the
+deletion of item 3 are no longer required. A SibylFS pin stays while a test
+uses it (today 12.18b's `sibylfs_test` and `sibylfs_sample_test` use the
+checker, the POSIX model and the suite) and is deleted only in the change
+that leaves no test using it.
+
 **Split into reviewed slices (backlog order, russ, 2026-10-19: "Yes I approve
 proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
 - **12.16a** `formal/Ideal.tla` and the refinement mapping, before 25.10a and
@@ -799,9 +807,10 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
   atomicity of a composite syscall (LOOKUP then UNLINK under the inode
   lock), which 12.16b and 12.20 cover. Milestone M1.
 - **12.16b** the syscall-trace checker from `Ideal.tla`, agreement with
-  SibylFS in both directions, retirement of the pins. Prerequisites: 12.16a,
-  12.18b (done), 12.20a, 22.7 (so the readdir semantics and the kernel layer
-  are final). Milestone M2.
+  SibylFS in both directions; the pins stay while a test uses them (russ,
+  2026-11-09, item 3 amended above). Prerequisites: 12.16a, 12.18b (done),
+  12.20a, 22.7 (so the readdir semantics and the kernel layer are final).
+  Milestone M2.
 
 ## 12.19 No stronger than the backing: pinned non-guarantees (russ, 2026-10-17; queued)
 

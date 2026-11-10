@@ -383,8 +383,8 @@ one library at a time; pause it during 22.7 if conflicts bite):
     25.28c, 25.28f.
 38. 12.27 items 4-10 (7-8 after 12.26 SYMMETRY, 11-12 after 25.46b): items
     1-3.
-39. 12.16b trace checker, SibylFS agreement, retire the pins: 12.16a, 12.18b
-    (done), 12.20a, 22.7.
+39. 12.16b trace checker, SibylFS agreement (pins stay while used): 12.16a,
+    12.18b (done), 12.20a, 22.7.
 40. 5.15, 5.16 (shrinks after 26.41 item 5), 5.17, 5.6, 5.10, 5.7, 5.12, 5.8,
     5.9, 5.11, 5.14, 7.6b, 25.33b, 17.5, 25.40, 26.42: hygiene, speed; check
     each step's status first. 25.33b is done (`486772f`, `88b30933`),
