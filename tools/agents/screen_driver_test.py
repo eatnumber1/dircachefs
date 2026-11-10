@@ -825,8 +825,7 @@ def append(path, text):
 
 
 def foreman_wake(step, verdict):
-    """The message foreman's wake_orchestrator sends, as a wake command
-    receives it."""
+    """Returns the message foreman.wake_orchestrator sends a wake command."""
     with tempfile.TemporaryDirectory() as d:
         got = os.path.join(d, "got")
         foreman.wake_orchestrator(

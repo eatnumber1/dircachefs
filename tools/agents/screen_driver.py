@@ -233,10 +233,11 @@ CANCELLED = re.compile(r"the deferred launch \S+ was cancelled")
 
 
 def _last_attempt(log):
-    """run.log after its last deferral: foreman appends each attempt, and
-    a capacity deferral writes "WHY; not starting." before "deferred as
-    ID" (foreman.py, refuse_capacity), so only what follows tells how the
-    run that ended went.
+    """Returns run.log after its last deferral.
+
+    foreman appends each attempt, and a capacity deferral writes "WHY; not
+    starting." before "deferred as ID" (foreman.py, refuse_capacity), so
+    only what follows tells how the run that ended went.
     """
     marks = list(DEFERRED_AS.finditer(log))
     if not marks:
@@ -273,9 +274,11 @@ def worker_error(out):
 
 
 def no_answer(out):
-    """Why a unit's run gave no answer, else None: a worker error event or
-    no worker output, with no answer (docs/rules/process/fail-no-answer.md).
-    A run with output and no verdict is left to slice_score.
+    """Returns why a unit's run gave no answer, else None.
+
+    No answer is a worker error event or no worker output, with no answer
+    (docs/rules/process/fail-no-answer.md). A run with output and no
+    verdict is left to slice_score.
     """
     if answered(out):
         return None
@@ -591,9 +594,10 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
 
 
 def link_cleans(keys, runs, tag):
-    """Links the tag's real, clean and unsure units where slice_score reads
-    them, RUNS/TAG-clean-SLICE/UNIT; a chain runs every unit under
-    RUNS/TAG.
+    """Links the tag's real, clean and unsure units where slice_score reads.
+
+    slice_score reads RUNS/TAG-clean-SLICE/UNIT; a chain runs every unit
+    under RUNS/TAG.
     """
     for row in _tsv(keys)[1:]:
         if len(row) < 3 or row[2] not in ("real", "clean", "unsure"):
@@ -991,9 +995,11 @@ def opencode_model(flags):
 
 
 def route_guard(read_models, model):
-    """Refuses a model `opencode models` does not list: opencode answers
-    provider.no-route for each of its runs. `read_models` returns
-    (exit status, stdout); a list that cannot be read refuses too.
+    """Refuses a model `opencode models` does not list.
+
+    opencode answers provider.no-route for each of its runs.
+    `read_models` returns (exit status, stdout); a list that cannot be read
+    refuses too.
     """
     def guard(unit):
         del unit
