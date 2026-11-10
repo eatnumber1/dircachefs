@@ -749,20 +749,57 @@ DEFERRING_FOREMAN = DEFERRING_FOREMAN.replace(
     'sys.exit("foreman', 'print("foreman') + "sys.exit(4)\n"
 
 
+
+def _read(path):
+    try:
+        return read(path)
+    except FileNotFoundError:
+        return ""
+
+
 class ChainLauncherTest(unittest.TestCase):
 
-    def launch(self, foreman):
+    WAKE = ["python3", "-I", "/x/screen_driver.py", "--resume", "/s.json"]
+
+    def launch(self, foreman, waiting=()):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         write(os.path.join(d.name, "tools", "agents", "foreman.py"), foreman)
         out = os.path.join(d.name, "out")
         os.makedirs(out)
+        self.deferred = os.path.join(d.name, "deferred")
+        for n, entry in enumerate(waiting):
+            screen_driver.deferred_launch.defer(
+                self.deferred, ["foreman.py", "style"], "/", [entry],
+                "pool is at its concurrency limit", [], 100 + n)
         launch = screen_driver.chain_launcher(
-            d.name, "yubaba/q", "t1", ["--model", "yubaba/q"],
-            ["python3", "-I", "/x/screen_driver.py", "--resume", "/s.json"])
+            d.name, "yubaba/q", "t1", ["--model", "yubaba/q"], self.WAKE,
+            deferred_dir=self.deferred)
         how = launch("s01", "/snap/tree", out, os.path.join(out, "prompt.md"))
-        args = read(os.path.join(d.name, "tools", "agents", "args"))
+        args = _read(os.path.join(d.name, "tools", "agents", "args"))
         return how, args.split("\n")
+
+    def test_a_launch_waits_behind_the_pools_deferred_launches(self):
+        # A style pass deferred on the pool came first; the unit queues
+        # behind it rather than taking the slot when it frees between
+        # sweeps (Main msg 589: "style passes keep priority by arriving
+        # first").
+        how, args = self.launch(FAKE_FOREMAN, waiting=["yubaba/s#medium"])
+        self.assertEqual(how, "deferred")
+        self.assertEqual(args, [""])  # foreman never ran
+        records = screen_driver.deferred_launch.load(self.deferred)
+        self.assertEqual(len(records), 2)
+        mine = records[-1]
+        self.assertEqual(mine["pools"], ["yubaba"])
+        self.assertEqual(mine["notify"], self.WAKE)
+        self.assertIn("knuth-t1-s01", mine["argv"])
+        self.assertNotIn("--detach", mine["argv"])  # the sweep adds it
+        self.assertEqual(mine["argv"][mine["argv"].index("--wake-cmd") + 1],
+                         " ".join(self.WAKE))
+
+    def test_another_pools_deferred_launches_do_not_hold_it(self):
+        how, _ = self.launch(FAKE_FOREMAN, waiting=["nvidia/glm"])
+        self.assertEqual(how, "started")
 
     def test_a_started_unit_is_not_waited_for(self):
         # FAKE_FOREMAN names its own pid, which has ended by now; a launcher
@@ -786,8 +823,9 @@ class ChainLauncherTest(unittest.TestCase):
               BROKEN_FOREMAN)
         out = os.path.join(d.name, "out")
         os.makedirs(out)
-        launch = screen_driver.chain_launcher(d.name, "yubaba/q", "t1", [],
-                                              ["true"])
+        launch = screen_driver.chain_launcher(
+            d.name, "yubaba/q", "t1", [], ["true"],
+            deferred_dir=os.path.join(d.name, "deferred"))
         self.assertEqual(launch("s01", "/t", out, "/p"), "failed")
 
 

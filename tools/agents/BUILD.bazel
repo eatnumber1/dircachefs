@@ -918,6 +918,7 @@ py_library(
     name = "screen_driver_lib",
     srcs = ["screen_driver.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":deferred_launch_lib"],
 )
 
 py_binary(

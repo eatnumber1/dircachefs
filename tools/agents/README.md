@@ -5836,7 +5836,10 @@ foreman runs `screen_driver.py --resume RUNS/TAG.chain.json` as its
 the tag's real, clean and unsure units into `RUNS/TAG-clean-SLICE/`, and
 asks `slice_score --stop-now`. A stop, or no answer, ends the chain;
 otherwise it queues the next unit. A full pool defers the launch (foreman
-exits 4) and keeps the unit's tree until it runs. A deferred launch that
+exits 4) and keeps the unit's tree until it runs. While another launch
+waits deferred on the entry's pool, the driver writes the unit's deferred
+launch itself, behind it, without running foreman: a pool that freed
+between two sweeps would otherwise admit the unit first. A deferred launch that
 ends without starting runs the same resume: the unit has no `run.log`, so
 it is kept as `UNIT.launch-fail-N` and the chain stops. One unit at a time
 is the point: `deferred_launch.py` starts records oldest first, so a queue

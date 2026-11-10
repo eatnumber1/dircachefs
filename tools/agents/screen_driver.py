@@ -27,6 +27,11 @@ import tarfile
 import tempfile
 import time
 
+# As foreman.py does: run as a script with -I, the directory is not on
+# sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import deferred_launch  # noqa: E402
+
 LEDGER = "docs/plan/review-findings.tsv"
 VERDICT = re.compile(r"VERDICT\W{0,20}(MERGE|FIX|BLOCK)")
 # What a refused launch leaves in foreman's run.log or summary.md.
@@ -831,26 +836,44 @@ def foreman_launcher(tools, entry, tag, flags):
     return launch
 
 
-def chain_launcher(tools, entry, tag, flags, wake_cmd):
+def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
     """Launches foreman on a unit's tree for a chain, without waiting.
 
     The unit's foreman runs `wake_cmd` when it ends, and so does a deferred
     launch that ends without starting (foreman's --notify defaults to
     --wake-cmd). foreman exits 4 when it defers the launch until the pool
-    has room (tools/agents/README.md, "deferred_launch.py").
+    has room (tools/agents/README.md, "deferred_launch.py"). While another
+    launch is deferred on the entry's pool, the unit is deferred behind it
+    without asking foreman: a pool that frees between two sweeps would
+    otherwise admit the unit ahead of the launch that waited. The record
+    is foreman's (deferred_launch.defer), and the sweep runs it with
+    --detach.
     Returns "started", "deferred" or "failed".
     """
     foreman = os.path.join(tools, "tools", "agents", "foreman.py")
     extra = ["--min-weekly-pct", "0"] if entry.startswith("agy/") else []
+    if deferred_dir is None:
+        deferred_dir = os.path.expanduser(deferred_launch.DEFAULT_DIR)
+    pools = deferred_launch.providers_of([entry])
 
     def launch(unit, tree, out, prompt):
+        argv = [sys.executable, "-I", foreman, f"knuth-{tag}-{unit}", tree,
+                prompt, "--single", "--read-only", *flags, *extra,
+                "--parent", "F158", "--out", out,
+                "--wake-cmd", shlex.join(wake_cmd)]
+        ahead = [rec["id"] for rec in deferred_launch.load(deferred_dir)
+                 if set(rec.get("pools", ())) & set(pools)]
+        if ahead:
+            why = f"behind the deferred launches {', '.join(ahead)}"
+            ident = deferred_launch.defer(
+                deferred_dir, argv, os.getcwd(), [entry], why, wake_cmd,
+                int(time.time()), environ=os.environ)
+            _write(os.path.join(out, "launch.log"),
+                   f"screen_driver: deferred as {ident}: {why}\n".encode())
+            return "deferred"
         res = subprocess.run(
-            [sys.executable, "-I", foreman, f"knuth-{tag}-{unit}", tree,
-             prompt, "--single", "--read-only", *flags, *extra,
-             "--parent", "F158", "--out", out, "--detach",
-             "--wake-cmd", shlex.join(wake_cmd)],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True,
-            check=False)
+            argv + ["--detach"], stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, check=False)
         _write(os.path.join(out, "launch.log"),
                (res.stdout + res.stderr).encode())
         if re.search(r"launched (\d+);", res.stdout + res.stderr):
