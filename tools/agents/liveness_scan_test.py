@@ -56,8 +56,9 @@ class Fixture(unittest.TestCase):
 
     def foreman(self, name="foreman-9", mode=None, unread=(), marked=(),
                 events=({"type": "result"},), log=(), turns_newer=True,
-                lane="/l", unread_at=4000):
-        """A session of NAME; returns its STATE path."""
+                lane="/l", unread_at=4000, text=""):
+        """A session of NAME with unread messages of TEXT; returns its
+        STATE path."""
         state = os.path.join(self.dir, name + ".session.json")
         data = {"lane": lane, "model": "m", "backend": "claude",
                 "session": "S1"}
@@ -68,9 +69,10 @@ class Fixture(unittest.TestCase):
         inbox = state + ".inbox"
         os.makedirs(inbox, exist_ok=True)
         for n in list(unread) + list(marked):
-            name = os.path.join(inbox, "%020d" % n)
-            open(name, "w", encoding="utf-8").close()
-            os.utime(name, (unread_at,) * 2)
+            path = os.path.join(inbox, "%020d" % n)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            os.utime(path, (unread_at,) * 2)
         with open(state + ".mark", "w", encoding="utf-8") as f:
             f.write(" ".join("%020d" % n for n in marked))
         with open(state + ".turns.jsonl", "w", encoding="utf-8") as f:
@@ -86,9 +88,10 @@ class Fixture(unittest.TestCase):
                  (newer if turns_newer else older,) * 2)
         return state
 
-    def evaluate(self, procs, locks=(), mtime=MAIN_MTIME, now=NOW, code=""):
+    def evaluate(self, procs, locks=(), mtime=MAIN_MTIME, now=NOW, code="",
+                 stalled=frozenset()):
         return scan.evaluate(scan.read_foremen(self.dir), procs, locks,
-                             scan.MainInfo(MAIN, mtime, code), now)
+                             scan.MainInfo(MAIN, mtime, code), now, stalled)
 
     def found(self, procs, predicate, **kw):
         return [f for f in self.evaluate(procs, **kw)
@@ -441,11 +444,12 @@ class ScanTest(Fixture):
         self.ledger = os.path.join(self.dir, "ledger.json")
         self.log = os.path.join(self.dir, "scan.log")
 
-    def run_scan(self, procs, locks=(), now=NOW):
+    def run_scan(self, procs, locks=(), now=NOW, send=None, **kw):
         return scan.scan(self.dir, procs, locks,
                          scan.MainInfo(MAIN, MAIN_MTIME), self.ledger,
-                         self.log, LAMPORT, now=now,
-                         send=lambda to, text: self.sent.append((to, text)),
+                         self.log, LAMPORT, now=now, **kw,
+                         send=send or (
+                             lambda to, text: self.sent.append((to, text))),
                          kill=self.killed.append)
 
     def test_report_goes_to_the_owner_once_and_p1_is_killed_once(self):

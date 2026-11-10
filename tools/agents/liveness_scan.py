@@ -331,7 +331,7 @@ def gate_wait(foreman, drainer_owner, procs, locks):
                    evidence, None)
 
 
-def evaluate(foremen, procs, locks, main_info, now):
+def evaluate(foremen, procs, locks, main_info, now, stalled=frozenset()):
     """The findings of one scan: at most one per foreman and predicate."""
     all_drainers = {f.name: drainers_of(f, procs) for f in foremen}
     drainer_owner = {d.pid: name for name, ds in all_drainers.items()
@@ -420,7 +420,7 @@ def resolve(value):
 
 
 def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
-         send, kill, now=time.time):
+         send, kill, now=time.time, stalled=(), waiting_path=None):
     """One scan under an exclusive flock of the ledger. PROCS, LOCKS,
     MAIN_INFO and NOW (epoch seconds) are data or callables that read them,
     called under the lock (the model's observe-after-lock)."""
