@@ -1,20 +1,32 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/time_convert.h"
 
+#include <cstdint>
 #include <ctime>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 
 namespace dcfs {
+namespace {
+constexpr int64_t kNanosPerSecond = 1000000000;
+}  // namespace
 
-absl::StatusOr<absl::Time> FromTimespec(const struct timespec &) {
-  return absl::UnimplementedError("FromTimespec");
+absl::StatusOr<absl::Time> FromTimespec(const struct timespec &ts) {
+  if (ts.tv_nsec < 0 || ts.tv_nsec >= kNanosPerSecond) {
+    return absl::InvalidArgumentError(
+        absl::StrFormat("tv_nsec %d is not in [0, 1e9)", ts.tv_nsec));
+  }
+  return absl::FromUnixSeconds(ts.tv_sec) + absl::Nanoseconds(ts.tv_nsec);
 }
 
-absl::StatusOr<struct timespec> TimespecFromTime(absl::Time) {
-  return absl::UnimplementedError("TimespecFromTime");
+absl::StatusOr<struct timespec> TimespecFromTime(absl::Time time) {
+  if (time == absl::InfinitePast() || time == absl::InfiniteFuture()) {
+    return absl::InvalidArgumentError("an infinite time has no timespec");
+  }
+  return absl::ToTimespec(time);
 }
 
 }  // namespace dcfs

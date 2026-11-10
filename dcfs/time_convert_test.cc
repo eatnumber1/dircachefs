@@ -21,9 +21,14 @@ using ::absl_testing::StatusIs;
 
 constexpr int64_t kMinSec = std::numeric_limits<int64_t>::min();
 constexpr int64_t kMaxSec = std::numeric_limits<int64_t>::max();
-constexpr long kMaxNsec = 999999999;
+using Nsec = decltype(timespec::tv_nsec);
+constexpr Nsec kMaxNsec = 999999999;
+constexpr Nsec kBillion = 1000000000;
+constexpr int64_t kSomeSec = 1700000000;
+constexpr Nsec kSomeNsec = 123456789;
+constexpr Nsec kOtherNsec = 987654321;
 
-struct timespec Ts(int64_t sec, long nsec) {
+struct timespec Ts(int64_t sec, Nsec nsec) {
   return timespec{.tv_sec = static_cast<time_t>(sec), .tv_nsec = nsec};
 }
 
@@ -35,11 +40,11 @@ std::vector<struct timespec> ValidTimespecs() {
           Ts(0, 1),
           Ts(1, 0),
           Ts(1, kMaxNsec),
-          Ts(1700000000, 123456789),
+          Ts(kSomeSec, kSomeNsec),
           Ts(-1, 0),
           Ts(-1, kMaxNsec),
           Ts(-1, 1),
-          Ts(-1700000000, 987654321),
+          Ts(-kSomeSec, kOtherNsec),
           Ts(kMinSec, 0),
           Ts(kMinSec, 1),
           Ts(kMinSec, kMaxNsec),
@@ -70,11 +75,11 @@ TEST(TimeConvertTest, DistinctTimespecsGiveDistinctTimesInOrder) {
       absl::StatusOr<absl::Time> b = FromTimespec(all[j]);
       ASSERT_THAT(a, IsOk());
       ASSERT_THAT(b, IsOk());
-      const bool same = all[i].tv_sec == all[j].tv_sec &&
-                        all[i].tv_nsec == all[j].tv_nsec;
-      const bool less = all[i].tv_sec < all[j].tv_sec ||
-                        (all[i].tv_sec == all[j].tv_sec &&
-                         all[i].tv_nsec < all[j].tv_nsec);
+      bool same =
+          all[i].tv_sec == all[j].tv_sec && all[i].tv_nsec == all[j].tv_nsec;
+      bool less =
+          all[i].tv_sec < all[j].tv_sec ||
+          (all[i].tv_sec == all[j].tv_sec && all[i].tv_nsec < all[j].tv_nsec);
       EXPECT_EQ(*a == *b, same) << i << " " << j;
       EXPECT_EQ(*a < *b, less) << i << " " << j;
     }
@@ -82,9 +87,9 @@ TEST(TimeConvertTest, DistinctTimespecsGiveDistinctTimesInOrder) {
 }
 
 TEST(TimeConvertTest, ANanosecondOutsideZeroToABillionIsRefused) {
-  for (long bad : {-1L, 1000000000L, std::numeric_limits<long>::max()}) {
+  for (Nsec bad : {Nsec{-1}, kBillion, std::numeric_limits<Nsec>::max()}) {
     SCOPED_TRACE(bad);
-    EXPECT_THAT(FromTimespec(Ts(5, bad)),
+    EXPECT_THAT(FromTimespec(Ts(kSomeSec, bad)),
                 StatusIs(absl::StatusCode::kInvalidArgument));
   }
 }
@@ -98,14 +103,16 @@ TEST(TimeConvertTest, TheInfiniteTimesHaveNoTimespec) {
 
 TEST(TimeConvertTest, ATimeFinerThanANanosecondIsFlooredToTheNanosecond) {
   // absl::Time counts quarter-nanosecond ticks.
-  const absl::Time epoch = absl::UnixEpoch();
-  absl::StatusOr<struct timespec> up =
-      TimespecFromTime(epoch + absl::Nanoseconds(3) + absl::Nanoseconds(0.75));
+  constexpr Nsec kWholeNs = 3;
+  constexpr int64_t kTicksPerNs = 4;
+  absl::Duration quarter = absl::Nanoseconds(1) / kTicksPerNs;
+  absl::Time epoch = absl::UnixEpoch();
+  absl::StatusOr<struct timespec> up = TimespecFromTime(
+      epoch + absl::Nanoseconds(kWholeNs) + quarter * kWholeNs);
   ASSERT_THAT(up, IsOk());
   EXPECT_EQ(up->tv_sec, 0);
-  EXPECT_EQ(up->tv_nsec, 3);
-  absl::StatusOr<struct timespec> before =
-      TimespecFromTime(epoch - absl::Nanoseconds(0.25));
+  EXPECT_EQ(up->tv_nsec, kWholeNs);
+  absl::StatusOr<struct timespec> before = TimespecFromTime(epoch - quarter);
   ASSERT_THAT(before, IsOk());
   EXPECT_EQ(before->tv_sec, -1);
   EXPECT_EQ(before->tv_nsec, kMaxNsec);

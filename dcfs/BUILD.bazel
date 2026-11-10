@@ -1376,6 +1376,7 @@ cc_library(
     deps = [
       "@absl//absl/status",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings:str_format",
       "@absl//absl/time",
     ],
 )
