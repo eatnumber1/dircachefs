@@ -1241,6 +1241,36 @@ class RouteGuardTest(unittest.TestCase):
             ["--backend", "opencode", "--model", model]), model)
 
 
+class ChainGuardsTest(unittest.TestCase):
+    """A chain leaves a reset-bound wait to foreman's admission."""
+
+    ENTRY = "cloudflare-workers-ai/@cf/z"
+
+    def guards(self, chain):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        agents = os.path.join(d.name, "tools", "agents")
+        write(os.path.join(agents, "model_chain.py"),
+              "print('  1. cloudflare-workers-ai/@cf/z [free] exhausted "
+              "cloudflare-workers-ai until 2026-11-11T00:00:00Z (x)')\n")
+        write(os.path.join(agents, "cloudflare_meter.py"),
+              "print('daily  100.0% used  resets 2026-11-11T00:00:00Z')\n")
+        args = screen_driver.parse_args(
+            ArgsTest.BASE[:0] + [self.ENTRY] + ArgsTest.BASE[1:]
+            + (["--chain", "--keys", "k"] if chain else []), {}, cwd=d.name)
+        return [g("s01") for g in screen_driver.production_guards(
+            self.ENTRY, d.name, d.name, args)]
+
+    def test_a_run_stops_on_the_mark_and_the_meter(self):
+        self.assertEqual(len([w for w in self.guards(False) if w]), 2)
+
+    def test_a_chain_leaves_both_to_admission(self):
+        # foreman's admission defers a marked entry and a Workers AI day at
+        # its ceiling; the sweep starts the unit once admission admits it
+        # (Main msg 603), so the chain waits rather than ends.
+        self.assertEqual([w for w in self.guards(True) if w], [])
+
+
 class HoldEntryTest(unittest.TestCase):
 
     def test_the_entry_is_marked_exhausted_until_the_reset(self):

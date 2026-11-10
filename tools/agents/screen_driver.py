@@ -904,12 +904,18 @@ DEEPSEEK_BALANCE = (
 
 
 def production_guards(entry, tools, top, args):
-    """The guards blind21.sh ran, for the entry's provider."""
+    """The guards blind21.sh ran, for the entry's provider.
+
+    A chain (--chain) leaves two of them to foreman's admission, which
+    defers the unit while the entry is marked exhausted or the Workers AI
+    day is at its ceiling; the sweep starts it once admission admits it
+    (Main msg 603). A run stops on them instead.
+    """
     agents = os.path.join(tools, "tools", "agents")
     py = [sys.executable, "-I"]
     provider = entry.split("/", 1)[0]
     guards = []
-    if provider != "agy":
+    if provider != "agy" and not args.chain:
         # agy's chain mark went stale on 2026-11-05 (Lamport msg 234);
         # its /usage is read directly below.
         guards.append(exhausted_guard(_command(
@@ -925,7 +931,7 @@ def production_guards(entry, tools, top, args):
                                    capture_output=True, text=True,
                                    check=False).stdout,
             args.balance_start, args.balance_cap))
-    if provider == "cloudflare-workers-ai":
+    if provider == "cloudflare-workers-ai" and not args.chain:
         guards.append(percent_guard("Cloudflare daily", _command(
             py + [os.path.join(agents, "cloudflare_meter.py")], 60),
             "daily", args.cf_stop_pct))
