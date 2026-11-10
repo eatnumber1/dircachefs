@@ -1319,7 +1319,7 @@ python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --prior
     [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
     [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON] \
     [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE] \
-    [--deciding] [--api-ledger FILE]
+    [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]]
 ```
 
 Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or
@@ -1338,6 +1338,37 @@ a deferred launch (below) for the first, exit 2 for the rest and under
 `--no-defer`. A pools file named by `--pools` or `$DCFS_POOLS` must exist: a
 missing one is no answer, not "no pools". Only the default file may be
 missing; the seed pools then stand.
+
+`--coordinator NAME` gives the job the class of that coordinator
+(`config/priority_classes.toml`, keyed by the efforts roster's names; a name in
+no list is class 3; Main, 2026-11-09, msgs 223 and 260). A class has a share of
+a paced pool's budget, `SHARES`: 100% for class 1 (tests and product
+correctness), 75% for class 2 (product tooling and quality machinery), 50% for
+class 3 (coordination and pools). Only a class 1 deciding job skips the burn
+check and the pace line (`hold_over_pace`); a class 2 or 3 deciding job obeys
+both, and the ceiling binds all. A table that cannot be read is no answer
+(exit 3). Without `--coordinator` a job has the whole budget and a deciding
+job its old exemption (a hand run). `foreman_session.py` passes the name of
+the coordinator it drains for, or `unknown` (class 3) when the roster does not
+name it; `foreman.py` passes the name of the coordinator in
+`DCFS_DISPATCHER_STATE` the same way and nothing without one. The class
+travels by priority inheritance (Main, 2026-11-10, msg 272): a deciding
+message takes the class of the coordinator it says it is from
+(`priority_class.sender_of`; the inbox has no authenticated sender), so a
+turn that reads Gray's GATE asks admission as Gray even in Hamming's turn
+(`foreman_session.turn_coordinator`), and the launches that turn starts carry
+`DCFS_COORDINATOR` into `foreman.py`'s ask and into a deferred launch's
+record. The sweeps go by class too, strictly and without aging (an aging step
+is a timer, and class 3 earns its place by unblocking class 1, which then
+inherits class 1): `dashboard_lanes.py sweep-deferred` starts the sweeps of
+the deferred coordinators class 1 first, the coordinator deferred first within
+a class (`since` in STATE.deferred, kept over later refusals; a deferral that
+says no time last), and `deferred_launch.py sweep` gives a pool's one start
+per sweep to the class 1 launch before an older class 3 one
+(`launcher_class`). The order changes which sweep starts first, by
+milliseconds, since admission does not see a turn it has admitted until the
+next reading; the priority is the shares. `priority_class.py` holds the
+table's reader and `SHARES`.
 
 ### deferred_launch.py: a full pool defers a launch, it does not refuse it
 
@@ -3170,10 +3201,11 @@ python3 -I tools/agents/foreman_session.py [--deciding] STATE [MESSAGE]
   further down a message do not count. A coordinator named in
   `config/coordinator_roles.toml` (`deciding`, by the efforts roster's name
   for its `foreman-N.session.json`; Hamming, whose whole traffic is reviews
-  and lands) asks as deciding for every turn: it passes the burn check, never
-  the ceiling. The ask also says `--turn warm` inside the coordinator's
-  cache lease and `--turn cold` otherwise: the lease is `STATE.lease`
-  (`{"since"}`), written when a cold turn is admitted and open for
+  and lands) asks as deciding for every turn (admission skips the burn check
+  of a deciding turn for a class 1 coordinator only). The ask also says
+  `--turn warm` inside the coordinator's cache lease and `--turn cold`
+  otherwise: the lease is `STATE.lease` (`{"since"}`), written when a cold
+  turn is admitted and open for
   `LEASE_SECONDS` (55 minutes, the one-hour cache less five), for a Claude
   coordinator only (no other backend is asked a turn or given a lease, since
   the cache and the measurement are Anthropic's). The lease is fixed: a warm

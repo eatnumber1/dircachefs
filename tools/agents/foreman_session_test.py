@@ -1016,6 +1016,90 @@ class InboxTest(unittest.TestCase):
 
         self.assertNotIn("--deciding", self.asked()[0])
 
+    def test_a_turn_asks_admission_as_the_coordinator_the_roster_names(self):
+        for state_name, want in (("foreman-26.session.json", "hamming"),
+                                 ("foreman-14.session.json", "church")):
+            files = self.role_environment(state_name)
+            name = foreman_session.queue(files, "status of lane-3")
+            foreman_session.admission_refusal(
+                files, {"backend": "claude"}, [name], self.environ)
+
+            asked = self.asked()[-1]
+
+            self.assertEqual(asked[asked.index("--coordinator") + 1], want)
+
+    def queue_as(self, files, *texts):
+        return [foreman_session.queue(files, text) for text in texts]
+
+    def test_a_class_1_senders_deciding_message_makes_the_turn_class_1(self):
+        # Priority inheritance (Main, 2026-11-10, msg 272): Gray's GATE runs
+        # as Gray in Hamming's turn; Hamming (class 3) keeps Hamming's class
+        # for messages that are not deciding or come from no better class.
+        files = self.role_environment()
+        for texts, want in (
+                (["[deciding] Gray (durability): GATE for lane-3"], "gray"),
+                (["Gray (durability): status of lane-3"], "hamming"),
+                (["[deciding] Lamport (observability): GATE for lane-3"],
+                 "hamming"),
+                (["[deciding] Hopper (tooling): GATE for lane-3"], "hopper"),
+                (["[deciding] Hopper (tooling): GATE for lane-3",
+                  "[deciding] Gray (durability): GATE for lane-4"], "gray"),
+                (["[deciding] Nobody: GATE for lane-3"], "hamming")):
+            names = self.queue_as(files, *texts)
+
+            self.assertEqual(
+                foreman_session.turn_coordinator(files, names), want, texts)
+
+    def test_the_admission_ask_names_the_inherited_coordinator(self):
+        files = self.role_environment()
+        names = self.queue_as(
+            files, "[deciding] Gray (durability): GATE for lane-3")
+
+        foreman_session.admission_refusal(
+            files, {"backend": "claude"}, names, self.environ)
+
+        asked = self.asked()[-1]
+        self.assertEqual(asked[asked.index("--coordinator") + 1], "gray")
+
+    def test_a_coordinator_the_roster_cannot_name_asks_as_unknown(self):
+        files = self.role_environment("hamming.json")
+        name = foreman_session.queue(files, "status of lane-3")
+
+        foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], self.environ)
+
+        asked = self.asked()[0]
+        self.assertEqual(asked[asked.index("--coordinator") + 1], "unknown")
+
+    def test_a_second_deferral_keeps_the_time_of_the_first(self):
+        files = foreman_session.Files(os.path.join(self.root, "d.json"))
+        with unittest.mock.patch.object(foreman_session.time, "time",
+                                        return_value=1000.0):
+            foreman_session.defer(files, "first", set(), set(), set())
+        with unittest.mock.patch.object(foreman_session.time, "time",
+                                        return_value=5000.0):
+            foreman_session.defer(files, "second", set(), set(), set())
+
+        with open(files.deferred, encoding="utf-8") as f:
+            deferred = json.load(f)
+
+        self.assertEqual(deferred["reason"], "second")
+        self.assertEqual(deferred["at"], 5000.0)
+        self.assertEqual(deferred["since"], 1000.0)
+
+    def test_a_deferral_after_an_admitted_turn_starts_a_new_since(self):
+        files = foreman_session.Files(os.path.join(self.root, "d.json"))
+        with unittest.mock.patch.object(foreman_session.time, "time",
+                                        return_value=1000.0):
+            foreman_session.defer(files, "first", set(), set(), set())
+        os.unlink(files.deferred)
+        with unittest.mock.patch.object(foreman_session.time, "time",
+                                        return_value=5000.0):
+            foreman_session.defer(files, "again", set(), set(), set())
+
+        with open(files.deferred, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["since"], 5000.0)
+
     def test_a_state_file_with_no_foreman_number_is_not_deciding_by_role(
             self):
         files = self.role_environment("hamming.json")

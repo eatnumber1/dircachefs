@@ -10463,6 +10463,32 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(call[3:5], ["--priority", "1"])
         self.assertIn("--deciding", call)
 
+    def test_a_job_asks_admission_as_the_coordinator_that_launched_it(self):
+        for state, want in (("/s/foreman-13.session.json", "knuth"),
+                            ("/s/foreman-99.session.json", "unknown")):
+            self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
+                        env={"DCFS_DISPATCHER_STATE": state})
+
+            call = self._admission_calls()[-1]
+
+            self.assertEqual(call[call.index("--coordinator") + 1], want)
+
+    def test_a_job_asks_admission_as_the_coordinator_its_turn_inherited(self):
+        self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
+                    env={"DCFS_DISPATCHER_STATE":
+                         "/s/foreman-26.session.json",
+                         "DCFS_COORDINATOR": "gray"})
+
+        call, = self._admission_calls()
+
+        self.assertEqual(call[call.index("--coordinator") + 1], "gray")
+
+    def test_a_job_with_no_coordinator_is_not_given_one(self):
+        self._gated(reserve_entry(10.0), admission_cmd=self._admission(0))
+
+        call, = self._admission_calls()
+        self.assertNotIn("--coordinator", call)
+
     def test_a_job_that_is_not_a_deciding_review_is_not_told_so(self):
         self._gated(reserve_entry(10.0), admission_cmd=self._admission(0))
 

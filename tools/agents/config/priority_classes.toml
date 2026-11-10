@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# The class of each coordinator (admission.py check --coordinator NAME):
+# class 1 gets the whole pace budget of a pool and a deciding job of its own
+# skips the burn check; class 2 gets 75% of the budget and class 3 50%, and
+# a deciding job of either obeys the burn check; the ceiling binds all three.
+# Names are the efforts roster's (docs/plan/efforts/README.md), lower-cased on
+# reading; a name in no list is class 3.
+#
+# Source: Main, 2026-11-09 (msg 223: shares 100/75/50 and the sweep order;
+# msg 260: the burn exemption is a property of the class), on Main's reading
+# of docs/rules/process/tests-and-tooling-first.md: tests and product
+# correctness first, then the product's tooling and quality machinery, then
+# coordination and pools. Main moves a sub-foreman between lists when its work
+# turns to features; a feature step of russ's goes to class 3 when russ says so.
+
+# Tests and product correctness.
+class1 = ["Hoare", "McKeeman", "Knuth", "Brooks", "Liskov", "Gray",
+          "Saltzer", "Ritchie"]
+# Product tooling and quality machinery.
+class2 = ["Hopper", "Backus", "Church", "Fagan", "Dijkstra", "Floyd",
+          "Milner"]
+# Coordination and pools.
+class3 = ["Lamport", "Toueg", "Corbato", "Erlang", "Kleinrock", "Hamming"]

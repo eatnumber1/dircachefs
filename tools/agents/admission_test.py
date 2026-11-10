@@ -335,6 +335,139 @@ class PaceLineTest(unittest.TestCase):
         self.assertTrue(decision.admitted)
 
 
+class PriorityClassTest(unittest.TestCase):
+    """The class of the coordinator that asks (Main, 2026-11-09, msgs 223
+    and 260): a budget share of 100%, 75% and 50% for classes 1, 2 and 3, and
+    a deciding job skips the burn check in class 1 only; the ceiling binds
+    all. No class means the whole budget and a deciding job's exemption."""
+
+    # 48 hours to the reset at 47 used: a budget of exactly 1 point an hour.
+    HISTORY = [reading("Claude week", 1, 47.0),
+               reading("Claude week", 0, 47.0)]
+
+    def admit(self, cost, **job):
+        return admission.admit(
+            weekly(), self.HISTORY, dict({"priority": 3, "cost_rate": cost},
+                                         **job), [], [], NOW)
+
+    def test_the_shares_are_a_whole_three_quarters_and_a_half(self):
+        self.assertEqual(admission.SHARES, {1: 1.0, 2: 0.75, 3: 0.5})
+
+    def test_a_class_gets_its_share_of_the_budget(self):
+        # Cost 0.6: inside the 1.0 of class 1 and the 0.75 of class 2, not
+        # inside the 0.5 of class 3. Cost 0.9: class 1 only.
+        for cost, want in ((0.6, {1: True, 2: True, 3: False}),
+                           (0.9, {1: True, 2: False, 3: False})):
+            for cls, admitted in want.items():
+                decision = self.admit(cost, **{"class": cls})
+                self.assertEqual(decision.admitted, admitted, (cost, cls))
+
+    def test_the_refusal_names_the_share(self):
+        decision = self.admit(0.6, **{"class": 3})
+
+        self.assertIn("class 3", decision.reason)
+        self.assertIn("50%", decision.reason)
+
+    def test_a_job_with_no_class_gets_the_whole_budget(self):
+        self.assertTrue(self.admit(0.9).admitted)
+        self.assertFalse(self.admit(1.1).admitted)
+
+    def test_a_deciding_job_skips_the_burn_check_in_class_1_only(self):
+        for cls, admitted in ((1, True), (2, False), (3, False)):
+            decision = self.admit(5.0, deciding=True, **{"class": cls})
+            self.assertEqual(decision.admitted, admitted, cls)
+
+    def test_a_deciding_job_with_no_class_still_skips_the_burn_check(self):
+        self.assertTrue(self.admit(5.0, deciding=True).admitted)
+
+    def test_a_deciding_job_of_class_2_fits_inside_its_share(self):
+        self.assertTrue(self.admit(0.7, deciding=True,
+                                   **{"class": 2}).admitted)
+
+    def test_the_ceiling_binds_every_class_of_deciding_job(self):
+        history = [reading("Claude week", 1, 95.0),
+                   reading("Claude week", 0, 95.0)]
+        for cls in (1, 2, 3):
+            decision = admission.admit(
+                weekly(), history, {"priority": 1, "cost_rate": 0.0,
+                                    "deciding": True, "class": cls},
+                [], [], NOW)
+            self.assertFalse(decision.admitted, cls)
+
+    def test_a_deciding_job_of_class_2_obeys_the_pace_line(self):
+        pool = weekly("Gemini week", hold_over_pace=True)
+        history = [reading("Gemini week", 1, 69.0),
+                   reading("Gemini week", 0, 69.0)]
+        for cls, admitted in ((1, True), (2, False)):
+            decision = admission.admit(
+                pool, history, {"priority": 1, "cost_rate": 0.0,
+                                "deciding": True, "class": cls},
+                [], [], NOW)
+            self.assertEqual(decision.admitted, admitted, cls)
+
+    def test_a_warm_turn_is_still_free_in_every_class(self):
+        for cls in (1, 2, 3):
+            self.assertTrue(self.admit(5.0, turn="warm",
+                                       **{"class": cls}).admitted, cls)
+
+    def test_a_class_is_looked_up_by_name_and_unknown_is_class_3(self):
+        table = {"knuth": 1, "hopper": 2}
+
+        self.assertEqual(admission.class_of("Knuth", table), 1)
+        self.assertEqual(admission.class_of("HOPPER", table), 2)
+        self.assertEqual(admission.class_of("Somebody", table), 3)
+
+    def test_the_shipped_table_gives_every_roster_row_a_class(self):
+        import tell
+        with open(tell.DEFAULT_EFFORTS, encoding="utf-8") as f:
+            roster = tell.foremen(f.read())
+        table = admission.read_classes(admission.DEFAULT_CLASSES)
+
+        self.assertGreaterEqual(len(roster), 21)
+        for name in roster:
+            self.assertIn(name, table, name)
+        self.assertEqual(table["knuth"], 1)
+        self.assertEqual(table["hopper"], 2)
+        self.assertEqual(table["erlang"], 3)
+        self.assertEqual(table["hamming"], 3)
+
+    def test_a_table_that_cannot_be_read_is_no_answer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "classes.toml")
+            with open(path, "w", encoding="utf-8") as out:
+                out.write("class1 = 7\n")
+
+            with self.assertRaises(admission.InputError):
+                admission.read_classes(path)
+            with self.assertRaises(admission.InputError):
+                admission.read_classes(os.path.join(tmp, "missing.toml"))
+
+    def test_main_judges_the_named_coordinator_by_its_class(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pools = os.path.join(tmp, "pools.toml")
+            history = os.path.join(tmp, "history.json")
+            with open(pools, "w", encoding="utf-8") as out:
+                out.write('[[pool]]\nname = "Claude week"\n'
+                          'kind = "weekly"\ntarget = 95\n'
+                          'providers = ["claude"]\n')
+            with open(history, "w", encoding="utf-8") as out:
+                json.dump(self.HISTORY, out)
+            argv = ["check", "--model", "claude", "--priority", "3",
+                    "--pools", pools, "--history", history,
+                    "--availability", os.path.join(tmp, "marks.json"),
+                    "--now", "2026-11-04T12:00:00Z", "--cost-rate", "5",
+                    "--deciding"]
+            for coordinator, status in (("Knuth", 0), ("Hopper", 1),
+                                        ("Hamming", 1), ("Nobody", 1)):
+                refused = io.StringIO()
+                self.assertEqual(
+                    admission.main(
+                        argv + ["--coordinator", coordinator],
+                        io.StringIO(), refused), status, coordinator)
+            self.assertEqual(
+                admission.main(argv, io.StringIO(), io.StringIO()), 0)
+
+
 class AdmitTest(unittest.TestCase):
 
     def admit(self, pool=None, history=None, job=None, running=(),

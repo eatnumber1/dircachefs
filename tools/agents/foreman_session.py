@@ -10,15 +10,16 @@ The first call needs lane and model. Later calls use the saved session,
 directory and model. Ending a turn is waiting; no completion marker is used.
 
 Before a turn starts, the drainer asks admission.py (F531) whether the
-coordinator's pool admits it: `check --model M --priority 3`, M being `claude`
-for a Claude coordinator, with `--deciding` when a message of the batch is
-deciding (is_deciding): it starts with "[deciding] " (a call with
-`--deciding` puts it there), or its first non-blank line starts, in any case,
-with one of DECIDING_FORMS (what the foremen send to ask for a land or a
-review), after an optional "Name (role): ", or has the word GATE there; or
-the coordinator is deciding by role (config/coordinator_roles.toml). A
-refused batch stays queued; the
-drainer writes STATE.deferred (the reason and the time), reports it once in
+coordinator's pool admits it: `check --model M --priority 3 --coordinator
+NAME`, M being `claude` for a Claude coordinator and NAME its roster name
+(its class sets its share of the budget, admission.py), with `--deciding`
+when a message of the batch is deciding (is_deciding): it starts with
+"[deciding] " (a call with `--deciding` puts it there), or its first
+non-blank line starts, in any case, with one of DECIDING_FORMS (what the
+foremen send to ask for a land or a review), after an optional "Name
+(role): ", or has the word GATE there; or the coordinator is deciding by role
+(config/coordinator_roles.toml). A refused batch stays queued; the drainer
+writes STATE.deferred (the reason and the time), reports it once in
 STATE.drain.log and ends. The next ask is a new message or a sweep (a call
 with no message), which `dashboard_lanes.py sweep-deferred` makes after each
 refresh. An admission that cannot answer refuses too. DCFS_ADMISSION_CMD
@@ -93,6 +94,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import foreman  # noqa: E402
 import liveness_scan  # noqa: E402
+import priority_class  # noqa: E402
 import tell  # noqa: E402
 import wake_orchestrator  # noqa: E402
 
@@ -120,7 +122,8 @@ SENDER_PREFIX = re.compile(r"^[A-Za-z][A-Za-z-]*(?: \([^)]*\))?:\s*")
 # "GATE" as a word, in capitals, anywhere in the first line.
 GATE_WORD = re.compile(r"\bGATE\b")
 # The coordinators that are deciding by role, and where: a coordinator named
-# there always passes the burn check, never the ceiling (Main, 2026-11-09).
+# there asks as deciding (Main, 2026-11-09); admission skips the burn check of
+# a deciding turn only for a class 1 coordinator (msg 260).
 DEFAULT_ROLES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "config",
     "coordinator_roles.toml")
@@ -132,6 +135,7 @@ DEFAULT_EFFORTS = tell.DEFAULT_EFFORTS
 # expiry, so the bound is named; the transcripts check it (docs/plan/notes/
 # cache-gaps-2026-11-09.md: 1-2% of tokens written under an hour, 92% over).
 LEASE_SECONDS = 55 * 60
+UNKNOWN_COORDINATOR = tell.UNKNOWN_COORDINATOR
 # The command that judges a turn; DCFS_ADMISSION_CMD overrides it.
 DEFAULT_ADMISSION = shlex.join([
     sys.executable, "-I",
@@ -844,6 +848,11 @@ def is_deciding(text):
         DECIDING_FORMS) or line.lower().startswith(DECIDING_FORMS)
 
 
+def coordinator_name(state_path, efforts=None):
+    """tell.coordinator_name, over this module's roster (DEFAULT_EFFORTS)."""
+    return tell.coordinator_name(state_path, efforts or DEFAULT_EFFORTS)
+
+
 def deciding_by_role(state_path, roles=None, efforts=None):
     """Whether the coordinator whose session file is `state_path`
     (foreman-N.session.json) is named in the roles table as deciding: its
@@ -851,18 +860,37 @@ def deciding_by_role(state_path, roles=None, efforts=None):
     roster that cannot be read or parsed, a table with an entry that is not a
     name, or a state file with no foreman number, is not deciding: the role
     only widens what a coordinator may do."""
-    match = re.match(r"foreman-(\d+)\.", os.path.basename(state_path))
-    if not match:
+    name = coordinator_name(state_path, efforts)
+    if name is None:
         return False
     try:
         with open(roles or DEFAULT_ROLES, "rb") as f:
             deciding = {n.lower() for n in tomllib.load(f).get("deciding", [])}
-        with open(efforts or DEFAULT_EFFORTS, encoding="utf-8") as f:
-            names = tell.foremen(f.read())
     except (OSError, ValueError, AttributeError, TypeError):
         return False
-    return any(deciding_name in deciding and number == int(match.group(1))
-               for deciding_name, number in names.items())
+    return name in deciding
+
+
+def turn_coordinator(files, names):
+    """The lower-case name a turn that reads `names` runs as: the
+    coordinator of `files`, or, by priority inheritance (Main, 2026-11-10,
+    msg 272), the sender of a deciding message whose class is better than
+    its own. A table that cannot be read inherits nothing."""
+    own = coordinator_name(files.state) or UNKNOWN_COORDINATOR
+    try:
+        table = priority_class.read_classes(priority_class.DEFAULT_CLASSES)
+    except (OSError, ValueError):
+        return own
+    best, best_class = own, priority_class.class_of(own, table)
+    for name in names:
+        with open(os.path.join(files.inbox, name), encoding="utf-8",
+                  errors="surrogateescape") as f:
+            head = head_of(f)
+        sender = priority_class.sender_of(head)
+        if (sender in table and is_deciding(head)
+                and table[sender] < best_class):
+            best, best_class = sender, table[sender]
+    return best
 
 
 def admission_refusal(files, state, names, environ):
@@ -880,7 +908,8 @@ def admission_refusal(files, state, names, environ):
     model = ("claude" if state.get("backend") == "claude"
              else state.get("model") or "")
     cmd = shlex.split(environ.get("DCFS_ADMISSION_CMD") or DEFAULT_ADMISSION)
-    cmd += ["check", "--model", model, "--priority", "3"]
+    cmd += ["check", "--model", model, "--priority", "3", "--coordinator",
+            turn_coordinator(files, names)]
     if deciding:
         cmd.append("--deciding")
     # The lease is Anthropic's one-hour cache, measured on Claude transcripts:
@@ -920,9 +949,22 @@ def lease_is_open(files):
 def defer(files, reason, keys, unread, reported):
     """Leaves the batch queued with STATE.deferred naming the reason: the
     drainer ends, and the next try is a new message or a sweep (the model's
-    Defer). The reason goes to STATE.drain.log once per drainer (`reported`)."""
+    Defer). The reason goes to STATE.drain.log once per drainer (`reported`).
+    `at` is the time of this refusal; `since` is the time of the first of an
+    unbroken run of them, kept over later refusals (the file goes when a turn
+    is admitted), which is what the sweep orders coordinators of a class by."""
+    now = time.time()
+    since = now
+    try:
+        with open(files.deferred, encoding="utf-8") as f:
+            earlier = json.load(f).get("since")
+        if isinstance(earlier, (int, float)) and not isinstance(
+                earlier, bool) and earlier <= now:
+            since = earlier
+    except (OSError, ValueError, AttributeError):
+        pass
     write_durably(files.deferred, json.dumps(
-        {"reason": reason, "at": time.time()}) + "\n")
+        {"reason": reason, "at": now, "since": since}) + "\n")
     unread |= keys
     report(f"deferred: {reason}; the messages stay queued until admission "
            "admits the turn", reported)
@@ -998,7 +1040,9 @@ def run_batch(files, environ, bins, names, legacy, repeated, unread,
     with open(files.state, encoding="utf-8") as f:
         state = json.load(f)
     backend = state.setdefault("backend", "opencode")
-    turn = Turn(files, state, environ, bins)
+    # The runs the turn starts ask admission as the coordinator it runs as.
+    turn = Turn(files, state, dict(
+        environ, DCFS_COORDINATOR=turn_coordinator(files, names)), bins)
     if "session" not in state:
         # The first turn only learns the session ID: the messages run after
         # the ID is saved and in the environment, so the runs they start can

@@ -6,7 +6,7 @@
         [--running PROVIDER_OR_MODEL ...]
         [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON]
         [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE]
-        [--deciding] [--api-ledger FILE]
+        [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]]
 
 With --model, a live model_chain mark on the model's provider, on the model
 or on its variant refuses the job, named or picked; the provider's
@@ -22,11 +22,16 @@ the burn over the last six hours plus the job's own expected rate fits the
 budget rate, (target - used) / hours to the reset, both in points an hour. A
 pool's `reserve`, in points, is taken off its target at the start of the week
 and shrinks to nothing at the reset (russ's reserve on the Claude week); a
-pool at or past that ceiling refuses every job, a deciding review included,
-which skips only the burn-rate refusal. A pool with
-`hold_over_pace = true` also refuses a job that is not a deciding review
+pool at or past that ceiling refuses every job, a deciding review included;
+a deciding review of class 1, or of no class, skips only the burn-rate
+refusal and the pace line. A pool with
+`hold_over_pace = true` also refuses a job that is not such a deciding review
 while it is above its pace line, the target by the share of the period gone,
-whatever the burn says (Gemini week). Without --cost-rate the job's rate is an
+whatever the burn says (Gemini week). With --coordinator the job has the class
+of that coordinator (config/priority_classes.toml, SHARES): a class has its
+share of a pool's budget, 100%, 75% or 50%, and only a class 1 deciding job
+skips the burn check and the pace line; the ceiling binds all. Without
+--cost-rate the job's rate is an
 estimate (cost_estimate): the points of the largest run of the pool in the
 last day, from the runs in --runs (pool_draws) at the points a token the
 meter showed, over the six hours of the burn; the refusal says
@@ -49,8 +54,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import api_credit  # noqa: E402
 import model_chain  # noqa: E402
+import priority_class  # noqa: E402
 
 DEFAULT_POOLS = "~/.config/dcfs/pools.toml"
+DEFAULT_CLASSES = priority_class.DEFAULT_CLASSES
+SHARES = priority_class.SHARES
+class_of = priority_class.class_of
 DEFAULT_RUNS = "~/.cache/dcfs/foreman-runs"
 DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
 PACED_KINDS = ("weekly", "monthly", "daily")
@@ -371,7 +380,8 @@ def budget_refusal(pool, history, job, now):
         return ("%s is at %.1f%%, at its ceiling of %.1f%% (the target "
                 "less the reserve): refused" % (name, latest["used_pct"],
                                                 ceiling))
-    if job.get("deciding"):
+    cls = job.get("class")
+    if job.get("deciding") and cls in (None, 1):
         return None
     if pool.get("hold_over_pace"):
         line = pace_line(pool, latest["resets"], now)
@@ -383,6 +393,8 @@ def budget_refusal(pool, history, job, now):
         # Inside the cache lease: the prefix is read, not written again.
         return None
     budget = budget_rate(latest["used_pct"], ceiling, latest["resets"], now)
+    share = SHARES.get(cls, 1.0)
+    budget *= share
     burn = burn_rate(history, name, now) or 0.0
     cost = job.get("cost_rate", 0.0)
     estimated = cost is None
@@ -390,18 +402,20 @@ def budget_refusal(pool, history, job, now):
         cost = cost_estimate(name, history, job.get("draws", ()), now,
                              job.get("turn"))
     if burn + cost > budget + 1e-9:
-        return ("%s budget is %.2f points an hour, the burn %.2f plus the "
+        return ("%s budget is %.2f points an hour%s, the burn %.2f plus the "
                 "job's %s%.2f does not fit"
-                % (name, budget, burn, "estimated " if estimated else "",
-                   cost))
+                % (name, budget, "" if cls is None else
+                   " (class %d: %d%% of the pool's)" % (cls, share * 100),
+                   burn, "estimated " if estimated else "", cost))
     return None
 
 
 def admit(pool, history, job, running, queued, now):
     """Whether `job` may start in `pool` now: a Decision."""
-    # A deciding review gates a landing and skips the burn-rate refusal (it
-    # waits for a concurrency limit and for a better priority like any job),
-    # but never the ceiling: the reserve is russ's.
+    # A deciding review of class 1 (or of no class) gates a landing and skips
+    # the burn-rate refusal (it waits for a concurrency limit and for a
+    # better priority like any job), but never the ceiling: the reserve is
+    # russ's. A deciding job of class 2 or 3 obeys the burn check.
     reason = (concurrency_refusal(pool, running)
               or priority_refusal(pool, job, queued)
               or budget_refusal(pool, history, job, now))
@@ -466,6 +480,16 @@ def read_history(path):
         if isinstance(error.__cause__, FileNotFoundError):
             return []
         raise
+
+
+def read_classes(path):
+    """priority_class.read_classes, an InputError where the table cannot be
+    read: a wrong table would otherwise give every coordinator the exemption
+    of class 1 or none of it."""
+    try:
+        return priority_class.read_classes(path)
+    except (OSError, ValueError, TypeError) as error:
+        raise InputError("priority classes", error) from error
 
 
 def read_json(path, what):
@@ -539,6 +563,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
                        "writes its prefix again)")
     check.add_argument("--deciding", action="store_true",
                        help="the job is a deciding review")
+    check.add_argument("--coordinator", default=None, metavar="NAME",
+                       help="the coordinator the job is for; its class "
+                       "(--classes) sets the share of the budget and whether "
+                       "a deciding job skips the burn check")
+    check.add_argument("--classes", default=DEFAULT_CLASSES)
     check.add_argument("--api-ledger", default=api_credit.LEDGER,
                        help="the Anthropic API credit ledger whose poison "
                        "marker bars api/ jobs")
@@ -547,6 +576,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         pools = read_pools(args.pools)
         history = read_history(args.history)
         queued = json.loads(args.queued)
+        cls = (class_of(args.coordinator, read_classes(args.classes))
+               if args.coordinator else None)
         if not (isinstance(queued, list) and all(
                 isinstance(q, dict) and isinstance(q.get("pool"), str)
                 and isinstance(q.get("priority"), (int, float))
@@ -562,7 +593,7 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
            else datetime.datetime.now(datetime.timezone.utc))
     job = {"priority": args.priority, "cost_rate": args.cost_rate,
            "queued_at": args.queued_at, "deciding": args.deciding,
-           "turn": args.turn}
+           "turn": args.turn, "class": cls}
     if args.cost_rate is None:
         job["draws"] = read_draws(expand(args.runs), now)
     running = list(args.running)

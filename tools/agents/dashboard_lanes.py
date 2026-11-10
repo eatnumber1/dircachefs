@@ -57,6 +57,10 @@ import tempfile
 import uuid
 import zoneinfo
 
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import priority_class  # noqa: E402
+
 # Lanes live in dircachefs/lanes/lane-N since step 25.88. The dashboard reads
 # recorded history, whose prompts still say the old dircachefs-lanes/lane-N,
 # so both spellings stay recognised.
@@ -1254,6 +1258,27 @@ def sweep_deferred_launches(env):
                          "%r\n" % (e,))
 
 
+def deferral_rank(state):
+    """(class, time, session file) of the coordinator whose session file is
+    `state` and has a STATE.deferred: class 1 first, then the coordinator
+    deferred first (`since`, kept over later refusals; the last refusal, `at`,
+    for a file without one). A deferral that says no time goes last of its
+    class (Main, 2026-11-09, msg 265)."""
+    when = float("inf")
+    try:
+        with open(state + ".deferred", encoding="utf-8") as f:
+            deferred = json.load(f)
+        for key in ("since", "at"):
+            value = deferred.get(key)
+            if isinstance(value, (int, float)) and not isinstance(
+                    value, bool):
+                when = value
+                break
+    except (OSError, ValueError, AttributeError):
+        pass
+    return (priority_class.state_class(state), when, state)
+
+
 def sweep_deferred(env):
     """Wakes the coordinators whose drainer deferred a batch (STATE.deferred,
     foreman_session.py) after a new Claude reading, or says that the reader
@@ -1264,8 +1289,9 @@ def sweep_deferred(env):
     once (a call of foreman_session.py with no message: its drainer asks
     admission again) and clears the notice. It runs after the refresh that
     folds the reading into the history admission reads. A deferred batch whose
-    session state file is gone (a retired coordinator) is left alone. It
-    also starts the sweep of the deferred launches (F750,
+    session state file is gone (a retired coordinator) is left alone. The
+    coordinators go in order of class, then of the time of the first deferral
+    (deferral_rank). It also starts the sweep of the deferred launches (F750,
     sweep_deferred_launches)."""
     sweep_deferred_launches(env)
     stalled = env.path("deferred_stalled.json")
@@ -1275,6 +1301,7 @@ def sweep_deferred(env):
                 env.state_dir, "*.session.json.deferred"))):
             if os.path.exists(name[:-len(".deferred")]):
                 states.append(name[:-len(".deferred")])
+        states.sort(key=deferral_rank)
     claude_read = claude_reader_works(env)
     if not states or claude_read:
         try:

@@ -101,6 +101,7 @@ import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
 import openrouter_meter as router  # noqa: E402
 import premerge  # noqa: E402
+import tell  # noqa: E402
 
 # Refuse to start only when the Gemini weekly pool is effectively empty (a
 # 429 mid-run hangs foreman). The pools are meant to be spent down, so
@@ -1856,7 +1857,10 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
     review's when it differs): the F430 pace and marks and the F494
     concurrency of their pools. This process and its parent are not counted
     as running jobs. A command that cannot run, does not answer in time, or
-    exits 0 without `admitted: ENTRY` is no answer, and refuses."""
+    exits 0 without `admitted: ENTRY` is no answer, and refuses. Under a
+    coordinator's session (DCFS_DISPATCHER_STATE) the check is made as that
+    coordinator: `--coordinator NAME`, `unknown` where the roster does not
+    name it."""
     for name in dict.fromkeys(e for e in entries if e):
         cmd = list(admission_cmd) + [
             "check", "--model", name, "--priority", str(priority),
@@ -1865,6 +1869,15 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
             "--exclude-pid", str(os.getppid())]
         if deciding:
             cmd.append("--deciding")
+        state = environ.get("DCFS_DISPATCHER_STATE")
+        if state:
+            # The class of the coordinator that launched the job sets its
+            # share of the budget (F833); a job nobody launched has none.
+            # The turn that started it may run as another coordinator, one
+            # whose deciding message it answers (DCFS_COORDINATOR).
+            cmd += ["--coordinator", environ.get("DCFS_COORDINATOR")
+                    or tell.coordinator_name(state)
+                    or tell.UNKNOWN_COORDINATOR]
         res, why = run_external(cmd, environ, "admission")
         if why:
             return why

@@ -117,6 +117,7 @@ py_library(
     srcs = ["dashboard_lanes.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":priority_class_lib"],
 )
 
 py_binary(
@@ -124,6 +125,7 @@ py_binary(
     srcs = ["dashboard_lanes.py"],
     main = "dashboard_lanes.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":priority_class_lib"],
 )
 
 py_test(
@@ -131,7 +133,8 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["dashboard_lanes_test.py"],
-    data = glob(["testdata/*"]),
+    # The sweep goes by the class of the coordinator the roster names.
+    data = glob(["testdata/*"]) + ["//:docs/plan/efforts/README.md"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":console_balance_lib",
@@ -164,6 +167,7 @@ py_library(
         "cloudflare_meter.py",
         "codex_meter.py",
         "config/coordinator_roles.toml",
+        "config/priority_classes.toml",
         "console_balance.py",
         "cost_data.py",
         "cost_model.py",
@@ -184,8 +188,10 @@ py_library(
         "pool_draws.py",
         "pool_price.py",
         "premerge.py",
+        "priority_class.py",
         "quota_share.py",
         "review_findings.py",
+        "tell.py",
         "wake_orchestrator.py",
     ],
     imports = ["."],
@@ -221,6 +227,7 @@ py_test(
     timeout = "long",
     srcs = ["foreman_test.py"],
     data = glob(["testdata/*"]) + [
+        "//:docs/plan/efforts/README.md",
         "foreman_opencode.cc",
         "//:.claude/settings.json",
         "//:.opencode/opencode.jsonc",
@@ -315,7 +322,10 @@ py_library(
     srcs = ["deferred_launch.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":model_chain_lib"],
+    deps = [
+        ":model_chain_lib",
+        ":priority_class_lib",
+    ],
 )
 
 # The host acceptance check of the sweeps (F824): opt-in, never in a test run.
@@ -341,8 +351,29 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["deferred_launch_test.py"],
+    data = ["//:docs/plan/efforts/README.md"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":deferred_launch_lib"],
+)
+
+# The class of a coordinator (F833): its share of a pool's budget and the
+# order of the sweeps. See README.md in this directory ("admission").
+py_library(
+    name = "priority_class_lib",
+    srcs = ["priority_class.py"],
+    data = ["config/priority_classes.toml"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":tell_lib"],
+)
+
+py_test(
+    name = "priority_class_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["priority_class_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":priority_class_lib"],
 )
 
 # A foreman's name to its inbox (F522): tell.py NAME MESSAGE queues through
@@ -1558,6 +1589,7 @@ py_library(
         ":api_credit_lib",
         ":model_chain_lib",
         ":pool_draws_lib",
+        ":priority_class_lib",
     ],
 )
 
@@ -1578,8 +1610,13 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["admission_test.py"],
+    # The class table names every foreman of the efforts roster.
+    data = ["//:docs/plan/efforts/README.md"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":admission_lib"],
+    deps = [
+        ":admission_lib",
+        ":tell_lib",
+    ],
 )
 
 py_test(

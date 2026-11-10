@@ -45,6 +45,28 @@ def foremen(text):
     return found
 
 
+# The name admission is given for a coordinator the roster does not name: it
+# is in no class list, so class 3.
+UNKNOWN_COORDINATOR = "unknown"
+
+
+def coordinator_name(state_path, efforts=None):
+    """The lower-case name the efforts roster gives the coordinator whose
+    session file is `state_path` (foreman-N.session.json), or None: a file
+    with no foreman number, a roster that cannot be read or one with no row
+    for N."""
+    match = re.match(r"foreman-(\d+)\.", os.path.basename(state_path))
+    if not match:
+        return None
+    try:
+        with open(efforts or DEFAULT_EFFORTS, encoding="utf-8") as f:
+            names = foremen(f.read())
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+    return next((name for name, number in names.items()
+                 if number == int(match.group(1))), None)
+
+
 def interactive(state):
     """Whether the session file marks a live session of russ's
     (`"mode": "interactive"`): a message queued for it

@@ -38,6 +38,7 @@ import time
 # python3 -I does not put the script's directory on sys.path, and the sweep
 # imports model_chain.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import priority_class  # noqa: E402
 
 DEFAULT_DIR = "~/.cache/dcfs/deferred-launches"
 EXIT_DEFERRED = 4
@@ -50,7 +51,8 @@ EXIT_DEFERRED = 4
 CLAIM_SECONDS = 600
 # The environment of the launcher that a re-run needs, so that its end wakes
 # the launcher and not the sweep's own unit.
-LAUNCHER_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER")
+LAUNCHER_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER",
+                "DCFS_COORDINATOR")
 
 
 def directory(path):
@@ -132,8 +134,27 @@ def update_reason(dir_, ident, reason, now):
     return False
 
 
+def launcher_class(rec):
+    """The class (priority_class) a launch runs as: that of the coordinator
+    named by the record's DCFS_COORDINATOR (the one its turn inherited), or
+    of the one whose session file DCFS_DISPATCHER_STATE names. 3 without
+    either."""
+    env = rec.get("env") or {}
+    try:
+        table = priority_class.read_classes(priority_class.DEFAULT_CLASSES)
+    except (OSError, ValueError):
+        return priority_class.UNKNOWN_CLASS
+    if env.get("DCFS_COORDINATOR"):
+        return priority_class.class_of(env["DCFS_COORDINATOR"], table)
+    if env.get("DCFS_DISPATCHER_STATE"):
+        return priority_class.state_class(env["DCFS_DISPATCHER_STATE"])
+    return priority_class.UNKNOWN_CLASS
+
+
 def sweep(dir_, now, entry_gone, start, tell):
-    """Walks the records oldest first and returns [(id, what)].
+    """Walks the records by class, then oldest first, and returns [(id, what)]:
+    a class 1 launch takes its pool's turn before an older one of class 3
+    (Main, 2026-11-09, msg 265), with no aging (priority_class).
 
     `entry_gone(entry)` is true when the entry is on no model chain: the
     record ends and its launcher is told. `start(rec)` runs the job again.
@@ -141,7 +162,8 @@ def sweep(dir_, now, entry_gone, start, tell):
     record before it started on one of its pools in this one."""
     done = []
     started = set()
-    for rec in load(dir_):
+    for rec in sorted(load(dir_), key=lambda r: (
+            launcher_class(r), r["since"], r["id"])):
         gone = [e for e in rec.get("entries", ()) if entry_gone(e)]
         if gone:
             remove(dir_, rec["id"])

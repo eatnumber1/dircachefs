@@ -61,6 +61,52 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(result, [(early, "tried"), (late, "waits")])
         self.assertEqual([r["id"] for r in self.started], [early])
 
+    def test_a_class_1_launch_goes_before_an_older_launch_of_class_3(self):
+        # foreman-20 is Erlang (class 3), foreman-13 Knuth (class 1).
+        late = self.defer(at=NOW + 5, environ={
+            "DCFS_DISPATCHER_STATE": "/s/foreman-13.session.json"})
+        early = self.defer(at=NOW, environ={
+            "DCFS_DISPATCHER_STATE": "/s/foreman-20.session.json"})
+
+        result = self.sweep()
+
+        self.assertEqual(result, [(late, "tried"), (early, "waits")])
+
+    def test_a_launch_has_the_class_it_inherited_from_its_sender(self):
+        # Hamming's (class 3) review for Gray's GATE runs as Gray (Main,
+        # 2026-11-10, msg 272); the record keeps the name it inherited.
+        environ = {"DCFS_DISPATCHER_STATE": "/s/foreman-26.session.json",
+                   "DCFS_COORDINATOR": "gray", "PATH": "/bin"}
+        late = self.defer(at=NOW + 5, environ=environ)
+        early = self.defer(at=NOW, environ={
+            "DCFS_DISPATCHER_STATE": "/s/foreman-20.session.json"})
+
+        (rec,) = [r for r in deferred_launch.load(self.dir)
+                  if r["id"] == late]
+        self.assertEqual(rec["env"]["DCFS_COORDINATOR"], "gray")
+        self.assertEqual(deferred_launch.launcher_class(rec), 1)
+        self.assertEqual(self.sweep(),
+                         [(late, "tried"), (early, "waits")])
+
+    def test_a_launch_of_hamming_with_nothing_inherited_is_class_3(self):
+        self.assertEqual(deferred_launch.launcher_class(
+            {"env": {"DCFS_DISPATCHER_STATE":
+                     "/s/foreman-26.session.json"}}), 3)
+
+    def test_the_class_of_a_launch_is_its_launchers(self):
+        for state, want in (("foreman-13", 1), ("foreman-5", 2),
+                            ("foreman-20", 3), ("somebody", 3), (None, 3)):
+            env = ({} if state is None else {
+                "DCFS_DISPATCHER_STATE": "/s/%s.session.json" % state})
+            self.assertEqual(
+                deferred_launch.launcher_class({"env": env}), want, state)
+
+    def test_launches_of_one_class_keep_the_oldest_first(self):
+        late = self.defer(at=NOW + 5)
+        early = self.defer(at=NOW)
+
+        self.assertEqual(self.sweep(), [(early, "tried"), (late, "waits")])
+
     def test_records_of_other_pools_each_start(self):
         self.defer(entries=("agy/gemini-3",))
         self.defer(entries=("opencode-go/glm",), at=NOW + 1)

@@ -1876,6 +1876,40 @@ class QuotaCommandTest(Fixture):
         self.assertEqual(sweeps[0][1], "-I")
         self.assertIsNone(self.stalled())
 
+    def test_the_deferred_coordinators_are_swept_by_class_then_age(self):
+        # Hoare and Knuth are class 1, Hopper class 2, Erlang class 3
+        # (config/priority_classes.toml); within a class the coordinator
+        # deferred first goes first (`since`, kept over its later refusals).
+        for name, since in (("foreman-20", 1), ("foreman-13", 5),
+                            ("foreman-5", 3), ("foreman-8", 2)):
+            state = self.deferred_coordinator(name)
+            self.write(state + ".deferred",
+                       '{"since": %d, "at": 99}\n' % since)
+
+        launched = self.quota_with_launches()
+
+        sweeps = [c[-1] for c in launched if "foreman_session.py" in c[-2]]
+        self.assertEqual(
+            [os.path.basename(s).split(".")[0] for s in sweeps],
+            ["foreman-8", "foreman-13", "foreman-5", "foreman-20"])
+
+    def test_a_deferral_with_no_since_is_ranked_by_its_last_refusal(self):
+        state = self.deferred_coordinator("foreman-8")
+        self.write(state + ".deferred", '{"at": 7}\n')
+
+        self.assertEqual(dashboard_lanes.deferral_rank(state)[:2], (1, 7))
+
+    def test_a_deferral_that_says_no_time_goes_last_of_its_class(self):
+        for text in ('{"reason": "x"}\n', "not json\n", "[1]\n",
+                     '{"since": true}\n'):
+            state = self.deferred_coordinator("foreman-8")
+            self.write(state + ".deferred", text)
+
+            rank = dashboard_lanes.deferral_rank(state)
+
+            self.assertEqual(rank[0], 1, text)
+            self.assertEqual(rank[1], float("inf"), text)
+
     def deferred_launches(self):
         """A deferred launch in the state directory, where foreman.py keeps
         them by default."""
