@@ -38,6 +38,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -45,6 +46,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/types/span.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -73,6 +75,8 @@ std::string_view CallerName(CallerKind kind) {
       return "nofsetid";
     case CallerKind::kUserNs:
       return "userns";
+    case CallerKind::kUserNsMapped:
+      return "usernsmapped";
     case CallerKind::kFsetid:
       return "fsetid";
   }
@@ -91,6 +95,7 @@ std::optional<Identity> CallerIdentity(CallerKind kind) {
     case CallerKind::kRoot:
     case CallerKind::kNoFsetid:
     case CallerKind::kUserNs:
+    case CallerKind::kUserNsMapped:
     case CallerKind::kFsetid:
       return std::nullopt;
   }
@@ -228,15 +233,14 @@ absl::Status BecomeNoFsetid() {
        .inheritable = testonly::Without(have.inheritable, CAP_FSETID)});
 }
 
-// bob holding CAP_FSETID, with the effective set `testutil runascap 4`
-// leaves a program: bob's ids, and the capability raised from the permitted
-// set, which the setresuid keeps -- cap_emulate_setxuid clears the
-// permitted and effective sets only when the real, effective and saved ids
-// all leave 0 (security/commoncap.c:1120-1141 (Linux v7.3-rc7)), so the
-// saved id stays 0 and the capset can raise what runascap's
-// prctl(PR_SET_KEEPCAPS) let its execed program keep. No ambient
-// capability is needed: nothing here execs, and the effective set is what
-// the kernel's capable(CAP_FSETID) reads and /proc shows.
+// bob holding CAP_FSETID, as `testutil runascap 4` leaves a program: bob's
+// ids, and the capability raised from the permitted set. The setresuid keeps
+// the permitted set because cap_emulate_setxuid clears it only when the
+// real, effective and saved ids all leave 0 (security/commoncap.c:1120-1141
+// (Linux v7.3-rc7)); the saved id stays 0. It does clear the effective set
+// when the effective id leaves 0 (:1142-1143), which the capset raises
+// again. No ambient capability is needed: nothing here execs, and the
+// effective set is what capable(CAP_FSETID) reads and /proc shows.
 absl::Status BecomeFsetid() {
   std::vector<gid_t> groups = {kBobGid};
   RETURN_IF_ERROR(syscalls::setgroups(groups));
@@ -334,6 +338,8 @@ absl::StatusOr<std::string> RunAsCaller(
       });
     case CallerKind::kUserNs:
       return InUserNamespace("0 0 1", op);
+    case CallerKind::kUserNsMapped:
+      return InUserNamespace("0 0 1\n2000 2000 1\n", op);
   }
   return InternalErrorBuilder() << "no such caller";
 }
@@ -345,15 +351,16 @@ std::string Outcome(const absl::Status &status) {
 }
 
 // The operation of every write-family case: the caller appends a line to
-// `path`.
+// `path`. A failed open is the outcome too (the sides must fail the same
+// way), not an error of the case.
 absl::StatusOr<std::string> WriteOutcome(std::string_view path) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   syscalls::open(path, O_WRONLY | O_APPEND));
-  return Outcome(backing::Write(fd, "x\n", 2).status());
+  absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_WRONLY | O_APPEND);
+  if (!fd.ok()) return Outcome(fd.status());
+  return Outcome(backing::Write(*fd, "x\n", 2).status());
 }
 
 // A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data,
-// include/uapi/linux/capability.h:63-69 (Linux v7.3-rc7)), the one
+// include/uapi/linux/capability.h:74-80 (Linux v7.3-rc7)), the one
 // credentials.sh sets.
 vfs_cap_data FileCapability() {
   vfs_cap_data capability{};
@@ -500,6 +507,10 @@ struct AliasedCase {
   std::string_view cold;
 };
 
+// credentials.sh's setgid block checked the write's mode once, and re-read it
+// after the caches dropped. "sgid-write-cold-cache" now answers the cold
+// instance, which runs the write after the drop and compares everything, a
+// stronger check than the old re-read; the old name keeps its place.
 constexpr AliasedCase kAliased[] = {
     {CallerKind::kOwner, OpKind::kWrite, 02666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid-op-write",
@@ -583,9 +594,9 @@ constexpr mode_t kProductModes[] = {06666, 04666, 02666,
                                     02776, 06776, kNoSetidMode};
 
 constexpr CallerKind kProductCallers[] = {
-    CallerKind::kOwner,  CallerKind::kOther,    CallerKind::kMember,
-    CallerKind::kRoot,   CallerKind::kNoFsetid, CallerKind::kUserNs,
-    CallerKind::kFsetid,
+    CallerKind::kOwner,        CallerKind::kOther,    CallerKind::kMember,
+    CallerKind::kRoot,         CallerKind::kNoFsetid, CallerKind::kUserNs,
+    CallerKind::kUserNsMapped, CallerKind::kFsetid,
 };
 
 constexpr OpKind kProductOps[] = {OpKind::kWrite};
@@ -666,10 +677,15 @@ std::vector<CaseSpec> BuildCases() {
   return cases;
 }
 
-// The prices docs/design.md, "Caller credentials", records for the
-// operations this harness does not run yet, with what the native file
-// system and the mount answered when they were pinned. The slice that adds
-// the operation moves each into Divergences() with the exact results.
+// The chown family's prices (credentials.sh's chown, chownheld and
+// capchownheld cases, K2d) that docs/design.md, "Caller credentials",
+// records, with what native and the mount answered when they were pinned:
+// K2d moves each into Divergences() with the exact results.
+//
+// Not here: the write family's namespaced CAP_FSETID price is already a row
+// of Divergences(), and the prices of callers needing setup (a daemon
+// without CAP_SYS_PTRACE, a caller outside the pid namespace, an io_uring
+// worker) are K2e's.
 struct PendingDivergence {
   std::string_view name;
   std::string_view native;
@@ -696,6 +712,19 @@ constexpr PendingDivergence kPendingChownRows[] = {
      .reason = "the chown decides setgid as if the caller lacked CAP_FSETID "
                "unless it is root; the holder loses setgid of a file whose "
                "group it is not in"},
+    {.name = "sgid-root-chownheld",
+     .native = "0:2666",
+     .dcfs = "0:666",
+     .reason = "root's chown(path, -1, -1) of a held setgid file without "
+               "group execute, in a group root is not in, is taken for a "
+               "write's removal and clears setgid, where root's CAP_FSETID "
+               "keeps it natively"},
+    {.name = "sgid-other-chownheld",
+     .native = "1:2666",
+     .dcfs = "0:666",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setgid file is "
+               "taken for a write's removal: it succeeds and clears the "
+               "bits where the native file system refuses it with EPERM"},
     {.name = "sgid-nofsetid-chown",
      .native = "0:666",
      .dcfs = "0:2666",
@@ -712,10 +741,30 @@ const std::vector<CaseSpec> &AllCases() {
 }
 
 const std::vector<Divergence> &Divergences() {
-  // Empty until a slice pins one: every case of the write family ends the
-  // way the native file system does. The chown family's prices are in
-  // kPendingChownRows above, logged by the last test.
-  static const absl::NoDestructor<std::vector<Divergence>> kDivergences;
+  // The write family's one price: the root of a user namespace that maps the
+  // file's owner and group holds CAP_FSETID there, so natively its write
+  // keeps setgid (and drops setuid), where dcfs, which learns only that the
+  // writer lacks CAP_FSETID in the init namespace, drops both. The first row
+  // is the 6666 file's write, whatever else the case does; the second the
+  // 2666 file's, which the kernel sends to dcfs only when the file has
+  // security.capability to remove (docs/design.md, "Caller credentials").
+  // The chown family's prices are in kPendingChownRows above, logged by the
+  // last test.
+  static const absl::NoDestructor<std::vector<Divergence>> kDivergences(
+      std::vector<Divergence>{
+          {.pattern = "6666-usernsmapped-write*",
+           .native = "ok 0:2000 2666 -",
+           .dcfs = "ok 0:2000 666 -",
+           .reason = "a namespaced CAP_FSETID holder loses setgid through dcfs "
+                     "where native keeps it",
+           .approval = "asked: followups row F846"},
+          {.pattern = "2666-usernsmapped-write-cap*",
+           .native = "ok 0:2000 2666 -",
+           .dcfs = "ok 0:2000 666 -",
+           .reason = "the same, for a file with security.capability, whose "
+                     "removal makes the kernel send dcfs the SETATTR",
+           .approval = "asked: followups row F846"},
+      });
   return *kDivergences;
 }
 
@@ -791,12 +840,98 @@ std::vector<CaseRecord> &Records() {
   return *records;
 }
 
+// What one instance answered: the operation's outcome and the file's state
+// natively ("ok 0:2000 666 -"), the same through the mount, the mount's state
+// alone, and the backing file's.
+struct Answers {
+  std::string native;
+  std::string dcfs;
+  std::string mount_state;
+  std::string backing;
+};
+
+// The warm runs' outcomes (native, mount) by case, for the restat of the
+// same files after the caches dropped.
+absl::flat_hash_map<std::string, std::pair<std::string, std::string>> &
+WarmOutcomes() {
+  static absl::NoDestructor<
+      absl::flat_hash_map<std::string, std::pair<std::string, std::string>>>
+      warm;
+  return *warm;
+}
+
+// The verdict of `answers` for the case named `name` against `table`, and
+// the row it was judged by, if any: the sides agree (and the backing file
+// with the mount), the difference is a row's, or the row's answers moved, or
+// no row covers it.
+Verdict Judge(absl::Span<const Divergence> table, std::string_view name,
+              const Answers &answers, const Divergence **row) {
+  *row = nullptr;
+  if (answers.native == answers.dcfs &&
+      answers.mount_state == answers.backing) {
+    return Verdict::kSame;
+  }
+  for (const Divergence &d : table) {
+    if (NameMatches(d.pattern, name)) {
+      *row = &d;
+      break;
+    }
+  }
+  if (*row == nullptr) return Verdict::kFinding;
+  if ((*row)->native == answers.native && (*row)->dcfs == answers.dcfs &&
+      answers.mount_state == answers.backing) {
+    return Verdict::kKnownDivergence;
+  }
+  return Verdict::kChangedRow;
+}
+
 // Logs one check-name line, so a case name is findable in the log whatever
 // its verdict.
 void Log(std::string_view verdict, const std::vector<std::string> &names) {
   for (const std::string &name : names) {
     absl::PrintF("SETID-DIFF %s %s\n", verdict, name);
   }
+}
+
+// Judges the instance against the table, logs its names with the verdict
+// (after it is known), fails the test on a finding or a changed row, and
+// records it for the table's test.
+void Report(const std::vector<std::string> &names, const Answers &answers) {
+  const Divergence *row = nullptr;
+  Verdict verdict = Judge(Divergences(), names.front(), answers, &row);
+  switch (verdict) {
+    case Verdict::kSame:
+      Log("PASS", names);
+      break;
+    case Verdict::kKnownDivergence:
+      Log(absl::StrCat("PASS (divergence ", row->pattern, ")"), names);
+      break;
+    case Verdict::kChangedRow:
+      Log("FAIL (the divergence row changed)", names);
+      ADD_FAILURE() << names.front() << ": the divergence row " << row->pattern
+                    << " pins native '" << row->native << "' and dcfs '"
+                    << row->dcfs << "', and this run answered native '"
+                    << answers.native << "', dcfs '" << answers.dcfs
+                    << "', backing '" << answers.backing << "'";
+      break;
+    case Verdict::kFinding:
+      Log(absl::StrCat("FAIL (", kFindingReason, ")"), names);
+      ADD_FAILURE() << names.front() << ": " << kFindingReason
+                    << " -- no approved divergence row matches. native '"
+                    << answers.native << "', dcfs '" << answers.dcfs
+                    << "', backing '" << answers.backing
+                    << "'. The row to add:\n"
+                    << absl::StrFormat(
+                           R"({"%s", "%s", "%s", "%s", "<approval>"},)",
+                           names[0], answers.native, answers.dcfs,
+                           kFindingReason);
+      break;
+  }
+  Records().push_back({.name = names.front(),
+                       .native = answers.native,
+                       .mount = answers.dcfs,
+                       .backing = answers.backing,
+                       .diverged = verdict != Verdict::kSame});
 }
 
 // Runs the case's operation on one side, as its caller, with the root steps
@@ -848,69 +983,26 @@ void CheckCase(const CaseSpec &c) {
   ASSERT_OK_AND_ASSIGN(FileState backing_state,
                        ReadState(mount_sides.backing_path));
 
-  std::string native_text =
-      absl::StrCat(native_outcome, " ", StateText(native_state));
-  std::string mount_state_text = StateText(mount_state);
-  std::string dcfs_text = absl::StrCat(mount_outcome, " ", mount_state_text);
-  std::string backing_text = StateText(backing_state);
-
-  Verdict verdict = Verdict::kSame;
-  const Divergence *row = nullptr;
-  if (native_text != dcfs_text || mount_state_text != backing_text) {
-    for (const Divergence &d : Divergences()) {
-      if (NameMatches(d.pattern, names.front())) {
-        row = &d;
-        break;
-      }
-    }
-    if (row != nullptr && row->native == native_text &&
-        row->dcfs == dcfs_text && mount_state_text == backing_text) {
-      verdict = Verdict::kKnownDivergence;
-    } else if (row != nullptr) {
-      verdict = Verdict::kChangedRow;
-    } else {
-      verdict = Verdict::kFinding;
-    }
+  Answers answers = {
+      .native = absl::StrCat(native_outcome, " ", StateText(native_state)),
+      .dcfs = absl::StrCat(mount_outcome, " ", StateText(mount_state)),
+      .mount_state = StateText(mount_state),
+      .backing = StateText(backing_state)};
+  if (c.cache == CacheKind::kWarm) {
+    // What the restat of this warm file answers for the operation, which
+    // does not run again.
+    WarmOutcomes()[c.base] = {native_outcome, mount_outcome};
   }
-
-  switch (verdict) {
-    case Verdict::kSame:
-      Log("PASS", names);
-      break;
-    case Verdict::kKnownDivergence:
-      Log(absl::StrCat("PASS (divergence ", row->pattern, ")"), names);
-      break;
-    case Verdict::kChangedRow:
-      Log("FAIL (the divergence row changed)", names);
-      ADD_FAILURE() << names.front() << ": the divergence row " << row->pattern
-                    << " pins native '" << row->native << "' and dcfs '"
-                    << row->dcfs << "', and this run answered native '"
-                    << native_text << "', dcfs '" << dcfs_text << "', backing '"
-                    << backing_text << "'";
-      break;
-    case Verdict::kFinding:
-      Log(absl::StrCat("FAIL (", kFindingReason, ")"), names);
-      ADD_FAILURE() << names.front() << ": " << kFindingReason
-                    << " -- no approved divergence row matches. native '"
-                    << native_text << "', dcfs '" << dcfs_text << "', backing '"
-                    << backing_text << "'. The row to add:\n"
-                    << absl::StrFormat(
-                           R"({"%s", "%s", "%s", "%s", "<approval>"},)",
-                           names[0], native_text, dcfs_text, kFindingReason);
-      break;
-  }
-
-  Records().push_back({.name = names.front(),
-                       .native = native_text,
-                       .mount = dcfs_text,
-                       .backing = backing_text,
-                       .diverged = verdict != Verdict::kSame});
+  Report(names, answers);
 }
 
-// The warm file of a case, re-read after the caches dropped: what the mount
-// answers for it now, and what its backing file holds, must still be what
-// the native file holds. No operation runs.
+// The warm file of a case, re-read after the caches dropped, judged as the
+// case itself was: the operation's outcome is the warm run's, the states are
+// read again, and the same table row (or none) must still describe them.
 void RestatWarm(const CaseSpec &c) {
+  auto warm = WarmOutcomes().find(c.base);
+  ASSERT_TRUE(warm != WarmOutcomes().end())
+      << c.base << " has no warm run: run the whole suite, not a filter";
   Sides native_sides = NativeSides(c);
   Sides mount_sides = MountSides(c);
   ASSERT_OK_AND_ASSIGN(FileState native_state,
@@ -918,20 +1010,12 @@ void RestatWarm(const CaseSpec &c) {
   ASSERT_OK_AND_ASSIGN(FileState mount_state, ReadState(mount_sides.op_path));
   ASSERT_OK_AND_ASSIGN(FileState backing_state,
                        ReadState(mount_sides.backing_path));
-  std::string native_text = StateText(native_state);
-  std::string mount_text = StateText(mount_state);
-  std::string backing_text = StateText(backing_state);
-  std::vector<std::string> names = {c.base + "-restat"};
-  Log("PASS", names);
-  EXPECT_EQ(native_text, mount_text) << "dcfs after the caches dropped";
-  EXPECT_EQ(mount_text, backing_text)
-      << "the backing file after the caches dropped";
-  Records().push_back(
-      {.name = names.front(),
-       .native = native_text,
-       .mount = mount_text,
-       .backing = backing_text,
-       .diverged = native_text != mount_text || mount_text != backing_text});
+  Answers answers = {
+      .native = absl::StrCat(warm->second.first, " ", StateText(native_state)),
+      .dcfs = absl::StrCat(warm->second.second, " ", StateText(mount_state)),
+      .mount_state = StateText(mount_state),
+      .backing = StateText(backing_state)};
+  Report({c.base + "-restat"}, answers);
 }
 
 // Whether some case this run diverged, and its name is one the row covers.
@@ -963,7 +1047,18 @@ TEST(SetidDiffTest, EveryWriteMatchesTheBackingNativelyAndThroughTheMount) {
   }
 }
 
+size_t WarmCaseCount() {
+  return absl::c_count_if(AllCases(), [](const CaseSpec &c) {
+    return c.cache == CacheKind::kWarm;
+  });
+}
+
+// The tests share files and records, in the order they are written: a filter
+// or a shuffle that skips the first would pass the others on nothing.
 TEST(SetidDiffTest, TheAnswersSurviveAColdCache) {
+  ASSERT_EQ(WarmOutcomes().size(), WarmCaseCount())
+      << "the warm cases did not run first: run the whole suite in order, "
+         "do not filter or shuffle it";
   ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
   for (const CaseSpec &c : AllCases()) {
     SCOPED_TRACE(c.base);
@@ -973,11 +1068,22 @@ TEST(SetidDiffTest, TheAnswersSurviveAColdCache) {
       ASSERT_NO_FATAL_FAILURE(RestatWarm(c));
     }
   }
+  // The files of an approved divergence differ between the trees by design:
+  // each was judged against its row above, so they leave the comparison.
+  for (const CaseSpec &c : AllCases()) {
+    if (!HasRow(InstanceNames(c).front())) continue;
+    ASSERT_THAT(syscalls::unlink(NativeSides(c).op_path), IsOk());
+    ASSERT_THAT(syscalls::unlink(MountSides(c).op_path), IsOk());
+  }
   ASSERT_THAT(CompareTrees(Native(), MountDir()), IsOk())
       << "the two trees differ";
 }
 
 TEST(SetidDiffTest, EveryDivergenceHasARowAndEveryRowDiverges) {
+  // Every case answered once, and every warm one a second time (its restat).
+  ASSERT_EQ(Records().size(), AllCases().size() + WarmCaseCount())
+      << "the earlier tests did not run: run the whole suite in order, do "
+         "not filter or shuffle it";
   absl::PrintF("SETID-DIFF CASES %d\n", AllCases().size());
   for (std::string_view reason : ExclusionReasons()) {
     absl::PrintF("SETID-DIFF EXCLUDED %s\n", reason);
@@ -1000,6 +1106,53 @@ TEST(SetidDiffTest, EveryDivergenceHasARowAndEveryRowDiverges) {
         << "the divergence of " << r.name << " has no approved row: native '"
         << r.native << "', dcfs '" << r.mount << "'";
   }
+}
+
+// The matcher and the verdicts, over a table of their own: they do not need
+// the mount, and the real table's rows may all be exercised or all gone.
+TEST(SetidDiffJudgeTest, NameMatchesGlobs) {
+  EXPECT_TRUE(NameMatches("a*", "abc"));
+  EXPECT_TRUE(NameMatches("a?c", "abc"));
+  EXPECT_TRUE(NameMatches("*-cap*", "2666-root-write-cap-held"));
+  EXPECT_TRUE(NameMatches("abc", "abc"));
+  EXPECT_FALSE(NameMatches("a?c", "ac"));
+  EXPECT_FALSE(NameMatches("abc", "abcd"));
+  EXPECT_FALSE(NameMatches("*-cap", "x-cap-held"));
+}
+
+TEST(SetidDiffJudgeTest, VerdictsOfAFakeTable) {
+  std::vector<Divergence> table = {{.pattern = "6*-x-write",
+                                    .native = "ok 0:0 2666 -",
+                                    .dcfs = "ok 0:0 666 -",
+                                    .reason = "reason",
+                                    .approval = "approval"}};
+  const Divergence *row = nullptr;
+  Answers same = {.native = "ok 0:0 666 -",
+                  .dcfs = "ok 0:0 666 -",
+                  .mount_state = "0:0 666 -",
+                  .backing = "0:0 666 -"};
+  EXPECT_EQ(Judge(table, "6666-x-write", same, &row), Verdict::kSame);
+  Answers known = {.native = "ok 0:0 2666 -",
+                   .dcfs = "ok 0:0 666 -",
+                   .mount_state = "0:0 666 -",
+                   .backing = "0:0 666 -"};
+  EXPECT_EQ(Judge(table, "6666-x-write", known, &row),
+            Verdict::kKnownDivergence);
+  ASSERT_NE(row, nullptr);
+  EXPECT_EQ(row->pattern, "6*-x-write");
+  EXPECT_EQ(Judge(table, "2666-y-write", known, &row), Verdict::kFinding);
+  EXPECT_EQ(row, nullptr);
+  Answers moved = {.native = "ok 0:0 2666 -",
+                   .dcfs = "ok 0:0 4666 -",
+                   .mount_state = "0:0 666 -",
+                   .backing = "0:0 666 -"};
+  EXPECT_EQ(Judge(table, "6666-x-write", moved, &row), Verdict::kChangedRow);
+  Answers split = {.native = "ok 0:0 2666 -",
+                   .dcfs = "ok 0:0 666 -",
+                   .mount_state = "0:0 666 -",
+                   .backing = "0:0 2666 -"};
+  EXPECT_EQ(Judge(table, "6666-x-write", split, &row), Verdict::kChangedRow);
+  EXPECT_EQ(Judge({}, "6666-x-write", known, &row), Verdict::kFinding);
 }
 
 // The mount, and the two directories the cases live in.

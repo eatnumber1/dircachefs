@@ -45,7 +45,11 @@ enum class CallerKind {
   kRoot,      // root, every capability
   kNoFsetid,  // root without CAP_FSETID, as testutil dropcap 4 leaves a program
   kUserNs,    // the root of a user namespace mapping only uid and gid 0
-  kFsetid,    // bob holding CAP_FSETID, as testutil runascap 4 leaves a program
+  // The root of a user namespace mapping uid 0 and gids 0 and 2000: it holds
+  // CAP_FSETID over files of root and group 2000 in its own namespace though
+  // not in the init one (the file's ids are mapped there).
+  kUserNsMapped,
+  kFsetid,  // bob holding CAP_FSETID, as testutil runascap 4 leaves a program
 };
 
 // The name a case logs for its caller.

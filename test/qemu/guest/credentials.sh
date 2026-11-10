@@ -419,10 +419,6 @@ done
 # - 6666, 4666, 2666, 2776, 6776: setuid and setgid, with and without
 #   group execute, written by bob (outside group 2000), alice (in it) and
 #   root.
-# - "held": root holds a read-only open while bob writes (one backing file
-#   per inode). "chmodheld": root holds a writable open of a 0666 file,
-#   makes it 6666 and the user writes it (a file whose backing file and
-#   passthrough were set up while it was 0666).
 # - A truncate, or an O_TRUNC open ("otrunc"): a SETATTR of the size, with
 #   FATTR_KILL_SUIDGID from a caller without CAP_FSETID.
 # - Root (CAP_FSETID) clears nothing. Root without CAP_FSETID ("nofsetid"),
@@ -435,10 +431,6 @@ done
 #   copy_file_range, truncate and O_TRUNC open, as root does: the kernel
 #   sends no SETATTR before the first three and no FATTR_KILL_SUIDGID with
 #   the other two, and dcfs runs their backing calls with CAP_FSETID.
-# - "capwrite" sets security.capability first, so the kernel removes it
-#   (a REMOVEXATTR) and sends that SETATTR for any writer: then dcfs asks
-#   /proc whether the writer holds CAP_FSETID, in dcfs's user namespace and
-#   for the request's uid.
 # - "chown" is chown(path, -1, -1); "chownheld" the same while root holds
 #   the file open for writing, when it reaches dcfs as the SETATTR before a
 #   write does; "capchownheld" sets security.capability first, so the
