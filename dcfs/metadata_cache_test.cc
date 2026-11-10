@@ -949,7 +949,7 @@ TEST_F(MetadataCacheTest, UpsertKeepsABirthTimeWithZeroSeconds) {
               IsOkAndHolds(1));
 }
 
-// The stored format is unchanged by the in-memory type (F800): seconds and
+// The stored format is unchanged by the in-memory type: seconds and
 // nanoseconds in the two columns, read back as the same absl::Time at the
 // ends of the int64 range too.
 TEST_F(MetadataCacheTest, AStoredBirthTimeAtAnInt64EndReadsBackExactly) {
