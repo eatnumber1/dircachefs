@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The guest of a sanitizer build says so on its kernel command line
 // (dcfs_sanitizer=asan or =ubsan), which is what run-qemu.sh reads to leave a
-// sanitizer run out of the CPU budgets (guest/strace_lib.sh,
-// budget_unheld_reason). A unit test whose guest lacks the word is held to a
-// budget measured on the plain build. Only built under --config=asan and
+// sanitizer run out of the I/O budgets (guest/strace_lib.sh,
+// budget_unheld_reason). A unit test whose guest lacks the word is held to
+// budgets measured on the plain build. Only built under --config=asan and
 // --config=ubsan (see BUILD.bazel).
 #include <string>
 #include <string_view>

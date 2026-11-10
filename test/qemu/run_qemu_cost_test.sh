@@ -160,14 +160,14 @@ grep -q "dcfs CPU 10.000 s (context: budget 0.400 s)" "$WORK/stdout" || fail "no
 run //t:x DCFS_FORCE_TCG=1; [ "$RC" -eq 0 ] || fail "a TCG run was held to the budget: $(cat "$WORK/stdout")"
 grep -q "dcfs CPU 10.000 s (context: budget 0.400 s)" "$WORK/stdout" || fail "no CPU context for the TCG run: $(cat "$WORK/stdout")"
 for flagged in "dcfs_sanitizer=asan:asan build" "dcfs_sanitizer=ubsan:ubsan build" "dcfs_cov=/dev/vdz:coverage build"; do
-  CMDLINE="${flagged%%:*}" run //t:x
+  CMDLINE="${flagged%%:*}"; run //t:x
   [ "$RC" -eq 0 ] || fail "a run with ${flagged%%:*} was held to the budget: $(cat "$WORK/stdout")"
   grep -q "dcfs CPU 10.000 s (context: budget 0.400 s)" "$WORK/stdout" ||
     fail "no CPU context for ${flagged%%:*}: $(cat "$WORK/stdout")"
 done
 echo "PASS: noisy, TCG and sanitizer runs report their CPU and are not held to the budget"
 # Nor is such a run failed for a missing COST line: it is not held at all.
-canned ""; CMDLINE="dcfs_sanitizer=asan" run //t:x
+canned ""; CMDLINE="dcfs_sanitizer=asan"; run //t:x; CMDLINE=
 [ "$RC" -eq 0 ] || fail "an unheld run failed on a missing COST line"
 
 # The console ends its lines with a carriage return: the last count of the COST

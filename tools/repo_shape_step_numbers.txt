@@ -122,7 +122,7 @@ test/qemu/guest/sibylfs_lib.sh 1
 test/qemu/guest/sibylfs_selftest.sh 1
 test/qemu/guest/sqlite_durability.sh 3
 test/qemu/guest/sqlite_durability_lib.sh 1
-test/qemu/guest/strace_lib.sh 7
+test/qemu/guest/strace_lib.sh 6
 test/qemu/guest/stress.sh 2
 test/qemu/guest/stress_lib.sh 1
 test/qemu/guest/syscall_traces.sh 6

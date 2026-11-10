@@ -178,7 +178,7 @@ printf 'e cpu_us 1000000\n' >"${WORK}/ae"
 [[ "$(cost_wall_allowance "${WORK}/ae" /dev/null e)" == 6 ]] || fail "allowance of e: $(cost_wall_allowance "${WORK}/ae" /dev/null e)"
 echo "PASS: the wall allowance is 3 x (CPU with its tolerance + I/Os x 2 ms + flushes x 20 ms), rounded up"
 
-# The CPU budgets are for one kind of run (the plain build on KVM, quiet kernel):
+# The I/O budgets are for one kind of run (the plain build on KVM, quiet kernel):
 # every other kind of boot line gives its reason, and that run is not held.
 [[ -z "$(budget_unheld_reason "console=ttyS0 dcfs_accel=kvm dcfs_test=write.sh")" ]] ||
   fail "a plain KVM run has a reason not to be held to the budgets"
@@ -187,7 +187,7 @@ for flagged in "dcfs_accel=tcg:TCG" "dcfs_accel=kvm dcfs_noisy=1:noisy kernel" "
   got=$(budget_unheld_reason "console=ttyS0 ${flagged%%:*} dcfs_test=write.sh")
   [[ "${got}" == "${flagged#*:}" ]] || fail "reason for '${flagged%%:*}': '${got}', want '${flagged#*:}'"
 done
-echo "PASS: a run is held to the CPU budgets only if it is a plain KVM run on the quiet kernel"
+echo "PASS: a run is held to the I/O budgets only if it is a plain KVM run on the quiet kernel"
 
 # (guest/lib.sh's fail, sourced above, replaced this file's own.)
 die() {

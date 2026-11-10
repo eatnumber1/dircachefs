@@ -1693,10 +1693,10 @@ workload (18,105 reads, now about 2,100), failed the CI run on `writes`,
 no number holds on a host of any speed; the four read-side ones (generic/364
 reads 4 or 5 times) were measured again as the highest count plus the spread
 seen over these four runs. `run_qemu_cost_test` holds both hosts' I/O counts to
-the checked-in budgets and reports CPU as context. The CPU line (20,809 ms) was
-not re-measured: it takes a quiet host, and the shard used 17.1 to 19.2 s here
-under pressure and 8.3 s on CI. The audit of step 26.36 is where the other
-tests of this kind belong.
+the checked-in budgets (it checks the verdict only). The CPU line (20,809
+ms) was not re-measured: it takes a quiet host, and the shard used 17.1 to
+19.2 s here under pressure and 8.3 s on CI. The audit of step 26.36 is where
+the other tests of this kind belong.
 
 ### Wall time: the hang guard
 

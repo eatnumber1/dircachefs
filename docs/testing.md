@@ -280,8 +280,9 @@ exceptions are listed after the mechanisms. The mechanisms:
   the work its budgets allow, so a hang guard cannot be shorter than the
   measured work (`cost_wall_allowance`, `guest/strace_lib.sh`).
 - A run that lost 20% or more of its wall time to host CPU pressure is marked
-  `load-starved`; it is never failed for it, and is not held to CPU budgets
-  (`test/qemu/README.md`, "Load starvation").
+  `load-starved`, a diagnostic: it is never failed for it
+  (`test/qemu/README.md`, "Load starvation"). No run is held to a CPU budget
+  (below).
 - The kernel is made quiet: writeback timers, expiry and the vCPU count are
   fixed so that a test's behaviour and coverage depend on nothing but the test
   (`test/qemu/README.md`, "A quiet kernel"; self-check
@@ -293,7 +294,7 @@ exceptions are listed after the mechanisms. The mechanisms:
   and retry loops in production code (`docs/style.md` 1.11, 1.12).
 
 Open exceptions, where a verdict still depends on time: `cancel_test`'s 2 s
-bound; `readdir_boundary_test`'s ratio of CPU ticks; the CPU budgets;
+bound; `readdir_boundary_test`'s ratio of CPU ticks;
 `fault_freeze_test`'s probe wait (listed in `tools/repo_shape_sleeps.txt` as
 "a verdict on time"); about 26 guest scripts whose `sleep` stands in for an
 event; and the further verdicts on time the step 26.36 audit found outside
@@ -969,7 +970,7 @@ through `strace_budget_compare` (`guest/strace_lib.sh`), each with a self-check
 | Backing syscalls, procfd syscalls, syncs, SQL statements and transactions per operation | `syscall_budgets.txt`; `syscall_traces_test`, plus ordered goldens | 80 budgets | counts from `strace` and the checking daemon's cost counter | none; below passes |
 | FUSE requests by opcode per user-level operation | `request_budgets.txt`; `request_counts_test` | 24 budgets | e.g. `ls -l` of 100 entries | none |
 | Disk I/O | `io_budgets.txt` | 89 budgets, 11 targets | reads, writes, sectors, flushes of the test's disks; the daemon's own I/O from the cgroup's `io.stat` | budget is the highest count seen plus the spread seen; since 26.17c the disk-request kinds may exceed it by 2% (at least 1), see below |
-| CPU time of dcfs | `cpu_budgets.txt` | 12 budgets | the cgroup's `usage_usec` of the processes running dcfs's code | 100% (`COST_CPU_TOLERANCE_PCT`) |
+| CPU time of dcfs | `cpu_budgets.txt` | 12 budgets | the cgroup's `usage_usec` of the processes running dcfs's code, printed beside its budget as context, never a verdict | none held; the budget plus `COST_CPU_TOLERANCE_PCT` (100%) only sizes the hang guard (`cost_wall_allowance`) |
 | Slopes | `//dcfs:dir_cache_fs_slope_test` | 6 operation classes | SQLite statement steps, transactions, durable WAL fsyncs and backing syscalls at N = 100 and 1000 bounded by `a*N + b` (create: 79N+3 statement steps, 7N transactions) | the bound |
 
 Reading the table honestly:
@@ -985,10 +986,12 @@ Reading the table honestly:
   everything; `run-qemu.sh` fails a target whose `reads` budget is above zero if
   the guest counted none, and `boot_test` and `ram_disks_test` fail if a direct
   1 MiB write does not show in the counters.
-- CPU time is time, not a count. It is not held under a sanitizer, coverage,
-  emulation, the noisy kernel, or a load-starved run (20% host CPU pressure).
-  A tolerance of 100% means it catches order-of-magnitude regressions, not
-  small ones.
+- CPU time is time, not a count, so it never decides
+  (`docs/rules/style/load-agnostic-tests.md`,
+  `docs/rules/style/deciding-measures.md`): `run-qemu.sh` prints it beside its
+  budget as context on every run, and a CPU regression shows only there. A
+  budgeted target whose guest printed no COST line, or no `cpu_us`, still
+  fails: that is a missing measurement, not a comparison.
 - Budgets are pinned to the Alpine 6.18 kernel; only a kernel bump may
   re-baseline them.
 - Step 26.43 now owns `write_test_ext4`'s load-sensitive write count and the
@@ -1163,9 +1166,9 @@ or unmodelled and the planned step that would address it, if there is one.
   backing requests instead). The wall-clock hang guards are deliberately
   generous.
 - I/O write counts of long-running tests move with writeback timing (above).
-  CPU budgets are time-based with a 100% tolerance and are not held on a
-  loaded host. Step 26.34 triaged the load-sensitive tests of 2026-10-17;
-  follow-ups remain open in `docs/plan/phases/26-bumpers.md`.
+  CPU budgets are reported, never held. Step 26.34 triaged the
+  load-sensitive tests of 2026-10-17; follow-ups remain open in
+  `docs/plan/phases/26-bumpers.md`.
 - The weekly `noisy` run is a search for races whose findings do not gate
   anything (`noisy.sh` exits 0 on test failures). Its time estimates were
   written before its first run, and the repository records no result of it.

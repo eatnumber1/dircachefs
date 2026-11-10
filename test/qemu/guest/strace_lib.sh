@@ -340,18 +340,18 @@ strace_budget_compare() {
   }' "$1" "$2"
 }
 
-# --- CPU budgets (step 26.17) --------------------------------------------------
+# --- CPU budgets --------------------------------------------------------------
 #
-# guest/cpu_budgets.txt has the same format (OP cpu_us MAX) for a whole test
-# (OP its Bazel label: run-qemu.sh holds the guest's COST line to it) and for
-# an operation inside one (request_counts.sh, from the cgroup's CPU time around
-# it). CPU time is not a count: on a quiet host the same test's daemon CPU
-# varies by 2% (a test of seconds) to 18% (50 ms), but when other guests share
-# the host's cores (the hyperthreads of the same core slow each other down)
-# the same work takes up to 1.7 times the CPU: wall time and CPU time
-# stretch together, and only the counts (which have no tolerance) hold. So the
-# tolerance is that of a catch-all for the work no count sees, a doubling
-# (test/qemu/README.md, "Budgets in three parts", has the measurements).
+# guest/cpu_budgets.txt has the same format (OP cpu_us MAX) for a whole test (OP
+# its Bazel label). run-qemu.sh prints the guest's CPU time beside it as context
+# and never compares the two (docs/rules/style/load-agnostic-tests.md,
+# docs/rules/style/deciding-measures.md). CPU time is not a count: on a quiet
+# host the same test's daemon CPU varies by 2% (a test of seconds) to 18% (50
+# ms), but when other guests share the host's cores (the hyperthreads of the
+# same core slow each other down) the same work takes up to 1.7 times the CPU:
+# wall time and CPU time stretch together, and only the counts (which have no
+# tolerance) hold. The tolerance, a doubling, now only sizes the hang guard
+# below (test/qemu/README.md, "Budgets in three parts", has the measurements).
 COST_CPU_TOLERANCE_PCT=100
 
 # Wall time is left as the hang guard: a test's `timeout` (and the allowance
@@ -379,11 +379,11 @@ cost_wall_allowance() {
 }
 
 # budget_unheld_reason CMDLINE: why a run with this kernel command line is not
-# held to the CPU budgets (empty if it is). The budgets are for the plain build
-# on KVM and the quiet kernel; the others spend CPU differently (a sanitizer or
-# the coverage counters, TCG's emulation, the noisy run's spontaneous
-# writeback). run-qemu.sh passes the line it boots with, a guest script its
-# /proc/cmdline.
+# held to the I/O budgets nor asked for a COST line (empty if it is). The
+# budgets are for the plain build on KVM and the quiet kernel; the others spend
+# CPU differently (a sanitizer or the coverage counters, TCG's emulation, the
+# noisy run's spontaneous writeback). run-qemu.sh passes the line it boots with,
+# a guest script its /proc/cmdline.
 budget_unheld_reason() {
   case " $1 " in
   *" dcfs_accel=tcg "*) echo "TCG" ;;

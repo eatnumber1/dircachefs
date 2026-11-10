@@ -2553,7 +2553,7 @@ qemu_cc_test(
 )
 
 # A sanitizer build's guest says so on its command line, which is how
-# run-qemu.sh leaves the run out of the CPU budgets (step 26.37). Only under
+# run-qemu.sh leaves the run out of the I/O budgets (step 26.37). Only under
 # --config=asan and --config=ubsan.
 qemu_cc_test(
     name = "sanitizer_cmdline_test",

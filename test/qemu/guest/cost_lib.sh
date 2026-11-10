@@ -3,7 +3,8 @@
 # What a test costs (step 26.17): budgets in counts and CPU time, not wall time,
 # which is the host's load as much as the test's. Sourced by guest/init, which
 # prints the result as the `COST` line run-qemu.sh reads beside the `MEM` line
-# (and holds to guest/cpu_budgets.txt and guest/io_budgets.txt), and by the
+# (and holds to guest/io_budgets.txt; CPU beside guest/cpu_budgets.txt is
+# context), and by the
 # guest scripts that read the same counters around an operation
 # (request_counts.sh) or check them (boot.sh, ram_disks.sh).
 #
