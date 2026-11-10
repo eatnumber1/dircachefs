@@ -6,8 +6,8 @@ Nothing sleeps: a test waits on fifos, locks and processes, and a timeout is
 only a hang guard."""
 
 import contextlib
-import fcntl
 import errno
+import fcntl
 import io
 import json
 import os

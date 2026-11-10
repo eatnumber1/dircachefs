@@ -321,6 +321,9 @@ def recorded_sender(path):
     """The lower-case coordinator name recorded on the inbox file at `path`
     when it was queued, or None (none recorded, or a file system without
     user attributes)."""
+    # Any read error is no sender, not only a missing attribute: inheriting
+    # nothing is the safe answer, and a sender that cannot be read must not
+    # stop the turn.
     try:
         return os.getxattr(path, SENDER_ATTR).decode("utf-8").lower() or None
     except (OSError, UnicodeDecodeError):
