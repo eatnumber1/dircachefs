@@ -126,8 +126,9 @@ absl::StatusOr<FileState> ReadState(std::string_view path) {
                   .mode = static_cast<mode_t>(st.st_mode & kModeBits),
                   .xattrs = {}};
   // chosen: 4 KiB, one page. The name list of a file whose only xattr is
-  // the 20-byte file capability is 21 bytes; a buffer too short fails with
-  // ERANGE rather than truncating (listxattr(3)).
+  // the 20-byte file capability is 20 bytes ("security.capability" and its
+  // NUL); a buffer too short fails with ERANGE rather than truncating
+  // (listxattr(2)).
   constexpr size_t kListBytes = 4096;
   std::vector<char> list(kListBytes);
   ASSIGN_OR_RETURN(size_t n,
@@ -741,15 +742,14 @@ const std::vector<CaseSpec> &AllCases() {
 }
 
 const std::vector<Divergence> &Divergences() {
-  // The write family's one price: the root of a user namespace that maps the
-  // file's owner and group holds CAP_FSETID there, so natively its write
-  // keeps setgid (and drops setuid), where dcfs, which learns only that the
-  // writer lacks CAP_FSETID in the init namespace, drops both. The first row
-  // is the 6666 file's write, whatever else the case does; the second the
-  // 2666 file's, which the kernel sends to dcfs only when the file has
-  // security.capability to remove (docs/design.md, "Caller credentials").
-  // The chown family's prices are in kPendingChownRows above, logged by the
-  // last test.
+  // The write family's one bug, KNOWN-FAILING: russ ruled (F846, 2026-11-10)
+  // that dcfs is to match native, so these rows are not approved prices.
+  // They pin today's divergence so the branch lands green; F846's fix
+  // deletes them. A namespaced root mapping the file's owner and group
+  // holds CAP_FSETID there: native keeps setgid on its write, dcfs drops it.
+  // Row 1 is the 6666 file's write; row 2 the 2666 file's, which the kernel
+  // sends to dcfs only to remove security.capability. The chown family's
+  // prices are kPendingChownRows above.
   static const absl::NoDestructor<std::vector<Divergence>> kDivergences(
       std::vector<Divergence>{
           {.pattern = "6666-usernsmapped-write*",
@@ -757,13 +757,15 @@ const std::vector<Divergence> &Divergences() {
            .dcfs = "ok 0:2000 666 -",
            .reason = "a namespaced CAP_FSETID holder loses setgid through dcfs "
                      "where native keeps it",
-           .approval = "asked: followups row F846"},
+           .approval = "russ: fix, not approve (F846, 2026-11-10, 'Fix dcfs "
+                       "to match'); KNOWN-FAILING until F846 lands"},
           {.pattern = "2666-usernsmapped-write-cap*",
            .native = "ok 0:2000 2666 -",
            .dcfs = "ok 0:2000 666 -",
            .reason = "the same, for a file with security.capability, whose "
                      "removal makes the kernel send dcfs the SETATTR",
-           .approval = "asked: followups row F846"},
+           .approval = "russ: fix, not approve (F846, 2026-11-10, 'Fix dcfs "
+                       "to match'); KNOWN-FAILING until F846 lands"},
       });
   return *kDivergences;
 }
@@ -1147,6 +1149,14 @@ TEST(SetidDiffJudgeTest, VerdictsOfAFakeTable) {
                    .mount_state = "0:0 666 -",
                    .backing = "0:0 666 -"};
   EXPECT_EQ(Judge(table, "6666-x-write", moved, &row), Verdict::kChangedRow);
+  // The sides agree, but the mount and its backing file do not, and no row
+  // covers it: a finding, not the same.
+  Answers backing_split = {.native = "ok 0:0 666 -",
+                           .dcfs = "ok 0:0 666 -",
+                           .mount_state = "0:0 666 -",
+                           .backing = "0:0 2666 -"};
+  EXPECT_EQ(Judge(table, "2666-y-write", backing_split, &row),
+            Verdict::kFinding);
   Answers split = {.native = "ok 0:0 2666 -",
                    .dcfs = "ok 0:0 666 -",
                    .mount_state = "0:0 666 -",

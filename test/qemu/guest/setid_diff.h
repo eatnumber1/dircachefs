@@ -37,7 +37,7 @@ namespace dcfs::setid_diff {
 // Who performs the operation, and on a file owned by whom. The users are
 // guest.h's: bob (1001) is outside group 2000, alice (1000) is in it. The
 // callers testutil's runas, dropcap, userns and runascap give
-// credentials.sh, in the same order.
+// credentials.sh, in the same order, plus kUserNsMapped.
 enum class CallerKind {
   kOwner,     // bob, the file's owner (uid 1001), outside its group
   kOther,     // bob, not the owner, outside its group
@@ -58,7 +58,7 @@ std::string_view CallerName(CallerKind kind);
 // What InChild takes as `as` for the callers that are one credential switch
 // away. The others arrange themselves inside the child (kNoFsetid with
 // prctl and a capset, kFsetid with a setresuid that keeps the saved id at 0
-// and a capset, kUserNs by unshare), so nullopt.
+// and a capset, kUserNs and kUserNsMapped by unshare), so nullopt.
 std::optional<Identity> CallerIdentity(CallerKind kind);
 
 // The uid of the files this caller's cases act on by default: bob's own for
