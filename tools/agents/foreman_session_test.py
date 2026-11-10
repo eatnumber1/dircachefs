@@ -322,6 +322,28 @@ class InboxTest(unittest.TestCase):
         stream(feed, self.result_event())
         self.assertIsNotNone(feed.stdin)
 
+    # F823: the CLI's own system events carry `message` as a string (a
+    # permission_denied has one), and the stream handlers did
+    # `(event.get("message") or {}).get("content")` on it: AttributeError,
+    # a dead drainer and a lost turn (twelve times, 2026-11-08).
+    SYSTEM_EVENT = {"type": "system", "subtype": "permission_denied",
+                    "message": "Permission for this tool use was denied."}
+
+    def test_a_system_event_with_a_string_message_is_ignored(self):
+        feed, files, read = self.streaming_feed("m2")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.SYSTEM_EVENT)
+        stream(feed, self.result_event())
+        text = json.loads(os.read(read, 1 << 16).decode("utf-8"))[
+            "message"]["content"]
+        stream(feed, self.SYSTEM_EVENT)
+        stream(feed, self.echo(text))
+        stream(feed, self.result_event())
+        self.assertIsNone(feed.stdin)
+
+    def test_a_system_event_with_a_string_message_is_no_comply_refusal(self):
+        self.assertEqual({}, foreman.comply_refusals(self.SYSTEM_EVENT))
+
     def held_feed(self):
         """A feed whose first turn scheduled a wakeup and streamed "m2":
         (feed, the text written to the CLI)."""
