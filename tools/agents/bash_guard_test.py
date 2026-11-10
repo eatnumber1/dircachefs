@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,11 +34,56 @@ PIPE_BAZEL = "rule-no-pipe-bazel"
 ADMISSION = "rule-parallelism-and-budget"
 BAZEL_CACHE = "rule-no-bash-bazel-cache"
 DIRECT_TEST = "rule-no-direct-test-run"
+KILL_OTHERS = "rule-kill-only-your-own"
 ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL, ADMISSION,
-             BAZEL_CACHE, DIRECT_TEST]
+             BAZEL_CACHE, DIRECT_TEST, KILL_OTHERS]
 GATE = "python3 -I tools/agents/bazel_gate.py "
 
 REAL = {}
+
+
+def write_proc(root, pid, comm, cwd, ppid=1, sid=None, cmdline=None):
+    """Writes the files of /proc/PID that bash_guard reads, under root."""
+    directory = os.path.join(root, str(pid))
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(directory, "stat"), "w", encoding="utf-8") as f:
+        f.write("%d (%s) S %d %d %d 0 -1 0\n" % (
+            pid, comm, ppid, pid, pid if sid is None else sid))
+    with open(os.path.join(directory, "comm"), "w", encoding="utf-8") as f:
+        f.write(comm + "\n")
+    with open(os.path.join(directory, "cmdline"), "wb") as f:
+        f.write((cmdline or comm).replace(" ", "\0").encode() + b"\0")
+    if cwd is not None:
+        os.symlink(cwd, os.path.join(directory, "cwd"))
+
+
+# The caller: Claude Code is process 50 (its own session), the hook 60.
+CALLER_CLI = 50
+CALLER_HOOK = 60
+# Someone else's process: lane-9's test run, a session of its own.
+FOREIGN = 4242
+
+
+def make_proc_table(root):
+    write_proc(root, CALLER_CLI, "claude", LANE, ppid=1, sid=CALLER_CLI)
+    write_proc(root, CALLER_HOOK, "python3", LANE, ppid=CALLER_CLI,
+               sid=CALLER_CLI)
+    write_proc(root, FOREIGN, "sleep", MAIN + "/lanes/lane-9", sid=FOREIGN,
+               cmdline="sleep 600")
+    return bash_guard.Procs(root, CALLER_HOOK)
+
+
+PROC_DIRS = []
+
+
+def setUpModule():
+    PROC_DIRS.append(tempfile.mkdtemp(prefix="bash_guard_proc_"))
+    REAL["procs"] = make_proc_table(PROC_DIRS[0])
+
+
+def tearDownModule():
+    shutil.rmtree(PROC_DIRS[0], ignore_errors=True)
+
 
 # (command, rule it breaks)
 REFUSED = [
@@ -186,6 +232,9 @@ REFUSED = [
     ("time python3 tools/x_test.py", DIRECT_TEST),
     ("nohup python3 tools/x_test.py &", DIRECT_TEST),
     ("true && env FOO=1 python3 tools/x_test.py", DIRECT_TEST),
+    # A process that belongs to another lane.
+    ("kill %d" % FOREIGN, KILL_OTHERS),
+    ("pkill sleep", KILL_OTHERS),
 ]
 
 # (command, dirty), run in the lane: all allowed.
@@ -323,7 +372,7 @@ def hook(command, cwd=LANE, tool="Bash", agent_id=None):
 
 
 def decide(command, cwd=LANE, project=LANE, agent_id=None, dirty=False,
-           tool="Bash", dirty_paths=None):
+           tool="Bash", dirty_paths=None, procs=None):
 
     def tree_is_dirty(path):
         if dirty_paths is not None:
@@ -331,7 +380,7 @@ def decide(command, cwd=LANE, project=LANE, agent_id=None, dirty=False,
         return dirty
 
     return bash_guard.decide(hook(command, cwd, tool, agent_id), project, HOME,
-                             tree_is_dirty)
+                             tree_is_dirty, procs or REAL["procs"])
 
 
 def rules(refusals):
@@ -457,6 +506,187 @@ class AllowedTest(unittest.TestCase):
             HOME, lambda path: True), [])
         self.assertEqual(bash_guard.decide({"tool_name": "Read"}, LANE, HOME,
                                            lambda path: True), [])
+
+
+class KillOwnerTest(unittest.TestCase):
+    """rule-kill-only-your-own (Main, F838): a kill, pkill or killall of a
+    process that is not the caller's is refused, naming its owner's lane."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="bash_guard_kill_")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.procs = make_proc_table(self.root)
+
+    def refused(self, command, project=LANE):
+        refusals = decide(command, project=project, procs=self.procs)
+        self.assertEqual([r.rule for r in refusals], [KILL_OTHERS] * len(
+            refusals), command)
+        return refusals
+
+    def allowed(self, command, project=LANE):
+        self.assertEqual(decide(command, project=project, procs=self.procs),
+                         [], command)
+
+    def test_a_process_of_another_lane_is_refused_naming_its_owner(self):
+        (refusal,) = self.refused("kill %d" % FOREIGN)
+        self.assertIn(str(FOREIGN), refusal.message)
+        self.assertIn("lane-9", refusal.message)
+        self.assertIn("sleep", refusal.message)
+
+    def test_every_way_to_name_the_signal_is_refused_for_a_foreign_pid(self):
+        for command in ("kill -9 %d", "kill -KILL %d", "kill -SIGTERM %d",
+                        "kill -s TERM %d", "kill -n 9 %d", "kill --signal "
+                        "TERM %d", "kill -TERM 1 %d", "sudo kill %d",
+                        "true && kill %d", "echo x | kill %d"):
+            with self.subTest(command=command):
+                self.refused(command % FOREIGN)
+
+    def test_a_process_in_the_callers_lane_is_allowed(self):
+        write_proc(self.root, 300, "sleep", LANE + "/dcfs", sid=300)
+        write_proc(self.root, 301, "sleep", LANE + ".gate", sid=301)
+        self.allowed("kill 300")
+        self.allowed("kill -9 301")
+
+    def test_a_lane_whose_name_starts_like_the_callers_is_not_its_own(self):
+        write_proc(self.root, 302, "sleep", LANE + "0/dcfs", sid=302)
+        (refusal,) = self.refused("kill 302")
+        self.assertIn("lane-80", refusal.message)
+
+    def test_a_process_in_the_callers_session_is_allowed(self):
+        write_proc(self.root, 310, "sleep", "/tmp", ppid=1, sid=CALLER_CLI)
+        self.allowed("kill 310")
+
+    def test_a_descendant_of_the_callers_session_is_allowed(self):
+        write_proc(self.root, 320, "setsid", "/tmp", ppid=CALLER_CLI, sid=320)
+        write_proc(self.root, 321, "sleep", "/tmp", ppid=320, sid=320)
+        self.allowed("kill 321")
+
+    def test_a_process_reparented_out_of_the_session_is_not_the_callers(self):
+        write_proc(self.root, 330, "sleep", "/tmp", ppid=1, sid=330)
+        (refusal,) = self.refused("kill 330")
+        self.assertIn("/tmp", refusal.message)
+
+    def test_the_main_checkout_does_not_own_the_lanes_below_it(self):
+        self.refused("kill %d" % FOREIGN, project=MAIN)
+        write_proc(self.root, 340, "sleep", MAIN + "/docs", sid=340)
+        self.allowed("kill 340", project=MAIN)
+
+    def test_a_pid_that_does_not_exist_is_allowed(self):
+        self.allowed("kill 999999")
+
+    def test_a_pid_whose_cwd_cannot_be_read_is_refused(self):
+        # Fail closed (F798 ruling): no cwd, no proof it is the caller's.
+        write_proc(self.root, 350, "sleep", None, sid=350)
+        (refusal,) = self.refused("kill 350")
+        self.assertIn("cannot", refusal.message)
+        os.mkdir(os.path.join(self.root, "350", "cwd"))
+        self.refused("kill 350")
+
+    def test_a_pid_whose_stat_is_garbled_is_refused(self):
+        write_proc(self.root, 351, "sleep", LANE, sid=351)
+        with open(os.path.join(self.root, "351", "stat"), "w",
+                  encoding="utf-8") as f:
+            f.write("garbled\n")
+        self.refused("kill 351")
+
+    def test_a_deleted_cwd_is_still_attributed_to_its_lane(self):
+        write_proc(self.root, 352, "sleep",
+                   MAIN + "/lanes/lane-9/x (deleted)", sid=352)
+        (refusal,) = self.refused("kill 352")
+        self.assertIn("lane-9", refusal.message)
+
+    def test_every_pid_is_checked(self):
+        write_proc(self.root, 300, "sleep", LANE, sid=300)
+        self.refused("kill 300 %d" % FOREIGN)
+        self.refused("kill %d 300" % FOREIGN)
+
+    def test_a_pid_that_cannot_be_resolved_is_refused(self):
+        for command in ("kill $PID", "kill $(pgrep sleep)", "kill `pgrep x`",
+                        "kill ${P}", "kill -- -%d" % FOREIGN, "kill 0",
+                        "kill -- -1"):
+            with self.subTest(command=command):
+                (refusal,) = self.refused(command)
+                self.assertIn("cannot", refusal.message)
+
+    def test_kill_that_names_no_process_is_allowed(self):
+        for command in ("kill -l", "kill -L", "kill -l 9", "kill %1",
+                        "kill -0 %d" % FOREIGN, "kill --list"):
+            with self.subTest(command=command):
+                self.allowed(command)
+
+    def test_text_that_mentions_kill_is_allowed(self):
+        self.allowed("echo kill %d" % FOREIGN)
+        self.allowed("git commit -m 'kill %d'" % FOREIGN)
+        self.allowed("grep kill %d" % FOREIGN)
+
+    def test_a_kill_inside_a_shell_script_is_checked(self):
+        for command in ("bash -c 'kill %d'" % FOREIGN,
+                        "sh -c \"echo hi && kill -9 %d\"" % FOREIGN,
+                        "eval kill %d" % FOREIGN):
+            with self.subTest(command=command):
+                self.refused(command)
+
+    def test_pkill_matches_the_command_name_like_pkill(self):
+        write_proc(self.root, 360, "sleeper", LANE, sid=360)
+        self.refused("pkill sleep")
+        self.allowed("pkill -x sleeper")
+        self.refused("pkill -x sleep")
+        self.allowed("pkill nothing-by-this-name")
+
+    def test_pkill_f_matches_the_whole_command_line(self):
+        self.refused("pkill -f 'sleep 600'")
+        self.allowed("pkill -f 'sleep 601'")
+        self.refused("pkill -9 -f 'sleep 60'")
+        self.refused("pkill -KILL -f 'sleep 60'")
+
+    def test_pkill_of_only_the_callers_own_processes_is_allowed(self):
+        write_proc(self.root, 370, "mytool", LANE, sid=370, cmdline="mytool 1")
+        self.allowed("pkill mytool")
+        write_proc(self.root, 371, "mytool", MAIN + "/lanes/lane-9", sid=371)
+        (refusal,) = self.refused("pkill mytool")
+        self.assertIn("371", refusal.message)
+        self.assertNotIn("370", refusal.message)
+
+    def test_pkill_with_a_selector_it_cannot_resolve_is_refused(self):
+        for command in ("pkill -u russ sleep", "pkill -P 1 sleep",
+                        "pkill -t pts/3", "pkill -s 4242", "pkill -g 4242",
+                        "pkill -F pidfile", "pkill --parent 1 sleep"):
+            with self.subTest(command=command):
+                (refusal,) = self.refused(command)
+                self.assertIn("cannot", refusal.message)
+
+    def test_pkill_of_a_match_with_an_unreadable_cwd_is_refused(self):
+        write_proc(self.root, 380, "mytool", None, sid=380)
+        self.refused("pkill mytool")
+
+    def test_pkill_skips_a_process_that_vanishes(self):
+        write_proc(self.root, 381, "mytool", LANE, sid=381)
+        os.unlink(os.path.join(self.root, "381", "comm"))
+        self.allowed("pkill mytool")
+
+    def test_killall_matches_the_command_name(self):
+        self.refused("killall sleep")
+        self.refused("killall -9 sleep")
+        self.refused("killall -s TERM sleep")
+        self.allowed("killall nothing-by-this-name")
+
+    def test_pgrep_only_looks_and_is_allowed(self):
+        self.allowed("pgrep sleep")
+        self.allowed("pgrep -af 'sleep 600'")
+
+    def test_the_refusal_names_the_fix(self):
+        (refusal,) = self.refused("kill %d" % FOREIGN)
+        self.assertIn("Fix:", refusal.message)
+        self.assertIn("owner", refusal.message)
+
+    def test_the_hook_exits_2_for_a_foreign_kill(self):
+        err = io.StringIO()
+        with mock.patch.object(bash_guard, "Procs", return_value=self.procs):
+            code = bash_guard.main(
+                io.StringIO(json.dumps(hook("kill %d" % FOREIGN))), err,
+                {"CLAUDE_PROJECT_DIR": LANE, "HOME": HOME})
+        self.assertEqual(code, 2)
+        self.assertIn(KILL_OTHERS, err.getvalue())
 
 
 class MainCheckoutTest(unittest.TestCase):
