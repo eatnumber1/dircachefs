@@ -1383,9 +1383,9 @@ before the next reading; there is one mechanism for the CPU of dcfs.
 `guest/cpu_budgets.txt` has the format of the other budget files (`OP cpu_us
 MAX`, OP a Bazel label). The CPU number and budget are context regardless of
 build mode, accelerator, kernel mode or the load-starved diagnostic. A target
-with no line is reported with that fact. A target with a CPU line but no COST
-line or no `cpu_us` still fails for a missing measurement, not for exceeding a
-CPU budget. The I/O checks keep their existing exemptions
+with no line is reported with that fact. On a held run, a target with a CPU
+line but no COST line or no `cpu_us` still fails for a missing measurement,
+not for exceeding a CPU budget. The I/O checks keep their existing exemptions
 (`budget_unheld_reason`); load starvation does not exempt I/O.
 
 **The hang guard retains a 100% CPU allowance (a doubling).** The former

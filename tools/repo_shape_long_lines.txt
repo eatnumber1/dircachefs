@@ -92,7 +92,7 @@ formal/trace_validate.sh 14
 .github/ci/shard.sh 3
 .github/ci/test.sh 8
 README.md 18
-test/qemu/BUILD.bazel 26
+test/qemu/BUILD.bazel 25
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1
 test/qemu/coverage_pipeline_test.sh 3

@@ -989,9 +989,9 @@ Reading the table honestly:
 - CPU time is time, not a count, so it never decides
   (`docs/rules/style/load-agnostic-tests.md`,
   `docs/rules/style/deciding-measures.md`): `run-qemu.sh` prints it beside its
-  budget as context on every run, and a CPU regression shows only there. A
-  budgeted target whose guest printed no COST line, or no `cpu_us`, still
-  fails: that is a missing measurement, not a comparison.
+  budget as context on every run, and a CPU regression shows only there. On a
+  held run, a budgeted target whose guest printed no COST line, or no
+  `cpu_us`, still fails: that is a missing measurement, not a comparison.
 - Budgets are pinned to the Alpine 6.18 kernel; only a kernel bump may
   re-baseline them.
 - Step 26.43 now owns `write_test_ext4`'s load-sensitive write count and the

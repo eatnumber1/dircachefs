@@ -1069,8 +1069,8 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Step 26.17: run-qemu.sh holds a run to its CPU and I/O budgets (fake qemu, canned
-# serial logs, the real budget comparison).
+# Step 26.17: run-qemu.sh holds a run to its I/O budgets and prints its CPU time
+# as context (fake qemu, canned serial logs, the real budget comparison).
 sh_test(
     name = "run_qemu_cost_test",
     size = "small",
