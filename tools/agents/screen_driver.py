@@ -227,6 +227,9 @@ def _read(path):
 
 
 DEFERRED_AS = re.compile(r"^foreman: deferred as ", re.M)
+# A sweep's re-run whose record was cancelled meanwhile (foreman.py,
+# refuse_capacity): the launch failed, the provider refused nothing.
+CANCELLED = re.compile(r"the deferred launch \S+ was cancelled")
 
 
 def _last_attempt(log):
@@ -552,7 +555,9 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
             return "waiting"
         if pending:
             out = pending["out"]
-            started = _worker_ran(out) or refusal(out) is not None
+            why = refusal(out)
+            started = _worker_ran(out) or (
+                why is not None and not CANCELLED.search(why))
             result = _finish(pending, started, log)
             state.pop("pending")
             _save(state_path, state)

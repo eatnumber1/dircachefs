@@ -661,6 +661,7 @@ class ArgsTest(unittest.TestCase):
             argv, _, cwd = screen_driver.load_chain(state)
             self.assertEqual((argv, cwd), (self.BASE, "/a"))
             screen_driver.start_chain(state, self.BASE + ["k01"], "/b", {})
+            self.assertEqual(screen_driver.load_chain(state)[0], self.BASE)
 
     def test_trees_inside_the_runs_are_refused(self):
         argv = self.BASE[:-1] + ["runs/trees"]
@@ -995,6 +996,21 @@ class ChainTest(Fixture):
               '{"type":"text","part":{"text":"not {\\"type\\":\\"error\\"}"}}'
               "\n")
         self.assertEqual(self.step(resume=True), "queued")
+
+    def test_a_rerun_that_finds_its_record_cancelled_never_started(self):
+        # A sweep's re-run whose record was cancelled meanwhile prints this
+        # after the last "deferred as" line and stops (foreman.py,
+        # refuse_capacity); the launch is the one that failed.
+        self.step()
+        self.defer("s01")
+        self.deferral_wake()
+        append(os.path.join(self.runs, "t1", "s01", "run.log"),
+               "foreman: the deferred launch dl-1794285622-e121f4 was "
+               "cancelled; not starting.\n")
+        self.assertEqual(self.step(
+            resume=True, wake=foreman_wake(
+                "knuth-t1-s01", "refused: the deferred launch "
+                "dl-1794285622-e121f4 was cancelled")), "launch")
 
     def test_a_deferred_run_that_errors_is_no_answer(self):
         self.step()
