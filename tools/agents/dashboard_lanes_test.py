@@ -1599,6 +1599,28 @@ class UsageParsersTest(unittest.TestCase):
         self.assertIn("dashboard_lanes", err_lines[1])
 
 
+class SystemdRun:
+    """What the launcher returns for a systemd-run: a child that has
+    returned (exit `code`, `err` on stderr) or, with `hang`, that does not
+    return until it is killed."""
+
+    def __init__(self, code=0, err="", hang=False):
+        self.returncode = code
+        self.err = err
+        self.hang = hang
+        self.timeouts = []
+        self.killed = False
+
+    def communicate(self, timeout=None):
+        self.timeouts.append(timeout)
+        if self.hang and not self.killed:
+            raise subprocess.TimeoutExpired("systemd-run", timeout)
+        return "", self.err
+
+    def kill(self):
+        self.killed = True
+
+
 class QuotaCommandTest(Fixture):
 
     def setUp(self):
@@ -1824,7 +1846,10 @@ class QuotaCommandTest(Fixture):
         """`quota`, then `sweep-deferred` (the refresh unit runs it after the
         refresh folded the reading into the history); the launches."""
         launched = []
-        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+        self.env.launcher = lambda cmd, **kwargs: (
+            launched.append(cmd),
+            SystemdRun() if getattr(self, "fake_systemd_run", False)
+            else None)[1]
         self.run_command("quota")
         if sweep:
             self.run_command("sweep-deferred")
@@ -1913,13 +1938,8 @@ class QuotaCommandTest(Fixture):
         self.deferred_launches()
         self.under_a_unit()
 
-        class Failed:
-            returncode = 1
-
-            def communicate(self, timeout=None):
-                return "", "Failed to connect to bus"
-
-        self.env.launcher = lambda cmd, **kwargs: Failed()
+        self.env.launcher = lambda cmd, **kwargs: SystemdRun(
+            1, "Failed to connect to bus")
         err = io.StringIO()
 
         dashboard_lanes.main(
@@ -1928,6 +1948,23 @@ class QuotaCommandTest(Fixture):
 
         self.assertIn("systemd-run", err.getvalue())
         self.assertIn("Failed to connect to bus", err.getvalue())
+
+    def test_a_systemd_run_that_hangs_is_killed_reaped_and_reported(self):
+        self.deferred_launches()
+        self.under_a_unit()
+        child = SystemdRun(hang=True)
+        self.env.launcher = lambda cmd, **kwargs: child
+        err = io.StringIO()
+
+        dashboard_lanes.main(
+            ["sweep-deferred"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env)
+
+        self.assertEqual(
+            child.timeouts, [dashboard_lanes.SYSTEMD_RUN_SECONDS, None])
+        self.assertTrue(child.killed)
+        self.assertIn("did not return in %d s"
+                      % dashboard_lanes.SYSTEMD_RUN_SECONDS, err.getvalue())
 
     def test_systemd_run_is_looked_for_on_the_environments_path(self):
         self.deferred_launches()
@@ -1946,6 +1983,7 @@ class QuotaCommandTest(Fixture):
             self):
         self.deferred_coordinator()
         self.under_a_unit()
+        self.fake_systemd_run = True
 
         launched = self.quota_with_launches()
 
@@ -1956,7 +1994,8 @@ class QuotaCommandTest(Fixture):
         self.deferred_launches()
         self.under_a_unit()
         launched = []
-        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+        self.env.launcher = lambda cmd, **kwargs: (
+            launched.append(cmd), SystemdRun())[1]
 
         self.run_command("sweep-deferred")
 

@@ -11,17 +11,27 @@ unit runs dashboard_lanes.start_sweep on a stand-in sweep that starts a
 detached sleeper (start_new_session, as foreman.py --detach and the
 drainer do) and exits. After the unit ended, the sleeper must be alive.
 
-  sweep_unit_acceptance.py [--runs N]
+  bazel run //tools/agents:sweep_unit_acceptance -- [--runs N] [--record=PATH]
+  bazel run //tools/agents:sweep_unit_acceptance -- --stale [--record=PATH]
 
-Unprivileged, writes only its own scratch directory, opt-in (not a Bazel
-test). Its inputs are dashboard_lanes.py's outliving_command and
-start_sweep. It prints the result and records it, with the commit it ran
-on, in ~/.cache/dcfs/host-acceptance/sweep-unit-COMMIT.json for the merge
-record to cite. Exit 0 when every run left the sleeper alive.
+Unprivileged, writes only its own scratch directory and the record, opt-in
+(a manual Bazel target, in no `bazel test //...` and not in CI). Its inputs
+are the source of dashboard_lanes.py's outliving_command and start_sweep
+and of this check; the digest is the sha256 of those, each length-prefixed.
+`--stale` exits 0 when the last record's digest differs (or there is none),
+1 when it is current. A run appends one line to the record (default
+~/.cache/dcfs/host-acceptance/sweep-unit.log), which a merge record cites:
+
+  sweep_unit_acceptance/1 commit=C tree=clean|dirty digest=D date=T
+  result=PASS|FAIL|FAIL-DIRTY survived=K/N
+
+A dirty tree checked no commit: FAIL-DIRTY, exit 1. Exit 0 only on PASS.
 """
 
 import argparse
-import json
+import datetime
+import hashlib
+import inspect
 import os
 import subprocess
 import sys
@@ -31,6 +41,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 
+DEFAULT_RECORD = "~/.cache/dcfs/host-acceptance/sweep-unit.log"
 SLEEPER = ("import subprocess, sys; p = subprocess.Popen(['sleep', '30'], "
            "start_new_session=True, stdin=subprocess.DEVNULL, "
            "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
@@ -52,6 +63,28 @@ def alive(pid):
     return True
 
 
+def digest():
+    """The sha256 of the check's inputs, each length-prefixed."""
+    total = hashlib.sha256()
+    for part in (inspect.getsource(dashboard_lanes.outliving_command),
+                 inspect.getsource(dashboard_lanes.start_sweep),
+                 str(dashboard_lanes.SYSTEMD_RUN_SECONDS), SLEEPER,
+                 inspect.getsource(inside)):
+        data = part.encode("utf-8")
+        total.update(b"%d:" % len(data) + data)
+    return total.hexdigest()
+
+
+def settled(pid, seconds=2.0):
+    """Whether `pid` stays alive for `seconds` after the unit ended."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not alive(pid):
+            return False
+        time.sleep(0.2)
+    return True
+
+
 def one_run(scratch, number):
     pidfile = os.path.join(scratch, "pid.%d" % number)
     subprocess.run(
@@ -59,44 +92,70 @@ def one_run(scratch, number):
          "-p", "Type=oneshot", "-p", "KillMode=control-group",
          sys.executable, "-I", os.path.abspath(__file__), "--inside",
          pidfile], check=True, timeout=120)
-    time.sleep(1.5)
+    # --no-block: the unit ended when the sweep's start was queued, and the
+    # sweep itself runs a moment later in its own unit.
+    deadline = time.monotonic() + 15
+    while not os.path.exists(pidfile) and time.monotonic() < deadline:
+        time.sleep(0.1)
     try:
         with open(pidfile, encoding="utf-8") as f:
             pid = int(f.read())
     except (OSError, ValueError):
         return False
-    survived = alive(pid)
-    if survived:
+    survived = settled(pid)
+    if alive(pid):
         os.kill(pid, 15)
     return survived
+
+
+def git(*argv):
+    return subprocess.run(
+        ["git", *argv], capture_output=True, text=True, check=False,
+        cwd=os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+        or os.path.dirname(os.path.abspath(__file__))).stdout.strip()
+
+
+def last_digest(record):
+    try:
+        with open(record, encoding="utf-8") as f:
+            lines = [line for line in f if "digest=" in line]
+    except OSError:
+        return None
+    for field in (lines[-1].split() if lines else []):
+        if field.startswith("digest="):
+            return field[len("digest="):]
+    return None
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--runs", type=int, default=15)
+    parser.add_argument("--record", default=DEFAULT_RECORD)
+    parser.add_argument("--stale", action="store_true")
     parser.add_argument("--inside", metavar="PIDFILE", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.inside:
         inside(args.inside)
         return 0
+    record = os.path.expanduser(args.record)
+    if args.stale:
+        return 1 if last_digest(record) == digest() else 0
     with tempfile.TemporaryDirectory(prefix="sweep-unit-") as scratch:
         survived = sum(one_run(scratch, n) for n in range(args.runs))
-    commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"], capture_output=True, text=True,
-        cwd=os.path.dirname(os.path.abspath(__file__)),
-        check=False).stdout.strip() or "unknown"
-    result = {"commit": commit, "runs": args.runs, "survived": survived,
-              "ok": survived == args.runs}
-    out = os.path.expanduser("~/.cache/dcfs/host-acceptance")
-    os.makedirs(out, exist_ok=True)
-    path = os.path.join(out, "sweep-unit-%s.json" % commit[:12])
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(result, f)
-        f.write("\n")
-    print("%d of %d sweeps' detached grandchildren outlived the unit "
-          "(%s): %s" % (survived, args.runs, path,
-                        "ok" if result["ok"] else "FAILED"))
-    return 0 if result["ok"] else 1
+    clean = not git("status", "--porcelain")
+    result = ("PASS" if survived == args.runs else "FAIL") if clean \
+        else "FAIL-DIRTY"
+    line = ("sweep_unit_acceptance/1 commit=%s tree=%s digest=%s date=%s "
+            "result=%s survived=%d/%d" % (
+                git("rev-parse", "HEAD") or "unknown",
+                "clean" if clean else "dirty", digest(),
+                datetime.datetime.now(datetime.timezone.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"), result, survived, args.runs))
+    os.makedirs(os.path.dirname(record), exist_ok=True)
+    with open(record, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+    print(line)
+    return 0 if result == "PASS" else 1
 
 
 if __name__ == "__main__":

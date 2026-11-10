@@ -1213,12 +1213,13 @@ def start_sweep(env, command):
                 else subprocess.DEVNULL),
         start_new_session=True, text=True,
         env=dict(env.environ) if env.environ else None)
-    if wrapped == list(command) or not hasattr(child, "communicate"):
+    if wrapped == list(command):
         return
     try:
         _, err = child.communicate(timeout=SYSTEMD_RUN_SECONDS)
     except subprocess.TimeoutExpired:
         child.kill()
+        child.communicate()
         env.stderr.write("dashboard_lanes: systemd-run did not return in "
                          "%d s\n" % SYSTEMD_RUN_SECONDS)
         return

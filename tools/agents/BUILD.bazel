@@ -318,6 +318,16 @@ py_library(
     deps = [":model_chain_lib"],
 )
 
+# The host acceptance check of the sweeps (F824): opt-in, never in a test run.
+py_binary(
+    name = "sweep_unit_acceptance",
+    srcs = ["sweep_unit_acceptance.py"],
+    main = "sweep_unit_acceptance.py",
+    tags = ["manual"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":dashboard_lanes_lib"],
+)
+
 py_binary(
     name = "deferred_launch",
     srcs = ["deferred_launch.py"],

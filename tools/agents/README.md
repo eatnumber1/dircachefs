@@ -1383,7 +1383,11 @@ kills what is left in its cgroup when it ends, and `start_new_session` stays
 in the cgroup. Under a unit (systemd sets `INVOCATION_ID`) the sweeps start
 through `systemd-run --user --collect --no-block` with `KillMode=process`
 (`outliving_command`, `start_sweep`): a unit of their own whose end leaves
-the detached runs and drainers the sweep started. A `--scope` was tried and
+the detached runs and drainers the sweep started. The unit gets the user
+manager's environment plus `PATH`, `HOME` and the sweep's `DCFS_*` variables
+(the refresh unit sets only `PATH`); `foreman.py`, `admission.py`,
+`model_chain.py` and `deferred_launch.py` read no other variable than `HOME`
+and `DCFS_*`. A `--scope` was tried and
 lost the race with the unit's end. `sweep_unit_acceptance.py` is the host
 acceptance check (docs/rules/process/host-acceptance-check.md) that a
 detached grandchild outlives a oneshot unit; until F824 landed neither a
