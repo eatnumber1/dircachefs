@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: MIT
-# The two SibylFS pins (README.md), as testonly targets: neither is licensed
-# for anything but our tests' use (README.md, "Licences"), so no target that is
-# not testonly may depend on them.
+# The SibylFS pins (README.md), as testonly targets: the checker and the suite
+# are licensed for nothing but our tests' use (README.md, "Licences"), so no
+# target that is not testonly may depend on them; the source is a reading
+# reference only.
 
-exports_files(["BUILD.checker"])
+exports_files([
+    "BUILD.checker",
+    "BUILD.src",
+])
 
 filegroup(
     name = "fs_test_check",
@@ -24,4 +28,11 @@ filegroup(
     testonly = 1,
     srcs = ["@sibylfs_test_suite//file"],
     visibility = ["//test/qemu:__pkg__"],
+)
+
+# The model's Lem source, to read (README.md, "Source"); nothing depends on it.
+filegroup(
+    name = "spec_source",
+    testonly = 1,
+    srcs = ["@sibylfs_src//:spec"],
 )

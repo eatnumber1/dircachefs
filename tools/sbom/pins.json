@@ -40,6 +40,7 @@
     "tcl": {"purl": "pkg:github/tcltk/tcl", "kind": "tool", "version": "url:/tcl([0-9.]+)-src\\.tar\\.gz"},
     "sibylfs_checker": {"purl": "pkg:github/sibylfs/sibylfs_binaries", "kind": "tool", "version": "url:/download/([^/]+)/"},
     "sibylfs_test_suite": {"purl": "pkg:github/sibylfs/sibylfs_test_suite", "kind": "tool", "version": "url:/archive/([0-9a-f]{40})\\.tar"},
+    "sibylfs_src": {"purl": "pkg:github/sibylfs/sibylfs_src", "kind": "tool", "version": "strip_prefix"},
     "tla2tools": {"purl": "pkg:github/tlaplus/tlaplus", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "tla_community_modules": {"purl": "pkg:github/tlaplus/CommunityModules", "kind": "tool", "version": "url:/download/([^/]+)/"},
     "act": {"purl": "pkg:github/nektos/act", "kind": "tool", "version": "url:/download/v([^/]+)/"},

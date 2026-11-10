@@ -115,6 +115,7 @@ repository:pfm | - | outside | an empty stub for the libpfm the LLVM overlay nam
 repository:pjdfstest | - | outside | a test suite that runs in the guests
 repository:sibylfs_checker | - | outside | a host tool
 repository:sibylfs_test_suite | - | outside | test scripts for the guests
+repository:sibylfs_src | - | outside | the model's Lem source, read by hand for formal/Ideal.tla
 repository:sqlite_src | sqlite | linked | SQLite's tree, built into the Tcl test fixture
 repository:tcl | tcl | linked | the Tcl of the SQLite test fixture
 repository:tcl | zlib | linked | bundled: Tcl's compat/zlib is compiled into it

@@ -8,21 +8,26 @@ whether each trace is allowed, and fails only where the model rejects dcfs
 and accepts the backing file system. It is a second oracle beside
 `pjdfstest`: it checks sequences of system calls against a model, where
 pjdfstest checks single calls against expected results. Plan step 12.16
-replaces it with a checker built from `formal/Ideal.tla`, after which these
-pins are deleted.
+builds a checker from `formal/Ideal.tla` and checks its agreement with this
+one; a pin stays while a test uses it (russ, 2026-11-09: "We can keep
+sibylfs in the repo if we have tests that use it"). The model's source is
+pinned too, as the reading reference `formal/Ideal.tla` is translated from
+(step 12.16a).
 
 What is here:
 
 - `BUILD.checker`: the Bazel overlay for `@sibylfs_checker`, which exports
   the two binaries the guest runs.
-- `BUILD.bazel`: `testonly` filegroups over the two pins. Nothing from
-  either pin is reachable from a target that is not `testonly`.
+- `BUILD.src`: the Bazel overlay for `@sibylfs_src`, a filegroup of the
+  model's Lem files.
+- `BUILD.bazel`: `testonly` filegroups over the three pins. Nothing from
+  any pin is reachable from a target that is not `testonly`.
 
 Nothing of SibylFS is checked in.
 
 ## Pin
 
-Both are declared in `MODULE.bazel`.
+All three are declared in `MODULE.bazel`.
 
 - **Checker**: `@sibylfs_checker`, the prebuilt x86-64 Linux binaries
   (`fs_test_check`, `fs_test_posix`, `fs_test`, `run_trace`, `tgen`) of
@@ -50,6 +55,18 @@ Both are declared in `MODULE.bazel`.
     one of them (`-check-int.trace`) is for the checker alone, so 21,069 run:
     51 hand-written and 21,018 generated.
 
+- **Source**: `@sibylfs_src`, `github.com/sibylfs/sibylfs_src` at commit
+  `30675bc3b91e73f7133d0c30f18857bb1f4df8fa` (2019-09-06, the tip of
+  `master`), as the tarball GitHub makes of that commit. A reading
+  reference: nothing builds or runs it (`bazel build
+  //third_party/sibylfs:spec_source` fetches it). The model is
+  `fs_spec/src/t_fs_spec.lem_cppo`; what each operation's definitions are:
+  `docs/plan/notes/ideal-tla-sources-2026-11-09.md`.
+  - URL `https://github.com/sibylfs/sibylfs_src/archive/30675bc3b91e73f7133d0c30f18857bb1f4df8fa.tar.gz`
+  - sha256 `930ee8277095ddaf98adbdf31763d05d6b90d13f476621bd281a67e6c4ceab95`,
+    from downloading it on 2026-11-09 and hashed again on the same file
+    before this pin.
+
 ## Licences
 
 Found on 2026-10-16 from the repositories and the archives themselves. No
@@ -60,6 +77,7 @@ about licences).
 | Artifact | Licence | Where it is stated |
 |---|---|---|
 | The checker's own code (`fs_test_check`, `fs_test_posix`: built from `sibylfs_src`) | ISC | `LICENSE.txt` of `github.com/sibylfs/sibylfs_src`: "Copyright (c) 2013, 2014, 2015, Tom Ridge, David Sheets, Thomas Tuerk, Andrea Giugliano (as part of the SibylFS project). Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies." |
+| The model's source (`sibylfs_src` at 30675bc) | ISC | the same `LICENSE.txt`, at the pin. `fs_spec/src/posix/` holds copies of POSIX.1-2013 text, which is The Open Group's and not covered by it; nothing of it is copied into the tree. |
 | The binaries as distributed (`sibylfs_binaries`, release 2015-10-05) | **nothing stated** | The repository holds a `README.md` and no licence file (GitHub's licence API answers 404); the README says "this repo contains no source code - it is only here to allow binaries to be uploaded to github". The archive holds `bin/` only: no licence or notice file. |
 | The test suite (`sibylfs_test_suite` at 14f8150) | **nothing stated** | The repository holds a `README.md` and `test-suite/`; GitHub's licence API answers 404; no file of the archive contains "copyright" or "licen[cs]e" in any case. The scripts come from the generator `tgen` of `sibylfs_src` (ISC) and from hand-written scripts of the same authors, but nothing says so. With no licence stated, all rights are reserved. |
 | OCaml runtime and standard library, `num`, linked statically into the binaries | LGPL 2 (`num`: 2.1) with a special exception that allows static linking and distributing the executable "under terms of your choice" | `LICENSE` of `github.com/ocaml/ocaml` at 4.02.3 (the version `sibylfs_src`'s source build used, `docs/plan/notes/sibylfs-checker-12.18.md`) and `LICENSE` of `github.com/ocaml/num` |
@@ -95,6 +113,10 @@ not in the binaries' symbols.
   kind of test-only use (russ may correct that). Anything that would copy
   either pin into a release artifact, a package or another repository is not
   covered and needs a new decision.
+- **russ ruled (2026-11-09)**, asked whether `formal/Ideal.tla`, a hand
+  translation of the model's definitions into TLA+, must carry the source's
+  ISC notice: cite, no notice. `Ideal.tla` cites the definitions at the pin
+  by `path:FIRST-LAST`, as the note does, and quotes no Lem text verbatim.
 
 ## Updating the pin
 

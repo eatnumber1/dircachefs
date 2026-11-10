@@ -193,6 +193,17 @@ http_file(
     urls = ["https://github.com/sibylfs/sibylfs_test_suite/archive/14f81504ca2d497e8b945133cd6fe0159e163079.tar.gz"],
 )
 
+# SibylFS's model source (step 12.16a): the Lem definitions formal/Ideal.tla
+# is translated from, by hand, citing them (ISC; a reading reference, built
+# by nothing). See third_party/sibylfs/README.md, "Source".
+http_archive(
+    name = "sibylfs_src",
+    build_file = "//third_party/sibylfs:BUILD.src",
+    sha256 = "930ee8277095ddaf98adbdf31763d05d6b90d13f476621bd281a67e6c4ceab95",
+    strip_prefix = "sibylfs_src-30675bc3b91e73f7133d0c30f18857bb1f4df8fa",
+    url = "https://github.com/sibylfs/sibylfs_src/archive/30675bc3b91e73f7133d0c30f18857bb1f4df8fa.tar.gz",
+)
+
 java_toolchains = use_extension("@rules_java//java:extensions.bzl", "toolchains")
 use_repo(java_toolchains, "remotejdk21_linux")
 
