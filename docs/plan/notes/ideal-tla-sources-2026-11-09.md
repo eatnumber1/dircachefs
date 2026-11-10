@@ -519,7 +519,7 @@ Linux-specific simplification in `fsop_open_special_cond_linux` (`:589-600`).
 **SibylFS does not model them.** There is no `fsync`, no `fdatasync` and no
 `syncfs` anywhere in the model: the model's command set
 (`ty_fs_command`, `fs_spec/src/t_fs_spec.lem_cppo:766-795`) has none of
-them, and the OS-level command set (`ty_os_command`, `:817-855`) has none
+them, and the OS-level command set (`ty_os_command`, `:817-868`) has none
 either. `SC_FSYNC` (`fs_spec/src/t_fs_spec.lem_cppo:649`) is a
 `sysconf` selector, not a call. The only thing the model says about
 durability is nothing at all: there is no crash, power-loss or durability
@@ -543,8 +543,11 @@ these are not in dcfs's operation set. They are: `MakeFuseOps`
 already folds them into its kinds: `symlink` (with `mknod`, `mkdir` and
 `create`) is its `create` kind and `rmdir` (with `unlink`) its `unlink` kind
 (`formal/dcfs_ns_mutations.tla:CSys`, `:USys`); a read of a file is
-`FRead` (`formal/dcfs_atime.tla:FRead`). The plan's 12.16a slices place
-each. dcfs's `mknod` has no SibylFS command (the command set, section 4).
+`FRead` (`formal/dcfs_atime.tla:FRead`), which stands for both the kernel's
+passthrough read and dcfs's `dcfs/dir_cache_fs.cc:DirCacheFS::Read`. The
+plan's 12.16a slices place each. dcfs's `mknod` has no SibylFS command:
+neither `ty_fs_command` (`fs_spec/src/t_fs_spec.lem_cppo:766-795`) nor
+`ty_os_command` (`:817-868`) names one.
 
 ---
 
@@ -627,7 +630,7 @@ set has `ELOOP`, so it is in).
 
 | What dcfs has | What SibylFS has | Where the scope is stated |
 |---|---|---|
-| **Extended attributes** (`setxattr`, `getxattr`, `listxattr`, `removexattr`) | nothing: the words do not occur in the model | the model's command set `ty_fs_command` (`fs_spec/src/t_fs_spec.lem_cppo:766-795`) and OS command set (`:817-855`) name every operation the model has; neither names an xattr call |
+| **Extended attributes** (`setxattr`, `getxattr`, `listxattr`, `removexattr`) | nothing: the words do not occur in the model | the model's command set `ty_fs_command` (`fs_spec/src/t_fs_spec.lem_cppo:766-795`) and OS command set (`:817-868`) name every operation the model has; neither names an xattr call |
 | **`fallocate`** | nothing | as above |
 | **`fsync`, `fdatasync`, `syncfs`** | nothing | as above; `SC_FSYNC` (`:649`) is a `sysconf` selector |
 | **`utimensat` / `utimes`** | nothing: the model has `st_atime`, `st_mtime`, `st_ctime` in the attributes (`:376-391`) but no operation that sets them | the command set, as above |

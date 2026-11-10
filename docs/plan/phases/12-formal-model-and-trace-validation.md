@@ -750,7 +750,8 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
     directories. Rename no longer replies EAGAIN (P6-S1: it waits and
     resolves again), so the expected-red config does not go here.
   - a2: unlink and rmdir (the model's `unlink` kind); create, mkdir,
-    mknod and symlink (its `create` kind); link, setattr, the attribute
+    mknod and symlink (its `create` kind); tmpfile and the link of the
+    file it made (its `linkcreate` kind); link, setattr, the attribute
     changes (`ASys`) and writes; the limitation for `FCRecFailed`; and an
     assertion that `CRec`'s ENOENT branch is unreachable under its guard,
     in place of a mapping. Prerequisite: a1.
@@ -758,8 +759,13 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
     `dcfs.tla` step yet: an Ideal action 12.16b's traces need), readdir
     (weak: entries added or removed during a readdir may appear or not, so
     22.7 needs no amendment), readdirplus mapped to one Readdir, sync kinds,
-    and the reads that change nothing (`FRead`, a file's read, and the
-    access-time expiry) as stutters. Prerequisite: a1.
+    open and release (`FOpen`, `FReleaseFrom`), and opendir, releasedir and
+    flush (no `dcfs.tla` step: Ideal actions for SibylFS's opendir,
+    closedir and close, which 12.16b's traces need); as stutters, the steps
+    no client observes in the namespace: a file's read (`FRead`, which
+    stands for both the kernel's passthrough read and `DirCacheFS::Read`;
+    it sets the backing's access time, which the view drops), the
+    access-time expiry, and forget. Prerequisite: a1.
     With readdir, the expected-red config
     `formal/limitations/atomicity_eagain.cfg` and a TLC test that expects
     its counterexample (with its length): readdir still replies EAGAIN
@@ -776,8 +782,14 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
     `O_NOATIME`'s owner rule and access-time effect, `O_APPEND`, `O_TRUNC`,
     `O_NOFOLLOW`...), each with its allowed outcomes. Prerequisite: a3.
   Prerequisite: the reading-reference pin of SibylFS's Lem definitions.
-  Out of scope: atomicity of a composite syscall (LOOKUP then UNLINK under the
-  inode lock), which 12.16b and 12.20 cover. Milestone M1.
+  Outside 12.16a: statfs, access, the four xattr calls, fallocate,
+  copy_file_range and ioctl, which `MakeFuseOps` registers but neither
+  `dcfs.tla` nor SibylFS models; their behave-like-the-backing contract is
+  checked by the guest tests against the backing (pjdfstest, xfstests and
+  each operation's own tests), until a model step for one of them gives it
+  an Ideal action. Out of scope: atomicity of a composite syscall (LOOKUP
+  then UNLINK under the inode lock), which 12.16b and 12.20 cover.
+  Milestone M1.
 - **12.16b** the syscall-trace checker from `Ideal.tla`, agreement with
   SibylFS in both directions, retirement of the pins. Prerequisites: 12.16a,
   12.18b (done), 12.20a, 22.7 (so the readdir semantics and the kernel layer
