@@ -7,6 +7,7 @@ only a hang guard."""
 
 import contextlib
 import fcntl
+import errno
 import io
 import json
 import os
@@ -1084,18 +1085,56 @@ class InboxTest(unittest.TestCase):
         with open(os.path.join(files.inbox, name), encoding="utf-8") as f:
             self.assertEqual(f.read(), "GATE: x")
 
-    def test_a_send_from_a_session_records_that_sessions_coordinator(self):
-        # The sending process's own state names the sender: Gray's turn
-        # sends with DCFS_DISPATCHER_STATE set to foreman-14's session file.
+    def send_with(self, environ):
+        """The recorded sender of "GATE: x" sent by main() to Hamming's
+        inbox from a process with `environ` (the drainer and the scan are
+        not started)."""
         files = self.role_environment()
+        with unittest.mock.patch.object(foreman_session, "kick"), \
+                unittest.mock.patch.object(liveness_scan, "after_event"):
+            status = foreman_session.main(
+                [files.state, "--", "GATE: x"], environ)
+        self.assertEqual(status, 0)
+        [name] = fixture.inbox_names(files.state)
+        return foreman_session.recorded_sender(
+            os.path.join(files.inbox, name))
+
+    def test_a_send_from_a_session_records_that_sessions_coordinator(self):
+        # The sending process's own state names the sender: Church's turn
+        # sends with DCFS_DISPATCHER_STATE set to foreman-14's session file.
         sender_state = os.path.join(self.root, "foreman-14.session.json")
 
-        self.assertEqual(foreman_session.sender_of_environment(
-            {"DCFS_DISPATCHER_STATE": sender_state}), "church")
-        self.assertIsNone(foreman_session.sender_of_environment({}))
-        self.assertIsNone(foreman_session.sender_of_environment(
-            {"DCFS_DISPATCHER_STATE": os.path.join(self.root, "x.json")}))
-        self.assertTrue(files)
+        self.assertEqual(self.send_with(
+            dict(self.environ, DCFS_DISPATCHER_STATE=sender_state)),
+            "church")
+
+    def test_a_send_from_outside_a_coordinator_records_no_sender(self):
+        environ = {k: v for k, v in self.environ.items()
+                   if k != "DCFS_DISPATCHER_STATE"}
+
+        self.assertIsNone(self.send_with(environ))
+
+    def test_a_state_the_roster_cannot_name_records_no_sender(self):
+        state = os.path.join(self.root, "x.json")
+
+        self.assertIsNone(self.send_with(
+            dict(self.environ, DCFS_DISPATCHER_STATE=state)))
+
+    def test_only_an_unsupported_attribute_is_recorded_silently(self):
+        files = self.role_environment()
+        for code, noted in ((errno.ENOTSUP, False), (errno.EACCES, True)):
+            err = io.StringIO()
+            with unittest.mock.patch.object(
+                    foreman_session.os, "setxattr",
+                    side_effect=OSError(code, "no")), \
+                    unittest.mock.patch.object(foreman_session.sys, "stderr",
+                                               err):
+                name = foreman_session.queue(files, "GATE: x", sender="gray")
+
+            self.assertIsNone(foreman_session.recorded_sender(
+                os.path.join(files.inbox, name)))
+            self.assertEqual("sender 'gray' not recorded" in err.getvalue(),
+                             noted, code)
 
     def test_the_admission_ask_names_the_inherited_coordinator(self):
         files = self.role_environment()

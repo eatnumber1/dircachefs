@@ -19,9 +19,10 @@ turn it causes and the launches that turn starts run as that coordinator
 against is one class 1 does not need. The shares stay as designed. The sender
 is the one the queue records on the message file from the sending session's
 own state (foreman_session.recorded_sender), not the name the text says it is
-from: a head with a parenthetical, or with no name, carried none (Main,
-2026-11-10, msg 302). That the message is deciding is still the text's word,
-as is_deciding reads it."""
+from: the text's name failed on a head such as Ritchie's ("... (foreman-25)
+to Hamming: GATE") and on one with no name at all (Main, 2026-11-10, msg 302).
+That the message is deciding is still the text's word, as is_deciding reads
+it."""
 
 import os
 import sys

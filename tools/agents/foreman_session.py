@@ -76,6 +76,7 @@ a backend field is an opencode one.
 
 import argparse
 import ctypes
+import errno
 import fcntl
 import json
 import os
@@ -340,7 +341,8 @@ def queue(files, message, deciding=False, sender=None):
     Begin, SeqLock, Claim, Store and Link); returns the name. A deciding
     message (a land order, a verdict, Main's) starts with DECIDING. `sender`,
     the sending coordinator's name, is recorded on the file (SENDER_ATTR); a
-    file system that keeps no user attributes records none."""
+    file system that keeps no user attributes records none (an error other
+    than that is named on stderr)."""
     if deciding:
         message = DECIDING + message
     os.makedirs(files.inbox, exist_ok=True)
@@ -352,10 +354,15 @@ def queue(files, message, deciding=False, sender=None):
             f.write(message.encode("utf-8", "surrogateescape"))
         if sender:
             try:
-                os.setxattr(f"/proc/self/fd/{unnamed}", SENDER_ATTR,
+                os.setxattr(unnamed, SENDER_ATTR,
                             sender.lower().encode("utf-8"))
-            except OSError:
-                pass
+            except OSError as e:
+                # A file system without user attributes records none, which
+                # inherits nothing; any other error is named, since a
+                # message that loses its sender is the fault this fixes.
+                if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+                    print(f"foreman_session: sender {sender!r} not recorded "
+                          f"on the message: {e}", file=sys.stderr)
         os.fsync(unnamed)
         # Only sends take the sequence lock, each for a claim, a store and a
         # link that wait on no lock or process (README, "Decisions").
