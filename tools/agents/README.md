@@ -1353,8 +1353,11 @@ the coordinator it drains for, or `unknown` (class 3) when the roster does not
 name it; `foreman.py` passes the name of the coordinator in
 `DCFS_DISPATCHER_STATE` the same way and nothing without one. The class
 travels by priority inheritance (Main, 2026-11-10, msg 272): a deciding
-message takes the class of the coordinator it says it is from
-(`priority_class.sender_of`; the inbox has no authenticated sender), so a
+message takes the class of the coordinator that sent it: the queue records
+the sender on the message file (the `user.dcfs.sender` attribute, from the
+sending session's own `DCFS_DISPATCHER_STATE`; Main, msg 302), so the text's
+head, with a parenthetical or no name, no longer matters, and a message with
+no recorded sender inherits nothing. A
 turn that reads Gray's GATE asks admission as Gray even in Hamming's turn
 (`foreman_session.turn_coordinator`), and the launches that turn starts carry
 `DCFS_COORDINATOR` into `foreman.py`'s ask and into a deferred launch's

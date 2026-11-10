@@ -309,10 +309,38 @@ def create_state(files, state):
         os.unlink(tmp)
 
 
-def queue(files, message, deciding=False):
+# The extended attribute of an inbox file that names the coordinator that
+# sent it (user.* attributes, man 7 xattr), set before the file is linked:
+# the transport records who sent a message, as the text cannot say (Main,
+# 2026-11-10, msg 302). A message without it has no recorded sender.
+SENDER_ATTR = "user.dcfs.sender"
+
+
+def recorded_sender(path):
+    """The lower-case coordinator name recorded on the inbox file at `path`
+    when it was queued, or None (none recorded, or a file system without
+    user attributes)."""
+    try:
+        return os.getxattr(path, SENDER_ATTR).decode("utf-8").lower() or None
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def sender_of_environment(environ):
+    """The coordinator that runs a process with `environ`: the one its own
+    session file (DCFS_DISPATCHER_STATE, set in the environment of every turn
+    a drainer runs) names, or None for a process outside a coordinator, such
+    as Main's, or a file the roster cannot name."""
+    state = environ.get("DCFS_DISPATCHER_STATE")
+    return coordinator_name(state) if state else None
+
+
+def queue(files, message, deciding=False, sender=None):
     """Makes `message` a file of the inbox under the next name (the model's
     Begin, SeqLock, Claim, Store and Link); returns the name. A deciding
-    message (a land order, a verdict, Main's) starts with DECIDING."""
+    message (a land order, a verdict, Main's) starts with DECIDING. `sender`,
+    the sending coordinator's name, is recorded on the file (SENDER_ATTR); a
+    file system that keeps no user attributes records none."""
     if deciding:
         message = DECIDING + message
     os.makedirs(files.inbox, exist_ok=True)
@@ -322,6 +350,12 @@ def queue(files, message, deciding=False):
     try:
         with open(unnamed, "wb", closefd=False) as f:
             f.write(message.encode("utf-8", "surrogateescape"))
+        if sender:
+            try:
+                os.setxattr(f"/proc/self/fd/{unnamed}", SENDER_ATTR,
+                            sender.lower().encode("utf-8"))
+            except OSError:
+                pass
         os.fsync(unnamed)
         # Only sends take the sequence lock, each for a claim, a store and a
         # link that wait on no lock or process (README, "Decisions").
@@ -875,7 +909,10 @@ def turn_coordinator(files, names):
     """The lower-case name a turn that reads `names` runs as: the
     coordinator of `files`, or, by priority inheritance (Main, 2026-11-10,
     msg 272), the sender of a deciding message whose class is better than
-    its own. A table that cannot be read inherits nothing."""
+    its own. The sender is the one recorded on the message file when it was
+    queued (recorded_sender), never one the text says (Main, msg 302); a
+    message with none inherits nothing, and neither does a table that cannot
+    be read."""
     own = coordinator_name(files.state) or UNKNOWN_COORDINATOR
     try:
         table = priority_class.read_classes(priority_class.DEFAULT_CLASSES)
@@ -883,10 +920,10 @@ def turn_coordinator(files, names):
         return own
     best, best_class = own, priority_class.class_of(own, table)
     for name in names:
-        with open(os.path.join(files.inbox, name), encoding="utf-8",
-                  errors="surrogateescape") as f:
+        path = os.path.join(files.inbox, name)
+        with open(path, encoding="utf-8", errors="surrogateescape") as f:
             head = head_of(f)
-        sender = priority_class.sender_of(head)
+        sender = recorded_sender(path)
         if (sender in table and is_deciding(head)
                 and table[sender] < best_class):
             best, best_class = sender, table[sender]
@@ -1379,7 +1416,8 @@ def main(argv, environ=os.environ):
     elif args.message is not None:
         try:
             configure(files, args.lane, args.model, args.backend)
-            queue(files, args.message, args.deciding)
+            queue(files, args.message, args.deciding,
+                  sender_of_environment(environ))
         except (OSError, ValueError) as e:
             print(f"foreman_session: {args.message!r} not queued: {e}",
                   file=sys.stderr)

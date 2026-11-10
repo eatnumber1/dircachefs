@@ -13,15 +13,17 @@ lower class number first, however long a higher one has waited. Aging is a
 timer (docs/rules/style/no-timers.md), and class 3 is coordination, which
 earns its place only by unblocking class 1. What unblocks class 1 inherits
 class 1 (priority inheritance, Sha, Rajkumar and Lehoczky, 1990): a deciding
-message takes the class of the coordinator that sent it (sender_of), and the
+message takes the class of the coordinator that sent it, and the
 turn it causes and the launches that turn starts run as that coordinator
 (DCFS_COORDINATOR). So a class 3 launch that class 1 saturates the pool
 against is one class 1 does not need. The shares stay as designed. The sender
-is the name the message says it is from: the inbox has no authenticated
-sender, so the inheritance trusts the text, as is_deciding does."""
+is the one the queue records on the message file from the sending session's
+own state (foreman_session.recorded_sender), not the name the text says it is
+from: a head with a parenthetical, or with no name, carried none (Main,
+2026-11-10, msg 302). That the message is deciding is still the text's word,
+as is_deciding reads it."""
 
 import os
-import re
 import sys
 import tomllib
 
@@ -40,17 +42,6 @@ def class_of(name, table):
     """The class of coordinator `name` in `table` (read_classes): 3 for a
     name in no list."""
     return table.get(name.lower(), UNKNOWN_CLASS)
-
-
-# "[deciding] Gray (durability): GATE ..." or "Gray: ...": the sender's name.
-SENDER = re.compile(r"^(?:\[deciding\]\s*)?([A-Za-z][A-Za-z-]*)"
-                    r"(?: \([^)]*\))?:")
-
-
-def sender_of(text):
-    """The lower-case name `text` says it is from, or None."""
-    match = SENDER.match(text.lstrip())
-    return match.group(1).lower() if match else None
 
 
 def read_classes(path):

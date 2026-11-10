@@ -1028,32 +1028,79 @@ class InboxTest(unittest.TestCase):
 
             self.assertEqual(asked[asked.index("--coordinator") + 1], want)
 
-    def queue_as(self, files, *texts):
-        return [foreman_session.queue(files, text) for text in texts]
+    def queue_as(self, files, *sent):
+        """Queues each (text, sender) of `sent`: the sender is what the
+        sending session's own state names (None: no recorded sender)."""
+        return [foreman_session.queue(files, text, sender=sender)
+                for text, sender in sent]
 
     def test_a_class_1_senders_deciding_message_makes_the_turn_class_1(self):
         # Priority inheritance (Main, 2026-11-10, msg 272): Gray's GATE runs
         # as Gray in Hamming's turn; Hamming (class 3) keeps Hamming's class
         # for messages that are not deciding or come from no better class.
+        # The sender is the one recorded when the message was queued (Main,
+        # 2026-11-10, msg 302), never the one the text says.
         files = self.role_environment()
-        for texts, want in (
-                (["[deciding] Gray (durability): GATE for lane-3"], "gray"),
-                (["Gray (durability): status of lane-3"], "hamming"),
-                (["[deciding] Lamport (observability): GATE for lane-3"],
-                 "hamming"),
-                (["[deciding] Hopper (tooling): GATE for lane-3"], "hopper"),
-                (["[deciding] Hopper (tooling): GATE for lane-3",
-                  "[deciding] Gray (durability): GATE for lane-4"], "gray"),
-                (["[deciding] Nobody: GATE for lane-3"], "hamming")):
-            names = self.queue_as(files, *texts)
+        gate = "[deciding] X: GATE for lane-3"
+        for sent, want in (
+                ([(gate, "gray")], "gray"),
+                ([("Gray (durability): status of lane-3", "gray")], "hamming"),
+                ([(gate, "lamport")], "hamming"),
+                ([(gate, "hopper")], "hopper"),
+                ([(gate, "hopper"), (gate, "gray")], "gray"),
+                ([(gate, "nobody")], "hamming"),
+                ([(gate, None)], "hamming"),
+                ([("[deciding] Gray (durability): GATE for lane-3", None)],
+                 "hamming")):
+            names = self.queue_as(files, *sent)
 
             self.assertEqual(
-                foreman_session.turn_coordinator(files, names), want, texts)
+                foreman_session.turn_coordinator(files, names), want, sent)
+
+    def test_the_heads_that_missed_inheritance_in_practice_now_inherit(self):
+        # Main, 2026-11-10, msg 302: Ritchie's head has a parenthetical
+        # after the name and Saltzer's names no sender at all.
+        files = self.role_environment()
+        for head, sender in (
+                ("[deciding] Ritchie (foreman-25) to Hamming: GATE: K2a "
+                 "tip abc", "ritchie"),
+                ("GATE: F800 btime, tip abc", "saltzer")):
+            names = self.queue_as(files, (head, sender))
+
+            self.assertEqual(
+                foreman_session.turn_coordinator(files, names), sender, head)
+
+    def test_the_sender_is_recorded_by_the_queue_not_written_in_the_text(
+            self):
+        files = self.role_environment()
+
+        name = foreman_session.queue(files, "GATE: x", sender="saltzer")
+        plain = foreman_session.queue(files, "GATE: y")
+
+        self.assertEqual(foreman_session.recorded_sender(
+            os.path.join(files.inbox, name)), "saltzer")
+        self.assertIsNone(foreman_session.recorded_sender(
+            os.path.join(files.inbox, plain)))
+        with open(os.path.join(files.inbox, name), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "GATE: x")
+
+    def test_a_send_from_a_session_records_that_sessions_coordinator(self):
+        # The sending process's own state names the sender: Gray's turn
+        # sends with DCFS_DISPATCHER_STATE set to foreman-14's session file.
+        files = self.role_environment()
+        sender_state = os.path.join(self.root, "foreman-14.session.json")
+
+        self.assertEqual(foreman_session.sender_of_environment(
+            {"DCFS_DISPATCHER_STATE": sender_state}), "church")
+        self.assertIsNone(foreman_session.sender_of_environment({}))
+        self.assertIsNone(foreman_session.sender_of_environment(
+            {"DCFS_DISPATCHER_STATE": os.path.join(self.root, "x.json")}))
+        self.assertTrue(files)
 
     def test_the_admission_ask_names_the_inherited_coordinator(self):
         files = self.role_environment()
         names = self.queue_as(
-            files, "[deciding] Gray (durability): GATE for lane-3")
+            files, ("[deciding] Gray (durability): GATE for lane-3", "gray"))
 
         foreman_session.admission_refusal(
             files, {"backend": "claude"}, names, self.environ)
