@@ -27,8 +27,9 @@ bool SyncfsReportsStoppedExt4(std::string_view release);
 // passes it on (5679897eb104, "vfs: make sync_filesystem return errors from
 // ->sync_fs"), both v5.17-rc3. The floor's 6.12 is above it. Read from the
 // source at v6.12 (fs/xfs/xfs_super.c:783-785, fs/xfs/xfs_log.c:2920-2921) and
-// pinned on the guest's kernel by kernel_facts_test (ShutDownXfsFactsTest),
-// not yet on a 6.12 tier (F613). What does not start with a major and a minor
+// pinned on the guest's kernel by
+// test/qemu/guest/kernel_facts_test.cc:ShutDownXfsFactsTest, not yet on a
+// 6.12 tier (F613). What does not start with a major and a minor
 // number is not known to have it.
 bool SyncfsReportsStoppedXfs(std::string_view release);
 
