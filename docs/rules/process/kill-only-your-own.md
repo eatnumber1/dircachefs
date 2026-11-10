@@ -20,8 +20,13 @@ before-stop checklist was the only guard): a Bash or Monitor command that
 signals a process that is not the caller's is refused. A process is the
 caller's when its working directory is under the caller's lane (or that
 lane's `.gate` tree; for a session in the main checkout, under it but not
-under one of its lanes), or when it is in the caller's session or a
-descendant of the harness that started the shell. A process whose directory
+under one of its lanes), or when it is the agent CLI that runs the hook
+(the nearest Claude Code, OpenCode or agy above it; Main's ruling of
+2026-11-10) or a descendant of it, or in a session that agent leads. The top
+of a session does not count: it is russ's login or tmux shell, shared by Main,
+every interactive session and every worker a foreman started under it, so a
+process a `foreman.py` run started belongs to that run's agent, not to
+Main. A process whose directory
 is outside every lane (a Bazel test runs in the output base) belongs to the
 lane of the nearest ancestor that has one (its Bazel server). The refusal
 names the process and the lane that owns it.
@@ -44,7 +49,11 @@ Python regular expressions, not POSIX extended ones, so an unusual pattern may
 match differently from `pkill`'s. Gaps: a launcher this list does not name
 (`ssh host kill N`, a script that kills), a here-document, a backtick or
 `$(...)` command and a kill in an option value the guard takes for text are
-not seen.
+not seen; nor is a kill behind an option cluster that takes a value
+(`sudo -iu root kill 4242`) or behind a variable (`$k 4242`). A Bazel server
+started by hand in a lane where no agent lives counts as an orphan, and a
+Bazel test run from the main checkout is never Main's by directory (the guard
+refuses it).
 An orphan may be killed by anyone (Main, msg 380: otherwise a run whose owner
 is gone, as in the 2026-10-07 class of about 90 orphaned loops, could be
 stopped only by russ, and stop-on-denial means nobody works around a

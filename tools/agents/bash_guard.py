@@ -345,9 +345,9 @@ class Procs:
     """The process table (/proc) as bash_guard reads it, for the kill rule.
 
     The caller is the process that runs the hook (pid, default this one): a
-    process is the caller's when it is in the same session or a descendant
-    of the topmost ancestor in that session (the harness that started the
-    shell). Anything else is another agent's or another user's.
+    process is the caller's when it is the nearest agent CLI above the hook
+    or a descendant of it, or in a session that agent leads. Anything else
+    is another agent's or another user's.
     """
 
     def __init__(self, root="/proc", pid=None):
@@ -404,11 +404,24 @@ class Procs:
         return seen
 
     def caller(self):
-        """Returns (session, topmost ancestor in that session)."""
+        """Returns (session or None, anchor): the caller is the nearest
+        agent CLI above the hook (Main's ruling, msg 394: the session's top
+        is russ's login or tmux shell, shared by every interactive session
+        and every worker a foreman started under it). The session counts
+        only when that agent leads it. With no agent above (the hook run by
+        hand), the topmost ancestor in the hook's session."""
         if self._caller is None:
             entry = self.stat(self.pid)
             if entry is None:
                 raise ProcUnreadable("the hook's own /proc entry is gone")
+            for ancestor in self.ancestors(self.pid):
+                text = self.command_line(ancestor)
+                if text is not None and AGENT_PROCESS.search(text):
+                    above = self.stat(ancestor)
+                    self._caller = (
+                        ancestor if above and above[1] == ancestor else None,
+                        ancestor)
+                    return self._caller
             top = self.pid
             for ancestor in self.ancestors(self.pid):
                 above = self.stat(ancestor)
@@ -423,7 +436,8 @@ class Procs:
         if entry is None:
             return True
         session, top = self.caller()
-        return entry[1] == session or pid == top or top in self.ancestors(pid)
+        return (session is not None and entry[1] == session) or (
+            pid == top or top in self.ancestors(pid))
 
     def uid_of(self, pid):
         path = os.path.join(self.root, str(pid))
@@ -573,7 +587,7 @@ PKILL_LONG_PLAIN = {"--full", "--exact", "--ignore-case", "--echo",
                     "--list-name", "--list-full", "--signal"}
 KILLALL_PLAIN = set("eIiqvwlrV")
 # POSIX ERE (GNU) constructs whose meaning in Python differs.
-ERE_ONLY = re.compile(r"\\[<>]|\[\[[:=.]")
+ERE_ONLY = re.compile(r"\\[<>]|\[[:=.]")
 COMM_LENGTH = 15  # TASK_COMM_LEN - 1: what /proc/PID/comm keeps of a name
 
 
@@ -619,10 +633,14 @@ def signalled_pids(name, args):
     each spec is (pattern, full, exact, ignore_case, regex)."""
     if name == "kill":
         pids, positional_only, signal_seen, i = [], False, False, 0
-        operands = False
+        operands = signal_zero = False
         while i < len(args):
             arg = args[i]
             i += 1
+            if signal_zero and (positional_only or not arg.startswith("-")):
+                # The last signal option is 0 (bash parses -s and -n after
+                # -0): a check for existence, which signals nothing.
+                return [], [], None
             if not positional_only and operands and arg.startswith("-"):
                 # bash ends option parsing at the first operand: `-1` is
                 # then a process group and `-l` no longer lists.
@@ -632,8 +650,7 @@ def signalled_pids(name, args):
             if not positional_only and arg == "--":
                 positional_only = True
             elif not positional_only and arg.startswith("-"):
-                if arg in ("-l", "-L", "--list", "-t", "--table") or (
-                        arg == "-0" and not signal_seen):
+                if arg in ("-l", "-L", "--list", "-t", "--table"):
                     return [], [], None
                 if re.fullmatch(r"-[0-9]+", arg) and signal_seen:
                     # After the signal, -N is a process group (-1: all).
@@ -641,7 +658,9 @@ def signalled_pids(name, args):
                         "`%s` names a process group, which cannot be "
                         "resolved here" % arg)
                 signal_seen = True
+                signal_zero = arg == "-0"
                 if arg in ("-s", "-n", "--signal") and i < len(args):
+                    signal_zero = args[i] == "0"
                     i += 1
             elif arg.startswith("%"):
                 operands = True
@@ -653,6 +672,8 @@ def signalled_pids(name, args):
                     "`%s` names a process that cannot be resolved here (a "
                     "variable, a command substitution, a process group)"
                     % arg)
+        if signal_zero:
+            return [], [], None
         return pids, [], None
     full = exact = ignore_case = False
     regex = name == "pkill"
@@ -759,7 +780,9 @@ def real_command(words):
     while i < len(words):
         word = words[i]
         spec = PREFIXES.get(os.path.basename(word))
-        if ENV_ASSIGNMENT.match(word) or word in RESERVED:
+        if word == "function":
+            i += 2  # `function NAME`, then the body
+        elif ENV_ASSIGNMENT.match(word) or word in RESERVED:
             i += 1
         elif spec is None:
             return words[i:]
