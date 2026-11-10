@@ -1103,7 +1103,7 @@ def opencode_model(flags):
     """The model of foreman flags for the opencode backend, else None.
 
     Without its `#variant`: `opencode run --model` takes PROVIDER/ID#VARIANT
-    (a yubaba chain's units ran so, by their tokens.json, F842), but
+    (a yubaba chain's units ran with one, by their tokens.json, F842), but
     `opencode models` lists PROVIDER/ID alone.
     """
     flags = [part for flag in flags

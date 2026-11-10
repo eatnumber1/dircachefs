@@ -1239,10 +1239,8 @@ class RouteGuardTest(unittest.TestCase):
             "cloudflare-workers-ai/@cf/z")
 
     def test_a_configured_local_model_with_an_effort_passes(self):
-        # model_chain.py foreman-args 'yubaba/qwen3.8-27b#medium' gives
-        # --model with the #variant, which `opencode run` takes, but
-        # `opencode models` lists the bare id. c3-qwen3.8-27b s03 was
-        # refused so on 2026-11-10 (Main msg 643).
+        # opencode_model's docstring says why. c3-qwen3.8-27b s03 was
+        # refused on 2026-11-10 (Main msg 643).
         model = screen_driver.opencode_model(
             ["--backend", "opencode", "--model", "yubaba/qwen3.8-27b#medium"])
         guard = screen_driver.route_guard(
