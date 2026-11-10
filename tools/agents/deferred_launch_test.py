@@ -3,6 +3,8 @@
 
 import io
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -148,6 +150,20 @@ class DeferredLaunchTest(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("tried", out.getvalue())
+
+    def test_the_sweep_runs_as_the_timer_runs_it(self):
+        # `python3 -I deferred_launch.py ...` leaves the script's directory
+        # off sys.path: the sweep of the timer died on `import model_chain`
+        # (Main, 2026-11-10).
+        with tempfile.TemporaryDirectory() as home:
+            done = subprocess.run(
+                [sys.executable, "-I", deferred_launch.__file__,
+                 "--dir", os.path.join(home, "deferred"), "sweep"],
+                env={"HOME": home, "PATH": os.environ["PATH"]},
+                capture_output=True, text=True, timeout=60, check=False)
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("ModuleNotFoundError", done.stderr)
 
     def test_an_entry_with_an_effort_variant_in_the_chains_is_not_gone(self):
         with tempfile.TemporaryDirectory() as home:

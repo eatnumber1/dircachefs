@@ -35,6 +35,10 @@ import sys
 import tempfile
 import time
 
+# python3 -I does not put the script's directory on sys.path, and the sweep
+# imports model_chain.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 DEFAULT_DIR = "~/.cache/dcfs/deferred-launches"
 EXIT_DEFERRED = 4
 # A record a sweep has just started is not started again for this long. The
