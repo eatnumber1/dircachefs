@@ -1,0 +1,559 @@
+INFO: Invocation ID: 9e87ab1c-caa3-4f93-9c91-242d625bd633
+INFO: Analyzed 489 targets (287 packages loaded, 5299 targets configured, 584 aspect applications).
+FAIL: //tools:repo_shape_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_test/test.log)
+INFO: From Testing //tools:repo_shape_test:
+==================== Test output for //tools:repo_shape_test:
+F
+======================================================================
+FAIL: test_every_check_is_clean (__main__.RepoShapeTest.test_every_check_is_clean) (check='kernel_citation_form')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/139/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_test.runfiles/_main/tools/repo_shape_test.py", line 32, in test_every_check_is_clean
+    self.assertEqual([], problems)
+AssertionError: Lists differ: [] != ["docs/plan/notes/sync-point-cost-2026-11-[1033 chars].md"]
+
+Second list contains 3 additional elements.
+First extra element 0:
+"docs/plan/notes/sync-point-cost-2026-11-10.md: has 2 line(s) with a kernel citation without a line number or a path on a developer's machine, 0 known (the list tools/repo_shape_kernel_citations.txt does not grow); fix: cite path:line and the kernel version (Linux vX.Y.Z, symbol) as the rule says; never a host path; see docs/rules/style/kernel-citation-form.md"
+
+Diff is 1166 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 1 test in 30.493s
+
+FAILED (failures=1)
+================================================================================
+FAIL: //tools:raw_syscalls_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/raw_syscalls_test/test.log)
+INFO: From Testing //tools:raw_syscalls_test:
+==================== Test output for //tools:raw_syscalls_test:
+test/qemu/guest/sync_point_cost_test.cc:265: raw absl::Now: use the syscalls:: wrappers
+test/qemu/guest/sync_point_cost_test.cc:281: raw absl::Now: use the syscalls:: wrappers
+2 raw syscall calls: use the dcfs::syscalls wrappers (docs/style.md 1.5)
+================================================================================
+FAIL: //tools:style_checks_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/style_checks_test/test.log)
+INFO: From Testing //tools:style_checks_test:
+==================== Test output for //tools:style_checks_test:
+     1 bugprone-branch-clone
+    10 bugprone-implicit-widening-of-multiplication-result
+     4 bugprone-invalid-enum-default-initialization
+     2 bugprone-macro-parentheses
+     1 bugprone-misplaced-widening-cast
+     2 bugprone-return-const-ref-from-parameter
+     1 bugprone-suspicious-stringview-data-usage
+    24 bugprone-unchecked-optional-access
+     1 bugprone-unchecked-string-to-number-conversion
+     2 bugprone-use-after-move
+    87 capturing_mutating_lambda
+    13 cert-err33-c
+     1 cert-err34-c
+   186 char_pointer_string
+    24 concurrency-mt-unsafe
+   635 const_local_value
+   595 cppcoreguidelines-avoid-magic-numbers
+    44 door_twin_call (report only)
+     1 function_names
+     7 google-readability-braces-around-statements
+    28 google-runtime-int
+     1 happy_path_nested
+    65 misc-include-cleaner
+     4 misc-no-recursion
+     3 misc-override-with-different-visibility
+     1 misc-redundant-expression
+    43 misc-unused-parameters
+     2 misc-unused-using-decls
+    11 misc-use-internal-linkage
+     4 modernize-deprecated-headers
+     1 modernize-type-traits
+     2 modernize-use-constraints
+    15 modernize-use-designated-initializers
+     1 modernize-use-emplace
+    10 modernize-use-integer-sign-comparison
+     1 performance-move-const-arg
+     1 performance-no-automatic-move
+     1 performance-unnecessary-copy-initialization
+   672 pointer_without_nullability (report only)
+     8 readability-avoid-nested-conditional-operator
+    10 readability-convert-member-functions-to-static
+    37 readability-function-cognitive-complexity
+     2 readability-identifier-naming
+    30 readability-implicit-bool-conversion
+     1 readability-inconsistent-declaration-parameter-name
+    36 readability-inconsistent-ifelse-braces
+     8 readability-isolate-declaration
+     8 readability-math-missing-parentheses
+     8 readability-qualified-auto
+     4 readability-use-anyofallof
+     2 readability-use-std-min-max
+    44 status_dropped (report only)
+    26 status_uninitialized (report only)
+     8 thin_syscall_twin
+report-only: bench/dcfs_bench.cc|BM_Lookup|pointer_without_nullability|1
+report-only: bench/dcfs_bench.cc|BM_OpenClose|pointer_without_nullability|1
+report-only: bench/dcfs_bench.cc|BM_Readdir|pointer_without_nullability|1
+report-only: bench/dcfs_bench.cc|BM_Readdir|status_dropped|1
+report-only: bench/dcfs_bench.cc|BM_SetidWrite|pointer_without_nullability|1
+report-only: bench/dcfs_bench.cc|BM_SmallRead|pointer_without_nullability|1
+report-only: bench/dcfs_bench.cc|BM_SmallRead|status_dropped|1
+report-only: bench/dcfs_bench.cc|BM_Stat|pointer_without_nullability|1
+report-only: bench/dcfs_bench.cc|BM_Write|pointer_without_nullability|1
+report-only: bench/dcfs_bench.cc|ForEachEntry|status_dropped|1
+report-only: bench/dcfs_bench.cc|ParseOwnFlags|pointer_without_nullability|2
+report-only: bench/dcfs_bench.cc|Register|pointer_without_nullability|4
+report-only: bench/dcfs_bench.cc|TakeFlag|pointer_without_nullability|3
+report-only: bench/dcfs_bench.cc|WriteMiB|status_dropped|2
+report-only: bench/dcfs_bench.cc|main|pointer_without_nullability|1
+report-only: bench/dm_delay.cc|Check|pointer_without_nullability|1
+report-only: bench/dm_delay.cc|Exists|pointer_without_nullability|1
+report-only: bench/dm_delay.cc|Init|pointer_without_nullability|1
+report-only: bench/dm_delay.cc|OpenControl|status_dropped|1
+report-only: bench/process.cc|DcfsProcess::Start|status_dropped|1
+report-only: bench/process.cc|DropCaches|status_dropped|1
+report-only: bench/process.cc|IsMounted|status_dropped|1
+report-only: bench/process.cc|RssBytes|status_dropped|1
+report-only: bench/tree.h|DeepPath|pointer_without_nullability|1
+report-only: dcfs/backing.cc|ApplyXattrOp|pointer_without_nullability|1
+report-only: dcfs/backing.cc|ApplyXattrOpOn|pointer_without_nullability|1
+report-only: dcfs/backing.cc|FillAttrs|pointer_without_nullability|1
+report-only: dcfs/backing.cc|FillHeldAttrs|pointer_without_nullability|2
+report-only: dcfs/backing.cc|ParentOf|pointer_without_nullability|1
+report-only: dcfs/backing.cc|PopulateDirectory|pointer_without_nullability|2
+report-only: dcfs/backing.cc|ProbeChild|pointer_without_nullability|1
+report-only: dcfs/backing.cc|ReadGeneration|pointer_without_nullability|1
+report-only: dcfs/backing.cc|RecordNewChild|pointer_without_nullability|1
+report-only: dcfs/backing.cc|RefreshAttrs|pointer_without_nullability|1
+report-only: dcfs/backing.cc|RefreshAttrsFromFd|pointer_without_nullability|1
+report-only: dcfs/backing.cc|RefreshXattr|pointer_without_nullability|1
+report-only: dcfs/backing.cc|RefreshXattrs|pointer_without_nullability|1
+report-only: dcfs/backing.cc|ResolveName|pointer_without_nullability|2
+report-only: dcfs/backing.h|<file scope>|pointer_without_nullability|4
+report-only: dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|11
+report-only: dcfs/backing_fault_test.cc|__wrap_getgroups|pointer_without_nullability|1
+report-only: dcfs/backing_fault_test.cc|__wrap_getxattr|pointer_without_nullability|3
+report-only: dcfs/backing_fault_test.cc|__wrap_listxattr|pointer_without_nullability|2
+report-only: dcfs/backing_fault_test.cc|__wrap_readlinkat|pointer_without_nullability|2
+report-only: dcfs/backing_fault_test.cc|__wrap_statx|pointer_without_nullability|2
+report-only: dcfs/backing_syscalls.cc|CopyFileRange|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fallocate|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fchmod|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fchmodat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fchownat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fdatasync|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fgetxattr|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fgetxattr|pointer_without_nullability|1
+report-only: dcfs/backing_syscalls.cc|Flistxattr|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Flistxattr|pointer_without_nullability|1
+report-only: dcfs/backing_syscalls.cc|Fremovexattr|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fsetxattr|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fstat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fstatat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fstatfs|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fstatvfs|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Fsync|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Ftruncate|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Futimens|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Getdents64|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Getdents64|pointer_without_nullability|1
+report-only: dcfs/backing_syscalls.cc|Getxattr|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Getxattr|pointer_without_nullability|1
+report-only: dcfs/backing_syscalls.cc|Linkat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Listxattr|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Listxattr|pointer_without_nullability|1
+report-only: dcfs/backing_syscalls.cc|Lseek|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Mkdirat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Mknodat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Mount|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Mount|pointer_without_nullability|3
+report-only: dcfs/backing_syscalls.cc|NameToHandleAt|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|OpenByHandleAt|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Openat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Pread|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Pread|pointer_without_nullability|1
+report-only: dcfs/backing_syscalls.cc|Pwrite|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Pwrite|pointer_without_nullability|1
+report-only: dcfs/backing_syscalls.cc|Read|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Read|pointer_without_nullability|1
+report-only: dcfs/backing_syscalls.cc|Readlinkat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Readlinkat|pointer_without_nullability|1
+report-only: dcfs/backing_syscalls.cc|Removexattr|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Renameat2|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Setxattr|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Statx|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Symlinkat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Syncfs|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Truncate|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Umount2|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Unlinkat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Utimensat|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Write|door_twin_call|1
+report-only: dcfs/backing_syscalls.cc|Write|pointer_without_nullability|1
+report-only: dcfs/backing_syscalls.h|<file scope>|pointer_without_nullability|13
+report-only: dcfs/backing_syscalls.h|Ioctl|door_twin_call|1
+report-only: dcfs/backing_test.cc|<file scope>|pointer_without_nullability|1
+report-only: dcfs/backing_test.cc|MATCHER_P|pointer_without_nullability|1
+report-only: dcfs/backing_test.cc|TEST_F|pointer_without_nullability|1
+report-only: dcfs/backing_test.cc|TEST_F|status_uninitialized|3
+report-only: dcfs/backing_test.cc|__wrap_fstatfs64|pointer_without_nullability|1
+report-only: dcfs/backing_version_gate_test.cc|<file scope>|pointer_without_nullability|2
+report-only: dcfs/backing_version_gate_test.cc|__wrap_fstatfs64|pointer_without_nullability|1
+report-only: dcfs/backing_version_gate_test.cc|__wrap_uname|pointer_without_nullability|1
+report-only: dcfs/context.h|<file scope>|pointer_without_nullability|5
+report-only: dcfs/context.h|Observe|pointer_without_nullability|1
+report-only: dcfs/device_id.cc|IoctlAllowingOPath|pointer_without_nullability|1
+report-only: dcfs/device_id_fault_test.cc|<file scope>|pointer_without_nullability|1
+report-only: dcfs/device_id_fault_test.cc|IdOf|pointer_without_nullability|1
+report-only: dcfs/device_id_fault_test.cc|__wrap_fstatfs64|pointer_without_nullability|1
+report-only: dcfs/device_id_test.cc|GetDeviceIdForPath|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::Create|pointer_without_nullability|2
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::FreshAttr|pointer_without_nullability|2
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::Getattr|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::MakeBackingFile|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::Mkdir|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::Mknod|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::NoteLifetime|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::RecordHeldAttrs|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::RefreshAttrsOf|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::Rename|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|pointer_without_nullability|2
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::Setxattr|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::Symlink|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|DirCacheFS::Tmpfile|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|NoteBestEffort|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.cc|NoteXattrRace|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs.h|<file scope>|pointer_without_nullability|6
+report-only: dcfs/dir_cache_fs.h|OpenForWriteSet|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|<file scope>|pointer_without_nullability|21
+report-only: dcfs/dir_cache_fs_test.cc|BackingAtime|status_dropped|1
+report-only: dcfs/dir_cache_fs_test.cc|BatchForgetOn|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|Book|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|Cached|status_dropped|1
+report-only: dcfs/dir_cache_fs_test.cc|CachedAtime|status_dropped|1
+report-only: dcfs/dir_cache_fs_test.cc|Capture|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|CountProbes|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|DCFS_BACKSTOP|pointer_without_nullability|30
+report-only: dcfs/dir_cache_fs_test.cc|DuringAChmodOfTheFile|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|DuringAMutationElsewhere|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|DuringARenameOfTheDirectoryInItsParent|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|DuringAWritableOpen|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|DuringAWritableRelease|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|FailInjected|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|ForgetOn|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|InjectedFault|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|LiveSession|pointer_without_nullability|3
+report-only: dcfs/dir_cache_fs_test.cc|MATCHER_P|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|MutationBegun|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|NewSession|pointer_without_nullability|6
+report-only: dcfs/dir_cache_fs_test.cc|NoTransactionAt|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|OpenReadOnlySharedFd|status_dropped|1
+report-only: dcfs/dir_cache_fs_test.cc|Prepare|pointer_without_nullability|5
+report-only: dcfs/dir_cache_fs_test.cc|ProcessInMemory|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|ReadQueued|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|RowAtime|status_dropped|1
+report-only: dcfs/dir_cache_fs_test.cc|SendOn|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|Start|pointer_without_nullability|4
+report-only: dcfs/dir_cache_fs_test.cc|TEST_F|pointer_without_nullability|60
+report-only: dcfs/dir_cache_fs_test.cc|TEST_F|status_dropped|1
+report-only: dcfs/dir_cache_fs_test.cc|WarmListingSteps|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|WithinBounds|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|__wrap_fstatvfs64|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|__wrap_getxattr|pointer_without_nullability|3
+report-only: dcfs/dir_cache_fs_test.cc|__wrap_listxattr|pointer_without_nullability|2
+report-only: dcfs/dir_cache_fs_test.cc|__wrap_name_to_handle_at|pointer_without_nullability|3
+report-only: dcfs/dir_cache_fs_test.cc|__wrap_open_by_handle_at|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|__wrap_openat64|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|__wrap_pread64|pointer_without_nullability|1
+report-only: dcfs/dir_cache_fs_test.cc|__wrap_statx|pointer_without_nullability|2
+report-only: dcfs/fsck.cc|RunChecker|pointer_without_nullability|1
+report-only: dcfs/fsck_test.cc|<file scope>|pointer_without_nullability|2
+report-only: dcfs/fsck_test.cc|__wrap_unlinkat|pointer_without_nullability|1
+report-only: dcfs/fsck_test.cc|__wrap_waitpid|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|CopyFileRange|pointer_without_nullability|2
+report-only: dcfs/fuse_ops.cc|Create|pointer_without_nullability|2
+report-only: dcfs/fuse_ops.cc|Destroy|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Fallocate|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Flush|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|ForgetMulti|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Fsync|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Fsyncdir|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Getattr|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Getxattr|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Init|pointer_without_nullability|2
+report-only: dcfs/fuse_ops.cc|Ioctl|pointer_without_nullability|3
+report-only: dcfs/fuse_ops.cc|Link|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|LogRequest|pointer_without_nullability|2
+report-only: dcfs/fuse_ops.cc|Lookup|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Mkdir|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Mknod|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Open|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Opendir|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Read|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Readdir|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Readdirplus|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Release|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Releasedir|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Removexattr|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Rename|pointer_without_nullability|2
+report-only: dcfs/fuse_ops.cc|Rmdir|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Setattr|pointer_without_nullability|2
+report-only: dcfs/fuse_ops.cc|Setxattr|pointer_without_nullability|2
+report-only: dcfs/fuse_ops.cc|Symlink|pointer_without_nullability|2
+report-only: dcfs/fuse_ops.cc|Tmpfile|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Unlink|pointer_without_nullability|1
+report-only: dcfs/fuse_ops.cc|Write|pointer_without_nullability|2
+report-only: dcfs/fuse_request.cc|AppendDirEntries|pointer_without_nullability|1
+report-only: dcfs/fuse_request.cc|AppendDirEntriesPlus|pointer_without_nullability|1
+report-only: dcfs/fuse_request.h|<file scope>|pointer_without_nullability|2
+report-only: dcfs/fuse_request_channel_test.cc|FakeGetattr|pointer_without_nullability|1
+report-only: dcfs/fuse_request_channel_test.cc|FakeReadNeverCalled|pointer_without_nullability|2
+report-only: dcfs/fuse_request_channel_test.cc|FakeWritev|pointer_without_nullability|2
+report-only: dcfs/interrupts.h|Begin|pointer_without_nullability|1
+report-only: dcfs/main.cc|ABSL_FLAG|pointer_without_nullability|3
+report-only: dcfs/main.cc|MountHelperMain|status_dropped|1
+report-only: dcfs/main.cc|ReadProcValue|pointer_without_nullability|1
+report-only: dcfs/metadata_cache.cc|ClearDirty|pointer_without_nullability|1
+report-only: dcfs/metadata_cache.cc|ListDir|pointer_without_nullability|1
+report-only: dcfs/metadata_cache.cc|Mutation::End|pointer_without_nullability|2
+report-only: dcfs/metadata_cache.h|<file scope>|pointer_without_nullability|3
+report-only: dcfs/metadata_cache.h|Mutation|pointer_without_nullability|1
+report-only: dcfs/metadata_cache_test.cc|CountVmInstructions|pointer_without_nullability|1
+report-only: dcfs/metadata_cache_test.cc|MATCHER_P|pointer_without_nullability|2
+report-only: dcfs/metadata_cache_test.cc|TEST_F|pointer_without_nullability|20
+report-only: dcfs/metadata_cache_test.cc|TEST_F|status_uninitialized|1
+report-only: dcfs/migrate_test.cc|TEST_F|pointer_without_nullability|3
+report-only: dcfs/mount_dcfs_test.cc|ABSL_FLAG|pointer_without_nullability|1
+report-only: dcfs/protocol_events.h|<file scope>|pointer_without_nullability|1
+report-only: dcfs/ret_check.h|RetCheckStreamable|pointer_without_nullability|1
+report-only: dcfs/session_loop.cc|Process|pointer_without_nullability|2
+report-only: dcfs/session_loop.cc|SessionLoop::Begin|pointer_without_nullability|1
+report-only: dcfs/session_loop.cc|SessionLoop::SessionLoop|pointer_without_nullability|1
+report-only: dcfs/session_loop.h|<file scope>|pointer_without_nullability|3
+report-only: dcfs/session_loop_test.cc|FakeInit|pointer_without_nullability|2
+report-only: dcfs/session_loop_test.cc|FakeRead|pointer_without_nullability|2
+report-only: dcfs/session_loop_test.cc|FakeWritev|pointer_without_nullability|2
+report-only: dcfs/session_loop_test.cc|RunLoop|status_uninitialized|1
+report-only: dcfs/sqlite.cc|Connection::Get|pointer_without_nullability|1
+report-only: dcfs/sqlite.cc|ObserverOf|pointer_without_nullability|2
+report-only: dcfs/sqlite.cc|Statement::ExecuteOnce|pointer_without_nullability|1
+report-only: dcfs/sqlite.cc|Statement::ExpandedSql|pointer_without_nullability|1
+report-only: dcfs/sqlite.cc|Statement::ForEachRow|pointer_without_nullability|1
+report-only: dcfs/sqlite.cc|Statement::Get|pointer_without_nullability|1
+report-only: dcfs/sqlite.cc|Statement::Step|pointer_without_nullability|2
+report-only: dcfs/sqlite.h|Statement::BindAll|pointer_without_nullability|1
+report-only: dcfs/sqlite.h|Statement::BindAll|status_dropped|1
+report-only: dcfs/sqlite.h|Statement::BindAll|status_uninitialized|1
+report-only: dcfs/sqlite_test.cc|RowExists|status_dropped|1
+report-only: dcfs/sqlite_test.cc|TEST|status_uninitialized|4
+report-only: dcfs/sqlite_test.cc|TEST_F|pointer_without_nullability|6
+report-only: dcfs/startup_channel_fault_test.cc|RunWrapper|status_dropped|1
+report-only: dcfs/status.cc|ProducedByDcfs|status_dropped|1
+report-only: dcfs/subprocess_test.cc|<file scope>|pointer_without_nullability|1
+report-only: dcfs/subprocess_test.cc|__wrap_read|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|fgetxattr|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|flistxattr|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|getdents64|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|getgroups|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|getxattr|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|listxattr|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|mincore|pointer_without_nullability|2
+report-only: dcfs/syscalls.cc|mmap|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|mount|pointer_without_nullability|3
+report-only: dcfs/syscalls.cc|msync|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|munmap|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|openlog|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|pread|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|pwrite|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|read|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|readlinkat|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|send|pointer_without_nullability|1
+report-only: dcfs/syscalls.cc|write|pointer_without_nullability|1
+report-only: dcfs/syscalls.h|<file scope>|pointer_without_nullability|21
+report-only: dcfs/syscalls_process.cc|waitpid|pointer_without_nullability|1
+report-only: dcfs/syscalls_process.h|<file scope>|pointer_without_nullability|1
+report-only: dcfs/testonly/fake_bookkeeping.h|<file scope>|pointer_without_nullability|1
+report-only: dcfs/testonly/fake_bookkeeping.h|OpenForWriteSet|pointer_without_nullability|1
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckAll|pointer_without_nullability|1
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|pointer_without_nullability|2
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|status_uninitialized|3
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckChanged|pointer_without_nullability|1
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|status_uninitialized|1
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckEverything|pointer_without_nullability|2
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckEverything|status_uninitialized|1
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|pointer_without_nullability|2
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|status_uninitialized|1
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInodeRow|pointer_without_nullability|1
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckStub|status_uninitialized|1
+report-only: dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|pointer_without_nullability|3
+report-only: dcfs/testonly/invariant_checker.h|<file scope>|pointer_without_nullability|10
+report-only: dcfs/testonly/observers.h|Add|pointer_without_nullability|1
+report-only: dcfs/testonly/observers.h|Remove|pointer_without_nullability|1
+report-only: dcfs/testonly/skip_mark_unknown.cc|<file scope>|pointer_without_nullability|1
+report-only: dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|pointer_without_nullability|1
+report-only: dcfs/testonly/thread_without_cap_fsetid.h|ThreadWithoutCapFsetid|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|Bool|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|Compare|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|ModeOf|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::Emit|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::Enter|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::Find|pointer_without_nullability|2
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentRowJson|status_dropped|1
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::InnermostRequest|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::InodeForgetting|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|status_dropped|1
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::PopulateRead|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::RequestReq|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::RunStarting|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|TraceRecorder::SyncPastSnapshot|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.cc|WrittenName|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder.h|<file scope>|pointer_without_nullability|8
+report-only: dcfs/testonly/trace_recorder_test.cc|<file scope>|pointer_without_nullability|1
+report-only: dcfs/testonly/trace_recorder_test.cc|TEST_F|pointer_without_nullability|1
+report-only: dcfs/umount_helper_test.cc|<file scope>|pointer_without_nullability|4
+report-only: dcfs/umount_helper_test.cc|ForkHolder|status_dropped|1
+report-only: dcfs/umount_helper_test.cc|HoldAndRemoveBehindAPoisonedDoor|status_dropped|1
+report-only: dcfs/umount_helper_test.cc|MATCHER_P|pointer_without_nullability|1
+report-only: dcfs/umount_helper_test.cc|__wrap_stat64|pointer_without_nullability|2
+report-only: dcfs/umount_helper_test.cc|__wrap_symlink|pointer_without_nullability|2
+report-only: test/qemu/guest/caller_capabilities_test.cc|<file scope>|pointer_without_nullability|1
+report-only: test/qemu/guest/fault_disk.cc|FaultDisk::Switch|pointer_without_nullability|1
+report-only: test/qemu/guest/flight_reader.cc|DrainCpuPipe|pointer_without_nullability|1
+report-only: test/qemu/guest/flight_reader.cc|DrainFlightPages|pointer_without_nullability|1
+report-only: test/qemu/guest/flight_reader.cc|ParseCounter|pointer_without_nullability|1
+report-only: test/qemu/guest/flight_reader.h|<file scope>|pointer_without_nullability|1
+report-only: test/qemu/guest/flight_recorder.cc|main|pointer_without_nullability|1
+report-only: test/qemu/guest/golden_expand.cc|main|pointer_without_nullability|1
+report-only: test/qemu/guest/kernel_facts_test.cc|<file scope>|pointer_without_nullability|1
+report-only: test/qemu/guest/kernel_facts_test.cc|Describe|pointer_without_nullability|1
+report-only: test/qemu/guest/removed_test.cc|<file scope>|pointer_without_nullability|1
+report-only: test/qemu/guest/rename_crash_test.cc|CutDuring|pointer_without_nullability|2
+report-only: test/qemu/guest/rename_crash_test.cc|TEST_F|pointer_without_nullability|1
+report-only: test/qemu/guest/rename_diff_test.cc|<file scope>|pointer_without_nullability|1
+report-only: test/qemu/guest/rename_observer_test.cc|RunScenario|status_uninitialized|3
+report-only: tools/agents/atomic_file_test.cc|TEST_F|pointer_without_nullability|2
+report-only: tools/agents/foreman_history.cc|OpenForRemoval|status_dropped|1
+report-only: tools/agents/foreman_launch.h|<file scope>|pointer_without_nullability|1
+report-only: tools/agents/foreman_outbox.cc|Outbox::Open|pointer_without_nullability|1
+report-only: tools/agents/foreman_outbox.cc|Outbox::RedeliverAll|status_uninitialized|1
+report-only: tools/agents/foreman_outbox.h|<file scope>|pointer_without_nullability|2
+report-only: tools/agents/foreman_outbox.h|Outbox|pointer_without_nullability|1
+report-only: tools/agents/foreman_owner.cc|<file scope>|pointer_without_nullability|1
+report-only: tools/agents/lane_acceptance.cc|AllOf|pointer_without_nullability|1
+report-only: tools/agents/lane_acceptance.cc|Ask|pointer_without_nullability|1
+report-only: tools/agents/lane_acceptance_main.cc|ABSL_FLAG|pointer_without_nullability|7
+report-only: tools/agents/lane_acceptance_main.cc|ReadRecordFile|status_dropped|1
+report-only: tools/agents/lane_acceptance_main.cc|main|pointer_without_nullability|1
+report-only: tools/agents/lane_acceptance_runner.cc|ReadProcess|status_dropped|2
+report-only: tools/agents/lane_acceptance_runner_test.cc|Find|pointer_without_nullability|1
+report-only: tools/agents/lane_acceptance_test.cc|Asked|pointer_without_nullability|1
+report-only: tools/agents/lane_acceptance_test.cc|Find|pointer_without_nullability|1
+report-only: tools/agents/lane_sandbox_argv_test.cc|Options|status_dropped|1
+report-only: tools/agents/lane_sandbox_launcher_test.cc|ExpectedArgs|status_dropped|1
+report-only: tools/agents/lane_sandbox_main.cc|ABSL_FLAG|pointer_without_nullability|14
+report-only: tools/agents/lane_sandbox_main.cc|main|pointer_without_nullability|2
+report-only: tools/agents/spool_client_test.cc|TEST_F|pointer_without_nullability|2
+report-only: tools/agents/spool_git_test.cc|<file scope>|pointer_without_nullability|3
+report-only: tools/agents/spool_git_test.cc|Git|status_dropped|1
+report-only: tools/agents/spool_git_test.cc|OperationsWithGitKilledBy|pointer_without_nullability|1
+report-only: tools/agents/spool_protocol.cc|ParseAnswer|status_dropped|2
+report-only: tools/agents/spool_protocol.cc|ParseRequest|status_dropped|2
+report-only: tools/agents/spool_request_main.cc|ABSL_FLAG|pointer_without_nullability|5
+report-only: tools/agents/spool_request_main.cc|main|pointer_without_nullability|1
+report-only: tools/agents/spool_request_test.cc|TEST|pointer_without_nullability|6
+report-only: tools/agents/spool_request_test.cc|TEST|status_uninitialized|4
+report-only: tools/agents/spool_runner.cc|Runner::HandleIncomingRequest|status_dropped|1
+report-only: tools/agents/spool_runner.cc|Runner::RecoverWorkFile|status_dropped|1
+report-only: tools/agents/spool_runner_main.cc|ABSL_FLAG|pointer_without_nullability|7
+report-only: tools/agents/spool_runner_main.cc|main|pointer_without_nullability|1
+report-only: tools/agents/spool_runner_test.cc|<file scope>|pointer_without_nullability|1
+report-only: tools/agents/spool_runner_test.cc|FailWritesPastTheSizeLimit|status_dropped|1
+report-only: tools/agents/spool_runner_test.cc|LimitOpenFiles|status_dropped|1
+report-only: tools/agents/spool_runner_test.cc|TEST_F|pointer_without_nullability|15
+report-only: tools/agents/spool_runner_test.cc|TEST_F|status_uninitialized|1
+report-only: tools/agents/testonly/dying_git.cc|main|pointer_without_nullability|1
+report-only: tools/agents/testonly/killing_git.cc|main|pointer_without_nullability|1
+report-only: tools/agents/testonly/lane_sandbox_guest.cc|AllProcesses|status_dropped|1
+report-only: tools/agents/testonly/lane_sandbox_guest.cc|InnermostPid|status_dropped|1
+report-only: tools/agents/testonly/lane_sandbox_guest.cc|ReadStat|status_dropped|1
+report-only: tools/agents/testonly/lane_sandbox_probe.cc|Daemon|status_dropped|1
+report-only: tools/agents/testonly/lane_sandbox_probe.cc|main|pointer_without_nullability|1
+report-only: tools/agents/testonly/merge_lane_fake.cc|main|pointer_without_nullability|1
+report-only: tools/agents/testonly/py_fake.cc|main|pointer_without_nullability|1
+report-only: tools/agents/testonly/racing_git.cc|main|pointer_without_nullability|1
+report-only: tools/agents/testonly/recording_hook.cc|main|pointer_without_nullability|1
+report-only: tools/banned_symbols_fixture.cc|main|pointer_without_nullability|1
+report-only: tools/gate_trace_validate.cc|CollectActions|pointer_without_nullability|1
+report-only: tools/gate_trace_validate.cc|SetOption|pointer_without_nullability|2
+report-only: tools/gate_trace_validate.cc|Tally::Passed|pointer_without_nullability|1
+report-only: tools/gate_trace_validate.h|<file scope>|pointer_without_nullability|1
+report-only: tools/gated_files_main.cc|ABSL_FLAG|pointer_without_nullability|3
+report-only: tools/gated_files_main.cc|Env|pointer_without_nullability|1
+report-only: tools/gated_files_main.cc|main|pointer_without_nullability|2
+report-only: tools/test_first.cc|RuleViolation|pointer_without_nullability|2
+report-only: tools/test_first_buildozer_test.cc|Find|pointer_without_nullability|1
+report-only: tools/test_first_main.cc|ABSL_FLAG|pointer_without_nullability|8
+report-only: tools/test_first_main.cc|Env|pointer_without_nullability|1
+report-only: tools/test_first_main.cc|main|pointer_without_nullability|2
+report-only: tools/test_graph.cc|<file scope>|pointer_without_nullability|1
+report-only: tools/testutil.h|<file scope>|pointer_without_nullability|2
+report-only: tools/weakens_main.cc|ABSL_FLAG|pointer_without_nullability|3
+report-only: tools/weakens_main.cc|main|pointer_without_nullability|1
+report-only: tools/weakens_main_test.cc|main|pointer_without_nullability|1F
+======================================================================
+FAIL: test_no_new_finding_and_no_stale_allowlist_line (__main__.StyleChecksTest.test_no_new_finding_and_no_stale_allowlist_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/sandbox/linux-sandbox/177/execroot/_main/bazel-out/k8-fastbuild/bin/tools/style_checks_test.runfiles/_main/tools/style_checks_test.py", line 48, in test_no_new_finding_and_no_stale_allowlist_line
+    self.fail("\n" + "\n".join(problems))
+AssertionError: 
+new: test/qemu/guest/sync_point_cost_test.cc|<file scope>|misc-include-cleaner|2 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|Baseline|bugprone-implicit-widening-of-multiplication-result|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|Baseline|google-readability-braces-around-statements|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|Baseline|misc-include-cleaner|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|CheckLoss|google-readability-braces-around-statements|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|Dirty|bugprone-implicit-widening-of-multiplication-result|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|Dirty|google-readability-braces-around-statements|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|Dirty|readability-qualified-auto|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|Measure|google-readability-braces-around-statements|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|Measure|modernize-use-designated-initializers|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|Mount|bugprone-suspicious-stringview-data-usage|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|RaiseDescriptorLimit|cppcoreguidelines-avoid-magic-numbers|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|RaiseDescriptorLimit|readability-use-std-min-max|2 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|RunMatrix|modernize-use-designated-initializers|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|RunMatrix|readability-function-cognitive-complexity|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_cost_test.cc|TEST|misc-include-cleaner|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|CheckSyncCounts|cppcoreguidelines-avoid-magic-numbers|3 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|CheckSyncCounts|modernize-use-integer-sign-comparison|2 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|CheckSyncCounts|readability-function-cognitive-complexity|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|ParseSyncBio|cppcoreguidelines-avoid-magic-numbers|5 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|ParseSyncBio|readability-implicit-bool-conversion|2 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|ParseSyncTrace|google-readability-braces-around-statements|3 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|ParseSyncTrace|misc-include-cleaner|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|ParseSyncTrace|readability-function-cognitive-complexity|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|ParseSyncTrace|readability-implicit-bool-conversion|5 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|Wrote|cppcoreguidelines-avoid-magic-numbers|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts.cc|Wrote|misc-include-cleaner|1 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts_test.cc|TEST|char_pointer_string|7 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|29 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts_test.cc|TEST|modernize-use-designated-initializers|13 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+new: test/qemu/guest/sync_point_counts_test.cc|TEST|readability-qualified-auto|7 (0 known) -- fix it; do not add it to tools/style_checks_allow.txt
+
+----------------------------------------------------------------------
+Ran 1 test in 10.209s
+
+FAILED (failures=1)
+
+================================================================================
+INFO: Found 310 targets and 179 test targets...
+INFO: Elapsed time: 153.029s, Critical Path: 32.63s
+INFO: 159 processes: 5020 action cache hit, 112 disk cache hit, 26 internal, 35 linux-sandbox, 2 local.
+INFO: Build completed, 3 tests FAILED, 159 total actions
+//tools:raw_syscalls_test                                                FAILED in 2.8s
+  /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/raw_syscalls_test/test.log
+//tools:repo_shape_test                                                  FAILED in 30.9s
+  /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_test/test.log
+//tools:style_checks_test                                                FAILED in 10.5s
+  /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/style_checks_test/test.log
+
+Executed 17 out of 179 tests: 176 tests pass and 3 fail locally.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

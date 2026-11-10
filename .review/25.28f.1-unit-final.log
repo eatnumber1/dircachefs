@@ -1,0 +1,8 @@
+INFO: Invocation ID: 73261922-46fd-4062-b000-44cf4a559bf0
+INFO: Analyzed target //test/qemu:sync_point_counts_test (2 packages loaded, 2089 targets configured).
+INFO: Found 1 test target...
+INFO: Elapsed time: 11.534s, Critical Path: 8.25s
+INFO: 10 processes: 316 action cache hit, 1 disk cache hit, 4 internal, 4 linux-sandbox, 2 local.
+INFO: Build completed successfully, 10 total actions
+
+Executed 1 out of 1 test: 1 test passes.

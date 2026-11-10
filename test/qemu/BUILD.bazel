@@ -178,6 +178,7 @@ qemu_cc_test(
     deps = [
         ":sync_point_counts",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )

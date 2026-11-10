@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Count rules: docs/plan/notes/sync-point-counts-2026-11-07.md, sections 1 and 4.
+// Count rules: docs/plan/notes/sync-point-counts-2026-11-07.md, sections 1
+// and 4.
 #ifndef TEST_QEMU_GUEST_SYNC_POINT_COUNTS_H_
 #define TEST_QEMU_GUEST_SYNC_POINT_COUNTS_H_
 
@@ -46,11 +47,12 @@ struct SyncCase {
 
 absl::Status CheckSyncCounts(const SyncCase &spec, const SyncCounts &counts);
 absl::Status EqualExactSyncCounts(const SyncCase &spec, const SyncCounts &a,
-                                 const SyncCounts &b);
+                                  const SyncCounts &b);
 
 absl::StatusOr<SyncCounts> ParseSyncTrace(std::string_view trace,
-                                        const SyncCase &spec,
-                                        std::string_view bdi, int benchmark_pid);
+                                          const SyncCase &spec,
+                                          std::string_view bdi,
+                                          int benchmark_pid);
 
 }  // namespace dcfs::testonly
 

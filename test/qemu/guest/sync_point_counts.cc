@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "test/qemu/guest/sync_point_counts.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -13,159 +16,321 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "dcfs/status.h"
 
 namespace dcfs::testonly {
 namespace {
+
+// Expected counts: docs/plan/notes/sync-point-counts-2026-11-07.md, S1.4.
+constexpr uint64_t kSectorsPerPage = 8;
+constexpr uint64_t kExt4MaxPreflush = 3;
+constexpr uint64_t kXfsForceEvents = 2;
+constexpr uint64_t kXfsMaxPreflush = 2;
+constexpr uint64_t kTransactionStates = 6;
+
 absl::StatusOr<uint64_t> Wrote(std::string_view payload) {
   for (std::string_view word : absl::StrSplit(payload, ' ')) {
-    if (!word.starts_with("wrote=")) continue;
+    if (!absl::ConsumePrefix(&word, "wrote=")) continue;
     uint64_t result = 0;
-    if (absl::SimpleAtoi(word.substr(6), &result)) return result;
+    if (absl::SimpleAtoi(word, &result)) return result;
   }
   return InvalidArgumentErrorBuilder() << "missing/invalid wrote: " << payload;
+}
+
+struct Event {
+  std::string_view line;
+  std::string_view name;
+  std::string_view payload;
+  uint64_t wrote = 0;
+  SyncBio bio;
+};
+
+absl::StatusOr<Event> ParseEvent(std::string_view line, std::string_view bdi) {
+  std::string_view separator = ": ";
+  size_t header_end = line.find(separator);
+  if (header_end == std::string_view::npos) {
+    return InvalidArgumentErrorBuilder() << "trace header";
+  }
+  std::string_view rest = line.substr(header_end + separator.size());
+  size_t name_end = rest.find(separator);
+  if (name_end == std::string_view::npos) {
+    return InvalidArgumentErrorBuilder() << "trace event";
+  }
+  Event event{.line = line,
+              .name = rest.substr(0, name_end),
+              .payload = rest.substr(name_end + separator.size())};
+  if (event.name == "writeback_single_inode" &&
+      event.payload.starts_with(absl::StrCat("bdi ", bdi, ":"))) {
+    ASSIGN_OR_RETURN(event.wrote, Wrote(event.payload));
+  }
+  if (event.name == "block_bio_queue") {
+    ASSIGN_OR_RETURN(event.bio, ParseSyncBio(event.payload));
+  }
+  return event;
+}
+
+absl::Status CheckSetup(const Event &event) {
+  bool write =
+      event.name == "block_bio_queue" && absl::StrContains(event.payload, 'W');
+  if (write || event.wrote != 0 || event.name == "jbd2_start_commit" ||
+      event.name == "btrfs_transaction_commit" ||
+      event.name == "xlog_iclog_write") {
+    return FailedPreconditionErrorBuilder() << "pre-sync leakage";
+  }
+  return absl::OkStatus();
+}
+
+absl::Status CheckWorker(const Event &event, const SyncCase &spec) {
+  if (event.name != "workqueue_execute_start") return absl::OkStatus();
+  for (std::string_view symbol :
+       {"ext4_discard_work", "update_super_work", "xfs_log_worker",
+        "xfs_reclaim_worker", "xfs_blockgc_worker", "xfs_inodegc_worker",
+        "btrfs_discard_workfn", "btrfs_async_reclaim_metadata_space",
+        "btrfs_async_reclaim_data_space",
+        "btrfs_preempt_reclaim_metadata_space"}) {
+    if (absl::StrContains(event.payload, symbol)) {
+      return FailedPreconditionErrorBuilder() << "background workqueue";
+    }
+  }
+  if (!spec.syncfs &&
+      (absl::StrContains(event.payload, "ext4_end_io_rsv_work") ||
+       absl::StrContains(event.payload, "xfs_end_io"))) {
+    return FailedPreconditionErrorBuilder()
+           << "directory fsync completion conversion";
+  }
+  return absl::OkStatus();
+}
+
+absl::Status CheckBackground(const Event &event) {
+  if (event.name == "block_bio_queue") {
+    for (std::string_view thread : {"[ext4lazyinit]", "[xfsaild/",
+                                    "[btrfs-transacti]", "[btrfs-cleaner]"}) {
+      if (absl::StrContains(event.payload, thread)) {
+        return FailedPreconditionErrorBuilder() << "background kthread";
+      }
+    }
+  }
+  if (event.name == "xfs_blockgc_worker" ||
+      event.name == "xfs_inodegc_worker") {
+    return FailedPreconditionErrorBuilder() << "xfs background worker";
+  }
+  return absl::OkStatus();
+}
+
+absl::Status CheckWriteback(const Event &event, const SyncCase &spec,
+                            std::string_view bdi) {
+  if (!spec.syncfs && event.name == "btrfs_work_sched" &&
+      absl::StrContains(event.payload, "finish_ordered_fn")) {
+    return FailedPreconditionErrorBuilder()
+           << "directory fsync ordered completion";
+  }
+  bool backing = event.payload.starts_with(absl::StrCat("bdi ", bdi, ":"));
+  if (event.name == "writeback_start" && backing &&
+      (!spec.syncfs || !absl::StrContains(event.payload, "reason=sync "))) {
+    return FailedPreconditionErrorBuilder()
+           << "unexpected backing writeback_start";
+  }
+  if (!spec.syncfs && event.wrote != 0) {
+    return FailedPreconditionErrorBuilder()
+           << "directory fsync client writeback";
+  }
+  return absl::OkStatus();
+}
+
+absl::Status CheckTransaction(const Event &event, const SyncCase &spec,
+                              int pid) {
+  if (spec.syncfs || event.name != "btrfs_transaction_commit") {
+    return absl::OkStatus();
+  }
+  if (!spec.unlink_rename) {
+    return FailedPreconditionErrorBuilder() << "creates-only full transaction";
+  }
+  size_t cpu = event.line.find(" [");
+  if (cpu == std::string_view::npos ||
+      !absl::StripAsciiWhitespace(event.line.substr(0, cpu))
+           .ends_with(absl::StrCat("-", pid))) {
+    return FailedPreconditionErrorBuilder()
+           << "transaction not owned by benchmark";
+  }
+  return absl::OkStatus();
+}
+
+void Accumulate(const Event &event, SyncCounts &counts) {
+  counts.pages += event.wrote;
+  counts.bios.data_sectors += event.bio.data_sectors;
+  counts.bios.meta_sectors += event.bio.meta_sectors;
+  counts.bios.meta_bios += event.bio.meta_bios;
+  counts.bios.preflush += event.bio.preflush;
+  counts.bios.fua += event.bio.fua;
+  counts.commits += static_cast<uint64_t>(event.name == "jbd2_start_commit");
+  counts.tails += static_cast<uint64_t>(event.name == "jbd2_update_log_tail");
+  counts.forces += static_cast<uint64_t>(event.name == "xfs_log_force");
+  counts.log_syncs +=
+      static_cast<uint64_t>(event.name == "btrfs_sync_log_enter");
+  if (event.name == "btrfs_transaction_commit") {
+    ++counts.transaction_events;
+    // include/trace/events/btrfs.h:228, btrfs_transaction_commit (Linux
+    // v7.3-rc7) prints the symbolic state; do not copy its enum value.
+    counts.full_commits +=
+        static_cast<uint64_t>(absl::StrContains(event.payload, "(COMPLETED)"));
+  }
+}
+
+class Window {
+ public:
+  absl::Status Consume(const Event &event, const SyncCase &spec,
+                       std::string_view bdi, int pid) {
+    if (event.name == "tracing_mark_write") return Marker(event.payload);
+    if (stage_ == Stage::kEnded) {
+      return FailedPreconditionErrorBuilder() << "event after window";
+    }
+    if (stage_ == Stage::kSetup) return CheckSetup(event);
+    RETURN_IF_ERROR(CheckBackground(event));
+    RETURN_IF_ERROR(CheckWorker(event, spec));
+    RETURN_IF_ERROR(CheckWriteback(event, spec, bdi));
+    RETURN_IF_ERROR(CheckTransaction(event, spec, pid));
+    if (first_done_ && spec.filesystem != SyncFilesystem::kBtrfs &&
+        (event.name == "block_bio_queue" || event.name == "jbd2_start_commit" ||
+         event.name == "xfs_log_force")) {
+      return FailedPreconditionErrorBuilder()
+             << "I/O after first directory fsync";
+    }
+    Accumulate(event, counts_);
+    return absl::OkStatus();
+  }
+
+  absl::StatusOr<SyncCounts> Finish(const SyncCase &spec) {
+    if (stage_ != Stage::kEnded) {
+      return InvalidArgumentErrorBuilder() << "missing sync window";
+    }
+    if (!spec.syncfs && !first_done_) {
+      return InvalidArgumentErrorBuilder()
+             << "missing first directory boundary";
+    }
+    RETURN_IF_ERROR(CheckSyncCounts(spec, counts_));
+    return counts_;
+  }
+
+ private:
+  enum class Stage { kSetup, kSync, kEnded };
+
+  absl::Status Marker(std::string_view marker) {
+    if (marker == "sync_begin" && stage_ == Stage::kSetup) {
+      stage_ = Stage::kSync;
+      return absl::OkStatus();
+    }
+    if (marker == "first_done" && stage_ == Stage::kSync && !first_done_) {
+      first_done_ = true;
+      return absl::OkStatus();
+    }
+    if (marker == "sync_end" && stage_ == Stage::kSync) {
+      stage_ = Stage::kEnded;
+      return absl::OkStatus();
+    }
+    return FailedPreconditionErrorBuilder() << "invalid window marker";
+  }
+
+  Stage stage_ = Stage::kSetup;
+  bool first_done_ = false;
+  SyncCounts counts_;
+};
+
+absl::Status CheckExt4(const SyncCase &spec, const SyncCounts &counts) {
+  if (counts.commits != 1 || counts.tails > 1) {
+    return FailedPreconditionErrorBuilder()
+           << "ext4 commit/tail count: " << counts.commits << "/"
+           << counts.tails;
+  }
+  if (counts.bios.fua != 1 + counts.tails) {
+    return FailedPreconditionErrorBuilder()
+           << "ext4 FUA count=" << counts.bios.fua;
+  }
+  uint64_t max_preflush = spec.syncfs ? kExt4MaxPreflush : 1;
+  if (counts.bios.preflush < 1 || counts.bios.preflush > max_preflush) {
+    return FailedPreconditionErrorBuilder()
+           << "ext4 preflush bound: " << counts.bios.preflush;
+  }
+  return absl::OkStatus();
+}
+
+absl::Status CheckXfs(const SyncCounts &counts) {
+  if (counts.forces != kXfsForceEvents || counts.bios.fua != 1 ||
+      counts.bios.preflush < 1 || counts.bios.preflush > kXfsMaxPreflush) {
+    return FailedPreconditionErrorBuilder()
+           << "xfs force/barrier counts: " << counts.forces << "/"
+           << counts.bios.fua << "/" << counts.bios.preflush;
+  }
+  return absl::OkStatus();
+}
+
+absl::Status CheckBtrfs(const SyncCase &spec, const SyncCounts &counts) {
+  if (spec.syncfs || spec.unlink_rename) {
+    if (counts.full_commits != 1 ||
+        counts.transaction_events != kTransactionStates ||
+        counts.bios.preflush != 1 || counts.bios.fua != 1 ||
+        counts.log_syncs != 0) {
+      return FailedPreconditionErrorBuilder()
+             << "btrfs full-commit counts: " << counts.full_commits << "/"
+             << counts.transaction_events << "/" << counts.bios.preflush << "/"
+             << counts.bios.fua << "/" << counts.log_syncs;
+    }
+    return absl::OkStatus();
+  }
+  if (counts.full_commits != 0 || counts.transaction_events != 0 ||
+      std::cmp_not_equal(counts.log_syncs, spec.directories) ||
+      counts.bios.preflush != counts.log_syncs ||
+      counts.bios.fua != counts.log_syncs) {
+    return FailedPreconditionErrorBuilder()
+           << "btrfs tree-log counts: " << counts.log_syncs << "/"
+           << counts.full_commits << "/" << counts.transaction_events << "/"
+           << counts.bios.preflush << "/" << counts.bios.fua;
+  }
+  return absl::OkStatus();
 }
 }  // namespace
 
 absl::StatusOr<SyncCounts> ParseSyncTrace(std::string_view trace,
-                                        const SyncCase &spec,
-                                        std::string_view bdi, int pid) {
-  SyncCounts counts;
-  bool begun = false;
-  bool ended = false;
-  bool first_done = false;
+                                          const SyncCase &spec,
+                                          std::string_view bdi, int pid) {
+  Window window;
   int line_number = 0;
   for (std::string_view line : absl::StrSplit(trace, '\n')) {
     ++line_number;
     if (line.empty() || line.starts_with("#")) continue;
-    auto fail = [&](std::string_view reason) -> absl::Status {
-      return FailedPreconditionErrorBuilder() << reason << " at trace line "
-          << line_number << ": " << line;
-    };
-    size_t separator = line.find(": ");
-    if (separator == std::string_view::npos) {
-      return InvalidArgumentErrorBuilder() << "trace header at line " << line_number;
-    }
-    std::string_view rest = line.substr(separator + 2);
-    size_t event_end = rest.find(": ");
-    if (event_end == std::string_view::npos) {
-      return InvalidArgumentErrorBuilder() << "trace event at line " << line_number;
-    }
-    std::string_view event = rest.substr(0, event_end);
-    std::string_view payload = rest.substr(event_end + 2);
-    if (event == "tracing_mark_write") {
-      if (payload == "sync_begin" && !begun && !ended) {
-        begun = true;
-      } else if (payload == "first_done" && begun && !ended && !first_done) {
-        first_done = true;
-      } else if (payload == "sync_end" && begun && !ended) {
-        ended = true;
-      } else {
-        return fail("invalid window marker");
-      }
-      continue;
-    }
-    if (ended) return fail("event after window");
-    bool wb = payload.starts_with(absl::StrCat("bdi ", bdi, ":"));
-    bool bio = event == "block_bio_queue";
-    bool commit = event == "jbd2_start_commit";
-    bool transaction = event == "btrfs_transaction_commit";
-    uint64_t wrote = 0;
-    if (event == "writeback_single_inode" && wb) {
-      ASSIGN_OR_RETURN(wrote, Wrote(payload));
-    }
-    SyncBio delta;
-    if (bio) {
-      ASSIGN_OR_RETURN(delta, ParseSyncBio(payload));
-    }
-    if (!begun) {
-      if ((bio && absl::StrContains(payload, 'W')) || commit || transaction ||
-          event == "xlog_iclog_write" || wrote != 0) return fail("pre-sync leakage");
-      continue;
-    }
-    if (bio && (absl::StrContains(payload, "[ext4lazyinit]") ||
-                absl::StrContains(payload, "[xfsaild/") ||
-                absl::StrContains(payload, "[btrfs-transacti]") ||
-                absl::StrContains(payload, "[btrfs-cleaner]"))) {
-      return fail("background kthread");
-    }
-    if (event == "workqueue_execute_start") {
-      for (std::string_view symbol : {
-               "ext4_discard_work", "update_super_work", "xfs_log_worker",
-               "xfs_reclaim_worker", "xfs_blockgc_worker", "xfs_inodegc_worker",
-               "btrfs_discard_workfn", "btrfs_async_reclaim_metadata_space",
-               "btrfs_async_reclaim_data_space", "btrfs_preempt_reclaim_metadata_space"}) {
-        if (absl::StrContains(payload, symbol)) return fail("background workqueue");
-      }
-      if (!spec.syncfs && (absl::StrContains(payload, "ext4_end_io_rsv_work") ||
-                           absl::StrContains(payload, "xfs_end_io"))) {
-        return fail("directory fsync completion conversion");
-      }
-    }
-    if (event == "xfs_blockgc_worker" || event == "xfs_inodegc_worker") {
-      return fail("xfs background worker");
-    }
-    if (!spec.syncfs && event == "btrfs_work_sched" &&
-        absl::StrContains(payload, "finish_ordered_fn")) {
-      return fail("directory fsync ordered completion");
-    }
-    if (event == "writeback_start" && wb &&
-        (!spec.syncfs || !absl::StrContains(payload, "reason=sync "))) {
-      return fail("unexpected backing writeback_start");
-    }
-    if (!spec.syncfs && wrote != 0) return fail("directory fsync client writeback");
-    if (first_done && spec.filesystem != SyncFilesystem::kBtrfs &&
-        (bio || commit || event == "xfs_log_force")) {
-      return fail("I/O after first directory fsync");
-    }
-    counts.pages += wrote;
-    counts.bios.data_sectors += delta.data_sectors;
-    counts.bios.meta_sectors += delta.meta_sectors;
-    counts.bios.meta_bios += delta.meta_bios;
-    counts.bios.preflush += delta.preflush;
-    counts.bios.fua += delta.fua;
-    counts.commits += commit;
-    counts.tails += event == "jbd2_update_log_tail";
-    counts.forces += event == "xfs_log_force";
-    counts.log_syncs += event == "btrfs_sync_log_enter";
-    if (transaction) {
-      if (!spec.syncfs) {
-        if (!spec.unlink_rename) return fail("creates-only full transaction");
-        size_t cpu = line.find(" [");
-        if (cpu == std::string_view::npos ||
-            !absl::StripAsciiWhitespace(line.substr(0, cpu))
-                 .ends_with(absl::StrCat("-", pid))) {
-          return fail("transaction not owned by benchmark");
-        }
-      }
-      ++counts.transaction_events;
-      // include/trace/events/btrfs.h:btrfs_transaction_commit prints the
-      // symbolic state (Linux v7.3-rc7); do not copy its enum's numeric value.
-      counts.full_commits += absl::StrContains(payload, "(COMPLETED)");
-    }
+    ASSIGN_OR_RETURN(auto event, ParseEvent(line, bdi),
+                     _.SetAppend()
+                         << " at trace line " << line_number << ": " << line);
+    RETURN_IF_ERROR(window.Consume(event, spec, bdi, pid)).SetAppend()
+        << " at trace line " << line_number << ": " << line;
   }
-  if (!begun || !ended) {
-    return InvalidArgumentErrorBuilder() << "missing sync window";
-  }
-  RETURN_IF_ERROR(CheckSyncCounts(spec, counts));
-  return counts;
+  return window.Finish(spec);
 }
+
 absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload) {
+  // include/trace/events/block.h:450, block_bio_queue (Linux v7.3-rc7).
+  constexpr size_t kFields = 6;
+  constexpr size_t kSector = 2;
+  constexpr size_t kPlus = 3;
+  constexpr size_t kSectors = 4;
+  constexpr size_t kComm = 5;
   std::vector<std::string_view> words =
       absl::StrSplit(payload, absl::ByAsciiWhitespace(), absl::SkipEmpty());
   uint64_t sector = 0;
   uint64_t sectors = 0;
-  if (words.size() != 6 || words[3] != "+" ||
-      !absl::SimpleAtoi(words[2], &sector) ||
-      !absl::SimpleAtoi(words[4], &sectors) ||
-      !words[5].starts_with("[") || !words[5].ends_with("]")) {
+  if (words.size() != kFields || words[kPlus] != "+" ||
+      !absl::SimpleAtoi(words[kSector], &sector) ||
+      !absl::SimpleAtoi(words[kSectors], &sectors) ||
+      !words[kComm].starts_with("[") || !words[kComm].ends_with("]")) {
     return InvalidArgumentErrorBuilder() << "malformed bio: " << payload;
   }
   SyncBio result;
   size_t write = words[1].find('W');
   if (write == std::string_view::npos) return result;
-  result.preflush = absl::StrContains(words[1].substr(0, write), 'F');
-  result.fua = absl::StrContains(words[1].substr(write + 1), 'F');
+  result.preflush =
+      static_cast<uint64_t>(absl::StrContains(words[1].substr(0, write), 'F'));
+  result.fua =
+      static_cast<uint64_t>(absl::StrContains(words[1].substr(write + 1), 'F'));
   if (absl::StrContains(words[1], 'M')) {
     result.meta_bios = 1;
     result.meta_sectors = sectors;
@@ -175,64 +340,36 @@ absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload) {
   return result;
 }
 
-absl::Status CheckSyncCounts(const SyncCase &spec, const SyncCounts &c) {
-  // All expected values and the sole reported-count bound: note sections 1.4,
-  // 4.2 and 4.3 (docs/plan/notes/sync-point-counts-2026-11-07.md).
+absl::Status CheckSyncCounts(const SyncCase &spec, const SyncCounts &counts) {
   uint64_t pages = spec.syncfs ? spec.client_pages : 0;
-  if (c.pages != pages || c.bios.data_sectors != 8 * pages) {
-    return FailedPreconditionErrorBuilder() << "client writeback: pages="
-        << c.pages << " sectors=" << c.bios.data_sectors << " expected pages="
-        << pages;
+  if (counts.pages != pages ||
+      counts.bios.data_sectors != kSectorsPerPage * pages) {
+    return FailedPreconditionErrorBuilder()
+           << "client writeback: pages=" << counts.pages
+           << " sectors=" << counts.bios.data_sectors
+           << " expected pages=" << pages;
   }
   switch (spec.filesystem) {
     case SyncFilesystem::kExt4:
-      if (c.commits != 1 || c.tails > 1) {
-        return FailedPreconditionErrorBuilder() << "ext4 commit/tail count: "
-            << c.commits << "/" << c.tails;
-      }
-      if (c.bios.fua != 1 + c.tails) {
-        return FailedPreconditionErrorBuilder() << "ext4 FUA count=" << c.bios.fua;
-      }
-      if (c.bios.preflush < 1 || c.bios.preflush > (spec.syncfs ? 3 : 1)) {
-        return FailedPreconditionErrorBuilder() << "ext4 preflush bound: "
-            << c.bios.preflush;
-      }
-      break;
+      return CheckExt4(spec, counts);
     case SyncFilesystem::kXfs:
-      if (c.forces != 2 || c.bios.fua != 1 || c.bios.preflush < 1 ||
-          c.bios.preflush > 2) {
-        return FailedPreconditionErrorBuilder() << "xfs force/barrier counts: "
-            << c.forces << "/" << c.bios.fua << "/" << c.bios.preflush;
-      }
-      break;
+      return CheckXfs(counts);
     case SyncFilesystem::kBtrfs:
-      if (spec.syncfs || spec.unlink_rename) {
-        if (c.full_commits != 1 || c.transaction_events != 6 ||
-            c.bios.preflush != 1 || c.bios.fua != 1 || c.log_syncs != 0) {
-          return FailedPreconditionErrorBuilder() << "btrfs full-commit counts: "
-              << c.full_commits << "/" << c.transaction_events << "/"
-              << c.bios.preflush << "/" << c.bios.fua << "/" << c.log_syncs;
-        }
-      } else if (c.full_commits != 0 || c.transaction_events != 0 ||
-                 c.log_syncs != static_cast<uint64_t>(spec.directories) ||
-                 c.bios.preflush != c.log_syncs || c.bios.fua != c.log_syncs) {
-        return FailedPreconditionErrorBuilder() << "btrfs tree-log counts: "
-            << c.log_syncs << "/" << c.full_commits << "/"
-            << c.transaction_events << "/" << c.bios.preflush << "/" << c.bios.fua;
-      }
-      break;
+      return CheckBtrfs(spec, counts);
   }
-  return absl::OkStatus();
+  return InvalidArgumentErrorBuilder() << "unknown filesystem";
 }
 
 absl::Status EqualExactSyncCounts(const SyncCase &spec, const SyncCounts &a,
-                                 const SyncCounts &b) {
-  auto exact = [&](const SyncCounts &c) {
-    return std::make_tuple(c.bios.data_sectors, c.pages, c.commits, c.tails,
-                          c.forces, c.log_syncs, c.transaction_events,
-                          c.full_commits, c.bios.fua,
-                          spec.syncfs && spec.filesystem == SyncFilesystem::kExt4
-                              ? 0 : c.bios.preflush);
+                                  const SyncCounts &b) {
+  auto exact = [&](const SyncCounts &counts) {
+    return std::make_tuple(
+        counts.bios.data_sectors, counts.pages, counts.commits, counts.tails,
+        counts.forces, counts.log_syncs, counts.transaction_events,
+        counts.full_commits, counts.bios.fua,
+        spec.syncfs && spec.filesystem == SyncFilesystem::kExt4
+            ? 0
+            : counts.bios.preflush);
   };
   if (exact(a) != exact(b)) {
     return FailedPreconditionErrorBuilder() << "two-run exact-count mismatch";

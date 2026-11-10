@@ -1,0 +1,8 @@
+INFO: Invocation ID: 55f29382-fa86-436d-acf1-4841ea40de02
+INFO: Analyzed target //test/qemu:sync_point_counts_test (0 packages loaded, 0 targets configured).
+INFO: Found 1 test target...
+INFO: Elapsed time: 8.954s, Critical Path: 8.23s
+INFO: 6 processes: 2 internal, 3 linux-sandbox, 2 local.
+INFO: Build completed successfully, 6 total actions
+
+Executed 1 out of 1 test: 1 test passes.

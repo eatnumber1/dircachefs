@@ -1,0 +1,8 @@
+INFO: Invocation ID: a35be0ae-33be-439e-bd6f-dcc8ae3c3503
+WARNING: All specified test targets were excluded by filters
+INFO: Analyzed target //test/qemu:sync_point_cost_test (0 packages loaded, 14 targets configured).
+INFO: Found 1 target and 0 test targets...
+INFO: Elapsed time: 7.959s, Critical Path: 6.97s
+INFO: 6 processes: 17 action cache hit, 1 disk cache hit, 2 internal, 3 linux-sandbox.
+INFO: Build completed successfully, 6 total actions
+ERROR: No test targets were found, yet testing was requested
