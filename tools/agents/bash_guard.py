@@ -447,18 +447,54 @@ class Procs:
                     found.append(int(entry))
         return found
 
+    def attributed_cwd(self, pid, cwd, repository=None):
+        """Returns cwd if it is in a lane or in the repository, else the
+        first lane directory among pid's ancestors (a Bazel test runs in
+        the output base; its server's directory is the lane), else cwd."""
+        if LANE_IN_PATH.search(cwd + "/") or (
+                repository and under(os.path.normpath(cwd), repository)):
+            return cwd
+        for ancestor in self.ancestors(pid):
+            try:
+                above = self.cwd(ancestor)
+            except ProcUnreadable:
+                continue
+            if LANE_IN_PATH.search(above + "/"):
+                return above
+        return cwd
+
+    def live_agent_in_lane(self, lane):
+        """True if an agent of the caller's user has lane as its directory."""
+        for entry in sorted(os.listdir(self.root)):
+            if not entry.isdigit():
+                continue
+            try:
+                mine = os.stat(os.path.join(
+                    self.root, entry)).st_uid == os.getuid()
+            except OSError:
+                continue
+            text = self.command_line(int(entry)) if mine else None
+            if text is None or not AGENT_PROCESS.search(text):
+                continue
+            found = LANE_IN_PATH.search(self.cwd(int(entry)) + "/")
+            if found and found.group(1) == lane:
+                return True
+        return False
+
     def orphan_case(self, pid, cwd):
         """Says why pid is an orphan whose owner is provably gone, or None.
 
         A run of ours (the caller's user, a working directory in a lane)
         whose session leader is dead or that was reparented to init or a
         subreaper, with no agent (Claude Code, OpenCode, agy, a foreman or
-        its drainer) alive as the process, an ancestor or in its session.
+        its drainer) alive as the process, an ancestor, in its session or
+        with that lane as its directory.
         """
-        if self.uid_of(pid) != os.getuid() or not LANE_IN_PATH.search(
-                cwd + "/"):
+        entry = self.stat(pid)
+        lane = LANE_IN_PATH.search(cwd + "/")
+        if entry is None or not lane or self.uid_of(pid) != os.getuid():
             return None
-        parent, session = self.stat(pid)
+        parent, session = entry
         if session != pid and self.stat(session) is None:
             case = "its session leader %d is gone" % session
         elif parent == 1:
@@ -474,6 +510,11 @@ class Procs:
             text = self.command_line(other)
             if text is not None and AGENT_PROCESS.search(text):
                 return None
+        # Every Bash shell is its own session, so a backgrounded run outlives
+        # its shell and is reparented: not abandoned while an agent lives in
+        # its lane.
+        if self.live_agent_in_lane(lane.group(1)):
+            return None
         return case
 
     def matching(self, pattern, full=False, exact=False, ignore_case=False,
@@ -505,7 +546,8 @@ SUBREAPERS = {"systemd", "init"}
 # The command lines of an agent: its Claude Code, OpenCode or agy CLI, a
 # foreman or the drainer of a foreman session.
 AGENT_PROCESS = re.compile(
-    r"(^|[ /])(claude|opencode|agy)( |$)|foreman(_session)?\.py")
+    r"(^|[ /])(claude|opencode|agy)( |$)|claude-code/cli\.js|"
+    r"foreman(_session)?\.py")
 LANE_IN_PATH = re.compile(r"/lanes/(lane-[0-9]+)(?:\.gate)?(?:/|$)")
 SIGNAL_WORD = re.compile(r"-([0-9]+|SIG[A-Z0-9+]+|[A-Z][A-Z0-9+]+)$")
 # pkill and killall options that do not change which processes match.
@@ -552,19 +594,26 @@ def owner_of(cwd, project_dir):
 
 
 def signalled_pids(name, args):
-    """Returns (pids, pattern spec, problem): who `kill`, `pkill` or
-    `killall` would signal. pids is a list of ints for kill; for pkill and
-    killall the spec is (pattern, full, exact, ignore_case, regex)."""
+    """Returns (pids, specs, problem): who `kill`, `pkill` or `killall`
+    would signal. pids is a list of ints for kill; for pkill and killall
+    each spec is (pattern, full, exact, ignore_case, regex)."""
     if name == "kill":
-        pids, positional_only, i = [], False, 0
+        pids, positional_only, signal_seen, i = [], False, False, 0
         while i < len(args):
             arg = args[i]
             i += 1
             if not positional_only and arg == "--":
                 positional_only = True
             elif not positional_only and arg.startswith("-"):
-                if arg in ("-l", "-L", "--list", "-t", "--table", "-0"):
-                    return [], None, None
+                if arg in ("-l", "-L", "--list", "-t", "--table") or (
+                        arg == "-0" and not signal_seen):
+                    return [], [], None
+                if re.fullmatch(r"-[0-9]+", arg) and signal_seen:
+                    # After the signal, -N is a process group (-1: all).
+                    return None, [], (
+                        "`%s` names a process group, which cannot be "
+                        "resolved here" % arg)
+                signal_seen = True
                 if arg in ("-s", "-n", "--signal") and i < len(args):
                     i += 1
             elif arg.startswith("%"):
@@ -572,11 +621,11 @@ def signalled_pids(name, args):
             elif arg.isdigit() and int(arg) > 0:
                 pids.append(int(arg))
             else:
-                return None, None, (
+                return None, [], (
                     "`%s` names a process that cannot be resolved here (a "
                     "variable, a command substitution, a process group)"
                     % arg)
-        return pids, None, None
+        return pids, [], None
     full = exact = ignore_case = False
     regex = name == "pkill"
     positional = []
@@ -596,7 +645,7 @@ def signalled_pids(name, args):
             elif option in ("--regexp",) and name == "killall":
                 regex = True
             elif option not in PKILL_LONG_PLAIN:
-                return None, None, (
+                return None, [], (
                     "`%s` selects processes by more than a name" % arg)
             full |= option == "--full"
             exact |= option == "--exact"
@@ -609,24 +658,56 @@ def signalled_pids(name, args):
                     break
                 if letter not in (KILLALL_PLAIN if name == "killall"
                                   else PKILL_PLAIN):
-                    return None, None, (
+                    return None, [], (
                         "`-%s` selects processes by more than a name"
                         % letter)
                 full |= letter == "f"
                 exact |= letter == "x"
-                ignore_case |= letter == "i"
+                # killall -i asks for confirmation; -I ignores case.
+                ignore_case |= letter == ("I" if name == "killall" else "i")
                 regex |= letter == "r" and name == "killall"
         else:
             positional.append(arg)
     if name == "killall":
         exact = True
+    else:
+        positional = positional[:1]  # pkill takes one pattern
     if not positional:
-        return None, None, "it names no pattern"
-    try:
-        re.compile(positional[0])
-    except re.error:
-        return None, None, "its pattern is not a regular expression"
-    return None, (positional[0], full, exact, ignore_case, regex), None
+        return None, [], "it names no pattern"
+    for pattern in positional:
+        try:
+            re.compile(pattern)
+        except re.error:
+            return None, [], "its pattern is not a regular expression"
+    return None, [(pattern, full, exact, ignore_case, regex)
+                  for pattern in positional], None
+
+
+KILL_NAMES = ("kill", "pkill", "killall")
+# Programs that run the rest of their command line as a command.
+LAUNCHERS = {"timeout", "nice", "ionice", "setsid", "builtin", "busybox",
+             "stdbuf", "chrt", "taskset", "flock"}
+# Programs that build a command line from standard input.
+FEEDERS = {"xargs", "parallel"}
+
+
+def kill_command(simple):
+    """Returns the Simple of the kill, pkill or killall that simple is or
+    runs behind a wrapper or launcher, else None."""
+    words = simple.words
+    k = 0
+    while k < len(words) and ENV_ASSIGNMENT.match(words[k]):
+        k += 1
+    if k == len(words):
+        return None
+    head = os.path.basename(words[k])
+    if head in KILL_NAMES:
+        return Simple(words[k:], simple.op_before)
+    if head in WRAPPERS or head in LAUNCHERS or head == "sudo":
+        for j in range(k + 1, len(words)):
+            if os.path.basename(words[j]) in KILL_NAMES:
+                return Simple(words[j:], simple.op_before)
+    return None
 
 
 def check_kill(simple, procs, project_dir):
@@ -642,15 +723,29 @@ def check_kill(simple, procs, project_dir):
         found = check_kill(inner, procs, project_dir)
         if found:
             return found
-    if name not in ("kill", "pkill", "killall"):
-        return None
-    text = " ".join(simple.words[i:])
     fix = ("leave it to its owner; stop only a process you started, or one "
            "whose working directory (`ls -l /proc/PID/cwd`) is under your "
            "own lane.")
-    pids, spec, problem = signalled_pids(name, args)
+    if name in FEEDERS and any(os.path.basename(a) in KILL_NAMES
+                               for a in args):
+        return refuse(
+            "rule-kill-only-your-own",
+            "`%s` cannot be checked: %s builds the kill from standard "
+            "input, so the guard cannot tell whose processes it signals." %
+            (" ".join(simple.words[i:]), name),
+            "name the processes by PID as plain numbers, after checking "
+            "whose they are: %s" % fix)
+    killing = kill_command(simple)
+    if killing is None:
+        return None
+    i = 0
+    name, args = os.path.basename(killing.words[0]), killing.words[1:]
+    text = " ".join(killing.words)
+    pids, specs, problem = signalled_pids(name, args)
     if procs is None:
         procs = Procs()
+    repository = (lane_of_project(os.path.normpath(project_dir))[0]
+                  if project_dir else None)
     if problem:
         return refuse(
             "rule-kill-only-your-own",
@@ -659,20 +754,22 @@ def check_kill(simple, procs, project_dir):
             "name the processes by PID as plain numbers, after checking "
             "whose they are: %s" % fix)
     try:
-        if spec:
-            pids = procs.matching(*spec)
+        pids = list(pids or [])
+        for spec in specs:
+            pids += procs.matching(*spec)
         foreign = []
-        for pid in pids:
+        for pid in dict.fromkeys(pids):
             if procs.stat(pid) is None or procs.is_callers(pid):
                 continue
-            cwd = procs.cwd(pid)
+            cwd = procs.attributed_cwd(pid, procs.cwd(pid), repository)
             if in_own_lane(cwd, project_dir):
                 continue
             case = procs.orphan_case(pid, cwd)
             if case:
                 procs.notes.append(
                     "orphan: kill allowed for %d (%s, owner %s): %s, and no "
-                    "agent is alive above it or in its session." % (
+                    "agent is alive above it, in its session or in its "
+                    "lane." % (
                         pid, (procs._read(pid, "comm") or "?").strip(),
                         owner_of(cwd, project_dir), case))
                 continue

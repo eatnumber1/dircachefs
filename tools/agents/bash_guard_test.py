@@ -694,7 +694,7 @@ class KillOwnerTest(unittest.TestCase):
                 self.refused(command % FOREIGN)
 
     def test_a_kill_fed_by_xargs_or_parallel_cannot_be_checked(self):
-        for command in ("pgrep -f x | xargs kill", "xargs kill -9",
+        for command in ("pgrep -f '^x' | xargs kill", "xargs kill -9",
                         "pgrep sleep | xargs -r kill", "ls | parallel kill",
                         "pgrep x | xargs pkill", "echo 1 | xargs -n1 killall"):
             with self.subTest(command=command):

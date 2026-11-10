@@ -1075,15 +1075,24 @@ signals a process that is not the caller's is refused. A process is the
 caller's when its working directory is under the caller's lane (or that
 lane's `.gate` tree; for a session in the main checkout, under it but not
 under one of its lanes), or when it is in the caller's session or a
-descendant of the harness that started the shell. The refusal names the
-process and the lane that owns it.
+descendant of the harness that started the shell. A process whose directory
+is outside every lane (a Bazel test runs in the output base) belongs to the
+lane of the nearest ancestor that has one (its Bazel server). The refusal
+names the process and the lane that owns it.
 
 What is checked: `kill [-SIG] PID...` (plain numbers; a variable, a command
-substitution, `0` or a process group cannot be checked and is refused),
-`pkill` and `killall` (the processes their pattern matches, as `pkill` matches:
-the command name, or with `-f` the whole command line; a selector other than
+substitution, `0` or a process group, also after the signal as in
+`kill -9 -1`, cannot be checked and is refused), `pkill` and `killall` (the
+processes their pattern matches, as `pkill` matches: the command name, or with
+`-f` the whole command line; every name of a `killall`; a selector other than
 a name, such as `-u`, `-P`, `-t`, `-s`, `-g` or `-F`, cannot be checked and is
-refused), inside a pipeline, an `&&` chain or the script of `sh -c` and `eval`.
+refused), inside a pipeline, an `&&` chain or the script of `sh -c` and `eval`,
+and behind `sudo`, `env`, `nohup`, `time`, `timeout`, `nice`, `ionice`,
+`setsid`, `builtin`, `busybox`, `stdbuf`, `chrt`, `taskset` and `flock`. A
+kill fed by `xargs` or `parallel` takes its PIDs from standard input and is
+refused. Patterns are Python regular expressions, not POSIX extended ones, so
+an unusual pattern may match differently from `pkill`'s. Gap: a launcher this
+list does not name (`ssh host kill N`, a script that kills) is not seen.
 An orphan may be killed by anyone (Main, msg 380: otherwise a run whose owner
 is gone, as in the 2026-10-07 class of about 90 orphaned loops, could be
 stopped only by russ, and stop-on-denial means nobody works around a
@@ -1091,9 +1100,14 @@ refusal). A process is an orphan when it is the caller's user's, its
 working directory is in a lane, its session leader is dead or it was
 reparented to init or a subreaper (`systemd`), and no agent (a Claude Code,
 OpenCode or agy CLI, a foreman or its drainer) is alive as that process, as
-one of its ancestors or in its session. The permission says which case
-applied, as context to the agent: the PID, the command, the lane, and the
-case.
+one of its ancestors, in its session, or anywhere with that lane as its
+directory. The last condition matters: every Bash shell is its own session
+(measured on 2026-11-10: the shell's session is its own PID and its parent is
+Claude Code), so a backgrounded `bazel test &` or poll loop outlives the
+shell and is reparented while its agent is alive; reparenting alone is no
+proof the owner is gone, and such a run stays unkillable by anyone else.
+The permission says which case applied, as context to the agent: the PID,
+the command, the lane, and the case.
 
 Not refused: `kill -l`, `kill -0`, `kill %1` (the shell's own jobs), `pgrep`,
 text that mentions kill (`echo kill 123`), and a PID that no longer exists.
