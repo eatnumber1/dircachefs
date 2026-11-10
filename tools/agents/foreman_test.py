@@ -8285,7 +8285,6 @@ class OpenrouterMeterTest(unittest.TestCase):
             with self.assertRaises(meter.OpenrouterMeterError):
                 meter.parse_status(key, credits)
         for data in ({}, [None], [{'id': 'x'}],
-                     [{'id': 'x', 'pricing': {'completion': '-1'}}],
                      [{'id': 'x', 'pricing': {'completion': 'NaN'}}],
                      [{'id': '', 'pricing': {'completion': '0'}}]):
             with self.assertRaises(meter.OpenrouterMeterError):
@@ -8322,6 +8321,17 @@ class OpenrouterMeterTest(unittest.TestCase):
             with self.subTest(body=body):
                 with self.assertRaises(meter.OpenrouterMeterError):
                     meter.parse_status(body)
+
+    def test_a_router_without_a_list_price_is_left_out(self):
+        # OpenRouter's catalog prices its routers (openrouter/auto,
+        # nvidia/switchyard, ...) at "-1": the routed model sets the price
+        # (GET /api/v1/models, 2026-11-10). Leaving one out keeps the
+        # other models' prices; a launch asking for it finds no price.
+        meter = foreman.router
+        self.assertEqual(meter.parse_models(json.dumps({'data': [
+            {'id': 'openrouter/auto', 'pricing': {'completion': '-1'}},
+            {'id': 'nvidia/n:free', 'pricing': {'completion': '0'}},
+        ]})), {'nvidia/n:free': 0})
 
     def test_models_prices_are_dollars_per_token(self):
         meter = foreman.router

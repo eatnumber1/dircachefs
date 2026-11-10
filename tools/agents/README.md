@@ -5468,7 +5468,11 @@ Per the accepted 25.129 brief (2026-10-24), balance **below $10** or UTC-day
 spend **above $5** refuses the job, even with `--min-weekly-pct 0` or
 `--deciding-review`. Output pricing **above $2/million tokens** refuses
 unless that job passes `--allow-expensive`; the flag bypasses no money
-gate. Equality is allowed. Missing balance or pricing fails closed.
+gate. Equality is allowed. Missing balance or pricing fails closed. A
+router the catalog prices at "-1" (`openrouter/auto`, `nvidia/switchyard`:
+the routed model sets the price) has no list price, so it is left out of
+the table and a job naming it is refused; the other models still load
+(F836).
 The anthropic/google/Cloudflare prohibitions remain unchanged.
 
 Refusals exit 2 (4 when the balance or the day is spent: a deferred

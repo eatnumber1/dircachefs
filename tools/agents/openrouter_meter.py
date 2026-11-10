@@ -194,12 +194,17 @@ def parse_models(text):
                     or not isinstance(raw, str)):
                 raise ValueError()
             price = float(raw)
-            if not math.isfinite(price) or price < 0:
+            if not math.isfinite(price):
                 raise ValueError()
         except (KeyError, TypeError, ValueError):
             raise OpenrouterMeterError(
                 'OpenRouter model has invalid output pricing') from None
-        prices[name] = price
+        # A router (openrouter/auto, nvidia/switchyard) is priced "-1": the
+        # model it routes to sets the price (GET /api/v1/models,
+        # 2026-11-10). It has no list price, so a launch naming one is
+        # refused for having no price; the rest of the catalog still loads.
+        if price >= 0:
+            prices[name] = price
     return prices
 
 
