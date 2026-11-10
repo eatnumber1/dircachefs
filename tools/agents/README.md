@@ -5455,6 +5455,14 @@ redacted representation; neither it nor raw API responses enter output,
 logs or files. Every failed request ends immediately, without retries;
 redirects are refused rather than forwarding Authorization elsewhere.
 
+`openrouter_meter.py --free` prints the account's `:free` requests of the
+UTC day from `/key`'s `free_model_daily_requests`, as
+`free  P% used  resets YYYY-MM-DDT00:00:00Z`. The counter covers every `:free` model together (20
+requests a minute, and 50 or 1,000 a day by credits bought, per
+[Limits](https://openrouter.ai/docs/api-reference/limits.md), read
+2026-11-10). A screen chain on an `openrouter/...:free` entry reads it as
+its meter, so several such chains share the day (F840).
+
 API contracts read on 2026-10-24:
 
 - [Limits](https://openrouter.ai/docs/api-reference/limits) and

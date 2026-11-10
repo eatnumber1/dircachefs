@@ -8334,6 +8334,39 @@ class OpenrouterMeterTest(unittest.TestCase):
             {'id': 'nvidia/n:free', 'pricing': {'completion': '0'}},
         ]})), {'nvidia/n:free': 0})
 
+    def test_free_prints_the_accounts_free_requests_of_the_utc_day(self):
+        # /key's free_model_daily_requests counts the account's :free
+        # requests "in the current UTC day", and the limit "resets at 00:00
+        # UTC" (https://openrouter.ai/docs/api-reference/limits.md, read
+        # 2026-11-10). Every :free chain shares it (Main msg 613).
+        meter = foreman.router
+        key = json.dumps({'data': {
+            'limit': None, 'usage': 0, 'usage_daily': 0,
+            'free_model_daily_requests': {
+                'used': 250, 'limit': 1000, 'remaining': 750}}})
+        now = datetime.datetime(2026, 11, 10, 13, 5,
+                                tzinfo=datetime.timezone.utc)
+        with tempfile.TemporaryDirectory() as root:
+            path = self._db(root, '{"type":"key","key":"ROUTER"}')
+            out = io.StringIO()
+            open_ = mock.Mock(return_value=contextlib.closing(
+                io.BytesIO(key.encode())))
+            code = meter.main(['--db', path, '--free'], stdout=out,
+                              urlopen=open_, now=now)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.getvalue(),
+                         'free  25.0% used  resets 2026-11-11T00:00:00Z\n')
+
+    def test_free_without_a_counter_is_an_error(self):
+        meter = foreman.router
+        for free in (None, {'used': 1}, {'used': 1, 'limit': 0},
+                     {'used': -1, 'limit': 1000}):
+            data = {'limit': None, 'usage': 0, 'usage_daily': 0}
+            if free is not None:
+                data['free_model_daily_requests'] = free
+            with self.assertRaises(meter.OpenrouterMeterError):
+                meter.parse_free_requests(json.dumps({'data': data}))
+
     def test_models_prices_are_dollars_per_token(self):
         meter = foreman.router
         self.assertEqual(meter.parse_models(json.dumps({'data': [

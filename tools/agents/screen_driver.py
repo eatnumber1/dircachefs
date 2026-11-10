@@ -1080,6 +1080,36 @@ def cloudflare_reading(read):
     return meter
 
 
+OPENROUTER_FREE_LINE = re.compile(
+    r"^free\s+([0-9]+(?:\.[0-9]+)?)% used\s+resets (\S+)", re.M)
+
+
+def chain_meter(entry, tools):
+    """Returns chain_step's meter for the entry's daily allowance, or None.
+
+    Workers AI's daily neurons are read with cloudflare_meter.py. An
+    OpenRouter :free entry reads the account's free requests of the UTC
+    day (openrouter_meter.py --free): every :free chain shares them, so
+    each starts a unit only while the day's rest covers one (Main msg
+    613). The other chains' requests count in a unit's measured cost, which
+    errs toward waiting.
+    """
+    agents = os.path.join(tools, "tools", "agents")
+    if entry.startswith("cloudflare-workers-ai/"):
+        return cloudflare_reading(_command(
+            [sys.executable, "-I",
+             os.path.join(agents, "cloudflare_meter.py")], 60))
+    if entry.startswith("openrouter/") and entry.endswith(":free"):
+        read = _command([sys.executable, "-I", os.path.join(
+            agents, "openrouter_meter.py"), "--free"], 60)
+
+        def meter():
+            found = OPENROUTER_FREE_LINE.search(read())
+            return (float(found[1]), found[2]) if found else None
+        return meter
+    return None
+
+
 def hold_entry(tools, entry, log):
     """Returns a hold for chain_step that marks ENTRY exhausted.
 
@@ -1290,10 +1320,7 @@ def main(argv, environ=os.environ):
                                   wake_cmd),
             guards=guards,
             stop_now=stop_now_check(tools, args.keys, args.runs, args.tag),
-            meter=cloudflare_reading(_command(
-                [sys.executable, "-I", os.path.join(
-                    tools, "tools", "agents", "cloudflare_meter.py")], 60))
-            if args.entry.startswith("cloudflare-workers-ai/") else None,
+            meter=chain_meter(args.entry, tools),
             hold=hold_entry(tools, args.entry, log),
             log=log)
         print(f"screen_driver: {args.tag}: {result}")

@@ -1316,6 +1316,36 @@ class CloudflareMeterTest(unittest.TestCase):
                 lambda t=text: t)())
 
 
+class ChainMeterTest(unittest.TestCase):
+
+    def meter(self, entry):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        for name, line in (
+                ("cloudflare_meter.py", "daily  56.4% used  resets R1"),
+                ("openrouter_meter.py",
+                 "free  25.0% used  resets 2026-11-11T00:00:00Z")):
+            write(os.path.join(d.name, "tools", "agents", name),
+                  f"import sys\nif sys.argv[1:] in ([], ['--free']):\n"
+                  f"    print({line!r})\n")
+        return screen_driver.chain_meter(entry, d.name)
+
+    def test_an_openrouter_free_entry_reads_the_accounts_free_requests(self):
+        # Several :free chains share the account's 1,000 a day; each
+        # starts a unit only when the day's rest covers one (Main msg 613).
+        self.assertEqual(
+            self.meter("openrouter/nvidia/n:free")(),
+            (25.0, "2026-11-11T00:00:00Z"))
+
+    def test_a_workers_ai_entry_reads_the_neurons(self):
+        self.assertEqual(self.meter("cloudflare-workers-ai/@cf/m")(),
+                         (56.4, "R1"))
+
+    def test_other_entries_have_no_meter(self):
+        for entry in ("openrouter/qwen/paid", "yubaba/q", "nvidia/m"):
+            self.assertIsNone(self.meter(entry))
+
+
 class CleanLinksTest(unittest.TestCase):
 
     def test_the_unscored_kinds_are_linked_where_slice_score_reads_them(self):

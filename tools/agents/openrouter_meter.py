@@ -317,18 +317,59 @@ def format_status(status):
         status['balance'], status['balance_source'], status['usage_daily']))
 
 
-def main(argv, stdout=None, stderr=None, urlopen=None, environ=None):
+def parse_free_requests(text):
+    """Returns (used, limit): the account's :free requests today (UTC).
+
+    /key's free_model_daily_requests counts them for the whole account,
+    every :free model together, and the limit resets at 00:00 UTC
+    (https://openrouter.ai/docs/api-reference/limits.md, read 2026-11-10).
+    """
+    free = key_data(text).get('free_model_daily_requests')
+    if not isinstance(free, dict):
+        raise OpenrouterMeterError(
+            'OpenRouter key data has no free_model_daily_requests')
+    used, limit = number(free, 'used'), number(free, 'limit')
+    if limit == 0:
+        raise OpenrouterMeterError('OpenRouter free request limit is 0')
+    return used, limit
+
+
+def format_free(used, limit, now):
+    """The line a chain's meter reads: the day's share used, and the reset."""
+    reset = (now.astimezone(datetime.timezone.utc).date()
+             + datetime.timedelta(days=1))
+    return 'free  %.1f%% used  resets %sT00:00:00Z\n' % (
+        100.0 * used / limit, reset.isoformat())
+
+
+def main(argv, stdout=None, stderr=None, urlopen=None, environ=None,
+         now=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--db',
                         help="OpenCode's database (default: under $HOME)")
     parser.add_argument('--provider', choices=('openrouter', 'deepseek'),
                         default='openrouter')
     parser.add_argument('--json', action='store_true')
+    parser.add_argument(
+        '--free', action='store_true',
+        help="print the account's :free requests used today and the reset")
     try:
         args = parser.parse_args(argv)
     except SystemExit as e:
         return e.code
     environ = os.environ if environ is None else environ
+    if args.free:
+        try:
+            path = args.db or db_path(environ.get('HOME', '/'))
+            used, limit = parse_free_requests(
+                fetch('key', read_credential(path), urlopen))
+        except OpenrouterMeterError as e:
+            (stderr or sys.stderr).write('openrouter_meter: %s\n' % e)
+            return 1
+        (stdout or sys.stdout).write(format_free(
+            used, limit,
+            now or datetime.datetime.now(datetime.timezone.utc)))
+        return 0
     try:
         read = (read_deepseek_status if args.provider == 'deepseek'
                 else read_status)
