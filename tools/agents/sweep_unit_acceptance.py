@@ -17,7 +17,8 @@ drainer do) and exits. After the unit ended, the sleeper must be alive.
 Unprivileged, writes only its own scratch directory and the record, opt-in
 (a manual Bazel target, in no `bazel test //...` and not in CI). Its inputs
 are the source of dashboard_lanes.py's outliving_command and start_sweep
-and of this check; the digest is the sha256 of those, each length-prefixed.
+and SYSTEMD_RUN_SECONDS, and this whole file; the digest is the sha256 of
+those, each length-prefixed.
 `--stale` exits 0 when the last record's digest differs (or there is none),
 1 when it is current. A run appends one line to the record (default
 ~/.cache/dcfs/host-acceptance/sweep-unit.log), which a merge record cites:
@@ -45,7 +46,8 @@ DEFAULT_RECORD = "~/.cache/dcfs/host-acceptance/sweep-unit.log"
 SLEEPER = ("import subprocess, sys; p = subprocess.Popen(['sleep', '30'], "
            "start_new_session=True, stdin=subprocess.DEVNULL, "
            "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
-           "open(sys.argv[1], 'w').write(str(p.pid))")
+           "open(sys.argv[1] + '.tmp', 'w').write(str(p.pid)); "
+           "import os; os.rename(sys.argv[1] + '.tmp', sys.argv[1])")
 
 
 def inside(pidfile):
@@ -64,19 +66,30 @@ def alive(pid):
 
 
 def digest():
-    """The sha256 of the check's inputs, each length-prefixed."""
+    """The sha256 of the check's inputs, each length-prefixed: the two
+    functions and the constant under test, and this file whole."""
+    with open(os.path.abspath(__file__), encoding="utf-8") as f:
+        this_file = f.read()
     total = hashlib.sha256()
     for part in (inspect.getsource(dashboard_lanes.outliving_command),
                  inspect.getsource(dashboard_lanes.start_sweep),
-                 str(dashboard_lanes.SYSTEMD_RUN_SECONDS), SLEEPER,
-                 inspect.getsource(inside)):
+                 str(dashboard_lanes.SYSTEMD_RUN_SECONDS), this_file):
         data = part.encode("utf-8")
         total.update(b"%d:" % len(data) + data)
     return total.hexdigest()
 
 
 def settled(pid, seconds=2.0):
-    """Whether `pid` stays alive for `seconds` after the unit ended."""
+    """Whether `pid` stays alive for `seconds` after the unit ended.
+
+    Nothing signals "no kill will come", so this is a bounded wait, a
+    margin and not a proof. The oneshot's own cgroup is killed before
+    `systemd-run --wait` returns, but the regression this guards is the
+    sweep's transient unit (KillMode=control-group) stopping after the
+    stand-in sweep exits; nothing waits for that unit (--no-block), so its
+    kill lands about when this starts. 2 s bounds how long systemd takes
+    to stop that unit and the kernel to reap the sleeper.
+    """
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if not alive(pid):
@@ -86,14 +99,22 @@ def settled(pid, seconds=2.0):
 
 
 def one_run(scratch, number):
+    """One trial: True when the sleeper outlived the unit. A unit that
+    could not run counts as a failed trial. 120 s bounds the oneshot
+    unit (a hung systemd-run); its TimeoutExpired, or a missing
+    systemd-run, aborts the check with no record line."""
     pidfile = os.path.join(scratch, "pid.%d" % number)
-    subprocess.run(
+    unit = subprocess.run(
         ["systemd-run", "--user", "--wait", "--collect", "--quiet",
          "-p", "Type=oneshot", "-p", "KillMode=control-group",
          sys.executable, "-I", os.path.abspath(__file__), "--inside",
-         pidfile], check=True, timeout=120)
+         pidfile], check=False, timeout=120).returncode
+    if unit != 0:
+        return False
     # --no-block: the unit ended when the sweep's start was queued, and the
-    # sweep itself runs a moment later in its own unit.
+    # sweep itself runs a moment later in its own unit. Nothing signals
+    # that the sweep wrote its pidfile, so poll for it; 15 s bounds a
+    # sweep that never ran (the trial then fails).
     deadline = time.monotonic() + 15
     while not os.path.exists(pidfile) and time.monotonic() < deadline:
         time.sleep(0.1)

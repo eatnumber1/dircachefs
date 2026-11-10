@@ -1165,6 +1165,10 @@ def claude_reader_works(env):
         return False
 
 
+# What systemd-run may take to queue the sweep's unit (--no-block returns
+# once the start is queued, normally in milliseconds); a hung systemd-run is
+# killed after this. sweep-deferred runs under the dashboard lock, so a hang
+# costs the other hooks up to this long per deferred state.
 SYSTEMD_RUN_SECONDS = 30
 
 
@@ -1185,9 +1189,10 @@ def outliving_command(env, command):
     `$` in a path as it is, and the transient unit's environment is the
     manager's, so what the sweep reads (PATH, HOME, DCFS_*) is passed with
     --setenv. INVOCATION_ID is set for every process a unit runs, not for
-    the refresh unit alone: a sweep started from another unit lands in a
-    unit of its own as well, which does it no harm. systemd-run is looked
-    for on the environment's PATH."""
+    the refresh unit alone: a sweep started by hand from another
+    unit lands in a unit of its own as well, and keeps only PATH, HOME and
+    DCFS_* of its shell's exports (not OPENCODE_*, TMPDIR).
+    systemd-run is looked for on the environment's PATH."""
     environ = env.environ or {}
     run = shutil.which("systemd-run", path=environ.get("PATH"))
     if not environ.get("INVOCATION_ID") or not run:
