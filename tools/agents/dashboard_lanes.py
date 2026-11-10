@@ -50,6 +50,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1164,6 +1165,28 @@ def claude_reader_works(env):
         return False
 
 
+def outliving_command(env, command):
+    """`command` as a unit of its own when this process runs in a systemd
+    unit (systemd sets INVOCATION_ID for a unit's processes), else as is.
+    The refresh unit is a oneshot with KillMode=control-group, and its end
+    kills every process left in its cgroup (systemd.kill(5)): a child with
+    start_new_session=True is still in the cgroup, so a sweep started from
+    it was killed with the unit and woke nobody (F755's sibling, Main
+    2026-11-09). systemd-run(1) starts the command in a transient service
+    in the user manager (--user), outside the refresh unit's cgroup;
+    --no-block returns at once, --collect frees the unit when the command
+    ends, and the transient unit's environment is the manager's, so what
+    the sweep reads (PATH, HOME, DCFS_*) is passed with --setenv."""
+    environ = env.environ or {}
+    run = shutil.which("systemd-run")
+    if not environ.get("INVOCATION_ID") or not run:
+        return list(command)
+    names = [n for n in ("PATH", "HOME") if n in environ]
+    names += sorted(n for n in environ if n.startswith("DCFS_"))
+    return [run, "--user", "--collect", "--quiet", "--no-block"] + [
+        "--setenv=%s=%s" % (n, environ[n]) for n in names] + list(command)
+
+
 def sweep_deferred_launches(env):
     """Starts the sweep of the deferred launches (deferred_launch.py) when
     foreman.py has left any in `state_dir`/deferred-launches, where it keeps
@@ -1178,7 +1201,9 @@ def sweep_deferred_launches(env):
                           "deferred_launch.py")
     launcher = getattr(env, "launcher", None) or subprocess.Popen
     try:
-        launcher([sys.executable, "-I", script, "--dir", path, "sweep"],
+        launcher(outliving_command(
+                     env, [sys.executable, "-I", script, "--dir", path,
+                           "sweep"]),
                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                  stderr=subprocess.DEVNULL, start_new_session=True,
                  env=dict(env.environ) if env.environ else None)
@@ -1222,7 +1247,8 @@ def sweep_deferred(env):
         launcher = getattr(env, "launcher", None) or subprocess.Popen
         for state in states:
             try:
-                launcher([sys.executable, "-I", script, state],
+                launcher(outliving_command(
+                             env, [sys.executable, "-I", script, state]),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True,
                          env=dict(env.environ) if env.environ else None)

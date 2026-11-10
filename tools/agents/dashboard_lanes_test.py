@@ -1880,6 +1880,62 @@ class QuotaCommandTest(Fixture):
         self.assertEqual(
             len([c for c in launched if "deferred_launch.py" in c[2]]), 1)
 
+    def under_a_unit(self, which="/usr/bin/systemd-run"):
+        """The refresh unit's environment (systemd sets INVOCATION_ID for
+        a unit's processes): what the sweeps must outlive."""
+        self.env.environ = {
+            "INVOCATION_ID": "abc", "PATH": "/p", "HOME": "/h",
+            "DCFS_DISPATCHER_STATE": "/s", "UNRELATED": "x"}
+        patch = mock.patch.object(dashboard_lanes.shutil, "which",
+                                  return_value=which)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def check_transient(self, cmd, script):
+        # systemd.kill(5): a oneshot unit's end kills every process left in
+        # its cgroup, start_new_session or not; systemd-run(1) starts the
+        # command in a unit of its own, which the refresh unit does not own.
+        self.assertEqual(
+            cmd[:6], ["/usr/bin/systemd-run", "--user", "--collect",
+                      "--quiet", "--no-block", "--setenv=PATH=/p"], cmd)
+        self.assertIn("--setenv=HOME=/h", cmd)
+        self.assertIn("--setenv=DCFS_DISPATCHER_STATE=/s", cmd)
+        self.assertNotIn("--setenv=UNRELATED=x", cmd)
+        self.assertNotIn("--setenv=INVOCATION_ID=abc", cmd)
+        self.assertTrue(any(c.endswith(script) for c in cmd), cmd)
+
+    def test_under_a_unit_the_coordinator_sweep_runs_in_a_unit_of_its_own(
+            self):
+        self.deferred_coordinator()
+        self.under_a_unit()
+
+        launched = self.quota_with_launches()
+
+        (cmd,) = [c for c in launched if "foreman_session.py" in " ".join(c)]
+        self.check_transient(cmd, "foreman_session.py")
+
+    def test_under_a_unit_the_launch_sweep_runs_in_a_unit_of_its_own(self):
+        self.deferred_launches()
+        self.under_a_unit()
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        (cmd,) = launched
+        self.check_transient(cmd, "deferred_launch.py")
+
+    def test_under_a_unit_without_systemd_run_the_sweep_still_runs(self):
+        self.deferred_launches()
+        self.under_a_unit(which=None)
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        (cmd,) = launched
+        self.assertTrue(cmd[2].endswith("deferred_launch.py"), cmd)
+
     def test_sweep_deferred_with_no_deferred_launch_runs_no_sweep(self):
         launched = []
         self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
