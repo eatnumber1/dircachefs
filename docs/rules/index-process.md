@@ -94,10 +94,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   `*_test.py`, `*_test.sh` or test binary directly, nor `pytest` or
   `python3 -m unittest`; `tools/agents/bash_guard.py` refuses it (Main's ruling
   in F796, 2026-11-07). [process](/docs/rules/process/no-direct-test-run.md)
-- Signal only a process you started (in your session or process tree) or one
-  whose working directory is under your own lane; `tools/agents/bash_guard.py`
-  refuses a `kill`, `pkill` or `killall` of anyone else's and names the owner's
-  lane (Main's ruling in F838, 2026-11-10).
+- Signal only a process your own agent started (the nearest agent CLI above the
+  hook, or its descendants) or one whose working directory is under your own
+  lane; `tools/agents/bash_guard.py` refuses a `kill`, `pkill` or `killall` of
+  anyone else's and names the owner's lane (Main's ruling in F838, 2026-11-10).
   [process](/docs/rules/process/kill-only-your-own.md)
 - Keep build and test output out of the context window: lanes run Bazel with
   `--config=agent`, the inner loop tests only changed targets, logs are read by

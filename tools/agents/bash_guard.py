@@ -97,9 +97,9 @@ RULE_SUMMARY = {
         "(or pytest, or `python3 -m unittest`) directly." %
         "tools/agents/bazel_gate.py",
     "rule-kill-only-your-own":
-        "Signal only a process you started (in your session or process "
-        "tree) or one whose working directory is under your own lane; "
-        "never kill another lane's run.",
+        "Signal only a process your own agent started (the nearest agent "
+        "CLI above the hook, or its descendants) or one whose working "
+        "directory is under your own lane; never kill another lane's run.",
 }
 
 OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
@@ -422,6 +422,9 @@ class Procs:
                         ancestor if above and above[1] == ancestor else None,
                         ancestor)
                     return self._caller
+            self.notes.append(
+                "no agent CLI found above the hook: the top of its session "
+                "counts as the caller")
             top = self.pid
             for ancestor in self.ancestors(self.pid):
                 above = self.stat(ancestor)
@@ -577,8 +580,10 @@ SUBREAPERS = {"systemd", "init"}
 # The command lines of an agent: its Claude Code, OpenCode or agy CLI, a
 # foreman or the drainer of a foreman session.
 AGENT_PROCESS = re.compile(
-    r"(^|[ /])(claude|opencode|agy)( |$)|claude-code/cli\.js|"
-    r"foreman(_session)?\.py")
+    r"^(\S*/)?(claude|opencode(\.exe)?|agy)( |$)|"  # argv[0]
+    r"^\S*/claude/versions/[^ /]+( |$)|"  # a native install, by its path
+    r"claude-code/cli\.js|"
+    r"^\S*python[0-9.]* (-\S+ )*\S*foreman(_session)?\.py")
 LANE_IN_PATH = re.compile(r"/lanes/(lane-[0-9]+)(?:\.gate)?(?:/|$)")
 SIGNAL_WORD = re.compile(r"-([0-9]+|SIG[A-Z0-9+]+|[A-Z][A-Z0-9+]+)$")
 # pkill and killall options that do not change which processes match.
@@ -586,8 +591,10 @@ PKILL_PLAIN = set("fxiel")
 PKILL_LONG_PLAIN = {"--full", "--exact", "--ignore-case", "--echo",
                     "--list-name", "--list-full", "--signal"}
 KILLALL_PLAIN = set("eIiqvwlrV")
-# POSIX ERE (GNU) constructs whose meaning in Python differs.
-ERE_ONLY = re.compile(r"\\[<>]|\[[:=.]")
+# POSIX ERE (GNU) constructs whose meaning in Python differs: a backslash
+# before anything but punctuation that is a literal in both (\< \> \' \`
+# \d \A \Z ...), and a bracket class, equivalence class or collating symbol.
+ERE_ONLY = re.compile(r"\\[^.\[\](){}*+?|^$\\/\- ]|\[[:=.]")
 COMM_LENGTH = 15  # TASK_COMM_LEN - 1: what /proc/PID/comm keeps of a name
 
 
@@ -878,8 +885,8 @@ def check_kill(simple, procs, project_dir):
         return None
     return refuse(
         "rule-kill-only-your-own",
-        "`%s` would signal %s, which %s not in your session or under your "
-        "lane." % (text, ", ".join(foreign),
+        "`%s` would signal %s, which %s not started by your agent or under "
+        "your lane." % (text, ", ".join(foreign),
                    "is" if len(foreign) == 1 else "are"),
         fix)
 

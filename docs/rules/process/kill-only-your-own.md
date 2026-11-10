@@ -10,7 +10,7 @@ layout: block
 title: Kill only your own processes
 index: process
 index_order: 159
-index_text: Signal only a process you started (in your session or process tree) or one whose working directory is under your own lane; `tools/agents/bash_guard.py` refuses a `kill`, `pkill` or `killall` of anyone else's and names the owner's lane (Main's ruling in F838, 2026-11-10).
+index_text: Signal only a process your own agent started (the nearest agent CLI above the hook, or its descendants) or one whose working directory is under your own lane; `tools/agents/bash_guard.py` refuses a `kill`, `pkill` or `killall` of anyone else's and names the owner's lane (Main's ruling in F838, 2026-11-10).
 ---
 
 **Kill only your own processes** (Main's ruling of 2026-11-10 in
@@ -26,7 +26,9 @@ under one of its lanes), or when it is the agent CLI that runs the hook
 of a session does not count: it is russ's login or tmux shell, shared by Main,
 every interactive session and every worker a foreman started under it, so a
 process a `foreman.py` run started belongs to that run's agent, not to
-Main. A process whose directory
+Main. A hook run by hand, with no agent CLI above it, has nothing to anchor
+on: the guard then falls back to the top of the hook's session and says so in
+its context. A process whose directory
 is outside every lane (a Bazel test runs in the output base) belongs to the
 lane of the nearest ancestor that has one (its Bazel server). The refusal
 names the process and the lane that owns it.
@@ -48,9 +50,10 @@ or `parallel` takes its PIDs from standard input and is refused. Patterns are
 Python regular expressions, not POSIX extended ones, so an unusual pattern may
 match differently from `pkill`'s. Gaps: a launcher this list does not name
 (`ssh host kill N`, a script that kills), a here-document, a backtick or
-`$(...)` command and a kill in an option value the guard takes for text are
-not seen; nor is a kill behind an option cluster that takes a value
-(`sudo -iu root kill 4242`) or behind a variable (`$k 4242`). A Bazel server
+`$(...)` command, `coproc kill N` and a kill in an option value the guard
+takes for text are not seen; nor is a kill behind an option cluster that
+takes a value (`sudo -iu root kill 4242`) or behind a variable (`$k 4242`).
+A Bazel server
 started by hand in a lane where no agent lives counts as an orphan, and a
 Bazel test run from the main checkout is never Main's by directory (the guard
 refuses it).
@@ -71,7 +74,8 @@ proof the owner is gone, and such a run stays unkillable by anyone else.
 The permission says which case applied, as context to the agent: the PID,
 the command, the lane, and the case.
 
-Not refused: `kill -l`, `kill -0`, `kill %1` (the shell's own jobs), `pgrep`,
+Not refused: `kill -l`, `kill -0` (unless a later `-s` or `-n` changes the
+signal), `kill %1` (the shell's own jobs), `pgrep`,
 text that mentions kill (`echo kill 123`), and a PID that no longer exists.
 
 Fails closed (the F798 ruling): a `/proc` entry that exists but cannot be read
