@@ -42,7 +42,7 @@ GATE = "python3 -I tools/agents/bazel_gate.py "
 REAL = {}
 
 
-def write_proc(root, pid, comm, cwd, ppid=1, sid=None, cmdline=None):
+def write_proc(root, pid, comm, cwd, ppid=4200, sid=None, cmdline=None):
     """Writes the files of /proc/PID that bash_guard reads, under root."""
     directory = os.path.join(root, str(pid))
     os.makedirs(directory, exist_ok=True)
@@ -60,16 +60,20 @@ def write_proc(root, pid, comm, cwd, ppid=1, sid=None, cmdline=None):
 # The caller: Claude Code is process 50 (its own session), the hook 60.
 CALLER_CLI = 50
 CALLER_HOOK = 60
-# Someone else's process: lane-9's test run, a session of its own.
+# Someone else's process: lane-9's test run, a session of its own, run by
+# lane-9's Claude Code (4200), which is alive.
 FOREIGN = 4242
+FOREIGN_CLI = 4200
 
 
 def make_proc_table(root):
     write_proc(root, CALLER_CLI, "claude", LANE, ppid=1, sid=CALLER_CLI)
     write_proc(root, CALLER_HOOK, "python3", LANE, ppid=CALLER_CLI,
                sid=CALLER_CLI)
-    write_proc(root, FOREIGN, "sleep", MAIN + "/lanes/lane-9", sid=FOREIGN,
-               cmdline="sleep 600")
+    write_proc(root, FOREIGN_CLI, "claude", MAIN + "/lanes/lane-9", ppid=1,
+               sid=FOREIGN_CLI)
+    write_proc(root, FOREIGN, "sleep", MAIN + "/lanes/lane-9", ppid=FOREIGN_CLI,
+               sid=FOREIGN, cmdline="sleep 600")
     return bash_guard.Procs(root, CALLER_HOOK)
 
 
@@ -688,6 +692,119 @@ class KillOwnerTest(unittest.TestCase):
                 {"CLAUDE_PROJECT_DIR": LANE, "HOME": HOME})
         self.assertEqual(code, 2)
         self.assertIn(KILL_OTHERS, err.getvalue())
+
+
+class KillOrphanTest(unittest.TestCase):
+    """A run whose owner is provably gone may be killed by anyone (Main
+    msg 380: otherwise an orphan, as in the 2026-10-07 class, could be
+    stopped only by russ), and the permission says which case applied."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="bash_guard_orphan_")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.procs = make_proc_table(self.root)
+        self.lane9 = MAIN + "/lanes/lane-9"
+
+    def decide(self, command):
+        return decide(command, procs=self.procs)
+
+    def test_a_run_whose_session_leader_is_gone_is_allowed_and_says_so(self):
+        write_proc(self.root, 500, "loop.sh", self.lane9, ppid=501, sid=499)
+        write_proc(self.root, 501, "bash", self.lane9, ppid=1, sid=499)
+        self.assertEqual(self.decide("kill 500"), [])
+        (note,) = self.procs.notes
+        self.assertIn("500", note)
+        self.assertIn("loop.sh", note)
+        self.assertIn("lane-9", note)
+        self.assertIn("session leader 499 is gone", note)
+
+    def test_a_run_reparented_to_init_is_allowed_and_says_so(self):
+        write_proc(self.root, 510, "loop.sh", self.lane9, ppid=1, sid=511)
+        write_proc(self.root, 511, "bash", self.lane9, ppid=1, sid=511)
+        self.assertEqual(self.decide("kill 510"), [])
+        (note,) = self.procs.notes
+        self.assertIn("reparented to init", note)
+
+    def test_a_run_reparented_to_a_subreaper_is_allowed(self):
+        write_proc(self.root, 520, "systemd", "/", ppid=1, sid=520)
+        write_proc(self.root, 521, "loop.sh", self.lane9, ppid=520, sid=521)
+        self.assertEqual(self.decide("kill 521"), [])
+        self.assertIn("subreaper", self.procs.notes[0])
+
+    def test_a_run_with_a_live_claude_in_its_session_is_not_an_orphan(self):
+        write_proc(self.root, 530, "loop.sh", self.lane9, ppid=1, sid=531)
+        write_proc(self.root, 531, "claude", self.lane9, ppid=1, sid=531)
+        (refusal,) = self.decide("kill 530")
+        self.assertEqual(refusal.rule, KILL_OTHERS)
+        self.assertIn("lane-9", refusal.message)
+
+    def test_a_run_below_a_live_foreman_is_not_an_orphan(self):
+        # Its session leader is gone, but a drainer of the lane is its parent.
+        write_proc(self.root, 540, "python3", self.lane9, ppid=1, sid=541,
+                   cmdline="python3 -I tools/agents/foreman_session.py x")
+        write_proc(self.root, 542, "loop.sh", self.lane9, ppid=540, sid=543)
+        (refusal,) = self.decide("kill 542")
+        self.assertEqual(refusal.rule, KILL_OTHERS)
+
+    def test_an_agent_that_is_itself_the_live_owner_is_not_an_orphan(self):
+        write_proc(self.root, 550, "claude", self.lane9, ppid=1, sid=550)
+        self.assertEqual(len(self.decide("kill 550")), 1)
+        write_proc(self.root, 551, "python3", self.lane9, ppid=1, sid=551,
+                   cmdline="python3 -I tools/agents/foreman.py x")
+        self.assertEqual(len(self.decide("kill 551")), 1)
+
+    def test_a_process_outside_every_lane_is_never_an_orphan(self):
+        # A daemon reparented to init is not a run of ours.
+        write_proc(self.root, 560, "cron", "/", ppid=1, sid=560)
+        (refusal,) = self.decide("kill 560")
+        self.assertEqual(refusal.rule, KILL_OTHERS)
+        self.assertEqual(self.procs.notes, [])
+
+    def test_another_users_orphan_is_not_an_orphan_of_ours(self):
+        write_proc(self.root, 570, "loop.sh", self.lane9, ppid=1, sid=571)
+        with mock.patch.object(self.procs, "uid_of",
+                               return_value=os.getuid() + 1):
+            (refusal,) = self.decide("kill 570")
+        self.assertEqual(refusal.rule, KILL_OTHERS)
+
+    def test_an_orphans_session_that_cannot_be_read_refuses(self):
+        write_proc(self.root, 580, "loop.sh", self.lane9, ppid=1, sid=581)
+        write_proc(self.root, 581, "bash", self.lane9, ppid=1, sid=581)
+        os.unlink(os.path.join(self.root, "581", "cmdline"))
+        os.mkdir(os.path.join(self.root, "581", "cmdline"))
+        (refusal,) = self.decide("kill 580")
+        self.assertIn("cannot", refusal.message)
+
+    def test_a_pkill_of_an_orphan_and_an_own_process_is_allowed(self):
+        write_proc(self.root, 590, "mytool", LANE, sid=590)
+        write_proc(self.root, 591, "mytool", self.lane9, ppid=1, sid=592)
+        write_proc(self.root, 592, "bash", self.lane9, ppid=1, sid=592)
+        self.assertEqual(self.decide("pkill mytool"), [])
+        self.assertEqual(len(self.procs.notes), 1)
+
+    def test_a_pkill_that_also_hits_a_live_run_is_refused(self):
+        write_proc(self.root, 600, "mytool", self.lane9, ppid=1, sid=601)
+        write_proc(self.root, 601, "bash", self.lane9, ppid=1, sid=601)
+        write_proc(self.root, 602, "mytool", self.lane9, ppid=FOREIGN_CLI,
+                   sid=602)
+        (refusal,) = self.decide("pkill mytool")
+        self.assertIn("602", refusal.message)
+        self.assertNotIn("600 (", refusal.message)
+
+    def test_the_hook_tells_the_agent_which_case_applied(self):
+        write_proc(self.root, 610, "loop.sh", self.lane9, ppid=1, sid=611)
+        write_proc(self.root, 611, "bash", self.lane9, ppid=1, sid=611)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(bash_guard, "Procs", return_value=self.procs):
+            code = bash_guard.main(
+                io.StringIO(json.dumps(hook("kill 610"))), err,
+                {"CLAUDE_PROJECT_DIR": LANE, "HOME": HOME}, out)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        context = json.loads(out.getvalue())["hookSpecificOutput"][
+            "additionalContext"]
+        self.assertIn("610", context)
+        self.assertIn("lane-9", context)
+        self.assertIn("orphan", context)
 
 
 class MainCheckoutTest(unittest.TestCase):
