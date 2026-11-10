@@ -9,9 +9,10 @@ pool is full. A check that gives no answer (a meter that cannot be read, a
 price over the cap, a brief) is a "no" and stays foreman's exit 2. foreman.py
 exits 4 and leaves a record here: the argv to run again, the model_chain
 entries the job needs, the launcher's notify command and why it waits. There
-is no expiry. A record ends on an event only: the job starts, an entry leaves
-the model chains, `cancel ID`, or its re-run is refused for good, crashes or
-cannot start.
+is no expiry. A record ends on an event only: the job starts, an entry the
+chains listed when it was deferred leaves them (one the launcher named
+outright, on no chain, waits), `cancel ID`, or its re-run is refused for
+good, crashes or cannot start.
 
   deferred_launch.py [--dir DIR] list
   deferred_launch.py [--dir DIR] cancel ID
@@ -79,15 +80,30 @@ def providers_of(entries):
 
 
 def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
-          environ=None):
-    """Records a deferred launch and returns its id. `environ` is the
-    launcher's: its LAUNCHER_ENV is kept for the re-run."""
+          environ=None, entry_gone=None):
+    """Records a deferred launch and returns its id.
+
+    `environ` is the launcher's: its LAUNCHER_ENV is kept for the re-run.
+    Each entry's source is kept too: "chain" when a role's chain lists it
+    now (`entry_gone`, default chain_entry_gone of the launcher's chain
+    file), else "explicit", a model the launcher named outright (a
+    screen's). Only a chain entry can be retired from its chain while it
+    waits; an explicit one waits until cancelled (Main msg 615). Chains
+    that cannot be read keep no sources, and the sweep treats every entry
+    as a chain entry.
+    """
     ident = "dl-%d-%s" % (now, os.urandom(3).hex())
+    sources = None
+    try:
+        gone = entry_gone or chain_entry_gone(None, environ)
+        sources = {e: "explicit" if gone(e) else "chain" for e in entries}
+    except Exception:  # noqa: BLE001 - a chain file fault: the old rule.
+        pass
     write(dir_, {
         "id": ident, "argv": list(argv), "cwd": cwd,
         "entries": list(entries), "pools": providers_of(entries),
         "reason": reason, "since": now, "not_before": not_before,
-        "notify": list(notify or []),
+        "notify": list(notify or []), "sources": sources,
         "env": {k: v for k, v in (environ or {}).items()
                 if k in LAUNCHER_ENV}})
     return ident
@@ -157,14 +173,17 @@ def sweep(dir_, now, entry_gone, start, tell):
     (Main, 2026-11-09, msg 265), with no aging (priority_class).
 
     `entry_gone(entry)` is true when the entry is on no model chain: the
-    record ends and its launcher is told. `start(rec)` runs the job again.
+    record of a chain entry (defer's sources) ends and its launcher is
+    told. `start(rec)` runs the job again.
     A record waits for its `not_before`, and for the next sweep when a
     record before it started on one of its pools in this one."""
     done = []
     started = set()
     for rec in sorted(load(dir_), key=lambda r: (
             launcher_class(r), r["since"], r["id"])):
-        gone = [e for e in rec.get("entries", ()) if entry_gone(e)]
+        sources = rec.get("sources") or {}
+        gone = [e for e in rec.get("entries", ())
+                if sources.get(e, "chain") == "chain" and entry_gone(e)]
         if gone:
             remove(dir_, rec["id"])
             tell(rec, "deferred launch %s ended: %s is on no model chain"
