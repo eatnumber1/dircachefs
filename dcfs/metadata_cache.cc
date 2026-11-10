@@ -143,8 +143,8 @@ absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
   // others (kAttrValues, kAttrPlaceholders) write it as it is.
   std::optional<absl::Time> btime = KnownBtime(stx);
   if (btime.has_value()) {
-    // KnownBtime's time came from a timespec, so it converts back.
-    ASSIGN_OR_RETURN(struct timespec btime_ts, TimespecFromTime(*btime));
+    // KnownBtime's time came from FromTimespec, so it is finite.
+    struct timespec btime_ts = absl::ToTimespec(*btime);
     RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2,
                               static_cast<int64_t>(btime_ts.tv_sec)));
     return stmt.Bind(first + kNumAttrColumns - 1,
@@ -211,16 +211,18 @@ absl::StatusOr<LookupResult> Lookup(Context &ctx, InodeId parent,
 // The birth time in columns `first` (seconds) and `first + 1` (nanoseconds)
 // of `row`: nullopt when they are NULL (schema v7). The invariant checker
 // rejects one NULL without the other, so the seconds decide. A pair that is
-// no time (nanoseconds of a second or more, which only a doctored database
-// holds) is unknown, like KnownBtime's.
+// no time (nanoseconds of a second or more) is an error: an earlier build
+// bound the statx field unchecked, so a cache it wrote can hold one, and
+// reading it as unknown would make it agree with any object (BtimesAgree)
+// where that build compared it exactly.
 namespace {
-std::optional<absl::Time> ReadBtime(Statement &row, int first) {
-  if (row.ColumnIsNull(first)) return std::nullopt;
-  absl::StatusOr<absl::Time> time =
+absl::StatusOr<std::optional<absl::Time>> ReadBtime(Statement &row, int first) {
+  if (row.ColumnIsNull(first)) return std::optional<absl::Time>();
+  ASSIGN_OR_RETURN(
+      absl::Time time,
       FromTimespec(timespec{.tv_sec = row.Column<int64_t>(first),
-                            .tv_nsec = row.Column<int64_t>(first + 1)});
-  if (!time.ok()) return std::nullopt;
-  return *time;
+                            .tv_nsec = row.Column<int64_t>(first + 1)}));
+  return std::optional<absl::Time>(time);
 }
 }  // namespace
 
@@ -253,7 +255,7 @@ absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
                 .tv_nsec = row.Column<int64_t>(c + 11)};
   st.st_ctim = {.tv_sec = row.Column<int64_t>(c + 12),
                 .tv_nsec = row.Column<int64_t>(c + 13)};
-  attr.btime = ReadBtime(row, c + 14);
+  ASSIGN_OR_RETURN(attr.btime, ReadBtime(row, c + 14));
   return absl::OkStatus();
 }
 
@@ -293,7 +295,7 @@ absl::StatusOr<StubRow> GetStub(Context &ctx, InodeId id) {
         st.st_atim = {row.Column<int64_t>(11), row.Column<int64_t>(12)};
         st.st_mtim = {row.Column<int64_t>(13), row.Column<int64_t>(14)};
         st.st_ctim = {row.Column<int64_t>(15), row.Column<int64_t>(16)};
-        attr.btime = ReadBtime(row, 17);
+        ASSIGN_OR_RETURN(attr.btime, ReadBtime(row, 17));
         return absl::OkStatus();
       }));
   if (!found) {
@@ -341,8 +343,10 @@ CachedAttr WithStatx(CachedAttr attr, const struct statx &stx) {
 }
 
 struct timespec BtimeOrZero(std::optional<absl::Time> btime) {
+  // A btime is finite: it came from FromTimespec, which never yields an
+  // infinite time, so ToTimespec does not saturate.
   if (!btime.has_value()) return timespec{};
-  return TimespecFromTime(*btime).value_or(timespec{});
+  return absl::ToTimespec(*btime);
 }
 
 struct timespec BtimeOrZero(const CachedAttr &attr) {
@@ -680,7 +684,8 @@ absl::StatusOr<MatchingRows> FindMatchingRows(
     }
     // Columns 5 and 6 are the row's birth time (NULL when unknown).
     if (same) {
-      same = BtimesAgree(ReadBtime(row, 5), probed_btime);
+      ASSIGN_OR_RETURN(std::optional<absl::Time> stored, ReadBtime(row, 5));
+      same = BtimesAgree(stored, probed_btime);
     }
     if (same) {
       rows.existing = UpsertResult{

@@ -44,6 +44,7 @@ using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Eq;
+using ::testing::Not;
 using ::testing::Optional;
 using ::testing::Pair;
 
@@ -79,7 +80,8 @@ TEST(KnownBtimeTest, ReportedInt64EndsAreHeldExactly) {
   EXPECT_THAT(KnownBtime(stx), Optional(Eq(BtimeAt(INT64_MIN, 0))));
 }
 
-// statx(2) never reports a tv_nsec of a second or more; a reply that does is
+// The kernel copies the filesystem's tv_nsec into statx unchecked (ext4 can
+// decode one of a second or more from a corrupt inode); a reply that does is
 // no birth time, and unknown agrees with anything (BtimesAgree) as an
 // unreported one does, instead of a saturated time that could.
 TEST(KnownBtimeTest, ReportedNanosecondsOfASecondOrMoreAreUnknown) {
@@ -972,9 +974,11 @@ TEST_F(MetadataCacheTest, AStoredBirthTimeAtAnInt64EndReadsBackExactly) {
   EXPECT_THAT(start_attr.btime, Optional(Eq(BtimeAt(INT64_MIN, 0))));
 }
 
-// A row whose nanoseconds are out of range is no birth time (this process
-// never writes one; a doctored database might): unknown, as NULL is.
-TEST_F(MetadataCacheTest, AStoredNanosecondOfASecondOrMoreReadsAsUnknown) {
+// A row whose nanoseconds are out of range (an earlier build bound the
+// statx field unchecked) is refused where it is read, by GetAttr and by the
+// identity search of UpsertInode, and not read as an unknown birth time,
+// which would agree with any object.
+TEST_F(MetadataCacheTest, AStoredNanosecondOfASecondOrMoreIsRefused) {
   constexpr uint64_t kBadIno = 50;
   ASSERT_OK_AND_ASSIGN(
       UpsertResult row,
@@ -982,8 +986,10 @@ TEST_F(MetadataCacheTest, AStoredNanosecondOfASecondOrMoreReadsAsUnknown) {
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET btime_ns = ",
                                     kNanosPerSecond, " WHERE id = ", row.id)),
               IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
-  EXPECT_THAT(attr.btime, Eq(std::nullopt));
+  EXPECT_THAT(GetAttr(ctx_, row.id), Not(IsOk()));
+  EXPECT_THAT(
+      UpsertInode(ctx_, Handle(kSource, "h50"), Stx(kBadIno, S_IFREG), 0),
+      Not(IsOk()));
 }
 
 // SameAttrs compares the birth time with the other attributes: a birth time

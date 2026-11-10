@@ -70,9 +70,11 @@ inline bool IsStub(InodeId id) { return id < 0; }
 
 // Returns the reported birth time, including the epoch, or nullopt when
 // STATX_BTIME is clear, regardless of the field's value. A reported
-// timestamp that is no time (tv_nsec of a second or more, which statx(2)
-// never reports; FromTimespec refuses it) is no birth time either: nullopt,
-// as an unreported one is, and never a saturated time (F800).
+// timestamp that is no time (tv_nsec of a second or more; FromTimespec
+// refuses it) is no birth time either: nullopt, as an unreported one is,
+// and never a saturated time (F800). The kernel copies the filesystem's
+// field into statx unchecked (fs/stat.c), and ext4 can decode one of a
+// second or more from a corrupt inode; only FUSE clamps it.
 std::optional<absl::Time> KnownBtime(const struct statx &stx);
 
 // Unknown on either side agrees; two known birth times agree only when
