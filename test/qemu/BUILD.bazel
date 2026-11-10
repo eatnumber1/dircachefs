@@ -2317,8 +2317,11 @@ qemu_test_matrix(
         ("vdc", "ext4", "320M"),
     ],
     guest_script = "guest/bench_smoke.sh",
-    # Under coverage the root tmpfs peaks at 120 MiB (binaries, four cache
-    # databases, profiles); the default 256 MiB filled it (F837).
+    # Under coverage the root tmpfs (at most half the RAM left after the
+    # compressed initramfs, qemu_test.bzl) peaks at 120 MiB: the binaries, the
+    # cache databases of the four daemons dcfs_bench starts (StartDcfs), the
+    # profiles. The default, 320 MiB under coverage (256 + 64), filled it
+    # (F837). qemu_test takes one mem, so plain runs get 320 too.
     mem = 320,
     asan_mem = 1856,  # dcfs and the benchmark under ASan hold 1178 MiB
     # The delay target of the benchmarks' slow device (guest/bench.sh).
