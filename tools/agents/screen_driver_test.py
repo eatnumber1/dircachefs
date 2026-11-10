@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for screen_driver: blind model-screen runs on git-archive snapshots."""
 
+import json
 import os
 import subprocess
 import sys
@@ -626,6 +627,40 @@ class ArgsTest(unittest.TestCase):
             self.BASE, {"BUILD_WORKING_DIRECTORY": "/caller"}, cwd="/rf")
         self.assertEqual(args.corpus, "/caller/c")
 
+    def test_a_chain_needs_keys(self):
+        with self.assertRaises(SystemExit) as raised:
+            screen_driver.parse_args(self.BASE + ["--chain"], {}, cwd="/w")
+        self.assertEqual(raised.exception.code, 2)
+        args = screen_driver.parse_args(
+            self.BASE + ["--chain", "--keys", "k.tsv"], {}, cwd="/w")
+        self.assertEqual(args.keys, "/w/k.tsv")
+
+    def test_a_resume_reads_the_chains_start(self):
+        # The resume runs as foreman's wake command: no Bazel, another
+        # directory, its own arguments after the state file.
+        with tempfile.TemporaryDirectory() as d:
+            state = os.path.join(d, "t1.chain.json")
+            env = {"BUILD_WORKING_DIRECTORY": "/caller", "PATH": "/bin"}
+            screen_driver.start_chain(state, self.BASE, "/rf", env)
+            argv, environ, cwd = screen_driver.load_chain(state)
+            args = screen_driver.parse_args(argv, environ, cwd=cwd)
+            self.assertEqual(args.corpus, "/caller/c")
+            self.assertNotIn("PATH", environ)
+
+    def test_a_new_start_keeps_the_unit_in_flight(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = os.path.join(d, "t1.chain.json")
+            screen_driver.start_chain(state, self.BASE, "/a", {})
+            with open(state, encoding="utf-8") as f:
+                saved = json.load(f)
+            saved["pending"] = {"unit": "s01"}
+            with open(state, "w", encoding="utf-8") as f:
+                json.dump(saved, f)
+            screen_driver.start_chain(state, self.BASE + ["s01"], "/b", {})
+            argv, _, cwd = screen_driver.load_chain(state)
+            self.assertEqual((argv, cwd), (self.BASE, "/a"))
+            screen_driver.start_chain(state, self.BASE + ["k01"], "/b", {})
+
     def test_trees_inside_the_runs_are_refused(self):
         argv = self.BASE[:-1] + ["runs/trees"]
         with self.assertRaises(SystemExit) as raised:
@@ -702,6 +737,226 @@ class LauncherTest(unittest.TestCase):
     def test_agy_turns_foremans_weekly_guard_off(self):
         args, _ = self.launch("agy/gemini-x")
         self.assertEqual(args[args.index("--min-weekly-pct") + 1], "0")
+
+
+DEFERRING_FOREMAN = """import os, sys
+with open(os.path.join(os.path.dirname(__file__), "args"), "w",
+          encoding="utf-8") as f:
+    f.write("\\n".join(sys.argv[1:]))
+sys.exit("foreman: deferred: pool Yubaba is at its concurrency limit")
+"""
+DEFERRING_FOREMAN = DEFERRING_FOREMAN.replace(
+    'sys.exit("foreman', 'print("foreman') + "sys.exit(4)\n"
+
+
+class ChainLauncherTest(unittest.TestCase):
+
+    def launch(self, foreman):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        write(os.path.join(d.name, "tools", "agents", "foreman.py"), foreman)
+        out = os.path.join(d.name, "out")
+        os.makedirs(out)
+        launch = screen_driver.chain_launcher(
+            d.name, "yubaba/q", "t1", ["--model", "yubaba/q"],
+            ["python3", "-I", "/x/screen_driver.py", "--resume", "/s.json"])
+        how = launch("s01", "/snap/tree", out, os.path.join(out, "prompt.md"))
+        args = read(os.path.join(d.name, "tools", "agents", "args"))
+        return how, args.split("\n")
+
+    def test_a_started_unit_is_not_waited_for(self):
+        # FAKE_FOREMAN names its own pid, which has ended by now; a launcher
+        # that waited would still return, so the test is the answer.
+        how, args = self.launch(FAKE_FOREMAN)
+        self.assertEqual(how, "started")
+        self.assertEqual(args[args.index("--wake-cmd") + 1],
+                         "python3 -I /x/screen_driver.py --resume /s.json")
+        self.assertIn("--detach", args)
+
+    def test_a_full_pool_defers_the_unit(self):
+        # foreman exits 4 for a deferred launch (tools/agents/README.md,
+        # "deferred_launch.py").
+        how, _ = self.launch(DEFERRING_FOREMAN)
+        self.assertEqual(how, "deferred")
+
+    def test_a_refused_launch_failed(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        write(os.path.join(d.name, "tools", "agents", "foreman.py"),
+              BROKEN_FOREMAN)
+        out = os.path.join(d.name, "out")
+        os.makedirs(out)
+        launch = screen_driver.chain_launcher(d.name, "yubaba/q", "t1", [],
+                                              ["true"])
+        self.assertEqual(launch("s01", "/t", out, "/p"), "failed")
+
+
+class ChainTest(Fixture):
+    """--chain: one unit in flight; its end runs the driver again."""
+
+    def setUp(self):
+        super().setUp()
+        self.state = os.path.join(self.runs, "t1.chain.json")
+        self.launched = []
+        self.how = "started"
+        self.stops = []
+        self.asked = 0
+
+    def launch(self, unit, tree, out, prompt):
+        self.launched.append((unit, tree, out, os.path.isdir(tree),
+                              os.path.exists(os.path.join(out,
+                                                          "snapshot.txt"))))
+        return self.how
+
+    def stop_now(self):
+        self.asked += 1
+        return self.stops.pop(0) if self.stops else None
+
+    def step(self, resume=False, units=("s01", "k01")):
+        return screen_driver.chain_step(
+            state_path=self.state, resume=resume, repo=self.repo,
+            corpus=self.corpus,
+            narrow_map=os.path.join(self.corpus, "narrow", "map.tsv"),
+            runs=self.runs, trees=os.path.join(self.root, "trees"),
+            tag="t1", units=list(units), launch=self.launch, guards=(),
+            stop_now=self.stop_now, log=lambda line: None)
+
+    def finish(self, unit, text="VERDICT: FIX\n"):
+        out = os.path.join(self.runs, "t1", unit)
+        write(os.path.join(out, "run.log"), "ok\n")
+        write(os.path.join(out, "worker.out"), text)
+
+    def test_a_chain_queues_one_unit_and_returns(self):
+        self.assertEqual(self.step(), "queued")
+        self.assertEqual([c[0] for c in self.launched], ["s01"])
+        unit, tree, out, tree_there, record_there = self.launched[0]
+        self.assertTrue(tree_there)
+        # The record names the patch, so it waits until the unit ends.
+        self.assertFalse(record_there)
+        self.assertTrue(os.path.isdir(tree))
+
+    def test_the_units_end_finishes_it_and_queues_the_next(self):
+        self.step()
+        tree = self.launched[0][1]
+        self.finish("s01")
+        self.assertEqual(self.step(resume=True), "queued")
+        self.assertEqual([c[0] for c in self.launched], ["s01", "k01"])
+        self.assertFalse(os.path.exists(tree))
+        self.assertIn("cand/s01.patch", read(os.path.join(
+            self.runs, "t1", "s01", "snapshot.txt")))
+        self.assertTrue(os.path.exists(os.path.join(
+            self.runs, "t1", "s01", "outside-lane.txt")))
+
+    def test_a_deferred_unit_keeps_its_tree_for_the_later_run(self):
+        self.how = "deferred"
+        self.assertEqual(self.step(), "queued")
+        self.assertTrue(os.path.isdir(self.launched[0][1]))
+
+    def test_a_second_chain_of_the_tag_is_refused(self):
+        self.step()
+        self.assertEqual(self.step(), "busy")
+        self.assertEqual(len(self.launched), 1)
+
+    def test_a_unit_that_never_started_stops_the_chain(self):
+        # A deferred record that was cancelled, or failed to start, wakes
+        # the launcher (the driver) with no run.log in --out.
+        self.step()
+        self.assertEqual(self.step(resume=True), "launch")
+        self.assertEqual(len(self.launched), 1)
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.runs, "t1", "s01.launch-fail-1")))
+        self.assertEqual(self.step(), "queued")  # the chain is free again
+
+    def test_a_failed_launch_stops_the_chain(self):
+        self.how = "failed"
+        self.assertEqual(self.step(), "launch")
+        self.how = "started"
+        self.assertEqual(self.step(), "queued")  # the chain is free again
+
+    def test_a_refused_unit_stops_the_chain(self):
+        self.step()
+        out = os.path.join(self.runs, "t1", "s01")
+        write(os.path.join(out, "run.log"),
+              "provider.quota: usage limit reached\n")
+        self.assertEqual(self.step(resume=True), "quota")
+        self.assertEqual(len(self.launched), 1)
+
+    def test_stop_now_ends_the_chain_after_a_unit(self):
+        self.step()
+        self.finish("s01")
+        self.stops = ["stop: recall at best 37 of 41"]
+        self.assertEqual(self.step(resume=True), "stop")
+        self.assertEqual(len(self.launched), 1)
+
+    def test_stop_now_is_not_asked_before_the_first_unit(self):
+        self.step()
+        self.assertEqual(self.asked, 0)
+
+    def test_the_last_units_end_ends_the_chain(self):
+        self.step(units=("s01",))
+        self.finish("s01")
+        self.assertEqual(self.step(resume=True, units=("s01",)), "done")
+        self.assertEqual(self.step(units=("s01",)), "done")
+
+    def test_a_resume_with_nothing_in_flight_starts_nothing(self):
+        self.assertEqual(self.step(resume=True), "idle")
+        self.assertEqual(self.launched, [])
+
+
+class CleanLinksTest(unittest.TestCase):
+
+    def test_the_unscored_kinds_are_linked_where_slice_score_reads_them(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        keys = os.path.join(d.name, "KEYS.tsv")
+        write(keys, "unit\tslice\tkind\tfile_re\ttext_re\tnote\n"
+              "s01\tcorrectness\tpos\ta\tb\t\n"
+              "k01\tcorrectness\tclean\t\t\t\n"
+              "k03\tcorrectness\treal\ta\tb\t\n"
+              "k09\tcorrectness\tclean\t\t\t\n")
+        runs = os.path.join(d.name, "runs")
+        for unit in ("s01", "k01", "k03"):
+            os.makedirs(os.path.join(runs, "t1", unit))
+        screen_driver.link_cleans(keys, runs, "t1")
+        screen_driver.link_cleans(keys, runs, "t1")  # twice is the same
+        clean = os.path.join(runs, "t1-clean-correctness")
+        self.assertEqual(sorted(os.listdir(clean)), ["k01", "k03"])
+        self.assertEqual(os.path.realpath(os.path.join(clean, "k01")),
+                         os.path.realpath(os.path.join(runs, "t1", "k01")))
+
+
+STOP_SCORE = """import sys
+print("model\\tslice\\tanswer\\twhy")
+print("t1\\tcorrectness\\tstop\\trecall: at best 37 of 41")
+sys.exit(3)
+"""
+GO_SCORE = 'print("model\\tslice\\tanswer\\twhy")\n'
+BAD_SCORE = 'import sys\nsys.exit("slice_score: no rows")\n'
+
+
+class StopNowCheckTest(unittest.TestCase):
+
+    def check(self, script):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        write(os.path.join(d.name, "tools", "agents", "slice_score.py"),
+              script)
+        keys = os.path.join(d.name, "KEYS.tsv")
+        write(keys, "unit\tslice\tkind\tfile_re\ttext_re\tnote\n")
+        os.makedirs(os.path.join(d.name, "runs", "t1"))
+        return screen_driver.stop_now_check(d.name, keys,
+                                            os.path.join(d.name, "runs"),
+                                            "t1")()
+
+    def test_exit_3_is_stop_with_the_why(self):
+        self.assertIn("recall: at best 37 of 41", self.check(STOP_SCORE))
+
+    def test_exit_0_is_go(self):
+        self.assertIsNone(self.check(GO_SCORE))
+
+    def test_no_answer_stops_too(self):
+        # A check that fails gives no answer; spending on goes unscored.
+        self.assertIn("no rows", self.check(BAD_SCORE))
 
 
 class WaitTest(unittest.TestCase):

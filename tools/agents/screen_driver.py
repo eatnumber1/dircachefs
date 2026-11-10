@@ -13,10 +13,13 @@ import argparse
 import ctypes
 import dataclasses
 import errno
+import fcntl
 import io
+import json
 import os
 import re
 import select
+import shlex
 import shutil
 import subprocess
 import sys
@@ -275,6 +278,99 @@ def _sweep(trees, prefix):
             shutil.rmtree(os.path.join(trees, entry), ignore_errors=True)
 
 
+def _prepare(*, unit, rows, slices, repo, corpus, narrow_map, top, trees,
+             tag, log):
+    """Claims `unit` and builds its tree and prompt.
+
+    Returns the unit's pending record (what _finish needs), or None when
+    the unit is skipped: not in the corpus or the map, claimed already, or
+    its snapshot failed.
+    """
+    out = os.path.join(top, unit)
+    row = rows.get(unit)
+    if row is None:
+        log(f"{unit} not in corpus")
+        return None
+    if unit not in slices:
+        log(f"{unit} has no slice in {narrow_map}")
+        return None
+    try:
+        os.mkdir(out)
+    except FileExistsError:
+        return None
+    os.makedirs(trees, exist_ok=True)
+    _sweep(trees, f"{tag}-{unit}-")
+    tree = tempfile.mkdtemp(prefix=f"{tag}-{unit}-", dir=trees)
+    patch = os.path.join(corpus, row["patch"]) if row["patch"] else ""
+    try:
+        snap = snapshot(repo, row["base"], row["tip"], patch, tree, unit)
+    except SnapshotError as e:
+        log(f"{unit} snapshot failed: {e}")
+        shutil.rmtree(tree, ignore_errors=True)
+        shutil.rmtree(out)
+        return None
+    template = _read(os.path.join(os.path.dirname(narrow_map),
+                                  f"prompt-{slices[unit]}.md"))
+    prompt = os.path.join(out, "prompt.md")
+    with open(prompt, "w", encoding="utf-8") as f:
+        f.write(unit_prompt(template, tree, unit, snap.base, snap.tip))
+    log(f"{unit} start {snap.base}..{row['tip']} as {snap.tip}")
+    return {"unit": unit, "out": out, "tree": tree, "prompt": prompt,
+            "base": snap.base, "tip": row["tip"], "patch": row["patch"],
+            "snapshot": snap.tip, "ledger": snap.ledger}
+
+
+def _finish(pending, started, log):
+    """Ends a unit `_prepare` built, once its worker has ended.
+
+    Returns None for a unit that was screened, else why the run stops:
+    "launch" for one that never started, "quota" for one foreman refused.
+    """
+    unit, out, tree = pending["unit"], pending["out"], pending["tree"]
+    shutil.rmtree(tree, ignore_errors=True)
+    # Written only now: its patch line says whether the unit is seeded.
+    with open(os.path.join(out, "snapshot.txt"), "w", encoding="utf-8") as f:
+        f.write(f"base\t{pending['base']}\ntip\t{pending['tip']}\n"
+                f"patch\t{pending['patch']}\n"
+                f"snapshot\t{pending['snapshot']}\n")
+    if not started:
+        kept = _set_aside(out, "launch-fail")
+        log(f"{unit} LAUNCH FAILURE (kept as {kept}, not scored; see "
+            "its launch.log); run stopped")
+        return "launch"
+    # An answer whose summary quotes a refused command is an answer.
+    why = None if answered(out) else refusal(out)
+    if why:
+        log(f"{unit} refused: {why}")
+        kept = _set_aside(out, "quota-fail")
+        log(f"{unit} REFUSED (kept as {kept}, not scored); run stopped")
+        return "quota"
+    outside, records = audit(out, tree, pending["ledger"])
+    log(f"{unit} done; ledger {pending['ledger']}; outside-lane paths: "
+        f"{outside}; record reads: {records}")
+    return None
+
+
+def _next_units(units, top, guards, log):
+    """Yields the units still to screen, asking the guards before each.
+
+    Raises _Guarded, after logging why, when a guard objects.
+    """
+    for unit in units:
+        if answered(os.path.join(top, unit)):
+            continue
+        for guard in guards:
+            why = guard(unit)
+            if why:
+                log(f"{unit} not started: {why}")
+                raise _Guarded()
+        yield unit
+
+
+class _Guarded(Exception):
+    """A guard stopped the run before a unit."""
+
+
 def run(*, repo, corpus, narrow_map, runs, trees, tag, units, launch,
         guards, log):
     """Screens `units` of `corpus` in turn under RUNS/TAG.
@@ -297,68 +393,143 @@ def run(*, repo, corpus, narrow_map, runs, trees, tag, units, launch,
     slices = {row[0]: row[1] for row in _tsv(narrow_map) if len(row) > 1}
     top = os.path.join(runs, tag)
     os.makedirs(top, exist_ok=True)
-    for unit in units:
-        out = os.path.join(top, unit)
-        if answered(out):
-            continue
-        for guard in guards:
-            why = guard(unit)
-            if why:
-                log(f"{unit} not started: {why}")
-                return "guard"
-        row = rows.get(unit)
-        if row is None:
-            log(f"{unit} not in corpus")
-            continue
-        if unit not in slices:
-            log(f"{unit} has no slice in {narrow_map}")
-            continue
-        try:
-            os.mkdir(out)
-        except FileExistsError:
-            continue
-        os.makedirs(trees, exist_ok=True)
-        _sweep(trees, f"{tag}-{unit}-")
-        tree = tempfile.mkdtemp(prefix=f"{tag}-{unit}-", dir=trees)
-        patch = os.path.join(corpus, row["patch"]) if row["patch"] else ""
-        try:
-            snap = snapshot(repo, row["base"], row["tip"], patch, tree, unit)
-        except SnapshotError as e:
-            log(f"{unit} snapshot failed: {e}")
-            shutil.rmtree(tree, ignore_errors=True)
-            shutil.rmtree(out)
-            continue
-        template = _read(os.path.join(os.path.dirname(narrow_map),
-                                      f"prompt-{slices[unit]}.md"))
-        prompt = os.path.join(out, "prompt.md")
-        with open(prompt, "w", encoding="utf-8") as f:
-            f.write(unit_prompt(template, tree, unit, snap.base, snap.tip))
-        log(f"{unit} start {snap.base}..{row['tip']} as {snap.tip}")
-        try:
-            started = launch(unit, tree, out, prompt)
-        finally:
-            shutil.rmtree(tree, ignore_errors=True)
-        # Written only now: its patch line says whether the unit is seeded.
-        with open(os.path.join(out, "snapshot.txt"), "w",
-                  encoding="utf-8") as f:
-            f.write(f"base\t{snap.base}\ntip\t{row['tip']}\n"
-                    f"patch\t{row['patch']}\nsnapshot\t{snap.tip}\n")
-        if not started:
-            kept = _set_aside(out, "launch-fail")
-            log(f"{unit} LAUNCH FAILURE (kept as {kept}, not scored; see "
-                "its launch.log); run stopped")
-            return "launch"
-        # An answer whose summary quotes a refused command is an answer.
-        why = None if answered(out) else refusal(out)
-        if why:
-            log(f"{unit} refused: {why}")
-            kept = _set_aside(out, "quota-fail")
-            log(f"{unit} REFUSED (kept as {kept}, not scored); run stopped")
-            return "quota"
-        outside, records = audit(out, tree, snap.ledger)
-        log(f"{unit} done; ledger {snap.ledger}; outside-lane paths: "
-            f"{outside}; record reads: {records}")
+    try:
+        for unit in _next_units(units, top, guards, log):
+            pending = _prepare(unit=unit, rows=rows, slices=slices,
+                               repo=repo, corpus=corpus,
+                               narrow_map=narrow_map, top=top, trees=trees,
+                               tag=tag, log=log)
+            if pending is None:
+                continue
+            try:
+                started = launch(unit, pending["tree"], pending["out"],
+                                 pending["prompt"])
+            finally:
+                shutil.rmtree(pending["tree"], ignore_errors=True)
+            result = _finish(pending, started, log)
+            if result:
+                return result
+    except _Guarded:
+        return "guard"
     return "done"
+
+
+def _save(path, state):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=1)
+    os.replace(tmp, path)
+
+
+def chain_step(*, state_path, resume, repo, corpus, narrow_map, runs, trees,
+               tag, units, launch, guards, stop_now, log):
+    """One step of a chain: at most one unit of the tag in flight.
+
+    A start (resume false) queues the first unit still to screen. A resume
+    (the unit's foreman ran the driver as its --wake-cmd, or the deferred
+    launch that held it ended without starting) finishes the unit in
+    flight, asks `stop_now` whether the screen has failed, and queues the
+    next. So a deferred launch holds one unit, not the whole screen:
+    deferred_launch.py starts records oldest first, and a queue of every
+    unit would stand ahead of each launch made after it.
+
+    The unit's record is saved in STATE before its launch, under a lock
+    the resume also takes, so the unit's end cannot be read first. A unit
+    with no run.log never started. `launch` returns "started", "deferred"
+    or "failed"; a deferred unit keeps its tree until it has run.
+    Returns "queued", "busy" (a unit is in flight), "idle" (a resume with
+    none), or as run() does, "stop" (stop_now's answer).
+    """
+    rows = read_corpus(corpus)
+    slices = {row[0]: row[1] for row in _tsv(narrow_map) if len(row) > 1}
+    top = os.path.join(runs, tag)
+    os.makedirs(top, exist_ok=True)
+    with open(state_path + ".lock", "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = {}
+        if os.path.exists(state_path):
+            with open(state_path, encoding="utf-8") as f:
+                state = json.load(f)
+        pending = state.get("pending")
+        if pending and not resume:
+            log(f"{pending['unit']} still in flight; not starting another")
+            return "busy"
+        if not pending and resume:
+            log("resumed with no unit in flight")
+            return "idle"
+        if pending:
+            started = os.path.exists(os.path.join(pending["out"], "run.log"))
+            result = _finish(pending, started, log)
+            state.pop("pending")
+            _save(state_path, state)
+            if result:
+                return result
+            why = stop_now()
+            if why:
+                log(f"stop-now: {why}; chain stopped")
+                return "stop"
+        try:
+            for unit in _next_units(units, top, guards, log):
+                pending = _prepare(unit=unit, rows=rows, slices=slices,
+                                   repo=repo, corpus=corpus,
+                                   narrow_map=narrow_map, top=top,
+                                   trees=trees, tag=tag, log=log)
+                if pending is None:
+                    continue
+                state["pending"] = pending
+                _save(state_path, state)
+                how = launch(unit, pending["tree"], pending["out"],
+                             pending["prompt"])
+                log(f"{unit} {how}")
+                if how == "failed":
+                    state.pop("pending")
+                    _save(state_path, state)
+                    return _finish(pending, False, log)
+                return "queued"
+        except _Guarded:
+            return "guard"
+        return "done"
+
+
+def link_cleans(keys, runs, tag):
+    """Links the tag's real, clean and unsure units where slice_score reads
+    them, RUNS/TAG-clean-SLICE/UNIT; a chain runs every unit under
+    RUNS/TAG.
+    """
+    for row in _tsv(keys)[1:]:
+        if len(row) < 3 or row[2] not in ("real", "clean", "unsure"):
+            continue
+        unit, slice_ = row[0], row[1]
+        if not os.path.isdir(os.path.join(runs, tag, unit)):
+            continue
+        clean = os.path.join(runs, f"{tag}-clean-{slice_}")
+        os.makedirs(clean, exist_ok=True)
+        link = os.path.join(clean, unit)
+        if not os.path.lexists(link):
+            os.symlink(os.path.join("..", tag, unit), link)
+
+
+def stop_now_check(tools, keys, runs, tag):
+    """A stop_now for chain_step: `slice_score.py --stop-now` on the tag.
+
+    It exits 3 for stop and 0 for go. Any other exit is no answer, and
+    stops the chain too: units spent past it would go unscored.
+    """
+    score = os.path.join(tools, "tools", "agents", "slice_score.py")
+
+    def stop_now():
+        link_cleans(keys, runs, tag)
+        res = subprocess.run(
+            [sys.executable, "-I", score, keys, runs, tag, "--stop-now"],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            check=False)
+        if res.returncode == 0:
+            return None
+        text = (res.stdout + res.stderr).strip()
+        if res.returncode == 3:
+            return text.splitlines()[-1] if text else "stop"
+        return f"slice_score gave no answer (exit {res.returncode}): {text}"
+    return stop_now
 
 
 def _percent(text, label):
@@ -660,6 +831,34 @@ def foreman_launcher(tools, entry, tag, flags):
     return launch
 
 
+def chain_launcher(tools, entry, tag, flags, wake_cmd):
+    """Launches foreman on a unit's tree for a chain, without waiting.
+
+    The unit's foreman runs `wake_cmd` when it ends, and so does a deferred
+    launch that ends without starting (foreman's --notify defaults to
+    --wake-cmd). foreman exits 4 when it defers the launch until the pool
+    has room (tools/agents/README.md, "deferred_launch.py").
+    Returns "started", "deferred" or "failed".
+    """
+    foreman = os.path.join(tools, "tools", "agents", "foreman.py")
+    extra = ["--min-weekly-pct", "0"] if entry.startswith("agy/") else []
+
+    def launch(unit, tree, out, prompt):
+        res = subprocess.run(
+            [sys.executable, "-I", foreman, f"knuth-{tag}-{unit}", tree,
+             prompt, "--single", "--read-only", *flags, *extra,
+             "--parent", "F158", "--out", out, "--detach",
+             "--wake-cmd", shlex.join(wake_cmd)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            check=False)
+        _write(os.path.join(out, "launch.log"),
+               (res.stdout + res.stderr).encode())
+        if re.search(r"launched (\d+);", res.stdout + res.stderr):
+            return "started"
+        return "deferred" if res.returncode == 4 else "failed"
+    return launch
+
+
 def parse_args(argv, environ, cwd=None):
     """main's arguments, every path made absolute.
 
@@ -690,6 +889,11 @@ def parse_args(argv, environ, cwd=None):
                         "`model_chain.py foreman-args ENTRY`")
     parser.add_argument("--wake", help="a foreman session to tell when the "
                         "run ends")
+    parser.add_argument("--chain", action="store_true", help="queue one "
+                        "unit at a time; its end runs the next (see "
+                        "chain_step)")
+    parser.add_argument("--keys", help="KEYS.tsv, for --chain's "
+                        "`slice_score --stop-now` after each unit")
     parser.add_argument("--balance-start", help="the batch's first "
                         "DeepSeek balance, shared by its runs")
     parser.add_argument("--balance-cap", type=float, default=5)
@@ -705,9 +909,11 @@ def parse_args(argv, environ, cwd=None):
         parser.error("a deepseek/ entry needs --balance-start")
     if args.entry.startswith("max/") and not args.max_line:
         parser.error("a max/ entry needs --max-line")
+    if args.chain and not args.keys:
+        parser.error("--chain needs --keys")
     base = environ.get("BUILD_WORKING_DIRECTORY") or cwd or os.getcwd()
     for name in ("repo", "tools", "corpus", "narrow_map", "runs", "trees",
-                 "balance_start", "max_line"):
+                 "balance_start", "max_line", "keys"):
         value = getattr(args, name)
         if value:
             setattr(args, name, os.path.normpath(os.path.join(base, value)))
@@ -718,8 +924,43 @@ def parse_args(argv, environ, cwd=None):
     return args
 
 
+CHAIN_ENVIRON = ("BUILD_WORKSPACE_DIRECTORY", "BUILD_WORKING_DIRECTORY",
+                 "HOME")
+
+
+def start_chain(state_path, argv, cwd, environ):
+    """Records a chain's arguments in STATE, for its resumes to read.
+
+    While a unit is in flight the chain keeps the arguments it runs with
+    (the start will be refused as busy). Only the environment parse_args
+    reads is kept.
+    """
+    with open(state_path + ".lock", "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.path.exists(state_path):
+            with open(state_path, encoding="utf-8") as f:
+                if json.load(f).get("pending"):
+                    return
+        _save(state_path, {"argv": argv, "cwd": cwd, "environ": {
+            k: environ[k] for k in CHAIN_ENVIRON if k in environ}})
+
+
+def load_chain(state_path):
+    """The (argv, environ, cwd) start_chain recorded."""
+    with open(state_path, encoding="utf-8") as f:
+        saved = json.load(f)
+    return saved["argv"], saved["environ"], saved["cwd"]
+
+
 def main(argv, environ=os.environ):
-    args = parse_args(argv, environ)
+    resume = None
+    if argv[:1] == ["--resume"]:
+        # foreman appends its message ("STEP finished: ...") to the command.
+        resume = argv[1]
+        argv, environ, cwd = load_chain(resume)
+        args = parse_args(argv, environ, cwd=cwd)
+    else:
+        args = parse_args(argv, environ)
     tools = args.tools
     flags = args.flags
     if flags is None:
@@ -742,13 +983,36 @@ def main(argv, environ=os.environ):
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} "
                     f"{line}\n")
     units = args.units or list(read_corpus(args.corpus))
-    result = run(repo=args.repo, corpus=args.corpus,
-                 narrow_map=args.narrow_map, runs=args.runs, trees=args.trees,
-                 tag=args.tag, units=units,
-                 launch=foreman_launcher(tools, args.entry, args.tag,
-                                         flags.split()),
-                 guards=production_guards(args.entry, tools, top, args),
-                 log=log)
+    if args.chain:
+        state = os.path.join(args.runs, f"{args.tag}.chain.json")
+        if resume is None:
+            start_chain(state, argv, os.getcwd(), environ)
+        wake_cmd = [sys.executable, "-I",
+                    os.path.join(tools, "tools", "agents", "screen_driver.py"),
+                    "--resume", state]
+        result = chain_step(
+            state_path=state, resume=resume is not None, repo=args.repo,
+            corpus=args.corpus, narrow_map=args.narrow_map, runs=args.runs,
+            trees=args.trees, tag=args.tag, units=units,
+            launch=chain_launcher(tools, args.entry, args.tag, flags.split(),
+                                  wake_cmd),
+            guards=production_guards(args.entry, tools, top, args),
+            stop_now=stop_now_check(tools, args.keys, args.runs, args.tag),
+            log=log)
+        print(f"screen_driver: {args.tag}: {result}")
+        if result in ("queued", "idle"):
+            return 0
+        if result == "busy":
+            return 1
+    else:
+        result = run(repo=args.repo, corpus=args.corpus,
+                     narrow_map=args.narrow_map, runs=args.runs,
+                     trees=args.trees,
+                     tag=args.tag, units=units,
+                     launch=foreman_launcher(tools, args.entry, args.tag,
+                                             flags.split()),
+                     guards=production_guards(args.entry, tools, top, args),
+                     log=log)
     if args.wake:
         subprocess.run(
             [sys.executable, "-I",

@@ -5826,8 +5826,23 @@ launch that never started (no `launched PID;` line) is kept the same way as
   tree, normalized so that `TREE/../x` counts as outside.
 - `records-read.txt` lists any review records, notes or keys it named.
 
-`--wake SESSION` tells a foreman session when the run ends. The tests are
-`//tools/agents:screen_driver_test`.
+`--wake SESSION` tells a foreman session when the run ends.
+
+`--chain --keys KEYS` keeps one unit in flight and returns at once (F832).
+The driver records its arguments in `RUNS/TAG.chain.json`, claims and
+builds the next unit, saves it there and launches it detached. The unit's
+foreman runs `screen_driver.py --resume RUNS/TAG.chain.json` as its
+`--wake-cmd` when it ends. The resume finishes the unit as above, links
+the tag's real, clean and unsure units into `RUNS/TAG-clean-SLICE/`, and
+asks `slice_score --stop-now`. A stop, or no answer, ends the chain;
+otherwise it queues the next unit. A full pool defers the launch (foreman
+exits 4) and keeps the unit's tree until it runs. A deferred launch that
+ends without starting runs the same resume: the unit has no `run.log`, so
+it is kept as `UNIT.launch-fail-N` and the chain stops. One unit at a time
+is the point: `deferred_launch.py` starts records oldest first, so a queue
+of every unit would stand ahead of each launch made after it. A second
+start while a unit is in flight is refused as busy. `--wake` is told when
+the chain ends. The tests are `//tools/agents:screen_driver_test`.
 
 ## slice_score
 
