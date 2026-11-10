@@ -44,7 +44,6 @@ using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Eq;
-using ::testing::Not;
 using ::testing::Optional;
 using ::testing::Pair;
 
@@ -80,8 +79,10 @@ TEST(KnownBtimeTest, ReportedInt64EndsAreHeldExactly) {
   EXPECT_THAT(KnownBtime(stx), Optional(Eq(BtimeAt(INT64_MIN, 0))));
 }
 
-// The kernel copies the filesystem's tv_nsec into statx unchecked (ext4 can
-// decode one of a second or more from a corrupt inode); a reply that does is
+// The kernel copies the filesystem's tv_nsec into statx unchecked: ext4 can
+// decode one of a second or more from a corrupt inode (fs/ext4/ext4.h:909,
+// Linux v7.3-rc7, ext4_decode_extra_time) and cp_statx passes it on
+// (fs/stat.c:722); a reply that does is
 // no birth time, and unknown agrees with anything (BtimesAgree) as an
 // unreported one does, instead of a saturated time that could.
 TEST(KnownBtimeTest, ReportedNanosecondsOfASecondOrMoreAreUnknown) {
@@ -986,10 +987,23 @@ TEST_F(MetadataCacheTest, AStoredNanosecondOfASecondOrMoreIsRefused) {
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET btime_ns = ",
                                     kNanosPerSecond, " WHERE id = ", row.id)),
               IsOk());
-  EXPECT_THAT(GetAttr(ctx_, row.id), Not(IsOk()));
+  EXPECT_THAT(GetAttr(ctx_, row.id),
+              StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(
       UpsertInode(ctx_, Handle(kSource, "h50"), Stx(kBadIno, S_IFREG), 0),
-      Not(IsOk()));
+      StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// The same for a stub row, which GetStub reads with its own column list.
+TEST_F(MetadataCacheTest, AStubWithAStoredNanosecondOfASecondOrMoreIsRefused) {
+  constexpr uint64_t kBadStubIno = 51;
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kBadStubIno));
+  ASSERT_OK_AND_ASSIGN(InodeId mp,
+                       SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0755)));
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE stubs SET btime_ns = ",
+                                    kNanosPerSecond, " WHERE id = ", mp)),
+              IsOk());
+  EXPECT_THAT(GetStub(ctx_, mp), StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 // SameAttrs compares the birth time with the other attributes: a birth time

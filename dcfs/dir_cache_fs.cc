@@ -472,7 +472,7 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
   if (stubs_logged_.insert(id).second) {
     const absl::StatusOr<cache::StubRow> &stub = current;
     LOG(ERROR) << "refusing " << op << " on or inside the boundary stub "
-               << (stub.ok() ? EscapeBytes(stub->name) : "(gone)")
+               << (stub.ok() ? EscapeBytes(stub->name) : "(unreadable)")
                << " (nodeid " << static_cast<uint64_t>(id) << ", in directory "
                << (stub.ok() ? stub->parent : 0) << ") with " << ErrnoName(err)
                << ": a mount point or subvolume boundary, which one dcfs "
