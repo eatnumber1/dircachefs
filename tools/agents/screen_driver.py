@@ -1100,12 +1100,7 @@ def hold_entry(tools, entry, log):
 
 
 def opencode_model(flags):
-    """The model of foreman flags for the opencode backend, else None.
-
-    Without its `#variant`: `opencode run --model` takes PROVIDER/ID#VARIANT
-    (a yubaba chain's units ran with one, by their tokens.json, F842), but
-    `opencode models` lists PROVIDER/ID alone.
-    """
+    """The model of foreman flags for the opencode backend, else None."""
     flags = [part for flag in flags
              for part in (flag.split("=", 1) if flag.startswith("--")
                           else [flag])]
@@ -1113,7 +1108,7 @@ def opencode_model(flags):
         return None
     if flags[flags.index("--backend") + 1] != "opencode":
         return None
-    return flags[flags.index("--model") + 1].split("#", 1)[0]
+    return flags[flags.index("--model") + 1]
 
 
 def route_guard(read_models, model):

@@ -17,6 +17,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
@@ -68,13 +69,15 @@ inline constexpr uint64_t kFirstStubNodeid = uint64_t{1} << 63;
 inline bool IsStub(InodeId id) { return id < 0; }
 
 // Returns the reported birth time, including the epoch, or nullopt when
-// STATX_BTIME is clear, regardless of the field's value.
-std::optional<struct timespec> KnownBtime(const struct statx &stx);
+// STATX_BTIME is clear, regardless of the field's value. A reported
+// timestamp that is no time (tv_nsec of a second or more, which statx(2)
+// never reports; FromTimespec refuses it) is no birth time either: nullopt,
+// as an unreported one is, and never a saturated time (F800).
+std::optional<absl::Time> KnownBtime(const struct statx &stx);
 
 // Unknown on either side agrees; two known birth times agree only when
-// their seconds and nanoseconds match (formal/ident.tla:BtAgree).
-bool BtimesAgree(std::optional<struct timespec> a,
-                 std::optional<struct timespec> b);
+// they are the same time, to the nanosecond (formal/ident.tla:BtAgree).
+bool BtimesAgree(std::optional<absl::Time> a, std::optional<absl::Time> b);
 
 struct CachedAttr {
   // False when the row's attributes are not known to be current
@@ -89,7 +92,7 @@ struct CachedAttr {
   // only a birth time the backing reported (STATX_BTIME set, the epoch
   // included; KnownBtime) and NULL for one it did not; the writers that
   // keep (kAttrAssignments) bind a reported value only over a known one.
-  std::optional<struct timespec> btime;
+  std::optional<absl::Time> btime;
   uint32_t fuse_gen = 0;
   DeviceId device;
   uint64_t backing_ino = 0;
@@ -100,6 +103,7 @@ struct CachedAttr {
 // key and the identity events' sec/nsec): 0,0 when `attr` has none
 // (nullopt). Known-versus-unknown travels beside the values, in
 // events::Probe::btime_known and events::IdentityCheck's row_btime_known.
+struct timespec BtimeOrZero(std::optional<absl::Time> btime);
 struct timespec BtimeOrZero(const CachedAttr &attr);
 
 // `attr` with its attributes (st and btime) replaced by `stx`'s, converted

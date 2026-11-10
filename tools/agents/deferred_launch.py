@@ -9,9 +9,9 @@ pool is full. A check that gives no answer (a meter that cannot be read, a
 price over the cap, a brief) is a "no" and stays foreman's exit 2. foreman.py
 exits 4 and leaves a record here: the argv to run again, the model_chain
 entries the job needs, the launcher's notify command and why it waits. There
-is no expiry. A record ends on an event only: the job starts, an entry the
-chains listed when it was deferred leaves them, `cancel ID`, or its re-run
-is refused for good, crashes or cannot start.
+is no expiry. A record ends on an event only: the job starts, an entry leaves
+the model chains, `cancel ID`, or its re-run is refused for good, crashes or
+cannot start.
 
   deferred_launch.py [--dir DIR] list
   deferred_launch.py [--dir DIR] cancel ID
@@ -35,9 +35,9 @@ import sys
 import tempfile
 import time
 
-# python3 -I does not put the script's directory on sys.path.
+# python3 -I does not put the script's directory on sys.path, and the sweep
+# imports model_chain.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import model_chain  # noqa: E402
 import priority_class  # noqa: E402
 
 DEFAULT_DIR = "~/.cache/dcfs/deferred-launches"
@@ -79,30 +79,15 @@ def providers_of(entries):
 
 
 def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
-          environ=None, entry_gone=None, err=None):
-    """Records a deferred launch and returns its id.
-
-    `environ` is the launcher's: its LAUNCHER_ENV is kept for the re-run.
-    Each entry's source is kept too: "chain" when a role's chain lists it
-    now (`entry_gone`, default chain_entry_gone of the launcher's chain
-    file), else "explicit" (a screen's Cloudflare or :free model). Only a
-    chain entry ends its record by leaving the chains (Main msg 615). A
-    chain file that cannot be read is said on `err` (default stderr) and
-    keeps no sources, and the sweep treats every entry as a chain entry.
-    """
+          environ=None):
+    """Records a deferred launch and returns its id. `environ` is the
+    launcher's: its LAUNCHER_ENV is kept for the re-run."""
     ident = "dl-%d-%s" % (now, os.urandom(3).hex())
-    sources = None
-    try:
-        gone = entry_gone or chain_entry_gone(None, environ)
-        sources = {e: "explicit" if gone(e) else "chain" for e in entries}
-    except model_chain.ChainError as e:
-        print("deferred_launch: no entry sources: %s" % e,
-              file=err or sys.stderr)
     write(dir_, {
         "id": ident, "argv": list(argv), "cwd": cwd,
         "entries": list(entries), "pools": providers_of(entries),
         "reason": reason, "since": now, "not_before": not_before,
-        "notify": list(notify or []), "sources": sources,
+        "notify": list(notify or []),
         "env": {k: v for k, v in (environ or {}).items()
                 if k in LAUNCHER_ENV}})
     return ident
@@ -172,17 +157,14 @@ def sweep(dir_, now, entry_gone, start, tell):
     (Main, 2026-11-09, msg 265), with no aging (priority_class).
 
     `entry_gone(entry)` is true when the entry is on no model chain: the
-    record of a chain entry (defer's sources) ends and its launcher is
-    told. `start(rec)` runs the job again.
+    record ends and its launcher is told. `start(rec)` runs the job again.
     A record waits for its `not_before`, and for the next sweep when a
     record before it started on one of its pools in this one."""
     done = []
     started = set()
     for rec in sorted(load(dir_), key=lambda r: (
             launcher_class(r), r["since"], r["id"])):
-        sources = rec.get("sources") or {}
-        gone = [e for e in rec.get("entries", ())
-                if sources.get(e, "chain") == "chain" and entry_gone(e)]
+        gone = [e for e in rec.get("entries", ()) if entry_gone(e)]
         if gone:
             remove(dir_, rec["id"])
             tell(rec, "deferred launch %s ended: %s is on no model chain"
@@ -240,6 +222,7 @@ def chain_entry_gone(chains_path=None, environ=None):
     """A function: whether an entry is on no role's list of the chains. The
     chains carry `#effort` variants (max/NAME#low) that a run's
     entry does not, so entries are compared without them."""
+    import model_chain
     environ = os.environ if environ is None else environ
     chains = model_chain.load_chains(
         model_chain.chains_path(chains_path, environ), environ)

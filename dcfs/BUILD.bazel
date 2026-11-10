@@ -2118,6 +2118,7 @@ cc_library(
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
+      "@absl//absl/time",
     ],
 )
 
@@ -2225,6 +2226,7 @@ cc_library(
       ":sql_statements",
       ":sqlite",
       ":status",
+      ":time_convert",
       "@absl//absl/cleanup",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/functional:function_ref",
@@ -2234,6 +2236,7 @@ cc_library(
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
+      "@absl//absl/time",
     ],
 )
 
@@ -2259,6 +2262,7 @@ qemu_cc_test(
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
+      "@absl//absl/time",
       "@googletest//:gtest_main",
       "@sqlite//:sqlite3",
     ],
@@ -2369,6 +2373,7 @@ qemu_cc_test(
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
+      "@absl//absl/time",
       "@googletest//:gtest_main",
     ],
 )

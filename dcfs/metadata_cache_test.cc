@@ -22,6 +22,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
@@ -43,25 +44,49 @@ using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Eq;
-using ::testing::FieldsAre;
 using ::testing::Optional;
 using ::testing::Pair;
 
 constexpr int64_t kBtimeSeconds = -5;
 constexpr uint32_t kBtimeNanoseconds = 123;
+constexpr int64_t kNanosPerSecond = 1'000'000'000;
+
+absl::Time BtimeAt(int64_t seconds, int64_t nanoseconds) {
+  return absl::FromUnixSeconds(seconds) + absl::Nanoseconds(nanoseconds);
+}
 
 TEST(KnownBtimeTest, ReportedBirthTimeIsKnown) {
   struct statx stx{};
   stx.stx_mask = STATX_BTIME;
   stx.stx_btime = {.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
   EXPECT_THAT(KnownBtime(stx),
-              Optional(FieldsAre(kBtimeSeconds, kBtimeNanoseconds)));
+              Optional(Eq(BtimeAt(kBtimeSeconds, kBtimeNanoseconds))));
 }
 
 TEST(KnownBtimeTest, ReportedEpochIsKnown) {
   struct statx stx{};
   stx.stx_mask = STATX_BTIME;
-  EXPECT_THAT(KnownBtime(stx), Optional(FieldsAre(0, 0)));
+  EXPECT_THAT(KnownBtime(stx), Optional(Eq(absl::UnixEpoch())));
+}
+
+TEST(KnownBtimeTest, ReportedInt64EndsAreHeldExactly) {
+  struct statx stx{};
+  stx.stx_mask = STATX_BTIME;
+  stx.stx_btime = {.tv_sec = INT64_MAX, .tv_nsec = kNanosPerSecond - 1};
+  EXPECT_THAT(KnownBtime(stx),
+              Optional(Eq(BtimeAt(INT64_MAX, kNanosPerSecond - 1))));
+  stx.stx_btime = {.tv_sec = INT64_MIN, .tv_nsec = 0};
+  EXPECT_THAT(KnownBtime(stx), Optional(Eq(BtimeAt(INT64_MIN, 0))));
+}
+
+// statx(2) never reports a tv_nsec of a second or more; a reply that does is
+// no birth time, and unknown agrees with anything (BtimesAgree) as an
+// unreported one does, instead of a saturated time that could.
+TEST(KnownBtimeTest, ReportedNanosecondsOfASecondOrMoreAreUnknown) {
+  struct statx stx{};
+  stx.stx_mask = STATX_BTIME;
+  stx.stx_btime = {.tv_sec = kBtimeSeconds, .tv_nsec = kNanosPerSecond};
+  EXPECT_THAT(KnownBtime(stx), Eq(std::nullopt));
 }
 
 TEST(KnownBtimeTest, UnreportedPoisonedBirthTimeIsUnknown) {
@@ -82,40 +107,55 @@ TEST(BtimesAgreeTest, TwoUnknownBirthTimesAgree) {
 }
 
 TEST(BtimesAgreeTest, AnUnknownBirthTimeAgreesWithAnyKnownValue) {
-  struct timespec btime{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
+  absl::Time btime = BtimeAt(kBtimeSeconds, kBtimeNanoseconds);
   EXPECT_TRUE(BtimesAgree(std::nullopt, btime));
   EXPECT_TRUE(BtimesAgree(btime, std::nullopt));
-  EXPECT_TRUE(BtimesAgree(std::nullopt, timespec{}));
-  EXPECT_TRUE(BtimesAgree(timespec{}, std::nullopt));
+  EXPECT_TRUE(BtimesAgree(std::nullopt, absl::UnixEpoch()));
+  EXPECT_TRUE(BtimesAgree(absl::UnixEpoch(), std::nullopt));
 }
 
 TEST(BtimesAgreeTest, EqualKnownBirthTimesAgree) {
-  struct timespec btime{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
+  absl::Time btime = BtimeAt(kBtimeSeconds, kBtimeNanoseconds);
   EXPECT_TRUE(BtimesAgree(btime, btime));
 }
 
 TEST(BtimesAgreeTest, TwoKnownEpochsAgree) {
-  EXPECT_TRUE(BtimesAgree(timespec{}, timespec{}));
+  EXPECT_TRUE(BtimesAgree(absl::UnixEpoch(), absl::UnixEpoch()));
 }
 
 TEST(BtimesAgreeTest, DifferentSecondsDisagree) {
-  struct timespec a{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
-  struct timespec b{.tv_sec = kBtimeSeconds + 1, .tv_nsec = kBtimeNanoseconds};
+  absl::Time a = BtimeAt(kBtimeSeconds, kBtimeNanoseconds);
+  absl::Time b = BtimeAt(kBtimeSeconds + 1, kBtimeNanoseconds);
   EXPECT_FALSE(BtimesAgree(a, b));
   EXPECT_FALSE(BtimesAgree(b, a));
 }
 
 TEST(BtimesAgreeTest, DifferentNanosecondsDisagree) {
-  struct timespec a{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
-  struct timespec b{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds + 1};
+  absl::Time a = BtimeAt(kBtimeSeconds, kBtimeNanoseconds);
+  absl::Time b = BtimeAt(kBtimeSeconds, kBtimeNanoseconds + 1);
   EXPECT_FALSE(BtimesAgree(a, b));
   EXPECT_FALSE(BtimesAgree(b, a));
 }
 
+// Exact to the nanosecond at the ends of the range too: the last
+// nanosecond of the last second is not the one before it.
+TEST(BtimesAgreeTest, ABirthTimeAtAnInt64EndIsExact) {
+  absl::Time last = BtimeAt(INT64_MAX, kNanosPerSecond - 1);
+  absl::Time before = BtimeAt(INT64_MAX, kNanosPerSecond - 2);
+  EXPECT_TRUE(BtimesAgree(last, last));
+  EXPECT_FALSE(BtimesAgree(last, before));
+  EXPECT_FALSE(BtimesAgree(before, last));
+  absl::Time first = BtimeAt(INT64_MIN, 0);
+  absl::Time after = BtimeAt(INT64_MIN, 1);
+  EXPECT_TRUE(BtimesAgree(first, first));
+  EXPECT_FALSE(BtimesAgree(first, after));
+  EXPECT_FALSE(BtimesAgree(after, first));
+}
+
 TEST(BtimesAgreeTest, KnownEpochDisagreesWithKnownNonzeroBirthTime) {
-  struct timespec btime{.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
-  EXPECT_FALSE(BtimesAgree(timespec{}, btime));
-  EXPECT_FALSE(BtimesAgree(btime, timespec{}));
+  absl::Time btime = BtimeAt(kBtimeSeconds, kBtimeNanoseconds);
+  EXPECT_FALSE(BtimesAgree(absl::UnixEpoch(), btime));
+  EXPECT_FALSE(BtimesAgree(btime, absl::UnixEpoch()));
 }
 
 DeviceId TestDeviceId(uint8_t fill) {
@@ -906,6 +946,46 @@ TEST_F(MetadataCacheTest, UpsertKeepsABirthTimeWithZeroSeconds) {
               IsOkAndHolds(1));
 }
 
+// The stored format is unchanged by the in-memory type (F800): seconds and
+// nanoseconds in the two columns, read back as the same absl::Time at the
+// ends of the int64 range too.
+TEST_F(MetadataCacheTest, AStoredBirthTimeAtAnInt64EndReadsBackExactly) {
+  constexpr uint64_t kEndIno = 48;
+  constexpr uint64_t kStartIno = 49;
+  struct statx last = Stx(kEndIno, S_IFREG);
+  last.stx_btime = {.tv_sec = INT64_MAX, .tv_nsec = kNanosPerSecond - 1};
+  ASSERT_OK_AND_ASSIGN(UpsertResult end,
+                       UpsertInode(ctx_, Handle(kSource, "h48"), last, 0));
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("inodes WHERE id = ", end.id,
+                                  " AND btime_s = ", INT64_MAX,
+                                  " AND btime_ns = ", kNanosPerSecond - 1)),
+      IsOkAndHolds(1));
+  ASSERT_OK_AND_ASSIGN(CachedAttr end_attr, GetAttr(ctx_, end.id));
+  EXPECT_THAT(end_attr.btime,
+              Optional(Eq(BtimeAt(INT64_MAX, kNanosPerSecond - 1))));
+  struct statx first = Stx(kStartIno, S_IFREG);
+  first.stx_btime = {.tv_sec = INT64_MIN, .tv_nsec = 0};
+  ASSERT_OK_AND_ASSIGN(UpsertResult start,
+                       UpsertInode(ctx_, Handle(kSource, "h49"), first, 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr start_attr, GetAttr(ctx_, start.id));
+  EXPECT_THAT(start_attr.btime, Optional(Eq(BtimeAt(INT64_MIN, 0))));
+}
+
+// A row whose nanoseconds are out of range is no birth time (this process
+// never writes one; a doctored database might): unknown, as NULL is.
+TEST_F(MetadataCacheTest, AStoredNanosecondOfASecondOrMoreReadsAsUnknown) {
+  constexpr uint64_t kBadIno = 50;
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h50"), Stx(kBadIno, S_IFREG), 0));
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET btime_ns = ",
+                                    kNanosPerSecond, " WHERE id = ", row.id)),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  EXPECT_THAT(attr.btime, Eq(std::nullopt));
+}
+
 // SameAttrs compares the birth time with the other attributes: a birth time
 // that differs in its nanoseconds alone is a difference, and the same one is
 // not. A reply without a birth time keeps the row's known one (R2, via
@@ -1425,7 +1505,7 @@ TEST_F(MetadataCacheTest, GetAttrRoundTripsEveryField) {
   EXPECT_EQ(attr.st.st_mtim.tv_nsec, 222);
   EXPECT_EQ(attr.st.st_ctim.tv_sec, stx.stx_ctime.tv_sec);
   EXPECT_EQ(attr.st.st_ctim.tv_nsec, 333);
-  EXPECT_THAT(attr.btime, Optional(FieldsAre(-5 - 77, 999'999'999)));
+  EXPECT_THAT(attr.btime, Optional(Eq(BtimeAt(-5 - 77, 999'999'999))));
 
   ASSERT_THAT(MarkAttrsUnknown(ctx_, r.id), IsOk());
   EXPECT_THAT(GetAttr(ctx_, r.id),
@@ -1469,7 +1549,7 @@ TEST_F(MetadataCacheTest, WithStatxTakesEachAttributeFromItsOwnField) {
               ::testing::Field(&timespec::tv_sec, 1'700'000'006));
   EXPECT_THAT(attr.st.st_ctim,
               ::testing::Field(&timespec::tv_sec, 1'700'000'007));
-  EXPECT_THAT(attr.btime, Optional(FieldsAre(-5 - 77, 999'999'999)));
+  EXPECT_THAT(attr.btime, Optional(Eq(BtimeAt(-5 - 77, 999'999'999))));
   EXPECT_EQ(attr.st.st_ino, 41u) << "the statx does not carry the nodeid";
   EXPECT_EQ(attr.backing_ino, 41u);
 }

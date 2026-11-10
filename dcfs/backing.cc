@@ -466,13 +466,13 @@ absl::Status FillAttrs(Context &ctx, cache::FillSnapshot snapshot, InodeId id,
 // birth time is P2's decision (KnownBtime): 0,0 and unknown when the statx
 // does not report it, whatever the field holds.
 events::Probe ProbeOf(const struct statx &stx) {
-  std::optional<struct timespec> btime = cache::KnownBtime(stx);
+  std::optional<absl::Time> btime = cache::KnownBtime(stx);
+  struct timespec btime_ts = cache::BtimeOrZero(btime);
   return {.kind = events::Probe::Kind::kPresent,
           .ino = stx.stx_ino,
           .btime_known = btime.has_value(),
-          .btime_sec = btime ? btime->tv_sec : 0,
-          .btime_nsec =
-              btime ? static_cast<uint32_t>(btime->tv_nsec) : uint32_t{0}};
+          .btime_sec = btime_ts.tv_sec,
+          .btime_nsec = static_cast<uint32_t>(btime_ts.tv_nsec)};
 }
 
 std::string FormatTime(int64_t sec, uint32_t nsec) {
@@ -744,9 +744,9 @@ absl::Status CheckRootMatchesCache(Context &ctx,
               cache::BtimesAgree(stored_root.btime, root.btime) &&
               (!stored_handle.ok() || *stored_handle == handle);
   if (!same) {
-    auto birth_time = [](const std::optional<struct timespec> &btime) {
-      return btime ? FormatTime(btime->tv_sec, btime->tv_nsec)
-                   : std::string("unknown");
+    auto birth_time = [](const std::optional<absl::Time> &btime) {
+      struct timespec ts = cache::BtimeOrZero(btime);
+      return btime ? FormatTime(ts.tv_sec, ts.tv_nsec) : std::string("unknown");
     };
     return FailedPreconditionErrorBuilder()
            << "Cache database " << cache_db
@@ -928,7 +928,8 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
   // The found side's birth time, as ProbeOf's (events::Probe): carried
   // only when the statx reports one, zeroed otherwise, so an unreported
   // one is never read as a value.
-  std::optional<struct timespec> found_btime = cache::KnownBtime(stx);
+  std::optional<absl::Time> found_btime = cache::KnownBtime(stx);
+  struct timespec found_btime_ts = cache::BtimeOrZero(found_btime);
   if (same) {
     same = cache::BtimesAgree(attr.btime, found_btime);
   }
@@ -946,8 +947,8 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
        .found_ino = stx.stx_ino,
        .found_gen = gen,
        .found_btime_known = found_btime.has_value(),
-       .found_btime_sec = found_btime ? found_btime->tv_sec : 0,
-       .found_btime_nsec = found_btime ? found_btime->tv_nsec : 0});
+       .found_btime_sec = found_btime_ts.tv_sec,
+       .found_btime_nsec = found_btime_ts.tv_nsec});
   if (!same) {
     LOG(WARNING) << "inode " << id
                  << ": out-of-band change on the backing filesystem "
@@ -957,7 +958,8 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
                  << attr.backing_gen << " -> " << gen << ", birth time "
                  << FormatTime(row_btime.tv_sec, row_btime.tv_nsec) << " -> "
                  << (found_btime.has_value()
-                         ? FormatTime(found_btime->tv_sec, found_btime->tv_nsec)
+                         ? FormatTime(found_btime_ts.tv_sec,
+                                      found_btime_ts.tv_nsec)
                          : std::string("unknown"))
                  << "); forgetting it (ESTALE)";
     RETURN_IF_ERROR(ForgetStale(ctx, id));

@@ -10,6 +10,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "dcfs/device_id.h"
 #include "dcfs/sqlite.h"
 
@@ -53,7 +54,7 @@ struct RootIdentity {
   uint64_t backing_gen = 0;
   // The source root's known birth time (cache::KnownBtime), compared by
   // the start's root check, backing::CheckRootMatchesCache (audit F6).
-  std::optional<struct timespec> btime;
+  std::optional<absl::Time> btime;
 };
 
 // Creates or validates the dcfs schema in `db`.

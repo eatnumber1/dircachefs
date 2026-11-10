@@ -762,8 +762,7 @@ class ChainLauncherTest(unittest.TestCase):
         for n, entry in enumerate(waiting):
             screen_driver.deferred_launch.defer(
                 self.deferred, ["foreman.py", "style"], "/", [entry],
-                "pool is at its concurrency limit", [], 100 + n,
-                entry_gone=lambda e: False)
+                "pool is at its concurrency limit", [], 100 + n)
         launch = screen_driver.chain_launcher(
             d.name, "yubaba/q", "t1", ["--model", "yubaba/q"], self.WAKE,
             deferred_dir=self.deferred)
@@ -1237,15 +1236,6 @@ class RouteGuardTest(unittest.TestCase):
         self.assertEqual(screen_driver.opencode_model(
             ["--backend=opencode", "--model=cloudflare-workers-ai/@cf/z"]),
             "cloudflare-workers-ai/@cf/z")
-
-    def test_a_configured_local_model_with_an_effort_passes(self):
-        # opencode_model's docstring says why. c3-qwen3.8-27b s03 was
-        # refused on 2026-11-10 (Main msg 643).
-        model = screen_driver.opencode_model(
-            ["--backend", "opencode", "--model", "yubaba/qwen3.8-27b#medium"])
-        guard = screen_driver.route_guard(
-            lambda: (0, "totoro/qwen3.5-9b\nyubaba/qwen3.8-27b\n"), model)
-        self.assertIsNone(guard("s03"))
 
     def test_an_entry_on_another_backend_is_not_asked(self):
         self.assertIsNone(screen_driver.opencode_model(

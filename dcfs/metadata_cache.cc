@@ -37,6 +37,7 @@
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
+#include "dcfs/time_convert.h"
 
 namespace dcfs::cache {
 namespace {
@@ -140,12 +141,14 @@ absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
   // statements that keep (kAttrAssignments) hold it with COALESCE, so this
   // NULL keeps the row's known one (R2) and a reported one overwrites; the
   // others (kAttrValues, kAttrPlaceholders) write it as it is.
-  std::optional<struct timespec> btime = KnownBtime(stx);
+  std::optional<absl::Time> btime = KnownBtime(stx);
   if (btime.has_value()) {
+    // KnownBtime's time came from a timespec, so it converts back.
+    ASSIGN_OR_RETURN(struct timespec btime_ts, TimespecFromTime(*btime));
     RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2,
-                              static_cast<int64_t>(btime->tv_sec)));
+                              static_cast<int64_t>(btime_ts.tv_sec)));
     return stmt.Bind(first + kNumAttrColumns - 1,
-                     static_cast<int64_t>(btime->tv_nsec));
+                     static_cast<int64_t>(btime_ts.tv_nsec));
   }
   RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2, std::nullopt));
   return stmt.Bind(first + kNumAttrColumns - 1, std::nullopt);
@@ -207,12 +210,17 @@ absl::StatusOr<LookupResult> Lookup(Context &ctx, InodeId parent,
 
 // The birth time in columns `first` (seconds) and `first + 1` (nanoseconds)
 // of `row`: nullopt when they are NULL (schema v7). The invariant checker
-// rejects one NULL without the other, so the seconds decide.
+// rejects one NULL without the other, so the seconds decide. A pair that is
+// no time (nanoseconds of a second or more, which only a doctored database
+// holds) is unknown, like KnownBtime's.
 namespace {
-std::optional<struct timespec> ReadBtime(Statement &row, int first) {
+std::optional<absl::Time> ReadBtime(Statement &row, int first) {
   if (row.ColumnIsNull(first)) return std::nullopt;
-  return timespec{.tv_sec = row.Column<int64_t>(first),
-                  .tv_nsec = row.Column<int64_t>(first + 1)};
+  absl::StatusOr<absl::Time> time =
+      FromTimespec(timespec{.tv_sec = row.Column<int64_t>(first),
+                            .tv_nsec = row.Column<int64_t>(first + 1)});
+  if (!time.ok()) return std::nullopt;
+  return *time;
 }
 }  // namespace
 
@@ -294,15 +302,16 @@ absl::StatusOr<StubRow> GetStub(Context &ctx, InodeId id) {
   return stub;
 }
 
-std::optional<struct timespec> KnownBtime(const struct statx &stx) {
+std::optional<absl::Time> KnownBtime(const struct statx &stx) {
   if ((stx.stx_mask & STATX_BTIME) == 0) return std::nullopt;
-  return timespec{.tv_sec = stx.stx_btime.tv_sec,
-                  .tv_nsec = stx.stx_btime.tv_nsec};
+  absl::StatusOr<absl::Time> time = FromTimespec(timespec{
+      .tv_sec = stx.stx_btime.tv_sec, .tv_nsec = stx.stx_btime.tv_nsec});
+  if (!time.ok()) return std::nullopt;
+  return *time;
 }
 
-bool BtimesAgree(std::optional<struct timespec> a,
-                 std::optional<struct timespec> b) {
-  return !a || !b || (a->tv_sec == b->tv_sec && a->tv_nsec == b->tv_nsec);
+bool BtimesAgree(std::optional<absl::Time> a, std::optional<absl::Time> b) {
+  return !a || !b || *a == *b;
 }
 
 CachedAttr WithStatx(CachedAttr attr, const struct statx &stx) {
@@ -325,14 +334,19 @@ CachedAttr WithStatx(CachedAttr attr, const struct statx &stx) {
   // reply does not report keeps it (R2, as the writers that keep bind only
   // a reported value over a known one), so SameAttrs calls such a reply no
   // difference and the held fill skips instead of writing NULL over it.
-  if (std::optional<struct timespec> reported = KnownBtime(stx)) {
+  if (std::optional<absl::Time> reported = KnownBtime(stx)) {
     attr.btime = reported;
   }
   return attr;
 }
 
+struct timespec BtimeOrZero(std::optional<absl::Time> btime) {
+  if (!btime.has_value()) return timespec{};
+  return TimespecFromTime(*btime).value_or(timespec{});
+}
+
 struct timespec BtimeOrZero(const CachedAttr &attr) {
-  return attr.btime.value_or(timespec{});
+  return BtimeOrZero(attr.btime);
 }
 
 bool SameAttrs(const CachedAttr &attr, const struct statx &stx) {
@@ -345,11 +359,8 @@ bool SameAttrs(const CachedAttr &attr, const struct statx &stx) {
   // equality is what recording `stx` would store -- a reported one over an
   // unknown one is a change (it learns), an unreported one over a known one
   // is not (it keeps).
-  auto same_btime = [](const std::optional<struct timespec> &a,
-                       const std::optional<struct timespec> &b) {
-    if (a.has_value() != b.has_value()) return false;
-    return !a || (a->tv_sec == b->tv_sec && a->tv_nsec == b->tv_nsec);
-  };
+  auto same_btime = [](const std::optional<absl::Time> &a,
+                       const std::optional<absl::Time> &b) { return a == b; };
   const struct stat &a = attr.st;
   const struct stat &b = fresh.st;
   return a.st_mode == b.st_mode && a.st_nlink == b.st_nlink &&
@@ -653,7 +664,7 @@ absl::StatusOr<MatchingRows> FindMatchingRows(
     const FileHandle &handle, uint64_t backing_gen, const struct statx &stx) {
   ASSIGN_OR_RETURN(Statement * find,
                    Query(ctx, kSqlFindMatchingInodes, Blob(device), ino));
-  std::optional<struct timespec> probed_btime = KnownBtime(stx);
+  std::optional<absl::Time> probed_btime = KnownBtime(stx);
   MatchingRows rows;
   RETURN_IF_ERROR(find->ForEachRow([&](Statement &row) {
     InodeId id = row.Column<int64_t>(0);

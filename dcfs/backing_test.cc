@@ -35,6 +35,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
@@ -90,6 +91,7 @@ using ::testing::AllOf;
 using ::testing::AnyNumber;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::Eq;
 using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -160,10 +162,9 @@ TEST_F(BackingTest, PopulatedDirectoryIsServedFromTheCache) {
     EXPECT_EQ(attr.st.st_mtim.tv_nsec, stx.stx_mtime.tv_nsec);
     EXPECT_EQ(attr.st.st_ctim.tv_sec, stx.stx_ctime.tv_sec);
     if ((stx.stx_mask & STATX_BTIME) != 0) {
-      EXPECT_THAT(
-          attr.btime,
-          Optional(AllOf(Field(&timespec::tv_sec, stx.stx_btime.tv_sec),
-                         Field(&timespec::tv_nsec, stx.stx_btime.tv_nsec))));
+      EXPECT_THAT(attr.btime,
+                  Optional(Eq(absl::FromUnixSeconds(stx.stx_btime.tv_sec) +
+                              absl::Nanoseconds(stx.stx_btime.tv_nsec))));
     }
     EXPECT_EQ(attr.device, *GetDeviceId(SourceFd()));
     EXPECT_THAT(cache::ListXattrs(ctx_, id),
