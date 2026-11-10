@@ -3,7 +3,8 @@
 # Host-side test of run-qemu.sh's cost report and I/O verdict: CPU time is
 # context, never a verdict (docs/rules/style/load-agnostic-tests.md and
 # docs/rules/style/deciding-measures.md). A fake qemu prints canned serial logs
-# (nothing here needs root or a kernel); the real guest/strace_lib.sh compares I/O.
+# (nothing here needs root or a kernel); the real guest/strace_lib.sh compares
+# I/O.
 #
 # Usage: run_qemu_cost_test.sh <run-qemu.sh> <strace_lib.sh> <cpu_budgets.txt> <io_budgets.txt>
 set -eu
@@ -21,8 +22,9 @@ fail() {
 }
 
 mkdir "$WORK/bin" "$WORK/out"
-# The host's own CPU pressure must not decide the diagnostic: every run reads this file,
-# whose counter does not move, unless a test points DCFS_PRESSURE_FILE elsewhere.
+# The host's own CPU pressure must not decide the diagnostic: every run reads
+# this file, whose counter does not move, unless a test points
+# DCFS_PRESSURE_FILE elsewhere.
 printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' >"$WORK/quiet-psi"
 cat >"$WORK/bin/qemu" <<'E'
 #!/bin/sh

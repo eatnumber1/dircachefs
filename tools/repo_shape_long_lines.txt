@@ -170,7 +170,7 @@ test/qemu/ram_disks_lib_test.sh 4
 test/qemu/README.md 32
 test/qemu/request_lib_test.sh 3
 test/qemu/require_commands_test.sh 1
-test/qemu/run_qemu_cost_test.sh 100
+test/qemu/run_qemu_cost_test.sh 97
 test/qemu/run_qemu_mkfs_test.sh 7
 test/qemu/run_qemu_ram_disks_test.sh 22
 test/qemu/run_qemu_verdict_test.sh 95
