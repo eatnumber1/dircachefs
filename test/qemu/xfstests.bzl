@@ -36,7 +36,7 @@ def xfstests_test(name, fstype, guest_script, tags = [], mem = 1024, **kwargs):
     """
     qemu_test(
         name = name,
-        disks = [("vdb", fstype, "1G"), ("vdc", fstype, "1G")],
+        disks = [("vda", fstype, "1G"), ("vdb", fstype, "1G")],
         cpus = CONCURRENT_CPUS,
         guest_script = guest_script,
         mem = mem,

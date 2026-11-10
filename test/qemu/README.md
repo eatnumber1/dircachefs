@@ -2536,7 +2536,7 @@ file system image that `guest/init` chroots into, as the NFS test does with
 its Debian image; `third_party/xfstests/README.md` ("The runtime") says what is
 in it, what was left out and which tests that turns into "not run".
 
-- `guest/xfstests.sh` mounts the devices `/dev/vdb` and `/dev/vdc` natively, on
+- `guest/xfstests.sh` mounts the devices `/dev/vda` and `/dev/vdb` natively, on
   `/backing/test` and `/backing/scratch` (dcfs serves a directory, not a
   device: step 15.11), and makes the directory `fs` of each xfstests'
   `TEST_DEV` and `SCRATCH_DEV`; xfstests mounts them through

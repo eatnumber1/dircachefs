@@ -5,7 +5,7 @@
 # Runs in the xfstests root file system (test/qemu/scripts/mkxfstests_rootfs.py:
 # bash, GNU coreutils, util-linux's mount, xfs_io, perl and the rest of what
 # `check` and the tests call, xfstests under /xfstests), which guest/init
-# chroots into; this script is /tests/xfstests.sh there. vdb and vdc are the
+# chroots into; this script is /tests/xfstests.sh there. vda and vdb are the
 # backing devices (ext4, xfs or btrfs, the test's matrix variant). dcfs serves
 # a directory, not a device (step 15.11), so this script mounts each device
 # natively, on /backing/test and /backing/scratch, and makes xfstests'
@@ -55,8 +55,8 @@ LISTS=$XF/dcfs
 GROUP_LIST=$XF/tests/generic/group.list
 RESULTS=/tmp/xfstests_results.txt
 SHARD_LIST=/tmp/xfstests_shard.txt
-RAW_TEST=/dev/vdb
-RAW_SCRATCH=/dev/vdc
+RAW_TEST=/dev/vda
+RAW_SCRATCH=/dev/vdb
 BACKING_TEST=/backing/test
 BACKING_SCRATCH=/backing/scratch
 TEST_DIR=/mnt/test
