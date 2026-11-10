@@ -5818,7 +5818,10 @@ first one that refuses stops the run:
   reached the account ceiling that the `--max-line` script prints.
 
 A launch that foreman refused is kept as `UNIT.quota-fail-N`, unscored,
-and it stops the run. Refusals are quota, or any other "not starting". A
+and it stops the run. Refusals are quota, or any other "not starting".
+foreman appends each attempt to `run.log`, and a deferral writes its own
+"not starting" line, so only the lines after the last
+`foreman: deferred as` line are read. A
 launch that never started (no `launched PID;` line) is kept the same way as
 `UNIT.launch-fail-N`; see its `launch.log`. A run whose worker failed (an
 error event in `worker.jsonl`) or wrote nothing, with no answer, is no
@@ -5849,7 +5852,8 @@ entry's pool, the driver writes the unit's deferred launch itself, behind
 it, without running foreman: a pool that freed between two sweeps would
 otherwise admit the unit first. A deferred launch that ends without starting
 runs the same resume: the unit has no worker output, so it is kept as
-`UNIT.launch-fail-N` and the chain stops. One unit at a time is the point:
+`UNIT.launch-fail-N` and the chain stops. A wake from a run of another
+step is ignored. One unit at a time is the point:
 `deferred_launch.py` starts records oldest first, so a queue of every unit
 would stand ahead of each launch made after it. A second start while a unit
 is in flight is refused as busy. `--wake` is told when the chain ends. The

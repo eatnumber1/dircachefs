@@ -935,7 +935,10 @@ py_test(
     timeout = "short",
     srcs = ["screen_driver_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":screen_driver_lib"],
+    deps = [
+        ":foreman_lib",
+        ":screen_driver_lib",
+    ],
 )
 
 # Checks the citations of a research note (URLs, arXiv titles, quoted numbers,

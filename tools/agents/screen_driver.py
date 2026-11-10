@@ -226,10 +226,28 @@ def _read(path):
         return ""
 
 
+DEFERRED_AS = re.compile(r"^foreman: deferred as ", re.M)
+
+
+def _last_attempt(log):
+    """run.log after its last deferral: foreman appends each attempt, and
+    a capacity deferral writes "WHY; not starting." before "deferred as
+    ID" (foreman.py, refuse_capacity), so only what follows tells how the
+    run that ended went.
+    """
+    marks = list(DEFERRED_AS.finditer(log))
+    if not marks:
+        return log
+    end = log.find("\n", marks[-1].start())
+    return "" if end < 0 else log[end + 1:]
+
+
 def refusal(out):
     """The first line saying the launch was refused, else None."""
-    for name in ("run.log", "summary.md"):
-        for line in _read(os.path.join(out, name)).splitlines():
+    texts = (_last_attempt(_read(os.path.join(out, "run.log"))),
+             _read(os.path.join(out, "summary.md")))
+    for text in texts:
+        for line in text.splitlines():
             if REFUSED.search(line):
                 return line
     return None
@@ -474,6 +492,12 @@ def _save(path, state):
 # foreman's wake message after a detached run deferred the launch (its
 # outcome's verdict is "deferred: WHY"; wake_orchestrator).
 DEFERRAL_WAKE = re.compile(r"\S+ finished: deferred: ")
+FINISHED_WAKE = re.compile(r"(\S+) finished: ")
+
+
+def unit_step(tag, unit):
+    """foreman's step name for a unit's run."""
+    return f"knuth-{tag}-{unit}"
 
 
 def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
@@ -517,6 +541,12 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
         if not pending and resume:
             log("resumed with no unit in flight")
             return "idle"
+        finished = FINISHED_WAKE.match(wake)
+        if (pending and finished
+                and finished[1] != unit_step(tag, pending["unit"])):
+            log(f"{pending['unit']} still in flight; ignored a wake for "
+                f"{finished[1]}")
+            return "waiting"
         if pending and DEFERRAL_WAKE.match(wake):
             log(f"{pending['unit']} deferred: {wake}")
             return "waiting"
@@ -877,7 +907,7 @@ def foreman_launcher(tools, entry, tag, flags):
 
     def launch(unit, tree, out, prompt):
         res = subprocess.run(
-            [sys.executable, "-I", foreman, f"knuth-{tag}-{unit}", tree,
+            [sys.executable, "-I", foreman, unit_step(tag, unit), tree,
              prompt, "--single", "--read-only", *flags, *extra,
              "--parent", "F158", "--out", out, "--detach",
              "--wake-cmd", "/bin/true"],
@@ -918,7 +948,7 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
     pools = deferred_launch.providers_of([entry])
 
     def launch(unit, tree, out, prompt):
-        argv = [sys.executable, "-I", foreman, f"knuth-{tag}-{unit}", tree,
+        argv = [sys.executable, "-I", foreman, unit_step(tag, unit), tree,
                 prompt, "--single", "--read-only", *flags, *extra,
                 "--parent", "F158", "--out", out,
                 "--wake-cmd", shlex.join(wake_cmd)]
@@ -945,6 +975,9 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
 
 def opencode_model(flags):
     """The model of foreman flags for the opencode backend, else None."""
+    flags = [part for flag in flags
+             for part in (flag.split("=", 1) if flag.startswith("--")
+                          else [flag])]
     if "--model" not in flags[:-1] or "--backend" not in flags[:-1]:
         return None
     if flags[flags.index("--backend") + 1] != "opencode":

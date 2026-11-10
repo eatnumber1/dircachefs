@@ -9,6 +9,7 @@ import tempfile
 import threading
 import unittest
 
+from tools.agents import foreman
 from tools.agents import screen_driver
 
 LEDGER = "docs/plan/review-findings.tsv"
@@ -799,14 +800,6 @@ class ChainLauncherTest(unittest.TestCase):
                          "python3 -I /x/screen_driver.py --resume /s.json")
         self.assertIn("--detach", args)
 
-    def test_a_detached_launch_is_started_though_its_run_may_defer(self):
-        # foreman --detach prints "launched PID" and exits 0 before the
-        # pool is checked, in the detached run (foreman.py, main's
-        # args.detach branch); a deferral there reaches the chain only as
-        # its wake message (ChainTest).
-        how, _ = self.launch(FAKE_FOREMAN)
-        self.assertEqual(how, "started")
-
     def test_a_refused_launch_failed(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
@@ -818,6 +811,28 @@ class ChainLauncherTest(unittest.TestCase):
             d.name, "yubaba/q", "t1", [], ["true"],
             deferred_dir=os.path.join(d.name, "deferred"))
         self.assertEqual(launch("s01", "/t", out, "/p"), "failed")
+
+
+FULL = "pool Yubaba is at its concurrency limit: 1 running on yubaba, limit 1"
+DEFERRAL = (f"foreman: admission: {FULL}; not starting.\n"
+            f"foreman: deferred as dl-1794285622-e121f4: admission: {FULL}\n")
+
+
+def append(path, text):
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(text)
+
+
+def foreman_wake(step, verdict):
+    """The message foreman's wake_orchestrator sends, as a wake command
+    receives it."""
+    with tempfile.TemporaryDirectory() as d:
+        got = os.path.join(d, "got")
+        foreman.wake_orchestrator(
+            [sys.executable, "-I", "-c",
+             "import sys; open(sys.argv[1], 'w').write(sys.argv[2])", got],
+            step, {"verdict": verdict, "summary": "/x/summary.md"})
+        return read(got)
 
 
 class ChainTest(Fixture):
@@ -854,8 +869,17 @@ class ChainTest(Fixture):
 
     def finish(self, unit, text="VERDICT: FIX\n"):
         out = os.path.join(self.runs, "t1", unit)
-        write(os.path.join(out, "run.log"), "ok\n")
+        append(os.path.join(out, "run.log"), "ok\n")
         write(os.path.join(out, "worker.out"), text)
+
+    def defer(self, unit):
+        # What foreman appends to run.log when its detached run finds the
+        # pool full (refuse_capacity; launch_detached opens it to append).
+        append(os.path.join(self.runs, "t1", unit, "run.log"), DEFERRAL)
+
+    def deferral_wake(self):
+        return self.step(resume=True, wake=foreman_wake(
+            "knuth-t1-s01", "deferred: " + FULL))
 
     def test_a_chain_queues_one_unit_and_returns(self):
         self.assertEqual(self.step(), "queued")
@@ -907,12 +931,8 @@ class ChainTest(Fixture):
         self.step()
         tree = self.launched[0][1]
         out = os.path.join(self.runs, "t1", "s01")
-        write(os.path.join(out, "run.log"),
-              "foreman: deferred as dl-1-ab: pool Yubaba is at its "
-              "concurrency limit\n")
-        self.assertEqual(self.step(
-            resume=True, wake="knuth-t1-s01 finished: deferred: pool Yubaba "
-            "is at its concurrency limit; summary /x/summary.md"), "waiting")
+        self.defer("s01")
+        self.assertEqual(self.deferral_wake(), "waiting")
         self.assertTrue(os.path.isdir(tree))
         self.assertFalse(os.path.exists(os.path.join(out, "snapshot.txt")))
         self.assertEqual(self.step(), "busy")
@@ -925,8 +945,8 @@ class ChainTest(Fixture):
         # deferred_launch tells the launcher when a record ends without
         # starting; the unit's run.log holds only the first deferral.
         self.step()
-        out = os.path.join(self.runs, "t1", "s01")
-        write(os.path.join(out, "run.log"), "foreman: deferred as dl-1-ab\n")
+        self.defer("s01")
+        self.deferral_wake()
         self.assertEqual(self.step(
             resume=True, wake="deferred launch dl-1-ab ended: it cannot "
             "start (No such file or directory)"), "launch")
@@ -974,6 +994,53 @@ class ChainTest(Fixture):
         write(os.path.join(self.runs, "t1", "s01", "worker.jsonl"),
               '{"type":"text","part":{"text":"not {\\"type\\":\\"error\\"}"}}'
               "\n")
+        self.assertEqual(self.step(resume=True), "queued")
+
+    def test_a_deferred_run_that_errors_is_no_answer(self):
+        self.step()
+        self.defer("s01")
+        self.deferral_wake()
+        out = os.path.join(self.runs, "t1", "s01")
+        append(os.path.join(out, "run.log"), "ok\n")
+        write(os.path.join(out, "worker.out"), "")
+        write(os.path.join(out, "worker.jsonl"),
+              '{"type":"error","error":{"type":"provider.no-route"}}\n')
+        self.assertEqual(self.step(resume=True), "no-answer")
+
+    def test_a_deferred_run_with_no_verdict_is_left_to_the_scorer(self):
+        self.step()
+        self.defer("s01")
+        self.deferral_wake()
+        self.finish("s01", text="The diff looks fine to me.\n")
+        self.assertEqual(self.step(resume=True), "queued")
+        self.assertTrue(os.path.isdir(os.path.join(self.runs, "t1", "s01")))
+
+    def test_a_unit_the_sweep_deferred_again_is_judged_by_its_last_run(self):
+        # A sweep's re-run that is deferred again appends its lines and
+        # wakes nobody (foreman.py, main's end); the run that starts later
+        # wakes the driver.
+        self.step()
+        self.defer("s01")
+        self.deferral_wake()
+        self.defer("s01")
+        self.finish("s01")
+        self.assertEqual(self.step(resume=True), "queued")
+
+    def test_a_refusal_after_a_deferral_is_a_refusal(self):
+        self.step()
+        self.defer("s01")
+        self.deferral_wake()
+        append(os.path.join(self.runs, "t1", "s01", "run.log"),
+               "foreman: provider.quota: usage limit reached; not starting.\n")
+        self.assertEqual(self.step(resume=True), "quota")
+
+    def test_a_wake_for_another_step_is_ignored(self):
+        # Only the unit in flight's run may end it.
+        self.step()
+        self.assertEqual(self.step(resume=True, wake=foreman_wake(
+            "knuth-t1-k01", "FIX")), "waiting")
+        self.assertTrue(os.path.isdir(self.launched[0][1]))
+        self.finish("s01")
         self.assertEqual(self.step(resume=True), "queued")
 
     def test_a_failed_launch_stops_the_chain(self):
@@ -1033,6 +1100,11 @@ class RouteGuardTest(unittest.TestCase):
             guard = screen_driver.route_guard(
                 lambda a=answer: a, "cloudflare-workers-ai/@cf/z")
             self.assertIn("cannot list", guard("s01"))
+
+    def test_flags_joined_by_equals_are_read(self):
+        self.assertEqual(screen_driver.opencode_model(
+            ["--backend=opencode", "--model=cloudflare-workers-ai/@cf/z"]),
+            "cloudflare-workers-ai/@cf/z")
 
     def test_an_entry_on_another_backend_is_not_asked(self):
         self.assertIsNone(screen_driver.opencode_model(
