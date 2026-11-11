@@ -38,15 +38,16 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
+#include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
-#include "absl/types/span.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -130,20 +131,18 @@ absl::StatusOr<FileState> ReadState(std::string_view path) {
   // NUL); a buffer too short fails with ERANGE rather than truncating
   // (listxattr(2)).
   constexpr size_t kListBytes = 4096;
-  std::vector<char> list(kListBytes);
+  absl::FixedArray<char> list(kListBytes);
   ASSIGN_OR_RETURN(size_t n,
                    backing::Listxattr(path, list.data(), list.size()));
   for (size_t i = 0; i < n;) {
     std::string name(list.data() + i);
     i += name.size() + 1;
-    std::vector<char> value(kListBytes);
+    absl::FixedArray<char> value(kListBytes);
     ASSIGN_OR_RETURN(size_t got,
                      backing::Getxattr(path, name, value.data(), value.size()));
-    std::string hex;
-    for (size_t j = 0; j < got; ++j) {
-      absl::StrAppendFormat(&hex, "%02x", static_cast<unsigned char>(value[j]));
-    }
-    state.xattrs.push_back(absl::StrCat(name, "=", hex));
+    state.xattrs.push_back(absl::StrCat(
+        name, "=",
+        absl::BytesToHexString(std::string_view(value.data(), got))));
   }
   absl::c_sort(state.xattrs);
   return state;
@@ -558,13 +557,13 @@ bool SameCell(const Row &row, const CaseSpec &c) {
 }
 
 // The extra check names the instance `c` of an aliased cell answers.
-void AddAliases(const AliasedCase &a, CaseSpec *c) {
-  if (c->cache == CacheKind::kCold) {
-    if (!a.cold.empty()) c->aliases.emplace_back(a.cold);
+void AddAliases(const AliasedCase &a, CaseSpec &c) {
+  if (c.cache == CacheKind::kCold) {
+    if (!a.cold.empty()) c.aliases.emplace_back(a.cold);
     return;
   }
-  if (!a.warm_first.empty()) c->aliases.emplace_back(a.warm_first);
-  if (!a.warm_second.empty()) c->aliases.emplace_back(a.warm_second);
+  if (!a.warm_first.empty()) c.aliases.emplace_back(a.warm_first);
+  if (!a.warm_second.empty()) c.aliases.emplace_back(a.warm_second);
 }
 
 CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, HeldKind held,
@@ -584,7 +583,7 @@ CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, HeldKind held,
     if (SameCell(p, c)) c.base = std::string(p.name);
   }
   for (const AliasedCase &a : kAliased) {
-    if (SameCell(a, c)) AddAliases(a, &c);
+    if (SameCell(a, c)) AddAliases(a, c);
   }
   return c;
 }
@@ -866,7 +865,7 @@ WarmOutcomes() {
 // the row it was judged by, if any: the sides agree (and the backing file
 // with the mount), the difference is a row's, or the row's answers moved, or
 // no row covers it.
-Verdict Judge(absl::Span<const Divergence> table, std::string_view name,
+Verdict Judge(std::span<const Divergence> table, std::string_view name,
               const Answers &answers, const Divergence **row) {
   *row = nullptr;
   if (answers.native == answers.dcfs &&

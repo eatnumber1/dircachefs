@@ -1669,7 +1669,8 @@ cc_library(
         "//dcfs/testonly:capabilities",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
-                "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/container:flat_hash_map",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1677,7 +1678,6 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "@absl//absl/types:span",
         "@googletest//:gtest",
     ],
 )
