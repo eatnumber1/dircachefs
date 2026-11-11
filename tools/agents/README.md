@@ -1486,8 +1486,10 @@ holds a record until a time and is set by no caller yet.
   job (the reserve is russ's). A pool's `period_hours` (default 168, a week)
   is the length over which its `reserve` shrinks to nothing.
 - A job with no `--cost-rate` is costed by an estimate, not zero
-  (`cost_estimate`): the points of the pool's largest run of the last day
-  (`pool_draws` over `--runs`, default `~/.cache/dcfs/foreman-runs`) at the
+  (`cost_estimate`): the points of the median run of the last day of the
+  job's own coordinator (`--coordinator`; foreman records it in each run's
+  `tokens.json`), or of the pool where it has none (`pool_draws` over
+  `--runs`, default `~/.cache/dcfs/foreman-runs`) at the
   points a token the meter rose by over that day, spread over the six hours
   of the burn; a refusal by it says "estimated". The meter stays the
   authority; the estimate only keeps a run that starts between two readings

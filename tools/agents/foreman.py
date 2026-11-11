@@ -1114,7 +1114,19 @@ def sum_known(values):
     return None if any(v is None for v in values) else sum(values)
 
 
-def build_tokens(sessions, context=None):
+def run_coordinator(environ):
+    """The coordinator a run is launched for, lower-cased: the one its
+    turn inherited (DCFS_COORDINATOR), else the one whose session file
+    DCFS_DISPATCHER_STATE names; None without either. tokens.json records
+    it, so admission prices a job from its own coordinator's runs."""
+    if environ.get("DCFS_COORDINATOR"):
+        return environ["DCFS_COORDINATOR"].lower()
+    state = environ.get("DCFS_DISPATCHER_STATE")
+    name = tell.coordinator_name(state) if state else None
+    return name.lower() if name else None
+
+
+def build_tokens(sessions, context=None, coordinator=None):
     """Returns the tokens.json document for the recorded sessions.
 
     A count that is unknown (None) in any session is unknown in the total.
@@ -1129,6 +1141,8 @@ def build_tokens(sessions, context=None):
     }
     if context:
         tokens["context"] = context
+    if coordinator:
+        tokens["coordinator"] = coordinator
     if any("cost_usd" in s for s in sessions):
         total["cache_creation_tokens"] = sum_known(
             [s.get("cache_creation_tokens", 0) for s in sessions]
@@ -5124,7 +5138,8 @@ def run_foreman(
         with open(os.path.join(out_dir, "usage.after"), "w",
                   encoding="utf-8") as f:
             f.write(ua)
-        tokens = build_tokens(sessions, context)
+        tokens = build_tokens(sessions, context,
+                              run_coordinator(os.environ))
         with open(
             os.path.join(out_dir, "tokens.json"), "w", encoding="utf-8"
         ) as f:

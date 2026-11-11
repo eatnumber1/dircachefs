@@ -68,6 +68,15 @@ def read_sessions(path):
     return sessions
 
 
+def run_coordinator(path):
+    """The coordinator the tokens.json at `path` names (foreman writes it,
+    lower-cased), or None for a run that names none."""
+    with open(path, encoding="utf-8") as f:
+        body = json.load(f)
+    name = body.get("coordinator") if isinstance(body, dict) else None
+    return name.lower() if isinstance(name, str) and name else None
+
+
 def run_draws(path, notes):
     """The draws of the run whose tokens.json is `path`, as
     ([(pool, tokens)], start, end). It raises OSError or ValueError for a
@@ -122,10 +131,14 @@ def draws(runs, now, hours, notes=None):
             notes.append("%s: %s" % (path, type(e).__name__))
             continue
         notes.extend(mine)
+        coordinator = run_coordinator(path)
         for pool, tokens in pools:
-            found.append({"pool": pool, "run": name,
-                          "step": base.base_step(name), "start": stamp(start),
-                          "end": stamp(end), "tokens": tokens})
+            record = {"pool": pool, "run": name,
+                      "step": base.base_step(name), "start": stamp(start),
+                      "end": stamp(end), "tokens": tokens}
+            if coordinator is not None:
+                record["coordinator"] = coordinator
+            found.append(record)
     return found
 
 

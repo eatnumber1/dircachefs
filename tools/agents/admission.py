@@ -32,8 +32,9 @@ of that coordinator (config/priority_classes.toml, SHARES): a class has its
 share of a pool's budget, 100%, 75% or 50%, and only a class 1 deciding job
 skips the burn check and the pace line; the ceiling binds all. Without
 --cost-rate the job's rate is an
-estimate (cost_estimate): the points of the largest run of the pool in the
-last day, from the runs in --runs (pool_draws) at the points a token the
+estimate (cost_estimate): the points of the median run in the last day of
+the job's own coordinator (--coordinator), or of the pool where it has none,
+from the runs in --runs (pool_draws) at the points a token the
 meter showed, over the six hours of the burn; the refusal says
 "estimated". A pace pool with no reading of the last day is no answer and
 refuses (docs/rules/process/fail-no-answer.md). A pool with a `concurrency` key
@@ -48,6 +49,7 @@ import collections
 import datetime
 import json
 import os
+import statistics
 import sys
 
 # python3 -I does not put the script's directory on sys.path.
@@ -332,11 +334,14 @@ def priority_refusal(pool, job, queued):
     return None
 
 
-def cost_estimate(name, history, draws, now, turn=None):
+def cost_estimate(name, history, draws, now, turn=None, coordinator=None):
     """The points an hour a job is estimated to add to pool `name`: the
-    points of the largest run in `draws` (pool_draws records) that ended in
+    points of the median run in `draws` (pool_draws records) that ended in
     the last day on that pool, spread over the burn window, which is the
-    basis the burn is read on. A run's points are its tokens at the pool's
+    basis the burn is read on. The runs are the job's own coordinator's
+    (a draw's `coordinator`) where it has any, else the pool's: one large
+    run of another coordinator's does not price every job (Main,
+    2026-11-11 12:47 PST). A run's points are its tokens at the pool's
     measured points a token: the points its meter rose over the day (a drop
     is a reset and counts for nothing) per token drawn. 0.0 where there is
     nothing to measure: no run, or a meter that did not rise. It is an
@@ -345,18 +350,21 @@ def cost_estimate(name, history, draws, now, turn=None):
     a rate to cost it at: with no run or no rise the estimate is 0.0 even
     cold, since tokens need a measured points a token to become points."""
     start = now - COST_WINDOW
-    tokens = [d["tokens"] for d in draws if d.get("pool") == name
-              and start <= parse_time(d["end"]) <= now and d.get("tokens")]
+    runs = [d for d in draws if d.get("pool") == name
+            and start <= parse_time(d["end"]) <= now and d.get("tokens")]
+    tokens = [d["tokens"] for d in runs]
+    who = (coordinator or "").lower()
+    own = [d["tokens"] for d in runs if who and d.get("coordinator") == who]
     rows = [row for row in pool_readings(history, name)
             if start <= parse_time(row["when"]) <= now]
     rise = sum(max(b["used_pct"] - a["used_pct"], 0)
                for a, b in zip(rows, rows[1:]))
     if not tokens or rise <= 0:
         return 0.0
-    largest = max(tokens)
+    size = statistics.median(own or tokens)
     if turn == "cold":
-        largest = max(largest, COLD_RESUME_TOKENS)
-    return (largest * rise / sum(tokens)
+        size = max(size, COLD_RESUME_TOKENS)
+    return (size * rise / sum(tokens)
             / (BURN_WINDOW.total_seconds() / 3600.0))
 
 
@@ -400,7 +408,7 @@ def budget_refusal(pool, history, job, now):
     estimated = cost is None
     if estimated:
         cost = cost_estimate(name, history, job.get("draws", ()), now,
-                             job.get("turn"))
+                             job.get("turn"), job.get("coordinator"))
     if burn + cost > budget + 1e-9:
         return ("%s budget is %.2f points an hour%s, the burn %.2f plus the "
                 "job's %s%.2f does not fit"
@@ -593,7 +601,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
            else datetime.datetime.now(datetime.timezone.utc))
     job = {"priority": args.priority, "cost_rate": args.cost_rate,
            "queued_at": args.queued_at, "deciding": args.deciding,
-           "turn": args.turn, "class": cls}
+           "turn": args.turn, "class": cls,
+           "coordinator": args.coordinator}
     if args.cost_rate is None:
         job["draws"] = read_draws(expand(args.runs), now)
     running = list(args.running)
