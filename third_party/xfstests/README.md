@@ -84,7 +84,7 @@ image (`qemu_test`'s `rootfs`). Every part comes through Bazel:
   the cache database free (generic runs are the helper's regression test); and
   `shim/glibc_strerror.c` preloaded.
 
-The guest mounts `/dev/vdb` and `/dev/vdc` natively (`/backing/test` and
+The guest mounts `/dev/vda` and `/dev/vdb` natively (`/backing/test` and
 `/backing/scratch`: dcfs serves a directory, step 15.11) and gives xfstests the
 directory `fs` of each as `TEST_DEV` and `SCRATCH_DEV`, through dcfs (so the
 backing file system, ext4, xfs or btrfs, is the matrix

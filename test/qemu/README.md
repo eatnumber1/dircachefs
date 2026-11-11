@@ -2637,7 +2637,7 @@ in it, what was left out and which tests that turns into "not run".
 - The serial log has a line per test (`xfstests: generic/NNN pass 12s
   dcfs-cpu=2.500s reads=10 writes=40 sectors_read=80 sectors_written=900
   flushes=30`: the wall time since the previous test's end, the CPU of the
-  daemons in that time, exact, and the I/O of `vdb` and `vdc`; a "not run" test
+  daemons in that time, exact, and the I/O of `vda` and `vdb`; a "not run" test
   says why), the evidence of each failure
   (the diff against the golden output, the tail of the test's `.full`), a stall
   report for a test killed at the limit (the processes, the daemon's CPU time

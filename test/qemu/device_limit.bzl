@@ -8,8 +8,8 @@ that has come down to four. The list only shrinks.
 
 Every entry is one cause: two vd disk specs (vdb and vdc) plus the vda
 filler, the rootfs and the coverage disk make five (nfs_test). The xfstests
-shards left the list by naming their two disks vda and vdb,
-with no filler: four devices (xfstests.bzl). Row F550 of
+shards name their two disks vda and vdb, so they need no filler and use
+four devices (xfstests.bzl). Row F550 of
 docs/plan/followups.tsv moves the rest, and each target leaves this list in
 that change.
 """
