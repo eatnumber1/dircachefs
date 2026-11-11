@@ -5,6 +5,7 @@
 #define TEST_QEMU_GUEST_SYNC_POINT_COUNTS_H_
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
@@ -60,8 +61,14 @@ absl::Status EqualExactSyncCounts(const SyncCase &spec, const SyncCounts &a,
 
 absl::StatusOr<SyncCounts> ParseSyncTrace(std::string_view trace,
                                           const SyncCase &spec,
-                                          std::string_view bdi,
-                                          int benchmark_pid);
+                                          std::string_view bdi);
+
+// The BDI name of the disk with major:minor, or the btrfs BDI name
+// (the basename of /sys/fs/btrfs/<uuid>/bdi) for btrfs; fails closed if a
+// btrfs disk has no BDI under btrfs_sysfs.
+absl::StatusOr<std::string> BdiName(
+    SyncFilesystem filesystem, unsigned disk_major, unsigned disk_minor,
+    std::string_view btrfs_sysfs = "/sys/fs/btrfs");
 
 }  // namespace dcfs::testonly
 

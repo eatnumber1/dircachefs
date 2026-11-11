@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -11,13 +12,14 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/files.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -172,10 +174,14 @@ absl::Status CheckWriteback(const Event &event, const SyncCase &spec,
   return absl::OkStatus();
 }
 
-// A zero return of btrfs_commit_transaction is the only way a commit leaves
-// btrfs_commit_transaction on its completed path (fs/btrfs/transaction.c:2571,
-// TRANS_STATE_COMPLETED; every abort returns the error from
-// cleanup_transaction at fs/btrfs/transaction.c:2611, Linux v6.18).
+// A zero return of btrfs_commit_transaction is the completed path
+// (fs/btrfs/transaction.c:2571, TRANS_STATE_COMPLETED; every abort returns the
+// error from cleanup_transaction at fs/btrfs/transaction.c:2611) or a joiner
+// that waited for an already-running commit (fs/btrfs/transaction.c:2248-2270,
+// Linux v6.18). A joiner's zero return fires this probe but not the static
+// tracepoint (fs/btrfs/transaction.c:2585/2070), so the tracepoint/probe
+// agreement check in CheckBtrfs is what guards the count; here only a nonzero
+// return is a violation.
 absl::Status CheckDynamicCommit(const Event &event) {
   if (event.name == kBtrfsCommitProbe && event.commit_return != 0) {
     return FailedPreconditionErrorBuilder() << "commit aborted";
@@ -183,22 +189,20 @@ absl::Status CheckDynamicCommit(const Event &event) {
   return absl::OkStatus();
 }
 
-absl::Status CheckTransaction(const Event &event, const SyncCase &spec,
-                              int pid) {
+// In arm A (per-directory fsync), a btrfs_transaction_commit event means a
+// full transaction was committed. The protocol's unlink/rename is
+// intra-directory: btrfs_record_unlink_dir sets the unlinked inode's
+// last_unlink_trans (fs/btrfs/tree-log.c:7810, Linux v6.18) and returns
+// before logging the directory unless for_rename (fs/btrfs/tree-log.c:7813),
+// which rename sets only across differing parents
+// (fs/btrfs/inode.c:8253). The caller's own fsync therefore forces no full
+// commit (fs/btrfs/tree-log.c:6931); any such event in arm A is a protocol
+// violation, from any task.
+absl::Status CheckTransaction(const Event &event, const SyncCase &spec) {
   if (spec.syncfs || event.name != "btrfs_transaction_commit") {
     return absl::OkStatus();
   }
-  if (!spec.unlink_rename) {
-    return FailedPreconditionErrorBuilder() << "creates-only full transaction";
-  }
-  size_t cpu = event.line.find(" [");
-  if (cpu == std::string_view::npos ||
-      !absl::StripAsciiWhitespace(event.line.substr(0, cpu))
-           .ends_with(absl::StrCat("-", pid))) {
-    return FailedPreconditionErrorBuilder()
-           << "transaction not owned by benchmark";
-  }
-  return absl::OkStatus();
+  return FailedPreconditionErrorBuilder() << "full transaction in arm A";
 }
 
 void Accumulate(const Event &event, SyncCounts &counts) {
@@ -226,7 +230,7 @@ void Accumulate(const Event &event, SyncCounts &counts) {
 class Window {
  public:
   absl::Status Consume(const Event &event, const SyncCase &spec,
-                       std::string_view bdi, int pid) {
+                       std::string_view bdi) {
     if (event.name == "tracing_mark_write") return Marker(event.payload);
     if (stage_ == Stage::kEnded) {
       return FailedPreconditionErrorBuilder() << "event after window";
@@ -236,7 +240,7 @@ class Window {
     RETURN_IF_ERROR(CheckWorker(event, spec));
     RETURN_IF_ERROR(CheckDynamicCommit(event));
     RETURN_IF_ERROR(CheckWriteback(event, spec, bdi));
-    RETURN_IF_ERROR(CheckTransaction(event, spec, pid));
+    RETURN_IF_ERROR(CheckTransaction(event, spec));
     if (first_done_ && spec.filesystem != SyncFilesystem::kBtrfs &&
         (event.name == "block_bio_queue" || event.name == "jbd2_start_commit" ||
          event.name == "xfs_log_force")) {
@@ -350,7 +354,7 @@ absl::Status CheckBtrfs(const SyncCase &spec, const SyncCounts &counts) {
 
 absl::StatusOr<SyncCounts> ParseSyncTrace(std::string_view trace,
                                           const SyncCase &spec,
-                                          std::string_view bdi, int pid) {
+                                          std::string_view bdi) {
   Window window;
   int line_number = 0;
   for (std::string_view line : absl::StrSplit(trace, '\n')) {
@@ -359,10 +363,38 @@ absl::StatusOr<SyncCounts> ParseSyncTrace(std::string_view trace,
     ASSIGN_OR_RETURN(auto event, ParseEvent(line, bdi),
                      _.SetAppend()
                          << " at trace line " << line_number << ": " << line);
-    RETURN_IF_ERROR(window.Consume(event, spec, bdi, pid)).SetAppend()
+    RETURN_IF_ERROR(window.Consume(event, spec, bdi)).SetAppend()
         << " at trace line " << line_number << ": " << line;
   }
   return window.Finish(spec);
+}
+
+// Btrfs allocates a virtual BDI (fs/super.c:1839, super_setup_bdi, Linux
+// v6.18); fs/btrfs/sysfs.c:2375 links it at /sys/fs/btrfs/<uuid>/bdi.
+absl::StatusOr<std::string> BdiName(SyncFilesystem filesystem,
+                                    unsigned disk_major, unsigned disk_minor,
+                                    std::string_view btrfs_sysfs) {
+  if (filesystem != SyncFilesystem::kBtrfs) {
+    return absl::StrCat(disk_major, ":", disk_minor);
+  }
+  // Fail closed: a btrfs disk with no BDI under btrfs_sysfs would make the
+  // trace's writeback lines unattributable.
+  absl::StatusOr<std::vector<std::string>> entries = ListDirectory(btrfs_sysfs);
+  if (!entries.ok()) {
+    return FailedPreconditionErrorBuilder()
+           << "no btrfs BDI under " << btrfs_sysfs;
+  }
+  for (const auto &entry : *entries) {
+    if (entry == "features") continue;
+    auto target =
+        syscalls::readlink(absl::StrCat(btrfs_sysfs, "/", entry, "/bdi"));
+    if (target.ok()) {
+      size_t slash = target->rfind('/');
+      return slash == std::string::npos ? *target : target->substr(slash + 1);
+    }
+  }
+  return FailedPreconditionErrorBuilder()
+         << "no btrfs BDI under " << btrfs_sysfs;
 }
 
 absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload) {

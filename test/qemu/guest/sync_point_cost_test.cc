@@ -355,28 +355,6 @@ absl::Status CheckLoss(const Tracefs &tracefs) {
   return absl::OkStatus();
 }
 
-absl::StatusOr<std::string> BdiName(SyncFilesystem filesystem,
-                                    unsigned disk_major, unsigned disk_minor) {
-  if (filesystem != SyncFilesystem::kBtrfs) {
-    return absl::StrCat(disk_major, ":", disk_minor);
-  }
-  // Btrfs allocates a virtual BDI (fs/super.c:1839, super_setup_bdi, Linux
-  // v6.18); fs/btrfs/sysfs.c:2375 links it at /sys/fs/btrfs/<uuid>/bdi.
-  auto entries = ListDirectory("/sys/fs/btrfs");
-  if (entries.ok()) {
-    for (const auto &entry : *entries) {
-      if (entry == "features") continue;
-      auto target =
-          syscalls::readlink(absl::StrCat("/sys/fs/btrfs/", entry, "/bdi"));
-      if (target.ok()) {
-        size_t slash = target->rfind('/');
-        return slash == std::string::npos ? *target : target->substr(slash + 1);
-      }
-    }
-  }
-  return absl::StrCat(disk_major, ":", disk_minor);
-}
-
 struct Result {
   SyncCounts counts;
   absl::Duration wall;
@@ -436,8 +414,7 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   RETURN_IF_ERROR(CheckLoss(tracefs));
   RETURN_IF_ERROR(CheckProbeMisses(probes));
   ASSIGN_OR_RETURN(auto trace, ReadFileToString(tracefs.Path("trace")));
-  ASSIGN_OR_RETURN(auto counts,
-                   ParseSyncTrace(trace, spec, bdi, syscalls::getpid()));
+  ASSIGN_OR_RETURN(auto counts, ParseSyncTrace(trace, spec, bdi));
   return Result{
       .counts = counts, .wall = wall, .root_fsync = spec.syncfs && root_fsync};
 }

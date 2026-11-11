@@ -21,29 +21,68 @@ selects its root-fsync arm using that same production predicate, not a
 benchmark-specific filesystem table.
 
 Captures made through the Bazel gate, with `--test_output=errors` and stdout
-and stderr redirected at invocation time:
+and stderr redirected at invocation time. Key lines are quoted verbatim
+below; "log line N" refers to the line number within that run's own log.
 
-- `.review/25.28f.1-unit-red.log`: failing-first parser test.
-- `.review/25.28f.1-unit-green.log`: subsequent guest unit-test pass.
-- `.review/25.28f.1-unit-refactor.log`: regression tests caught a changed
-  error-message separator during the style refactor; fixed without changing
-  the tests' expected messages.
-- `.review/25.28f.1-unit-refactor-green.log`: all 17 guest unit cases pass
-  after that fix.
-- `.review/25.28f.1-tools.log`: initial style failures (citation form, raw
-  clock calls, clang-tidy findings in the inherited skeleton).
-- `.review/25.28f.1-tools-green.log`: all 179 tools tests pass, 15 executed
-  and the remainder cached, after fixing those findings.
-- `.review/product/25.28f.1-run-filtered.log`: the initial requested fast
-  invocation built the benchmark but selected no tests, because fast selects
-  small tests. This is not a measurement.
-- `.review/product/25.28f.1-run.log`: original journal capacity failed the
-  pre-sync leakage check at N=10,000. Its failed cell is not reported below.
-- `.review/product/25.28f.1-run-journal256.log`: all ext4 and xfs cells below,
-  then failure to enable the required btrfs tracepoint.
-- `.review/product/25.28f.1-run.log`: subsequent run with btrfs dynamic probes
-  on Linux v6.18, measuring btrfs N=1 and N=100 cleanly twice, and tripping the
-  section 4.3 fail-closed check at N=10,000 creates arm A.
+- Failing-first parser test:
+  ```text
+  //test/qemu:sync_point_counts_test                                       FAILED in 1.8s
+  Executed 1 out of 1 test: 1 fails locally.
+  ```
+- Subsequent guest unit-test pass:
+  ```text
+  Executed 1 out of 1 test: 1 test passes.
+  ```
+- Regression tests caught a changed error-message separator during the style
+  refactor; fixed without changing the tests' expected messages:
+  ```text
+  test/qemu/guest/sync_point_counts_test.cc:148: Failure
+  Value of: ParseSyncTrace(trace, spec, "254:16", kPid)
+  Expected: has a status code that is equal to FAILED_PRECONDITION, and has an error message that has substring "background kthread at trace line 2"
+    Actual: 104-byte object <00-1E A9-3A ... 78-BC EC-83 FD-7F 00-00>, whose error message is wrong
+  //test/qemu:sync_point_counts_test                                       FAILED in 3.4s
+  Executed 1 out of 1 test: 1 fails locally.
+  ```
+- All 17 guest unit cases pass after that fix:
+  ```text
+  Executed 1 out of 1 test: 1 test passes.
+  ```
+- Initial style failures (citation form, raw clock calls, clang-tidy findings
+  in the inherited skeleton):
+  ```text
+  INFO: Build completed, 3 tests FAILED, 159 total actions
+  //tools:raw_syscalls_test                                                FAILED in 2.8s
+  //tools:repo_shape_test                                                  FAILED in 30.9s
+  //tools:style_checks_test                                                FAILED in 10.5s
+  Executed 17 out of 179 tests: 176 tests pass and 3 fail locally.
+  ```
+- All 179 tools tests pass, 15 executed and the remainder cached, after fixing
+  those findings:
+  ```text
+  Executed 15 out of 179 tests: 179 tests pass.
+  ```
+- The initial requested fast invocation built the benchmark but selected no
+  tests, because fast selects small tests. This is not a measurement:
+  ```text
+  WARNING: All specified test targets were excluded by filters
+  ERROR: No test targets were found, yet testing was requested
+  ```
+- Original journal capacity failed the pre-sync leakage check at N=10,000
+  (log line 288). Its failed cell is not reported below:
+  ```text
+    Actual: FAILED_PRECONDITION: pre-sync leakage at trace line 23:       jbd2/vdb-8-609     [000] .....         1835: jbd2_start_commit: dev 253,16 transaction 5 sync 0
+  ```
+- All ext4 and xfs cells below, then failure to enable the required btrfs
+  tracepoint (log line 808):
+  ```text
+    Actual: NOT_FOUND: openat(-100, /sys/kernel/tracing/instances/sync_point_cost/events/btrfs/btrfs_sync_log_enter/enable): No such file or directory [rus.har.mn/dcfs/status/errno='ENOENT']
+  ```
+- Subsequent run with btrfs dynamic probes on Linux v6.18, measuring btrfs
+  N=1 and N=100 cleanly twice, and tripping the section 4.3 fail-closed check
+  at N=10,000 creates arm A (log line 1190):
+  ```text
+    Actual: FAILED_PRECONDITION: background workqueue at trace line 8703:     kworker/u4:0-12      [000] .....       162017: workqueue_execute_start: work struct 000000007d895dc2: function btrfs_preempt_reclaim_metadata_space [btrfs]
+  ```
 
 The measurement invocation adds `--test_size_filters=large` to
 `--config=fast`, explicitly selecting this manual large-tier benchmark.
@@ -65,10 +104,17 @@ The benchmark uses tracefs dynamic events under group `dcfs_sp`
   entered once per log-tree sync from `btrfs_sync_file` (`fs/btrfs/file.c:1770`),
   counting exact directory fsync log syncs.
 - `r:dcfs_sp/sp_commit btrfs_commit_transaction ret=$retval:s32` at
-  `fs/btrfs/transaction.c:2180`: returns 0 only on the path through
-  `TRANS_STATE_COMPLETED` (`fs/btrfs/transaction.c:2571`; aborts return an error
-  code via `cleanup_transaction` at `fs/btrfs/transaction.c:2611`). One zero
-  return counts exactly one completed transaction commit.
+  `fs/btrfs/transaction.c:2180`: returns 0 on the path through
+  `TRANS_STATE_COMPLETED` (`fs/btrfs/transaction.c:2571`) and also for a
+  caller that joins an already-running commit
+  (`fs/btrfs/transaction.c:2248-2270`); aborts return an error code via
+  `cleanup_transaction` at `fs/btrfs/transaction.c:2611`. A joiner's zero
+  return fires this probe but not the static `btrfs_transaction_commit`
+  tracepoint (completed path `fs/btrfs/transaction.c:2585`, abort path
+  `fs/btrfs/transaction.c:2070`), so the tracepoint/probe agreement check in
+  `test/qemu/guest/sync_point_counts.cc:CheckBtrfs` guards the commit count:
+  any disagreement fails the run closed, and only a nonzero return (an abort)
+  is flagged by the probe check itself.
 - Dynamic probe health is checked against `/sys/kernel/tracing/kprobe_profile`
   (`Documentation/trace/kprobetrace.rst:177`), failing closed on any missed hits.
 - Block I/O filters trace `/dev/vdb` device major/minor from `stat(kDevice).st_rdev`
@@ -97,7 +143,26 @@ run 1 and run 2 in milliseconds, **context only**: no comparison or bound
 uses them. The source-read ext4 B preflush bound is **1..3**, checked by
 `test/qemu/guest/sync_point_counts.cc:CheckSyncCounts` on every repetition.
 
+### Provenance
+
+The ext4 and xfs tables are from the second run (256 MiB ext4 journal), with
+code as committed by `c6349cb7c` (the parser skeleton and benchmark of
+`55d527762`, plus the 256 MiB journal setup change). The btrfs table is from
+the third run (dynamic probes), with code as committed by `7af786475`. The
+third run reran every ext4 and xfs cell before measuring btrfs, and every
+exact count matched the second run exactly: ext4 commits 1, tails 0, FUA 1,
+and metadata 7/56 (N=1), 127/1016 (N=100), 11307/90456 (N=10,000) for A and
+12/96, 252/2016, 22568/180544 for B; xfs forces 2, FUA 1, and metadata 1/4,
+1/6, 3/131, 3/132, 196/12503, 196/12504 (N=1 C, N=1 U, N=100 C, N=100 U,
+N=10,000 C, N=10,000 U), identical for A and B. The only differences are the
+reported (non-exact) ext4 B preflush at N=1 (second run C 2/1, U 1/2; third
+run C 1/2, U 1/1) and the wall times, which are context only. The exact-count
+match also confirms that the style-only parser decomposition changed no
+counts.
+
 ### ext4
+
+Second run; code as committed by `c6349cb7c`.
 
 Every row has exact A/B journal commits **1/1**, tail updates **0/0**, and
 FUA bios **1/1**. Exact A preflush is **1**. The B preflush column is
@@ -117,6 +182,8 @@ The metadata columns have identical reported values in both repetitions;
 their equality is not an assertion the benchmark uses to pass.
 
 ### xfs
+
+Second run; code as committed by `c6349cb7c`.
 
 Every row has exact A/B log-force events **2/2** (one force per strategy),
 and FUA bios **1/1**. Preflush is exact here. No I/O or further force
@@ -141,6 +208,8 @@ guest unit tests pass; the full matrix was not rerun into the already-known
 missing btrfs tracepoint. No post-refactor wall measurements are claimed.
 
 ### btrfs
+
+Third run (dynamic probes); code as committed by `7af786475`.
 
 Every measured row has exact A log syncs **N**, full commits **0**, and
 preflush/FUA bios **N/N**. Arm B has exact log syncs **0**, full commits **1**
@@ -167,20 +236,19 @@ Metadata counts are reported, not deciding.
    that trace, so the remaining-N-minus-one check cannot be silently skipped
    (`SyncTraceTest.RequiresFirstDirectoryBoundaryToVerifyRemainingCalls`).
 2. The first actual benchmark run failed section 4.3's **pre-sync leakage**
-   check: `.review/product/25.28f.1-run.log:288`, ext4 N=10,000 C A,
-   trace line 23, `jbd2_start_commit`, transaction 5, sync 0. The 256 MiB
-   journal run passed this case twice. Nothing from that failed measurement
-   is included in the tables.
-3. The second benchmark run failed **required trace capture setup**:
-   `.review/product/25.28f.1-run-journal256.log:808`, btrfs N=1 C A,
-   `SetUpTrace` could not open
+   check (the capture above, log line 288): ext4 N=10,000 C A, trace line
+   23, `jbd2_start_commit`, transaction 5, sync 0. The 256 MiB journal run
+   passed this case twice. Nothing from that failed measurement is included
+   in the tables.
+3. The second benchmark run failed **required trace capture setup** (the
+   capture above, log line 808): btrfs N=1 C A, `SetUpTrace` could not open
    `events/btrfs/btrfs_sync_log_enter/enable` (ENOENT). No static event
    exists at v6.18.
 4. The third benchmark run, with dynamic tracefs kprobes on Linux v6.18,
    measured btrfs cleanly twice for N=1 and N=100, then tripped section 4.3's
-   **background workqueue** fail-closed check at btrfs N=10,000 C A:
-   `test/qemu/guest/sync_point_counts.cc:124`, `CheckWorker`, trace line 8703:
-   `function btrfs_preempt_reclaim_metadata_space [btrfs]`.
+   **background workqueue** fail-closed check at btrfs N=10,000 C A (the
+   capture above, log line 1190): `test/qemu/guest/sync_point_counts.cc:CheckWorker`,
+   trace line 8703: `function btrfs_preempt_reclaim_metadata_space [btrfs]`.
    Under 10,000 directory mutations and sequential directory fsyncs without
    a transaction commit, uncommitted metadata reservations in memory exceed
    the clamped free-space threshold in `need_preemptive_reclaim`
@@ -199,15 +267,15 @@ syncfs and one fstatvfs call on these two filesystems.
 
 On btrfs, per-directory fsync does not commit the running transaction: each
 directory fsync syncs its log tree, requiring N `btrfs_sync_log` calls and N
-pairs of preflush and FUA barrier bios ($2N$ barriers for Arm A vs 2 barriers
-for Arm B). At N=100, Arm A issues 200 barrier bios while Arm B issues 2.
-At N=10,000 no count was taken: arm A's run tripped the fail-closed
-check, because 10,000 directory fsyncs with no transaction commit keep
-enough metadata reserved that btrfs schedules
-`btrfs_preempt_reclaim_metadata_space` in the window (`fs/btrfs/space-info.c:975`,
-Linux v6.18). The exact counts above (arm A's barriers grow as $2N$, arm B's
-stay at 2) are the evidence for the entry's btrfs clause ("if btrfs's
-per-directory log-tree syncs are too costly at large counts"); whether that
-cost is too much, and what to do about it within the design (ordering,
-spreading the fsyncs over periods), is the design's decision under the
-25.28f entry, not this note's.
+pairs of preflush and FUA barrier bios (measured: $2N$ barriers for Arm A at
+N=1 and N=100, vs 2 barriers for Arm B). At N=100, Arm A issues 200 barrier
+bios while Arm B issues 2. At N=10,000 no count was taken: arm A's run
+tripped the fail-closed check, because 10,000 directory fsyncs with no
+transaction commit keep enough metadata reserved that btrfs schedules
+`btrfs_preempt_reclaim_metadata_space` in the window
+(`fs/btrfs/space-info.c:975`, Linux v6.18). The exact counts above (arm A's
+measured barriers at N=1 and N=100 are $2N$, arm B's stay at 2) are the
+evidence for the entry's btrfs clause ("if btrfs's per-directory log-tree
+syncs are too costly at large counts"); whether that cost is too much, and
+what to do about it within the design (ordering, spreading the fsyncs over
+periods), is the design's decision under the 25.28f entry, not this note's.

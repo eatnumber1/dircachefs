@@ -276,16 +276,20 @@ filesystem:
      events at `fs/btrfs/tree-log.c:3315`, $N$ `REQ_PREFLUSH` bios, $N$
      `REQ_FUA` bios, `0` full transaction commits / `0`
      `btrfs:btrfs_transaction_commit` events, `0` client file data
-     sectors/pages). (If instead every directory had an unlink/rename so
-     `btrfs_log_dentry_safe` returns `BTRFS_LOG_FORCE_COMMIT` at
-     `fs/btrfs/tree-log.c:7035, 7718`, `dir_fd_0` calls
-     `btrfs_commit_transaction` at `fs/btrfs/file.c:1774`, advancing
-     `fs_info->last_trans_committed` at `fs/btrfs/transaction.c:2634`, and
-     `dir_fd_1 .. dir_fd_{N-1}` hit `skip_inode_logging` at
-     `fs/btrfs/file.c:1507, 1658`, yielding `1` full commit -- `1`
-     `btrfs:btrfs_transaction_commit` event with
-     `state == TRANS_STATE_COMPLETED` at `fs/btrfs/transaction.c:2640` -- `1`
-     `REQ_PREFLUSH` bio, and `1` `REQ_FUA` bio.)
+     sectors/pages). (An unlink or rename in the protocol's same-directory
+     case does not change this: the force-commit check is in
+     `btrfs_log_inode`,
+     `if (full_dir_logging && inode->last_unlink_trans >= trans->transid)`
+     (`fs/btrfs/tree-log.c:7034-7037`, `v7.3-rc7`), and
+     `btrfs_record_unlink_dir` sets the directory's `last_unlink_trans`
+     (`fs/btrfs/tree-log.c:7995-7997`, `v7.3-rc7`) only for `for_rename`
+     (`fs/btrfs/tree-log.c:7967-7968`, `v7.3-rc7`) -- true only across
+     differing parent directories (`fs/btrfs/inode.c:8462-8467`,
+     `v7.3-rc7`) -- and only if neither the directory nor the inode was
+     already logged (`fs/btrfs/tree-log.c:7976-7977, 7985-7986`,
+     `v7.3-rc7`). A same-directory unlink or rename sets only the unlinked
+     file's field (`fs/btrfs/tree-log.c:7963-7965`, `v7.3-rc7`), so the
+     caller's own fsync of the directory forces no full transaction commit.)
 
 2. **`syncfs(backing_fd)` (Strategy B) and Its Two Timing Hazards**:
    `SYSCALL_DEFINE1(syncfs, int, fd)` (`fs/sync.c:148-165`, `v7.3-rc7`) ->
@@ -1074,10 +1078,13 @@ inside the guest around the sync-point window:
    one unlink and one rename. The unlink removes one name of a file created
    with two hard links, and the rename moves a name to one that does not
    exist, so no inode's link count reaches zero and nothing is inactivated on
-   xfs (section 2); btrfs still records the unlink
-   (`btrfs_record_unlink_dir` sets `last_unlink_trans`,
-   `fs/btrfs/tree-log.c:7964`, `v7.3-rc7`), so the caller's own `fsync`
-   forces one full transaction commit (section 1.2).
+   xfs (section 2); btrfs still records the unlink on the unlinked file's
+   `last_unlink_trans` (`btrfs_record_unlink_dir`,
+   `fs/btrfs/tree-log.c:7964`, `v7.3-rc7`), but a same-directory
+   unlink/rename never sets the directory's field
+   (`fs/btrfs/tree-log.c:7967-7968`, `fs/btrfs/inode.c:8462-8467`,
+   `v7.3-rc7`), so the caller's own `fsync` forces no full transaction
+   commit (section 1.2).
 
 ### 4.2 What to Capture in the Guest (Deciding Counts)
 

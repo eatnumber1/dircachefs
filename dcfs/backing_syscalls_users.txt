@@ -48,6 +48,7 @@
 //test/qemu:scsi_disks_test_bin
 //test/qemu:setid_diff_lib
 //test/qemu:stacked_backing_test_bin
+//test/qemu:sync_point_counts_test_bin
 //test/qemu:tracefs
 
 # the benchmark binary and the testonly checking daemon, found since step 26.46 through the guest tests that carry them

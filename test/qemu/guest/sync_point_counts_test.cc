@@ -4,12 +4,17 @@
 #include <string>
 #include <string_view>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -22,7 +27,6 @@ using ::testing::HasSubstr;
 constexpr int kPages = 1024;
 constexpr int kDirectories = 100;
 constexpr int kLargeDirectories = 10000;
-constexpr int kPid = 100;  // The synthetic trace's run-100 task.
 constexpr int kDataSectors = 8192;
 constexpr int kPageSectors = 8;
 constexpr int kMaxExt4Preflush = 3;
@@ -62,14 +66,14 @@ TEST(SyncBioTest, RejectsTruncatedAndInvalidPayloads) {
 TEST(SyncTraceTest, RejectsMissingWindowAndPreSyncLeakage) {
   auto spec = Case(SyncFilesystem::kExt4);
   EXPECT_THAT(
-      ParseSyncTrace("", spec, "254:16", kPid),
+      ParseSyncTrace("", spec, "254:16"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("window")));
   EXPECT_THAT(
       ParseSyncTrace(
           "run-100 [000] .... 1: block_bio_queue: 254,16 W 0 + 8 [run]\n"
           "run-100 [000] .... 2: tracing_mark_write: sync_begin\n"
           "run-100 [000] .... 3: tracing_mark_write: sync_end\n",
-          spec, "254:16", kPid),
+          spec, "254:16"),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("pre-sync")));
 }
 
@@ -81,7 +85,7 @@ TEST(SyncTraceTest, RejectsBackgroundWorkAtItsLine) {
           "worker-20 [000] .... 2: workqueue_execute_start: work struct "
           "0: function ext4_discard_work\n"
           "run-100 [000] .... 3: tracing_mark_write: sync_end\n",
-          spec, "254:16", kPid),
+          spec, "254:16"),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("line 2")));
 }
 
@@ -112,7 +116,7 @@ TEST(SyncTraceTest, RequiresFirstDirectoryBoundaryToVerifyRemainingCalls) {
           "run-100 [000] .... 2: jbd2_start_commit: dev 254,16\n"
           "run-100 [000] .... 3: block_bio_queue: 254,16 FWFM 0 + 8 [run]\n"
           "run-100 [000] .... 4: tracing_mark_write: sync_end\n",
-          spec, "254:16", kPid),
+          spec, "254:16"),
       StatusIs(absl::StatusCode::kInvalidArgument,
                HasSubstr("first directory boundary")));
 }
@@ -132,7 +136,7 @@ TEST(SyncTraceTest, EveryForbiddenWorkerAndKthreadFailsAtItsLine) {
         "function ",
         worker, "\nrun-100 [000] .... 3: tracing_mark_write: sync_end\n");
     EXPECT_THAT(
-        ParseSyncTrace(trace, spec, "254:16", kPid),
+        ParseSyncTrace(trace, spec, "254:16"),
         StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("line 2")))
         << worker;
   }
@@ -142,7 +146,7 @@ TEST(SyncTraceTest, EveryForbiddenWorkerAndKthreadFailsAtItsLine) {
         "run-100 [000] .... 1: tracing_mark_write: sync_begin\n",
         "worker-20 [000] .... 2: block_bio_queue: 254,16 WM 0 + 8 [", thread,
         "]\nrun-100 [000] .... 3: tracing_mark_write: sync_end\n");
-    EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16", kPid),
+    EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16"),
                 StatusIs(absl::StatusCode::kFailedPrecondition,
                          HasSubstr("background kthread at trace line 2")));
   }
@@ -158,7 +162,7 @@ TEST(SyncTraceTest, RejectsEveryPreSyncLeakageSource) {
         absl::StrCat("worker-20 [000] .... 1: ", event,
                      "\nrun-100 [000] .... 2: tracing_mark_write: sync_begin\n",
                      "run-100 [000] .... 3: tracing_mark_write: sync_end\n");
-    EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16", kPid),
+    EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16"),
                 StatusIs(absl::StatusCode::kFailedPrecondition,
                          HasSubstr("pre-sync leakage at trace line 1")));
   }
@@ -176,7 +180,7 @@ TEST(SyncTraceTest, RejectsWritebackAndIoAfterFirstDirectory) {
                      "worker-20 [000] .... 3: ", event,
                      "\nrun-100 [000] .... 4: tracing_mark_write: sync_end\n");
     EXPECT_THAT(
-        ParseSyncTrace(trace, spec, "254:16", kPid),
+        ParseSyncTrace(trace, spec, "254:16"),
         StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("line 3")));
   }
 }
@@ -190,7 +194,7 @@ TEST(SyncTraceTest, ParsesCompleteWindowAndScopesWritebackToBackingBdi) {
       "run-100 [000] .... 4: block_bio_queue: 254,16 FWFM 0 + 8 [run]\n"
       "run-100 [000] .... 5: tracing_mark_write: first_done\n"
       "run-100 [000] .... 6: tracing_mark_write: sync_end\n",
-      spec, "254:16", kPid);
+      spec, "254:16");
   EXPECT_THAT(result, IsOk());
   if (!result.ok()) return;
   EXPECT_EQ(result->commits, 1);
@@ -206,7 +210,7 @@ TEST(SyncTraceTest, RejectsNonSyncWritebackAndMalformedWrote) {
         "worker-20 [000] .... 2: writeback_start: bdi 254:16: reason=", reason,
         " cgroup_ino=1\nrun-100 [000] .... 3: tracing_mark_write: sync_end\n");
     EXPECT_THAT(
-        ParseSyncTrace(trace, spec, "254:16", kPid),
+        ParseSyncTrace(trace, spec, "254:16"),
         StatusIs(
             absl::StatusCode::kFailedPrecondition,
             HasSubstr("unexpected backing writeback_start at trace line 2")));
@@ -214,33 +218,49 @@ TEST(SyncTraceTest, RejectsNonSyncWritebackAndMalformedWrote) {
   EXPECT_THAT(
       ParseSyncTrace("run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
                      "worker-20 [000] .... 2: writeback_single_inode: bdi "
-                     "254:16: wrote=bad\n",
-                     spec, "254:16", kPid),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("wrote")));
+                     "254:16: ino=257 wrote=bad\n",
+                     spec, "254:16"),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("missing/invalid wrote")));
 }
 
-TEST(SyncTraceTest, RejectsBtrfsUnownedCommitOrderedCompletionAndGcEvents) {
+// Arm A (per-directory fsync): a btrfs_transaction_commit event means a full
+// transaction was committed. The protocol's unlink/rename is intra-directory,
+// so the caller's own fsync cannot force one (fs/btrfs/tree-log.c:7810,
+// 7813; fs/btrfs/inode.c:8253, Linux v6.18); any such event, from any task,
+// violates the protocol.
+TEST(SyncTraceTest, RejectsAnyFullTransactionCommitInArmA) {
+  for (bool unlink : {false, true}) {
+    for (std::string_view owner : {"run-100", "worker-20"}) {
+      auto spec =
+          Case(SyncFilesystem::kBtrfs, kDirectories, /*syncfs=*/false, unlink);
+      std::string trace = absl::StrCat(
+          "run-100 [000] .... 1: tracing_mark_write: sync_begin\n", owner,
+          " [000] .... 2: btrfs_transaction_commit: "
+          "state=6(COMPLETED)\n",
+          "run-100 [000] .... 3: tracing_mark_write: sync_end\n");
+      EXPECT_THAT(
+          ParseSyncTrace(trace, spec, "254:16"),
+          StatusIs(absl::StatusCode::kFailedPrecondition,
+                   HasSubstr("full transaction in arm A at trace line 2")))
+          << "unlink_rename=" << unlink << " owner=" << owner;
+    }
+  }
+}
+
+TEST(SyncTraceTest, RejectsBtrfsOrderedCompletionAndGcEvents) {
   auto spec = Case(SyncFilesystem::kBtrfs, kDirectories, false, true);
   for (std::string_view event :
-       {"btrfs_transaction_commit: state=6(COMPLETED)",
-        "btrfs_work_sched: fsid func=finish_ordered_fn",
+       {"btrfs_work_sched: fsid func=finish_ordered_fn",
         "xfs_inodegc_worker: dev 254:16", "xfs_blockgc_worker: dev 254:16"}) {
     std::string trace =
         absl::StrCat("run-100 [000] .... 1: tracing_mark_write: sync_begin\n",
                      "worker-20 [000] .... 2: ", event,
                      "\nrun-100 [000] .... 3: tracing_mark_write: sync_end\n");
     EXPECT_THAT(
-        ParseSyncTrace(trace, spec, "254:16", kPid),
+        ParseSyncTrace(trace, spec, "254:16"),
         StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("line 2")));
   }
-  spec.unlink_rename = false;
-  EXPECT_THAT(
-      ParseSyncTrace("run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
-                     "run-100 [000] .... 2: btrfs_transaction_commit: "
-                     "state=6(COMPLETED)\n",
-                     spec, "254:16", kPid),
-      StatusIs(absl::StatusCode::kFailedPrecondition,
-               HasSubstr("creates-only full transaction at trace line 2")));
 }
 
 TEST(SyncCountsTest, RejectsSplitCommitAndClientWriteback) {
@@ -314,7 +334,7 @@ TEST(SyncTraceTest, CountsBtrfsLogSyncsFromTheDynamicProbe) {
       "run-100 [000] .... 7: block_bio_queue: 254,16 FWS 0 + 0 [run]\n"
       "run-100 [000] .... 8: block_bio_queue: 254,16 WFSM 0 + 8 [run]\n"
       "run-100 [000] .... 9: tracing_mark_write: sync_end\n";
-  auto result = ParseSyncTrace(trace, spec, "254:16", kPid);
+  auto result = ParseSyncTrace(trace, spec, "254:16");
   EXPECT_THAT(result, IsOk());
   if (!result.ok()) return;
   EXPECT_EQ(result->log_syncs, 2);
@@ -334,7 +354,7 @@ TEST(SyncTraceTest, RejectsAnAbortedBtrfsCommitAtItsLine) {
       "run-100 [000] .... 2: sp_sync_log: (btrfs_sync_log+0x0/0xb67)\n"
       "run-100 [000] .... 3: sp_commit: (0xffffffffc0083f24 <- "
       "btrfs_commit_transaction+0x0/0xd5e) ret=-5\n";
-  EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16", kPid),
+  EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16"),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("aborted at trace line 3")));
 }
@@ -356,7 +376,7 @@ TEST(SyncTraceTest, ParsesBtrfsSyncfsCommitFromProbeAndTracepoint) {
       "run-100 [000] .... 6: block_bio_queue: 254,16 FWS 0 + 0 [run]\n"
       "run-100 [000] .... 7: block_bio_queue: 254,16 WFSM 0 + 8 [run]\n"
       "run-100 [000] .... 8: tracing_mark_write: sync_end\n";
-  auto result = ParseSyncTrace(trace, spec, "254:16", kPid);
+  auto result = ParseSyncTrace(trace, spec, "254:16");
   EXPECT_THAT(result, IsOk());
   if (!result.ok()) return;
   EXPECT_EQ(result->full_commits, 1);
@@ -381,7 +401,7 @@ TEST(SyncTraceTest, ParsesBtrfsUnlinkRenameLogSyncs) {
       "run-100 [000] .... 7: block_bio_queue: 254,16 FWS 0 + 0 [run]\n"
       "run-100 [000] .... 8: block_bio_queue: 254,16 WFSM 0 + 8 [run]\n"
       "run-100 [000] .... 9: tracing_mark_write: sync_end\n";
-  auto result = ParseSyncTrace(trace, spec, "254:16", kPid);
+  auto result = ParseSyncTrace(trace, spec, "254:16");
   EXPECT_THAT(result, IsOk());
   if (!result.ok()) return;
   EXPECT_EQ(result->full_commits, 0);
@@ -401,7 +421,7 @@ TEST(SyncTraceTest, RejectsDynamicBtrfsEventsBeforeTheWindow) {
         absl::StrCat("worker-20 [000] .... 1: ", event,
                      "\nrun-100 [000] .... 2: tracing_mark_write: sync_begin\n",
                      "run-100 [000] .... 3: tracing_mark_write: sync_end\n");
-    EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16", kPid),
+    EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16"),
                 StatusIs(absl::StatusCode::kFailedPrecondition,
                          HasSubstr("pre-sync leakage at trace line 1")))
         << event;
@@ -414,13 +434,13 @@ TEST(SyncTraceTest, RejectsAMalformedCommitProbePayload) {
       ParseSyncTrace("run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
                      "run-100 [000] .... 2: sp_commit: (0x0 <- "
                      "btrfs_commit_transaction+0x0/0xd5e) ret=oops\n",
-                     spec, "254:16", kPid),
+                     spec, "254:16"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("ret")));
   EXPECT_THAT(
       ParseSyncTrace("run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
                      "run-100 [000] .... 2: sp_commit: (0x0 <- "
                      "btrfs_commit_transaction+0x0/0xd5e)\n",
-                     spec, "254:16", kPid),
+                     spec, "254:16"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("ret")));
 }
 
@@ -441,7 +461,7 @@ TEST(SyncTraceTest, IgnoresBtrfsBtreeInodeWritebackInClientPageCount) {
       "run-100 [000] .... 7: block_bio_queue: 254,16 FWS 0 + 0 [run]\n"
       "run-100 [000] .... 8: block_bio_queue: 254,16 WFSM 0 + 8 [run]\n"
       "run-100 [000] .... 9: tracing_mark_write: sync_end\n";
-  auto result = ParseSyncTrace(trace, spec, "btrfs-3", kPid);
+  auto result = ParseSyncTrace(trace, spec, "btrfs-3");
   EXPECT_THAT(result, IsOk());
   if (result.ok()) {
     EXPECT_EQ(result->pages, kPages);
@@ -480,19 +500,56 @@ TEST(SyncCountsTest, XfsForceAndBarrierRulesRejectWrongCounts) {
 TEST(SyncTraceTest, RejectsMalformedHeadersAndOutOfOrderMarkers) {
   auto spec = Case(SyncFilesystem::kExt4);
   EXPECT_THAT(
-      ParseSyncTrace("broken", spec, "254:16", kPid),
+      ParseSyncTrace("broken", spec, "254:16"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("trace header")));
   EXPECT_THAT(
-      ParseSyncTrace("run-100 [000] .... 1: broken", spec, "254:16", kPid),
+      ParseSyncTrace("run-100 [000] .... 1: broken", spec, "254:16"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("trace event")));
   for (std::string_view marker : {"first_done", "sync_end", "unknown"}) {
     EXPECT_THAT(
         ParseSyncTrace(
             absl::StrCat("run-100 [000] .... 1: tracing_mark_write: ", marker),
-            spec, "254:16", kPid),
+            spec, "254:16"),
         StatusIs(absl::StatusCode::kFailedPrecondition,
                  HasSubstr("invalid window marker at trace line 1")));
   }
+}
+
+// BdiName: non-btrfs is the disk's major:minor; btrfs is the basename of
+// /sys/fs/btrfs/<uuid>/bdi (fs/btrfs/sysfs.c:2375, Linux v6.18), and a btrfs
+// disk with no such BDI fails closed.
+TEST(BdiNameTest, NonBtrfsIsMajorMinor) {
+  EXPECT_THAT(BdiName(SyncFilesystem::kExt4, 253, 16), IsOkAndHolds("253:16"));
+  EXPECT_THAT(BdiName(SyncFilesystem::kXfs, 254, 32), IsOkAndHolds("254:32"));
+}
+
+TEST(BdiNameTest, BtrfsReadsTheBdiSymlinkAndFailsClosedWithoutOne) {
+  std::string sysfs = absl::StrCat(TestTmp(), "/btrfs_sysfs");
+  absl::Cleanup cleanup = [sysfs] { RemoveAll(sysfs); };
+  EXPECT_THAT(backing::Mkdirat(DirFd::Cwd(), sysfs, 0755), IsOk());
+  EXPECT_THAT(
+      BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("BDI")));
+  EXPECT_THAT(
+      BdiName(SyncFilesystem::kBtrfs, 253, 16, absl::StrCat(sysfs, "/missing")),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("BDI")));
+  // features is a plain directory, not a filesystem
+  // (fs/btrfs/sysfs.c:2707, Linux v6.18).
+  EXPECT_THAT(
+      backing::Mkdirat(DirFd::Cwd(), absl::StrCat(sysfs, "/features"), 0755),
+      IsOk());
+  std::string uuid = "5a3f95c7-0000-0000-0000-000000000000";
+  EXPECT_THAT(
+      backing::Mkdirat(DirFd::Cwd(), absl::StrCat(sysfs, "/", uuid), 0755),
+      IsOk());
+  EXPECT_THAT(
+      BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("BDI")));
+  EXPECT_THAT(backing::Symlinkat("/sys/class/bdi/btrfs-3", DirFd::Cwd(),
+                                 absl::StrCat(sysfs, "/", uuid, "/bdi")),
+              IsOk());
+  EXPECT_THAT(BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),
+              IsOkAndHolds("btrfs-3"));
 }
 }  // namespace
 }  // namespace dcfs::testonly

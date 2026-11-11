@@ -165,6 +165,8 @@ cc_library(
     hdrs = ["guest/sync_point_counts.h"],
     deps = [
         "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -177,6 +179,11 @@ qemu_cc_test(
     srcs = ["guest/sync_point_counts_test.cc"],
     deps = [
         ":sync_point_counts",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/cleanup",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
