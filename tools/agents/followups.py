@@ -171,6 +171,12 @@ def read_dir(path):
     return files
 
 
+def number_order(row_id):
+    """The sort key of row ids in number order: an F<digits> id has no
+    leading zero, so by length and then text is by number."""
+    return len(row_id), row_id
+
+
 def ids_at(run_git, rev):
     """(row ids in number order, whether `rev` has OLD_FILE) at `rev`. The
     ids are the files' F<n> of FOLLOWUPS_DIR_PATH/F<n>.tsv and, at a
@@ -193,8 +199,7 @@ def ids_at(run_git, rev):
         text = run_git("show", "%s:%s" % (rev, OLD_FILE))
         ids += [line.split("\t", 1)[0]
                 for line in text.split("\n")[1:] if line]
-    # F<digits> with no leading zero: by length, then text, is number order.
-    return sorted(ids, key=lambda i: (len(i), i)), single
+    return sorted(ids, key=number_order), single
 
 
 def parse_files(files):
@@ -484,40 +489,88 @@ def stage_rows(run_git, stage):
             for line in text.split("\n")[1:] if line}
 
 
+def head_row(run_git, row_id):
+    """The text of row `row_id`'s file at HEAD (main's side of a stopped
+    rebase), or None when HEAD has no such file."""
+    try:
+        return run_git("show", "HEAD:" + row_file(row_id))
+    except subprocess.CalledProcessError:
+        return None
+
+
 def migrate_command(repo, stdout, stderr):
     """Resolves a rebase stopped on OLD_FILE, deleted by main's split (F853)
     and changed by the commit being applied: stage 1 is the file the commit
     started from and stage 3 the commit's own (gitrevisions(7), git-merge(1)
     "HOW CONFLICTS ARE PRESENTED"; in a rebase the commit being replayed is
-    "theirs"). Each row stage 3 adds or changes becomes its file."""
+    "theirs"). Each row stage 3 adds or changes becomes its file, unless
+    main's file of that row (HEAD) is neither the commit's starting line nor
+    its new one: main changed the row too, or holds another row under the
+    id, and writing would silently lose main's. Then nothing is written."""
+    try:
+        top = subprocess.run(["git", "-C", repo, "rev-parse",
+                              "--show-toplevel"], capture_output=True,
+                             text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as e:
+        stderr.write("followups: migrate: %s is no git checkout: %s\n"
+                     % (repo, e))
+        return 1
+
     def run_git(*args):
-        return subprocess.run(["git", "-C", repo, *args], capture_output=True,
+        return subprocess.run(["git", "-C", top, *args], capture_output=True,
                               text=True, check=True).stdout
 
     base, theirs = stage_rows(run_git, 1), stage_rows(run_git, 3)
-    if base is None or theirs is None:
+    if base is None:
         stderr.write("followups: migrate: nothing stopped on %s: run it where "
                      "`git rebase origin/main` stopped with that file deleted "
                      "by main and changed by the branch\n" % OLD_FILE)
         return 1
-    written = [row_id for row_id, line in theirs.items()
+    if theirs is None:
+        stderr.write("followups: migrate: the stopped commit deletes %s "
+                     "rather than changing it: it moves no row; `git rm %s` "
+                     "and continue\n" % (OLD_FILE, OLD_FILE))
+        return 1
+    changed = [row_id for row_id, line in theirs.items()
                if base.get(row_id) != line]
-    for row_id in written:
-        path = os.path.join(repo, *row_file(row_id).split("/"))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(theirs[row_id] + "\n")
-        run_git("add", "--", row_file(row_id))
-    run_git("rm", "-q", "--", OLD_FILE)
-    dropped = sorted(set(base) - set(theirs), key=lambda i: (len(i), i))
+    clashes = []
+    for row_id in changed:
+        held = head_row(run_git, row_id)
+        if held in (None, theirs[row_id] + "\n"):
+            continue
+        if row_id not in base:
+            clashes.append("%s is another row on main: take a number with "
+                           "`python3 -I tools/agents/dashboard_lanes.py "
+                           "f-number allocate TEXT` and renumber the "
+                           "branch's" % row_id)
+        elif held != base[row_id] + "\n":
+            clashes.append("%s was changed by main too: put both changes "
+                           "into %s by hand and `git add` it"
+                           % (row_id, row_file(row_id)))
+    if clashes:
+        stderr.write("followups: migrate: nothing written: %s\n"
+                     % "; ".join(clashes))
+        return 1
+    try:
+        for row_id in changed:
+            with open(os.path.join(top, *row_file(row_id).split("/")), "w",
+                      encoding="utf-8") as f:
+                f.write(theirs[row_id] + "\n")
+            run_git("add", "--", row_file(row_id))
+        run_git("rm", "-q", "--", OLD_FILE)
+    except (OSError, subprocess.CalledProcessError) as e:
+        stderr.write("followups: migrate: %s; the rows written so far are "
+                     "staged, the rest are not\n" % getattr(e, "stderr", e))
+        return 1
+    dropped = sorted(set(base) - set(theirs), key=number_order)
     if dropped:
         stderr.write("followups: migrate: the commit drops %s; kept, since "
                      "land refuses a lost row: close a row with its status "
                      "instead\n" % ", ".join(dropped))
     stdout.write("followups: migrate: wrote %s; %s resolved as deleted; run "
                  "`git rebase --continue`\n"
-                 % (", ".join(sorted(written, key=lambda i: (len(i), i)))
-                    or "no row", OLD_FILE))
+                 % (", ".join(sorted(changed, key=number_order)) or "no row",
+                    OLD_FILE))
     return 0
 
 
