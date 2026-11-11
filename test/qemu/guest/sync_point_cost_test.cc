@@ -223,9 +223,10 @@ std::string ErrorLog() {
 // - btrfs_sync_log (fs/btrfs/tree-log.c:3313) fires once per log-tree sync;
 //   its only caller is btrfs_sync_file (fs/btrfs/file.c:1770).
 // - btrfs_commit_transaction (fs/btrfs/transaction.c:2180) return probe:
-//   returns 0 only through TRANS_STATE_COMPLETED (fs/btrfs/transaction.c:2571,
-//   btrfs_commit_transaction; aborts return error via cleanup_transaction at
-//   fs/btrfs/transaction.c:2611, btrfs_commit_transaction).
+//   returns 0 at TRANS_STATE_COMPLETED (fs/btrfs/transaction.c:2571,
+//   btrfs_commit_transaction) and to a joiner of a commit in flight, which
+//   sync_point_counts.cc:CheckDynamicCommit tells apart; aborts return an
+//   error via cleanup_transaction (fs/btrfs/transaction.c:2611).
 // Probe syntax: Documentation/trace/kprobetrace.rst:27. Returns probe names.
 absl::StatusOr<std::vector<std::string>> RegisterBtrfsProbes() {
   std::vector<std::string> probes;
@@ -381,8 +382,8 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   ASSIGN_OR_RETURN(auto probes, SetUpTrace(tracefs, spec.filesystem, disk_major,
                                            disk_minor));
   // The instance goes first: while an instance's enabled event holds a probe,
-  // removing it fails (test/qemu/guest/flight_probe_test.cc:KprobeOnVfsRename
-  // NamesBothEntries).
+  // removing it fails
+  // (test/qemu/guest/flight_probe_test.cc:KprobeOnVfsRenameNamesBothEntries).
   absl::Cleanup tracing = [&] {
     RemoveInstance(kInstance);
     for (const auto &probe : probes) {
