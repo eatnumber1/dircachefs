@@ -1,9 +1,0 @@
-INFO: Invocation ID: e5f92414-775f-41bb-b2b4-3211f87b6bd5
-INFO: Analyzed 489 targets (0 packages loaded, 0 targets configured).
-INFO: Found 310 targets and 179 test targets...
-INFO: Elapsed time: 55.663s, Critical Path: 39.72s
-INFO: 13 processes: 177 action cache hit, 3 disk cache hit, 1 internal, 18 linux-sandbox, 2 local.
-INFO: Build completed successfully, 13 total actions
-
-Executed 12 out of 179 tests: 179 tests pass.
-There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

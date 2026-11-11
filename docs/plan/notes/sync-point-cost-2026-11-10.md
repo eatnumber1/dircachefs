@@ -201,10 +201,13 @@ On btrfs, per-directory fsync does not commit the running transaction: each
 directory fsync syncs its log tree, requiring N `btrfs_sync_log` calls and N
 pairs of preflush and FUA barrier bios ($2N$ barriers for Arm A vs 2 barriers
 for Arm B). At N=100, Arm A issues 200 barrier bios while Arm B issues 2.
-At N=10,000, Arm A cannot reach a quiescent sync point on the 2 GiB backing
-device without triggering `btrfs_preempt_reclaim_metadata_space` in the
-background, failing closed. Therefore, the entry's btrfs clause ("if btrfs's
-per-directory log-tree syncs are too costly at large counts") is **met**:
-per-directory log-tree syncs at large counts are too costly on btrfs and require
-architectural handling (such as spreading or ordering) before any syncfs
-fallback.
+At N=10,000 no count was taken: arm A's run tripped the fail-closed
+check, because 10,000 directory fsyncs with no transaction commit keep
+enough metadata reserved that btrfs schedules
+`btrfs_preempt_reclaim_metadata_space` in the window (`fs/btrfs/space-info.c:975`,
+Linux v6.18). The exact counts above (arm A's barriers grow as $2N$, arm B's
+stay at 2) are the evidence for the entry's btrfs clause ("if btrfs's
+per-directory log-tree syncs are too costly at large counts"); whether that
+cost is too much, and what to do about it within the design (ordering,
+spreading the fsyncs over periods), is the design's decision under the
+25.28f entry, not this note's.

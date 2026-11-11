@@ -1,6 +1,0 @@
-INFO: Invocation ID: 0b9b68ad-64d8-450f-8c6f-5e1ad98e3f01
-INFO: Analyzed 2 targets (0 packages loaded, 351 targets configured, 60 aspect applications).
-INFO: Found 2 targets...
-INFO: Elapsed time: 66.894s, Critical Path: 24.38s
-INFO: 16 processes: 892 action cache hit, 1 disk cache hit, 2 internal, 13 linux-sandbox.
-INFO: Build completed successfully, 16 total actions

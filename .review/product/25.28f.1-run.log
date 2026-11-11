@@ -1,5 +1,0 @@
-FAIL: //test/qemu:sync_point_cost_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/sync_point_cost_test/test.log)
-//test/qemu:sync_point_cost_test                                         FAILED in 66.2s
-  /home/russ/.cache/bazel/_bazel_russ/2251f1fee1aaf69d2cf18a19d5e05193/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/sync_point_cost_test/test.log
-
-Executed 1 out of 1 test: 1 fails locally.
