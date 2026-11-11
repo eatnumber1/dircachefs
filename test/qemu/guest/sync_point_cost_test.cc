@@ -225,8 +225,10 @@ std::string ErrorLog() {
 // - btrfs_commit_transaction (fs/btrfs/transaction.c:2180) return probe:
 //   returns 0 at TRANS_STATE_COMPLETED (fs/btrfs/transaction.c:2571,
 //   btrfs_commit_transaction) and to a joiner of a commit in flight, which
-//   sync_point_counts.cc:CheckDynamicCommit tells apart; aborts return an
-//   error via cleanup_transaction (fs/btrfs/transaction.c:2611).
+//   fires no btrfs_transaction_commit, so sync_point_counts.cc:CheckBtrfs
+//   fails the run on the mismatch; aborts return an error via
+//   cleanup_transaction (fs/btrfs/transaction.c:2611,
+//   btrfs_commit_transaction).
 // Probe syntax: Documentation/trace/kprobetrace.rst:27. Returns probe names.
 absl::StatusOr<std::vector<std::string>> RegisterBtrfsProbes() {
   std::vector<std::string> probes;
