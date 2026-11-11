@@ -553,29 +553,19 @@ def migrate_command(repo, stdout, stderr, resolved=(), renumber=()):
     try:
         state = os.path.join(top, run_git(
             "rev-parse", "--git-path", RENUMBER_STATE).strip())
-        renumbers = {}
-        if os.path.isfile(state):
-            with open(state, encoding="utf-8") as f:
-                renumbers = json.load(f)
-        for pair in renumber:
-            old, _, new = pair.partition("=")
-            if not (ID_RE.match(old) and ID_RE.match(new)):
-                stderr.write("followups: migrate: --renumber %s is not "
-                             "OLD=NEW, two F<n> ids\n" % pair)
-                return 1
-            if head_row(run_git, new) is not None:
-                stderr.write("followups: migrate: %s is a row on main: take a "
-                             "number from `python3 -I tools/agents/"
-                             "dashboard_lanes.py f-number allocate TEXT`\n"
-                             % new)
-                return 1
-            renumbers[old] = new
-        if renumber and os.path.isdir(os.path.dirname(state)):
+        renumbers, refusal = stated_renumbers(
+            run_git, state, renumber, set(base) | set(theirs))
+        if refusal is None:
+            written, clashes, refusal = migrate_rows(
+                run_git, top, renumbered(base, renumbers),
+                renumbered(theirs, renumbers), set(resolved))
+        if refusal is not None:
+            stderr.write("followups: migrate: nothing written: %s\n"
+                         % refusal)
+            return 1
+        if renumber:
             with open(state, "w", encoding="utf-8") as f:
                 json.dump(renumbers, f)
-        written, clashes = migrate_rows(
-            run_git, top, renumbered(base, renumbers),
-            renumbered(theirs, renumbers), set(resolved))
         if not clashes:
             run_git("rm", "-q", "--", OLD_FILE)
     except (OSError, ValueError, subprocess.CalledProcessError) as e:
@@ -599,29 +589,60 @@ def migrate_command(repo, stdout, stderr, resolved=(), renumber=()):
     return 0
 
 
+def stated_renumbers(run_git, state, renumber, commit_ids):
+    """(the renumber map: the one kept in `state` with `renumber`'s OLD=NEW
+    pairs added, a refusal or None). NEW must be free: no row of main, of
+    the commit (`commit_ids`, either stage) or of another renumber, or one
+    row would overwrite another. A new pair needs `state`'s directory, the
+    merge backend's rebase-merge/, to be kept for the rebase's later stops.
+    """
+    renumbers = {}
+    if os.path.isfile(state):
+        with open(state, encoding="utf-8") as f:
+            renumbers = json.load(f)
+    if renumber and not os.path.isdir(os.path.dirname(state)):
+        return renumbers, ("no rebase-merge/ to keep --renumber for the "
+                           "rebase's later stops: rebase with the merge "
+                           "backend (no --apply)")
+    for pair in renumber:
+        old, _, new = pair.partition("=")
+        if not (ID_RE.match(old) and ID_RE.match(new)):
+            return renumbers, "--renumber %s is not OLD=NEW, two F<n> ids" % (
+                pair)
+        taken = (new in commit_ids or new in renumbers
+                 or new in renumbers.values())
+        if taken or head_row(run_git, new) is not None:
+            return renumbers, ("%s is taken (a row of main, of the commit or "
+                               "of another renumber): take a number from "
+                               "`python3 -I tools/agents/dashboard_lanes.py "
+                               "f-number allocate TEXT`" % new)
+        renumbers[old] = new
+    return renumbers, None
+
+
 def migrate_rows(run_git, top, base, theirs, resolved):
     """Writes and stages each row the commit adds or changes, except where
     main's file of it (HEAD) is neither the commit's starting line nor its
     new one: main changed the row too, or holds another row under the id.
     Such a clash ends only by the operator's word: `--resolved ID` takes the
     row's staged file as it stands (merged by hand, or main's as it is), and
-    `--renumber ID=NEW` moves the commit's row to a new number. Returns
-    (the ids written, the clashes left, each with what to do)."""
+    `--renumber ID=NEW` moves the commit's row to a new number. Nothing is
+    written when `resolved` names a row that does not clash. Returns (the
+    ids written, the clashes left, each with what to do, a refusal or
+    None)."""
     rerun = "python3 -I tools/agents/followups.py migrate"
-    written, clashes = [], []
+    writes, clashes, used = [], [], set()
     for row_id in sorted(theirs, key=number_order):
         line = theirs[row_id] + "\n"
         if base.get(row_id, "") + "\n" == line:
             continue
         held = head_row(run_git, row_id)
-        if held == line or row_id in resolved:
+        if held == line:
             continue
         if held is None or (row_id in base and held == base[row_id] + "\n"):
-            with open(os.path.join(top, *row_file(row_id).split("/")), "w",
-                      encoding="utf-8") as f:
-                f.write(line)
-            run_git("add", "--", row_file(row_id))
-            written.append(row_id)
+            writes.append(row_id)
+        elif row_id in resolved:
+            used.add(row_id)
         elif row_id in base:
             clashes.append(
                 "%s was changed by main too: main has `%s`, the commit has "
@@ -637,7 +658,17 @@ def migrate_rows(run_git, top, base, theirs, resolved):
                 "--renumber %s=F<n>`" % (
                     row_id, held.rstrip("\n"), line.rstrip("\n"), rerun,
                     row_id))
-    return written, clashes
+    unknown = sorted(resolved - used, key=number_order)
+    if unknown:
+        # A row named that does not clash would be skipped, not written.
+        return [], [], ("--resolved %s: no clash at this stop" %
+                        ", ".join(unknown))
+    for row_id in writes:
+        with open(os.path.join(top, *row_file(row_id).split("/")), "w",
+                  encoding="utf-8") as f:
+            f.write(theirs[row_id] + "\n")
+        run_git("add", "--", row_file(row_id))
+    return writes, clashes, None
 
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr, today=None,
