@@ -338,8 +338,10 @@ def cost_estimate(name, history, draws, now, turn=None, coordinator=None):
     """The points an hour a job is estimated to add to pool `name`: the
     points of the median run in `draws` (pool_draws records) that ended in
     the last day on that pool, spread over the burn window, which is the
-    basis the burn is read on. The runs are the job's own coordinator's
-    (a draw's `coordinator`) where it has any, else the pool's: one large
+    basis the burn is read on. The runs are the foreman jobs the job's own
+    coordinator launched (a draw's `coordinator`; a coordinator's turns
+    write no tokens.json, so a turn is priced at the median of its jobs)
+    where it has any, else the pool's: one large
     run of another coordinator's does not price every job (Main,
     2026-11-11 12:47 PST). A run's points are its tokens at the pool's
     measured points a token: the points its meter rose over the day (a drop

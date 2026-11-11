@@ -1486,9 +1486,11 @@ holds a record until a time and is set by no caller yet.
   job (the reserve is russ's). A pool's `period_hours` (default 168, a week)
   is the length over which its `reserve` shrinks to nothing.
 - A job with no `--cost-rate` is costed by an estimate, not zero
-  (`cost_estimate`): the points of the median run of the last day of the
-  job's own coordinator (`--coordinator`; foreman records it in each run's
-  `tokens.json`), or of the pool where it has none (`pool_draws` over
+  (`cost_estimate`): the points of the median run of the last day among the
+  foreman jobs the job's coordinator launched (`--coordinator`; foreman
+  records it in each run's `tokens.json`, and a coordinator's own turns write
+  none, so a turn is priced at the median of its jobs), or of the pool where
+  it has none (`pool_draws` over
   `--runs`, default `~/.cache/dcfs/foreman-runs`) at the
   points a token the meter rose by over that day, spread over the six hours
   of the burn; a refusal by it says "estimated". The meter stays the
@@ -1517,7 +1519,8 @@ python3 -I tools/agents/pool_draws.py [--runs DIR] [--hours N]
 ```
 
 Prints which step drew how many tokens from which pool, and when: one JSON
-record per line, `{pool, run, step, start, end, tokens}`, for each pool a
+record per line, `{pool, run, step, start, end, tokens}` (and `coordinator`
+when the run's `tokens.json` names one), for each pool a
 foreman run in the last N hours (default 6) drew from. It reads the runs'
 `tokens.json` (`~/.cache/dcfs/foreman-runs/*/`). `end` is the time
 `tokens.json` was written; `start` is the time `usage.before` was written,
@@ -4307,7 +4310,10 @@ Every agy session (worker, each fix, each review) is recorded as one entry of
 `tokens.json` in `--out`: `role` (`worker`, `fix`, `review`, `single`), `name`
 (`worker`, `fix1`, `review1`), `model`, `usage` (`input_tokens`,
 `output_tokens`, `thinking_tokens`, `cache_read_tokens`, `total_tokens`),
-`subagent_calls` and `duration_s`; plus `total`. `thinking_tokens` is part of
+`subagent_calls` and `duration_s`; plus `total`, and `coordinator` when the
+run was launched for one (`run_coordinator`: `DCFS_COORDINATOR`, else the
+roster name of the `DCFS_DISPATCHER_STATE` session; admission prices a job
+from it). `thinking_tokens` is part of
 `output_tokens`, not added to it. Stream sessions take the
 counts from the `result` event's `usage` (the sum of the `step_update` usage
 fields if agy died before a result), review sessions from the JSON object's

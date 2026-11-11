@@ -5,7 +5,10 @@ Reads the foreman runs' tokens.json (~/.cache/dcfs/foreman-runs/*/) and
 prints one JSON record per line for each pool a run drew from in the last
 HOURS hours:
 
-    {"pool", "run", "step", "start", "end", "tokens"}
+    {"pool", "run", "step", "start", "end", "tokens", "coordinator"}
+
+`coordinator` is present only when the run's tokens.json names one (foreman
+records the coordinator that launched the run, lower-cased).
 
 `end` is the time tokens.json was written; `start` is the time usage.before
 was written, or `end` less the sessions' durations where the run has none
@@ -52,10 +55,12 @@ def stamp(seconds):
         seconds, datetime.timezone.utc).strftime(STAMP)
 
 
-def read_sessions(path):
-    """The sessions in the tokens.json at `path`. The shape is checked here,
-    in one place: an object whose `sessions` is a list of objects, each with
-    a string `model` and a `usage` object. Anything else is a ValueError."""
+def read_tokens(path):
+    """The sessions in the tokens.json at `path`, and the coordinator it
+    names (foreman writes it, lower-cased here; None for a run that names
+    none). The shape is checked here, in one place: an object whose
+    `sessions` is a list of objects, each with a string `model` and a
+    `usage` object. Anything else is a ValueError."""
     with open(path, encoding="utf-8") as f:
         body = json.load(f)
     sessions = body.get("sessions") if isinstance(body, dict) else None
@@ -65,25 +70,18 @@ def read_sessions(path):
             and isinstance(s.get("duration_s") or 0, (int, float))
             for s in sessions):
         raise ValueError("not the shape foreman writes")
-    return sessions
-
-
-def run_coordinator(path):
-    """The coordinator the tokens.json at `path` names (foreman writes it,
-    lower-cased), or None for a run that names none."""
-    with open(path, encoding="utf-8") as f:
-        body = json.load(f)
-    name = body.get("coordinator") if isinstance(body, dict) else None
-    return name.lower() if isinstance(name, str) and name else None
+    name = body.get("coordinator")
+    return sessions, (name.lower() if isinstance(name, str) and name
+                      else None)
 
 
 def run_draws(path, notes):
-    """The draws of the run whose tokens.json is `path`, as
-    ([(pool, tokens)], start, end). It raises OSError or ValueError for a
+    """The draws of the run whose tokens.json is `path`, as ([(pool, tokens)],
+    start, end, coordinator). It raises OSError or ValueError for a
     tokens.json it cannot read or whose shape is not foreman's; `notes` gets
     a note per session without a token count, only for a run that is read."""
     end = os.path.getmtime(path)
-    sessions = read_sessions(path)
+    sessions, coordinator = read_tokens(path)
     before = os.path.join(os.path.dirname(path), "usage.before")
     if os.path.isfile(before):
         start = os.path.getmtime(before)
@@ -100,13 +98,14 @@ def run_draws(path, notes):
                          % (path, session["model"]))
             continue
         pools[pool] = pools.get(pool, 0) + total
-    return sorted(pools.items()), start, end
+    return sorted(pools.items()), start, end, coordinator
 
 
 def draws(runs, now, hours, notes=None):
     """The draws of the runs in `runs` that ended in the last `hours` hours
     before `now` (a timezone-aware time): a list of {pool, run, step,
-    start, end, tokens}, in run then pool order.
+    start, end, tokens}, with `coordinator` where the run names one, in run
+    then pool order.
 
     A run still going has no tokens.json and is not seen. A tokens.json
     that cannot be read, or is not of the shape foreman writes, is dropped
@@ -126,12 +125,11 @@ def draws(runs, now, hours, notes=None):
             continue
         mine = []
         try:
-            pools, start, end = run_draws(path, mine)
+            pools, start, end, coordinator = run_draws(path, mine)
         except (OSError, ValueError) as e:
             notes.append("%s: %s" % (path, type(e).__name__))
             continue
         notes.extend(mine)
-        coordinator = run_coordinator(path)
         for pool, tokens in pools:
             record = {"pool": pool, "run": name,
                       "step": base.base_step(name), "start": stamp(start),

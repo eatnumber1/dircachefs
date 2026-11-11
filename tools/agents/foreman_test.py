@@ -11301,7 +11301,6 @@ models = ["opencode-go/implementer-only"]
         self.assertIn("cannot read chain file", err)
 
 
-
 class BuildTokensTest(unittest.TestCase):
     """tokens.json names the coordinator that launched the run, so
     admission prices a job from its own coordinator's runs (pool_draws;
@@ -11323,6 +11322,15 @@ class BuildTokensTest(unittest.TestCase):
             {"DCFS_COORDINATOR": "gray",
              "DCFS_DISPATCHER_STATE": "/s/foreman-26.session.json"}), "gray")
         self.assertIsNone(foreman.run_coordinator({}))
+
+    def test_the_coordinator_is_the_roster_name_of_the_session(self):
+        with mock.patch.object(
+                foreman.tell, "coordinator_name", return_value="gray") as name:
+            self.assertEqual(foreman.run_coordinator(
+                {"DCFS_DISPATCHER_STATE": "/s/foreman-17.session.json"}),
+                "gray")
+        name.assert_called_once_with("/s/foreman-17.session.json")
+
 
 if __name__ == "__main__":
     # Bazel ends a test that runs over its limit with SIGTERM: dump every
