@@ -1,7 +1,9 @@
 # Disk-count variance: mixed ACE on ext4
 
 Researched by: openai/gpt-6.1-sol (GPT-6.1 Sol)
-Fact-checked by: pending Gemini-family reviewer.
+Fact-checked by: yubaba/qwen3.8-27b (Qwen3.8-27B, another family; every
+kernel and repository citation at Linux v6.18, 2026-11-11), after
+nvidia/z-ai/glm-5.3-flash on 12fd4f10b, which agreed.
 
 Status: investigation, not a fix or permission to unblock.
 No production code, test pin, budget or tolerance is changed by this note.
@@ -164,7 +166,7 @@ Earlier uncaptured diagnostic: one change relative to the instrumented
 baseline was made after `fd_setup`, before
 remounting, write zero to `queue/read_ahead_kb` for loop and dm devices. The
 used loop and dm devices reported 2560 beforehand. This happened before new
-daemon file opens. In the series-base kernel, `mm/readahead.c:138-145`
+daemon file opens. In the series-base kernel, `mm/readahead.c:141-146`
 (Linux v6.18, `file_ra_state_init`) initializes per-file readahead from the
 backing-device setting; `mm/readahead.c:554-580` (Linux v6.18,
 `page_cache_sync_ra`) uses a requested-page-only path with readahead disabled.
@@ -221,7 +223,7 @@ additional reads cannot all be assigned to eviction alone.
 
 The source explains why a plain cache drop is not a fixed cold state:
 `test/qemu/guest/fault_ace.sh:mixed_drop` deliberately omits synchronization.
-`fs/drop_caches.c:19-40` (Linux v6.18, `drop_pagecache_sb`) calls
+`fs/drop_caches.c:19-49` (Linux v6.18, `drop_pagecache_sb`) calls
 `invalidate_mapping_pages`; `mm/truncate.c:586-602` (Linux v6.18,
 `invalidate_mapping_pages`) explicitly removes only clean, unmapped, unlocked
 pages and does not block on I/O. `mm/truncate.c:325-339` (Linux v6.18,
