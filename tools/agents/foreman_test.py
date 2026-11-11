@@ -3391,10 +3391,11 @@ else:
         self.assertEqual(ret, 0)
 
     def test_a_label_with_a_followups_row_on_main_runs(self):
-        path = os.path.join(self.main_repo, "docs", "plan", "followups.tsv")
+        path = os.path.join(self.main_repo, "docs", "plan", "followups",
+                            "F9002.tsv")
         os.makedirs(os.path.dirname(path))
         with open(path, "w", encoding="utf-8") as f:
-            f.write("id\tdate\nF9002\tx\n")
+            f.write("F9002\t2026-11-11\tx\tt\tw\topen\n")
         self._git(self.main_repo, ["add", "."])
         self._git(self.main_repo, ["commit", "-m", "add followups"])
         self.assertEqual(self._run_labelled("F9002")[0], 0)

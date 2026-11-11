@@ -3665,9 +3665,10 @@ class FNumberTest(Fixture):
         return out.getvalue(), err.getvalue()
 
     def followups(self, *ids):
-        rows = ["id\tdate\towner\ttrigger\twhat\tstatus"]
-        rows += ["%s\t2026-10-23\tx\ty\tz\topen" % i for i in ids]
-        self.commit_file("docs/plan/followups.tsv", "\n".join(rows) + "\n")
+        """main gets one file per row under docs/plan/followups/ (F853)."""
+        for i in ids:
+            self.commit_file("docs/plan/followups/%s.tsv" % i,
+                             "%s\t2026-10-23\tx\ty\tz\topen\n" % i)
 
     def queued(self):
         path = self.env.path("clerk_queue.md")

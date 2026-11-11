@@ -883,7 +883,7 @@ def premerge_no_answer():
     return review_verdict.premerge.NO_ANSWER
 
 
-LEDGER = "docs/plan/followups.tsv"
+LEDGER = "docs/plan/review-findings.tsv"
 
 
 class LedgerRebasedTest(Repo):
@@ -895,16 +895,11 @@ class LedgerRebasedTest(Repo):
         write(os.path.join(self.repo, LEDGER),
               "".join("%s\n" % row for row in rows))
 
-    def other_ledger(self, rows):
-        write(os.path.join(self.repo, "docs/plan/review-findings.tsv"),
-              "".join("%s\n" % row for row in rows))
-
     def setUp(self):
         super().setUp()
         git(self.repo, "checkout", "-q", "main")
         self.rows = ["r%d" % n for n in range(1, 9)]
         self.ledger(self.rows)
-        self.other_ledger(self.rows)
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "1.3: ledger")
         git(self.repo, "checkout", "-q", "step")
@@ -1501,20 +1496,35 @@ class MechanicalCarryTest(Repo):
 
         self.assertIn("context window", problem)
 
-    def test_rows_added_at_the_end_are_carried_past_main_adding_rows(self):
+    def test_a_followups_row_file_is_carried_past_main_adding_another(self):
+        # F853: one file per row, so two branches' rows are two files.
+        def add_row(subject, n):
+            return commit(self.repo, subject,
+                          name="docs/plan/followups/F%d.tsv" % n,
+                          text="F%d\t2026-11-11\tx\ty\tz\topen\n" % n)
         git(self.repo, "checkout", "-q", "main")
-        write_union = os.path.join(self.repo, ".gitattributes")
-        with open(write_union, "w", encoding="utf-8") as f:
-            f.write("%s merge=union\n" % LEDGER)
-        git(self.repo, "add", ".gitattributes")
-        git(self.repo, "commit", "-q", "-m", "1.3: union")
+        add_row("1.3: a row", 1)
+        git(self.repo, "checkout", "-q", "-B", "work")
+        self.reviewed = add_row("1.4: a row", 2)
+        self.old_tree = self.tree_of(self.reviewed)
+        git(self.repo, "checkout", "-q", "main")
+        add_row("1.5: a row", 3)
+        git(self.repo, "checkout", "-q", "work")
+
+        self.assertIsNone(self.carried()[0])
+
+    def test_a_row_added_at_the_end_is_carried_past_a_row_main_adds_far_off(
+            self):
+        # No merge driver (F853 deleted the union one): main's row is
+        # outside the branch's hunk's context window, so the two commute.
+        git(self.repo, "checkout", "-q", "main")
         self.ledger_edit(self.ROWS)
         git(self.repo, "checkout", "-q", "-B", "work")
         self.reviewed = self.ledger_edit(
             self.ROWS + ["F22\t2026-11-08\tx\ty\tz\topen\n"])
         self.old_tree = self.tree_of(self.reviewed)
         git(self.repo, "checkout", "-q", "main")
-        self.ledger_edit(self.ROWS + ["F21\t2026-11-08\tx\ty\tz\topen\n"])
+        self.ledger_edit(["F21\t2026-11-08\tx\ty\tz\topen\n"] + self.ROWS)
         git(self.repo, "checkout", "-q", "work")
 
         self.assertIsNone(self.carried()[0])

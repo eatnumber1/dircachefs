@@ -71,7 +71,6 @@ LIBRARIES_LIST = "tools/repo_shape_libraries.txt"
 ONE_COPY_LIST = "tools/repo_shape_one_copy.txt"
 ONE_COPY_RULE = "docs/rules/style/one-copy-of-each-library.md"
 BCR = "https://bcr.bazel.build/modules/"
-FOLLOWUPS_HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
 
 ONE_COPY_MODULE = (
     'bazel_dep(name = "zlib", version = "1.3.2")\n'
@@ -142,9 +141,9 @@ ONE_COPY_FILES = {
     ONE_COPY_LIST: (
         "# library | providers | closes | reason\n"
         "zlib | module:zlib repository:tcl | F1 | Tcl compiles its own\n"),
-    "docs/plan/followups.tsv": (
-        FOLLOWUPS_HEADER +
-        "F1\t2026-11-01\torchestrator\tfree text\twhat\topen\n"
+    "docs/plan/followups/F1.tsv": (
+        "F1\t2026-11-01\torchestrator\tfree text\twhat\topen\n"),
+    "docs/plan/followups/F2.tsv": (
         "F2\t2026-11-01\torchestrator\tfree text\twhat\tdone: gone\n"),
     "docs/plan/phases/25-x.md": "## 25.160b Pinned source (Q, open)\n",
 }
@@ -2225,26 +2224,28 @@ class ChecklistsTest(unittest.TestCase):
         self.assertTrue(repo_shape.checklists(self.root))
 
     def test_followup_row_links_must_name_an_existing_row(self):
-        write(self.root, "docs/plan/followups.tsv",
-              "id\tdate\nF153\t2026-10-24\n")
+        write(self.root, "docs/plan/followups/F153.tsv",
+              "F153\t2026-10-24\to\tt\tw\topen\n")
         text = self.moments()
-        for link, good in (("/docs/plan/followups.tsv#L2", True),
-                           ("/docs/plan/followups.tsv#L1", False),
-                           ("/docs/plan/followups.tsv#L99", False)):
+        for link, good in (("/docs/plan/followups/F153.tsv", True),
+                           ("/docs/plan/followups/F154.tsv", False),
+                           ("/docs/plan/followups.tsv#L2", False)):
             write(self.root, "docs/rules/checklist-orchestrator.md",
                   text.replace("[rule](%s)" % CHECKLIST_RULE,
                                "[F153](%s)" % link, 1))
             self.assertEqual(not repo_shape.checklists(self.root), good)
 
     def test_a_followup_link_must_name_the_row_it_points_to(self):
-        write(self.root, "docs/plan/followups.tsv",
-              "id\tdate\nF153\t2026-10-24\nF111\t2026-10-24\n")
+        write(self.root, "docs/plan/followups/F153.tsv",
+              "F153\t2026-10-24\to\tt\tw\topen\n")
+        write(self.root, "docs/plan/followups/F111.tsv",
+              "F111\t2026-10-24\to\tt\tw\topen\n")
         text = self.moments()
         for label, good in (("F153", True), ("F111", False)):
             with self.subTest(label=label):
                 write(self.root, "docs/rules/checklist-orchestrator.md",
                       text.replace("[rule](%s)" % CHECKLIST_RULE,
-                                   "[%s](/docs/plan/followups.tsv#L2)" %
+                                   "[%s](/docs/plan/followups/F153.tsv)" %
                                    label, 1))
                 self.assertEqual(not repo_shape.checklists(self.root),
                                  good)
@@ -2396,11 +2397,12 @@ class ResearchNotesTest(unittest.TestCase):
 
 
 class FollowupsShapeTest(unittest.TestCase):
-    """docs/plan/followups.tsv has six fields, unique ids and a trigger that
-    is one of the forms tools/agents/followups.py reads, or free text."""
+    """docs/plan/followups/ holds one file per row, named by its id (F853),
+    each with six fields and a trigger that is one of the forms
+    tools/agents/followups.py reads, or free text."""
 
     HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
-    PATH = "docs/plan/followups.tsv"
+    PATH = "docs/plan/followups"
     RULE = "docs/rules/orchestrator/followups-file.md"
 
     def setUp(self):
@@ -2474,8 +2476,12 @@ class FollowupsShapeTest(unittest.TestCase):
 
 
 
-    def check(self, *rows):
-        write(self.root, self.PATH, self.HEADER + "".join(rows))
+    def check(self, *rows, names=None):
+        """Writes each row to its file under PATH, named by its id unless
+        `names` gives the names, and returns followups_shape's problems."""
+        for i, row in enumerate(rows):
+            name = names[i] if names else row.split("\t", 1)[0] + ".tsv"
+            write(self.root, "%s/%s" % (self.PATH, name), row)
         return repo_shape.followups_shape(self.root)
 
     @staticmethod
@@ -2483,7 +2489,7 @@ class FollowupsShapeTest(unittest.TestCase):
         return "\t".join([id_, "2026-10-24", "orchestrator", trigger, "do it",
                           status]) + "\n"
 
-    def test_a_tree_with_no_file_is_clean(self):
+    def test_a_tree_with_no_directory_is_clean(self):
         self.assertEqual([], repo_shape.followups_shape(self.root))
 
     def test_a_good_file_is_clean(self):
@@ -2497,7 +2503,7 @@ class FollowupsShapeTest(unittest.TestCase):
             "seven fields": (
                 [self.row("F1").replace("\topen", "\t\topen")],
                 "7 fields, want 6"),
-            "a repeated id": ([self.row("F1"), self.row("F1")], "F1"),
+
             "a malformed merged": ([self.row("F1", "merged:")], "merged:"),
             "a malformed date": (
                 [self.row("F1", "date:tomorrow")], "date:"),
@@ -2506,20 +2512,30 @@ class FollowupsShapeTest(unittest.TestCase):
         }
         for name, (rows, want) in cases.items():
             with self.subTest(name):
+                shutil.rmtree(os.path.join(self.root, self.PATH),
+                              ignore_errors=True)
                 problems = self.check(*rows)
                 self.assertEqual(1, len(problems), problems)
                 self.assertTrue(
-                    problems[0].startswith(self.PATH + ": "), problems[0])
+                    problems[0].startswith(self.PATH + "/F1.tsv: "),
+                    problems[0])
                 self.assertIn(want, problems[0])
                 self.assertIn("; fix: ", problems[0])
                 self.assertTrue(
                     problems[0].endswith("; see " + self.RULE), problems[0])
 
-    def test_a_wrong_header_is_reported(self):
-        write(self.root, self.PATH, "id\tdate\n" + self.row("F1"))
+    def test_a_file_named_for_another_row_is_reported(self):
+        problems = self.check(self.row("F1"), names=["F2.tsv"])
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith(self.PATH + "/F2.tsv: "),
+                        problems[0])
+        self.assertIn("F1", problems[0])
+
+    def test_the_single_file_of_before_the_split_is_reported(self):
+        write(self.root, "docs/plan/followups.tsv", self.HEADER)
         problems = repo_shape.followups_shape(self.root)
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("header", problems[0])
+        self.assertIn("F853", problems[0])
 
 
 class SliceTablesTest(unittest.TestCase):
@@ -3786,12 +3802,11 @@ class OneCopyOfEachLibraryTest(unittest.TestCase):
 
     def change(self, **paths):
         """Rewrites files: keyword `libraries`, `exceptions`, `lock`,
-        `module`, `closure`, `debs`, `followups`, `phases`."""
+        `module`, `closure`, `debs`, `phases`."""
         names = {"libraries": LIBRARIES_LIST, "exceptions": ONE_COPY_LIST,
                  "lock": "MODULE.bazel.lock", "module": "MODULE.bazel",
                  "closure": "dcfs/shipped_deps.txt",
                  "debs": "third_party/debian/debs.lock",
-                 "followups": "docs/plan/followups.tsv",
                  "phases": "docs/plan/phases/25-x.md"}
         for key, text in paths.items():
             write(self.root, names[key], text)
@@ -4488,8 +4503,7 @@ MUTATIONS = {
     "slice_tables": lambda root: write(
         root, "docs/plan/efforts/x/AGENTS.md", "# Effort x\n"),
     "followups_shape": lambda root: write(
-        root, "docs/plan/followups.tsv",
-        "id\tdate\towner\ttrigger\twhat\tstatus\nF1\tonly five\n"),
+        root, "docs/plan/followups/F1.tsv", "F1\tonly two\n"),
     "scan_covers_cxx": lambda root: (
         write(root, "dcfs/BUILD.bazel", "cc_library(name = 'x')\n"),
         write(root, "dcfs/q.cc")),

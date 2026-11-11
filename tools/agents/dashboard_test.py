@@ -15,6 +15,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -313,6 +314,16 @@ class Fixture(unittest.TestCase):
     def plan_file(self, name, text):
         return self.write(
             os.path.join(self.main_repo, "docs", "plan", name), text)
+
+    def plan_rows(self, text):
+        """docs/plan/followups/ holds the rows of `text` (a header, then
+        rows), one file per row named by its id (F853), and no other."""
+        path = os.path.join(self.main_repo, "docs", "plan", "followups")
+        shutil.rmtree(path, ignore_errors=True)
+        for line in text.split("\n")[1:]:
+            if line:
+                self.write(os.path.join(path, line.split("\t")[0] + ".tsv"),
+                           line + "\n")
 
     def ledger_file(self, text):
         """Writes the dispatch ledger, kept in the dashboard directory."""
@@ -1567,8 +1578,8 @@ class QuestionsFromFollowupsTest(unittest.TestCase):
 class CollectQuestionsTest(Fixture):
 
     def test_the_marker_rows_of_followups_are_the_dataset(self):
-        self.plan_file("followups.tsv",
-                       FOLLOWUPS_HEADER + "".join(QUESTION_ROWS))
+        self.plan_rows(
+            FOLLOWUPS_HEADER + "".join(QUESTION_ROWS))
 
         state = dashboard.refresh(self.env)
 
@@ -1578,12 +1589,12 @@ class CollectQuestionsTest(Fixture):
             [e for e in state["errors"] if e.startswith("questions")])
 
     def test_a_malformed_marker_row_keeps_the_last_good_dataset(self):
-        self.plan_file("followups.tsv",
-                       FOLLOWUPS_HEADER + "".join(QUESTION_ROWS))
+        self.plan_rows(
+            FOLLOWUPS_HEADER + "".join(QUESTION_ROWS))
         dashboard.refresh(self.env)
         bad = question_row(9, "o (x)", "russ asks (soon): q", "open")
-        self.plan_file("followups.tsv",
-                       FOLLOWUPS_HEADER + "".join(QUESTION_ROWS) + bad)
+        self.plan_rows(
+            FOLLOWUPS_HEADER + "".join(QUESTION_ROWS) + bad)
 
         state = dashboard.refresh(self.env)
 
@@ -4474,7 +4485,7 @@ class FollowupsFixture(Fixture):
         return done.returncode, done.stdout + done.stderr
 
     def followups(self, *rows):
-        self.plan_file("followups.tsv", FOLLOWUPS_HEADER + "".join(rows))
+        self.plan_rows(FOLLOWUPS_HEADER + "".join(rows))
 
     def running_run(self, step, parent=None):
         """A foreman process /proc shows running, out in the runs directory."""
@@ -4643,7 +4654,7 @@ class CollectFollowupsTest(FollowupsFixture):
         second = dashboard.refresh(self.env)
         self.assertEqual(first["followups"], second["followups"])
         self.assertIn("followups", second["stale"])
-        self.assertTrue(any(e.startswith("followups:") and "line 2" in e
+        self.assertTrue(any(e.startswith("followups:") and "F1.tsv" in e
                             for e in second["errors"]), second["errors"])
 
 
@@ -5595,7 +5606,7 @@ class MainTest(Fixture):
         self.assertIn(NOW_ISO, page)
 
     def test_a_kept_section_in_an_older_shape_does_not_kill_the_refresh(self):
-        # followups.tsv is not in the tree, so the collector fails and
+        # docs/plan/followups/ is not in the tree, so the collector fails and
         # `followups` is kept as an earlier slice wrote it, in a shape this
         # renderer no longer reads.
         self.write(os.path.join(self.dash, "state.json"), json.dumps({

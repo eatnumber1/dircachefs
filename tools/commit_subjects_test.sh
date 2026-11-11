@@ -36,7 +36,7 @@ accepts "audits: Phase 6"
 accepts "R2: M3 follow-up"
 accepts "R12.4: a review fix"
 accepts "3: phase three"
-# A change a followups row owns, outside a plan step (docs/plan/followups.tsv).
+# A change a followups row owns, outside a plan step (docs/plan/followups/).
 accepts "F605: dcfs/fuse: a fix the row owns"
 
 rejects "Fix the thing"

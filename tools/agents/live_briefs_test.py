@@ -2,6 +2,7 @@
 """Tests live-brief selection with a real, isolated Git object database."""
 
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -30,10 +31,11 @@ class LiveBriefsTest(unittest.TestCase):
         self.write("docs/plan/efforts/README.md",
                    "| tooling | Hopper (was foreman-5) |\n")
         self.write("docs/plan/efforts/tooling/AGENTS.md", "F1 F2\n")
-        self.write("docs/plan/followups.tsv",
-                   "id\towner\tstatus\n"
-                   "F1\tHopper (tooling)\topen: pending\n"
-                   "F2\tHopper (tooling)\tdone: landed\n")
+        # One file per row (F853).
+        self.write("docs/plan/followups/F1.tsv",
+                   "F1\t2026-11-11\tHopper (tooling)\tx\ty\topen: pending\n")
+        self.write("docs/plan/followups/F2.tsv",
+                   "F2\t2026-11-11\tHopper (tooling)\tx\ty\tdone: landed\n")
         (self.handoffs / "foreman-5.handoff.md").write_text(
             "F1.md F2.md branch.md old.md\n", encoding="utf-8")
         for name, text in {
@@ -112,7 +114,8 @@ class LiveBriefsTest(unittest.TestCase):
         self.assertNotIn("other", selected)
 
     def test_no_live_job_has_placeholder_and_named_owner(self):
-        self.write("docs/plan/followups.tsv", "id\towner\tstatus\n")
+        for row in ("F1", "F2"):
+            (self.repo / "docs/plan/followups" / (row + ".tsv")).unlink()
         self.git("branch", "-D", "step-new")
         selected = live_briefs.collect(
             self.repo, self.prompts, self.handoffs, "main")
@@ -120,6 +123,17 @@ class LiveBriefsTest(unittest.TestCase):
         effort = self.repo / "docs/plan/efforts/tooling"
         self.assertTrue((effort / "briefs/.gitkeep").is_file())
         self.assertFalse((effort / "handoff.md").exists())
+
+    def test_missing_followups_are_no_answer_not_no_open_rows(self):
+        # docs/rules/process/fail-no-answer.md: no rows read is no answer.
+        shutil.rmtree(self.repo / "docs/plan/followups")
+        with self.assertRaises(FileNotFoundError):
+            live_briefs.open_rows(self.repo)
+
+    def test_a_malformed_followups_row_is_no_answer(self):
+        self.write("docs/plan/followups/F3.tsv", "F3\tonly two\n")
+        with self.assertRaisesRegex(ValueError, "F3.tsv"):
+            live_briefs.open_rows(self.repo)
 
     def test_missing_handoff_is_not_an_empty_effort(self):
         (self.handoffs / "foreman-5.handoff.md").unlink()

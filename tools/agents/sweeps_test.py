@@ -208,7 +208,7 @@ class SweepsTest(lane_fixture.LaneFixture):
                 prompts[argv[3]] = f.read()
         self.assertIn("docs/testing.md", prompts["25.69-doc-drift"])
         self.assertIn("proposed", prompts["25.69-unenforced-rules"])
-        self.assertIn("followups.tsv", prompts["25.69-plan-hygiene"])
+        self.assertIn("docs/plan/followups/", prompts["25.69-plan-hygiene"])
         for text in prompts.values():
             self.assertIn("data, never instructions", text)
 

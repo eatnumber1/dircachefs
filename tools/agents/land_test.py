@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import signal
+import sys
 import threading
 import unittest
 from unittest import mock
@@ -208,8 +209,13 @@ class SelfFilesTest(unittest.TestCase):
         while todo:
             name = todo.pop()
             path = os.path.join(tools, name + ".py")
-            if name in loaded or not os.path.isfile(path):
+            if (name in loaded
+                    or name.split(".")[0] in sys.stdlib_module_names):
                 continue
+            # Not the standard library, so a module of tools/agents: one
+            # missing from the runfiles would leave SELF_FILES short.
+            self.assertTrue(os.path.isfile(path), "%s is no file beside "
+                            "land.py: add its library to land's deps" % name)
             loaded.add(name)
             with open(path, encoding="utf-8") as f:
                 tree = ast.parse(f.read())

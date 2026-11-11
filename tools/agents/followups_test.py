@@ -359,7 +359,7 @@ class IdsAtTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.repo = make_repo(tmp.name, ["0: empty"], HEADER)
-        os.remove(os.path.join(self.repo, followups.OLD_FILE))
+        os.rmdir(self.rows_dir())
         self.cwd = self.repo
 
     def commit(self, subject):
@@ -437,10 +437,77 @@ def make_repo(root, subjects, followups_text):
     git(repo, "config", "commit.gpgsign", "false")
     for subject in subjects:
         git(repo, "commit", "-q", "--allow-empty", "-m", subject)
-    with open(os.path.join(repo, "docs", "plan", "followups.tsv"), "w",
-              encoding="utf-8") as f:
-        f.write(followups_text)
+    write_rows(os.path.join(repo, *followups.FOLLOWUPS_DIR), followups_text)
     return repo
+
+
+class MigrateTest(unittest.TestCase):
+    """`followups.py migrate`, run where a rebase stopped on the single
+    docs/plan/followups.tsv that main split into one file per row (F853),
+    writes the commit's added and changed rows as files and resolves the
+    file as deleted."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = make_repo(tmp.name, ["0: empty"], HEADER)
+        os.rmdir(os.path.join(self.repo, *followups.FOLLOWUPS_DIR))
+        self.old = os.path.join(self.repo, followups.OLD_FILE)
+        write_file(self.old, HEADER + row("F1", "x") + row("F2", "y")
+                   + row("F3", "z"))
+        self.commit("1: the single file")
+        git(self.repo, "checkout", "-q", "-b", "work")
+        # The branch edits F2, adds F4 and drops F3 in one commit.
+        write_file(self.old, HEADER + row("F1", "x")
+                   + row("F2", "y", status="done: landed") + row("F4", "w"))
+        self.commit("2: rows")
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "rm", "-q", followups.OLD_FILE)
+        write_rows(os.path.join(self.repo, *followups.FOLLOWUPS_DIR),
+                   HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
+                   + row("F5", "v"))
+        self.commit("3: the split")
+        git(self.repo, "checkout", "-q", "work")
+
+    def commit(self, subject):
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", subject)
+
+    def migrate(self):
+        out, err = io.StringIO(), io.StringIO()
+        code = followups.main(["migrate", "--repo", self.repo], out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    def read_row(self, row_id):
+        with open(os.path.join(self.repo, followups.row_file(row_id)),
+                  encoding="utf-8") as f:
+            return f.read()
+
+    def test_a_stopped_rebase_continues_with_the_rows_as_files(self):
+        stopped = subprocess.run(["git", "-C", self.repo, "rebase", "main"],
+                                 capture_output=True, check=False)
+        self.assertNotEqual(0, stopped.returncode)
+
+        code, out, err = self.migrate()
+
+        self.assertEqual(0, code, err)
+        self.assertIn("F2", out)
+        self.assertIn("F4", out)
+        self.assertIn("F3", err)
+        git(self.repo, "-c", "core.editor=true", "rebase", "--continue")
+        self.assertFalse(os.path.exists(self.old))
+        self.assertEqual(row("F2", "y", status="done: landed"),
+                         self.read_row("F2"))
+        self.assertEqual(row("F4", "w"), self.read_row("F4"))
+        # A row the commit dropped is kept: land refuses a lost row.
+        self.assertEqual(row("F3", "z"), self.read_row("F3"))
+        self.assertEqual(row("F5", "v"), self.read_row("F5"))
+
+    def test_nothing_stopped_on_the_single_file_is_an_error(self):
+        code, _, err = self.migrate()
+
+        self.assertEqual(1, code)
+        self.assertIn(followups.OLD_FILE, err)
 
 
 class MainTest(unittest.TestCase):
@@ -505,14 +572,14 @@ class MainTest(unittest.TestCase):
         code, out, err = self.run_fired(repo)
         self.assertEqual((1, ""), (code, out))
         self.assertIn("merged:", err)
-        self.assertIn("line 2", err)
+        self.assertIn("F1.tsv", err)
 
-    def test_a_missing_file_is_an_error(self):
+    def test_a_missing_directory_is_an_error(self):
         repo = make_repo(self.root, [], HEADER)
-        os.remove(os.path.join(repo, "docs", "plan", "followups.tsv"))
+        os.rmdir(os.path.join(repo, *followups.FOLLOWUPS_DIR))
         code, out, err = self.run_fired(repo)
         self.assertEqual((1, ""), (code, out))
-        self.assertIn("followups.tsv", err)
+        self.assertIn("docs/plan/followups", err)
 
     def test_git_failing_is_an_error_when_a_merged_row_needs_it(self):
         repo = make_repo(self.root, [], HEADER + row("F1", "merged:25.71"))

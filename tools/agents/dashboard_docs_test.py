@@ -41,8 +41,9 @@ class RealQuestionsTest(unittest.TestCase):
 class RealFollowupsQuestionsTest(unittest.TestCase):
 
     def test_every_russ_asks_row_is_a_question_the_collector_reads(self):
-        rows, problems = dashboard.followups.parse(
-            read_plan_file("followups.tsv"))
+        rows, problems = dashboard.followups.parse_files(
+            dashboard.followups.read_dir(
+                os.path.join(REAL["root"], "docs", "plan", "followups")))
         self.assertEqual(problems, [])
         found = dashboard.questions_from_followups(rows)
         marked = [r for r in rows if r["what"].startswith("russ asks")]
