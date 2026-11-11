@@ -16,6 +16,11 @@ lane where `git rebase origin/main` stopped on docs/plan/followups.tsv, it
 writes the rows the stopped commit adds or changes as files, resolves the
 single file as deleted and stages both, so `git rebase --continue` goes on.
 A row the commit drops is kept and named on stderr: land refuses a lost row.
+Where main changed a row the commit changes too, or holds another row under
+an id the commit adds, writing would lose main's: migrate writes the other
+rows, leaves the file unresolved and prints both lines and what to do (merge
+the row by hand, or give the commit's row a new number); run it again once
+those are staged.
 
 A trigger is one of three forms, each optionally followed by a parenthesised
 note, or free text, which never fires:
@@ -491,11 +496,21 @@ def stage_rows(run_git, stage):
 
 def head_row(run_git, row_id):
     """The text of row `row_id`'s file at HEAD (main's side of a stopped
-    rebase), or None when HEAD has no such file."""
-    try:
-        return run_git("show", "HEAD:" + row_file(row_id))
-    except subprocess.CalledProcessError:
+    rebase), or None when HEAD has no such file. A git failure raises: it
+    is no answer, never "main has no such row"."""
+    if not run_git("ls-tree", "--name-only", "HEAD", "--",
+                   row_file(row_id)).strip():
         return None
+    return run_git("show", "HEAD:" + row_file(row_id))
+
+
+def renumbered_rows(run_git):
+    """The texts after the id of the row files staged that HEAD does not
+    have: a row the operator wrote under a new number."""
+    added = run_git("diff", "--cached", "--name-only", "--diff-filter=A",
+                    "HEAD", "--", FOLLOWUPS_DIR_PATH + "/").split("\n")
+    return {run_git("show", ":" + path).split("\t", 1)[-1]
+            for path in added if path}
 
 
 def migrate_command(repo, stdout, stderr):
@@ -521,46 +536,26 @@ def migrate_command(repo, stdout, stderr):
                               text=True, check=True).stdout
 
     base, theirs = stage_rows(run_git, 1), stage_rows(run_git, 3)
-    if base is None:
+    if base is None or theirs is None:
         stderr.write("followups: migrate: nothing stopped on %s: run it where "
                      "`git rebase origin/main` stopped with that file deleted "
                      "by main and changed by the branch\n" % OLD_FILE)
         return 1
-    if theirs is None:
-        stderr.write("followups: migrate: the stopped commit deletes %s "
-                     "rather than changing it: it moves no row; `git rm %s` "
-                     "and continue\n" % (OLD_FILE, OLD_FILE))
-        return 1
-    changed = [row_id for row_id, line in theirs.items()
-               if base.get(row_id) != line]
-    clashes = []
-    for row_id in changed:
-        held = head_row(run_git, row_id)
-        if held in (None, theirs[row_id] + "\n"):
-            continue
-        if row_id not in base:
-            clashes.append("%s is another row on main: take a number with "
-                           "`python3 -I tools/agents/dashboard_lanes.py "
-                           "f-number allocate TEXT` and renumber the "
-                           "branch's" % row_id)
-        elif held != base[row_id] + "\n":
-            clashes.append("%s was changed by main too: put both changes "
-                           "into %s by hand and `git add` it"
-                           % (row_id, row_file(row_id)))
-    if clashes:
-        stderr.write("followups: migrate: nothing written: %s\n"
-                     % "; ".join(clashes))
-        return 1
     try:
-        for row_id in changed:
-            with open(os.path.join(top, *row_file(row_id).split("/")), "w",
-                      encoding="utf-8") as f:
-                f.write(theirs[row_id] + "\n")
-            run_git("add", "--", row_file(row_id))
-        run_git("rm", "-q", "--", OLD_FILE)
+        written, clashes = migrate_rows(run_git, top, base, theirs)
+        if not clashes:
+            run_git("rm", "-q", "--", OLD_FILE)
     except (OSError, subprocess.CalledProcessError) as e:
+        why = (getattr(e, "stderr", "") or str(e)).strip()
         stderr.write("followups: migrate: %s; the rows written so far are "
-                     "staged, the rest are not\n" % getattr(e, "stderr", e))
+                     "staged, %s is not resolved\n" % (why, OLD_FILE))
+        return 1
+    if clashes:
+        stderr.write("followups: migrate: wrote %s; %s is not resolved:\n%s"
+                     "then run `python3 -I tools/agents/followups.py "
+                     "migrate` again\n"
+                     % (", ".join(written) or "no row", OLD_FILE,
+                        "".join("- %s\n" % c for c in clashes)))
         return 1
     dropped = sorted(set(base) - set(theirs), key=number_order)
     if dropped:
@@ -569,9 +564,53 @@ def migrate_command(repo, stdout, stderr):
                      "instead\n" % ", ".join(dropped))
     stdout.write("followups: migrate: wrote %s; %s resolved as deleted; run "
                  "`git rebase --continue`\n"
-                 % (", ".join(sorted(changed, key=number_order)) or "no row",
-                    OLD_FILE))
+                 % (", ".join(written) or "no row", OLD_FILE))
     return 0
+
+
+def migrate_rows(run_git, top, base, theirs):
+    """Writes and stages each row the commit adds or changes, except where
+    main's file of it (HEAD) is neither the commit's starting line nor its
+    new one: main changed the row too, or holds another row under the id.
+    Such a clash counts as resolved once the operator has staged the row
+    merged by hand (the staged file is not main's) or the commit's row under
+    a new number (its text after the id is staged in a file HEAD lacks).
+    Returns (the ids written, the clashes left, each with what to do)."""
+    written, clashes, moved = [], [], None
+    for row_id in sorted(theirs, key=number_order):
+        line = theirs[row_id] + "\n"
+        if base.get(row_id, "") + "\n" == line:
+            continue
+        held = head_row(run_git, row_id)
+        if held == line:
+            continue
+        if held is None or (row_id in base and held == base[row_id] + "\n"):
+            with open(os.path.join(top, *row_file(row_id).split("/")), "w",
+                      encoding="utf-8") as f:
+                f.write(line)
+            run_git("add", "--", row_file(row_id))
+            written.append(row_id)
+            continue
+        if row_id in base:
+            if run_git("show", ":" + row_file(row_id)) != held:
+                continue
+            clashes.append(
+                "%s was changed by main too: main has `%s`, the commit has "
+                "`%s`: write the row with both changes into %s and `git add` "
+                "it" % (row_id, held.rstrip("\n"), line.rstrip("\n"),
+                        row_file(row_id)))
+            continue
+        if moved is None:
+            moved = renumbered_rows(run_git)
+        if line.split("\t", 1)[-1] in moved:
+            continue
+        clashes.append(
+            "%s is another row on main (`%s`): the commit's `%s` needs a new "
+            "number: take one with `python3 -I tools/agents/dashboard_lanes.py "
+            "f-number allocate TEXT`, write the row under it as "
+            "docs/plan/followups/F<n>.tsv and `git add` it"
+            % (row_id, held.rstrip("\n"), line.rstrip("\n")))
+    return written, clashes
 
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr, today=None,

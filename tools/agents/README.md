@@ -6165,7 +6165,12 @@ python3 -I tools/agents/followups.py migrate
 in the lane. It writes the rows the stopped commit adds or changes as
 files, resolves the single file as deleted and stages both; then
 `git rebase --continue`. A row the commit drops is kept and named on
-stderr, since land refuses a lost row.
+stderr, since land refuses a lost row. Where main changed a row the commit
+changes too, or holds another row under an id the commit adds, writing
+would lose main's: `migrate` writes the other rows, leaves the single file
+unresolved and prints main's line, the commit's and what to do (stage the
+row merged by hand, or the commit's row under a number from
+`f-number allocate`); then run it again.
 
 A trigger is one of these forms, each optionally followed by a note in
 parentheses (`merged:25.27 (the benchmark note lands)`), or free text:
