@@ -479,11 +479,17 @@ class MigrateTest(unittest.TestCase):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", subject)
 
-    def migrate(self, where=None):
+    def migrate(self, *flags, where=None):
         out, err = io.StringIO(), io.StringIO()
-        code = followups.main(["migrate", "--repo", where or self.repo],
-                              out, err)
+        code = followups.main(
+            ["migrate", "--repo", where or self.repo, *flags], out, err)
         return code, out.getvalue(), err.getvalue()
+
+    def resume(self):
+        """`git rebase --continue`; whether the rebase stopped again."""
+        return subprocess.run(
+            ["git", "-C", self.repo, "-c", "core.editor=true", "rebase",
+             "--continue"], capture_output=True, check=False).returncode != 0
 
     def read_row(self, row_id):
         with open(os.path.join(self.repo, followups.row_file(row_id)),
@@ -537,8 +543,8 @@ class MigrateTest(unittest.TestCase):
 
     def test_the_printed_advice_finishes_the_rebase_with_every_row(self):
         # Main closed F2 and took F4 for a row of its own; the commit edits
-        # F2 and adds its own F4. Following migrate's advice (merge F2 by
-        # hand, give the branch's F4 a new number) and running it again
+        # F2 and adds its own F4. Following migrate's advice (stage F2
+        # merged by hand and say so, give the branch's F4 a new number)
         # finishes the rebase with no row of either side lost.
         main_f2 = row("F2", "y", status="done: main closed it")
         main_f4 = row("F4", "main's own")
@@ -551,21 +557,74 @@ class MigrateTest(unittest.TestCase):
         self.assertIn(main_f2.rstrip("\n"), err)
         self.assertIn(row("F2", "y", status="done: landed").rstrip("\n"),
                       err)
+        self.assertIn("--resolved F2", err)
+        self.assertIn("--renumber F4=", err)
         merged = row("F2", "y", status="done: main closed it; landed")
         write_file(os.path.join(self.repo, followups.row_file("F2")), merged)
         git(self.repo, "add", followups.row_file("F2"))
-        write_file(os.path.join(self.repo, followups.row_file("F9")),
-                   row("F9", "w"))
-        git(self.repo, "add", followups.row_file("F9"))
 
-        code, _, err = self.migrate()
+        code, _, err = self.migrate("--resolved", "F2", "--renumber",
+                                    "F4=F9")
 
         self.assertEqual(0, code, err)
-        git(self.repo, "-c", "core.editor=true", "rebase", "--continue")
+        self.assertFalse(self.resume())
         self.assertFalse(os.path.exists(self.old))
         self.assertEqual(merged, self.read_row("F2"))
         self.assertEqual(main_f4, self.read_row("F4"))
         self.assertEqual(row("F9", "w"), self.read_row("F9"))
+        self.assertEqual(row("F3", "z"), self.read_row("F3"))
+
+    def test_a_row_resolved_as_main_has_it_is_taken(self):
+        # Main's line already holds the branch's change: the resolution is
+        # main's file as it is, which leaves the index equal to HEAD.
+        main_f2 = row("F2", "y", status="done: landed (merged abc)")
+        self.stop(HEADER + row("F1", "x") + main_f2 + row("F3", "z"))
+        self.assertEqual(1, self.migrate()[0])
+
+        code, _, err = self.migrate("--resolved", "F2")
+
+        self.assertEqual(0, code, err)
+        self.assertFalse(self.resume())
+        self.assertEqual(main_f2, self.read_row("F2"))
+        self.assertEqual(row("F4", "w"), self.read_row("F4"))
+
+    def test_a_renumbered_row_takes_a_later_commits_change(self):
+        # The branch adds F6 in one commit and closes it in the next; main
+        # took F6 for a row of its own. After --renumber F6=F9 at the first
+        # stop, the second stop's change goes to F9, never to main's F6.
+        git(self.repo, "checkout", "-q", "work")
+        git(self.repo, "reset", "-q", "--hard", "main")
+        write_file(self.old, HEADER + row("F1", "x") + row("F2", "y")
+                   + row("F3", "z") + row("F6", "branch's"))
+        self.commit("2: add F6")
+        write_file(self.old, HEADER + row("F1", "x") + row("F2", "y")
+                   + row("F3", "z")
+                   + row("F6", "branch's", status="done: closed"))
+        self.commit("3: close F6")
+        main_f6 = row("F6", "main's own")
+        self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
+                  + main_f6)
+        self.assertEqual(1, self.migrate()[0])
+
+        code, _, err = self.migrate("--renumber", "F6=F9")
+
+        self.assertEqual(0, code, err)
+        self.assertTrue(self.resume())
+        code, _, err = self.migrate()
+        self.assertEqual(0, code, err)
+        self.assertFalse(self.resume())
+        self.assertEqual(main_f6, self.read_row("F6"))
+        self.assertEqual(row("F9", "branch's", status="done: closed"),
+                         self.read_row("F9"))
+
+    def test_a_renumber_onto_a_row_main_has_is_refused(self):
+        self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
+                  + row("F4", "main's own"))
+
+        code, _, err = self.migrate("--renumber", "F4=F3")
+
+        self.assertEqual(1, code)
+        self.assertIn("F3", err)
         self.assertEqual(row("F3", "z"), self.read_row("F3"))
 
     def test_a_clash_still_writes_the_rows_that_do_not_clash(self):
@@ -592,7 +651,7 @@ class MigrateTest(unittest.TestCase):
     def test_it_runs_from_a_subdirectory_of_the_lane(self):
         self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z"))
 
-        code, _, err = self.migrate(os.path.join(self.repo, "docs"))
+        code, _, err = self.migrate(where=os.path.join(self.repo, "docs"))
 
         self.assertEqual(0, code, err)
         self.assertEqual(row("F4", "w"), self.read_row("F4"))
