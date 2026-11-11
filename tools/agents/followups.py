@@ -3,7 +3,8 @@
 """Which follow-ups of docs/plan/followups/ have fired.
 
 Usage: followups.py fired [--repo DIR]
-       followups.py migrate [--repo DIR]
+       followups.py migrate [--repo DIR] [--resolved ID]...
+                            [--renumber OLD=NEW]...
 
 `fired` lists, one per line and tab-separated (id, owner, trigger, what),
 the open rows of DIR/docs/plan/followups/ (one file per row, F12.tsv for
@@ -18,9 +19,11 @@ single file as deleted and stages both, so `git rebase --continue` goes on.
 A row the commit drops is kept and named on stderr: land refuses a lost row.
 Where main changed a row the commit changes too, or holds another row under
 an id the commit adds, writing would lose main's: migrate writes the other
-rows, leaves the file unresolved and prints both lines and what to do (merge
-the row by hand, or give the commit's row a new number); run it again once
-those are staged.
+rows, leaves the file unresolved and prints both lines and what to do. The
+operator then states the resolution on a rerun: `--resolved ID` takes row
+ID's staged file as it stands (merged by hand, or main's as it is), and
+`--renumber ID=NEW` moves the commit's row to a new number for the rest of
+the rebase.
 
 A trigger is one of three forms, each optionally followed by a parenthesised
 note, or free text, which never fires:
@@ -504,24 +507,30 @@ def head_row(run_git, row_id):
     return run_git("show", "HEAD:" + row_file(row_id))
 
 
-def renumbered_rows(run_git):
-    """The texts after the id of the row files staged that HEAD does not
-    have: a row the operator wrote under a new number."""
-    added = run_git("diff", "--cached", "--name-only", "--diff-filter=A",
-                    "HEAD", "--", FOLLOWUPS_DIR_PATH + "/").split("\n")
-    return {run_git("show", ":" + path).split("\t", 1)[-1]
-            for path in added if path}
+# Where migrate keeps the renumbers stated so far (`--renumber OLD=NEW`), so
+# a later stop of the same rebase sends OLD's changes to NEW: a file in the
+# rebase's own state directory, which git removes when the rebase ends.
+RENUMBER_STATE = "rebase-merge/followups-renumber"
 
 
-def migrate_command(repo, stdout, stderr):
+def renumbered(rows, renumbers):
+    """{id: line} with each renumbered row under its new id."""
+    out = {}
+    for row_id, line in rows.items():
+        new = renumbers.get(row_id, row_id)
+        out[new] = new + line[len(row_id):]
+    return out
+
+
+def migrate_command(repo, stdout, stderr, resolved=(), renumber=()):
     """Resolves a rebase stopped on OLD_FILE, deleted by main's split (F853)
     and changed by the commit being applied: stage 1 is the file the commit
     started from and stage 3 the commit's own (gitrevisions(7), git-merge(1)
     "HOW CONFLICTS ARE PRESENTED"; in a rebase the commit being replayed is
-    "theirs"). Each row stage 3 adds or changes becomes its file, unless
-    main's file of that row (HEAD) is neither the commit's starting line nor
-    its new one: main changed the row too, or holds another row under the
-    id, and writing would silently lose main's. Then nothing is written."""
+    "theirs"). Each row stage 3 adds or changes becomes its file; a row that
+    clashes with main's is left to the operator, who states the resolution
+    (`resolved`, `renumber`; migrate_rows), and the single file stays
+    unresolved until none is left."""
     try:
         top = subprocess.run(["git", "-C", repo, "rev-parse",
                               "--show-toplevel"], capture_output=True,
@@ -542,18 +551,40 @@ def migrate_command(repo, stdout, stderr):
                      "by main and changed by the branch\n" % OLD_FILE)
         return 1
     try:
-        written, clashes = migrate_rows(run_git, top, base, theirs)
+        state = os.path.join(top, run_git(
+            "rev-parse", "--git-path", RENUMBER_STATE).strip())
+        renumbers = {}
+        if os.path.isfile(state):
+            with open(state, encoding="utf-8") as f:
+                renumbers = json.load(f)
+        for pair in renumber:
+            old, _, new = pair.partition("=")
+            if not (ID_RE.match(old) and ID_RE.match(new)):
+                stderr.write("followups: migrate: --renumber %s is not "
+                             "OLD=NEW, two F<n> ids\n" % pair)
+                return 1
+            if head_row(run_git, new) is not None:
+                stderr.write("followups: migrate: %s is a row on main: take a "
+                             "number from `python3 -I tools/agents/"
+                             "dashboard_lanes.py f-number allocate TEXT`\n"
+                             % new)
+                return 1
+            renumbers[old] = new
+        if renumber and os.path.isdir(os.path.dirname(state)):
+            with open(state, "w", encoding="utf-8") as f:
+                json.dump(renumbers, f)
+        written, clashes = migrate_rows(
+            run_git, top, renumbered(base, renumbers),
+            renumbered(theirs, renumbers), set(resolved))
         if not clashes:
             run_git("rm", "-q", "--", OLD_FILE)
-    except (OSError, subprocess.CalledProcessError) as e:
+    except (OSError, ValueError, subprocess.CalledProcessError) as e:
         why = (getattr(e, "stderr", "") or str(e)).strip()
         stderr.write("followups: migrate: %s; the rows written so far are "
                      "staged, %s is not resolved\n" % (why, OLD_FILE))
         return 1
     if clashes:
         stderr.write("followups: migrate: wrote %s; %s is not resolved:\n%s"
-                     "then run `python3 -I tools/agents/followups.py "
-                     "migrate` again\n"
                      % (", ".join(written) or "no row", OLD_FILE,
                         "".join("- %s\n" % c for c in clashes)))
         return 1
@@ -568,21 +599,22 @@ def migrate_command(repo, stdout, stderr):
     return 0
 
 
-def migrate_rows(run_git, top, base, theirs):
+def migrate_rows(run_git, top, base, theirs, resolved):
     """Writes and stages each row the commit adds or changes, except where
     main's file of it (HEAD) is neither the commit's starting line nor its
     new one: main changed the row too, or holds another row under the id.
-    Such a clash counts as resolved once the operator has staged the row
-    merged by hand (the staged file is not main's) or the commit's row under
-    a new number (its text after the id is staged in a file HEAD lacks).
-    Returns (the ids written, the clashes left, each with what to do)."""
-    written, clashes, moved = [], [], None
+    Such a clash ends only by the operator's word: `--resolved ID` takes the
+    row's staged file as it stands (merged by hand, or main's as it is), and
+    `--renumber ID=NEW` moves the commit's row to a new number. Returns
+    (the ids written, the clashes left, each with what to do)."""
+    rerun = "python3 -I tools/agents/followups.py migrate"
+    written, clashes = [], []
     for row_id in sorted(theirs, key=number_order):
         line = theirs[row_id] + "\n"
         if base.get(row_id, "") + "\n" == line:
             continue
         held = head_row(run_git, row_id)
-        if held == line:
+        if held == line or row_id in resolved:
             continue
         if held is None or (row_id in base and held == base[row_id] + "\n"):
             with open(os.path.join(top, *row_file(row_id).split("/")), "w",
@@ -590,26 +622,21 @@ def migrate_rows(run_git, top, base, theirs):
                 f.write(line)
             run_git("add", "--", row_file(row_id))
             written.append(row_id)
-            continue
-        if row_id in base:
-            if run_git("show", ":" + row_file(row_id)) != held:
-                continue
+        elif row_id in base:
             clashes.append(
                 "%s was changed by main too: main has `%s`, the commit has "
-                "`%s`: write the row with both changes into %s and `git add` "
-                "it" % (row_id, held.rstrip("\n"), line.rstrip("\n"),
-                        row_file(row_id)))
-            continue
-        if moved is None:
-            moved = renumbered_rows(run_git)
-        if line.split("\t", 1)[-1] in moved:
-            continue
-        clashes.append(
-            "%s is another row on main (`%s`): the commit's `%s` needs a new "
-            "number: take one with `python3 -I tools/agents/dashboard_lanes.py "
-            "f-number allocate TEXT`, write the row under it as "
-            "docs/plan/followups/F<n>.tsv and `git add` it"
-            % (row_id, held.rstrip("\n"), line.rstrip("\n")))
+                "`%s`: stage %s holding both changes (or main's as it is), "
+                "then `%s --resolved %s`" % (
+                    row_id, held.rstrip("\n"), line.rstrip("\n"),
+                    row_file(row_id), rerun, row_id))
+        else:
+            clashes.append(
+                "%s is another row on main (`%s`): the commit's `%s` needs a "
+                "new number: take one with `python3 -I tools/agents/"
+                "dashboard_lanes.py f-number allocate TEXT`, then `%s "
+                "--renumber %s=F<n>`" % (
+                    row_id, held.rstrip("\n"), line.rstrip("\n"), rerun,
+                    row_id))
     return written, clashes
 
 
@@ -629,13 +656,21 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, today=None,
     migrate_parser.add_argument(
         "--repo", default=os.getcwd(),
         help="the lane where the rebase stopped (default: here)")
+    migrate_parser.add_argument(
+        "--resolved", action="append", default=[], metavar="ID",
+        help="take row ID's staged file as the resolution of its clash")
+    migrate_parser.add_argument(
+        "--renumber", action="append", default=[], metavar="OLD=NEW",
+        help="move the commit's row OLD, which clashes with main's, to NEW "
+        "for the rest of the rebase")
     try:
         with contextlib.redirect_stderr(stderr):
             args = parser.parse_args(argv)
     except SystemExit as e:
         return e.code
     if args.command == "migrate":
-        return migrate_command(args.repo, stdout, stderr)
+        return migrate_command(args.repo, stdout, stderr, args.resolved,
+                               args.renumber)
     return fired_command(args.repo, stdout, stderr,
                          today or datetime.date.today(), run)
 
