@@ -1487,7 +1487,7 @@ holds a record until a time and is set by no caller yet.
   is the length over which its `reserve` shrinks to nothing.
 - A job with no `--cost-rate` is costed by an estimate, not zero
   (`cost_estimate`): the points of the median run of the last day among the
-  foreman jobs the job's coordinator launched (`--coordinator`; foreman
+  foreman jobs launched for the job's coordinator (`--coordinator`; foreman
   records it in each run's `tokens.json`, and a coordinator's own turns write
   none, so a turn is priced at the median of its jobs), or of the pool where
   it has none (`pool_draws` over

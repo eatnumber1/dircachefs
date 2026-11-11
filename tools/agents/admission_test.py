@@ -149,6 +149,24 @@ def draw(pool, end_hours_ago, hours, tokens, coordinator=None):
     return record
 
 
+def write_run(root, name, tokens, ended_hours_ago, coordinator):
+    """A foreman run directory whose tokens.json drew `tokens` from the
+    Claude pool and names `coordinator` (pool_draws reads it)."""
+    directory = os.path.join(root, name)
+    os.makedirs(directory)
+    path = os.path.join(directory, "tokens.json")
+    body = {"sessions": [{
+        "role": "single", "name": "worker", "model": "claude-opus-5-5",
+        "cost_usd": 1.0, "cache_creation_tokens": 0, "duration_s": 60,
+        "usage": {"total_tokens": tokens, "cache_read_tokens": 0}}]}
+    if coordinator is not None:
+        body["coordinator"] = coordinator
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(body, f)
+    when = (NOW - datetime.timedelta(hours=ended_hours_ago)).timestamp()
+    os.utime(path, (when, when))
+
+
 class CostEstimateTest(unittest.TestCase):
     """A job's cost rate is an estimate from what the pool's runs drew
     (pool_draws) against how far its meter rose (Main, 2026-11-08: Gemini
@@ -233,6 +251,31 @@ class CostEstimateTest(unittest.TestCase):
 
         self.assertFalse(decision.admitted)
         self.assertIn("estimated", decision.reason)
+
+    # A pool at 90 of 95 with 48 hours left: about 0.10 points an hour of
+    # budget. It rose 10 points over the day, none in the last six hours.
+    # Gray's three runs drew 10,000 tokens each, four others 5M each.
+    LOW_BUDGET = [reading("Claude week", 20, 80.0),
+                  reading("Claude week", 10, 90.0),
+                  reading("Claude week", 0, 90.0)]
+
+    def mixed_draws(self):
+        return ([draw("Claude week", 15 + i, 0.1, 10000, "gray")
+                 for i in range(3)] +
+                [draw("Claude week", 11 + i, 1.0, 5000000)
+                 for i in range(4)])
+
+    def test_admit_prices_the_job_from_its_coordinators_runs(self):
+        # Gray's median (10,000 tokens) fits; the pool's (5M) does not.
+        job = {"priority": 3, "cost_rate": None, "draws": self.mixed_draws()}
+
+        gray = admission.admit(weekly(), self.LOW_BUDGET,
+                               dict(job, coordinator="Gray"), [], [], NOW)
+        anyone = admission.admit(weekly(), self.LOW_BUDGET, job, [], [], NOW)
+
+        self.assertTrue(gray.admitted, gray.reason)
+        self.assertFalse(anyone.admitted)
+        self.assertIn("estimated", anyone.reason)
 
     def test_a_given_cost_rate_is_not_estimated(self):
         pool = weekly("Gemini week")
@@ -484,6 +527,39 @@ class PriorityClassTest(unittest.TestCase):
                 admission.read_classes(path)
             with self.assertRaises(admission.InputError):
                 admission.read_classes(os.path.join(tmp, "missing.toml"))
+
+    def test_main_prices_the_job_from_the_named_coordinators_runs(self):
+        # Through main and --runs: tokens.json files that name their
+        # coordinator. Gray (class 1) has small runs and is admitted; Knuth
+        # (class 1) has none, so the job is priced at the pool's median and
+        # refused (Main, 2026-11-11 12:47 PST).
+        with tempfile.TemporaryDirectory() as tmp:
+            pools = os.path.join(tmp, "pools.toml")
+            history = os.path.join(tmp, "history.json")
+            runs = os.path.join(tmp, "runs")
+            with open(pools, "w", encoding="utf-8") as out:
+                out.write('[[pool]]\nname = "Claude week"\n'
+                          'kind = "weekly"\ntarget = 95\n'
+                          'providers = ["claude"]\n')
+            with open(history, "w", encoding="utf-8") as out:
+                json.dump(CostEstimateTest.LOW_BUDGET, out)
+            for i in range(3):
+                write_run(runs, "gray-%d" % i, 10000, 15 + i, "gray")
+            for i in range(4):
+                write_run(runs, "big-%d" % i, 5000000, 11 + i, None)
+            argv = ["check", "--model", "claude", "--priority", "3",
+                    "--pools", pools, "--history", history, "--runs", runs,
+                    "--availability", os.path.join(tmp, "marks.json"),
+                    "--now", "2026-11-04T12:00:00Z"]
+
+            gray = io.StringIO()
+            knuth = io.StringIO()
+            self.assertEqual(admission.main(
+                argv + ["--coordinator", "Gray"], io.StringIO(), gray), 0,
+                gray.getvalue())
+            self.assertEqual(admission.main(
+                argv + ["--coordinator", "Knuth"], io.StringIO(), knuth), 1)
+            self.assertIn("estimated", knuth.getvalue())
 
     def test_main_judges_the_named_coordinator_by_its_class(self):
         with tempfile.TemporaryDirectory() as tmp:
