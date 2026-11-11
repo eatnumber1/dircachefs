@@ -462,7 +462,7 @@ class MigrateTest(unittest.TestCase):
                    + row("F2", "y", status="done: landed") + row("F4", "w"))
         self.commit("2: rows")
 
-    def stop(self, main_rows):
+    def stop(self, main_rows, backend="--merge"):
         """main splits the single file into `main_rows` (a header, then
         rows), and the branch's rebase onto it stops on the file."""
         git(self.repo, "checkout", "-q", "main")
@@ -471,8 +471,9 @@ class MigrateTest(unittest.TestCase):
                    main_rows)
         self.commit("3: the split")
         git(self.repo, "checkout", "-q", "work")
-        stopped = subprocess.run(["git", "-C", self.repo, "rebase", "main"],
-                                 capture_output=True, check=False)
+        stopped = subprocess.run(
+            ["git", "-C", self.repo, "rebase", backend, "main"],
+            capture_output=True, check=False)
         self.assertNotEqual(0, stopped.returncode)
 
     def commit(self, subject):
@@ -616,6 +617,63 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(main_f6, self.read_row("F6"))
         self.assertEqual(row("F9", "branch's", status="done: closed"),
                          self.read_row("F9"))
+
+    def branch_adds(self, *rows):
+        """The branch is one commit on main's first that adds `rows`."""
+        git(self.repo, "reset", "-q", "--hard", "main")
+        write_file(self.old, HEADER + row("F1", "x") + row("F2", "y")
+                   + row("F3", "z") + "".join(rows))
+        self.commit("2: add rows")
+
+    def test_resolved_on_a_row_that_does_not_clash_is_refused(self):
+        # Naming F4, which only needs writing, would skip it and lose it.
+        self.stop(HEADER + row("F1", "x")
+                  + row("F2", "y", status="done: main closed it")
+                  + row("F3", "z"))
+
+        code, _, err = self.migrate("--resolved", "F2", "--resolved", "F4")
+
+        self.assertEqual(1, code)
+        self.assertIn("F4", err)
+        self.assertTrue(os.path.exists(self.old))
+        self.assertFalse(os.path.exists(os.path.join(
+            self.repo, followups.row_file("F4"))))
+
+    def test_two_renumbers_onto_one_number_are_refused(self):
+        self.branch_adds(row("F6", "six"), row("F7", "seven"))
+        self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
+                  + row("F6", "main's six") + row("F7", "main's seven"))
+
+        code, _, err = self.migrate("--renumber", "F6=F9", "--renumber",
+                                    "F7=F9")
+
+        self.assertEqual(1, code)
+        self.assertIn("F9", err)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.repo, followups.row_file("F9"))))
+
+    def test_a_renumber_onto_a_row_of_the_commit_is_refused(self):
+        self.branch_adds(row("F6", "six"), row("F7", "seven"))
+        self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
+                  + row("F6", "main's six"))
+
+        code, _, err = self.migrate("--renumber", "F6=F7")
+
+        self.assertEqual(1, code)
+        self.assertIn("F7", err)
+
+    def test_a_renumber_where_no_merge_rebase_keeps_it_is_refused(self):
+        # `git rebase --apply` keeps no rebase-merge/ directory, so a later
+        # stop would not know the renumber.
+        self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
+                  + row("F4", "main's own"), backend="--apply")
+
+        code, _, err = self.migrate("--renumber", "F4=F9")
+
+        self.assertEqual(1, code)
+        self.assertIn("rebase-merge", err)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.repo, followups.row_file("F9"))))
 
     def test_a_renumber_onto_a_row_main_has_is_refused(self):
         self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
