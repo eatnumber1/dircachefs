@@ -1603,13 +1603,14 @@ change on either side, is a small delta read, not a carry. The carry also
 needs the merge of main's change into the reviewed commit to be the branch's
 tree (`git merge-tree`). A ledger row edit is part of the delta: rows added
 commute, a changed row needs its neighbours alone. Not carried: a delta that
-differs, a source that does not pass, a later round of any role that did not
-pass, a record that cannot be read as one, and a record without a
-`delta_id` (those written before F738). `show` prints the row the carry used,
-so a wrong row is visible, and judge's refusal ends with the reasons the
-carries were refused. So far `judge` and `show` use this rule; land's regate
-(the re-check land does itself) still carries by patch-id until slice 2 moves
-it onto the same rule.
+differs, a source that does not pass, a role whose last round on any tree of
+the delta did not pass (the rounds of a role on a tree are ordered by their
+round number, never by a date), a record that cannot be read as one, and a
+record without a `delta_id` (those written before F738). `show` prints the
+row the carry used, so a wrong row is visible, and judge's refusal ends with
+the reasons the carries were refused. So far `judge` and `show` use this
+rule; land's regate (the re-check land does itself) still carries by
+patch-id until slice 2 moves it onto the same rule.
 
 A commit after the review makes a new tree, which has no record: the
 verdict is void, as the pre-merge record is. A rebase onto a moved main

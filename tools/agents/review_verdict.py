@@ -468,15 +468,12 @@ def delta_records(directory, delta):
 
 
 def delta_sources(records):
-    """The (commit, base, date) of `records`, newest first, one per
-    commit."""
+    """The (commit, base) of `records`, one per commit, in the order of the
+    commit ids: no clock orders the sources, so none picks one."""
     found = {}
     for entry in records:
-        key = entry.get("commit")
-        known = found.get(key)
-        if known is None or entry["date"] > known[2]:
-            found[key] = (key, entry.get("base"), entry["date"])
-    return sorted(found.values(), key=lambda source: source[2], reverse=True)
+        found.setdefault(entry.get("commit"), entry.get("base"))
+    return sorted(found.items(), key=lambda source: str(source[0]))
 
 
 def reproduces(repo, base, new_base, source, commit):
@@ -507,23 +504,27 @@ def carry_from(repo, directory, commit, main, seen):
                                     len(unreadable), RECORD_DIR,
                                     premerge.NO_ANSWER,
                                     ", ".join(sorted(unreadable)[:5])))
-    # The newest round of a role that did not pass, later than a source,
-    # ends it: the delta was read again and found wanting.
-    newest = {}
+    # A role whose last round on a tree did not pass (rounds are ordered by
+    # their number on a tree, never by a date: the dates have one-second
+    # resolution and the clocks of the hosts differ) means the delta was
+    # read again and found wanting: no source carries past it.
+    last = {}
     for entry in records:
-        role = entry.get("role")
-        if role not in newest or entry["date"] > newest[role][0]:
-            newest[role] = (entry["date"], entry.get("verdict"))
-    failed = max((found for found in newest.values()
-                  if found[1] not in PASSING), default=None)
+        key = (entry.get("tree"), entry.get("role"))
+        if key not in last or entry["round"] > last[key]["round"]:
+            last[key] = entry
+    failed = min((entry for entry in last.values()
+                  if entry.get("verdict") not in PASSING),
+                 key=lambda entry: (entry["tree"], entry["role"]),
+                 default=None)
     reasons = []
-    for source, base, date in delta_sources(records):
+    for source, base in delta_sources(records):
         if source in seen or base is None or source == commit:
             continue
         label = (source or "?")[:12]
-        if failed is not None and date <= failed[0]:
+        if failed is not None:
             reasons.append("a later round of the delta was %s, after %s" %
-                           (failed[1], label))
+                           (failed["verdict"], label))
             continue
         if resolve(repo, source, "commit") is None or resolve(
                 repo, base, "commit") is None:
