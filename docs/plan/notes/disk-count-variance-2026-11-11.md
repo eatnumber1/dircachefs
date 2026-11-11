@@ -1,10 +1,9 @@
 # Disk-count variance: mixed ACE on ext4
 
 Researched by: openai/gpt-6.1-sol (GPT-6.1 Sol)
-Fact-checked by: pending Gemini-family reviewer; NOT performed in this job.
+Fact-checked by: pending Gemini-family reviewer.
 
-Status: investigation, not a fix or permission to unblock. Independent
-other-family fact-check is required before landing. This job forbids delegation.
+Status: investigation, not a fix or permission to unblock.
 No production code, test pin, budget or tolerance is changed by this note.
 
 ## Question and result
@@ -16,6 +15,19 @@ the read-request ceiling is 752. Source:
 The supplied incident reports 18030592 bytes and 756 requests on 2026-11-11.
 UNVERIFIED here: the incident's original presubmit capture was not supplied or
 read in this lane; these incident values come from the job brief.
+
+Main already sits at 751 reads, above the recorded observation range in
+`io_budgets.txt`'s `dcfs_reads 752   # observed 746..749`, and at 18001920
+bytes, the top of its recorded byte range. The unmodified lane runs below
+measure that baseline; they do not show a new regression against main.
+Source: `test/qemu/guest/io_budgets.txt:fault_ace_mixed_test_ext4` and the
+[preserved evidence](disk-count-variance-2026-11-11-evidence.md#cost-lines).
+
+COMPUTED: 26.17c's request headroom is 752 + ceil(752 * 2 / 100) = 768.
+The incident's 756 requests fit that headroom; only its exact read-byte
+budget failed among these two counters. Byte counts receive no headroom:
+`test/qemu/guest/strace_lib.sh:strace_budget_compare` and
+`test/qemu/guest/strace_lib.sh:COST_DISK_COUNT_HEADROOM_KINDS`.
 
 COMPUTED: incident minus ceiling = 18030592 - 18014208 = 16384 bytes.
 COMPUTED: 16384 / 4096 = four pages above the ceiling.
@@ -64,18 +76,21 @@ floating patch policy are documented in
 
 All tests below ran through the gate and QEMU, with the literal target
 `//test/qemu:fault_ace_mixed_test_ext4`, `--nocache_test_results`,
-`--test_output=errors`, and shell redirection at test time to the named
-`.review/` log. No coverage or sanitizer configuration was used. Repetitions
+`--test_output=errors`, and shell redirection at test time to lane-local
+logs. No coverage or sanitizer configuration was used. Repetitions
 used `--runs_per_test=3`; these were executed runs, not cached results.
 
 The common command prefix was
 `python3 -I tools/agents/bazel_gate.py bazel test`, with
 `--config=agent --nocache_test_results --test_output=errors`, after changing
-to this lane. Logs below are lane-local evidence, not committed output excerpts.
+to this lane. The [committed evidence](disk-count-variance-2026-11-11-evidence.md)
+preserves the surviving COST lines and the differing device snapshots verbatim.
 Successful errors-only Bazel output does not include COST: the first four
 counts were read using the Read/Grep tools from their Bazel test logs before
-later invocations replaced them. Instrumented runs additionally captured
-serial output directly under `.review/` while the test ran.
+later invocations replaced them. Their COST lines are now unavailable, so
+those four measurements remain UNVERIFIED against a durable capture; they
+are not reconstructed here. Instrumented runs additionally captured serial
+output while the test ran. The restored run's test log still survives.
 
 Temporary instrumentation, removed after the experiments:
 
@@ -83,32 +98,37 @@ Temporary instrumentation, removed after the experiments:
   each sequence, after each event, and after the final oracle and daemon kill.
 - `test/qemu/scripts/run-qemu.sh`: its existing `LOG` assignment was optionally
   replaced by `$DCFS_INVESTIGATION_LOG_DIR/serial-$$.log`. The environment
-  variable named this lane's `.review/` directory. This only preserved the
+  variable named a lane-local log directory. This only preserved the
   runner's existing serial capture outside Bazel's mutable testlog directory.
 - Instrumented runs used `--test_strategy=standalone`. An initial attempt
   using `--test_strategy=local` did not run a test: Bazel reported that the
-  available strategies were `exclusive` and `standalone`. That attempt is in
-  `.review/disk-count-device-baseline.log`; the corrected invocation's capture
-  is `.review/disk-count-device-baseline-standalone.log`.
+  available strategies were `exclusive` and `standalone`. That attempt ran
+  no tests and is not counted below.
 
 These are measurement summaries, not verbatim command output:
 
-| Experiment / Bazel capture under `.review/` | Runs | dcfs read bytes | dcfs reads | Outcome |
+| Experiment | Runs | dcfs read bytes | dcfs reads | Outcome |
 |---|---:|---:|---:|---|
-| `disk-count-baseline-1.log` | 1 | 18001920 | 751 | pass |
-| `disk-count-baseline-2-4.log` | 3 | 18001920 each | 751 each | pass |
-| `disk-count-device-baseline-standalone.log` | 3 | 18001920 each | 751 each | pass |
-| `disk-count-readahead-zero.log` | 3 | 18001920 each | 751 each | pass |
-| `disk-count-cache-sync.log` | 3 | 19005440 / 18997248 / 19005440 | 801 / 799 / 801 | bodies pass; budgets fail |
-| `disk-count-restored.log` (all diagnostic edits removed) | 1 | 18001920 | 751 | pass |
+| Unmodified baseline, first run (COST capture unavailable) | 1 | 18001920 | 751 | pass |
+| Unmodified baseline, repetitions (COST captures unavailable) | 3 | 18001920 each | 751 each | pass |
+| Instrumented baseline | 3 | 18001920 each | 751 each | pass |
+| Readahead off, instrumented | 3 | 18001920 each | 751 each | pass |
+| Cache sync, instrumented | 3 | 19005440 / 18997248 / 19005440 | 801 / 799 / 801 | bodies pass; budgets fail |
+| Restored (all diagnostic edits removed) | 1 | 18001920 | 751 | pass |
 
-The order of the last row is serial captures `serial-9611.log`,
+The order of the cache-sync row is serial captures `serial-9611.log`,
 `serial-9613.log`, `serial-9804.log`, not Bazel run-number order.
 Baseline serial captures are `serial-4561.log`, `serial-4564.log`,
 `serial-4754.log`; zero-readahead captures are `serial-7118.log`,
-`serial-7119.log`, `serial-7311.log`, all under `.review/`.
+`serial-7119.log`, `serial-7311.log`; their excerpts are committed beside this
+note.
 
-### Readahead: not the observed dcfs difference in this experiment
+COMPUTED: the table totals 1 + 3 + 3 + 3 + 3 + 1 = 14 runs: five
+unmodified, three instrumented baseline, three with readahead off, and three
+with cache sync. Eleven omits the cache-sync runs; the retained evidence
+supports all three instrumented groups, so they cannot be collapsed into one.
+
+### Readahead off did not change dcfs's count
 
 One change relative to the instrumented baseline: after `fd_setup`, before
 remounting, write zero to `queue/read_ahead_kb` for loop and dm devices. The
@@ -179,7 +199,10 @@ count. Retaining dirty pages is part of the test state, not noise to ignore.
 
 ## Proposed pins and next discriminating run
 
-1. **Replace the deciding meter, not its tolerance.** Count read/write syscall
+1. **Implement the already-decided syscall meter, not new tolerance.**
+   [26.41 (6)](../phases/26-bumpers.md#2641-performance-bumpers-that-do-not-move-with-load-russ-2026-10-17)
+   already requires replacing disk budgets with syscall-layer counts and then
+   removing interim headroom. For that implementation, count read/write syscall
    attempts and returned bytes, separately for backing files, database, WAL,
    and WAL index; keep block I/O as diagnostic context. Trace all daemon
    threads and restarts, maintain descriptor identity through open/close/dup,
@@ -190,8 +213,24 @@ count. Retaining dirty pages is part of the test state, not noise to ignore.
    rather than adding a production counter. Syscall counts eliminate physical
    page residency/readahead as direct inputs; they do NOT by themselves prove
    deterministic SQLite work under concurrent requests or recovery states.
-2. **Next run: unmodified workload plus attribution, not another aggregate
-   sample.** Keep the per-event device snapshots. Capture read/pread/readv
+2. **Extend existing write attribution to reads; do not build a parallel
+   attribution system.** `test/qemu/cost_report.cc:Run` already invokes
+   `/bin/cost_attribution` when installed, reads its ledger, and reconciles
+   attributed writes against the cgroup write bytes. The build's
+   `cost_bpf_bio_queue` and `cost_bpf_file_open` artifacts come from
+   `test/qemu/cost_bpf.c:on_bio_queue` and
+   `test/qemu/cost_bpf.c:on_file_open`. The former currently filters out reads
+   and uses ext4 write-completion identity for per-inode attribution; the
+   latter classifies WAL-index files. `test/qemu/cost_attribution.h:Attribution`
+   already carries raw bytes, excluded bytes and a device/inode/generation
+   ledger, keeping shared metadata in the raw total. Extend this machinery
+   with read operation identity and read-side file/page ownership, preserving
+   reconciliation and explicit unmatched metadata rather than applying the
+   write-only ext4 ownership assumption to reads. Verify guest patch-level
+   kernel source before choosing the read probes.
+
+   Next run: unmodified workload plus that extension, not another aggregate
+   sample. Keep the per-event device snapshots. Capture read/pread/readv
    entry/exit with fd-to-file identity, offsets and lengths, and kernel
    page-cache insertion/eviction plus block submission identity. Reconcile
    every selected-device cgroup read byte, including metadata and readahead;

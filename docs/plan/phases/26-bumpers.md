@@ -1396,7 +1396,8 @@ proposal"):
    against 752, CI run 39157612253, pinned in 25.28b from too narrow a
    sample). The full run 9d6468d3 that went red was this budget; its test
    body passed. Part of 26.43 (the load-agnostic-to-zero step, which owns the
-   rest of the load-sensitivity work).
+   rest of the load-sensitivity work); see the
+   [mixed ACE disk-count investigation](../notes/disk-count-variance-2026-11-11.md).
 
 **Investigation first:** from `docs/plan/log.md`, the phase files, git
 history and CI history, every regression or finding the CPU, I/O,
