@@ -445,7 +445,7 @@ class MigrateTest(unittest.TestCase):
     """`followups.py migrate`, run where a rebase stopped on the single
     docs/plan/followups.tsv that main split into one file per row (F853),
     writes the commit's added and changed rows as files and resolves the
-    file as deleted."""
+    file as deleted, unless main changed a row the commit changes too."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -461,21 +461,28 @@ class MigrateTest(unittest.TestCase):
         write_file(self.old, HEADER + row("F1", "x")
                    + row("F2", "y", status="done: landed") + row("F4", "w"))
         self.commit("2: rows")
+
+    def stop(self, main_rows):
+        """main splits the single file into `main_rows` (a header, then
+        rows), and the branch's rebase onto it stops on the file."""
         git(self.repo, "checkout", "-q", "main")
         git(self.repo, "rm", "-q", followups.OLD_FILE)
         write_rows(os.path.join(self.repo, *followups.FOLLOWUPS_DIR),
-                   HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
-                   + row("F5", "v"))
+                   main_rows)
         self.commit("3: the split")
         git(self.repo, "checkout", "-q", "work")
+        stopped = subprocess.run(["git", "-C", self.repo, "rebase", "main"],
+                                 capture_output=True, check=False)
+        self.assertNotEqual(0, stopped.returncode)
 
     def commit(self, subject):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", subject)
 
-    def migrate(self):
+    def migrate(self, where=None):
         out, err = io.StringIO(), io.StringIO()
-        code = followups.main(["migrate", "--repo", self.repo], out, err)
+        code = followups.main(["migrate", "--repo", where or self.repo],
+                              out, err)
         return code, out.getvalue(), err.getvalue()
 
     def read_row(self, row_id):
@@ -484,9 +491,8 @@ class MigrateTest(unittest.TestCase):
             return f.read()
 
     def test_a_stopped_rebase_continues_with_the_rows_as_files(self):
-        stopped = subprocess.run(["git", "-C", self.repo, "rebase", "main"],
-                                 capture_output=True, check=False)
-        self.assertNotEqual(0, stopped.returncode)
+        self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
+                  + row("F5", "v"))
 
         code, out, err = self.migrate()
 
@@ -502,6 +508,52 @@ class MigrateTest(unittest.TestCase):
         # A row the commit dropped is kept: land refuses a lost row.
         self.assertEqual(row("F3", "z"), self.read_row("F3"))
         self.assertEqual(row("F5", "v"), self.read_row("F5"))
+
+    def test_a_row_main_changed_too_is_refused_and_nothing_written(self):
+        # Main closed F2 while the branch edited it: writing the branch's
+        # line would silently undo main's close.
+        main_f2 = row("F2", "y", status="done: main closed it")
+        self.stop(HEADER + row("F1", "x") + main_f2 + row("F3", "z"))
+
+        code, _, err = self.migrate()
+
+        self.assertEqual(1, code)
+        self.assertIn("F2", err)
+        self.assertEqual(main_f2, self.read_row("F2"))
+        self.assertFalse(os.path.exists(os.path.join(
+            self.repo, followups.row_file("F4"))))
+        self.assertTrue(os.path.exists(self.old))
+
+    def test_a_new_row_whose_id_main_has_is_refused(self):
+        # Main took F4 for a row of its own: the branch's F4 is another row.
+        main_f4 = row("F4", "main's own")
+        self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
+                  + main_f4)
+
+        code, _, err = self.migrate()
+
+        self.assertEqual(1, code)
+        self.assertIn("F4", err)
+        self.assertIn("f-number allocate", err)
+        self.assertEqual(main_f4, self.read_row("F4"))
+
+    def test_a_row_main_already_holds_as_the_commit_has_it_is_fine(self):
+        self.stop(HEADER + row("F1", "x")
+                  + row("F2", "y", status="done: landed") + row("F3", "z"))
+
+        code, _, err = self.migrate()
+
+        self.assertEqual(0, code, err)
+        git(self.repo, "-c", "core.editor=true", "rebase", "--continue")
+        self.assertEqual(row("F4", "w"), self.read_row("F4"))
+
+    def test_it_runs_from_a_subdirectory_of_the_lane(self):
+        self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z"))
+
+        code, _, err = self.migrate(os.path.join(self.repo, "docs"))
+
+        self.assertEqual(0, code, err)
+        self.assertEqual(row("F4", "w"), self.read_row("F4"))
 
     def test_nothing_stopped_on_the_single_file_is_an_error(self):
         code, _, err = self.migrate()

@@ -1529,6 +1529,24 @@ class MechanicalCarryTest(Repo):
 
         self.assertIsNone(self.carried()[0])
 
+    def test_a_row_added_is_carried_past_main_editing_a_row_near_it(self):
+        # Main closes the row two above the branch's added row, inside the
+        # added hunk's context window: rows added to a ledger commute with
+        # it anyway, so the carry holds (the pure-add skip in delta_carry).
+        git(self.repo, "checkout", "-q", "main")
+        self.ledger_edit(self.ROWS)
+        git(self.repo, "checkout", "-q", "-B", "work")
+        self.reviewed = self.ledger_edit(
+            self.ROWS + ["F22\t2026-11-08\tx\ty\tz\topen\n"])
+        self.old_tree = self.tree_of(self.reviewed)
+        git(self.repo, "checkout", "-q", "main")
+        rows = list(self.ROWS)
+        rows[-2] = rows[-2].replace("open", "done")
+        self.ledger_edit(rows)
+        git(self.repo, "checkout", "-q", "work")
+
+        self.assertIsNone(self.carried()[0])
+
     def test_a_later_style_fix_stops_the_carry_from_an_older_pass(self):
         # Hamming's Opus round (msg 632): A passed both roles, a rebase B
         # got a style FIX, main moved again: A must not carry past it.
