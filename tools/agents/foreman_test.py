@@ -2370,6 +2370,13 @@ else:
         self.assertEqual(tokens["total"]["total_tokens"], 2 * 2200 + 2 * 1100)
         self.assertEqual(tokens["total"]["input_tokens"], 2 * 2000 + 2 * 1000)
 
+    def test_tokens_json_names_the_coordinator_of_the_run(self):
+        # run_foreman's own environ, not the process's: admission prices a
+        # job from its coordinator's runs (F858; Main, 2026-11-11).
+        self.assertEqual(self._run(env={"DCFS_COORDINATOR": "gray"}), 0)
+
+        self.assertEqual(self._tokens()["coordinator"], "gray")
+
     def test_summary_has_token_table(self):
         self.assertEqual(self._run(), 0)
         with open(

@@ -5138,8 +5138,7 @@ def run_foreman(
         with open(os.path.join(out_dir, "usage.after"), "w",
                   encoding="utf-8") as f:
             f.write(ua)
-        tokens = build_tokens(sessions, context,
-                              run_coordinator(os.environ))
+        tokens = build_tokens(sessions, context, run_coordinator(environ))
         with open(
             os.path.join(out_dir, "tokens.json"), "w", encoding="utf-8"
         ) as f:
