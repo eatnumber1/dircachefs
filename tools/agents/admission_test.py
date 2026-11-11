@@ -429,7 +429,9 @@ class PriorityClassTest(unittest.TestCase):
         self.assertEqual(table["knuth"], 1)
         self.assertEqual(table["hopper"], 2)
         self.assertEqual(table["erlang"], 3)
-        self.assertEqual(table["hamming"], 3)
+        # Main, 2026-11-10 21:47 PST: the review-and-land queue serves
+        # class-1 lands, and as class 3 its turns were deferred between GATEs.
+        self.assertEqual(table["hamming"], 1)
 
     def test_a_table_that_cannot_be_read_is_no_answer(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -458,7 +460,7 @@ class PriorityClassTest(unittest.TestCase):
                     "--now", "2026-11-04T12:00:00Z", "--cost-rate", "5",
                     "--deciding"]
             for coordinator, status in (("Knuth", 0), ("Hopper", 1),
-                                        ("Hamming", 1), ("Nobody", 1)):
+                                        ("Erlang", 1), ("Nobody", 1)):
                 refused = io.StringIO()
                 self.assertEqual(
                     admission.main(

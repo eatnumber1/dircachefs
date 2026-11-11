@@ -73,13 +73,14 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(result, [(late, "tried"), (early, "waits")])
 
     def test_a_launch_has_the_class_it_inherited_from_its_sender(self):
-        # Hamming's (class 3) review for Gray's GATE runs as Gray (Main,
-        # 2026-11-10, msg 272); the record keeps the name it inherited.
-        environ = {"DCFS_DISPATCHER_STATE": "/s/foreman-26.session.json",
+        # A class-3 coordinator's (Erlang's) launch for Gray's GATE runs as
+        # Gray (Main, 2026-11-10, msg 272); the record keeps the name it
+        # inherited. The other launch is class 3 and inherits nothing.
+        environ = {"DCFS_DISPATCHER_STATE": "/s/foreman-20.session.json",
                    "DCFS_COORDINATOR": "gray", "PATH": "/bin"}
         late = self.defer(at=NOW + 5, environ=environ)
         early = self.defer(at=NOW, environ={
-            "DCFS_DISPATCHER_STATE": "/s/foreman-20.session.json"})
+            "DCFS_DISPATCHER_STATE": "/s/foreman-11.session.json"})
 
         (rec,) = [r for r in deferred_launch.load(self.dir)
                   if r["id"] == late]
@@ -88,10 +89,10 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(self.sweep(),
                          [(late, "tried"), (early, "waits")])
 
-    def test_a_launch_of_hamming_with_nothing_inherited_is_class_3(self):
+    def test_a_launch_of_hamming_with_nothing_inherited_is_class_1(self):
         self.assertEqual(deferred_launch.launcher_class(
             {"env": {"DCFS_DISPATCHER_STATE":
-                     "/s/foreman-26.session.json"}}), 3)
+                     "/s/foreman-26.session.json"}}), 1)
 
     def test_the_class_of_a_launch_is_its_launchers(self):
         for state, want in (("foreman-13", 1), ("foreman-5", 2),
