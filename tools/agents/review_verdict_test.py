@@ -1532,7 +1532,7 @@ class MechanicalCarryTest(Repo):
     def test_a_row_added_is_carried_past_main_editing_a_row_near_it(self):
         # Main closes the row two above the branch's added row, inside the
         # added hunk's context window: rows added to a ledger commute with
-        # it anyway, so the carry holds (the pure-add skip in delta_carry).
+        # it anyway, so the carry holds (the pure-add skip in independence).
         git(self.repo, "checkout", "-q", "main")
         self.ledger_edit(self.ROWS)
         git(self.repo, "checkout", "-q", "-B", "work")

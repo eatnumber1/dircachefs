@@ -509,7 +509,7 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(row("F3", "z"), self.read_row("F3"))
         self.assertEqual(row("F5", "v"), self.read_row("F5"))
 
-    def test_a_row_main_changed_too_is_refused_and_nothing_written(self):
+    def test_a_row_main_changed_too_is_left_to_merge_by_hand(self):
         # Main closed F2 while the branch edited it: writing the branch's
         # line would silently undo main's close.
         main_f2 = row("F2", "y", status="done: main closed it")
@@ -520,8 +520,6 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("F2", err)
         self.assertEqual(main_f2, self.read_row("F2"))
-        self.assertFalse(os.path.exists(os.path.join(
-            self.repo, followups.row_file("F4"))))
         self.assertTrue(os.path.exists(self.old))
 
     def test_a_new_row_whose_id_main_has_is_refused(self):
@@ -536,6 +534,50 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("F4", err)
         self.assertIn("f-number allocate", err)
         self.assertEqual(main_f4, self.read_row("F4"))
+
+    def test_the_printed_advice_finishes_the_rebase_with_every_row(self):
+        # Main closed F2 and took F4 for a row of its own; the commit edits
+        # F2 and adds its own F4. Following migrate's advice (merge F2 by
+        # hand, give the branch's F4 a new number) and running it again
+        # finishes the rebase with no row of either side lost.
+        main_f2 = row("F2", "y", status="done: main closed it")
+        main_f4 = row("F4", "main's own")
+        self.stop(HEADER + row("F1", "x") + main_f2 + row("F3", "z")
+                  + main_f4)
+
+        code, _, err = self.migrate()
+
+        self.assertEqual(1, code)
+        self.assertIn(main_f2.rstrip("\n"), err)
+        self.assertIn(row("F2", "y", status="done: landed").rstrip("\n"),
+                      err)
+        merged = row("F2", "y", status="done: main closed it; landed")
+        write_file(os.path.join(self.repo, followups.row_file("F2")), merged)
+        git(self.repo, "add", followups.row_file("F2"))
+        write_file(os.path.join(self.repo, followups.row_file("F9")),
+                   row("F9", "w"))
+        git(self.repo, "add", followups.row_file("F9"))
+
+        code, _, err = self.migrate()
+
+        self.assertEqual(0, code, err)
+        git(self.repo, "-c", "core.editor=true", "rebase", "--continue")
+        self.assertFalse(os.path.exists(self.old))
+        self.assertEqual(merged, self.read_row("F2"))
+        self.assertEqual(main_f4, self.read_row("F4"))
+        self.assertEqual(row("F9", "w"), self.read_row("F9"))
+        self.assertEqual(row("F3", "z"), self.read_row("F3"))
+
+    def test_a_clash_still_writes_the_rows_that_do_not_clash(self):
+        self.stop(HEADER + row("F1", "x")
+                  + row("F2", "y", status="done: main closed it")
+                  + row("F3", "z"))
+
+        code, _, _ = self.migrate()
+
+        self.assertEqual(1, code)
+        self.assertEqual(row("F4", "w"), self.read_row("F4"))
+        self.assertTrue(os.path.exists(self.old))
 
     def test_a_row_main_already_holds_as_the_commit_has_it_is_fine(self):
         self.stop(HEADER + row("F1", "x")
