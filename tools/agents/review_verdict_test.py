@@ -1553,6 +1553,43 @@ class MechanicalCarryTest(Repo):
         self.assertIn("no review verdict is recorded", problem)
         self.assertIn("a later round of the delta was FIX", problem)
 
+    def test_a_fix_dated_before_the_pass_still_stops_the_carry(self):
+        # No clock orders the rounds: a FIX on the rebased tree stops the
+        # carry whether its record is dated before or after the pass.
+        self.move_main("docs/b.txt", 3)
+        self.now = "2026-11-03T12:00:00Z"
+        self.reviewed_by_both()
+        second = self.rebase()
+        self.now = "2026-11-02T12:00:00Z"
+        self.recorded(commit_id=second)
+        self.style(commit_id=second, verdict="FIX")
+        self.move_main("docs/b.txt", 5)
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIn("no review verdict is recorded", problem)
+        self.assertIn("a later round of the delta was FIX", problem)
+
+    def test_a_pass_after_a_fix_of_its_tree_ends_the_failure_by_round(self):
+        # The rounds of a role on a tree are ordered by their round number,
+        # whatever their dates say: round 2 passes though it is dated
+        # before the FIX of round 1.
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        second = self.rebase()
+        self.now = "2026-11-03T12:00:00Z"
+        self.recorded(commit_id=second)
+        self.style(commit_id=second, verdict="FIX")
+        self.now = "2026-11-02T12:00:00Z"
+        self.style(commit_id=second, round_number="2")
+        self.move_main("docs/b.txt", 5)
+
+        problem, _ = review_verdict.judge(self.repo, self.dashboard,
+                                          self.rebase(), "main")
+
+        self.assertIsNone(problem)
+
     def test_a_record_that_cannot_be_read_stops_the_carry(self):
         self.move_main("docs/b.txt", 3)
         self.reviewed_by_both()
