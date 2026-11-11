@@ -12,12 +12,15 @@
 # correctness first, then the product's tooling and quality machinery, then
 # coordination and pools. Main moves a sub-foreman between lists when its work
 # turns to features; a feature step of russ's goes to class 3 when russ says so.
+# Main, 2026-11-10 21:47 PST: Hamming to class 1, the land queue starves as
+# class 3. Main is in no list: its own admission asks name no coordinator and
+# get the whole budget.
 
-# Tests and product correctness.
+# Tests and product correctness, and the queue that reviews and lands them.
 class1 = ["Hoare", "McKeeman", "Knuth", "Brooks", "Liskov", "Gray",
-          "Saltzer", "Ritchie"]
+          "Saltzer", "Ritchie", "Hamming"]
 # Product tooling and quality machinery.
 class2 = ["Hopper", "Backus", "Church", "Fagan", "Dijkstra", "Floyd",
           "Milner"]
 # Coordination and pools.
-class3 = ["Lamport", "Toueg", "Corbato", "Erlang", "Kleinrock", "Hamming"]
+class3 = ["Lamport", "Toueg", "Corbato", "Erlang", "Kleinrock"]

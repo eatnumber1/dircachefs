@@ -1359,7 +1359,7 @@ the sender on the message file (the `user.dcfs.sender` attribute, from the
 sending session's own `DCFS_DISPATCHER_STATE`; Main, msg 302), so the text's
 head no longer names the sender, and a message with no recorded sender
 inherits nothing. A turn that reads Gray's GATE asks admission as Gray even
-in Hamming's turn
+in a class-3 coordinator's turn (Erlang's)
 (`foreman_session.turn_coordinator`), and the launches that turn starts carry
 `DCFS_COORDINATOR` into `foreman.py`'s ask and into a deferred launch's
 record. The sweeps go by class too, strictly and without aging (an aging step
