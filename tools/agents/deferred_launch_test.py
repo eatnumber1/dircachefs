@@ -24,6 +24,7 @@ class DeferredLaunchTest(unittest.TestCase):
         self.told = []
 
     def defer(self, entries=("agy/gemini-3",), at=NOW, **kwargs):
+        kwargs.setdefault("entry_gone", lambda e: False)
         return deferred_launch.defer(
             self.dir, ["foreman.py", "--model", "m"], "/lane", entries,
             "pool over its line", ["wake", "STATE"], at, **kwargs)
@@ -132,6 +133,61 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(deferred_launch.load(self.dir), [])
         self.assertEqual(self.started, [])
         self.assertIn("agy/gemini-3", self.told[0][1])
+
+    def test_an_explicit_entry_waits_though_it_is_on_no_chain(self):
+        # A model named outright (a screen's) was never the chains' choice,
+        # so their retiring it cannot end the wait; cancel does (Main msg
+        # 615). c3-cf-glm-4.7-flash s05 lost its record so on 2026-11-10.
+        ident = self.defer(entries=("cloudflare-workers-ai/@cf/m",),
+                           entry_gone=lambda e: True)
+
+        result = self.sweep(gone=("cloudflare-workers-ai/@cf/m",))
+
+        self.assertEqual(result, [(ident, "tried")])
+        self.assertEqual(self.told, [])
+
+    def test_an_unreadable_chain_file_keeps_the_chain_rule_and_says_so(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as home:
+            chains = os.path.join(home, "chains.toml")
+            with open(chains, "w", encoding="utf-8") as f:
+                f.write("[[[\n")
+            ident = deferred_launch.defer(
+                self.dir, ["foreman.py"], "/lane", ["agy/gemini-3"], "full",
+                [], NOW, environ={"HOME": home, "DCFS_MODEL_CHAINS": chains},
+                err=err)
+
+        (rec,) = deferred_launch.load(self.dir)
+        self.assertIsNone(rec["sources"])
+        self.assertIn("cannot read chain file", err.getvalue())
+        self.assertEqual(self.sweep(gone=("agy/gemini-3",)),
+                         [(ident, "ended")])
+
+    def test_a_fault_that_is_not_the_chain_file_is_not_swallowed(self):
+        class Fault(Exception):
+            pass
+
+        def broken(entry):
+            raise Fault(entry)
+
+        with self.assertRaises(Fault):
+            self.defer(entry_gone=broken)
+
+    def test_the_sources_are_read_from_the_chains_when_deferring(self):
+        with tempfile.TemporaryDirectory() as home:
+            chains = os.path.join(home, "chains.toml")
+            with open(chains, "w", encoding="utf-8") as f:
+                f.write('[providers]\nyubaba = "local"\n'
+                        '[dcfs-mechanical]\nmodels = ["yubaba/q#medium"]\n')
+            deferred_launch.defer(
+                self.dir, ["foreman.py"], "/lane",
+                ["yubaba/q#medium", "cloudflare-workers-ai/@cf/m"], "full",
+                [], NOW, environ={"HOME": home, "DCFS_MODEL_CHAINS": chains})
+
+        (rec,) = deferred_launch.load(self.dir)
+        self.assertEqual(rec["sources"], {
+            "yubaba/q#medium": "chain",
+            "cloudflare-workers-ai/@cf/m": "explicit"})
 
     def test_cancel_removes_the_record_and_tells(self):
         ident = self.defer()
@@ -270,7 +326,8 @@ class DeferredLaunchTest(unittest.TestCase):
     def test_the_launchers_environment_is_kept_at_the_deferral(self):
         ident = deferred_launch.defer(
             self.dir, ["f"], "/lane", ["agy/m"], "full", [], NOW,
-            environ={"DCFS_DISPATCHER_STATE": "/s", "PATH": "/bin"})
+            environ={"DCFS_DISPATCHER_STATE": "/s", "PATH": "/bin"},
+            entry_gone=lambda e: False)
 
         (rec,) = deferred_launch.load(self.dir)
 

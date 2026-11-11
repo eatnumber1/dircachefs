@@ -1389,7 +1389,9 @@ flag, a dirty main checkout, a brief that names the main checkout, a lane
 with commits), a price refusal, a meter that cannot be read (OpenRouter,
 DeepSeek) and admission's `NOT_CAPACITY` stay exit 2, and so does every
 refusal under `--no-defer`. A record has no expiry. It ends when the job
-starts, when one of its entries is on no model chain (the launcher is told),
+starts, when a "chain" entry is on no model chain (the launcher is told;
+each entry is recorded "chain" when the chains list it at the deferral,
+else "explicit", a screen's Cloudflare or :free model, F839),
 by `deferred_launch.py cancel ID` (the launcher is told), when its re-run is
 refused for good or crashes (the launcher is told), or when a sweep cannot
 start it (the launcher is told). A re-run that finds its record gone, at
