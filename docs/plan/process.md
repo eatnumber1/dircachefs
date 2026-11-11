@@ -285,7 +285,7 @@ the rule is applied from this file.
       reviewer eventually or it doesn't merge."; then "Ah sorry, a reviewer
       can say MERGE after these fixes."). The reviewer decides, not a
       blanket rule: this replaces the nits-or-docs exemption of 2026-11-01
-      (F369 in `docs/plan/followups.tsv`). If rounds keep going, the author
+      (F369 (`docs/plan/followups/F369.tsv`)). If rounds keep going, the author
       may escalate to its parent foreman, then Main, for a different
       reviewer, a clarified rule or a split change; an escalation never
       stands in for the `MERGE` (Main's reading). land's check that the diff
@@ -354,7 +354,7 @@ the rule is applied from this file.
 
 **A commit that deletes a test case or changes an expected value does not
 merge without a `Weakens:` trailer whose reason russ judges.** The history
-check (F282, `docs/plan/followups.tsv`) lists every deleted test case and
+check (F282, `docs/plan/followups/`) lists every deleted test case and
 every changed expected value in each commit of the slice and refuses the
 commit unless it carries the trailer.
 
@@ -466,7 +466,7 @@ history checks was revisited.
    Update the status table and `log.md` and commit them. A foreman's merge
    commit names the follow-up rows it satisfies, and the foreman closes
    them in
-   `docs/plan/followups.tsv` in the same change, so a `closed:ID` trigger
+   `docs/plan/followups/` in the same change, so a `closed:ID` trigger
    fires and no row stays open after its step landed.
    Then refresh Mission Control, the local dashboard
    (`tools/agents/README.md`, `dashboard`): run
@@ -494,7 +494,7 @@ needs the pre-merge record of the tip's tree, the full presubmit
 (`bazel test --config=presubmit //...`) run in the lane through
 `tools/agents/bazel_gate.py`, no hand-picked targets (F277, [broken
 main](/docs/rules/process/broken-main-blocks-merges.md)). F139 in
-`docs/plan/followups.tsv` is the step that makes it the only way to merge
+`docs/plan/followups/` is the step that makes it the only way to merge
 and the single act that merges and tests: the affected targets, computed
 from the changed files, run on the lane tip. A conflict with `main` (a
 branch that is not a fast-forward of it) goes back to
@@ -603,7 +603,7 @@ History. On 2026-11-01 russ ended the docs-only exemptions to the merge
 gate: every merge, docs included, needs a passing pre-merge record for its
 exact tree
 ([broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md);
-`docs/plan/followups.tsv` row F338, merged 892ec26f). On 2026-11-05 russ
+`docs/plan/followups/F338.tsv`, merged 892ec26f). On 2026-11-05 russ
 ended the exemption that let nit and docs fixes merge without another
 review round (russ, 2026-11-05: "Docs are code for agents and it's
 important to get it right since it's so unstructured."; row F369,
@@ -628,7 +628,7 @@ Knuth's slice_score has measured that a lighter setup meets the same bar.
 Where nothing is measured, the strongest setup applies." Slice scoring is
 `tools/agents/slice_score.py`. A rule or tool that sets a lighter setup by
 path without that measurement conflicts with this one; row F741 in
-`docs/plan/followups.tsv` lists them until each is changed.
+`docs/plan/followups/` lists them until each is changed.
 
 The dcfs-reviewer round on every step is checked by
 [one review bar](/docs/rules/process/one-review-bar.md) (`review_verdict`,
@@ -904,7 +904,7 @@ its branch and releases its lane. Check for idle free resources with ready
 work before ending a turn (russ, 2026-10-24: "Yubaba being idle when there's
 work to do is also something we should retrospect on").
 
-F154 in `docs/plan/followups.tsv` records the reason: Yubaba sat idle after
+F154 (`docs/plan/followups/F154.tsv`) records the reason: Yubaba sat idle after
 its survey stopped, free models had no chain, and finished or frozen work
 held lanes. It queues the ready queue and dashboard enforcement; this
 rule does not claim those mechanisms have landed.
@@ -936,7 +936,7 @@ What every agent that works a step does, wherever its brief is silent:
 
 **Command output quoted in a committed document is copied, byte for byte,
 from a capture file committed beside it, and never retyped** (Main,
-2026-11-06, `docs/plan/followups.tsv` row F597: "removes evidence retyped or
+2026-11-06, `docs/plan/followups/F597.tsv`: "removes evidence retyped or
 fabricated findings"). This covers every Markdown file under `docs/`: output,
 diffs, tracebacks, test summaries and timings. A report that is not committed
 quotes its capture or names its path, and pastes nothing from memory.
@@ -972,7 +972,7 @@ capture; reviewers enforce the rest, the unmarked-output clause above.
 - Never create, download or edit files outside your lane.
 
 **Worker-readable scratch** (russ, 2026-10-25, approved "OK" in
-[F190](/docs/plan/followups.tsv)): a writing worker reads only its lane and
+[F190](/docs/plan/followups/F190.tsv)): a writing worker reads only its lane and
 the approved trees; every download, log or scratch file goes under
 `LANE/.review/`. Foreman states this in every worker/fix prompt and starts
 every worker backend, writing or read-only, with `TMPDIR=LANE/.review/tmp`,
@@ -1000,7 +1000,7 @@ directory where lanes could see and clobber each other's files and leave
 unowned files behind. The incident and ruling are recorded in F190.
 
 **No Bash on the Bazel cache** (Main's ruling of 2026-10-28 in
-[F272](/docs/plan/followups.tsv)): a Bash command whose arguments or
+[F272](/docs/plan/followups/F272.tsv)): a Bash command whose arguments or
 redirections name a path at or under `~/.cache/bazel` or a path component
 `bazel-testlogs` is refused, after `~`, `~name`, `$HOME`, `..` and the
 command's directory are resolved and a glob is taken to match
@@ -1034,7 +1034,7 @@ a test log out of `bazel-testlogs` (F256). A prompt line was not enough, so
 the hook refuses the command before it runs, with the fix in the message.
 
 **No direct test run** (Main's ruling of 2026-11-07 in
-[F796](/docs/plan/followups.tsv), on the stray row `api_credit_test` wrote to
+[F796](/docs/plan/followups/F796.tsv), on the stray row `api_credit_test` wrote to
 the real `~/.cache/dcfs` ledger): a Bash or Monitor command that runs a test
 outside Bazel is refused. That is `python3 tools/agents/x_test.py` (any
 `python`, with options, in a pipeline, `&&` chain, `sh -c` script or after
@@ -1068,7 +1068,7 @@ there and not here
 puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
 
 **Kill only your own processes** (Main's ruling of 2026-11-10 in
-[F838](/docs/plan/followups.tsv): an agent killed another agent's
+[F838](/docs/plan/followups/F838.tsv): an agent killed another agent's
 `//tools/...` test run, PID 1381487, without checking whose it was, and the
 before-stop checklist was the only guard): a Bash or Monitor command that
 signals a process that is not the caller's is refused. A process is the
@@ -1261,7 +1261,7 @@ the call." Main's reasoning: every Python feature added to `foreman.py` is more
 code to port to the C++ foreman. This narrows F187's general rule (russ,
 2026-10-25: existing Python tools may grow) for this one tool. A change to
 `foreman.py` is a fix to behaviour that is already there; anything new is
-written in the C++ foreman. Row F267 in `docs/plan/followups.tsv` tracks it.
+written in the C++ foreman. Row F267 (`docs/plan/followups/F267.tsv`) tracks it.
 
 **One-off exceptions.** Main approved one call into `tools/agents/admission.py`
 from `foreman.py` (F430, 2026-11-04): the admission decision lives in its own
@@ -1499,7 +1499,7 @@ needs the shell command string is one rule engine, `tools/agents/bash_guard.py`,
 reached by a thin adapter per CLI (a Claude hook, an OpenCode plugin, an agy
 hook), never a copy of the rule. A guard has a red test for each CLI, shown
 failing before the change, or an explicit russ-approved gap in
-`docs/plan/followups.tsv` naming the gap (a `followups.tsv` row is a recorded
+`docs/plan/followups/` naming the gap (a followups row is a recorded
 gap, never a pass: a guard has a test per CLI or an explicit russ-approved
 gap). The design is `docs/plan/notes/guard-parity-design-2026-11-01.md`; the
 inventory and each CLI's own documentation are in
@@ -2078,7 +2078,7 @@ step number) is not one. The review is of the text that will land. The
 reviewer reads the [rules review index](/docs/rules/reviewer-rules.md) and
 runs the [rules-reviewer checklist](/docs/rules/checklist-rules-reviewer.md).
 A check that a landing rule change has had its review is row F518 of
-`docs/plan/followups.tsv`. The reviewer proposes the adjusted text for each
+`docs/plan/followups/`. The reviewer proposes the adjusted text for each
 finding; the brief gives it russ's verbatim words and the context that
 prompted them, not a paraphrase alone; and it is a model of another family
 than the author's, once one passes the model-quality effort's screens
@@ -2371,7 +2371,7 @@ first.
   to that foreman (Main, 2026-11-06: russ's "Yes." covered acknowledgements and
   progress, not answers Main asked for). Never an acknowledgement, a progress
   report, a status, a thanks, an "ok", a "done", or a note that something was
-  merged: the row in `docs/plan/followups.tsv` and the landed commit are the
+  merged: the row in `docs/plan/followups/` and the landed commit are the
   record. The digest is [route, do not
   report](/docs/rules/process/routing-duty.md)'s. Why: messages to Main were
   mostly status, and they pulled Main into operational fixes (Main, 2026-11-06).
@@ -2423,7 +2423,7 @@ first.
   each row of the effort's current and next slices gives the id as foremen
   say it in reports, one plain line of what it does, its state (queued,
   running, in review, merged with the commit) and its row in
-  `docs/plan/followups.tsv`. The foreman updates the table when a slice
+  `docs/plan/followups/`. The foreman updates the table when a slice
   starts or merges. `tools/repo_shape.py` (`slice_tables`) checks the header
   and that each row has four cells with a row id; an effort that has no
   table yet is listed in `tools/repo_shape_slice_tables.txt`, which only

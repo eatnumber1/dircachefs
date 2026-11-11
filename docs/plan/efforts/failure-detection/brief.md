@@ -64,7 +64,7 @@ line on each row.
   docs/rules/index-foreman.md and the process index;
   tools/agents/foreman_session.py, foreman.py, tell.py;
   formal/foreman_inbox_stream.tla; the drain logs above;
-  docs/plan/followups.tsv for F520, F534, F548, F578, F612, F616, F626.
+  docs/plan/followups/ for F520, F534, F548, F578, F612, F616, F626.
 - Messages: escalate to Hopper; to Main only for russ-only items, priority
   conflicts, restarts and ownerless failures, and answers to Main's own
   questions. Every reply goes by tools/agents/foreman_session.py or

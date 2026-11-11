@@ -27,7 +27,7 @@ messages, and each one wakes Main on Opus). A foreman sends `SendMessage` to
 to that foreman (Main, 2026-11-06: russ's "Yes." covered acknowledgements and
 progress, not answers Main asked for). Never an acknowledgement, a progress
 report, a status, a thanks, an "ok", a "done", or a note that something was
-merged: the row in `docs/plan/followups.tsv` and the landed commit are the
+merged: the row in `docs/plan/followups/` and the landed commit are the
 record. The digest is [route, do not
 report](/docs/rules/process/routing-duty.md)'s. Why: messages to Main were
 mostly status, and they pulled Main into operational fixes (Main, 2026-11-06).

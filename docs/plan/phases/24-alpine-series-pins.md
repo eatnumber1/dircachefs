@@ -166,7 +166,7 @@ it. Read first which Alpine package that is (edge's `linux-virt`, or
 Alpine's own docs, and cite it in the step. The job's kernel floats on
 purpose: it is outside the per-push and presubmit tiers, never gates a
 merge, and its result names the kernel release it ran (`uname -r`). A
-failure opens a follow-up row in `docs/plan/followups.tsv` naming the fact
+failure opens a follow-up row in `docs/plan/followups/` naming the fact
 and the release, decided before the pin moves to that series. `boot.sh`'s
 series pattern takes the series from the job, not a literal.
 

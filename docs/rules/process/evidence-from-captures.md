@@ -16,7 +16,7 @@ index_text: Command output quoted in a committed document is a byte-exact excerp
 
 **Command output quoted in a committed document is copied, byte for byte,
 from a capture file committed beside it, and never retyped** (Main,
-2026-11-06, `docs/plan/followups.tsv` row F597: "removes evidence retyped or
+2026-11-06, `docs/plan/followups/F597.tsv`: "removes evidence retyped or
 fabricated findings"). This covers every Markdown file under `docs/`: output,
 diffs, tracebacks, test summaries and timings. A report that is not committed
 quotes its capture or names its path, and pastes nothing from memory.

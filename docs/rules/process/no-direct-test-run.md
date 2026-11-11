@@ -14,7 +14,7 @@ index_text: Run a test only through Bazel (`python3 -I tools/agents/bazel_gate.p
 ---
 
 **No direct test run** (Main's ruling of 2026-11-07 in
-[F796](/docs/plan/followups.tsv), on the stray row `api_credit_test` wrote to
+[F796](/docs/plan/followups/F796.tsv), on the stray row `api_credit_test` wrote to
 the real `~/.cache/dcfs` ledger): a Bash or Monitor command that runs a test
 outside Bazel is refused. That is `python3 tools/agents/x_test.py` (any
 `python`, with options, in a pipeline, `&&` chain, `sh -c` script or after

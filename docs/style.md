@@ -1586,7 +1586,7 @@ the obvious what or how." Apply the core principles:
   `backing.cc:1185`), the model step (`// Model: UnlinkPhase1's ENOENT
   branch`, `dir_cache_fs.cc:836`), the follow-up row whose decision it carries
   out (a bare id such as `F207`, whose row stays in
-  `docs/plan/followups.tsv`; Church, the rules foreman, 2026-11-06) or the
+  `docs/plan/followups/`; Church, the rules foreman, 2026-11-06) or the
   commit (`fuse_request_channel_
   test.cc:1`: "Regression test for 0795d12").
 - **A kernel citation gives the path in the kernel tree, the line, the symbol,
@@ -2479,7 +2479,7 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
 - **Commit subject**: `N.M: area: what changed` for a plan step (`23.4:
   copy_file_range, the ioctl allowlist and O_TMPFILE`), and
   `FNNN: area: what changed` for a change that a row of
-  `docs/plan/followups.tsv` owns outside a plan step
+  `docs/plan/followups/` owns outside a plan step
   (`F605: dcfs/fuse: ...`); an edit that `plan:`, `process:`, `notes:` or
   `agents:` covers keeps that prefix and names its row next
   (`process: F746: ...`). `plan:`, `process:`, `notes:` and `agents:` are

@@ -26,7 +26,7 @@ step number) is not one. The review is of the text that will land. The
 reviewer reads the [rules review index](/docs/rules/reviewer-rules.md) and
 runs the [rules-reviewer checklist](/docs/rules/checklist-rules-reviewer.md).
 A check that a landing rule change has had its review is row F518 of
-`docs/plan/followups.tsv`. The reviewer proposes the adjusted text for each
+`docs/plan/followups/`. The reviewer proposes the adjusted text for each
 finding; the brief gives it russ's verbatim words and the context that
 prompted them, not a paraphrase alone; and it is a model of another family
 than the author's, once one passes the model-quality effort's screens

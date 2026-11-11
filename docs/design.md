@@ -4074,7 +4074,7 @@ predicts an answer the owner never gave. Asking must not have a side
 effect that a refusal would not undo; where it would, decide first.
 
 Why: russ, 2026-10-25, on dcfs's FUSE stack depth (follow-up F169 in
-docs/plan/followups.tsv): "I would set the real stack depth and let our
+docs/plan/followups/): "I would set the real stack depth and let our
 'passthrough rejected' path trigger instead." Then, on the same
 question: "Stylistically, I'm thinking of two things: 1) reusing our
 existing code paths for this new use case, and 2) forwards compatibility
@@ -4101,7 +4101,7 @@ backing, is the backing's own cost and acceptable. An extra call on the
 success path is a meaningful cost the budgets exist to stop, and the answer
 is to remember the owner's first answer, not to copy its rule. The effect
 classes of backing calls that would make this checkable are follow-up F177
-(docs/plan/followups.tsv); the checks that would mechanize the rule are F170
+(docs/plan/followups/); the checks that would mechanize the rule are F170
 and F171.
 
 Worked example: dcfs declares its backing's real stack depth to libfuse

@@ -15,7 +15,7 @@ index_text: The history check lists every deleted test case and every changed ex
 
 **A commit that deletes a test case or changes an expected value does not
 merge without a `Weakens:` trailer whose reason russ judges.** The history
-check (F282, `docs/plan/followups.tsv`) lists every deleted test case and
+check (F282, `docs/plan/followups/`) lists every deleted test case and
 every changed expected value in each commit of the slice and refuses the
 commit unless it carries the trailer.
 

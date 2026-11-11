@@ -338,13 +338,19 @@ instead.
 
 ## Follow-ups
 
-Every promise, deferral or "after X, do Y" goes into `docs/plan/followups.tsv`
-(id, date, owner, trigger, what, status) the moment it is made, instead of
-being remembered (russ, 2026-10-23: "put in processes so you don't have to
-always remember everything"). The orchestrator reads the file at the start of
-every session and before ending a turn; a foreman (a `foreman.py` session that
-runs steps; [foreman names](/docs/rules/process/foreman-names.md)) works the
-rows that name it and closes them with the merge hash. A report that
+Every promise, deferral or "after X, do Y" goes into `docs/plan/followups/`
+the moment it is made, instead of being remembered (russ, 2026-10-23: "put in
+processes so you don't have to always remember everything"). Each row is its
+own file, named by its id: row F12 is `docs/plan/followups/F12.tsv`, one line
+of six tab-separated fields (id, date, owner, trigger, what, status), and a
+new row takes the number `dashboard_lanes.py f-number allocate` issues (russ,
+2026-11-11: "The followups.tsv is a major problem. It keeps causing issues.
+Break it up into multiple files right now."; the single file's union merges
+let a stale copy delete other branches' rows, F853). The orchestrator reads the
+rows at the start of every session and before ending a turn; a foreman (a
+`foreman.py` session that runs steps;
+[foreman names](/docs/rules/process/foreman-names.md)) works the rows that
+name it and closes them with the merge hash. A report that
 recommends something (a survey, a review) ends with a decision on each
 recommendation, recorded in the report and, when adopted, as a plan entry.
 
@@ -356,7 +362,7 @@ parentheses, and any other trigger is free text that never fires.
 dashboard shows them first, by owner, and wakes the orchestrator once, through
 `~/.config/dcfs/wake-orchestrator.sh`, for the fired rows it owns (russ,
 2026-10-24: "Agreed to do your recommendations for missing
-triggers."). `repo_shape` checks the file's shape.
+triggers."). `repo_shape` checks each file's shape and its name.
 
 A claim about what the code, the tests or the plan do cites a file and symbol
 read in that turn (a finding or report that describes one commit cites

@@ -20,7 +20,7 @@ answered). Its header is `| Slice | What it does | State | Row |`, and
 each row of the effort's current and next slices gives the id as foremen
 say it in reports, one plain line of what it does, its state (queued,
 running, in review, merged with the commit) and its row in
-`docs/plan/followups.tsv`. The foreman updates the table when a slice
+`docs/plan/followups/`. The foreman updates the table when a slice
 starts or merges. `tools/repo_shape.py` (`slice_tables`) checks the header
 and that each row has four cells with a row id; an effort that has no
 table yet is listed in `tools/repo_shape_slice_tables.txt`, which only

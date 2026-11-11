@@ -16,7 +16,7 @@ index_text: Commit subjects start with the plan step, or the followups row that 
 **Commit subject**: `N.M: area: what changed` for a plan step (`23.4:
 copy_file_range, the ioctl allowlist and O_TMPFILE`), and
 `FNNN: area: what changed` for a change that a row of
-`docs/plan/followups.tsv` owns outside a plan step
+`docs/plan/followups/` owns outside a plan step
 (`F605: dcfs/fuse: ...`); an edit that `plan:`, `process:`, `notes:` or
 `agents:` covers keeps that prefix and names its row next
 (`process: F746: ...`). `plan:`, `process:`, `notes:` and `agents:` are

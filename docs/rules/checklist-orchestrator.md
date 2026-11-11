@@ -8,9 +8,9 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 ## before-dispatch
 
 1. Is the lane free of live runs and another foreman's claim?
-   [lane ownership, F87](/docs/plan/followups.tsv#L87)
+   [lane ownership, F87](/docs/plan/followups/F87.tsv)
 2. Is the lane's working tree clean?
-   [dirty lanes, F111](/docs/plan/followups.tsv#L100)
+   [dirty lanes, F111](/docs/plan/followups/F111.tsv)
 3. Does the chosen model fit the job?
    [fit before cost](/docs/rules/orchestrator/chain-free-local-fit.md),
    [effort](/docs/rules/process/effort-per-dispatch.md),
@@ -20,12 +20,12 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    [non-perishable credits](/docs/rules/process/non-perishable-credits.md),
    [spend perishable quota](/docs/rules/process/spend-perishable-quota.md),
    [concurrency](/docs/rules/process/parallelism-and-budget.md),
-   [NVIDIA serialization, F161](/docs/plan/followups.tsv#L144)
+   [NVIDIA serialization, F161](/docs/plan/followups/F161.tsv)
 5. Does the brief carry the worker's lane and completion instructions?
    [dispatch](/docs/rules/process/dispatch-prompt.md),
    [lane](/docs/rules/process/stay-in-lane.md),
    [foreground](/docs/rules/process/foreground-commands.md),
-   [local instructions and completion, F161](/docs/plan/followups.tsv#L144)
+   [local instructions and completion, F161](/docs/plan/followups/F161.tsv)
 6. Is the step next in the approved order?
    [order of work](/docs/rules/process/order-of-work.md)
 7. Does the brief link the applicable rules?
@@ -51,7 +51,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 
 1. Is the deciding reviewer the chain's independent other-family reviewer?
    [chain](/docs/rules/orchestrator/chain-non-deciding.md),
-   [independent review, F161](/docs/plan/followups.tsv#L144)
+   [independent review, F161](/docs/plan/followups/F161.tsv)
 2. Did the foreman's history check pass?
    [test first](/docs/rules/style/test-first.md),
    [subjects](/docs/rules/style/commit-subject.md),
@@ -79,9 +79,9 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 ## run-ended
 
 1. Did you read the summary and the worker's last words?
-   [completion evidence, F161](/docs/plan/followups.tsv#L144)
+   [completion evidence, F161](/docs/plan/followups/F161.tsv)
 2. Is the lane's dirty state accounted for?
-   [dirty lanes, F111](/docs/plan/followups.tsv#L100)
+   [dirty lanes, F111](/docs/plan/followups/F111.tsv)
 3. Is the freed resource assigned its next ready work?
    [ready work, F154](/docs/rules/process/resource-ready-work.md)
 4. Does each item of the brief appear in the worker's diff, with the worker's
@@ -93,9 +93,9 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 ## before-stop
 
 1. Did you list the stop candidates?
-   [exact stops, F153](/docs/plan/followups.tsv#L136)
+   [exact stops, F153](/docs/plan/followups/F153.tsv)
 2. Are the target PIDs individually verified?
-   [exact stops, F153](/docs/plan/followups.tsv#L136),
+   [exact stops, F153](/docs/plan/followups/F153.tsv),
    [no self-matching kills](/docs/rules/agents/no-pkill-self.md)
 
 ## before-asking-russ
@@ -111,7 +111,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 1. Did you re-read the orchestrator plan?
    [handoffs, F140](/docs/rules/process/handoff-cites-repo-tools.md)
 2. Did you re-read the root local instruction files?
-   [compaction context, F161](/docs/plan/followups.tsv#L144)
+   [compaction context, F161](/docs/plan/followups/F161.tsv)
 3. Does the handoff name only repository tools?
    [handoffs, F140](/docs/rules/process/handoff-cites-repo-tools.md)
 
@@ -120,7 +120,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 1. Is every idle free resource clear of ready work?
    [ready work, F154](/docs/rules/process/resource-ready-work.md)
 2. Does every live run have a wake or a watcher?
-   [completion notices, F105](/docs/plan/followups.tsv#L93)
+   [completion notices, F105](/docs/plan/followups/F105.tsv)
 3. Is the follow-up ledger current?
    [follow-ups](/docs/rules/orchestrator/followups-file.md)
 4. Is the repository notebook current and unpublished?

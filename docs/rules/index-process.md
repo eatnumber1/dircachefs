@@ -343,7 +343,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [orchestrator](/docs/rules/orchestrator/chain-edits.md)
 - Read the docs before using a new thing (russ, 2026-10-23).
   [AGENTS.md](/docs/rules/agents/read-the-docs.md)
-- Promises and deferrals go into docs/plan/followups.tsv, not memory;
+- Promises and deferrals go into docs/plan/followups/, not memory;
   recommendations get a decision each (russ, 2026-10-23).
   [orchestrator](/docs/rules/orchestrator/followups-file.md)
 - A claim about the code cites a file and symbol read that turn (a report or

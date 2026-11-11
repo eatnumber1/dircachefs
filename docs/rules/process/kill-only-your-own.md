@@ -14,7 +14,7 @@ index_text: Signal only a process your own agent started (the nearest agent CLI 
 ---
 
 **Kill only your own processes** (Main's ruling of 2026-11-10 in
-[F838](/docs/plan/followups.tsv): an agent killed another agent's
+[F838](/docs/plan/followups/F838.tsv): an agent killed another agent's
 `//tools/...` test run, PID 1381487, without checking whose it was, and the
 before-stop checklist was the only guard): a Bash or Monitor command that
 signals a process that is not the caller's is refused. A process is the

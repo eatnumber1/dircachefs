@@ -62,7 +62,7 @@ keeps anything mid-slice.
 
 - Reads: `AGENTS.md`; `docs/philosophy.md`; `docs/rules/index-foreman.md` and
   the process index; `tools/rules_gen.py`; `tools/repo_shape.py`;
-  `docs/plan/followups.tsv` for its rows.
+  `docs/plan/followups/` for its rows.
 - Delegates labour (audits, tallies, backfills) to free routes through
   `model_chain pick`; Sonnet is for judgment. Starts on Max go through
   Lamport's budget.

@@ -59,7 +59,7 @@ sessions, Main, then deciding reviews on protocol work.
 - [agy quota](/docs/plan/notes/agy-quota-2026-11-01.md)
 - [Mission Control: two views](/docs/plan/notes/dashboard-two-views-2026-11-01.md)
 
-## Open rows (docs/plan/followups.tsv)
+## Open rows (docs/plan/followups/)
 
 F351, F352, F355, F371, F376, F383-F387, F344, F346.
 

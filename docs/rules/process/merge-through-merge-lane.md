@@ -23,7 +23,7 @@ needs the pre-merge record of the tip's tree, the full presubmit
 (`bazel test --config=presubmit //...`) run in the lane through
 `tools/agents/bazel_gate.py`, no hand-picked targets (F277, [broken
 main](/docs/rules/process/broken-main-blocks-merges.md)). F139 in
-`docs/plan/followups.tsv` is the step that makes it the only way to merge
+`docs/plan/followups/` is the step that makes it the only way to merge
 and the single act that merges and tests: the affected targets, computed
 from the changed files, run on the lane tip. A conflict with `main` (a
 branch that is not a fast-forward of it) goes back to

@@ -31,7 +31,7 @@ needs the shell command string is one rule engine, `tools/agents/bash_guard.py`,
 reached by a thin adapter per CLI (a Claude hook, an OpenCode plugin, an agy
 hook), never a copy of the rule. A guard has a red test for each CLI, shown
 failing before the change, or an explicit russ-approved gap in
-`docs/plan/followups.tsv` naming the gap (a `followups.tsv` row is a recorded
+`docs/plan/followups/` naming the gap (a followups row is a recorded
 gap, never a pass: a guard has a test per CLI or an explicit russ-approved
 gap). The design is `docs/plan/notes/guard-parity-design-2026-11-01.md`; the
 inventory and each CLI's own documentation are in

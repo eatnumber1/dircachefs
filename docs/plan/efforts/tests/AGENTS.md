@@ -74,7 +74,7 @@ usability, F411 pre-publication history check, F412 local CI through act,
 F419 licence rule and no-GPL-link test, F420-F422 suite slices, F366
 citation slice 3, F367 review-findings ledger, F368 Yubaba check; also
 F149 F172 F173 F179 F188 F189 F192 F304 F15 F88 F279 F296 F317
-(`docs/plan/followups.tsv`).
+(`docs/plan/followups/`).
 
 ## Branches and keep-refs
 

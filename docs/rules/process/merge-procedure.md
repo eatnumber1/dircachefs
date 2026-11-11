@@ -26,7 +26,7 @@ index_with: dispatch-prompt
    Update the status table and `log.md` and commit them. A foreman's merge
    commit names the follow-up rows it satisfies, and the foreman closes
    them in
-   `docs/plan/followups.tsv` in the same change, so a `closed:ID` trigger
+   `docs/plan/followups/` in the same change, so a `closed:ID` trigger
    fires and no row stays open after its step landed.
    Then refresh Mission Control, the local dashboard
    (`tools/agents/README.md`, `dashboard`): run

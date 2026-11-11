@@ -14,7 +14,7 @@ index_text: A writing worker reads only its lane and the approved trees; downloa
 ---
 
 **Worker-readable scratch** (russ, 2026-10-25, approved "OK" in
-[F190](/docs/plan/followups.tsv)): a writing worker reads only its lane and
+[F190](/docs/plan/followups/F190.tsv)): a writing worker reads only its lane and
 the approved trees; every download, log or scratch file goes under
 `LANE/.review/`. Foreman states this in every worker/fix prompt and starts
 every worker backend, writing or read-only, with `TMPDIR=LANE/.review/tmp`,

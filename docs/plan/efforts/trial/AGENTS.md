@@ -47,7 +47,7 @@ another foreman); or (c) the queue is empty (Main, 2026-11-01).
 Pick workers with `tools/agents/model_chain.py pick CHAIN`; merge with the
 `land` command (`tools/agents/README.md`).
 
-## Open rows (docs/plan/followups.tsv)
+## Open rows (docs/plan/followups/)
 F329 (P6 slices), F330 (E), F332 (F226), F333 (io_uring ring
 ownership, design choice open), F326 (KernelDirLock docs, due now), F321 (W),
 F134 (folds into S3 and E), F318 (test timeouts).

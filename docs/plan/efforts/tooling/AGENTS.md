@@ -52,7 +52,7 @@ another foreman); or the queue is empty (Main, 2026-11-01).
 2. Clerk-queue removal and the keep-clerk-batch-triage fix-up.
 3. F108 slices 2, 2b, 3-7 (slice 2 needs Monitor in the tool list; the fast
    tier before review goes into the worker-round slice, F377), then F319, F327.
-4. Rows in `docs/plan/followups.tsv`: F334-F343, F370, F373, F374, F377,
+4. Rows in `docs/plan/followups/`: F334-F343, F370, F373, F374, F377,
    F388, F416 (escalation parity for agy and opencode); triage rows F82, F148.
 5. Merged 2026-11-01/02: gate-fair, wait-on-any, inbox, land, docs-are-code,
    compact, the land F218 advice, read_ci --repo, the escalation tools

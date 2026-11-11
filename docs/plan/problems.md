@@ -8,7 +8,7 @@ product, keep the process small"); P1-P3 restated as the moratorium-exit
 conditions; P6 starts when they hold.
 
 
-Main, 2026-10-30. All 211 open rows of docs/plan/followups.tsv at e8aa60e6
+Main, 2026-10-30. All 211 open rows of docs/plan/followups/ at e8aa60e6
 are grouped under 10 problems. Each problem is stated from intent, as an
 outcome, not a mechanism. No row is left over (russ: a misfit means a missing
 or misstated problem). A row that serves two problems is listed under its

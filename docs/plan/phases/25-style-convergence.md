@@ -4415,7 +4415,7 @@ poison tests.
 
 ## 25.97b site_edit: a stronger model decides (sub-orchestrator, 2026-10-23)
 
-Follow-up F17 (`docs/plan/followups.tsv`). The magic-number prompt of 25.97
+Follow-up F17 (`docs/plan/followups/`). The magic-number prompt of 25.97
 (`build_prompt` in `tools/agents/site_edit.py`, the TASK paragraph) asks the
 small model to choose a constant's name ("named kLikeThis") and its source,
 and offers `// Source unknown: ` when the function does not show one. totoro's
@@ -4492,7 +4492,7 @@ then redone on the rule files; follow-ups F11 and F14 are part of it.
    retry loops, comments name their source, commit subjects and bodies, and
    for the orchestrator the merge procedure and the model-choice rule (fit
    first, then cost). The orchestrator's two last additions are the
-   follow-ups: F11 (question 13: were the rows of `docs/plan/followups.tsv`
+   follow-ups: F11 (question 13: were the rows of `docs/plan/followups/`
    read, added and closed, and did every recommendation of a report get a
    decision: `docs/rules/orchestrator/followups-file.md`) and F14 (question 6:
    did every claim about the code, the tests or the plan cite what was read
@@ -4736,7 +4736,7 @@ The 25.71 fact-check merged and follow-up F1 (its trigger) went unnoticed
 until russ asked: no one watches triggers, and the orchestrator hears of
 a foreman's merge only by looking. russ, 2026-10-24: "Agreed to do your
 recommendations for missing triggers."
-1. `docs/plan/followups.tsv` triggers become machine-checkable where they
+1. `docs/plan/followups/` triggers become machine-checkable where they
    can: `merged:STEP` (a commit on main whose subject starts with the
    step), `closed:ID` (another row done), `date:YYYY-MM-DD`; free text
    stays allowed for the rest. A tool (`tools/agents/followups.py fired`)

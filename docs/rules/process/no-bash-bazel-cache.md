@@ -14,7 +14,7 @@ index_text: Read anything under ~/.cache/bazel or bazel-testlogs only with the R
 ---
 
 **No Bash on the Bazel cache** (Main's ruling of 2026-10-28 in
-[F272](/docs/plan/followups.tsv)): a Bash command whose arguments or
+[F272](/docs/plan/followups/F272.tsv)): a Bash command whose arguments or
 redirections name a path at or under `~/.cache/bazel` or a path component
 `bazel-testlogs` is refused, after `~`, `~name`, `$HOME`, `..` and the
 command's directory are resolved and a glob is taken to match
