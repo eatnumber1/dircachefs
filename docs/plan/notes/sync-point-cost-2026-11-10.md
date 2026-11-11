@@ -88,47 +88,57 @@ The measurement invocation adds `--test_size_filters=large` to
 `--config=fast`, explicitly selecting this manual large-tier benchmark.
 An ext4 256 MiB journal replaces the default 64 MiB journal after the first
 run detected a setup commit. Transaction capacity scales with journal size
-(`fs/jbd2/journal.c:1411`, jbd2_journal_get_max_txn_bufs, Linux v7.3-rc7). This is
-a setup change, not relaxation of the pre-sync leakage check. The XFS log
-is 256 MiB as required by the protocol. The descriptor limit is raised,
+(`fs/jbd2/journal.c:1411`, `jbd2_journal_get_max_txn_bufs`, Linux v7.3-rc7).
+This is a setup change, not relaxation of the pre-sync leakage check. The
+XFS log is 256 MiB as required by the protocol. The descriptor limit is raised,
 both soft and hard, to at least N+64 before opening the directories;
 `RaiseDescriptorLimit` checks fs.nr_open first and reports refused limits.
 
 For btrfs, Linux v6.18 has no static `btrfs:btrfs_sync_log_enter` and its
 `btrfs:btrfs_transaction_commit` lacks a transaction state field
-(`include/trace/events/btrfs.h:183`, Linux v6.18). The guest boots Alpine
+(`include/trace/events/btrfs.h:183`, Linux v6.18,
+`btrfs_transaction_commit`). The guest boots Alpine
 `6.18.60-0-virt` with `CONFIG_KPROBE_EVENTS=y` (`third_party/linux/README.md`).
 The benchmark uses tracefs dynamic events under group `dcfs_sp`
 (`Documentation/trace/kprobetrace.rst:27`, Linux v6.18):
-- `p:dcfs_sp/sp_sync_log btrfs_sync_log` at `fs/btrfs/tree-log.c:3313`:
-  entered once per log-tree sync from `btrfs_sync_file` (`fs/btrfs/file.c:1770`),
-  counting exact directory fsync log syncs.
+- `p:dcfs_sp/sp_sync_log btrfs_sync_log` at `fs/btrfs/tree-log.c:3313`
+  (Linux v6.18, `btrfs_sync_log`): entered once per log-tree sync from
+  `btrfs_sync_file` (`fs/btrfs/file.c:1770`, `btrfs_sync_file`), counting exact
+  directory fsync log syncs.
 - `r:dcfs_sp/sp_commit btrfs_commit_transaction ret=$retval:s32` at
-  `fs/btrfs/transaction.c:2180`: returns 0 on the path through
-  `TRANS_STATE_COMPLETED` (`fs/btrfs/transaction.c:2571`) and also for a
-  caller that joins an already-running commit
-  (`fs/btrfs/transaction.c:2248-2270`); aborts return an error code via
-  `cleanup_transaction` at `fs/btrfs/transaction.c:2611`. A joiner's zero
+  `fs/btrfs/transaction.c:2180` (Linux v6.18, `btrfs_commit_transaction`):
+  returns 0 on the path through `TRANS_STATE_COMPLETED`
+  (`fs/btrfs/transaction.c:2571`, `btrfs_commit_transaction`) and also for
+  a caller that joins an already-running commit
+  (`fs/btrfs/transaction.c:2248-2270`, `btrfs_commit_transaction`);
+  aborts return an error code via the `cleanup_transaction` call at
+  `fs/btrfs/transaction.c:2611` (`btrfs_commit_transaction`). A joiner's zero
   return fires this probe but not the static `btrfs_transaction_commit`
-  tracepoint (completed path `fs/btrfs/transaction.c:2585`, abort path
-  `fs/btrfs/transaction.c:2070`), so the tracepoint/probe agreement check in
+  tracepoint (completed path `fs/btrfs/transaction.c:2585`,
+  `btrfs_commit_transaction`; abort path `fs/btrfs/transaction.c:2070`,
+  `cleanup_transaction`), so the tracepoint/probe agreement check in
   `test/qemu/guest/sync_point_counts.cc:CheckBtrfs` guards the commit count:
   any disagreement fails the run closed, and only a nonzero return (an abort)
   is flagged by the probe check itself.
 - Dynamic probe health is checked against `/sys/kernel/tracing/kprobe_profile`
-  (`Documentation/trace/kprobetrace.rst:177`), failing closed on any missed hits.
-- Block I/O filters trace `/dev/vdb` device major/minor from `stat(kDevice).st_rdev`
-  because `stat(work.root).st_dev` on btrfs is an anonymous device (major 0).
-  Writeback BDI resolves through `/sys/fs/btrfs/<uuid>/bdi` (`fs/super.c:1839`,
-  Linux v6.18). Client page accounting ignores `btree_inode` (`ino=1`,
-  `include/uapi/linux/btrfs_tree.h:129`) writeback and tracks user files
-  (`ino >= 256`, `include/uapi/linux/btrfs_tree.h:118`).
+  (`Documentation/trace/kprobetrace.rst:177`), failing closed on any missed
+  hits.
+- Block I/O filters trace `/dev/vdb` device major/minor from
+  `stat(kDevice).st_rdev` because `stat(work.root).st_dev` on btrfs is an
+  anonymous device (major 0). Writeback BDI resolves through
+  `/sys/fs/btrfs/<uuid>/bdi` (`fs/super.c:1839`, Linux v6.18,
+  `super_setup_bdi`). Client page accounting ignores `btree_inode` (`ino=1`,
+  `include/uapi/linux/btrfs_tree.h:129`, `BTRFS_BTREE_INODE_OBJECTID`)
+  writeback and tracks user files (`ino >= 256`,
+  `include/uapi/linux/btrfs_tree.h:118`, `BTRFS_FIRST_FREE_OBJECTID`).
 - Intra-directory unlink and rename on Linux v6.18: `btrfs_record_unlink_dir`
-  (`fs/btrfs/tree-log.c:7810`) sets `last_unlink_trans` on the unlinked file,
-  not the parent directory; for rename, `btrfs_rename` records the unlink only
-  across differing parent directories (`fs/btrfs/inode.c:8548-8550`). Thus,
-  directory fsync does not force a full transaction commit (`fs/btrfs/tree-log.c:6931`)
-  and logs to the log-tree (`btrfs_sync_log`) for both C and U.
+  assigns `last_unlink_trans` on the unlinked file at
+  `fs/btrfs/tree-log.c:7810` (`btrfs_record_unlink_dir`), not on the parent
+  directory; for rename, `btrfs_rename` records the unlink only across
+  differing parent directories (`fs/btrfs/inode.c:8548-8550`,
+  `btrfs_rename`). Thus, directory fsync does not force a full transaction
+  commit (`fs/btrfs/tree-log.c:6931`, `btrfs_log_inode`) and logs to the
+  log-tree (`btrfs_sync_log`) for both C and U.
 
 ## Exact counts and reported context
 
@@ -247,14 +257,16 @@ Metadata counts are reported, not deciding.
 4. The third benchmark run, with dynamic tracefs kprobes on Linux v6.18,
    measured btrfs cleanly twice for N=1 and N=100, then tripped section 4.3's
    **background workqueue** fail-closed check at btrfs N=10,000 C A (the
-   capture above, log line 1190): `test/qemu/guest/sync_point_counts.cc:CheckWorker`,
+   capture above, log line 1190):
+   `test/qemu/guest/sync_point_counts.cc:CheckWorker`,
    trace line 8703: `function btrfs_preempt_reclaim_metadata_space [btrfs]`.
    Under 10,000 directory mutations and sequential directory fsyncs without
    a transaction commit, uncommitted metadata reservations in memory exceed
    the clamped free-space threshold in `need_preemptive_reclaim`
-   (`fs/btrfs/space-info.c:975`, Linux v6.18), queuing preemptive metadata
-   space reclaim on the system workqueue. In accordance with rule S4.3, the
-   benchmark failed closed; no count from that tripped cell is reported.
+   (`fs/btrfs/space-info.c:1036`, Linux v6.18, `need_preemptive_reclaim`),
+   queuing preemptive metadata space reclaim on the system workqueue.
+   In accordance with rule S4.3, the benchmark failed closed; no count from
+   that tripped cell is reported.
 
 ## Answer to russ
 
@@ -273,9 +285,10 @@ bios while Arm B issues 2. At N=10,000 no count was taken: arm A's run
 tripped the fail-closed check, because 10,000 directory fsyncs with no
 transaction commit keep enough metadata reserved that btrfs schedules
 `btrfs_preempt_reclaim_metadata_space` in the window
-(`fs/btrfs/space-info.c:975`, Linux v6.18). The exact counts above (arm A's
-measured barriers at N=1 and N=100 are $2N$, arm B's stay at 2) are the
-evidence for the entry's btrfs clause ("if btrfs's per-directory log-tree
+(`fs/btrfs/space-info.c:1036`, Linux v6.18, `need_preemptive_reclaim`). The
+exact counts above (arm A's measured barriers at N=1 and N=100 are $2N$,
+arm B's stay at 2) are the evidence for the entry's btrfs clause ("if
+btrfs's per-directory log-tree
 syncs are too costly at large counts"); whether that cost is too much, and
 what to do about it within the design (ordering, spreading the fsyncs over
 periods), is the design's decision under the 25.28f entry, not this note's.

@@ -227,8 +227,9 @@ TEST(SyncTraceTest, RejectsNonSyncWritebackAndMalformedWrote) {
 // Arm A (per-directory fsync): a btrfs_transaction_commit event means a full
 // transaction was committed. The protocol's unlink/rename is intra-directory,
 // so the caller's own fsync cannot force one (fs/btrfs/tree-log.c:7810,
-// 7813-7814; fs/btrfs/inode.c:8548-8550, Linux v6.18); any such event, from any
-// task, violates the protocol.
+// btrfs_record_unlink_dir; fs/btrfs/tree-log.c:7813-7814,
+// btrfs_record_unlink_dir; fs/btrfs/inode.c:8548-8550, btrfs_rename,
+// Linux v6.18); any such event, from any task, violates the protocol.
 TEST(SyncTraceTest, RejectsAnyFullTransactionCommitInArmA) {
   for (bool unlink : {false, true}) {
     for (std::string_view owner : {"run-100", "worker-20"}) {
@@ -300,10 +301,12 @@ TEST(SyncCountsTest, BtrfsArmAAndArmBUseDifferentPaths) {
 }
 
 // The completed-commit count is read from the dynamic return probe; the
-// static tracepoint (include/trace/events/btrfs.h:183, Linux v6.18) fires on
-// the same completed path (fs/btrfs/transaction.c:2585) and on the abort path
-// (fs/btrfs/transaction.c:2070), so the two counts must agree: a probe that
-// missed (an inlined or unregistered probe) or an extra commit fails the run.
+// static tracepoint (include/trace/events/btrfs.h:183,
+// btrfs_transaction_commit, Linux v6.18) fires on the same completed path
+// (fs/btrfs/transaction.c:2585, btrfs_commit_transaction) and on the abort
+// path (fs/btrfs/transaction.c:2070, cleanup_transaction), so the two counts
+// must agree: a probe that missed (an inlined or unregistered probe) or an
+// extra commit fails the run.
 TEST(SyncCountsTest, BtrfsCommitTraceAndProbeCountsMustAgree) {
   auto spec = Case(SyncFilesystem::kBtrfs, 1, true);
   SyncCounts counts{
@@ -345,7 +348,8 @@ TEST(SyncTraceTest, CountsBtrfsLogSyncsFromTheDynamicProbe) {
 }
 
 // A nonzero return of btrfs_commit_transaction is an aborted commit
-// (fs/btrfs/transaction.c:2611, cleanup_transaction, Linux v6.18); a run
+// (fs/btrfs/transaction.c:2611, btrfs_commit_transaction, Linux v6.18;
+// cleanup_transaction call); a run
 // reporting a count across one must fail.
 TEST(SyncTraceTest, RejectsAnAbortedBtrfsCommitAtItsLine) {
   auto spec = Case(SyncFilesystem::kBtrfs, 2);
@@ -517,8 +521,8 @@ TEST(SyncTraceTest, RejectsMalformedHeadersAndOutOfOrderMarkers) {
 }
 
 // BdiName: non-btrfs is the disk's major:minor; btrfs is the basename of
-// /sys/fs/btrfs/<uuid>/bdi (fs/btrfs/sysfs.c:2375, Linux v6.18), and a btrfs
-// disk with no such BDI fails closed.
+// /sys/fs/btrfs/<uuid>/bdi (fs/btrfs/sysfs.c:2375, btrfs_sysfs_add_mounted,
+// Linux v6.18), and a btrfs disk with no such BDI fails closed.
 TEST(BdiNameTest, NonBtrfsIsMajorMinor) {
   EXPECT_THAT(BdiName(SyncFilesystem::kExt4, 253, 16), IsOkAndHolds("253:16"));
   EXPECT_THAT(BdiName(SyncFilesystem::kXfs, 254, 32), IsOkAndHolds("254:32"));
@@ -535,7 +539,7 @@ TEST(BdiNameTest, BtrfsReadsTheBdiSymlinkAndFailsClosedWithoutOne) {
       BdiName(SyncFilesystem::kBtrfs, 253, 16, absl::StrCat(sysfs, "/missing")),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("BDI")));
   // features is a plain directory, not a filesystem
-  // (fs/btrfs/sysfs.c:2707, Linux v6.18).
+  // (fs/btrfs/sysfs.c:2707, btrfs_init_sysfs, Linux v6.18).
   EXPECT_THAT(
       backing::Mkdirat(DirFd::Cwd(), absl::StrCat(sysfs, "/features"), 0755),
       IsOk());

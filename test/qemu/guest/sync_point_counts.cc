@@ -86,9 +86,11 @@ absl::StatusOr<Event> ParseEvent(std::string_view line, std::string_view bdi) {
   if (event.name == "writeback_single_inode" &&
       event.payload.starts_with(absl::StrCat("bdi ", bdi, ":"))) {
     ASSIGN_OR_RETURN(uint64_t ino, Ino(event.payload));
-    // On btrfs, ino 1 is BTRFS_BTREE_INODE_OBJECTID (fs/btrfs/disk-io.c:1898,
-    // include/uapi/linux/btrfs_tree.h:129, Linux v6.18): it holds metadata
-    // extent buffers, not client regular-file data (section 1.3). User inodes
+    // On btrfs, ino 1 is BTRFS_BTREE_INODE_OBJECTID
+    // (fs/btrfs/disk-io.c:1915, btrfs_init_btree_inode;
+    // include/uapi/linux/btrfs_tree.h:129, BTRFS_BTREE_INODE_OBJECTID,
+    // Linux v6.18): it holds metadata extent buffers, not client regular-file
+    // data (section 1.3). User inodes
     // start at BTRFS_FIRST_FREE_OBJECTID (256).
     if (!bdi.starts_with("btrfs") || ino >= kBtrfsFirstFreeObjectId) {
       ASSIGN_OR_RETURN(event.wrote, Wrote(event.payload));
@@ -175,13 +177,15 @@ absl::Status CheckWriteback(const Event &event, const SyncCase &spec,
 }
 
 // A zero return of btrfs_commit_transaction is the completed path
-// (fs/btrfs/transaction.c:2571, TRANS_STATE_COMPLETED; every abort returns the
-// error from cleanup_transaction at fs/btrfs/transaction.c:2611) or a joiner
-// that waited for an already-running commit (fs/btrfs/transaction.c:2248-2270,
-// Linux v6.18). A joiner's zero return fires this probe but not the static
-// tracepoint (fs/btrfs/transaction.c:2585/2070), so the tracepoint/probe
-// agreement check in CheckBtrfs is what guards the count; here only a nonzero
-// return is a violation.
+// (fs/btrfs/transaction.c:2571, btrfs_commit_transaction, Linux v6.18;
+// TRANS_STATE_COMPLETED); aborts return errors via cleanup_transaction
+// (fs/btrfs/transaction.c:2611, btrfs_commit_transaction). Joiners wait for
+// an already-running commit (fs/btrfs/transaction.c:2248-2270,
+// btrfs_commit_transaction). Their zero return fires this probe but not
+// the static tracepoint (fs/btrfs/transaction.c:2585,
+// btrfs_commit_transaction; fs/btrfs/transaction.c:2070,
+// cleanup_transaction). CheckBtrfs checks tracepoint/probe agreement;
+// here only a nonzero return is a violation.
 absl::Status CheckDynamicCommit(const Event &event) {
   if (event.name == kBtrfsCommitProbe && event.commit_return != 0) {
     return FailedPreconditionErrorBuilder() << "commit aborted";
@@ -192,12 +196,13 @@ absl::Status CheckDynamicCommit(const Event &event) {
 // In arm A (per-directory fsync), a btrfs_transaction_commit event means a
 // full transaction was committed. The protocol's unlink/rename is
 // intra-directory: btrfs_record_unlink_dir sets the unlinked inode's
-// last_unlink_trans (fs/btrfs/tree-log.c:7810, Linux v6.18) and returns before
-// logging the directory unless for_rename (fs/btrfs/tree-log.c:7813-7814),
+// last_unlink_trans (fs/btrfs/tree-log.c:7810, btrfs_record_unlink_dir,
+// Linux v6.18) and returns before logging the directory unless for_rename
+// (fs/btrfs/tree-log.c:7813-7814, btrfs_record_unlink_dir),
 // which btrfs_rename sets only across differing parents
-// (fs/btrfs/inode.c:8548-8550). The caller's own fsync therefore forces no full
-// commit (fs/btrfs/tree-log.c:6931); any such event in arm A is a protocol
-// violation, from any task.
+// (fs/btrfs/inode.c:8548-8550, btrfs_rename). The caller's own fsync therefore
+// forces no full commit (fs/btrfs/tree-log.c:6931, btrfs_log_inode);
+// any such event in arm A is a protocol violation, from any task.
 absl::Status CheckTransaction(const Event &event, const SyncCase &spec) {
   if (spec.syncfs || event.name != "btrfs_transaction_commit") {
     return absl::OkStatus();
@@ -219,10 +224,12 @@ void Accumulate(const Event &event, SyncCounts &counts) {
   counts.full_commits += static_cast<uint64_t>(
       event.name == kBtrfsCommitProbe && event.commit_return == 0);
   if (event.name == "btrfs_transaction_commit") {
-    // include/trace/events/btrfs.h:183 (Linux v6.18): no state field; the event
-    // fires on the completed path (fs/btrfs/transaction.c:2585) and on the
-    // abort path (fs/btrfs/transaction.c:2070), so CheckBtrfs requires it to
-    // agree with the zero returns of the commit probe.
+    // include/trace/events/btrfs.h:183 (Linux v6.18,
+    // btrfs_transaction_commit): no state field; the event fires on the
+    // completed path (fs/btrfs/transaction.c:2585, btrfs_commit_transaction)
+    // and on the abort path (fs/btrfs/transaction.c:2070,
+    // cleanup_transaction), so CheckBtrfs requires it to agree with the zero
+    // returns of the commit probe.
     ++counts.transaction_events;
   }
 }
@@ -318,12 +325,13 @@ absl::Status CheckXfs(const SyncCounts &counts) {
 // Btrfs counts on Linux v6.18:
 // - Arm A (per-dir fsync): one btrfs_sync_log per directory, with preflush and
 //   FUA barrier. Intra-dir unlink/rename does not set dir->last_unlink_trans
-//   (fs/btrfs/tree-log.c:7813-7814, fs/btrfs/inode.c:8548-8550), so
-//   fsync(dir_fd) does not force a commit (fs/btrfs/tree-log.c:6931) and logs
-//   to the tree-log.
+//   (fs/btrfs/tree-log.c:7813-7814, btrfs_record_unlink_dir;
+//   fs/btrfs/inode.c:8548-8550, btrfs_rename), so fsync(dir_fd) does not force
+//   a commit (fs/btrfs/tree-log.c:6931, btrfs_log_inode) and uses the log-tree.
 // - Arm B (syncfs + root fsync): btrfs_sync_fs (fs/btrfs/super.c:1016) executes
-//   one full commit (fs/btrfs/transaction.c:2180, ret=0, with preflush and
-//   FUA barrier); root fsync finds it committed and logs nothing.
+//   one full commit (fs/btrfs/transaction.c:2180, btrfs_commit_transaction,
+//   ret=0, with preflush and FUA barrier); root fsync finds it committed and
+//   logs nothing.
 absl::Status CheckBtrfs(const SyncCase &spec, const SyncCounts &counts) {
   if (counts.transaction_events != counts.full_commits) {
     return FailedPreconditionErrorBuilder()
@@ -371,7 +379,8 @@ absl::StatusOr<SyncCounts> ParseSyncTrace(std::string_view trace,
 }
 
 // Btrfs allocates a virtual BDI (fs/super.c:1839, super_setup_bdi, Linux
-// v6.18); fs/btrfs/sysfs.c:2375 links it at /sys/fs/btrfs/<uuid>/bdi.
+// v6.18); fs/btrfs/sysfs.c:2375 (btrfs_sysfs_add_mounted) links it at
+// /sys/fs/btrfs/<uuid>/bdi.
 absl::StatusOr<std::string> BdiName(SyncFilesystem filesystem,
                                     unsigned disk_major, unsigned disk_minor,
                                     std::string_view btrfs_sysfs) {

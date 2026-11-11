@@ -218,12 +218,14 @@ std::string ErrorLog() {
 }
 
 // Dynamic probes for btrfs on Linux v6.18: btrfs_sync_log_enter is missing and
-// btrfs_transaction_commit prints no state (include/trace/events/btrfs.h:183).
+// btrfs_transaction_commit prints no state (include/trace/events/btrfs.h:183,
+// btrfs_transaction_commit).
 // - btrfs_sync_log (fs/btrfs/tree-log.c:3313) fires once per log-tree sync;
 //   its only caller is btrfs_sync_file (fs/btrfs/file.c:1770).
 // - btrfs_commit_transaction (fs/btrfs/transaction.c:2180) return probe:
-//   returns 0 only through TRANS_STATE_COMPLETED (fs/btrfs/transaction.c:2571;
-//   aborts return error via cleanup_transaction at line 2611).
+//   returns 0 only through TRANS_STATE_COMPLETED (fs/btrfs/transaction.c:2571,
+//   btrfs_commit_transaction; aborts return error via cleanup_transaction at
+//   fs/btrfs/transaction.c:2611, btrfs_commit_transaction).
 // Probe syntax: Documentation/trace/kprobetrace.rst:27. Returns probe names.
 absl::StatusOr<std::vector<std::string>> RegisterBtrfsProbes() {
   std::vector<std::string> probes;
