@@ -11,6 +11,7 @@ the dashboard directory, and each test records a MERGE of dcfs-reviewer and
 of dcfs-style-reviewer for the tip's tree unless it says otherwise.
 """
 
+import ast
 import fcntl
 import io
 import json
@@ -196,6 +197,32 @@ class LandFixture(lane_fixture.LaneFixture):
         self.addCleanup(patch.stop)
 
 
+class SelfFilesTest(unittest.TestCase):
+    """SELF_FILES is every module of tools/agents that land loads (F474):
+    a module it misses lands a branch that changes it under the branch's
+    own copy."""
+
+    def test_self_files_are_the_local_modules_land_loads(self):
+        tools = os.path.dirname(os.path.abspath(land.__file__))
+        loaded, todo = set(), ["land"]
+        while todo:
+            name = todo.pop()
+            path = os.path.join(tools, name + ".py")
+            if name in loaded or not os.path.isfile(path):
+                continue
+            loaded.add(name)
+            with open(path, encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    todo += [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    todo.append(node.module)
+
+        self.assertEqual(sorted(name + ".py" for name in loaded),
+                         sorted(land.SELF_FILES))
+
+
 class LandTest(LandFixture):
 
     def setUp(self):
@@ -328,7 +355,7 @@ class LandTest(LandFixture):
                                  "z") + rows(edited, "changed") +
               rows(branch_ids, "new"))
         git(self.lane, "add", "-A")
-        git(self.lane, "commit", "-q", "-m", "1.4: rows")
+        git(self.lane, "commit", "-q", "--allow-empty", "-m", "1.4: rows")
         self.review_both()
 
     def issue(self, *numbers):
@@ -447,6 +474,97 @@ class LandTest(LandFixture):
         self.assertEqual(code, 1)
         self.assertIn("deletes", err)
         self.assertEqual(self.ran(), [])
+
+    def row_files(self, repo, ids, what="z"):
+        """One file per row under docs/plan/followups/ (F853)."""
+        for row_id in ids:
+            write(os.path.join(repo, "docs/plan/followups", row_id + ".tsv"),
+                  "%s\t2026-11-08\tx\ty\t%s\topen\n" % (row_id, what))
+
+    def split_on_main(self, ids):
+        """main moves to one file per row, holding the rows `ids`; the lane
+        rebases onto it."""
+        git(self.main, "rm", "-q", "--ignore-unmatch",
+            "docs/plan/followups.tsv")
+        self.row_files(self.main, ids)
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-q", "-m", "1.3: split")
+        git(self.lane, "fetch", "-q", "origin")
+        git(self.lane, "rebase", "-q", "origin/main")
+
+    def commit_lane(self, subject):
+        git(self.lane, "add", "-A")
+        git(self.lane, "commit", "-q", "-m", subject)
+        self.review_both()
+
+    def test_a_branch_that_moves_the_rows_into_files_lands(self):
+        # F853: the split itself adds no row, so no number needs issuing.
+        self.followup_rows(["F5", "F6"], [])
+        git(self.lane, "rm", "-q", "docs/plan/followups.tsv")
+        self.row_files(self.lane, ["F5", "F6"])
+        self.commit_lane("1.4: split")
+
+        code, _, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+
+    def test_a_branch_that_drops_a_row_in_the_move_is_refused(self):
+        self.followup_rows(["F5", "F6"], [])
+        git(self.lane, "rm", "-q", "docs/plan/followups.tsv")
+        self.row_files(self.lane, ["F5"])
+        self.commit_lane("1.4: split, losing F6")
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("deletes", err)
+        self.assertIn("F6", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_branch_that_deletes_a_row_file_is_refused(self):
+        self.split_on_main(["F5", "F6"])
+        git(self.lane, "rm", "-q", "docs/plan/followups/F6.tsv")
+        self.commit_lane("1.4: drop F6")
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("F6", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_branch_with_the_single_file_after_the_split_is_refused(self):
+        self.split_on_main(["F5"])
+        write(os.path.join(self.lane, "docs/plan/followups.tsv"),
+              self.HEADER + "F6\t2026-11-08\tx\ty\tz\topen\n")
+        self.issue("F6")
+        self.commit_lane("1.4: a row in the old file")
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("one file per row", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_new_row_file_must_have_an_issued_number(self):
+        self.split_on_main(["F5"])
+        self.row_files(self.lane, ["F6"], "new")
+        self.commit_lane("1.4: a row")
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("F6", err)
+        self.assertIn("f-number allocate", err)
+
+    def test_a_new_row_file_with_an_issued_number_lands(self):
+        self.split_on_main(["F5"])
+        self.row_files(self.lane, ["F6"], "new")
+        self.issue("F6")
+        self.commit_lane("1.4: a row")
+
+        code, _, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
 
     def test_a_missing_register_says_so(self):
         self.followup_rows(["F5"], ["F6"])

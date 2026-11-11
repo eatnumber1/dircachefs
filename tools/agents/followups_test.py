@@ -242,6 +242,191 @@ def git(repo, *args):
                    capture_output=True, text=True)
 
 
+def write_rows(directory, followups_text):
+    """One file per row of `followups_text` (the header, then rows), named
+    by the row's id, as docs/plan/followups/ holds them (F853)."""
+    os.makedirs(directory, exist_ok=True)
+    for line in followups_text.split("\n")[1:]:
+        if line:
+            write_file(os.path.join(directory, line.split("\t")[0] + ".tsv"),
+                       line + "\n")
+
+
+def write_file(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+class DirectoryTest(unittest.TestCase):
+    """docs/plan/followups/ holds one file per row, named by its id."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = os.path.join(tmp.name, "followups")
+
+    def problems(self):
+        return followups.parse_files(followups.read_dir(self.dir))[1]
+
+    def test_rows_come_back_in_the_order_of_their_numbers(self):
+        write_rows(self.dir, HEADER + row("F10", "x") + row("F9", "y")
+                   + row("F100", "z"))
+
+        rows, problems = followups.parse_files(followups.read_dir(self.dir))
+
+        self.assertEqual([], problems)
+        self.assertEqual(["F9", "F10", "F100"], [r["id"] for r in rows])
+
+    def test_a_missing_directory_is_none(self):
+        self.assertIsNone(followups.read_dir(self.dir))
+
+    def test_a_file_not_named_by_an_id_is_a_problem(self):
+        write_rows(self.dir, HEADER + row("F1", "x"))
+        write_file(os.path.join(self.dir, "notes.txt"), "hello\n")
+
+        problems = self.problems()
+
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("notes.txt", problems[0])
+
+    def test_a_subdirectory_is_a_problem_not_a_crash(self):
+        write_rows(self.dir, HEADER + row("F1", "x"))
+        os.makedirs(os.path.join(self.dir, "F2.tsv"))
+
+        problems = self.problems()
+
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("F2.tsv", problems[0])
+
+    def test_a_row_whose_id_is_not_its_file_name_is_a_problem(self):
+        os.makedirs(self.dir)
+        write_file(os.path.join(self.dir, "F2.tsv"), row("F3", "x"))
+
+        problems = self.problems()
+
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("F2.tsv", problems[0])
+        self.assertIn("F3", problems[0])
+
+    def test_a_file_of_two_lines_is_a_problem(self):
+        os.makedirs(self.dir)
+        write_file(os.path.join(self.dir, "F1.tsv"),
+                   row("F1", "x") + row("F1", "y"))
+
+        problems = self.problems()
+
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("F1.tsv", problems[0])
+
+    def test_a_file_whose_newline_is_not_at_its_end_is_a_problem(self):
+        os.makedirs(self.dir)
+        write_file(os.path.join(self.dir, "F1.tsv"), row("F1", "x") + "tail")
+
+        problems = self.problems()
+
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("F1.tsv", problems[0])
+
+    def test_a_file_that_is_no_utf8_is_a_problem_not_a_crash(self):
+        os.makedirs(self.dir)
+        with open(os.path.join(self.dir, "F1.tsv"), "wb") as f:
+            f.write(b"F1\t\xff\n")
+
+        problems = self.problems()
+
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("F1.tsv", problems[0])
+
+    def test_a_row_defect_names_the_file(self):
+        write_rows(self.dir, HEADER + row("F1", "x") + row("F2", "merged:"))
+
+        problems = self.problems()
+
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("F2.tsv: "), problems)
+
+    def test_a_closed_trigger_may_name_any_file(self):
+        write_rows(self.dir, HEADER + row("F1", "closed:F2") + row("F2", "x"))
+
+        self.assertEqual([], self.problems())
+
+
+class IdsAtTest(unittest.TestCase):
+    """The row ids a revision holds, listed with git and no checkout, and
+    whether it holds the single file of before the split."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = make_repo(tmp.name, ["0: empty"], HEADER)
+        os.remove(os.path.join(self.repo, followups.OLD_FILE))
+        self.cwd = self.repo
+
+    def commit(self, subject):
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", subject)
+
+    def ids_at(self, rev):
+        def run_git(*args):
+            return subprocess.run(["git", *args], cwd=self.cwd,
+                                  capture_output=True, text=True,
+                                  check=True).stdout
+        return followups.ids_at(run_git, rev)
+
+    def rows_dir(self):
+        return os.path.join(self.repo, *followups.FOLLOWUPS_DIR)
+
+    def test_the_files_of_the_directory(self):
+        write_rows(self.rows_dir(), HEADER + row("F2", "x") + row("F10", "y"))
+        self.commit("1: rows")
+
+        self.assertEqual((["F2", "F10"], False), self.ids_at("HEAD"))
+
+    def test_the_rows_of_the_single_file_of_before_the_split(self):
+        write_file(os.path.join(self.repo, followups.OLD_FILE),
+                   HEADER + row("F3", "x") + row("F1", "y"))
+        self.commit("1: the old file")
+
+        self.assertEqual((["F1", "F3"], True), self.ids_at("HEAD"))
+
+    def test_a_revision_with_both_has_the_rows_of_both(self):
+        # A move half done: a row in both places counts twice.
+        write_rows(self.rows_dir(), HEADER + row("F2", "x"))
+        write_file(os.path.join(self.repo, followups.OLD_FILE),
+                   HEADER + row("F1", "y") + row("F2", "x"))
+        self.commit("1: both")
+
+        self.assertEqual((["F1", "F2", "F2"], True), self.ids_at("HEAD"))
+
+    def test_a_revision_with_neither_has_no_rows(self):
+        self.commit("1: nothing")
+
+        self.assertEqual(([], False), self.ids_at("HEAD"))
+
+    def test_a_file_that_is_no_row_counts_by_its_path(self):
+        write_rows(self.rows_dir(), HEADER + row("F1", "x"))
+        write_file(os.path.join(self.rows_dir(), "notes.txt"), "x\n")
+        os.makedirs(os.path.join(self.rows_dir(), "old"))
+        write_file(os.path.join(self.rows_dir(), "old", "F9.tsv"),
+                   row("F9", "x"))
+        self.commit("1: strays")
+
+        self.assertEqual(
+            (["F1", "docs/plan/followups/notes.txt",
+              "docs/plan/followups/old/F9.tsv"], False), self.ids_at("HEAD"))
+
+    def test_the_listing_does_not_depend_on_the_working_directory(self):
+        write_rows(self.rows_dir(), HEADER + row("F1", "x"))
+        self.commit("1: rows")
+        self.cwd = os.path.join(self.repo, "docs")
+
+        self.assertEqual((["F1"], False), self.ids_at("HEAD"))
+
+    def test_a_revision_git_does_not_know_raises(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.ids_at("no-such-branch")
+
+
 def make_repo(root, subjects, followups_text):
     """A repository whose main has one empty commit per subject."""
     repo = os.path.join(root, "repo")
