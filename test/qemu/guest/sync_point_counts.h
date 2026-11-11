@@ -65,7 +65,8 @@ absl::StatusOr<SyncCounts> ParseSyncTrace(std::string_view trace,
 
 // The BDI name of the disk with major:minor, or the btrfs BDI name
 // (the basename of /sys/fs/btrfs/<uuid>/bdi) for btrfs; fails closed if a
-// btrfs disk has no BDI under btrfs_sysfs.
+// btrfs disk has no BDI under btrfs_sysfs. For btrfs it takes the first
+// filesystem there, ignoring major:minor: the guest mounts one btrfs.
 absl::StatusOr<std::string> BdiName(
     SyncFilesystem filesystem, unsigned disk_major, unsigned disk_minor,
     std::string_view btrfs_sysfs = "/sys/fs/btrfs");

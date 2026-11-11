@@ -284,7 +284,7 @@ filesystem:
      `btrfs_record_unlink_dir` sets the directory's `last_unlink_trans`
      (`fs/btrfs/tree-log.c:7995-7997`, `v7.3-rc7`) only for `for_rename`
      (`fs/btrfs/tree-log.c:7967-7968`, `v7.3-rc7`) -- true only across
-     differing parent directories (`fs/btrfs/inode.c:8462-8467`,
+     differing parent directories (`fs/btrfs/inode.c:8757-8759`,
      `v7.3-rc7`) -- and only if neither the directory nor the inode was
      already logged (`fs/btrfs/tree-log.c:7976-7977, 7985-7986`,
      `v7.3-rc7`). A same-directory unlink or rename sets only the unlinked
@@ -1082,7 +1082,7 @@ inside the guest around the sync-point window:
    `last_unlink_trans` (`btrfs_record_unlink_dir`,
    `fs/btrfs/tree-log.c:7964`, `v7.3-rc7`), but a same-directory
    unlink/rename never sets the directory's field
-   (`fs/btrfs/tree-log.c:7967-7968`, `fs/btrfs/inode.c:8462-8467`,
+   (`fs/btrfs/tree-log.c:7967-7968`, `fs/btrfs/inode.c:8757-8759`,
    `v7.3-rc7`), so the caller's own `fsync` forces no full transaction
    commit (section 1.2).
 
@@ -1190,10 +1190,8 @@ the following holds:
      `function` matching `ext4_end_io_rsv_work` or `xfs_end_io`, any
      `btrfs:btrfs_work_sched` on the backing `fsid` with
      `func == finish_ordered_fn`, any `btrfs:btrfs_transaction_commit` (of any
-     `state`) in the creates-only case, or in the unlink-and-rename case any
-     such event whose task (the trace header's `common_pid`) is not the
-     benchmark's own or more than one with `state == TRANS_STATE_COMPLETED`,
-     any `writeback:writeback_start` on the backing BDI
+     `state`) in both cases (a same-directory unlink or rename forces no full
+     commit; section 4.1), any `writeback:writeback_start` on the backing BDI
      (`name == bdi_dev_name(wb->bdi)`), any `writeback:writeback_single_inode`
      on the backing BDI with `wrote != 0`, or
      `sectors_data(block_bio_queue) != 0` (`'W'` without `'M'` in `rwbs`).

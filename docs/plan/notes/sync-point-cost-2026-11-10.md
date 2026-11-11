@@ -124,10 +124,10 @@ The benchmark uses tracefs dynamic events under group `dcfs_sp`
   `include/uapi/linux/btrfs_tree.h:129`) writeback and tracks user files
   (`ino >= 256`, `include/uapi/linux/btrfs_tree.h:118`).
 - Intra-directory unlink and rename on Linux v6.18: `btrfs_record_unlink_dir`
-  (`fs/btrfs/tree-log.c:7813`) sets `last_unlink_trans` on the unlinked file,
-  not the parent directory; for rename, `for_rename = true` is passed only
-  across differing parent directories (`fs/btrfs/inode.c:8253`). Thus, directory
-  fsync does not force a full transaction commit (`fs/btrfs/tree-log.c:6931`)
+  (`fs/btrfs/tree-log.c:7810`) sets `last_unlink_trans` on the unlinked file,
+  not the parent directory; for rename, `btrfs_rename` records the unlink only
+  across differing parent directories (`fs/btrfs/inode.c:8548-8550`). Thus,
+  directory fsync does not force a full transaction commit (`fs/btrfs/tree-log.c:6931`)
   and logs to the log-tree (`btrfs_sync_log`) for both C and U.
 
 ## Exact counts and reported context
