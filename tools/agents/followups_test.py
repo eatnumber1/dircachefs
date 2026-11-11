@@ -675,6 +675,49 @@ class MigrateTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(
             self.repo, followups.row_file("F9"))))
 
+    def test_a_later_commits_row_under_the_new_number_is_refused(self):
+        # F6 became F9 at the first stop; the second commit adds its own
+        # F9 and closes F6. Mapping F6 onto F9 there would put two rows
+        # under F9: migrate refuses until F9 too is renumbered, and then
+        # both rows survive.
+        git(self.repo, "reset", "-q", "--hard", "main")
+        rows = HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
+        write_file(self.old, rows + row("F6", "six"))
+        self.commit("2: add F6")
+        write_file(self.old, rows + row("F6", "six", status="done: closed")
+                   + row("F9", "nine"))
+        self.commit("3: close F6, add F9")
+        main_f6 = row("F6", "main's six")
+        self.stop(rows + main_f6)
+        self.assertEqual(1, self.migrate()[0])
+        self.assertEqual(0, self.migrate("--renumber", "F6=F9")[0])
+        self.assertTrue(self.resume())
+
+        code, _, err = self.migrate()
+
+        self.assertEqual(1, code)
+        self.assertIn("F9", err)
+        code, _, err = self.migrate("--renumber", "F9=F10")
+        self.assertEqual(0, code, err)
+        self.assertFalse(self.resume())
+        self.assertEqual(main_f6, self.read_row("F6"))
+        self.assertEqual(row("F9", "six", status="done: closed"),
+                         self.read_row("F9"))
+        self.assertEqual(row("F10", "nine"), self.read_row("F10"))
+
+    def test_restating_a_kept_renumber_is_accepted(self):
+        self.stop(HEADER + row("F1", "x")
+                  + row("F2", "y", status="done: main closed it")
+                  + row("F3", "z") + row("F4", "main's own"))
+        self.assertEqual(1, self.migrate("--renumber", "F4=F9")[0])
+
+        code, _, err = self.migrate("--renumber", "F4=F9", "--resolved",
+                                    "F2")
+
+        self.assertEqual(0, code, err)
+        self.assertFalse(self.resume())
+        self.assertEqual(row("F9", "w"), self.read_row("F9"))
+
     def test_a_renumber_onto_a_row_main_has_is_refused(self):
         self.stop(HEADER + row("F1", "x") + row("F2", "y") + row("F3", "z")
                   + row("F4", "main's own"))
