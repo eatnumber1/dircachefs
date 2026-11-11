@@ -31,10 +31,12 @@ streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
    branch, carries the verdicts and runs step 1 again; a conflict or a
    record that cannot be carried is the refusal, the branch put back where
    it was.
-   A row of docs/plan/followups.tsv that is new in the branch needs a number
+   A followups row that is new in the branch needs a number
    `dashboard_lanes.py f-number allocate` issued, and no number may be on two
    rows (F524): the register is that host's file, which repo_shape cannot
-   read.
+   read. Every row origin/main has must still be there, and once main holds
+   one file per row (docs/plan/followups/, F853) the single
+   docs/plan/followups.tsv may not come back.
 2. review: the branch adds a commit to origin/main, and the review verdicts
    recorded for the tree of HEAD pass (review_verdict.judge, which merge_lane
    runs again in steps 4 and 5; a step merges after its review,
@@ -107,13 +109,15 @@ import time
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
+import followups  # noqa: E402
 import review_verdict  # noqa: E402
 
 # The sources of main's land this process runs on (F474): land.py and every
 # module of the gate checkout's tools/agents that it loads (review_verdict
-# loads premerge).
+# loads premerge, dashboard_lanes loads priority_class, which loads tell);
+# SelfFilesTest in land_test.py walks the imports and holds the list to them.
 SELF_FILES = ("land.py", "review_verdict.py", "dashboard_lanes.py",
-              "premerge.py")
+              "premerge.py", "followups.py", "priority_class.py", "tell.py")
 
 
 def read_sources(directory):
@@ -373,64 +377,65 @@ def merge_lane_inputs(number, name, lane_dir, log_path):
     return paths
 
 
-FOLLOWUPS = "docs/plan/followups.tsv"
-
-
-def row_ids(text):
-    """The first field of each row of followups.tsv after its header."""
-    return [line.split("\t")[0] for line in text.splitlines()[1:] if line]
+FOLLOWUPS_DIR = followups.FOLLOWUPS_DIR_PATH + "/"
 
 
 def followups_at(number, name, lane_dir, log_path, rev):
-    """The text of FOLLOWUPS at `rev`, None when `rev` has no such file; a git
-    failure is a StepFailed (docs/rules/process/fail-no-answer.md). The log
-    holds the command lines, not the ledger."""
-    listed = run_git(lane_dir, log_path, "a", "ls-tree", "--name-only", rev,
-                     "--", FOLLOWUPS)
-    if listed.returncode != 0:
-        raise StepFailed(number, name, "git ls-tree %s failed: %s" % (
-            rev, listed.stderr.strip() or status_why(listed.returncode)),
-                         log_path)
-    if not listed.stdout.strip():
-        return None
-    shown = run_git(lane_dir, log_path, "a", "show", "%s:%s" % (rev, FOLLOWUPS),
-                    quiet=True)
-    if shown.returncode != 0:
-        raise StepFailed(number, name, "git show %s:%s failed: %s" % (
-            rev, FOLLOWUPS,
-            shown.stderr.strip() or status_why(shown.returncode)), log_path)
-    return shown.stdout
+    """(row ids, whether `rev` has the single followups.tsv) at `rev`
+    (followups.ids_at); a git failure is a StepFailed
+    (docs/rules/process/fail-no-answer.md). The log holds the command
+    lines, not the rows."""
+    def git(*args):
+        result = run_git(lane_dir, log_path, "a", *args, quiet=True)
+        if result.returncode != 0:
+            raise StepFailed(number, name, "git %s failed: %s" % (
+                " ".join(args),
+                result.stderr.strip() or status_why(result.returncode)),
+                             log_path)
+        return result.stdout
+
+    return followups.ids_at(git, rev)
 
 
 def followups_ids_problem(number, name, lane_dir, log_path, env):
-    """Why the followups rows of HEAD may not merge, or None (F524): an id on
-    two rows, or a new row (an id origin/main does not have) whose number
+    """Why the followups rows of HEAD may not merge, or None (F524, F853): a
+    row origin/main has that HEAD lacks (a stale copy deleted it), the single
+    followups.tsv once origin/main has split it into one file per row, an id
+    on two rows, or a new row (an id origin/main does not have) whose number
     `dashboard_lanes.py f-number allocate` did not issue. Most authors took
     main's maximum plus one. The register is f_numbers.issued, a file of this
     host's dashboard, so repo_shape, which runs in a sandbox, cannot read it:
-    land is where it is checked."""
-    old_text = followups_at(number, name, lane_dir, log_path, "origin/main")
-    new_text = followups_at(number, name, lane_dir, log_path, "HEAD")
-    if new_text is None:
-        if old_text is not None:
-            return "the branch deletes %s, which origin/main has" % FOLLOWUPS
-        return None
-    old, new = row_ids(old_text or ""), row_ids(new_text)
+    land is where it is checked. The branch that moves the single file's rows
+    into files keeps every row, so it passes."""
+    old, old_single = followups_at(number, name, lane_dir, log_path,
+                                   "origin/main")
+    new, new_single = followups_at(number, name, lane_dir, log_path, "HEAD")
+    lost = sorted(set(old) - set(new))
+    if lost:
+        return ("the branch deletes the followups rows %s, which origin/main "
+                "has: a stale copy of the rows, or a row removed by hand; "
+                "rebase and keep main's rows" % ", ".join(lost))
+    if new_single and not old_single:
+        return ("the branch has %s, which origin/main split into one file "
+                "per row (F853): move each row the branch adds or changes to "
+                "%s<id>.tsv, as its one line, and delete %s"
+                % (followups.OLD_FILE, FOLLOWUPS_DIR, followups.OLD_FILE))
     for row in sorted(set(new), key=new.index):
         if new.count(row) > 1:
-            return ("%s is on two rows of %s: two branches took the same "
-                    "number; re-allocate the later one with `python3 -I "
-                    "tools/agents/dashboard_lanes.py f-number allocate TEXT` "
-                    "and renumber its row" % (row, FOLLOWUPS))
+            return ("%s is on two rows (lines of %s or files of %s): two "
+                    "branches took the same number; re-allocate "
+                    "the later one with `python3 -I tools/agents/"
+                    "dashboard_lanes.py f-number allocate TEXT` and renumber "
+                    "its row" % (row, followups.OLD_FILE, FOLLOWUPS_DIR))
     added = [row for row in new if row not in old]
     if not added:
         return None
     register = env.path(dashboard_lanes.F_ISSUED)
     if not os.path.exists(register):
         return ("the register of issued numbers, %s, is missing: %s is a new "
-                "row of %s, and land cannot say whether `python3 -I tools/"
+                "followups row, and land cannot say whether `python3 -I tools/"
                 "agents/dashboard_lanes.py f-number allocate TEXT` issued it"
-                % (register, added[0], FOLLOWUPS))
+                % (register, added[0]))
     try:
         issued = {"F%d" % n for n in dashboard_lanes.issued_f_numbers(env)}
     except (OSError, ValueError) as error:
@@ -439,10 +444,10 @@ def followups_ids_problem(number, name, lane_dir, log_path, env):
     issued |= {"F%d" % n for n in dashboard_lanes.F_SEEDED}
     for row in added:
         if row not in issued:
-            return ("%s of %s was not issued by `python3 -I tools/agents/"
-                    "dashboard_lanes.py f-number allocate TEXT`: take a "
-                    "number from it, not main's maximum plus one, and "
-                    "renumber the row" % (row, FOLLOWUPS))
+            return ("the followups row %s was not issued by `python3 -I "
+                    "tools/agents/dashboard_lanes.py f-number allocate TEXT`: "
+                    "take a number from it, not main's maximum plus one, and "
+                    "renumber the row" % row)
     return None
 
 
@@ -763,10 +768,10 @@ def hand_over(lane_dir, log_path, argv, stdout, reexec):
     must not land itself by its own copy: the entry point is the gate
     checkout's land.py, and after step 1's fetch GATE is moved to origin/main
     and that land.py replaces this process when it is not this file or when
-    land.py or review_verdict.py there are not the bytes this process
-    started on. The copy that comes up finds both the same and goes on. A
-    gate that cannot be moved, or that has no land.py, fails step 1: the
-    branch's own code goes no further."""
+    the SELF_FILES there are not the bytes this process started on. The
+    copy that comes up finds them the same and goes on. A gate that cannot
+    be moved, or that has no land.py, fails step 1: the branch's own code
+    goes no further."""
     refresh_gate(1, ANCESTOR, lane_dir, log_path, "a")
     tools = os.path.join(gate_dir(lane_dir), "tools/agents")
     main_land = os.path.join(tools, "land.py")
@@ -781,9 +786,8 @@ def hand_over(lane_dir, log_path, argv, stdout, reexec):
 
 
 def same_land_as_main(lane_dir, moved):
-    """Whether, with GATE moved to origin/main, the land.py,
-    review_verdict.py, premerge.py and dashboard_lanes.py there are the bytes
-    this process started on (F474). Called under the land lock, where the
+    """Whether, with GATE moved to origin/main, the SELF_FILES there are the
+    bytes this process started on (F474). Called under the land lock, where the
     hand-over cannot exec."""
     refresh_gate(moved.number, moved.name, lane_dir, moved.log, "a")
     tools = os.path.join(gate_dir(lane_dir), "tools/agents")

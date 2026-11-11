@@ -37,9 +37,20 @@ import sys
 
 COLUMNS = ("id", "date", "owner", "trigger", "what", "status")
 FOLLOWUPS_PATH = ("docs", "plan", "followups.tsv")
+# One file per row, named by its id: F12 is docs/plan/followups/F12.tsv and
+# holds that row's one line (russ, 2026-11-11: "The followups.tsv is a major
+# problem. It keeps causing issues. Break it up into multiple files right
+# now."). Two branches that add rows add different files, so no merge driver
+# and no ledger comparison is needed, and a stale copy of one row cannot
+# delete another. OLD_FILE is the single file the rows were in until F853.
+FOLLOWUPS_DIR = ("docs", "plan", "followups")
+FOLLOWUPS_DIR_PATH = "/".join(FOLLOWUPS_DIR)
+OLD_FILE = "/".join(FOLLOWUPS_PATH)
 ORCHESTRATOR = "orchestrator"
 
 ID_RE = re.compile(r"F\d+$")
+FILE_RE = re.compile(r"(F\d+)\.tsv$")
+LINE_RE = re.compile(r"\bline (\d+)")
 # A form, then optionally a note in parentheses; anything else after the
 # value is a malformed trigger, not free text.
 FORM_RE = re.compile(r"(merged|closed|date):(\S*)(?:\s+\(.*\))?$")
@@ -118,6 +129,90 @@ def parse(text):
         for number, row in numbered
         if closed_target(row) not in (None, *seen)]
     return [row for _, row in numbered], problems
+
+
+def id_of(name):
+    """The row id of a followups file name (F12 for F12.tsv), or None for a
+    name that is not F<number>.tsv."""
+    match = FILE_RE.match(name)
+    return match.group(1) if match else None
+
+
+def read_dir(path):
+    """{file name: text} of the directory `path`, or None if it is missing.
+    An entry that is no regular UTF-8 file has the text None, which
+    parse_files reports."""
+    if not os.path.isdir(path):
+        return None
+    files = {}
+    for name in os.listdir(path):
+        full = os.path.join(path, name)
+        files[name] = None
+        if os.path.isfile(full):
+            try:
+                with open(full, encoding="utf-8") as f:
+                    files[name] = f.read()
+            except UnicodeDecodeError:
+                pass
+    return files
+
+
+def ids_at(run_git, rev):
+    """(row ids in number order, whether `rev` has OLD_FILE) at `rev`. The
+    ids are the files' F<n> of FOLLOWUPS_DIR_PATH/F<n>.tsv and, at a
+    revision from before the split, OLD_FILE's rows. Any other path under
+    the directory (a stray file, a nested F9.tsv) counts by its whole path,
+    so land refuses it as a new row and parse_files names it. `run_git(*args)`
+    returns git's stdout and raises when git fails, so a revision git does
+    not know raises rather than reading as no rows."""
+    # --full-tree: "Do not limit the listing to the current working
+    # directory. Implies --full-name." (git-ls-tree(1)); without it the
+    # pathspecs are relative to the caller's directory and list nothing.
+    listed = run_git("ls-tree", "-r", "-z", "--full-tree", "--name-only",
+                     rev, "--", FOLLOWUPS_DIR_PATH + "/", OLD_FILE)
+    paths = [path for path in listed.split("\0") if path]
+    prefix = FOLLOWUPS_DIR_PATH + "/"
+    ids = [id_of(path[len(prefix):]) or path for path in paths
+           if path != OLD_FILE]
+    single = OLD_FILE in paths
+    if single:
+        text = run_git("show", "%s:%s" % (rev, OLD_FILE))
+        ids += [line.split("\t", 1)[0]
+                for line in text.split("\n")[1:] if line]
+    # F<digits> with no leading zero: by length, then text, is number order.
+    return sorted(ids, key=lambda i: (len(i), i)), single
+
+
+def parse_files(files):
+    """(rows, problems) of the followups files {name: text}, as parse reads
+    the single file: rows in the order of their numbers, and each problem
+    named by its file."""
+    problems, numbered = [], []
+    for name in sorted(files):
+        row_id, text = id_of(name), files[name]
+        if row_id is None or text is None:
+            problems.append("%s: not a row file: a row is a regular UTF-8 "
+                            "file named F<number>.tsv" % name)
+            continue
+        if text.count("\n") != 1 or not text.endswith("\n"):
+            problems.append("%s: a row file holds one line ending in a "
+                            "newline" % name)
+            continue
+        found = text.split("\t", 1)[0]
+        if found != row_id:
+            problems.append("%s: holds the row %s: a file is named by its "
+                            "row's id" % (name, found))
+            continue
+        numbered.append((int(row_id[1:]), name, text))
+    numbered.sort()
+    names = [name for _, name, _ in numbered]
+    rows, found = parse("\t".join(COLUMNS) + "\n"
+                        + "".join(text for _, _, text in numbered))
+    # parse numbers the header line 1, so the row of names[i] is line i + 2;
+    # the header is built here, so no problem names line 1.
+    problems += [LINE_RE.sub(lambda m: names[int(m.group(1)) - 2], p, 1)
+                 for p in found]
+    return rows, problems
 
 
 def row_problems(number, row, seen):
