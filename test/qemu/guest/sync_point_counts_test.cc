@@ -227,8 +227,8 @@ TEST(SyncTraceTest, RejectsNonSyncWritebackAndMalformedWrote) {
 // Arm A (per-directory fsync): a btrfs_transaction_commit event means a full
 // transaction was committed. The protocol's unlink/rename is intra-directory,
 // so the caller's own fsync cannot force one (fs/btrfs/tree-log.c:7810,
-// 7813; fs/btrfs/inode.c:8253, Linux v6.18); any such event, from any task,
-// violates the protocol.
+// 7813-7814; fs/btrfs/inode.c:8548-8550, Linux v6.18); any such event, from any
+// task, violates the protocol.
 TEST(SyncTraceTest, RejectsAnyFullTransactionCommitInArmA) {
   for (bool unlink : {false, true}) {
     for (std::string_view owner : {"run-100", "worker-20"}) {
@@ -388,7 +388,8 @@ TEST(SyncTraceTest, ParsesBtrfsSyncfsCommitFromProbeAndTracepoint) {
 }
 
 // Intra-directory unlink and rename: fsync(dir_fd) logs the directory to the
-// tree-log rather than forcing a full commit (Linux v6.18, tree-log.c:7813).
+// tree-log rather than forcing a full commit (Linux v6.18,
+// tree-log.c:7813-7814).
 TEST(SyncTraceTest, ParsesBtrfsUnlinkRenameLogSyncs) {
   auto spec = Case(SyncFilesystem::kBtrfs, 2, false, true);
   std::string trace =

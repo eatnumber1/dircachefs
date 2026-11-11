@@ -192,10 +192,10 @@ absl::Status CheckDynamicCommit(const Event &event) {
 // In arm A (per-directory fsync), a btrfs_transaction_commit event means a
 // full transaction was committed. The protocol's unlink/rename is
 // intra-directory: btrfs_record_unlink_dir sets the unlinked inode's
-// last_unlink_trans (fs/btrfs/tree-log.c:7810, Linux v6.18) and returns
-// before logging the directory unless for_rename (fs/btrfs/tree-log.c:7813),
-// which rename sets only across differing parents
-// (fs/btrfs/inode.c:8253). The caller's own fsync therefore forces no full
+// last_unlink_trans (fs/btrfs/tree-log.c:7810, Linux v6.18) and returns before
+// logging the directory unless for_rename (fs/btrfs/tree-log.c:7813-7814),
+// which btrfs_rename sets only across differing parents
+// (fs/btrfs/inode.c:8548-8550). The caller's own fsync therefore forces no full
 // commit (fs/btrfs/tree-log.c:6931); any such event in arm A is a protocol
 // violation, from any task.
 absl::Status CheckTransaction(const Event &event, const SyncCase &spec) {
@@ -318,8 +318,9 @@ absl::Status CheckXfs(const SyncCounts &counts) {
 // Btrfs counts on Linux v6.18:
 // - Arm A (per-dir fsync): one btrfs_sync_log per directory, with preflush and
 //   FUA barrier. Intra-dir unlink/rename does not set dir->last_unlink_trans
-//   (fs/btrfs/tree-log.c:7813, fs/btrfs/inode.c:8253), so fsync(dir_fd) does
-//   not force a commit (fs/btrfs/tree-log.c:6931) and logs to the tree-log.
+//   (fs/btrfs/tree-log.c:7813-7814, fs/btrfs/inode.c:8548-8550), so
+//   fsync(dir_fd) does not force a commit (fs/btrfs/tree-log.c:6931) and logs
+//   to the tree-log.
 // - Arm B (syncfs + root fsync): btrfs_sync_fs (fs/btrfs/super.c:1016) executes
 //   one full commit (fs/btrfs/transaction.c:2180, ret=0, with preflush and
 //   FUA barrier); root fsync finds it committed and logs nothing.
