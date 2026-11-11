@@ -1,0 +1,1 @@
+F31	2026-10-24	orchestrator	merged:25.106	25.106 (totoro screens citations, measured first) runs now as foreman 25.106 in lanes/lane-5 (russ asked that totoro be fed); the orchestrator merges it	done: 25.106 merged (a0c8654e..4f512661; Argon FIX, fixed; default is the chain model plus its confirmation, Totoro first only by --model); its findings are F62 and F63

@@ -1,0 +1,1 @@
+F271	2026-10-29	Hopper (tooling)	found when F207 slice 2 raised dcfs/coverage_baseline.txt to 97.69/85.16 from a local measurement and CI measured 97.68/85.14 (run 40782487068)	a coverage-baseline raise must cite CI's measurement at the merged tip, not a lane's local run (F242's check), so a raise can't exceed what CI measures	open

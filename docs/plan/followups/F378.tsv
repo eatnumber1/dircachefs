@@ -1,0 +1,1 @@
+F378	2026-11-01	foreman-5	now	Coordinator auto-compact window: foreman_session.py passes --autocompact 300000 (COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS) to every claude coordinator turn, from foreman-6..11 context evidence (Main 2026-11-01); step-compact.	closed: merged

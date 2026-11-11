@@ -1,0 +1,1 @@
+F264	2026-10-28	Hopper (tooling)	Main ruling on F223, 2026-10-28: merge_lane docs-only changes return no affected tests and can pass a red main (tools/agents/merge_lane.py:539-540)	test first, then obtain a ruling on whether docs are exempt; do not assume the F223 model resolves the tool policy	open

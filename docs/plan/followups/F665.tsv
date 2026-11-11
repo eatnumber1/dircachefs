@@ -1,0 +1,1 @@
+F665	2026-11-07	Dijkstra (containment)	when formal/lane_containment.tla is next edited	F663 landed the /run tmpfs (guest and argv tests) without a model property: add a host-control-socket set to formal/lane_containment.tla, the invariant that a worker reaches none, and the known-bug config that keeps /run (a regression of the launcher), with its tlc_test entries	open

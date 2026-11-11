@@ -1,0 +1,1 @@
+F486	2026-11-04	Liskov	when the stubs config next needs room	Shrink MC_ident_stubs (1,362,097 distinct states, 6.3x since the btime cells, timeout "long"): drop the bobj ghost from the state or keep it out of that configuration with a VIEW once no cell needs it (F332 S0a review, LOW).	open

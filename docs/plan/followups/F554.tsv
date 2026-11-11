@@ -1,0 +1,1 @@
+F554	2026-11-06	Backus (mechanization)	after F553	Doc linter for the knowable doc classes (line length and wrapping, citation forms, link validity, banned phrasings), run before any review; its first piece is the repo_shape ascii_only check. payoff: the wrap, citation-form and dead-link nits disappear from doc reviews	open

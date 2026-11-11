@@ -1,0 +1,1 @@
+F34	2026-10-24	orchestrator	merged:25.110	25.110 (read the Go meter) runs now as foreman 25.110 in lanes/lane-1 (russ: prioritize); the orchestrator merges it by the merge procedure	done 2026-10-24: merged 2a463269 after a Sonnet review (round 1 blocker, round 2 merge)

@@ -1,0 +1,1 @@
+F718	2026-11-07	Hopper (tooling)	now	russ asks (2026-11-07 18:50): Aggregator CLI (dcfs-dev) as a common entry point?	open: Main's view: worth it only as the launcher that picks main or lane; correctness rests on each service refusing the wrong place. Hopper decides.

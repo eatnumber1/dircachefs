@@ -1,0 +1,1 @@
+F747	2026-11-07	Church	F746 rules review (low priority)	commit_subjects.sh checks that the row of an F<n>: subject exists in docs/plan/followups.tsv at the commit, and the step of an N.M: subject in docs/plan/phases/, as the hook already reads the worktree; today neither is checked.	open

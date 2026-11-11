@@ -1,0 +1,1 @@
+F346	2026-11-01	Lamport (observability)	when the agy quota guard is next touched	refuse an agy run when agy -p /credits shows remaining credits above 0; agy spends AI credits past a spent window (agy changelog), which is purchased credit (russ, 2026-10-27 and 2026-11-01); it reads 0 now	open

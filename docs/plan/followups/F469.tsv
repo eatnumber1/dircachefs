@@ -1,0 +1,1 @@
+F469	2026-11-03	Dijkstra (containment)	next sandbox slice	Split BuildBwrapArgv (tools/agents/lane_sandbox.cc, about 110 lines) into one function per concern (the refusals, the read-only binds, the writable binds, the environment), each with its own argv test	open; S4 style review P2-S4-style2 finding 4: the function is past the length at which the style guide asks for a split

@@ -1,0 +1,1 @@
+F452	2026-11-03	Dijkstra (containment)	with the spool slice (S5)	The dashboard dir is read-write in every sandbox and holds the premerge/ records merge_lane trusts (S4 review finding D): move the runner's records where no sandbox writes. Note section 8 item 17	open

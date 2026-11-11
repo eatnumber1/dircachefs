@@ -1,0 +1,1 @@
+F363	2026-11-01	Hoare (tests)	gate idle	Standing large-tier duty (moved from foreman-6 by Main, 2026-11-01): run the large tier at main's tip when the gate queue is idle, mark failures red with an owner, apply the ratchet rule (docs/rules/process/nonreproducible-failure-ratchet.md). Not started; the gate fix landed (909247a8).	open

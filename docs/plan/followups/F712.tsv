@@ -1,0 +1,1 @@
+F712	2026-11-07	Erlang (quota pools)	now	russ asks (2026-11-07 18:00): Are we spending all perishable credits on track?	open: partial: no. Weekly and monthly pools burn out early, daily free ones go unused. Cause: admission counts a job's cost as 0, Go pools are unpaced, nothing fills Cloudflare daily. Fixes ordered after drainer admission.

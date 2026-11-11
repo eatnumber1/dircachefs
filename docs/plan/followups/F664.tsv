@@ -1,0 +1,1 @@
+F664	2026-11-07	Dijkstra (containment)	when the launcher binds change	H14 of docs/plan/notes/trust-threat-model-2026-11-07.md: the key stores and ~/.ssh are hidden in a sandbox today (probe 2026-11-07) but no test pins it. Add a guest test that ~/.cache/dcfs/screen-keys, ~/.local/state/dcfs-trial-keys, ~/.config/dcfs and ~/.ssh do not exist inside	open

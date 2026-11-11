@@ -1,0 +1,1 @@
+F457	2026-11-03	Dijkstra (containment)	before the sandbox is claimed to contain a deliberate worker	~/.claude and ~/.gemini are bound read-write and hold the user-level settings, hooks, CLAUDE.md, agents and skills every host session loads (S4 round-3 review finding 3): bind those parts read-only over the rw dir or give the sandbox its own config dir; test first	open

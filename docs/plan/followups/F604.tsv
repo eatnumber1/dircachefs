@@ -1,0 +1,1 @@
+F604	2026-11-06	Church (rules)	now	rules_gen places a paragraph-layout rule right after a bullet-layout rule with no blank line, so Markdown joins it to the bullet (docs/plan/process.md: every-bazel-client-through-the-gate after parallelism-and-budget's last bullet); emit a blank line between layouts, test first (Opus round 6 of rules-lanes, 2026-11-06)	open

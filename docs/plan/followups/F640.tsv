@@ -1,0 +1,1 @@
+F640	2026-11-07	Hopper (tooling)	gate-queue review (Lamport, Opus delta, 2026-11-07)	land from a detached worktree, so that switching a lane's branch is free and a land never takes another job's lane (the lane-2 collision of 2026-11-07)	open

@@ -1,0 +1,1 @@
+F45	2026-10-24	orchestrator	next in its queue	25.96 (--review-model haiku reviews answered on claude-sonnet-5-5) was dropped in the switch from OpenCode: rebuilt 2026-10-23 as step-25.96 8d5bfdc6 in lanes/lane-7's repo (backup tag so1-backup-25.96), no owner since; restart, review, merge	deleted (russ, 2026-10-30: process cut)

@@ -1,0 +1,1 @@
+F602	2026-11-06	Corbato (admission)	when Corbato's admission design names it	A lane allocator that hands a foreman a free lane from the trusted set (numbered-trusted-lanes.md), within Hopper's disk budget, with no count per foreman (russ, 2026-11-06: the cap has ended; its reason, machine overload, is gone)	open

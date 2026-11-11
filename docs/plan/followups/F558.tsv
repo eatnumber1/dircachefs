@@ -1,0 +1,1 @@
+F558	2026-11-06	Backus (mechanization)	with each check, Hoare	Mutation-style evidence for every new check: seeded violations fail, clean code passes. payoff: no check ships that cannot catch its violation	open

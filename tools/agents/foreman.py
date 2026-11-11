@@ -64,10 +64,10 @@ model_chain.py): a non_deciding entry, a model in no chain and a missing
 
 A step label with an F number (F187s3, F257-decide2: the digits after the
 first F) is refused too, exit 2 with nothing started, unless the number was
-issued by `dashboard_lanes.py f-number allocate`, has a followups.tsv row on
-main or is used by merged work on main. A label without one is not checked:
-the number is the digits right after the first F, so FIX-F5 has none. A check
-that gives no answer refuses too.
+issued by `dashboard_lanes.py f-number allocate`, has a followups row (a file
+of docs/plan/followups/) on main or is used by merged work on main. A label
+without one is not checked: the number is the digits right after the first F,
+so FIX-F5 has none. A check that gives no answer refuses too.
 """
 
 import argparse

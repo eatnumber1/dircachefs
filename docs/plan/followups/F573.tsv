@@ -1,0 +1,1 @@
+F573	2026-11-06	Hopper (tooling)	with the fix	review_verdict --rebased-from compares the two ledgers as added rows and the rest by patch-id (F573). payoff: a branch that adds followups or review-findings rows is carried after a rebase instead of hand-recorded	done: merged a70bfc728 (Hopper, 2026-11-06)

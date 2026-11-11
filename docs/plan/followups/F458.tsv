@@ -1,0 +1,1 @@
+F458	2026-11-03	Dijkstra (containment)	with F454	Host-side Bazel (the history check, install_lane_sandbox) uses the shared ~/.cache/bazel and disk cache that every sandbox writes (S4 round-3 review finding 4): give it its own --output_user_root and no shared disk cache; README says to install from the main checkout at a merged tip	open

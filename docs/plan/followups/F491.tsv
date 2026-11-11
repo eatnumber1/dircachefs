@@ -1,0 +1,1 @@
+F491	2026-11-03	Dijkstra (containment)	S3e style review finding 1	tools/agents/spool_runner.cc IsRepositoryRefusal decides refusal vs fault by searching the message text written in spool_protocol.cc CheckAgainstRepos; make the two a type or code (git faults a distinct code, or CheckAgainstRepos returns StatusOr<optional<string>>)	open

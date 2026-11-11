@@ -1,0 +1,1 @@
+F275	2026-10-29	Hopper (tooling)	none	the coverage gate must fail, not pass or mislead, when its checkout changes during the run: run it in a dedicated worktree, record HEAD and git status before and after, and treat Bazel's 'was modified during execution' warning as a failure	open

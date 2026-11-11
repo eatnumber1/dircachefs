@@ -1,0 +1,1 @@
+F267	2026-10-28	foreman-5	Main ruling 2026-10-28 ~16:15Z: every Python feature added to foreman.py is more code to port to the C++ foreman (F187)	freeze tools/agents/foreman.py: fixes only; new foreman features go in the C++ foreman (F187), not in foreman.py; rule docs/rules/process/foreman-py-freeze.md	done: rule file in clerk batch 107

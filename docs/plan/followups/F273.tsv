@@ -1,0 +1,1 @@
+F273	2026-10-29	Hopper (tooling)	none	test_first_tool: an edit to a test rule's own attributes in BUILD (an analysis test macro's expected value) is a test change; count it as one, test first	open

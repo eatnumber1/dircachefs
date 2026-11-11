@@ -1,0 +1,1 @@
+F643	2026-11-07	Hoare (tests)	now	test_first_tool credited only labels named in the first commit BUILD diff, so tests a macro generates (refusals_test_suite -> refusals_test_device_limit) were never credited; a touched statement name now credits its <name>_* failures (Main 2026-11-07: no waiver, fix the tool first). Lands ahead of F462	done (branch tool-touched-macro)

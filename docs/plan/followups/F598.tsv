@@ -1,0 +1,1 @@
+F598	2026-11-06	Church (rules)	now	tools/repo_shape.py MICRO_SIGN_LINES still lets one micro sign through in docs/rules/design/power-loss-recovery.md, though ascii-only has no exception and the sign became "microseconds" in the rules batch; remove the exemption, test first (Lamport's review of rules-batch, 2026-11-06)	open

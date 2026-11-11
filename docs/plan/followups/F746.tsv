@@ -1,0 +1,1 @@
+F746	2026-11-07	Church	now (Brooks, message 410)	A commit subject form for a change that a followups row owns outside a plan step: FNNN: area: what changed (docs/rules/style/commit-subject.md, .github/ci/commit_subjects.sh and its self-check //tools:commit_subjects_test); the rule text also lists the prefixes the checker already accepts (process:, warnings:, audits:, R<n>).	open

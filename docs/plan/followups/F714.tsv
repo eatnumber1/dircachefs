@@ -1,0 +1,1 @@
+F714	2026-11-07	Milner (dedup)	now	russ asks (2026-11-07 18:45): Is my question about choices of libc still queued? (also: Hoare)	open: partial: queued, not started. Chain: F433 (source-built clang-tidy) then F434 (libc++ from source) then F435 (llvm-libc feasibility, with ASan and MSan) then F438 (replace glibc, LGPL, in the static build). F433 waits for a gate slot.

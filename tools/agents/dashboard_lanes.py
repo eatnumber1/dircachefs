@@ -59,6 +59,7 @@ import zoneinfo
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import followups  # noqa: E402
 import priority_class  # noqa: E402
 
 # Lanes live in dircachefs/lanes/lane-N since step 25.88. The dashboard reads
@@ -2488,21 +2489,30 @@ def clerk_add(env, words):
     return ""
 
 
-ADD_ROW = re.compile(r"followups\.tsv: add row (F\d+):")
+# "docs/plan/followups/F12.tsv: add row F12: ..." (and, in items queued before
+# F853, "docs/plan/followups.tsv: add row F12: ...").
+ADD_ROW = re.compile(r"followups(?:\.tsv|/F\d+\.tsv): add row (F\d+):")
+
+
+def row_ids_on_main(env):
+    """The followups row ids main has (followups.ids_at: the files of
+    docs/plan/followups/, one per row, F853). A git failure raises."""
+    ids, _ = followups.ids_at(
+        lambda *args: run_git(env.main_repo, *args), "main")
+    return {row_id for row_id in ids if followups.ID_RE.match(row_id)}
 
 
 def rows_on_main(env, items):
-    """The ids of the add-row items that main's followups.tsv has already.
-    A git failure is no answer, so the item is kept (a duplicate row is
-    caught later by repo_shape and land)."""
+    """The ids of the add-row items that main has a followups row for
+    already. A git failure is no answer, so the item is kept (a duplicate row
+    is caught later by land)."""
     wanted = {m.group(1) for m in map(ADD_ROW.search, items) if m}
     if not wanted:
         return set()
     try:
-        shown = run_git(env.main_repo, "show", "main:docs/plan/followups.tsv")
+        return row_ids_on_main(env) & wanted
     except (subprocess.CalledProcessError, OSError):
         return set()
-    return {line.split("\t")[0] for line in shown.split("\n")} & wanted
 
 
 def clerk_drain(env):
@@ -2580,16 +2590,9 @@ def issued_f_numbers(env):
 def merged_f_numbers(env):
     """The numbers main shows as used: a followups row id or the step label
     of a commit subject. Read with git, so no checkout of main is needed. A
-    git failure raises; only a followups.tsv absent from main counts as no
-    rows.
+    git failure raises; a main without docs/plan/followups/ has no rows.
     """
-    used = []
-    listed = run_git(env.main_repo, "ls-tree", "--name-only", "main",
-                     "docs/plan/followups.tsv")
-    if listed.strip():
-        shown = run_git(env.main_repo, "show", "main:docs/plan/followups.tsv")
-        for line in shown.split("\n"):
-            used += f_numbers_in(line.split("\t")[0])
+    used = [int(row_id[1:]) for row_id in row_ids_on_main(env)]
     for subject in run_git(
             env.main_repo, "log", "--format=%s", "main").split("\n"):
         match = SUBJECT_F_NUMBER.match(subject)

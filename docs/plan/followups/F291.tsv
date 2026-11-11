@@ -1,0 +1,1 @@
+F291	2026-10-29	Hopper (tooling)	none	test_first from main's graph reported 'passed' at a98ec188 for `//tools/agents:foreman_test`, but an uncached run FAILS there (lane-14/.review/agy-no-bypass/tf.log vs agy-final-red-at-main.log); confirm cached-result-at-red cause, then make test_first run the red uncached (`--nocache_test_results` or equivalent)	open

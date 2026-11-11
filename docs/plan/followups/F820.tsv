@@ -1,0 +1,1 @@
+F820	2026-11-09	Knuth (model quality)	Main msgs 551, 554	tools/agents/slice_score: a "stop now" answer for the early-failure rule, so a screen driver stops a model by program once its recall bound cannot reach the bar or it has more confirmed false alarms than the bar allows; then screen_driver (F816) asks it after each unit	open

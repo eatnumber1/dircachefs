@@ -1,0 +1,1 @@
+F266	2026-10-28	foreman-5	russ 2026-10-28: appending to followups.tsv is fine (clerk queue item 8)	followups.tsv merge=union in .gitattributes, test first	done: merged 0d2632b4..8c158a34 (union merge driver, F266-decide MERGE)

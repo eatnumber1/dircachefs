@@ -1,0 +1,1 @@
+F270	2026-10-29	Hopper (tooling)	none	test_first_tool: a slice whose test files are owned by a target added in an earlier commit of the same branch is rejected under main's graph	open

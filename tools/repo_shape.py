@@ -29,7 +29,7 @@ Each function takes the root of a source tree and returns a list of problems
   any other file whose first line is a shell shebang, the guest's init
   among them) holds no more code lines than
   tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks
-  (docs/plan/followups.tsv, the 2026-10-25 no-new-shell row: a worker grew
+  (docs/plan/followups/, the 2026-10-25 no-new-shell row: a worker grew
   cost_lib.sh by 127 lines, guest/init and scripts/mkinitramfs.sh with it);
 - shell_in_the_tree: the C++-over-shell rule over the whole tree
   (docs/rules/style/cpp-over-shell.md): a `.sh`, `.sh.tpl` or `.bash` file (or
@@ -155,10 +155,10 @@ Each function takes the root of a source tree and returns a list of problems
 - research_notes_fact_checked: a note under docs/plan/notes/ with a
   `Researched by: MODEL` line in its first 20 lines has a `Fact-checked by:
   MODEL` line there too, naming a model of another family;
-- followups_shape: docs/plan/followups.tsv has its header, six fields per row,
-  unique ids, real dates and, for a trigger, merged:STEP, closed:ID (a row of
-  the file), date:YYYY-MM-DD or free text, each as tools/agents/followups.py
-  reads it;
+- followups_shape: docs/plan/followups/ holds one file per row, named by its
+  id (F853), each the row's one line of six fields with a real date and, for
+  a trigger, merged:STEP, closed:ID (a row's id), date:YYYY-MM-DD or free
+  text, each as tools/agents/followups.py reads it;
 - waiting_loops (pending): in Python, shell and C++ (*.py, *.sh, *.sh.tpl,
   the guest `init`, *.c, *.cc, *.h), a loop that sleeps or counts attempts is
   a timer or a retry budget (docs/style.md 1.11 and 1.12) and is reported
@@ -432,7 +432,7 @@ def listed_guest_shell(root):
 
 GUEST_SHELL_LINES_LIST = ("tools", "repo_shape_guest_shell_lines.txt")
 GUEST_SHELL_LINES_LIST_PATH = "/".join(GUEST_SHELL_LINES_LIST)
-# Both guest-shell checks enforce one rule (docs/plan/followups.tsv, the
+# Both guest-shell checks enforce one rule (docs/plan/followups/, the
 # 2026-10-25 no-new-shell row): no new shell logic in guest code, a new
 # script or an existing one.
 THIN_GLUE_RULE = "docs/rules/style/new-guest-script-thin-glue.md"
@@ -477,7 +477,7 @@ def guest_shell_lines(root):
     tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks:
     the shell of the guest tests moves to the C++ helpers of
     test/qemu/guest/guest.h, so no script grows, and a new one has no entry
-    to grow into (docs/plan/followups.tsv, the 2026-10-25 no-new-shell
+    to grow into (docs/plan/followups/, the 2026-10-25 no-new-shell
     row)."""
     actual = {path: count_shell_code(read(root, *path.split("/")))
               for path in test_qemu_shell_files(root)}
@@ -3163,18 +3163,12 @@ def checklists(root):
     orchestrator checklist."""
     problems = []
     rules = set(rule_files(root))
-    followups = (read(root, "docs/plan/followups.tsv").splitlines()
-                 if os.path.exists(os.path.join(root,
-                                                "docs/plan/followups.tsv"))
-                 else [])
-    # Each follow-up row's link, and the id on the row: a question's link
-    # text must name that id, so a label cannot point at the wrong row.
-    followup_links = {}
-    for number, line in enumerate(followups, 1):
-        row = re.match(r"^(F\d+)\t", line)
-        if row:
-            link = "/docs/plan/followups.tsv#L%d" % number
-            followup_links[link] = row.group(1)
+    # Each follow-up row's link, its file (one file per row, F853), and the
+    # id on the row: a question's link text must name that id, so a label
+    # cannot point at the wrong row.
+    rows = followups.read_dir(os.path.join(root, FOLLOWUPS_DIR)) or {}
+    followup_links = {"/%s/%s" % (FOLLOWUPS_DIR, name): followups.id_of(name)
+                      for name in rows if followups.id_of(name)}
     for role in CHECKLIST_ROLES:
         path = checklist_path(role)
         if not os.path.exists(os.path.join(root, path)):
@@ -3356,8 +3350,15 @@ def research_notes_fact_checked(root):
     return problems
 
 
-FOLLOWUPS_FILE = "docs/plan/followups.tsv"
+FOLLOWUPS_DIR = followups.FOLLOWUPS_DIR_PATH
 FOLLOWUPS_RULE = "docs/rules/orchestrator/followups-file.md"
+
+
+def followup_rows(root):
+    """(rows, problems) of docs/plan/followups/, one file per row; none of
+    either for a tree without the directory."""
+    files = followups.read_dir(os.path.join(root, FOLLOWUPS_DIR))
+    return followups.parse_files(files) if files is not None else ([], [])
 
 
 def xfstests_slow_shards(root):
@@ -3391,18 +3392,25 @@ def xfstests_slow_shards(root):
 
 
 def followups_shape(root):
-    """docs/plan/followups.tsv is what tools/agents/followups.py can read: a
-    tree without the file is clean."""
-    if not os.path.exists(os.path.join(root, FOLLOWUPS_FILE)):
-        return []
-    _, found = followups.parse(read(root, FOLLOWUPS_FILE))
-    return [
-        problem(FOLLOWUPS_FILE, what,
-                "keep the header, six tab-separated fields, a unique F-number "
-                "id, and a trigger that is merged:STEP, closed:ID (a row of "
-                "the file), date:YYYY-MM-DD or free text",
+    """docs/plan/followups/ is what tools/agents/followups.py can read: one
+    file per row, named by its id; a tree without the directory is clean.
+    The single docs/plan/followups.tsv of before the split (F853) is gone."""
+    _, found = followup_rows(root)
+    problems = [
+        problem(FOLLOWUPS_DIR + "/" + what.split(": ", 1)[0],
+                what.split(": ", 1)[-1],
+                "keep one file per row, named by its F-number id, holding the "
+                "row's one line of six tab-separated fields and a trigger "
+                "that is merged:STEP, closed:ID (a row's id), date:YYYY-MM-DD "
+                "or free text",
                 FOLLOWUPS_RULE)
         for what in found]
+    if os.path.exists(os.path.join(root, "docs/plan/followups.tsv")):
+        problems.append(problem(
+            "docs/plan/followups.tsv", "is the single file of before F853",
+            "move each row to %s/<id>.tsv and delete the file" % FOLLOWUPS_DIR,
+            FOLLOWUPS_RULE))
+    return problems
 
 
 SLICE_TABLES_LIST = "tools/repo_shape_slice_tables.txt"
@@ -4117,9 +4125,7 @@ def library_rows(root):
 def plan_ids(root):
     """(open follow-up rows, all follow-up rows, plan steps): what an
     exception may name as the work that removes it."""
-    rows = []
-    if os.path.isfile(os.path.join(root, FOLLOWUPS_FILE)):
-        rows = followups.parse(read(root, FOLLOWUPS_FILE))[0]
+    rows = followup_rows(root)[0]
     steps = set()
     for path in sorted(glob.glob(os.path.join(root, PLAN_PHASES_GLOB))):
         with open(path, encoding="utf-8") as f:
@@ -4133,7 +4139,7 @@ def closes_problem(closes, ids):
     open_rows, rows, steps = ids
     if FOLLOWUP_ID_RE.match(closes):
         if closes not in rows:
-            return "%s, which is no row of %s" % (closes, FOLLOWUPS_FILE)
+            return "%s, which is no row of %s/" % (closes, FOLLOWUPS_DIR)
         if closes not in open_rows:
             return "%s, which is not open" % closes
     elif PLAN_STEP_RE.match(closes):
@@ -4171,8 +4177,8 @@ def exception_rows(root):
                 ONE_COPY_LIST_PATH,
                 "lists %s as closed by %s (line %d)" % (library, wrong,
                                                         number),
-                "name the open row of %s or the plan step that removes the "
-                "copy" % FOLLOWUPS_FILE))
+                "name the open row of %s/ or the plan step that removes "
+                "the copy" % FOLLOWUPS_DIR))
     return listed, problems
 
 

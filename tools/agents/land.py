@@ -377,7 +377,7 @@ def merge_lane_inputs(number, name, lane_dir, log_path):
     return paths
 
 
-FOLLOWUPS_DIR = followups.FOLLOWUPS_DIR_PATH + "/"
+ROWS_DIR = followups.FOLLOWUPS_DIR_PATH + "/"
 
 
 def followups_at(number, name, lane_dir, log_path, rev):
@@ -417,16 +417,17 @@ def followups_ids_problem(number, name, lane_dir, log_path, env):
                 "rebase and keep main's rows" % ", ".join(lost))
     if new_single and not old_single:
         return ("the branch has %s, which origin/main split into one file "
-                "per row (F853): move each row the branch adds or changes to "
-                "%s<id>.tsv, as its one line, and delete %s"
-                % (followups.OLD_FILE, FOLLOWUPS_DIR, followups.OLD_FILE))
+                "per row under %s (F853): `git rebase origin/main` in the "
+                "lane, and where it stops on the file run `python3 -I "
+                "tools/agents/followups.py migrate`, then `git rebase "
+                "--continue`" % (followups.OLD_FILE, ROWS_DIR))
     for row in sorted(set(new), key=new.index):
         if new.count(row) > 1:
             return ("%s is on two rows (lines of %s or files of %s): two "
                     "branches took the same number; re-allocate "
                     "the later one with `python3 -I tools/agents/"
                     "dashboard_lanes.py f-number allocate TEXT` and renumber "
-                    "its row" % (row, followups.OLD_FILE, FOLLOWUPS_DIR))
+                    "its row" % (row, followups.OLD_FILE, ROWS_DIR))
     added = [row for row in new if row not in old]
     if not added:
         return None

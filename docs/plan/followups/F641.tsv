@@ -1,0 +1,1 @@
+F641	2026-11-07	Hopper (tooling)	gate-queue review (Lamport, Opus delta, 2026-11-07)	formal/known_bugs: a config in which `unordered` checks OneAhead and fails it, so that each known bug of gate_order fails every property it should (Opus delta, 2026-11-07)	open

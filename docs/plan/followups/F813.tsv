@@ -1,0 +1,1 @@
+F813	2026-11-09	Hoare (tests)	Main msg 356 (bash_guard fail-open found by F798)	bash_guard fails closed on unreadable hook input (Main msg 356): main() refuses with 'hook input unreadable: the harness's PreToolUse contract changed; see tools/agents/bash_guard.py main' instead of allowing; check the OpenCode and agy adapters for the same fail-open	open

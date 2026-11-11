@@ -1,0 +1,1 @@
+F566	2026-11-06	Hoare (tests)	low, with the next mutation generate (Knuth msg 203)	equivalent.txt has an entry "dcfs/dir_cache_fs.cc Rename delete-call End mutation->End()" that matches no mutant on main 576ef13a: delete it or re-key it	open

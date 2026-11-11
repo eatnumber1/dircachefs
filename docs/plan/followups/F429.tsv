@@ -1,0 +1,1 @@
+F429	2026-11-02	Hoare	now	Rule: every effort index starts with a slice table (russ asked what Dijkstra slice 4 means; Main 2026-11-02): docs/rules/process/slice-table.md, checked by repo_shape slice_tables	done: merged 15531541

@@ -1,0 +1,1 @@
+F836	2026-11-10	Knuth (model quality)	Main msg 608	tools/agents/openrouter_meter: parse_models failed the whole catalog on a router priced "-1" (openrouter/auto, nvidia/switchyard), so foreman refused every OpenRouter launch, the :free models included, and marked openrouter until cleared; a negative price now leaves that model out of the price table	open

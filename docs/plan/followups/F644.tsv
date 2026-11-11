@@ -1,0 +1,1 @@
+F644	2026-11-07	Hoare (tests)	after F643 lands	repo_shape.is_check counts a mechanized: Bazel target only when name = "..." is on its own line, so a one-line macro call fails is not a check. Test first; tier 2 (Main 2026-11-07)	open

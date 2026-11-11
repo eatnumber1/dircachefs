@@ -1,0 +1,1 @@
+F303	2026-10-29	orchestrator	russ, 2026-10-29: "Agreed for 2-6"	Mechanical merges: merge_lane takes a reviewed handoff record, so any foreman can merge. Design from intent first (docs/rules/process/design-from-intent.md): the intent is stated by Main, and no change is made before it is.	deleted (russ, 2026-10-30: process cut)

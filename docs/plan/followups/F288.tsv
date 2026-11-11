@@ -1,0 +1,1 @@
+F288	2026-10-29	foreman-5	none	pin BoringSSL in MODULE.bazel at an exact version and replace third_party/debian/sha256 with its SHA-256 (russ, 2026-10-29: 'For the SHA-256 sum, feel free to go ahead and pin boring SSL'); known-answer vectors move to a test of the new call site; licenses and SBOM entries	deleted (russ, 2026-10-30: process cut)

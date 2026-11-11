@@ -1,0 +1,1 @@
+F450	2026-11-03	Hopper (tooling)	after F417 lands	Put the blob ids of the bazel_gate.py and premerge.py that wrote the pre-merge record into it and have check_premerge refuse ids that differ from main's; older than F417, found by its review (the record names no harness, and the two are not in merge_lane's gate_sources).	open

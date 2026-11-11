@@ -1,0 +1,1 @@
+F662	2026-11-07	Dijkstra (containment)	when the trust tiers are drafted	H13 of docs/plan/notes/trust-threat-model-2026-11-07.md: the private /tmp and hidden HOME are 32G memory-backed tmpfs, ulimit -f is unlimited, the output base is xfs noquota (probe 2026-11-07, nothing filled). Cheap block: a size= on the tmpfs mounts, proven by a guest test; detect the rest	open

@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Which follow-ups of docs/plan/followups.tsv have fired.
+"""Which follow-ups of docs/plan/followups/ have fired.
 
 Usage: followups.py fired [--repo DIR]
+       followups.py migrate [--repo DIR]
 
-Lists, one per line and tab-separated (id, owner, trigger, what), the open
-rows of DIR/docs/plan/followups.tsv whose trigger has fired. DIR defaults to
-the repository this file is in. Exit status 1 and a message on stderr if the
-file is missing or malformed or git cannot list main.
+`fired` lists, one per line and tab-separated (id, owner, trigger, what),
+the open rows of DIR/docs/plan/followups/ (one file per row, F12.tsv for
+F12) whose trigger has fired. DIR defaults to the repository this file is
+in. Exit status 1 and a message on stderr if the directory is missing, a
+file is malformed or git cannot list main.
+
+`migrate` moves a branch from before the split (F853) onto it: run in the
+lane where `git rebase origin/main` stopped on docs/plan/followups.tsv, it
+writes the rows the stopped commit adds or changes as files, resolves the
+single file as deleted and stages both, so `git rebase --continue` goes on.
+A row the commit drops is kept and named on stderr: land refuses a lost row.
 
 A trigger is one of three forms, each optionally followed by a parenthesised
 note, or free text, which never fires:
@@ -20,9 +28,10 @@ note, or free text, which never fires:
 A row is open when its status is empty or starts with the word `open`, and
 done when it starts with `done`. See tools/agents/README.md, "followups".
 
-The dashboard refresh uses `parse`, `fired` and `wake_new`; `wake_new` runs
-the wake script once for the fired rows owned by the orchestrator that did
-not wake it before. Nothing here polls, retries or leaves a process running.
+The dashboard refresh uses `read_dir`, `parse_files`, `fired` and
+`wake_new`; `wake_new` runs the wake script once for the fired rows owned
+by the orchestrator that did not wake it before. Nothing here polls,
+retries or leaves a process running.
 """
 
 import argparse
@@ -36,7 +45,6 @@ import subprocess
 import sys
 
 COLUMNS = ("id", "date", "owner", "trigger", "what", "status")
-FOLLOWUPS_PATH = ("docs", "plan", "followups.tsv")
 # One file per row, named by its id: F12 is docs/plan/followups/F12.tsv and
 # holds that row's one line (russ, 2026-11-11: "The followups.tsv is a major
 # problem. It keeps causing issues. Break it up into multiple files right
@@ -45,7 +53,7 @@ FOLLOWUPS_PATH = ("docs", "plan", "followups.tsv")
 # delete another. OLD_FILE is the single file the rows were in until F853.
 FOLLOWUPS_DIR = ("docs", "plan", "followups")
 FOLLOWUPS_DIR_PATH = "/".join(FOLLOWUPS_DIR)
-OLD_FILE = "/".join(FOLLOWUPS_PATH)
+OLD_FILE = "docs/plan/followups.tsv"
 ORCHESTRATOR = "orchestrator"
 
 ID_RE = re.compile(r"F\d+$")
@@ -131,6 +139,12 @@ def parse(text):
     return [row for _, row in numbered], problems
 
 
+def row_file(row_id):
+    """The repository path of row `row_id`: F12's is
+    docs/plan/followups/F12.tsv."""
+    return "%s/%s.tsv" % (FOLLOWUPS_DIR_PATH, row_id)
+
+
 def id_of(name):
     """The row id of a followups file name (F12 for F12.tsv), or None for a
     name that is not F<number>.tsv."""
@@ -168,10 +182,10 @@ def ids_at(run_git, rev):
     # --full-tree: "Do not limit the listing to the current working
     # directory. Implies --full-name." (git-ls-tree(1)); without it the
     # pathspecs are relative to the caller's directory and list nothing.
-    listed = run_git("ls-tree", "-r", "-z", "--full-tree", "--name-only",
-                     rev, "--", FOLLOWUPS_DIR_PATH + "/", OLD_FILE)
-    paths = [path for path in listed.split("\0") if path]
     prefix = FOLLOWUPS_DIR_PATH + "/"
+    listed = run_git("ls-tree", "-r", "-z", "--full-tree", "--name-only",
+                     rev, "--", prefix, OLD_FILE)
+    paths = [path for path in listed.split("\0") if path]
     ids = [id_of(path[len(prefix):]) or path for path in paths
            if path != OLD_FILE]
     single = OLD_FILE in paths
@@ -198,20 +212,21 @@ def parse_files(files):
             problems.append("%s: a row file holds one line ending in a "
                             "newline" % name)
             continue
-        found = text.split("\t", 1)[0]
-        if found != row_id:
+        held = text.split("\t", 1)[0]
+        if held != row_id:
             problems.append("%s: holds the row %s: a file is named by its "
-                            "row's id" % (name, found))
+                            "row's id" % (name, held))
             continue
         numbered.append((int(row_id[1:]), name, text))
     numbered.sort()
     names = [name for _, name, _ in numbered]
-    rows, found = parse("\t".join(COLUMNS) + "\n"
-                        + "".join(text for _, _, text in numbered))
+    rows, parsed_problems = parse(
+        "\t".join(COLUMNS) + "\n"
+        + "".join(text for _, _, text in numbered))
     # parse numbers the header line 1, so the row of names[i] is line i + 2;
     # the header is built here, so no problem names line 1.
     problems += [LINE_RE.sub(lambda m: names[int(m.group(1)) - 2], p, 1)
-                 for p in found]
+                 for p in parsed_problems]
     return rows, problems
 
 
@@ -286,7 +301,7 @@ def subjects_of(log_lines):
 
 
 def fired(rows, subjects, today):
-    """The open rows whose trigger has fired, in file order.
+    """The open rows whose trigger has fired, in the order of `rows`.
 
     rows come from a parse that found no problem, so every trigger is
     well-formed and every closed: names a row. subjects are the commit
@@ -328,7 +343,7 @@ def wake_message(rows):
         quoted.append("%s [%s] %s" % (row["id"], one_line(row["trigger"]),
                                       shorten(row["what"])))
     return ("follow-ups fired for the orchestrator: %s; see "
-            "docs/plan/followups.tsv or run python3 -I "
+            "docs/plan/followups/ or run python3 -I "
             "tools/agents/followups.py fired" % "; ".join(quoted))
 
 
@@ -425,13 +440,16 @@ def default_repo():
 
 
 def fired_command(repo, stdout, stderr, today, run):
-    path = os.path.join(repo, *FOLLOWUPS_PATH)
+    path = os.path.join(repo, *FOLLOWUPS_DIR)
     try:
-        with open(path, encoding="utf-8") as f:
-            rows, problems = parse(f.read())
+        files = read_dir(path)
     except OSError as e:
         stderr.write("followups: cannot read %s: %s\n" % (path, e))
         return 1
+    if files is None:
+        stderr.write("followups: cannot read %s: no such directory\n" % path)
+        return 1
+    rows, problems = parse_files(files)
     if problems:
         for problem in problems:
             stderr.write("followups: %s: %s\n" % (path, problem))
@@ -454,6 +472,55 @@ def fired_command(repo, stdout, stderr, today, run):
     return 0
 
 
+def stage_rows(run_git, stage):
+    """{id: line} of OLD_FILE at index stage `stage` of a stopped merge
+    (git-show(1): ":<n>:<path>" names the blob at stage n), or None when
+    the stage holds no such file."""
+    try:
+        text = run_git("show", ":%d:%s" % (stage, OLD_FILE))
+    except subprocess.CalledProcessError:
+        return None
+    return {line.split("\t", 1)[0]: line
+            for line in text.split("\n")[1:] if line}
+
+
+def migrate_command(repo, stdout, stderr):
+    """Resolves a rebase stopped on OLD_FILE, deleted by main's split (F853)
+    and changed by the commit being applied: stage 1 is the file the commit
+    started from and stage 3 the commit's own (gitrevisions(7), git-merge(1)
+    "HOW CONFLICTS ARE PRESENTED"; in a rebase the commit being replayed is
+    "theirs"). Each row stage 3 adds or changes becomes its file."""
+    def run_git(*args):
+        return subprocess.run(["git", "-C", repo, *args], capture_output=True,
+                              text=True, check=True).stdout
+
+    base, theirs = stage_rows(run_git, 1), stage_rows(run_git, 3)
+    if base is None or theirs is None:
+        stderr.write("followups: migrate: nothing stopped on %s: run it where "
+                     "`git rebase origin/main` stopped with that file deleted "
+                     "by main and changed by the branch\n" % OLD_FILE)
+        return 1
+    written = [row_id for row_id, line in theirs.items()
+               if base.get(row_id) != line]
+    for row_id in written:
+        path = os.path.join(repo, *row_file(row_id).split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(theirs[row_id] + "\n")
+        run_git("add", "--", row_file(row_id))
+    run_git("rm", "-q", "--", OLD_FILE)
+    dropped = sorted(set(base) - set(theirs), key=lambda i: (len(i), i))
+    if dropped:
+        stderr.write("followups: migrate: the commit drops %s; kept, since "
+                     "land refuses a lost row: close a row with its status "
+                     "instead\n" % ", ".join(dropped))
+    stdout.write("followups: migrate: wrote %s; %s resolved as deleted; run "
+                 "`git rebase --continue`\n"
+                 % (", ".join(sorted(written, key=lambda i: (len(i), i)))
+                    or "no row", OLD_FILE))
+    return 0
+
+
 def main(argv, stdout=sys.stdout, stderr=sys.stderr, today=None,
          run=run_process):
     parser = argparse.ArgumentParser(
@@ -463,12 +530,20 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, today=None,
         "fired", help="list the open rows whose trigger has fired")
     fired_parser.add_argument(
         "--repo", default=default_repo(),
-        help="the repository whose docs/plan/followups.tsv and main to read")
+        help="the repository whose docs/plan/followups/ and main to read")
+    migrate_parser = commands.add_parser(
+        "migrate", help="move a stopped rebase's rows of the single "
+        "followups.tsv into files (F853)")
+    migrate_parser.add_argument(
+        "--repo", default=os.getcwd(),
+        help="the lane where the rebase stopped (default: here)")
     try:
         with contextlib.redirect_stderr(stderr):
             args = parser.parse_args(argv)
     except SystemExit as e:
         return e.code
+    if args.command == "migrate":
+        return migrate_command(args.repo, stdout, stderr)
     return fired_command(args.repo, stdout, stderr,
                          today or datetime.date.today(), run)
 

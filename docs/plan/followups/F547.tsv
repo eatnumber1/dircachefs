@@ -1,0 +1,1 @@
+F547	2026-11-05	Floyd (tracing)	when qemu_cc_test.bzl is next changed	qemu_cc_test(cpus = N) is not validated for 0 or a negative value (the same gap as qemu_test.bzl): the tag cpu:N and --cpus would carry it to QEMU -smp. Low. Reviewer nit of cpus-corr2 (deepseek, Lamport, 2026-11-05)	open

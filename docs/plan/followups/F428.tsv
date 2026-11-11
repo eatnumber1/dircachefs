@@ -1,0 +1,1 @@
+F428	2026-11-02	Milner (dedup)	after F427, and F85 exposes the clang headers	the AST engine (25.27a): in-process walk over libclang-cpp from @dcfs_llvm (F61); ~/.cache/dcfs/gemini-runs/step-25.27a1.bundle is reference only. F85 (clang-tooling backlog) owns the clang headers	open

@@ -1,0 +1,1 @@
+F589	2026-11-07	Hopper (tooling)	none	review_verdict.judge never reads the middle tree of T1 = Opus MERGE, T2 = Opus FIX, T3 = NITS-FIXED reviewing T1: the FIX on T2 is never weighed against the NITS-FIXED of T3 (found by the second Opus round on one-bar-deciding, 2026-11-07; the same hole existed before the bar)	open

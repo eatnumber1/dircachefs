@@ -1,0 +1,1 @@
+F277	2026-10-29	foreman-5	none	The pre-merge tier is bazel test --config=presubmit //... in the lane, with no hand-picked targets, and no second run after merge (main fast-forwards to the tested tree). Red: a change to tools/agents/BUILD.bazel reruns //test/qemu:cov_objects_test.	merged 0b580540 (2026-10-30; the pre-merge tier)

@@ -371,7 +371,7 @@ def weight(argv, guest_check=None):
         for t in targets)
     if not tools:
         return FULL
-    # The F180 row in docs/plan/followups.tsv prices this exact fast tools
+    # The F180 row (docs/plan/followups/F180.tsv) prices this exact fast tools
     # selection at one unit, despite its small QEMU tests. Keep
     # the exception narrow: adding an explicit guest target still costs full.
     if fast and targets == ["//tools/..."]:

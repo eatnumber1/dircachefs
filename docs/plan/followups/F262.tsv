@@ -1,0 +1,1 @@
+F262	2026-10-28	Hopper (tooling)	the dcfs-clerk-batch skill says to commit to main directly, which contradicts the rules	it should say a lane branch and merge_lane (Main, 2026-10-28 ~17:45Z)	open

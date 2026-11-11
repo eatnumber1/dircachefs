@@ -159,8 +159,10 @@ def writable_path(directory, entry):
 # compared as rows added (ledger_problem), the rest by patch-id. A ledger is
 # not append-only (a closing step edits a row's status), and the patch-id
 # path never carries a branch that changes or removes a row (the delta carry
-# of F738 does, delta_files). A row's position is ignored.
-LEDGERS = ("docs/plan/followups.tsv", "docs/plan/review-findings.tsv")
+# of F738 does, delta_files). A row's position is ignored. The follow-ups are
+# no ledger since F853: one file per row, so a row a branch adds is a new file,
+# whose patch-id no move of main changes.
+LEDGERS = ("docs/plan/review-findings.tsv",)
 
 # What patch_id says of a change with nothing outside the ledgers.
 EMPTY = ""
@@ -412,8 +414,8 @@ def independence(repo, old_base, old_tip, new_base):
         for mine in delta[path][2]:
             if path in LEDGERS and mine[1] == 0:
                 # Rows added to a ledger commute with whatever main did to it
-                # (the union driver keeps both sides); the tree check of the
-                # carry stands for the merge.
+                # outside their hunk; the tree check of the carry stands for
+                # the merge.
                 continue
             for theirs in moved[path][2]:
                 a, b = hunk_span(mine), hunk_span(theirs)

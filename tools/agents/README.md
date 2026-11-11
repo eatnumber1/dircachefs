@@ -140,7 +140,7 @@ directory must already be one claude trusts, so that no trust dialog appears.
   time and may still abort a queued read. Other callers with outer deadlines
   retain that limitation: `dashboard.py` and `dashboard_lanes.py` still bound
   the whole call. This is deferred integration work, tracked as F120 in
-  `docs/plan/followups.tsv`, after the current dashboard work; neither caller
+  `docs/plan/followups/`, after the current dashboard work; neither caller
   is changed here. The collision explanation for F104 is a hypothesis;
   serialization prevents overlap but does not establish the incident's cause.
 - Screen parsing, lock lifetime, failures and concurrent readers are tested
@@ -300,10 +300,10 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   The orchestrator pastes the brief into one `dcfs-mechanical` dispatch
   (effort low).
 - `f-number allocate TEXT...`: takes the next free F number and prints it
-  (`F<n>`). In use are the ids in column 1 of `docs/plan/followups.tsv` on
-  main (read with `git show`, in `DCFS_MAIN_REPO`), the `F<n>` step label of
-  every commit subject on main (`process: F258: ...`), every number this
-  command issued (`f_numbers.issued`), every `F<n>` in a
+  (`F<n>`). In use are the row ids of `docs/plan/followups/` on main (its
+  file names, listed with `git ls-tree` in `DCFS_MAIN_REPO`), the `F<n>`
+  step label of every commit subject on main (`process: F258: ...`), every
+  number this command issued (`f_numbers.issued`), every `F<n>` in a
   queued clerk item or in the last drained brief (`clerk_brief.last.md`) and
   every `step-F<n>*` branch of the main repository and of each clone under
   `lanes/lane-*` (a lane directory with no `.git` is skipped; a lane whose
@@ -311,10 +311,11 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   number in `f_numbers.issued`, so a number stays taken for good. It queues
   no clerk item: the row lands with the author's branch, and `land` refuses
   a new followups row whose number is not in `f_numbers.issued` (a missing or
-  unreadable register is a refusal that names it) or that is on two rows
-  (F524). The register is a file of this host's dashboard, not of the
-  repository: recording each issue in the repo would need a land per number,
-  every lane runs on this host, and repo_shape, running in a sandbox, cannot
+  unreadable register is a refusal that names it) (F524); two branches that
+  took one number add one file twice, which the rebase stops on. The
+  register is a file of this host's dashboard, not of the repository:
+  recording each issue in the repo would need a land per number, every lane
+  runs on this host, and repo_shape, running in a sandbox, cannot
   read it, so land is where it is checked. A second host would need the repo
   route. `clerk-queue drain` skips, and when nothing else is queued silently
   removes, an old `add row F<n>` item whose id main has. A git failure of
@@ -1579,7 +1580,7 @@ round that said MERGE with nits, recorded on the commit with the nits fixed:
 the `MERGE-AFTER-FIXES` of
 [reviewed slices](/docs/rules/process/reviewed-slices.md), valid only for the
 fixes the reviewer listed (the tool does not yet check that the diff since
-the reviewed commit is confined to them, F526 in `docs/plan/followups.tsv`);
+the reviewed commit is confined to them, F526 (`docs/plan/followups/F526.tsv`));
 `--reviewed` names the commit the reviewer read, which must be an ancestor
 of it. Each role's highest round decides for that role. A tree merges when
 every role's deciding verdict is `MERGE` or `NITS-FIXED`, the style
@@ -1624,10 +1625,11 @@ merge and the change of NEW over its merge base with `--main` is the
 change of OLD over its own, as `git patch-id --verbatim` of the two diffs
 says (git-patch-id(1): the ID of a patch, with line numbers ignored and no
 whitespace stripped, since indentation is code in Python, YAML and
-Makefiles). The ledgers (`docs/plan/followups.tsv`,
-`docs/plan/review-findings.tsv`) are left out of the patch-id, because a
+Makefiles). The ledger `docs/plan/review-findings.tsv` is left out of the
+patch-id (the follow-ups are no ledger since F853: one file per row, so a row
+a branch adds is a new file, whose patch-id no move of main changes), because a
 rebase onto a moved main changes the context lines of the rows a branch adds
-to them (F573); they are compared as rows, as bytes split on newlines: the
+to it (F573); it is compared as rows, as bytes split on newlines: the
 same rows added in the same order (their position is ignored), and no row
 removed or changed on either side, else the carry is refused. A step that
 closes a row (edits its status) is therefore never carried, and neither is a
@@ -2112,7 +2114,7 @@ over `tests(set(TARGETS))`, filtering test launcher `srcs` for `run-qemu.sh`
 and formal test labels. It expands suites but traverses no dependency graph,
 does no configured analysis and builds nothing. An error costs full weight.
 The exact `--config=fast //tools/...` selection is also light, as specified
-by F180 in `docs/plan/followups.tsv`, and skips the query. This is a narrow
+by F180 (`docs/plan/followups/F180.tsv`), and skips the query. This is a narrow
 policy exception despite that wildcard's small QEMU tests; adding an explicit
 guest target still costs full weight. No query is needed for obvious guest or
 agent-tool selections. Relative,
@@ -2680,9 +2682,9 @@ files under their titles.
 liveness, merged and CI.
 
 - **Open follow-ups** is the first Ops panel: the open rows of
-  `docs/plan/followups.tsv` (`followups.is_open`: the status word is empty
+  `docs/plan/followups/` (`followups.is_open`: the status word is empty
   or `open`), grouped by owner (the orchestrator first, then the owners
-  sorted, rows in file order), each with its id, age in days since its
+  sorted, rows in number order), each with its id, age in days since its
   date, trigger, the first 100 characters of its text (an ellipsis when
   cut) and a state: `fired` (its trigger has fired), `in flight` (a running
   foreman run's step or `--parent` names the row's step or id, which wins
@@ -2696,8 +2698,8 @@ liveness, merged and CI.
   scan, so the panel cannot know that no run is dispatching the row. Every
   other row (a status word like `done`, `closed`, `standing` or
   `superseded`) is counted once under the table, not listed. A refresh
-  that cannot read or parse the file keeps the last good section, marks it
-  stale and adds one `followups:` error naming the lines. The refresh also
+  that cannot read or parse the rows keeps the last good section, marks it
+  stale and adds one `followups:` error naming the files. The refresh also
   wakes the orchestrator for the fired rows it owns, once per row: see
   `followups`.
 - **Claude pools** (`Claude week`, `Claude session`) take the newest of the
@@ -2960,7 +2962,7 @@ The README's shape makes some of it approximate, and the panels say so.
 (`open` shows under waiting on russ), tab-separated, one row per question.
 
 The `questions` section is russ's questions and their answers, read from
-`docs/plan/followups.tsv` (no private tracker). A question is a row
+`docs/plan/followups/` (no private tracker). A question is a row
 whose `what` starts with the marker `russ asks (YYYY-MM-DD HH:MM): ` and
 then the question; its owner is who must answer or act. It is answered when
 its status is `done: answered YYYY-MM-DD HH:MM: <answer>`, partial when the
@@ -3403,7 +3405,7 @@ python3 -I tools/agents/foreman_session.py \
   then makes a new session. Claude Code keeps the old conversation in its
   own store.
 
-The row is F105 in `docs/plan/followups.tsv`. The test that pins this is
+The row is F105 (`docs/plan/followups/F105.tsv`). The test that pins this is
 `//tools/agents:foreman_test`
 (`test_detached_run_end_resumes_the_coordinator_that_started_it`, for all
 three backends, with fake CLIs).
@@ -6133,7 +6135,7 @@ crontab is never touched.
 
 ## followups
 
-`docs/plan/followups.tsv` lists every promise and deferral (id, date, owner,
+`docs/plan/followups/` lists every promise and deferral (id, date, owner,
 trigger, what, status; `docs/rules/orchestrator/followups-file.md`). Its
 triggers fire on their own, because a trigger no one watches went unnoticed
 (F1: the 25.71 fact-check merged and the orchestrator learned of it only when
@@ -6144,10 +6146,26 @@ triggers.").
 python3 -I tools/agents/followups.py fired [--repo DIR]
 ```
 
-`fired` prints, tab-separated and in file order, the id, owner, trigger and
-text of each open row whose trigger has fired, and nothing when none has. It
-exits 1, with the lines of the defects on stderr, for a missing or malformed
-file, and when `git log main` fails while a `merged:` row is open.
+`fired` prints, tab-separated and in number order, the id, owner, trigger
+and text of each open row whose trigger has fired, and nothing when none
+has. It exits 1, with the defects on stderr each naming its file, for a
+missing directory or a malformed row file, and when `git log main` fails
+while a `merged:` row is open.
+
+The rows are one file each, `docs/plan/followups/F<n>.tsv` holding row
+F<n>'s one line (F853; russ, 2026-11-11: "The followups.tsv is a major
+problem. It keeps causing issues. Break it up into multiple files right
+now."). A branch from before the split moves onto it with `migrate`: where
+`git rebase origin/main` stops on `docs/plan/followups.tsv`, run
+
+```bash
+python3 -I tools/agents/followups.py migrate
+```
+
+in the lane. It writes the rows the stopped commit adds or changes as
+files, resolves the single file as deleted and stages both; then
+`git rebase --continue`. A row the commit drops is kept and named on
+stderr, since land refuses a lost row.
 
 A trigger is one of these forms, each optionally followed by a note in
 parentheses (`merged:25.27 (the benchmark note lands)`), or free text:
@@ -6156,18 +6174,20 @@ parentheses (`merged:25.27 (the benchmark note lands)`), or free text:
   (up to a colon or a space) is STEP: `25.71: fact-check the survey` and
   `25.71 review: x` fire `merged:25.71`; `25.71a: x` does not (a slice is its
   own step);
-- `closed:ID` fires when row ID, which must be a row of the file, has a status
+- `closed:ID` fires when row ID, which must be a row, has a status
   starting with `done`;
 - `date:YYYY-MM-DD` fires on that day and after;
 - anything else, such as `next foreman brief` or `25.71 fact-check merged`, is
   free text: it never fires, and the orchestrator reads it by hand.
 
 A row is open when its status is empty or starts with `open`; a `done` or
-`standing` row never fires. `//tools:repo_shape_test` checks the file
-(`followups_shape`): the header, six fields per row, unique `F` ids, a real
-date, an owner, a trigger that is a well-formed form or free text (a trigger
-that starts like a form and is not one, `merged:` alone or `date:soon`, is
-reported, not taken for free text) and a `closed:` naming a row.
+`standing` row never fires. `//tools:repo_shape_test` checks the rows
+(`followups_shape`): each file named `F<n>.tsv` by the id on its one line
+of six fields, no other entry in the directory, no single
+`docs/plan/followups.tsv` left, a real date, an owner, a trigger that is a
+well-formed form or free text (a trigger that starts like a form and is not
+one, `merged:` alone or `date:soon`, is reported, not taken for free text)
+and a `closed:` naming a row.
 
 **The wake.** The dashboard refresh (`dashboard.py refresh`, run by the
 `dcfs-dashboard-refresh.timer` systemd user timer every 15 minutes, and by

@@ -1,0 +1,1 @@
+F607	2026-11-07	Liskov	when Hopper next works on the Bazel server	Bazel server deaths in lane-6 during F332 S2 (2026-11-05/06): four times 'Server terminated abruptly (Socket closed)', exit 37, with the lane's jvm.out unread; the next run succeeded after a bazel shutdown in that lane. Cause unknown; capture jvm.out and the dmesg OOM lines on the next death.	open

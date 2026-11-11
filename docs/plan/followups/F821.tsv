@@ -1,0 +1,1 @@
+F821	2026-11-07	Hopper (tooling)	none	a rebased NITS-FIXED below the first level of the bar (standing_merges) skips nits_fixed_problem and is never re-judged (found by Opus round 3 on one-bar-deciding, 2026-11-07)	open

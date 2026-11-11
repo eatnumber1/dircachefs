@@ -1,0 +1,1 @@
+F377	2026-11-01	Hopper (tooling)	in the C++ foreman worker-round slice	Run `bazel test --config=fast //tools/...` through the gate after each worker round, before any review, and send failing targets back to the worker (russ via Main 2026-11-01; not in the frozen foreman.py, rule foreman-py-freeze); by hand until then, with its test.	open

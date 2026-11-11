@@ -1,0 +1,1 @@
+F715	2026-11-07	Kleinrock (model chains)	now	russ asks (2026-11-07 18:45): Other third-party tools to adopt (cross-model drivers), or OpenCode plugins? OpenCode as the platform is acceptable.	open: research comparing several CLIs, OpenCode as the one harness, and a LiteLLM-style gateway; deciding question is which pools OpenCode can drive. Report to Main first.

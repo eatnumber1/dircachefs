@@ -1,0 +1,1 @@
+F355	2026-11-01	Lamport (observability)	after 2026-11-02T00:00Z	run ONE canary OpenCode Go job (python3 -I tools/agents/opencode_go.py first; the month window is 100% until 2026-11-24); if it answers, DeepSeek on Go resumes as deciding reviewer and the opencode-go mark is cleared, if it refuses Opus stays until the month resets; tell every foreman the outcome	open

@@ -289,6 +289,17 @@ def read_plan_file(env, *parts):
     return lanes.read_text(env.plan_path(*parts))
 
 
+def read_followups(env):
+    """(rows, problems) of docs/plan/followups/, one file per row (F853).
+    A missing directory raises FileNotFoundError, as a missing plan file
+    does."""
+    path = env.plan_path("followups")
+    files = followups.read_dir(path)
+    if files is None:
+        raise FileNotFoundError(2, "No such directory", path)
+    return followups.parse_files(files)
+
+
 # ---- Pools -----------------------------------------------------------------
 
 
@@ -1502,9 +1513,9 @@ def questions_from_followups(rows):
 
 def collect_questions(env, state):
     """russ's questions and their answers, from the follow-up rows."""
-    rows, problems = followups.parse(read_plan_file(env, "followups.tsv"))
+    rows, problems = read_followups(env)
     if problems:
-        raise ValueError("followups.tsv: " + "; ".join(problems[:3]))
+        raise ValueError("followups: " + "; ".join(problems[:3]))
     return questions_from_followups(rows)
 
 
@@ -1522,12 +1533,13 @@ def collect_followups(env, state):
     withheld: the running list is the last good scan, so the section cannot
     know that no run is dispatching the row.
 
-    Raises ValueError, naming the lines, for a followups.tsv that
-    followups.parse finds malformed: the section keeps its last good value.
+    Raises ValueError, naming the files, for a followups row that
+    followups.parse_files finds malformed: the section keeps its last good
+    value.
     """
-    rows, problems = followups.parse(read_plan_file(env, "followups.tsv"))
+    rows, problems = read_followups(env)
     if problems:
-        raise ValueError("followups.tsv: " + "; ".join(problems))
+        raise ValueError("followups: " + "; ".join(problems))
     tz = lanes.local_timezone(env)
     today = now_of(env).astimezone(tz).date()
     log_lines, merge_days = [], {}

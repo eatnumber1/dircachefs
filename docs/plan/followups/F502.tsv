@@ -1,0 +1,1 @@
+F502	2026-11-05	Church (rules)	handover with Hoare (proposed 2026-11-05)	Timer and retry allowlist rule and its check (russ's refinement: exceptions only where the thing waited on is genuinely unknowable, each approved by russ)	open

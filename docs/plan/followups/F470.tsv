@@ -1,0 +1,1 @@
+F470	2026-11-03	Dijkstra (containment)	next sandbox slice	Fold the duplicated given/resolved containment loops of lane_sandbox.cc (RefuseWritableOverReadOnly, RefuseLaneOverReadOnly, RefuseAllWritableOverSpool) and the duplicated containment cases of lane_sandbox_argv_test.cc into one helper each	open; S4 style review P2-S4-style2 finding 5

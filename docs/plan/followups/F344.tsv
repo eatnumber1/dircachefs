@@ -1,0 +1,1 @@
+F344	2026-11-01	Lamport (observability)	when the agy quota guard is next touched	on a spent agy quota mark every agy model of the same pool (Claude and GPT, Gemini, Argon), not only the model that failed; foreman marks agy/MODEL only, so the next pick tries a sibling and hits the same wall (docs/plan/notes/agy-quota-2026-11-01.md)	open

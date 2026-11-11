@@ -1,0 +1,1 @@
+F565	2026-11-06	Hoare (tests)	when cold_boot_test.py is next changed	cold_boot_test.py slice 4 checks the pools seed only by loading it in a clone with an empty HOME; add a partial local pools.toml case (only lane_roots) that keeps the seed pools, as admission_test does. Opus review nit of cold-boot-4 (Lamport msg 202)	open

@@ -1,0 +1,1 @@
+F518	2026-11-05	Church (rules)	after rule-rules-review lands (russ, 2026-11-06: "It's a rule.")	Rules review check: merge_lane refuses a step that changes what a rule file requires with no rules-reviewer row in docs/plan/review-findings.tsv for that step, unless each such commit carries a "Rules-review: none (reason)" trailer (rules review finding A2 on F517)	open

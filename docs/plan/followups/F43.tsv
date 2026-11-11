@@ -1,0 +1,1 @@
+F43	2026-10-24	orchestrator	merged:25.27 (the 25.27-exp note lands)	confirm ~/.cache/dcfs/emb-exp (the benchmark worker's venv and model downloads, used for a one-off cross-check) is deleted (russ, 2026-10-24: "make sure to clean it up after the one-off!")	done: ~/.cache/dcfs/emb-exp deleted (25.27-exp report, checked by the worker)

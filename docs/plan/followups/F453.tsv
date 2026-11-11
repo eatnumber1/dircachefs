@@ -1,0 +1,1 @@
+F453	2026-11-03	Dijkstra (containment)	low; before the sandbox is claimed to hold a deliberate worker	Residual race: the launcher checks rw destinations on the host by path and bubblewrap resolves them again at mount time (S4 review finding F). Note section 8 item 18	open

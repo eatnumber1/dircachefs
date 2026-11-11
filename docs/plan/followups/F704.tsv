@@ -1,0 +1,1 @@
+F704	2026-11-06	McKeeman (sqlite)	now	russ asks (2026-11-06 20:00): How is SQLite's test suite through dcfs going?	open: waited on a gate slot from 12:58; Lamport told 15:42 to grant while load is under the core count.

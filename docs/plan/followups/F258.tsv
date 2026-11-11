@@ -1,0 +1,1 @@
+F258	2026-10-28	foreman-5	test_first_tool aborts with "not all targets were analyzed" when an owner is incompatible with the host config (//dcfs:asan_runtime_test)	skip incompatible targets, reported by name, by Bazel's documented mechanism, test first (merged 5745a32a, 4556a157)	done

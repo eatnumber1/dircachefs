@@ -1,0 +1,1 @@
+F368	2026-11-01	Hoare (tests)	after F360 slice 1 builds	foreman-11's Yubaba check: dispatch the SQLite group-list generator and a doc pass to yubaba/qwen3.8-27b#medium (--backend opencode --single --detach), verify by diff, redo on the normal mechanical chain on failure, and send foreman-11 one line per chunk (chunk, run dir, result, wall time).	open

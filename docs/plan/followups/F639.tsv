@@ -1,0 +1,1 @@
+F639	2026-11-07	Hopper (tooling)	gate-queue review (Lamport, Opus delta, 2026-11-07)	a GateOrderTrace: validate traces of gate_queue against formal/gate_order.tla (the row gate_queue in tools/repo_shape_models.txt names the gap)	open

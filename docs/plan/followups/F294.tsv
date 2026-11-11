@@ -1,0 +1,1 @@
+F294	2026-10-31	foreman-5	none	void: allocated in error during clerk batch 1 (2026-10-29) for a row that duplicates F269 (tools/sbom ignores the lane package set (@debian_lane)); no work; the number stays issued and is never reused	void

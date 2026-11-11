@@ -3,10 +3,15 @@
 
 import argparse
 import csv
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import followups  # noqa: E402
 
 
 def git(repo, *args):
@@ -26,9 +31,19 @@ def owners(repo):
 
 
 def open_rows(repo):
-    with (repo / "docs/plan/followups.tsv").open(encoding="utf-8") as stream:
-        return {row["id"]: row for row in csv.DictReader(stream, delimiter="\t")
-                if row["status"].lower().startswith(("open", "reopened"))}
+    """The open followups rows, one file each under docs/plan/followups/.
+    A missing directory or a malformed row raises: rows that cannot be read
+    are no answer, never "no open row" (docs/rules/process/fail-no-answer.md).
+    """
+    path = repo / followups.FOLLOWUPS_DIR_PATH
+    files = followups.read_dir(str(path))
+    if files is None:
+        raise FileNotFoundError(2, "No such directory", str(path))
+    rows, problems = followups.parse_files(files)
+    if problems:
+        raise ValueError("followups: " + "; ".join(problems))
+    return {row["id"]: row for row in rows
+            if row["status"].lower().startswith(("open", "reopened"))}
 
 
 def unmerged_branches(repo, base):

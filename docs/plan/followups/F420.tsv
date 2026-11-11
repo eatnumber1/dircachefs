@@ -1,0 +1,1 @@
+F420	2026-11-02	Hoare	after F419	External suites rank 1 (research note external-fs-test-suites-2026-11-02.md): cthon04 + nfstest_cache against knfsd re-exporting a dcfs mount, in a QEMU guest (extends test/qemu/guest/nfs.sh); add each to the docs/licenses.md inventory; no GPL linked (F419's test).	open

@@ -1,0 +1,1 @@
+F352	2026-11-01	Lamport (observability)	foreman-5 and foreman-8 dispatch their chunks	the Yubaba mechanical 3-chunk check (Main 2026-11-01; pass bar: at most 1 failed in 3, diffs equal to the normal chain's); foreman-5 chunks outstanding, foreman-8 has none yet; the result goes in the dcfs-mechanical chain comment and docs/plan/notes/model-selection-2026-11-01.md	open

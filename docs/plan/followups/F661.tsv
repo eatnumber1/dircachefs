@@ -1,0 +1,1 @@
+F661	2026-11-07	Dijkstra (containment)	when the trust tiers are drafted	H11 of docs/plan/notes/trust-threat-model-2026-11-07.md: /dev/kvm is bound into every sandbox and opens read-write (probe 2026-11-07). Cheap block: a per-role device list, so only roles that run tests get it; red test that a role without it sees ENOENT	open

@@ -1,0 +1,1 @@
+F347	2026-11-01	Dijkstra (containment)	now	slices S1 to S6 of the lane-containment deploy design (docs/plan/efforts/containment/AGENTS.md has the table): the spool client, the runner's real operations and service, the merge_lane and keep-ref clients, real traces	open

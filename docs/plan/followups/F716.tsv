@@ -1,0 +1,1 @@
+F716	2026-11-07	Erlang (quota pools)	now	russ asks (2026-11-07 18:50): Do free quotas fit the perishable-quota tooling, as pools that refill and expire instantly (Yubaba with parallelism 1)?	open: partial: yes (Main). One pool model; fill becomes earliest-deadline-first across pools, eligibility from Knuth's seats. Erlang designs it after the drainer-admission land.

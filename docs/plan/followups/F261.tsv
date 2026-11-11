@@ -1,0 +1,1 @@
+F261	2026-10-28	Hopper (tooling)	process: the main checkout refuses a commit that touches anything but docs/plan/dispatch-ledger.tsv (a hook)	so notes and rows can only arrive by merge_lane	open

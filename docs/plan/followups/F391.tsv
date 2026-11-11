@@ -1,0 +1,1 @@
+F391	2026-11-01	Hopper	now (Main 2026-11-01)	foremen reach Main with SendMessage over the cross-session channel, allowed in foreman_session's claude argv; no Main inbox, no hook	closed: merged f01da1c5 (claude coordinators allow SendMessage)

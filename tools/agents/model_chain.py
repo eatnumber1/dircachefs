@@ -174,12 +174,12 @@ ERROR_PATTERNS = (
         "Go usage limit exceeded",
         # OpenCode's own quota error for the Go plan (the error event's type
         # is provider.quota), as foreman 25.120 and 25.119b reported it on
-        # 2026-10-24 (docs/plan/followups.tsv, F67). The error names no
+        # 2026-10-24 (docs/plan/followups/F67.tsv). The error names no
         # window and carries no reset time: Go's inference responses have no
         # usage headers, even on a 429 (opencode_go.py), so the reset is read
         # from the console's meter when the refusal is classified.
         'opencode error provider.quota: Go usage limit exceeded; foreman '
-        "25.120 and 25.119b, 2026-10-24 (docs/plan/followups.tsv, F67); "
+        "25.120 and 25.119b, 2026-10-24 (docs/plan/followups/F67.tsv); "
         "the windows: opencode_go.py",
     ),
     ErrorPattern(
@@ -190,12 +190,12 @@ ERROR_PATTERNS = (
         # OpenCode's quota error for the ChatGPT Plus plan (provider.quota:
         # "The usage limit has been reached"), as foreman runs on
         # openai/gpt-6.1-sol died with it (russ's brief for F201,
-        # 2026-10-26; docs/plan/followups.tsv, F201). It names no window
+        # 2026-10-26; docs/plan/followups/F201.tsv). It names no window
         # and carries no reset, so the reset is read from the Codex usage
         # meter (codex_meter.py) when the refusal is classified.
         'opencode error provider.quota: "The usage limit has been '
         'reached", foreman runs on openai/gpt-6.1-sol (russ, 2026-10-26; '
-        "docs/plan/followups.tsv, F201); the windows: codex_meter.py",
+        "docs/plan/followups/F201.tsv); the windows: codex_meter.py",
     ),
     ErrorPattern(
         re.compile(r"credit balance is too low", re.I),

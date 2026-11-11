@@ -1,0 +1,1 @@
+F792	2026-11-08	Hopper (tooling)	later	review_verdict --rebased-from of an older pass, recorded after a later FIX, resets the role's newest round, so the delta carry reads the pass as newest (Opus msg 636 nit; pre-existing). Also from that round: the note says "carries" where land_hold.tla names the constant Carries.	open

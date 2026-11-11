@@ -1,0 +1,1 @@
+F638	2026-11-07	Hopper (tooling)	gate-queue review (Lamport, Opus delta, 2026-11-07)	cheap checks that are certain to fail run before the land takes its full claim, as a small claim (docs/plan/notes/gate-cheap-checks-2026-11-07.md); open question: whether coverage over the affected tests equals coverage over the full run	open

@@ -1,0 +1,1 @@
+F272	2026-10-29	Hopper (tooling)	none	bash_guard refuses a Bash command that reads, copies or searches under ~/.cache/bazel or bazel-testlogs (Read or Grep only), test first	open: the C++ foreman must keep this behavior (russ, 2026-10-30)

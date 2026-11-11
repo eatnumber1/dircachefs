@@ -1,0 +1,1 @@
+F324	2026-10-31	Hopper (tooling)	low	F313 follow-ups (deciding review): tools/diff_coverage/diff_coverage_run_test.py snapshot() omits file and directory modes unlike premerge_test.py tree_snapshot; cut_report's missing-filter_lcov.sh path (diff_coverage_run.py) is untested but fails safe (NoVerdict, status 2).	open

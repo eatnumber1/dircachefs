@@ -1,0 +1,1 @@
+F382	2026-11-01	Hopper (tooling)	next tools/agents slot	Check whether the two F194 test commits of lane-10 (test persistent foremen and detached worker ownership, 15ee3707, plus a wip snapshot) add coverage main lacks; F194 itself landed. Keep ref: keep-wip-F194 (also keep/lane-10/wip-F194, tip 17623222). Lane-10 is free. Main 2026-11-01.	open

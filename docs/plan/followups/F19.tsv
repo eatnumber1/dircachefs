@@ -1,0 +1,1 @@
+F19	2026-10-23	foreman-2	the next site_edit change	25.97b's four open style nits in docs/plan/review-findings.tsv (round 2: decide_command/run_command status, failure tuple indexing, check_decision docstring's SiteError, the example constants' place)	done: moot, the code was removed by 25.97c slice 1 (64dee561; foreman-2, 2026-10-24)

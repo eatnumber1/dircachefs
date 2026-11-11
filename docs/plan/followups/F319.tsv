@@ -1,0 +1,1 @@
+F319	2026-10-31	Hopper (tooling)	after F108 slice 7	Port the foreman's Python meters to C++: claude_usage.py, codex_meter.py, opencode_go.py, model_chain.py, cost_model.py, dashboard.py. They stay Python behind the --*-cmd seams for F108 (docs/plan/notes/foreman-port-2026-10-31.md, decision 2: Main under russ's intent to move off Python).	open

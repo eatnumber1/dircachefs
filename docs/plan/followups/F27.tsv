@@ -1,0 +1,1 @@
+F27	2026-10-23	foreman	next foreman brief	foreman treats agy's AGY_ERROR / RESOURCE_EXHAUSTED line as fatal (from the 2026-10-18 clerk batch; foreman.py has no AGY_ERROR)	open: the C++ foreman must keep this behavior (russ, 2026-10-30)

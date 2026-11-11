@@ -1,0 +1,1 @@
+F255	2026-10-28	foreman-5	test_first_tool credits a test target added in the same commit as its first commit	test_first_tool looked up the test files in main's test_graph, so it rejected a first commit whose test target it did not know yet (merged steps: step-tf-new-target)	done

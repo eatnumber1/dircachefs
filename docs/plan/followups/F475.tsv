@@ -1,0 +1,1 @@
+F475	2026-11-03	Liskov	next P6 slice	P6-S7 review follow-up: model R13 across directories (E's listing complete and populated, so E staying complete after a cross rename and a negative answer from E's completeness are checked); today E's listing is never complete (formal/dcfs.tla:140, docs/plan/notes/p6-s7-evidence-2026-11-02.md section 7)	open

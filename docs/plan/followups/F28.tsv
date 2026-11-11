@@ -1,0 +1,1 @@
+F28	2026-10-23	orchestrator	next wakeup due	a cron wakeup reaches this session; find why the 2026-10-23 09:00 one never arrived, and delete one-shot lines after they fire	superseded by the 2026-10-30 plan

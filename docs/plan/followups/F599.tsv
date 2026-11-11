@@ -1,0 +1,1 @@
+F599	2026-11-06	Church (rules)	next ledger rebase	After a rebase the rules batch remapped review-tip hashes in some summaries ("round 12 on ...") and not others; pick one convention (a summary names the tip as reviewed, never remapped; an outcome names a commit main reaches) and write it into track-review-findings (Lamport's review of rules-batch, 2026-11-06)	open

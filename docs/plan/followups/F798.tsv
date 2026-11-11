@@ -1,0 +1,1 @@
+F798	2026-11-08	Hoare (tests)	Main msg 338 (slice 2 of F797)	gate adversary pattern, slice 2 (F-slice-1 follows): apply gate_adversary to api_proxy/api_route (refusal reason the proxy did not recognise), admission.py admit/admit_model/mark_refusal (wrong-typed pools/history/job), bash_guard.decide (hook input shapes, crash = fail-open under a PreToolUse hook).	open

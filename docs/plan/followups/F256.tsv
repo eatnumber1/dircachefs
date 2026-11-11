@@ -1,0 +1,1 @@
+F256	2026-10-28	foreman-5	a fourth worker this week was denied for cp of a bazel test log (F251)	foreman.py puts the evidence-capture line (`bazel test ... >| .review/NAME.log 2>&1`) and the cache-read line (Read or Grep only under ~/.cache/bazel and bazel-testlogs) into every worker prompt itself (step-F252-lines, renumbered to F256)	done

@@ -1,0 +1,1 @@
+F283	2026-10-29	foreman-5	none	tip-evidence check (russ, 2026-10-29: yes): a handoff and merge_lane refuse unless the evidence log records the tip commit and passed there; test first	deleted (russ, 2026-10-30: process cut)

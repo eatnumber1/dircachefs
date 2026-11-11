@@ -1,0 +1,1 @@
+F215	2026-10-26	Lamport (observability)	unscheduled	Each post-merge defect is logged with its author run and the reviews that passed it (russ, 2026-10-26: 'otherwise yes please start recording escapes as a follow-up'). The log is the whole row: no escape-rate panel, no calibration (russ, 2026-10-30).	open [reassigned from orchestrator to foreman-11, triage 2026-11-01]
