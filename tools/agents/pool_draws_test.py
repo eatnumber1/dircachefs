@@ -30,13 +30,17 @@ def session(model, total, seconds=60, **extra):
     return found
 
 
-def run(root, name, sessions, ended_hours_ago, started_hours_ago=None):
+def run(root, name, sessions, ended_hours_ago, started_hours_ago=None,
+        coordinator=None):
     """A run directory: tokens.json ends it, usage.before starts it."""
     directory = os.path.join(root, name)
     os.makedirs(directory)
     path = os.path.join(directory, "tokens.json")
+    body = {"sessions": sessions}
+    if coordinator is not None:
+        body["coordinator"] = coordinator
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"sessions": sessions}, f)
+        json.dump(body, f)
     os.utime(path, (stamp(ended_hours_ago),) * 2)
     if started_hours_ago is not None:
         before = os.path.join(directory, "usage.before")
@@ -92,6 +96,18 @@ class DrawsTest(unittest.TestCase):
             "pool": "Gemini week", "run": "12.25-review-r2", "step": "12.25",
             "start": "2026-11-07T18:00:00Z", "end": "2026-11-07T19:00:00Z",
             "tokens": 500}])
+
+    def test_a_run_that_names_its_coordinator_passes_it_on(self):
+        # admission.cost_estimate prices a job from its own coordinator's
+        # runs (Main, 2026-11-11 12:47 PST).
+        run(self.root, "k-a", [session("gemini-3.8-flash-high", 300)], 1, 2,
+            coordinator="knuth")
+        run(self.root, "k-b", [session("gemini-3.8-flash-high", 200)], 1, 2)
+
+        draws = pool_draws.draws(self.root, NOW, hours=6)
+
+        self.assertEqual([d.get("coordinator") for d in draws],
+                         ["knuth", None])
 
     def test_a_claude_session_draws_the_claude_pool(self):
         run(self.root, "3.1",

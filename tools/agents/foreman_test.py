@@ -11301,6 +11301,29 @@ models = ["opencode-go/implementer-only"]
         self.assertIn("cannot read chain file", err)
 
 
+
+class BuildTokensTest(unittest.TestCase):
+    """tokens.json names the coordinator that launched the run, so
+    admission prices a job from its own coordinator's runs (pool_draws;
+    Main, 2026-11-11 12:47 PST)."""
+
+    SESSIONS = [{"role": "single", "name": "worker", "model": "m",
+                 "usage": {k: 1 for k in foreman.COUNT_KEYS}}]
+
+    def test_the_coordinator_is_recorded(self):
+        tokens = foreman.build_tokens(self.SESSIONS, coordinator="gray")
+
+        self.assertEqual(tokens["coordinator"], "gray")
+
+    def test_a_run_with_no_coordinator_records_none(self):
+        self.assertNotIn("coordinator", foreman.build_tokens(self.SESSIONS))
+
+    def test_the_coordinator_is_the_inherited_one_or_the_sessions(self):
+        self.assertEqual(foreman.run_coordinator(
+            {"DCFS_COORDINATOR": "gray",
+             "DCFS_DISPATCHER_STATE": "/s/foreman-26.session.json"}), "gray")
+        self.assertIsNone(foreman.run_coordinator({}))
+
 if __name__ == "__main__":
     # Bazel ends a test that runs over its limit with SIGTERM: dump every
     # thread's stack first, so the log names the test that hung, then

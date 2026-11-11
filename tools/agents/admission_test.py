@@ -138,12 +138,15 @@ class BudgetTest(unittest.TestCase):
             [reading("Claude week", 0, 5.0)], "Claude week", NOW))
 
 
-def draw(pool, end_hours_ago, hours, tokens):
+def draw(pool, end_hours_ago, hours, tokens, coordinator=None):
     end = NOW - datetime.timedelta(hours=end_hours_ago)
     start = end - datetime.timedelta(hours=hours)
     fmt = "%Y-%m-%dT%H:%M:%SZ"
-    return {"pool": pool, "run": "r", "step": None, "tokens": tokens,
-            "start": start.strftime(fmt), "end": end.strftime(fmt)}
+    record = {"pool": pool, "run": "r", "step": None, "tokens": tokens,
+              "start": start.strftime(fmt), "end": end.strftime(fmt)}
+    if coordinator is not None:
+        record["coordinator"] = coordinator
+    return record
 
 
 class CostEstimateTest(unittest.TestCase):
@@ -158,13 +161,51 @@ class CostEstimateTest(unittest.TestCase):
              draw("Gemini week", 1, 0.5, 2000000),
              draw("Claude week", 1, 0.5, 9000000)]
 
-    def test_the_estimate_is_the_largest_measured_rate_of_the_pool(self):
-        # 6 points rose over 3M tokens: 2 points a million. The largest run,
-        # 2M tokens, is 4 points, over the six-hour burn window.
+    def test_the_estimate_is_the_median_run_of_the_pool(self):
+        # 6 points rose over 3M tokens: 2 points a million. The median run,
+        # 1.5M tokens, is 3 points, over the six-hour burn window.
         rate = admission.cost_estimate("Gemini week", self.HISTORY,
                                        self.DRAWS, NOW)
 
-        self.assertAlmostEqual(rate, 4.0 / 6.0)
+        self.assertAlmostEqual(rate, 3.0 / 6.0)
+
+    def test_one_outsized_run_does_not_price_every_job(self):
+        # Main, 2026-11-11 12:47 PST: one session of the day priced every
+        # class-1 turn at 0.17 an hour, over a 0.25 budget at 0.17 burn.
+        # Nine runs of 50,000 tokens and one of 5M: the median is 50,000.
+        history = [reading("Claude week", 20, 50.0),
+                   reading("Claude week", 0, 60.0)]
+        draws = ([draw("Claude week", 1 + i / 10.0, 0.05, 50000)
+                  for i in range(9)] +
+                 [draw("Claude week", 2, 1.0, 5000000)])
+        rate = admission.cost_estimate("Claude week", history, draws, NOW)
+
+        self.assertAlmostEqual(rate, 50000 * 10.0 / 5450000 / 6.0)
+
+    def test_a_job_is_priced_from_its_own_coordinators_runs(self):
+        # Gray's runs are small, Main's large: Gray's job is priced at
+        # Gray's median, at the pool's measured points a token.
+        history = [reading("Claude week", 20, 50.0),
+                   reading("Claude week", 0, 60.0)]
+        draws = ([draw("Claude week", 1 + i / 10.0, 0.05, 40000, "gray")
+                  for i in range(3)] +
+                 [draw("Claude week", 3 + i, 1.0, 3000000, "main")
+                  for i in range(3)])
+        rate = admission.cost_estimate("Claude week", history, draws, NOW,
+                                       coordinator="Gray")
+
+        self.assertAlmostEqual(rate, 40000 * 10.0 / 9120000 / 6.0)
+
+    def test_a_coordinator_with_no_runs_is_priced_at_the_pools_median(self):
+        history = [reading("Claude week", 20, 50.0),
+                   reading("Claude week", 0, 60.0)]
+        draws = [draw("Claude week", 1, 0.5, 100000, "main"),
+                 draw("Claude week", 2, 0.5, 200000, "main"),
+                 draw("Claude week", 3, 0.5, 300000)]
+        rate = admission.cost_estimate("Claude week", history, draws, NOW,
+                                       coordinator="knuth")
+
+        self.assertAlmostEqual(rate, 200000 * 10.0 / 600000 / 6.0)
 
     def test_no_draws_is_no_measure_and_costs_nothing(self):
         self.assertEqual(admission.cost_estimate(
