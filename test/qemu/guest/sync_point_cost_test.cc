@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include <string>
 #include <string_view>
@@ -24,6 +25,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -51,6 +53,8 @@ constexpr std::string_view kDevice = "/dev/vdb";
 constexpr std::string_view kInstance = "sync_point_cost";
 // Descriptors outside the directory set: client, root, tracefs and harness.
 constexpr rlim_t kDescriptorMargin = 64;
+// The kprobe_events group of this benchmark's dynamic events.
+constexpr std::string_view kProbeGroup = "dcfs_sp";
 
 absl::Status RaiseDescriptorLimit(int directories) {
   // The window keeps every directory open (measurement note S4.1). Allow
@@ -193,8 +197,99 @@ absl::Status Dirty(const SyncCase &spec, const Workload &work) {
   return absl::OkStatus();
 }
 
-absl::Status SetUpTrace(const Tracefs &tracefs, SyncFilesystem filesystem,
-                        unsigned device_major, unsigned device_minor) {
+// Appends one command to kprobe_events: an O_TRUNC open would release every
+// probe, including one another instance's enabled event still holds
+// (kernel/trace/trace_dynevent.c:201, dyn_events_release_all, Linux v6.18; the
+// recorder note's EBUSY). test/qemu/cost_attribution_main.cc:StartTracing
+// appends the same way.
+absl::Status AppendProbe(std::string_view command) {
+  ASSIGN_OR_RETURN(
+      auto fd,
+      backing::Openat(DirFd::Cwd(), absl::StrCat(kTracing, "/kprobe_events"),
+                      O_WRONLY | O_APPEND, kFileMode));
+  RETURN_IF_ERROR(backing::Write(fd, command.data(), command.size()).status())
+      << " to kprobe_events: " << command;
+  return absl::OkStatus();
+}
+
+std::string ErrorLog() {
+  auto log = ReadFileToString(absl::StrCat(kTracing, "/error_log"));
+  return log.ok() ? *log : std::string("(no error_log)");
+}
+
+// Dynamic probes for btrfs on Linux v6.18: btrfs_sync_log_enter is missing and
+// btrfs_transaction_commit prints no state (include/trace/events/btrfs.h:183).
+// - btrfs_sync_log (fs/btrfs/tree-log.c:3313) fires once per log-tree sync;
+//   its only caller is btrfs_sync_file (fs/btrfs/file.c:1770).
+// - btrfs_commit_transaction (fs/btrfs/transaction.c:2180) return probe:
+//   returns 0 only through TRANS_STATE_COMPLETED (fs/btrfs/transaction.c:2571;
+//   aborts return error via cleanup_transaction at line 2611).
+// Probe syntax: Documentation/trace/kprobetrace.rst:27. Returns probe names.
+absl::StatusOr<std::vector<std::string>> RegisterBtrfsProbes() {
+  std::vector<std::string> probes;
+  auto register_probe = [&](std::string_view name,
+                            std::string_view command) -> absl::Status {
+    // An earlier crashed run of this benchmark may have left the probe
+    // registered; removing a missing one only fails with ENOENT.
+    (void)AppendProbe(absl::StrCat("-:", kProbeGroup, "/", name, "\n"));
+    RETURN_IF_ERROR(AppendProbe(absl::StrCat(command, "\n")))
+        << " error_log: " << ErrorLog();
+    probes.emplace_back(name);
+    return absl::OkStatus();
+  };
+  RETURN_IF_ERROR(register_probe(
+      kBtrfsLogProbe,
+      absl::StrCat("p:", kProbeGroup, "/", kBtrfsLogProbe, " btrfs_sync_log")));
+  RETURN_IF_ERROR(register_probe(
+      kBtrfsCommitProbe, absl::StrCat("r:", kProbeGroup, "/", kBtrfsCommitProbe,
+                                      " btrfs_commit_transaction "
+                                      "ret=$retval:s32")));
+  return probes;
+}
+
+constexpr size_t kProfileFields = 3;
+constexpr size_t kProfileMissedIndex = 2;
+
+absl::Status CheckSingleProbe(std::string_view profile,
+                              std::string_view probe) {
+  for (std::string_view line : absl::StrSplit(profile, '\n')) {
+    std::vector<std::string_view> fields =
+        absl::StrSplit(line, absl::ByAsciiWhitespace(), absl::SkipEmpty());
+    if (fields.empty() || fields[0] != probe) continue;
+    uint64_t missed = 0;
+    if (fields.size() != kProfileFields ||
+        !absl::SimpleAtoi(fields[kProfileMissedIndex], &missed)) {
+      return InvalidArgumentErrorBuilder() << "kprobe_profile: " << profile;
+    }
+    if (missed != 0) {
+      return FailedPreconditionErrorBuilder()
+             << "kprobe " << probe << " missed " << missed << " hits";
+    }
+    return absl::OkStatus();
+  }
+  return InvalidArgumentErrorBuilder()
+         << "kprobe_profile lacks " << probe << ": " << profile;
+}
+
+// Documentation/trace/kprobetrace.rst:177,
+// "/sys/kernel/tracing/kprobe_profile": per probe its name, its hits and its
+// missed hits. A missed hit is a sync point call no count saw, so the run fails
+// instead of reporting a low count.
+absl::Status CheckProbeMisses(const std::vector<std::string> &probes) {
+  if (probes.empty()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(auto profile,
+                   ReadFileToString(absl::StrCat(kTracing, "/kprobe_profile")));
+  for (const auto &probe : probes) {
+    RETURN_IF_ERROR(CheckSingleProbe(profile, probe));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::vector<std::string>> SetUpTrace(const Tracefs &tracefs,
+                                                    SyncFilesystem filesystem,
+                                                    unsigned device_major,
+                                                    unsigned device_minor) {
+  std::vector<std::string> probes;
   RETURN_IF_ERROR(NewInstance(kInstance));
   RETURN_IF_ERROR(Write(tracefs.Path("tracing_on"), "0"));
   RETURN_IF_ERROR(Write(tracefs.Path("trace_clock"), "counter"));
@@ -215,9 +310,11 @@ absl::Status SetUpTrace(const Tracefs &tracefs, SyncFilesystem filesystem,
                      "xfs/xfs_blockgc_worker", "xfs/xfs_inodegc_worker"});
       break;
     case SyncFilesystem::kBtrfs:
-      events.insert(events.end(), {"btrfs/btrfs_sync_log_enter",
-                                   "btrfs/btrfs_transaction_commit",
+      // btrfs_transaction_commit stays enabled: it must agree with the commit
+      // probe (sync_point_counts.cc:CheckBtrfs).
+      events.insert(events.end(), {"btrfs/btrfs_transaction_commit",
                                    "btrfs/btrfs_work_sched"});
+      ASSIGN_OR_RETURN(probes, RegisterBtrfsProbes());
       break;
   }
   // tracefs dev_t encoding: note S4.2, MKDEV(major, minor).
@@ -228,7 +325,17 @@ absl::Status SetUpTrace(const Tracefs &tracefs, SyncFilesystem filesystem,
     RETURN_IF_ERROR(
         Write(tracefs.Path(absl::StrCat("events/", event, "/enable")), "1"));
   }
-  return Write(tracefs.Path("tracing_on"), "1");
+  for (const auto &probe : probes) {
+    // A grouped kprobe's event lives under its group, not kprobes: the group
+    // is the event's class system (kernel/trace/trace_probe.c:2088,
+    // trace_probe_init, Linux v6.18); events/kprobes/ holds only ungrouped
+    // probes (test/qemu/guest/flight_probe_test.cc:TraceOneRename).
+    RETURN_IF_ERROR(Write(tracefs.Path(absl::StrCat("events/", kProbeGroup, "/",
+                                                    probe, "/enable")),
+                          "1"));
+  }
+  RETURN_IF_ERROR(Write(tracefs.Path("tracing_on"), "1"));
+  return probes;
 }
 
 absl::Status CheckLoss(const Tracefs &tracefs) {
@@ -248,6 +355,28 @@ absl::Status CheckLoss(const Tracefs &tracefs) {
   return absl::OkStatus();
 }
 
+absl::StatusOr<std::string> BdiName(SyncFilesystem filesystem,
+                                    unsigned disk_major, unsigned disk_minor) {
+  if (filesystem != SyncFilesystem::kBtrfs) {
+    return absl::StrCat(disk_major, ":", disk_minor);
+  }
+  // Btrfs allocates a virtual BDI (fs/super.c:1839, super_setup_bdi, Linux
+  // v6.18); fs/btrfs/sysfs.c:2375 links it at /sys/fs/btrfs/<uuid>/bdi.
+  auto entries = ListDirectory("/sys/fs/btrfs");
+  if (entries.ok()) {
+    for (const auto &entry : *entries) {
+      if (entry == "features") continue;
+      auto target =
+          syscalls::readlink(absl::StrCat("/sys/fs/btrfs/", entry, "/bdi"));
+      if (target.ok()) {
+        size_t slash = target->rfind('/');
+        return slash == std::string::npos ? *target : target->substr(slash + 1);
+      }
+    }
+  }
+  return absl::StrCat(disk_major, ":", disk_minor);
+}
+
 struct Result {
   SyncCounts counts;
   absl::Duration wall;
@@ -260,14 +389,26 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   RETURN_IF_ERROR(Mount(spec.filesystem));
   absl::Cleanup unmount = [] { backing::Umount2(kMount, 0).IgnoreError(); };
   ASSIGN_OR_RETURN(auto work, Baseline(spec));
-  ASSIGN_OR_RETURN(auto stat, backing::Fstat(work.root));
+  ASSIGN_OR_RETURN(auto dev_stat, syscalls::stat(kDevice));
+  unsigned disk_major = major(dev_stat.st_rdev);
+  unsigned disk_minor = minor(dev_stat.st_rdev);
+  ASSIGN_OR_RETURN(std::string bdi,
+                   BdiName(spec.filesystem, disk_major, disk_minor));
   ASSIGN_OR_RETURN(auto fs, backing::Fstatfs(work.root));
   ASSIGN_OR_RETURN(auto kernel, syscalls::uname());
   bool root_fsync = !SyncfsFailsOnStoppedSource(kernel.release, fs.f_type);
   Tracefs tracefs(kInstance);
-  RETURN_IF_ERROR(SetUpTrace(tracefs, spec.filesystem, major(stat.st_dev),
-                             minor(stat.st_dev)));
-  absl::Cleanup tracing = [&] { RemoveInstance(kInstance); };
+  ASSIGN_OR_RETURN(auto probes, SetUpTrace(tracefs, spec.filesystem, disk_major,
+                                           disk_minor));
+  // The instance goes first: while an instance's enabled event holds a probe,
+  // removing it fails (test/qemu/guest/flight_probe_test.cc:KprobeOnVfsRename
+  // NamesBothEntries).
+  absl::Cleanup tracing = [&] {
+    RemoveInstance(kInstance);
+    for (const auto &probe : probes) {
+      (void)AppendProbe(absl::StrCat("-:", kProbeGroup, "/", probe, "\n"));
+    }
+  };
   RETURN_IF_ERROR(Dirty(spec, work));
   RETURN_IF_ERROR(Write(tracefs.Path("trace_marker"), "sync_begin"));
   ASSIGN_OR_RETURN(auto start, syscalls::clock_gettime(CLOCK_MONOTONIC));
@@ -293,12 +434,10 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   RETURN_IF_ERROR(Write(tracefs.Path("trace_marker"), "sync_end"));
   RETURN_IF_ERROR(Write(tracefs.Path("tracing_on"), "0"));
   RETURN_IF_ERROR(CheckLoss(tracefs));
+  RETURN_IF_ERROR(CheckProbeMisses(probes));
   ASSIGN_OR_RETURN(auto trace, ReadFileToString(tracefs.Path("trace")));
-  ASSIGN_OR_RETURN(
-      auto counts,
-      ParseSyncTrace(trace, spec,
-                     absl::StrCat(major(stat.st_dev), ":", minor(stat.st_dev)),
-                     syscalls::getpid()));
+  ASSIGN_OR_RETURN(auto counts,
+                   ParseSyncTrace(trace, spec, bdi, syscalls::getpid()));
   return Result{
       .counts = counts, .wall = wall, .root_fsync = spec.syncfs && root_fsync};
 }

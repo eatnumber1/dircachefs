@@ -27,7 +27,6 @@ constexpr int kDataSectors = 8192;
 constexpr int kPageSectors = 8;
 constexpr int kMaxExt4Preflush = 3;
 constexpr int kOutsideExt4Bound = 4;
-constexpr int kTransactionStates = 6;
 constexpr int kChangedMetadata = 200;  // Arbitrary unequal reported value.
 
 SyncCase Case(SyncFilesystem filesystem, int directories = 1,
@@ -259,21 +258,195 @@ TEST(SyncCountsTest, RejectsSplitCommitAndClientWriteback) {
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("client")));
 }
 
-TEST(SyncCountsTest, BtrfsCreatesAndUnlinkUseDifferentPaths) {
-  auto spec = Case(SyncFilesystem::kBtrfs, kLargeDirectories);
-  SyncCounts counts{
+TEST(SyncCountsTest, BtrfsArmAAndArmBUseDifferentPaths) {
+  auto spec_a =
+      Case(SyncFilesystem::kBtrfs, kLargeDirectories, /*syncfs=*/false);
+  SyncCounts counts_a{
       .bios = {.preflush = kLargeDirectories, .fua = kLargeDirectories},
       .log_syncs = kLargeDirectories};
-  EXPECT_THAT(CheckSyncCounts(spec, counts), IsOk());
-  counts.full_commits = 1;
+  EXPECT_THAT(CheckSyncCounts(spec_a, counts_a), IsOk());
+  counts_a.full_commits = 1;
   EXPECT_THAT(
-      CheckSyncCounts(spec, counts),
+      CheckSyncCounts(spec_a, counts_a),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("btrfs")));
-  spec.unlink_rename = true;
-  counts = {.bios = {.preflush = 1, .fua = 1},
-            .transaction_events = kTransactionStates,
-            .full_commits = 1};
+
+  auto spec_b = Case(SyncFilesystem::kBtrfs, 1, /*syncfs=*/true);
+  SyncCounts counts_b{
+      .bios = {.data_sectors = kDataSectors, .preflush = 1, .fua = 1},
+      .pages = kPages,
+      .transaction_events = 1,
+      .full_commits = 1};
+  EXPECT_THAT(CheckSyncCounts(spec_b, counts_b), IsOk());
+}
+
+// The completed-commit count is read from the dynamic return probe; the
+// static tracepoint (include/trace/events/btrfs.h:183, Linux v6.18) fires on
+// the same completed path (fs/btrfs/transaction.c:2585) and on the abort path
+// (fs/btrfs/transaction.c:2070), so the two counts must agree: a probe that
+// missed (an inlined or unregistered probe) or an extra commit fails the run.
+TEST(SyncCountsTest, BtrfsCommitTraceAndProbeCountsMustAgree) {
+  auto spec = Case(SyncFilesystem::kBtrfs, 1, true);
+  SyncCounts counts{
+      .bios = {.data_sectors = kDataSectors, .preflush = 1, .fua = 1},
+      .pages = kPages,
+      .transaction_events = 1,
+      .full_commits = 1};
   EXPECT_THAT(CheckSyncCounts(spec, counts), IsOk());
+  counts.full_commits = 0;
+  EXPECT_THAT(CheckSyncCounts(spec, counts),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("btrfs commit trace/probe")));
+  counts.full_commits = 2;
+  EXPECT_THAT(CheckSyncCounts(spec, counts),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("btrfs commit trace/probe")));
+}
+
+TEST(SyncTraceTest, CountsBtrfsLogSyncsFromTheDynamicProbe) {
+  auto spec = Case(SyncFilesystem::kBtrfs, 2);
+  std::string trace =
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "run-100 [000] .... 2: sp_sync_log: (btrfs_sync_log+0x0/0xb67)\n"
+      "run-100 [000] .... 3: block_bio_queue: 254,16 FWS 0 + 0 [run]\n"
+      "run-100 [000] .... 4: block_bio_queue: 254,16 WFSM 0 + 8 [run]\n"
+      "run-100 [000] .... 5: tracing_mark_write: first_done\n"
+      "run-100 [000] .... 6: sp_sync_log: (btrfs_sync_log+0x0/0xb67)\n"
+      "run-100 [000] .... 7: block_bio_queue: 254,16 FWS 0 + 0 [run]\n"
+      "run-100 [000] .... 8: block_bio_queue: 254,16 WFSM 0 + 8 [run]\n"
+      "run-100 [000] .... 9: tracing_mark_write: sync_end\n";
+  auto result = ParseSyncTrace(trace, spec, "254:16", kPid);
+  EXPECT_THAT(result, IsOk());
+  if (!result.ok()) return;
+  EXPECT_EQ(result->log_syncs, 2);
+  EXPECT_EQ(result->bios.preflush, 2);
+  EXPECT_EQ(result->bios.fua, 2);
+  EXPECT_EQ(result->full_commits, 0);
+  EXPECT_EQ(result->transaction_events, 0);
+}
+
+// A nonzero return of btrfs_commit_transaction is an aborted commit
+// (fs/btrfs/transaction.c:2611, cleanup_transaction, Linux v6.18); a run
+// reporting a count across one must fail.
+TEST(SyncTraceTest, RejectsAnAbortedBtrfsCommitAtItsLine) {
+  auto spec = Case(SyncFilesystem::kBtrfs, 2);
+  std::string trace =
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "run-100 [000] .... 2: sp_sync_log: (btrfs_sync_log+0x0/0xb67)\n"
+      "run-100 [000] .... 3: sp_commit: (0xffffffffc0083f24 <- "
+      "btrfs_commit_transaction+0x0/0xd5e) ret=-5\n";
+  EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16", kPid),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("aborted at trace line 3")));
+}
+
+// One completed commit of the syncfs arm: the static tracepoint and a
+// zero-return probe, one barrier pair, the client pages written back.
+TEST(SyncTraceTest, ParsesBtrfsSyncfsCommitFromProbeAndTracepoint) {
+  auto spec = Case(SyncFilesystem::kBtrfs, 1, true);
+  std::string trace =
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "worker-20 [000] .... 2: writeback_single_inode: bdi 254:16: ino=99 "
+      "wrote=1024\n"
+      "run-100 [000] .... 3: block_bio_queue: 254,16 WS 0 + 8192 "
+      "[kworker/u2:0]\n"
+      "run-100 [000] .... 4: btrfs_transaction_commit: "
+      "5a3f95c7-0000-0000-0000-000000000000: root=5(ROOT_TREE) gen=9\n"
+      "run-100 [000] .... 5: sp_commit: (0xffffffffc0083f24 <- "
+      "btrfs_commit_transaction+0x0/0xd5e) ret=0\n"
+      "run-100 [000] .... 6: block_bio_queue: 254,16 FWS 0 + 0 [run]\n"
+      "run-100 [000] .... 7: block_bio_queue: 254,16 WFSM 0 + 8 [run]\n"
+      "run-100 [000] .... 8: tracing_mark_write: sync_end\n";
+  auto result = ParseSyncTrace(trace, spec, "254:16", kPid);
+  EXPECT_THAT(result, IsOk());
+  if (!result.ok()) return;
+  EXPECT_EQ(result->full_commits, 1);
+  EXPECT_EQ(result->transaction_events, 1);
+  EXPECT_EQ(result->log_syncs, 0);
+  EXPECT_EQ(result->bios.preflush, 1);
+  EXPECT_EQ(result->bios.fua, 1);
+  EXPECT_EQ(result->pages, kPages);
+}
+
+// Intra-directory unlink and rename: fsync(dir_fd) logs the directory to the
+// tree-log rather than forcing a full commit (Linux v6.18, tree-log.c:7813).
+TEST(SyncTraceTest, ParsesBtrfsUnlinkRenameLogSyncs) {
+  auto spec = Case(SyncFilesystem::kBtrfs, 2, false, true);
+  std::string trace =
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "run-100 [000] .... 2: sp_sync_log: (btrfs_sync_log+0x0/0xb67)\n"
+      "run-100 [000] .... 3: block_bio_queue: 254,16 FWS 0 + 0 [run]\n"
+      "run-100 [000] .... 4: block_bio_queue: 254,16 WFSM 0 + 8 [run]\n"
+      "run-100 [000] .... 5: tracing_mark_write: first_done\n"
+      "run-100 [000] .... 6: sp_sync_log: (btrfs_sync_log+0x0/0xb67)\n"
+      "run-100 [000] .... 7: block_bio_queue: 254,16 FWS 0 + 0 [run]\n"
+      "run-100 [000] .... 8: block_bio_queue: 254,16 WFSM 0 + 8 [run]\n"
+      "run-100 [000] .... 9: tracing_mark_write: sync_end\n";
+  auto result = ParseSyncTrace(trace, spec, "254:16", kPid);
+  EXPECT_THAT(result, IsOk());
+  if (!result.ok()) return;
+  EXPECT_EQ(result->full_commits, 0);
+  EXPECT_EQ(result->transaction_events, 0);
+  EXPECT_EQ(result->log_syncs, 2);
+  EXPECT_EQ(result->bios.preflush, 2);
+  EXPECT_EQ(result->bios.fua, 2);
+}
+
+TEST(SyncTraceTest, RejectsDynamicBtrfsEventsBeforeTheWindow) {
+  auto spec = Case(SyncFilesystem::kBtrfs);
+  for (std::string_view event :
+       {"sp_sync_log: (btrfs_sync_log+0x0/0xb67)",
+        "sp_commit: (0xffffffffc0083f24 <- btrfs_commit_transaction+0x0/0xd5e)"
+        " ret=0"}) {
+    std::string trace =
+        absl::StrCat("worker-20 [000] .... 1: ", event,
+                     "\nrun-100 [000] .... 2: tracing_mark_write: sync_begin\n",
+                     "run-100 [000] .... 3: tracing_mark_write: sync_end\n");
+    EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16", kPid),
+                StatusIs(absl::StatusCode::kFailedPrecondition,
+                         HasSubstr("pre-sync leakage at trace line 1")))
+        << event;
+  }
+}
+
+TEST(SyncTraceTest, RejectsAMalformedCommitProbePayload) {
+  auto spec = Case(SyncFilesystem::kBtrfs, 1, true);
+  EXPECT_THAT(
+      ParseSyncTrace("run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+                     "run-100 [000] .... 2: sp_commit: (0x0 <- "
+                     "btrfs_commit_transaction+0x0/0xd5e) ret=oops\n",
+                     spec, "254:16", kPid),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("ret")));
+  EXPECT_THAT(
+      ParseSyncTrace("run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+                     "run-100 [000] .... 2: sp_commit: (0x0 <- "
+                     "btrfs_commit_transaction+0x0/0xd5e)\n",
+                     spec, "254:16", kPid),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("ret")));
+}
+
+// Btrfs btree_inode (ino=1) writes metadata extent buffers during syncfs; only
+// user file inodes (ino >= 256) count towards client writeback.
+TEST(SyncTraceTest, IgnoresBtrfsBtreeInodeWritebackInClientPageCount) {
+  auto spec = Case(SyncFilesystem::kBtrfs, 1, true);
+  std::string trace =
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "worker-20 [000] .... 2: writeback_single_inode: bdi btrfs-3: ino=1 "
+      "wrote=4\n"
+      "worker-20 [000] .... 3: writeback_single_inode: bdi btrfs-3: ino=257 "
+      "wrote=1024\n"
+      "run-100 [000] .... 4: block_bio_queue: 254,16 WS 0 + 8192 [run]\n"
+      "run-100 [000] .... 5: btrfs_transaction_commit: root=1 gen=10\n"
+      "run-100 [000] .... 6: sp_commit: (sync_filesystem+0x7d <- "
+      "btrfs_commit_transaction) ret=0\n"
+      "run-100 [000] .... 7: block_bio_queue: 254,16 FWS 0 + 0 [run]\n"
+      "run-100 [000] .... 8: block_bio_queue: 254,16 WFSM 0 + 8 [run]\n"
+      "run-100 [000] .... 9: tracing_mark_write: sync_end\n";
+  auto result = ParseSyncTrace(trace, spec, "btrfs-3", kPid);
+  EXPECT_THAT(result, IsOk());
+  if (result.ok()) {
+    EXPECT_EQ(result->pages, kPages);
+    EXPECT_EQ(result->full_commits, 1);
+  }
 }
 
 TEST(SyncCountsTest, EqualityExcludesReportedCountsButIncludesExactCounts) {

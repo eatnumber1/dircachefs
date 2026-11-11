@@ -27,7 +27,15 @@ constexpr uint64_t kSectorsPerPage = 8;
 constexpr uint64_t kExt4MaxPreflush = 3;
 constexpr uint64_t kXfsForceEvents = 2;
 constexpr uint64_t kXfsMaxPreflush = 2;
-constexpr uint64_t kTransactionStates = 6;
+
+absl::StatusOr<uint64_t> Ino(std::string_view payload) {
+  for (std::string_view word : absl::StrSplit(payload, ' ')) {
+    if (!absl::ConsumePrefix(&word, "ino=")) continue;
+    uint64_t result = 0;
+    if (absl::SimpleAtoi(word, &result)) return result;
+  }
+  return InvalidArgumentErrorBuilder() << "missing/invalid ino: " << payload;
+}
 
 absl::StatusOr<uint64_t> Wrote(std::string_view payload) {
   for (std::string_view word : absl::StrSplit(payload, ' ')) {
@@ -43,8 +51,21 @@ struct Event {
   std::string_view name;
   std::string_view payload;
   uint64_t wrote = 0;
+  int64_t commit_return = 0;
   SyncBio bio;
 };
+
+absl::StatusOr<int64_t> CommitReturn(std::string_view payload) {
+  for (std::string_view word : absl::StrSplit(payload, ' ')) {
+    if (!absl::ConsumePrefix(&word, "ret=")) continue;
+    int64_t result = 0;
+    if (absl::SimpleAtoi(word, &result)) return result;
+  }
+  return InvalidArgumentErrorBuilder() << "missing/invalid ret: " << payload;
+}
+
+// include/uapi/linux/btrfs_tree.h:118, BTRFS_FIRST_FREE_OBJECTID (Linux v6.18).
+constexpr uint64_t kBtrfsFirstFreeObjectId = 256;
 
 absl::StatusOr<Event> ParseEvent(std::string_view line, std::string_view bdi) {
   std::string_view separator = ": ";
@@ -62,7 +83,19 @@ absl::StatusOr<Event> ParseEvent(std::string_view line, std::string_view bdi) {
               .payload = rest.substr(name_end + separator.size())};
   if (event.name == "writeback_single_inode" &&
       event.payload.starts_with(absl::StrCat("bdi ", bdi, ":"))) {
-    ASSIGN_OR_RETURN(event.wrote, Wrote(event.payload));
+    ASSIGN_OR_RETURN(uint64_t ino, Ino(event.payload));
+    // On btrfs, ino 1 is BTRFS_BTREE_INODE_OBJECTID (fs/btrfs/disk-io.c:1898,
+    // include/uapi/linux/btrfs_tree.h:129, Linux v6.18): it holds metadata
+    // extent buffers, not client regular-file data (section 1.3). User inodes
+    // start at BTRFS_FIRST_FREE_OBJECTID (256).
+    if (!bdi.starts_with("btrfs") || ino >= kBtrfsFirstFreeObjectId) {
+      ASSIGN_OR_RETURN(event.wrote, Wrote(event.payload));
+    }
+  }
+  // kernel/trace/trace_kprobe.c:1602, print_kretprobe_event (Linux v6.18): the
+  // fetchargs follow the "(ret_ip <- func)" body.
+  if (event.name == kBtrfsCommitProbe) {
+    ASSIGN_OR_RETURN(event.commit_return, CommitReturn(event.payload));
   }
   if (event.name == "block_bio_queue") {
     ASSIGN_OR_RETURN(event.bio, ParseSyncBio(event.payload));
@@ -75,7 +108,8 @@ absl::Status CheckSetup(const Event &event) {
       event.name == "block_bio_queue" && absl::StrContains(event.payload, 'W');
   if (write || event.wrote != 0 || event.name == "jbd2_start_commit" ||
       event.name == "btrfs_transaction_commit" ||
-      event.name == "xlog_iclog_write") {
+      event.name == "xlog_iclog_write" || event.name == kBtrfsLogProbe ||
+      event.name == kBtrfsCommitProbe) {
     return FailedPreconditionErrorBuilder() << "pre-sync leakage";
   }
   return absl::OkStatus();
@@ -138,6 +172,17 @@ absl::Status CheckWriteback(const Event &event, const SyncCase &spec,
   return absl::OkStatus();
 }
 
+// A zero return of btrfs_commit_transaction is the only way a commit leaves
+// btrfs_commit_transaction on its completed path (fs/btrfs/transaction.c:2571,
+// TRANS_STATE_COMPLETED; every abort returns the error from
+// cleanup_transaction at fs/btrfs/transaction.c:2611, Linux v6.18).
+absl::Status CheckDynamicCommit(const Event &event) {
+  if (event.name == kBtrfsCommitProbe && event.commit_return != 0) {
+    return FailedPreconditionErrorBuilder() << "commit aborted";
+  }
+  return absl::OkStatus();
+}
+
 absl::Status CheckTransaction(const Event &event, const SyncCase &spec,
                               int pid) {
   if (spec.syncfs || event.name != "btrfs_transaction_commit") {
@@ -166,14 +211,15 @@ void Accumulate(const Event &event, SyncCounts &counts) {
   counts.commits += static_cast<uint64_t>(event.name == "jbd2_start_commit");
   counts.tails += static_cast<uint64_t>(event.name == "jbd2_update_log_tail");
   counts.forces += static_cast<uint64_t>(event.name == "xfs_log_force");
-  counts.log_syncs +=
-      static_cast<uint64_t>(event.name == "btrfs_sync_log_enter");
+  counts.log_syncs += static_cast<uint64_t>(event.name == kBtrfsLogProbe);
+  counts.full_commits += static_cast<uint64_t>(
+      event.name == kBtrfsCommitProbe && event.commit_return == 0);
   if (event.name == "btrfs_transaction_commit") {
+    // include/trace/events/btrfs.h:183 (Linux v6.18): no state field; the event
+    // fires on the completed path (fs/btrfs/transaction.c:2585) and on the
+    // abort path (fs/btrfs/transaction.c:2070), so CheckBtrfs requires it to
+    // agree with the zero returns of the commit probe.
     ++counts.transaction_events;
-    // include/trace/events/btrfs.h:228, btrfs_transaction_commit (Linux
-    // v7.3-rc7) prints the symbolic state; do not copy its enum value.
-    counts.full_commits +=
-        static_cast<uint64_t>(absl::StrContains(event.payload, "(COMPLETED)"));
   }
 }
 
@@ -188,6 +234,7 @@ class Window {
     if (stage_ == Stage::kSetup) return CheckSetup(event);
     RETURN_IF_ERROR(CheckBackground(event));
     RETURN_IF_ERROR(CheckWorker(event, spec));
+    RETURN_IF_ERROR(CheckDynamicCommit(event));
     RETURN_IF_ERROR(CheckWriteback(event, spec, bdi));
     RETURN_IF_ERROR(CheckTransaction(event, spec, pid));
     if (first_done_ && spec.filesystem != SyncFilesystem::kBtrfs &&
@@ -264,12 +311,23 @@ absl::Status CheckXfs(const SyncCounts &counts) {
   return absl::OkStatus();
 }
 
+// Btrfs counts on Linux v6.18:
+// - Arm A (per-dir fsync): one btrfs_sync_log per directory, with preflush and
+//   FUA barrier. Intra-dir unlink/rename does not set dir->last_unlink_trans
+//   (fs/btrfs/tree-log.c:7813, fs/btrfs/inode.c:8253), so fsync(dir_fd) does
+//   not force a commit (fs/btrfs/tree-log.c:6931) and logs to the tree-log.
+// - Arm B (syncfs + root fsync): btrfs_sync_fs (fs/btrfs/super.c:1016) executes
+//   one full commit (fs/btrfs/transaction.c:2180, ret=0, with preflush and
+//   FUA barrier); root fsync finds it committed and logs nothing.
 absl::Status CheckBtrfs(const SyncCase &spec, const SyncCounts &counts) {
-  if (spec.syncfs || spec.unlink_rename) {
-    if (counts.full_commits != 1 ||
-        counts.transaction_events != kTransactionStates ||
-        counts.bios.preflush != 1 || counts.bios.fua != 1 ||
-        counts.log_syncs != 0) {
+  if (counts.transaction_events != counts.full_commits) {
+    return FailedPreconditionErrorBuilder()
+           << "btrfs commit trace/probe: " << counts.transaction_events << "/"
+           << counts.full_commits;
+  }
+  if (spec.syncfs) {
+    if (counts.full_commits != 1 || counts.bios.preflush != 1 ||
+        counts.bios.fua != 1 || counts.log_syncs != 0) {
       return FailedPreconditionErrorBuilder()
              << "btrfs full-commit counts: " << counts.full_commits << "/"
              << counts.transaction_events << "/" << counts.bios.preflush << "/"

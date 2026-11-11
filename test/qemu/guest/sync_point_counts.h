@@ -26,6 +26,15 @@ absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload);
 
 enum class SyncFilesystem { kExt4, kXfs, kBtrfs };
 
+// The kprobe_events events the benchmark registers for the btrfs counts the
+// guest kernel's static tracepoints lack (it has no btrfs_sync_log_enter and
+// its btrfs_transaction_commit carries no state; Linux v6.18,
+// docs/plan/notes/sync-point-cost-2026-11-10.md): one entry hit of
+// kBtrfsLogProbe per log-tree sync, one kBtrfsCommitProbe return per
+// btrfs_commit_transaction, whose zero returns are the completed commits.
+inline constexpr std::string_view kBtrfsLogProbe = "sp_sync_log";
+inline constexpr std::string_view kBtrfsCommitProbe = "sp_commit";
+
 struct SyncCounts {
   SyncBio bios;
   uint64_t pages = 0;
