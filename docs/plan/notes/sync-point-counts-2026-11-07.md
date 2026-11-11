@@ -285,8 +285,8 @@ filesystem:
      (`fs/btrfs/tree-log.c:7995-7997`, `v7.3-rc7`) only for `for_rename`
      (`fs/btrfs/tree-log.c:7967-7968`, `v7.3-rc7`) -- true only across
      differing parent directories (`fs/btrfs/inode.c:8757-8759`,
-     `v7.3-rc7`) -- and only if neither the directory nor the inode was
-     already logged (`fs/btrfs/tree-log.c:7976-7977, 7985-7986`,
+     `btrfs_rename`, `v7.3-rc7`) -- and only if neither the directory nor the
+     inode was already logged (`fs/btrfs/tree-log.c:7976-7977, 7985-7986`,
      `v7.3-rc7`). A same-directory unlink or rename sets only the unlinked
      file's field (`fs/btrfs/tree-log.c:7963-7965`, `v7.3-rc7`), so the
      caller's own fsync of the directory forces no full transaction commit.)
@@ -1083,8 +1083,8 @@ inside the guest around the sync-point window:
    `fs/btrfs/tree-log.c:7964`, `v7.3-rc7`), but a same-directory
    unlink/rename never sets the directory's field
    (`fs/btrfs/tree-log.c:7967-7968`, `fs/btrfs/inode.c:8757-8759`,
-   `v7.3-rc7`), so the caller's own `fsync` forces no full transaction
-   commit (section 1.2).
+   `btrfs_rename`, `v7.3-rc7`), so the caller's own `fsync` forces no full
+   transaction commit (section 1.2).
 
 ### 4.2 What to Capture in the Guest (Deciding Counts)
 

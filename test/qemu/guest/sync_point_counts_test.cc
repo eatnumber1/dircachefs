@@ -392,8 +392,8 @@ TEST(SyncTraceTest, ParsesBtrfsSyncfsCommitFromProbeAndTracepoint) {
 }
 
 // Intra-directory unlink and rename: fsync(dir_fd) logs the directory to the
-// tree-log rather than forcing a full commit (Linux v6.18,
-// tree-log.c:7813-7814).
+// tree-log rather than forcing a full commit (fs/btrfs/tree-log.c:7813-7814,
+// btrfs_record_unlink_dir, Linux v6.18).
 TEST(SyncTraceTest, ParsesBtrfsUnlinkRenameLogSyncs) {
   auto spec = Case(SyncFilesystem::kBtrfs, 2, false, true);
   std::string trace =
